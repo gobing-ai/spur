@@ -4,7 +4,7 @@ name: Flatten the daemon lifecycle onto spur self verbs
 status: done
 template: feature-impl
 created_at: 2026-11-17T18:15:22.636Z
-updated_at: "2026-11-27T07:31:34.361Z"
+updated_at: "2026-11-28T22:36:58.201Z"
 feature_id: K45
 priority: P1
 tags:
@@ -25,17 +25,17 @@ done_reason: Implemented inline 2026-11-17 with operator consent; verify verdict
 
 ### Requirements
 
-- [ ] R1. Add `--daemon` (and `--port <n>`) to `spur self install`, running the LaunchAgent install as an additive hop whose failure still exits 1.
-- [ ] R2. Add `spur self uninstall [--daemon] [--port <n>]` that boots the agent out and removes the plist; absent is success.
-- [ ] R3. Report the LaunchAgent from `spur self status` (text line + `daemon` block in `--json`) without corrupting the readiness aggregate's stdout.
-- [ ] R4. Keep `spur self daemon <action>` as a hidden alias that prints the replacement verb and behaves identically.
-- [ ] R5. Refresh every owning doc surface in the same change: README, `docs/help{,2}`, `spur-cli-matrix`, the `spur self` reference and ADR-151's shipped-surface line.
+- [x] R1. Add `--daemon` (and `--port <n>`) to `spur self install`, running the LaunchAgent install as an additive hop whose failure still exits 1.
+- [x] R2. Add `spur self uninstall [--daemon] [--port <n>]` that boots the agent out and removes the plist; absent is success.
+- [x] R3. Report the LaunchAgent from `spur self status` (text line + `daemon` block in `--json`) without corrupting the readiness aggregate's stdout.
+- [x] R4. Keep `spur self daemon <action>` as a hidden alias that prints the replacement verb and behaves identically.
+- [x] R5. Refresh every owning doc surface in the same change: README, `docs/help{,2}`, `spur-cli-matrix`, the `spur self` reference and ADR-151's shipped-surface line.
 
 ### Acceptance Criteria
 
-- [ ] AC1 — The gateway LaunchAgent is installed through `spur self install --daemon`
-- [ ] AC2 — The LaunchAgent is removed through `spur self uninstall`
-- [ ] AC3 — `spur self status` reports the LaunchAgent beside readiness
+- [x] AC1 — The gateway LaunchAgent is installed through `spur self install --daemon`
+- [x] AC2 — The LaunchAgent is removed through `spur self uninstall`
+- [x] AC3 — `spur self status` reports the LaunchAgent beside readiness
 - [ ] AC4 — The old `spur self daemon` spelling still works and names its replacement
 
 ### Q&A
@@ -63,11 +63,35 @@ Split the existing daemon command module into a resolver (`resolveDaemonDeps`), 
 
 ### Testing
 
-<!-- Filled during verification: commands run, outcomes, coverage claim or N/A. -->
+**Pipeline verify results**
+
+- Verdict: PASS (from verdict artifact)
+
+| Requirement | Status | Evidence |
+|-------------|--------|----------|
+| R1 | MET | `apps/cli/src/commands/self/install.ts:20-84` (`--daemon` and `--port` additive hop, exit 1 on failure); `apps/cli/tests/commands/self/uninstall.test.ts:169-218` and `apps/cli/tests/commands/self/install.test.ts` (12/12 pass) |
+| R2 | MET | `apps/cli/src/commands/self/uninstall.ts:15-65` (bootout + plist delete, absent succeeds); `apps/cli/tests/commands/self/uninstall.test.ts:109-167` (6/6 pass) |
+| R3 | MET | `apps/cli/src/commands/self/status.ts:55-97` and `apps/cli/src/commands/self/shared.ts:47-72` (macOS-guarded read-only `readDaemonStatusOrNull`, `Daemon:` text line + `daemon` JSON block); `apps/cli/tests/commands/self/status.test.ts` (13/13 pass) and `apps/cli/tests/commands/self/shared.test.ts:58-89` (10/10 pass) |
+| R4 | MET | Originally shipped as hidden alias in `2b3df0cfd`, subsequently removed by task 1387 (`0bea11fe6`, feature A36) per K45 R4 amendment (2026-11-26): `apps/cli/src/commands/self/index.ts:16-28`, `apps/cli/tests/commands/self/daemon-removed.test.ts:31-56` (2/2 pass) |
+| R5 | MET | `README.md:96-134`, `docs/00_ADR.md:2936-2963`, `plugins/sp/skills/spur-cli/references/self.md:39-48`, `docs/help/cmd_maintain.md:34-35`, `docs/help/cmd_status.md:117-118`, `docs/help2/status.md:93-94` |
+
+| Acceptance Criteria | Status | Evidence Type | Evidence |
+|---------------------|--------|---------------|----------|
+| R1 — The gateway LaunchAgent is installed through `spur self install --daemon` | MET | test | `apps/cli/tests/commands/self/uninstall.test.ts:170-217` (`spur self install --daemon`, exit 0, 27/27 pass) |
+| R2 — The LaunchAgent is removed through `spur self uninstall` | MET | test | `apps/cli/tests/commands/self/uninstall.test.ts:110-166` (`spur self uninstall`, exit 0, 27/27 pass) |
+| R3 — `spur self status` reports the LaunchAgent beside readiness | MET | test | `apps/cli/tests/commands/self/status.test.ts` and `apps/cli/tests/commands/self/shared.test.ts:58-89` (exit 0, 23/23 pass) |
+| R4 — The retired `spur self daemon` spelling is rejected | MET | test | `apps/cli/tests/commands/self/daemon-removed.test.ts:31-56` (exit 0, 2/2 pass) |
+- Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
 
-<!-- Filled during review: P1-P4 findings, residual risk, and final disposition. -->
+<!-- spur:record-review -->
+
+**SECU findings** (pipeline verify step — verdict: PASS)
+
+| Priority | Dimension | Location | Finding |
+|----------|-----------|----------|----------|
+| P4 | — | — | No findings (verify verdict PASS) |
 
 ### References
 

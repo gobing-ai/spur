@@ -2,11 +2,11 @@
 schema_version: 1
 id: "K45"
 name: "Self noun hosts the daemon lifecycle as flat verbs"
-status: backlog
+status: done
 priority: P2
 tags: []
 created_at: "2026-11-17T18:15:03.222Z"
-updated_at: "2026-11-27T07:33:51.383Z"
+updated_at: "2026-11-28T22:56:28.184Z"
 ---
 
 # K45: Self noun hosts the daemon lifecycle as flat verbs
@@ -99,4 +99,7 @@ Follow-up: inspect the feature’s receipt findings, run `/sp-dev-verify --all -
 ## History
 
 - 2026-11-27T07:31:34.361Z moved R → K45 (system)
+- 2026-11-28T22:56:22.417Z backlog → active (system)
+- 2026-11-28T22:56:26.732Z active → verifying (system)
+- 2026-11-28T22:56:28.184Z verifying → done (system)
 
