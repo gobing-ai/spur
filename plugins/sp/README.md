@@ -101,7 +101,6 @@ list this README is checked against.
 | `dev-plan`       | Plan a feature from a written description — intake → feature create → AC generation → decomposition → batch-create                                                              |
 | `dev-brainstorm` | Interactive solution design — heuristic discovery interview followed by structured ideation with trade-offs and confidence scoring                                              |
 | `dev-find` | Find things — one routing command for four lenses: `conflict` (authority-aware semantic audit), `issue` (history-anatomy diagnostic report), `next` (feature frontier prioritizer), `way` (Wayfinder, worktree-isolated) |
-| `dev-find-way`   | **Deprecated redirect** → `/sp:dev-find way`: Wayfinder — chart a multi-session investigation map, or resolve one map ticket; always in an isolated git worktree + branch (`--worktree`, `--wrap`)                             |
 | `dev-refine`     | Refine task requirements via structured Q&A — clarify scope, elicit missing details, tighten acceptance criteria; `--depth ready` audits and corrects existing claims, freezes the spec, promotes to todo |
 
 #### Lifecycle — execution
@@ -120,18 +119,9 @@ list this README is checked against.
 
 #### Lifecycle — batch and parallel
 
-| Command         | What it does                                                                                                                                                           |
-| --------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 The batch variants are `--all` on their base commands (`dev-run --all`, `dev-refine --all`,
-`dev-verify --all`, `dev-wrap --all`). The four former commands below are one-release redirects
-(task 1390, feature H84).
-
-| Command           | What it does                                                                                                                                                           |
-| ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `dev-runall`      | **Deprecated redirect** → `/sp:dev-run --all`. `--mode <sequential\|parallel\|auto>` becomes `--schedule`; every other flag passes through.                            |
-| `dev-refineall`   | **Deprecated redirect** → `/sp:dev-refine --all`.                                                                                                                       |
-| `dev-verifyall`   | **Deprecated redirect** → `/sp:dev-verify --all`.                                                                                                                       |
-| `dev-wrapall`     | **Deprecated redirect** → `/sp:dev-wrap --all`.                                                                                                                          |
+`dev-verify --all`, `dev-wrap --all`; task 1390, feature H84). The former `*all` redirects were
+removed after their one release (task 1476).
 
 #### Lifecycle — operations and hygiene
 
@@ -143,10 +133,7 @@ The batch variants are `--all` on their base commands (`dev-run --all`, `dev-ref
 | `dev-debug`         | Systematic debugging protocol — reproduce, isolate, diagnose root cause, apply minimal fix, and verify with regression tests                                                                      |
 | `dev-daily`         | Generate a daily summary report from agent usage data, git history, and notes                                                                                                                     |
 | `dev-dogfood`       | Dogfood an agent skill/command/CLI — drive it end-to-end with bounded auto-fix, self-monitor, and emit a comprehensive report                                                                     |
-| `dev-find-issue`    | Generate the daily/ad-hoc history-anatomy diagnostic report over already-imported history — mode contract, closed finding taxonomy, twelve-section report contract, cache branch, atomic publication; forwards to sp:history-anatomy                               |
 | `dev-review-session` | Review the active coding-agent session inline — compact outcome, resolved/open issues with evidence, proposal-only improvements, and next actions; forwards to sp:session-review                                                                                  |
-| `dev-find-conflict` | Authority-aware semantic audit across source, task, feature, and project authority files — detect conflicts, resolve claim-specific authority, and route confirmed repairs through owner surfaces |
-| `dev-find-next`     | Prompt-first feature frontier prioritizer — ranks the open feature frontier by derived importance/urgency with per-candidate evidence; gates unactionable features; emits tree defects as proposals only     |
 | `dev-fixall`        | Fix all lint, type, and test errors systematically across the working tree                                                                                                                        |
 | `dev-fixgha`        | Find and fix failing GitHub Actions runs — gh fetch → diagnose → root-cause fix → commit → push → re-verify until green; optional context/filter argument                                        |
 | `dev-simplify`      | Simplify recently-changed code for clarity without changing behavior — incremental, test-after-each, revert on regression                                                                         |

@@ -16,7 +16,7 @@
  * derivation — see task 0412 ### Design on false positives.
  */
 import { describe, expect, test } from 'bun:test';
-import { readdirSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 const ROOT = join(import.meta.dir, '..', '..', '..');
@@ -196,9 +196,9 @@ describe('sp plugin — command flag parity with dev-operations.md (R8/R9, task 
         // 0885: dev-refactor joins the mode-aware set (references the inline-default contract).
         // dev-find-way joins it (wayfinder split out of dev-brainstorm).
         // dev-parallel retired (folded into dev-run --all --mode parallel|auto).
-        // 1390: the merged base commands declare --agent, and the four one-release redirects
-        // keep declaring it because they forward the identical flags.
-        expect(agentCommands.length).toBe(27);
+        // 1390: the merged base commands declare --agent. 1476: the eight one-release redirects
+        // that forwarded it are removed.
+        expect(agentCommands.length).toBe(19);
     });
 
     // ---------- compatibility alias owning-contract assertions ----------
@@ -264,9 +264,9 @@ describe('sp plugin — command flag parity with dev-operations.md (R8/R9, task 
         // 1390: the parallel worker bound rides on dev-run --all, not a separate command.
         const raw = readFileSync(join(COMMANDS_DIR, 'dev-run.md'), 'utf8');
         expect(raw).toMatch(/\| `--concurrency` `<n>` \|[^\n]+\| 2 \|/);
-        // Only dev-run carries it, plus its one-release redirect which forwards every flag.
+        // Only dev-run carries it.
         for (const file of commandFiles) {
-            if (file === 'dev-run.md' || file === 'dev-runall.md') continue;
+            if (file === 'dev-run.md') continue;
             const other = readFileSync(join(COMMANDS_DIR, file), 'utf8');
             expect(other.includes('--concurrency'), `${file} unexpectedly declares --concurrency`).toBe(false);
         }
@@ -517,7 +517,6 @@ describe('task 1391 — dev-find routes four lenses and the old names redirect',
     });
 
     test('R2 — the way lens keeps the worktree lifecycle and --wrap preamble verbatim', () => {
-        const wayRaw = readFileSync(join(COMMANDS_DIR, 'dev-find-way.md'), 'utf8');
         for (const line of [
             'Worktree lifecycle: [execution-batch.md § Worktree isolation]',
             'the skill owns charting, ticket resolution, fog graduation and the one-ticket-per-session rule',
@@ -525,7 +524,6 @@ describe('task 1391 — dev-find routes four lenses and the old names redirect',
             'inside the worktree before WT-3b',
         ]) {
             expect(findRaw, `dev-find must carry the moved way preamble: ${line}`).toContain(line);
-            expect(wayRaw, `dev-find-way must still carry it for its redirect: ${line}`).toContain(line);
         }
     });
 
@@ -549,17 +547,9 @@ describe('task 1391 — dev-find routes four lenses and the old names redirect',
         }
     });
 
-    test('R4 — the four former commands are one-release redirects naming their lens', () => {
-        for (const [command, lens] of [
-            ['dev-find-conflict', 'conflict'],
-            ['dev-find-issue', 'issue'],
-            ['dev-find-next', 'next'],
-            ['dev-find-way', 'way'],
-        ] as const) {
-            const raw = readFileSync(join(COMMANDS_DIR, `${command}.md`), 'utf8');
-            expect(raw, `${command} must announce the deprecation`).toContain('one-release redirect');
-            expect(raw, `${command} must name /sp:dev-find ${lens}`).toContain(`/sp:dev-find ${lens}`);
-            expect(raw, `${command} must dispatch the same action`).toContain(`/sp:dev-find ${lens} $ARGUMENTS`);
+    test('R4 — the one-release redirects are removed after their release (task 1476)', () => {
+        for (const command of ['dev-find-conflict', 'dev-find-issue', 'dev-find-next', 'dev-find-way']) {
+            expect(existsSync(join(COMMANDS_DIR, `${command}.md`)), `${command}.md outlived its window`).toBe(false);
         }
     });
 });
@@ -567,8 +557,8 @@ describe('task 1391 — dev-find routes four lenses and the old names redirect',
 // ---------- task 1390 R2/R5: the batch schedule is spelled --schedule on every live surface ----------
 //
 // `dev-run --all` reads `--mode` as the per-task `full|implement` switch, so prose that still says
-// `--mode parallel|auto|sequential` hands the operator an invocation the command rejects. Only the
-// one-release `dev-runall` redirect (and lines describing it) may keep the old spelling.
+// `--mode parallel|auto|sequential` hands the operator an invocation the command rejects. The
+// one-release `dev-runall` redirect that translated the old spelling was removed (task 1476).
 describe('task 1390 — no live surface spells the batch schedule as --mode', () => {
     const STALE = /--mode (?:parallel|auto|sequential)\b|--mode <sequential|--mode parallel\\?\|auto/;
     const LIVE_ROOTS = ['plugins/sp', 'docs/help', 'docs/help2'];
@@ -580,20 +570,13 @@ describe('task 1390 — no live surface spells the batch schedule as --mode', ()
             .map((rel) => join(dir, rel));
     }
 
-    test('the deprecated batch command translates only the old schedule flag', () => {
-        const redirect = readFileSync(join(ROOT, 'plugins/sp/commands/dev-runall.md'), 'utf8');
-        expect(redirect).toContain('translate `--mode <schedule>` to `--schedule <schedule>`');
-        expect(redirect).toContain('Forward all other arguments verbatim');
-    });
-
-    test('only the dev-runall redirect keeps the --mode batch spelling', () => {
+    test('no live surface keeps the --mode batch spelling', () => {
         const offenders: string[] = [];
         for (const rel of [...LIVE_ROOTS.flatMap(markdownUnder), ...LIVE_FILES]) {
-            if (rel.endsWith('dev-runall.md')) continue;
             readFileSync(join(ROOT, rel), 'utf8')
                 .split('\n')
                 .forEach((line, i) => {
-                    if (STALE.test(line) && !line.includes('dev-runall')) offenders.push(`${rel}:${i + 1}`);
+                    if (STALE.test(line)) offenders.push(`${rel}:${i + 1}`);
                 });
         }
         expect(offenders).toEqual([]);

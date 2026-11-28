@@ -123,7 +123,7 @@ numbered-document mutation of any kind. With `--resolve`, no write happens until
 presented, explicitly confirmed, and freshness-revalidated.
 
 Validate every enum flag against the domain declared by the command surface
-(`plugins/sp/commands/dev-find-conflict.md`): `--pillar` ∈ `source|tasks|features|authority|all`,
+(`plugins/sp/commands/dev-find.md`, conflict lens): `--pillar` ∈ `source|tasks|features|authority|all`,
 `--mode` ∈ `adaptive|full`, `--agent` ∈ `inline|auto|name`. An out-of-domain value **refuses** the
 audit before any discovery work — report the received value, the flag's valid domain, and stop;
 never silently coerce or ignore it.

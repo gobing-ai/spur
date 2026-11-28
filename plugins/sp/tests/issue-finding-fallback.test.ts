@@ -33,7 +33,8 @@ type Fixture = {
 };
 
 const skill = readFileSync(join(SKILL_DIR, 'SKILL.md'), 'utf8');
-const command = readFileSync(join(PLUGIN_ROOT, 'commands', 'dev-find-issue.md'), 'utf8');
+// 1476: the issue lens lives on dev-find (the dev-find-issue redirect is gone).
+const command = readFileSync(join(PLUGIN_ROOT, 'commands', 'dev-find.md'), 'utf8');
 const fixtureText = readFileSync(join(SKILL_DIR, 'examples', 'session-test-loop.jsonl'), 'utf8');
 const expected = JSON.parse(readFileSync(join(SKILL_DIR, 'examples', 'expected-findings.json'), 'utf8')) as Fixture;
 

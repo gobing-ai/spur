@@ -653,7 +653,7 @@ export class TaskCheckService extends PlanningCheckService {
      * for `wbs` under the L4 readiness rule (the same
      * {@link checkDependencyReadiness} walk, transitive form and cycle guard
      * included), or null when satisfied. Declared frontmatter `dependencies[]`
-     * edges only (no prose seeding): batch ordering (`dev-runall`/`dev-verifyall`)
+     * edges only (no prose seeding): batch ordering (`dev-run --all`/`dev-verify --all`)
      * topo-sorts `dependencies[]`, so that is the edge set dispatch must honor.
      * The strategy runtime never parses `dependencies[]` itself — this method IS
      * the injected `dependencyBlocked` source (Q&A: injected, sourced from the

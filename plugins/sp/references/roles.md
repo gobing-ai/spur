@@ -54,15 +54,15 @@ roles:
     stages: [changelog]
   - id: coder
     tier: standard
-    commands: [dev-run, dev-unit, dev-debug, dev-simplify, dev-fixall, dev-fixgha, dev-reverse, dev-wrap, dev-wrapall, dev-gtd]
+    commands: [dev-run, dev-unit, dev-debug, dev-simplify, dev-fixall, dev-fixgha, dev-reverse, dev-wrap, dev-gtd]
     stages: [implement, test, wrap]
   - id: reviewer
     tier: capable-1
-    commands: [dev-verify, dev-verifyall, dev-review, dev-review-session, dev-pr-review, dev-dogfood, dev-refactor, rule-scan, dev-find-conflict, dev-find-issue]
+    commands: [dev-verify, dev-review, dev-review-session, dev-pr-review, dev-dogfood, dev-refactor, rule-scan]
     stages: [verify, review, dogfood]
   - id: planner
     tier: capable-2
-    commands: [dev-plan, dev-refine, dev-brainstorm, dev-find-way, dev-idea, dev-find, dev-runall, dev-next, dev-job-resume, dev-arch, dev-refineall, dev-find-next, dev-feature-change]
+    commands: [dev-plan, dev-refine, dev-brainstorm, dev-idea, dev-find, dev-next, dev-job-resume, dev-arch, dev-feature-change]
     stages: [plan, refine, brainstorm]
 ```
 
@@ -81,9 +81,8 @@ must not sit below the highest `min_tier` among its folded stages.
   simplification, fix-everything sweeps, reverse engineering, wrap-up, and the end-to-end
   delivery flow (`dev-gtd`). Folds `implement`, `test`, `wrap`.
 - **`reviewer` (capable-1).** Verification and analysis: per-task verify/review, batch verify,
-  dogfooding, anti-pattern scanning (`rule-scan`), immediate session review, and the two audit
-  commands (`dev-find-conflict`, `dev-find-issue`) — those analyse rather than transcribe, which is
-  why they sit here and not under `scribe`. `dev-find-issue` routes through `sp:history-anatomy`;
+  dogfooding, anti-pattern scanning (`rule-scan`) and immediate session review. The conflict and
+  issue audit lenses ride on `dev-find` (planner) since H84 merged the four `dev-find-*` commands;
   `dev-review-session` routes through `sp:session-review` in the active host context. Folds
   `verify`, `review`, `dogfood`.
 - **`planner` (capable-2).** The planning half: feature planning, requirement refinement (single
@@ -97,7 +96,8 @@ was removed in HA-S1 0661. The six additions to the original mapping were placed
 same stage logic: `dev-refine --all` folds `refine` → planner; `dev-find-next` is planning-side
 frontier work → planner; `dev-feature-change` is planning-half corpus surgery on the feature tree →
 planner; `dev-gtd` is the execution/delivery flow → coder; `dev-find-conflict` and `dev-find-issue`
-are audits/analysis → reviewer (same reasoning as `rule-scan`). Later additions: `dev-pr-review` is review orchestration —
+are audits/analysis → reviewer (same reasoning as `rule-scan`); H84 later merged the four `dev-find-*`
+commands into `dev-find` (planner) and the `*all` commands into `--all` on their base commands. Later additions: `dev-pr-review` is review orchestration —
 driving the external PR review and triaging its findings folds the `review` stage → reviewer;
 `dev-review-session` performs evidence-backed review over the active conversation → reviewer.
 

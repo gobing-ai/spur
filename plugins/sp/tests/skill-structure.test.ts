@@ -401,7 +401,8 @@ describe('sp plugin structure — functional split invariants (task 0161 / ADR-0
         const skillDir = join(SKILLS_DIR, 'issue-finding');
         const skill = readFileSync(join(skillDir, 'SKILL.md'), 'utf8');
         const sessionFormats = readFileSync(join(skillDir, 'references', 'session-formats.md'), 'utf8');
-        const command = readFileSync(join(PLUGIN_ROOT, 'commands', 'dev-find-issue.md'), 'utf8');
+        // 1476: the issue lens lives on dev-find (the dev-find-issue redirect is gone).
+        const command = readFileSync(join(PLUGIN_ROOT, 'commands', 'dev-find.md'), 'utf8');
         const fixture = readFileSync(join(skillDir, 'examples', 'session-test-loop.jsonl'), 'utf8');
         const expected = JSON.parse(readFileSync(join(skillDir, 'examples', 'expected-findings.json'), 'utf8')) as {
             expectedCategories: Array<{ id: string; commandContains?: string; minIdenticalCommandRuns?: number }>;
@@ -410,7 +411,7 @@ describe('sp plugin structure — functional split invariants (task 0161 / ADR-0
 
         // Thin command delegates to the skill SSOT (0661: now sp:history-anatomy; the legacy
         // sp:issue-finding surface is asserted separately below).
-        expect(command).toContain('Skill(skill="sp:history-anatomy", args="$ARGUMENTS")');
+        expect(command).toContain('Skill(skill="sp:history-anatomy", args="$ARGS_WITHOUT_LENS")');
         expect(command).toMatch(/argument-hint:.*\[<focus>\]/);
         expect(command).toMatch(/argument-hint:.*--mode </);
         expect(command).toMatch(/argument-hint:.*--date </);
@@ -559,9 +560,6 @@ describe('sp plugin structure — functional split invariants (task 0161 / ADR-0
         for (const [cmd, workflow] of [
             ['dev-idea', 'idea-pipeline'],
             ['dev-wrap', 'wrapup-pipeline'],
-            // 1390: `dev-wrapall` is a one-release redirect; it names its replacement, and the
-            // workflow contract lives on the merged base command asserted above.
-            ['dev-wrapall', '/sp:dev-wrap --all'],
         ] as const) {
             const path = join(PLUGIN_ROOT, 'commands', `${cmd}.md`);
             const text = readFileSync(path, 'utf8');
@@ -1738,7 +1736,7 @@ describe('sp plugin structure — functional split invariants (task 0161 / ADR-0
         expect(pkg.scripts.eval).not.toContain('.test.ts');
     });
 
-    test('R51 — wayfinder skill anatomy + dev-find-way worktree entry (task 0216 R1/R2/R5)', () => {
+    test('R51 — wayfinder skill anatomy + dev-find way worktree entry (task 0216 R1/R2/R5)', () => {
         // R1: wayfinder SKILL.md exists with full anatomy.
         const wayfinder = readFileSync(join(SKILLS_DIR, 'wayfinder', 'SKILL.md'), 'utf8');
         for (const section of [
@@ -1782,7 +1780,8 @@ describe('sp plugin structure — functional split invariants (task 0161 / ADR-0
         // 1391: the scope-check exit names the merged command, not the one-release redirect.
         expect(devBrainstorm).toContain('/sp:dev-find way');
         expect(devBrainstorm).not.toContain('/sp:dev-find-way');
-        const devFindWay = readFileSync(join(PLUGIN_ROOT, 'commands', 'dev-find-way.md'), 'utf8');
+        // 1476: the way lens (worktree preamble included) lives on dev-find.
+        const devFindWay = readFileSync(join(PLUGIN_ROOT, 'commands', 'dev-find.md'), 'utf8');
         expect(devFindWay).toContain('Skill(skill="sp:wayfinder"');
         expect(devFindWay).toContain('--worktree');
         expect(devFindWay).toContain('--wrap');
@@ -2070,10 +2069,11 @@ describe('sp plugin structure — functional split invariants (task 0161 / ADR-0
 // ─── (R57) task 0486 — conflict-finding authority-aware audit capability ─────
 
 describe('task 0486 — conflict-finding authority-aware audit capability', () => {
-    test('R57 — skill, four reference rulebooks, and thin dev-find-conflict wrapper exist and delegate correctly', () => {
+    test('R57 — skill, four reference rulebooks, and the dev-find conflict lens exist and delegate correctly', () => {
         const skillDir = join(SKILLS_DIR, 'conflict-finding');
         const skill = readFileSync(join(skillDir, 'SKILL.md'), 'utf8');
-        const command = readFileSync(join(PLUGIN_ROOT, 'commands', 'dev-find-conflict.md'), 'utf8');
+        // 1476: the conflict lens lives on dev-find (the dev-find-conflict redirect is gone).
+        const command = readFileSync(join(PLUGIN_ROOT, 'commands', 'dev-find.md'), 'utf8');
 
         // Skill SSOT + the four reference rulebooks (authority, comparison, finding contract, remediation).
         for (const ref of [
@@ -2086,7 +2086,7 @@ describe('task 0486 — conflict-finding authority-aware audit capability', () =
         }
 
         // Thin wrapper delegates semantic logic to the skill SSOT (ADR-023/032); carries the frozen surface.
-        expect(command).toContain('Skill(skill="sp:conflict-finding", args="$ARGUMENTS")');
+        expect(command).toContain('Skill(skill="sp:conflict-finding", args="$ARGS_WITHOUT_LENS")');
         expect(command).toContain('--pillar');
         expect(command).toContain('--mode');
         expect(command).toContain('--resolve');

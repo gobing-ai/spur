@@ -483,7 +483,7 @@ function extractChecks(
 
 // ─── Batch aggregation (verifyall) ──────────────────────────────────────
 //
-// Batch verdict rollup for `/sp:dev-verifyall`. Extracted from agent-discretion
+// Batch verdict rollup for `/sp:dev-verify --all`. Extracted from agent-discretion
 // prose (dev-operations.md §3a) into deterministic, tested code (task 0341).
 // The single-task verdict union (PASS/PARTIAL/FAIL/UNKNOWN) is unchanged;
 // NOT-STARTED is a verifyall-layer classification over task status.

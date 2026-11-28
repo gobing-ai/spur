@@ -508,7 +508,7 @@ function summaryRow(stage: string, status: string, span: Span, measured: boolean
 }
 
 /**
- * dev-run / dev-runall execution summary. One progress file → one row per state visit; several →
+ * dev-run / dev-run --all execution summary. One progress file → one row per state visit; several →
  * one row per run. Each window spans its first attempt start → last completion (inclusive) and
  * slices the host transcript; work = window − AskUserQuestion answer time.
  *

@@ -1,5 +1,5 @@
 /**
- * `spur workflow summary` — the measured execution summary `/sp:dev-run` and `/sp:dev-runall` print
+ * `spur workflow summary` — the measured execution summary `/sp:dev-run` and `/sp:dev-run --all` print
  * by default (`--no-summary` skips it). Inputs: one or more `spur workflow progress <run-id> --json`
  * files (`--progress [<label>=]<file>`) and the host transcript (resolved like `spur history
  * timeline`, or `--transcript`), OR the close-written per-run summary files (`--rollup

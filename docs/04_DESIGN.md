@@ -247,11 +247,11 @@ See [contract detail](design/planning-command-contracts.md#12-supporting-utiliti
 
 See [contract detail](design/planning-command-contracts.md#13-agent-command-surface--commands-as-ssot-feature-h5-was-o-adr-032).
 
-#### 1.3.1 `/sp:dev-find-conflict` — authority-aware conflict audit (feature H11, task 0486)
+#### 1.3.1 `/sp:dev-find conflict` — authority-aware conflict audit (feature H11, task 0486)
 
 See [contract detail](design/planning-command-contracts.md#131-spdev-find-conflict--authority-aware-conflict-audit-feature-h11-task-0486).
 
-#### 1.3.2 `/sp:dev-find-next` — feature frontier prioritizer (feature H12, tasks 0497, 0498)
+#### 1.3.2 `/sp:dev-find next` — feature frontier prioritizer (feature H12, tasks 0497, 0498)
 
 See [contract detail](design/planning-command-contracts.md#132-spdev-find-next--feature-frontier-prioritizer-feature-h12-tasks-0497-0498).
 

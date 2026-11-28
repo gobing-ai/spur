@@ -1,5 +1,5 @@
 /**
- * `spur workflow summary` — the measured execution summary `/sp:dev-run` and `/sp:dev-runall`
+ * `spur workflow summary` — the measured execution summary `/sp:dev-run` and `/sp:dev-run --all`
  * print (per-stage time, wait, tool calls, tokens and the actor split), or the batch roll-up of
  * close-written summaries. Absorbed from the retired `plugins/sp/scripts/run-summary.ts`
  * (script-absorption PR-6). Thin adapter over `@gobing-ai/spur-app/run-summary-cli`.

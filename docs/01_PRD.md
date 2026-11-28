@@ -108,8 +108,8 @@ SQLite lock cause. Delivery depends on compatible released upstream capabilities
 | Task management (markdown CRUD, WBS, sections, check)      | `spur task ...`                                    | task domain in `packages/` (ADR-021)       |
 | Feature management (`docs/features/`, INDEX, traceability) | `spur feature ...`                                 | feature domain in `packages/` (ADR-021)    |
 | Spec-driven planning pipeline (fat skill)                  | `plugins/sp` skill + CLI verbs; explicit subprocess execution supported  | `ts-ai-runner` + task/feature domain       |
-| Semantic conflict audit (authority-aware, four-pillar)     | `/sp:dev-find-conflict`                            | `sp:conflict-finding` skill (`plugins/sp`) |
-| Environment-improvement lens on dogfood and history-anatomy reports | existing `/sp:dev-dogfood` / `/sp:dev-find-issue` (no new command) | ADR-084/085; feature I9 |
+| Semantic conflict audit (authority-aware, four-pillar)     | `/sp:dev-find conflict`                            | `sp:conflict-finding` skill (`plugins/sp`) |
+| Environment-improvement lens on dogfood and history-anatomy reports | existing `/sp:dev-dogfood` / `/sp:dev-find issue` (no new command) | ADR-084/085; feature I9 |
 | Immediate active-session review                            | `/sp:dev-review-session [<focus>]`                 | `sp:session-review` skill; ADR-089         |
 
 ### 5.2 Supporting utilities

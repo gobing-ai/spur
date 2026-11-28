@@ -120,12 +120,9 @@ their base commands and the `sp:spur-dev` operation names (`runall`, `refineall`
 `--all` is an explicit switch, mutually exclusive with `<wbs>`, so a mistyped WBS can never silently
 become a batch. **`--mode` keeps its per-task meaning** (`full|implement`) and the batch schedule is
 `--schedule`; `dev-runall` rewrote `--mode` into `--schedule` for one release. The four former
-commands remain as one-release redirects: same flags, same operation, forwarding every argument
-unchanged, and no surface of their own (`Argument Flags` documents what they forward).
-
-Parity holds through the move: each redirect keeps its `dev-operations.md` row and its glossary
-declarations, so both spellings are catalogued while the overlap lasts; the merged base rows carry
-the union of both flag sets. The detector surface follows the same rule — `dev-<base> --all` classifies
+commands shipped as one-release redirects and were removed in task 1476; their `dev-operations.md`
+rows and glossary declarations went with them, and the merged base rows carry the union of both flag
+sets. The detector surface follows the same rule — `dev-<base> --all` classifies
 exactly as the `dev-<base>all` token did (`packages/app/src/services/dogfood/pipeline-detect.ts`), and
 `--all` alone is never a pipeline token.
 

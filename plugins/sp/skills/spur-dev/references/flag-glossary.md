@@ -211,7 +211,7 @@ offers `--continue` and `--next` as competing options only when the batch was in
 After the main step completes, run the wrap hop (learnings, metrics, doc-sync). On `dev-run --all`
 with `--next`, wrap runs **once for the batch** after every task reaches terminal status, mirroring
 the batch-once shippable gate `dev-verify --all` uses. Without `--next`, `--wrap` is wrap-without-
-chaining — the single task or batch wraps without advancing the lifecycle. On `dev-find-way` it
+chaining — the single task or batch wraps without advancing the lifecycle. On `dev-find way` it
 wraps the one resolved ticket inside the worktree before the merge, and is skipped in chart mode.
 Mutually exclusive with `--wrap-pr`.
 
@@ -231,7 +231,7 @@ On `dev-run --all`, PR creation runs **once for the batch** over the `done` subs
 **Anchor:** `#flag-force`.
 
 Bypass a specific named guard that would otherwise stop the command (e.g. a shippable check on
-`dev-verify`/`dev-verifyall`, or the per-HEAD review dedupe on `dev-pr-review`). Named, not global:
+`dev-verify`/or the per-HEAD review dedupe on `dev-pr-review`). Named, not global:
 the command documentation states which guard is forced. Never bypasses lifecycle status transitions
 or irreversible HITL gates.
 
@@ -241,7 +241,7 @@ or irreversible HITL gates.
 
 Scope the operation to all tasks under a feature id (`^[A-Z][1-9]*$`). On feature-advancing
 commands (`dev-wrap --all`) it also advances the feature through legal lifecycle edges with guards
-honored. On `dev-review` and `dev-find-conflict` it takes a comma list (`--feature <id>[,<id>]`) —
+honored. On `dev-review` and `dev-find conflict` it takes a comma list (`--feature <id>[,<id>]`) —
 sugar for the union of the `feature:<id>` sets, resolved once and frozen.
 
 ### `--check <cmd>` — validation command for iterate-and-check loops
@@ -271,10 +271,10 @@ all dimensions.
 
 **Anchor:** `#flag-scope`.
 
-Limit the operation to a file or directory path (`dev-arch`, `dev-debug`, `dev-find`, `dev-find-conflict`, `dev-fixall`, `dev-gitmsg`, `dev-gtd`, `dev-refactor`, `dev-review`, `dev-simplify`) to
-bound the working set. On `dev-review` and `dev-find-conflict` it takes a comma list of paths —
+Limit the operation to a file or directory path (`dev-arch`, `dev-debug`, `dev-find`, `dev-fixall`, `dev-gitmsg`, `dev-gtd`, `dev-refactor`, `dev-review`, `dev-simplify`) to
+bound the working set. On `dev-review` and `dev-find conflict` it takes a comma list of paths —
 normalized, nested and duplicate paths merged; `dev-review` runs one advisory sub-review per
-surviving path, `dev-find-conflict` seeds one audit with all of them.
+surviving path seeds one audit with all of them.
 
 ### `--all` — widen the operation to everything in its domain
 
@@ -329,9 +329,9 @@ is the contract; divergence between `--dry-run` and the real run is a bug.
 
 **Anchor:** `#flag-tasks`.
 
-Batch operation (`dev-find`, `dev-find-conflict`, `dev-refine`, `dev-refineall`, `dev-review`, `dev-run`, `dev-runall`, `dev-verify`, `dev-verifyall`). An
+Batch operation (`dev-find`, `dev-refine`, `dev-review`, `dev-run`, `dev-verify`). An
 explicit selector — WBS list, status pseudo-list (`todo`, `wip`), `feature:<id>`, or `ready` —
-resolving to the set the batch runs over. On `dev-review` and `dev-find-conflict` the selector is restricted to the
+resolving to the set the batch runs over. On `dev-review` and `dev-find conflict` the selector is restricted to the
 review-safe forms: comma WBS list and `feature:<id>` — status pseudo-lists and `ready` are
 rejected (they select work to do, not work to review). Required on `dev-run --all` and
 `dev-verify --all`, where `--feature` is an optional restrictor. On `dev-refine --all` it is instead
@@ -346,14 +346,14 @@ Select an execution mode: `full|implement` on `dev-run` (full pipeline vs implem
 frozen batch's dependency waves — see [execution-batch.md § 2.4](execution-batch.md#24-topological-sort)),
 the reconstruction depth
 `briefing|structure|architecture|design|full` on `dev-reverse`, and `daily|ad-hoc` on
-`dev-find-issue` (the history-anatomy report mode). Mode selection is explicit and orthogonal
+`dev-find issue` (the history-anatomy report mode). Mode selection is explicit and orthogonal
 to `--next`.
 
 ### `--date <YYYY-MM-DD>` — local calendar day selection
 
 **Anchor:** `#flag-date`.
 
-Select a local calendar day on `dev-find-issue` (daily mode) and `dev-daily` (report date). DST-aware:
+Select a local calendar day on `dev-find issue` (daily mode) and `dev-daily` (report date). DST-aware:
 `--date <that-date>` spans the full local calendar day including any daylight-saving shift, never a
 fixed 24-hour offset.
 
@@ -362,12 +362,12 @@ fixed 24-hour offset.
 **Anchor:** `#flag-task`.
 
 Connect the current command's result to task work, or narrow a history analysis to one task
-(`dev-brainstorm`, `dev-debug`, `dev-dogfood`, `dev-find`, `dev-find-next`). The value and
+(`dev-brainstorm`, `dev-debug`, `dev-dogfood`, `dev-find`). The value and
 the effect are per-command — this flag is a family, not one behavior:
 
 - `dev-brainstorm` `[<feature-id>]` — **creates** one task from the chosen approach, landing at
   `todo` ready for refine. Optional feature id scopes it.
-- `dev-find-next` `[<feature-id>]` — after confirm, dispatches the planning half on the ranked
+- `dev-find next` `[<feature-id>]` — after confirm, dispatches the planning half on the ranked
   winner (`/sp:dev-plan` to decompose, then `/sp:dev-refine --all --depth ready` to freeze
   implement-ready). Creates no task itself. Interactive by default; with `--auto`, auto-accepts the
   offered target (rank-1 or the explicit id) and forwards `--auto` to the children. Optional feature
@@ -380,7 +380,7 @@ the effect are per-command — this flag is a family, not one behavior:
 
 **Anchor:** `#flag-since`.
 
-Lower bound on a range: a git ref on `dev-changelog`, or an ISO date on `dev-find-issue` and
+Lower bound on a range: a git ref on `dev-changelog`, or an ISO date on `dev-find issue` and
 `dev-wrap --all` (filters done
 tasks by `updated_at >= date`).
 
@@ -388,7 +388,7 @@ tasks by `updated_at >= date`).
 
 **Anchor:** `#flag-fix`.
 
-Remediation policy on verify-family commands (`dev-verify`, `dev-verifyall`), the refactor
+Remediation policy on verify-family commands (`dev-verify`), the refactor
 coordinator (`dev-refactor`) and the session review (`dev-review-session`):
 `none|blockers-first|all`. `none` reports findings without fixing; `blockers-first` fixes only P1/P2;
 `all` fixes everything found. On `dev-review-session` the vocabulary is `none|auto|all`: `none`
@@ -401,14 +401,14 @@ fixes every actionable finding inline and files no task. Deprecated on `dev-revi
 **Anchor:** `#flag-until`.
 
 Upper bound on a range: a git ref on `dev-changelog` (defaults to `HEAD`), or an ISO date on
-`dev-find-issue` (defaults to now).
+`dev-find issue` (defaults to now).
 
 ### `--source <source>` — agent source to scope the operation
 
 **Anchor:** `#flag-source`.
 
 _(Removed 2026-08-24, HA-S1 0661.)_ The only two commands that consumed this flag;
-`dev-find-issue` (now a `sp:history-anatomy` forwarder) and `dev-history-load` (deleted) no
+`dev-find-issue` (later a `sp:history-anatomy` forwarder, since removed) and `dev-history-load` (deleted) no
 longer declare it, so the entry is dead and removed. The underlying `spur history` surfaces
 retain their own `--source` handling.
 
@@ -455,8 +455,8 @@ that are awkward to quote (0887 R7).
 
 **Anchor:** `#flag-output`.
 
-Write the command's result to a file path (`dev-daily`, `dev-find`, `dev-find-issue`, `dev-reverse`) instead of
-stdout. On `dev-find-issue` (ad-hoc mode) an explicit path replaces the default run-directory write.
+Write the command's result to a file path (`dev-daily`, `dev-find`, `dev-reverse`) instead of
+stdout. On `dev-find issue` (ad-hoc mode) an explicit path replaces the default run-directory write.
 
 ### `--merge` — trigger branch cleanup
 
@@ -550,10 +550,10 @@ of `--fix auto` ([`--fix`](#flag-fix)).
 
 **Anchor:** `#flag-worktree`.
 
-Batch commands plus single-task `dev-run`, review triage and wayfinding (`dev-find`, `dev-find-way`, `dev-refine`, `dev-refineall`, `dev-review`, `dev-run`, `dev-runall`, `dev-verify`, `dev-verifyall`): run the entire driver loop inside an isolated git
+Batch commands plus single-task `dev-run`, review triage and wayfinding (`dev-find`, `dev-refine`, `dev-review`, `dev-run`, `dev-verify`): run the entire driver loop inside an isolated git
 worktree instead of the operator's working directory. On `dev-review` the flag requires `--triage`
 and wraps the review-plus-triage pass
-([dev-operations.md § 2. review](dev-operations.md#2-review)). On `dev-find-way` isolation is
+([dev-operations.md § 2. review](dev-operations.md#2-review)). On `dev-find way` isolation is
 mandatory: omitting the flag means create mode
 ([dev-operations.md § 12a. find-way](dev-operations.md#12a-find-way)). One flag, two modes:
 

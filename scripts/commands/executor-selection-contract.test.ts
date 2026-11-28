@@ -38,7 +38,8 @@ const EXCLUDED_COMMANDS = ['dev-changelog', 'dev-daily', 'dev-gitmsg', 'dev-fixa
 // 0676 R1/R2: engine-driven headless surfaces must not present `inline` as usable.
 // They either omit it from the advertised options (this set) or document the stable
 // rejection explicitly (dev-wrap/dev-wrap --all shape, covered by their own docs).
-const HEADLESS_NO_INLINE_ADVERTISED = ['dev-find-issue'] as const;
+// 1476: empty since the dev-find-issue redirect was removed; the guard stays for future headless surfaces.
+const HEADLESS_NO_INLINE_ADVERTISED: readonly string[] = [];
 
 describe('task 0406 / H82 — unified --agent execution-surface contract', () => {
     test('the unified --agent selector governs the surface; inline is the default and resolves identically to omit', () => {
@@ -93,7 +94,7 @@ describe('task 0406 / H82 — unified --agent execution-surface contract', () =>
             expect(MODE_AWARE_COMMANDS, `${expected} should be mode-aware`).toContain(expected);
         }
 
-        for (const command of MODE_AWARE_COMMANDS.filter((c) => !HEADLESS_NO_INLINE_ADVERTISED.includes(c as never))) {
+        for (const command of MODE_AWARE_COMMANDS.filter((c) => !HEADLESS_NO_INLINE_ADVERTISED.includes(c))) {
             const raw = readFileSync(join(COMMANDS_DIR, `${command}.md`), 'utf8');
 
             // The unified selector must appear with all three values
@@ -160,8 +161,8 @@ describe('task 0406 / H82 — unified --agent execution-surface contract', () =>
     });
 
     test('0506 R1 — wrap commands are workflow-backed, selector-preserving, and report the subprocess override', () => {
-        // 1390: the wrap surface is one file — `dev-wrap` with `--all`; the former `dev-wrapall`
-        // redirect only forwards `--agent`, so the override contract is asserted on its owner.
+        // 1390: the wrap surface is one file — `dev-wrap` with `--all` (the dev-wrapall redirect
+        // was removed in 1476), so the override contract is asserted on its owner.
         const WRAP_COMMANDS = ['dev-wrap'];
         for (const command of WRAP_COMMANDS) {
             const raw = readFileSync(join(COMMANDS_DIR, `${command}.md`), 'utf8');
@@ -193,12 +194,6 @@ describe('task 0406 / H82 — unified --agent execution-surface contract', () =>
             const raw = readFileSync(join(COMMANDS_DIR, `${command}.md`), 'utf8');
             expect(raw, `${command}: wrap handoff must preserve --agent`).toContain('--agent');
             expect(raw, `${command}: wrap handoff must name the wrap hop`).toMatch(/wrap/);
-        }
-        for (const redirect of ['dev-wrapall', 'dev-runall']) {
-            const raw = readFileSync(join(COMMANDS_DIR, `${redirect}.md`), 'utf8');
-            expect(raw, `${redirect}: the redirect must still declare --agent so it forwards intact`).toContain(
-                '--agent',
-            );
         }
         const routing = readFileSync(
             join(ROOT, 'plugins', 'sp', 'skills', 'next-router', 'references', 'routing-table.md'),

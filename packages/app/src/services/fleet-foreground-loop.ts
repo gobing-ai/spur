@@ -3,7 +3,7 @@ import { normalizeProjectPath } from './project-registry';
 import type { DispatchHoldReason, StrategyRuntime, TickReport } from './strategy-runtime';
 
 /**
- * The foreground fleet loop (G76 task 1343, ADR-149): `/sp:dev-runall --mode parallel` is a thin
+ * The foreground fleet loop (G76 task 1343, ADR-149): `/sp:dev-run --all --schedule parallel` is a thin
  * client of the same fenced tick the fleet serves, not a second implementation of lanes, landing
  * or evidence. It ticks until the frozen set is done, the fence moves, or the idle budget runs out.
  */

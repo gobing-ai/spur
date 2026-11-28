@@ -330,7 +330,7 @@ export function buildBatchPlan(tasks: BatchTask[]): PhasedPlanItem[][] {
     return waves;
 }
 
-// ── Batch schedule (dev-runall --mode auto) ──────────────────────────────────
+// ── Batch schedule (dev-run --all --schedule auto) ──────────────────────────────────
 
 /** One frozen batch task with its `dependencies[]` and the repo paths its Design/Plan names. */
 export interface ScheduleTask {
@@ -410,7 +410,7 @@ function findCycle(remaining: Set<string>, preds: Map<string, Set<string>>): str
 }
 
 /**
- * Schedule a frozen batch for `/sp:dev-runall`. In-set `dependencies[]` are edges; out-of-set ones
+ * Schedule a frozen batch for `/sp:dev-run --all`. In-set `dependencies[]` are edges; out-of-set ones
  * are ignored because Step 2.3 already resolved them by status. Declared file overlap adds a
  * serialization edge (sp:parallel-execution row 3). Recommends `parallel` only when some wave
  * holds ≥2 tasks and `concurrency` ≥2 — a chain gains nothing from worktree fan-out.

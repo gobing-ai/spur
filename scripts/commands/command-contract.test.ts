@@ -345,13 +345,14 @@ describe('(b) frontmatter schema — description, argument-hint, allowed-tools',
         }
     });
 
-    test('44 command files exist with unique basenames', () => {
+    test('36 command files exist with unique basenames', () => {
         const files = listCommandFiles();
         // 1041: dev-job-dump and dev-job-resume added; dev-find-way split out of dev-brainstorm.
         // 1391: dev-find merges the four find lenses into one routing command.
-        expect(files.length).toBe(44);
+        // 1476: the eight H84 one-release redirects (dev-find-*, dev-*all) are removed.
+        expect(files.length).toBe(36);
         const names = new Set(files.map((f) => f.replace(/\.md$/, '')));
-        expect(names.size).toBe(44);
+        expect(names.size).toBe(36);
     });
 });
 
@@ -1124,39 +1125,13 @@ describe('(i) task 0316 — dev-debug and dev-daily entry points', () => {
         expect(raw).not.toContain('Skill(skill="sp:daily-summary"');
     });
 
-    test('dev-find-issue wrapper passes contract gates and delegates to sp:history-anatomy (0661)', () => {
-        const raw = readFileSync(join(COMMANDS_DIR, 'dev-find-issue.md'), 'utf8');
-        expect(raw).toContain('description:');
-        expect(raw).toMatch(/^argument-hint:.*\[<focus>\]/m);
-        expect(raw).toMatch(/^argument-hint:.*--mode </m);
+    test('dev-find issue lens delegates to sp:history-anatomy (0661; redirect removed in 1476)', () => {
+        const raw = readFileSync(join(COMMANDS_DIR, 'dev-find.md'), 'utf8');
+        expect(raw).toMatch(/^argument-hint:.*issue: \[<focus>\]/m);
         expect(raw).toMatch(/^argument-hint:.*--date </m);
-        expect(raw).toContain('allowed-tools: ["Bash", "Read", "Skill"]');
-        expect(raw).toContain('# Dev Find Issue');
-        expect(raw).toContain('## Usage');
-        expect(raw).toContain('## Implementation');
-        expect(implSection(raw)).toContain('Skill(skill="sp:history-anatomy", args="$ARGUMENTS")');
-        // Only the reduced surface survives; the fourteen legacy flags are gone.
-        for (const kept of ['--mode', '--date', '--since', '--until', '--recompute', '--output']) {
-            expect(raw).toContain(kept);
-        }
-        for (const dropped of [
-            '--full',
-            '--save',
-            '--source',
-            '--sessions',
-            '--feature',
-            '--template',
-            '--priority',
-            '--severity',
-            '--category',
-            '--top',
-            '--min-cost',
-            '--strict-topic',
-            '--create-task',
-            '--json',
-        ]) {
-            expect(raw, `dropped flag ${dropped} must not remain`).not.toContain(dropped);
-        }
+        expect(raw).toContain('--recompute');
+        expect(implSection(raw)).toContain('Skill(skill="sp:history-anatomy", args="$ARGS_WITHOUT_LENS")');
+        expect(existsSync(join(COMMANDS_DIR, 'dev-find-issue.md'))).toBe(false);
         // Skill SSOT exists for target resolution.
         expect(existsSync(join(SKILLS_DIR, 'history-anatomy', 'SKILL.md'))).toBe(true);
         // Legacy skill remains packaged and directly invocable (coexistence, not removal).
@@ -1214,12 +1189,9 @@ describe('(j) task 0318 — least-privilege allowed-tools sweep', () => {
     const trimmedCommands = [
         { file: 'dev-idea.md', forbidden: ['Write', 'Edit'], expected: ['Bash', 'Read', 'AskUserQuestion'] },
         { file: 'dev-wrap.md', forbidden: ['Write', 'Edit'], expected: ['Bash', 'Read', 'AskUserQuestion'] },
-        { file: 'dev-wrapall.md', forbidden: ['Write', 'Edit'], expected: ['Bash', 'Read', 'AskUserQuestion'] },
         { file: 'dev-verify.md', forbidden: ['Write', 'Edit'], expected: ['Bash', 'Read', 'Skill'] },
-        { file: 'dev-verifyall.md', forbidden: ['Write', 'Edit'], expected: ['Bash', 'Read', 'Skill'] },
         { file: 'dev-plan.md', forbidden: ['Write', 'Edit'], expected: ['Bash', 'Read', 'Skill', 'AskUserQuestion'] },
         { file: 'dev-refine.md', forbidden: ['Write', 'Edit'], expected: ['Bash', 'Read', 'Skill', 'AskUserQuestion'] },
-        { file: 'dev-runall.md', forbidden: ['Write', 'Edit'], expected: ['Bash', 'Read', 'Skill'] },
     ];
 
     for (const { file, forbidden, expected } of trimmedCommands) {
@@ -1262,13 +1234,11 @@ describe('(j) task 0318 — least-privilege allowed-tools sweep', () => {
     test('interactive wrappers retain AskUserQuestion tool', () => {
         const interactiveFiles = [
             'dev-brainstorm.md',
-            'dev-find-way.md',
             'dev-idea.md',
             'dev-next.md',
             'dev-plan.md',
             'dev-refine.md',
             'dev-wrap.md',
-            'dev-wrapall.md',
         ];
 
         for (const file of interactiveFiles) {
