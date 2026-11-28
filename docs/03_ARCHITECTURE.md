@@ -207,7 +207,9 @@ No file inventory here — that rots (99 §6.4 lesson); boundaries only:
   overrides. Imports back to service types are type-only, avoiding runtime cycles. Pure helpers
   live in focused sibling modules and existing public exports remain on the service facade.
 - **Commands** parse flags, call a `packages/app` service, format output, return an exit code —
-  no business logic in the app (ADR-021).
+  no business logic in the app (ADR-021). A transport may act as the composition root: open the DB,
+  construct `@gobing-ai/spur-domain` DAOs and inject them into `packages/app` services, and do plain
+  DAO reads for display. Writes, validation and orchestration stay in `packages/app`.
 - **CliContext** carries cwd/env/fs/output/`setExitCode`. The CLI composition root creates and
   migrates the SQLite adapter before dispatch and injects it; contexts constructed without an
   adapter retain a lazy migration fallback on first DB access.
