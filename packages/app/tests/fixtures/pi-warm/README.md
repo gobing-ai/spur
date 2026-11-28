@@ -28,5 +28,5 @@ claimed as a live rejection capture from Pi 0.87.1.
 Repeat from `packages/app`:
 
 ```sh
-bun test tests/workflow/pi-warm-work-item.test.ts
+bun test tests/workflow/pi-warm-work-item.heavy.test.ts
 ```

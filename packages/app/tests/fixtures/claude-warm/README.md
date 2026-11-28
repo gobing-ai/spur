@@ -13,7 +13,7 @@ user frame. It stays alive until the session closes. It synthesizes no terminal 
 Repeat from `packages/app`:
 
 ```sh
-bun test tests/workflow/claude-warm-work-item.test.ts
+bun test tests/workflow/claude-warm-work-item.heavy.test.ts
 ```
 
 The test runs the real member work-item contract, AgentService, warm dispatcher and registered

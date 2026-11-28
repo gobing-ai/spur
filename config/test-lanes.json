@@ -676,6 +676,24 @@
             "reason": "Builds the module-kit template into its own dir, then drives it in a browser (apps/web/tests/modules/module-kit-template-browser.heavy.test.ts:24,37,60,204); snapshots land under `.spur/run/module-kit-proof/`, port 0."
         },
         {
+            "path": "packages/app/tests/workflow/claude-warm-work-item.heavy.test.ts",
+            "lane": "serial",
+            "shares": ["cli-spawn", "timing-sensitive"],
+            "reason": "Spawns a real replay child (packages/app/tests/workflow/claude-warm-work-item.heavy.test.ts:110) under the released driver's fixed 2 s per-line handshake pull (`pull(2_000)` in @gobing-ai/ts-ai-runner claude-stream-json.ts); a stalled worker loop settles the keyed turn as a named handshake-failed one-shot fallback, so the warm path under test fails ~5-13% of loaded runs with no product change."
+        },
+        {
+            "path": "packages/app/tests/workflow/codex-warm-work-item.heavy.test.ts",
+            "lane": "serial",
+            "shares": ["cli-spawn", "timing-sensitive"],
+            "reason": "Same warm-path shape as the Claude/Pi siblings: one real child per session (packages/app/tests/workflow/codex-warm-work-item.heavy.test.ts:126) behind the driver's fixed 2 s per-line handshake pull; kept in the same lane so all three adapters are classified by the same rule."
+        },
+        {
+            "path": "packages/app/tests/workflow/pi-warm-work-item.heavy.test.ts",
+            "lane": "serial",
+            "shares": ["cli-spawn", "timing-sensitive"],
+            "reason": "Spawns a real replay child (packages/app/tests/workflow/pi-warm-work-item.heavy.test.ts:126) behind `pull(2_000)` in @gobing-ai/ts-ai-runner pi-rpc.ts; a stalled worker loop yields a handshake-failed one-shot fallback that is not the scenario under test (~5-13% of loaded runs)."
+        },
+        {
             "path": "packages/domain/tests/db-contention.heavy.test.ts",
             "lane": "serial",
             "shares": ["sqlite", "timing-sensitive", "cli-spawn"],
