@@ -4,7 +4,7 @@ name: One server.mcp config and token for the gateway root and project MCP endpo
 status: done
 template: feature-impl
 created_at: 2026-11-25T22:13:28.372Z
-updated_at: "2026-11-25T22:44:56.170Z"
+updated_at: "2026-11-28T08:09:52.498Z"
 feature_id: K44
 
 priority: P2
@@ -97,17 +97,17 @@ Feature: One server.mcp config and token for the gateway root and project MCP en
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | `apps/server/src/gateway.ts:103` projectMcpToken reads server.mcp.authEnv; `apps/cli/src/commands/self/serve.ts:130`; `apps/cli/src/commands/mcp.ts:190`; tests `apps/server/tests/gateway-mcp-routing.test.ts:231`, `apps/cli/tests/commands/mcp-gateway.test.ts:39` (server 879/0, cli 214/0) |
-| R2 | MET | `packages/config/src/index.ts:1313` gateway schema {port, allowedHosts}; `packages/config/tests/config.test.ts:172`, `packages/config/tests/config.test.ts:185` legacy block and env vars ignored (config 338/0) |
-| R3 | MET | `apps/web/src/modules/integrations/helpers.ts:152` Codex env vars SPUR_MCP_* only; `apps/web/src/modules/integrations/helpers.ts:300` off message names server.mcp; `apps/web/tests/modules/integrations/helpers.test.ts:240`; gateway.mcp kept as probed runtime state `apps/web/src/modules/integrations/SummaryTab.tsx:96` |
-| R4 | MET | `plugins/sp/mcp.json`, `config/config.global.yaml`, `docs/install.md:60`, `docs/design/project-gateway.md:80`, `docs/00_ADR.md:2982`, `docs/00_ADR.md:3018`; rg for SPUR_GATEWAY_MCP_ finds only legacy-removal notes |
+| R1 | MET | `apps/server/src/gateway.ts:103` projectMcpToken reads env[server.mcp.authEnv]; `apps/cli/src/commands/self/serve.ts:130` gateway gets server.mcp; `apps/cli/src/commands/mcp.ts:190` resolveGatewayMcpUrl; tests apps/server (72/0) + `apps/cli/tests/commands/mcp-gateway.test.ts` (7/0) rerun 2026-11-28 |
+| R2 | MET | `packages/config/src/index.ts:1538` gateway schema {port, allowedHosts}; `packages/config/tests/config.test.ts:172`, `packages/config/tests/config.test.ts:185` legacy block/env ignored (22/0 rerun) |
+| R3 | MET | `apps/web/src/modules/integrations/helpers.ts:156` Codex allowlist SPUR_MCP_* only; `apps/web/src/modules/integrations/helpers.ts:133` names server.mcp.authEnv; `apps/web/src/modules/integrations/SummaryTab.tsx:97` gateway.mcp read as probed runtime state; web integrations tests 116/0 |
+| R4 | MET | `docs/00_ADR.md:2983`, `docs/00_ADR.md:3019` K44 1450 amendments; `docs/install.md:70`, `docs/design/project-gateway.md:80`; rg SPUR_GATEWAY_MCP_ over plugins/sp/mcp.json, config/config.global.yaml, apps/cli/schemas/spur-config.schema.json returns no hits |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 | MET | test | `apps/server/tests/gateway-mcp-routing.test.ts:131`, `apps/server/tests/gateway-mcp-routing.test.ts:231`, `apps/cli/tests/commands/mcp-gateway.test.ts:16` |
-| AC2 | MET | test | `packages/config/tests/config.test.ts:163`, `packages/config/tests/config.test.ts:185` |
-| AC3 | MET | test | `apps/web/tests/modules/integrations/helpers.test.ts:240` |
-| AC4 | MET | command | `rg -n "SPUR_GATEWAY_MCP_" plugins config docs/install.md docs/design` returns only removal notes (`docs/install.md:70`, `docs/design/project-gateway.md:80`); ADR amendments `docs/00_ADR.md:2982` |
+| AC1 | MET | test | `apps/server/tests/gateway-mcp-routing.test.ts`, `apps/cli/tests/commands/mcp-gateway.test.ts` pass (rerun 2026-11-28); token-missing message `apps/server/src/gateway.ts:88` |
+| AC2 | MET | test | `packages/config/tests/config.test.ts:163`, `apps/server/tests/server-config.test.ts` pass |
+| AC3 | MET | test | `apps/web/tests/modules/integrations/helpers.test.ts:254` asserts no SPUR_GATEWAY_MCP; allowlist `apps/web/src/modules/integrations/helpers.ts:156` |
+| AC4 | MET | command | `rg -n "SPUR_GATEWAY_MCP_\|gateway.*mcp" plugins/sp/mcp.json config/config.global.yaml apps/cli/schemas/spur-config.schema.json` → no live config; ADR amendments `docs/00_ADR.md:2983` |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review

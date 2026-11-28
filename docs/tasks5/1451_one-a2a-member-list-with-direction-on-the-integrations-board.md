@@ -4,7 +4,7 @@ name: One A2A member list with direction on the Integrations Board
 status: done
 template: feature-impl
 created_at: 2026-11-25T22:13:28.921Z
-updated_at: "2026-11-25T22:45:01.862Z"
+updated_at: "2026-11-28T08:09:53.380Z"
 feature_id: K44
 
 priority: P2
@@ -89,15 +89,15 @@ Feature: One A2A member list with direction on the Integrations Board
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | `packages/contracts/src/integrations.ts:81` member union; `packages/contracts/src/integrations.ts:137` a2a.members; `packages/app/src/services/integrations-service.ts:310`; test `packages/app/tests/services/integrations-service.test.ts:172` (15/0) and `apps/server/tests/modules/integrations/handlers.test.ts:527` (26/0) |
-| R2 | MET | `apps/web/src/modules/integrations/A2aTab.tsx:183` one members list; `apps/web/src/modules/integrations/A2aTab.tsx:103` DirectionBadge; `apps/web/src/modules/integrations/A2aTab.tsx:112` OutboundMember keeps auth and receipts; tests `apps/web/tests/modules/integrations/integrations-module.test.tsx:406`, `apps/web/tests/modules/integrations/integrations-module.test.tsx:835`, `apps/web/tests/modules/integrations/integrations-module.test.tsx:897` (78 pass) |
-| R3 | MET | `docs/design/integrations-module.md:83` documents a2a.members discriminated by direction |
+| R1 | MET | `packages/contracts/src/integrations.ts:79` member union by direction; `packages/contracts/src/integrations.ts:138` a2a.members; `packages/app/src/services/integrations-service.ts:272` rows tagged inbound; no `a2a.inbound`/`a2a.outbound` reads left in apps/ or packages/ (rg); app tests 25/0, server handlers pass |
+| R2 | MET | `apps/web/src/modules/integrations/A2aConfigDrawer.tsx:184` one integrations-a2a-members list; `apps/web/src/modules/integrations/A2aConfigDrawer.tsx:107` DirectionBadge; `apps/web/src/modules/integrations/A2aConfigDrawer.tsx:116` OutboundMember keeps target/credential/receipts; `apps/web/tests/modules/integrations/integrations-module.test.tsx:447` asserts inbound/outbound labels (web 116/0) |
+| R3 | MET | `docs/design/integrations-module.md:83`, `docs/design/integrations-module.md:118` document a2a.members discriminated by direction |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 | MET | test | `packages/app/tests/services/integrations-service.test.ts:172`, `apps/server/tests/modules/integrations/handlers.test.ts:527` |
-| AC2 | MET | test | `apps/web/tests/modules/integrations/integrations-module.test.tsx:406`, `apps/web/tests/modules/integrations/integrations-module.test.tsx:835`, `apps/web/tests/modules/integrations/integrations-module.test.tsx:897` |
-| AC3 | MET | command | `rg -n "direction: 'inbound'" docs/design/integrations-module.md` hits `docs/design/integrations-module.md:85`; `rg -c "a2a\.(inbound |
+| AC1 | MET | test | `packages/app/tests/services/integrations-service.test.ts`, `apps/server/tests/modules/integrations/handlers.test.ts` pass (rerun 2026-11-28) |
+| AC2 | MET | test | `apps/web/tests/modules/integrations/integrations-module.test.tsx:430`, `apps/web/tests/modules/integrations/integrations-module.test.tsx:447`; no-inbound warning `apps/web/src/modules/integrations/A2aTab.tsx:38` |
+| AC3 | MET | command | `rg -n "direction: 'inbound'" docs/design/integrations-module.md` → `docs/design/integrations-module.md:85`; `rg -c 'a2a\.(inbound\|outbound)\b' docs/design/integrations-module.md` → 0 (run 2026-11-28) |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
