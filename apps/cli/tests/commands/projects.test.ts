@@ -450,7 +450,7 @@ describe('spur projects CLI command', () => {
             output: mockText.output,
         });
         expect(exitText).toBe(0);
-        expect(mockText.getText()).toContain('Stopped project "ActiveStop"');
+        expect(mockText.getText()).not.toContain('Stopped project');
     });
 
     it('should return error when stopping a non-existent project', async () => {
@@ -590,7 +590,7 @@ describe('spur projects CLI command', () => {
         const mock = createMockOutput();
         const exit = await main(['projects', 'stop', 'AbsentStop'], { cwd: tempDir, output: mock.output });
         expect(exit).toBe(0);
-        expect(mock.getText()).toContain('Stopped project "AbsentStop"');
+        expect(mock.getText()).not.toContain('Stopped project');
         expect(signalsReceived).toEqual([]);
         expect(registry.readRaw().projects.find((p) => p.name === 'AbsentStop')?.port).toBe(0);
     });

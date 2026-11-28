@@ -579,9 +579,8 @@ export function registerProjectsCommand(program: Command, context: CliContext): 
                     context.output.write(
                         toEnvelopeJson({ ok: true, stopped: entry.name }, { enveloped: options.jsonEnvelope }),
                     );
-                } else {
-                    context.output.write(`Stopped project "${entry.name}"`);
                 }
+                // Text mode stays silent on success: the exit code is the signal.
             } catch (err) {
                 const message = err instanceof Error ? err.message : String(err);
                 if (options.json) {
