@@ -69,10 +69,10 @@ for (const missingArtifact of [true, false]) {
                 expect(agent).toBe('claude');
                 openCalls++;
                 // No driver override: this must select TURN_SESSION_DRIVERS.get('claude').
+                // No handshake budget: a local 2s raced a loaded host's child spawn and flaked.
                 return runner.openTurnSession('claude', {
                     policy,
                     binary: { path: 'claude', version: '2.1.308' },
-                    handshakeTimeoutMs: 2_000,
                 });
             },
             holder: {
@@ -129,8 +129,11 @@ for (const missingArtifact of [true, false]) {
                         },
                     },
                 });
-                expect(result).not.toBeNull();
-                expect(result?.ok).toBe(!(missingArtifact && index === 1));
+                // Carry the verdict payload: an intermittent first-turn failure here is otherwise
+                // invisible (only `false` vs `true`), which costs a full-suite rerun to diagnose.
+                const verdict = JSON.stringify({ error: result?.error, data: result?.data });
+                expect(result, verdict).not.toBeNull();
+                expect(result?.ok, verdict).toBe(!(missingArtifact && index === 1));
                 if (missingArtifact && index === 1) {
                     expect(result?.data).toMatchObject({ outcome: 'contract-violation', contract: 'expectFile' });
                 }

@@ -86,10 +86,10 @@ for (const scenario of [
             openSession: async (agent, policy) => {
                 expect(agent).toBe('pi');
                 openCalls++;
+                // No handshake budget: a local 2s raced a loaded host's child spawn and flaked.
                 return runner.openTurnSession('pi', {
                     policy,
                     binary: { path: 'pi', version: scenario === 'unqualified' ? '1.4.0' : '0.87.1' },
-                    handshakeTimeoutMs: 2_000,
                 });
             },
             holder: {
@@ -156,14 +156,17 @@ for (const scenario of [
                 const succeeds =
                     ['plain', 'fragmented', 'unqualified', 'rejected'].includes(scenario) ||
                     (scenario === 'missing-artifact' && index === 1);
-                expect(result?.ok).toBe(succeeds);
+                // Carry the verdict payload: an intermittent miss here is otherwise invisible
+                // (only `false` vs `true`), which costs a full-suite rerun to diagnose.
+                const verdict = JSON.stringify({ error: result?.error, data: result?.data, outcomes });
+                expect(result?.ok, verdict).toBe(succeeds);
                 expect(await readFleetWorkItemResult(cwd, 'parent', state)).toEqual(result);
                 const receipt = turn.lastTurn();
                 expect(receipt).toMatchObject({ ...binding, requestId, attempt: 0 });
                 expect(result?.data?.turn).toEqual(receipt);
                 if (receipt !== undefined) receipts.push(receipt);
                 if (scenario === 'accepted-exit') {
-                    expect(outcomes[0]?.kind).toBe('outcome-unknown');
+                    expect(outcomes[0]?.kind, JSON.stringify(outcomes)).toBe('outcome-unknown');
                     expect(outcomes[0]?.acceptedAt).toBeDefined();
                 } else if (scenario === 'malformed') {
                     expect(outcomes[0]?.kind).toBe('contract-violation');
