@@ -497,9 +497,9 @@ describe('task 1032 — dev-review P4 advisory sweep', () => {
     });
 });
 
-// ---------- task 1391 (feature H84): dev-find <lens> routing shell ----------
+// ---------- task 1391 (feature H84): dev-find --lens <lens> routing shell ----------
 
-describe('task 1391 — dev-find routes four lenses and the old names redirect', () => {
+describe('task 1391 — dev-find routes four lenses', () => {
     const findRaw = readFileSync(join(COMMANDS_DIR, 'dev-find.md'), 'utf8');
 
     test('R1 — the lens table names all four lenses and their skills', () => {
@@ -512,8 +512,19 @@ describe('task 1391 — dev-find routes four lenses and the old names redirect',
             expect(findRaw, `dev-find must dispatch the ${lens} lens`).toContain(skill);
             expect(findRaw, `dev-find must document the ${lens} lens`).toMatch(new RegExp(`\\b${lens}\\b`));
         }
-        // An unknown or missing lens prints the table and stops — no dispatch, no side effect.
-        expect(findRaw).toContain('An unknown or missing lens prints the lens table and stops');
+        // An unknown lens value prints the table and stops — no dispatch, no side effect.
+        expect(findRaw).toContain(
+            'An unknown `--lens` value (or `--lens` with no value) prints the lens table and stops',
+        );
+    });
+
+    test('R1b — the lens is an optional --lens flag defaulting to next; no positional spelling (task 1477)', () => {
+        const hint = findRaw.match(/^argument-hint:\s*"(.*)"$/m)?.[1] ?? '';
+        expect(hint.startsWith('[--lens <conflict|issue|next|way>]')).toBe(true);
+        expect(findRaw).toMatch(/^\| `--lens` `<conflict\\\|issue\\\|next\\\|way>` \|.*\| next \|$/m);
+        expect(findRaw).toContain('`next` when absent');
+        // The way lens forwards the stripped arguments too, so the skill never sees --lens.
+        expect(findRaw).not.toContain('args="$ARGUMENTS"');
     });
 
     test('R2 — the way lens keeps the worktree lifecycle and --wrap preamble verbatim', () => {

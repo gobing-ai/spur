@@ -1736,7 +1736,7 @@ describe('sp plugin structure — functional split invariants (task 0161 / ADR-0
         expect(pkg.scripts.eval).not.toContain('.test.ts');
     });
 
-    test('R51 — wayfinder skill anatomy + dev-find way worktree entry (task 0216 R1/R2/R5)', () => {
+    test('R51 — wayfinder skill anatomy + dev-find --lens way worktree entry (task 0216 R1/R2/R5)', () => {
         // R1: wayfinder SKILL.md exists with full anatomy.
         const wayfinder = readFileSync(join(SKILLS_DIR, 'wayfinder', 'SKILL.md'), 'utf8');
         for (const section of [
@@ -1769,7 +1769,7 @@ describe('sp plugin structure — functional split invariants (task 0161 / ADR-0
         // R2: brainstorm never charts — its scope check stops and recommends /sp:dev-find-way.
         const brainstorm = readFileSync(join(SKILLS_DIR, 'brainstorm', 'SKILL.md'), 'utf8');
         expect(brainstorm).toContain('## Scope Check');
-        expect(brainstorm).toContain('/sp:dev-find way');
+        expect(brainstorm).toContain('/sp:dev-find --lens way');
         expect(brainstorm).not.toContain('sp:wayfinder');
 
         // R3: wayfinding has its own command; dev-brainstorm is generic. Isolation is always
@@ -1778,7 +1778,7 @@ describe('sp plugin structure — functional split invariants (task 0161 / ADR-0
         expect(devBrainstorm).not.toContain('--wayfind');
         expect(devBrainstorm).not.toContain('sp:wayfinder');
         // 1391: the scope-check exit names the merged command, not the one-release redirect.
-        expect(devBrainstorm).toContain('/sp:dev-find way');
+        expect(devBrainstorm).toContain('/sp:dev-find --lens way');
         expect(devBrainstorm).not.toContain('/sp:dev-find-way');
         // 1476: the way lens (worktree preamble included) lives on dev-find.
         const devFindWay = readFileSync(join(PLUGIN_ROOT, 'commands', 'dev-find.md'), 'utf8');
@@ -2069,7 +2069,7 @@ describe('sp plugin structure — functional split invariants (task 0161 / ADR-0
 // ─── (R57) task 0486 — conflict-finding authority-aware audit capability ─────
 
 describe('task 0486 — conflict-finding authority-aware audit capability', () => {
-    test('R57 — skill, four reference rulebooks, and the dev-find conflict lens exist and delegate correctly', () => {
+    test('R57 — skill, four reference rulebooks, and the dev-find --lens conflict entry exist and delegate correctly', () => {
         const skillDir = join(SKILLS_DIR, 'conflict-finding');
         const skill = readFileSync(join(skillDir, 'SKILL.md'), 'utf8');
         // 1476: the conflict lens lives on dev-find (the dev-find-conflict redirect is gone).

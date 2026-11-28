@@ -372,8 +372,7 @@ With `--create-task`, include `"task": { "wbs": "…", "file": "…", "status": 
 
 ## Platform Notes
 
-- **Claude Code** — invoke via `/sp:dev-find issue …` or `Skill(skill="sp:issue-finding",
-  args="…")`. Prefer structured tools for file discovery; parse JSONL with Read/Grep only on the
+- **Claude Code** — invoke via `Skill(skill="sp:issue-finding", args="…")`. Prefer structured tools for file discovery; parse JSONL with Read/Grep only on the
   fallback path.
 - **Other platforms** (Codex / OpenClaw / OpenCode / Antigravity / Pi) — follow the 4-phase
   protocol (slash commands may be adapted at install time); prefer `rg` for large JSONL on the
@@ -384,17 +383,16 @@ With `--create-task`, include `"task": { "wbs": "…", "file": "…", "status": 
 
 ## Shipped command
 
-### `/sp:dev-find issue`
-
-Thin wrapper: `Skill(skill="sp:issue-finding", args="$ARGUMENTS")`.
+None: `/sp:dev-find --lens issue` routes to `sp:history-anatomy`. Invoke this legacy path directly;
+example `args`:
 
 ```
-/sp:dev-find issue
-/sp:dev-find issue "test-loop spinning"
-/sp:dev-find issue --sessions "~/.omp/agent/sessions/-xprojects-spur-new/2026-07-29T*" --feature H51
-/sp:dev-find issue --category test-loop,guard
-/sp:dev-find issue --create-task "J4 batch bottlenecks" --template meta --priority P1
-/sp:dev-find issue --json --source claude --since 2026-07-28
+(none)
+"test-loop spinning"
+--sessions "~/.omp/agent/sessions/-xprojects-spur-new/2026-07-29T*" --feature H51
+--category test-loop,guard
+--create-task "J4 batch bottlenecks" --template meta --priority P1
+--json --source claude --since 2026-07-28
 ```
 
 ## Common rationalizations
@@ -426,7 +424,7 @@ A tiny synthetic OMP session lives under
 fallback parser without real operator logs (explicit `--sessions` is fallback condition 2):
 
 ```
-/sp:dev-find issue --sessions plugins/sp/skills/issue-finding/examples/session-test-loop.jsonl
+Skill(skill="sp:issue-finding", args="--sessions plugins/sp/skills/issue-finding/examples/session-test-loop.jsonl")
 ```
 
 Expect at least the `test-loop` category (and whatever else the expected-findings file lists).

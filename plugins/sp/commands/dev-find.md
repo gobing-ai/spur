@@ -2,72 +2,75 @@
 description: "Find things — one routing command for four lenses: conflict (authority-aware semantic audit across source, tasks, features and authority docs), issue (daily or ad-hoc history-anatomy diagnostic report over imported history), next (prompt-first feature frontier prioritizer — which feature to work on now), way (Wayfinder — chart a multi-session investigation map, always inside an isolated git worktree + branch). Triggers: find conflict, conflict audit, semantic conflict, authority mismatch, stale projection, find historical issues, post-mortem, performance analysis, history-anatomy, run the daily report, ad-hoc diagnosis, find next, which feature, feature ranking, frontier priority, what should I work on, wayfind, chart a course, multi-session investigation."
 requires: [cli:spur, local-fs]
 role: planner
-argument-hint: "<conflict|issue|next|way> [conflict: --tasks <selector> | --feature <id>[,<id>] | --scope <path>[,<path>] --pillar <source|tasks|features|authority|all> --mode <adaptive|full> --resolve] [issue: [<focus>] --date <YYYY-MM-DD> --since <RFC3339> --until <RFC3339> --recompute --output <path>] [next: --task [<feature-id>]] [way: <idea> | <feature-id> [<wbs>]] [--agent <inline|auto|name>] [--auto] [--json] [--worktree [<name>]] [--wrap]"
+argument-hint: "[--lens <conflict|issue|next|way>] [conflict: --tasks <selector> | --feature <id>[,<id>] | --scope <path>[,<path>] --pillar <source|tasks|features|authority|all> --mode <adaptive|full> --resolve] [issue: [<focus>] --date <YYYY-MM-DD> --since <RFC3339> --until <RFC3339> --recompute --output <path>] [next: --task [<feature-id>]] [way: <idea> | <feature-id> [<wbs>]] [--agent <inline|auto|name>] [--auto] [--json] [--worktree [<name>]] [--wrap]"
 allowed-tools: ["Bash", "Read", "Write", "Grep", "Glob", "Edit", "Skill", "AskUserQuestion"]
 ---
 
 # Dev Find
 
-One entry point with a routing table. The lens skill owns its contract; this command only routes.
+Pick a lens, get one answer. This command only routes; each lens skill owns its flags and behavior.
+
+| Lens | Answers | Skill |
+| --- | --- | --- |
+| `next` (default) | Which feature should I work on now? | `sp:next-feature` |
+| `conflict` | Where do code, tasks, features and authority docs disagree? | `sp:conflict-finding` |
+| `issue` | What went wrong (or slow) in recent agent history? | `sp:history-anatomy` |
+| `way` | How do I get to a foggy destination? Charts a map, or resolves one ticket, in a worktree. | `sp:wayfinder` |
 
 ## Argument Flags
 
 | Flag | Description | Default |
 | --- | --- | --- |
-| `<conflict\|issue\|next\|way>` | The lens to run. Required. An unknown or missing lens prints this table and stops without dispatching. | required |
-| `conflict: --tasks` `<selector>` | Conflict lens: audit an explicit task set (WBS list, status pseudo-list, `feature:<id>`, `ready`). | — |
-| `conflict: --feature` `<id>` | Conflict lens: audit one feature (comma list allowed). | — |
-| `--scope` `<path>` | Conflict lens: bound the audit to a path set (comma list). | — |
-| `--pillar` `<source\|tasks\|features\|authority\|all>` | Conflict lens: which pillar pair to audit. | all |
-| `--mode` `<adaptive\|full>` | **Conflict lens only.** The issue lens uses `--mode <daily\|ad-hoc>`; each lens skill validates its own vocabulary. | adaptive |
-| `--resolve` | Conflict lens: open the confirmation workflow for confirmed repairs. | off |
-| `<focus>` | Issue lens: the topic or area the report should focus on. | — |
-| `--date` `<YYYY-MM-DD>` | Issue lens: report day. | today |
-| `--since` `<RFC3339>` | Issue lens: lower bound of the window. | — |
-| `--until` `<RFC3339>` | Issue lens: upper bound of the window. | — |
-| `--recompute` | Issue lens: ignore the cache branch and recompute. | off |
-| `--output` `<path>` | Issue lens: write the report to this path. | managed report path |
-| `--task` `[<feature-id>]` | Next lens: rank tasks instead of features, optionally within one feature. | off |
-| `<idea>` | Way lens: a new investigation idea — the foggy destination to chart. | required for `way` |
-| `<feature-id>` | Way lens: an existing feature to chart, or to resolve a ticket in. | — |
-| `<wbs>` | Way lens: one map ticket to resolve instead of charting. | — |
-| `--agent` `<inline\|auto\|name>` | Who runs the model-bearing stages — resolved by the lens skill. | omit |
-| `--auto` | Skip objective HITL confirmations for the lens. | off |
-| `--json` | Emit the lens result as structured JSON where supported. | off |
-| `--worktree` `[<name>]` | Way lens: isolated worktree (mandatory there — omitting it means create mode). | create for `way` |
-| `--wrap` | Way lens: run the wrap hop on the resolved `<wbs>` inside the worktree before landing. | off |
+| `--lens` `<conflict\|issue\|next\|way>` | The lens to run. An unknown or missing value prints the lens table and stops. | next |
+| `--tasks` `<selector>` | Conflict: seed the audit with tasks (comma WBS list or `feature:<id>`; status pseudo-lists and `ready` are refused). | — |
+| `--feature` `<id>[,<id>]` | Conflict: seed the audit with these features and their tasks. | — |
+| `--scope` `<path>[,<path>]` | Conflict: seed the audit with the tracked files under these paths. At most one of `--tasks`/`--feature`/`--scope`; none audits the whole project. | — |
+| `--pillar` `<source\|tasks\|features\|authority\|all>` | Conflict: limit the audit to one pillar. | all |
+| `--mode` `<adaptive\|full>` | Conflict: `adaptive` reuses fresh indexed context, `full` forces a cold scan. (The issue lens has its own `--mode <daily\|ad-hoc>`.) | adaptive |
+| `--resolve` | Conflict: propose repairs and apply the confirmed ones through their owners. Without it the audit is read-only. | off |
+| `<focus>` | Issue: topic or area the report focuses on. | — |
+| `--date` `<YYYY-MM-DD>` | Issue: report day. | today |
+| `--since` `<RFC3339>` | Issue: window start. | — |
+| `--until` `<RFC3339>` | Issue: window end. | — |
+| `--recompute` | Issue: ignore the cache and recompute. | off |
+| `--output` `<path>` | Issue: write the report here. | managed report path |
+| `--task` `[<feature-id>]` | Next: after confirmation, plan the rank-1 (or named) feature into tasks. | off |
+| `<idea>` | Way: the foggy destination to chart. | — |
+| `<feature-id>` | Way: an existing map to extend, or to resolve a ticket in. | — |
+| `<wbs>` | Way: resolve this one ticket instead of charting. | — |
+| `--worktree` `[<name>]` | Way: reuse this worktree; omitted creates one (way always runs in a worktree). | create |
+| `--wrap` | Way: run `/sp:dev-wrap` on the resolved ticket before landing. | off |
+| `--agent` `<inline\|auto\|name>` | Who runs the model-bearing stages; the lens skill resolves it. | omit |
+| `--auto` | Skip the lens's objective confirmations (conflict: pre-approves eligible repairs; requires `--resolve`). | off |
+| `--json` | Emit the lens result as JSON where supported. | off |
 
 For shared semantics, see the [flag glossary](../skills/spur-dev/references/flag-glossary.md).
 
 ## Usage
 
 ```text
-/sp:dev-find <conflict|issue|next|way> [lens flags…]
+/sp:dev-find                                       # next: rank the feature frontier
+/sp:dev-find --task                                # next: then plan the top feature into tasks
+/sp:dev-find --lens conflict --scope apps          # read-only audit of apps/
+/sp:dev-find --lens conflict --feature H11 --resolve
+/sp:dev-find --lens issue --date 2026-11-26
+/sp:dev-find --lens way "why do batch runs stall?"
+/sp:dev-find --lens way <feature-id> <wbs>         # resolve one ticket of that map
 ```
-
-| Lens | Skill | Preamble |
-| --- | --- | --- |
-| `conflict` | `sp:conflict-finding` | none — args pass verbatim |
-| `issue` | `sp:history-anatomy` | none — args pass verbatim |
-| `next` | `sp:next-feature` | none — args pass verbatim |
-| `way` | `sp:wayfinder` | the worktree lifecycle below, then args pass verbatim |
-
-`--mode` is a deliberate per-lens homonym (`adaptive|full` for conflict, `daily|ad-hoc` for issue):
-arguments pass through untouched and each lens skill validates its own vocabulary, so the merge never
-has to unify flag sets. An unknown or missing lens prints the table above and stops.
 
 ## Implementation
 
 - Apply the [inline-default execution-surface contract](../skills/spur-dev/references/cross-cutting.md#inline-default-execution-surface).
-- Resolve the lens from the first argument, then dispatch the remaining arguments **verbatim**
-  (`$ARGS_WITHOUT_LENS`). Never rewrite, default or validate a lens flag here — the lens skill owns
-  its contract, unchanged by this merge:
+- Resolve the lens from `--lens <value>` (anywhere in the arguments; `next` when absent) and remove the
+  flag and its value. Pass everything else through **verbatim** as `$ARGS_WITHOUT_LENS`; never rewrite,
+  default or validate lens flags here.
+- An unknown `--lens` value (or `--lens` with no value) prints the lens table and stops: no dispatch, no side effect.
+- Dispatch:
+  - `next` → `Skill(skill="sp:next-feature", args="$ARGS_WITHOUT_LENS")`
   - `conflict` → `Skill(skill="sp:conflict-finding", args="$ARGS_WITHOUT_LENS")`
   - `issue` → `Skill(skill="sp:history-anatomy", args="$ARGS_WITHOUT_LENS")`
-  - `next` → `Skill(skill="sp:next-feature", args="$ARGS_WITHOUT_LENS")`
-  - `way` → the worktree preamble below, then `Skill(skill="sp:wayfinder", args="$ARGS_WITHOUT_LENS")`
-- An unknown or missing lens prints the lens table and stops: no dispatch, no side effect.
-- **`way` preamble (moved verbatim from `dev-find-way`, task 1391):**
+  - `way` → the worktree preamble below.
+- **`way` preamble:**
   - Worktree lifecycle: [execution-batch.md § Worktree isolation](../skills/spur-dev/references/execution-batch.md#worktree-isolation---worktree-name) — every host call pins the execution tree per its per-call tree-pin rule.
-  - Inside the worktree: `Skill(skill="sp:wayfinder", args="$ARGUMENTS")` — the skill owns charting, ticket resolution, fog graduation and the one-ticket-per-session rule.
+  - Inside the worktree: `Skill(skill="sp:wayfinder", args="$ARGS_WITHOUT_LENS")` — the skill owns charting, ticket resolution, fog graduation and the one-ticket-per-session rule.
   - `--wrap` (work mode): `/sp:dev-wrap <wbs> [--agent <value>]` inside the worktree before WT-3b.

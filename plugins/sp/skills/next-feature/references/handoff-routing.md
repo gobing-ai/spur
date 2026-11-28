@@ -2,7 +2,7 @@
 
 ## The seam with `/sp:dev-next` (next-router)
 
-- `/sp:dev-find next` answers **"which X"**; `/sp:dev-next` answers **"what step for chosen X"**.
+- `/sp:dev-find --lens next` answers **"which X"**; `/sp:dev-next` answers **"what step for chosen X"**.
 - next-router's routing-table §0 step 1c declares the target-omitted case out of v1 — this command
   fills exactly that hole and no more. Never re-implement within-target routing (TABLE A/B).
 - When the operator picks a winner from the ranked report, the printed handoff line is:

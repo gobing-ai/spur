@@ -1125,7 +1125,7 @@ describe('(i) task 0316 — dev-debug and dev-daily entry points', () => {
         expect(raw).not.toContain('Skill(skill="sp:daily-summary"');
     });
 
-    test('dev-find issue lens delegates to sp:history-anatomy (0661; redirect removed in 1476)', () => {
+    test('dev-find --lens issue delegates to sp:history-anatomy (0661; redirect removed in 1476)', () => {
         const raw = readFileSync(join(COMMANDS_DIR, 'dev-find.md'), 'utf8');
         expect(raw).toMatch(/^argument-hint:.*issue: \[<focus>\]/m);
         expect(raw).toMatch(/^argument-hint:.*--date </m);
