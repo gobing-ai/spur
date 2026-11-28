@@ -103,12 +103,13 @@ function makeDispatcher(
     rig.dispatcher = createWarmTurnDispatcher({
         openSession: async (agent, policy) => {
             rig.openCalls++;
+            // No local handshake budget: the fake child is still a real spawn, and a 2s cap lost
+            // that race under load (the library default is 10s).
             return runner.openTurnSession(agent as AgentName, {
                 policy,
                 // The empty 0.x registry path is its own test; a driver is injected otherwise.
                 ...(options.withDriver === false ? {} : { driver }),
                 binary: { path: '/fake/bin/pi', version: '9.9.9-fake' },
-                handshakeTimeoutMs: 2_000,
             });
         },
         holder,

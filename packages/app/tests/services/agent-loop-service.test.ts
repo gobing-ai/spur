@@ -821,7 +821,8 @@ describe('G71 R1/R2/R3 — member drain, keyed run path, slot heartbeat, resume 
                             ...options,
                             driver,
                             binary: { path: '/fake/bin/pi', version: '9.9.9-fake' },
-                            handshakeTimeoutMs: 2_000,
+                            // No local handshake budget: the fake child is still a real spawn, and a
+                            // 2s cap lost that race under load (the library default is 10s).
                         }),
                 },
             } as never,
