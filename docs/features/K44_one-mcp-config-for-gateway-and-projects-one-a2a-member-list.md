@@ -2,11 +2,11 @@
 schema_version: 1
 id: "K44"
 name: "One MCP config for gateway and projects; one A2A member list"
-status: verifying
+status: done
 priority: P2
 tags: []
 created_at: "2026-11-25T22:12:37.603Z"
-updated_at: "2026-11-28T18:31:16.369Z"
+updated_at: "2026-11-28T23:37:08.142Z"
 ---
 
 # K44: One MCP config for gateway and projects; one A2A member list
@@ -61,4 +61,5 @@ Feature: One MCP config for gateway and projects; one A2A member list
 
 - 2026-11-28T18:14:42.449Z backlog → active (system)
 - 2026-11-28T18:31:16.369Z active → verifying (system)
+- 2026-11-28T23:37:08.142Z verifying → done (system)
 

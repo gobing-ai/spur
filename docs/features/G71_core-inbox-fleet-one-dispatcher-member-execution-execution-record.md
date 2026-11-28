@@ -2,11 +2,11 @@
 schema_version: 1
 id: "G71"
 name: "Core inbox fleet: one dispatcher, member execution, execution record"
-status: verifying
+status: done
 priority: P2
 tags: []
 created_at: "2026-10-04T20:29:21.149Z"
-updated_at: "2026-11-22T17:31:27.516Z"
+updated_at: "2026-11-28T23:23:05.361Z"
 ---
 
 # G71: Core inbox fleet: one dispatcher, member execution, execution record
@@ -93,4 +93,5 @@ Follow-up: inspect the feature’s receipt findings, run `/sp-dev-verify --all -
 
 - 2026-10-06T01:24:42.658Z backlog → active (system)
 - 2026-10-08T08:16:16.182Z active → verifying (system)
+- 2026-11-28T23:23:05.361Z verifying → done (system)
 

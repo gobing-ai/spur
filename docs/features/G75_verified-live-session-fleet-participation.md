@@ -2,11 +2,11 @@
 schema_version: 1
 id: "G75"
 name: "Verified live-session fleet participation"
-status: verifying
+status: done
 priority: P2
 tags: []
 created_at: "2026-10-22T06:44:57.242Z"
-updated_at: "2026-11-22T17:30:46.531Z"
+updated_at: "2026-11-28T23:23:08.983Z"
 ---
 
 # G75: Verified live-session fleet participation
@@ -101,4 +101,5 @@ Follow-up: inspect the feature’s receipt findings, run `/sp-dev-verify --all -
 
 - 2026-10-22T19:42:22.459Z backlog → active (system)
 - 2026-10-26T03:12:53.561Z active → verifying (system)
+- 2026-11-28T23:23:08.983Z verifying → done (system)
 

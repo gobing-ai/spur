@@ -2,11 +2,11 @@
 schema_version: 1
 id: "G76"
 name: "Parallel fleet orchestration: worktree lanes and a gated merge queue"
-status: verifying
+status: done
 priority: P2
 tags: []
 created_at: "2026-11-16T01:08:56.445Z"
-updated_at: "2026-11-22T17:30:50.617Z"
+updated_at: "2026-11-28T23:23:12.556Z"
 ---
 
 # G76: Parallel fleet orchestration: worktree lanes and a gated merge queue
@@ -122,4 +122,5 @@ Follow-up: inspect the feature’s receipt findings, run `/sp-dev-verify --all -
 
 - 2026-11-16T02:22:06.225Z backlog → active (system)
 - 2026-11-16T03:39:18.223Z active → verifying (system)
+- 2026-11-28T23:23:12.556Z verifying → done (system)
 
