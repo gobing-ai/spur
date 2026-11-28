@@ -1,11 +1,13 @@
 ---
 schema_version: 1
 name: Remove the H84 one-release command redirects
-status: testing
+status: done
 template: standard
 created_at: 2026-11-28T04:50:35.495Z
-updated_at: "2026-11-28T05:12:08.205Z"
+updated_at: "2026-11-28T06:01:51.705Z"
 
+done_forced: "true"
+done_reason: Agent-skill change made directly per operator instruction (no task pipeline); verification evidence recorded in the Testing section
 ---
 
 ## 1476. Remove the H84 one-release command redirects
@@ -65,4 +67,5 @@ Captured from the creation title: "Remove the H84 one-release command redirects"
 - 2026-11-28T05:12:06.607Z backlog → todo (system)
 - 2026-11-28T05:12:07.051Z todo → wip (system)
 - 2026-11-28T05:12:08.205Z wip → testing (system)
+- 2026-11-28T06:01:50.852Z testing → done (system)
 
