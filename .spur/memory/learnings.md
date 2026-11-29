@@ -8114,3 +8114,83 @@ Skipped: no full `spur-check` / `spur-check-feature` run (this is a wrapup doc r
   `proto trust .prototools`, `bun run bundle:config`, then stage the invoking tree's `*-verdict.json`
   into the new tree before the first task.
 
+### 2026-11-28 — D94 daemon-waited external jobs (1481, 1482)
+
+**Conventions applied**
+
+- One settle function per pause kind. A skip-enter resume treats the pausing action as complete, so
+  every path that resumes must run the same settle (`settleExternalPause`), with the resumer injected:
+  manual `continue --wait` passes the in-process path, the daemon passes a child process. The engine's
+  ownership claim is what makes two concurrent settles resume once; the loser reports `already claimed`.
+- A daemon handoff is a two-step resume: the poll handler settles the record to `succeeded`, then the
+  child `continue` re-enters the same guard. That means a `succeeded` daemon record must be *settleable*
+  (re-poll for outputs, which are never stored) while a `failed` one is not. Treating every terminal
+  record as stale makes the daemon refuse its own success — found by the queue-driven E2E, not by the
+  unit tests, which each passed on their own.
+- Failure CAS belongs in the DAO (`RunDao.failPausedRun`: `WHERE status = 'paused'`), so a settle that
+  lost the race cannot overwrite a live run, and the caller learns whether it performed the transition.
+- A delayed queue row is not claimable until its delay elapses: a drain-time test must wait one
+  interval before `processOnce()`, and `maxRetries: 1` is right for a self-re-arming chain — a
+  queue-level retry would double-poll.
+- New nullable record fields stay `.optional()` rather than `.default(...)`: a zod default makes the
+  field required in the output type and breaks every existing record literal in tests. Normalize at the
+  reader instead.
+
+**Errors fixed**
+
+- `svc.run(<yaml string>, …)` resolves the first argument as a workflow FILE or registered name, not raw
+  YAML — write the definition to a temp file in the test.
+- A fake `ProcessExecutor` whose `runStreaming` throws breaks any pipeline step containing a `shell`
+  action; implement it with `Bun.spawn` when the test drives a real run.
+- `json_patch`'s RFC 7386 delete-on-null bites twice: nullable record fields need reader-side
+  normalization, and a "terminal record means stale" rule needs the succeeded/ failed distinction.
+
+**Patterns worth reusing**
+
+- Daemon poll chain: enqueue `{runId, key, pollIndex}` with `delay: intervalMs`; the handler does one
+  status call, re-arms at `min(intervalMs × backoff^pollIndex, maxIntervalMs)`, and never fails the
+  queue row for a job outcome.
+- Pipeline review lane: an answer whose citations are `path:line` is mined for remediation anchors, so
+  a first-pass PASS with citations costs exactly one bounded `remediate` hop; answer it with the (empty)
+  defect list instead of editing working code.
+
+### 2026-11-28 — D94 daemon-waited external jobs (1481, 1482)
+
+**Conventions applied**
+
+- One settle function per pause kind. A skip-enter resume treats the pausing action as complete, so
+  every resume path must run the same settle, with the resumer injected (in-process for
+  `continue --wait`, a child process for the daemon). The engine's ownership claim is what makes two
+  concurrent settles resume once; the loser reports `already claimed`.
+- A daemon handoff is a two-step resume: the poll handler settles the record to `succeeded`, then the
+  child `continue` re-enters the same guard. A `succeeded` daemon record must therefore be settleable
+  (re-poll for outputs, never stored) while a `failed` one is not. Treating every terminal record as
+  stale makes the daemon refuse its own success — found by the queue-driven test, not by the unit
+  tests, which each passed alone.
+- The failure CAS belongs in the DAO (`RunDao.failPausedRun`: `WHERE status = 'paused'`), so a settle
+  that lost the race cannot overwrite a live run, and the caller learns whether it transitioned.
+- A delayed queue row is not claimable until its delay elapses: a drain-time test waits one interval,
+  and `maxRetries: 1` is right for a self-re-arming chain (a queue retry would double-poll).
+- New nullable metadata fields stay `.optional()` rather than `.default(...)`: a zod default makes the
+  field required in the output type and breaks every existing record literal. Normalize at the reader.
+
+**Errors fixed**
+
+- `svc.run(<yaml string>, …)` resolves its first argument as a workflow FILE or registered name, not
+  raw YAML — write the definition to a temp file in tests.
+- A fake `ProcessExecutor` whose `runStreaming` throws breaks any pipeline step with a `shell` action;
+  implement it with `Bun.spawn` when the test drives a real run.
+- `config/test-lanes.json` must be regenerated (`bun scripts/spur-dev.ts test-lanes`) whenever a test
+  starts spawning a subprocess or a new spawning test lands. The per-task gate runs only related
+  tests, so this drift surfaces first at the wrap's repo-wide tripwire — run `bun run test-repo-wide`
+  before the wrap, or expect one tripwire failure and a re-run.
+
+**Patterns worth reusing**
+
+- Daemon poll chain: enqueue `{runId, key, pollIndex}` with `delay: intervalMs`; the handler makes one
+  status call, re-arms at `min(intervalMs × backoff^pollIndex, maxIntervalMs)`, and never fails the
+  queue row for a job outcome.
+- Pipeline review lane: an answer whose citations are `path:line` is mined for remediation anchors, so
+  a first-pass PASS with citations costs exactly one bounded `remediate` hop; answer it with the
+  (empty) defect list instead of editing working code.
+
