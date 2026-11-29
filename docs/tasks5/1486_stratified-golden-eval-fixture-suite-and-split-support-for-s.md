@@ -1,15 +1,17 @@
 ---
 schema_version: 1
 name: Stratified Golden Eval fixture suite and --split support for spur workflow eval
-status: todo
+status: done
 template: feature-impl
 created_at: 2026-11-29T06:39:42.484Z
-updated_at: "2026-11-29T07:35:45.532Z"
+updated_at: "2026-11-29T09:04:21.399Z"
 feature_id: I621
 priority: P2
 tags: ["rsi", "eval", "workflow", "I621"]
 estimate_hours: 8
 
+done_forced: "false"
+done_reason: unforced close
 ---
 
 ## 1486. Stratified Golden Eval fixture suite and --split support for spur workflow eval
@@ -26,18 +28,18 @@ Feature I621 (RSI Phase 1: Eval and Measurement Spine), design doc `docs/design/
 
 ### Requirements
 
-- [ ] R1. Add `config/templates/pipeline-eval/manifest.json` declaring 10 stratified fixtures — 7 `tuning` (`fast-doc-edit`, `fast-test-addition`, `standard-feature-small`, `bugfix-regression`, `refactor-multi-file`, `red-gate-recovery`, `safety-lane-sensitive`) and 3 `holdout` (`ambiguous-spec-guard`, `holdout-bugfix-edge`, `holdout-feature-integration`) — and author the 9 missing template bodies. `fixture-minimal.md` stays as the retained parity smoke fixture, selectable only by explicit `--fixture`; it is not part of the 7/3 split set, which keeps the authored 10-fixture / exactly-70-30 shape from design §1.1 while preserving the existing default fixture behaviour.
-- [ ] R2. Extend `planEval` and `evalPipeline` (`packages/app/src/workflow/pipeline-eval.ts`) plus the verb (`apps/cli/src/commands/workflow/eval.ts`) with `--split <tuning|holdout|all>`: default `all` (the manifest set) only when no `--fixture` is passed, while an explicit `--fixture` (repeatable) keeps today's byte-identical selection including the `fixture-minimal` default.
-- [ ] R3. Validate the manifest fail-closed before any worktree, fixture or pipeline spawn: duplicate names, a declared name with no resolvable template (project layer or bundled layer), a `split` outside `tuning|holdout`, or a fixture count outside 8–12 is a usage error (exit 2) that names the offending entry; an unknown `--split` value is the same usage error.
-- [ ] R4. Report each fixture's `split` and aggregate `tuningPassRate` / `holdoutPassRate` in `spur workflow eval --json` and in the `--dry-run` plan, without adding a new top-level CLI noun.
+- [x] R1. Add `config/templates/pipeline-eval/manifest.json` declaring 10 stratified fixtures — 7 `tuning` (`fast-doc-edit`, `fast-test-addition`, `standard-feature-small`, `bugfix-regression`, `refactor-multi-file`, `red-gate-recovery`, `safety-lane-sensitive`) and 3 `holdout` (`ambiguous-spec-guard`, `holdout-bugfix-edge`, `holdout-feature-integration`) — and author the 9 missing template bodies. `fixture-minimal.md` stays as the retained parity smoke fixture, selectable only by explicit `--fixture`; it is not part of the 7/3 split set, which keeps the authored 10-fixture / exactly-70-30 shape from design §1.1 while preserving the existing default fixture behaviour.
+- [x] R2. Extend `planEval` and `evalPipeline` (`packages/app/src/workflow/pipeline-eval.ts`) plus the verb (`apps/cli/src/commands/workflow/eval.ts`) with `--split <tuning|holdout|all>`: default `all` (the manifest set) only when no `--fixture` is passed, while an explicit `--fixture` (repeatable) keeps today's byte-identical selection including the `fixture-minimal` default.
+- [x] R3. Validate the manifest fail-closed before any worktree, fixture or pipeline spawn: duplicate names, a declared name with no resolvable template (project layer or bundled layer), a `split` outside `tuning|holdout`, or a fixture count outside 8–12 is a usage error (exit 2) that names the offending entry; an unknown `--split` value is the same usage error.
+- [x] R4. Report each fixture's `split` and aggregate `tuningPassRate` / `holdoutPassRate` in `spur workflow eval --json` and in the `--dry-run` plan, without adding a new top-level CLI noun.
 
 ### Acceptance Criteria
 
-- [ ] AC1 — Golden Eval suite ships 8 to 12 stratified fixtures split ~70/30 into tuning and holdout (`spur workflow eval --dry-run --json` lists 10 manifest fixtures: 7 `tuning`, 3 `holdout`)
-- [ ] AC2 — All Phase 1 capabilities live under existing Spur CLI nouns and SQLite storage (no new top-level noun; `spur --help` unchanged)
-- [ ] AC3 — `--split tuning` selects only tuning fixtures, `--split holdout` only holdout fixtures, `--split all` and the flagless default select the full manifest, and an explicit `--fixture <name>` wins over `--split`
-- [ ] AC4 — `--split bogus`, a duplicate manifest name, a missing template body, or an out-of-range fixture count exits 2 with a message naming the offending entry, and no worktree is created
-- [ ] AC5 — `spur workflow eval --json` carries `split` per record plus `tuningPassRate`/`holdoutPassRate`, with `null` (never `0`) for a split that produced no records
+- [x] AC1 — Golden Eval suite ships 8 to 12 stratified fixtures split ~70/30 into tuning and holdout (`spur workflow eval --dry-run --json` lists 10 manifest fixtures: 7 `tuning`, 3 `holdout`)
+- [x] AC2 — All Phase 1 capabilities live under existing Spur CLI nouns and SQLite storage (no new top-level noun; `spur --help` unchanged)
+- [x] AC3 — `--split tuning` selects only tuning fixtures, `--split holdout` only holdout fixtures, `--split all` and the flagless default select the full manifest, and an explicit `--fixture <name>` wins over `--split`
+- [x] AC4 — `--split bogus`, a duplicate manifest name, a missing template body, or an out-of-range fixture count exits 2 with a message naming the offending entry, and no worktree is created
+- [x] AC5 — `spur workflow eval --json` carries `split` per record plus `tuningPassRate`/`holdoutPassRate`, with `null` (never `0`) for a split that produced no records
 
 ### Q&A
 
@@ -76,15 +78,69 @@ Feature I621 (RSI Phase 1: Eval and Measurement Spine), design doc `docs/design/
 
 ### Solution
 
-<!-- Filled during implementation: file:line change map and concise rationale. -->
+**Approach.** The stratified Golden Eval set is data, not code: a `manifest.json` beside the fixture bodies declares `{name, split, category, purpose}` for 10 fixtures (7 `tuning`, 3 `holdout`), and `fixture-minimal` stays undeclared as the parity smoke fixture. Selection is one shared helper, so the dry-run plan and the real run cannot disagree.
+
+**Change map**
+
+| File | Change |
+| --- | --- |
+| `config/templates/pipeline-eval/manifest.json` | New — the declarative split SSOT (`schemaVersion: 1`, 10 fixtures, 7/3). |
+| `config/templates/pipeline-eval/{fast-doc-edit,fast-test-addition,standard-feature-small,bugfix-regression,refactor-multi-file,red-gate-recovery,safety-lane-sensitive,ambiguous-spec-guard,holdout-bugfix-edge,holdout-feature-integration}.md` | New — the 10 fixture bodies in the `fixture-minimal.md` markdown shape (`###` sections, `{{WBS}}`, no frontmatter); category shaping lives in body text + declared `category`, never in harness code. |
+| `packages/app/src/workflow/pipeline-eval.ts:127` | `EvalSplit` / `EvalSplitSelection` / `EvalManifestFixture` types. |
+| `:141` | `EvalUsageError` — the one typed usage error the verb maps to exit 2. |
+| `:168` | `resolveEvalManifest` — project layer (`.spur/templates/pipeline-eval/manifest.json`) then the bundled asset root; fail-closed on duplicate name, split outside `tuning|holdout`, missing template body, or a count outside 8–12, each naming the offending entry. Returns `null` only when no manifest exists at all (a pre-suite project driving explicit `--fixture`). |
+| `:225` | `selectEvalFixtures` — precedence `--fixture` > `--split` > the manifest all-set; an explicit undeclared fixture carries `split: null`. Called by both `planEval` and `runEval`. |
+| `:241` | `splitPassRate` — share of a split's records with `exitCode === 0`, `null` (never 0) when the split produced no records. |
+| `:257`, `:908` | `EvalRecord.split` and `EvalReport.tuningPassRate`/`holdoutPassRate` (additive; every pre-existing field and the report path contract unchanged). |
+| `:498`, `:510` | `Args.split` and `--split` parsing; the `fixture-minimal` literal default is gone, and `--runs` now throws `EvalUsageError` so its exit-2 mapping is typed rather than regex-matched. |
+| `:696` | `runOnce` threads the selection so each record carries its own split. |
+| `:963` | `planEval` resolves the same selection and reports `split` per fixture. |
+| `apps/cli/src/commands/workflow/eval.ts:28` | `--split <selection>` registered; `--fixture` help no longer claims a `fixture-minimal` default. |
+| `…eval.ts:81` | Text runs print the resolved fixture count and per-split breakdown *before* any pipeline spawn, so the 10× wider flagless default is never discovered from the bill. |
+| `…eval.ts:106` | `EvalUsageError` → exit 2, alongside the retained legacy predicate. |
+| `packages/app/src/index.ts` | Re-exports the new types, `EvalUsageError`, `resolveEvalManifest`, `selectEvalFixtures`. |
+| `config/templates/pipeline-eval/README.md`, `docs/help/cmd_workflow.md`, `docs/help2/workflow.md`, `plugins/sp/skills/spur-cli/references/workflows.md` | Surface docs: manifest row, `--split` row, `split` + pass-rate record contract. |
+
+**Rationale.** Splits are declared data beside the fixtures (a rename cannot silently move a fixture across the tuning/holdout boundary, which name-prefix inference could), and the two aggregates are computed from records actually produced so "no evidence" reads as `null` rather than a failing 0.
 
 ### Testing
 
-<!-- Filled during verification: commands run, outcomes, coverage claim or N/A. -->
+**Pipeline verify results**
+
+- Verdict: PASS (from verdict artifact)
+
+| Requirement | Status | Evidence |
+|-------------|--------|----------|
+| R1 | MET | Manifest + 10 bodies: `config/templates/pipeline-eval/manifest.json:1`, `config/templates/pipeline-eval/fast-doc-edit.md:1`..`holdout-feature-integration.md:1`; live `spur workflow eval --dry-run --json` prints `fixtures: 10 (tuning 7, holdout 3)` |
+| R2 | MET | `packages/app/src/workflow/pipeline-eval.ts:225` shared selection, `:510` parsing, `apps/cli/src/commands/workflow/eval.ts:28,40`; precedence proven by `packages/app/tests/workflow/pipeline-eval.test.ts:571` |
+| R3 | MET | `packages/app/src/workflow/pipeline-eval.ts:168` loader validation, `apps/cli/src/commands/workflow/eval.ts:106` exit-2 mapping; tests `packages/app/tests/workflow/pipeline-eval.test.ts:592,606,614,627,634`; live `spur workflow eval --dry-run --split bogus` exits 2 |
+| R4 | MET | `packages/app/src/workflow/pipeline-eval.ts:257` record field, `:908` rates; dry-run payload carries `split` per record and both rates (`.spur/run/1486-eval-dryrun-payload.json`) |
+
+| Acceptance Criteria | Status | Evidence Type | Evidence |
+|---------------------|--------|---------------|----------|
+| AC1 | MET | command | `spur workflow eval --dry-run --json` → 10 records, 7 `tuning`, 3 `holdout`, printed as `fixtures: 10 (tuning 7, holdout 3)` |
+| AC2 | MET | command | `spur workflow eval --help` lists `--split` on the existing verb and `spur --help` still shows only decision/history/rule/self/workflow plus its peers; `apps/cli/tests/help-doc-parity.test.ts` passes with the new flag documented |
+| AC3 | MET | test | `packages/app/tests/workflow/pipeline-eval.test.ts:545` strata, `:571` explicit-fixture override; `apps/cli/tests/commands/workflow/eval.test.ts:163` live holdout selection |
+| AC4 | MET | test | `packages/app/tests/workflow/pipeline-eval.test.ts:592,606,614,627,634`; `apps/cli/tests/commands/workflow/eval.test.ts:178` (exit 2, no worktree) |
+| AC5 | MET | test | `packages/app/tests/workflow/pipeline-eval.test.ts:638` rates present, `:658` null for an empty split |
+- Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
 
-<!-- Filled during review: P1-P4 findings, residual risk, and final disposition. -->
+**Verdict: PASS** — all four requirements and all five acceptance criteria are MET with cited evidence (`.spur/run/7333e58e-fa28-4110-9a5c-33ade15203b2-review-cert.md`).
+
+Dimensions
+
+- **Functional** — R1–R4 and AC1–AC5 trace to `packages/app/src/workflow/pipeline-eval.ts:168,225,241,257,510,908`, `apps/cli/src/commands/workflow/eval.ts:28,81,106`, the 11 new fixture files, and named tests in both suites; AC1 is also proven live (`spur workflow eval --dry-run --json` → 10 records, 7 tuning / 3 holdout).
+- **SECUA** — no new trust boundary (committed-config `JSON.parse` in a naming try/catch; fixture names reach `spur task create` as argv, never a shell string); one typed `EvalUsageError` owns exit 2 with the legacy predicate retained; "no evidence" is `null`, never 0; the plan and the run share one selection helper.
+- **Architecture** — the split set is declarative data beside the fixtures, the loader keeps one error vocabulary, and the report change is additive against the frozen 0596 record contract. No new noun, route, or engine seam.
+
+Residual risk (none blocking)
+
+- P3 — a dry run reports `tuningPassRate`/`holdoutPassRate` of `1` because no pipeline spawns; correct by definition, but a dry-run rate must not be read as measured quality.
+- P3 — `fixture-minimal` is deliberately undeclared, so the flagless default omits the parity smoke fixture (per R1, documented in the catalog README).
+- P3 — a manifest name containing a path separator would escape the template directory; the manifest is repository-controlled config, the same trust level as the templates (pre-existing resolution behaviour).
+- P4 — the manifest `purpose` field is unvalidated free text with no consumer yet.
 
 ### References
 
@@ -93,4 +149,7 @@ Feature I621 (RSI Phase 1: Eval and Measurement Spine), design doc `docs/design/
 ### History
 
 - 2026-11-29T06:49:41.362Z feature_id L1 → I621 (system)
+- 2026-11-29T08:57:05.480Z todo → wip (system)
+- 2026-11-29T09:04:19.368Z wip → testing (system)
+- 2026-11-29T09:04:21.395Z testing → done (system)
 

@@ -1,8 +1,8 @@
 /**
  * Pipeline parity comparator (task 0595, feature I6; shipped as `spur workflow eval` by A94 1413).
  *
- * Usage: spur workflow eval <pipeline>... [--fixture <name>]... [--runs <n>] [--label <s>]
- *        [--keep] [--dry-run]
+ * Usage: spur workflow eval <pipeline>... [--fixture <name>]... [--split tuning|holdout|all]
+ *        [--runs <n>] [--label <s>] [--keep] [--dry-run]
  *
  * For each pipeline under test: create fixture tasks in a detached run-local
  * worktree (WBS 95xx), run them through `spur workflow run <pipeline>
@@ -17,7 +17,7 @@
  * documented lifecycle. A project may override a fixture by placing its own copy under
  * `.spur/templates/pipeline-eval/<name>.md`.
  */
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { mkdir, mkdtemp, readdir, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -114,6 +114,136 @@ function git(args: string[], cwd = roots().projectRoot): { exitCode: number; std
     };
 }
 
+/**
+ * Golden Eval fixture manifest (task 1486, feature I621 R1): the declarative split SSOT.
+ *
+ * `manifest.json` beside the fixture bodies declares the stratified fixture set — which fixtures
+ * are `tuning` (the harness may be tuned against them) and which are `holdout` (never tuned
+ * against, so an overfit change shows up as a holdout regression). Runtime resolution is
+ * project-first (`.spur/templates/pipeline-eval/manifest.json`), then the build-time bundled
+ * asset tree. `fixture-minimal` stays undeclared: it is the parity smoke fixture, reachable only
+ * through an explicit `--fixture`.
+ */
+export type EvalSplit = 'tuning' | 'holdout';
+
+/** `--split` selection: one stratum, or the whole manifest set. */
+export type EvalSplitSelection = EvalSplit | 'all';
+
+/** One declared fixture. */
+export interface EvalManifestFixture {
+    name: string;
+    split: EvalSplit;
+    category: string;
+    purpose: string;
+}
+
+/** A caller mistake the verb must report as a usage error (exit 2), never as a run failure. */
+export class EvalUsageError extends Error {
+    constructor(message: string) {
+        super(message);
+        this.name = 'EvalUsageError';
+    }
+}
+
+/** Design §1.1: the suite is stratified and sized inside this band — never one fixture. */
+const MANIFEST_MIN_FIXTURES = 8;
+const MANIFEST_MAX_FIXTURES = 12;
+
+/** Candidate manifest paths, project layer first (the order `resolveEvalFixture` already uses). */
+function manifestCandidates(projectRoot: string): string[] {
+    const projectLayer = join(projectRoot, '.spur/templates/pipeline-eval/manifest.json');
+    const bundledRoot = bundledConfigRoot();
+    const bundled = bundledRoot === null ? undefined : join(bundledRoot, 'templates/pipeline-eval', 'manifest.json');
+    return bundled === undefined ? [projectLayer] : [projectLayer, bundled];
+}
+
+/**
+ * Load and validate the fixture manifest fail-closed (R3): duplicate names, a split outside
+ * `tuning|holdout`, an out-of-band fixture count, or a declared name with no resolvable template
+ * each throw {@link EvalUsageError} naming the offending entry — before any worktree or spawn.
+ *
+ * Returns `null` only when NO manifest exists in either layer (a project that predates the suite
+ * and still drives explicit `--fixture` names).
+ */
+export function resolveEvalManifest(projectRoot: string): EvalManifestFixture[] | null {
+    const candidates = manifestCandidates(projectRoot);
+    const path = candidates.find((candidate) => existsSync(candidate));
+    if (path === undefined) return null;
+    let parsed: unknown;
+    try {
+        parsed = JSON.parse(readFileSync(path, 'utf-8'));
+    } catch (error) {
+        throw new EvalUsageError(
+            `eval: malformed fixture manifest ${path}: ${error instanceof Error ? error.message : String(error)}`,
+        );
+    }
+    const rows = (parsed as { fixtures?: unknown } | null)?.fixtures;
+    if (!Array.isArray(rows)) throw new EvalUsageError(`eval: fixture manifest ${path} has no fixtures array`);
+    const fixtures: EvalManifestFixture[] = [];
+    const seen = new Set<string>();
+    for (const row of rows) {
+        const entry = row as Partial<EvalManifestFixture>;
+        const name = typeof entry?.name === 'string' ? entry.name : '';
+        if (name === '') throw new EvalUsageError(`eval: fixture manifest ${path} has an entry with no name`);
+        if (seen.has(name)) throw new EvalUsageError(`eval: duplicate fixture name in manifest: ${name}`);
+        seen.add(name);
+        if (entry?.split !== 'tuning' && entry.split !== 'holdout') {
+            throw new EvalUsageError(
+                `eval: fixture ${name} declares an invalid split ${JSON.stringify(entry?.split)} (expected tuning|holdout)`,
+            );
+        }
+        if (typeof entry.category !== 'string' || entry.category === '') {
+            throw new EvalUsageError(`eval: fixture ${name} declares no category`);
+        }
+        try {
+            resolveEvalFixture(projectRoot, name);
+        } catch (error) {
+            throw new EvalUsageError(
+                `eval: manifest fixture ${name} has no template — ${error instanceof Error ? error.message : String(error)}`,
+            );
+        }
+        fixtures.push({ name, split: entry.split, category: entry.category, purpose: entry.purpose ?? '' });
+    }
+    if (fixtures.length < MANIFEST_MIN_FIXTURES || fixtures.length > MANIFEST_MAX_FIXTURES) {
+        throw new EvalUsageError(
+            `eval: fixture manifest ${path} declares ${fixtures.length} fixtures (expected ${MANIFEST_MIN_FIXTURES}-${MANIFEST_MAX_FIXTURES})`,
+        );
+    }
+    return fixtures;
+}
+
+/** A fixture selected for this invocation, with its manifest split (`null` when undeclared). */
+export interface EvalFixtureSelection {
+    name: string;
+    split: EvalSplit | null;
+}
+
+/**
+ * Selection precedence (R2): explicit `--fixture` > `--split` > the manifest `all` set. Both
+ * `planEval` and `evalPipeline` call this, so the dry-run plan and the real run cannot disagree.
+ */
+export function selectEvalFixtures(args: Args, projectRoot: string): EvalFixtureSelection[] {
+    const manifest = resolveEvalManifest(projectRoot);
+    if (args.fixtures.length > 0) {
+        const splits = new Map((manifest ?? []).map((f) => [f.name, f.split]));
+        return args.fixtures.map((name) => ({ name, split: splits.get(name) ?? null }));
+    }
+    if (manifest === null) {
+        throw new EvalUsageError(
+            `eval: no fixture manifest found (searched ${manifestCandidates(projectRoot).join(', ')})`,
+        );
+    }
+    const selected = args.split === 'all' ? manifest : manifest.filter((f) => f.split === args.split);
+    return selected.map((f) => ({ name: f.name, split: f.split }));
+}
+
+/** Share of a split's records that exited 0; `null` when the split produced no records (never 0). */
+function splitPassRate(records: EvalRecord[], split: EvalSplit): number | null {
+    const inSplit = records.filter((r) => r.split === split);
+    if (inSplit.length === 0) return null;
+    return inSplit.filter((r) => r.exitCode === 0).length / inSplit.length;
+}
+
 /** One detached eval worktree and the fixture floor seeded inside it. */
 export interface EvalRun {
     projectDir: string;
@@ -128,6 +258,8 @@ export interface EvalRecord {
     wbs: string;
     pipeline: string;
     verdict: string | null;
+    /** Additive (1486 R4): the fixture's manifest split; `null` for an undeclared fixture. */
+    split: EvalSplit | null;
     gateOutcomes: string[];
     artifactsWritten: string[];
     tokenCost: number | null;
@@ -144,6 +276,13 @@ export interface EvalReport {
     pipelines: string[];
     records: EvalRecord[];
     variance: { wallClockMs: Record<string, number> } | null;
+    /**
+     * Additive (1486 R4): share of tuning records that exited 0. `null` — never 0 — when the
+     * split produced no records, so "no evidence" cannot read as "everything failed".
+     */
+    tuningPassRate: number | null;
+    /** Additive (1486 R4): the same measure over holdout records. */
+    holdoutPassRate: number | null;
     promotionBarProposal: string;
     /**
      * Additive (0607 R1; SSOT moved to live definitions by 0775): per pipeline path →
@@ -360,6 +499,8 @@ export interface Args {
     label?: string;
     pipelines: string[];
     fixtures: string[];
+    /** Manifest stratum to run when no `--fixture` is given (1486 R2). */
+    split: EvalSplitSelection;
     runs: number;
     keep: boolean;
     dry: boolean;
@@ -367,26 +508,31 @@ export interface Args {
 
 /** Parse the verb's operands; every rejection names the argument (the verb maps it to exit 2). */
 export function parseArgs(argv: string[]): Args {
-    const args: Args = { pipelines: [], fixtures: [], runs: 1, keep: false, dry: false };
+    const args: Args = { pipelines: [], fixtures: [], split: 'all', runs: 1, keep: false, dry: false };
     for (let i = 0; i < argv.length; i++) {
         const a = argv[i];
         const next = (): string => {
             const v = argv[++i];
-            if (v === undefined) throw new Error(`eval-pipeline: ${a} requires a value`);
+            if (v === undefined) throw new EvalUsageError(`eval-pipeline: ${a} requires a value`);
             return v;
         };
         if (a === '--label') args.label = next();
         else if (a === '--fixture') args.fixtures.push(next());
-        else if (a === '--runs') args.runs = Number.parseInt(next(), 10);
+        else if (a === '--split') {
+            const value = next();
+            if (value !== 'tuning' && value !== 'holdout' && value !== 'all') {
+                throw new EvalUsageError(`eval: unknown --split value ${value} (expected tuning|holdout|all)`);
+            }
+            args.split = value;
+        } else if (a === '--runs') args.runs = Number.parseInt(next(), 10);
         else if (a === '--keep') args.keep = true;
         else if (a === '--dry-run') args.dry = true;
         else if (a?.startsWith('--') === true) throw new Error(`eval: unknown option ${a}`);
         else if (a !== undefined) args.pipelines.push(a);
     }
     if (args.pipelines.length === 0) args.pipelines.push(roots().defaultPipeline);
-    if (args.fixtures.length === 0) args.fixtures.push('fixture-minimal');
     if (!Number.isFinite(args.runs) || args.runs < 1 || args.runs > 20) {
-        throw new Error('eval: --runs must be an integer between 1 and 20');
+        throw new EvalUsageError('eval: --runs must be an integer between 1 and 20');
     }
     return args;
 }
@@ -547,15 +693,15 @@ async function createFixture(templateName: string, run: EvalRun): Promise<string
 }
 
 /** Run the fixture set against one pipeline once; returns records. */
-async function runOnce(pipeline: string, fixtures: string[], args: Args): Promise<EvalRecord[]> {
+async function runOnce(pipeline: string, fixtures: EvalFixtureSelection[], args: Args): Promise<EvalRecord[]> {
     const run = await createEvalRun();
-    const wbsList: string[] = [];
+    const created: { wbs: string; split: EvalSplit | null }[] = [];
     let before: Record<string, number> = {};
     const records: EvalRecord[] = [];
     try {
         before = await snapshotDir(run.runDir);
-        for (const f of fixtures) wbsList.push(await createFixture(f, run));
-        for (const wbs of wbsList) {
+        for (const f of fixtures) created.push({ wbs: await createFixture(f.name, run), split: f.split });
+        for (const { wbs, split } of created) {
             const t0 = Date.now();
             const fromIso = new Date(t0).toISOString();
             let exitCode = 0;
@@ -589,6 +735,7 @@ async function runOnce(pipeline: string, fixtures: string[], args: Args): Promis
                 wbs,
                 pipeline,
                 verdict: parseVerdict(verdictJson.stdout),
+                split,
                 gateOutcomes: await readGateOutcomes(wbs, run.runDir),
                 artifactsWritten: diffSnapshot(before, after),
                 // 0607 R1: cost comes from the history plane (`history_message` cost_usd)
@@ -719,12 +866,13 @@ export async function evalPipeline(argv: string[], options: EvalOptions): Promis
 /** The eval body, run under the nesting guard. */
 async function runEval(argv: string[]): Promise<EvalOutcome> {
     const args = parseArgs(argv);
+    const fixtures = selectEvalFixtures(args, roots().projectRoot);
     const label = args.label ?? 'run';
     const workflowFacts = await loadWorkflowFacts(join(roots().projectRoot, WORKFLOWS_DIR_SEGMENT));
     const records: EvalRecord[] = [];
     for (let r = 0; r < args.runs; r++) {
         for (const pipeline of args.pipelines) {
-            records.push(...(await runOnce(pipeline, args.fixtures, args)));
+            records.push(...(await runOnce(pipeline, fixtures, args)));
         }
     }
     const byPipeline: EvalRecord[][] = args.pipelines.map((p) => records.filter((r) => r.pipeline === p));
@@ -757,6 +905,8 @@ async function runEval(argv: string[]): Promise<EvalOutcome> {
         pipelines: args.pipelines,
         records,
         variance,
+        tuningPassRate: splitPassRate(records, 'tuning'),
+        holdoutPassRate: splitPassRate(records, 'holdout'),
         promotionBarProposal: PROMOTION_BAR_PROPOSAL,
         modelQueries,
         breakdown,
@@ -770,7 +920,8 @@ async function runEval(argv: string[]): Promise<EvalOutcome> {
             `${rec.wbs} [${rec.pipeline.split('/').pop()}] verdict=${rec.verdict ?? 'UNKNOWN'} exit=${rec.exitCode} ` +
                 `wall=${(rec.wallClockMs / 1000).toFixed(1)}s queries=${modelQueries[rec.pipeline] ?? 0} ` +
                 `cost=$ ${rec.tokenCost ?? 'null'} ` +
-                `artifacts=${rec.artifactsWritten.length} gates=[${rec.gateOutcomes.join(', ')}]`,
+                `artifacts=${rec.artifactsWritten.length} gates=[${rec.gateOutcomes.join(', ')}] ` +
+                `split=${rec.split ?? 'explicit'}`,
         );
     }
     for (const p of args.pipelines) {
@@ -785,6 +936,9 @@ async function runEval(argv: string[]): Promise<EvalOutcome> {
     }
     if (report.singleRun) lines.push('note: single run — variance unmeasured; label stands (R3)');
     lines.push(`report: ${reportPath}`);
+    lines.push(
+        `splits: tuningPassRate=${report.tuningPassRate ?? 'null'} holdoutPassRate=${report.holdoutPassRate ?? 'null'}`,
+    );
     for (const warning of warnings) lines.push(`warning: ${warning}`);
     return { report, reportPath, lines, keptWorktrees: [...keptWorktrees] };
 }
@@ -800,7 +954,7 @@ export class EvalNestingError extends Error {
 /** Dry-run plan: exactly what the invocation would do, with nothing created. */
 export interface EvalPlan {
     pipelines: string[];
-    fixtures: { name: string; path: string }[];
+    fixtures: { name: string; path: string; split: EvalSplit | null }[];
     runs: number;
     worktreeRoot: string;
 }
@@ -811,7 +965,11 @@ export function planEval(argv: string[], projectRoot: string): EvalPlan {
     const args = parseArgs(argv);
     return {
         pipelines: args.pipelines,
-        fixtures: args.fixtures.map((name) => ({ name, path: resolveEvalFixture(projectRoot, name) })),
+        fixtures: selectEvalFixtures(args, projectRoot).map((fixture) => ({
+            name: fixture.name,
+            path: resolveEvalFixture(projectRoot, fixture.name),
+            split: fixture.split,
+        })),
         runs: args.runs,
         worktreeRoot: join(tmpdir(), 'spur-eval-pipeline-*', 'worktree'),
     };

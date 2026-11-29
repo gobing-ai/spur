@@ -1,14 +1,14 @@
 /**
- * `spur workflow eval <pipeline>… [--fixture <name>]… [--runs <n>] [--label <s>] [--keep] [--dry-run]`
- * (A94 1413 R1) — the pipeline parity comparator as a shipped verb.
+ * `spur workflow eval <pipeline>… [--fixture <name>]… [--split tuning|holdout|all] [--runs <n>] [--label <s>]
+ * [--keep] [--dry-run]` (A94 1413 R1) — the pipeline parity comparator as a shipped verb.
  *
  * Runs fixture tasks through each pipeline in a detached run-local worktree and emits one record per
- * fixture (`wbs, pipeline, verdict, gateOutcomes[], artifactsWritten[], tokenCost, wallClockMs,
- * exitCode`) plus `runCount`/variance, so a downstream project can compare its own pipelines.
- * Refuses to nest: an eval started from inside a pipeline run would fork unbounded work.
+ * fixture (`wbs, pipeline, verdict, split, gateOutcomes[], artifactsWritten[], tokenCost, wallClockMs,
+ * exitCode`) plus `runCount`/variance and the per-split pass rates, so a downstream project can compare
+ * its own pipelines. Refuses to nest: an eval started from inside a pipeline run would fork unbounded work.
  */
 import type { Command } from '@commander-js/extra-typings';
-import { assertNotNested, EvalNestingError, evalPipeline, planEval } from '@gobing-ai/spur-app';
+import { assertNotNested, EvalNestingError, EvalUsageError, evalPipeline, planEval } from '@gobing-ai/spur-app';
 import { bootFree } from '../../boot-free-route';
 import type { CliContext } from '../../context';
 import { toEnvelopeJson, toJson } from '../../output';
@@ -24,7 +24,8 @@ export function registerWorkflowEvalCommand(noun: Command, context: CliContext):
     bootFree(noun.command('eval'))
         .summary('compare pipelines over fixture tasks in an isolated worktree (verdict, gates, cost, wall clock)')
         .argument('[pipelines...]', 'pipeline YAML paths (default: the project task pipeline)')
-        .option('--fixture <name>', 'fixture template to run (repeatable; default fixture-minimal)', collect, [])
+        .option('--fixture <name>', 'fixture template to run (repeatable; overrides --split)', collect, [])
+        .option('--split <selection>', 'manifest stratum to run: tuning | holdout | all (default: all)')
         .option('--runs <n>', 'runs per pipeline for variance (1-20, default 1)')
         .option('--label <name>', 'label recorded on the report (default: run)')
         .option('--keep', 'retain the run worktree and report its path')
@@ -36,6 +37,7 @@ export function registerWorkflowEvalCommand(noun: Command, context: CliContext):
             // exactly one grammar.
             const argv: string[] = [...(pipelines ?? [])];
             for (const fixture of options.fixture ?? []) argv.push('--fixture', fixture);
+            if (options.split !== undefined) argv.push('--split', options.split);
             if (options.runs !== undefined) argv.push('--runs', options.runs);
             if (options.label !== undefined) argv.push('--label', options.label);
             if (options.keep === true) argv.push('--keep');
@@ -64,12 +66,22 @@ export function registerWorkflowEvalCommand(noun: Command, context: CliContext):
                     } else {
                         context.output.write(`pipelines: ${plan.pipelines.join(', ')}`);
                         for (const fixture of plan.fixtures)
-                            context.output.write(`fixture ${fixture.name}: ${fixture.path}`);
+                            context.output.write(
+                                `fixture ${fixture.name} (${fixture.split ?? 'explicit'}): ${fixture.path}`,
+                            );
                         context.output.write(`runs: ${plan.runs}`);
                         context.output.write(`worktree root: ${plan.worktreeRoot}`);
                     }
                     return;
                 }
+                // The flagless default is the whole manifest, so name the resolved set BEFORE any
+                // pipeline spawn — a 10× wider default must never be discovered from the bill.
+                const planned = planEval(argv, context.cwd);
+                context.output.write(
+                    `fixtures: ${planned.fixtures.length} ` +
+                        `(tuning ${planned.fixtures.filter((f) => f.split === 'tuning').length}, ` +
+                        `holdout ${planned.fixtures.filter((f) => f.split === 'holdout').length})`,
+                );
                 const outcome = await evalPipeline(argv, { projectRoot: context.cwd });
                 if (options.json === true) {
                     context.output.write(
@@ -91,6 +103,7 @@ export function registerWorkflowEvalCommand(noun: Command, context: CliContext):
             } catch (error) {
                 const message = error instanceof Error ? error.message : String(error);
                 if (error instanceof EvalNestingError) fail(message, 1);
+                else if (error instanceof EvalUsageError) fail(message, 2);
                 else if (/unknown fixture|--runs|unknown option/.test(message)) fail(message, 2);
                 else fail(`eval: ${message}`, 1);
             }

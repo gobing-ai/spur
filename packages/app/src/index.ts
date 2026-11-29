@@ -1467,14 +1467,21 @@ export {
 export {
     assertNotNested,
     configureEvalRoots,
+    type EvalFixtureSelection,
+    type EvalManifestFixture,
     EvalNestingError,
     type EvalOptions,
     type EvalOutcome,
     type EvalPlan,
     type EvalRoots,
+    type EvalSplit,
+    type EvalSplitSelection,
+    EvalUsageError,
     evalPipeline,
     planEval,
     resolveEvalFixture,
+    resolveEvalManifest,
+    selectEvalFixtures,
 } from './workflow/pipeline-eval';
 // Phased plan projection — def→two-layer A-Z/1-9 plan from `display` annotations (1104)
 export {

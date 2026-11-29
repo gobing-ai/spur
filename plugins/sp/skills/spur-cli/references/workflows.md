@@ -271,7 +271,7 @@ the operator accepts it, and never hot-edit a running workflow's shell in place.
 ## Command surface
 
 ```
-spur workflow eval            [pipelines...] [--fixture <name>]... [--runs <n>] [--label <s>] [--keep] [--dry-run] [--json]
+spur workflow eval            [pipelines...] [--fixture <name>]... [--split <tuning|holdout|all>] [--runs <n>] [--label <s>] [--keep] [--dry-run] [--json]
 spur workflow promote-check   [--candidates <path>] [--workflows-dir <dir>] [--db <path>] [--now <iso>] [--json]
 spur workflow promote-evaluate <id> [--candidates <path>] [--workflows-dir <dir>] [--db <path>] [--now <iso>] [--json]
 spur workflow promote-resolve <id> --decision <promote|retire|hold> [--candidates <path>] [--json]
@@ -299,9 +299,12 @@ spur workflow commit-guard-check --run <id> [--base <sha>]
 ```
 
 `eval` compares pipelines over fixture tasks in a detached run-local worktree and emits one record per
-fixture (`verdict`, `gateOutcomes`, `artifactsWritten`, `tokenCost`, `wallClockMs`, `exitCode`) plus
-`runCount`/variance; fixtures resolve from `.spur/templates/pipeline-eval/<name>.md` first, then the
-fixture catalog the CLI ships (A94 1413). The three `promote-*` verbs read the project's own
+fixture (`verdict`, `split`, `gateOutcomes`, `artifactsWritten`, `tokenCost`, `wallClockMs`, `exitCode`)
+plus `runCount`/variance and the `tuningPassRate`/`holdoutPassRate` aggregates (`null`, never `0`, for a
+split with no records); fixtures resolve from `.spur/templates/pipeline-eval/<name>.md` first, then the
+fixture catalog the CLI ships (A94 1413). Fixture selection is `--fixture` (explicit, repeatable) over
+`--split tuning|holdout|all` over the `manifest.json` all-set that is the flagless default; a duplicate
+name, a bad split, a missing body or a count outside 8–12 is exit `2` before any worktree exists (1486). The three `promote-*` verbs read the project's own
 `workflow-candidates.json` record: `check` fails an overdue candidate, a parallel
 definition or an unrecorded retirement, `evaluate` fills the verdict from run history, and `resolve`
 refuses a decision that contradicts the recorded verdict.

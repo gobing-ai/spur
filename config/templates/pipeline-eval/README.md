@@ -7,7 +7,7 @@ comparator that measures a task pipeline (R1–R7 of task 0595).
 
 | Path | Role |
 | --- | --- |
-| `templates/` | Fixture task bodies (checked in). `fixture-minimal.md` is the single-task set. |
+| `templates/` | Fixture task bodies (checked in), plus `manifest.json` — the stratified Golden Eval set (task 1486): 7 `tuning` + 3 `holdout` fixtures, selected by `spur workflow eval --split tuning|holdout|all`. `fixture-minimal.md` is retained as the parity smoke fixture, is deliberately **not** in the manifest, and is reachable only by an explicit `--fixture fixture-minimal`. |
 | `$TMPDIR/spur-eval-pipeline-*/worktree` | One disposable detached Git worktree per pipeline invocation, created in the **system temp dir**, outside the repository. It contains the run-local config, task folder, database/run artifacts, and scratch tree. Placing it under `.spur/tmp/` put it beneath a gitignored path, which made Biome's `vcs.useIgnoreFile` integration skip the entire tree, so the project quality gate could never pass (task 0610 R3). |
 
 ## Lifecycle (R4 — no corpus pollution)

@@ -2,11 +2,11 @@
 schema_version: 1
 id: "I621"
 name: "RSI Phase 1: Eval and Measurement Spine"
-status: backlog
+status: active
 priority: P2
 tags: []
 created_at: "2026-11-29T06:30:18.719Z"
-updated_at: "2026-11-29T06:50:54.065Z"
+updated_at: "2026-11-29T09:04:20.560Z"
 ---
 
 # I621: RSI Phase 1: Eval and Measurement Spine
@@ -108,7 +108,7 @@ Feature: I621 — RSI Phase 1: Eval and Measurement Spine
 | WBS | Task | Status |
 | --- | ---- | ------ |
 | 1489 | Catalog-wide decision.outcome ground-truth logging for reliability scoring | todo |
-| 1486 | Stratified Golden Eval fixture suite and --split support for spur workflow eval | todo |
+| 1486 | Stratified Golden Eval fixture suite and --split support for spur workflow eval | testing |
 | 1487 | Multi-objective Pareto promotion gate for spur workflow promote-evaluate | todo |
 | 1488 | Enforce numeric tokenCostUsd and wallClockMs budgets and resolve pending workflow candidates | todo |
 <!-- END AUTO-GENERATED -->
@@ -118,4 +118,5 @@ Feature: I621 — RSI Phase 1: Eval and Measurement Spine
 ## History
 
 - 2026-11-29T06:49:41.362Z moved L1 → I621 (system)
+- 2026-11-29T09:04:20.560Z backlog → active (system)
 

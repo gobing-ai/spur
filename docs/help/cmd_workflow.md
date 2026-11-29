@@ -95,7 +95,8 @@ spur workflow eval [options] [pipelines...]
 
 | Option | Description |
 |---|---|
-| `--fixture <name>` | Fixture template to run (repeatable; default `fixture-minimal`) |
+| `--fixture <name>` | Fixture template to run (repeatable; overrides `--split`) |
+| `--split <selection>` | Manifest stratum to run: `tuning` \| `holdout` \| `all` (default: `all`) |
 | `--runs <n>` | Runs per pipeline for variance (1-20, default 1) |
 | `--label <name>` | Label recorded on the report (default: `run`) |
 | `--keep` | Retain the run worktree and report its path |

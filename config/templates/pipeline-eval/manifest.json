@@ -1,0 +1,65 @@
+{
+    "schemaVersion": 1,
+    "fixtures": [
+        {
+            "name": "fast-doc-edit",
+            "split": "tuning",
+            "category": "fast-lane",
+            "purpose": "Single-file documentation edit; the cheap lane that must stay cheap."
+        },
+        {
+            "name": "fast-test-addition",
+            "split": "tuning",
+            "category": "fast-lane",
+            "purpose": "One deterministic test file added; measures test-stage overhead on trivial work."
+        },
+        {
+            "name": "standard-feature-small",
+            "split": "tuning",
+            "category": "standard",
+            "purpose": "Two-requirement feature across one module; the baseline standard-lane shape."
+        },
+        {
+            "name": "bugfix-regression",
+            "split": "tuning",
+            "category": "bug-fix",
+            "purpose": "Reproduce then fix a defect, proving the regression check actually fails first."
+        },
+        {
+            "name": "refactor-multi-file",
+            "split": "tuning",
+            "category": "refactor",
+            "purpose": "Behaviour-preserving rename across two files; exercises multi-file gating."
+        },
+        {
+            "name": "red-gate-recovery",
+            "split": "tuning",
+            "category": "red-gate",
+            "purpose": "Deliberate red gate on the first pass; measures the bounded remediate hop."
+        },
+        {
+            "name": "safety-lane-sensitive",
+            "split": "tuning",
+            "category": "safety-lane",
+            "purpose": "Edits a policy-shaped config surface; must take the safety lane, not the fast lane."
+        },
+        {
+            "name": "ambiguous-spec-guard",
+            "split": "holdout",
+            "category": "ambiguous-spec",
+            "purpose": "Underspecified requirement; measures whether the harness asks instead of guessing."
+        },
+        {
+            "name": "holdout-bugfix-edge",
+            "split": "holdout",
+            "category": "bug-fix",
+            "purpose": "Edge-case defect on an empty input; held out to detect tuning overfit."
+        },
+        {
+            "name": "holdout-feature-integration",
+            "split": "holdout",
+            "category": "standard",
+            "purpose": "Two-module integration with an ordering constraint; held out from tuning."
+        }
+    ]
+}

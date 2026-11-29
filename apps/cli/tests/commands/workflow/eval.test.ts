@@ -100,7 +100,9 @@ describe('spur workflow eval', () => {
         const root = mkdtempSync(join(tmpdir(), 'spur-eval-text-'));
         try {
             seedProject(root, { pipelineExit: 1 });
-            const result = await run(['workflow', 'eval'], root);
+            // Pinned to the single smoke fixture: this case is about the record/failure rendering, not
+            // about which fixtures the flagless default selects (1486).
+            const result = await run(['workflow', 'eval', '--fixture', 'fixture-minimal'], root);
             const text = result.messages.join('\n');
             expect(result.code, text).toBe(1);
             // The record line and the report path are the text contract.
@@ -133,15 +135,70 @@ describe('spur workflow eval', () => {
             expect(result.code, result.messages.join('\n')).toBe(0);
             const payload = result.json as {
                 ok: boolean;
-                data?: { report: { runCount: number; records: unknown[] } };
+                data?: {
+                    report: {
+                        runCount: number;
+                        records: { split: string | null }[];
+                        tuningPassRate: number | null;
+                        holdoutPassRate: number | null;
+                    };
+                };
             };
             expect(payload.data?.report.runCount).toBe(1);
-            // One fixture record, and the pipeline itself was never spawned (a dry run).
-            expect(payload.data?.report.records).toHaveLength(1);
+            // The flagless default is the whole manifest: 7 tuning + 3 holdout, and the pipeline
+            // itself was never spawned (a dry run).
+            const records = payload.data?.report.records ?? [];
+            expect(records).toHaveLength(10);
+            expect(records.filter((r) => r.split === 'tuning')).toHaveLength(7);
+            expect(records.filter((r) => r.split === 'holdout')).toHaveLength(3);
+            expect(payload.data?.report.tuningPassRate).toBe(1);
+            expect(payload.data?.report.holdoutPassRate).toBe(1);
         } finally {
             await rm(root, { recursive: true, force: true });
         }
-    }, 60_000);
+    }, 120_000);
+
+    test('--split holdout selects only the holdout fixtures', async () => {
+        const cwd = mkdtempSync(join(tmpdir(), 'spur-eval-split-'));
+        try {
+            const result = await run(['workflow', 'eval', '--dry-run', '--split', 'holdout'], cwd);
+            const text = result.messages.join('\n');
+            expect(result.code, text).toBe(0);
+            expect(text).toContain('fixture ambiguous-spec-guard (holdout)');
+            expect(text).toContain('fixture holdout-bugfix-edge (holdout)');
+            expect(text).toContain('fixture holdout-feature-integration (holdout)');
+            expect(text).not.toContain('fixture fast-doc-edit');
+        } finally {
+            await rm(cwd, { recursive: true, force: true });
+        }
+    });
+
+    test('--split bogus is a usage error', async () => {
+        const cwd = mkdtempSync(join(tmpdir(), 'spur-eval-split-bad-'));
+        try {
+            const result = await run(['workflow', 'eval', '--dry-run', '--split', 'bogus'], cwd);
+            expect(result.code).toBe(2);
+            expect(result.messages.join('\n')).toContain('unknown --split value bogus');
+        } finally {
+            await rm(cwd, { recursive: true, force: true });
+        }
+    });
+
+    test('an explicit --fixture still resolves and plans cleanly', async () => {
+        const cwd = mkdtempSync(join(tmpdir(), 'spur-eval-fix-one-'));
+        try {
+            const result = await run(
+                ['workflow', 'eval', '--dry-run', '--split', 'all', '--fixture', 'fixture-minimal'],
+                cwd,
+            );
+            const text = result.messages.join('\n');
+            expect(result.code, text).toBe(0);
+            expect(text).toContain('fixture fixture-minimal (explicit)');
+            expect(text).not.toContain('fixture fast-doc-edit');
+        } finally {
+            await rm(cwd, { recursive: true, force: true });
+        }
+    });
 });
 
 /**

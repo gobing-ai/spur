@@ -39,12 +39,13 @@ spur workflow validate .spur/workflows/basic.yaml --json
 ## spur workflow eval
 
 ```bash
-spur workflow eval [pipelines...] [--fixture <name>] [--runs <n>] [--label <name>] [--keep] [--dry-run] [--json]
+spur workflow eval [pipelines...] [--fixture <name>] [--split <tuning|holdout|all>] [--runs <n>] [--label <name>] [--keep] [--dry-run] [--json]
 ```
 
 | Flag | Description |
 | --- | --- |
-| `--fixture <name>` | Fixture template to run (repeatable; default `fixture-minimal`) |
+| `--fixture <name>` | Fixture template to run (repeatable; overrides `--split`) |
+| `--split <tuning\|holdout\|all>` | Manifest stratum to run (default: `all`) |
 | `--runs <n>` | Runs per pipeline for variance (1-20, default 1) |
 | `--label <name>` | Label recorded on the report (default: `run`) |
 | `--keep` | Retain the run worktree and report its path |

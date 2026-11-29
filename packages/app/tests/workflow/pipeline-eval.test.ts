@@ -12,12 +12,15 @@ import {
     diffSnapshot,
     type EvalRecord,
     type EvalRun,
+    EvalUsageError,
     evalPipeline,
     extractHistoryCost,
     loadWorkflowFacts,
     parseVerdict,
+    planEval,
     readGateOutcomes,
     removeEvalRun,
+    resolveEvalManifest,
     workflowKeyForPipeline,
 } from '../../src/workflow/pipeline-eval';
 
@@ -263,6 +266,7 @@ describe('record shape + diffRecords', () => {
         wbs: '9500',
         pipeline: 'task-pipeline.yaml',
         verdict: 'PASS',
+        split: 'tuning',
         gateOutcomes: ['precheck-size=PASS', 'test-gate=PASS'],
         artifactsWritten: ['9500-verdict.json'],
         tokenCost: null,
@@ -275,6 +279,7 @@ describe('record shape + diffRecords', () => {
                 'wbs',
                 'pipeline',
                 'verdict',
+                'split',
                 'gateOutcomes',
                 'artifactsWritten',
                 'tokenCost',
@@ -459,7 +464,7 @@ describe('evalPipeline — multi-run variance and the two-pipeline diff (A94 141
                 // The stubbed CLI answers `task create` with a WBS and exits non-zero for the pipeline
                 // run, so the record carries that code without any real suite.
                 let calls = 0;
-                const outcome = await evalPipeline(['a.yaml'], {
+                const outcome = await evalPipeline(['--fixture', 'fixture-minimal', 'a.yaml'], {
                     projectRoot: root,
                     spurArgv: ['/bin/sh', '-c', 'case "$1" in task) printf \'{"wbs":"9502"}\' ;; esac; exit 0', 'spur'],
                 });
@@ -478,10 +483,13 @@ describe('evalPipeline — multi-run variance and the two-pipeline diff (A94 141
         async () => {
             const root = await project();
             try {
-                const outcome = await evalPipeline(['--dry-run', '--runs', '2', 'a.yaml', 'b.yaml'], {
-                    projectRoot: root,
-                    spurArgv: ['/bin/sh', '-c', 'printf \'{"wbs":"9501"}\'', 'spur'],
-                });
+                const outcome = await evalPipeline(
+                    ['--dry-run', '--fixture', 'fixture-minimal', '--runs', '2', 'a.yaml', 'b.yaml'],
+                    {
+                        projectRoot: root,
+                        spurArgv: ['/bin/sh', '-c', 'printf \'{"wbs":"9501"}\'', 'spur'],
+                    },
+                );
                 expect(outcome.report.runCount).toBe(2);
                 expect(outcome.report.singleRun).toBe(false);
                 // 2 runs × 2 pipelines × 1 fixture.
@@ -492,6 +500,175 @@ describe('evalPipeline — multi-run variance and the two-pipeline diff (A94 141
                 // produce no diff lines, which is itself the correct answer).
                 expect(joined).toContain('breakdown a.yaml:');
                 expect(joined).toContain('breakdown b.yaml:');
+            } finally {
+                await rm(root, { recursive: true, force: true });
+            }
+        },
+        SPAWN_TIMEOUT_MS,
+    );
+});
+
+describe('Golden Eval manifest + --split (1486)', () => {
+    /** A project carrying its own manifest + bodies; nothing else about eval is exercised here. */
+    async function manifestProject(
+        fixtures: { name: string; split: string; category?: string; body?: boolean }[],
+    ): Promise<string> {
+        const root = await mkdtemp(join(tmpdir(), 'spur-eval-manifest-'));
+        const dir = join(root, '.spur/templates/pipeline-eval');
+        await mkdir(dir, { recursive: true });
+        await writeFile(join(root, '.spur/config.yaml'), 'tasks:\n  folders: []\n\nfeatures:\n  folders: []\n');
+        const rows = fixtures.map((f) => ({
+            name: f.name,
+            split: f.split,
+            category: f.category ?? 'standard',
+        }));
+        await writeFile(join(dir, 'manifest.json'), JSON.stringify({ schemaVersion: 1, fixtures: rows }));
+        for (const f of fixtures) {
+            if (f.body === false) continue;
+            await writeFile(join(dir, `${f.name}.md`), `### Background\n\nfixture ${f.name}\n`);
+        }
+        // evalPipeline creates a detached worktree, so the project must be a git repo.
+        for (const argv of [
+            ['init', '-q', '.'],
+            ['add', '.'],
+            ['-c', 'user.email=a@b', '-c', 'user.name=n', 'commit', '-qm', 'init'],
+        ]) {
+            expect(Bun.spawnSync(['git', ...argv], { cwd: root }).exitCode).toBe(0);
+        }
+        return root;
+    }
+
+    /** n manifest rows alternating tuning/holdout. */
+    function rows(count: number, overrides: Record<string, string> = {}) {
+        return Array.from({ length: count }, (_, i) => ({
+            name: `fx-${String(i + 1)}`,
+            split: i % 3 === 2 ? 'holdout' : 'tuning',
+            ...overrides,
+        }));
+    }
+
+    test('the project-layer manifest wins over the bundled catalog', async () => {
+        const root = await manifestProject(rows(8));
+        try {
+            const manifests = resolveEvalManifest(root);
+            expect(manifests?.map((f) => f.name)).toEqual(rows(8).map((r) => r.name));
+        } finally {
+            await rm(root, { recursive: true, force: true });
+        }
+    });
+
+    test('--split tuning/holdout/all select disjoint strata; flagless defaults to all', async () => {
+        const root = await manifestProject(rows(9));
+        try {
+            const all = planEval([], root).fixtures;
+            expect(all.map((f) => f.name)).toEqual(rows(9).map((r) => r.name));
+            expect(planEval(['--split', 'all'], root).fixtures.map((f) => f.name)).toEqual(all.map((f) => f.name));
+            const tuning = planEval(['--split', 'tuning'], root).fixtures;
+            const holdout = planEval(['--split', 'holdout'], root).fixtures;
+            expect(tuning.every((f) => f.split === 'tuning')).toBe(true);
+            expect(holdout.every((f) => f.split === 'holdout')).toBe(true);
+            expect(tuning.length + holdout.length).toBe(all.length);
+        } finally {
+            await rm(root, { recursive: true, force: true });
+        }
+    });
+
+    test('an explicit --fixture wins over --split and carries no split when undeclared', async () => {
+        const root = await manifestProject(rows(8));
+        try {
+            const plan = planEval(['--split', 'holdout', '--fixture', 'fx-1', '--fixture', 'fixture-minimal'], root);
+            expect(plan.fixtures.map((f) => [f.name, f.split])).toEqual([
+                ['fx-1', 'tuning'],
+                ['fixture-minimal', null],
+            ]);
+        } finally {
+            await rm(root, { recursive: true, force: true });
+        }
+    });
+
+    test('a duplicate name is a usage error naming the entry', async () => {
+        const root = await manifestProject([...rows(8), rows(8)[0] as { name: string; split: string }]);
+        try {
+            expect(() => resolveEvalManifest(root)).toThrow(EvalUsageError);
+            expect(() => resolveEvalManifest(root)).toThrow(/duplicate fixture name in manifest: fx-1/);
+        } finally {
+            await rm(root, { recursive: true, force: true });
+        }
+    });
+
+    test('a split outside tuning|holdout is a usage error naming the fixture', async () => {
+        const root = await manifestProject(rows(8, { split: 'canary' }));
+        try {
+            expect(() => resolveEvalManifest(root)).toThrow(/fx-1 declares an invalid split "canary"/);
+        } finally {
+            await rm(root, { recursive: true, force: true });
+        }
+    });
+
+    test('a declared fixture with no template body is a usage error naming it', async () => {
+        const fixtures = [...rows(7), { name: 'fx-missing', split: 'holdout', body: false }];
+        const root = await manifestProject(fixtures);
+        try {
+            expect(() => resolveEvalManifest(root)).toThrow(/manifest fixture fx-missing has no template/);
+        } finally {
+            await rm(root, { recursive: true, force: true });
+        }
+    });
+
+    test('a fixture count outside 8-12 is a usage error', async () => {
+        for (const count of [7, 13]) {
+            const root = await manifestProject(rows(count));
+            try {
+                expect(() => resolveEvalManifest(root)).toThrow(
+                    new RegExp(`declares ${count} fixtures \\(expected 8-12\\)`),
+                );
+            } finally {
+                await rm(root, { recursive: true, force: true });
+            }
+        }
+    });
+
+    test('an unknown --split value is a usage error', async () => {
+        const root = await manifestProject(rows(8));
+        try {
+            expect(() => planEval(['--split', 'bogus'], root)).toThrow(/unknown --split value bogus/);
+        } finally {
+            await rm(root, { recursive: true, force: true });
+        }
+    });
+
+    test(
+        'records carry their split and the report aggregates per-split pass rates',
+        async () => {
+            const root = await manifestProject(rows(8));
+            try {
+                const outcome = await evalPipeline(['--dry-run'], {
+                    projectRoot: root,
+                    spurArgv: ['/bin/sh', '-c', 'printf \'{"wbs":"9500"}\'', 'spur'],
+                });
+                expect(outcome.report.records).toHaveLength(8);
+                expect(outcome.report.records.every((r) => r.split !== null)).toBe(true);
+                // Dry run never spawns, so every record exits 0 → both rates are 1.
+                expect(outcome.report.tuningPassRate).toBe(1);
+                expect(outcome.report.holdoutPassRate).toBe(1);
+            } finally {
+                await rm(root, { recursive: true, force: true });
+            }
+        },
+        SPAWN_TIMEOUT_MS,
+    );
+
+    test(
+        'pass rates are null — never 0 — for a split that produced no records',
+        async () => {
+            const root = await manifestProject(rows(8));
+            try {
+                const outcome = await evalPipeline(['--dry-run', '--fixture', 'fixture-minimal'], {
+                    projectRoot: root,
+                    spurArgv: ['/bin/sh', '-c', 'printf \'{"wbs":"9500"}\'', 'spur'],
+                });
+                expect(outcome.report.tuningPassRate).toBeNull();
+                expect(outcome.report.holdoutPassRate).toBeNull();
             } finally {
                 await rm(root, { recursive: true, force: true });
             }
