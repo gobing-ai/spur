@@ -4,7 +4,7 @@ name: Detached worktree ratchet runner with deterministic replay, Pareto eval, a
 status: todo
 template: feature-impl
 created_at: 2026-11-29T07:09:39.320Z
-updated_at: "2026-11-29T07:54:19.303Z"
+updated_at: "2026-11-29T08:07:01.618Z"
 feature_id: I623
 priority: P1
 tags:
@@ -63,6 +63,9 @@ Feature I623 (RSI Phase 3: Worktree Ratchet, Tiered Autonomy, and Canary Rollbac
 - [ ] R6. (Refine 2026-11-28) Tier 2: commit in the lane and retain it. Create a Spur task through `spur task create` whose body carries the finding key, receipt path and lane branch. Record trial `pr-opened`. Only when `evolution.rsi.tier2Pr` is true, push the branch and run `gh pr create`; a failure there falls back to the task and still records the trial.
 - [ ] R7. (Refine 2026-11-28) The receipt `.spur/evolution/receipts/<trialId>.json` holds both eval reports, the comparator breakdown, the cost and the lane branch. A cost that is not reported counts as `maxCostUsdPerCycle / maxTrialsPerCycle`, so an unknown cost cannot dodge the cap.
 
+- [ ] R8. (Refine 2026-11-29, amends R4's order) Commit the candidate in the lane right after the scope check, **before** replay and eval, for every tier. `pipeline-eval` creates its worktree at HEAD (`packages/app/src/workflow/pipeline-eval.ts:244`), so an uncommitted lane edit would be invisible to the eval. The Tier 2 commit in R6 is then this same commit.
+- [ ] R9. (Refine 2026-11-29, cross-task from I624 1498) For `targetSurface === 'skill'`, step 4 (agent mutate) is replaced by I624's `optimizeSkill` (task 1498), which returns a committed winner or a list of rejects. Until 1498 lands, skill-target proposals are rejected with `skill-eval-unsupported`.
+
 ### Acceptance Criteria
 
 - [ ] AC1 — Detached worktree ratchet mutates, replays, and Pareto-evaluates candidates in isolation
@@ -73,6 +76,8 @@ Feature I623 (RSI Phase 3: Worktree Ratchet, Tiered Autonomy, and Canary Rollbac
 - [ ] AC5 — (Refine 2026-11-28, scopes AC2 to dispatch) A Tier 1 winner writes the live target, leaves a snapshot and `watch.json`, and `restore` brings back the original bytes (or unlinks a new file). A dirty live target refuses with `live-target-changed`
 - [ ] AC6 — (Refine 2026-11-28) A Tier 2 winner leaves the live tree untouched, retains a lane branch with one commit, and creates a task carrying the receipt path. No push happens unless `tier2Pr` is true
 - [ ] AC7 — (Refine 2026-11-28) A Tier 3 or symlink-escaped target is refused before any lane is created
+
+- [ ] AC8 — (Refine 2026-11-29) The eval runner receives a lane whose HEAD contains the candidate commit, and a skill-target proposal without the 1498 optimizer records `skill-eval-unsupported`
 
 ### Q&A
 

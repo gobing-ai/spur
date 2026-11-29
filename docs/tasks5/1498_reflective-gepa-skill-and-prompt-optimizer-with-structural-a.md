@@ -4,7 +4,7 @@ name: Reflective GEPA skill and prompt optimizer with structural and Pareto pre-
 status: todo
 template: feature-impl
 created_at: 2026-11-29T07:15:43.687Z
-updated_at: "2026-11-29T08:01:58.642Z"
+updated_at: "2026-11-29T08:07:02.405Z"
 feature_id: I624
 priority: P2
 tags:
@@ -12,7 +12,7 @@ tags:
   - gepa
   - skills
   - I624
-estimate_hours: 6
+estimate_hours: 8
 
 dependencies: ["1497"]
 ---
@@ -33,6 +33,8 @@ Feature I624 (RSI Phase 4: Cross-Project Compounding and GEPA Skill Tuning), des
 - Task-agnostic guard → "no repo-specific names/paths" becomes concrete: the diff's added lines must not contain any registry project name, home path or absolute path (from `ProjectRegistry.list()`), and net added lines must be ≤ 40. A violation rejects the candidate as `rejected`/`overfit-guard` before any eval tokens are spent.
 - Scope → this optimizer is the **mutation strategy** 1494's `runRatchetTrial` calls when `targetSurface === 'skill'`. It is not a second loop, so caps, lanes, receipts and SIM recording stay in 1494/1496. AC2 (CLI nouns) is satisfied trivially, since this task adds no CLI surface.
 - Dependencies → 1497 (excerpts), 1494 (runner, lanes) and 1486/1487 (split eval, comparator), plus I622 1491 (SIM).
+
+- Estimate 6h → 8h (2026-11-29): the refine added the executor skill-under-test override (R5) on top of the optimizer.
 
 ### Requirements
 

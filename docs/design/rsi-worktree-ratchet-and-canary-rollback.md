@@ -2,68 +2,73 @@
 kind: design
 title: "RSI Phase 3: Worktree Ratchet, Tiered Autonomy (Tier 0-3), and Canary Rollback (feature I623)"
 created_at: 2026-11-28
-updated_at: 2026-11-28
+updated_at: 2026-11-29
 related: [I6, I62, I621, I622, I623, I624]
 tags: [system, rsi, worktree, canary, rollback, workflow, I623]
 ---
 
 # RSI Phase 3: Worktree Ratchet, Tiered Autonomy (Tier 0–3), and Canary Rollback (feature I623)
 
-**Area:** 4-tier blast-radius autonomy policy (`packages/app`), detached worktree mutate→replay→Pareto-eval ratchet, Canary Watch + automatic snapshot rollback + `evolution.rollback` EventBus event, and scheduled `config/workflows/rsi-loop.yaml`.
-**Program:** Parent feature **I62** (under **I6**), consuming **I621** (Golden/Holdout `workflow eval` + Pareto `promote-evaluate`) and **I622** (`evolution_proposals` / `evolution_trials` / SIM), and feeding **I624** (Cross-Project Compounding & GEPA Skill Tuning).
-**Surface constraint:** Zero new top-level CLI nouns (ADR-130, A35). Uses existing `spur workflow`, `spur self`, `spur task`, `EventBus`, and `bootstrap.scheduler.jobs`.
+**Area:** a 4-tier blast-radius autonomy policy (`packages/app`), a worktree-lane ratchet (mutate → replay → Pareto eval), Canary Watch settlement with automatic snapshot rollback, and a scheduled `config/workflows/rsi-loop.yaml`.
+**Program:** Parent feature **I62** (under **I6**). It consumes **I621** (split `workflow eval` and the Pareto comparator) and **I622** (`evolution_proposals` / `evolution_trials` / SIM), and feeds **I624** (Cross-Project Compounding & GEPA Skill Tuning).
+**Surface constraint:** No new CLI nouns and no new public verbs (ADR-130, A35). Loop steps are builtin workflow actions registered in `packages/app/src/workflow/builtins.ts`.
+**Tasks:** 1493 (§1), 1494 (§2), 1495 (§3), 1496 (§4). The tasks own detail; this document owns the shape.
 
 ---
 
-## 1. Tier 0–3 Autonomy & Blast-Radius Policy (`packages/app/src/evolution/autonomy-policy.ts`)
+## 1. Tier 0–3 Autonomy & Blast-Radius Policy (`packages/app/src/evolution/autonomy-policy.ts`, task 1493)
 
-Deterministic path-and-surface classifier evaluated **before** any mutation worktree is created and again **before** any promotion write:
+`classifyAutonomyTier({ repoRoot, targetPath, targetSurface })` is a deterministic classifier. It runs **before** a lane is created and again **before** any promotion write. The tier stored on a proposal is advisory, because the ingest payload is model-authored; the classifier result is authoritative.
 
 | Tier | Path / Surface Globs | Allowed Action |
 | --- | --- | --- |
-| **Tier 3 (Hard-Blocked)** | `config/rules/boundary/**`, `**/security/**`, `packages/app/src/workflow/tripwire.ts`, `packages/config/**`, `.github/workflows/**`, `docs/99_PROJECT_CONSTITUTION.md`, `.env*` | **Refused immediately**; proposal marked `rejected` with `negative_root_cause: 'tier-3-protected'`. Never mutated. |
-| **Tier 0 (Mechanical)** | `config/pipeline-budgets.json` (measured baseline refresh), `config/workflow-candidates.json` (verdict resolution), `decision.outcome` backfills, `.spur/context/anatomy.md` | Deterministic non-LLM apply + test/schema check. |
-| **Tier 1 (Local `.spur/` Overrides)** | `.spur/rules/**`, `.spur/workflows/**`, `.spur/decisions/**`, `.spur/context/{learnings,pitfalls}.md` | Auto-promote on Pareto PASS + open Canary Watch window (`N=5` runs or `48h`). |
-| **Tier 2 (Shared Harness & Code)** | `config/workflows/**`, `config/rules/**` (non-Tier-3), `config/decisions/**`, `plugins/sp/**`, `packages/app/**` | Never auto-merged; open Git PR (via `gh pr create` when remote available) or Spur task with attached Pareto eval receipt for 1-click operator merge. |
+| **Tier 3 (Hard-Blocked)** | `config/rules/boundary/**`, `**/security/**` (a forward guard; no such directory exists today), `packages/app/src/workflow/tripwire.ts`, `packages/config/**`, `.github/workflows/**`, `docs/99_PROJECT_CONSTITUTION.md`, `.env*` | Refused before any lane exists; the trial records `rejected` with `tier-3-protected`. |
+| **Tier 0 (Mechanical)** | `config/pipeline-budgets.json`, `config/workflow-candidates.json`, `.spur/context/anatomy.md` | Classified only. v1 does not execute Tier 0, because no proposal carries a deterministic handler payload. |
+| **Tier 1 (Local `.spur/` Overrides)** | `.spur/rules/**`, `.spur/workflows/**`, `.spur/decisions/**`, `.spur/context/{learnings,pitfalls}.md` | Auto-promote on Pareto PASS, with a snapshot and a Canary Watch (`N=5` runs or `48h`). |
+| **Tier 2 (Shared Harness & Code)** | `config/workflows/**`, `config/rules/**` (non-Tier-3), `config/decisions/**`, `plugins/sp/**`, `packages/app/**` | Never merged automatically. By default the lane is retained and a Spur task is created with the eval receipt; a push plus PR happens only when `evolution.rsi.tier2Pr: true`. |
 
-Tier-3 rules are evaluated **first** (deny-overrides-allow) so no glob overlap can downgrade a protected path.
+Path resolution rules:
 
----
+- Tier 3 globs are evaluated first.
+- An unmatched path is Tier 3 (`unclassified`), and a path escaping the repo root is Tier 3 (`outside-repo`).
+- **Symlinks:** `.spur/rules` links to `../config/rules` and `.spur/plugins` to `../config/plugins` in this repo. The classifier therefore classifies both the lexical path and its `realpath` (using the nearest existing ancestor for a new file) and takes the **higher** tier. Without this, `.spur/rules/boundary/**` would read as Tier 1.
 
-## 2. Detached Worktree Ratchet Runner (`packages/app/src/evolution/ratchet-runner.ts`)
-
-Reuses `worktree-lane-service.ts` and `spur workflow eval` / `spur workflow promote-evaluate`:
-1. **Pre-check:** Verify SIM lookup (`I622`) shows `cooldownActive === false` and no identical negative trial, and autonomy policy != Tier 3.
-2. **Isolate:** Create a detached git worktree off `HEAD`. Never touch the operator's working tree.
-3. **Mutate:** Apply the candidate patch (Tier 0 deterministic transform, or bounded single-step composer/proposer pass for Tier 1/2).
-4. **Fast Deterministic Replay Gate (zero LLM tokens):**
-   - `spur workflow validate` (ADR-115, 0 errors) / `spur rule validate` / relevant unit & truth-table tests.
-   - Any failure aborts early, discards worktree, and logs a `rejected` trial in `evolution_trials` with `negative_root_cause`.
-5. **Pareto Eval Gate (`I621`):**
-   - Run `spur workflow eval --split tuning` then `--split holdout` and `spur workflow promote-evaluate --eval-report ... --json`.
-   - If verdict != `promote`: discard worktree, record `rejected` trial + 72h cooldown in SIM.
-   - If verdict == `promote`: dispatch to Tier 1 (snapshot + auto-promote + Canary Watch) or Tier 2 (branch push / PR or Spur task with eval receipt), then clean up worktree.
+The caps live under `evolution.rsi` in `spurConfigSchema` (`packages/config/src/index.ts`): `maxTrialsPerCycle`, `maxCostUsdPerCycle`, `maxWallClockMsPerCycle`, `cooldownHours`, `canaryWindowRuns`, `canaryWindowHours`, `tier2Pr` and `crossProject` (I624).
 
 ---
 
-## 3. Canary Watch & Automatic Snapshot Rollback (`packages/app/src/evolution/canary-watch.ts`)
+## 2. Worktree-Lane Ratchet Runner (`packages/app/src/evolution/ratchet-runner.ts`, task 1494)
 
-- **Snapshot on Tier-1 Promote:** Before overwriting a `.spur/` file, copy the prior bytes (or a `absent` sentinel if newly created) to `.spur/evolution/snapshots/<trialId>/` and persist a `canary` watch record (linked to `proposalId`, `trialId`, `targetPath`, `baselineMetrics`, `windowRuns: 5`, `windowExpiresAt: +48h`).
-- **Event-Driven Settlement:** Hooked into `history.refresh` / `workflow.completed` on `EventBus` (zero polling daemon overhead):
-  - Computes rolling live metrics for runs executed after `promotedAt`.
-  - **Regression trigger:** `verifiedRate < baseline.verifiedRate`, OR `tripwire` fire rate `>= 2x baseline` (or `>= 2` trips when baseline is `0`).
-  - **On Regression:** Atomically restore the pre-mutation snapshot to `.spur/` (or delete newly added file), mark `evolution_trials` outcome `'reverted'` with failing run IDs as `negative_root_cause`, set `cooldown_until = now + 72h`, and emit `evolution.rollback` on `EventBus` (registered in `packages/app/src/services/event-names.ts` so it renders in Spur Board System Events).
-  - **On Healthy Completion (`runs >= windowRuns` or `now >= windowExpiresAt` with 0 regressions):** Retire snapshot, lock new baseline, mark proposal `'promoted'`, and emit `evolution.promoted`.
+It reuses `WorktreeLaneService`. Lanes are **branches** `sp/run-<wbs>-<attempt>` outside the repo, opened with `wbs = rsi-<proposalId>`; they are not detached worktrees. `runRatchetTrial`:
+
+1. **Pre-check:** recompute the tier (Tier 0 or 3 exits without a lane), then check SIM `lookupMemory` (cooldown, repeated negative trial).
+2. **Isolate:** open a lane. Copy gitignored Tier 1 targets (e.g. `.spur/context/learnings.md`) into it, and record their sha256 values.
+3. **Mutate:** proposals carry no patch, so `spur agent run --agent coder --cwd <lane>` works from the hypothesis. A `skill` target dispatches to the I624 GEPA optimizer instead. A diff touching anything besides `targetPath` is rejected (`scope-violation`).
+4. **Commit** the candidate in the lane. `pipeline-eval` worktrees start at HEAD, so eval cannot see uncommitted work.
+5. **Replay gate (no LLM tokens):** `spur workflow validate`, `spur rule validate` and targeted tests.
+6. **Pareto gate:** `spur workflow eval --split tuning`, then `--split holdout` only if tuning passes. Both are compared against HEAD-baseline reports with the I621 comparator. `promote-evaluate` is not used here: it judges live cohorts, which an unmerged candidate cannot have.
+7. **Dispatch:**
+   - **Tier 1:** refuse if the live target changed since trial start. Otherwise snapshot it to `.spur/evolution/snapshots/<trialId>/`, write `watch.json`, and write the target atomically.
+   - **Tier 2:** retain the lane and create a Spur task, or open a PR on opt-in.
+
+Every non-promote exit records a trial with a root cause and cooldown, and disposes the lane in `finally`. Receipts go to `.spur/evolution/receipts/<trialId>.json`; `/.spur/evolution` is gitignored. An unreported agent cost counts as `maxCost / maxTrials`.
 
 ---
 
-## 4. Closed-Loop Scheduled Workflow (`config/workflows/rsi-loop.yaml`)
+## 3. Canary Watch & Automatic Snapshot Rollback (`packages/app/src/evolution/canary-watch.ts`, task 1495)
 
-- **Schedule:** Registered as an opt-in `bootstrap.scheduler.jobs` entry in `config/config.example.yaml` (default nightly at `05:30`, 30 min after `history-anatomy`) executed by `spur self serve`'s `JobWorkerService` with single-flight exclusive key `RSI_LOOP_EXCLUSIVE_KEY` and `job.await` (`wait: daemon`, ADR-155) for long eval runs.
-- **Hard Cycle Budgets (configurable under `evolution.rsi` in `.spur/config.yaml`):**
-  - `maxTrialsPerCycle: 3`
-  - `maxCostUsdPerCycle: 2.0`
-  - `maxWallClockMsPerCycle: 1200000` (20 min)
-  - `cooldownHours: 72`
-- **State Graph (ADR-115 compliant):** `start` (single-flight + budget init) → `canary-settle` (settle any active Canary Watches first) → `select-proposal` (pop highest-priority eligible `queued` proposal passing SIM + Tier check; stop cleanly if none or cap reached) → `ratchet-trial` (worktree mutate → replay → Pareto eval → Tier 1/2 dispatch) → loop to `select-proposal` while under caps → `summary` → `done`.
-- **CLI Surface:** Exposed via existing `spur workflow run rsi-loop.yaml` and `spur workflow proposals|memory|trial-record` (`I622`), plus optional `spur workflow canary-check --json` under `spur workflow` (zero new top-level CLI nouns).
+- Snapshot capture and the watch record are written at Tier 1 promotion (§2). Canary Watch owns settlement only.
+- **Settlement is pulled, not pushed.** Spur has no `history.refresh` or `workflow.completed` event: `history.refresh` is a queue job. `settleCanaries(now)` is idempotent and is called from the rsi-loop `canary-settle` step and, best-effort, at the end of the serve `history.refresh` job handler.
+- The **cohort** is terminal non-dry runs started after `promotedAt`. `verifiedRate` comes from verified-outcome. The tripwire rate is the share of runs with at least one `workflow.tripwire.fired` record in the run log.
+- **Regression** is `verifiedRate < baseline`, or a tripwire rate of `≥ 2×` baseline (`≥ 2` fired runs when the baseline is 0). A null rate is never a regression. On regression: restore the snapshot (or unlink a newly created file), record a `reverted` trial with a cooldown, and emit `evolution.rollback`.
+- **Healthy completion** happens after `windowRuns` runs, or at expiry. Expiry with zero runs settles `promoted` with `inconclusive: true`. It archives the watch and emits `evolution.promoted`.
+- `SystemEventSource` gains `'evolution'`, with catalog entries in `packages/app/src/services/event-names.ts`. There is no `canary-check` verb; watch state is read through `spur workflow proposals` and `watch.json`.
+
+---
+
+## 4. Closed-Loop Scheduled Workflow (`config/workflows/rsi-loop.yaml`, task 1496)
+
+- **Thin YAML:** `start` (`evolution.lease`) → `canary-settle` → `cross-project-ingest` (I624; off by default) → `cycle` (`evolution.cycle` → `RsiLoopService.runCycle`) → `summary` → `done`. `evolution.release` runs on every terminal path. The cap and cooldown loop lives in code, which keeps ADR-115 counts flat and makes it unit-testable. `job.await` is not used, because the cycle runs in-process, bounded by the wall cap.
+- **Single-flight** uses an ADR-156 `ResourceLeaseDao` lease (`resource: 'rsi-loop'`, `max: 1`, TTL = wall cap + 5 min), since a manual run and serve are separate processes. A refused acquire ends the run `skipped`/`already-running`.
+- **Caps** (`evolution.rsi`): `maxTrialsPerCycle: 3`, `maxCostUsdPerCycle: 2.0`, `maxWallClockMsPerCycle: 1200000`, `cooldownHours: 72`. They are checked before each trial using the last trial's cost and wall clock as the projection.
+- **Schedule:** an opt-in, commented-out `bootstrap.scheduler.jobs` entry in `config/config.example.yaml`: cron `30 5 * * *`, `timeoutMs: 1800000` (the scheduler default is 10 min). `config/pipeline-budgets.json` gains `budgets.rsi-loop` with `wallClockMs: null` until measured.

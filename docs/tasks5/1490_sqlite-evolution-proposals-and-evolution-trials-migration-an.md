@@ -4,7 +4,7 @@ name: SQLite evolution_proposals and evolution_trials migration and domain DAOs
 status: todo
 template: feature-impl
 created_at: 2026-11-29T06:59:06.318Z
-updated_at: "2026-11-29T07:52:40.726Z"
+updated_at: "2026-11-29T08:07:00.149Z"
 feature_id: I622
 priority: P1
 tags:
@@ -44,6 +44,8 @@ Feature I622 (RSI Phase 2: Typed Proposal Queue and Self-Improvement Memory), de
 - [ ] R5. (Refine 2026-11-28) DDL: `CHECK (autonomy_tier BETWEEN 0 AND 3)`; a partial `CREATE UNIQUE INDEX evolution_proposals_active_key_idx ON evolution_proposals (finding_key, target_path) WHERE status IN ('queued','evaluating')`; `evolution_proposals_cooldown_idx (target_path, cooldown_until)`; `evolution_trials_proposal_idx (proposal_id, created_at DESC)`. All statements `IF NOT EXISTS`. Enum columns (`source`, `target_surface`, `status`, `outcome`) carry no CHECK — they are validated by typed DAO unions and the 1491 Zod schema, so a new source or status needs no table rebuild.
 - [ ] R6. (Refine 2026-11-28) `EvolutionProposalDao`: `insert`, `findActive(findingKey, targetPath)`, `touch(id, evidenceRef, updatedAt)`, `updateStatus(id, status, cooldownUntil, updatedAt)`, `list({ statuses?, targetPath?, limit })` (newest `updated_at` first). `EvolutionTrialDao`: `insert`, `listForProposal(id)`, `listNegative({ findingKey?, targetPath?, limit })` joining proposals (outcome in `rejected|reverted|error`, newest first). Reads tolerate a missing table (return empty), like `DecisionLogDao`.
 
+- [ ] R8. (Refine 2026-11-29, cross-task from I624 1497) The `EvolutionProposalSource` TS union includes `'cross-project-aggregator'` alongside the design §1.1 sources.
+
 ### Acceptance Criteria
 
 - [ ] AC1 — SQLite migration and DAOs persist typed evolution proposals and trial outcomes
@@ -72,6 +74,8 @@ Feature I622 (RSI Phase 2: Typed Proposal Queue and Self-Improvement Memory), de
 
 - **Refine amendment (2026-11-28) — shape:** raw-SQL DAOs (`DecisionLogDao` pattern), ids via `createId`, TEXT RFC3339 timestamps, JSON columns written with `JSON.stringify` and parsed on read. The DB enforces only tier and dedupe identity; enum vocabularies live in TypeScript unions so later phases (I623 `canary-rollback`) add values without a table rebuild (SQLite cannot alter a CHECK).
 - **Refine amendment (2026-11-28) — dedupe at the DB:** the partial unique index makes "one active proposal per key" a DB invariant; the service (1491) still looks up first and updates in place, so the index is a backstop against concurrent ingests, not the primary path.
+
+- **Refine amendment (2026-11-29) — supersedes the "raw-SQL DAOs (`DecisionLogDao` pattern)" line above:** the DAOs extend ts-db `BaseDao`, as `InboxDao` does (`packages/domain/src/dao/inbox-dao.ts:237`), and use raw SQL through its adapter and `tx()`. The other shape details (ids, timestamps, JSON columns) stand. See the Background erratum.
 
 ### Plan
 

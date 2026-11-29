@@ -4,7 +4,7 @@ name: Tier 0-3 blast-radius autonomy policy and Tier-3 hard-block guard
 status: todo
 template: feature-impl
 created_at: 2026-11-29T07:09:39.316Z
-updated_at: "2026-11-29T07:53:09.935Z"
+updated_at: "2026-11-29T08:07:00.892Z"
 feature_id: I623
 priority: P1
 tags:
@@ -40,6 +40,8 @@ Feature I623 (RSI Phase 3: Worktree Ratchet, Tiered Autonomy, and Canary Rollbac
 
 - [ ] R4. (Refine 2026-11-28, refines R1) `classifyAutonomyTier({ repoRoot, targetPath, targetSurface })` returns `{ tier, handler: 'refuse'|'mechanical'|'local-override'|'shared-review', matched, resolvedPath }`. It normalizes away `./`, `..` and duplicate slashes, then rejects a target outside `repoRoot` (Tier 3, `outside-repo`). It classifies the lexical path and the `realpath` (nearest existing ancestor for a new file), and returns the higher tier. Tier 3 globs are evaluated first. An unmatched path is Tier 3 (`unclassified`). The function is pure apart from `realpath`, which is injected so tests can fake symlinks.
 - [ ] R5. (Refine 2026-11-28) `evolution: { rsi: {...} }` is an optional root key of `spurConfigSchema`, with the defaults from R3 plus `tier2Pr: false`. Absence yields the defaults, and invalid values fail config load with the key path. The key is documented with commented defaults in `config/config.example.yaml`.
+
+- [ ] R6. (Refine 2026-11-29, cross-task from I624 1499) `evolution.rsi.crossProject: boolean` (default `false`) is part of the R5 schema and the example block. It gates the rsi-loop `cross-project-ingest` step.
 
 ### Acceptance Criteria
 

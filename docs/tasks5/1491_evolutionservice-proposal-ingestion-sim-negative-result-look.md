@@ -4,7 +4,7 @@ name: EvolutionService proposal ingestion, SIM negative-result lookup, and spur 
 status: todo
 template: feature-impl
 created_at: 2026-11-29T06:59:06.320Z
-updated_at: "2026-11-29T07:47:54.322Z"
+updated_at: "2026-11-29T08:07:00.515Z"
 feature_id: I622
 priority: P1
 tags:
@@ -58,6 +58,8 @@ Feature I622 (RSI Phase 2: Typed Proposal Queue and Self-Improvement Memory), de
   - Proposal status follows the outcome (`promoted`, `pr-opened`, `rejected`, `reverted`); `error` returns it to `queued`.
   - `cooldownHours` sets `cooldownUntil = now + h`. An unknown proposal id → `NotFoundError`.
 - [ ] R7. (Refine 2026-11-28) Exit codes: usage errors (missing `--file`, bad flag) exit 2; payload or schema failures and unknown ids exit 1 with a `VALIDATION_FAILED`/`NOT_FOUND` JSON error. Every verb supports `--json` and `--json-envelope`.
+
+- [ ] R8. (Refine 2026-11-29, cross-task from I624 1497) The `evolutionProposalInputSchema` `source` enum accepts `'cross-project-aggregator'`, with a schema test case.
 
 ### Acceptance Criteria
 

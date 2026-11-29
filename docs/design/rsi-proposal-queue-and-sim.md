@@ -2,7 +2,7 @@
 kind: design
 title: "RSI Phase 2: Typed Proposal Queue and Self-Improvement Memory (feature I622)"
 created_at: 2026-11-28
-updated_at: 2026-11-28
+updated_at: 2026-11-29
 related: [I6, I62, I621, I622, I623, I624]
 tags: [system, rsi, sim, sqlite, workflow, history, I622]
 ---
@@ -20,7 +20,7 @@ tags: [system, rsi, sim, sqlite, workflow, history, I622]
 ### 1.1 Tables
 - **`evolution_proposals`**:
   - `id TEXT PRIMARY KEY` (UUID/ULID)
-  - `source TEXT NOT NULL` (`'history-anatomy' | 'workflow-profile' | 'rule-trace' | 'decision-reliability' | 'spur-doctor' | 'canary-rollback'`)
+  - `source TEXT NOT NULL` (`'history-anatomy' | 'workflow-profile' | 'rule-trace' | 'decision-reliability' | 'spur-doctor' | 'canary-rollback' | 'cross-project-aggregator'`; the last is I624's aggregator)
   - `finding_key TEXT NOT NULL` (stable dedupe key)
   - `target_surface TEXT NOT NULL` (`'rule' | 'workflow' | 'decision' | 'skill' | 'budget' | 'code'`)
   - `target_path TEXT NOT NULL`

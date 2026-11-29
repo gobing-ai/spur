@@ -4,7 +4,7 @@ name: Cross-project anonymized failure-signature aggregator and spur projects si
 status: todo
 template: feature-impl
 created_at: 2026-11-29T07:15:43.684Z
-updated_at: "2026-11-29T08:01:19.466Z"
+updated_at: "2026-11-29T08:08:04.676Z"
 feature_id: I624
 priority: P2
 tags:
@@ -45,6 +45,8 @@ Feature I624 (RSI Phase 4: Cross-Project Compounding and GEPA Skill Tuning), des
 - R3 `spur projects signals` → a **new public verb** under the existing `projects` noun (current verbs: add, remove, clean|refresh, list, start, stop). AGENTS.md public-surface consent applies, so the operator's consent is a gate to record before implementation, as was done for 1491. This task keeps it read-only. Ingesting into the ledger belongs to 1499's loop step.
 - Feature R6 (single-project PR suppression) is enforced at the PR factory (1499). This task provides `crossProject: false` on single-project signatures → AC3 rescoped (AC5).
 
+- **Operator decisions (2026-11-29):** (1) consent **granted** for the public verb `spur projects signals` (R6), read-only, under the existing `projects` noun; (2) the read-only DB workaround (`openExistingDb` with an existence check and SELECT-only access) is **approved**. A ts-db `readonly` open is a non-blocking follow-up.
+
 ### Requirements
 
 - [ ] R1. Implement `aggregateCrossProjectSignals(options)` in `packages/app/src/evolution/cross-project-aggregator.ts` reading local projects from `~/.config/spur/projects.json`, opening each `.spur/spur.db` read-only, extracting normalized failure signatures from `evolution_proposals`, `verified-outcome`, `rule_runs`, and `decision_logs`, and redacting absolute paths, repo names, and secrets before computing `signatureKey`.
@@ -84,6 +86,11 @@ Feature I624 (RSI Phase 4: Cross-Project Compounding and GEPA Skill Tuning), des
 - **Read-only open (closed 2026-11-29):** `openExistingDb` with an existence check and SELECT-only access; true `mode=ro` is proposed to ts-db. Why: there is no read-only facade today.
 - **Ingestion owner (closed 2026-11-29):** 1499's loop step. Why: keeps the verb read-only.
 - **`projects signals` verb (gate):** needs operator consent before implementation. Why: public-surface consent rule.
+
+#### Q&A entry — 2026-11-29T08:08:04.675Z
+
+- **`projects signals` verb (closed 2026-11-29):** operator consent granted; read-only. Supersedes the earlier "gate" entry.
+- **ts-db read-only open (closed 2026-11-29):** workaround approved; the upstream facade fix is a follow-up, not a dependency.
 
 ### Design
 
