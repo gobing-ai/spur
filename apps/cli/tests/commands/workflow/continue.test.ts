@@ -12,7 +12,7 @@ import { NodeProcessExecutor } from '@gobing-ai/ts-runtime';
 import { waitForResumeClaim } from '../../../src/commands/workflow';
 import { main } from '../../../src/index';
 import type { CommandOutput } from '../../../src/output';
-import { createCapturedOutput, createTempProject } from '../../helpers';
+import { createCapturedOutput, createTempProject, runCli } from '../../helpers';
 
 // Warn-once shim markers (bare-binary, legacy executor) are process-global; bun
 // batches test files per worker process — never inherit another file's state.
@@ -114,6 +114,19 @@ async function pauseAtGate(runId: string, yaml: string, file: string) {
         throw new Error(`fixture failed: run ${runId} is ${row?.status ?? 'missing'}, not paused`);
     return { dir, db, dbUrl, wf };
 }
+
+describe('workflow continue --wait (D94 R3)', () => {
+    test('--wait and --async are rejected as contradictory', async () => {
+        const dir = await createTempProject();
+        try {
+            const result = await runCli(['workflow', 'continue', 'run_1', '--wait', '--async'], dir);
+            expect(result.code).toBe(2);
+            expect(`${result.stdout}${result.stderr}`).toContain('--wait and --async are contradictory');
+        } finally {
+            await rm(dir, { recursive: true, force: true });
+        }
+    });
+});
 
 describe('workflow command (main)', () => {
     // ── continue (HITL resume, 0063) ──

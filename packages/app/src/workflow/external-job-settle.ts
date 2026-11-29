@@ -1,0 +1,325 @@
+import type { ExternalJobRecord, JobStatusResult } from '@gobing-ai/spur-contracts';
+import { jobStatusResultSchema } from '@gobing-ai/spur-contracts';
+import type { DbAdapter } from '@gobing-ai/spur-domain';
+import { createJobQueue, RunDao } from '@gobing-ai/spur-domain';
+import type { ActionDef, WorkflowDef } from '@gobing-ai/ts-dual-workflow-engine';
+import type { ProcessExecutor } from '@gobing-ai/ts-runtime';
+import { redactAndBound } from '../observability/agent-execution';
+import { childProcessEnv } from './actions/child-env';
+import { EXTERNAL_JOBS_KEY, ExternalJobStore, externalJobKey, readExternalJobs } from './external-job-store';
+
+/** Queue kind for one daemon poll of one external job (ADR-155 §6.1). */
+export const EXTERNAL_JOB_POLL_JOB = 'workflow.external-job.poll';
+
+/** Payload of a poll job: which run, which record, and which poll index (used for backoff). */
+export interface ExternalJobPollPayload {
+    runId: string;
+    key: string;
+    pollIndex: number;
+}
+
+/** Enqueue one poll of a daemon-wait job, delayed by `delayMs`. */
+export type ExternalJobPollEnqueuer = (
+    db: DbAdapter,
+    payload: ExternalJobPollPayload,
+    delayMs: number,
+) => Promise<void>;
+
+/** Default enqueuer: a delayed, self-re-arming queue job on the project database. */
+export const enqueueExternalJobPoll: ExternalJobPollEnqueuer = async (db, payload, delayMs) => {
+    const queue = await createJobQueue<ExternalJobPollPayload>(db);
+    // One attempt: the settle path re-arms its own next poll, so a queue-level retry would double-poll.
+    await queue.enqueue(EXTERNAL_JOB_POLL_JOB, payload, { delay: Math.max(0, delayMs), maxRetries: 1 });
+};
+
+/** What one settle decided. */
+export interface ExternalPauseSettlement {
+    /** `pending` keeps the run paused; `stale` means there was nothing to settle. */
+    outcome: 'pending' | 'succeeded' | 'failed' | 'stale';
+    /** Record key (`<node>:<id>`) the settle addressed, when one was found. */
+    key?: string;
+    /** Downstream reason, refusal or skip reason. */
+    message?: string;
+    /** Run vars bound on success. */
+    outputs?: Record<string, string>;
+}
+
+/** Dependencies the settle path needs; `resume` is injected so a daemon can pass a child-process resumer. */
+export interface SettleExternalPauseDeps {
+    getDb: () => Promise<DbAdapter>;
+    processExecutor: ProcessExecutor;
+    /** Redacts configured secrets before a downstream message is persisted or reported. */
+    secretValues?: readonly string[];
+    /** Resume the run with the settled outputs as vars. */
+    resume: (runId: string, vars: Record<string, string>) => Promise<unknown>;
+    /** Test seam: wall clock and sleeper for `mode: 'wait'`. */
+    clock?: { now(): number; sleep(ms: number, signal?: AbortSignal): Promise<void> };
+}
+
+/** Options for one settle call. */
+export interface SettleExternalPauseOptions {
+    /**
+     * `once` polls a single time and reports `pending` (the daemon re-arms itself); `wait` polls to a
+     * terminal state inside this call (a manual `continue --wait`).
+     */
+    mode: 'once' | 'wait';
+    /** Cancellation for `mode: 'wait'` polling. */
+    signal?: AbortSignal;
+}
+
+const DEFAULT_CLOCK = {
+    now: () => Date.now(),
+    sleep: (ms: number, signal?: AbortSignal): Promise<void> =>
+        new Promise<void>((resolve, reject) => {
+            if (signal?.aborted === true) {
+                reject(new Error('aborted'));
+                return;
+            }
+            const timer = setTimeout(() => {
+                signal?.removeEventListener('abort', onAbort);
+                resolve();
+            }, ms);
+            function onAbort(): void {
+                clearTimeout(timer);
+                reject(new Error('aborted'));
+            }
+            signal?.addEventListener('abort', onAbort, { once: true });
+        }),
+};
+
+/**
+ * The `job.await` action a run is paused on when it declared `wait: daemon` (D94/ADR-155 R3).
+ *
+ * Mirrors `operatorPauseAt`: the action sits at the snapshot cursor's `nextAction - 1`, because
+ * that cursor names the first UNexecuted action. A skip-enter resume treats the pausing action as
+ * complete, so this is how a manual `continue` learns it must settle instead of skipping.
+ */
+export function externalJobPauseAt(
+    workflow: WorkflowDef,
+    stateOrNodeId: string,
+    data: Record<string, unknown> | undefined,
+): { node: string; key: string } | null {
+    if (data === undefined) return null;
+    let action: ActionDef | undefined;
+    if (workflow.kind === 'transition-flow' || workflow.kind === undefined) {
+        action = actionsAt(workflow, stateOrNodeId, undefined)[0];
+    } else {
+        const cursor = data.actionResume as { phase?: string; nextAction?: number } | undefined;
+        const nextAction = cursor?.nextAction;
+        if (!Number.isInteger(nextAction) || (nextAction as number) < 1) return null;
+        action = actionsAt(workflow, stateOrNodeId, cursor?.phase)[(nextAction as number) - 1];
+    }
+    if (action === undefined || action.kind !== 'job.await') return null;
+    if (action.options?.wait !== 'daemon') return null;
+    const id = typeof action.options?.id === 'string' && action.options.id !== '' ? action.options.id : 'job';
+    return { node: stateOrNodeId, key: externalJobKey({ node: stateOrNodeId, id }) };
+}
+
+/** Actions a cursor phase addresses: state onEnter/onExit, else the node's single action. */
+function actionsAt(workflow: WorkflowDef, stateOrNodeId: string, phase: string | undefined): readonly ActionDef[] {
+    const def = workflow as {
+        states?: readonly { id: string; onEnter?: readonly ActionDef[]; onExit?: readonly ActionDef[] }[];
+        nodes?: readonly { id: string; action?: ActionDef }[];
+    };
+    const state = def.states?.find((candidate) => candidate.id === stateOrNodeId);
+    if (state !== undefined) return (phase === 'exit' ? state.onExit : state.onEnter) ?? [];
+    const node = def.nodes?.find((candidate) => candidate.id === stateOrNodeId);
+    return node?.action !== undefined ? [node.action] : [];
+}
+
+/**
+ * Settle the external pause a run is sitting on (D94/ADR-155 R2).
+ *
+ * Every resume of a daemon `job.await` goes through here — the serve poller and a manual
+ * `spur workflow continue` — because a skip-enter resume would otherwise treat the pausing action as
+ * complete and silently drop the job. Success binds the outputs and resumes; failure, deadline or a
+ * missing mapped output fails the paused run through a status CAS; a run that is no longer paused (or
+ * has no non-terminal daemon record) is `stale` and makes no downstream call at all.
+ */
+export async function settleExternalPause(
+    deps: SettleExternalPauseDeps,
+    runId: string,
+    options: SettleExternalPauseOptions,
+): Promise<ExternalPauseSettlement> {
+    const clock = deps.clock ?? DEFAULT_CLOCK;
+    const bound = (value: string): string => redactAndBound(value, deps.secretValues ?? [], 2_000);
+    const db = await deps.getDb();
+    const row = await new RunDao(db).traceRowById(runId);
+    if (row === undefined) return { outcome: 'stale', message: `run ${runId} not found` };
+
+    let metadata: Record<string, unknown> = {};
+    try {
+        metadata = JSON.parse(row.metadata_json || '{}') as Record<string, unknown>;
+    } catch {
+        metadata = {};
+    }
+    const [key, initial] = firstDaemonRecord(metadata);
+    if (key === undefined || initial === undefined) return { outcome: 'stale', message: 'no external job to settle' };
+    if (row.status !== 'paused') {
+        return { outcome: 'stale', key, message: `run is ${row.status}, not paused` };
+    }
+
+    const store = new ExternalJobStore(deps.getDb);
+    let record = initial;
+    let delay = record.poll?.intervalMs ?? 5_000;
+    for (;;) {
+        const deadlineAt =
+            record.poll?.deadlineMs == null ? null : Date.parse(record.submittedAt) + record.poll.deadlineMs;
+        if (deadlineAt !== null && clock.now() >= deadlineAt) {
+            return await failSettle(
+                deps,
+                store,
+                runId,
+                record,
+                `deadline exceeded: deadlineMs=${String(record.poll?.deadlineMs)}`,
+                bound,
+            );
+        }
+        if (options.signal?.aborted === true) return { outcome: 'pending', key, message: 'aborted' };
+
+        const poll = await pollOnce(deps, record);
+        if (typeof poll === 'string') {
+            const failures = (record.statusFailures ?? 0) + 1;
+            record = { ...record, statusFailures: failures, lastPolledAt: new Date(clock.now()).toISOString() };
+            await store.put(runId, record);
+            if (failures >= 3) {
+                return await failSettle(
+                    deps,
+                    store,
+                    runId,
+                    record,
+                    `${failures} consecutive status failures: ${poll}`,
+                    bound,
+                );
+            }
+            if (options.mode === 'once') return { outcome: 'pending', key, message: bound(poll) };
+        } else {
+            record = {
+                ...record,
+                statusFailures: 0,
+                state: poll.state,
+                progress: poll.progress ?? null,
+                message: poll.message === undefined ? record.message : bound(poll.message),
+                lastPolledAt: new Date(clock.now()).toISOString(),
+                terminalAt:
+                    poll.state === 'succeeded' || poll.state === 'failed'
+                        ? new Date(clock.now()).toISOString()
+                        : record.terminalAt,
+            };
+            if (poll.state === 'succeeded') {
+                const outputs = mapOutputs(record, poll.outputs ?? {});
+                if (typeof outputs === 'string') return await failSettle(deps, store, runId, record, outputs, bound);
+                await store.put(runId, record);
+                const claimed = await resumeOnce(deps, runId, outputs);
+                return claimed
+                    ? { outcome: 'succeeded', key, outputs }
+                    : { outcome: 'stale', key, message: 'already claimed' };
+            }
+            if (poll.state === 'failed') {
+                const reason = poll.error ?? poll.message ?? 'no reason reported';
+                return await failSettle(deps, store, runId, record, `job ${record.jobId} failed: ${reason}`, bound);
+            }
+            await store.put(runId, record);
+            if (options.mode === 'once') return { outcome: 'pending', key };
+        }
+
+        try {
+            await clock.sleep(delay, options.signal);
+        } catch {
+            return { outcome: 'pending', key, message: 'aborted' };
+        }
+        delay = Math.min(Math.round(delay * (record.poll?.backoff ?? 1.5)), record.poll?.maxIntervalMs ?? 60_000);
+    }
+}
+
+/** Run the stored status argv once; a string return is the failure reason. */
+async function pollOnce(deps: SettleExternalPauseDeps, record: ExternalJobRecord): Promise<JobStatusResult | string> {
+    const argv = record.status?.argv;
+    if (argv === undefined || argv.length === 0) return 'daemon record has no stored status argv';
+    const resolved = argv.map((part) => part.replaceAll('{jobId}', record.jobId));
+    const command = resolved[0] ?? '';
+    const result = await deps.processExecutor.run({
+        command,
+        args: resolved.slice(1),
+        env: childProcessEnv(),
+        timeout: record.poll?.commandTimeoutMs ?? record.commandTimeoutMs,
+    });
+    if (result.exitCode !== 0) {
+        const tail = (result.stderr.trim() === '' ? result.stdout.trim() : result.stderr.trim()).slice(0, 2_000);
+        return `\`${command}\` exited ${String(result.exitCode)}${tail === '' ? '' : `: ${tail}`}`;
+    }
+    try {
+        const parsed = jobStatusResultSchema.safeParse(JSON.parse(result.stdout) as unknown);
+        if (!parsed.success) return `status answer does not match the job contract: ${parsed.error.message}`;
+        return parsed.data;
+    } catch {
+        return `\`${command}\` printed invalid JSON`;
+    }
+}
+
+/** Map declared output keys onto run vars; a string return is the missing-key failure reason. */
+function mapOutputs(record: ExternalJobRecord, downstream: Record<string, string>): Record<string, string> | string {
+    const outputs: Record<string, string> = {};
+    for (const [runVar, outputKey] of Object.entries(record.poll?.outputKeys ?? {})) {
+        const value = downstream[outputKey];
+        if (value === undefined)
+            return `job ${record.jobId} succeeded without output "${outputKey}" for var "${runVar}"`;
+        outputs[runVar] = value;
+    }
+    return outputs;
+}
+
+/** Mark the record terminal and fail the paused run through the status CAS. */
+async function failSettle(
+    deps: SettleExternalPauseDeps,
+    store: ExternalJobStore,
+    runId: string,
+    record: ExternalJobRecord,
+    reason: string,
+    bound: (value: string) => string,
+): Promise<ExternalPauseSettlement> {
+    const message = bound(reason);
+    const terminal: ExternalJobRecord = {
+        ...record,
+        state: 'failed',
+        message,
+        terminalAt: new Date((deps.clock ?? DEFAULT_CLOCK).now()).toISOString(),
+    };
+    await store.put(runId, terminal);
+    const failed = await new RunDao(await deps.getDb()).failPausedRun(runId, message);
+    return {
+        outcome: failed ? 'failed' : 'stale',
+        key: externalJobKey(record),
+        message: failed ? message : `run was not paused: ${message}`,
+    };
+}
+
+/**
+ * Resume exactly once. A concurrent settle loses the engine's ownership claim and is reported as
+ * `already claimed` rather than resuming twice — the loser must not repeat resume side effects.
+ */
+async function resumeOnce(
+    deps: SettleExternalPauseDeps,
+    runId: string,
+    outputs: Record<string, string>,
+): Promise<boolean> {
+    try {
+        await deps.resume(runId, outputs);
+        return true;
+    } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        if (/already (claimed|owned|resumed)|claimed by|ownership/i.test(message)) return false;
+        throw error;
+    }
+}
+
+/** The first non-terminal daemon record in a run's metadata, keyed like the store. */
+function firstDaemonRecord(metadata: Record<string, unknown>): [string | undefined, ExternalJobRecord | undefined] {
+    if (!(EXTERNAL_JOBS_KEY in metadata)) return [undefined, undefined];
+    for (const [key, record] of Object.entries(readExternalJobs(metadata))) {
+        if (record.wait !== 'daemon') continue;
+        if (record.state === 'succeeded' || record.state === 'failed') continue;
+        return [key, record];
+    }
+    return [undefined, undefined];
+}

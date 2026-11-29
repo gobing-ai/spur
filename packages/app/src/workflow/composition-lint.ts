@@ -235,6 +235,12 @@ export function collectJobAwaitViolations(def: WorkflowDef): string[] {
                     violations.push(`${owner}: job.await \`cancel\` argv must address the job with a {jobId} token`);
                 }
             }
+            if (options.wait !== undefined && options.wait !== 'worker' && options.wait !== 'daemon') {
+                violations.push(`${owner}: job.await \`wait\` must be 'worker' or 'daemon' (ADR-155)`);
+            }
+            if (options.wait === 'daemon' && !isArgv(options.status)) {
+                violations.push(`${owner}: job.await wait: daemon needs a concrete \`status\` argv to poll with`);
+            }
             if (!('deadlineMs' in options)) {
                 violations.push(
                     `${owner}: job.await requires \`deadlineMs\` (a number, or an explicit null for no deadline — ADR-112)`,

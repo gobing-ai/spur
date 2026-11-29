@@ -95,6 +95,26 @@ export const externalJobRecordSchema = z.object({
         .default(null),
     /** Per-call timeout for submit/status/cancel. */
     commandTimeoutMs: z.number().int().positive(),
+    /**
+     * Who polls the job (D94/ADR-155): `worker` (D93 default — the executing worker holds the wait)
+     * or `daemon` (the action records, enqueues a poll and pauses, releasing the worker).
+     */
+    wait: z.enum(['worker', 'daemon']).optional(),
+    /** Daemon mode: the status argv, kept so the poller never re-resolves a drifted definition. */
+    status: z.object({ argv: z.array(z.string()) }).optional(),
+    /** Daemon mode: the poll policy and output-key mapping the poller re-uses. */
+    poll: z
+        .object({
+            intervalMs: z.number().int().positive(),
+            backoff: z.number().min(1),
+            maxIntervalMs: z.number().int().positive(),
+            deadlineMs: z.number().nullable(),
+            commandTimeoutMs: z.number().int().positive(),
+            outputKeys: z.record(z.string(), z.string()),
+        })
+        .optional(),
+    /** Daemon mode: consecutive status-command failures, reset on a valid answer. */
+    statusFailures: z.number().int().min(0).optional(),
 });
 
 /** Durable external-job record as stored and re-read. */

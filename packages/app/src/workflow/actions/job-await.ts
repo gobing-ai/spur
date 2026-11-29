@@ -8,6 +8,7 @@ import {
 import type { ActionResult, ActionRunContext, ActionRunner, Vars } from '@gobing-ai/ts-dual-workflow-engine';
 import type { ProcessExecutor } from '@gobing-ai/ts-runtime';
 import { redactAndBound } from '../../observability/agent-execution';
+import type { ExternalJobPollEnqueuer } from '../external-job-settle';
 import { type ExternalJobStore, externalJobKey } from '../external-job-store';
 import { childProcessEnv } from './child-env';
 
@@ -59,6 +60,8 @@ interface JobAwaitOptions {
     deadlineMs: number | null;
     commandTimeoutMs: number;
     outputs: Record<string, string>;
+    /** `worker` polls in this process (D93); `daemon` records, enqueues a poll and pauses (D94). */
+    wait: 'worker' | 'daemon';
 }
 
 /**
@@ -78,6 +81,8 @@ export class JobAwaitActionRunner implements ActionRunner {
         private readonly processExecutor: ProcessExecutor,
         private readonly clock: JobAwaitClock = defaultClock,
         private readonly secretValues: readonly string[] = [],
+        /** Daemon mode only: enqueues the delayed poll this action's pause leaves behind. */
+        private readonly enqueuePoll: ExternalJobPollEnqueuer | undefined = undefined,
     ) {}
 
     /** Redact configured secrets and bound a downstream message before it reaches the run. */
@@ -93,6 +98,7 @@ export class JobAwaitActionRunner implements ActionRunner {
         const node = context.stateOrNodeId;
         const recordKey = externalJobKey({ node, id: opts.id });
         const recorded = await this.store.get(context.runId, recordKey);
+        if (opts.wait === 'daemon') return await this.executeDaemon(opts, context, recordKey, recorded);
 
         if (recorded !== null && isTerminal(recorded.state)) {
             if (recorded.state === 'succeeded') return await this.succeededFromRecord(opts, recorded, context);
@@ -102,6 +108,107 @@ export class JobAwaitActionRunner implements ActionRunner {
         if (recorded !== null) return await this.poll(opts, recorded, context);
 
         return await this.startAttempt(opts, context, 1, null);
+    }
+
+    /**
+     * Daemon mode (D94/ADR-155 R1): submit once, record the job with its poll policy, enqueue one
+     * delayed poll and pause so the worker is released. Re-entry on a non-terminal record only
+     * re-enqueues — it never submits and never polls inline, because a skip-enter resume would
+     * otherwise treat this action as complete without settling the job.
+     */
+    private async executeDaemon(
+        opts: JobAwaitOptions,
+        context: ActionRunContext,
+        recordKey: string,
+        recorded: ExternalJobRecord | null,
+    ): Promise<ActionResult> {
+        if (recorded !== null && isTerminal(recorded.state)) {
+            if (recorded.state === 'succeeded') return await this.succeededFromRecord(opts, recorded, context);
+            return await this.submitDaemon(opts, context, recorded.attempt + 1, recorded);
+        }
+        if (recorded !== null) {
+            await this.enqueueNextPoll(context, recordKey, 0, opts.intervalMs);
+            return {
+                ok: true,
+                pause: true,
+                data: {
+                    jobId: recorded.jobId,
+                    key: recorded.key,
+                    attempt: recorded.attempt,
+                    state: recorded.state,
+                    wait: 'daemon',
+                },
+            };
+        }
+        return await this.submitDaemon(opts, context, 1, null);
+    }
+
+    /** Daemon submit: the worker records the job and hands the wait to the queue. */
+    private async submitDaemon(
+        opts: JobAwaitOptions,
+        context: ActionRunContext,
+        attempt: number,
+        previous: ExternalJobRecord | null,
+    ): Promise<ActionResult> {
+        const key = jobKey(context.runId, context.stateOrNodeId, opts.id, attempt);
+        const submit = await this.runCommand(opts.submit, opts, context, key, null);
+        if (typeof submit === 'string') return { ok: false, error: `job.await: ${submit}` };
+        const answer = jobSubmitResultSchema.safeParse(submit);
+        if (!answer.success) {
+            return {
+                ok: false,
+                error: `job.await: submit answer does not match ${JOB_CONTRACT_SCHEMA}: ${answer.error.issues
+                    .map((issue) => `${issue.path.join('.') || 'answer'} ${issue.message}`)
+                    .join('; ')}`,
+            };
+        }
+        const record: ExternalJobRecord = {
+            node: context.stateOrNodeId,
+            id: opts.id,
+            attempt,
+            provider: answer.data.provider ?? opts.provider ?? previous?.provider ?? null,
+            jobId: answer.data.jobId,
+            key,
+            submittedAt: new Date(this.clock.now()).toISOString(),
+            state: 'pending',
+            progress: null,
+            message: null,
+            lastPolledAt: null,
+            terminalAt: null,
+            cancel: opts.cancel === null ? null : { argv: opts.cancel },
+            commandTimeoutMs: opts.commandTimeoutMs,
+            wait: 'daemon',
+            status: { argv: opts.status },
+            poll: {
+                intervalMs: opts.intervalMs,
+                backoff: opts.backoff,
+                maxIntervalMs: opts.maxIntervalMs,
+                deadlineMs: opts.deadlineMs,
+                commandTimeoutMs: opts.commandTimeoutMs,
+                outputKeys: opts.outputs,
+            },
+            statusFailures: 0,
+        };
+        await this.store.put(context.runId, record);
+        await this.enqueueNextPoll(context, externalJobKey(record), 0, opts.intervalMs);
+        return {
+            ok: true,
+            pause: true,
+            data: { jobId: record.jobId, key: record.key, attempt, state: record.state, wait: 'daemon' },
+        };
+    }
+
+    /** Queue the next poll. A missing enqueuer is a wiring error, never a silent inline poll. */
+    private async enqueueNextPoll(
+        context: ActionRunContext,
+        key: string,
+        pollIndex: number,
+        delayMs: number,
+    ): Promise<void> {
+        if (this.enqueuePoll === undefined) {
+            throw new Error('job.await: wait: daemon needs a poll enqueuer — none was wired at the composition root');
+        }
+        await this.enqueuePoll(await this.store.database(), { runId: context.runId, key, pollIndex }, delayMs);
     }
 
     /** Submit a new attempt, record it, then poll. */
@@ -372,6 +479,9 @@ function parseOptions(options: Record<string, unknown>): JobAwaitOptions | strin
     const commandTimeoutMs = numberOption(options.commandTimeoutMs ?? 60_000, 'commandTimeoutMs', 1);
     if (typeof commandTimeoutMs === 'string') return commandTimeoutMs;
 
+    const waitRaw = options.wait ?? 'worker';
+    if (waitRaw !== 'worker' && waitRaw !== 'daemon') return "wait must be 'worker' or 'daemon'";
+
     const outputs: Record<string, string> = {};
     if (options.outputs !== undefined) {
         if (options.outputs === null || typeof options.outputs !== 'object' || Array.isArray(options.outputs)) {
@@ -397,6 +507,7 @@ function parseOptions(options: Record<string, unknown>): JobAwaitOptions | strin
         deadlineMs,
         commandTimeoutMs,
         outputs,
+        wait: waitRaw,
     };
 }
 

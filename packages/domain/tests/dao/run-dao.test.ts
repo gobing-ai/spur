@@ -500,3 +500,36 @@ describe('RunDao.runsWithExternalJobs (D93 R1)', () => {
         }
     });
 });
+
+describe('RunDao.failPausedRun (D94 R2)', () => {
+    test('fails a paused run with the reason and reports the transition', async () => {
+        const adapter = await createDbAdapter({ driver: 'bun-sqlite', url: ':memory:' });
+        await applyCliMigrations(adapter);
+        try {
+            const dao = new RunDao(adapter);
+            const run = await dao.open({ status: 'paused' });
+            expect(await dao.failPausedRun(run.id, 'external job j-1 failed')).toBe(true);
+            const row = await dao.traceRowById(run.id);
+            expect(row?.status).toBe('failed');
+            expect(row?.terminal_reason).toContain('j-1');
+        } finally {
+            adapter.close();
+        }
+    });
+
+    test('a non-paused run keeps its own outcome (CAS)', async () => {
+        const adapter = await createDbAdapter({ driver: 'bun-sqlite', url: ':memory:' });
+        await applyCliMigrations(adapter);
+        try {
+            const dao = new RunDao(adapter);
+            const running = await dao.open({ status: 'running' });
+            const done = await dao.open({ status: 'done' });
+            expect(await dao.failPausedRun(running.id, 'nope')).toBe(false);
+            expect(await dao.failPausedRun(done.id, 'nope')).toBe(false);
+            expect((await dao.traceRowById(running.id))?.status).toBe('running');
+            expect((await dao.traceRowById(done.id))?.status).toBe('done');
+        } finally {
+            adapter.close();
+        }
+    });
+});

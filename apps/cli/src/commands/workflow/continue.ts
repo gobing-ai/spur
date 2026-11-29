@@ -71,6 +71,10 @@ export function registerWorkflowContinueCommand(workflow: Command, context: CliC
         )
         .option('--async', 'Detach: resume in a background worker and report started/failed (0901 R4).')
         .option(
+            '--wait',
+            'Poll a daemon-wait external job here until it settles, then resume (D94 R3). Contradicts --async.',
+        )
+        .option(
             '--no-log',
             'Opt out of appending to the two-file run record .spur/memory/runs/<RUNID>.md + .state.json',
         )
@@ -83,6 +87,18 @@ export function registerWorkflowContinueCommand(workflow: Command, context: CliC
             // captured flag (the --async launcher re-injects SPUR_ASYNC_WORKER itself).
             const { isAsyncWorker } = takeAsyncWorkerEnv();
             const json = options.json === true;
+            // D94 R3: --wait settles a daemon external job in THIS process, so it cannot be combined
+            // with a detached worker that would resume without a settle.
+            if (options.wait === true && options.async === true) {
+                writeJsonError(
+                    context.output,
+                    options,
+                    '--wait and --async are contradictory: --wait polls the external job here, --async detaches.',
+                    'VALIDATION_FAILED',
+                );
+                context.setExitCode(2);
+                return;
+            }
             // Validate --answer enum (R1): commander does not natively enforce choices.
             let hitlAnswer: 'yes' | 'no' | 'cancel' | undefined;
             if (options.answer !== undefined) {
@@ -288,6 +304,7 @@ export function registerWorkflowContinueCommand(workflow: Command, context: CliC
                             // 0901 R5: persisted shell results keep a secret-redacted
                             // byte tail instead of the engine's full-output default.
                             redactor: createShellOutputRedactor(configuredSecretValues(context.env)),
+                            ...(options.wait === true ? { externalWait: true } : {}),
                             // 0901 R4: the detached worker claims ownership under its
                             // own attempt identity and stamps its pid at the claim so
                             // `workflow cancel` can reach it (flag captured at entry).

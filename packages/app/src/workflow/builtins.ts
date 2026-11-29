@@ -28,6 +28,7 @@ import { RuleCheckActionRunner } from './actions/rule-check';
 import { RunArtifactActionRunner } from './actions/run-artifact';
 import { StreamingShellActionRunner } from './actions/shell';
 import type { DecisionEvaluator } from './decision-hitl-responder';
+import { enqueueExternalJobPoll } from './external-job-settle';
 import { ExternalJobStore } from './external-job-store';
 import type { FleetDispatchDeps } from './fleet-dispatch';
 import { ContractViolationGuardRunner } from './guards/contract-violation';
@@ -161,6 +162,8 @@ export function registerSpurBuiltins(host: WorkflowEngineHost, options: SpurWork
                 options.processExecutor ?? new NodeProcessExecutor(),
                 undefined,
                 options.secretValues ?? [],
+                // D94: daemon-wait records enqueue their delayed poll here instead of holding the worker.
+                enqueueExternalJobPoll,
             ),
             'builtin',
         );

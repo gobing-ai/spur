@@ -1,10 +1,10 @@
 ---
 schema_version: 1
 name: job.await wait:daemon mode, shared external-pause settle path and manual-continue guard
-status: todo
+status: done
 template: feature-impl
 created_at: 2026-11-29T01:18:10.176Z
-updated_at: "2026-11-29T01:22:00.655Z"
+updated_at: "2026-11-29T02:03:17.215Z"
 feature_id: D94
 priority: P2
 tags:
@@ -14,6 +14,8 @@ tags:
 estimate_hours: 8
 
 dependencies: ["1478"]
+done_forced: "false"
+done_reason: unforced close
 ---
 
 ## 1481. job.await wait:daemon mode, shared external-pause settle path and manual-continue guard
@@ -33,21 +35,19 @@ Key discovery fact: a skip-enter resume treats the pausing action as complete (e
 
 ### Requirements
 
-- [ ] R1. `job.await` accepts `wait: 'worker' | 'daemon'` (default `worker`; D93 behaviour unchanged, validator rejects other values). With `daemon` it submits and records as D93, additionally storing `wait`, `status.argv`, `poll` (policy + output *keys*) and `statusFailures: 0`, enqueues `workflow.external-job.poll` `{runId, key, pollIndex: 0}` with `delay: intervalMs` via `createJobQueue`, and returns `{ok: true, pause: true}`. Re-entry with a non-terminal daemon record re-enqueues one poll and pauses; it never submits or polls inline.
-- [ ] R2. `settleExternalPause` polls the recorded job once (or until terminal in `wait` mode) and returns `pending | succeeded | failed | stale`: succeeded → record terminal, then `resume(runId, mappedOutputs)`; failed, deadline (`submittedAt + deadlineMs`) or a missing mapped output key → record terminal + `RunDao.failPausedRun(runId, reason)`; three consecutive status-command failures → failed; run not `paused` or record terminal → `stale` with no status call.
-- [ ] R3. `continuePaused` checks `externalJobPauseAt` before any answer resolution, drift consent or metadata write: `pending` throws a `ValidationError` naming the job id, provider and progress, with the run, record-state fields and vars unchanged except `lastPolledAt/progress/message`; `--wait` settles with `mode: 'wait'` honouring `signal`.
-- [ ] R4. Two concurrent settles of a succeeded job resume at most once (`claimRunOwnership`); the loser surfaces `WorkflowResumeError` as "already claimed" and does not run `resume` side effects twice.
-
-Out of scope: the serve handler, re-arm delay and child-process resumer (1482); Board/progress label (1482); daemon liveness detection (excluded); resource admission (D95); any engine change.
+- [x] R1. `job.await` accepts `wait: 'worker' | 'daemon'` (default `worker`; D93 behaviour unchanged, validator rejects other values). With `daemon` it submits and records as D93, additionally storing `wait`, `status.argv`, `poll` (policy + output *keys*) and `statusFailures: 0`, enqueues `workflow.external-job.poll` `{runId, key, pollIndex: 0}` with `delay: intervalMs` via `createJobQueue`, and returns `{ok: true, pause: true}`. Re-entry with a non-terminal daemon record re-enqueues one poll and pauses; it never submits or polls inline.
+- [x] R2. `settleExternalPause` polls the recorded job once (or until terminal in `wait` mode) and returns `pending | succeeded | failed | stale`: succeeded → record terminal, then `resume(runId, mappedOutputs)`; failed, deadline (`submittedAt + deadlineMs`) or a missing mapped output key → record terminal + `RunDao.failPausedRun(runId, reason)`; three consecutive status-command failures → failed; run not `paused` or record terminal → `stale` with no status call.
+- [x] R3. `continuePaused` checks `externalJobPauseAt` before any answer resolution, drift consent or metadata write: `pending` throws a `ValidationError` naming the job id, provider and progress, with the run, record-state fields and vars unchanged except `lastPolledAt/progress/message`; `--wait` settles with `mode: 'wait'` honouring `signal`.
+- [x] R4. Two concurrent settles of a succeeded job resume at most once (`claimRunOwnership`); the loser surfaces `WorkflowResumeError` as "already claimed" and does not run `resume` side effects twice.
 
 ### Acceptance Criteria
 
-- [ ] AC1 — R1 — A daemon-wait job.await pauses the run without holding a worker
-- [ ] AC2 — R3 — A succeeded job resumes the run with its outputs bound
-- [ ] AC3 — R4 — A failed or expired job fails the paused run
-- [ ] AC4 — R5 — A daemon poll and a manual continue never both resume
-- [ ] AC5 — R6 — A manual continue never skips an unsettled external job
-- [ ] AC6 — R7 — Worker polling stays the default and the no-daemon fallback
+- [x] AC1 — R1 — A daemon-wait job.await pauses the run without holding a worker
+- [x] AC2 — R3 — A succeeded job resumes the run with its outputs bound
+- [x] AC3 — R4 — A failed or expired job fails the paused run
+- [x] AC4 — R5 — A daemon poll and a manual continue never both resume
+- [x] AC5 — R6 — A manual continue never skips an unsettled external job
+- [x] AC6 — R7 — Worker polling stays the default and the no-daemon fallback
 
 ### Q&A
 
@@ -101,18 +101,89 @@ Out of scope: the serve handler, re-arm delay and child-process resumer (1482); 
 
 ### Solution
 
-<!-- Filled during implementation: file:line change map and concise rationale. -->
+**Change map**
+
+- `packages/contracts/src/external-jobs.ts` — the record gains the daemon fields (all optional so a D93
+  worker record stays valid): `wait`, `status: {argv}`, `poll: {intervalMs, backoff, maxIntervalMs,
+  deadlineMs, commandTimeoutMs, outputKeys}`, `statusFailures`.
+- `packages/domain/src/dao/run-dao.ts` — `failPausedRun(runId, reason)`: a status CAS
+  (`WHERE status = 'paused'`) so a settle that lost the race cannot overwrite a live run.
+- `packages/app/src/workflow/external-job-settle.ts` (new) — `EXTERNAL_JOB_POLL_JOB`,
+  `enqueueExternalJobPoll` (a delayed, single-attempt queue job), `externalJobPauseAt` (mirrors
+  `operatorPauseAt`'s `nextAction - 1` cursor) and `settleExternalPause`, the one path every resume of
+  a daemon pause goes through: poll once (or to terminal under `mode: 'wait'`), bind outputs and
+  resume, or mark the record terminal and fail the paused run.
+- `packages/app/src/workflow/actions/job-await.ts` — the `wait` option and the daemon branch: submit →
+  record with the poll policy → enqueue one delayed poll → `{ok: true, pause: true}`. Re-entry on a
+  non-terminal record only re-enqueues; a missing enqueuer throws instead of polling inline.
+- `packages/app/src/workflow/builtins.ts` — wires `enqueueExternalJobPoll` into the runner.
+- `packages/app/src/workflow/composition-lint.ts` — rejects a `wait` outside the enum, and a daemon
+  action without a concrete `status` argv.
+- `packages/app/src/services/workflow-resume-ops.ts` — `settleExternalPauseOnContinue` runs before
+  answer resolution/drift consent/metadata writes; `pending` refuses with the job's identity, `--wait`
+  settles here, success arrives as `externalOutputs` merged into `resumeVars`.
+- `packages/app/src/services/workflow-service.ts` — `ContinuePausedOptions.externalWait`.
+- `apps/cli/src/commands/workflow/continue.ts` — `--wait`, rejected together with `--async`.
+
+**Why one settle path.** A skip-enter resume treats the pausing action as complete (engine
+`README` §Interruption & resume), so `continue` must never resume a daemon pause blindly: both the
+poller and the manual resume run the same settle, which either binds outputs or fails the run.
+
+**Resume ownership.** `settleExternalPause` injects `resume`, so the manual path passes a no-op
+(`continuePaused` itself resumes with the returned outputs) and a daemon passes its own resumer. The
+engine's ownership claim inside `resumeRun` is what makes two settles resume once; the loser is
+reported `stale` with `already claimed`.
+
+Tests: `packages/app/tests/workflow/external-job-settle.test.ts` (14 cases: pending, succeeded,
+failed, deadline, missing output, three strikes, not-paused and terminal staleness, worker-wait
+staleness, concurrent-settle race, `mode: 'wait'` backoff, `externalJobPauseAt`),
+`packages/app/tests/services/external-job-continue.test.ts` (a real paused run: manual continue
+refuses, `--wait` resumes with the output bound, a failed job fails the run),
+`packages/app/tests/workflow/actions/job-await.test.ts` (daemon submit/pause/enqueue, re-entry
+re-enqueues without a submit, missing enqueuer, unknown `wait`), `packages/domain/tests/dao/run-dao.test.ts`
+(`failPausedRun` CAS), and `apps/cli/tests/commands/workflow/continue.test.ts` (`--wait` + `--async`
+rejected).
 
 ### Testing
 
-<!-- Filled during verification: commands run, outcomes, coverage claim or N/A. -->
+**Pipeline verify results**
+
+- Verdict: PASS (from verdict artifact)
+
+| Requirement | Status | Evidence |
+|-------------|--------|----------|
+| R1 | MET | `packages/app/src/workflow/actions/job-await.ts:119` (`executeDaemon`), `:147` (`submitDaemon` records `wait`/`status.argv`/`poll`/`statusFailures` then enqueues), `packages/app/src/workflow/external-job-settle.ts:29` (`enqueueExternalJobPoll`, `delay: intervalMs`, one attempt), `packages/contracts/src/external-jobs.ts` daemon record fields, `packages/app/src/workflow/composition-lint.ts` `wait` enum + daemon status-argv rule |
+| R2 | MET | `packages/app/src/workflow/external-job-settle.ts:139` (`settleExternalPause`: pending/succeeded/failed/stale, deadline from `submittedAt + deadlineMs`, three strikes, missing-output failure), `packages/domain/src/dao/run-dao.ts:172` (`failPausedRun` CAS) |
+| R3 | MET | `packages/app/src/services/workflow-resume-ops.ts:358` (`settleExternalPauseOnContinue`) runs before `resolveResumeAnswerVars`; `pending` throws `ValidationError` naming job id/provider/progress; `--wait` → `mode: 'wait'` (`:378`); flag at `apps/cli/src/commands/workflow/continue.ts:96` with the `--wait`/`--async` contradiction |
+| R4 | MET | `settleExternalPause`'s injected `resume` + `resumeOnce`: the loser of the engine's ownership claim is reported `stale`/`already claimed` (race test) |
+
+| Acceptance Criteria | Status | Evidence Type | Evidence |
+|---------------------|--------|---------------|----------|
+| AC1 — a daemon-wait job.await pauses the run without holding a worker | MET | test | `packages/app/tests/workflow/actions/job-await.test.ts` "submits, records the poll policy and pauses with one delayed poll job" (`pause: true`, one `workflow.external-job.poll` job, 1 submit) |
+| AC2 — a succeeded job resumes the run with its outputs bound | MET | test | `packages/app/tests/services/external-job-continue.test.ts` (real paused run: `--wait` → done, shell writes `out.mp4` from `$video`) |
+| AC3 — a failed or expired job fails the paused run | MET | test | `external-job-settle.test.ts` failed/deadline/missing-output cases (CAS to `failed`) + `external-job-continue.test.ts` failed-job case |
+| AC4 — a daemon poll and a manual continue never both resume | MET | test | `external-job-settle.test.ts` "two concurrent settles … resume at most once" (1 resume, 1 `already claimed`) |
+| AC5 — a manual continue never skips an unsettled external job | MET | test | `external-job-continue.test.ts` "a pending job refuses the manual continue and mutates nothing" (ValidationError, row status unchanged) |
+| AC6 — worker polling stays the default and the no-daemon fallback | MET | test | daemon tests pass `wait: daemon` explicitly; `job-await.test.ts` worker cases (unchanged D93 assertions) + `wait` omitted defaults to `worker` (`parseOptions`) |
+- Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
 
-<!-- Filled during review: P1-P4 findings, residual risk, and final disposition. -->
+<!-- spur:record-review -->
+
+**SECU findings** (pipeline verify step — verdict: PASS)
+
+| Priority | Dimension | Location | Finding |
+|----------|-----------|----------|----------|
+| P4 | — | — | No findings (verify verdict PASS) |
 
 ### References
 
 <!-- Links to the parent feature, design docs, related tasks, or external references. -->
 
 ### History
+
+- 2026-11-29T02:02:01.643Z todo → wip (system)
+- 2026-11-29T02:03:14.583Z wip → testing (system)
+- 2026-11-29T02:03:17.208Z testing → done (system)
+

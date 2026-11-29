@@ -47,6 +47,11 @@ export function readExternalJob(metadata: unknown, key: string): ExternalJobReco
 export class ExternalJobStore {
     constructor(private readonly getDb: () => Promise<DbAdapter>) {}
 
+    /** The database this store reads and writes through (the daemon enqueue needs it too). */
+    async database(): Promise<DbAdapter> {
+        return await this.getDb();
+    }
+
     /** Read the record for `(runId, key)`, or null when none was recorded yet. */
     async get(runId: string, key: string): Promise<ExternalJobRecord | null> {
         const row = await new RunDao(await this.getDb()).findById(runId);

@@ -14,6 +14,8 @@ import {
     parseCheckpointMetadata,
 } from '../workflow/checkpoint-contract';
 import { gateSitesForState, hitlAnswerVar } from '../workflow/composition-lint';
+import { externalJobPauseAt, settleExternalPause } from '../workflow/external-job-settle';
+import { readExternalJob } from '../workflow/external-job-store';
 import {
     attachHostPause,
     hostExecutorPersisted,
@@ -158,7 +160,14 @@ export class WorkflowResumeOps {
         // answer never mutates the run record (R2: no status, var or metadata
         // change). The engine re-checks defensively inside resumeRun's ownership
         // claim window, closing the inspect-vs-resume race.
-        const resumeVars: Record<string, string> = await this.resolveResumeAnswerVars(runId, opts);
+        // D94/ADR-155 R3: a run paused on a daemon `job.await` must be settled, not skipped. This
+        // check runs BEFORE answer resolution, drift consent and every metadata write, so a refusal
+        // mutates nothing: `pending` refuses, `--wait` settles here, success arrives as output vars.
+        const externalOutputs = await this.settleExternalPauseOnContinue(runId, resolved.workflow, opts);
+        const resumeVars: Record<string, string> = {
+            ...(await this.resolveResumeAnswerVars(runId, opts)),
+            ...externalOutputs,
+        };
         // D65 1232: a host-executor pause resumes on a work-item receipt, validated HERE —
         // before the drift-consent and stale-consent metadata writes below — so a refused
         // receipt mutates nothing. `hostExecutor` also keeps the pause transform on for the
@@ -335,6 +344,72 @@ export class WorkflowResumeOps {
         if (receipt === undefined) return undefined;
         if (!isDegenerateReceiptInterval(receipt.startedAt, receipt.finishedAt ?? undefined)) return receipt;
         return { ...receipt, startedAt: pausedAt, finishedAt: resumedAt };
+    }
+
+    /**
+     * The D94 external-pause guard (ADR-155 R3).
+     *
+     * Reads the snapshot cursor for a `job.await` declared `wait: daemon`. No such pause returns `{}`
+     * and the resume proceeds normally. Otherwise one settle decides: `pending` refuses with the job's
+     * identity (the worker is still waiting, so a skip-enter resume would drop it); `--wait` polls to a
+     * terminal state and returns the bound outputs; a failed/stale settle throws or refuses. A refusal
+     * writes nothing — the check precedes every metadata mutation in `continuePaused`.
+     */
+    private async settleExternalPauseOnContinue(
+        runId: string,
+        workflow: ResolvedWorkflowDefinition['workflow'],
+        opts: ContinuePausedOptions | undefined,
+    ): Promise<Record<string, string>> {
+        const db = await this.ctx.getDb();
+        const snapshot = await new DbWorkflowPersistenceAdapter(db).loadLatestStateSnapshot(runId);
+        const pause = snapshot === undefined ? null : externalJobPauseAt(workflow, snapshot.state, snapshot.data);
+        if (pause === null) return {};
+
+        const settle = await settleExternalPause(
+            {
+                getDb: () => this.ctx.getDb(),
+                processExecutor: this.ctx.processExecutor?.() ?? new NodeProcessExecutor(),
+                ...(this.ctx.secretValues !== undefined ? { secretValues: this.ctx.secretValues } : {}),
+                // The in-process resume: the engine claims ownership inside `resumeRun`, so a
+                // concurrent daemon settle loses the claim instead of resuming twice.
+                resume: async () => undefined,
+            },
+            runId,
+            { mode: opts?.externalWait === true ? 'wait' : 'once' },
+        );
+        if (settle.outcome === 'pending') {
+            const record = await this.externalJobIdentity(runId, pause.key);
+            throw new ValidationError(
+                `Cannot resume run "${runId}": it waits on external job ${record ?? pause.key}; the daemon settle owns this pause. Use --wait to poll it here, or let the poller finish. Nothing was mutated.`,
+            );
+        }
+        if (settle.outcome === 'succeeded') return settle.outputs ?? {};
+        if (settle.outcome === 'failed' || settle.outcome === 'stale') {
+            // A failed settle already failed the run through the CAS; a stale one mutated nothing.
+            const note =
+                settle.outcome === 'failed' ? 'The run was failed by the settle, not resumed.' : 'Nothing was mutated.';
+            throw new ValidationError(
+                `Cannot resume run "${runId}": external job settle reported ${settle.outcome}${settle.message === undefined ? '' : ` (${settle.message})`}. ${note}`,
+            );
+        }
+        return {};
+    }
+
+    /** Best-effort job identity for the refusal message (`<jobId> via <provider>`). */
+    private async externalJobIdentity(runId: string, key: string): Promise<string | null> {
+        const row = await new RunDao(await this.ctx.getDb()).findById(runId);
+        if (row === null || row === undefined) return null;
+        let metadata: Record<string, unknown> = {};
+        try {
+            metadata = JSON.parse(row.metadataJson || '{}') as Record<string, unknown>;
+        } catch {
+            return null;
+        }
+        const record = readExternalJob(metadata, key);
+        if (record === null) return null;
+        const provider = record.provider === null ? 'unknown provider' : record.provider;
+        const progress = record.progress === null ? '' : ` at ${Math.round(record.progress * 100)}%`;
+        return `${record.jobId} via ${provider}${progress}`;
     }
 
     private async resolveHostPauseReceipt(

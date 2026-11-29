@@ -162,6 +162,31 @@ export class RunDao extends EntityDao<typeof runs, typeof runs.id> {
         );
     }
 
+    /**
+     * Fail a PAUSED run with a terminal reason (D94/ADR-155 R2).
+     *
+     * The `status='paused'` predicate is the CAS: a run resumed or cancelled in the meantime keeps
+     * its own outcome, so a settle that lost the race cannot overwrite a live run. Returns whether
+     * this call performed the transition.
+     */
+    async failPausedRun(runId: string, reason: string): Promise<boolean> {
+        const before = await this.adapter.queryFirst<{ status: string }>(
+            'SELECT status FROM runs WHERE id = ?1',
+            runId,
+        );
+        if (before?.status !== 'paused') return false;
+        const nowIso = new Date().toISOString();
+        await this.adapter.run(
+            `UPDATE runs SET status = 'failed', completed_at = ?1, updated_at = ?1, terminal_reason = ?2
+             WHERE id = ?3 AND status = 'paused'`,
+            nowIso,
+            reason,
+            runId,
+        );
+        const after = await this.adapter.queryFirst<{ status: string }>('SELECT status FROM runs WHERE id = ?1', runId);
+        return after?.status === 'failed';
+    }
+
     /** Merge metadata into metadata_json using json_patch without replacing existing keys. */
     mergeMetadata(runId: string, patch: Record<string, unknown>): Promise<void> {
         return this.adapter.run(

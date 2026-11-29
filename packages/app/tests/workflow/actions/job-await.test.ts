@@ -4,6 +4,7 @@ import { createDbAdapter } from '@gobing-ai/ts-db';
 import type { ActionRunContext } from '@gobing-ai/ts-dual-workflow-engine';
 import type { PipeProcess, ProcessExecutor, ProcessOptions, ProcessResult } from '@gobing-ai/ts-runtime';
 import { JobAwaitActionRunner, type JobAwaitClock } from '../../../src/workflow/actions/job-await';
+import { EXTERNAL_JOB_POLL_JOB } from '../../../src/workflow/external-job-settle';
 import { ExternalJobStore } from '../../../src/workflow/external-job-store';
 
 /** One downstream answer: a JSON body, or a command failure. */
@@ -385,6 +386,87 @@ describe('job.await re-entry (R5, AC6)', () => {
             expect(await store.get(runId, 'render:job')).toMatchObject({ attempt: 2, state: 'succeeded' });
         } finally {
             adapter.close();
+        }
+    });
+});
+
+describe('job.await wait: daemon (D94 R1, AC1/AC6)', () => {
+    /** A runner with a recording poll enqueuer. */
+    function daemonRunner(clock: JobAwaitClock, downstream: ScriptedDownstream) {
+        const enqueued: Array<{ type: string; payload: unknown; delayMs: number }> = [];
+        const runner = new JobAwaitActionRunner(storeRef, downstream, clock, [], async (_db, payload, delayMs) => {
+            enqueued.push({ type: EXTERNAL_JOB_POLL_JOB, payload, delayMs });
+        });
+        return { runner, enqueued };
+    }
+    // Assigned in each test's setup; the helper above closes over it.
+    let storeRef: ExternalJobStore;
+
+    test('submits, records the poll policy and pauses with one delayed poll job', async () => {
+        const ctx = await setup({ submit: [{ json: { jobId: 'j-1', provider: 'replicate' } }] });
+        storeRef = ctx.store;
+        try {
+            const { runner, enqueued } = daemonRunner(new FakeClock(), ctx.downstream);
+            const result = await runner.execute(options({ wait: 'daemon', outputs: { video: 'path' } }), ctx.context());
+            expect(result.ok).toBe(true);
+            expect(result.pause).toBe(true);
+            expect(ctx.downstream.submits).toBe(1);
+            expect(enqueued).toHaveLength(1);
+            expect(enqueued[0]).toMatchObject({ type: EXTERNAL_JOB_POLL_JOB, delayMs: 100 });
+            expect(enqueued[0]?.payload).toMatchObject({ key: 'render:job', pollIndex: 0 });
+            const record = await ctx.store.get(ctx.runId, 'render:job');
+            expect(record).toMatchObject({ wait: 'daemon', statusFailures: 0 });
+            expect(record?.status?.argv).toEqual(STATUS);
+            expect(record?.poll).toMatchObject({
+                intervalMs: 100,
+                outputKeys: { video: 'path' },
+                deadlineMs: 3_600_000,
+            });
+        } finally {
+            ctx.adapter.close();
+        }
+    });
+
+    test('re-entry on a non-terminal daemon record re-enqueues and pauses without a second submit', async () => {
+        const ctx = await setup({ submit: [{ json: { jobId: 'j-1' } }] });
+        storeRef = ctx.store;
+        try {
+            const { runner, enqueued } = daemonRunner(new FakeClock(), ctx.downstream);
+            await runner.execute(options({ wait: 'daemon' }), ctx.context());
+            enqueued.length = 0;
+            const again = await runner.execute(options({ wait: 'daemon' }), ctx.context());
+            expect(again.ok).toBe(true);
+            expect(again.pause).toBe(true);
+            expect(ctx.downstream.submits).toBe(1);
+            expect(enqueued).toHaveLength(1);
+            expect(ctx.downstream.calls.filter((call) => call.verb === 'status')).toEqual([]);
+        } finally {
+            ctx.adapter.close();
+        }
+    });
+
+    test('a missing poll enqueuer fails loudly instead of polling inline', async () => {
+        const ctx = await setup({ submit: [{ json: { jobId: 'j-1' } }] });
+        try {
+            const runner = new JobAwaitActionRunner(ctx.store, ctx.downstream, new FakeClock());
+            await expect(runner.execute(options({ wait: 'daemon' }), ctx.context())).rejects.toThrow(
+                /needs a poll enqueuer/,
+            );
+            expect(ctx.downstream.calls.filter((call) => call.verb === 'status')).toEqual([]);
+        } finally {
+            ctx.adapter.close();
+        }
+    });
+
+    test('an unknown wait value is a config error', async () => {
+        const ctx = await setup();
+        try {
+            const runner = new JobAwaitActionRunner(ctx.store, ctx.downstream, new FakeClock());
+            const result = await runner.execute(options({ wait: 'later' }), ctx.context());
+            expect(result.ok).toBe(false);
+            expect(result.error).toContain("wait must be 'worker' or 'daemon'");
+        } finally {
+            ctx.adapter.close();
         }
     });
 });

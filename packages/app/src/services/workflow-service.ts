@@ -652,6 +652,11 @@ export interface ContinuePausedOptions {
      * 1319 R7: the resume instant (test seam / deterministic clock). Defaults to now.
      */
     readonly now?: Date;
+    /**
+     * D94 R3 (`--wait`): poll a daemon-wait external job inside this call instead of refusing. The
+     * default (`false`) refuses a run whose external job has not settled yet.
+     */
+    readonly externalWait?: boolean;
 }
 
 // Re-exported from `workflow/run-record` (0962): that module owns the traversal guard that throws
