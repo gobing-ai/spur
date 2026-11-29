@@ -31,5 +31,11 @@ export function registerWorkflowCancelCommand(workflow: Command, context: CliCon
             } else {
                 context.output.write(`Run ${runId} already terminal (${result.status}) — no change.`);
             }
+            // D93 R2: one line per external job the run was waiting on. The downstream outcome is
+            // reported, never allowed to change the run's own cancellation.
+            for (const cancel of result.externalCancels ?? []) {
+                const verdict = cancel.ok ? 'cancelled' : 'not cancelled';
+                context.output.write(`  external job ${cancel.jobId} (${cancel.key}): ${verdict} — ${cancel.message}`);
+            }
         });
 }

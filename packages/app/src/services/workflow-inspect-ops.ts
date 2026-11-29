@@ -28,6 +28,7 @@ import {
 } from '../workflow/composition-lint';
 import { pausedNodeBudgetMs } from '../workflow/host-pause';
 import { validatePhaseTable } from '../workflow/plan-projection';
+import { projectExternalJobs } from '../workflow/progress-projection';
 import { inspectWorkflowRunRecord, type WorkflowRunRecordInspection } from '../workflow/run-record';
 import {
     type ResolvedWorkflowDefinition,
@@ -416,9 +417,13 @@ export class WorkflowInspectOps {
 
         const outputArtifact = await outputArtifactForRun(this.ctx.cwd, runId);
         run.nextAction = traceNextAction(run, outputArtifact);
+        // D93 R3: the run's recorded external jobs ride along so `trace` can render what a run is
+        // waiting on without a second read.
+        const externalJobs = projectExternalJobs(JSON.parse(row.metadata_json || '{}') as unknown, Date.now());
         return {
             run,
             events,
+            ...(externalJobs.length > 0 ? { externalJobs } : {}),
             ...(outputArtifact !== undefined ? { outputArtifact } : {}),
         };
     }

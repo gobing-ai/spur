@@ -62,6 +62,22 @@ export function formatTraceTimeline(result: WorkflowTraceTimeline): string {
         );
     }
     if (run.nextAction !== undefined) lines.splice(4, 0, `Next: ${run.nextAction.label} — ${run.nextAction.value}`);
+    // D93 R3: what the run submitted to a downstream provider and is still waiting on. Rendered
+    // from the recorded jobs, so it is available even when the worker holding the wait died.
+    const externalJobs = result.externalJobs ?? [];
+    if (externalJobs.length > 0) {
+        lines.push('Waiting external:');
+        for (const job of externalJobs) {
+            const provider = job.provider === null ? 'unknown provider' : job.provider;
+            const progress = job.progress === null ? '' : ` ${Math.round(job.progress * 100)}%`;
+            const waiting =
+                job.state === 'succeeded' || job.state === 'failed' ? '' : ` waiting ${formatMs(job.elapsedMs)}`;
+            lines.push(
+                `  ${job.state}${progress}${waiting} — ${provider} job ${job.jobId} at ${job.node} (${job.key})${job.message === null ? '' : ` — ${job.message}`}`,
+            );
+        }
+        lines.push('');
+    }
     // Per-run agent-output capture (task 0414): point the operator at the live
     // artifact so a long-running agent.run step is observable mid-flight.
     if (result.outputArtifact !== undefined) {
@@ -83,6 +99,12 @@ export function formatTraceTimeline(result: WorkflowTraceTimeline): string {
         lines.push('', 'Some agent.run steps show cost n/a — run `spur history import` to populate cost.');
     }
     return lines.join('\n').trimEnd();
+}
+
+/** Compact duration for the waiting-external block (seconds, or minutes past 90s). */
+function formatMs(ms: number): string {
+    const seconds = Math.round(ms / 1000);
+    return seconds >= 90 ? `${Math.round(seconds / 60)}m` : `${String(seconds)}s`;
 }
 
 function formatTimelineEvent(event: TimelineEvent): string {

@@ -467,6 +467,43 @@ describe('formatTraceTimeline cost footer', () => {
         const out = formatTraceTimeline(makeTimeline([makeActionEvent({ exact: makeCost(), estimated: null })]));
         expect(out).not.toContain('spur history import');
     });
+
+    test('renders a waiting-external block from the projected jobs (D93 R3)', () => {
+        const out = formatTraceTimeline({
+            ...makeTimeline([]),
+            externalJobs: [
+                {
+                    key: 'render:job',
+                    node: 'render',
+                    provider: 'replicate',
+                    jobId: 'j-1',
+                    state: 'running',
+                    progress: 0.4,
+                    message: 'rendering',
+                    submittedAt: '2026-01-15T10:00:00.000Z',
+                    elapsedMs: 150_000,
+                },
+                {
+                    key: 'transcode:job',
+                    node: 'transcode',
+                    provider: null,
+                    jobId: 'j-2',
+                    state: 'succeeded',
+                    progress: null,
+                    message: null,
+                    submittedAt: '2026-01-15T10:00:00.000Z',
+                    elapsedMs: 12_000,
+                },
+            ],
+        });
+        expect(out).toContain('Waiting external:');
+        expect(out).toContain('running 40% waiting 3m — replicate job j-1 at render (render:job) — rendering');
+        expect(out).toContain('succeeded — unknown provider job j-2 at transcode (transcode:job)');
+    });
+
+    test('omits the waiting-external block when the run submitted no jobs', () => {
+        expect(formatTraceTimeline(makeTimeline([]))).not.toContain('Waiting external:');
+    });
 });
 
 describe('formatTraceTimeline decision provenance (task 0911 R6)', () => {

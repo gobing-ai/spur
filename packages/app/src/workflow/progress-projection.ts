@@ -3,6 +3,7 @@ import { ActionRunDao, ArtifactDao, RunDao, TransitionRunDao } from '@gobing-ai/
 import type { ActionDef, StateMachineWorkflowDef, WorkflowDef } from '@gobing-ai/ts-dual-workflow-engine';
 import type { FileSystem } from '@gobing-ai/ts-runtime';
 import { computeDefinitionDigest } from './composition-baseline';
+import { readExternalJobs } from './external-job-store';
 import { resolveWorkflowDefinition } from './workflow-resolver';
 
 /**
@@ -37,8 +38,37 @@ export interface WorkflowProgressProjection {
     nextTransitions: WorkflowNextTransition[];
     /** Diagnostic warnings such as definition drift or ambiguous action rows. */
     diagnostics: WorkflowProgressDiagnostic[];
+    /** External jobs this run submitted (D93 R3); empty for runs that never used `job.await`. */
+    externalJobs?: WorkflowExternalJobView[];
     /** Timestamp when projection was computed. */
     projectedAt: string;
+}
+
+/**
+ * One external job a run submitted, as progress/trace/Board read it (D93 R3).
+ *
+ * Mirrors `externalJobViewSchema` in `@gobing-ai/spur-contracts`; the two are held
+ * assignable in both directions by the runs-route test.
+ */
+export interface WorkflowExternalJobView {
+    /** Record key (`<node>:<id>`). */
+    key: string;
+    /** Workflow state or node id the `job.await` action ran on. */
+    node: string;
+    /** Provider label from `submit`, or null. */
+    provider: string | null;
+    /** Downstream job id. */
+    jobId: string;
+    /** Last observed job state. */
+    state: 'pending' | 'running' | 'succeeded' | 'failed';
+    /** Last reported progress (0..1), or null. */
+    progress: number | null;
+    /** Last human-readable downstream message, or null. */
+    message: string | null;
+    /** ISO instant of the accepted submit. */
+    submittedAt: string;
+    /** Milliseconds waited: now − submittedAt while non-terminal, terminalAt − submittedAt after. */
+    elapsedMs: number;
 }
 
 /**
@@ -232,6 +262,32 @@ function deriveInlineStateVisits(
 }
 
 /**
+ * Project the run's recorded external jobs into the read view (D93 R3).
+ *
+ * Elapsed is measured from `submittedAt` so a resumed run keeps its original budget view; the
+ * settled case uses `terminalAt`, so a finished job stops counting up.
+ */
+export function projectExternalJobs(metadata: unknown, now: number = Date.now()): WorkflowExternalJobView[] {
+    return Object.entries(readExternalJobs(metadata)).map(([key, record]) => {
+        const submittedAt = Date.parse(record.submittedAt);
+        const settleAt = record.terminalAt === null ? now : Date.parse(record.terminalAt);
+        const elapsedMs =
+            Number.isFinite(submittedAt) && Number.isFinite(settleAt) ? Math.max(0, settleAt - submittedAt) : 0;
+        return {
+            key,
+            node: record.node,
+            provider: record.provider,
+            jobId: record.jobId,
+            state: record.state,
+            progress: record.progress,
+            message: record.message,
+            submittedAt: record.submittedAt,
+            elapsedMs,
+        };
+    });
+}
+
+/**
  * Computes a pure read-only progress projection for a workflow run from persisted database rows.
  *
  * @param runId - Workflow run identifier.
@@ -269,6 +325,8 @@ export async function projectWorkflowProgress(
             artifacts: [],
             nextTransitions: [],
             diagnostics,
+            // No run row means no recorded jobs; the early return carries the empty view.
+            externalJobs: [],
             projectedAt,
         };
     }
@@ -359,6 +417,7 @@ export async function projectWorkflowProgress(
             artifacts: artifactRows.map((a) => ({ kind: a.kind, path: a.path })),
             nextTransitions: [],
             diagnostics,
+            externalJobs: projectExternalJobs(rawMeta, Date.now()),
             projectedAt,
         };
     }
@@ -646,6 +705,7 @@ export async function projectWorkflowProgress(
         artifacts: artifactRows.map((a) => ({ kind: a.kind, path: a.path })),
         nextTransitions,
         diagnostics,
+        externalJobs: projectExternalJobs(rawMeta, Date.now()),
         projectedAt,
     };
 }

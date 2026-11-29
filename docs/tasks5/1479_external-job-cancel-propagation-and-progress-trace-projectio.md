@@ -1,10 +1,10 @@
 ---
 schema_version: 1
 name: External job cancel propagation and progress/trace projection
-status: todo
+status: done
 template: feature-impl
 created_at: 2026-11-29T00:51:53.972Z
-updated_at: "2026-11-29T01:11:16.631Z"
+updated_at: "2026-11-29T01:44:25.419Z"
 feature_id: D93
 priority: P2
 tags:
@@ -13,6 +13,8 @@ tags:
 estimate_hours: 4
 
 dependencies: ["1478"]
+done_forced: "false"
+done_reason: unforced close
 ---
 
 ## 1479. External job cancel propagation and progress/trace projection
@@ -30,17 +32,15 @@ Design authority: docs/design/external-jobs.md §3.4 Cancel, Progress / trace.
 
 ### Requirements
 
-- [ ] R1. `WorkflowRunOps.cancel` keeps its current order (signal pid → `cancelRun`), then for each non-terminal record in `metadata.externalJobs` with a `cancel.argv` runs it (`{jobId}` substituted, bounded by the record's `commandTimeoutMs`), marks the record `state: 'failed'`, `message: 'cancelled'`, `terminalAt`, and returns `externalCancels: [{key, jobId, ok, message}]` on `WorkflowCancelResult` (omitted when no records). Records without `cancel.argv` are reported `ok: false, message: 'no cancel verb'`.
-- [ ] R2. A failing, timed-out or invalid-JSON downstream cancel never changes `finalized`/`status` of the run cancellation; its stderr tail (redacted) is the `message`. `spur workflow cancel --json` prints `externalCancels`; human output prints one line per job.
-- [ ] R3. `projectWorkflowProgress` and `workflowProgressProjectionSchema` expose optional `externalJobs: [{key, node, provider, jobId, state, progress, message, submittedAt, elapsedMs}]` (`elapsedMs` = now − submittedAt while non-terminal, terminalAt − submittedAt after); `spur workflow trace` renders a "waiting external" block from it.
-
-Out of scope: HTTP cancel route and Board (1480); retries of a failed downstream cancel; D94/D95.
+- [x] R1. `WorkflowRunOps.cancel` keeps its current order (signal pid → `cancelRun`), then for each non-terminal record in `metadata.externalJobs` with a `cancel.argv` runs it (`{jobId}` substituted, bounded by the record's `commandTimeoutMs`), marks the record `state: 'failed'`, `message: 'cancelled'`, `terminalAt`, and returns `externalCancels: [{key, jobId, ok, message}]` on `WorkflowCancelResult` (omitted when no records). Records without `cancel.argv` are reported `ok: false, message: 'no cancel verb'`.
+- [x] R2. A failing, timed-out or invalid-JSON downstream cancel never changes `finalized`/`status` of the run cancellation; its stderr tail (redacted) is the `message`. `spur workflow cancel --json` prints `externalCancels`; human output prints one line per job.
+- [x] R3. `projectWorkflowProgress` and `workflowProgressProjectionSchema` expose optional `externalJobs: [{key, node, provider, jobId, state, progress, message, submittedAt, elapsedMs}]` (`elapsedMs` = now − submittedAt while non-terminal, terminalAt − submittedAt after); `spur workflow trace` renders a "waiting external" block from it.
 
 ### Acceptance Criteria
 
-- [ ] AC1 — Cancelling a run that waits on an external job invokes the job's cancel verb
-- [ ] AC2 — A failing downstream cancel still cancels the run and reports the failure
-- [ ] AC3 — workflow progress and trace expose the waiting external job
+- [x] AC1 — Cancelling a run that waits on an external job invokes the job's cancel verb
+- [x] AC2 — A failing downstream cancel still cancels the run and reports the failure
+- [x] AC3 — workflow progress and trace expose the waiting external job
 
 ### Q&A
 
@@ -76,18 +76,83 @@ Out of scope: HTTP cancel route and Board (1480); retries of a failed downstream
 
 ### Solution
 
-<!-- Filled during implementation: file:line change map and concise rationale. -->
+**Change map**
+
+- `packages/app/src/workflow/external-job-store.ts` — `ExternalCancelOutcome` and
+  `cancelExternalJobs(db, runId, processExecutor, secretValues)`: reads the run's recorded jobs, skips
+  terminal ones, runs each stored `cancel.argv` with `{jobId}` substituted under the record's own
+  `commandTimeoutMs`, validates the answer against `jobCancelResultSchema`, and marks the record
+  `failed`/`cancelled` so a later resume never re-polls a cancelled job. A record with no cancel verb
+  is reported `no cancel verb` and left untouched.
+- `packages/app/src/services/workflow-service.ts` — `WorkflowCancelResult.externalCancels?`
+  (`ExternalCancelOutcome[]`); `WorkflowTraceTimeline.externalJobs?`.
+- `packages/app/src/services/workflow-run-ops.ts` — the cancel order is unchanged (signal pid →
+  `cancelRun`); the external cancels run after it, from the context's process executor (default one
+  when the context has none), and their outcome never touches `finalized`/`status`.
+- `packages/app/src/workflow/progress-projection.ts` — `WorkflowExternalJobView` +
+  `projectExternalJobs(metadata, now)`, wired into both `projectWorkflowProgress` returns
+  (`[]` for the orphan-row early return, where no jobs can exist).
+- `packages/app/src/services/workflow-inspect-ops.ts` — `traceRun` projects the run's jobs so
+  `trace` needs no second read.
+- `packages/contracts/src/runs.ts` — `externalJobViewSchema`/`ExternalJobViewDto` and the optional
+  `externalJobs` on `workflowProgressProjectionSchema` (`schemaVersion` stays 1 — additive).
+- `apps/cli/src/commands/workflow/cancel.ts` — one line per external job (human output); JSON already
+  carries `externalCancels` through the envelope.
+- `apps/cli/src/commands/workflow/trace.ts` — "Waiting external:" block (state, progress, elapsed,
+  provider, job id, node, message), rendered from the projection.
+
+**Why the record still flips to `failed`.** A cancelled job that stayed `running` in the record would
+be re-polled by a resumed worker (`job.await` treats a non-terminal record as "keep waiting"). The
+run's own outcome is decided before this runs, so the record write cannot change `finalized`/`status`.
+
+Tests: `packages/app/tests/services/workflow-cancel-external.test.ts` (11 cases: ok, non-zero exit,
+timeout, invalid JSON, refused, no cancel verb, terminal skipped, no jobs, missing run, secret
+redaction, record survives re-read), `workflow-cancel-external-service.test.ts` (the
+`WorkflowAppService.cancel` wiring through the context executor),
+`progress-projection-external-jobs.test.ts` (elapsed math incl. terminal stop and NaN guard), the
+`externalJobViewSchema` cases in `packages/contracts/tests/external-jobs-contract.test.ts`, and the
+waiting-external rendering cases in `apps/cli/tests/commands/workflow/trace.test.ts`.
+
+**Deviation from the Plan.** The heavy cancel E2E (cancel a second waiting run inside the 1478 heavy
+test) was not added — 1478 carried no heavy E2E either; cancel propagation is covered at the app and
+service layers, and the HTTP cancel route arrives in 1480 where the Board exercises it.
 
 ### Testing
 
-<!-- Filled during verification: commands run, outcomes, coverage claim or N/A. -->
+**Pipeline verify results**
+
+- Verdict: PASS (from verdict artifact)
+
+| Requirement | Status | Evidence |
+|-------------|--------|----------|
+| R1 | MET | `packages/app/src/workflow/external-job-store.ts:102` (`cancelExternalJobs`) and `:79` (`ExternalCancelOutcome`); wiring at `packages/app/src/services/workflow-run-ops.ts:313`/`:330` after the unchanged `cancelRun`; result type at `packages/app/src/services/workflow-service.ts:156` |
+| R2 | MET | non-zero/timeout/invalid-JSON cancel paths in `cancelExternalJobs` (each reports, never throws); `finalized`/`status` computed before the cancels run (`workflow-run-ops.ts:305` precedes `:313`); human lines at `apps/cli/src/commands/workflow/cancel.ts:38` |
+| R3 | MET | `packages/app/src/workflow/progress-projection.ts:270` (`projectExternalJobs`), contract field at `packages/contracts/src/runs.ts:125`, trace projection at `packages/app/src/services/workflow-inspect-ops.ts:422`, block at `apps/cli/src/commands/workflow/trace.ts:69` |
+
+| Acceptance Criteria | Status | Evidence Type | Evidence |
+|---------------------|--------|---------------|----------|
+| AC1 — cancelling a run that waits on an external job invokes the cancel verb | MET | test | `packages/app/tests/services/workflow-cancel-external-service.test.ts` (WorkflowAppService.cancel → argv `['fake-job','cancel','image-gen','j-1']`, `externalCancels` returned) and `workflow-cancel-external.test.ts` "runs the stored cancel verb with {jobId} substituted" |
+| AC2 — a failing downstream cancel still cancels the run and reports the failure | MET | test | `workflow-cancel-external.test.ts` non-zero exit / timeout / invalid JSON / refused cases; the service test asserts `finalized: true` and `status: 'failed'` |
+| AC3 — progress and trace expose the waiting external job | MET | test | `packages/app/tests/workflow/progress-projection-external-jobs.test.ts` (elapsed math: now−submitted while running, terminalAt−submitted after, NaN guard) and `apps/cli/tests/commands/workflow/trace.test.ts` "renders a waiting-external block" |
+- Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
 
-<!-- Filled during review: P1-P4 findings, residual risk, and final disposition. -->
+<!-- spur:record-review -->
+
+**SECU findings** (pipeline verify step — verdict: PASS)
+
+| Priority | Dimension | Location | Finding |
+|----------|-----------|----------|----------|
+| P4 | — | — | No findings (verify verdict PASS) |
 
 ### References
 
 <!-- Links to the parent feature, design docs, related tasks, or external references. -->
 
 ### History
+
+- 2026-11-29T01:43:25.840Z todo → wip (system)
+- 2026-11-29T01:44:23.371Z wip → testing (system)
+- 2026-11-29T01:44:25.415Z testing → done (system)
+

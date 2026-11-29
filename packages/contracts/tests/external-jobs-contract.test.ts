@@ -6,6 +6,7 @@ import {
     jobStatusResultSchema,
     jobSubmitResultSchema,
 } from '../src/external-jobs';
+import { externalJobViewSchema } from '../src/runs';
 
 describe('external job contract (spur.job/v1)', () => {
     test('accepts a submit answer with and without the version literal', () => {
@@ -47,5 +48,38 @@ describe('external job contract (spur.job/v1)', () => {
             'no cancel verb',
         );
         expect(jobCancelResultSchema.safeParse({ cancelled: 'yes' }).success).toBe(false);
+    });
+});
+
+describe('external job view (D93 R3)', () => {
+    test('projects a waiting job with a nullable provider, progress and message', () => {
+        const view = {
+            key: 'render:job',
+            node: 'render',
+            provider: null,
+            jobId: 'j-1',
+            state: 'running' as const,
+            progress: 0.25,
+            message: null,
+            submittedAt: new Date(0).toISOString(),
+            elapsedMs: 1_500,
+        };
+        expect(externalJobViewSchema.parse(view)).toEqual(view);
+    });
+
+    test('rejects an unknown job state and a non-numeric elapsed', () => {
+        const base = {
+            key: 'render:job',
+            node: 'render',
+            provider: 'replicate',
+            jobId: 'j-1',
+            state: 'succeeded',
+            progress: null,
+            message: null,
+            submittedAt: new Date(0).toISOString(),
+            elapsedMs: 10,
+        };
+        expect(externalJobViewSchema.safeParse({ ...base, state: 'done' }).success).toBe(false);
+        expect(externalJobViewSchema.safeParse({ ...base, elapsedMs: 'fast' }).success).toBe(false);
     });
 });

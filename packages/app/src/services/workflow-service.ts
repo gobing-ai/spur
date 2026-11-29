@@ -13,8 +13,10 @@ import type { EventBus } from '@gobing-ai/ts-infra';
 import type { ProcessExecutor } from '@gobing-ai/ts-runtime';
 import type { HostAllowlist, HttpRequester } from '../workflow/actions/http-request';
 import type { CompositionAdvisory } from '../workflow/composition-lint';
+import type { ExternalCancelOutcome } from '../workflow/external-job-store';
 import type { HostPause } from '../workflow/host-pause';
 import type { WorkflowObservabilityBus } from '../workflow/observability';
+import type { WorkflowExternalJobView } from '../workflow/progress-projection';
 import type { WorkItem } from '../workflow/receipt';
 import type {
     CheckpointReclamationResult,
@@ -147,6 +149,11 @@ export interface WorkflowCancelResult {
     status: string;
     /** Whether a recorded worker pid was signalled (SIGTERM). `false` when no pid was recorded, the pid was already dead (ESRCH), or the run was missing/terminal. */
     killed: boolean;
+    /**
+     * One entry per non-terminal external job the run was waiting on (D93 R1): the stored cancel
+     * verb's outcome, or `no cancel verb`. Absent when the run recorded no external jobs.
+     */
+    externalCancels?: ExternalCancelOutcome[];
 }
 
 /** A single entry in a workflow file listing. */
@@ -287,6 +294,8 @@ export interface TimelineActionDecision {
      * (`.spur/memory/runs/<runId>.log`, feature D2 / task 0426) when the file exists.
      */
     outputArtifact?: string;
+    /** External jobs this run submitted and has not settled (D93 R3); absent when it had none. */
+    externalJobs?: WorkflowExternalJobView[];
 }
 
 /** Runtime dependencies injected into WorkflowAppService. */

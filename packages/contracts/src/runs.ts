@@ -79,6 +79,35 @@ export const workflowProgressDiagnosticSchema = z.object({
 });
 
 /** Structured execution progress of a workflow run (schemaVersion 1). */
+/**
+ * One external job the run is waiting on (D93 R3 / ADR-154) — the read view the progress
+ * projection and the Board consume. `elapsedMs` is now − `submittedAt` while non-terminal and
+ * `terminalAt` − `submittedAt` once settled, so a client never needs a clock of its own.
+ */
+export const externalJobViewSchema = z.object({
+    /** Record key (`<node>:<id>`). */
+    key: z.string(),
+    /** Workflow state or node id the `job.await` action ran on. */
+    node: z.string(),
+    /** Provider label from `submit`, or null when the downstream reported none. */
+    provider: z.string().nullable(),
+    /** Downstream job id. */
+    jobId: z.string(),
+    /** Last observed job state. */
+    state: z.enum(['pending', 'running', 'succeeded', 'failed']),
+    /** Last reported progress (0..1), or null. */
+    progress: z.number().nullable(),
+    /** Last human-readable downstream message, or null. */
+    message: z.string().nullable(),
+    /** ISO instant of the accepted submit. */
+    submittedAt: z.string(),
+    /** Milliseconds the job has been (or was) waited on. */
+    elapsedMs: z.number(),
+});
+
+/** Wire DTO for one waiting external job. */
+export type ExternalJobViewDto = z.infer<typeof externalJobViewSchema>;
+
 export const workflowProgressProjectionSchema = z.object({
     schemaVersion: z.literal(1),
     runId: z.string(),
@@ -92,6 +121,8 @@ export const workflowProgressProjectionSchema = z.object({
     artifacts: z.array(workflowArtifactRefSchema),
     nextTransitions: z.array(workflowNextTransitionSchema),
     diagnostics: z.array(workflowProgressDiagnosticSchema),
+    /** External jobs this run submitted and has not settled (D93). */
+    externalJobs: z.array(externalJobViewSchema).optional(),
     projectedAt: z.string(),
 });
 

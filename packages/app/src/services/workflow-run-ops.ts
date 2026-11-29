@@ -1,8 +1,9 @@
 import { createId, RunDao, TaskRunLinkDao } from '@gobing-ai/spur-domain';
 import { type WorkflowRunResult as EngineWorkflowRunResult, loadWorkflowDef } from '@gobing-ai/ts-dual-workflow-engine';
-import { createNodeFileSystem } from '@gobing-ai/ts-runtime';
+import { createNodeFileSystem, NodeProcessExecutor } from '@gobing-ai/ts-runtime';
 import { projectRunStateStatus } from '../observability/workflow-run-log-sink';
 import { computeDefinitionDigest } from '../workflow/composition-baseline';
+import { cancelExternalJobs } from '../workflow/external-job-store';
 import { attachHostPause, selectsHostExecutor, withHostExecutorPause } from '../workflow/host-executor';
 import { assertStartStateStartable, readContinuedFrom, StartStateRefusedError } from '../workflow/start-state';
 import { registeredWorkflowPaths, resolveWorkflowDefinition, resolveWorkflowFile } from '../workflow/workflow-resolver';
@@ -307,13 +308,27 @@ export class WorkflowRunOps {
         // already terminal (or raced to terminal), status is unchanged and finalized
         // is false. A pre-existing `failed` row also stays untouched.
         const finalized = after?.status === 'failed' && isNonTerminal;
+        // D93 R1: the run's own outcome is already decided above; the remote side of every
+        // non-terminal external job is cancelled here, and its outcome never changes `finalized`.
+        const externalCancels = await cancelExternalJobs(
+            db,
+            runId,
+            this.ctx.processExecutor?.() ?? new NodeProcessExecutor(),
+            this.ctx.secretValues ?? [],
+        );
         if (finalized) {
             // 1317 R4: a cancel is a terminal write outside the engine, so the run record
             // learns the outcome here — otherwise `.state.json` keeps claiming `running`.
             projectRunStateStatus(runStoragePaths(this.ctx.cwd).recordsDir, runId, 'failed', new Date().toISOString());
             await releaseWorktreeRunLease(db, this.ctx.cwd, runId);
         }
-        return { runId, finalized, status: after?.status ?? 'not_found', killed };
+        return {
+            runId,
+            finalized,
+            status: after?.status ?? 'not_found',
+            killed,
+            ...(externalCancels.length > 0 ? { externalCancels } : {}),
+        };
     }
 
     /**
