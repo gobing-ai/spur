@@ -4,7 +4,7 @@ name: Catalog-wide decision.outcome ground-truth logging for reliability scoring
 status: done
 template: feature-impl
 created_at: 2026-11-29T06:39:42.491Z
-updated_at: "2026-11-29T20:06:14.487Z"
+updated_at: "2026-11-29T22:29:48.867Z"
 feature_id: I621
 priority: P2
 tags: ["rsi", "decision", "observability", "I621"]
@@ -128,6 +128,8 @@ Feature I621 (RSI Phase 1: Eval and Measurement Spine), design doc `docs/design/
 
 **Rationale.** Recording the observation where it happens (the gate's answer, the assertion's exit status, the next dispatch result) keeps one join key — the served `invocationId` — and no post-hoc scraping of logs for a correlation the settlement site already holds.
 
+Reverification fix (2026-11-29, c6723ce79): `packages/app/src/services/agent-run-executor.ts:940` settles the prior invocation from either successful or failed dispatch results before objective classification can bypass the rescue. `packages/app/tests/services/agent-service.test.ts:5350` drives a rescued retry followed by deterministic permission failure; it proves the pending label becomes failed while preserving the CLI permission exit code 3. Red/green artifacts: `.spur/run/I621-settlement-red.log` and `.spur/run/I621-settlement-green.log` (230 passing cases). Feature I621 R5 still exceeds this task's refined four-id scope: maker-liveness is excluded and gate-evidence/needs-design remain deferred. No feature criterion was weakened.
+
 ### Testing
 
 **Pipeline verify results**
@@ -136,22 +138,22 @@ Feature I621 (RSI Phase 1: Eval and Measurement Spine), design doc `docs/design/
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | `.spur/config.yaml` `decisions.outcomeMap` is the per-id inventory of correct labels (`packages/config/src/index.ts:930` owns the schema); `packages/app/tests/workflow/catalog-outcome-wiring.test.ts` pins every entry and the deliberately-mapped-absent ids |
-| R2 | MET | Settlement uses the served `invocationId` at each boundary: `config/workflows/idea-pipeline.yaml` (idea-eval), `config/workflows/history-anatomy.yaml` (assert-clean), `apps/cli/src/context.ts` (`settleExecutorFailureOutcome`, exported swallow contract) |
-| R3 | MET | One exported settlement path (`apps/cli/src/context.ts`) plus literal, CLI-validated slugs in YAML; the bounded vocabulary is the existing `DECISION_OUTCOME_PATTERN`, untouched |
-| R4 | MET | Live `spur decision status --reliability --json` with the map: `failure-class` reports `fallbackAccuracy: 0.391304347826087` from its 23 recorded outcomes; unscored ids keep the `evidence: 'none'` fill with null accuracy |
-| R5 | MET | No new noun, table or ledger: `recordDecisionOutcome` writes through `SystemEventDao` into the existing `system_events` plane (`packages/app/src/decision/decision-outcome.ts:60`) |
-| R6 | MET | Four ids in scope; `maker-liveness`, `gate-evidence`, `needs-design` are absent from the map on purpose (test asserts it) with the Q&A reasons unchanged |
-| R7 | MET | `idea-recommendation` and `anatomy-validation-verdict` settle in YAML via `spur decision outcome … --source …`; only `executor-failure-class` settles in app code (`packages/app/src/services/agent-service.ts` seam, `apps/cli/src/context.ts` write) |
+| R1 | MET | .spur/config.yaml:101; packages/app/tests/workflow/catalog-outcome-wiring.test.ts:49 — four mapped ids under superseding R6, three explicitly excluded/deferred |
+| R2 | MET | packages/app/src/services/agent-run-executor.ts:940; packages/app/tests/services/agent-service.test.ts:5350; .spur/run/I621-settlement-red.log then .spur/run/I621-settlement-green.log — rescued deterministic retry failure settles pending failed outcome |
+| R3 | MET | apps/cli/src/context.ts:292; refined R7 replaces centralized mappers with validated literal YAML labels plus executor app settlement |
+| R4 | MET | .spur/run/I621-reliability.json; failure-class fallbackAccuracy numeric; accepted/fallback denominators separate, null without samples is correct |
+| R5 | MET | packages/app/src/decision/decision-outcome.ts:60 — existing SystemEventDao ledger; no new noun or table |
+| R6 | MET | .spur/config.yaml:101-127; packages/app/tests/workflow/catalog-outcome-wiring.test.ts:49 — exact four-id refined map and explicit excluded/deferred ids |
+| R7 | MET | config/workflows/idea-pipeline.yaml and history-anatomy.yaml settlement commands; packages/app/src/services/agent-run-executor.ts:940 settles prior executor classification on either result, preserving best-effort error swallowing. |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 | N/A | static-ref | Superseded by AC5 (R6 rerouted the scope from seven ids to four); the three out-of-scope ids are excluded or deferred with their reasons in the task Q&A |
-| AC2 | MET | command | `spur decision outcome --help` and `spur decision status --reliability` are the same verbs; no migration or table was added — rows land in `system_events` |
-| AC3 | MET | command | live report: the map turns `failure-class`'s scored ratio numeric (0.391 over 23 outcomes) and leaves no-row decisions at `evidence: 'none'` with null accuracy; the accepted/fallback split is the 1263 R4 contract (`packages/app/src/decision/decision-reliability.ts:190`) |
-| AC4 | MET | test | `apps/cli/tests/context.test.ts` — unknown invocation swallowed, ledger failure swallowed, and the YAML steps always `exit 0` / preserve the assertion status (pinned by `catalog-outcome-wiring.test.ts`) |
-| AC5 | MET | test | `catalog-outcome-wiring.test.ts` asserts the four map entries exactly as refined and both YAML settlement sites; `failure-class` scores numerically from its existing rows |
-| AC6 | MET | test | the idea-eval step maps `yes → approved`, anything else → `rejected`, sourced from the decide resultFile; the anatomy step reads the served `.invocationId` and records `clean`/`dirty` from the assertion's own exit status; neither step can change routing (`exit 0`, and ` |
+| AC1 | N/A | n/a | Superseded by task-author refinement AC5/R6; feature-wide R5 remains unresolved and is reported as a shippable gap. |
+| AC2 | MET | test | packages/app/tests/workflow/catalog-outcome-wiring.test.ts:49; apps/cli/tests/context.test.ts:161; fresh focused suites in .spur/run/I621-cli-verify.log |
+| AC3 | MET | test | packages/app/tests/workflow/catalog-outcome-wiring.test.ts:49; apps/cli/tests/context.test.ts:161; fresh focused suites in .spur/run/I621-cli-verify.log |
+| AC4 | MET | test | packages/app/tests/workflow/catalog-outcome-wiring.test.ts:49; apps/cli/tests/context.test.ts:161; fresh focused suites in .spur/run/I621-cli-verify.log |
+| AC5 | MET | test | packages/app/tests/workflow/catalog-outcome-wiring.test.ts:49; apps/cli/tests/context.test.ts:161; fresh focused suites in .spur/run/I621-cli-verify.log |
+| AC6 | MET | test | packages/app/tests/workflow/catalog-outcome-wiring.test.ts:49; apps/cli/tests/context.test.ts:161; fresh focused suites in .spur/run/I621-cli-verify.log |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
