@@ -151,6 +151,10 @@
                 "reason": "direct"
             },
             {
+                "path": "apps/cli/tests/commands/workflow/continue-job-await.test.ts",
+                "reason": "direct"
+            },
+            {
                 "path": "apps/cli/tests/commands/workflow/continue.test.ts",
                 "reason": "helper:apps/cli/tests/helpers.ts#runCli"
             },
