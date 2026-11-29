@@ -746,6 +746,12 @@
             "lane": "serial",
             "shares": ["timing-sensitive"],
             "reason": "Asserts a serial-vs-parallel ratio (scripts/commands/fleet-e2e-batch-perf.heavy.test.ts:16,23); any concurrent load changes the denominator. Forced serial by classification rule as well as by shares."
+        },
+        {
+            "path": "scripts/commands/fleet-e2e-turn-perf.heavy.test.ts",
+            "lane": "concurrent",
+            "shares": ["cli-spawn"],
+            "reason": "Spawns 15 real Bun subprocesses (12 cold/resume fixtures + 3 warm fake-driver children) across 3 agents with in-memory DBs and isolated temp dirs (scripts/commands/fleet-e2e-turn-perf.heavy.test.ts:7); exceeds 30 s under root --parallel=2 contention, and asserts math on measured durations rather than wall-clock ratios."
         }
     ]
 }

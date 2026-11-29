@@ -38,4 +38,4 @@ test('G74 R1: paired cold, resume and warm work validates one workload and retai
     const warmRows = result.trials.filter((row) => row.agent === 'claude' && row.mode === 'warm');
     const occupiedMs = warmRows.reduce((sum, row) => sum + (row.durationMs ?? 0), 0);
     expect(result.measured.claude?.warm?.validatedPerHour).toBeCloseTo((2 * 3_600_000) / occupiedMs, 2);
-}, 30_000);
+}, 120_000);
