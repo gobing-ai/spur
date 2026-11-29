@@ -3116,3 +3116,26 @@ re-import pressure this entry already records).
   gains a paused→failed CAS with a reason; downstream status/cancel commands must work from the
   daemon's environment.
 - **Detail:** [External jobs §6](design/external-jobs.md).
+
+## ADR-156: External-Job Resource Admission Uses Released ts-db Leases Held for the Job's Lifetime
+
+- **Status:** Proposed · **Date:** 2026-11-28 · **Feature:** D95
+- **Decision:** A `job.await` that names a `resource` acquires a TTL lease from a new ts-db
+  `ResourceLeaseDao` (`resource_leases`, released upstream) before submit. The holder is the action's
+  stable job key and the maximum comes from spur config `externalJobs.resources`. The lease is
+  renewed on every status poll and released on every terminal outcome, through the ADR-155 settle
+  path and the cancel path. Admission is a single conditional `INSERT … SELECT … WHERE count < max`,
+  atomic across processes on one SQLite file.
+- **Why:** the only exclusion primitive today is the in-process `acquireExclusiveJob` map. An
+  external job outlives the process that submitted it (submit in a worker, poll in the daemon,
+  settle via continue), so the slot must be a durable row with crash reclaim.
+- **Alternatives:** a concurrency key on ts-infra queue claims (it bounds queue handlers, but a
+  worker-mode job never passes through the queue and the slot must span pause and resume); a
+  Spur-local table (a workaround for a missing facade, which other ts-db consumers would duplicate);
+  host file locks such as `kk lock` (host-local, no visibility, manual stale recovery); per-action
+  `max` (two workflows could disagree).
+- **Consequence:** ts-db minor release and a Spur mirror migration; the record gains `admission`; a
+  daemon-wait run waits for admission in its worker before pausing, because redacted submit argv
+  cannot be replayed by the daemon; a holder that misses renewals for one TTL can lose its slot.
+- **Detail:** [External jobs §7](design/external-jobs.md).
+

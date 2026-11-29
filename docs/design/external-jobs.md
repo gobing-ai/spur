@@ -5,8 +5,8 @@ status: proposed
 created_at: 2026-11-28
 updated_at: 2026-11-28
 related: [D93, D94, D95]
-tags: [contract, workflow, action, D93, D94]
-derived_from: [ADR-154, ADR-155, ADR-112, 01_PRD]
+tags: [contract, workflow, action, D93, D94, D95]
+derived_from: [ADR-154, ADR-155, ADR-156, ADR-112, 01_PRD]
 ---
 
 # External jobs: the `job.await` action and the downstream job contract
@@ -216,7 +216,87 @@ not "waiting for operator".
 No daemon liveness detection (none exists; `wait` is the author's choice), no new table, no engine
 change, no in-daemon workflow execution, no resource admission (D95).
 
-## 7. Verification
+## 7. Resource admission (D95, ADR-156)
+
+### 7.1 Lease primitive (released ts-db)
+
+ts-libs `packages/db` gains table `resource_leases` and `ResourceLeaseDao`, released as a ts-db minor.
+There is no Spur-local table: the primitive is reusable by every ts-db consumer (knowledge-kit
+replaces `kk lock` with it).
+
+| Column | Meaning |
+| --- | --- |
+| `resource` TEXT, `holder` TEXT | PK `(resource, holder)`; holder = caller key (Spur: the §3.3 stable key) |
+| `owner_ref` TEXT NULL | grouping for bulk release (Spur: run id) |
+| `acquired_at`, `renewed_at`, `expires_at` | RFC3339 / epoch ms; a row is live while `expires_at > now` |
+
+```ts
+tryAcquire({ resource, max, holder, ttlMs, ownerRef? }):
+  Promise<{ admitted: true; lease: ResourceLease; reclaimed: string[] }
+        | { admitted: false; held: number; max: number; holders: ResourceLease[] }>
+renew(resource, holder, ttlMs): Promise<boolean>     // false = lease lost (expired + reclaimed)
+release(resource, holder): Promise<boolean>          // idempotent
+releaseByOwner(ownerRef): Promise<number>
+list({ resource? }): Promise<ResourceLease[]>        // live rows only
+```
+
+`tryAcquire` is three statements, and only the last carries the invariant:
+
+1. Renew the caller's own live row (`UPDATE … WHERE resource=? AND holder=? AND expires_at>?`). If
+   it changes a row, the call is admitted (re-entry keeps its slot).
+2. `DELETE` the expired rows for the resource, returning them as `reclaimed`.
+3. `INSERT … SELECT … WHERE (SELECT count(*) … live rows for resource) < ?max ON CONFLICT DO NOTHING`.
+
+Step 3 is a single SQLite statement, so it is atomic across processes on one database file under any
+adapter (bun-sqlite WAL with `busy_timeout`, ts-libs `packages/db/src/adapters/bun-sqlite.ts:30-33`, or D1).
+No `BEGIN IMMEDIATE` dependency is introduced. Spur provisions its DB from its own migration mirror
+(`packages/domain/src/migrations.ts:60-66`), so adoption adds a Spur migration that is byte-compatible
+with the ts-db DDL.
+
+### 7.2 Configuration
+
+Limits live in spur config, not in workflows, so two workflows cannot disagree about a maximum:
+
+```yaml
+externalJobs:
+  resources:
+    colab-gpu: 1
+    replicate: 4
+```
+
+`job.await` gains `resource?: string`. The validator (`collectJobAwaitViolations`) checks its type.
+The runner rejects an undeclared resource before submit; validation has no config to check it against.
+The lease TTL is derived, not configured: `ttlMs = 2 × (maxIntervalMs + commandTimeoutMs)`. A renewal
+can come as late as one full interval plus one status call that hits its timeout, and the factor of 2
+absorbs one such late renewal.
+
+### 7.3 Lifecycle in `job.await`
+
+| Point | Behaviour |
+| --- | --- |
+| Entry, record has `jobId` | `renew`; never acquire again, never submit again |
+| Entry, no record or `jobId: null` | `tryAcquire(holder = SPUR_JOB_KEY of the attempt, ownerRef = runId)`. The holder is never `<node>:<id>`, which repeats across runs |
+| Not admitted | write the record with `jobId: null`, `state: "admitting"`, `admission: {resource, state: "waiting", held, max, since}`; back off `intervalMs → maxIntervalMs` and retry until `since + deadlineMs`; then fail "not admitted to `<resource>` within deadline". This happens in **both** wait modes. |
+| Admitted | record `admission: {resource, state: "held", acquiredAt}`; submit (§3.2 / §6.1) |
+| Each status poll (worker loop, D94 handler) | `renew`; `false` → record `admission.lost = true`, attempt `tryAcquire` again, and surface a warning (a submitted job cannot be withdrawn) |
+| Terminal: submit failure, worker-mode settle, §6.2 settle, cancel | `release`. Cancel and `failPausedRun` also call `releaseByOwner(runId)` |
+
+A daemon-wait run waits for admission in its worker and pauses only after submit.
+`ponytail:` a GPU queue wait therefore holds a worker. The upgrade path is storing the submit argv
+with secret references so that the D94 handler can submit after admission. Today the argv is redacted
+before persistence and cannot be replayed.
+
+### 7.4 Visibility and ceilings
+
+- The `admission` field flows through the §3.4 progress, trace, `GET /runs/external-jobs` and Board
+  shapes. Progress prints "waiting on resource `colab-gpu` (1/1)"; the Board External Jobs tab gains a
+  Resource column. Holders are the records with `admission.state = "held"`, so no new endpoint is needed.
+- Ceiling: a live holder that misses renewals for a full TTL loses its slot, so a second job can be
+  admitted. The interval-plus-timeout TTL bounds this, and `admission.lost` makes it visible.
+- Non-goals: weighted slots, fairness or priority ordering, multi-database admission, migrating the
+  in-process history-producer `exclusiveKey` (task 0806), downstream `kk lock` adoption.
+
+## 8. Verification
 
 - Unit/integration: fake downstream script (submit/status/cancel over a temp state file) drives
   R2–R10 in `packages/app/tests/workflow/actions/job-await.test.ts`.
@@ -228,3 +308,8 @@ change, no in-daemon workflow execution, no resource admission (D95).
   asserts the worker exited while paused, drives the serve handler with `processOnce()` until the fake
   job succeeds, asserts outputs bound and submit count 1; a race test fires the handler and a manual
   `continue` together and asserts one claim; writes `.spur/run/e2e/job-await-daemon-receipt.json`.
+- D95: ts-db `ResourceLeaseDao` contention test (N `Bun.spawn` processes acquire on one file DB;
+  never more than `max` admitted). `apps/cli/tests/commands/workflow/job-await-admission.heavy.test.ts`
+  starts three runs in separate processes against `colab-gpu: 1` and asserts at most one unsettled
+  submit at any time and that all three complete. A killed holder is reclaimed after the TTL.
+  Writes `.spur/run/e2e/job-await-admission-receipt.json`.
