@@ -254,6 +254,20 @@ pauses are measured by the resume (the only Spur-owned moment that sees both end
 derived `stalled` label with the resume hint, never a status change. Contract:
 [`gate-bounds-and-pause-attribution.md`](design/gate-bounds-and-pause-attribution.md).
 
+**External jobs (D93 / ADR-154 — built).** A long remote generation becomes a durable step through
+one built-in action, `job.await`, over a three-verb downstream contract (`submit` / `status` /
+`cancel`, `spur.job/v1`). The action submits with an author-stable idempotency key
+(`<runId>:<node>:<id>[#<attempt>]`), records the accepted job on the run metadata BEFORE the first
+status call (`metadata.externalJobs["<node>:<id>"]`, one `json_patch` member per write), then polls
+with interval/backoff until a terminal state or the deadline. Re-entry re-polls the recorded job and
+never re-submits; a failed record starts a new attempt. Because a `null` member is a DELETE under
+RFC 7386, the record schema defaults its nullable fields to `null` on read. `WorkflowRunOps.cancel`
+reaches the remote side through the stored cancel argv and reports `externalCancels` without letting
+a provider failure block the run's own cancellation. Reads surface through the progress projection's
+optional `externalJobs`, `spur workflow trace`, and `GET /runs/external-jobs` (registered before
+`/runs/{runId}`); `POST /runs/{runId}/cancel` is the shared cancel owner for HTTP, CLI and MCP.
+Detail: [`external-jobs.md`](design/external-jobs.md).
+
 Two execution models behind one host (ADR-009):
 
 - **State-machine** — states, transitions, guards; a single readable driver loop for linear/looping
