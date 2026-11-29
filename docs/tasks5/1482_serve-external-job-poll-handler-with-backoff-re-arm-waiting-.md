@@ -4,7 +4,7 @@ name: Serve external-job poll handler with backoff re-arm, waiting label and dae
 status: todo
 template: feature-impl
 created_at: 2026-11-29T01:18:10.180Z
-updated_at: "2026-11-29T01:18:10.344Z"
+updated_at: "2026-11-29T01:19:23.787Z"
 feature_id: D94
 priority: P2
 tags:
@@ -14,6 +14,7 @@ tags:
   - D94
 estimate_hours: 6
 
+dependencies: ["1481", "1480"]
 ---
 
 ## 1482. Serve external-job poll handler with backoff re-arm, waiting label and daemon E2E
