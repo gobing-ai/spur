@@ -153,7 +153,7 @@ finds it via its project-then-bundled name probe.
 ## spur workflow continue
 
 ```bash
-spur workflow continue [run-id] [--yes] [--force] [--answer <yes|no|cancel>] [--answer-text <text>] [--no-summary] [--json]
+spur workflow continue [run-id] [--yes] [--force] [--answer <yes|no|cancel>] [--answer-text <text>] [--wait] [--no-summary] [--json]
 ```
 
 Resume a paused (HITL) run; omit the id to take the most recent paused run. The three flags do
@@ -161,6 +161,8 @@ different jobs: `--yes` skips only the CLI confirmation, `--answer` injects the 
 before guards re-evaluate (it does **not** imply `--yes`; `--answer-text` answers a pending
 input gate with free text), and `--force` proceeds despite
 workflow-definition drift. `--no-summary` skips the terminal execution summary for the resumed run.
+`--wait` polls a daemon-waited external job here until it settles, then resumes (D94); it
+cannot be combined with `--async`.
 
 ```bash
 spur workflow continue <run-id> --yes --answer yes

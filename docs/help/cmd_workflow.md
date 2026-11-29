@@ -266,6 +266,7 @@ spur workflow continue [options] [run-id]
 | `--answer <yes\|no\|cancel>` | Inject a HITL gate answer into resume vars before guards re-evaluate (0433): the value lands in the pending gate's answer var (`options.var`, else `__hitlAnswer`; 0932 R2). Does **not** imply `--yes`. Invalid values exit `2`. Required for headless (`--json` / non-TTY) resumes (0901 R3). |
 | `--answer-text <text>` | Answer a pending `hitl.input` gate with free text (H1 R27): the text lands in the gate's answer var (`options.var`, else `__hitlInput`) before guards re-evaluate. Mutually exclusive with `--answer` (exit `2`); each answer flag is validated against the pending gate kind, so a mismatch exits `2` with the run still paused. Counts toward the headless guard (0901 R3); forwarded by `--async`. |
 | `--async` | Detach the resume into a background worker process and report started/failed after the worker claims the run (0901 R4). |
+| `--wait` | Poll a daemon-waited external job in this process until it settles, then resume (D94 R3). Contradicts `--async` (exit `2`). |
 | `--no-log` | Skip writing the consolidated run log for the resumed run (0901 R6). |
 | `--no-summary` | Skip the terminal execution summary and the `summaryFile` field for the resumed run (1146 AC3). |
 | `--json` | Output machine-readable JSON |
