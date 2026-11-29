@@ -8194,3 +8194,80 @@ Skipped: no full `spur-check` / `spur-check-feature` run (this is a wrapup doc r
   a first-pass PASS with citations costs exactly one bounded `remediate` hop; answer it with the
   (empty) defect list instead of editing working code.
 
+### 2026-11-28 — D95 resource admission (1483 in ts-libs, 1484, 1485)
+
+**Conventions applied**
+
+- A released `@gobing-ai/ts-*` facade is fixed upstream, never worked around here: the lease primitive
+  landed in ts-libs (`ResourceLeaseDao`, shipped 0.8.9) and Spur adopted it. The boundary rule
+  (`ts-db-only-in-domain`, ADR-011) then decides the shape of the adoption: Spur re-exports the DAO
+  from `@gobing-ai/spur-domain` and app code imports the facade, never ts-db.
+- A task whose code target is another repository cannot be closed by this repo's pipeline. Record it
+  with the audited bypass (`task update <wbs> done --force-done --provenance-bypass --reason ...`),
+  after filling `## Testing`/`## Review` with the other repo's real gate evidence, so the bypass is
+  auditable rather than a shortcut.
+- `json_patch` (RFC 7386) deletes `null` members, so a newly nullable persisted field needs
+  `.default(null)` in its zod schema or the record reads back unparseable. This has now bitten twice
+  (D93 `provider`, D95 `jobId`).
+- One SQL statement carries an invariant. `INSERT … SELECT … WHERE count < max ON CONFLICT DO NOTHING
+  RETURNING *` is the whole concurrency contract; the renew-then-reclaim statements around it only
+  reduce churn.
+
+**Errors fixed**
+
+- `packages/app` imported `@gobing-ai/ts-db` directly → `ts-db-only-in-domain` failed at
+  `rules-pre`. Re-export from `@gobing-ai/spur-domain` and import that.
+- `EntityDao` cannot own a table without `createdAt`/`updatedAt` (`EntityTable` constraint), and its
+  inherited `list(spec)` blocks a different `list()` shape. The lease DAO extends `BaseDao` and names
+  its method `listLive`.
+- A downstream command reaped by its deadline reported `exited null`, which reads like a crash. Name
+  the timeout: `timed out after <commandTimeoutMs>ms`.
+- Heavy E2E budgets must account for bun's own startup: three concurrent CLI + fixture processes
+  outran a 1 s per-call budget, and the failure surfaced as three unrelated "exited null" runs.
+- A fixture shared by concurrent holders must publish its ledger atomically (temp + rename), and must
+  record the observable window (`[submittedAt, settledAt]`) — admission is proven by what the
+  downstream saw, never by reading the lease table.
+- After adding a subprocess-spawning test, `config/test-lanes.json` must be regenerated
+  (`bun scripts/spur-dev.ts test-lanes`) and then formatted (`biome check --write`); the generator and
+  the formatter disagree on the `shares` array, so run both or the repo-wide gate fails.
+
+### 2026-11-28 — D95 resource admission (1483 in ts-libs, 1484, 1485)
+
+**Conventions applied**
+
+- A released `@gobing-ai/ts-*` facade is fixed upstream, never worked around here: the lease primitive
+  landed in ts-libs (`ResourceLeaseDao`, shipped 0.8.9) and Spur adopted it. The boundary rule
+  (`ts-db-only-in-domain`, ADR-011) then decides the shape of the adoption: Spur re-exports the DAO
+  from `@gobing-ai/spur-domain` and app code imports the facade, never ts-db.
+- A task whose code target is another repository cannot be closed by this repo's pipeline. Record it
+  with the audited bypass (`task update <wbs> done --force-done --provenance-bypass --reason ...`),
+  after filling `## Testing`/`## Review` with the other repo's real gate evidence, so the bypass is
+  auditable rather than a shortcut.
+- `json_patch` (RFC 7386) deletes `null` members, so a newly nullable persisted field needs
+  `.default(null)` in its zod schema or the record reads back unparseable. This has now bitten twice
+  (D93 `provider`, D95 `jobId`).
+- One SQL statement carries an invariant. `INSERT … SELECT … WHERE count < max ON CONFLICT DO NOTHING
+  RETURNING *` is the whole concurrency contract; the renew-then-reclaim statements around it only
+  reduce churn.
+
+**Errors fixed**
+
+- `packages/app` imported `@gobing-ai/ts-db` directly → `ts-db-only-in-domain` failed at
+  `rules-pre`. Re-export from `@gobing-ai/spur-domain` and import that.
+- `EntityDao` cannot own a table without `createdAt`/`updatedAt` (`EntityTable` constraint), and its
+  inherited `list(spec)` blocks a different `list()` shape. The lease DAO extends `BaseDao` and names
+  its method `listLive`.
+- A downstream command reaped by its deadline reported `exited null`, which reads like a crash. Name
+  the timeout: `timed out after <commandTimeoutMs>ms`.
+- Heavy E2E budgets must account for bun's own startup: three concurrent CLI + fixture processes
+  outran a 1 s per-call budget, and the failure surfaced as three unrelated "exited null" runs.
+- A fixture shared by concurrent holders must publish its ledger atomically (temp + rename), and must
+  record the observable window (`[submittedAt, settledAt]`) — admission is proven by what the
+  downstream saw, never by reading the lease table.
+- After adding a subprocess-spawning test, `config/test-lanes.json` must be regenerated
+  (`bun scripts/spur-dev.ts test-lanes`) and then formatted (`biome check --write`); the generator and
+  the formatter disagree on the `shares` array, so run both or the repo-wide gate fails.
+- A new `*.heavy.test.ts` file needs a HAND-AUTHORED entry in the manifest's `heavy` section
+  (`lane`, `shares`, `reason`) — the generator only fills `subprocess` lanes, and `--check` fails with
+  "heavy test file missing from the manifest `heavy` section" until the entry exists.
+

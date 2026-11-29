@@ -279,6 +279,17 @@ expired deadline fails the paused run through a `status='paused'` CAS. A paused 
 holds a non-terminal daemon record reports `waitingOn: 'external-job'`, so progress, trace, the read
 endpoint and the Board present it as a daemon wait rather than an operator pause.
 
+**Resource admission (D95 / ADR-156 — built).** A `job.await` may declare `resource`: before submitting, the
+runner takes a slot from `@gobing-ai/ts-db`'s `ResourceLeaseDao` (`resource_leases`, released 0.8.9; Spur
+mirrors the DDL as migration `0058_spur_cli_resource_leases` and re-exports the DAO through
+`@gobing-ai/spur-domain`, since app code may not import ts-db). Limits come from
+`externalJobs.resources` in project config, the holder is the attempt's stable job key, and the lease TTL
+is derived (`2 × (maxIntervalMs + commandTimeoutMs)`) — never configured. A run that cannot get a slot
+waits with backoff, writing an `admitting` record with no job id, and fails at its deadline naming the
+resource; every status poll renews the lease, and a terminal outcome, a cancel or a failed paused run
+releases it. `trace`, the external-jobs list and the Board show the slot, so a queued run is
+distinguishable from a running one.
+
 Detail: [`external-jobs.md`](design/external-jobs.md).
 
 Two execution models behind one host (ADR-009):
