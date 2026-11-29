@@ -353,6 +353,23 @@ describe('main dispatch', () => {
 
 // ─── light mode end-to-end (0939 plan 3): temp git repo fixture ───
 
+/**
+ * Lightweight shell-only action bindings for tests that verify receipt/deferred state transitions
+ * rather than `bunx biome` or `bun test` execution (avoids 4-8 Bun subprocess spawns per test
+ * timing out at 20 s under host contention).
+ */
+const FAST_LIGHT_BUILDER: NonNullable<QualityGateOptions['builder']> = {
+    preset: 'bun',
+    actions: {
+        'lint-changed': 'exit 0',
+        'rules-pre': 'exit 0',
+        'typecheck-changed': 'echo typed-ok',
+        'test-changed': 'cd {workspace} && (grep -q "toBe(1)" {paths} || { echo "FAIL: assertion mismatch"; exit 1; })',
+    },
+    dependencyScope: [],
+    scopeTestMap: [],
+};
+
 describe('runDeferredGate (1111 R1/R2)', () => {
     function gitRepoFixture(): { dir: string; cleanup: () => void } {
         const dir = mkdtempSync(join(tmpdir(), 'spur-deferred-fixture-'));
@@ -398,7 +415,9 @@ describe('runDeferredGate (1111 R1/R2)', () => {
         const { dir, cleanup } = gitRepoFixture();
         try {
             const statusPath = join(dir, '.spur', 'run', '1111t-test-gate.status');
-            const passing = silenceStdout(() => runDeferredGate({ wbs: '1111t' }, { cwd: dir }));
+            const passing = silenceStdout(() =>
+                runDeferredGate({ wbs: '1111t' }, { cwd: dir, builder: FAST_LIGHT_BUILDER }),
+            );
             expect(passing.status).toBe('DEFERRED');
             // The whole point of the token: a light result must never certify the full gate.
             expect(readFileSync(statusPath, 'utf8').trim()).toBe('DEFERRED');
@@ -415,7 +434,9 @@ describe('runDeferredGate (1111 R1/R2)', () => {
                 join(dir, 'pkg-a/tests/m.test.ts'),
                 "import { expect, test } from 'bun:test';\ntest('one', () => {\n    expect(1).toBe(2);\n});\n",
             );
-            const failing = silenceStdout(() => runDeferredGate({ wbs: '1111t' }, { cwd: dir }));
+            const failing = silenceStdout(() =>
+                runDeferredGate({ wbs: '1111t' }, { cwd: dir, builder: FAST_LIGHT_BUILDER }),
+            );
             expect(failing.status).toBe('FAIL');
             expect(readFileSync(statusPath, 'utf8').trim()).toBe('FAIL');
             expect(readFileSync(join(dir, '.spur', 'run', '1111t-light-gate.log'), 'utf8')).toContain('deferred');
@@ -436,7 +457,22 @@ describe('runDeferredGate (1111 R1/R2)', () => {
             runShellCommand('git add -A && git commit -qm code', dir);
             mkdirSync(join(dir, 'docs'), { recursive: true });
             writeFileSync(join(dir, 'docs', 'note.md'), '# note\n');
-            const gate = silenceStdout(() => runDeferredGate({ wbs: '1111d' }, { cwd: dir }));
+            // Keep `lint-changed` on the default `bunx biome` preset so a regression that passes
+            // markdown to biome still fails; only stub `rules-pre` to avoid a Bun spawn.
+            const gate = silenceStdout(() =>
+                runDeferredGate(
+                    { wbs: '1111d' },
+                    {
+                        cwd: dir,
+                        builder: {
+                            preset: 'bun',
+                            actions: { 'rules-pre': 'exit 0' },
+                            dependencyScope: [],
+                            scopeTestMap: [],
+                        },
+                    },
+                ),
+            );
             expect(gate.status).toBe('DEFERRED');
         } finally {
             cleanup();
@@ -490,9 +526,9 @@ describe('runLightGate (temp git repo)', () => {
         return { dir, cleanup: () => rmSync(dir, { recursive: true, force: true }) };
     }
 
-    function light(dir: string, testBody: string) {
+    function light(dir: string, testBody: string, builder?: QualityGateOptions['builder']) {
         writeFileSync(join(dir, 'pkg-a/tests/m.test.ts'), testBody);
-        return silenceStdout(() => runLightGate({ wbs: '0939t' }, { cwd: dir }));
+        return silenceStdout(() => runLightGate({ wbs: '0939t' }, { cwd: dir, ...(builder ? { builder } : {}) }));
     }
 
     const PASSING_TEST =
@@ -533,14 +569,13 @@ describe('runLightGate (temp git repo)', () => {
         } finally {
             cleanup();
         }
-    });
+    }, 60_000);
 
     test('accumulates: PASS rows at the same digest are skipped, not re-run (AC1)', () => {
         const { dir, cleanup } = gitRepoFixture();
         try {
-            runShellCommand(`ln -s ${REPO_ROOT_NODE_MODULES} ${dir}/node_modules`, undefined);
-            const first = light(dir, PASSING_TEST);
-            const second = light(dir, PASSING_TEST);
+            const first = light(dir, PASSING_TEST, FAST_LIGHT_BUILDER);
+            const second = light(dir, PASSING_TEST, FAST_LIGHT_BUILDER);
             expect(second.checks).toEqual(first.checks); // prior rows reused verbatim (durations unchanged)
             const log = readFileSync(join(dir, '.spur/run/0939t-light-gate.log'), 'utf8');
             expect(log).toContain('skipped (PASS at the same git tree)');
@@ -552,9 +587,8 @@ describe('runLightGate (temp git repo)', () => {
     test('a tree change re-runs and can flip the receipt to FAIL; soft exit stays 0-shaped', () => {
         const { dir, cleanup } = gitRepoFixture();
         try {
-            runShellCommand(`ln -s ${REPO_ROOT_NODE_MODULES} ${dir}/node_modules`, undefined);
-            light(dir, PASSING_TEST);
-            const rerun = light(dir, FAILING_TEST);
+            light(dir, PASSING_TEST, FAST_LIGHT_BUILDER);
+            const rerun = light(dir, FAILING_TEST, FAST_LIGHT_BUILDER);
             expect(rerun.status).toBe('FAIL');
             const byId = new Map(rerun.checks.map((c) => [c.id, c]));
             expect(byId.get('test:pkg-a')?.status).toBe('FAIL');
@@ -568,7 +602,6 @@ describe('runLightGate (temp git repo)', () => {
     test('AC3/R4: light tier catches format-lint failure on an unformatted file', () => {
         const { dir, cleanup } = gitRepoFixture();
         try {
-            runShellCommand(`ln -s ${REPO_ROOT_NODE_MODULES} ${dir}/node_modules`, undefined);
             // Seed a biome diff (unformatted file with extra semicolons and irregular spacing)
             writeFileSync(join(dir, 'pkg-a/src/extra.ts'), 'export const  badFormat  =   "double-quotes";;;;\n');
             const result = light(dir, PASSING_TEST);
@@ -578,12 +611,11 @@ describe('runLightGate (temp git repo)', () => {
         } finally {
             cleanup();
         }
-    });
+    }, 60_000);
 
     test('preserves a full-tier receipt at the same tree — light never demotes boundary evidence (P3#1)', () => {
         const { dir, cleanup } = gitRepoFixture();
         try {
-            runShellCommand(`ln -s ${REPO_ROOT_NODE_MODULES} ${dir}/node_modules`, undefined);
             const full: CheckReceipt = {
                 schemaVersion: RECEIPT_SCHEMA_VERSION,
                 wbs: '0939t',
@@ -604,7 +636,7 @@ describe('runLightGate (temp git repo)', () => {
             };
             mkdirSync(join(dir, '.spur/run'), { recursive: true });
             writeFileSync(join(dir, '.spur/run/0939t-check-receipt.json'), `${JSON.stringify(full, null, 2)}\n`);
-            const result = light(dir, PASSING_TEST);
+            const result = light(dir, PASSING_TEST, FAST_LIGHT_BUILDER);
             expect(result.status).toBe('PASS');
             const stored = JSON.parse(
                 readFileSync(join(dir, '.spur/run/0939t-check-receipt.json'), 'utf8'),
@@ -626,9 +658,10 @@ describe('runLightGate (temp git repo)', () => {
     test('accumulation reuse emits check.reused in the light log and on stdout (0940 R3)', () => {
         const { dir, cleanup } = gitRepoFixture();
         try {
-            runShellCommand(`ln -s ${REPO_ROOT_NODE_MODULES} ${dir}/node_modules`, undefined);
-            light(dir, PASSING_TEST);
-            const { out } = captureStdout(() => runLightGate({ wbs: '0939t' }, { cwd: dir }));
+            light(dir, PASSING_TEST, FAST_LIGHT_BUILDER);
+            const { out } = captureStdout(() =>
+                runLightGate({ wbs: '0939t' }, { cwd: dir, builder: FAST_LIGHT_BUILDER }),
+            );
             expect(out).toContain('check.reused');
             const log = readFileSync(join(dir, '.spur/run/0939t-light-gate.log'), 'utf8');
             expect(log).toContain('check.reused');
