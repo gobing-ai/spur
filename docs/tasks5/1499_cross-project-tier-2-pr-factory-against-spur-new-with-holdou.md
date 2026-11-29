@@ -4,7 +4,7 @@ name: Cross-project Tier-2 PR factory against spur-new with holdout eval receipt
 status: todo
 template: feature-impl
 created_at: 2026-11-29T07:15:43.688Z
-updated_at: "2026-11-29T07:16:32.832Z"
+updated_at: "2026-11-29T08:02:29.546Z"
 feature_id: I624
 priority: P2
 tags:
@@ -23,11 +23,27 @@ dependencies: ["1498"]
 
 Feature I624 (RSI Phase 4: Cross-Project Compounding and GEPA Skill Tuning), design doc `docs/design/rsi-cross-project-compounding-and-gepa.md` §3. Depends on the reflective GEPA skill optimizer task. Extends `I623`'s Tier-2 promotion path so cross-project (`>= 2` projects) Pareto-winning skill/workflow patches automatically open a Git PR (or offline Spur task) against `spur-new` carrying the anonymized recurrence summary, SIM check, and holdout eval receipt — never auto-merging. Covers feature scenarios R3, R4, and R6.
 
+**Refine corrections (2026-11-29)**
+
+- "Opens a Git PR (or Spur task when offline)" → 1494's refined Tier 2 path (R6) creates a Spur task by default and pushes plus runs `gh pr create` only when `evolution.rsi.tier2Pr: true`, because a push or PR is an outward publish (AGENTS.md) → this task follows the same rule: task by default, PR on opt-in, task fallback when `gh` or the remote fails. The feature's "PR or task" wording is satisfied.
+- Branch `rsi/gepa-<sig>` "from `main` in a detached worktree" → lanes are `WorktreeLaneService` branches `sp/run-<wbs>-<attempt>` (1494). Only when publishing, push the lane branch under the remote name `rsi/gepa-<signatureKey[0:12]>` (`git push origin <lane>:refs/heads/rsi/gepa-…`). No second worktree pipeline.
+- "Against `spur-new`" → the upstream repo is whichever checkout runs the loop. The cross-project step runs only when `repoRoot/package.json` has `name === '@gobing-ai/spur'` (true here). Elsewhere it is skipped with `not-source-repo`, so a downstream project never files PRs against itself.
+- `projectCount ≥ 2` at promotion → the I622 proposal row has no project-count column. 1497 R5 writes `.spur/evolution/signals/<signatureKey>.json` as the `evidenceRef` → the factory re-reads that sidecar and re-verifies `projectCount ≥ 2` and `crossProject === true` at publish time. A missing or stale sidecar refuses with `cross-project-evidence-missing`.
+- "No auto-merge" → enforced structurally: the factory's `gh` runner allowlists only `pr create` (no `pr merge`, no `--auto`) and never calls the GitHub API directly. A test asserts the exact argv.
+- R3 "wire the optional cross-project compounding step into rsi-loop.yaml" → 1496 made the loop thin with builtin actions → add one builtin step `cross-project-ingest` (`evolution.cross-project-ingest`) between `canary-settle` and `cycle`. It runs 1497 `aggregateCrossProjectSignals`, then `toUpstreamProposals`, then `EvolutionService.ingestProposals`, so the normal `cycle` picks them up and 1498 handles skill targets. It is gated by the source-repo check and by `evolution.rsi.crossProject: false` by default (a 1493 config key added here).
+- `tier-promotion.ts` → created by 1494 (R5/R6). This task adds the cross-project receipt renderer and gate there.
+- Feature R4 (CLI nouns) → this task adds no CLI surface. The AC3 check is that `spur --help` is unchanged.
+
 ### Requirements
 
 - [ ] R1. Extend `packages/app/src/evolution/tier-promotion.ts` to verify `projectCount >= 2` and holdout Pareto PASS before opening a Tier-2 PR (`rsi/gepa-<sig>`) or offline Spur task against `spur-new`.
 - [ ] R2. Attach a structured receipt to the PR/task body containing anonymized cross-project recurrence counts, SIM negative-memory verification, and the full `I621` tuning + holdout Pareto eval table.
 - [ ] R3. Enforce a hard no-auto-merge invariant on Tier-2 shared `plugins/sp/` and `config/` branches and wire the optional cross-project compounding step into `config/workflows/rsi-loop.yaml` (rebuilding bundled configs via `build:bundle`).
+
+- [ ] R4. (Refine 2026-11-29, refines R1) `publishCrossProjectTier2({ proposal, trial, sidecar, caps })` re-verifies, in order: the source-repo check, sidecar `crossProject && projectCount ≥ 2`, the holdout Pareto PASS in the 1494 receipt, and SIM has no repeat. It then calls 1494's Tier 2 dispatch with the rendered receipt. Any failure records `rejected` with its root cause and leaves the lane disposed.
+- [ ] R5. (Refine 2026-11-29, refines R2) The receipt body (Markdown, ≤ 60 kB) contains the `signatureKey`, category, `projectCount`, first/last seen, up to 3 redacted excerpts (no `projectRef`), the SIM check result, and the tuning and holdout comparison table, with links to receipt and sidecar paths. A render test pins it and asserts no registry name or absolute path appears.
+- [ ] R6. (Refine 2026-11-29, refines R3) Add the `evolution.cross-project-ingest` builtin and the `cross-project-ingest` step in `config/workflows/rsi-loop.yaml`, gated by `evolution.rsi.crossProject` (default `false`) and the source-repo check. Then run `build:bundle` and `spur workflow validate`, and keep the `composition-baseline.test.ts` green.
+- [ ] R7. (Refine 2026-11-29) The `gh` runner allowlist is `['pr', 'create', …]` only. A test drives a publish with `tier2Pr: true` and asserts that no argv contains `merge` or `--auto`.
 
 ### Acceptance Criteria
 
@@ -35,11 +51,22 @@ Feature I624 (RSI Phase 4: Cross-Project Compounding and GEPA Skill Tuning), des
 - [ ] AC2 — Single-project failure signatures do not trigger upstream Tier-2 PRs
 - [ ] AC3 — All Phase 4 capabilities live under existing Spur CLI nouns with strictly local-first execution
 
+- [ ] AC4 — (Refine 2026-11-29) A winner whose sidecar shows `projectCount: 1`, or whose sidecar is missing, is refused with a recorded root cause, and no task or PR is created
+- [ ] AC5 — (Refine 2026-11-29) A two-project winner creates a Spur task whose body contains the receipt sections and no registry names or absolute paths. With `tier2Pr: true` and a fake `gh`, exactly one `pr create` runs, and a `gh` failure still yields the task
+- [ ] AC6 — (Refine 2026-11-29) Running rsi-loop outside the Spur source repo, or with `crossProject: false`, skips `cross-project-ingest` with a reason and ingests nothing
+
 ### Q&A
 
 <!-- CLOSED decisions from refinement: what was chosen and why, what was deferred and on what
      condition. Not a parking lot for open questions — an unanswered question here means the task
      is not ready to hand off. Keep empty if none. -->
+
+#### Q&A entry — 2026-11-29T08:02:29.546Z
+
+- **Delivery default (closed 2026-11-29):** a Spur task by default, a PR only with `tier2Pr: true`. Why: same outward-publish rule as 1494.
+- **Upstream repo (closed 2026-11-29):** only when running in the `@gobing-ai/spur` checkout. Why: downstream projects must not self-file.
+- **Project count source (closed 2026-11-29):** the 1497 signal sidecar, re-read at publish. Why: there is no ledger column.
+- **Cross-project ingest default (closed 2026-11-29):** off. Why: it reads all registered projects' DBs.
 
 ### Design
 
@@ -47,11 +74,20 @@ Feature I624 (RSI Phase 4: Cross-Project Compounding and GEPA Skill Tuning), des
 - **Rejected alternative:** Direct commits or auto-merges to `spur-new`'s `main` branch — explicitly excluded by operator policy.
 - **Invariants:** Single-project (`projectCount < 2`) signatures are rejected by the upstream PR factory; no auto-merge flag or API call is ever issued.
 
+- **Refine amendment (2026-11-29) — re-verify at the edge:** the publish step trusts nothing from earlier steps. Sidecar, receipt and SIM are re-read at publish time, so stale state cannot open a PR.
+- **Refine amendment (2026-11-29) — default off:** cross-project ingestion is opt-in (`crossProject: false`) because it reads every registered project's DB.
+
 ### Plan
 
 1. Extend `packages/app/src/evolution/tier-promotion.ts` with `publishCrossProjectTier2Candidate()` enforcing `projectCount >= 2`, holdout receipt formatting, and PR/task fallback.
 2. Wire optional cross-project compounding step into `config/workflows/rsi-loop.yaml` and run `bun run --filter @gobing-ai/spur build:bundle` + `spur workflow validate`.
 3. Add unit tests verifying `projectCount < 2` rejection, PR/task receipt formatting, offline task fallback, and zero auto-merge calls.
+
+**Refine amendments (2026-11-29):**
+1. Receipt renderer (R5) and `publishCrossProjectTier2` (R4) in `tier-promotion.ts`.
+2. `gh` allowlist (R7).
+3. `evolution.cross-project-ingest` builtin and YAML step plus the `crossProject` config key (R6), then `build:bundle` and validate.
+4. Tests for AC4–AC6.
 
 ### Solution
 

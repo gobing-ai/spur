@@ -4,11 +4,11 @@ name: Stratified Golden Eval fixture suite and --split support for spur workflow
 status: todo
 template: feature-impl
 created_at: 2026-11-29T06:39:42.484Z
-updated_at: "2026-11-29T06:51:45.998Z"
+updated_at: "2026-11-29T07:35:45.532Z"
 feature_id: I621
-priority: P1
+priority: P2
 tags: ["rsi", "eval", "workflow", "I621"]
-estimate_hours: 5
+estimate_hours: 8
 
 ---
 
@@ -17,6 +17,12 @@ estimate_hours: 5
 ### Background
 
 Feature I621 (RSI Phase 1: Eval and Measurement Spine), design doc `docs/design/rsi-eval-and-measurement-spine.md` §1. Currently `config/templates/pipeline-eval/` has only 1 fixture (`fixture-minimal.md`), which cannot distinguish real harness improvements from overfitting. Covers feature scenarios R1 and R6.
+
+**Refine corrections (2026-11-28)**
+
+- "Widening the flagless default to the manifest is local to `planEval`/`evalPipeline`" → three existing tests pin the single-fixture default: `packages/app/tests/workflow/pipeline-eval.test.ts:462` (non-dry `evalPipeline(['a.yaml'])`), `:481` (asserts `records` length 4 = 2 runs × 2 pipelines × 1 fixture and `variance.wallClockMs.fixture1`), and `apps/cli/tests/commands/workflow/eval.test.ts:~131` (`--dry-run` expects `records` length 1). These temp-root tests fall back to the bundled manifest → Plan step 6 now updates them (pin `--fixture fixture-minimal` where the test is about runs/variance, assert 10-fixture counts where it is about the default).
+- "`parseArgs` can resolve the manifest" → `parseArgs(argv)` (`packages/app/src/workflow/pipeline-eval.ts:370–392`) takes no projectRoot and resolves via `roots()`; the default `fixture-minimal` is set at `:387` → manifest resolution happens in `planEval(argv, projectRoot)` (`:809`) / `evalPipeline` with the caller's projectRoot (project layer, then `bundledConfigRoot()`); `parseArgs` only records `split` and the explicit `--fixture`.
+- Cost blast radius unstated → the flagless default now runs 10 fixtures, multiplying the operator command `spur workflow eval --runs 3` cited in `config/pipeline-budgets.json` by 10 → recorded in Design; no default change to `--runs`.
 
 ### Requirements
 
@@ -39,6 +45,10 @@ Feature I621 (RSI Phase 1: Eval and Measurement Spine), design doc `docs/design/
      condition. Not a parking lot for open questions — an unanswered question here means the task
      is not ready to hand off. Keep empty if none. -->
 
+#### Q&A entry — 2026-11-29T07:35:45.110Z
+
+- **Default fixture set (closed 2026-11-28):** the flagless default is the full manifest (10 fixtures), not `fixture-minimal`; existing single-fixture tests pin `--fixture fixture-minimal` explicitly. Why: AC3 requires the flagless default to equal `--split all`.
+
 ### Design
 
 - **Approach:** `config/templates/pipeline-eval/manifest.json` is the declarative SSOT (`schemaVersion`, `fixtures[{name, split, category, purpose}]`) beside the fixture bodies, resolved project-first (`.spur/templates/pipeline-eval/manifest.json`) then from the bundled config root — the same resolution order `resolveEvalFixture` already uses. Future I622/I623 phases add fixtures by editing one JSON file, not TypeScript.
@@ -49,6 +59,9 @@ Feature I621 (RSI Phase 1: Eval and Measurement Spine), design doc `docs/design/
 - **Decisions recorded:** no new CLI noun and no new route — everything stays on `spur workflow eval` (ADR-130 surface rule, design §1.2 at `docs/design/rsi-eval-and-measurement-spine.md:37`); split metadata is data beside the fixtures rather than code (rejected alternative: hard-coded split arrays in `pipeline-eval.ts`), and name-prefix inference (`holdout-*`) was rejected as the sole signal because a rename would silently move a fixture across the tuning/holdout boundary.
 - **Premises verified against the tree:** the fixture catalog is one body plus a README row (`config/templates/pipeline-eval/README.md:10`); the default fixture is hard-coded (`packages/app/src/workflow/pipeline-eval.ts:387`); `--fixture` is a repeatable option defaulting to `fixture-minimal` (`apps/cli/src/commands/workflow/eval.ts:27`); `EvalRecord` has no split concept today (`packages/app/src/workflow/pipeline-eval.ts:127`); the bundled root already serves `templates/pipeline-eval` bodies (`packages/app/src/workflow/pipeline-eval.ts:73`); the design contract fixes the split flag and the two aggregate rates (`docs/design/rsi-eval-and-measurement-spine.md:37`, `:38`); the fixture count/ratio target is 8–12 at ~70/30 (`docs/design/rsi-eval-and-measurement-spine.md:21`); existing tests cover the dry-run plan and nesting guard (`packages/app/tests/workflow/pipeline-eval.test.ts:1`, `apps/cli/tests/commands/workflow/eval.test.ts:1`).
 
+- **Refine amendment (2026-11-28) — resolution root:** `parseArgs` stays root-free and records only `split`/`fixture`; `planEval(argv, projectRoot)` and `evalPipeline` load and validate the manifest from that same `projectRoot` (project layer first, then `bundledConfigRoot()`), so dry-run and real run resolve the identical fixture set.
+- **Refine amendment (2026-11-28) — cost:** the flagless default grows from 1 to 10 fixtures; `spur workflow eval --runs 3` now spawns 10× the pipelines. Accepted: the eval suite is an explicit operator command, not a gate step. Text output prints the resolved fixture count before spawning.
+
 ### Plan
 
 1. Author `config/templates/pipeline-eval/manifest.json` (7 tuning / 3 holdout entries with `category` and `purpose`) and the 9 template bodies; keep `fixture-minimal.md` untouched and undeclared.
@@ -58,6 +71,8 @@ Feature I621 (RSI Phase 1: Eval and Measurement Spine), design doc `docs/design/
 5. Register `--split <tuning|holdout|all>` in `apps/cli/src/commands/workflow/eval.ts` and extend the exit-2 usage predicate so manifest and split errors map to exit 2; update the `--fixture` help text's default claim.
 6. Tests: (a) `packages/app/tests/workflow/pipeline-eval.test.ts` — manifest validation failures, split filtering, null rate for an empty split, explicit-`--fixture` override, `--dry-run --json` plan; (b) `apps/cli/tests/commands/workflow/eval.test.ts` — `--split holdout --dry-run --json` selects only holdout names, `--split bogus` exits 2, `--fixture fixture-minimal` still exits 0. Use `--dry-run` for every new case so no fixture process is spawned.
 7. Regenerate the bundled config with `bun run --filter @gobing-ai/spur build:bundle` and confirm `apps/cli/config/templates/pipeline-eval/manifest.json` exists; run `bun run spur-check`.
+
+**Refine amendment (2026-11-28) to step 6:** also update the three default-dependent tests — `packages/app/tests/workflow/pipeline-eval.test.ts:462` and `:481` pass `--fixture fixture-minimal` (they test runs × pipelines and variance keys, not the default), and `apps/cli/tests/commands/workflow/eval.test.ts:~131` asserts 10 dry-run records with `split` set (it tests the flagless default). Add one test that `planEval` resolves the manifest from its `projectRoot` argument (project-layer manifest wins over bundled).
 
 ### Solution
 

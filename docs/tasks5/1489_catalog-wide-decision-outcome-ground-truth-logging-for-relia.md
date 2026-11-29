@@ -4,11 +4,11 @@ name: Catalog-wide decision.outcome ground-truth logging for reliability scoring
 status: todo
 template: feature-impl
 created_at: 2026-11-29T06:39:42.491Z
-updated_at: "2026-11-29T06:51:47.468Z"
+updated_at: "2026-11-29T07:38:01.473Z"
 feature_id: I621
-priority: P1
+priority: P2
 tags: ["rsi", "decision", "observability", "I621"]
-estimate_hours: 5
+estimate_hours: 6
 
 ---
 
@@ -18,6 +18,22 @@ estimate_hours: 5
 
 Feature I621 (RSI Phase 1: Eval and Measurement Spine), design doc `docs/design/rsi-eval-and-measurement-spine.md` §5. Currently `decision.outcome` is only sparsely wired (e.g. `reviewSeverityOutcome` in `packages/app/src/decision/decision-outcome.ts`), leaving `spur decision status --reliability --json` without accuracy data for most decisions in `config/decisions/*.yaml`. Independent of the workflow eval/budget tasks. Covers feature scenarios R5 and R6.
 
+**Refine corrections (2026-11-28)**
+
+- "All seven catalog ids get a mapper, settlement site and map entry" (R1/AC1) → triaged per id:
+  - `maker-liveness` → **dropped.** The probe passes no bus and no decision log (`packages/app/src/decision/decision-service.ts:372`; `config/decisions/maker-liveness.yaml:3–11`), so there is no invocation to settle and no ground truth. Its historical rows keep `accuracy: null`, which is correct.
+  - `gate-evidence` → **deferred.** No shipped workflow uses `decision.mode: evidence` (`config/decisions/gates.yaml:8–10`); the live report has 3 samples. Settlement in `packages/app/src/workflow/decision-hitl-responder.ts:70` waits for a workflow to adopt evidence mode.
+  - `needs-design` → **deferred.** Its only downstream signal is the routing it causes (design vs skip), so recording that would score the decision against itself. Revisit when an independent signal exists, e.g. a design doc added later to a feature that skipped design.
+  - `failure-class` → **already emitted.** `config/workflows/task-pipeline.yaml:519–525` records `spur decision outcome <id> --gate-status` on recheck (1263 R3a). The live report shows `fixed` 9 / `not-fixed` 14 and `accuracy: null` only for want of a map entry. Remaining work is the map entry `fix: [fixed]`; `stop` triggers no recheck, so it is unobservable.
+  - `idea-recommendation`, `anatomy-validation-verdict`, `executor-failure-class` → kept, with settlement sites below.
+- "Wire at workflow/app services that hold the invocation id" (Plan step 3) → wrong for the shell-served decisions.
+  - `idea-recommendation` is a `kind: decide` step whose resultFile carries `invocationId` (`packages/app/src/workflow/decide.ts:75`). It settles in `config/workflows/idea-pipeline.yaml` at the `idea-eval` HITL gate: approve → `approved`, reject → `rejected`. A shell step there runs `spur decision outcome`, using the failure-class pattern.
+  - `anatomy-validation-verdict` is served by `spur decision run … --json` in shell (`config/workflows/history-anatomy.yaml:284`). It settles at the following `history anatomy-assert-clean` step (`:291`): exit 0 → `clean`, else `dirty`. UNVERIFIED: that `decision run --json` emits `invocationId`. Plan step 3 checks this first; if the field is absent, convert that call to a `kind: decide` step with a resultFile.
+  - `executor-failure-class` is app-served (`apps/cli/src/context.ts:230–245`, caller `packages/app/src/services/agent-run-executor.ts:978–983`) and off by default (`workflows.executorFailureDecisionMaker !== true`). The live report has 0 rows. It settles in app code at the same task's next dispatch: `succeeded` or `failed`.
+- `.spur/config.yaml` has no `decisions` key today. The file is tracked, so the new `decisions.outcomeMap` block is a reviewable project-layer change.
+- Out of scope, noted: the live reliability report also groups `task-triage` (outcomes p1–p4/none recorded) and `review-failure-class`. Neither is declared in `config/decisions/*.yaml`, so neither is a catalog decision for this task.
+- Estimate re-scoped: 7 decisions → 4 (3 wiring + 1 map-only).
+
 ### Requirements
 
 - [ ] R1. Inventory every decision id declared across `config/decisions/*.yaml` — `executor-failure-class` (`config/decisions/executor.yaml:20`), `gate-evidence` (`config/decisions/gates.yaml:18`), `anatomy-validation-verdict` (`config/decisions/history-anatomy.yaml:23`), `idea-recommendation` (`config/decisions/idea-pipeline.yaml:21`), `needs-design` (`config/decisions/idea-pipeline.yaml:31`), `maker-liveness` (`config/decisions/maker-liveness.yaml:28`), `failure-class` (`config/decisions/task-pipeline.yaml:19`) — and write, for each, which observed outcome labels count as correct for each served value in the project `decisions.outcomeMap` (`packages/config/src/index.ts:930`). Emission alone cannot produce accuracy: without a map entry the report keeps `accuracy: null` (`packages/app/src/decision/decision-reliability.ts:29`), so the map is part of the requirement, not an optional extra.
@@ -26,6 +42,14 @@ Feature I621 (RSI Phase 1: Eval and Measurement Spine), design doc `docs/design/
 - [ ] R4. Verify with `spur decision status --reliability --json` (`apps/cli/src/commands/decision.ts:370`) that each catalog decision with recorded rows reports non-null `accuracy` and `fallbackAccuracy` (`packages/app/src/decision/decision-reliability.ts:66`, `:68`), while a decision with zero rows keeps the documented `evidence: 'none'` shape with null accuracy (`:122`) — that null is correct, not a defect.
 - [ ] R5. Reuse the existing single-topic surface only: no new CLI noun, no schema/table change, no second ledger — `recordDecisionOutcome` writes through `SystemEventDao` into the same `system_events` / `decision_logs` plane read by the reliability report.
 
+- [ ] R6. (Refine 2026-11-28, supersedes R1's list) Scope is four ids:
+  - `failure-class`: map entry only, `fix: [fixed]`.
+  - `idea-recommendation`: `proceed: [approved]`, `reshape: [approved]`. A `drop` cancels without the gate, so it is unobservable and gets no labels.
+  - `anatomy-validation-verdict`: `PASS: [clean]`, `FAIL: [dirty]`.
+  - `executor-failure-class`: `resource-exhaustion: [succeeded]`, `auth: [succeeded]`, `task-defect: [failed]`. A transient class should clear on the next dispatch; a defect should persist.
+  - `maker-liveness` is excluded. `gate-evidence` and `needs-design` are deferred (Q&A).
+- [ ] R7. (Refine 2026-11-28) Shell-served decisions settle in workflow YAML through `spur decision outcome <invocationId> <label> --source <step>`, reading `invocationId` from the decide resultFile, best effort (`… >/dev/null 2>&1; exit 0`), in the same shape as `config/workflows/task-pipeline.yaml:519–525`. Only `executor-failure-class` settles in app code through `recordDecisionOutcome`.
+
 ### Acceptance Criteria
 
 - [ ] AC1 — All catalog decisions emit ground-truth decision.outcome events for reliability scoring (each of the seven ids has a mapper, a wired settlement site, and a `decisions.outcomeMap` entry)
@@ -33,11 +57,21 @@ Feature I621 (RSI Phase 1: Eval and Measurement Spine), design doc `docs/design/
 - [ ] AC3 — `spur decision status --reliability --json` reports non-null `accuracy` and `fallbackAccuracy` for every catalog decision that has recorded outcomes, while a decision with no rows keeps `evidence: 'none'` and null accuracy
 - [ ] AC4 — Outcome emission is best effort: an unknown invocation id, a duplicate outcome, or a ledger write failure is skipped/logged and never fails, retries or blocks the governed workflow step
 
+- [ ] AC5 — (Refine 2026-11-28, supersedes AC1's "seven") Each of the four in-scope ids has a `decisions.outcomeMap` entry in `.spur/config.yaml`, and the three wiring ids have a settlement site. `spur decision status --reliability --json` then reports numeric `accuracy` for `failure-class` from its existing outcome rows.
+- [ ] AC6 — (Refine 2026-11-28) An idea-pipeline run approved at `idea-eval` records outcome `approved` against its `idea-recommendation` invocation. A history-anatomy run records `clean`/`dirty` against its verdict invocation. Neither step changes routing or the exit status when the outcome write fails.
+
 ### Q&A
 
 <!-- CLOSED decisions from refinement: what was chosen and why, what was deferred and on what
      condition. Not a parking lot for open questions — an unanswered question here means the task
      is not ready to hand off. Keep empty if none. -->
+
+#### Q&A entry — 2026-11-29T07:37:54.904Z
+
+- **maker-liveness (closed 2026-11-28):** excluded. Why: the probe writes no decision log or event (`decision-service.ts:372`), so there is no invocation to settle.
+- **gate-evidence (deferred 2026-11-28):** revisit when any shipped workflow sets `decision.mode: evidence`. Why: no consumer means no settlement boundary to wire.
+- **needs-design (deferred 2026-11-28):** revisit when an independent ground-truth signal exists. Why: the only downstream signal is the routing the decision itself causes.
+- **failure-class (closed 2026-11-28):** map-only. Why: emission is already wired (`task-pipeline.yaml:519–525`) and 23 outcomes are recorded.
 
 ### Design
 
@@ -48,6 +82,10 @@ Feature I621 (RSI Phase 1: Eval and Measurement Spine), design doc `docs/design/
 - **Decisions recorded:** the correctness map lives in project config (`decisions.outcomeMap`) rather than the decision catalog, for the reason already documented there — the catalog schema belongs to the engine package and correctness is not a property of the decision (`packages/config/src/index.ts:919`, `:930`). No schema migration, no new event name.
 - **Premises verified against the tree:** outcome recording exists and is first-write-wins with an unknown-invocation refusal (`packages/app/src/decision/decision-outcome.ts:60`); the only mapper today is `reviewSeverityOutcome` (`:108`); readiness reports `accuracy`/`fallbackAccuracy` (`packages/app/src/decision/decision-reliability.ts:66`, `:68`) and documents `null` without a map (`:29`) or without rows (`:122`); the map is project config (`packages/config/src/index.ts:930`) and this checkout's `.spur/config.yaml` carries no `decisions.outcomeMap` entry, so accuracy would stay null even with rows; the CLI surface is `spur decision outcome` (`apps/cli/src/commands/decision.ts:251`) plus `spur decision status --reliability` (`:370`) and reads the map from spur config (`:387`); the served call returns the correlation id (`packages/app/src/decision/decision-service.ts:613`); the six catalog files declare the seven decision ids listed in R1; the design contract is `docs/design/rsi-eval-and-measurement-spine.md:75`.
 
+- **Refine amendment (2026-11-28) — settlement placement:** settlement goes in workflow YAML for the decide- and shell-served ids (`idea-recommendation`, `anatomy-validation-verdict`) and in app code only for `executor-failure-class`. App-side mappers in `decision-outcome.ts` are needed only for the executor label. The YAML steps pass literal slugs, and the CLI validates them against `DECISION_OUTCOME_PATTERN`. The existing CLI `gateOutcome` mapper stays where it is (no drive-by move).
+- **Refine amendment (2026-11-28) — executor settlement:** keep a `{taskWbs → invocationId}` record from the classification. On the task's next dispatch result, call `recordDecisionOutcome` with `succeeded`/`failed`, catching all errors (AC4). Because the switch is off by default, verification is the unit test; live `--reliability` shows `evidence: 'none'` for this id, which is correct.
+- **Refine amendment (2026-11-28) — YAML edits:** `config/workflows/` is the SSOT; regenerate `apps/cli/config/` with `bun run --filter @gobing-ai/spur build:bundle`.
+
 ### Plan
 
 1. Audit: for each of the seven catalog ids, record the serving site, the settlement site, the artifact that carries the ground truth, and the outcome labels that count as correct. Write the result as the `decisions.outcomeMap` block in `.spur/config.yaml` (project layer, per `packages/config/src/index.ts:930`).
@@ -56,6 +94,13 @@ Feature I621 (RSI Phase 1: Eval and Measurement Spine), design doc `docs/design/
 4. Unit tests: mapper tables (each served value → expected labels), first-write-wins, unknown invocation skipped, and a reliability-report case proving non-null `accuracy`/`fallbackAccuracy` once rows and the map exist — using in-memory SQLite and the existing `SystemEventDao` fixtures.
 5. CLI check with real rows: seed outcomes through `spur decision outcome <invocationId> --outcome <label>` for a decision with a recorded `decision.end`, then confirm `spur decision status --reliability --json` reports numeric accuracy and still reports `evidence: 'none'` with null accuracy for decisions with no rows.
 6. Run `bun run spur-check` and confirm no new event name or table appears in the generated schema snapshot.
+
+**Refine amendments (2026-11-28), superseding steps 1–3 where they conflict:**
+1. Write `decisions.outcomeMap` in `.spur/config.yaml` for the four R6 ids.
+2. Check whether `spur decision run --json` emits `invocationId`. If it does not, convert the anatomy call in `config/workflows/history-anatomy.yaml:284` to a `kind: decide` step with a resultFile, keeping the PASS/FAIL projection.
+3. Add the best-effort `spur decision outcome` shell steps: after the `idea-eval` gate resolves (`config/workflows/idea-pipeline.yaml`), and after `anatomy-assert-clean` (`history-anatomy.yaml:291`), capturing its exit status without changing it.
+4. Wire the executor settlement in app code (Design amendment), with a test for recorded / unknown-id skip / write-failure swallowed.
+5. Run `build:bundle`. Then run step 5 of the original plan against `failure-class`, whose real rows already exist: confirm numeric `accuracy` once the map lands.
 
 ### Solution
 

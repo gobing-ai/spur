@@ -4,11 +4,11 @@ name: Multi-objective Pareto promotion gate for spur workflow promote-evaluate
 status: todo
 template: feature-impl
 created_at: 2026-11-29T06:39:42.489Z
-updated_at: "2026-11-29T06:51:46.471Z"
+updated_at: "2026-11-29T07:36:26.406Z"
 feature_id: I621
-priority: P1
+priority: P2
 tags: ["rsi", "promotion", "workflow", "I621"]
-estimate_hours: 6
+estimate_hours: 10
 
 dependencies: ["1486"]
 ---
@@ -19,6 +19,16 @@ dependencies: ["1486"]
 
 Feature I621 (RSI Phase 1: Eval and Measurement Spine), design doc `docs/design/rsi-eval-and-measurement-spine.md` §2. Currently `packages/app/src/workflow/promotion-evaluation.ts` promotes solely on `candidateAgentRunCount < baseline`, ignoring quality (`verifiedRate`), holdout pass rate, latency, and token cost. Depends on the stratified Golden Eval suite task. Covers feature scenarios R2, R6, and R7.
 
+**Refine corrections (2026-11-28)**
+
+- "Compare candidate vs baseline measured cohorts" (R1/R2) → no candidate cohort exists: `evaluateCandidate` measures only the canonical `measurement.workflow` history and promotes on `measured.agentRunCount.runs > 0 && candidate.delta.agentRunCount < baseline` (`packages/app/src/workflow/promotion-evaluation.ts:186–189`); the design (`docs/design/rsi-eval-and-measurement-spine.md` §2) never defines cohorts → cohorts frozen in Q&A/Design: baseline = before `cutoverAt`, candidate = `cutoverAt..--now`.
+- "`verifiedRate`/`verifiedWithoutCorrectionRate` are available per workflow" → `deriveVerifiedOutcome(deps, {since?, until?})` (`packages/app/src/services/verified-outcome.ts:92`) is project-wide, newest-first, capped at `MAX_TASKS*20` rows (`MAX_TASKS=1000`), with `until` filtered in memory; `RunDao.traceRows` already accepts `workflow?` (`packages/domain/src/dao/run-dao.ts:89`) → add an optional `workflow` to `VerifiedOutcomeWindow` and pass it through; the cap is a documented ceiling.
+- Verified rates can be structurally absent → idea-pipeline has 0 `task_run_links` (task-lifecycle 813, task-pipeline 337, feature-lifecycle 208, wrapup-pipeline 4); both denominators 0 → invariant `not-applicable`, not missing evidence; only one side 0 → missing evidence.
+- "p50 token cost" source → `tokenCostUsd` in run measurements is a cumulative SUM (`packages/app/src/workflow/run-measurements.ts:153`) → the axis uses a per-run median over cost-mapped runs (shared semantics with 1488).
+- Holdout "required" vs "when attached" → design §2.1(3) requires holdout only "when eval report is attached or required by candidate config"; feature I621 R7 refuses missing holdout records → reconciled: required iff `--eval-report` is passed or `measurement.requireHoldout: true`; otherwise `not-applicable`. R7 reads as "an attached/required report lacking holdout records".
+- Validation invariant compares pre/post definitions → the pre-change definition is not on disk (all four candidates are already merged into canonical YAML; no parallel YAMLs in `config/workflows`) → absolute check: zero errors from `WorkflowService.validate` (`packages/app/src/services/workflow-service.ts:383`) on the canonical definition.
+- Live catalogue state → two of four candidates currently hit the drift refusal (`promotion-commands.ts:516`; task-pipeline declares 3 agent.run, candidates register 0) — confirmed on a scratch copy. Repair belongs to 1488; this task's tests use fixtures, not the live catalogue.
+
 ### Requirements
 
 - [ ] R1. Replace the single-threshold promote rule in `evaluateCandidate` (`packages/app/src/workflow/promotion-evaluation.ts:176`) with hard zero-regression invariants: `candidate.runs > 0`, `baseline.runs > 0`, `candidate.verifiedRate >= baseline.verifiedRate`, `candidate.holdoutPassRate >= baseline.holdoutPassRate` when eval evidence is attached, and zero new boundary/ADR-115 rule errors. Each invariant yields a typed result carrying `id`, `pass`, `observed`, `baseline` and, when evidence is absent, an explicit `unknown` state — never a fabricated pass and never `0` substituted for null.
@@ -26,6 +36,12 @@ Feature I621 (RSI Phase 1: Eval and Measurement Spine), design doc `docs/design/
 - [ ] R3. Emit and persist the structured breakdown — `invariants[]`, `axes[]`, `missingEvidence[]`, `verdict: 'promote' | 'delete'` — in `spur workflow promote-evaluate <id> --json`, keeping the verdict vocabulary and the candidate record shape compatible with `promote-resolve`; a failed invariant or missing cohort forces `delete` with a named reason code, never a refusal to answer.
 - [ ] R4. Add optional `--eval-report <path>` to `spur workflow promote-evaluate` (CLI option plus argv parsing) so holdout pass rate comes from a `spur workflow eval --json` report; absent that flag, `holdoutPassRate` is recorded as missing evidence rather than failing the gate silently. Unknown flags keep exiting through the existing usage path.
 - [ ] R5. Preserve existing behaviour that is still correct: a missing DB still evaluates as an unmeasured window, the registry/live canonical-count drift refusal stays, zero recorded real runs still cannot promote, and the text output keeps naming the measured sample count.
+
+- [ ] R6. (Refine 2026-11-28) Define cohorts: baseline = terminal non-dry runs of `measurement.workflow` with `startedAt < cutover`; candidate = runs with `cutover ≤ startedAt ≤ --now`. Cutover = new optional `measurement.cutoverAt` (ISO-8601, validated in `validateCandidate`, `promotion-commands.ts:141`), else the candidate's `createdAt` truncated to 00:00Z. `measurement.runIds`, when present, still narrows both cohorts. A cohort with 0 runs is missing evidence → `delete`.
+- [ ] R7. (Refine 2026-11-28) Verified rates come from `deriveVerifiedOutcome` with windows `{workflow, until: cutover}` and `{workflow, since: cutover, until: now}`; add optional `workflow` to `VerifiedOutcomeWindow`, forwarded to `RunDao.traceRows`. Both denominators 0 → `not-applicable`; exactly one 0 → missing evidence.
+- [ ] R8. (Refine 2026-11-28) Axes use cohort medians: `agentRunCount` = median `agent.run` per run; `p50WallClockMs` = median wall clock; `p50TokenCostUsd` = median per-run cost over cost-mapped runs (null when a cohort has none → axis `unmeasured`, not a regression). The registered `delta.agentRunCount` stays only for the drift and resolve guards.
+- [ ] R9. (Refine 2026-11-28) Holdout: `--eval-report <candidate.json>` and `--baseline-eval-report <baseline.json>` (both `spur workflow eval --json` outputs). Required iff a report is passed or `measurement.requireHoldout: true`; otherwise `not-applicable`. Required but a side absent, or its `holdoutPassRate` null → missing evidence → `delete`. Regression = candidate rate < baseline rate − 3% tolerance (§2.2).
+- [ ] R10. (Refine 2026-11-28) Validation invariant = zero errors from `WorkflowService.validate` on the canonical definition (absolute, not a pre/post diff).
 
 ### Acceptance Criteria
 
@@ -35,11 +51,23 @@ Feature I621 (RSI Phase 1: Eval and Measurement Spine), design doc `docs/design/
 - [ ] AC4 — A candidate that lowers token cost or wall clock while regressing `verifiedRate` or `holdoutPassRate` receives `delete` with the failing invariant named in the JSON report
 - [ ] AC5 — `--eval-report <path>` supplies `holdoutPassRate` and its absence is reported as missing evidence; all pre-existing `promote-evaluate` flags and the text verdict line keep working
 
+- [ ] AC6 — (Refine 2026-11-28) A fixture DB with runs on both sides of `cutoverAt` yields baseline/candidate cohorts split exactly at the cutover; a candidate with no runs after cutover gets `delete` with `missingEvidence` naming the candidate cohort
+- [ ] AC7 — (Refine 2026-11-28) For a workflow with no task-linked runs (idea-pipeline shape), the verified-rate invariants report `not-applicable` and do not block promotion; with links on only one side they report missing evidence
+- [ ] AC8 — (Refine 2026-11-28) Without `--eval-report` and without `requireHoldout`, the holdout invariant is `not-applicable`; with `--eval-report` but no `--baseline-eval-report` (or a null `holdoutPassRate`) the verdict is `delete` naming the missing side
+
 ### Q&A
 
 <!-- CLOSED decisions from refinement: what was chosen and why, what was deferred and on what
      condition. Not a parking lot for open questions — an unanswered question here means the task
      is not ready to hand off. Keep empty if none. -->
+
+#### Q&A entry — 2026-11-29T07:36:25.945Z
+
+- **Cohorts (closed 2026-11-28):** baseline = before cutover, candidate = cutover..now; cutover = `measurement.cutoverAt` else `createdAt` 00:00Z. Why: candidates merge into the canonical YAML, so time is the only available cohort axis; no parallel YAMLs exist.
+- **Holdout requirement (closed 2026-11-28):** required only when a report is attached or `requireHoldout: true`; needs both candidate and baseline reports. Why: reconciles design §2.1(3) with I621 R7 without making every legacy candidate un-promotable.
+- **Verified rates on unlinked workflows (closed 2026-11-28):** both denominators 0 → `not-applicable`. Why: idea-pipeline has 0 task links; treating it as missing would make it permanently un-promotable.
+- **Validation invariant (closed 2026-11-28):** absolute zero-error `WorkflowService.validate`, not pre/post. Why: the pre-change definition is not on disk.
+- **Deferred:** repairing the two drifted live candidates — owned by 1488.
 
 ### Design
 
@@ -50,6 +78,10 @@ Feature I621 (RSI Phase 1: Eval and Measurement Spine), design doc `docs/design/
 - **Flag surface:** `--eval-report` is a `promote-evaluate` option in `apps/cli/src/commands/workflow/promote.ts:105` parsed in the same argv loop as `--db`/`--now`/`--config`/`--workflows-dir` (`packages/app/src/workflow/promotion-commands.ts:472`), so one grammar stays authoritative and unknown options keep throwing the usage error.
 - **Premises verified against the tree:** the promote rule is exactly `runs > 0 && candidateCount < baseline` (`packages/app/src/workflow/promotion-evaluation.ts:189`); the candidate's projection field is `delta.agentRunCount` compared to `delta.baselineAgentRunCount ?? canonical` (`:186`); verified-outcome analytics exist and expose both rates (`packages/domain/src/analytics/verified-outcome.ts:92`, `:96`); run rows carry `wallClockMs` and `tokenCostUsd` (`packages/domain/src/analytics/workflow-measurements.ts:76`); median assembly already exists (`packages/app/src/workflow/run-cost.ts:260`); the drift refusal and resolve contradiction guard are live (`packages/app/src/workflow/promotion-commands.ts:516`, `:549`); the existing bar is pinned by tests (`packages/app/tests/workflow/promotion-evaluation.test.ts:58`).
 
+- **Refine amendment (2026-11-28) — evidence assembly:** a new `collectParetoEvidence(deps, candidate, now, reports)` in `promotion-evaluation.ts` builds both cohorts from the run DAO (R6), calls `deriveVerifiedOutcome` twice with the workflow filter (R7), computes medians (R8) and loads the two eval reports (R9); the evaluator stays pure over that object. Invariant results are `pass | fail | not-applicable`; `missingEvidence[]` drives `delete`.
+- **Refine amendment (2026-11-28) — schema:** `measurement.cutoverAt?: string` and `measurement.requireHoldout?: boolean` are optional additions to the candidate entry; `validateCandidate` rejects a non-ISO `cutoverAt` and a non-boolean `requireHoldout`. Existing entries without them stay valid (createdAt fallback, holdout not required) — no breaking change.
+- **Refine amendment (2026-11-28) — per-run token cost:** median over runs with a cost mapping; shares semantics with 1488's budget fix. Implement one helper in `packages/app/src/workflow/run-measurements.ts` and consume it from both.
+
 ### Plan
 
 1. Land the stratified eval suite task first (produces `spur workflow eval --json` with `split` and per-split rates); this task consumes its report shape and must not duplicate it.
@@ -59,6 +91,12 @@ Feature I621 (RSI Phase 1: Eval and Measurement Spine), design doc `docs/design/
 5. Keep `reason` and the text output naming sample sizes; render `invariants[]`/`axes[]`/`missingEvidence[]` only in `--json`.
 6. Tests in `packages/app/tests/workflow/promotion-evaluation.test.ts` (and `promotion-commands.test.ts` for the command path): strict Pareto win promotes; a token-cost win with a `verifiedRate` regression deletes naming the invariant; equal `agent.run` counts with a wall-clock win promotes; zero candidate runs, zero baseline runs, and a missing eval report each delete with the missing-evidence entry; null is never treated as 0; existing flags still parse; unknown `--eval-report` path behavior asserted. Use in-memory SQLite fixtures for any row-reading case.
 7. Run `bun run spur-check` and confirm `workflow-promotion-check` still passes on the untouched candidate catalogue.
+
+**Refine amendments (2026-11-28):**
+- Before step 2: add `workflow?` to `VerifiedOutcomeWindow` (`packages/app/src/services/verified-outcome.ts`) and forward it to `traceRows`; add the per-run token-cost median helper in `run-measurements.ts` (or consume it if 1488 landed first).
+- Step 3 builds evidence via `collectParetoEvidence` (Design amendment) using the R6 cohorts; extend `validateCandidate` for `cutoverAt`/`requireHoldout`.
+- Step 4 also adds `--baseline-eval-report <path>` (argv loop at `promotion-commands.ts:472`, CLI option in `apps/cli/src/commands/workflow/promote.ts:~105`).
+- Step 6 adds tests for AC6–AC8: cutover split, `not-applicable` verified rates, both-report holdout requirement, and that a candidate without the new fields keeps validating.
 
 ### Solution
 

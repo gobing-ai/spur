@@ -43,8 +43,9 @@ tags: [system, rsi, sim, sqlite, workflow, history, I622]
   - Index on `(proposal_id, created_at DESC)`.
 
 ### 1.2 Domain Layer (`packages/domain`)
-- Add Drizzle schema definitions + `EvolutionProposalDao` and `EvolutionTrialDao` extending `BaseDao` over `@gobing-ai/ts-db`.
-- Register `0059_spur_cli_evolution_ledger.sql` in `packages/domain/src/migrations.ts` and keep offline migration tests (`A331`) green.
+- Add `EvolutionProposalDao` and `EvolutionTrialDao` extending `BaseDao` from `@gobing-ai/ts-db`, as `InboxDao` does (`packages/domain/src/dao/inbox-dao.ts:237`). They use raw SQL like the other recent CLI-owned tables, so a Drizzle table definition is only needed if a DAO uses `BaseDao.query`/`EntityDao`. Row and insert interfaces live in the DAO files and are exported from `packages/domain/src/index.ts`.
+- The DB enforces only `CHECK (autonomy_tier BETWEEN 0 AND 3)`, FK cascade, and a partial unique index on `(finding_key, target_path) WHERE status IN ('queued','evaluating')`. The enum columns are validated by TypeScript unions and Zod, because SQLite cannot alter a CHECK when later phases add values.
+- Register `EVOLUTION_LEDGER_SCHEMA_SQL` as `0059_spur_cli_evolution_ledger` in `CLI_MIGRATIONS` (`packages/domain/src/migrations.ts`). Its SQL must byte-match `drizzle/0059_spur_cli_evolution_ledger.sql`, and it needs an index assertion in `packages/domain/tests/dao/migrations.test.ts`.
 
 ---
 
