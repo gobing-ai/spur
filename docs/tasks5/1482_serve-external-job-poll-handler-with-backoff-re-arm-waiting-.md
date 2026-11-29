@@ -4,7 +4,7 @@ name: Serve external-job poll handler with backoff re-arm, waiting label and dae
 status: todo
 template: feature-impl
 created_at: 2026-11-29T01:18:10.180Z
-updated_at: "2026-11-29T01:20:13.205Z"
+updated_at: "2026-11-29T01:22:02.528Z"
 feature_id: D94
 priority: P2
 tags:
@@ -24,6 +24,11 @@ dependencies: ["1481", "1480"]
 Implements: R2 — The serve daemon polls a pending job with backoff and re-arms; R8 — A poll chain stops when its run is no longer waiting; R9 — The downstream contract states the daemon environment rule.
 
 Design authority: docs/design/external-jobs.md §6.3, §6.5, §3.4/§4 environment rule; ADR-155. Depends on the settle-path task.
+
+**Refine corrections (2026-11-28)**
+- cwd 'launch workdir from run metadata' was vague → `definitionSource.workdir` (run-dao.ts:38) via the resume-ops.ts:126 rule → Design frozen.
+- Board seam path unstated → apps/web/src/modules/observability/run-recovery.ts + its test → Design names both.
+- Dependency on 1480 (run-recovery/ExternalJobsTab) missing from dependencies[] → added with `spur task deps` (now [1481, 1480]).
 
 ### Requirements
 
@@ -60,10 +65,10 @@ Out of scope: daemon liveness/auto-selection (excluded); multi-project daemon ro
 - Handler `handleExternalJobPoll(deps, job)` in `packages/app/src/workflow/external-job-settle.ts`, next to 1481's `settleExternalPause`.
 - Registered in `apps/server/src/serve.ts` beside `SCHEDULER_CUSTOM_JOB` (:1201) with `registry.register(EXTERNAL_JOB_POLL_JOB, …)`.
 - Child executor: the existing `childExecutor` (`serve.ts:1180`).
-- cwd: the run's launch workdir from run metadata.
+- cwd: the run's pinned launch workdir `definitionSource.workdir` (`packages/domain/src/dao/run-dao.ts:38`), resolved exactly as `continuePaused` does (`pinned?.workdir ?? ctx.cwd`, `packages/app/src/services/workflow-resume-ops.ts:126`).
 - Child resumer: `resume = (runId) => childExecutor.run([spurBin, 'workflow', 'continue', runId, '--async', '--json'], {cwd})`.
 - Re-arm delay: `min(intervalMs × backoff^(pollIndex+1), maxIntervalMs)`, enqueued with `createJobQueue(db).enqueue(EXTERNAL_JOB_POLL_JOB, {runId, key, pollIndex: pollIndex + 1}, {delay, maxRetries: 1})`.
-- Progress/Board label: `waitingOn: 'external-job'` on the progress projection when the run is paused and the current node holds a non-terminal `wait: 'daemon'` record. It is an optional field on `workflowProgressProjectionSchema`, next to 1479's `externalJobs`. The Board's `run-recovery.ts` shows "waiting on external job" instead of the operator-pause hint.
+- Progress/Board label: `waitingOn: 'external-job'` on the progress projection when the run is paused and the current node holds a non-terminal `wait: 'daemon'` record. It is an optional field on `workflowProgressProjectionSchema` (`packages/contracts/src/runs.ts`), next to 1479's `externalJobs`. The Board's `apps/web/src/modules/observability/run-recovery.ts` (test: `apps/web/tests/modules/observability/run-recovery.test.ts`) shows "waiting on external job" instead of the operator-pause hint.
 
 **Child resume and the settle path.** The child `continue --async` hits 1481's guard, re-polls (an idempotent read), sees `succeeded` and resumes with outputs. The handler therefore passes a resumer that only spawns the child; it does not pass outputs. That costs a duplicate status call and buys a single resume path.
 

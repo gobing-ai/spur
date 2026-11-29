@@ -4,7 +4,7 @@ name: job.await wait:daemon mode, shared external-pause settle path and manual-c
 status: todo
 template: feature-impl
 created_at: 2026-11-29T01:18:10.176Z
-updated_at: "2026-11-29T01:19:33.913Z"
+updated_at: "2026-11-29T01:22:00.655Z"
 feature_id: D94
 priority: P2
 tags:
@@ -25,6 +25,11 @@ Implements: R1 — A daemon-wait job.await pauses the run without holding a work
 Design authority: docs/design/external-jobs.md §6.1–6.4; ADR-155. Depends on D93 task 1478 (record, store, runner) landing first.
 
 Key discovery fact: a skip-enter resume treats the pausing action as complete (engine README:960-965), so without a guard a bare `spur workflow continue` would skip an unsettled job.await and never bind its outputs.
+
+**Refine corrections (2026-11-28)**
+- `operatorPauseAt` cited at workflow-resume-ops.ts:349 → that line is the call site; definition is host-executor.ts:95 → Design re-pointed.
+- `ContinuePausedOptions` location unstated → workflow-service.ts:627; existing `--async` (continue.ts:72) makes `--wait`+`--async` contradictory → Design states rejection.
+- Concurrency unrecorded → worktree sp/runall-d93-b1314f stages D93 → Design: start after D93 merges.
 
 ### Requirements
 
@@ -65,9 +70,9 @@ Out of scope: the serve handler, re-arm delay and child-process resumer (1482); 
 - Record additions (on D93's `externalJobRecordSchema`, all optional so worker records stay valid): `wait`, `status: {argv: string[]}`, `poll: {intervalMs, backoff, maxIntervalMs, deadlineMs, commandTimeoutMs, outputKeys: Record<runVar, outputKey>}`, `statusFailures: number`.
 - Queue kind constant `EXTERNAL_JOB_POLL_JOB = 'workflow.external-job.poll'`, payload `{runId, key, pollIndex}` — in `packages/app/src/workflow/external-job-settle.ts`.
 - `settleExternalPause(deps, runId, {mode: 'once' | 'wait', signal?}) → Promise<{outcome: 'pending' | 'succeeded' | 'failed' | 'stale', key?, message?}>`, where deps = `{getDb, processExecutor, secretValues, resume: (runId, vars) => Promise<unknown>, clock?}`. `resume` is injected so the daemon can pass a child-process resumer (1482) and manual continue can pass the in-process one.
-- `externalJobPauseAt(workflow, snapshot) → {node, key} | null`: the action at `snapshot.data.actionResume.nextAction - 1` of the current state/node is `job.await` with `wait: 'daemon'`. It mirrors `operatorPauseAt` (`packages/app/src/services/workflow-resume-ops.ts:349`).
+- `externalJobPauseAt(workflow, snapshot) → {node, key} | null`: the action at `snapshot.data.actionResume.nextAction - 1` of the current state/node is `job.await` with `wait: 'daemon'`. It mirrors `operatorPauseAt` (defined `packages/app/src/workflow/host-executor.ts:95`, which reads the same `nextAction - 1` cursor at :105; called from `workflow-resume-ops.ts:349`).
 - `RunDao.failPausedRun(runId, reason): Promise<boolean>`: `UPDATE runs SET status='failed', completed_at, updated_at, terminal_reason=?reason WHERE id=? AND status='paused'`. It returns the changed row count > 0, using the same SQL style as `cancelRun` (`packages/domain/src/dao/run-dao.ts:315`).
-- CLI: `spur workflow continue --wait` → `ContinuePausedOptions.externalWait: true`.
+- CLI: `spur workflow continue --wait` → `ContinuePausedOptions.externalWait: true` (interface at `packages/app/src/services/workflow-service.ts:627`; `--async` already exists at `apps/cli/src/commands/workflow/continue.ts:72`, so `--wait` + `--async` is rejected as contradictory).
 
 **Primary file targets.** `packages/app/src/workflow/actions/job-await.ts` (daemon branch), `packages/app/src/workflow/external-job-settle.ts` (new), `packages/app/src/services/workflow-resume-ops.ts` (guard at the top of `continuePaused`, before `resolveResumeAnswerVars` at :161), `packages/domain/src/dao/run-dao.ts`, `apps/cli/src/commands/workflow/continue.ts` (flag), plus a contracts schema addition.
 
@@ -79,6 +84,8 @@ Out of scope: the serve handler, re-arm delay and child-process resumer (1482); 
 - Do not persist output values in the record.
 - Do not drive polling by throwing: that would burn queue `maxRetries`.
 - Do not auto-pick `daemon` based on liveness.
+
+**Concurrency.** Worktree `sp/runall-d93-b1314f` (`git worktree list`) is staged to run D93 (1478–1480), which creates `job-await.ts` and the record schema this task extends. Start 1481 only after D93 merges to main; never in parallel with it.
 
 **Handoff.** 1482 consumes `EXTERNAL_JOB_POLL_JOB`, `settleExternalPause` with a child-process `resume`, the `poll` policy and `statusFailures`. The progress label in 1482 reads `wait` from the record.
 
