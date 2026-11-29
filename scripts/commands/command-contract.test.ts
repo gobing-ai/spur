@@ -345,14 +345,15 @@ describe('(b) frontmatter schema — description, argument-hint, allowed-tools',
         }
     });
 
-    test('36 command files exist with unique basenames', () => {
+    test('37 command files exist with unique basenames', () => {
         const files = listCommandFiles();
         // 1041: dev-job-dump and dev-job-resume added; dev-find-way split out of dev-brainstorm.
         // 1391: dev-find merges the four find lenses into one routing command.
         // 1476: the eight H84 one-release redirects (dev-find-*, dev-*all) are removed.
-        expect(files.length).toBe(36);
+        // dev-job-continue: recover a job stranded by an agent usage limit.
+        expect(files.length).toBe(37);
         const names = new Set(files.map((f) => f.replace(/\.md$/, '')));
-        expect(names.size).toBe(36);
+        expect(names.size).toBe(37);
     });
 });
 

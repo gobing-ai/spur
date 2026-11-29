@@ -15,7 +15,7 @@ table is the index; the per-operation sections below are the detail.
 
 | Pattern   | Meaning                                                                                                                                             | Commands                                                                                                                    |
 | --------- | --------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
-| `Skill()` | Delegates to a backing skill via `Skill(skill="<skill>", args="<op> $ARGUMENTS")`. The skill owns the procedure; the command is a thin entry point. | implement, unit, review, verify, verifyall, run, refine, refineall, plan, brainstorm, runall, parallel, wrap, wrapall, idea, job-dump, job-resume |
+| `Skill()` | Delegates to a backing skill via `Skill(skill="<skill>", args="<op> $ARGUMENTS")`. The skill owns the procedure; the command is a thin entry point. | implement, unit, review, verify, verifyall, run, refine, refineall, plan, brainstorm, runall, parallel, wrap, wrapall, idea, job-dump, job-resume, job-continue |
 | `inline`  | The procedure is defined directly in the command file. No `Skill()` delegation — the command carries its own steps.                                 | changelog, gitmsg, fixall, handover                                                                                         |
 
 The `Skill()` commands back onto six skills: `sp:spur-dev` (planning + execution workflow + batch),
@@ -81,7 +81,8 @@ each would be scope creep for one-liner procedures.
 | 10  | fixall     | `dev-fixall`        | `inline`          | lint + test fix loop                                                               | `[<validation-command>] [--max-retry <n>] [--scope <path>] [--gate-log <path>] [--findings <anchors>]`                                                                                                 |
 | 11  | handover   | `dev-handover`      | `inline`          | structured doc generation                                                          | `"<blocker description>"`                                                                                                                                                                              |
 | 11a | job-dump   | `dev-job-dump`      | `Skill()`         | `sp:spur-dev` (`job-dump`) | `--file <path>` |
-| 11b | job-resume | `dev-job-resume`    | `Skill()`         | `sp:spur-dev` (`job-resume`) | `--file <path>` |
+| 11b | job-resume | `dev-job-resume` (deprecated) | `Skill()`         | `sp:spur-dev` (`job-resume`) | `--file <path>` |
+| 11c | job-continue | `dev-job-continue`      | `Skill()`         | `sp:spur-dev` (`job-continue`) | `[--file <path>] [--session <path>] [--agent <inline\|auto\|name>] [--auto]` |
 | 12  | brainstorm | `dev-brainstorm`    | `Skill()`         | `sp:brainstorm` (`dev-brainstorm`)                                                 | `<topic> [--depth <basic\|detailed\|comprehensive>] [--options <n>] [--agent <inline\|auto\|name>] [--skip-discovery] [--task [<feature-id>]] [--feature [<parent-id>]] [--next]`          |
 | 12a | find-way   | `dev-find --lens way`      | `Skill()`         | `sp:wayfinder` (worktree-isolated)           | `<idea> \| <feature-id> [<wbs>] [--agent <inline\|auto\|name>] [--auto] [--worktree [<name>]] [--wrap]` |
 | 12b | find       | `dev-find`          | `Skill()`         | `sp:conflict-finding` / `sp:history-anatomy` / `sp:next-feature` / `sp:wayfinder` by lens | `[--lens <conflict\|issue\|next\|way>] [--tasks <selector>] [--feature <id>] [--scope <path>] [--pillar <source\|tasks\|features\|authority\|all>] [--mode <adaptive\|full>] [--resolve] [--date <YYYY-MM-DD>] [--since <RFC3339>] [--until <RFC3339>] [--recompute] [--output <path>] [--task [<feature-id>]] [--agent <inline\|auto\|name>] [--auto] [--json] [--worktree [<name>]] [--wrap]` |
@@ -397,7 +398,7 @@ check receipt (`receipt.runId === runId`), otherwise `n/a (<reason>)`. Any value
 
 ### 11b. job-resume
 
-- **Purpose:** Read a Markdown job snapshot and continue its remaining work through the existing operation owner.
+- **Purpose:** Read a Markdown job snapshot and continue its remaining work through the existing operation owner. Entry point: `/sp:dev-job-continue --file <path>` (or its recovery path); `/sp:dev-job-resume` is a deprecated one-release redirect to the same operation.
 - **Inputs:** Required `--file <path>`; use job-dump argument/path validation, but require an existing, readable, non-empty file and do not create it.
 - **Backing:** `sp:spur-dev`, in the current session; dispatch the recorded operation after reconciliation.
 - **Behavior:**
@@ -448,6 +449,51 @@ gate commands, pending questions and approval requirements.>
 2. <Read state/discovery files and relevant authoritative records.>
 3. <Resume the next unfinished step through its existing owner.>
 ```
+
+### 11c. job-continue
+
+- **Purpose:** Finish a job whose agent stopped on a usage limit (quota window, rate or credit
+  exhaustion) without waiting for the reset. The stranded session cannot run job-dump, so this
+  operation recovers the handoff from durable evidence and continues it through job-resume.
+  It is also the single entry point for resuming a job-dump handoff (`--file`).
+- **Inputs:** Optional `--file <path>` (an existing job-dump handoff; job-resume path validation),
+  optional `--session <path>` (the stranded session's JSONL transcript), `--agent` per the
+  [flag glossary](flag-glossary.md#flag-agent) (default `inline`), optional `--auto`. Reject unknown
+  flags and positional arguments with usage.
+- **Backing:** `sp:spur-dev`, in the current session; recovery uses the
+  [handoff template](#job-handoff-template) and continuation follows [job-resume](#11b-job-resume).
+- **Behavior:**
+  1. **Recover.** With `--file`, read it and go to step 3. Otherwise collect evidence in this
+     order, recording the source of every fact:
+     a. Workflow runs in the repository that are paused or still running (`spur workflow trace
+        --json`, `spur workflow progress <run-id> --json`). A paused host work item under
+        `.spur/run/<runId>/` is executor-neutral: any agent can perform it and answer it with a
+        receipt.
+     b. The stranded session's transcript: `--session`, otherwise the most recent session whose
+        working directory is this repository, across agent sources. Read its last invocation and
+        options, its todo list, recent tool calls and the limit error that ended it. When several
+        sessions qualify, ask which one, or under `--auto` take the most recent and record the
+        choice.
+     c. Repository state: branch, HEAD, dirty files, commits since the session started, and
+        `wip` tasks through the CLI facade with `--json`.
+  2. **Write the handoff.** Fill the job handoff template from that evidence and write it to
+     `.spur/run/continue-<UTC timestamp>.md`. A step the transcript claims but the repository or
+     corpus does not confirm is listed as unverified remaining work, never as completed. Name the
+     stranded agent and record that it is idle on its limit, not cancelled.
+  3. **Confirm.** Show the mission, the reconciled next step and the selected agent. Without
+     `--auto`, wait for the operator to confirm. With `--auto`, continue unless the mission or the
+     execution directory is unknown.
+  4. **Continue.** `inline`: continue in this session as job-resume on the handoff. `auto` or a
+     name: dispatch `spur agent run --agent <value> --cwd <execution dir> "/sp:dev-job-continue --file
+     <absolute handoff path>"`, report its result, and refresh the handoff from it. Keep one
+     writer per tree: never resume in the stranded session while the dispatched or inline
+     continuation runs.
+  5. **Chain.** When the continuing agent stops too, job-resume refreshes the same handoff. A
+     later `/sp:dev-job-continue --file <handoff>` with another agent resumes from there.
+- **Limits:** `--auto` and the stranded session's own options grant no new approvals. Never cancel
+  or terminate the stranded session, replay completed work, alter run definition digests, or bypass
+  a gate the original job required. Running `/sp:dev-job-dump` before the limit arrives is cheaper
+  than recovery; this operation is for when that did not happen.
 
 ### 12. brainstorm
 

@@ -71,8 +71,14 @@ single-task wrap-up closes out a whole set of completed tasks in one pass.
 ### Crossing a session boundary
 
 For any unfinished job, use `/sp:dev-job-dump --file <path>` to save a Markdown snapshot and
-`/sp:dev-job-resume --file <path>` in the next session to reconcile state and continue the remaining
-work. Include the referenced checkout and evidence files when transferring to another machine.
+`/sp:dev-job-continue --file <path>` in the next session to reconcile state and continue the remaining
+work (`/sp:dev-job-resume` is a deprecated alias). Include the referenced checkout and evidence
+files when transferring to another machine.
+
+When an agent stops on a usage limit before it could dump, run `/sp:dev-job-continue` without
+`--file` in an agent that still has quota (or `spur agent run --agent <name> "/sp:dev-job-continue --auto"` from a shell). It
+rebuilds the handoff from workflow runs, the stranded transcript and Git, then continues through
+job-resume inline or with `--agent <name>`.
 
 Two different problems, two different tools:
 
@@ -129,7 +135,8 @@ removed after their one release (task 1476).
 | ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `dev-handover`      | Generate a structured handover document when blocked — captures goal, progress, blocker, rejected approaches, and next steps                                                                      |
 | `dev-job-dump`      | Save the current job, verified environment and ordered remaining work to a specified Markdown handoff file |
-| `dev-job-resume`    | Reconcile a Markdown handoff with current state and continue the remaining job through its existing owner |
+| `dev-job-resume`    | Deprecated alias for `dev-job-continue --file <path>`; removed after one release |
+| `dev-job-continue`      | Recover a job stranded by an agent usage limit into a handoff and finish it inline or with another agent |
 | `dev-debug`         | Systematic debugging protocol — reproduce, isolate, diagnose root cause, apply minimal fix, and verify with regression tests                                                                      |
 | `dev-daily`         | Generate a daily summary report from agent usage data, git history, and notes                                                                                                                     |
 | `dev-dogfood`       | Dogfood an agent skill/command/CLI — drive it end-to-end with bounded auto-fix, self-monitor, and emit a comprehensive report                                                                     |

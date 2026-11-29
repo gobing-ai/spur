@@ -216,7 +216,7 @@ path <wbs> --json` only when another tool needs the absolute path. Never search 
 **Every reference file and its step is listed once, in [Step routing](#step-routing) above.** This
 section adds per-file content summaries and items with no single step (glossary, config companions).
 
-- Job transfer: [dump/resume](references/dev-operations.md#11a-job-dump).
+- Job transfer: [dump/continue](references/dev-operations.md#11a-job-dump).
 
 - [references/glossary.md](references/glossary.md) — sp's own vocabulary: spine, competency, facade,
   corpus, gate, verdict, noun/verb, half, HITL, WBS, section-write contract — canonical term +

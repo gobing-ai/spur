@@ -198,7 +198,8 @@ describe('sp plugin — command flag parity with dev-operations.md (R8/R9, task 
         // dev-parallel retired (folded into dev-run --all --mode parallel|auto).
         // 1390: the merged base commands declare --agent. 1476: the eight one-release redirects
         // that forwarded it are removed.
-        expect(agentCommands.length).toBe(19);
+        // dev-job-continue joins it (dispatches the recovered handoff to the selected agent).
+        expect(agentCommands.length).toBe(20);
     });
 
     // ---------- compatibility alias owning-contract assertions ----------

@@ -38,7 +38,7 @@ const OPERATIONS_PATH = join(PLUGIN_ROOT, 'skills', 'spur-dev', 'references', 'd
 const DUMP_START = '### 11a. job-dump';
 const RESUME_START = '### 11b. job-resume';
 const TEMPLATE_START = '#### Job handoff template';
-const NEXT_SECTION_START = '### 12. brainstorm';
+const NEXT_SECTION_START = '### 11c. job-continue';
 
 const OPERATIONS = readFileSync(OPERATIONS_PATH, 'utf8');
 
@@ -474,5 +474,53 @@ describe('1050 AC2 — material drift is detected, unrelated reference edits are
             '<Verified pitfalls, discoveries and approaches ruled out, with evidence. Link prior handoff files when they stay durable.>',
         );
         expect(templateViolations(appendedTemplate)).toEqual([]);
+    });
+});
+
+// ─── job-continue — the single continuation entry point and usage-limit recovery ────────────
+
+const CONTINUE_START = '### 11c. job-continue';
+const continueSection = (text = OPERATIONS): string => sectionBetween(text, CONTINUE_START, '### 12. brainstorm');
+
+const CONTINUE_OBLIGATIONS: string[] = [
+    // Recovery reads durable evidence because a limit-stranded agent cannot dump.
+    'paused or still running',
+    "The stranded session's transcript",
+    'Repository state',
+    'recording the source of every fact',
+    // A transcript claim never becomes completion without corroboration.
+    'listed as unverified remaining work, never as completed',
+    // Continuation reuses job-resume and keeps one writer per tree.
+    'job-resume on the handoff',
+    'Keep one\n     writer per tree',
+    // Boundaries.
+    'grant no new approvals',
+    'Never cancel\n  or terminate the stranded session',
+];
+
+describe('job-continue — wrapper and recovery obligations', () => {
+    test('the wrapper keeps --file optional and dispatches the shared job-continue section', () => {
+        const text = wrapperText('dev-job-continue.md');
+        expect(text).toContain(
+            'argument-hint: "[--file <path>] [--session <path>] [--agent <inline|auto|name>] [--auto]"',
+        );
+        expect(text).toContain('dev-operations.md#11c-job-continue');
+        expect(text).toContain('Skill(skill="sp:spur-dev", args="job-continue $ARGUMENTS")');
+        expect(text).not.toMatch(/^ *\| `--file <path>` \| .*\| required \| *$/m);
+    });
+
+    test('the deprecated dev-job-resume redirect names its replacement', () => {
+        expect(wrapperText(WRAPPERS.resume.file)).toContain('/sp:dev-job-continue --file <path>');
+    });
+
+    test('the shared section declares every recovery and continuation obligation', () => {
+        expect(obligationViolations(continueSection(), 'job-continue', CONTINUE_OBLIGATIONS)).toEqual([]);
+    });
+
+    test('dropping the unverified-claim rule is detected', () => {
+        const weakened = continueSection().replace('never as completed', 'or as completed');
+        expect(obligationViolations(weakened, 'job-continue', CONTINUE_OBLIGATIONS)).toContain(
+            'job-continue: missing obligation: listed as unverified remaining work, never as completed',
+        );
     });
 });

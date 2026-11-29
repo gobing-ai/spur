@@ -40,8 +40,9 @@ as a follow-up, not quietly left inconsistent.
 
 Resolve relative paths against the invocation directory before switching to an execution
 repository/worktree; preserve quoted paths with spaces. The command defines format and direction:
-job-dump writes/refreshes Markdown, job-resume reads Markdown, and feature-change reads its mapping
-file. Required for job-dump and job-resume; neither has a default path.
+job-dump writes/refreshes Markdown, job-resume reads Markdown, job-continue optionally reads a handoff,
+and feature-change reads its mapping file. Required for job-dump and job-resume; neither has a
+default path.
 
 ### `--agent <inline|auto|name>` — name who does the model-bearing work
 

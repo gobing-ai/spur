@@ -180,9 +180,9 @@ function checkRequires(list: Entity[]): string[] {
 }
 
 describe('runtime-requires (task 1291 / feature I14 R1, R2)', () => {
-    test('82 sp entities are collected (42 skills, 36 commands, 4 agents)', () => {
-        expect(entities.length).toBe(82);
-        expect(byPath.size).toBe(82);
+    test('83 sp entities are collected (42 skills, 37 commands, 4 agents)', () => {
+        expect(entities.length).toBe(83);
+        expect(byPath.size).toBe(83);
     });
 
     test('R2a/AC1: every entity declares a valid, sorted, deduped requires list containing local-fs', () => {
@@ -219,8 +219,9 @@ describe('runtime-requires (task 1291 / feature I14 R1, R2)', () => {
         }
         // 1476: the eight H84 one-release redirects were removed — seven used spur, and
         // dev-find-issue was local-fs only.
+        // dev-job-continue adds one cli:spur,local-fs command.
         expect(groups).toEqual({
-            'cli:spur,local-fs': 64,
+            'cli:spur,local-fs': 65,
             'cli:gh,local-fs': 2,
             'cli:gh,cli:spur,local-fs': 2,
             'local-fs': 14,

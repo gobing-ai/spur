@@ -591,15 +591,20 @@ The `review` operation resolves to deterministic modes: WBS mode runs functional
 The `handover` operation writes the durable handover SSOT to `docs/handover/<YYYY-MM-DD>-<slug>.md` and appends a pointer link into the task's `References` / `Notes` without clobbering existing content.
 See [`dev-operations.md`](../../plugins/sp/skills/spur-dev/references/dev-operations.md).
 
-Job transfer uses `/sp:dev-job-dump --file <path>` and `/sp:dev-job-resume --file <path>`.
+Job transfer uses `/sp:dev-job-dump --file <path>` and `/sp:dev-job-continue --file <path>`
+(`/sp:dev-job-resume` is a deprecated one-release alias of the latter).
 Both require a file path resolved from the invocation directory. Dump writes a Markdown snapshot;
 resume reconciles it with the current checkout, evidence and checkpoints before continuing through
 the existing operation owner. The shared procedures and template are owned by
 [dev-operations.md](../../plugins/sp/skills/spur-dev/references/dev-operations.md#11a-job-dump).
+`/sp:dev-job-continue` covers an agent stopped by a usage limit, which cannot dump: it recovers the
+handoff from workflow runs, the stranded transcript and Git, then continues through job-resume with
+the selected agent
+([§11c](../../plugins/sp/skills/spur-dev/references/dev-operations.md#11c-job-continue)).
 
 | Pattern              | Operations                                                                                          | Backing                                                                                                                                                                                                                           |
 | -------------------- | --------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `Skill()` delegation | implement, unit, review, verify, run, refine, plan, docs, brainstorm, dogfood, runall, debug, daily, job-dump, job-resume | `sp:code-implementation`, `sp:code-testing`, `sp:code-verification`, `sp:functional-review`, `sp:code-improvement`, `sp:spur-dev`, `sp:doc-evolve`, `sp:brainstorm`, `sp:dogfood-testing`, `sp:sys-debugging`, `sp:daily-summary` |
+| `Skill()` delegation | implement, unit, review, verify, run, refine, plan, docs, brainstorm, dogfood, runall, debug, daily, job-dump, job-resume, job-continue | `sp:code-implementation`, `sp:code-testing`, `sp:code-verification`, `sp:functional-review`, `sp:code-improvement`, `sp:spur-dev`, `sp:doc-evolve`, `sp:brainstorm`, `sp:dogfood-testing`, `sp:sys-debugging`, `sp:daily-summary` |
 | Inline procedure     | changelog, gitmsg, fixall, handover                                                                 | git CLI + `spur` CLI + agent reasoning                                                                                                                                                                                            |
 
 **Brainstorm artifact exits.** `dev-brainstorm` runs the grilling interview → ideation, then lands an

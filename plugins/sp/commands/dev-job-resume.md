@@ -1,14 +1,17 @@
 ---
-description: Resume remaining work from a Markdown handoff file
+description: Deprecated one-release redirect — use `/sp:dev-job-continue --file <path>`
 requires: [cli:spur, local-fs]
 role: planner
 argument-hint: "--file <path>"
 allowed-tools: ["Bash", "Read", "Write", "Edit", "Skill"]
 ---
 
-# Dev Job Resume
+# dev-job-resume (deprecated redirect)
 
-Wraps the **sp:spur-dev** skill.
+**Deprecated.** Continuing a job has one entry point: `/sp:dev-job-continue`. With `--file` it
+resumes a job-dump handoff exactly as this command did; without it, it recovers a job stranded by an
+agent usage limit. The `sp:spur-dev` operation (`job-resume`) this command dispatches is unchanged.
+Remove this redirect after one release.
 
 ## Argument Flags
 
@@ -21,6 +24,8 @@ For shared semantics, see the [flag glossary](../skills/spur-dev/references/flag
 ## Usage
 
 /sp:dev-job-resume --file <path>
+
+Prefer `/sp:dev-job-continue --file <path>`.
 
 ## Implementation
 
