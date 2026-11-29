@@ -5,6 +5,18 @@
     "description": "Schema for .spur/config.yaml \u2014 the single project configuration surface consumed by spur and (future) spur-server.",
     "type": "object",
     "properties": {
+        "externalJobs": {
+            "type": "object",
+            "properties": {
+                "resources": {
+                    "type": "object",
+                    "propertyNames": { "minLength": 1 },
+                    "additionalProperties": { "type": "integer", "minimum": 1 },
+                    "default": {}
+                }
+            },
+            "default": { "resources": {} }
+        },
         "$schema": {
             "type": "string",
             "description": "Reference to this schema for IDE validation. spur resolves this at runtime via loadStructuredConfig."
