@@ -1,6 +1,10 @@
 import { describe, expect, test } from 'bun:test';
 import type { WorkflowDef } from '@gobing-ai/ts-dual-workflow-engine';
-import { collectJobAwaitViolations, JOB_AWAIT_KIND } from '../../src/workflow/composition-lint';
+import {
+    collectJobAwaitViolations,
+    collectUndeclaredShellVarViolations,
+    JOB_AWAIT_KIND,
+} from '../../src/workflow/composition-lint';
 
 /** A state-machine def with one state carrying the given actions. */
 function sm(actions: object[], resumeRerun = true): WorkflowDef {
@@ -80,5 +84,21 @@ describe('collectJobAwaitViolations (D93 R4, ADR-154)', () => {
 
     test('leaves workflows without job.await untouched', () => {
         expect(collectJobAwaitViolations(sm([{ kind: 'shell', options: { command: 'true' } }], false))).toEqual([]);
+    });
+});
+
+describe('job.await outputs are declared run vars for the shell-var check (0674 R5)', () => {
+    const consume = { kind: 'shell', options: { command: 'printf %s "$video" > out.txt' } };
+
+    test('a shell action may read a var a job.await binds through outputs', () => {
+        expect(collectUndeclaredShellVarViolations(sm([jobAwait({ outputs: { video: 'path' } }), consume]))).toEqual(
+            [],
+        );
+    });
+
+    test('a var no job.await output binds is still rejected', () => {
+        const violations = collectUndeclaredShellVarViolations(sm([jobAwait({ outputs: { other: 'path' } }), consume]));
+        expect(violations).toHaveLength(1);
+        expect(violations[0]).toContain('$video');
     });
 });

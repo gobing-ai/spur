@@ -719,6 +719,21 @@ const SELF_CONTAINED_STAGE_ALLOWANCES: Record<string, { paths: readonly string[]
  */
 export function collectUndeclaredShellVarViolations(def: WorkflowDef): string[] {
     const declared = new Set(Object.keys(def.vars ?? {}));
+    // A job.await `outputs` map binds run vars (D93 R3), so its keys have a declared home too.
+    // ponytail: workflow-wide like `vars:` itself — no reachability check that the job ran first.
+    const bindJobOutputs = (action: ActionDef | undefined): void => {
+        const outputs = action?.kind === JOB_AWAIT_KIND ? action.options?.outputs : undefined;
+        if (outputs !== null && typeof outputs === 'object') {
+            for (const key of Object.keys(outputs)) declared.add(key);
+        }
+    };
+    if (def.kind === 'transition-flow' || def.kind === undefined) {
+        for (const node of (def as TransitionFlowWorkflowDef).nodes ?? []) bindJobOutputs(node.action);
+    } else {
+        for (const state of (def as StateMachineWorkflowDef).states ?? []) {
+            for (const action of [...(state.onEnter ?? []), ...(state.onExit ?? [])]) bindJobOutputs(action);
+        }
+    }
     const violations: string[] = [];
 
     const visitCommand = (location: string, command: string): void => {
