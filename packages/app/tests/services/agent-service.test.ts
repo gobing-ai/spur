@@ -5258,6 +5258,7 @@ describe('AgentService executor-failure rescue (1264 R2/R3/R4)', () => {
                   correlation: { runId?: string },
               ) => Promise<'resource-exhaustion' | 'auth' | undefined>)
             | undefined,
+        settleExecutorFailure?: (runId: string, outcome: 'succeeded' | 'failed') => Promise<void>,
     ): {
         deps: AgentRunDeps;
         service: AgentService;
@@ -5271,6 +5272,7 @@ describe('AgentService executor-failure rescue (1264 R2/R3/R4)', () => {
             output,
             agentConfig: rescueConfig,
             ...(rescue !== undefined ? { classifyUnmatchedFailure: rescue } : {}),
+            ...(settleExecutorFailure !== undefined ? { settleExecutorFailure } : {}),
         });
         let callIndex = 0;
         const runPromptCommand = mock((agent: string) => {
@@ -5343,6 +5345,30 @@ describe('AgentService executor-failure rescue (1264 R2/R3/R4)', () => {
         // next eligible executor.
         expect(evidence[0]).toContain('credits depleted');
         expect(h.dispatched()).toEqual(['pi', 'claude']);
+    });
+
+    test('a rescued retry that fails deterministically settles its pending outcome', async () => {
+        let pending = false;
+        const outcomes: string[] = [];
+        const h = harness(
+            [
+                makeRunResult({ exitCode: 1, stderr: 'credits depleted for this billing period' }),
+                makeRunResult({ exitCode: 1, stderr: 'permission denied' }),
+            ],
+            async () => {
+                pending = true;
+                return 'resource-exhaustion';
+            },
+            async (_runId, outcome) => {
+                if (!pending) return;
+                outcomes.push(outcome);
+                pending = false;
+            },
+        );
+        expect(
+            await h.service.run('Implement the task', { agent: 'auto', stage: 'implement', json: false }, h.deps),
+        ).toBe(3);
+        expect(outcomes).toEqual(['failed']);
     });
 
     test("AC3: uncertainty, a thrown rescue and a permission denial all keep today's behaviour", async () => {

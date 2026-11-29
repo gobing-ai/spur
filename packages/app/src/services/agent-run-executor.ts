@@ -937,12 +937,11 @@ export class AgentRunExecutor {
                 }
                 invocation = attemptInvocation;
 
-                // Success — done. 1489: settle a pending executor-failure classification against
-                // this dispatch, the ground truth the decision is scored on.
+                // Settle the previous classification before this result can bypass rescue or serve a new one.
+                await this.ctx
+                    .settleExecutorFailure?.(lifecycle.identity.runId, result.exitCode === 0 ? 'succeeded' : 'failed')
+                    .catch(() => undefined);
                 if (result.exitCode === 0) {
-                    await this.ctx
-                        .settleExecutorFailure?.(lifecycle.identity.runId, 'succeeded')
-                        .catch(() => undefined);
                     break;
                 }
 
