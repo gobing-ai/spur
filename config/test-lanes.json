@@ -151,6 +151,10 @@
                 "reason": "direct"
             },
             {
+                "path": "apps/cli/tests/commands/workflow/continue.test.ts",
+                "reason": "helper:apps/cli/tests/helpers.ts#runCli"
+            },
+            {
                 "path": "apps/cli/tests/commands/workflow/eval.test.ts",
                 "reason": "direct"
             },
@@ -280,6 +284,10 @@
             },
             {
                 "path": "packages/app/tests/services/dogfood/pipeline-detect.test.ts",
+                "reason": "direct"
+            },
+            {
+                "path": "packages/app/tests/services/external-job-continue.test.ts",
                 "reason": "direct"
             },
             {

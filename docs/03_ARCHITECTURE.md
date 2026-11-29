@@ -266,6 +266,19 @@ reaches the remote side through the stored cancel argv and reports `externalCanc
 a provider failure block the run's own cancellation. Reads surface through the progress projection's
 optional `externalJobs`, `spur workflow trace`, and `GET /runs/external-jobs` (registered before
 `/runs/{runId}`); `POST /runs/{runId}/cancel` is the shared cancel owner for HTTP, CLI and MCP.
+**Daemon wait (D94 / ADR-155 — built).** `job.await` accepts `wait: daemon`: it submits and records
+exactly as above, stores the status argv and the poll policy on the record, enqueues one delayed
+`workflow.external-job.poll` row and pauses, releasing the worker. `spur self serve` consumes that row
+with one short status call per attempt and re-arms itself with `min(intervalMs × backoff^pollIndex,
+maxIntervalMs)`; a settled job starts the resume as a child `spur workflow continue --async`, so a long
+workflow tail never occupies a serve queue slot. Every resume of that pause — the daemon's child, a
+manual `continue`, or `continue --wait` — goes through one `settleExternalPause`, because a skip-enter
+resume would otherwise treat the pausing action as complete and drop the job. A record another settle
+already marked `succeeded` is re-polled for its outputs (they are never stored); a failed job or an
+expired deadline fails the paused run through a `status='paused'` CAS. A paused run whose current node
+holds a non-terminal daemon record reports `waitingOn: 'external-job'`, so progress, trace, the read
+endpoint and the Board present it as a daemon wait rather than an operator pause.
+
 Detail: [`external-jobs.md`](design/external-jobs.md).
 
 Two execution models behind one host (ADR-009):
