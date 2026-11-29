@@ -27,7 +27,12 @@ import {
 import { FRESH_SESSION_ROLES } from '../../src/workflow/fleet-dispatch';
 
 const workspaces: string[] = [];
-afterEach(() => {
+const holders: Array<ReturnType<typeof fakeHolder>> = [];
+afterEach(async () => {
+    while (holders.length > 0) {
+        const holder = holders.pop();
+        if (holder !== undefined) await holder.turnSession()?.close();
+    }
     while (workspaces.length > 0) {
         const dir = workspaces.pop();
         if (dir !== undefined) rmSync(dir, { recursive: true, force: true });
@@ -88,6 +93,7 @@ function makeDispatcher(
     } = {},
 ): Rig {
     const holder = options.holder ?? fakeHolder();
+    holders.push(holder);
     const rig: Rig = {
         openCalls: 0,
         diagnostics: [],
@@ -257,14 +263,18 @@ describe('warm-turn-dispatch (task 1275)', () => {
     test('R4: a generation change while accepted work is running cannot certify its terminal', async () => {
         const rig = makeDispatcher([
             { op: 'accept' },
-            { op: 'sleep', ms: 200 },
+            { op: 'output', data: 'running' },
+            { op: 'sleep', ms: 500 },
             { op: 'terminal', kind: 'success', finalText: 'stale answer' },
         ]);
-        const pending = rig.dispatch();
-        const deadline = Date.now() + 2_000;
-        while (rig.holder.turnSession()?.state !== 'busy' && Date.now() < deadline) {
-            await new Promise((resolve) => setTimeout(resolve, 5));
-        }
+        // Synchronize on the first output frame instead of a wall-clock poll deadline: child
+        // spawn + handshake can exceed 2 s under host contention (the library default is 10 s).
+        let resolveRunning: () => void = () => {};
+        const running = new Promise<void>((resolve) => {
+            resolveRunning = resolve;
+        });
+        const pending = rig.dispatch({ onOutput: () => resolveRunning() });
+        await running;
         const active = rig.holder.turnSession();
         expect(active?.state).toBe('busy');
         if (active === undefined) throw new Error('turn did not start');
@@ -304,16 +314,18 @@ describe('warm-turn-dispatch (task 1275)', () => {
     test('R4: a busy worker never replays a write — the new request is outcome-unknown', async () => {
         const rig = makeDispatcher([
             { op: 'accept' },
-            { op: 'sleep', ms: 600 },
+            { op: 'output', data: 'working' },
+            { op: 'sleep', ms: 2_000 },
             { op: 'terminal', kind: 'success', finalText: 'first turn' },
         ]);
-        const first = rig.dispatch();
+        let resolveRunning: () => void = () => {};
+        const running = new Promise<void>((resolve) => {
+            resolveRunning = resolve;
+        });
+        const first = rig.dispatch({ onOutput: () => resolveRunning() });
         // The session is busy (turn accepted, terminal pending) — the SECOND dispatch must not
         // queue or start a turn; it settles UNCERTAIN and retires the worker.
-        const deadline = Date.now() + 5_000;
-        while (rig.holder.turnSession()?.state !== 'busy' && Date.now() < deadline) {
-            await new Promise((resolve) => setTimeout(resolve, 20));
-        }
+        await running;
         expect(rig.holder.turnSession()?.state).toBe('busy');
         const second = await rig.dispatch({
             correlation: { runId: 'run-1', executionId: 'exec-2', requestId: 'req-2', attempt: 1 },
