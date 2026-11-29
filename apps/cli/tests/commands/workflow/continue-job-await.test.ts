@@ -7,92 +7,21 @@
  * `workflow cancel` runs the job's stored cancel verb even though its worker is gone.
  */
 import { describe, expect, test } from 'bun:test';
-import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { getEnvVars } from '@gobing-ai/spur-config';
 import { createMigratedDb } from '@gobing-ai/spur-domain';
 import { createTempProject, runCli } from '../../helpers';
+import { type Db, fakeState, JOB_KEY, readRecord, writeRenderFlow } from './job-await-fixture';
 
-const fakeJob = join(
-    import.meta.dir,
-    '..',
-    '..',
-    '..',
-    '..',
-    '..',
-    'packages',
-    'app',
-    'tests',
-    'fixtures',
-    'fake-job.ts',
-);
 const entry = join(import.meta.dir, '..', '..', '..', 'src', 'index.ts');
-const JOB_KEY = 'render:render-image';
-
-interface FakeJobState {
-    submits: number;
-    polls: Record<string, number>;
-}
-
-interface JobRecord {
-    attempt: number;
-    jobId: string;
-    state: string;
-    message: string | null;
-    lastPolledAt?: string;
-}
-
-type Db = Awaited<ReturnType<typeof createMigratedDb>>;
-
-async function readRecord(db: Db, runId: string): Promise<{ status: string; job: JobRecord | undefined }> {
-    const row = await db.queryFirst<{ status: string; metadata_json: string | null }>(
-        'SELECT status, metadata_json FROM runs WHERE id = ?',
-        runId,
-    );
-    const meta = JSON.parse(row?.metadata_json ?? '{}') as { externalJobs?: Record<string, JobRecord> };
-    return { status: row?.status ?? 'missing', job: meta.externalJobs?.[JOB_KEY] };
-}
 
 /**
  * Write and validate the workflow, start it in a real CLI process, kill that process once the
  * durable record shows a first poll, and reclaim the row as `interrupted`.
  */
 async function startInterruptedRun(cwd: string): Promise<{ db: Db; runId: string }> {
-    const wfPath = join(cwd, 'render.yaml');
-    const argv = (verb: string, ...rest: string[]) =>
-        JSON.stringify([process.execPath, fakeJob, verb, 'image-gen', ...rest]);
-    await writeFile(
-        wfPath,
-        [
-            'name: render-flow',
-            'kind: state-machine',
-            'initialState: render',
-            'states:',
-            '  - id: render',
-            '    resumeRerun: true',
-            '    onEnter:',
-            '      - kind: job.await',
-            '        options:',
-            '          id: render-image',
-            `          submit: ${argv('submit')}`,
-            `          status: ${argv('status', '{jobId}')}`,
-            `          cancel: ${argv('cancel', '{jobId}')}`,
-            // Long enough that the kill lands while the worker sleeps between polls.
-            '          intervalMs: 1500',
-            '          backoff: 1',
-            '          deadlineMs: 120000',
-            '          outputs: { video: path }',
-            '      - kind: shell',
-            '        options:',
-            '          command: printf %s "$video" > video.txt',
-            '  - id: done',
-            'transitions:',
-            '  - from: render',
-            '    to: done',
-            'terminalStates:',
-            '  - done',
-        ].join('\n'),
-    );
+    const wfPath = await writeRenderFlow(cwd);
     const validated = await runCli(['workflow', 'validate', wfPath, '--json'], cwd);
     expect(validated.code).toBe(0);
 
@@ -128,10 +57,6 @@ async function startInterruptedRun(cwd: string): Promise<{ db: Db; runId: string
         db.close();
         throw error;
     }
-}
-
-async function fakeState(cwd: string): Promise<FakeJobState> {
-    return JSON.parse(await readFile(join(cwd, '.fake-job-state.json'), 'utf8')) as FakeJobState;
 }
 
 describe('job.await survives a killed worker (D93)', () => {
