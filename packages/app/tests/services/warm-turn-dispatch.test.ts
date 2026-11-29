@@ -31,7 +31,9 @@ const holders: Array<ReturnType<typeof fakeHolder>> = [];
 afterEach(async () => {
     while (holders.length > 0) {
         const holder = holders.pop();
-        if (holder !== undefined) await holder.turnSession()?.close();
+        // Close through the holder, not the session: that clears the adopted binding the way
+        // production teardown does, so a leaked child cannot keep the next test's host loaded.
+        if (holder !== undefined) await holder.closeTurnSession();
     }
     while (workspaces.length > 0) {
         const dir = workspaces.pop();
@@ -141,14 +143,14 @@ describe('warm-turn-dispatch (task 1275)', () => {
         expect(result).toMatchObject({ kind: 'fallback', reason: 'fresh-role' });
         expect(rig.openCalls).toBe(0);
         expect(rig.dispatcher.lastTurn()).toMatchObject({ mode: 'one-shot', fallbackReason: 'fresh-role' });
-    });
+    }, 60_000);
 
     test('R3: a fresh-session role never inherits the member resume id', async () => {
         const holder = { ...fakeHolder(), resumeId: () => 'implementation-session' };
         const rig = makeDispatcher([{ op: 'exit', code: 0 }], { holder, role: FRESH_SESSION_ROLES[0] });
         expect(await rig.dispatch()).toMatchObject({ kind: 'fallback', reason: 'fresh-role' });
         expect(rig.dispatcher.lastTurn()?.mode).toBe('one-shot');
-    });
+    }, 60_000);
 
     test('unsupported agent → named fallback, nothing adopted', async () => {
         const rig = makeDispatcher([{ op: 'exit', code: 0 }], { withDriver: false });
@@ -156,7 +158,7 @@ describe('warm-turn-dispatch (task 1275)', () => {
         expect(result).toMatchObject({ kind: 'fallback', reason: 'unsupported-agent' });
         expect(rig.holder.turnSession()).toBeUndefined();
         expect(rig.dispatcher.lastTurn()?.fallbackReason).toBe('unsupported-agent');
-    });
+    }, 60_000);
 
     test('R2/R5: the receipt names the fallback path the executor will really take', async () => {
         const resuming = { ...fakeHolder(), resumeId: () => 'session-from-last-drain' };
@@ -173,7 +175,7 @@ describe('warm-turn-dispatch (task 1275)', () => {
             ownerEpoch: 1,
             occupantGeneration: 7,
         });
-    });
+    }, 60_000);
 
     test('unqualified binary version → named fallback before any spawn', async () => {
         const rig = makeDispatcher([{ op: 'exit', code: 0 }], {
@@ -182,7 +184,7 @@ describe('warm-turn-dispatch (task 1275)', () => {
         const result = await rig.dispatch();
         expect(result).toMatchObject({ kind: 'fallback', reason: 'unqualified-version' });
         expect(rig.holder.turnSession()).toBeUndefined();
-    });
+    }, 60_000);
 
     test('warm path: accepted turn settles warm, session is retained and reused', async () => {
         const rig = makeDispatcher([
@@ -216,7 +218,7 @@ describe('warm-turn-dispatch (task 1275)', () => {
         expect(second.kind).toBe('warm');
         expect(rig.openCalls).toBe(1);
         expect(rig.dispatcher.lastTurn()?.requestId).toBe('req-2');
-    });
+    }, 60_000);
 
     test('R3/AC2: a policy change retires the old session and opens a new one', async () => {
         const rig = makeDispatcher([{ op: 'accept' }, { op: 'terminal', kind: 'success', finalText: 'done' }]);
@@ -231,7 +233,7 @@ describe('warm-turn-dispatch (task 1275)', () => {
         expect(rig.openCalls).toBe(2);
         expect(rig.holder.closed).toBe(1);
         expect(rig.dispatcher.lastTurn()?.policyDigest).not.toBe(firstDigest);
-    });
+    }, 60_000);
 
     test('R2: an occupant-generation transfer resets the worker instead of reusing it', async () => {
         const rig = makeDispatcher([{ op: 'accept' }, { op: 'terminal', kind: 'success', finalText: 'done' }]);
@@ -249,7 +251,7 @@ describe('warm-turn-dispatch (task 1275)', () => {
         expect(rig.openCalls).toBe(2);
         expect(rig.holder.closed).toBe(1);
         expect(rig.dispatcher.lastTurn()?.occupantGeneration).toBe(7);
-    });
+    }, 60_000);
 
     test('R3: changing agents never reuses the previous agent process', async () => {
         const rig = makeDispatcher([{ op: 'accept' }, { op: 'terminal', kind: 'success', finalText: 'done' }]);
@@ -258,7 +260,7 @@ describe('warm-turn-dispatch (task 1275)', () => {
         expect(rig.openCalls).toBe(2);
         expect(rig.holder.closed).toBe(1);
         expect(rig.holder.turnSession()?.agent).toBe('codex');
-    });
+    }, 60_000);
 
     test('R4: a generation change while accepted work is running cannot certify its terminal', async () => {
         const rig = makeDispatcher([
@@ -284,7 +286,7 @@ describe('warm-turn-dispatch (task 1275)', () => {
         if (result.kind === 'warm') expect(result.outcome.finalText).toBeUndefined();
         expect(rig.diagnostics.some((detail) => detail.event === 'fleet.turn.stale')).toBe(true);
         expect(rig.openCalls).toBe(1);
-    });
+    }, 60_000);
 
     test('R4: a foreign terminal correlation cannot return success or its answer', async () => {
         const rig = makeDispatcher([{ op: 'accept' }, { op: 'terminal', kind: 'success', finalText: 'done' }]);
@@ -309,7 +311,7 @@ describe('warm-turn-dispatch (task 1275)', () => {
             expect(result.outcome.correlation.requestId).toBe('req-1');
         }
         expect(rig.diagnostics.some((detail) => detail.event === 'fleet.turn.stale')).toBe(true);
-    });
+    }, 60_000);
 
     test('R4: a busy worker never replays a write — the new request is outcome-unknown', async () => {
         const rig = makeDispatcher([
@@ -337,7 +339,7 @@ describe('warm-turn-dispatch (task 1275)', () => {
         expect(rig.dispatcher.lastTurn()?.nativeOutcome).toBe('outcome-unknown');
         expect(rig.holder.turnSession()).toBeUndefined();
         expect((await first).kind).toBe('warm');
-    });
+    }, 60_000);
 
     test('R4: a foreign/stale frame is diagnostic evidence, never certification', async () => {
         const rig = makeDispatcher([
@@ -353,7 +355,7 @@ describe('warm-turn-dispatch (task 1275)', () => {
         expect(rig.diagnostics.length).toBeGreaterThanOrEqual(1);
         expect(rig.diagnostics[0]?.event).toBe('fleet.turn.stale');
         expect(rig.dispatcher.lastTurn()?.nativeOutcome).toBe('success');
-    });
+    }, 60_000);
 
     test('R5: a turn that never started falls back to one-shot exactly once', async () => {
         // Default auto-ready opens the session (with its nativeSessionId); the child then exits
@@ -366,5 +368,5 @@ describe('warm-turn-dispatch (task 1275)', () => {
         const result = await rig.dispatch();
         expect(result).toMatchObject({ kind: 'fallback', reason: 'not-started' });
         expect(rig.dispatcher.lastTurn()).toMatchObject({ mode: 'one-shot', fallbackReason: 'not-started' });
-    });
+    }, 60_000);
 });
