@@ -11,6 +11,7 @@ import {
     declaredBoardModules,
     EXTERNAL_JOB_POLL_JOB,
     externalJobLaunchWorkdir,
+    externalJobResumeArgs,
     type FeatureActionJob,
     FleetService,
     HISTORY_REFRESH_JOB,
@@ -1255,19 +1256,18 @@ export async function startServer(options: StartServerOptions, deps: StartServer
                                         });
                                     },
                                     resume: async (runId) => {
-                                        await childExecutor.run({
+                                        const child = await childExecutor.run({
                                             command: invocation.command,
-                                            args: [
-                                                ...invocation.leadingArgs,
-                                                'workflow',
-                                                'continue',
-                                                runId,
-                                                '--async',
-                                                '--yes',
-                                                '--json',
-                                            ],
+                                            args: [...invocation.leadingArgs, ...externalJobResumeArgs(runId)],
                                             cwd: workdir,
                                         });
+                                        // The record is already `succeeded`, so a refused child would strand the
+                                        // run paused with nothing left to re-poll; fail the row where it shows.
+                                        if (child.exitCode !== 0) {
+                                            throw new Error(
+                                                `external job resume for ${runId} exited ${String(child.exitCode)}: ${(child.stderr.trim() || child.stdout.trim()).slice(0, 2_000)}`,
+                                            );
+                                        }
                                     },
                                 },
                                 { runId: payload.runId, key: payload.key, pollIndex: payload.pollIndex },

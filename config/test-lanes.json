@@ -610,6 +610,12 @@
             "reason": "Detached `--async` workers in their own temp project and db (apps/cli/tests/commands/workflow/job-await.heavy.test.ts:41-58); time reads are poll deadlines only, no port, no elapsed assertion."
         },
         {
+            "path": "apps/cli/tests/commands/workflow/job-await-daemon.heavy.test.ts",
+            "lane": "concurrent",
+            "shares": ["cli-spawn"],
+            "reason": "Spawns `workflow run`/`continue` and a child `continue --async` resumer against its own temp project and db (apps/cli/tests/commands/workflow/job-await-daemon.heavy.test.ts:91-135); sleeps only pace due poll rows, no port, no elapsed assertion."
+        },
+        {
             "path": "apps/cli/tests/commands/workflow/job-await-admission.heavy.test.ts",
             "lane": "serial",
             "shares": ["cli-spawn", "sqlite", "timing-sensitive"],

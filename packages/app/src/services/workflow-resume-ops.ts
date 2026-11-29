@@ -163,7 +163,7 @@ export class WorkflowResumeOps {
         // D94/ADR-155 R3: a run paused on a daemon `job.await` must be settled, not skipped. This
         // check runs BEFORE answer resolution, drift consent and every metadata write, so a refusal
         // mutates nothing: `pending` refuses, `--wait` settles here, success arrives as output vars.
-        const externalOutputs = await this.settleExternalPauseOnContinue(runId, resolved.workflow, opts);
+        const externalOutputs = await this.settleExternalPauseOnContinue(runId, resolved.workflow, opts, launchWorkdir);
         const resumeVars: Record<string, string> = {
             ...(await this.resolveResumeAnswerVars(runId, opts)),
             ...externalOutputs,
@@ -359,6 +359,7 @@ export class WorkflowResumeOps {
         runId: string,
         workflow: ResolvedWorkflowDefinition['workflow'],
         opts: ContinuePausedOptions | undefined,
+        launchWorkdir: string,
     ): Promise<Record<string, string>> {
         const db = await this.ctx.getDb();
         const snapshot = await new DbWorkflowPersistenceAdapter(db).loadLatestStateSnapshot(runId);
@@ -369,13 +370,14 @@ export class WorkflowResumeOps {
             {
                 getDb: () => this.ctx.getDb(),
                 processExecutor: this.ctx.processExecutor?.() ?? new NodeProcessExecutor(),
+                cwd: launchWorkdir,
                 ...(this.ctx.secretValues !== undefined ? { secretValues: this.ctx.secretValues } : {}),
                 // The in-process resume: the engine claims ownership inside `resumeRun`, so a
                 // concurrent daemon settle loses the claim instead of resuming twice.
                 resume: async () => undefined,
             },
             runId,
-            { mode: opts?.externalWait === true ? 'wait' : 'once' },
+            { mode: opts?.externalWait === true ? 'wait' : 'once', key: pause.key },
         );
         if (settle.outcome === 'pending') {
             const record = await this.externalJobIdentity(runId, pause.key);

@@ -145,7 +145,7 @@ wholesale). The cancel argv is stored so `workflow cancel` does not need to re-r
   env, the run's pinned launch workdir as cwd via `externalJobLaunchWorkdir`), not the submitting
   shell. Downstream commands must resolve their own credentials/config (e.g. project `.env`) and must
   not rely on variables exported only in the submitter's shell. The daemon resume runs as a child
-  `spur workflow continue <runId> --async`, so a long workflow tail never occupies a serve queue slot.
+  `spur workflow continue <runId> --async` (§6.3 argv), so a long workflow tail never occupies a serve queue slot.
 
 ## 5. Tradeoffs and open questions
 
@@ -200,8 +200,11 @@ A missing mapped output key on `succeeded` is treated as `failed` naming the key
   `SCHEDULER_CUSTOM_JOB`, `apps/server/src/serve.ts:1201`) runs `settleExternalPause(once)` with the
   serve `childExecutor` and `cwd` = the run's launch workdir. `pending` → enqueue the next poll with
   `delay = min(intervalMs × backoff^(pollIndex+1), maxIntervalMs)`; `succeeded` → the resume runs in
-  a child `spur workflow continue <runId> --async` (the long workflow tail never runs inside the
-  daemon); `failed`/`stale` → no re-enqueue. The handler always completes its queue row; status
+  a child `spur workflow continue <runId> --async --yes --answer yes --json` (`externalJobResumeArgs`;
+  the long workflow tail never runs inside the daemon, and the headless-continue guard requires an
+  explicit answer even though a daemon pause has no gate). A nonzero child exit fails the queue row with
+  its output, since the record is already `succeeded` and nothing would re-poll it.
+  `failed`/`stale` → no re-enqueue. Otherwise the handler completes its queue row; status
   command failures count like §3.2 step 4 (three consecutive → `failed`), tracked in the record.
 - **Manual continue:** `continuePaused` detects an external pause — the snapshot's
   `actionResume.nextAction - 1` points at a `job.await` with `wait: daemon` (`externalJobPauseAt`,

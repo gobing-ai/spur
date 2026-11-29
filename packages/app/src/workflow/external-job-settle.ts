@@ -48,6 +48,11 @@ export interface ExternalPauseSettlement {
 export interface SettleExternalPauseDeps {
     getDb: () => Promise<DbAdapter>;
     processExecutor: ProcessExecutor;
+    /**
+     * Working directory for the status argv: the run's pinned launch workdir (`externalJobLaunchWorkdir`).
+     * The daemon's own cwd is unrelated to the project, so a relative downstream path depends on it.
+     */
+    cwd?: string;
     /** Redacts configured secrets before a downstream message is persisted or reported. */
     secretValues?: readonly string[];
     /** Resume the run with the settled outputs as vars. */
@@ -65,6 +70,11 @@ export interface SettleExternalPauseOptions {
      * terminal state inside this call (a manual `continue --wait`).
      */
     mode: 'once' | 'wait';
+    /**
+     * Record key (`<node>:<id>`) the run is paused on. Records outlive their settle, so without it a run
+     * that passed an earlier daemon await would settle that stale record instead of the current one.
+     */
+    key?: string;
     /** Cancellation for `mode: 'wait'` polling. */
     signal?: AbortSignal;
 }
@@ -155,7 +165,7 @@ export async function settleExternalPause(
     } catch {
         metadata = {};
     }
-    const [key, initial] = firstDaemonRecord(metadata);
+    const [key, initial] = daemonRecordToSettle(metadata, options.key);
     if (key === undefined || initial === undefined) return { outcome: 'stale', message: 'no external job to settle' };
     if (row.status !== 'paused') {
         return { outcome: 'stale', key, message: `run is ${row.status}, not paused` };
@@ -263,6 +273,7 @@ async function pollOnce(deps: SettleExternalPauseDeps, record: ExternalJobRecord
         command,
         args: resolved.slice(1),
         env: childProcessEnv(),
+        ...(deps.cwd === undefined ? {} : { cwd: deps.cwd }),
         timeout: record.poll?.commandTimeoutMs ?? record.commandTimeoutMs,
     });
     if (result.exitCode !== 0) {
@@ -336,18 +347,21 @@ async function resumeOnce(
 }
 
 /**
- * The daemon record a settle should act on: the first non-terminal one, else a `succeeded` record
- * another settle left behind for this resume to finish (D94 §6.2). A `failed` record is nothing to
- * settle — the run was failed by whichever settle wrote it.
+ * The daemon record a settle should act on: the one at `key` when given, else the first non-terminal
+ * one. A `succeeded` record is one another settle left behind for this resume to finish (D94 §6.2);
+ * a `failed` record is nothing to settle — the run was failed by whichever settle wrote it.
  */
-function firstDaemonRecord(metadata: Record<string, unknown>): [string | undefined, ExternalJobRecord | undefined] {
+function daemonRecordToSettle(
+    metadata: Record<string, unknown>,
+    key: string | undefined,
+): [string | undefined, ExternalJobRecord | undefined] {
     if (!(EXTERNAL_JOBS_KEY in metadata)) return [undefined, undefined];
-    for (const [key, record] of Object.entries(readExternalJobs(metadata))) {
-        if (record.wait !== 'daemon') continue;
-        if (record.state === 'failed') continue;
-        return [key, record];
-    }
-    return [undefined, undefined];
+    const records = Object.entries(readExternalJobs(metadata)).filter(
+        ([recordKey, record]) =>
+            record.wait === 'daemon' && record.state !== 'failed' && (key ?? recordKey) === recordKey,
+    );
+    const chosen = key === undefined ? (records.find(([, r]) => r.state !== 'succeeded') ?? records[0]) : records[0];
+    return chosen === undefined ? [undefined, undefined] : chosen;
 }
 
 /** The launch workdir a resumed run must use (mirrors `continuePaused`'s pinning). */
@@ -371,8 +385,6 @@ export interface ExternalJobPollOutcome {
 
 /** Dependencies of the served poll handler (the settle deps plus the child resumer and queue). */
 export interface ExternalJobPollHandlerDeps extends SettleExternalPauseDeps {
-    /** Fallback workdir when the run recorded none. */
-    cwd: string;
     /** Enqueue the next poll; defaults to the project queue. */
     enqueue?: ExternalJobPollEnqueuer;
 }
@@ -390,7 +402,13 @@ export async function handleExternalJobPoll(
     payload: ExternalJobPollPayload,
 ): Promise<ExternalJobPollOutcome> {
     const db = await deps.getDb();
-    const settlement = await settleExternalPause(deps, payload.runId, { mode: 'once' });
+    // A poll row for a record that already settled is a duplicate: the success handoff belongs to the
+    // child `continue` this chain started, so a second child resume must never be spawned from here.
+    const before = await new ExternalJobStore(deps.getDb).get(payload.runId, payload.key);
+    if (before === null || before.state === 'succeeded' || before.state === 'failed') {
+        return { settlement: 'stale', rearmed: false };
+    }
+    const settlement = await settleExternalPause(deps, payload.runId, { mode: 'once', key: payload.key });
     if (settlement.outcome !== 'pending' || settlement.message === 'aborted') {
         return { settlement: settlement.outcome, rearmed: false };
     }
@@ -413,6 +431,16 @@ export async function handleExternalJobPoll(
     const enqueue = deps.enqueue ?? enqueueExternalJobPoll;
     await enqueue(db, { runId: payload.runId, key: payload.key, pollIndex: nextIndex }, delayMs);
     return { settlement: settlement.outcome, rearmed: true, delayMs };
+}
+
+/**
+ * The `spur` argv the daemon runs to resume a settled run. `--answer yes` is required: `workflow
+ * continue` refuses any headless resume without an explicit answer (0901 R3), and a daemon pause has
+ * no gate for it to answer, so it binds only an unused var — the same contract the detached
+ * `--async` worker relies on.
+ */
+export function externalJobResumeArgs(runId: string): string[] {
+    return ['workflow', 'continue', runId, '--async', '--yes', '--answer', 'yes', '--json'];
 }
 
 /** `min(intervalMs × backoff^pollIndex, maxIntervalMs)` — the documented re-arm curve. */

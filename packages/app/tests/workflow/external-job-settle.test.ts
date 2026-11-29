@@ -17,9 +17,11 @@ import { ExternalJobStore } from '../../src/workflow/external-job-store';
 /** Scripted status executor: records argv and hands out canned answers in order. */
 class ScriptedStatus implements ProcessExecutor {
     readonly calls: string[][] = [];
+    readonly cwds: Array<string | undefined> = [];
     constructor(private readonly answers: Array<{ json?: unknown; exit?: number; stderr?: string; raw?: string }>) {}
     async run(options: ProcessOptions): Promise<ProcessResult> {
         this.calls.push([options.command, ...(options.args ?? [])]);
+        this.cwds.push(options.cwd);
         const answer =
             this.answers.length > 1 ? (this.answers.shift() as (typeof this.answers)[number]) : this.answers[0];
         const base = { command: options.command, args: options.args ?? [], durationMs: 1 };
@@ -278,6 +280,42 @@ describe('settleExternalPause (D94 R2, AC2-AC5)', () => {
         }
     });
 
+    test('settles the paused key, not an earlier succeeded daemon record of the same run', async () => {
+        // Two sequential daemon awaits: `render` succeeded and the run moved on; it now pauses on `upscale`.
+        const { db, runId, deps, store } = await setup(daemonRecord({ state: 'succeeded', terminalAt: SUBMITTED }));
+        await store.put(runId, daemonRecord({ node: 'upscale', jobId: 'j-2', key: 'run_1:upscale:job' }));
+        const resumed: Array<Record<string, string>> = [];
+        const executor = new ScriptedStatus([{ json: { state: 'running' } }]);
+        try {
+            const settle = await settleExternalPause(
+                { ...deps(async (_id, vars) => void resumed.push(vars)), processExecutor: executor },
+                runId,
+                { mode: 'once', key: 'upscale:job' },
+            );
+            expect(settle).toMatchObject({ outcome: 'pending', key: 'upscale:job' });
+            expect(resumed).toEqual([]);
+            expect(executor.calls).toEqual([['fake-job', 'status', 'image-gen', 'j-2']]);
+        } finally {
+            db.close();
+        }
+    });
+
+    test('runs the status argv from the launch workdir, not the poller cwd', async () => {
+        // A launchd daemon's cwd is unrelated to the project; a relative downstream path must still resolve.
+        const { db, runId, deps } = await setup(daemonRecord());
+        const executor = new ScriptedStatus([{ json: { state: 'running' } }]);
+        try {
+            await settleExternalPause(
+                { ...deps(async () => undefined), processExecutor: executor, cwd: '/projects/render' },
+                runId,
+                { mode: 'once' },
+            );
+            expect(executor.cwds).toEqual(['/projects/render']);
+        } finally {
+            db.close();
+        }
+    });
+
     test('a worker-wait record is not a daemon pause and is stale', async () => {
         const { db, runId, deps } = await setup(daemonRecord({ wait: 'worker' }));
         const executor = new ScriptedStatus([{ json: { state: 'running' } }]);
@@ -433,7 +471,9 @@ describe('handleExternalJobPoll (D94 R1/R2, AC1/AC2)', () => {
             expect(ctx.resumes).toEqual([ctx.runId]);
             // The run is no longer a daemon pause: the next poll finds nothing to settle.
             const second = await handleExternalJobPoll(ctx.deps, { runId: ctx.runId, key: 'render:job', pollIndex: 1 });
-            expect(second.rearmed).toBe(false);
+            expect(second).toMatchObject({ settlement: 'stale', rearmed: false });
+            // A duplicate poll row must not spawn a second child resume: the handoff belongs to the child.
+            expect(ctx.resumes).toEqual([ctx.runId]);
             expect(ctx.enqueued).toEqual([]);
         } finally {
             ctx.db.close();

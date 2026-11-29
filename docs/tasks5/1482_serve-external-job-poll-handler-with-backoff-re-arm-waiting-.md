@@ -4,7 +4,7 @@ name: Serve external-job poll handler with backoff re-arm, waiting label and dae
 status: done
 template: feature-impl
 created_at: 2026-11-29T01:18:10.180Z
-updated_at: "2026-11-29T02:09:55.675Z"
+updated_at: "2026-11-29T06:24:04.981Z"
 feature_id: D94
 priority: P2
 tags:
@@ -102,8 +102,9 @@ Design authority: docs/design/external-jobs.md §6.3, §6.5, §3.4/§4 environme
   the daemon's child `continue` relies on (design §6.2). A `failed` record is still nothing to settle.
 - `apps/server/src/serve.ts` — registers `EXTERNAL_JOB_POLL_JOB` beside the scheduler job: parses the
   payload defensively, resolves the launch workdir, and passes `childExecutor` plus a resumer that
-  spawns `<spur> workflow continue <runId> --async --yes --json` from that workdir. The child never
-  occupies a serve queue slot.
+  spawns `<spur> ` + `externalJobResumeArgs(runId)` (`workflow continue <runId> --async --yes --answer yes
+  --json`) from that workdir. The child never occupies a serve queue slot; a nonzero child exit throws
+  with its output so the row fails visibly instead of stranding the run paused.
 - `packages/app/src/workflow/progress-projection.ts` — `isWaitingOnExternalJob` and the optional
   `waitingOn: 'external-job'` on the projection when a run is `paused` and its current node holds a
   non-terminal `wait: 'daemon'` record.
@@ -121,9 +122,18 @@ Design authority: docs/design/external-jobs.md §6.3, §6.5, §3.4/§4 environme
 branch the chain would refuse its own success. Outputs are never stored, so the guard's one fresh
 status call is what binds them, and the engine's ownership claim keeps the resume once-only.
 
-**Why the row never fails.** A job outcome is data: `failed` and `stale` end the chain with no
-enqueue, and the queue row completes. Retrying by throwing would burn `maxRetries` and re-poll a dead
-run.
+**Why a job outcome never fails the row.** A job outcome is data: `failed` and `stale` end the chain
+with no enqueue, and the queue row completes. Retrying by throwing would burn `maxRetries` and re-poll
+a dead run. The one exception is a refused child resume: the record is already `succeeded`, so nothing
+would re-poll it, and the failed row is the only place the stranded run shows.
+
+**Verify-pass fixes (heavy E2E).** The daemon E2E surfaced two P1 defects, both fixed test-first:
+(1) the child resume lacked `--answer`, so the headless-continue guard (`apps/cli/src/commands/workflow/continue.ts:150`)
+refused it with exit 2 and the run never resumed — fixed by `externalJobResumeArgs` (`external-job-settle.ts`)
+plus the nonzero-exit throw in `serve.ts`, with `apps/server/tests/serve.test.ts` asserting both; (2) `pollOnce`
+ran the status argv with no cwd, so the daemon resolved relative downstream paths against its own cwd —
+fixed by threading `SettleExternalPauseDeps.cwd` (serve passes the launch workdir, `continuePaused`
+passes its `launchWorkdir`), asserted by `external-job-settle.test.ts` "runs the status argv from the launch workdir".
 
 Tests: `packages/app/tests/workflow/external-job-settle.test.ts` (handler: pending re-arm with the
 computed delay, cap at `maxIntervalMs`, succeeded resumes once, failed stops, stale after a cancel,
@@ -133,11 +143,12 @@ row drains through `createQueueConsumer().processOnce()`, the run reaches `done`
 bound, one submit, no successor row), `packages/app/tests/workflow/progress-projection-external-jobs.test.ts`
 (`waitingOn`), `apps/web/tests/modules/observability/run-recovery.test.ts` (`--wait` hint).
 
-**Deviation from the Plan.** The Plan's separate heavy file
-`apps/cli/tests/commands/workflow/job-await-daemon.heavy.test.ts` (no live worker pid, race handler vs
-manual continue, `.spur/run/e2e/` receipt) was folded into the app-level queue test above: it drives
-the real queue row end to end but asserts no OS-level worker pid, and the once-only resume race is
-covered by 1481's concurrent-settle test. No `.spur/run/e2e/` receipt file was written.
+Heavy E2E: `apps/cli/tests/commands/workflow/job-await-daemon.heavy.test.ts` (lane `concurrent`,
+`cli-spawn`, `config/test-lanes.json`) runs the Plan item through the real CLI: `workflow run` pauses with
+no live worker pid and one queued poll; the real `handleExternalJobPoll` drained via `processOnce()` re-arms
+at 40 then 50 ms, succeeds and resumes through the child `continue --async`; outputs bind, one submit, no
+successor row. A race leg fires a due poll beside a manual `continue` and asserts one appended output
+line. Receipt: `.spur/run/e2e/job-await-daemon-receipt.json`.
 
 ### Testing
 
@@ -147,16 +158,16 @@ covered by 1481's concurrent-settle test. No `.spur/run/e2e/` receipt file was w
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | `packages/app/src/workflow/external-job-settle.ts:379` (`handleExternalJobPoll`), `:410` (`rearmDelayMs` = `min(intervalMs × backoff^pollIndex, maxIntervalMs)`), `:345` (`externalJobLaunchWorkdir`), registration at `apps/server/src/serve.ts:1211` with `childExecutor` and a child `workflow continue --async --yes --json` resumer |
-| R2 | MET | `statusFailures` handled in `settleExternalPause`; the handler re-arms until the third consecutive failure, which settles as failed with the redacted stderr tail |
-| R3 | MET | `packages/app/src/workflow/progress-projection.ts:47`/`:735` (`waitingOn`), `packages/contracts/src/runs.ts:131`, Board hint at `apps/web/src/modules/observability/run-recovery.ts:242`, shell wiring in `TraceTab.tsx` |
-| R4 | MET | `docs/design/external-jobs.md:159` (§6 built, shipped surfaces, visibility shape) and §4's environment rule updated; `docs/00_ADR.md:3101` ADR-155 **Accepted** |
+| R1 | MET | `packages/app/src/workflow/external-job-settle.ts:400` `handleExternalJobPoll` (duplicate-row guard `:408`), `:447` `rearmDelayMs`, `:368` `externalJobLaunchWorkdir`, `:442` `externalJobResumeArgs` (adds `--answer yes` — verify fix); registration `apps/server/src/serve.ts:1212`, child resume `:1261`, nonzero-exit throw `:1266`; tests `packages/app/tests/workflow/external-job-settle.test.ts:451`, `:466`, `:483`, `apps/server/tests/serve.test.ts:1764`, `:1778`; real CLI chain `apps/cli/tests/commands/workflow/job-await-daemon.heavy.test.ts:150` |
+| R2 | MET | `packages/app/src/workflow/external-job-settle.ts:218` third consecutive status failure fails via redacting `failSettle`; test `packages/app/tests/workflow/external-job-settle.test.ts:507` |
+| R3 | MET | `packages/app/src/workflow/progress-projection.ts:312` `isWaitingOnExternalJob`, `:745` projection; `packages/contracts/src/runs.ts:147`; Board `apps/web/src/modules/observability/run-recovery.ts:242`; tests `packages/app/tests/workflow/progress-projection-external-jobs.test.ts:86`, `:93`, `apps/web/tests/modules/observability/run-recovery.test.ts:181` |
+| R4 | MET | `docs/design/external-jobs.md:144` §4 environment rule (launch-workdir cwd), `docs/design/external-jobs.md:198` §6.3 resume argv + refused-child rule; `docs/00_ADR.md:3099` ADR-155 Accepted |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 — the serve daemon polls a pending job with backoff and re-arms | MET | test | `packages/app/tests/workflow/external-job-settle.test.ts` "a pending job re-arms with the documented backoff delay" (10×2=20, then 10×2²=40 capped) + the queue-driven test draining the action's own poll row |
-| AC2 — a poll chain stops when its run is no longer waiting | MET | test | `external-job-settle.test.ts` "a run that stopped waiting ends the chain as stale" (no enqueue after `cancelRun`) and "a failed job does not re-arm and does not resume"; queue test asserts `pending === 0` afterwards |
-| AC3 — the downstream contract states the daemon environment rule | MET | command | `rg -n 'Environment \(D94, built\)' docs/design/external-jobs.md` → `142`; `rg -n '^## 6. Daemon-driven polling' docs/design/external-jobs.md` → `159` |
+| R2 — The serve daemon polls a pending job with backoff and re-arms | MET | test | `packages/app/tests/workflow/external-job-settle.test.ts:451`; `packages/app/tests/services/external-job-continue.test.ts:176`; `apps/cli/tests/commands/workflow/job-await-daemon.heavy.test.ts:168` (pending, pending at 40/50 ms, then succeeded) |
+| R8 — A poll chain stops when its run is no longer waiting | MET | test | `packages/app/tests/workflow/external-job-settle.test.ts:495` (cancelled run → stale, no enqueue), `:483`, `:466` (duplicate poll after success → one child resume) |
+| R9 — The downstream contract states the daemon environment rule | MET | command | `rg -n 'Environment \(D94' docs/design/external-jobs.md` → `144`; `rg -n '^## 6\. Daemon' docs/design/external-jobs.md` → `161` |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review

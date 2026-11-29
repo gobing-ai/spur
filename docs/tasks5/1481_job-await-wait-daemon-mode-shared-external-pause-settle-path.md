@@ -4,7 +4,7 @@ name: job.await wait:daemon mode, shared external-pause settle path and manual-c
 status: done
 template: feature-impl
 created_at: 2026-11-29T01:18:10.176Z
-updated_at: "2026-11-29T02:03:17.215Z"
+updated_at: "2026-11-29T06:24:03.479Z"
 feature_id: D94
 priority: P2
 tags:
@@ -152,19 +152,19 @@ rejected).
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | `packages/app/src/workflow/actions/job-await.ts:119` (`executeDaemon`), `:147` (`submitDaemon` records `wait`/`status.argv`/`poll`/`statusFailures` then enqueues), `packages/app/src/workflow/external-job-settle.ts:29` (`enqueueExternalJobPoll`, `delay: intervalMs`, one attempt), `packages/contracts/src/external-jobs.ts` daemon record fields, `packages/app/src/workflow/composition-lint.ts` `wait` enum + daemon status-argv rule |
-| R2 | MET | `packages/app/src/workflow/external-job-settle.ts:139` (`settleExternalPause`: pending/succeeded/failed/stale, deadline from `submittedAt + deadlineMs`, three strikes, missing-output failure), `packages/domain/src/dao/run-dao.ts:172` (`failPausedRun` CAS) |
-| R3 | MET | `packages/app/src/services/workflow-resume-ops.ts:358` (`settleExternalPauseOnContinue`) runs before `resolveResumeAnswerVars`; `pending` throws `ValidationError` naming job id/provider/progress; `--wait` → `mode: 'wait'` (`:378`); flag at `apps/cli/src/commands/workflow/continue.ts:96` with the `--wait`/`--async` contradiction |
-| R4 | MET | `settleExternalPause`'s injected `resume` + `resumeOnce`: the loser of the engine's ownership claim is reported `stale`/`already claimed` (race test) |
+| R1 | MET | `packages/app/src/workflow/actions/job-await.ts:109` daemon branch → `:130` `executeDaemon` (re-entry re-enqueues, `:138`) → `:158` `submitDaemon`; `packages/app/src/workflow/external-job-settle.ts:29` delayed single-attempt enqueue; `wait` enum `packages/app/src/workflow/actions/job-await.ts:65`; tests `packages/app/tests/workflow/actions/job-await.test.ts:405`, `:430`, `:448`, `:461`; real CLI `apps/cli/tests/commands/workflow/job-await-daemon.heavy.test.ts:150` (paused, no live pid, one queued poll) |
+| R2 | MET | `packages/app/src/workflow/external-job-settle.ts:151` `settleExternalPause` (keyed record `:168`/`:354`, deadline `:192`, three strikes `:218`, status argv from the launch workdir `:276` — verify fix), `packages/domain/src/dao/run-dao.ts:172` `failPausedRun` CAS; tests `packages/app/tests/workflow/external-job-settle.test.ts:131`, `:152`, `:183`, `:202`, `:229`, `:247`, `:283`, `:303`, `packages/domain/tests/dao/run-dao.test.ts:504` |
+| R3 | MET | `packages/app/src/services/workflow-resume-ops.ts:166` guard runs before answer resolution with the pinned `launchWorkdir`; `:358` `settleExternalPauseOnContinue` passes `cwd: launchWorkdir` (`:373`) and `key: pause.key` (`:380`); `--wait` flag `apps/cli/src/commands/workflow/continue.ts:74`; tests `packages/app/tests/services/external-job-continue.test.ts:102`, `apps/cli/tests/commands/workflow/continue.test.ts:119`, `:560` |
+| R4 | MET | `packages/app/src/workflow/external-job-settle.ts:186`, `:244` engine ownership-claim loss maps to `already claimed`; tests `packages/app/tests/workflow/external-job-settle.test.ts:337`, `apps/cli/tests/commands/workflow/job-await-daemon.heavy.test.ts:194` |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 — a daemon-wait job.await pauses the run without holding a worker | MET | test | `packages/app/tests/workflow/actions/job-await.test.ts` "submits, records the poll policy and pauses with one delayed poll job" (`pause: true`, one `workflow.external-job.poll` job, 1 submit) |
-| AC2 — a succeeded job resumes the run with its outputs bound | MET | test | `packages/app/tests/services/external-job-continue.test.ts` (real paused run: `--wait` → done, shell writes `out.mp4` from `$video`) |
-| AC3 — a failed or expired job fails the paused run | MET | test | `external-job-settle.test.ts` failed/deadline/missing-output cases (CAS to `failed`) + `external-job-continue.test.ts` failed-job case |
-| AC4 — a daemon poll and a manual continue never both resume | MET | test | `external-job-settle.test.ts` "two concurrent settles … resume at most once" (1 resume, 1 `already claimed`) |
-| AC5 — a manual continue never skips an unsettled external job | MET | test | `external-job-continue.test.ts` "a pending job refuses the manual continue and mutates nothing" (ValidationError, row status unchanged) |
-| AC6 — worker polling stays the default and the no-daemon fallback | MET | test | daemon tests pass `wait: daemon` explicitly; `job-await.test.ts` worker cases (unchanged D93 assertions) + `wait` omitted defaults to `worker` (`parseOptions`) |
+| R1 — A daemon-wait job.await pauses the run without holding a worker | MET | test | `packages/app/tests/workflow/actions/job-await.test.ts:405` (pause: true, one delayed `workflow.external-job.poll`, 1 submit); `apps/cli/tests/commands/workflow/job-await-daemon.heavy.test.ts:150` (real `workflow run`, pid null/dead) |
+| R3 — A succeeded job resumes the run with its outputs bound | MET | test | `packages/app/tests/services/external-job-continue.test.ts:102` (real paused run, `--wait` → done with output bound) |
+| R4 — A failed or expired job fails the paused run | MET | test | `packages/app/tests/workflow/external-job-settle.test.ts:131`, `:152`, `:183`; `packages/app/tests/services/external-job-continue.test.ts:145` |
+| R5 — A daemon poll and a manual continue never both resume | MET | test | `packages/app/tests/workflow/external-job-settle.test.ts:337` (1 resume, 1 `already claimed`); `apps/cli/tests/commands/workflow/job-await-daemon.heavy.test.ts:194` (due poll ‖ manual continue → one appended output line) |
+| R6 — A manual continue never skips an unsettled external job | MET | test | `packages/app/tests/services/external-job-continue.test.ts:102` refusal mutates nothing; `packages/app/tests/workflow/external-job-settle.test.ts:283` settles the paused key |
+| R7 — Worker polling stays the default and the no-daemon fallback | MET | test | `packages/app/tests/workflow/actions/job-await.test.ts:200`, `:218`, `:235` worker cases unchanged; `wait` defaults to `worker` at `packages/app/src/workflow/actions/job-await.ts:65` |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review

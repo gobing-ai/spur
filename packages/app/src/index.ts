@@ -1358,6 +1358,7 @@ export {
     enqueueExternalJobPoll,
     externalJobLaunchWorkdir,
     externalJobPauseAt,
+    externalJobResumeArgs,
     handleExternalJobPoll,
     rearmDelayMs,
     settleExternalPause,

@@ -1760,8 +1760,26 @@ describe('startServer', () => {
             expect(await store.get(run.id, 'render:job')).toMatchObject({ state: 'succeeded' });
             expect(execute.mock.calls.at(-1)?.[0]).toMatchObject({
                 command: 'bun',
-                args: ['spur.ts', 'workflow', 'continue', run.id, '--async', '--yes', '--json'],
+                // `--answer yes` clears the headless-continue guard; without it the child exits 2 unresumed.
+                args: ['spur.ts', 'workflow', 'continue', run.id, '--async', '--yes', '--answer', 'yes', '--json'],
             });
+
+            // A child resume that exits nonzero fails the row loudly instead of stranding the run.
+            const stranded = await new RunDao(pollDb).open({ status: 'paused' });
+            const record = await store.get(run.id, 'render:job');
+            if (record === null || record === undefined) throw new Error('render:job record missing');
+            await store.put(stranded.id, { ...record, state: 'running' });
+            execute.mockImplementation(async (options) => ({
+                command: options.command,
+                args: options.args ?? [],
+                durationMs: 1,
+                exitCode: options.args?.includes('continue') === true ? 2 : 0,
+                stdout: '{"state":"succeeded"}',
+                stderr: options.args?.includes('continue') === true ? 'refused' : '',
+            }));
+            await expect(poll?.({ payload: { runId: stranded.id, key: 'render:job', pollIndex: 1 } })).rejects.toThrow(
+                'refused',
+            );
         } finally {
             execute.mockRestore();
         }
