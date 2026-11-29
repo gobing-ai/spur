@@ -41,7 +41,7 @@
     },
     "apps/cli": {
       "name": "@gobing-ai/spur",
-      "version": "0.4.49",
+      "version": "0.4.51",
       "bin": {
         "spur": "spur.js",
       },
@@ -74,7 +74,7 @@
     },
     "apps/server": {
       "name": "@gobing-ai/spur-server",
-      "version": "0.4.49",
+      "version": "0.4.51",
       "dependencies": {
         "@gobing-ai/spur-app": "workspace:*",
         "@gobing-ai/spur-config": "workspace:*",
@@ -142,7 +142,7 @@
     },
     "packages/app": {
       "name": "@gobing-ai/spur-app",
-      "version": "0.4.49",
+      "version": "0.4.51",
       "dependencies": {
         "@gobing-ai/spur-config": "workspace:0.4.51",
         "@gobing-ai/spur-contracts": "workspace:*",
@@ -169,7 +169,7 @@
     },
     "packages/config": {
       "name": "@gobing-ai/spur-config",
-      "version": "0.4.49",
+      "version": "0.4.51",
       "dependencies": {
         "@gobing-ai/ts-runtime": "catalog:",
         "yaml": "catalog:",
@@ -182,7 +182,7 @@
     },
     "packages/contracts": {
       "name": "@gobing-ai/spur-contracts",
-      "version": "0.4.49",
+      "version": "0.4.51",
       "dependencies": {
         "@gobing-ai/spur-domain": "workspace:0.4.51",
         "@orpc/contract": "catalog:",
@@ -195,7 +195,7 @@
     },
     "packages/domain": {
       "name": "@gobing-ai/spur-domain",
-      "version": "0.4.49",
+      "version": "0.4.51",
       "dependencies": {
         "@gobing-ai/ts-db": "catalog:",
         "@gobing-ai/ts-dual-workflow-engine": "catalog:",
@@ -215,20 +215,20 @@
   "catalog": {
     "@commander-js/extra-typings": "14.0.0",
     "@gobing-ai/superskill": "0.3.48",
-    "@gobing-ai/ts-ai-decision": "0.8.8",
-    "@gobing-ai/ts-ai-runner": "0.8.8",
-    "@gobing-ai/ts-db": "0.8.8",
-    "@gobing-ai/ts-decision-clef": "0.8.8",
-    "@gobing-ai/ts-decision-fm": "0.8.8",
-    "@gobing-ai/ts-decision-gemini": "0.8.8",
-    "@gobing-ai/ts-decision-openai": "0.8.8",
-    "@gobing-ai/ts-dual-workflow-engine": "0.8.8",
-    "@gobing-ai/ts-infra": "0.8.8",
-    "@gobing-ai/ts-laya-mlx": "0.8.8",
-    "@gobing-ai/ts-llm-jsonl-importer": "0.8.8",
-    "@gobing-ai/ts-rule-engine": "0.8.8",
-    "@gobing-ai/ts-runtime": "0.8.8",
-    "@gobing-ai/ts-utils": "0.8.8",
+    "@gobing-ai/ts-ai-decision": "0.8.9",
+    "@gobing-ai/ts-ai-runner": "0.8.9",
+    "@gobing-ai/ts-db": "0.8.9",
+    "@gobing-ai/ts-decision-clef": "0.8.9",
+    "@gobing-ai/ts-decision-fm": "0.8.9",
+    "@gobing-ai/ts-decision-gemini": "0.8.9",
+    "@gobing-ai/ts-decision-openai": "0.8.9",
+    "@gobing-ai/ts-dual-workflow-engine": "0.8.9",
+    "@gobing-ai/ts-infra": "0.8.9",
+    "@gobing-ai/ts-laya-mlx": "0.8.9",
+    "@gobing-ai/ts-llm-jsonl-importer": "0.8.9",
+    "@gobing-ai/ts-rule-engine": "0.8.9",
+    "@gobing-ai/ts-runtime": "0.8.9",
+    "@gobing-ai/ts-utils": "0.8.9",
     "@orpc/client": "1.14.4",
     "@orpc/contract": "1.14.4",
     "@orpc/openapi": "1.14.4",
@@ -423,33 +423,33 @@
 
     "@gobing-ai/superskill": ["@gobing-ai/superskill@0.3.48", "", { "dependencies": { "@gobing-ai/ts-ai-runner": "0.8.7", "@gobing-ai/ts-db": "0.8.7", "@gobing-ai/ts-runtime": "0.8.7", "@gobing-ai/ts-utils": "0.8.7", "commander": "^14.0.0", "drizzle-orm": "^0.44.0", "drizzle-zod": "^0.7.0", "rulesync": "^8.28.1", "yaml": "^2.9.0", "zod": "^3.25.0" }, "bin": { "superskill": "dist/index.js" } }, "sha512-mcxFQ8GbFzuce3OhW3aVklH3HoBZCFy8YAxZyCk+SuR3kl81krvemLswZAvktJ3hydza93IdZCfJzXfuLvdmuQ=="],
 
-    "@gobing-ai/ts-ai-decision": ["@gobing-ai/ts-ai-decision@0.8.8", "", { "dependencies": { "@gobing-ai/ts-ai-runner": "^0.8.8", "@gobing-ai/ts-decision-fm": "^0.8.8", "@gobing-ai/ts-runtime": "^0.8.8", "@typesafe-ai/sdk": "0.7.0", "zod": "^4.1.0" }, "optionalDependencies": { "@gobing-ai/ts-laya-mlx": "^0.8.8" } }, "sha512-d3yu2T5ag9tTjV8XTL4DY5K5VeeVPDzswS5yy/KTjM2X8Ot1/KA8UHW2ztxKcvcTB1l+D3PEoen8O6RyCGe2tg=="],
+    "@gobing-ai/ts-ai-decision": ["@gobing-ai/ts-ai-decision@0.8.9", "", { "dependencies": { "@gobing-ai/ts-ai-runner": "^0.8.9", "@gobing-ai/ts-decision-fm": "^0.8.9", "@gobing-ai/ts-runtime": "^0.8.9", "@typesafe-ai/sdk": "0.7.0", "zod": "^4.1.0" }, "optionalDependencies": { "@gobing-ai/ts-laya-mlx": "^0.8.9" } }, "sha512-Nb146/Swtz+nMOH/C2yWeDSAOZYw8cJxVh5bSdk61Aa8Z6x7IINMey60XMfKpVMUr+jlYXrTU4epMN9tbMPIVQ=="],
 
-    "@gobing-ai/ts-ai-runner": ["@gobing-ai/ts-ai-runner@0.8.8", "", { "dependencies": { "@gobing-ai/ts-infra": "^0.8.8", "@gobing-ai/ts-runtime": "^0.8.8" } }, "sha512-iy2xiJlNxUwo1+bS++2LEC+aQlWmkzRXD+SWMurMtrzIgsDm485aIShsZ1gCMcsanMXiY5dQobedFizLUTj2xw=="],
+    "@gobing-ai/ts-ai-runner": ["@gobing-ai/ts-ai-runner@0.8.9", "", { "dependencies": { "@gobing-ai/ts-infra": "^0.8.9", "@gobing-ai/ts-runtime": "^0.8.9" } }, "sha512-M6satIQj7TmvgG9pOAiaKb3J1uYI0tkqiGd2T4+QSJUyp7HdDV5ayB+4GoP0X/ds0aYoGRy7foFeK4KykNOnHg=="],
 
-    "@gobing-ai/ts-db": ["@gobing-ai/ts-db@0.8.8", "", { "dependencies": { "@gobing-ai/ts-runtime": "^0.8.8", "@gobing-ai/ts-utils": "^0.8.8" }, "peerDependencies": { "drizzle-orm": ">=0.38.0", "drizzle-zod": ">=0.5.0", "zod": ">=3.23.0" }, "optionalPeers": ["drizzle-zod", "zod"] }, "sha512-k/kL3gtw17C0Nb6ySQBtdm57ZIsBZyACa6OhXDy//BXhBGR8py7+dL3effil2RCRuwvlpy8+/RUc7fUMve6fGg=="],
+    "@gobing-ai/ts-db": ["@gobing-ai/ts-db@0.8.9", "", { "dependencies": { "@gobing-ai/ts-runtime": "^0.8.9", "@gobing-ai/ts-utils": "^0.8.9" }, "peerDependencies": { "drizzle-orm": ">=0.38.0", "drizzle-zod": ">=0.5.0", "zod": ">=3.23.0" }, "optionalPeers": ["drizzle-zod", "zod"] }, "sha512-it8ODwEyGnZOv1/1FZyqx6U7ZZBqrhDeiealq3ZpCIbvwZMewrtK2N/vc8ZZ2Mk8eoayZZPAIe2EKYfXoccgZA=="],
 
-    "@gobing-ai/ts-decision-clef": ["@gobing-ai/ts-decision-clef@0.8.8", "", { "dependencies": { "@gobing-ai/ts-ai-runner": "^0.8.8", "@gobing-ai/ts-infra": "^0.8.8" } }, "sha512-4BUxF7ILcmenxXuvjdwCX3o48G1wVqbkPJ2FExkf1G3+B6djhlJBkex5MLs7Rb9jW0b8J3FQyWkSO2qOvTL0gQ=="],
+    "@gobing-ai/ts-decision-clef": ["@gobing-ai/ts-decision-clef@0.8.9", "", { "dependencies": { "@gobing-ai/ts-ai-runner": "^0.8.9", "@gobing-ai/ts-infra": "^0.8.9" } }, "sha512-9TSP/qdlTIckSsVGD4ApUmFivbS1tpOFMj5y/pJKasMTPuuJaySZWvsXpN3qDllP0Xa0gx5A2ezolDiHwFwOsg=="],
 
-    "@gobing-ai/ts-decision-fm": ["@gobing-ai/ts-decision-fm@0.8.8", "", { "dependencies": { "@gobing-ai/ts-ai-runner": "^0.8.8", "@gobing-ai/ts-runtime": "^0.8.8" } }, "sha512-KuFZvk2ZmIKfqLYACUoFJd1clK97VZUEoZsiCeKVFsbF1XxYaSts9oQ3PhRYokZC0rwMxEhLWUSUbUXzm+aLag=="],
+    "@gobing-ai/ts-decision-fm": ["@gobing-ai/ts-decision-fm@0.8.9", "", { "dependencies": { "@gobing-ai/ts-ai-runner": "^0.8.9", "@gobing-ai/ts-runtime": "^0.8.9" } }, "sha512-h1WxUAeupWoCxhScO9e3EH4RAmbldMLOCVJ1rMU/PSyAsPFaTjYEo5yyUlcmSt4JZK6uQU6QFEs8FIfgxDCHCg=="],
 
-    "@gobing-ai/ts-decision-gemini": ["@gobing-ai/ts-decision-gemini@0.8.8", "", { "dependencies": { "@gobing-ai/ts-ai-runner": "^0.8.8", "@gobing-ai/ts-infra": "^0.8.8" } }, "sha512-Sj2kdZMdmDnP2rBBMnL0bPvmIIa3QeNjSY2hR3p5NZxEYrKCEq69bZz/DtwMmA8Q6LSK6ilAKAfKBlowR/MNhg=="],
+    "@gobing-ai/ts-decision-gemini": ["@gobing-ai/ts-decision-gemini@0.8.9", "", { "dependencies": { "@gobing-ai/ts-ai-runner": "^0.8.9", "@gobing-ai/ts-infra": "^0.8.9" } }, "sha512-LFENCybA2CoLqXqM7u6R9IXasVTsPdFnKMwjyWRGXhyHJp5QqhQ/HzXRi6l0g120KaM7To6Bu9bsi4jYbyU6sw=="],
 
-    "@gobing-ai/ts-decision-openai": ["@gobing-ai/ts-decision-openai@0.8.8", "", { "dependencies": { "@gobing-ai/ts-ai-runner": "^0.8.8", "@gobing-ai/ts-infra": "^0.8.8" } }, "sha512-imYFa69EPeNS/u9seWm4JL4C3QAcGXVosopvmUeovosHjn0KLXOMaE1FtmgUqWXQ4jNqHJHDgrCU7nwlfvut3w=="],
+    "@gobing-ai/ts-decision-openai": ["@gobing-ai/ts-decision-openai@0.8.9", "", { "dependencies": { "@gobing-ai/ts-ai-runner": "^0.8.9", "@gobing-ai/ts-infra": "^0.8.9" } }, "sha512-pN7klDiPMqmOfaw3EVyn7I2ZNcoAeYbUZAIOcPMUxtkTe3N9lKIERdlhAeQAq22QugKrid3iX4jG/Off9cO5AA=="],
 
-    "@gobing-ai/ts-dual-workflow-engine": ["@gobing-ai/ts-dual-workflow-engine@0.8.8", "", { "dependencies": { "@gobing-ai/ts-db": "^0.8.8", "@gobing-ai/ts-infra": "^0.8.8", "@gobing-ai/ts-runtime": "^0.8.8", "zod": "^4.1.0" } }, "sha512-t5+aSsBIJu93BRf8YhdV7Lo2uU3p5+d77Bofm0fGq1At1nCLanKk44CYTzPoNGS4jqHALSkdTKIS4I6Tv53MVg=="],
+    "@gobing-ai/ts-dual-workflow-engine": ["@gobing-ai/ts-dual-workflow-engine@0.8.9", "", { "dependencies": { "@gobing-ai/ts-db": "^0.8.9", "@gobing-ai/ts-infra": "^0.8.9", "@gobing-ai/ts-runtime": "^0.8.9", "zod": "^4.1.0" } }, "sha512-YpOU84i7Ptz8+KF0tC0diSez+4DmftEAGxOhEsk8w9bJxZyIhs2zMuRbw40HeAURJZDtIHggrxlddtESb2XZTA=="],
 
-    "@gobing-ai/ts-infra": ["@gobing-ai/ts-infra@0.8.8", "", { "dependencies": { "@gobing-ai/ts-utils": "^0.8.8", "@logtape/logtape": "^2.0.0" }, "peerDependencies": { "@gobing-ai/ts-db": "^0.8.8", "@gobing-ai/ts-runtime": "^0.8.8", "@opentelemetry/api": "^1.9.0", "@opentelemetry/exporter-metrics-otlp-http": ">=0.200.0", "@opentelemetry/exporter-trace-otlp-http": ">=0.200.0", "@opentelemetry/resources": "^2.0.0", "@opentelemetry/sdk-metrics": "^2.0.0", "@opentelemetry/sdk-trace-node": "^2.0.0", "@opentelemetry/semantic-conventions": "^1.30.0" }, "optionalPeers": ["@gobing-ai/ts-db", "@gobing-ai/ts-runtime", "@opentelemetry/exporter-metrics-otlp-http", "@opentelemetry/exporter-trace-otlp-http", "@opentelemetry/resources", "@opentelemetry/sdk-metrics", "@opentelemetry/sdk-trace-node"] }, "sha512-ZWCeGaUU7os8/qa11iiMobuA9PoGhmPpxtkA9SNvkBSS4GAKCDMJ0lxNl0cK/61MGbR9Y29+Rv6RpDse4n1ZDg=="],
+    "@gobing-ai/ts-infra": ["@gobing-ai/ts-infra@0.8.9", "", { "dependencies": { "@gobing-ai/ts-utils": "^0.8.9", "@logtape/logtape": "^2.0.0" }, "peerDependencies": { "@gobing-ai/ts-db": "^0.8.9", "@gobing-ai/ts-runtime": "^0.8.9", "@opentelemetry/api": "^1.9.0", "@opentelemetry/exporter-metrics-otlp-http": ">=0.200.0", "@opentelemetry/exporter-trace-otlp-http": ">=0.200.0", "@opentelemetry/resources": "^2.0.0", "@opentelemetry/sdk-metrics": "^2.0.0", "@opentelemetry/sdk-trace-node": "^2.0.0", "@opentelemetry/semantic-conventions": "^1.30.0" }, "optionalPeers": ["@gobing-ai/ts-db", "@gobing-ai/ts-runtime", "@opentelemetry/exporter-metrics-otlp-http", "@opentelemetry/exporter-trace-otlp-http", "@opentelemetry/resources", "@opentelemetry/sdk-metrics", "@opentelemetry/sdk-trace-node"] }, "sha512-BlzLASYdk9lHYXzzwqAy7vVJBN3IeYsGBJjqW7CQ0mEns3/aBR1+89J+qA1UmBz/4YxU38Om46wM9Q7abc7gmA=="],
 
-    "@gobing-ai/ts-laya-mlx": ["@gobing-ai/ts-laya-mlx@0.8.8", "", { "dependencies": { "@gobing-ai/ts-ai-runner": "^0.8.8", "@gobing-ai/ts-runtime": "^0.8.8", "@johnhenry/laya": "0.3.2" }, "optionalDependencies": { "@johnhenry/backend-mlx": "0.5.0" }, "os": "darwin" }, "sha512-MTuJmGPqiNKxOMrA5Dqorc17PDlJ/3DAzWXMD8fhLlE+t0l7TdbxvDrByOt8AZQccP+BEuNffGTvgoA26+pCWg=="],
+    "@gobing-ai/ts-laya-mlx": ["@gobing-ai/ts-laya-mlx@0.8.9", "", { "dependencies": { "@gobing-ai/ts-ai-runner": "^0.8.9", "@gobing-ai/ts-runtime": "^0.8.9", "@johnhenry/laya": "0.3.2" }, "optionalDependencies": { "@johnhenry/backend-mlx": "0.5.0" }, "os": "darwin" }, "sha512-RwMs8hoH9fiiIB4aaI9JywPNEhYRXHHHBls7COkbVYg8exGiWZpv8VWQIHH93+EPd5cO1oiNSwceRNnv7M6tdw=="],
 
-    "@gobing-ai/ts-llm-jsonl-importer": ["@gobing-ai/ts-llm-jsonl-importer@0.8.8", "", { "dependencies": { "@gobing-ai/ts-db": "^0.8.8", "@gobing-ai/ts-runtime": "^0.8.8", "@gobing-ai/ts-utils": "^0.8.8", "zod": "^4.1.0" } }, "sha512-ckpo4Q+v7BqnOb2s006eNemE2HoCBQi2jP72oPG9g9IKrB0MuddrYghZ0+T2C33J6gEXiXpeog0PVkuCXVT0pA=="],
+    "@gobing-ai/ts-llm-jsonl-importer": ["@gobing-ai/ts-llm-jsonl-importer@0.8.9", "", { "dependencies": { "@gobing-ai/ts-db": "^0.8.9", "@gobing-ai/ts-runtime": "^0.8.9", "@gobing-ai/ts-utils": "^0.8.9", "zod": "^4.1.0" } }, "sha512-WEdHX3etwsW1N/N4LuUQPYn3r9YLdnarpwoAhagywsAGSKBzeyQlQeM3pvgiCU0dX/IInqdWxJsJLEmzySAuwg=="],
 
-    "@gobing-ai/ts-rule-engine": ["@gobing-ai/ts-rule-engine@0.8.8", "", { "dependencies": { "@gobing-ai/ts-ai-runner": "^0.8.8", "@gobing-ai/ts-db": "^0.8.8", "@gobing-ai/ts-infra": "^0.8.8", "@gobing-ai/ts-runtime": "^0.8.8", "yaml": "^2.7.0", "zod": "^4.1.0" } }, "sha512-dyCWb81Vw927KkhKr9grRdI2OZfv4XlmBuFEVkWtS7XSxX81yKlFa6PF6FiqG9Y6mWbgSlYb5IzJquBDzMVncg=="],
+    "@gobing-ai/ts-rule-engine": ["@gobing-ai/ts-rule-engine@0.8.9", "", { "dependencies": { "@gobing-ai/ts-ai-runner": "^0.8.9", "@gobing-ai/ts-db": "^0.8.9", "@gobing-ai/ts-infra": "^0.8.9", "@gobing-ai/ts-runtime": "^0.8.9", "yaml": "^2.7.0", "zod": "^4.1.0" } }, "sha512-3yxyFyGxL4+C0EKkNJGmE3l4LBXzIhuhg87QVnBYZsBF+E0VlLgGjn+u9vcJhUyzlOnF1NYT+MCD045vtPsZ4A=="],
 
-    "@gobing-ai/ts-runtime": ["@gobing-ai/ts-runtime@0.8.8", "", { "dependencies": { "@gobing-ai/ts-utils": "^0.8.8", "execa": "^9.5.0", "yaml": "^2.7.0", "zod": "^4.1.0" }, "peerDependencies": { "@gobing-ai/ts-db": "^0.8.8" }, "optionalPeers": ["@gobing-ai/ts-db"] }, "sha512-iVnMtgppgvBtrNbopCmqKYee6Y01FKsVxYf6xF/wX5FfSDtGaDCGtsLKVQabOmg6i3TpAG3DZyVHHwH6cWh6TA=="],
+    "@gobing-ai/ts-runtime": ["@gobing-ai/ts-runtime@0.8.9", "", { "dependencies": { "@gobing-ai/ts-utils": "^0.8.9", "execa": "^9.5.0", "yaml": "^2.7.0", "zod": "^4.1.0" }, "peerDependencies": { "@gobing-ai/ts-db": "^0.8.9" }, "optionalPeers": ["@gobing-ai/ts-db"] }, "sha512-XlKQIfW6ZKUd2Agrb9shJCo2LoiMU8m8jxeCyk8x78dwUR49RQ9uYsTlRyatfirBcJY6XJ7Wq3P72aJtVZwvBg=="],
 
-    "@gobing-ai/ts-utils": ["@gobing-ai/ts-utils@0.8.8", "", {}, "sha512-72tpWaC+BgrYBNYZqRKdlWEq9AaREiMMxmV8z3OoTS/Wn0dyp5LzLEExceZPCzeeelqdJHj99nVJ0xS+LfOCxg=="],
+    "@gobing-ai/ts-utils": ["@gobing-ai/ts-utils@0.8.9", "", {}, "sha512-DjlI7YU6569mzpQ367SGt2MOpUj0MBn8fMG2JF/oMtxxIwBIGc63v7icx5mYNqbeqqXSmeUuPRHMz7/dPc7rcQ=="],
 
     "@happy-dom/global-registrator": ["@happy-dom/global-registrator@20.10.4", "", { "dependencies": { "@types/node": ">=20.0.0", "happy-dom": "^20.10.4" } }, "sha512-d1iWnYgb20MuHYyXVcjkEdFkUy5+myq8RyLAFK9Sy4PVNy/cU5xrM5JM/MMMR3KDZQ6YNVj9puy96lcfEaKh8Q=="],
 
@@ -2429,13 +2429,13 @@
 
     "@cloudflare/vitest-pool-workers/wrangler/workerd": ["workerd@1.20260815.1", "", { "optionalDependencies": { "@cloudflare/workerd-darwin-64": "1.20260815.1", "@cloudflare/workerd-darwin-arm64": "1.20260815.1", "@cloudflare/workerd-linux-64": "1.20260815.1", "@cloudflare/workerd-linux-arm64": "1.20260815.1", "@cloudflare/workerd-windows-64": "1.20260815.1" }, "bin": { "workerd": "bin/workerd" } }, "sha512-8bArFkHmlp7qFEKVPyNzDzHzS35gc2fg0PYBcDtaNLF7UCDryCX2BQnpkUkTHYIy824IRrHOTwOEoTj0sUO2Fg=="],
 
-    "@gobing-ai/superskill/@gobing-ai/ts-ai-runner/@gobing-ai/ts-runtime": ["@gobing-ai/ts-runtime@0.8.8", "", { "dependencies": { "@gobing-ai/ts-utils": "^0.8.8", "execa": "^9.5.0", "yaml": "^2.7.0", "zod": "^4.1.0" }, "peerDependencies": { "@gobing-ai/ts-db": "^0.8.8" }, "optionalPeers": ["@gobing-ai/ts-db"] }, "sha512-iVnMtgppgvBtrNbopCmqKYee6Y01FKsVxYf6xF/wX5FfSDtGaDCGtsLKVQabOmg6i3TpAG3DZyVHHwH6cWh6TA=="],
+    "@gobing-ai/superskill/@gobing-ai/ts-ai-runner/@gobing-ai/ts-runtime": ["@gobing-ai/ts-runtime@0.8.9", "", { "dependencies": { "@gobing-ai/ts-utils": "^0.8.9", "execa": "^9.5.0", "yaml": "^2.7.0", "zod": "^4.1.0" }, "peerDependencies": { "@gobing-ai/ts-db": "^0.8.9" }, "optionalPeers": ["@gobing-ai/ts-db"] }, "sha512-XlKQIfW6ZKUd2Agrb9shJCo2LoiMU8m8jxeCyk8x78dwUR49RQ9uYsTlRyatfirBcJY6XJ7Wq3P72aJtVZwvBg=="],
 
-    "@gobing-ai/superskill/@gobing-ai/ts-db/@gobing-ai/ts-runtime": ["@gobing-ai/ts-runtime@0.8.8", "", { "dependencies": { "@gobing-ai/ts-utils": "^0.8.8", "execa": "^9.5.0", "yaml": "^2.7.0", "zod": "^4.1.0" }, "peerDependencies": { "@gobing-ai/ts-db": "^0.8.8" }, "optionalPeers": ["@gobing-ai/ts-db"] }, "sha512-iVnMtgppgvBtrNbopCmqKYee6Y01FKsVxYf6xF/wX5FfSDtGaDCGtsLKVQabOmg6i3TpAG3DZyVHHwH6cWh6TA=="],
+    "@gobing-ai/superskill/@gobing-ai/ts-db/@gobing-ai/ts-runtime": ["@gobing-ai/ts-runtime@0.8.9", "", { "dependencies": { "@gobing-ai/ts-utils": "^0.8.9", "execa": "^9.5.0", "yaml": "^2.7.0", "zod": "^4.1.0" }, "peerDependencies": { "@gobing-ai/ts-db": "^0.8.9" }, "optionalPeers": ["@gobing-ai/ts-db"] }, "sha512-XlKQIfW6ZKUd2Agrb9shJCo2LoiMU8m8jxeCyk8x78dwUR49RQ9uYsTlRyatfirBcJY6XJ7Wq3P72aJtVZwvBg=="],
 
-    "@gobing-ai/superskill/@gobing-ai/ts-db/@gobing-ai/ts-utils": ["@gobing-ai/ts-utils@0.8.8", "", {}, "sha512-72tpWaC+BgrYBNYZqRKdlWEq9AaREiMMxmV8z3OoTS/Wn0dyp5LzLEExceZPCzeeelqdJHj99nVJ0xS+LfOCxg=="],
+    "@gobing-ai/superskill/@gobing-ai/ts-db/@gobing-ai/ts-utils": ["@gobing-ai/ts-utils@0.8.9", "", {}, "sha512-DjlI7YU6569mzpQ367SGt2MOpUj0MBn8fMG2JF/oMtxxIwBIGc63v7icx5mYNqbeqqXSmeUuPRHMz7/dPc7rcQ=="],
 
-    "@gobing-ai/superskill/@gobing-ai/ts-runtime/@gobing-ai/ts-utils": ["@gobing-ai/ts-utils@0.8.8", "", {}, "sha512-72tpWaC+BgrYBNYZqRKdlWEq9AaREiMMxmV8z3OoTS/Wn0dyp5LzLEExceZPCzeeelqdJHj99nVJ0xS+LfOCxg=="],
+    "@gobing-ai/superskill/@gobing-ai/ts-runtime/@gobing-ai/ts-utils": ["@gobing-ai/ts-utils@0.8.9", "", {}, "sha512-DjlI7YU6569mzpQ367SGt2MOpUj0MBn8fMG2JF/oMtxxIwBIGc63v7icx5mYNqbeqqXSmeUuPRHMz7/dPc7rcQ=="],
 
     "@gobing-ai/superskill/@gobing-ai/ts-runtime/zod": ["zod@4.6.7", "", {}, "sha512-g8W2D2kU6a8untc053fX1uVBKzM7yqAxW/3zwk83+6RyF2+SKOuV+c0wBDhUwzV1PaGapmZH+rmcUzPf+3CGwg=="],
 
@@ -2751,13 +2751,13 @@
 
     "@cloudflare/vitest-pool-workers/wrangler/workerd/@cloudflare/workerd-windows-64": ["@cloudflare/workerd-windows-64@1.20260815.1", "", { "os": "win32", "cpu": "x64" }, "sha512-PiIUWrhbMg3quolwjgMvPOd75vKESjT4aDm7nL6mSjL5IOgmpO/zKstXnYfnEH3pq7sC0UCvKlF8ZPcfsh8NMw=="],
 
-    "@gobing-ai/superskill/@gobing-ai/ts-ai-runner/@gobing-ai/ts-runtime/@gobing-ai/ts-db": ["@gobing-ai/ts-db@0.8.8", "", { "dependencies": { "@gobing-ai/ts-runtime": "^0.8.8", "@gobing-ai/ts-utils": "^0.8.8" }, "peerDependencies": { "drizzle-orm": ">=0.38.0", "drizzle-zod": ">=0.5.0", "zod": ">=3.23.0" }, "optionalPeers": ["drizzle-zod", "zod"] }, "sha512-k/kL3gtw17C0Nb6ySQBtdm57ZIsBZyACa6OhXDy//BXhBGR8py7+dL3effil2RCRuwvlpy8+/RUc7fUMve6fGg=="],
+    "@gobing-ai/superskill/@gobing-ai/ts-ai-runner/@gobing-ai/ts-runtime/@gobing-ai/ts-db": ["@gobing-ai/ts-db@0.8.9", "", { "dependencies": { "@gobing-ai/ts-runtime": "^0.8.9", "@gobing-ai/ts-utils": "^0.8.9" }, "peerDependencies": { "drizzle-orm": ">=0.38.0", "drizzle-zod": ">=0.5.0", "zod": ">=3.23.0" }, "optionalPeers": ["drizzle-zod", "zod"] }, "sha512-it8ODwEyGnZOv1/1FZyqx6U7ZZBqrhDeiealq3ZpCIbvwZMewrtK2N/vc8ZZ2Mk8eoayZZPAIe2EKYfXoccgZA=="],
 
-    "@gobing-ai/superskill/@gobing-ai/ts-ai-runner/@gobing-ai/ts-runtime/@gobing-ai/ts-utils": ["@gobing-ai/ts-utils@0.8.8", "", {}, "sha512-72tpWaC+BgrYBNYZqRKdlWEq9AaREiMMxmV8z3OoTS/Wn0dyp5LzLEExceZPCzeeelqdJHj99nVJ0xS+LfOCxg=="],
+    "@gobing-ai/superskill/@gobing-ai/ts-ai-runner/@gobing-ai/ts-runtime/@gobing-ai/ts-utils": ["@gobing-ai/ts-utils@0.8.9", "", {}, "sha512-DjlI7YU6569mzpQ367SGt2MOpUj0MBn8fMG2JF/oMtxxIwBIGc63v7icx5mYNqbeqqXSmeUuPRHMz7/dPc7rcQ=="],
 
     "@gobing-ai/superskill/@gobing-ai/ts-ai-runner/@gobing-ai/ts-runtime/zod": ["zod@4.6.7", "", {}, "sha512-g8W2D2kU6a8untc053fX1uVBKzM7yqAxW/3zwk83+6RyF2+SKOuV+c0wBDhUwzV1PaGapmZH+rmcUzPf+3CGwg=="],
 
-    "@gobing-ai/superskill/@gobing-ai/ts-db/@gobing-ai/ts-runtime/@gobing-ai/ts-db": ["@gobing-ai/ts-db@0.8.8", "", { "dependencies": { "@gobing-ai/ts-runtime": "^0.8.8", "@gobing-ai/ts-utils": "^0.8.8" }, "peerDependencies": { "drizzle-orm": ">=0.38.0", "drizzle-zod": ">=0.5.0", "zod": ">=3.23.0" }, "optionalPeers": ["drizzle-zod", "zod"] }, "sha512-k/kL3gtw17C0Nb6ySQBtdm57ZIsBZyACa6OhXDy//BXhBGR8py7+dL3effil2RCRuwvlpy8+/RUc7fUMve6fGg=="],
+    "@gobing-ai/superskill/@gobing-ai/ts-db/@gobing-ai/ts-runtime/@gobing-ai/ts-db": ["@gobing-ai/ts-db@0.8.9", "", { "dependencies": { "@gobing-ai/ts-runtime": "^0.8.9", "@gobing-ai/ts-utils": "^0.8.9" }, "peerDependencies": { "drizzle-orm": ">=0.38.0", "drizzle-zod": ">=0.5.0", "zod": ">=3.23.0" }, "optionalPeers": ["drizzle-zod", "zod"] }, "sha512-it8ODwEyGnZOv1/1FZyqx6U7ZZBqrhDeiealq3ZpCIbvwZMewrtK2N/vc8ZZ2Mk8eoayZZPAIe2EKYfXoccgZA=="],
 
     "@gobing-ai/superskill/@gobing-ai/ts-db/@gobing-ai/ts-runtime/zod": ["zod@4.6.7", "", {}, "sha512-g8W2D2kU6a8untc053fX1uVBKzM7yqAxW/3zwk83+6RyF2+SKOuV+c0wBDhUwzV1PaGapmZH+rmcUzPf+3CGwg=="],
 

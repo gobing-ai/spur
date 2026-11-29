@@ -4,7 +4,7 @@ name: "ts-db ResourceLeaseDao: cross-process lease admission with TTL reclaim (u
 status: todo
 template: feature-impl
 created_at: 2026-11-29T01:27:15.199Z
-updated_at: "2026-11-29T01:31:20.241Z"
+updated_at: "2026-11-29T03:38:02.472Z"
 feature_id: D95
 priority: P2
 tags:
@@ -26,22 +26,21 @@ Design authority: docs/design/external-jobs.md §7.1; ADR-156. Work happens in t
 
 ### Requirements
 
-- [ ] R1. ts-db exports `ResourceLeaseDao`, type `ResourceLease`, and drizzle table `resourceLeases` (`ts-libs/packages/db/src/schema/resource-leases.ts`). Columns: `resource` TEXT, `holder` TEXT, PK `(resource, holder)`, `owner_ref` TEXT NULL, and INTEGER epoch-ms `acquired_at`, `renewed_at`, `expires_at`; add an index on `(resource, expires_at)`. Add the hand-written embedded migration `0015_resource_leases` with its SHA-256 hash.
-- [ ] R2. `tryAcquire({resource, max, holder, ttlMs, ownerRef?})`, in this order:
+- [x] R1. ts-db exports `ResourceLeaseDao`, type `ResourceLease`, and drizzle table `resourceLeases` (`packages/db/src/schema/resource-leases.ts`). Columns: `resource` TEXT, `holder` TEXT, PK `(resource, holder)`, `owner_ref` TEXT NULL, and INTEGER epoch-ms `acquired_at`, `renewed_at`, `expires_at`; add an index on `(resource, expires_at)`. Add the hand-written embedded migration `0015_resource_leases` with its SHA-256 hash.
+- [x] R2. `tryAcquire({resource, max, holder, ttlMs, ownerRef?})`, in this order:
   - renew the caller's own live row; on success return `{admitted: true, lease, reclaimed: []}`;
   - delete the resource's expired rows (`DELETE … RETURNING holder` → `reclaimed`);
   - run one conditional `INSERT … SELECT … WHERE (live count) < ?max ON CONFLICT DO NOTHING RETURNING *`. A returned row means admitted. Otherwise return `{admitted: false, held, max, holders}`.
 
   Concurrent processes never hold more than `max` live rows per resource. `max` and `ttlMs` must be positive integers; anything else throws `RangeError`.
-- [ ] R3. `renew(resource, holder, ttlMs)` returns false when there is no live row (the lease was lost); `release` is idempotent and returns whether a row was removed; `releaseByOwner(ownerRef)` returns the count; `list({resource?})` returns live rows only.
+- [x] R3. `renew(resource, holder, ttlMs)` returns false when there is no live row (the lease was lost); `release` is idempotent and returns whether a row was removed; `releaseByOwner(ownerRef)` returns the count; `listLive({resource?})` returns live rows only.
 - [ ] R4. Release prep: lockstep ts-libs bump to 0.9.0 (`bun run bump-ver`), with a CHANGELOG section and a README section on `ResourceLeaseDao`. Publishing means pushing the tag `@gobing-ai/ts-db-v0.9.0`, which Trusted Publishing then releases; that push needs explicit operator authorization at execution time.
-
-Out of scope: Spur adoption (next task), weighted slots, fairness ordering, D1-specific tuning beyond the single-statement invariant.
+  <!-- README + CHANGELOG sections are written on branch `feat/resource-lease-dao`; the version bump and the tag push are NOT done — both wait for explicit operator authorization. -->
 
 ### Acceptance Criteria
 
-- [ ] AC1 — R2 — The lease primitive never exceeds the maximum under concurrent acquires
-- [ ] AC2 — R6 — A crashed holder's slot is reclaimed by lease expiry
+- [x] AC1 — R2 — The lease primitive never exceeds the maximum under concurrent acquires
+- [x] AC2 — R6 — A crashed holder's slot is reclaimed by lease expiry
 
 ### Q&A
 
@@ -91,7 +90,40 @@ Out of scope: Spur adoption (next task), weighted slots, fairness ordering, D1-s
 
 ### Solution
 
-<!-- Filled during implementation: file:line change map and concise rationale. -->
+Implemented in the **ts-libs** repo, branch `feat/resource-lease-dao` (commit `27597b3a`), because the
+task's code target is `@gobing-ai/ts-db` and the AGENTS rule forbids a Spur-side workaround.
+
+**Change map (ts-libs)**
+
+- `packages/db/src/schema/resource-leases.ts` — `resourceLeases`: `(resource, holder)` composite PK,
+  `owner_ref`, epoch-ms `acquired_at`/`renewed_at`/`expires_at`, index `(resource, expires_at)`.
+- `packages/db/src/resource-lease-dao.ts` — `ResourceLeaseDao`:
+  - `tryAcquire` in the specified order — renew own live row (`UPDATE … RETURNING`), delete expired
+    rows (`DELETE … RETURNING holder` → `reclaimed`), then ONE conditional
+    `INSERT … SELECT … WHERE (live count) < ?max ON CONFLICT DO NOTHING RETURNING *`; a refusal reports
+    `{held, max, holders}`. `now` is read once per call and bound, so all three statements agree on
+    liveness; `max`/`ttlMs` are validated as positive integers (`RangeError`).
+  - `renew` → false when the row is gone/expired; `release` idempotent and true only when a LIVE row
+    was removed; `releaseByOwner` counts live rows removed; `listLive` hides expired rows.
+  - `withClock(fn)` is the deterministic-time seam for tests.
+- `packages/db/src/index.ts`, `src/schema/index.ts` — exports (`ResourceLeaseDao`, `ResourceLease`,
+  `ResourceLeaseAcquireInput`, `ResourceLeaseAcquireResult`, `resourceLeases`).
+- `packages/db/src/embedded-migrations.ts` — appended `0015_resource_leases` (table + index), hash
+  `136a05b580f715fcbc64ffdda98b94b548b515c887837f198c364846d92dc3da` = sha256(sql), the same
+  hashing the existing entries carry.
+- `packages/db/tests/resource-lease-dao.test.ts` — the Plan's failure list plus the contention test.
+- `packages/db/README.md` (new section + package table row) and `CHANGELOG.md` `[Unreleased]` entry.
+
+**Two deliberate deviations from the Design, both structural**
+
+1. `ResourceLeaseDao extends BaseDao`, not `EntityDao`: `EntityTable` requires `createdAt`/`updatedAt`
+   columns and the specified schema has neither, while none of EntityDao's CRUD applies to a row whose
+   removal IS the release. A public constructor is declared because `BaseDao`'s is protected.
+2. The list method is `listLive({resource?})`, not `list`: `EntityDao` already owns `list(spec)`
+   (`EntityListSpec` → raw rows) and an incompatible override is not expressible.
+
+**Not done (needs your authorization):** the lockstep `bun run bump-ver 0.9.0` and the
+`@gobing-ai/ts-db-v0.9.0` tag push that triggers Trusted Publishing. Branch is unmerged.
 
 ### Testing
 
