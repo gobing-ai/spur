@@ -197,6 +197,92 @@ export function collectTerminalReasonViolations(def: WorkflowDef): string[] {
     return violations;
 }
 
+/** Action kind owned by the durable external-job action (ADR-154). */
+export const JOB_AWAIT_KIND = 'job.await';
+
+/**
+ * `job.await` composition rule (D93 R4, ADR-154).
+ *
+ * A `job.await` node is only resumable when the engine may re-enter it, and only meaningful when
+ * its three argv halves exist: `submit` starts the job, `status` polls it by `{jobId}`, and an
+ * optional `cancel` must address the same id. `deadlineMs` must be declared even as `null` so "no
+ * deadline" is an explicit choice (ADR-112). Duplicate `id`s inside one node would key two jobs to
+ * one record. A host node lacking `resumeRerun: true` is rejected here rather than at execute: the
+ * property is static, so validation is the only place that can refuse the file before it runs.
+ */
+export function collectJobAwaitViolations(def: WorkflowDef): string[] {
+    const violations: string[] = [];
+
+    const checkActions = (owner: string, actions: readonly ActionDef[], resumeRerun: boolean): void => {
+        const ids = new Set<string>();
+        let hasJobAwait = false;
+        for (const action of actions) {
+            if (action.kind !== JOB_AWAIT_KIND) continue;
+            hasJobAwait = true;
+            const options = action.options ?? {};
+            if (!isArgv(options.submit)) {
+                violations.push(`${owner}: job.await requires a non-empty \`submit\` argv (ADR-154)`);
+            }
+            if (!isArgv(options.status)) {
+                violations.push(`${owner}: job.await requires a non-empty \`status\` argv (ADR-154)`);
+            } else if (!options.status.some((part) => part.includes('{jobId}'))) {
+                violations.push(`${owner}: job.await \`status\` argv must address the job with a {jobId} token`);
+            }
+            if (options.cancel !== undefined) {
+                if (!isArgv(options.cancel)) {
+                    violations.push(`${owner}: job.await \`cancel\` must be a non-empty argv`);
+                } else if (!options.cancel.some((part) => part.includes('{jobId}'))) {
+                    violations.push(`${owner}: job.await \`cancel\` argv must address the job with a {jobId} token`);
+                }
+            }
+            if (!('deadlineMs' in options)) {
+                violations.push(
+                    `${owner}: job.await requires \`deadlineMs\` (a number, or an explicit null for no deadline — ADR-112)`,
+                );
+            }
+            const id = options.id ?? 'job';
+            if (typeof id !== 'string' || id === '') {
+                violations.push(`${owner}: job.await \`id\` must be a non-empty string`);
+            } else if (ids.has(id)) {
+                violations.push(
+                    `${owner}: job.await id "${id}" is declared twice on one state — ids key the durable job record (ADR-154)`,
+                );
+            } else {
+                ids.add(id);
+            }
+        }
+        if (hasJobAwait && !resumeRerun) {
+            violations.push(
+                `${owner}: job.await requires \`resumeRerun: true\` on its node so an interrupted run re-enters instead of skipping the job (ADR-154)`,
+            );
+        }
+    };
+
+    if (def.kind === 'transition-flow' || def.kind === undefined) {
+        const flowDef = def as TransitionFlowWorkflowDef;
+        for (const node of flowDef.nodes ?? []) {
+            checkActions(
+                `node "${node.id}"`,
+                node.action === undefined ? [] : [node.action],
+                node.resumeRerun === true,
+            );
+        }
+    } else {
+        const smDef = def as StateMachineWorkflowDef;
+        for (const state of smDef.states ?? []) {
+            const actions = [...(state.onEnter ?? []), ...(state.onExit ?? [])];
+            checkActions(`state "${state.id}"`, actions, state.resumeRerun === true);
+        }
+    }
+
+    return violations;
+}
+
+/** True when `raw` is a non-empty array of strings — the argv shape a downstream command needs. */
+function isArgv(raw: unknown): raw is string[] {
+    return Array.isArray(raw) && raw.length > 0 && raw.every((part) => typeof part === 'string');
+}
+
 /**
  * Decide-action rule (0941 R6 + task 1094 R7): every `decide` action must parse against the
  * runner's own {@link DecideOptionsSchema} — rejecting a missing `default`, a `default` outside

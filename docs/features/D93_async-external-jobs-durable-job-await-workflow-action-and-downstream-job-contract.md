@@ -2,11 +2,11 @@
 schema_version: 1
 id: "D93"
 name: "Async external jobs: durable job.await workflow action and downstream job contract"
-status: backlog
+status: active
 priority: P2
 tags: []
 created_at: "2026-11-29T00:47:36.749Z"
-updated_at: "2026-11-29T00:48:27.664Z"
+updated_at: "2026-11-29T01:38:43.062Z"
 ---
 
 # D93: Async external jobs: durable job.await workflow action and downstream job contract
@@ -137,10 +137,13 @@ Feature: Async external jobs — durable job.await workflow action and downstrea
 | WBS | Task | Status |
 | --- | ---- | ------ |
 | 1480 | External jobs server read endpoint and Board Observability view | todo |
-| 1478 | job.await action, spur.job/v1 contract and durable external-job record | todo |
+| 1478 | job.await action, spur.job/v1 contract and durable external-job record | testing |
 | 1479 | External job cancel propagation and progress/trace projection | todo |
 <!-- END AUTO-GENERATED -->
 
 ## Notes
 
 ## History
+
+- 2026-11-29T01:38:43.062Z backlog → active (system)
+

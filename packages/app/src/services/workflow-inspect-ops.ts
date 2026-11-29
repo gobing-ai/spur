@@ -19,6 +19,7 @@ import {
     collectDecideViolations,
     collectHitlDecisionViolations,
     collectInlineDecideWarnings,
+    collectJobAwaitViolations,
     collectSelfContainedStageViolations,
     collectShellCommands,
     collectTerminalReasonViolations,
@@ -205,6 +206,14 @@ export class WorkflowInspectOps {
             const terminalReasonErrors = collectTerminalReasonViolations(workflow);
             if (terminalReasonErrors.length > 0) {
                 return { ok: false, valid: false, file, errors: terminalReasonErrors };
+            }
+
+            // Durable external-job rule (D93 R4 / ADR-154): a job.await node must declare its
+            // submit/status argv, an explicit deadlineMs and a stable id, and must sit on a
+            // resumeRerun node so an interrupted run re-enters the wait instead of skipping it.
+            const jobAwaitErrors = collectJobAwaitViolations(workflow);
+            if (jobAwaitErrors.length > 0) {
+                return { ok: false, valid: false, file, errors: jobAwaitErrors };
             }
 
             // Phase-table check (1104 R3): once any state declares `display`, every

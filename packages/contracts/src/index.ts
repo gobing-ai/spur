@@ -54,6 +54,9 @@ export * from './board';
 // DTOs type the client only and are absent from the generated OpenAPI.
 export * from './database';
 export type { DesktopServerControlMessage, DesktopServerStartupErrorMessage } from './desktop';
+// Downstream external-job contract (`spur.job/v1`) and the durable run record it backs
+// (ADR-154 / D93). Consumed by the `job.await` action and by later cancel/progress work.
+export * from './external-jobs';
 export { featureCreateInputSchema, featureListResponseSchema, featureShowResponseSchema } from './feature';
 // Fleet snapshot + supervised process wire schemas (0897) — the routes are
 // Hono-served; the contracts document them for the generated OpenAPI.

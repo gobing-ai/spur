@@ -48,6 +48,29 @@ describe('registerSpurBuiltins', () => {
         expect(actions).toContain('decide');
     });
 
+    test('job.await registers when the composition root wires a database (1478)', () => {
+        const withoutDb = new WorkflowEngineHost();
+        registerSpurBuiltins(withoutDb, {
+            agentService: { runTraced: async () => ({ exitCode: 0, stdout: '' }) } as unknown as AgentService,
+            ruleService: { evaluate: async () => ({ exitCode: 0, findings: [] }) } as unknown as RuleService,
+            hitlResponder: { respond: async () => ({ value: 'yes' }) } as unknown as HitlResponder,
+        });
+        expect(withoutDb.listActions()).not.toContain('job.await');
+
+        // The CLI passes no processExecutor; the runner must still register with a default one,
+        // otherwise `job.await` fails as an unknown action in the product.
+        const withDb = new WorkflowEngineHost();
+        registerSpurBuiltins(withDb, {
+            agentService: { runTraced: async () => ({ exitCode: 0, stdout: '' }) } as unknown as AgentService,
+            ruleService: { evaluate: async () => ({ exitCode: 0, findings: [] }) } as unknown as RuleService,
+            hitlResponder: { respond: async () => ({ value: 'yes' }) } as unknown as HitlResponder,
+            getDb: async () => {
+                throw new Error('not used by the registration assertion');
+            },
+        });
+        expect(withDb.listActions()).toContain('job.await');
+    });
+
     test('http.request is not registered when no requester provided', () => {
         const host = new WorkflowEngineHost();
         registerSpurBuiltins(host, {

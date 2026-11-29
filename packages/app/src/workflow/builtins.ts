@@ -22,11 +22,13 @@ import { HitlConfirmActionRunner } from './actions/hitl-confirm';
 import { HitlInputActionRunner } from './actions/hitl-input';
 import { HitlSelectActionRunner } from './actions/hitl-select';
 import { type HostAllowlist, HttpRequestActionRunner, type HttpRequester } from './actions/http-request';
+import { JobAwaitActionRunner } from './actions/job-await';
 import { ProofFingerprintActionRunner } from './actions/proof-fingerprint';
 import { RuleCheckActionRunner } from './actions/rule-check';
 import { RunArtifactActionRunner } from './actions/run-artifact';
 import { StreamingShellActionRunner } from './actions/shell';
 import type { DecisionEvaluator } from './decision-hitl-responder';
+import { ExternalJobStore } from './external-job-store';
 import type { FleetDispatchDeps } from './fleet-dispatch';
 import { ContractViolationGuardRunner } from './guards/contract-violation';
 import { EnvShellGuardRunner } from './guards/shell';
@@ -148,6 +150,21 @@ export function registerSpurBuiltins(host: WorkflowEngineHost, options: SpurWork
         new ProofFingerprintActionRunner(fileSystem, options.processExecutor, options.observabilityBus),
         'builtin',
     );
+    // Durable external jobs (ADR-154 / task 1478): the run record needs a DB, so the action
+    // registers only where the composition root wires `getDb`. The executor defaults exactly like
+    // the shell and command.gate runners above — the CLI passes no `processExecutor`, and gating on
+    // it would leave `job.await` unregistered (an "unknown action" failure) in the product.
+    if (options.getDb !== undefined) {
+        host.registerAction(
+            new JobAwaitActionRunner(
+                new ExternalJobStore(options.getDb),
+                options.processExecutor ?? new NodeProcessExecutor(),
+                undefined,
+                options.secretValues ?? [],
+            ),
+            'builtin',
+        );
+    }
     if (options.httpRequester) {
         host.registerAction(
             new HttpRequestActionRunner(options.httpRequester, options.hostAllowlist ?? new Set()),

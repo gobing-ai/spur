@@ -1,0 +1,390 @@
+import { describe, expect, test } from 'bun:test';
+import { applyCliMigrations, RunDao } from '@gobing-ai/spur-domain';
+import { createDbAdapter } from '@gobing-ai/ts-db';
+import type { ActionRunContext } from '@gobing-ai/ts-dual-workflow-engine';
+import type { PipeProcess, ProcessExecutor, ProcessOptions, ProcessResult } from '@gobing-ai/ts-runtime';
+import { JobAwaitActionRunner, type JobAwaitClock } from '../../../src/workflow/actions/job-await';
+import { ExternalJobStore } from '../../../src/workflow/external-job-store';
+
+/** One downstream answer: a JSON body, or a command failure. */
+type Answer = { json: unknown } | { exit: number; stderr?: string } | { raw: string };
+
+/** Scripted downstream executor: records argv and hands out the next scripted answer per verb. */
+class ScriptedDownstream implements ProcessExecutor {
+    readonly calls: Array<{ verb: string; argv: string[]; key: string | undefined }> = [];
+    submits = 0;
+    /** Per-verb answer queues; the last entry repeats once the queue drains. */
+    private readonly script: { submit: Answer[]; status: Answer[]; cancel: Answer[] };
+
+    constructor(script: { submit?: Answer[]; status?: Answer[]; cancel?: Answer[] }) {
+        this.script = {
+            submit: script.submit ?? [{ json: { jobId: 'j-1', provider: 'replicate' } }],
+            status: script.status ?? [{ json: { state: 'running' } }],
+            cancel: script.cancel ?? [{ json: { cancelled: true } }],
+        };
+    }
+
+    async run(options: ProcessOptions): Promise<ProcessResult> {
+        const verb = options.args?.[0] ?? '';
+        const queue =
+            verb === 'submit' ? this.script.submit : verb === 'status' ? this.script.status : this.script.cancel;
+        const answer = queue.length > 1 ? (queue.shift() as Answer) : (queue[0] as Answer);
+        if (verb === 'submit') this.submits += 1;
+        this.calls.push({ verb, argv: [options.command, ...(options.args ?? [])], key: options.env?.SPUR_JOB_KEY });
+        const base = { command: options.command, args: options.args ?? [], durationMs: 1 };
+        if ('exit' in answer) return { ...base, exitCode: answer.exit, stdout: '', stderr: answer.stderr ?? '' };
+        if ('raw' in answer) return { ...base, exitCode: 0, stdout: answer.raw, stderr: '' };
+        return { ...base, exitCode: 0, stdout: JSON.stringify(answer.json), stderr: '' };
+    }
+
+    runStreaming(): PipeProcess {
+        throw new Error('runStreaming is not part of the job.await contract');
+    }
+}
+
+/** Fake clock: records every requested delay and advances virtual time by it. */
+class FakeClock implements JobAwaitClock {
+    readonly sleeps: number[] = [];
+    constructor(private time = Date.parse('2026-01-01T00:00:00.000Z')) {}
+    now(): number {
+        return this.time;
+    }
+    async sleep(ms: number, signal?: AbortSignal): Promise<void> {
+        if (signal?.aborted === true) throw new Error('aborted');
+        this.sleeps.push(ms);
+        this.time += ms;
+    }
+    advance(ms: number): void {
+        this.time += ms;
+    }
+}
+
+/** In-memory persistence so a resumed action reads what the first pass wrote. */
+async function setup(script: ConstructorParameters<typeof ScriptedDownstream>[0] = {}) {
+    const adapter = await createDbAdapter({ driver: 'bun-sqlite', url: ':memory:' });
+    await applyCliMigrations(adapter);
+    const run = await new RunDao(adapter).open({});
+    const store = new ExternalJobStore(async () => adapter);
+    const downstream = new ScriptedDownstream(script);
+    const clock = new FakeClock();
+    const runner = new JobAwaitActionRunner(store, downstream, clock);
+    const context = (signal?: AbortSignal): ActionRunContext => ({
+        runId: run.id,
+        stateOrNodeId: 'render',
+        workdir: '/tmp',
+        vars: {},
+        env: {},
+        ...(signal === undefined ? {} : { signal }),
+    });
+    return { adapter, store, downstream, clock, runner, runId: run.id, context };
+}
+
+const SUBMIT = ['fake-job', 'submit', 'image-gen'];
+const STATUS = ['fake-job', 'status', 'image-gen', '{jobId}'];
+
+/** The minimum options a valid `job.await` needs. */
+function options(extra: Record<string, unknown> = {}): Record<string, unknown> {
+    return { submit: SUBMIT, status: STATUS, deadlineMs: 3_600_000, intervalMs: 100, ...extra };
+}
+
+describe('job.await option validation (fails loud at execute)', () => {
+    test('rejects missing submit, missing status, a status without {jobId}, and missing deadlineMs', async () => {
+        const { runner, context, adapter } = await setup();
+        try {
+            const cases: Array<[Record<string, unknown>, string]> = [
+                [{ status: STATUS, deadlineMs: 1 }, 'submit must be a non-empty argv array'],
+                [{ submit: SUBMIT, deadlineMs: 1 }, 'status must be a non-empty argv array'],
+                [{ submit: SUBMIT, status: ['fake-job', 'status', 'image-gen'], deadlineMs: 1 }, '{jobId} token'],
+                [{ submit: SUBMIT, status: STATUS }, 'deadlineMs is required'],
+            ];
+            for (const [opts, expected] of cases) {
+                const result = await runner.execute(opts, context());
+                expect(result.ok).toBe(false);
+                expect(result.error).toContain(expected);
+            }
+        } finally {
+            adapter.close();
+        }
+    });
+
+    test('rejects a bad interval, a non-argv cancel and a non-string output mapping', async () => {
+        const { runner, context, adapter } = await setup();
+        try {
+            for (const [opts, expected] of [
+                [options({ intervalMs: 0 }), 'intervalMs'],
+                [options({ cancel: ['fake-job', 'cancel', 'no-token'] }), 'cancel argv must contain a {jobId} token'],
+                [options({ outputs: { video: 1 } }), 'outputs["video"]'],
+                [options({ deadlineMs: 'later' }), 'deadlineMs must be a number'],
+            ] as Array<[Record<string, unknown>, string]>) {
+                const result = await runner.execute(opts, context());
+                expect(result.ok).toBe(false);
+                expect(result.error).toContain(expected);
+            }
+        } finally {
+            adapter.close();
+        }
+    });
+});
+
+describe('job.await submit and record (R2, AC2)', () => {
+    test('submits once with SPUR_JOB_KEY and reads the job id from a versioned answer', async () => {
+        const { runner, downstream, context, store, runId, adapter } = await setup({
+            status: [{ json: { schema: 'spur.job/v1', state: 'succeeded', outputs: { path: 'out.mp4' } } }],
+        });
+        try {
+            const result = await runner.execute(options(), context());
+            expect(result.ok).toBe(true);
+            expect(downstream.submits).toBe(1);
+            const submitCall = downstream.calls.find((call) => call.verb === 'submit');
+            expect(submitCall?.key).toBe(`${runId}:render:job`);
+            expect(await store.get(runId, 'render:job')).toMatchObject({
+                jobId: 'j-1',
+                provider: 'replicate',
+                attempt: 1,
+                state: 'succeeded',
+            });
+        } finally {
+            adapter.close();
+        }
+    });
+
+    test('a non-zero submit exits the action and records nothing', async () => {
+        const { runner, downstream, context, store, runId, adapter } = await setup({
+            submit: [{ exit: 2, stderr: 'provider down' }],
+        });
+        try {
+            const result = await runner.execute(options(), context());
+            expect(result.ok).toBe(false);
+            expect(result.error).toContain('exited 2');
+            expect(result.error).toContain('provider down');
+            expect(downstream.submits).toBe(1);
+            expect(await store.get(runId, 'render:job')).toBeNull();
+        } finally {
+            adapter.close();
+        }
+    });
+
+    test('invalid JSON and a submit answer without jobId are rejected against the contract', async () => {
+        for (const answer of [{ raw: 'not json' }, { json: { provider: 'replicate' } }] as Answer[]) {
+            const { runner, context, adapter } = await setup({ submit: [answer] });
+            try {
+                const result = await runner.execute(options(), context());
+                expect(result.ok).toBe(false);
+                expect(result.error).toContain('job.await');
+            } finally {
+                adapter.close();
+            }
+        }
+    });
+
+    test('the record is written before the first status call', async () => {
+        const { runner, downstream, context, runId, store, adapter } = await setup({
+            status: [{ json: { state: 'running' } }],
+        });
+        try {
+            // A short deadline stops the poll loop; the assertion is about what the FIRST poll saw.
+            await runner.execute(options({ deadlineMs: 150, intervalMs: 100 }), context());
+            expect(downstream.calls[0]?.verb).toBe('submit');
+            expect(downstream.calls[1]?.verb).toBe('status');
+            const record = await store.get(runId, 'render:job');
+            expect(record).toMatchObject({ jobId: 'j-1', attempt: 1 });
+            expect(record?.lastPolledAt).not.toBeNull();
+        } finally {
+            adapter.close();
+        }
+    });
+});
+
+describe('job.await polling and settlement (R3)', () => {
+    test('a succeeded job binds its outputs to run vars (AC3)', async () => {
+        const { runner, context, adapter } = await setup({
+            status: [
+                { json: { state: 'running', progress: 0.2 } },
+                { json: { state: 'running', progress: 0.8 } },
+                { json: { state: 'succeeded', outputs: { path: 'out.mp4', poster: 'p.png' } } },
+            ],
+        });
+        try {
+            const result = await runner.execute(options({ outputs: { video: 'path' } }), context());
+            expect(result.ok).toBe(true);
+            expect(result.setVars).toEqual({ video: 'out.mp4' });
+            expect(result.data).toMatchObject({ jobId: 'j-1', state: 'succeeded' });
+        } finally {
+            adapter.close();
+        }
+    });
+
+    test('polling backs off up to the cap (AC4)', async () => {
+        const { runner, clock, downstream, context, adapter } = await setup({
+            status: [{ json: { state: 'running' } }],
+        });
+        try {
+            // Six sleeps totalling 1900 ms; a 1950 ms deadline ends the loop right after them.
+            await runner.execute(
+                options({ intervalMs: 100, backoff: 2, maxIntervalMs: 400, deadlineMs: 1_850 }),
+                context(),
+            );
+            expect(downstream.calls.filter((call) => call.verb === 'status')).toHaveLength(7);
+            expect(clock.sleeps).toEqual([100, 200, 400, 400, 400, 400]);
+        } finally {
+            adapter.close();
+        }
+    });
+
+    test('a failed job fails the action with the downstream reason (AC5)', async () => {
+        const { runner, context, store, runId, adapter } = await setup({
+            status: [{ json: { state: 'failed', error: 'quota exceeded' } }],
+        });
+        try {
+            const result = await runner.execute(options(), context());
+            expect(result.ok).toBe(false);
+            expect(result.error).toContain('quota exceeded');
+            expect(await store.get(runId, 'render:job')).toMatchObject({ state: 'failed' });
+        } finally {
+            adapter.close();
+        }
+    });
+
+    test('an expired deadline fails naming deadlineMs and marks the record terminal', async () => {
+        const { runner, context, store, runId, adapter } = await setup({
+            status: [{ json: { state: 'running' } }],
+        });
+        try {
+            const result = await runner.execute(options({ deadlineMs: 250, intervalMs: 100 }), context());
+            expect(result.ok).toBe(false);
+            expect(result.error).toContain('deadlineMs=250');
+            expect(await store.get(runId, 'render:job')).toMatchObject({ state: 'failed' });
+        } finally {
+            adapter.close();
+        }
+    });
+
+    test('a missing mapped output key fails instead of binding undefined', async () => {
+        const { runner, context, adapter } = await setup({
+            status: [{ json: { state: 'succeeded', outputs: { path: 'out.mp4' } } }],
+        });
+        try {
+            const result = await runner.execute(options({ outputs: { poster: 'poster' } }), context());
+            expect(result.ok).toBe(false);
+            expect(result.error).toContain('without output "poster"');
+        } finally {
+            adapter.close();
+        }
+    });
+
+    test('three consecutive status failures fail the action and leave the record non-terminal', async () => {
+        const { runner, context, store, runId, adapter } = await setup({
+            status: [{ exit: 1, stderr: 'status command blew up' }],
+        });
+        try {
+            const result = await runner.execute(options(), context());
+            expect(result.ok).toBe(false);
+            expect(result.error).toContain('3 consecutive status failures');
+            expect(await store.get(runId, 'render:job')).toMatchObject({ state: 'pending' });
+        } finally {
+            adapter.close();
+        }
+    });
+
+    test('an abort stops polling and leaves the record non-terminal', async () => {
+        const { context, store, runId, adapter, downstream } = await setup({
+            status: [{ json: { state: 'running' } }],
+        });
+        const controller = new AbortController();
+        // Abort during the second sleep, the way a cancelled run interrupts a waiting action.
+        const abortingClock = new FakeClock();
+        let sleeps = 0;
+        abortingClock.sleep = async (ms: number): Promise<void> => {
+            sleeps += 1;
+            if (sleeps === 2) controller.abort();
+            abortingClock.advance(ms);
+        };
+        const abortingRunner = new JobAwaitActionRunner(store, downstream, abortingClock);
+        try {
+            const result = await abortingRunner.execute(options({ deadlineMs: null }), context(controller.signal));
+            expect(result.ok).toBe(false);
+            expect(result.error).toContain('aborted');
+            expect(await store.get(runId, 'render:job')).toMatchObject({ state: 'running' });
+        } finally {
+            adapter.close();
+        }
+    });
+});
+
+describe('job.await re-entry (R5, AC6)', () => {
+    test('a recorded non-terminal job re-polls without a second submit', async () => {
+        const { store, runId, context, adapter } = await setup({
+            status: [{ json: { state: 'succeeded', outputs: { path: 'out.mp4' } } }],
+        });
+        // The interrupted run's own record: submitted, still running, no outputs persisted.
+        const submittedKey = `${runId}:render:job`;
+        try {
+            await store.put(runId, {
+                node: 'render',
+                id: 'job',
+                attempt: 1,
+                provider: 'replicate',
+                jobId: 'j-1',
+                key: submittedKey,
+                submittedAt: new Date(0).toISOString(),
+                state: 'running',
+                progress: 0.4,
+                message: null,
+                lastPolledAt: null,
+                terminalAt: null,
+                cancel: null,
+                commandTimeoutMs: 60_000,
+            });
+            const resumed = new ScriptedDownstream({
+                status: [{ json: { state: 'succeeded', outputs: { path: 'out.mp4' } } }],
+            });
+            const runner = new JobAwaitActionRunner(store, resumed, new FakeClock());
+            const result = await runner.execute(options({ outputs: { video: 'path' } }), context());
+            expect(result.ok).toBe(true);
+            expect(result.setVars).toEqual({ video: 'out.mp4' });
+            expect(resumed.submits).toBe(0);
+            expect((await store.get(runId, 'render:job'))?.key).toBe(submittedKey);
+        } finally {
+            adapter.close();
+        }
+    });
+
+    test('a succeeded record binds outputs from a fresh status call and never re-submits', async () => {
+        const { runner, downstream, context, store, runId, adapter } = await setup({
+            status: [{ json: { state: 'succeeded', outputs: { path: 'out.mp4' } } }],
+        });
+        try {
+            await runner.execute(options({ outputs: { video: 'path' } }), context());
+            downstream.calls.length = 0;
+            const again = await runner.execute(options({ outputs: { video: 'path' } }), context());
+            expect(again.ok).toBe(true);
+            expect(again.setVars).toEqual({ video: 'out.mp4' });
+            expect(downstream.submits).toBe(1);
+            expect(downstream.calls.map((call) => call.verb)).toEqual(['status']);
+            expect(await store.get(runId, 'render:job')).toMatchObject({ attempt: 1 });
+        } finally {
+            adapter.close();
+        }
+    });
+
+    test('a failed record starts attempt 2 with a #2 key suffix', async () => {
+        const { runner, downstream, context, store, runId, adapter } = await setup({
+            status: [
+                { json: { state: 'failed', error: 'provider rejected the render' } },
+                { json: { state: 'succeeded', outputs: { path: 'out.mp4' } } },
+            ],
+        });
+        try {
+            const failed = await runner.execute(options(), context());
+            expect(failed.ok).toBe(false);
+            const retried = await runner.execute(options({ outputs: { video: 'path' } }), context());
+            expect(retried.ok).toBe(true);
+            expect(downstream.submits).toBe(2);
+            const secondSubmit = downstream.calls.filter((call) => call.verb === 'submit')[1];
+            expect(secondSubmit?.key).toBe(`${runId}:render:job#2`);
+            expect(await store.get(runId, 'render:job')).toMatchObject({ attempt: 2, state: 'succeeded' });
+        } finally {
+            adapter.close();
+        }
+    });
+});

@@ -1,0 +1,101 @@
+import { z } from 'zod';
+
+/**
+ * Downstream external-job contract (`spur.job/v1`, ADR-154 / task 1478).
+ *
+ * A downstream project exposes three commands per job kind — `submit`, `status`, `cancel` — each
+ * printing exactly one JSON object on stdout. A failed *job* is still exit 0 with
+ * `state: "failed"`; a non-zero exit means the *command* failed and the caller retries within its
+ * poll budget (D93 R1). This file is the single wire definition: the action validates every
+ * downstream answer against it, so a contract drift fails loud instead of producing a half-parsed
+ * job record.
+ */
+
+/** Version literal for the external-job contract; a future `v2` can coexist beside it. */
+export const JOB_CONTRACT_SCHEMA = 'spur.job/v1';
+
+/** Terminal and non-terminal states a downstream job can report. */
+export const jobStateSchema = z.enum(['pending', 'running', 'succeeded', 'failed']);
+
+/** One downstream status state. */
+export type JobState = z.infer<typeof jobStateSchema>;
+
+/** `submit` answer: the provider's job id plus an optional provider label. */
+export const jobSubmitResultSchema = z.object({
+    schema: z.literal(JOB_CONTRACT_SCHEMA).optional(),
+    jobId: z.string().min(1),
+    provider: z.string().optional(),
+});
+
+/** `submit` answer as the action reads it. */
+export type JobSubmitResult = z.infer<typeof jobSubmitResultSchema>;
+
+/** `status` answer: the job state, optional progress/message, and outputs once succeeded. */
+export const jobStatusResultSchema = z.object({
+    schema: z.literal(JOB_CONTRACT_SCHEMA).optional(),
+    state: jobStateSchema,
+    progress: z.number().min(0).max(1).optional(),
+    message: z.string().optional(),
+    outputs: z.record(z.string(), z.string()).optional(),
+    error: z.string().optional(),
+});
+
+/** `status` answer as the action reads it. */
+export type JobStatusResult = z.infer<typeof jobStatusResultSchema>;
+
+/** `cancel` answer: whether the provider accepted the cancellation. */
+export const jobCancelResultSchema = z.object({
+    schema: z.literal(JOB_CONTRACT_SCHEMA).optional(),
+    cancelled: z.boolean(),
+    message: z.string().optional(),
+});
+
+/** `cancel` answer as the caller reads it. */
+export type JobCancelResult = z.infer<typeof jobCancelResultSchema>;
+
+/**
+ * Durable per-job record stored on the run under `metadata.externalJobs["<node>:<id>"]`.
+ *
+ * Outputs are deliberately absent: they are bound to run vars from a fresh `status` call, so a
+ * possibly sensitive provider value never lands in persisted run metadata.
+ *
+ * The nullable fields default to `null` because the record is persisted through SQLite
+ * `json_patch`, which implements RFC 7386 and therefore DELETES a key whose patch value is `null`.
+ * Reading back an absent key must mean "not observed yet", not "malformed record".
+ */
+export const externalJobRecordSchema = z.object({
+    /** Workflow state or node id the action ran on. */
+    node: z.string(),
+    /** Author-stable action `id` option (default `job`); never the engine's per-execution actionId. */
+    id: z.string(),
+    /** 1-based attempt; a terminal `failed` record starts attempt + 1 on re-entry. */
+    attempt: z.number().int().min(1),
+    /** Provider label from `submit`, or the action's declared `provider` option. */
+    provider: z.string().nullable().default(null),
+    /** Downstream job id returned by `submit`. */
+    jobId: z.string(),
+    /** Idempotency key handed to `submit` as `SPUR_JOB_KEY`. */
+    key: z.string(),
+    /** ISO instant of the accepted submit; the deadline is measured from here. */
+    submittedAt: z.string(),
+    /** Last observed state. */
+    state: jobStateSchema,
+    /** Last reported progress (0..1) or null. */
+    progress: z.number().nullable().default(null),
+    /** Last human-readable message from the downstream. */
+    message: z.string().nullable().default(null),
+    /** ISO instant of the last status poll, or null before the first poll. */
+    lastPolledAt: z.string().nullable().default(null),
+    /** ISO instant when a terminal state was observed, or null while non-terminal. */
+    terminalAt: z.string().nullable().default(null),
+    /** Stored cancel argv so a cancel op never re-resolves a drifted definition. */
+    cancel: z
+        .object({ argv: z.array(z.string()) })
+        .nullable()
+        .default(null),
+    /** Per-call timeout for submit/status/cancel. */
+    commandTimeoutMs: z.number().int().positive(),
+});
+
+/** Durable external-job record as stored and re-read. */
+export type ExternalJobRecord = z.infer<typeof externalJobRecordSchema>;

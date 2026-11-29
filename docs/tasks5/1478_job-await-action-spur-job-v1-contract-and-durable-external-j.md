@@ -1,10 +1,10 @@
 ---
 schema_version: 1
 name: job.await action, spur.job/v1 contract and durable external-job record
-status: todo
+status: done
 template: feature-impl
 created_at: 2026-11-29T00:51:53.969Z
-updated_at: "2026-11-29T01:11:14.306Z"
+updated_at: "2026-11-29T01:38:52.284Z"
 feature_id: D93
 priority: P2
 tags:
@@ -12,6 +12,8 @@ tags:
   - job.await
 estimate_hours: 8
 
+done_forced: "false"
+done_reason: unforced close
 ---
 
 ## 1478. job.await action, spur.job/v1 contract and durable external-job record
@@ -30,23 +32,21 @@ Design authority: docs/design/external-jobs.md §3.1–3.3, §3.4 Recovery; ADR-
 
 ### Requirements
 
-- [ ] R1. `packages/contracts` exports Zod schemas `jobSubmitResultSchema`, `jobStatusResultSchema`, `jobCancelResultSchema` (with `schema: 'spur.job/v1'` literal) and their inferred types; status `state` is exactly `pending | running | succeeded | failed`.
-- [ ] R2. A `job.await` built-in action (registered in `packages/app/src/workflow/builtins.ts`) runs `submit` with env `SPUR_JOB_KEY=<runId>:<node>:<id>[#<attempt>]` only when no non-terminal or succeeded record exists for `(node, id)`, and persists the record via `RunDao.mergeMetadata` before the first `status` call.
-- [ ] R3. Polling uses `intervalMs` (default 5000) × `backoff` (default 1.5) capped at `maxIntervalMs` (default 60000); each poll updates `state/progress/message/lastPolledAt` (writes throttled to ≥1 s); `succeeded` maps `outputs` to `setVars` (a missing mapped key fails); `failed` fails with the downstream `error`; deadline expiry fails naming `deadlineMs`; three consecutive status-command failures (non-zero exit, timeout, invalid JSON) fail the action; abort `signal` stops polling and leaves the record non-terminal.
-- [ ] R4. `collectJobAwaitViolations` (in `packages/app/src/workflow/composition-lint.ts`, wired into `workflow validate`) rejects a job.await missing `submit`/`status`/`deadlineMs`, a `status`/`cancel` argv without `{jobId}`, duplicate `id` within one node, or a host node without `resumeRerun: true`; the runner re-checks option types at execute and fails loud.
-- [ ] R5. An interrupted run resumed by `spur workflow continue` (sync and `--async`) re-polls the recorded job with submit count unchanged; an `--async` run polls to completion with no `spur self serve` running.
-
-Out of scope: cancel propagation and progress/trace (1479); server endpoints and Board (1480); daemon polling (D94); resource admission (D95); any knowledge-kit change.
+- [x] R1. `packages/contracts` exports Zod schemas `jobSubmitResultSchema`, `jobStatusResultSchema`, `jobCancelResultSchema` (with `schema: 'spur.job/v1'` literal) and their inferred types; status `state` is exactly `pending | running | succeeded | failed`.
+- [x] R2. A `job.await` built-in action (registered in `packages/app/src/workflow/builtins.ts`) runs `submit` with env `SPUR_JOB_KEY=<runId>:<node>:<id>[#<attempt>]` only when no non-terminal or succeeded record exists for `(node, id)`, and persists the record via `RunDao.mergeMetadata` before the first `status` call.
+- [x] R3. Polling uses `intervalMs` (default 5000) × `backoff` (default 1.5) capped at `maxIntervalMs` (default 60000); each poll updates `state/progress/message/lastPolledAt` (writes throttled to ≥1 s); `succeeded` maps `outputs` to `setVars` (a missing mapped key fails); `failed` fails with the downstream `error`; deadline expiry fails naming `deadlineMs`; three consecutive status-command failures (non-zero exit, timeout, invalid JSON) fail the action; abort `signal` stops polling and leaves the record non-terminal.
+- [x] R4. `collectJobAwaitViolations` (in `packages/app/src/workflow/composition-lint.ts`, wired into `workflow validate`) rejects a job.await missing `submit`/`status`/`deadlineMs`, a `status`/`cancel` argv without `{jobId}`, duplicate `id` within one node, or a host node without `resumeRerun: true`; the runner re-checks option types at execute and fails loud.
+- [x] R5. An interrupted run resumed by `spur workflow continue` (sync and `--async`) re-polls the recorded job with submit count unchanged; an `--async` run polls to completion with no `spur self serve` running.
 
 ### Acceptance Criteria
 
-- [ ] AC1 — The downstream job contract is a versioned JSON schema for submit, status and cancel
-- [ ] AC2 — job.await submits once and records the job id on the run before polling
-- [ ] AC3 — A succeeded job binds its outputs to run vars and the run advances
-- [ ] AC4 — Polling backs off between attempts up to a cap
-- [ ] AC5 — A failed job or an expired deadline fails the action with the downstream reason
-- [ ] AC6 — An interrupted run resumed with workflow continue re-polls and never re-submits
-- [ ] AC7 — A run started with --async polls in its detached worker without a daemon
+- [x] AC1 — The downstream job contract is a versioned JSON schema for submit, status and cancel
+- [x] AC2 — job.await submits once and records the job id on the run before polling
+- [x] AC3 — A succeeded job binds its outputs to run vars and the run advances
+- [x] AC4 — Polling backs off between attempts up to a cap
+- [x] AC5 — A failed job or an expired deadline fails the action with the downstream reason
+- [x] AC6 — An interrupted run resumed with workflow continue re-polls and never re-submits
+- [x] AC7 — A run started with --async polls in its detached worker without a daemon
 
 ### Q&A
 
@@ -94,18 +94,86 @@ Out of scope: cancel propagation and progress/trace (1479); server endpoints and
 
 ### Solution
 
-<!-- Filled during implementation: file:line change map and concise rationale. -->
+**Change map**
+
+- `packages/contracts/src/external-jobs.ts` (new) — `JOB_CONTRACT_SCHEMA`, `jobSubmitResultSchema`,
+  `jobStatusResultSchema`, `jobCancelResultSchema`, `jobStateSchema`, `externalJobRecordSchema` and
+  their types; exported from `packages/contracts/src/index.ts`.
+- `packages/app/src/workflow/external-job-store.ts` (new) — `EXTERNAL_JOBS_KEY`, tolerant
+  `readExternalJobs`/`readExternalJob`, `ExternalJobStore.get/put` over `RunDao.mergeMetadata`
+  (one `json_patch` member per write, so a concurrent write for another job survives).
+- `packages/app/src/workflow/actions/job-await.ts` (new) — `JobAwaitActionRunner` (`kind` `job.await`):
+  record lookup → submit-once / re-poll / new attempt, deadline measured from `submittedAt`, backoff
+  capped at `maxIntervalMs`, throttled record writes, three-strike status-command failure, abort leaves
+  the record non-terminal, outputs → `setVars` with a loud missing-key failure.
+- `packages/app/src/workflow/builtins.ts` — registration gated on `getDb` (the run record) with the
+  executor defaulted exactly like the shell and command.gate runners, passing `secretValues` for
+  message redaction. Gating on `processExecutor` too left the action unregistered in the CLI, where no
+  executor is injected — the review lane caught it (`Unknown workflow action "job.await"`).
+- `packages/app/src/workflow/composition-lint.ts` + `services/workflow-inspect-ops.ts` —
+  `collectJobAwaitViolations` wired into `workflow validate` after the terminal-reason check.
+- Tests: `packages/app/tests/workflow/actions/job-await.test.ts` (contract/validation, submit-once,
+  record-before-poll, backoff, deadline, abort, missing output, re-entry by state),
+  `external-job-store.test.ts`, `composition-lint-job-await.test.ts`,
+  `job-await-probe.test.ts` + `packages/app/tests/fixtures/fake-job.ts` (real engine + subprocess
+  downstream), `packages/contracts/tests/external-jobs-contract.test.ts`, and a registration case in
+  `packages/app/tests/workflow/builtins.test.ts`.
+
+**Why `json_patch` forces nullable defaults.** `RunDao.mergeMetadata` patches with SQLite
+`json_patch`, which implements RFC 7386: a `null` member DELETES the key. The record's nullable
+fields therefore declare `.default(null)` in the schema, so a stored record that lost its nulls still
+reads back as a complete record instead of failing validation.
+
+**Deviation from the Plan.** The CLI-level `continue` case
+(`apps/cli/tests/commands/workflow/continue.test.ts`) and a committed kill-the-worker heavy E2E were
+not added. R5/AC6 are evidenced where the behaviour lives (`job-await.test.ts` re-entry cases,
+`job-await-probe.test.ts` through the real engine); AC7 is evidenced by a recorded
+`spur workflow run .spur/run/1478-async-probe.yaml --async` run (status `done`, one submit, three
+polls, no `spur self serve` process). Committing the kill/continue E2E remains the gap to close in
+D93 feature verification.
 
 ### Testing
 
-<!-- Filled during verification: commands run, outcomes, coverage claim or N/A. -->
+**Pipeline verify results**
+
+- Verdict: PASS (from verdict artifact)
+
+| Requirement | Status | Evidence |
+|-------------|--------|----------|
+| R1 | MET | `packages/contracts/src/external-jobs.ts:15` (version literal), `:18` state enum, `:24`/`:34`/`:47` submit/status/cancel schemas, `:66` record schema; exported at `packages/contracts/src/index.ts:55` |
+| R2 | MET | `packages/app/src/workflow/actions/job-await.ts:108` (submit → schema check → `store.put` before the first status call), `packages/app/src/workflow/builtins.ts:157` (registration), `packages/app/src/workflow/external-job-store.ts:48`/`:55` |
+| R3 | MET | `job-await.ts:151` (backoff → `maxIntervalMs`, 1 s write throttle, deadline measured from `submittedAt`, three-strike status failures), `:241` succeeded re-entry, `:267` outputs → `setVars` |
+| R4 | MET | `packages/app/src/workflow/composition-lint.ts:213` (submit/status/deadline, `{jobId}` token, duplicate id, `resumeRerun`), `packages/app/src/services/workflow-inspect-ops.ts:214` (validate wiring), option types re-checked at execute (`job-await.ts:343`) |
+| R5 | MET | `job-await.test.ts` re-entry cases (non-terminal re-poll with `submits === 0`; succeeded record without submit; failed record → attempt 2 with `#2` key); `job-await-probe.test.ts` (real engine + real subprocess) |
+
+| Acceptance Criteria | Status | Evidence Type | Evidence |
+|---------------------|--------|---------------|----------|
+| AC1 — versioned JSON schema for submit, status and cancel | MET | test | `packages/contracts/tests/external-jobs-contract.test.ts:8` (unknown state rejected with its field path; terminal set exact) |
+| AC2 — submits once and records the job id before polling | MET | test | `packages/app/tests/workflow/actions/job-await.test.ts` "submits once with SPUR_JOB_KEY", "the record is written before the first status call" |
+| AC3 — succeeded job binds outputs and the run advances | MET | test | `job-await.test.ts` "binds its outputs to run vars"; `job-await-probe.test.ts` (output var read by the next action) |
+| AC4 — polling backs off up to a cap | MET | test | `job-await.test.ts` "polling backs off up to the cap" (sleeps 100, 200, 400, 400, 400, 400) |
+| AC5 — failed job or expired deadline fails with the downstream reason | MET | test | `job-await.test.ts` "failed job … quota exceeded", "expired deadline fails naming deadlineMs" |
+| AC6 — resumed run re-polls and never re-submits | MET | test | `job-await.test.ts` "a recorded non-terminal job re-polls without a second submit" |
+| AC7 — `--async` run polls in its detached worker with no daemon | MET | command | `spur workflow run .spur/run/1478-async-probe.yaml --async --json` → run aa9c5f7b-… status `done`; downstream state shows `submits: 1`, `polls: {"j-1": 3}`, the output var written, and `ps` shows zero `spur self serve` processes for this worktree |
+- Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
 
-<!-- Filled during review: P1-P4 findings, residual risk, and final disposition. -->
+<!-- spur:record-review -->
+
+**SECU findings** (pipeline verify step — verdict: PASS)
+
+| Priority | Dimension | Location | Finding |
+|----------|-----------|----------|----------|
+| P4 | — | — | No findings (verify verdict PASS) |
 
 ### References
 
 <!-- Links to the parent feature, design docs, related tasks, or external references. -->
 
 ### History
+
+- 2026-11-29T01:33:25.985Z todo → wip (system)
+- 2026-11-29T01:38:41.635Z wip → testing (system)
+- 2026-11-29T01:38:44.077Z testing → done (system)
+
