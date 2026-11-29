@@ -14,6 +14,7 @@ import {
     runBudgetGate,
     scopedWorkflows,
 } from '@gobing-ai/spur-app/run-cost';
+import { bundledConfigRoot } from '@gobing-ai/spur-config/bundled-config';
 import type { CliContext } from '../../context';
 import { toEnvelopeJson } from '../../output';
 import { SHARED_OPTIONS } from '../shared-options';
@@ -54,8 +55,15 @@ export function registerWorkflowCostCommand(workflow: Command, context: CliConte
             const cwd = context.cwd;
             const dbPath = join(cwd, '.spur/spur.db');
             // Project workflow layer (ADR-113): runtime definitions live under .spur/, not the
-            // build-time config/ tree (rule sp-runtime-path).
-            const workflowsDir = join(cwd, '.spur', 'workflows');
+            // build-time config/ tree (rule sp-runtime-path). 1488 R7: a checkout with no project
+            // layer falls back to the bundled definitions, so the coverage/model-query measurement
+            // is not silently inert.
+            const projectWorkflows = join(cwd, '.spur', 'workflows');
+            const bundled = bundledConfigRoot();
+            const workflowsDir =
+                (await context.fs.exists(projectWorkflows)) || bundled === null
+                    ? projectWorkflows
+                    : join(bundled, 'workflows');
             const openDb = deps.openDb ?? defaultDbOpener;
             try {
                 if (options.budget !== undefined) {

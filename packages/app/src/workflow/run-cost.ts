@@ -16,6 +16,7 @@ import { join } from 'node:path';
 import { type DbAdapter, openExistingDb } from '@gobing-ai/spur-domain';
 import { createNodeFileSystem, type FileSystem, NodeProcessExecutor } from '@gobing-ai/ts-runtime';
 import { parse } from 'yaml';
+import { z } from 'zod';
 import { extractResolvedWorkflowFacts } from './composition-baseline';
 import { stalledLabel } from './host-pause';
 import {
@@ -190,17 +191,63 @@ export interface SilentRaise {
 /** Measured values per pipeline, compared against the budgets. */
 export type MeasuredBudgets = Record<
     string,
-    { modelQueries: number; wallClockMs: number | null; tokenCostUsd: number | null }
+    {
+        modelQueries: number;
+        wallClockMs: number | null;
+        tokenCostUsd: number | null;
+        /** Cost-mapped terminal runs behind `tokenCostUsd` (the enforcement denominator). */
+        costMappedRuns: number;
+    }
 >;
+
+/**
+ * Cost-mapped runs a `tokenCostUsd` ceiling needs before it is enforced (1488 R6). Below this the
+ * ceiling is reported `unenforced` with a note: a 3-run sample cannot certify a per-run cost.
+ */
+export const MIN_COST_MAPPED_RUNS = 5;
+
+const budgetDecisionSchema = z.object({
+    date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'decision.date must be YYYY-MM-DD'),
+    wbs: z.string().min(1, 'decision.wbs must be non-empty'),
+    note: z.string().min(1, 'decision.note must be non-empty'),
+});
+
+/** A ceiling: a positive finite number, or `null` for "not yet measured" (never 0). */
+const ceilingSchema = z.union([z.number().positive().finite(), z.null()]);
+
+const pipelineBudgetSchema = z.object({
+    modelQueries: z.number().int().nonnegative(),
+    wallClockMs: ceilingSchema,
+    tokenCostUsd: ceilingSchema,
+    source: z.string().min(1),
+    decision: z.union([budgetDecisionSchema, z.null()]),
+});
+
+const budgetsConfigSchema = z.object({
+    schemaVersion: z.literal(1),
+    generatedAt: z.string().min(1),
+    note: z.string(),
+    budgets: z.record(z.string(), pipelineBudgetSchema),
+});
 
 const BUDGET_KINDS: readonly BudgetKind[] = ['modelQueries', 'wallClockMs', 'tokenCostUsd'];
 
-/** Load a budget config. Missing or unparseable → throws (a budget file must be valid). */
+/**
+ * Load and validate a budget config (1488 R1). A malformed file is a usage error naming the
+ * pipeline and field, thrown before any measured value is consulted — never coerced into a
+ * comparison. Missing or unparseable → throws (a budget file must be valid).
+ */
 export async function loadPipelineBudgets(
     path: string,
     fs: FileSystem = createNodeFileSystem(),
 ): Promise<PipelineBudgetsConfig> {
-    return JSON.parse(await fs.readFile(path)) as PipelineBudgetsConfig;
+    const raw: unknown = JSON.parse(await fs.readFile(path));
+    const parsed = budgetsConfigSchema.safeParse(raw);
+    if (parsed.success) return parsed.data;
+    const detail = parsed.error.issues
+        .map((issue) => `${issue.path.join('.') || '<root>'}: ${issue.message}`)
+        .join('; ');
+    throw new Error(`${path} is not a valid pipeline budget file — ${detail}`);
 }
 
 /**
@@ -216,6 +263,8 @@ export function checkBudgets(measured: MeasuredBudgets, budgets: Record<string, 
             const budgetValue = budget[kind];
             const measuredValue = m[kind];
             if (budgetValue === null || measuredValue === null) continue;
+            // 1488 R6: a per-run cost ceiling needs enough mapped runs to certify it.
+            if (kind === 'tokenCostUsd' && m.costMappedRuns < MIN_COST_MAPPED_RUNS) continue;
             if (measuredValue > budgetValue)
                 violations.push({ pipeline, kind, budget: budgetValue, measured: measuredValue });
         }
@@ -255,8 +304,9 @@ export function formatViolation(v: BudgetViolation): string {
     return `pipeline=${v.pipeline} ${v.kind}: budget=${v.budget}${unit} measured=${v.measured}${unit} (over budget)`;
 }
 
-/** Assemble measured per-pipeline values: median wall-clock of sane terminal runs, the
- * history-plane cost, and the static model-query count from the definitions. */
+/** Assemble measured per-pipeline values: median wall-clock of sane terminal runs, the per-run
+ * median cost over cost-mapped runs (1488 R6), and the static model-query count from the
+ * definitions. */
 export function measuredFromWorkflows(
     metrics: WorkflowMetrics[],
     modelQueries: Record<string, number>,
@@ -265,8 +315,12 @@ export function measuredFromWorkflows(
     for (const m of metrics) {
         out[m.workflow] = {
             modelQueries: modelQueries[m.workflow] ?? 0,
-            wallClockMs: m.wallClockMs ? m.wallClockMs.median : null,
-            tokenCostUsd: m.tokenCostUsd,
+            // 1488: the nearest-rank p50 (0938 R2), not the interpolated mean-of-pair `median` —
+            // a sample member is what "p50 of real runs" means, and a 2-run cohort cannot
+            // manufacture a ceiling from an average of a fast and a very slow run.
+            wallClockMs: m.wallMsP50,
+            tokenCostUsd: m.medianTokenCostUsd,
+            costMappedRuns: m.costMappedRuns,
         };
     }
     return out;
@@ -357,7 +411,20 @@ export async function runBudgetGate(opts: BudgetGateOptions): Promise<BudgetGate
     const absBudget = opts.budgetPath.startsWith('/') ? opts.budgetPath : join(opts.cwd, opts.budgetPath);
     const relBudget = absBudget.startsWith(`${opts.cwd}/`) ? absBudget.slice(opts.cwd.length + 1) : opts.budgetPath;
 
-    const config = await loadPipelineBudgets(absBudget, fs);
+    let config: PipelineBudgetsConfig;
+    try {
+        config = await loadPipelineBudgets(absBudget, fs);
+    } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        // A missing file keeps its existing thrown failure; a present-but-wrong one (1488 R1) fails
+        // the gate closed before any measured value is consulted.
+        if (/ENOENT|no such file/i.test(message)) throw error;
+        return {
+            errors: [`MALFORMED BUDGET: ${message}`],
+            lines: ['workflow cost --budget: FAIL (1 failure(s))'],
+            exitCode: 1,
+        };
+    }
     let head: PipelineBudgetsConfig | null = null;
     const headText = await gitShow(opts.cwd, relBudget);
     if (headText !== null) {
@@ -405,6 +472,16 @@ export async function runBudgetGate(opts: BudgetGateOptions): Promise<BudgetGate
     const lines: string[] = [];
     for (const p of Object.keys(config.budgets).filter((name) => measured[name] === undefined)) {
         lines.push(`note: ${p} has no real-run measurement — budget unenforced until a run is recorded (R5)`);
+    }
+    // 1488 R6: a numeric cost ceiling without enough cost-mapped runs is unenforced, not a breach.
+    for (const [pipeline, budget] of Object.entries(config.budgets)) {
+        const m = measured[pipeline];
+        if (m === undefined || budget.tokenCostUsd === null) continue;
+        if (m.costMappedRuns < MIN_COST_MAPPED_RUNS) {
+            lines.push(
+                `note: ${pipeline} has ${m.costMappedRuns} cost-mapped run(s) (needs ${MIN_COST_MAPPED_RUNS}) — tokenCostUsd ceiling unenforced`,
+            );
+        }
     }
     lines.push(
         errors.length === 0

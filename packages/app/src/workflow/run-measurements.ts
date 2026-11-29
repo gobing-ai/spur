@@ -48,6 +48,13 @@ export interface WorkflowMetrics {
     /** Summed history-plane USD across exact-mapped terminal non-dry runs (null when no
      * run has a non-null USD value — unmeasured, never 0). */
     tokenCostUsd: number | null;
+    /**
+     * Nearest-rank p50 of per-run USD over cost-mapped terminal non-dry runs (1488 R6) — the
+     * budget-comparable figure. Null when no run was cost-mapped; never 0 for missing data.
+     */
+    medianTokenCostUsd: number | null;
+    /** Terminal non-dry runs carrying an exact cost mapping — the `tokenCostUsd` denominator. */
+    costMappedRuns: number;
     /** Summed input+output tokens over the same fold, independent of USD (0730 R2: a
      * token row with null USD still measures tokens). */
     tokens: number | null;
@@ -150,6 +157,8 @@ export function foldWorkflow(workflow: string, list: WorkflowRunRow[]): Workflow
         activeMs: actives.length === 0 ? null : stats(actives),
         activeRuns: actives.length,
         tokenCostUsd: costRuns.length === 0 ? null : costRuns.reduce((a, r) => a + (r.tokenCostUsd ?? 0), 0),
+        medianTokenCostUsd: perRunCostMedian(list),
+        costMappedRuns: costRuns.length,
         tokens: tokenRuns.length === 0 ? null : tokenRuns.reduce((a, r) => a + (r.tokens ?? 0), 0),
         mappedRuns: mapped.length,
         historyRows,

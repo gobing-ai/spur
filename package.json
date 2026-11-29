@@ -90,7 +90,7 @@
         "check": "bun run lint && bun run test:coverage && bun run test:heavy",
         "spur-check:tests": "bun run test-pre-check && bun run test && bun run test-post-check",
         "spur-check": "bun run lint && bun run spur-check:tests",
-        "spur-check-feature": "bun run spur-check && bun run check-deps && bun run transition-shim-check && bun run script-contract-check && bun run workflow-promotion-check && bun run importer-schema-check && bun run test-repo-wide && bun run test:heavy",
+        "spur-check-feature": "bun run spur-check && bun run check-deps && bun run transition-shim-check && bun run script-contract-check && bun run workflow-promotion-check && bun run apps/cli/src/index.ts workflow cost --budget config/pipeline-budgets.json && bun run importer-schema-check && bun run test-repo-wide && bun run test:heavy",
         "test-repo-wide": "bun scripts/spur-dev.ts run-tests --config=bunfig.heavy.toml test --reporter=dots --timeout=20000 ./repo-wide-tests",
         "test:full": "bun run bundle:config && bun scripts/spur-dev.ts run-tests --publish-coverage test --timeout=20000 ./apps/cli ./apps/server ./apps/web ./packages ./plugins ./scripts",
         "spur-check:full": "bun run check-deps && bun run transition-shim-check && bun run script-contract-check && bun run workflow-promotion-check && bun run importer-schema-check && bun run lint && bun run test-pre-check --verbose && bun run test:coverage && bun run test-post-check --verbose && bun run test:heavy",

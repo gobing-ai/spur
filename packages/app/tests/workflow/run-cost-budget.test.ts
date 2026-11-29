@@ -34,13 +34,17 @@ const budget = (over: Partial<PipelineBudget> = {}): PipelineBudget => ({
 describe('checkBudgets (0607 R3)', () => {
     test('passes when measured values are at or under budget', () => {
         const budgets = { 'task-pipeline': budget() };
-        const measured = { 'task-pipeline': { modelQueries: 4, wallClockMs: 2053000, tokenCostUsd: null } };
+        const measured = {
+            'task-pipeline': { modelQueries: 4, wallClockMs: 2053000, tokenCostUsd: null, costMappedRuns: 0 },
+        };
         expect(checkBudgets(measured, budgets)).toEqual([]);
     });
 
     test('fails naming the pipeline, the budget, and the measured value when exceeded', () => {
         const budgets = { 'task-pipeline': budget() };
-        const measured = { 'task-pipeline': { modelQueries: 5, wallClockMs: 2400000, tokenCostUsd: null } };
+        const measured = {
+            'task-pipeline': { modelQueries: 5, wallClockMs: 2400000, tokenCostUsd: null, costMappedRuns: 0 },
+        };
         const violations = checkBudgets(measured, budgets);
         expect(violations).toHaveLength(2);
         const queries = violations.find((v) => v.kind === 'modelQueries');
@@ -55,21 +59,21 @@ describe('checkBudgets (0607 R3)', () => {
 
     test('pr-review zero-query budget passes when measured is 0 (empty list handled)', () => {
         const budgets = { 'pr-review': budget({ modelQueries: 0 }) };
-        const measured = { 'pr-review': { modelQueries: 0, wallClockMs: null, tokenCostUsd: null } };
+        const measured = { 'pr-review': { modelQueries: 0, wallClockMs: null, tokenCostUsd: null, costMappedRuns: 0 } };
         expect(checkBudgets(measured, budgets)).toEqual([]);
     });
 
     test('pr-review zero-query budget fails if a query somehow appears', () => {
         const budgets = { 'pr-review': budget({ modelQueries: 0 }) };
-        const measured = { 'pr-review': { modelQueries: 1, wallClockMs: null, tokenCostUsd: null } };
+        const measured = { 'pr-review': { modelQueries: 1, wallClockMs: null, tokenCostUsd: null, costMappedRuns: 0 } };
         expect(checkBudgets(measured, budgets)).toHaveLength(1);
     });
 
     test('a null budget or null measured value is unenforced, never treated as 0', () => {
         const budgets = { docs: budget({ wallClockMs: null }), pr: budget({ wallClockMs: 1 }) };
         const measured = {
-            docs: { modelQueries: 1, wallClockMs: 999999, tokenCostUsd: null },
-            pr: { modelQueries: 0, wallClockMs: null, tokenCostUsd: null },
+            docs: { modelQueries: 1, wallClockMs: 999999, tokenCostUsd: null, costMappedRuns: 0 },
+            pr: { modelQueries: 0, wallClockMs: null, tokenCostUsd: null, costMappedRuns: 0 },
         };
         // docs wall is null-budgeted -> skipped; pr measured is null -> skipped.
         expect(checkBudgets(measured, budgets)).toEqual([]);
@@ -199,7 +203,7 @@ describe('checkBudgetCoverage (0826 R2)', () => {
         const measured = Object.fromEntries(
             Object.entries(counts).map(([name, modelQueries]) => [
                 name,
-                { modelQueries, wallClockMs: null, tokenCostUsd: null },
+                { modelQueries, wallClockMs: null, tokenCostUsd: null, costMappedRuns: 0 },
             ]),
         );
         expect(checkBudgets(measured, budgets)).toEqual([]);
@@ -243,7 +247,7 @@ describe('runBudgetGate (spur workflow cost --budget)', () => {
         try {
             await writeFile(
                 join(dir, 'measured.json'),
-                JSON.stringify({ a: { modelQueries: 9, wallClockMs: null, tokenCostUsd: null } }),
+                JSON.stringify({ a: { modelQueries: 9, wallClockMs: null, tokenCostUsd: null, costMappedRuns: 0 } }),
             );
             await writeFile(
                 join(dir, 'wf', 'c.yaml'),
@@ -318,6 +322,176 @@ describe('runBudgetGate (spur workflow cost --budget)', () => {
         try {
             expect(await defaultGitShow(dir, 'nope.json')).toBeNull();
             expect(await defaultGitShow(REPO_ROOT, 'config/pipeline-budgets.json')).toContain('"budgets"');
+        } finally {
+            await rm(dir, { recursive: true, force: true });
+        }
+    });
+});
+
+describe('budget file validation and numeric enforcement (1488)', () => {
+    const noGit = async (): Promise<string | null> => null;
+
+    /** A gate fixture: an empty workflows dir, no DB, and whatever budget file the case needs. */
+    async function gate(
+        budgetBody: unknown,
+        measured?: unknown,
+    ): Promise<{ dir: string; run: () => Promise<Awaited<ReturnType<typeof runBudgetGate>>> }> {
+        const dir = await mkdtemp(join(tmpdir(), 'budget-1488-'));
+        await mkdir(join(dir, 'wf'), { recursive: true });
+        await writeFile(join(dir, 'budgets.json'), JSON.stringify(budgetBody));
+        if (measured !== undefined) await writeFile(join(dir, 'measured.json'), JSON.stringify(measured));
+        return {
+            dir,
+            run: () =>
+                runBudgetGate({
+                    cwd: dir,
+                    budgetPath: 'budgets.json',
+                    workflowsDir: join(dir, 'wf'),
+                    dbPath: join(dir, 'missing.db'),
+                    filters: [],
+                    gitShow: noGit,
+                    ...(measured !== undefined ? { measuredFile: 'measured.json' } : {}),
+                }),
+        };
+    }
+
+    const budgets = (entry: Record<string, unknown>) => ({
+        schemaVersion: 1,
+        generatedAt: '2026-11-29',
+        note: 'n',
+        budgets: { 'task-pipeline': entry },
+    });
+
+    const validEntry = {
+        modelQueries: 3,
+        wallClockMs: 1000,
+        tokenCostUsd: 1,
+        source: 'test',
+        decision: null,
+    };
+
+    test('a valid budget file loads unchanged', async () => {
+        const fixture = await gate(budgets(validEntry));
+        try {
+            const result = await fixture.run();
+            expect(result.exitCode).toBe(0);
+        } finally {
+            await rm(fixture.dir, { recursive: true, force: true });
+        }
+    });
+
+    for (const [name, entry, fragment] of [
+        ['a negative ceiling', { ...validEntry, wallClockMs: -5 }, 'wallClockMs'],
+        ['a string ceiling', { ...validEntry, tokenCostUsd: '1.5' }, 'tokenCostUsd'],
+        ['an object ceiling', { ...validEntry, wallClockMs: { ms: 5 } }, 'wallClockMs'],
+        ['a negative model query count', { ...validEntry, modelQueries: -1 }, 'modelQueries'],
+        ['a missing source', { ...validEntry, source: '' }, 'source'],
+        ['a malformed decision', { ...validEntry, decision: { date: 'nope' } }, 'decision'],
+    ] as const) {
+        test(`${name} fails the gate closed, naming pipeline and field`, async () => {
+            const fixture = await gate(budgets(entry));
+            try {
+                const result = await fixture.run();
+                expect(result.exitCode).toBe(1);
+                const text = result.errors.join('\n');
+                expect(text).toContain('MALFORMED BUDGET');
+                expect(text).toContain('budgets.task-pipeline');
+                expect(text).toContain(fragment);
+                // Fail-closed means no comparison happened: no measured-value verdict in the output.
+                expect(text).not.toContain('BUDGET EXCEEDED');
+            } finally {
+                await rm(fixture.dir, { recursive: true, force: true });
+            }
+        });
+    }
+
+    test('a wall-clock breach exits 1 naming pipeline and metric', async () => {
+        const fixture = await gate(budgets(validEntry), {
+            'task-pipeline': { modelQueries: 3, wallClockMs: 2000, tokenCostUsd: null, costMappedRuns: 0 },
+        });
+        try {
+            const result = await fixture.run();
+            expect(result.exitCode).toBe(1);
+            expect(result.errors.join('\n')).toContain('pipeline=task-pipeline wallClockMs');
+        } finally {
+            await rm(fixture.dir, { recursive: true, force: true });
+        }
+    });
+
+    test('a per-run cost breach exits 1; each run under the ceiling passes despite a larger sum (AC6)', async () => {
+        const over = await gate(budgets(validEntry), {
+            'task-pipeline': { modelQueries: 3, wallClockMs: 500, tokenCostUsd: 2, costMappedRuns: 10 },
+        });
+        try {
+            const result = await over.run();
+            expect(result.exitCode).toBe(1);
+            expect(result.errors.join('\n')).toContain('pipeline=task-pipeline tokenCostUsd');
+        } finally {
+            await rm(over.dir, { recursive: true, force: true });
+        }
+        // The measured value is the per-run median, so a cumulative sum larger than the ceiling
+        // (12.09 USD over 55 runs vs a 0.28 USD ceiling) is not a breach.
+        const under = await gate(budgets(validEntry), {
+            'task-pipeline': { modelQueries: 3, wallClockMs: 500, tokenCostUsd: 0.28, costMappedRuns: 55 },
+        });
+        try {
+            expect((await under.run()).exitCode).toBe(0);
+        } finally {
+            await rm(under.dir, { recursive: true, force: true });
+        }
+    });
+
+    test('a cost ceiling below the 5-run floor is unenforced with a note, exit 0', async () => {
+        const fixture = await gate(budgets(validEntry), {
+            'task-pipeline': { modelQueries: 3, wallClockMs: 500, tokenCostUsd: 99, costMappedRuns: 4 },
+        });
+        try {
+            const result = await fixture.run();
+            expect(result.exitCode).toBe(0);
+            expect(result.lines.join('\n')).toContain('tokenCostUsd ceiling unenforced');
+        } finally {
+            await rm(fixture.dir, { recursive: true, force: true });
+        }
+    });
+
+    test('a zero-run workflow is noted as unenforced, never a failure (AC3)', async () => {
+        const fixture = await gate(budgets(validEntry), {});
+        try {
+            const result = await fixture.run();
+            expect(result.exitCode).toBe(0);
+            expect(result.lines.join('\n')).toContain('no real-run measurement');
+        } finally {
+            await rm(fixture.dir, { recursive: true, force: true });
+        }
+    });
+
+    test('a numeric raise without a fresh decision is still a silent raise (AC5)', async () => {
+        const dir = await mkdtemp(join(tmpdir(), 'budget-raise-'));
+        try {
+            await mkdir(join(dir, 'wf'), { recursive: true });
+            await writeFile(
+                join(dir, 'budgets.json'),
+                JSON.stringify(budgets({ ...validEntry, wallClockMs: 2000, tokenCostUsd: 2 })),
+            );
+            const result = await runBudgetGate({
+                cwd: dir,
+                budgetPath: 'budgets.json',
+                workflowsDir: join(dir, 'wf'),
+                dbPath: join(dir, 'missing.db'),
+                filters: [],
+                // HEAD carries a recorded decision; the working copy raised again without a new one.
+                gitShow: async () =>
+                    JSON.stringify(
+                        budgets({
+                            ...validEntry,
+                            wallClockMs: 1000,
+                            tokenCostUsd: 1,
+                            decision: { date: '2026-11-01', wbs: '1488', note: 'earlier raise' },
+                        }),
+                    ),
+            });
+            expect(result.exitCode).toBe(1);
+            expect(result.errors.join('\n')).toContain('SILENT BUDGET RAISE');
         } finally {
             await rm(dir, { recursive: true, force: true });
         }

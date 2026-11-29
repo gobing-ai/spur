@@ -66,3 +66,24 @@ describe('spur workflow cost', () => {
         expect(r.stdout).toContain('workflow cost --budget: FAIL (1 failure(s))');
     });
 });
+
+describe('spur workflow cost — bundled workflows-dir fallback (1488 R7)', () => {
+    test('a checkout with no .spur/workflows lists the bundled definitions', async () => {
+        const bare = mkdtempSync(join(tmpdir(), 'cli-cost-bare-'));
+        try {
+            const output = createCapturedOutput();
+            const exitCode = await main(['workflow', 'cost', '--json'], {
+                cwd: bare,
+                output,
+                env: { PATH: getEnvVars().PATH, HOME: bare },
+            });
+            // With no project workflow layer the definitions resolve from the bundled config tree,
+            // so the default cohort is not silently empty. No DB → the report is still well-formed.
+            expect(exitCode).toBe(0);
+            const parsed = JSON.parse(output.messages.join('\n')) as { workflows?: unknown[] };
+            expect(Array.isArray(parsed.workflows)).toBe(true);
+        } finally {
+            rmSync(bare, { recursive: true, force: true });
+        }
+    });
+});
