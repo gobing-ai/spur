@@ -48,6 +48,8 @@ export interface BoardServeOptions {
     readonly moduleAssets?: Readonly<Record<string, string>>;
     /** Fixed TCP port, for same-origin restart proofs; omit for an ephemeral port. */
     readonly port?: number;
+    /** Stub for other `/api/*` routes; return `undefined` to fall through to the JSON 404. */
+    readonly api?: (request: Request, pathname: string) => Response | Promise<Response> | undefined;
 }
 
 /** Plain-text refusal, so a missing module asset is never answered with the SPA document. */
@@ -104,6 +106,8 @@ export function serveBoard(distDir: string, options: BoardServeOptions = {}): Bo
                 });
             }
             if (pathname.startsWith('/api')) {
+                const stubbed = await options.api?.(request, pathname);
+                if (stubbed) return stubbed;
                 return new Response(JSON.stringify({ error: 'Not Found' }), {
                     status: 404,
                     headers: { 'content-type': 'application/json' },
