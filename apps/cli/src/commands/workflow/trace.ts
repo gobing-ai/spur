@@ -7,6 +7,7 @@ import {
     resolveRunRecordDir,
     type TimelineEvent,
     type WorkflowAppService,
+    type WorkflowExternalJobView,
     type WorkflowRunRecordRead,
     type WorkflowTraceListResult,
     type WorkflowTraceTimeline,
@@ -67,27 +68,7 @@ export function formatTraceTimeline(result: WorkflowTraceTimeline): string {
     const externalJobs = result.externalJobs ?? [];
     if (externalJobs.length > 0) {
         lines.push('Waiting external:');
-        for (const job of externalJobs) {
-            const provider = job.provider === null ? 'unknown provider' : job.provider;
-            const progress = job.progress === null ? '' : ` ${Math.round(job.progress * 100)}%`;
-            const waiting =
-                job.state === 'succeeded' || job.state === 'failed' ? '' : ` waiting ${formatMs(job.elapsedMs)}`;
-            // D95 R1: the slot is what the operator can act on — a wait for a slot reads differently
-            // from a wait for a provider, and a lost lease is the one state that needs attention.
-            const admission = job.admission;
-            const slot =
-                admission === undefined
-                    ? ''
-                    : admission.state === 'waiting'
-                      ? ` — waiting on resource ${admission.resource} (${String(admission.held ?? 0)}/${String(admission.max ?? 0)})`
-                      : admission.state === 'held'
-                        ? ` — holds ${admission.resource}${admission.lost === true ? ' (lease lost)' : ''}`
-                        : ` — released ${admission.resource}`;
-            const jobId = job.jobId === null ? 'no job yet' : `job ${job.jobId}`;
-            lines.push(
-                `  ${job.state}${progress}${waiting} — ${provider} ${jobId} at ${job.node} (${job.key})${slot}${job.message === null ? '' : ` — ${job.message}`}`,
-            );
-        }
+        for (const job of externalJobs) lines.push(formatExternalJobLine(job));
         lines.push('');
     }
     // Per-run agent-output capture (task 0414): point the operator at the live
@@ -111,6 +92,28 @@ export function formatTraceTimeline(result: WorkflowTraceTimeline): string {
         lines.push('', 'Some agent.run steps show cost n/a — run `spur history import` to populate cost.');
     }
     return lines.join('\n').trimEnd();
+}
+
+/**
+ * One recorded external job, shared by `workflow trace` and `workflow progress` (D93 R3, D95 R1).
+ * The slot is what the operator can act on — a wait for a slot reads differently from a wait for
+ * a provider, and a lost lease is the one state that needs attention.
+ */
+export function formatExternalJobLine(job: WorkflowExternalJobView): string {
+    const provider = job.provider === null ? 'unknown provider' : job.provider;
+    const progress = job.progress === null ? '' : ` ${Math.round(job.progress * 100)}%`;
+    const waiting = job.state === 'succeeded' || job.state === 'failed' ? '' : ` waiting ${formatMs(job.elapsedMs)}`;
+    const admission = job.admission;
+    const slot =
+        admission === undefined
+            ? ''
+            : admission.state === 'waiting'
+              ? ` — waiting on resource ${admission.resource} (${String(admission.held ?? 0)}/${String(admission.max ?? 0)})`
+              : admission.state === 'held'
+                ? ` — holds ${admission.resource}${admission.lost === true ? ' (lease lost)' : ''}`
+                : ` — released ${admission.resource}`;
+    const jobId = job.jobId === null ? 'no job yet' : `job ${job.jobId}`;
+    return `  ${job.state}${progress}${waiting} — ${provider} ${jobId} at ${job.node} (${job.key})${slot}${job.message === null ? '' : ` — ${job.message}`}`;
 }
 
 /** Compact duration for the waiting-external block (seconds, or minutes past 90s). */

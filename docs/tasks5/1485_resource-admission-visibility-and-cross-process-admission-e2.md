@@ -4,7 +4,7 @@ name: Resource admission visibility and cross-process admission E2E
 status: done
 template: feature-impl
 created_at: 2026-11-29T01:27:15.203Z
-updated_at: "2026-11-29T04:49:53.127Z"
+updated_at: "2026-11-29T07:52:29.736Z"
 feature_id: D95
 priority: P2
 tags:
@@ -79,17 +79,17 @@ Design authority: docs/design/external-jobs.md §7.4, §8; ADR-156. Depends on t
 
 ### Plan
 
-- [ ] Failure list first:
+- [x] Failure list first:
   - waiting label;
   - holder label and lost label;
   - `admitting` included under `active`;
   - Board Resource column;
   - overlap detection when intervals overlap;
   - reclaim after kill.
-- [ ] View schema + progress/trace text + API filter + Board column, each with its existing test file
-- [ ] Heavy E2E + receipt
-- [ ] Doc promotion (satellite §7, ADR-156 Accepted)
-- [ ] `bun run spur-check`
+- [x] View schema + progress/trace text + API filter + Board column, each with its existing test file
+- [x] Heavy E2E + receipt
+- [x] Doc promotion (satellite §7, ADR-156 Accepted)
+- [x] `bun run spur-check`
 
 ### Solution
 
@@ -138,6 +138,10 @@ Tests: the heavy E2E (2 legs, both passing and re-runnable),
 `apps/web/tests/modules/observability/external-jobs-tab.test.ts` (`formatAdmission`),
 `packages/app/tests/workflow/external-job-store.test.ts` (`active` includes `admitting`).
 
+**Verify-pass fix (verifyall, 2026-11-28)**
+
+- R1 names `workflow progress`, but its human view rendered no external jobs. The per-job line is extracted into the exported `formatExternalJobLine` (`apps/cli/src/commands/workflow/trace.ts:102`) and printed by progress under "External jobs:" (`apps/cli/src/commands/workflow/progress.ts:65`). Test: `apps/cli/tests/commands/workflow/progress.test.ts:226`.
+
 ### Testing
 
 **Pipeline verify results**
@@ -146,14 +150,14 @@ Tests: the heavy E2E (2 legs, both passing and re-runnable),
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | `packages/contracts/src/runs.ts` (`externalJobViewSchema.admission`), `progress-projection.ts` (view carries it), `external-job-store.ts` (`ExternalJobListRow.admission`; `active` = non-terminal, so `admitting` is included), `apps/cli/src/commands/workflow/trace.ts:80-88` (waiting/holds/lost/released + `no job yet`), `ExternalJobsTab.tsx` (`formatAdmission` + Resource column). No new endpoint or noun |
-| R2 | MET | `apps/cli/tests/commands/workflow/job-await-admission.heavy.test.ts`: leg 1 three `--async` runs on one slot → all `done`, three non-overlapping downstream windows; leg 2 kill the holder → the waiting run submits within the TTL window and completes. Both receipt legs written |
-| R3 | MET | `docs/design/external-jobs.md:233` (§7 `— built`, 0.8.9 release, 0058 mirror, domain re-export, shipped visibility), `docs/00_ADR.md` ADR-156 **Accepted** |
+| R1 | MET | view schema `admission` `packages/contracts/src/runs.ts:111`, `packages/contracts/src/external-jobs.ts:128`; shared line formatter `apps/cli/src/commands/workflow/trace.ts:102` used by trace and by `workflow progress` `apps/cli/src/commands/workflow/progress.ts:65` (progress human view added in verify — it previously printed no external jobs); active list keeps admitting records `packages/app/tests/workflow/external-job-store.test.ts:192`; Board Resource column `apps/web/src/modules/observability/ExternalJobsTab.tsx:182`; tests `apps/cli/tests/commands/workflow/trace.test.ts:504`, `apps/cli/tests/commands/workflow/progress.test.ts:226`, `apps/web/tests/modules/observability/external-jobs-tab.test.ts:26` |
+| R2 | MET | `apps/cli/tests/commands/workflow/job-await-admission.heavy.test.ts:152` (3 `--async` runs, non-overlapping downstream intervals) and `apps/cli/tests/commands/workflow/job-await-admission.heavy.test.ts:182` (killed holder reclaimed); receipt `.spur/run/e2e/job-await-admission-receipt.json` (gitignored): 3 runs/3 submits, disjoint [submit,settle] intervals, reclaimMs 5684 < ttlMs 6400 |
+| R3 | MET | satellite §7 shipped shapes `docs/design/external-jobs.md:236`; ADR-156 Accepted `docs/00_ADR.md:3122` |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 — admission state is visible on every operator surface | MET | test | `trace.test.ts` "renders the resource slot for a waiting, holding and lost admission", `external-jobs-tab.test.ts` `formatAdmission`, `external-job-store.test.ts` "active includes a record that is still waiting for a resource slot" |
-| AC2 — concurrent runs never overlap and a killed holder's slot returns within the TTL | MET | test | `job-await-admission.heavy.test.ts`: "three --async runs … never overlap at the downstream and all complete" and "a killed holder frees its slot for a waiting run within the lease TTL" (observed reclaim inside the TTL window) |
+| The admission state is visible on every operator surface (progress/trace label, active list, Board column) | MET | test | `apps/cli/tests/commands/workflow/progress.test.ts:226`; `apps/cli/tests/commands/workflow/trace.test.ts:504`; `packages/app/tests/workflow/external-job-store.test.ts:192`; `apps/web/tests/modules/observability/external-jobs-tab.test.ts:26` |
+| Concurrent runs sharing one slot never overlap at the downstream, and a killed holder's slot is reclaimed within the TTL | MET | test | `apps/cli/tests/commands/workflow/job-await-admission.heavy.test.ts:152`; `apps/cli/tests/commands/workflow/job-await-admission.heavy.test.ts:182`; receipt `.spur/run/e2e/job-await-admission-receipt.json` |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review

@@ -4,7 +4,7 @@ name: "job.await resource admission: config limits, acquire before submit, renew
 status: done
 template: feature-impl
 created_at: 2026-11-29T01:27:15.202Z
-updated_at: "2026-11-29T04:29:26.297Z"
+updated_at: "2026-11-29T07:52:28.223Z"
 feature_id: D95
 priority: P2
 tags:
@@ -113,7 +113,7 @@ Design authority: docs/design/external-jobs.md §7.2–7.3; ADR-156. Depends on 
 
 ### Plan
 
-- [ ] Failure list first in `packages/app/tests/workflow/actions/job-await.test.ts`:
+- [x] Failure list first in `packages/app/tests/workflow/actions/job-await.test.ts`:
   - undeclared resource fails with no submit;
   - admitted → submit count 1;
   - not admitted → backoff, then fail at the deadline naming the resource;
@@ -122,10 +122,10 @@ Design authority: docs/design/external-jobs.md §7.2–7.3; ADR-156. Depends on 
   - lost lease → warning, no resubmit;
   - release on each terminal path;
   - cancel → releaseByOwner.
-- [ ] Config schema + builtins option + composition-root injection
-- [ ] ts-db bump + `0058` entry + SQL mirror + migration test (fresh DB and existing DB)
-- [ ] Runner admission, renew and release; settle-path and cancel hooks
-- [ ] `bun run spur-check`
+- [x] Config schema + builtins option + composition-root injection
+- [x] ts-db bump + `0058` entry + SQL mirror + migration test (fresh DB and existing DB)
+- [x] Runner admission, renew and release; settle-path and cancel hooks
+- [x] `bun run spur-check`
 
 ### Solution
 
@@ -177,6 +177,13 @@ only the run's own slots), `packages/config/tests/loader.test.ts` (schema defaul
 `packages/domain/tests/dao/migrations.test.ts` (0058 mirror, fresh DB, and convergence with a
 ts-db-created table; pinned migration counts updated to 59).
 
+**Verify-pass fixes (verifyall, 2026-11-28)**
+
+- Daemon submit never persisted the `held` admission, so the D94 settle could neither renew nor release it. The lease expired mid-job, and a second run could be admitted past `max`. `submitDaemon` now records `admission` on the pending record (`packages/app/src/workflow/actions/job-await.ts:216`).
+- Daemon re-entry on an interrupted `admitting` record (`jobId: null`, no status argv) enqueued a poll that could never settle. It now admits and submits the same attempt (`packages/app/src/workflow/actions/job-await.ts:140`), matching satellite §7.3 "Entry, no record or `jobId: null`".
+- A daemon submit failure or an invalid submit answer leaked the held slot until TTL. Both now release it, like the worker path.
+- Regression tests: `packages/app/tests/workflow/actions/job-await.test.ts:700`, `packages/app/tests/workflow/actions/job-await.test.ts:744`.
+
 ### Testing
 
 **Pipeline verify results**
@@ -185,20 +192,20 @@ ts-db-created table; pinned migration counts updated to 59).
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | `packages/config/src/index.ts:1390` (`externalJobsConfigSchema`, default `{resources:{}}`), action option `resource` in `job-await.ts` `parseOptions`, validator in `composition-lint.ts`, and the execute-time refusal in `admit` (`job-await.ts:448`) naming `externalJobs.resources` |
-| R2 | MET | catalog `@gobing-ai/ts-*` 0.8.9 (`9eb825aeb`, the lockstep release carrying `0015_resource_leases`), `packages/domain/src/migrations.ts:1382` + entry `:1697`, `drizzle/0058_spur_cli_resource_leases.sql` (IF NOT EXISTS mirror), convergence test |
-| R3 | MET | `job-await.ts` entry branch: a recorded non-terminal `jobId` goes to `poll` (renew) and never acquires/submits; `admit` uses `tryAcquire({holder: SPUR_JOB_KEY, ownerRef: runId, ttlMs: 2×(maxIntervalMs+commandTimeoutMs)})` |
-| R4 | MET | `admit` writes `jobId: null` / `state: 'admitting'` / `admission.state: 'waiting'` with `held`/`max`/`since`, backs off to `maxIntervalMs`, honours the abort signal, and fails at `since + deadlineMs` naming the resource (`null` deadline waits) |
-| R5 | MET | `renewAdmission` (`job-await.ts:520`) renews before every poll, marks `lost` + warns once + re-acquires; `renewSettledAdmission` does the same on the settle path |
-| R6 | MET | `releaseAdmission` (`:566`) on submit failure and every terminal worker path (state persisted `released`), `releaseSettledAdmission` on terminal settle and in `failSettle`, `releaseByOwner(runId)` in `workflow-run-ops.ts:314` |
+| R1 | MET | `packages/config/src/index.ts:1392` resources record of positive ints, default {}; `packages/app/src/workflow/actions/job-await.ts:653` non-string resource rejected; undeclared resource fails before submit naming the key `packages/app/src/workflow/actions/job-await.ts:470`; tests `packages/config/tests/loader.test.ts:117`, `packages/app/tests/workflow/actions/job-await.test.ts:509` |
+| R2 | MET | `package.json:39` ts-db 0.8.9; `drizzle/0058_spur_cli_resource_leases.sql:1` + `packages/domain/src/migrations.ts:1697`; mirror/convergence test `packages/domain/tests/dao/migrations.test.ts:327` |
+| R3 | MET | worker re-entry with jobId polls/renews, never re-submits `packages/app/src/workflow/actions/job-await.ts:117`; daemon re-entry on a `jobId: null` admitting record admits and submits the same attempt `packages/app/src/workflow/actions/job-await.ts:140` (verify fix); tests `packages/app/tests/workflow/actions/job-await.test.ts:591`, `packages/app/tests/workflow/actions/job-await.test.ts:700` |
+| R4 | MET | admit loop: admitting record with jobId null, backoff, abort, deadline error `packages/app/src/workflow/actions/job-await.ts:459-528`; message at `packages/app/src/workflow/actions/job-await.ts:515`; test `packages/app/tests/workflow/actions/job-await.test.ts:543` |
+| R5 | MET | held admission recorded in both modes `packages/app/src/workflow/actions/job-await.ts:216` (daemon, verify fix) and `packages/app/src/workflow/actions/job-await.ts:284` (worker); worker renew `packages/app/src/workflow/actions/job-await.ts:531`; daemon settle renew `packages/app/src/workflow/external-job-settle.ts:206`; tests `packages/app/tests/workflow/actions/job-await.test.ts:647`, `packages/app/tests/workflow/external-job-settle.test.ts:557`, `packages/app/tests/workflow/external-job-settle.test.ts:597`, `packages/app/tests/workflow/actions/job-await.test.ts:744` |
+| R6 | MET | release on submit failure in both modes `packages/app/src/workflow/actions/job-await.ts:163-185` and worker path; terminal settle release `packages/app/src/workflow/external-job-settle.ts:237`, failed settle `packages/app/src/workflow/external-job-settle.ts:313`; cancel `releaseByOwner` `packages/app/src/services/workflow-run-ops.ts:314`; tests `packages/app/tests/workflow/external-job-settle.test.ts:571`, `packages/app/tests/workflow/external-job-settle.test.ts:584`, `packages/app/tests/services/workflow-cancel-external-service.test.ts:116`, `packages/app/tests/workflow/actions/job-await.test.ts:744` |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 — a configured resource limit is enforced by name | MET | test | `job-await.test.ts` "an undeclared resource fails before any submit and names the config key" + `packages/config/tests/loader.test.ts` (positive-int limits, defaults) |
-| AC2 — a re-entered job.await keeps its own slot | MET | test | `job-await.test.ts` "a re-entered job renews its own slot and never acquires or submits again" (`submits === 0`, the slot stays the entry's own) |
-| AC3 — a run that is not admitted waits without submitting | MET | test | `job-await.test.ts` "a refused slot waits with backoff, writes an admitting record, then fails at the deadline" (`submits === 0`, `jobId: null`) and "two runs … at max 1: only one is admitted" |
-| AC4 — a waiting run is admitted when the holder settles | MET | test | `job-await.test.ts` "a waiting run is admitted when the holder releases" (one submit after the release) |
-| AC5 — a running job keeps its lease renewed | MET | test | `job-await.test.ts` "a lost lease is warned once and never triggers a resubmit" + `external-job-settle.test.ts` "a pending settle renews the slot" |
+| R1 — A configured resource limit is enforced by name | MET | test | `packages/app/tests/workflow/actions/job-await.test.ts:681` |
+| R3 — A re-entered job.await keeps its own slot | MET | test | `packages/app/tests/workflow/actions/job-await.test.ts:591` |
+| R4 — A run that is not admitted waits without submitting | MET | test | `packages/app/tests/workflow/actions/job-await.test.ts:543` |
+| R5 — A waiting run is admitted when the holder settles | MET | test | `packages/app/tests/workflow/actions/job-await.test.ts:563` |
+| R7 — A running job keeps its lease renewed | MET | test | `packages/app/tests/workflow/external-job-settle.test.ts:557`; `packages/app/tests/workflow/actions/job-await.test.ts:744` |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review

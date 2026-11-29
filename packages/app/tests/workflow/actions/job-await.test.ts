@@ -697,6 +697,79 @@ describe('job.await resource admission (D95 R1/R3/R4/R5/R6)', () => {
         }
     });
 
+    test('daemon re-entry on an interrupted admitting record admits and submits instead of pausing on it', async () => {
+        const ctx = await admissionSetup({ gpu: 1 }, { submit: [{ json: { jobId: 'j-1' } }] });
+        try {
+            // A worker killed mid-wait leaves this record: no job id, no stored status argv.
+            await ctx.store.put(ctx.runId, {
+                node: 'render',
+                id: 'job',
+                attempt: 1,
+                provider: null,
+                jobId: null,
+                key: `${ctx.runId}:render:job`,
+                submittedAt: new Date(0).toISOString(),
+                state: 'admitting',
+                progress: null,
+                message: null,
+                lastPolledAt: null,
+                terminalAt: null,
+                cancel: null,
+                commandTimeoutMs: 1000,
+                admission: { resource: 'gpu', state: 'waiting', held: 1, max: 1, since: new Date(0).toISOString() },
+            });
+            const enqueued: unknown[] = [];
+            const runner = new JobAwaitActionRunner(
+                ctx.store,
+                ctx.downstream,
+                ctx.clock,
+                [],
+                async (_db, payload) => void enqueued.push(payload),
+                async () => ctx.leases,
+                { gpu: 1 },
+            );
+            const result = await runner.execute(options({ wait: 'daemon', resource: 'gpu' }), ctx.context());
+            expect(result).toMatchObject({ ok: true, pause: true });
+            expect(ctx.downstream.submits).toBe(1);
+            expect(enqueued).toHaveLength(1);
+            const record = await ctx.store.get(ctx.runId, 'render:job');
+            expect(record).toMatchObject({ jobId: 'j-1', state: 'pending', wait: 'daemon', attempt: 1 });
+            expect(record?.status?.argv).toEqual(STATUS);
+            expect(record?.admission).toMatchObject({ resource: 'gpu', state: 'held' });
+        } finally {
+            ctx.adapter.close();
+        }
+    });
+
+    test('a daemon submit records the held slot for the settle, and a failed submit releases it', async () => {
+        const ctx = await admissionSetup({ gpu: 1 }, { submit: [{ json: { jobId: 'j-1' } }, { exit: 2 }] });
+        try {
+            const daemon = (runId: string) =>
+                new JobAwaitActionRunner(
+                    ctx.store,
+                    ctx.downstream,
+                    ctx.clock,
+                    [],
+                    async () => undefined,
+                    async () => ctx.leases,
+                    { gpu: 2 },
+                ).execute(options({ wait: 'daemon', resource: 'gpu' }), ctx.context({ runId }));
+            expect(await daemon(ctx.runId)).toMatchObject({ ok: true, pause: true });
+            // Without a persisted `held` admission the settle can neither renew nor release the slot.
+            expect((await ctx.store.get(ctx.runId, 'render:job'))?.admission).toMatchObject({
+                resource: 'gpu',
+                state: 'held',
+            });
+            expect(await ctx.leases.listLive({ resource: 'gpu' })).toHaveLength(1);
+
+            const other = await new RunDao(ctx.adapter).open({});
+            expect((await daemon(other.id)).ok).toBe(false);
+            expect(await ctx.leases.listLive({ resource: 'gpu' })).toHaveLength(1);
+        } finally {
+            ctx.adapter.close();
+        }
+    });
+
     test('cancel releases every slot the run owns (R6)', async () => {
         const ctx = await admissionSetup({ gpu: 2 });
         try {

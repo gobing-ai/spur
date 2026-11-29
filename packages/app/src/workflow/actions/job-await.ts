@@ -137,6 +137,11 @@ export class JobAwaitActionRunner implements ActionRunner {
             if (recorded.state === 'succeeded') return await this.succeededFromRecord(opts, recorded, context);
             return await this.submitDaemon(opts, context, recorded.attempt + 1, recorded);
         }
+        // D95 R3: an `admitting` record (worker interrupted mid-wait) never submitted and stores no
+        // status argv, so a poll could never settle it — admit and submit this same attempt instead.
+        if (recorded !== null && recorded.jobId === null) {
+            return await this.submitDaemon(opts, context, recorded.attempt, recorded);
+        }
         if (recorded !== null) {
             await this.enqueueNextPoll(context, recordKey, 0, opts.intervalMs);
             return {
@@ -167,9 +172,13 @@ export class JobAwaitActionRunner implements ActionRunner {
         const admission = await this.admit(opts, context, attempt, previous, key);
         if (typeof admission === 'string') return { ok: false, error: `job.await: ${admission}` };
         const submit = await this.runCommand(opts.submit, opts, context, key, null);
-        if (typeof submit === 'string') return { ok: false, error: `job.await: ${submit}` };
+        if (typeof submit === 'string') {
+            await this.releaseAdmission(admission, key);
+            return { ok: false, error: `job.await: ${submit}` };
+        }
         const answer = jobSubmitResultSchema.safeParse(submit);
         if (!answer.success) {
+            await this.releaseAdmission(admission, key);
             return {
                 ok: false,
                 error: `job.await: submit answer does not match ${JOB_CONTRACT_SCHEMA}: ${answer.error.issues
@@ -203,6 +212,8 @@ export class JobAwaitActionRunner implements ActionRunner {
                 outputKeys: opts.outputs,
             },
             statusFailures: 0,
+            // D95 R5/R6: the daemon settle renews and releases only a `held` admission it can see.
+            ...(admission === null ? {} : { admission }),
         };
         await this.store.put(context.runId, record);
         await this.enqueueNextPoll(context, externalJobKey(record), 0, opts.intervalMs);

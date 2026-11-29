@@ -222,4 +222,43 @@ terminalStates:
         after.close();
         await rm(dir, { recursive: true, force: true });
     });
+
+    test('D95 R1: the human view names a resource wait, the same line trace prints', async () => {
+        const { dir, dbUrl } = await progressFixture();
+        const output = createCapturedOutput();
+        await main(
+            ['workflow', 'run', '--run-id', 'progress-admit', join(dir, '.spur', 'workflows', 'progress-flow.yaml')],
+            { output, cwd: dir, dbUrl },
+        );
+        const db = await createMigratedDb({ url: dbUrl });
+        await new RunDao(db).mergeMetadata('progress-admit', {
+            externalJobs: {
+                'render:job': {
+                    node: 'render',
+                    id: 'job',
+                    attempt: 1,
+                    provider: 'replicate',
+                    jobId: null,
+                    key: 'progress-admit:render:job',
+                    submittedAt: new Date().toISOString(),
+                    state: 'admitting',
+                    progress: null,
+                    message: null,
+                    lastPolledAt: null,
+                    terminalAt: null,
+                    cancel: null,
+                    commandTimeoutMs: 1000,
+                    admission: { resource: 'colab-gpu', state: 'waiting', held: 1, max: 1 },
+                },
+            },
+        });
+        db.close();
+        output.messages.length = 0;
+
+        expect(await main(['workflow', 'progress', 'progress-admit'], { output, cwd: dir, dbUrl })).toBe(0);
+        const text = output.messages.join('');
+        expect(text).toContain('External jobs:');
+        expect(text).toContain('replicate no job yet at render (render:job) — waiting on resource colab-gpu (1/1)');
+        await rm(dir, { recursive: true, force: true });
+    });
 });

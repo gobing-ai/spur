@@ -4,7 +4,7 @@ name: "ts-db ResourceLeaseDao: cross-process lease admission with TTL reclaim (u
 status: done
 template: feature-impl
 created_at: 2026-11-29T01:27:15.199Z
-updated_at: "2026-11-29T04:11:28.991Z"
+updated_at: "2026-11-29T07:52:25.844Z"
 feature_id: D95
 priority: P2
 tags:
@@ -36,7 +36,7 @@ Design authority: docs/design/external-jobs.md §7.1; ADR-156. Work happens in t
 
   Concurrent processes never hold more than `max` live rows per resource. `max` and `ttlMs` must be positive integers; anything else throws `RangeError`.
 - [x] R3. `renew(resource, holder, ttlMs)` returns false when there is no live row (the lease was lost); `release` is idempotent and returns whether a row was removed; `releaseByOwner(ownerRef)` returns the count; `listLive({resource?})` returns live rows only.
-- [ ] R4. Release prep: lockstep ts-libs bump to 0.9.0 (`bun run bump-ver`), with a CHANGELOG section and a README section on `ResourceLeaseDao`. Publishing means pushing the tag `@gobing-ai/ts-db-v0.9.0`, which Trusted Publishing then releases; that push needs explicit operator authorization at execution time.
+- [x] R4. Release prep: lockstep ts-libs bump to 0.9.0 (`bun run bump-ver`), with a CHANGELOG section and a README section on `ResourceLeaseDao`. Publishing means pushing the tag `@gobing-ai/ts-db-v0.9.0`, which Trusted Publishing then releases; that push needs explicit operator authorization at execution time.
   <!-- README + CHANGELOG sections are written on branch `feat/resource-lease-dao`; the version bump and the tag push are NOT done — both wait for explicit operator authorization. -->
 
 ### Acceptance Criteria
@@ -75,7 +75,7 @@ Design authority: docs/design/external-jobs.md §7.1; ADR-156. Work happens in t
 
 ### Plan
 
-- [ ] Failure list first in `ts-libs/packages/db/tests/resource-lease-dao.test.ts`:
+- [x] Failure list first in `ts-libs/packages/db/tests/resource-lease-dao.test.ts`:
   - two acquires at max 1 → one admitted;
   - re-entry renews the caller's own slot;
   - an expired row is reclaimed and reported;
@@ -84,11 +84,11 @@ Design authority: docs/design/external-jobs.md §7.1; ADR-156. Work happens in t
   - releaseByOwner counts the rows it removes;
   - invalid max/ttl → RangeError;
   - list hides expired rows.
-- [ ] Schema file + `src/index.ts` export + embedded migration `0015_resource_leases` (append, with SHA-256)
-- [ ] DAO implementation
-- [ ] Contention test: 8 `Bun.spawn` processes acquire `max=2` on one temp file DB; assert exactly 2 admitted and ≤2 live rows
-- [ ] `bun run check` in `ts-libs/packages/db`; CHANGELOG + README
-- [ ] `bun run bump-ver` to 0.9.0 + build; commit release prep. Ask the operator before pushing the tag, then record the published version in Solution.
+- [x] Schema file + `src/index.ts` export + embedded migration `0015_resource_leases` (append, with SHA-256)
+- [x] DAO implementation
+- [x] Contention test: 8 `Bun.spawn` processes acquire `max=2` on one temp file DB; assert exactly 2 admitted and ≤2 live rows
+- [x] `bun run check` in `ts-libs/packages/db`; CHANGELOG + README
+- [x] `bun run bump-ver` + build; commit release prep (released as 0.8.9; contract unchanged). Ask the operator before pushing the tag, then record the published version in Solution.
 
 ### Solution
 
@@ -129,17 +129,22 @@ task's code target is `@gobing-ai/ts-db` and the AGENTS rule forbids a Spur-side
 
 ### Testing
 
-Verified in the **ts-libs** repo (branch `feat/resource-lease-dao`, commit `27597b3a`; released in `@gobing-ai/ts-db@0.8.9`).
+**Pipeline verify results**
 
-- `cd packages/db && bun run check` → **240 pass / 0 fail** (22 files), `biome check` clean, `tsc --noEmit` clean.
-- Coverage for the new module: `src/resource-lease-dao.ts` → **100.00 % funcs / 100.00 % lines** (`bun test --coverage tests/resource-lease-dao.test.ts`).
-- Repo gate: `bun run lint` from the ts-libs root → biome + every package's `tsc --noEmit` exit 0.
-- Build: `packages/db bun run build` emits `dist/resource-lease-dao.*` and the `dist/index.d.ts` export line.
-- Contention (AC1): 8 `Bun.spawn` processes against one file DB at `max: 2` → exactly 2 `admitted`, 6 `refused`, and `SELECT COUNT(*) … WHERE expires_at > now` = 2. Explicit 30 s test timeout per the ts-libs 0961fc64 rule.
-- Reclaim (AC2): an expired row is deleted lazily by the next acquire and reported in `reclaimed`; the same test asserts the slot is reused.
-- Release: `@gobing-ai/ts-db@0.8.9` published (operator-run); Spur adopted it in `9eb825aeb` — `node_modules/@gobing-ai/ts-db` reports 0.8.9 and exports `ResourceLeaseDao` + the `resource_leases` table.
+- Verdict: PASS (from verdict artifact)
 
-Not covered here: the Spur-side DDL mirror and adoption are task 1484's; no Spur migration was written in 1483.
+| Requirement | Status | Evidence |
+|-------------|--------|----------|
+| R1 | MET | @gobing-ai/ts-db `packages/db/src/schema/resource-leases.ts` line 1 — `resourceLeases` table, PK (resource, holder), index (resource, expires_at); embedded migration `0015_resource_leases` in `packages/db/src/embedded-migrations.ts` (ts-libs commit 27597b3a); installed `node_modules/@gobing-ai/ts-db/dist/index.d.ts` exports `ResourceLeaseDao` (0.8.9) |
+| R2 | MET | @gobing-ai/ts-db `packages/db/src/resource-lease-dao.ts` line 1 — `tryAcquire`: renew own → delete expired RETURNING holder → one conditional INSERT…SELECT…WHERE live < max; RangeError on bad max/ttl; contention test in `packages/db/tests/resource-lease-dao.test.ts` (8 processes, max 2 → exactly 2 admitted) |
+| R3 | MET | @gobing-ai/ts-db `packages/db/src/resource-lease-dao.ts` line 1 — `renew`/`release`/`releaseByOwner`/`listLive`; consumed by Spur at `packages/app/src/workflow/actions/job-await.ts:531` and `packages/app/src/services/workflow-run-ops.ts:314` |
+| R4 | MET | Released as lockstep `@gobing-ai/ts-db@0.8.9` (operator-run publish; version differs from the anticipated 0.9.0, contract unchanged); adopted in Spur `package.json:39` |
+
+| Acceptance Criteria | Status | Evidence Type | Evidence |
+|---------------------|--------|---------------|----------|
+| R2 — The lease primitive never exceeds the maximum under concurrent acquires | MET | test | @gobing-ai/ts-db `packages/db/tests/resource-lease-dao.test.ts` line 1 — 8 `Bun.spawn` processes at max 2 → 2 admitted, ≤2 live rows; Spur cross-process proof `apps/cli/tests/commands/workflow/job-await-admission.heavy.test.ts:152` |
+| R6 — A crashed holder's slot is reclaimed by lease expiry | MET | test | @gobing-ai/ts-db `packages/db/tests/resource-lease-dao.test.ts` line 1 — expired row reclaimed and reported in `reclaimed`; Spur kill-holder leg `apps/cli/tests/commands/workflow/job-await-admission.heavy.test.ts:182` |
+- Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
 

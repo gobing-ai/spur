@@ -3,6 +3,7 @@ import { projectWorkflowProgress, reapIfWorkerLost, type WorkflowProgressProject
 import type { CliContext } from '../../context';
 import { toEnvelopeJson, writeJsonError } from '../../output';
 import { SHARED_OPTIONS } from '../shared-options';
+import { formatExternalJobLine } from './trace';
 
 /**
  * Render a workflow progress projection for humans: the current state, every declared
@@ -55,6 +56,13 @@ function formatWorkflowProgress(projection: WorkflowProgressProjection): string 
             const trigger = transition.trigger === null ? '' : ` — ${transition.trigger}`;
             lines.push(`  ${transition.from} → ${transition.to} [${transition.eligibility}]${trigger}`);
         }
+    }
+
+    // D95 R1: the same per-job line trace prints, so a run waiting on a resource slot says so here too.
+    const externalJobs = projection.externalJobs ?? [];
+    if (externalJobs.length > 0) {
+        lines.push('', 'External jobs:');
+        for (const job of externalJobs) lines.push(formatExternalJobLine(job));
     }
 
     lines.push('');
