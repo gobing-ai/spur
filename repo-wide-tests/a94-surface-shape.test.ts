@@ -25,9 +25,15 @@ const SURFACES: Array<{ noun: string; verb: string; flags: string[] }> = [
     { noun: 'rule', verb: 'check-shims', flags: ['manifest'] },
     { noun: 'rule', verb: 'certify-coverage', flags: ['lcov'] },
     { noun: 'rule', verb: 'check-coverage-cert', flags: ['lcov'] },
-    { noun: 'workflow', verb: 'eval', flags: ['fixture', 'runs', 'label', 'keep', 'dryRun'] },
+    // 1486: `--split` selects a manifest stratum (I621 eval spine).
+    { noun: 'workflow', verb: 'eval', flags: ['fixture', 'split', 'runs', 'label', 'keep', 'dryRun'] },
     { noun: 'workflow', verb: 'promote-check', flags: ['candidates', 'workflowsDir', 'db', 'now'] },
-    { noun: 'workflow', verb: 'promote-evaluate', flags: ['candidates', 'workflowsDir', 'db', 'now'] },
+    // 1487: the two eval reports supply the holdout pass rate (Pareto gate, I621).
+    {
+        noun: 'workflow',
+        verb: 'promote-evaluate',
+        flags: ['candidates', 'workflowsDir', 'db', 'now', 'evalReport', 'baselineEvalReport'],
+    },
     { noun: 'workflow', verb: 'promote-resolve', flags: ['decision', 'candidates', 'workflowsDir'] },
     { noun: 'agent', verb: 'doctor-hosts', flags: ['agents', 'out'] },
 ];
