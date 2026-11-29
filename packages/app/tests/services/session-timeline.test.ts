@@ -570,3 +570,69 @@ describe('token split (F10)', () => {
         expect(buildTimeline(fixture()).segments[0]?.token).toBe('2k / 264');
     });
 });
+
+describe('antigravity transcript format', () => {
+    test('extracts USER_REQUEST prompts, work/wait durations, tool calls and tokens from created_at rows', () => {
+        const rows = [
+            {
+                step_index: 0,
+                source: 'USER_EXPLICIT',
+                type: 'USER_INPUT',
+                created_at: at(0),
+                content:
+                    '<USER_REQUEST>\n/sp-dev-plan --feature K45\n</USER_REQUEST>\n<ADDITIONAL_METADATA>...</ADDITIONAL_METADATA>',
+            },
+            {
+                step_index: 1,
+                source: 'MODEL',
+                type: 'PLANNER_RESPONSE',
+                created_at: at(5),
+                input_tokens: 1_000,
+                cache_read_tokens: 5_000,
+                output_tokens: 200,
+                tool_calls: [{ name: 'run_command' }, { name: 'read_file' }],
+            },
+            {
+                step_index: 2,
+                source: 'MODEL',
+                type: 'GENERIC',
+                created_at: at(20),
+                content: 'Command exited with code 0.',
+            },
+            {
+                step_index: 3,
+                source: 'USER_EXPLICIT',
+                type: 'USER_INPUT',
+                created_at: at(80),
+                content: '<USER_REQUEST>\n/sp-dev-gitmsg --commit --all\n</USER_REQUEST>',
+            },
+            {
+                step_index: 4,
+                source: 'MODEL',
+                type: 'PLANNER_RESPONSE',
+                created_at: at(85),
+                input_tokens: 500,
+                cache_read_tokens: 6_000,
+                output_tokens: 100,
+                tool_calls: [{ name: 'run_command' }],
+            },
+        ].map((r) => JSON.stringify(r));
+
+        const timeline = buildTimeline(rows);
+        expect(timeline.segments).toHaveLength(2);
+        expect(timeline.segments[0]).toMatchObject({
+            prompt: '/sp-dev-plan --feature K45',
+            workMs: 20_000,
+            waitMs: 60_000,
+            toolCalls: 2,
+            tokens: { input: 1_000, cacheCreate: 0, cacheRead: 5_000, output: 200 },
+        });
+        expect(timeline.segments[1]).toMatchObject({
+            prompt: '/sp-dev-gitmsg --commit --all',
+            workMs: 5_000,
+            waitMs: 0,
+            toolCalls: 1,
+            tokens: { input: 500, cacheCreate: 0, cacheRead: 6_000, output: 100 },
+        });
+    });
+});

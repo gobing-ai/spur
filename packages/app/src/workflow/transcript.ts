@@ -15,10 +15,11 @@ const SESSION_ID = /^[A-Za-z0-9_-]+$/;
 /** pi roles that prove a `type:"message"` row is a pi transcript, not Claude's `user`/`assistant`. */
 const PI_ROLES = new Set(['user', 'assistant', 'toolResult']);
 
-/** First row matching a known shape decides: `type:"message"` with a pi role → pi, else Claude. */
-export function sniffTranscriptFormat(rows: Row[]): 'claude' | 'pi' | 'unknown' {
+/** First row matching a known shape decides: `type:"message"` with a pi role → pi, Antigravity → antigravity, else Claude. */
+export function sniffTranscriptFormat(rows: Row[]): 'claude' | 'pi' | 'antigravity' | 'unknown' {
     for (const row of rows) {
         if (row.type === 'message' && PI_ROLES.has(row.message?.role ?? '')) return 'pi';
+        if (row.type === 'USER_INPUT' || row.type === 'PLANNER_RESPONSE') return 'antigravity';
         if (row.type === 'user' || row.type === 'assistant') return 'claude';
     }
     return 'unknown';
@@ -28,7 +29,7 @@ export function sniffTranscriptFormat(rows: Row[]): 'claude' | 'pi' | 'unknown' 
 export function parseTranscriptRows(lines: string[]): {
     rows: [Row, number][];
     skippedLines: number;
-    format: 'claude' | 'pi' | 'unknown';
+    format: 'claude' | 'pi' | 'antigravity' | 'unknown';
 } {
     const rows: [Row, number][] = [];
     let skippedLines = 0;
@@ -41,7 +42,8 @@ export function parseTranscriptRows(lines: string[]): {
             skippedLines++;
             continue;
         }
-        const ts = row.timestamp ? Date.parse(row.timestamp) : Number.NaN;
+        const rawTs = row.timestamp ?? row.created_at;
+        const ts = rawTs ? Date.parse(rawTs) : Number.NaN;
         if (!Number.isNaN(ts)) rows.push([row, ts]);
     }
     return { rows, skippedLines, format: sniffTranscriptFormat(rows.map(([r]) => r)) };

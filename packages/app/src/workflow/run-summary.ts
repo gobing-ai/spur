@@ -46,6 +46,14 @@ export interface Row {
     display?: boolean;
     /** pi `custom_message` producer id (e.g. a hook), carried for diagnostics only. */
     customType?: string;
+    /** Antigravity CLI transcript row fields. */
+    step_index?: number;
+    source?: string;
+    created_at?: string;
+    input_tokens?: number;
+    cache_read_tokens?: number;
+    output_tokens?: number;
+    tool_calls?: Array<{ name?: string }>;
     message?: {
         id?: string;
         role?: string;
@@ -148,6 +156,12 @@ export function skillInvocationPrompt(text: string): string | undefined {
  * `display: false` row is a host-only notice and stays non-segmenting activity.
  */
 export function promptText(row: Row): string | undefined {
+    if (row.type === 'USER_INPUT' && row.source === 'USER_EXPLICIT') {
+        const raw = typeof row.content === 'string' ? row.content : '';
+        const match = /<USER_REQUEST>\s*([\s\S]*?)\s*<\/USER_REQUEST>/.exec(raw);
+        const text = (match?.[1] ?? raw).trim();
+        return text === '' ? undefined : text;
+    }
     if (row.type === 'custom_message') {
         if (row.display === false) return undefined;
         const text = typeof row.content === 'string' ? row.content.trim() : '';
@@ -200,6 +214,22 @@ export function accumulate(acc: Acc, row: Row, ts: number): void {
     // would stretch the previous segment's work across the operator's idle gap.
     if (row.type === 'api-request') return;
     acc.last = Math.max(acc.last, ts);
+    if (row.type === 'PLANNER_RESPONSE') {
+        const key = row.step_index !== undefined ? `ag-${row.step_index}` : `ag-${ts}`;
+        const calls = Array.isArray(row.tool_calls) ? row.tool_calls : [];
+        for (let i = 0; i < calls.length; i++) {
+            acc.toolIds.add(`${key}-tool-${i}`);
+        }
+        if (row.input_tokens !== undefined || row.cache_read_tokens !== undefined || row.output_tokens !== undefined) {
+            acc.messages.set(key, {
+                input: row.input_tokens ?? 0,
+                cacheCreate: 0,
+                cacheRead: row.cache_read_tokens ?? 0,
+                output: row.output_tokens ?? 0,
+            });
+        }
+        return;
+    }
     if (row.type === 'message') {
         // pi (1130): mirrors the importer's field semantics (piRole / normalizeOmpToolCall /
         // ompToolResultTiming) — toolCall blocks on assistant rows, results paired by toolCallId.
