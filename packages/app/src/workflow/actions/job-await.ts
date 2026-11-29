@@ -602,7 +602,13 @@ export class JobAwaitActionRunner implements ActionRunner {
         });
         if (result.exitCode !== 0) {
             const tail = this.bound(result.stderr.trim() === '' ? result.stdout.trim() : result.stderr.trim());
-            return `\`${command}\` exited ${String(result.exitCode)}${tail === '' ? '' : `: ${tail}`}`;
+            // A null exit code means no exit status: the deadline owned by ts-runtime reaped it. Naming
+            // the timeout is what an operator needs; `exited null` reads like a crash.
+            const status =
+                result.exitCode === null
+                    ? `timed out after ${String(opts.commandTimeoutMs)}ms`
+                    : `exited ${String(result.exitCode)}`;
+            return `\`${command}\` ${status}${tail === '' ? '' : `: ${tail}`}`;
         }
         try {
             return JSON.parse(result.stdout) as unknown;

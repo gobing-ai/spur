@@ -3119,7 +3119,7 @@ re-import pressure this entry already records).
 
 ## ADR-156: External-Job Resource Admission Uses Released ts-db Leases Held for the Job's Lifetime
 
-- **Status:** Proposed · **Date:** 2026-11-28 · **Feature:** D95
+- **Status:** Accepted · **Date:** 2026-11-28 · **Feature:** D95
 - **Decision:** A `job.await` that names a `resource` acquires a TTL lease from a new ts-db
   `ResourceLeaseDao` (`resource_leases`, released upstream) before submit. The holder is the action's
   stable job key and the maximum comes from spur config `externalJobs.resources`. The lease is

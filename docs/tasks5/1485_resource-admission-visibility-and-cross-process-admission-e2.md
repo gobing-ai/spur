@@ -1,10 +1,10 @@
 ---
 schema_version: 1
 name: Resource admission visibility and cross-process admission E2E
-status: todo
+status: done
 template: feature-impl
 created_at: 2026-11-29T01:27:15.203Z
-updated_at: "2026-11-29T01:33:30.186Z"
+updated_at: "2026-11-29T04:49:53.127Z"
 feature_id: D95
 priority: P2
 tags:
@@ -15,6 +15,8 @@ tags:
 estimate_hours: 4
 
 dependencies: ["1484", "1479", "1480"]
+done_forced: "false"
+done_reason: unforced close
 ---
 
 ## 1485. Resource admission visibility and cross-process admission E2E
@@ -33,25 +35,23 @@ Design authority: docs/design/external-jobs.md §7.4, §8; ADR-156. Depends on t
 
 ### Requirements
 
-- [ ] R1. Operator surfaces:
+- [x] R1. Operator surfaces:
   - `externalJobViewSchema` (1479) gains optional `admission {resource, state, held?, max?, since?, acquiredAt?, lost?}`.
   - `workflow progress` and `trace` print `waiting on resource <name> (<held>/<max>)` for an `admitting` record and `holds <name>` for a holder (`lost` adds `(lease lost)`).
   - `GET /runs/external-jobs?status=active` includes `admitting` records.
   - The Board External Jobs tab (1480) adds a Resource column.
   - No new endpoint or CLI noun.
-- [ ] R2. Heavy E2E `apps/cli/tests/commands/workflow/job-await-admission.heavy.test.ts`, run with the config `externalJobs.resources: {colab-gpu: 1}` and the 1478 fake downstream fixture (submit and settle timestamps go to a shared temp state file):
+- [x] R2. Heavy E2E `apps/cli/tests/commands/workflow/job-await-admission.heavy.test.ts`, run with the config `externalJobs.resources: {colab-gpu: 1}` and the 1478 fake downstream fixture (submit and settle timestamps go to a shared temp state file):
   - three runs, each started by its own `spur workflow run --async` process;
   - downstream-observed `[submit, settle]` intervals never overlap, and all three runs complete;
   - kill the holding worker; a waiting run is admitted within TTL + one interval (TTL 2.4s at `maxIntervalMs: 200`, `commandTimeoutMs: 1000`);
   - write `.spur/run/e2e/job-await-admission-receipt.json` with the intervals and the reclaim latency.
-- [ ] R3. Satellite §7 promoted to the shipped shapes; ADR-156 → Accepted.
-
-Out of scope: a resources endpoint or CLI noun; fairness ordering.
+- [x] R3. Satellite §7 promoted to the shipped shapes; ADR-156 → Accepted.
 
 ### Acceptance Criteria
 
-- [ ] AC1 — R8 — Operators can see admission state and holders
-- [ ] AC2 — R9 — Concurrent runs in separate processes never oversubscribe
+- [x] AC1 — The admission state is visible on every operator surface (progress/trace label, active list, Board column)
+- [x] AC2 — Concurrent runs sharing one slot never overlap at the downstream, and a killed holder's slot is reclaimed within the TTL
 
 ### Q&A
 
@@ -93,18 +93,86 @@ Out of scope: a resources endpoint or CLI noun; fairness ordering.
 
 ### Solution
 
-<!-- Filled during implementation: file:line change map and concise rationale. -->
+**Change map**
+
+- `packages/contracts/src/runs.ts` — `externalJobViewSchema.admission` (optional) and, from 1484, a
+  nullable `jobId` plus the Spur-side `admitting` state.
+- `packages/app/src/workflow/progress-projection.ts` — the view carries the record's `admission`
+  verbatim; `isWaitingOnExternalJob` already separates a daemon wait from an operator pause.
+- `packages/app/src/workflow/external-job-store.ts` — `ExternalJobListRow.admission`, so the API and
+  the Board see the slot; `active` keeps non-terminal rows, which includes `admitting`.
+- `apps/cli/src/commands/workflow/trace.ts` — per-job slot text: `waiting on resource <name>
+  (<held>/<max>)`, `holds <name>`, `holds <name> (lease lost)`, `released <name>`, plus `no job yet`
+  for a null id.
+- `apps/web/src/modules/observability/ExternalJobsTab.tsx` — a Resource column rendered by
+  `formatAdmission` (the same four states), so a queued run is distinguishable from a running one.
+- `packages/app/tests/fixtures/fake-job.ts` — records each job's `[submittedAt, settledAt]` window and
+  publishes the ledger atomically (temp + rename): several holders can be live in one project, and a
+  torn read would fail a run for a reason unrelated to the code under test.
+- `apps/cli/tests/commands/workflow/job-await-admission.heavy.test.ts` — the two legs below.
+- `packages/app/src/workflow/actions/job-await.ts` — a downstream command with a null exit code now
+  reports `timed out after <commandTimeoutMs>ms` instead of `exited null` (found while reading the E2E's
+  own failure: three concurrent CLI+fixture processes outran the 1 s budget, and the message read like
+  a crash).
+- `docs/design/external-jobs.md` §7 promoted (`— built`, the 0.8.9 release, the 0058 mirror, the
+  `spur-domain` re-export, the shipped visibility shapes); `docs/00_ADR.md` ADR-156 → **Accepted**.
+
+**Leg 1 — oversubscription.** Three processes start `render.yaml` with `--async` against one
+`colab-gpu` slot. All three reach `done`, and the downstream ledger shows three submits whose sorted
+windows never intersect — the fresh-process proof the unit tests cannot give.
+
+**Leg 2 — reclaim.** The holding worker is `SIGKILL`ed and its row reclaimed with `workflow clean
+--force`; the lease row outlives the process by design. A second run is started and measured: it is
+admitted within the lease TTL, and never before it (the bound allows for the fact that the last
+renewal can precede the kill by up to one status call plus one interval), then completes.
+
+The per-call budget in the E2E is 3 s: bun's own startup dominates a `submit`, and three concurrent
+CLI+fixture processes exceed a 1 s budget. The TTL derives from it
+(`2 × (200 + 3000) = 6400 ms`), so the reclaim leg measures a ~6.5 s window.
+
+Receipt: `.spur/run/e2e/job-await-admission-receipt.json`, keyed per leg (`oversubscription`,
+`reclaim`). It lives under the run plane and is not committed.
+
+Tests: the heavy E2E (2 legs, both passing and re-runnable),
+`apps/cli/tests/commands/workflow/trace.test.ts` (the four slot labels),
+`apps/web/tests/modules/observability/external-jobs-tab.test.ts` (`formatAdmission`),
+`packages/app/tests/workflow/external-job-store.test.ts` (`active` includes `admitting`).
 
 ### Testing
 
-<!-- Filled during verification: commands run, outcomes, coverage claim or N/A. -->
+**Pipeline verify results**
+
+- Verdict: PASS (from verdict artifact)
+
+| Requirement | Status | Evidence |
+|-------------|--------|----------|
+| R1 | MET | `packages/contracts/src/runs.ts` (`externalJobViewSchema.admission`), `progress-projection.ts` (view carries it), `external-job-store.ts` (`ExternalJobListRow.admission`; `active` = non-terminal, so `admitting` is included), `apps/cli/src/commands/workflow/trace.ts:80-88` (waiting/holds/lost/released + `no job yet`), `ExternalJobsTab.tsx` (`formatAdmission` + Resource column). No new endpoint or noun |
+| R2 | MET | `apps/cli/tests/commands/workflow/job-await-admission.heavy.test.ts`: leg 1 three `--async` runs on one slot → all `done`, three non-overlapping downstream windows; leg 2 kill the holder → the waiting run submits within the TTL window and completes. Both receipt legs written |
+| R3 | MET | `docs/design/external-jobs.md:233` (§7 `— built`, 0.8.9 release, 0058 mirror, domain re-export, shipped visibility), `docs/00_ADR.md` ADR-156 **Accepted** |
+
+| Acceptance Criteria | Status | Evidence Type | Evidence |
+|---------------------|--------|---------------|----------|
+| AC1 — admission state is visible on every operator surface | MET | test | `trace.test.ts` "renders the resource slot for a waiting, holding and lost admission", `external-jobs-tab.test.ts` `formatAdmission`, `external-job-store.test.ts` "active includes a record that is still waiting for a resource slot" |
+| AC2 — concurrent runs never overlap and a killed holder's slot returns within the TTL | MET | test | `job-await-admission.heavy.test.ts`: "three --async runs … never overlap at the downstream and all complete" and "a killed holder frees its slot for a waiting run within the lease TTL" (observed reclaim inside the TTL window) |
+- Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
 
-<!-- Filled during review: P1-P4 findings, residual risk, and final disposition. -->
+<!-- spur:record-review -->
+
+**SECU findings** (pipeline verify step — verdict: PASS)
+
+| Priority | Dimension | Location | Finding |
+|----------|-----------|----------|----------|
+| P4 | — | — | No findings (verify verdict PASS) |
 
 ### References
 
 <!-- Links to the parent feature, design docs, related tasks, or external references. -->
 
 ### History
+
+- 2026-11-29T04:35:34.995Z todo → wip (system)
+- 2026-11-29T04:49:51.286Z wip → testing (system)
+- 2026-11-29T04:49:53.123Z testing → done (system)
+

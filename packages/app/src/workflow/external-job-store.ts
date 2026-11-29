@@ -197,6 +197,8 @@ export interface ExternalJobListRow {
     provider: string | null;
     /** Downstream job id; null while the record is still admitting (D95). */
     jobId: string | null;
+    /** Resource slot state, when the action declared a `resource` (D95). */
+    admission?: ExternalJobRecord['admission'];
     state: ExternalJobRecord['state'];
     progress: number | null;
     message: string | null;
@@ -237,6 +239,7 @@ export async function listExternalJobs(
                 node: record.node,
                 provider: record.provider,
                 jobId: record.jobId,
+                ...(record.admission === undefined ? {} : { admission: record.admission }),
                 state: record.state,
                 progress: record.progress,
                 message: record.message,

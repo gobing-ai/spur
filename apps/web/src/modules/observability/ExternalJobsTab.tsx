@@ -27,6 +27,23 @@ export function formatElapsed(ms: number): string {
     return seconds >= 90 ? `${Math.round(seconds / 60)}m` : `${seconds}s`;
 }
 
+/**
+ * Resource cell (D95 R1): the slot state the operator can act on — `waiting <name> (held/max)`,
+ * `holds <name>`, `holds <name> (lost)`, `released <name>`, or an em dash without a resource.
+ */
+export function formatAdmission(row: {
+    admission?: { resource: string; state: string; held?: number; max?: number; lost?: boolean };
+}): string {
+    const admission = row.admission;
+    if (admission === undefined) return '—';
+    if (admission.state === 'waiting') {
+        return `${admission.resource} (${String(admission.held ?? 0)}/${String(admission.max ?? 0)})`;
+    }
+    if (admission.state === 'held')
+        return admission.lost === true ? `${admission.resource} (lost)` : admission.resource;
+    return `${admission.resource} (released)`;
+}
+
 /** Progress cell: a percentage, or an em dash when the downstream reported none. */
 export function formatProgress(progress: number | null): string {
     return progress === null ? '—' : `${Math.round(progress * 100)}%`;
@@ -145,6 +162,7 @@ const ExternalJobsTab: FC<ObservabilityTabProps> = () => {
                         <thead>
                             <tr>
                                 <th>Provider</th>
+                                <th>Resource</th>
                                 <th>Job</th>
                                 <th>Node</th>
                                 <th>State</th>
@@ -161,6 +179,9 @@ const ExternalJobsTab: FC<ObservabilityTabProps> = () => {
                                 return (
                                     <tr key={`${row.runId}:${row.key}`} data-testid={`external-job-row-${row.key}`}>
                                         <td>{row.provider ?? '—'}</td>
+                                        <td className="font-mono" data-testid={`external-job-resource-${row.key}`}>
+                                            {formatAdmission(row)}
+                                        </td>
                                         <td className="font-mono">{row.jobId}</td>
                                         <td className="font-mono">{row.node}</td>
                                         <td>

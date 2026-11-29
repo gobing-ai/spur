@@ -74,6 +74,16 @@ export interface WorkflowExternalJobView {
     submittedAt: string;
     /** Milliseconds waited: now − submittedAt while non-terminal, terminalAt − submittedAt after. */
     elapsedMs: number;
+    /** Resource admission state (D95 R1); absent when the action declared no `resource`. */
+    admission?: {
+        resource: string;
+        state: 'waiting' | 'held' | 'released';
+        held?: number;
+        max?: number;
+        since?: string;
+        acquiredAt?: string;
+        lost?: boolean;
+    };
 }
 
 /**
@@ -288,6 +298,7 @@ export function projectExternalJobs(metadata: unknown, now: number = Date.now())
             message: record.message,
             submittedAt: record.submittedAt,
             elapsedMs,
+            ...(record.admission === undefined ? {} : { admission: record.admission }),
         };
     });
 }

@@ -103,6 +103,22 @@ export const externalJobViewSchema = z.object({
     submittedAt: z.string(),
     /** Milliseconds the job has been (or was) waited on. */
     elapsedMs: z.number(),
+    /**
+     * Resource admission for this job (D95 R1): absent when the action declared no `resource`.
+     * `waiting` = no slot yet (the run holds no downstream job), `held` = owns one, `released` = gave
+     * it back; `lost` marks a renewal that found the slot gone.
+     */
+    admission: z
+        .object({
+            resource: z.string(),
+            state: z.enum(['waiting', 'held', 'released']),
+            held: z.number().int().min(0).optional(),
+            max: z.number().int().positive().optional(),
+            since: z.string().optional(),
+            acquiredAt: z.string().optional(),
+            lost: z.boolean().optional(),
+        })
+        .optional(),
 });
 
 /** Wire DTO for one waiting external job. */

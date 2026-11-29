@@ -10,7 +10,7 @@
  *   bun fake-job.ts status <kind> <jobId>    → running twice, then succeeded with outputs
  *   bun fake-job.ts cancel <kind> <jobId>    → {"cancelled":true}
  */
-import { readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { getEnvVar } from '@gobing-ai/spur-config';
 
 interface FakeJobState {
@@ -19,6 +19,12 @@ interface FakeJobState {
     keys: Record<string, string>;
     /** jobId → status polls answered so far. */
     polls: Record<string, number>;
+    /**
+     * Epoch-ms window each job occupied the downstream (`submittedAt` on submit, `settledAt` once the
+     * succeeded answer is emitted). D95's admission E2E asserts these never overlap — the observable
+     * proof of the slot, rather than reading the lease table.
+     */
+    intervals: Array<{ jobId: string; submittedAt: number; settledAt: number | null }>;
 }
 
 const statePath = getEnvVar('FAKE_JOB_STATE') ?? '.fake-job-state.json';
@@ -29,12 +35,20 @@ function read(): FakeJobState {
     try {
         return JSON.parse(readFileSync(statePath, 'utf8')) as FakeJobState;
     } catch {
-        return { submits: 0, keys: {}, polls: {} };
+        return { submits: 0, keys: {}, polls: {}, intervals: [] };
     }
 }
 
+/**
+ * Publish the ledger atomically (temp file + rename). Several holders can be live in one project
+ * (D95's admission E2E), so a reader must never see a half-written file — a torn read here surfaces
+ * as an "invalid JSON" status answer and fails the run for a reason that has nothing to do with the
+ * code under test.
+ */
 function write(state: FakeJobState): void {
-    writeFileSync(statePath, `${JSON.stringify(state, null, 2)}\n`);
+    const tmp = `${statePath}.${String(process.pid)}.tmp`;
+    writeFileSync(tmp, `${JSON.stringify(state, null, 2)}\n`);
+    renameSync(tmp, statePath);
 }
 
 function print(value: unknown): void {
@@ -59,6 +73,7 @@ switch (verb) {
         state.submits += 1;
         const created = `j-${String(state.submits)}`;
         state.keys[key] = created;
+        state.intervals.push({ jobId: created, submittedAt: Date.now(), settledAt: null });
         write(state);
         print({ schema: 'spur.job/v1', jobId: created, provider: 'fake' });
         break;
@@ -80,6 +95,9 @@ switch (verb) {
             });
             break;
         }
+        const window = state.intervals.find((entry) => entry.jobId === jobId);
+        if (window !== undefined && window.settledAt === null) window.settledAt = Date.now();
+        write(state);
         print({
             schema: 'spur.job/v1',
             state: 'succeeded',

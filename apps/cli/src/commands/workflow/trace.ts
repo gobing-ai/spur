@@ -72,8 +72,20 @@ export function formatTraceTimeline(result: WorkflowTraceTimeline): string {
             const progress = job.progress === null ? '' : ` ${Math.round(job.progress * 100)}%`;
             const waiting =
                 job.state === 'succeeded' || job.state === 'failed' ? '' : ` waiting ${formatMs(job.elapsedMs)}`;
+            // D95 R1: the slot is what the operator can act on — a wait for a slot reads differently
+            // from a wait for a provider, and a lost lease is the one state that needs attention.
+            const admission = job.admission;
+            const slot =
+                admission === undefined
+                    ? ''
+                    : admission.state === 'waiting'
+                      ? ` — waiting on resource ${admission.resource} (${String(admission.held ?? 0)}/${String(admission.max ?? 0)})`
+                      : admission.state === 'held'
+                        ? ` — holds ${admission.resource}${admission.lost === true ? ' (lease lost)' : ''}`
+                        : ` — released ${admission.resource}`;
+            const jobId = job.jobId === null ? 'no job yet' : `job ${job.jobId}`;
             lines.push(
-                `  ${job.state}${progress}${waiting} — ${provider} job ${job.jobId} at ${job.node} (${job.key})${job.message === null ? '' : ` — ${job.message}`}`,
+                `  ${job.state}${progress}${waiting} — ${provider} ${jobId} at ${job.node} (${job.key})${slot}${job.message === null ? '' : ` — ${job.message}`}`,
             );
         }
         lines.push('');

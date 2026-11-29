@@ -230,11 +230,12 @@ presented as an operator pause.
 No daemon liveness detection (none exists; `wait` is the author's choice), no new table, no engine
 change, no in-daemon workflow execution, no resource admission (D95).
 
-## 7. Resource admission (D95, ADR-156)
+## 7. Resource admission (D95, ADR-156 — built)
 
 ### 7.1 Lease primitive (released ts-db)
 
-ts-libs `packages/db` gains table `resource_leases` and `ResourceLeaseDao`, released as a ts-db minor.
+ts-libs `packages/db` gained table `resource_leases` and `ResourceLeaseDao`, released in the lockstep
+`@gobing-ai/ts-*` **0.8.9** (ts-libs `feat/resource-lease-dao`, tag `@gobing-ai/ts-db-v0.8.9`).
 There is no Spur-local table: the primitive is reusable by every ts-db consumer (knowledge-kit
 replaces `kk lock` with it).
 
@@ -263,9 +264,12 @@ list({ resource? }): Promise<ResourceLease[]>        // live rows only
 
 Step 3 is a single SQLite statement, so it is atomic across processes on one database file under any
 adapter (bun-sqlite WAL with `busy_timeout`, ts-libs `packages/db/src/adapters/bun-sqlite.ts:30-33`, or D1).
-No `BEGIN IMMEDIATE` dependency is introduced. Spur provisions its DB from its own migration mirror
-(`packages/domain/src/migrations.ts:60-66`), so adoption adds a Spur migration that is byte-compatible
-with the ts-db DDL.
+No `BEGIN IMMEDIATE` dependency is introduced. Spur provisions its DB from its own migration mirror —
+`0058_spur_cli_resource_leases` (`packages/domain/src/migrations.ts`, `drizzle/0058_spur_cli_resource_leases.sql`)
+is byte-compatible with the ts-db DDL, adding only `IF NOT EXISTS` so a database where the DAO created
+the table first converges. `packages/app` consumes the DAO through the `@gobing-ai/spur-domain`
+re-export, because `ts-db-only-in-domain` (ADR-011) forbids importing ts-db outside the domain
+package.
 
 ### 7.2 Configuration
 
@@ -302,9 +306,12 @@ before persistence and cannot be replayed.
 
 ### 7.4 Visibility and ceilings
 
-- The `admission` field flows through the §3.4 progress, trace, `GET /runs/external-jobs` and Board
-  shapes. Progress prints "waiting on resource `colab-gpu` (1/1)"; the Board External Jobs tab gains a
-  Resource column. Holders are the records with `admission.state = "held"`, so no new endpoint is needed.
+- The `admission` field flows through the §3.4 progress, `trace`, `GET /runs/external-jobs` and the
+  Board shapes. `spur workflow trace` prints `waiting on resource <name> (<held>/<max>)` for an
+  `admitting` record, `holds <name>` for a holder, and `holds <name> (lease lost)` after a failed
+  renewal. The Board External Jobs tab carries a Resource column with the same states.
+  `GET /runs/external-jobs?status=active` includes `admitting` records (they are non-terminal).
+  Holders are the records with `admission.state = "held"`, so no new endpoint is needed.
 - Ceiling: a live holder that misses renewals for a full TTL loses its slot, so a second job can be
   admitted. The interval-plus-timeout TTL bounds this, and `admission.lost` makes it visible.
 - Non-goals: weighted slots, fairness or priority ordering, multi-database admission, migrating the

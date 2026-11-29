@@ -187,3 +187,25 @@ describe('listExternalJobs (D93 R1)', () => {
         }
     });
 });
+
+describe('listExternalJobs — admitting records (D95 R1)', () => {
+    test('active includes a record that is still waiting for a resource slot', async () => {
+        const adapter = await createDbAdapter({ driver: 'bun-sqlite', url: ':memory:' });
+        await applyCliMigrations(adapter);
+        try {
+            const run = await new RunDao(adapter).open({ status: 'running' });
+            await new ExternalJobStore(async () => adapter).put(run.id, {
+                ...record('render', 'job', ''),
+                jobId: null,
+                state: 'admitting',
+                admission: { resource: 'colab-gpu', state: 'waiting', held: 1, max: 1 },
+            });
+            const active = await listExternalJobs(adapter, { now: 0 });
+            expect(active).toHaveLength(1);
+            expect(active[0]).toMatchObject({ jobId: null, state: 'admitting' });
+            expect(active[0]?.admission).toMatchObject({ resource: 'colab-gpu', state: 'waiting' });
+        } finally {
+            adapter.close();
+        }
+    });
+});

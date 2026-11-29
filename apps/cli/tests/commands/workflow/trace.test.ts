@@ -501,6 +501,44 @@ describe('formatTraceTimeline cost footer', () => {
         expect(out).toContain('succeeded — unknown provider job j-2 at transcode (transcode:job)');
     });
 
+    test('renders the resource slot for a waiting, holding and lost admission (D95 R1)', () => {
+        const base = {
+            node: 'render',
+            provider: 'replicate',
+            jobId: 'j-1',
+            progress: null,
+            message: null,
+            submittedAt: '2026-01-15T10:00:00.000Z',
+            elapsedMs: 1_000,
+        };
+        const out = formatTraceTimeline({
+            ...makeTimeline([]),
+            externalJobs: [
+                {
+                    ...base,
+                    key: 'w:job',
+                    state: 'admitting',
+                    jobId: null,
+                    admission: { resource: 'colab-gpu', state: 'waiting', held: 1, max: 1 },
+                },
+                { ...base, key: 'h:job', state: 'running', admission: { resource: 'colab-gpu', state: 'held' } },
+                {
+                    ...base,
+                    key: 'l:job',
+                    state: 'running',
+                    admission: { resource: 'colab-gpu', state: 'held', lost: true },
+                },
+                { ...base, key: 'r:job', state: 'succeeded', admission: { resource: 'colab-gpu', state: 'released' } },
+            ],
+        });
+        expect(out).toContain(
+            'admitting waiting 1s — replicate no job yet at render (w:job) — waiting on resource colab-gpu (1/1)',
+        );
+        expect(out).toContain('holds colab-gpu');
+        expect(out).toContain('holds colab-gpu (lease lost)');
+        expect(out).toContain('released colab-gpu');
+    });
+
     test('omits the waiting-external block when the run submitted no jobs', () => {
         expect(formatTraceTimeline(makeTimeline([]))).not.toContain('Waiting external:');
     });
