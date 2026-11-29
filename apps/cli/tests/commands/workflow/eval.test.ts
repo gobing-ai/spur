@@ -133,6 +133,8 @@ describe('spur workflow eval', () => {
             seedProject(root);
             const result = await run(['workflow', 'eval', '--dry-run', '--json', '--json-envelope'], root);
             expect(result.code, result.messages.join('\n')).toBe(0);
+            // Consumers parse all stdout, so a progress line must not precede the JSON document.
+            expect(JSON.parse(result.messages.join('\n'))).toEqual(result.json);
             const payload = result.json as {
                 ok: boolean;
                 data?: {
@@ -151,8 +153,8 @@ describe('spur workflow eval', () => {
             expect(records).toHaveLength(10);
             expect(records.filter((r) => r.split === 'tuning')).toHaveLength(7);
             expect(records.filter((r) => r.split === 'holdout')).toHaveLength(3);
-            expect(payload.data?.report.tuningPassRate).toBe(1);
-            expect(payload.data?.report.holdoutPassRate).toBe(1);
+            expect(payload.data?.report.tuningPassRate).toBeNull();
+            expect(payload.data?.report.holdoutPassRate).toBeNull();
         } finally {
             await rm(root, { recursive: true, force: true });
         }

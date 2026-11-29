@@ -648,9 +648,9 @@ describe('Golden Eval manifest + --split (1486)', () => {
                 });
                 expect(outcome.report.records).toHaveLength(8);
                 expect(outcome.report.records.every((r) => r.split !== null)).toBe(true);
-                // Dry run never spawns, so every record exits 0 → both rates are 1.
-                expect(outcome.report.tuningPassRate).toBe(1);
-                expect(outcome.report.holdoutPassRate).toBe(1);
+                // A dry run cannot supply measured quality to the promotion gate.
+                expect(outcome.report.tuningPassRate).toBeNull();
+                expect(outcome.report.holdoutPassRate).toBeNull();
             } finally {
                 await rm(root, { recursive: true, force: true });
             }

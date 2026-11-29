@@ -77,11 +77,12 @@ export function registerWorkflowEvalCommand(noun: Command, context: CliContext):
                 // The flagless default is the whole manifest, so name the resolved set BEFORE any
                 // pipeline spawn — a 10× wider default must never be discovered from the bill.
                 const planned = planEval(argv, context.cwd);
-                context.output.write(
-                    `fixtures: ${planned.fixtures.length} ` +
-                        `(tuning ${planned.fixtures.filter((f) => f.split === 'tuning').length}, ` +
-                        `holdout ${planned.fixtures.filter((f) => f.split === 'holdout').length})`,
-                );
+                if (options.json !== true)
+                    context.output.write(
+                        `fixtures: ${planned.fixtures.length} ` +
+                            `(tuning ${planned.fixtures.filter((f) => f.split === 'tuning').length}, ` +
+                            `holdout ${planned.fixtures.filter((f) => f.split === 'holdout').length})`,
+                    );
                 const outcome = await evalPipeline(argv, { projectRoot: context.cwd });
                 if (options.json === true) {
                     context.output.write(

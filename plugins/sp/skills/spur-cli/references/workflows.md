@@ -301,7 +301,7 @@ spur workflow commit-guard-check --run <id> [--base <sha>]
 `eval` compares pipelines over fixture tasks in a detached run-local worktree and emits one record per
 fixture (`verdict`, `split`, `gateOutcomes`, `artifactsWritten`, `tokenCost`, `wallClockMs`, `exitCode`)
 plus `runCount`/variance and the `tuningPassRate`/`holdoutPassRate` aggregates (`null`, never `0`, for a
-split with no records); fixtures resolve from `.spur/templates/pipeline-eval/<name>.md` first, then the
+split with no records or a dry run); fixtures resolve from `.spur/templates/pipeline-eval/<name>.md` first, then the
 fixture catalog the CLI ships (A94 1413). Fixture selection is `--fixture` (explicit, repeatable) over
 `--split tuning|holdout|all` over the `manifest.json` all-set that is the flagless default; a duplicate
 name, a bad split, a missing body or a count outside 8–12 is exit `2` before any worktree exists (1486). The three `promote-*` verbs read the project's own
