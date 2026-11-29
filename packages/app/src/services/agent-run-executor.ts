@@ -937,8 +937,14 @@ export class AgentRunExecutor {
                 }
                 invocation = attemptInvocation;
 
-                // Success — done.
-                if (result.exitCode === 0) break;
+                // Success — done. 1489: settle a pending executor-failure classification against
+                // this dispatch, the ground truth the decision is scored on.
+                if (result.exitCode === 0) {
+                    await this.ctx
+                        .settleExecutorFailure?.(lifecycle.identity.runId, 'succeeded')
+                        .catch(() => undefined);
+                    break;
+                }
 
                 // Attempt escalation (0407 R1/R2/R6).
                 // 0799 R3: a structured quota event for the current executor is a

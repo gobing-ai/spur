@@ -172,6 +172,16 @@ states:
         options:
           path: .spur/run/${vars.__runId}-idea-eval-answer.txt
           var: __hitlAnswer
+      # 1489 R7: the gate's answer is the ground truth for `idea-recommendation`. Approve means the
+      # operator agreed with the recommendation (proceed or reshape); anything else settles
+      # `rejected`. Best effort — the write never changes routing or the state's outcome.
+      - kind: shell
+        options:
+          command: >-
+            inv=$(jq -r '.invocationId // empty' ".spur/run/$__runId-idea-recommendation.decision" 2>/dev/null);
+            a=$(cat ".spur/run/$__runId-idea-eval-answer.txt" 2>/dev/null);
+            [ -n "$inv" ] && $spurBin decision outcome "$inv" "$([ "$a" = yes ] && printf approved || printf rejected)" --source idea-eval >/dev/null 2>&1;
+            exit 0
 
   - id: feature-create
     description: "Create a feature via `spur feature create` (or select an existing id). The agent writes the feature id plus body-only Goal/Scope intent artifacts; the shell persists both sections through `spur feature update --from-file` and fails closed on an empty artifact. Goal carries intent only — task breakdowns and checklists never enter it. The operator's verbatim ask of record stays .spur/run/${vars.__runId}-idea-input.md. Every deferred follow-up inventory item is filed (or linked) here and recorded in .spur/run/${vars.__runId}-idea-followups.json; the shell fails closed on a malformed ledger or an unresolvable featureId."

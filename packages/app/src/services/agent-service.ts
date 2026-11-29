@@ -325,6 +325,14 @@ export interface AgentServiceContext {
         correlation: DecisionCorrelation,
     ) => Promise<'resource-exhaustion' | 'auth' | undefined>;
     /**
+     * Settle the run's pending `executor-failure-class` invocation against its NEXT dispatch result
+     * (task 1489 R6): `succeeded` when the dispatch worked, `failed` when the same class persisted.
+     * The composition root owns the invocation id and the ledger write, so the executor only names
+     * the observation. Best effort — absent (the default) settles nothing, and the seam never
+     * changes how the run ends.
+     */
+    settleExecutorFailure?: (runId: string, outcome: 'succeeded' | 'failed') => Promise<void>;
+    /**
      * Validated `agent` config block (executors + phase map). Optional — when
      * absent (un-init'd CLI, tests), `--agent auto` resolves via the legacy
      * Tier-1 priority path with no config lookup.

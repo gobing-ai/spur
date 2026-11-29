@@ -20,7 +20,10 @@ import { parse as parseYaml } from 'yaml';
 // 36 at D66 1250: the two objective gates (feature-check, batch-create) and their four answer
 // actions are deleted (-6), and the two discovery rescues become typed `decide` actions plus their
 // projection shells (+2) — the ratchet drops with the definition.
-const IDEA_ACTION_BUDGET = 36;
+// 37 at 1489: the idea-eval gate gains one best-effort settlement shell that records the
+// `idea-recommendation` ground truth from the gate's answer (catalog-wide decision outcomes).
+// Named in the commit; raising the ratchet here IS the change record.
+const IDEA_ACTION_BUDGET = 37;
 // 50 at the session finding after 1088: the completion gate needs its own confidence action
 // (the proof-binding stamp must stay the state's last action and under the 800-char shell cap),
 // and `review-fail-triage` adds one decide action — the review-side twin of 0943's failure-class

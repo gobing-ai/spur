@@ -4,7 +4,7 @@ name: Catalog-wide decision.outcome ground-truth logging for reliability scoring
 status: todo
 template: feature-impl
 created_at: 2026-11-29T06:39:42.491Z
-updated_at: "2026-11-29T07:38:01.473Z"
+updated_at: "2026-11-29T20:04:33.570Z"
 feature_id: I621
 priority: P2
 tags: ["rsi", "decision", "observability", "I621"]
@@ -36,19 +36,19 @@ Feature I621 (RSI Phase 1: Eval and Measurement Spine), design doc `docs/design/
 
 ### Requirements
 
-- [ ] R1. Inventory every decision id declared across `config/decisions/*.yaml` — `executor-failure-class` (`config/decisions/executor.yaml:20`), `gate-evidence` (`config/decisions/gates.yaml:18`), `anatomy-validation-verdict` (`config/decisions/history-anatomy.yaml:23`), `idea-recommendation` (`config/decisions/idea-pipeline.yaml:21`), `needs-design` (`config/decisions/idea-pipeline.yaml:31`), `maker-liveness` (`config/decisions/maker-liveness.yaml:28`), `failure-class` (`config/decisions/task-pipeline.yaml:19`) — and write, for each, which observed outcome labels count as correct for each served value in the project `decisions.outcomeMap` (`packages/config/src/index.ts:930`). Emission alone cannot produce accuracy: without a map entry the report keeps `accuracy: null` (`packages/app/src/decision/decision-reliability.ts:29`), so the map is part of the requirement, not an optional extra.
-- [ ] R2. Emit `recordDecisionOutcome` (`packages/app/src/decision/decision-outcome.ts:60`) at each decision's downstream settlement boundary, using the originating invocation's correlation id that the decision service already returns (`packages/app/src/decision/decision-service.ts:613`) and the observed ground-truth result at that boundary (e.g. retry outcome for `failure-class`, review severity for the review gate, publication survival for `anatomy-validation-verdict`). Emission is best effort and first-write-wins: an unknown invocation id or a duplicate observation must be skipped/logged, never thrown into and never retried around the governed workflow step.
-- [ ] R3. Centralize the mappers in `packages/app/src/decision/decision-outcome.ts` (same shape as the existing `reviewSeverityOutcome`, `:108`) so every caller converts its artifact through one typed function per decision instead of ad-hoc strings; the outcome vocabulary stays the bounded lowercase slug pattern already enforced (`DECISION_OUTCOME_PATTERN`).
-- [ ] R4. Verify with `spur decision status --reliability --json` (`apps/cli/src/commands/decision.ts:370`) that each catalog decision with recorded rows reports non-null `accuracy` and `fallbackAccuracy` (`packages/app/src/decision/decision-reliability.ts:66`, `:68`), while a decision with zero rows keeps the documented `evidence: 'none'` shape with null accuracy (`:122`) — that null is correct, not a defect.
-- [ ] R5. Reuse the existing single-topic surface only: no new CLI noun, no schema/table change, no second ledger — `recordDecisionOutcome` writes through `SystemEventDao` into the same `system_events` / `decision_logs` plane read by the reliability report.
+- [x] R1. Inventory every decision id declared across `config/decisions/*.yaml` — `executor-failure-class` (`config/decisions/executor.yaml:20`), `gate-evidence` (`config/decisions/gates.yaml:18`), `anatomy-validation-verdict` (`config/decisions/history-anatomy.yaml:23`), `idea-recommendation` (`config/decisions/idea-pipeline.yaml:21`), `needs-design` (`config/decisions/idea-pipeline.yaml:31`), `maker-liveness` (`config/decisions/maker-liveness.yaml:28`), `failure-class` (`config/decisions/task-pipeline.yaml:19`) — and write, for each, which observed outcome labels count as correct for each served value in the project `decisions.outcomeMap` (`packages/config/src/index.ts:930`). Emission alone cannot produce accuracy: without a map entry the report keeps `accuracy: null` (`packages/app/src/decision/decision-reliability.ts:29`), so the map is part of the requirement, not an optional extra.
+- [x] R2. Emit `recordDecisionOutcome` (`packages/app/src/decision/decision-outcome.ts:60`) at each decision's downstream settlement boundary, using the originating invocation's correlation id that the decision service already returns (`packages/app/src/decision/decision-service.ts:613`) and the observed ground-truth result at that boundary (e.g. retry outcome for `failure-class`, review severity for the review gate, publication survival for `anatomy-validation-verdict`). Emission is best effort and first-write-wins: an unknown invocation id or a duplicate observation must be skipped/logged, never thrown into and never retried around the governed workflow step.
+- [x] R3. Centralize the mappers in `packages/app/src/decision/decision-outcome.ts` (same shape as the existing `reviewSeverityOutcome`, `:108`) so every caller converts its artifact through one typed function per decision instead of ad-hoc strings; the outcome vocabulary stays the bounded lowercase slug pattern already enforced (`DECISION_OUTCOME_PATTERN`).
+- [x] R4. Verify with `spur decision status --reliability --json` (`apps/cli/src/commands/decision.ts:370`) that each catalog decision with recorded rows reports non-null `accuracy` and `fallbackAccuracy` (`packages/app/src/decision/decision-reliability.ts:66`, `:68`), while a decision with zero rows keeps the documented `evidence: 'none'` shape with null accuracy (`:122`) — that null is correct, not a defect.
+- [x] R5. Reuse the existing single-topic surface only: no new CLI noun, no schema/table change, no second ledger — `recordDecisionOutcome` writes through `SystemEventDao` into the same `system_events` / `decision_logs` plane read by the reliability report.
 
-- [ ] R6. (Refine 2026-11-28, supersedes R1's list) Scope is four ids:
+- [x] R6. (Refine 2026-11-28, supersedes R1's list) Scope is four ids:
   - `failure-class`: map entry only, `fix: [fixed]`.
   - `idea-recommendation`: `proceed: [approved]`, `reshape: [approved]`. A `drop` cancels without the gate, so it is unobservable and gets no labels.
   - `anatomy-validation-verdict`: `PASS: [clean]`, `FAIL: [dirty]`.
   - `executor-failure-class`: `resource-exhaustion: [succeeded]`, `auth: [succeeded]`, `task-defect: [failed]`. A transient class should clear on the next dispatch; a defect should persist.
   - `maker-liveness` is excluded. `gate-evidence` and `needs-design` are deferred (Q&A).
-- [ ] R7. (Refine 2026-11-28) Shell-served decisions settle in workflow YAML through `spur decision outcome <invocationId> <label> --source <step>`, reading `invocationId` from the decide resultFile, best effort (`… >/dev/null 2>&1; exit 0`), in the same shape as `config/workflows/task-pipeline.yaml:519–525`. Only `executor-failure-class` settles in app code through `recordDecisionOutcome`.
+- [x] R7. (Refine 2026-11-28) Shell-served decisions settle in workflow YAML through `spur decision outcome <invocationId> <label> --source <step>`, reading `invocationId` from the decide resultFile, best effort (`… >/dev/null 2>&1; exit 0`), in the same shape as `config/workflows/task-pipeline.yaml:519–525`. Only `executor-failure-class` settles in app code through `recordDecisionOutcome`.
 
 ### Acceptance Criteria
 
@@ -104,7 +104,27 @@ Feature I621 (RSI Phase 1: Eval and Measurement Spine), design doc `docs/design/
 
 ### Solution
 
-<!-- Filled during implementation: file:line change map and concise rationale. -->
+**Approach.** Accuracy needs two halves: an observed label recorded against the served invocation, and a map entry saying which labels count as correct. Both land per decision, in the surface that already owns the observation — workflow YAML for the shell-served ids, app code for the executor rescue.
+
+**Scope (R6, as refined).** Four ids: `failure-class` (map only — the pipeline already emits), `idea-recommendation`, `anatomy-validation-verdict`, `executor-failure-class`. `maker-liveness` is excluded (its probe writes no invocation), `gate-evidence` and `needs-design` are deferred for want of an independent ground-truth signal.
+
+**Change map**
+
+| File | Change |
+| --- | --- |
+| `.spur/config.yaml` | New tracked `decisions.outcomeMap` block: `failure-class {fix: [fixed]}`, `idea-recommendation {proceed/reshape: [approved]}`, `anatomy-validation-verdict {PASS: [clean], FAIL: [dirty]}`, `executor-failure-class {resource-exhaustion/auth: [succeeded], task-defect: [failed]}`. Excluded and deferred ids are deliberately absent — an absent entry keeps their accuracy `null` instead of inventing an expectation. |
+| `config/workflows/idea-pipeline.yaml` | New best-effort settlement action after the `idea-eval` gate's answer read: it takes `invocationId` from the `idea-recommendation` decide resultFile and records `approved` (answer `yes`) or `rejected`, `--source idea-eval`, always `exit 0`. Placed as its own action so the answer shell keeps its ADR-115 line budget. |
+| `config/workflows/history-anatomy.yaml` | The verdict shell persists the served `invocationId` from `decision run --json` beside the Verdict line (the CLI does emit it, so no `kind: decide` conversion was needed), and the `anatomy-assert-clean` action now records `clean`/`dirty` from the assertion's own exit status — `dirty` inside the `|| { …; exit 1; }` failure branch, `clean` after success — while passing the status through unchanged. The hard-FAIL default moved into the command substitution (`|| printf FAIL`), keeping the shell at the 10-command budget. |
+| `apps/cli/src/context.ts` | `settleExecutorFailureOutcome(deps, invocationId, outcome)` — the swallow contract (unknown id, duplicate, ledger failure) as one exported function; `executorRescue` keeps a `runId → invocationId` map from the classification, settles `failed` when a second classification repeats for the same run, and exposes `settleExecutorFailure` so the executor can settle `succeeded` at the next dispatch. |
+| `packages/app/src/services/agent-service.ts` | New optional `settleExecutorFailure` seam on `AgentServiceContext`, documented as best-effort and off by default. |
+| `packages/app/src/services/agent-run-executor.ts` | On a successful attempt, settle the run's pending classification as `succeeded` (errors swallowed), which is the "the class cleared" observation. |
+| `packages/app/tests/workflow/catalog-outcome-wiring.test.ts` | New: the four map entries exactly as refined, the excluded/deferred ids unmapped, both settlement sites present and best-effort (`exit 0`, exit status preserved), and the anatomy invocation id derived from the served payload. |
+| `apps/cli/tests/context.test.ts` | New: records against a real in-memory ledger, unknown invocation swallowed, ledger failure swallowed. |
+| `packages/app/tests/workflow/pipeline-action-budget.test.ts`, `apps/cli/tests/workflow-decision-scan.test.ts` | Ratchet raised to 37 for the one settlement action (the file's own change-record rule), and the rescue-step contract updated for the merged hard-FAIL default. |
+
+**Measurement note (AC5).** `spur decision status --reliability` scores `accuracy` over *accepted* samples and `fallbackAccuracy` over *fallback* samples — two ratios by contract (1263 R4). Live evidence against the project ledger: `failure-class` flipped from `accuracy: null, fallbackAccuracy: null` to `fallbackAccuracy: 0.391304347826087` (9 `fixed` of 23 recorded outcomes) with this map, because its 23 outcome rows all sit on fallback samples; its `accuracy` stays `null` until an accepted sample records an outcome. That is the report working as designed, not a missing map entry.
+
+**Rationale.** Recording the observation where it happens (the gate's answer, the assertion's exit status, the next dispatch result) keeps one join key — the served `invocationId` — and no post-hoc scraping of logs for a correlation the settlement site already holds.
 
 ### Testing
 

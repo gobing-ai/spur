@@ -10,6 +10,7 @@ import {
     decisionLogSink,
     getDecisionService,
     RuleService,
+    recordDecisionOutcome,
     rescueEvidenceTail,
     resolveAgentRoles,
     type SystemEventBus,
@@ -21,7 +22,7 @@ import {
     IN_MEMORY_DATABASE_URL,
     type SpurConfig,
 } from '@gobing-ai/spur-config';
-import { createMigratedDb, type DbAdapter } from '@gobing-ai/spur-domain';
+import { createMigratedDb, type DbAdapter, SystemEventDao } from '@gobing-ai/spur-domain';
 import type { HitlResponder } from '@gobing-ai/ts-dual-workflow-engine';
 import { createNodeFileSystem, type FileSystem } from '@gobing-ai/ts-runtime';
 import type { CommandOutput } from './output';
@@ -226,9 +227,24 @@ export function executorRescue(
     output: CommandOutput,
     getDb: () => Promise<DbAdapter>,
     bus?: SystemEventBus,
-): Pick<AgentServiceContext, 'classifyUnmatchedFailure'> {
+): Pick<AgentServiceContext, 'classifyUnmatchedFailure' | 'settleExecutorFailure'> {
     if (config?.workflows?.executorFailureDecisionMaker !== true) return {};
+    /**
+     * Pending classifications by run id (1489 R6): the rescue's `decision.end` invocation id is the
+     * only key an outcome accepts, so the seam that served the decision keeps it until the same
+     * run's next dispatch result settles it. A second classification for one run means the class
+     * persisted through a dispatch — the earlier invocation settles `failed`.
+     */
+    const pendingByRun = new Map<string, string>();
+    const settle = (invocationId: string, outcome: 'succeeded' | 'failed'): Promise<void> =>
+        settleExecutorFailureOutcome({ getDb, cwd, env }, invocationId, outcome);
     return {
+        settleExecutorFailure: async (runId: string, outcome: 'succeeded' | 'failed') => {
+            const invocationId = pendingByRun.get(runId);
+            if (invocationId === undefined) return;
+            pendingByRun.delete(runId);
+            await settle(invocationId, outcome);
+        },
         classifyUnmatchedFailure: async (evidence: string, correlation: DecisionCorrelation) => {
             try {
                 const tail = rescueEvidenceTail(evidence, configuredSecretValues(env));
@@ -246,6 +262,14 @@ export function executorRescue(
                     },
                 );
                 if (served.source !== 'model' || served.reason !== 'accepted') return undefined;
+                // 1489: hold the invocation for this run's next dispatch result. A recorded
+                // `decision.end` is required before an outcome can be accepted, so an id the
+                // ledger never kept simply never settles.
+                if (served.invocationId !== null && correlation.runId !== undefined) {
+                    const previous = pendingByRun.get(correlation.runId);
+                    if (previous !== undefined && previous !== served.invocationId) await settle(previous, 'failed');
+                    pendingByRun.set(correlation.runId, served.invocationId);
+                }
                 if (served.value === 'resource-exhaustion' || served.value === 'auth') return served.value;
                 return undefined;
             } catch (error) {
@@ -256,6 +280,33 @@ export function executorRescue(
             }
         },
     };
+}
+
+/**
+ * Record one executor-failure outcome against a served invocation (task 1489 R6/R7).
+ *
+ * Best effort by contract (1489 AC4): an unknown invocation id, a duplicate outcome or a ledger
+ * failure is swallowed, so a rescue never changes how the governed step ends. Exported because the
+ * swallow rules are the contract — the seam that calls it cannot observe the failure.
+ */
+export async function settleExecutorFailureOutcome(
+    deps: {
+        getDb: () => Promise<DbAdapter>;
+        cwd: string;
+        env: Record<string, string | undefined>;
+    },
+    invocationId: string,
+    outcome: 'succeeded' | 'failed',
+): Promise<void> {
+    try {
+        const dao = new SystemEventDao(await deps.getDb());
+        await recordDecisionOutcome(
+            { dao, secretValues: configuredSecretValues(deps.env), projectRoot: deps.cwd },
+            { invocationId, outcome, source: 'next-dispatch' },
+        );
+    } catch {
+        // deliberately silent: the run keeps its own result
+    }
 }
 
 /** Decision-log sink for the rescue, when the project DB is reachable (rows are best-effort). */

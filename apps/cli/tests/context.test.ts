@@ -4,8 +4,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { SystemEventBus } from '@gobing-ai/spur-app';
 import type { AgentConfig, SpurConfig } from '@gobing-ai/spur-config';
+import { applyCliMigrations, type DbAdapter, SystemEventDao } from '@gobing-ai/spur-domain';
+import { createDbAdapter } from '@gobing-ai/ts-db';
 import { EventBus } from '@gobing-ai/ts-infra';
-import { createCliContext, executorRescue } from '../src/context';
+import { createCliContext, executorRescue, settleExecutorFailureOutcome } from '../src/context';
 import type { CommandOutput } from '../src/output';
 
 function nullOutput(): CommandOutput {
@@ -153,5 +155,71 @@ describe('executorRescue (task 1264 R4)', () => {
         expect(ends).toHaveLength(1);
         expect(JSON.stringify(ends[0])).toContain('"caller":"executor"');
         expect(JSON.stringify(ends[0])).toContain('run-r5');
+    });
+});
+
+describe('settleExecutorFailureOutcome (task 1489 R6/R7)', () => {
+    /** A migrated in-memory ledger carrying one `decision.end` row for `inv-1`. */
+    async function ledgerWithServedDecision(): Promise<DbAdapter> {
+        const adapter = await createDbAdapter({ driver: 'bun-sqlite', url: ':memory:' });
+        await applyCliMigrations(adapter);
+        await new SystemEventDao(adapter).insert({
+            id: 'end-1',
+            event_name: 'decision.end',
+            occurred_at: '2026-11-29T00:00:00.000Z',
+            payload_json: JSON.stringify({
+                schemaVersion: 2,
+                event: 'decision.end',
+                occurredAt: '2026-11-29T00:00:00.000Z',
+                severity: 'info',
+                data: {
+                    invocationId: 'inv-1',
+                    decisionId: 'executor-failure-class',
+                    value: 'auth',
+                    source: 'model',
+                    maker: 'typesafe',
+                },
+                context: {},
+                presentation: {},
+            }),
+            run_id: 'run-1',
+        });
+        return adapter;
+    }
+
+    const deps = (adapter: DbAdapter) => ({
+        getDb: async () => adapter,
+        cwd: '/tmp/project',
+        env: {},
+    });
+
+    test('records the observed outcome for a served invocation', async () => {
+        const adapter = await ledgerWithServedDecision();
+        try {
+            await settleExecutorFailureOutcome(deps(adapter), 'inv-1', 'succeeded');
+            expect(await new SystemEventDao(adapter).decisionOutcomeByInvocation('inv-1')).toBe('succeeded');
+        } finally {
+            await adapter.close();
+        }
+    });
+
+    test('an unknown invocation id is swallowed, never thrown into the step', async () => {
+        const adapter = await ledgerWithServedDecision();
+        try {
+            await expect(
+                settleExecutorFailureOutcome(deps(adapter), 'no-such-invocation', 'failed'),
+            ).resolves.toBeUndefined();
+        } finally {
+            await adapter.close();
+        }
+    });
+
+    test('a ledger failure is swallowed too', async () => {
+        const failing = {
+            getDb: () => Promise.reject(new Error('no db')),
+            cwd: '/tmp/project',
+            env: {},
+        };
+        await expect(settleExecutorFailureOutcome(failing, 'inv-1', 'failed')).resolves.toBeUndefined();
     });
 });

@@ -84,7 +84,10 @@ describe('workflow decision placement scan (1098 R4)', () => {
         expect(shortCircuit).toBeLessThan(makerCall);
         expect(step).toContain('(.source // .data.source) == "model"');
         expect(step).toContain('(.value // .data.value) == "PASS"');
-        expect(step).toMatch(/\[ "\$v" = "PASS" \] \|\| v="FAIL";/);
+        // 1489: the hard-FAIL default now lives in the command substitution itself (`|| printf FAIL`),
+        // so an empty or failed jq call still yields the FAIL vocabulary without a second command.
+        expect(step).toMatch(/\.invocationId \/\/ \.data\.invocationId \/\/ empty/);
+        expect(step).toContain('|| printf FAIL');
     });
 });
 

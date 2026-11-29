@@ -93,6 +93,40 @@ rules:
   paths:
     - .spur/rules/**/*.yaml
 
+# ── Decision outcome map (task 1263 R5; populated catalog-wide by 1489) ──
+# Which recorded `decision.outcome` labels count as CORRECT for each served value. The reliability
+# report scores accuracy through this map; without an entry it reports `accuracy: null` rather than
+# guessing. Keys are `String(value)` of the served answer.
+decisions:
+  outcomeMap:
+    # Already emitted by the pipeline on a gate recheck (`fixed` / `not-fixed`); `stop` triggers no
+    # recheck, so it has no ground-truth label.
+    failure-class:
+      fix:
+        - fixed
+    # Settled at the `idea-eval` taste gate: an approval is the operator agreeing the recommendation
+    # was right. A `drop` cancels before the gate, so it is unobservable.
+    idea-recommendation:
+      proceed:
+        - approved
+      reshape:
+        - approved
+    # Settled at `history anatomy-assert-clean`: the assertion's exit status is the ground truth.
+    anatomy-validation-verdict:
+      PASS:
+        - clean
+      FAIL:
+        - dirty
+    # Settled by the next dispatch of the same run (executor rescue, off by default): a transient
+    # class (quota/auth) should clear, a task defect should persist.
+    executor-failure-class:
+      resource-exhaustion:
+        - succeeded
+      auth:
+        - succeeded
+      task-defect:
+        - failed
+
 # workflows:
 #   paths:
 #     - .spur/workflows/
