@@ -8064,3 +8064,53 @@ Skipped: no full `spur-check` / `spur-check-feature` run (this is a wrapup doc r
   (`workspaceOf` sees `<dir>/package.json`), which made an "empty workspaces" assertion fail for a reason
   that had nothing to do with the code under test.
 
+### 2026-11-28 — D93 external jobs (1478, 1479, 1480)
+
+**Conventions applied**
+
+- A built-in action that needs the run row gates its registration on `getDb` alone and defaults the
+  process executor (`options.processExecutor ?? new NodeProcessExecutor()`), mirroring the shell and
+  `command.gate` runners. Gating on an injected executor silently unregisters the action in the CLI,
+  where the composition root injects none — the failure reads `Unknown workflow action "<kind>"` at
+  run time (1478, found by running the feature, not by reading it).
+- Durable run metadata that must survive `RunDao.mergeMetadata` has to expect RFC 7386: `json_patch`
+  DELETES a member whose patch value is `null`. Nullable record fields therefore declare
+  `.default(null)` in their Zod schema and read back as explicit nulls.
+- Raw SQL belongs in `packages/domain` (the `raw-sql-only-in-domain` rule). A cross-run read is a
+  DAO method (`RunDao.runsWithExternalJobs`) that the app layer calls; writing the SELECT in
+  `packages/app` fails `rules-pre`.
+- A static Hono route that shares a segment count with a parameterized one must register first:
+  `GET /api/runs/external-jobs` beats `GET /api/runs/:runId` only by registration order, and the
+  test asserts the list resolves with no detail-route stub in the context.
+- Every exported const needs TSDoc (`every-export-has-tsdoc`); inserting a new schema above an
+  existing undocumented export makes the *old* one the violation — the rule reports the export, not
+  the insertion.
+
+**Errors fixed**
+
+- `job.await` registered only with BOTH `getDb` and `processExecutor` → unregistered in the CLI. Fix:
+  gate on `getDb`, default the executor, and pin both cases in `builtins.test.ts`.
+- A test whose poll loop ran against a always-`running` downstream with `deadlineMs: null` hung the
+  suite: the fake clock resolved immediately, so the microtask loop starved the `setTimeout` that
+  would have aborted it. Fix: bound every always-running case with a deadline and drive the abort
+  through the clock's `sleep`.
+- `json_patch` stripped null members, so a stored record failed schema validation on read. Fix:
+  `.default(null)` on the nullable fields plus a round-trip test.
+- An AGENTS.md-style evidence gap: `static-ref` evidence does not satisfy the verdict's executable-
+  evidence rule. A criterion proven by a runtime property needs `command` (a recorded run) or `test`.
+- `spur workflow cancel`/`review` lane: the reviewer's `path:line` citations are extracted as
+  remediation findings, so a PASS answer with citations routes to `remediate` once. Expect one
+  bounded repair hop and answer it with the (empty) finding set rather than editing code that has no
+  defect.
+
+**Patterns worth reusing**
+
+- Per-task run loop (host-inline): `workflow run task-pipeline.yaml --vars '{"wbs":…,"profile":"auto",
+  "executor":"host"}'` → perform the work item → write `.spur/run/<runId>/receipts/<state>.json`
+  (`outcome: done`) → `workflow continue <runId> --answer-text <receipt-path>` → repeat at each
+  pause. The gate's remediation hop wants `.spur/run/<runId>-test-fix-answer.txt` as its expectFile.
+- Worktree batches: a sibling worktree outside `.spur/` (Biome's VCS-root detection reports
+  `Checked 0 files` inside a gitignored path), `bun install --frozen-lockfile --ignore-scripts`,
+  `proto trust .prototools`, `bun run bundle:config`, then stage the invoking tree's `*-verdict.json`
+  into the new tree before the first task.
+
