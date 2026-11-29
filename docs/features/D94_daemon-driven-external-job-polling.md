@@ -2,11 +2,11 @@
 schema_version: 1
 id: "D94"
 name: "Daemon-driven external job polling"
-status: active
+status: done
 priority: P2
 tags: []
 created_at: "2026-11-29T00:47:37.062Z"
-updated_at: "2026-11-29T02:03:16.257Z"
+updated_at: "2026-11-29T07:34:07.075Z"
 ---
 
 # D94: Daemon-driven external job polling
@@ -110,4 +110,6 @@ Feature: Daemon-driven external job polling
 ## History
 
 - 2026-11-29T02:03:16.257Z backlog → active (system)
+- 2026-11-29T07:34:05.248Z active → verifying (system)
+- 2026-11-29T07:34:07.075Z verifying → done (system)
 
