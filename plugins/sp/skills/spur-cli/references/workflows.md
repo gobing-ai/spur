@@ -273,7 +273,7 @@ the operator accepts it, and never hot-edit a running workflow's shell in place.
 ```
 spur workflow eval            [pipelines...] [--fixture <name>]... [--split <tuning|holdout|all>] [--runs <n>] [--label <s>] [--keep] [--dry-run] [--json]
 spur workflow promote-check   [--candidates <path>] [--workflows-dir <dir>] [--db <path>] [--now <iso>] [--json]
-spur workflow promote-evaluate <id> [--candidates <path>] [--workflows-dir <dir>] [--db <path>] [--now <iso>] [--json]
+spur workflow promote-evaluate <id> [--candidates <path>] [--workflows-dir <dir>] [--db <path>] [--now <iso>] [--eval-report <path>] [--baseline-eval-report <path>] [--json]
 spur workflow promote-resolve <id> --decision <promote|retire|hold> [--candidates <path>] [--json]
 spur workflow validate <file> [--no-schema] [--json]
 spur workflow show      <file> [--format <mermaid|todo>] [--json]
@@ -307,7 +307,13 @@ fixture catalog the CLI ships (A94 1413). Fixture selection is `--fixture` (expl
 name, a bad split, a missing body or a count outside 8–12 is exit `2` before any worktree exists (1486). The three `promote-*` verbs read the project's own
 `workflow-candidates.json` record: `check` fails an overdue candidate, a parallel
 definition or an unrecorded retirement, `evaluate` fills the verdict from run history, and `resolve`
-refuses a decision that contradicts the recorded verdict.
+refuses a decision that contradicts the recorded verdict. `evaluate` is a Pareto gate (1487): it splits
+run history into baseline (`startedAt < cutover`) and candidate (`cutover..now`) cohorts, reports
+`invariants[]` (cohorts present, verified rate zero-regression, holdout when required, zero validation
+errors), `axes[]` (`verifiedWithoutCorrectionRate`, `p50WallClockMs`, `p50TokenCostUsd`, `agentRunCount`
+with a 3% noise tolerance and 5% improvement margin) and `missingEvidence[]`; `promote` needs every
+invariant passing, no axis regressed and at least one improved, otherwise `delete` names the reason.
+`--eval-report` / `--baseline-eval-report` feed `holdoutPassRate` from `spur workflow eval --json`.
 
 - **`--follow`** replays a run timeline and polls persisted state until it becomes terminal. It
   requires a `run-id` (exit `2` without one) and cannot combine with `--json` (exit `2` - it is a

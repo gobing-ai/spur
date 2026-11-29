@@ -164,6 +164,18 @@ export function foldWorkflow(workflow: string, list: WorkflowRunRow[]): Workflow
     };
 }
 
+/**
+ * Median per-run USD cost over terminal non-dry runs that carry an exact cost mapping
+ * (1487 R8). Nearest-rank, so it is deterministic and always a sample member; `null` when
+ * no run in the population was cost-mapped — unmeasured, never 0.
+ */
+export function perRunCostMedian(list: WorkflowRunRow[]): number | null {
+    const costs = list
+        .filter((r) => !r.dryRun && TERMINAL_RUN_STATUSES.includes(r.status) && r.tokenCostUsd !== null)
+        .map((r) => r.tokenCostUsd as number);
+    return nearestRankPercentile(costs, 50);
+}
+
 /** Aggregate per-workflow wall/active/cost over terminal non-dry runs, with every
  * exclusion and coverage denominator reported (0730 R2/R4); plus the 0938 R2 additions
  * (agent.run median, nearest-rank wall p50/p90, terminalReasonMix). `opts.sinceMs`

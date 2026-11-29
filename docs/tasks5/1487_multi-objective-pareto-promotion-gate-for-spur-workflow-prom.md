@@ -4,7 +4,7 @@ name: Multi-objective Pareto promotion gate for spur workflow promote-evaluate
 status: todo
 template: feature-impl
 created_at: 2026-11-29T06:39:42.489Z
-updated_at: "2026-11-29T07:36:26.406Z"
+updated_at: "2026-11-29T18:03:13.725Z"
 feature_id: I621
 priority: P2
 tags: ["rsi", "promotion", "workflow", "I621"]
@@ -31,17 +31,17 @@ Feature I621 (RSI Phase 1: Eval and Measurement Spine), design doc `docs/design/
 
 ### Requirements
 
-- [ ] R1. Replace the single-threshold promote rule in `evaluateCandidate` (`packages/app/src/workflow/promotion-evaluation.ts:176`) with hard zero-regression invariants: `candidate.runs > 0`, `baseline.runs > 0`, `candidate.verifiedRate >= baseline.verifiedRate`, `candidate.holdoutPassRate >= baseline.holdoutPassRate` when eval evidence is attached, and zero new boundary/ADR-115 rule errors. Each invariant yields a typed result carrying `id`, `pass`, `observed`, `baseline` and, when evidence is absent, an explicit `unknown` state — never a fabricated pass and never `0` substituted for null.
-- [ ] R2. Implement Pareto dominance over target axes — `verifiedWithoutCorrectionRate` ↑, `p50WallClockMs` ↓, `p50TokenCostUsd` ↓, `agentRunCount` ↓ — with a configurable relative noise tolerance (default 3%) and a strict improvement margin (default 5%, or ≥1 fewer `agent.run` when cost/wall-clock are unmeasured): no axis may regress beyond tolerance, and at least one axis must improve beyond the margin.
-- [ ] R3. Emit and persist the structured breakdown — `invariants[]`, `axes[]`, `missingEvidence[]`, `verdict: 'promote' | 'delete'` — in `spur workflow promote-evaluate <id> --json`, keeping the verdict vocabulary and the candidate record shape compatible with `promote-resolve`; a failed invariant or missing cohort forces `delete` with a named reason code, never a refusal to answer.
-- [ ] R4. Add optional `--eval-report <path>` to `spur workflow promote-evaluate` (CLI option plus argv parsing) so holdout pass rate comes from a `spur workflow eval --json` report; absent that flag, `holdoutPassRate` is recorded as missing evidence rather than failing the gate silently. Unknown flags keep exiting through the existing usage path.
-- [ ] R5. Preserve existing behaviour that is still correct: a missing DB still evaluates as an unmeasured window, the registry/live canonical-count drift refusal stays, zero recorded real runs still cannot promote, and the text output keeps naming the measured sample count.
+- [x] R1. Replace the single-threshold promote rule in `evaluateCandidate` (`packages/app/src/workflow/promotion-evaluation.ts:176`) with hard zero-regression invariants: `candidate.runs > 0`, `baseline.runs > 0`, `candidate.verifiedRate >= baseline.verifiedRate`, `candidate.holdoutPassRate >= baseline.holdoutPassRate` when eval evidence is attached, and zero new boundary/ADR-115 rule errors. Each invariant yields a typed result carrying `id`, `pass`, `observed`, `baseline` and, when evidence is absent, an explicit `unknown` state — never a fabricated pass and never `0` substituted for null.
+- [x] R2. Implement Pareto dominance over target axes — `verifiedWithoutCorrectionRate` ↑, `p50WallClockMs` ↓, `p50TokenCostUsd` ↓, `agentRunCount` ↓ — with a configurable relative noise tolerance (default 3%) and a strict improvement margin (default 5%, or ≥1 fewer `agent.run` when cost/wall-clock are unmeasured): no axis may regress beyond tolerance, and at least one axis must improve beyond the margin.
+- [x] R3. Emit and persist the structured breakdown — `invariants[]`, `axes[]`, `missingEvidence[]`, `verdict: 'promote' | 'delete'` — in `spur workflow promote-evaluate <id> --json`, keeping the verdict vocabulary and the candidate record shape compatible with `promote-resolve`; a failed invariant or missing cohort forces `delete` with a named reason code, never a refusal to answer.
+- [x] R4. Add optional `--eval-report <path>` to `spur workflow promote-evaluate` (CLI option plus argv parsing) so holdout pass rate comes from a `spur workflow eval --json` report; absent that flag, `holdoutPassRate` is recorded as missing evidence rather than failing the gate silently. Unknown flags keep exiting through the existing usage path.
+- [x] R5. Preserve existing behaviour that is still correct: a missing DB still evaluates as an unmeasured window, the registry/live canonical-count drift refusal stays, zero recorded real runs still cannot promote, and the text output keeps naming the measured sample count.
 
-- [ ] R6. (Refine 2026-11-28) Define cohorts: baseline = terminal non-dry runs of `measurement.workflow` with `startedAt < cutover`; candidate = runs with `cutover ≤ startedAt ≤ --now`. Cutover = new optional `measurement.cutoverAt` (ISO-8601, validated in `validateCandidate`, `promotion-commands.ts:141`), else the candidate's `createdAt` truncated to 00:00Z. `measurement.runIds`, when present, still narrows both cohorts. A cohort with 0 runs is missing evidence → `delete`.
-- [ ] R7. (Refine 2026-11-28) Verified rates come from `deriveVerifiedOutcome` with windows `{workflow, until: cutover}` and `{workflow, since: cutover, until: now}`; add optional `workflow` to `VerifiedOutcomeWindow`, forwarded to `RunDao.traceRows`. Both denominators 0 → `not-applicable`; exactly one 0 → missing evidence.
-- [ ] R8. (Refine 2026-11-28) Axes use cohort medians: `agentRunCount` = median `agent.run` per run; `p50WallClockMs` = median wall clock; `p50TokenCostUsd` = median per-run cost over cost-mapped runs (null when a cohort has none → axis `unmeasured`, not a regression). The registered `delta.agentRunCount` stays only for the drift and resolve guards.
-- [ ] R9. (Refine 2026-11-28) Holdout: `--eval-report <candidate.json>` and `--baseline-eval-report <baseline.json>` (both `spur workflow eval --json` outputs). Required iff a report is passed or `measurement.requireHoldout: true`; otherwise `not-applicable`. Required but a side absent, or its `holdoutPassRate` null → missing evidence → `delete`. Regression = candidate rate < baseline rate − 3% tolerance (§2.2).
-- [ ] R10. (Refine 2026-11-28) Validation invariant = zero errors from `WorkflowService.validate` on the canonical definition (absolute, not a pre/post diff).
+- [x] R6. (Refine 2026-11-28) Define cohorts: baseline = terminal non-dry runs of `measurement.workflow` with `startedAt < cutover`; candidate = runs with `cutover ≤ startedAt ≤ --now`. Cutover = new optional `measurement.cutoverAt` (ISO-8601, validated in `validateCandidate`, `promotion-commands.ts:141`), else the candidate's `createdAt` truncated to 00:00Z. `measurement.runIds`, when present, still narrows both cohorts. A cohort with 0 runs is missing evidence → `delete`.
+- [x] R7. (Refine 2026-11-28) Verified rates come from `deriveVerifiedOutcome` with windows `{workflow, until: cutover}` and `{workflow, since: cutover, until: now}`; add optional `workflow` to `VerifiedOutcomeWindow`, forwarded to `RunDao.traceRows`. Both denominators 0 → `not-applicable`; exactly one 0 → missing evidence.
+- [x] R8. (Refine 2026-11-28) Axes use cohort medians: `agentRunCount` = median `agent.run` per run; `p50WallClockMs` = median wall clock; `p50TokenCostUsd` = median per-run cost over cost-mapped runs (null when a cohort has none → axis `unmeasured`, not a regression). The registered `delta.agentRunCount` stays only for the drift and resolve guards.
+- [x] R9. (Refine 2026-11-28) Holdout: `--eval-report <candidate.json>` and `--baseline-eval-report <baseline.json>` (both `spur workflow eval --json` outputs). Required iff a report is passed or `measurement.requireHoldout: true`; otherwise `not-applicable`. Required but a side absent, or its `holdoutPassRate` null → missing evidence → `delete`. Regression = candidate rate < baseline rate − 3% tolerance (§2.2).
+- [x] R10. (Refine 2026-11-28) Validation invariant = zero errors from `WorkflowService.validate` on the canonical definition (absolute, not a pre/post diff).
 
 ### Acceptance Criteria
 
@@ -100,7 +100,32 @@ Feature I621 (RSI Phase 1: Eval and Measurement Spine), design doc `docs/design/
 
 ### Solution
 
-<!-- Filled during implementation: file:line change map and concise rationale. -->
+**Approach.** The single "fewer `agent.run`" threshold is replaced by a Pareto gate over two measured cohorts. Evidence assembly lives in one function (`collectParetoEvidence`), the decision is pure (`evaluateCandidate`), and the transport injects the one thing the app layer cannot own — the canonical-definition validator.
+
+**Cohort model (R6).** Baseline = terminal non-dry runs with `startedAt < cutover`; candidate = `cutover ≤ startedAt ≤ --now`. Cutover is `measurement.cutoverAt` (validated ISO-8601 UTC, `promotion-commands.ts:186`) else `createdAt` at 00:00Z (`promotion-evaluation.ts:276`). `measurement.runIds`, when present, still narrows both cohorts.
+
+**Change map**
+
+| File | Change |
+| --- | --- |
+| `packages/app/src/workflow/promotion-evaluation.ts:68` | `WorkflowCandidateVerdict` gains `invariants[]`, `axes[]`, `missingEvidence[]`, `cohorts`; the pre-1487 fields are unchanged (drift/resolve guards and the text line still read them). |
+| `:139` | `ParetoEvidence` / `ParetoCohort` / `ParetoHoldoutReading` / `ParetoInvariantResult` / `ParetoAxisDelta` / `ParetoOptions` — the normalized evidence the evaluator reads, every numeric field `number \| null`. |
+| `:276` | `resolveCutover` — the single cohort-boundary rule, echoed into the verdict for audit. |
+| `:281` | `readEvalHoldoutPassRate` — parses a `spur workflow eval --json` report through the FileSystem port; a null rate or an unreadable file becomes a named gap, never a throw. |
+| `:318` | `collectParetoEvidence` — reads run rows once (`readWorkflowRuns`), splits at the cutover, folds each cohort with `foldWorkflow` + `perRunCostMedian`, derives verified rates twice through `deriveVerifiedOutcome({workflow, until})` / `({workflow, since, until})`, and assembles the holdout reading. |
+| `:366`, `:389` | Axis math and classification: relative delta with a 3% noise tolerance / 5% strict-improvement margin; `agentRunCount` uses exact hop counts ("≥1 fewer"), and a zero baseline is judged absolutely instead of dividing. |
+| `:405` | `evaluateCandidate` — five hard invariants (baseline cohort, candidate cohort, verified-rate zero-regression, holdout when required, zero rule errors), Pareto dominance over four axes, and `promote` only when nothing failed, nothing required is missing, no axis regressed and at least one improved; every other outcome is `delete` with the failing reason named. |
+| `packages/app/src/workflow/run-measurements.ts:172` | `perRunCostMedian` — nearest-rank p50 of per-run USD over cost-mapped terminal non-dry runs (shared semantics with 1488's budget axis). |
+| `packages/app/src/services/verified-outcome.ts:75` | `VerifiedOutcomeWindow.workflow` — narrows the fold to one workflow's runs and forwards to `RunDao.traceRows`. |
+| `packages/app/src/workflow/promotion-commands.ts:186,192` | `validateCandidate` rejects a non-ISO `cutoverAt` and a non-boolean `requireHoldout`; absent fields stay valid (createdAt fallback, holdout not required). |
+| `:488` | `promoteEvaluate` parses `--eval-report` / `--baseline-eval-report`, accepts an injected `validateCanonical`, and renders the cohort sample counts plus one `missing evidence:` line per gap. |
+| `:580` | `collectEvidenceFor` — the tolerant assembly: a missing DB is an unmeasured (zero-cohort) window, a throwing validator is unknown evidence, and an unreadable report is a named gap. |
+| `apps/cli/src/commands/workflow/promote.ts:53,129` | `--eval-report` / `--baseline-eval-report` options and `countCanonicalErrors`, which delegates to `WorkflowService.validate` (errors + error-level composition findings) so the rule-errors invariant consumes the owning validator instead of re-implementing one. |
+| `docs/help/cmd_workflow.md`, `docs/help2/workflow.md`, `plugins/sp/skills/spur-cli/references/workflows.md` | Surface docs: the two new flags and the Pareto verdict contract. |
+
+**Behaviour preserved (R5).** The missing-DB unmeasured window, the registry/live drift refusal, the zero-runs-cannot-promote rule, the `delta.*` fields, the text line's measured sample count, `promote-check`, and `promote-resolve`'s contradiction guard are all unchanged; the live catalogue still passes `workflow promote-check`.
+
+**Rationale.** A weighted scalar would let a token-cost win mask a quality regression, which is exactly the overfitting failure feature I621 exists to prevent; dominance keeps every axis visible, and a null measurement becomes a named gap rather than a substituted zero.
 
 ### Testing
 

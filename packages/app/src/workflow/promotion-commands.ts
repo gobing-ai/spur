@@ -39,8 +39,10 @@ import { NodeSyncProcessExecutor } from '@gobing-ai/ts-runtime';
 import { parse } from 'yaml';
 import { extractResolvedWorkflowFacts } from './composition-baseline';
 import {
+    collectParetoEvidence,
     evaluateCandidate,
     measureAgentRunHistory,
+    readEvalHoldoutPassRate,
     type WorkflowCandidateDelta,
     type WorkflowCandidateMeasurement,
     type WorkflowCandidateVerdict,
@@ -174,6 +176,20 @@ export function validateCandidate(candidate: WorkflowCandidate): string | null {
             (candidate.delta.baselineAgentRunCount as number) < 0)
     ) {
         return `candidate ${candidate.id}: delta.baselineAgentRunCount must be a non-negative integer`;
+    }
+    // 1487: the optional cohort controls must be well-formed when present.
+    if (
+        candidate.measurement.cutoverAt !== undefined &&
+        (typeof candidate.measurement.cutoverAt !== 'string' ||
+            !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z$/.test(candidate.measurement.cutoverAt))
+    ) {
+        return `candidate ${candidate.id}: measurement.cutoverAt must be an ISO-8601 UTC timestamp`;
+    }
+    if (
+        candidate.measurement.requireHoldout !== undefined &&
+        typeof candidate.measurement.requireHoldout !== 'boolean'
+    ) {
+        return `candidate ${candidate.id}: measurement.requireHoldout must be a boolean`;
     }
     if (candidate.verdict !== null && typeof candidate.verdict !== 'object') {
         return `candidate ${candidate.id}: verdict must be null or an object`;
@@ -469,11 +485,24 @@ export async function promoteCheck(options: { argv?: string[] } = {}): Promise<P
 }
 
 /** `spur workflow promote-evaluate <id>` (A94 1413): fill the candidate verdict from run history. */
-export async function promoteEvaluate(id: string, options: { argv?: string[] } = {}): Promise<PromotionOutcome> {
+export async function promoteEvaluate(
+    id: string,
+    options: {
+        argv?: string[];
+        /**
+         * Canonical-definition validator, supplied by the transport (1487 R10). Returns the number of
+         * error-level findings for the named workflow file; omitted = the invariant reports missing
+         * evidence rather than a fabricated pass.
+         */
+        validateCanonical?: (file: string) => Promise<number>;
+    } = {},
+): Promise<PromotionOutcome> {
     let dbPath = roots().dbPath;
     let nowIso = new Date().toISOString();
     let configPath = roots().candidatesPath;
     let workflowsDir = roots().workflowsDir;
+    let evalReportPath: string | undefined;
+    let baselineEvalReportPath: string | undefined;
     const rest = options.argv ?? [];
     for (let i = 0; i < rest.length; i++) {
         const a = rest[i];
@@ -486,6 +515,8 @@ export async function promoteEvaluate(id: string, options: { argv?: string[] } =
         else if (a === '--now') nowIso = next();
         else if (a === '--config') configPath = next();
         else if (a === '--workflows-dir') workflowsDir = next();
+        else if (a === '--eval-report') evalReportPath = next();
+        else if (a === '--baseline-eval-report') baselineEvalReportPath = next();
         else throw new Error(`promote-evaluate: unknown option ${a}`);
     }
     const config = await loadWorkflowCandidates(configPath);
@@ -518,19 +549,108 @@ export async function promoteEvaluate(id: string, options: { argv?: string[] } =
             ],
         };
     }
-    candidate.verdict = evaluateCandidate(candidate, measured, canonicalCount, nowIso);
+    candidate.verdict = evaluateCandidate(
+        candidate,
+        measured,
+        canonicalCount,
+        nowIso,
+        await collectEvidenceFor(candidate, dbPath, nowIso, workflowsDir, options, {
+            evalReportPath,
+            baselineEvalReportPath,
+        }),
+    );
     await saveWorkflowCandidates(config, configPath);
+    const verdict = candidate.verdict;
     return {
         ok: true,
-        status: candidate.verdict.decision,
+        status: verdict.decision,
         findings: [],
         lines: [
-            `verdict ${candidate.verdict.decision}: candidate ${id} projects ${candidate.verdict.candidateAgentRunCount} ` +
-                `agent.run action(s) against canonical ${candidate.canonical}=${candidate.verdict.canonicalAgentRunCount}; ` +
-                `measured n=${candidate.verdict.agentRunCount.runs} median=${candidate.verdict.agentRunCount.median ?? 'n/a'} ` +
-                `duration_ms median=${candidate.verdict.agentRunDurationMs.median ?? 'n/a'} — ${candidate.verdict.reason}`,
+            `verdict ${verdict.decision}: candidate ${id} projects ${verdict.candidateAgentRunCount} ` +
+                `agent.run action(s) against canonical ${candidate.canonical}=${verdict.canonicalAgentRunCount}; ` +
+                `measured n=${verdict.agentRunCount.runs} median=${verdict.agentRunCount.median ?? 'n/a'} ` +
+                `duration_ms median=${verdict.agentRunDurationMs.median ?? 'n/a'} ` +
+                `cohorts baseline=${verdict.cohorts.baselineRuns} candidate=${verdict.cohorts.candidateRuns} — ${verdict.reason}`,
+            ...verdict.missingEvidence.map((entry) => `missing evidence: ${entry}`),
         ],
     };
+}
+
+/** Assemble the Pareto evidence for one candidate, tolerating a missing DB or report. */
+async function collectEvidenceFor(
+    candidate: WorkflowCandidate,
+    dbPath: string,
+    nowIso: string,
+    workflowsDir: string,
+    options: { validateCanonical?: (file: string) => Promise<number> },
+    reports: { evalReportPath?: string; baselineEvalReportPath?: string },
+) {
+    const evalReport =
+        reports.evalReportPath === undefined
+            ? undefined
+            : { path: reports.evalReportPath, ...(await readEvalHoldoutPassRate(reports.evalReportPath)) };
+    const baselineEvalReport =
+        reports.baselineEvalReportPath === undefined
+            ? undefined
+            : {
+                  path: reports.baselineEvalReportPath,
+                  ...(await readEvalHoldoutPassRate(reports.baselineEvalReportPath)),
+              };
+    let ruleErrors: number | null = null;
+    if (options.validateCanonical !== undefined) {
+        try {
+            ruleErrors = await options.validateCanonical(join(workflowsDir, `${candidate.canonical}.yaml`));
+        } catch {
+            ruleErrors = null; // an unvalidatable definition is unknown evidence, never a pass
+        }
+    }
+    const emptyEvidence = {
+        baseline: {
+            runs: 0,
+            agentRunCountMedian: null,
+            wallClockMsP50: null,
+            tokenCostUsdP50: null,
+            verifiedRate: null,
+            verifiedWithoutCorrectionRate: null,
+            linkedTasks: 0,
+        },
+        candidate: {
+            runs: 0,
+            agentRunCountMedian: null,
+            wallClockMsP50: null,
+            tokenCostUsdP50: null,
+            verifiedRate: null,
+            verifiedWithoutCorrectionRate: null,
+            linkedTasks: 0,
+        },
+        holdout: {
+            required:
+                candidate.measurement.requireHoldout === true ||
+                evalReport !== undefined ||
+                baselineEvalReport !== undefined,
+            baseline: baselineEvalReport?.rate ?? null,
+            candidate: evalReport?.rate ?? null,
+            missing: [evalReport?.missing, baselineEvalReport?.missing].filter(
+                (m): m is string => typeof m === 'string',
+            ),
+        },
+        ruleErrors,
+    };
+    if (!existsSync(dbPath)) return emptyEvidence;
+    const db = await openExistingDb(dbPath);
+    try {
+        return await collectParetoEvidence({
+            db,
+            projectRoot: roots().projectRoot,
+            candidate,
+            nowIso,
+            evalReport,
+            baselineEvalReport,
+            ruleErrors,
+        });
+    } finally {
+        db.close();
+    }
 }
 
 /** `spur workflow promote-resolve <id> --decision <promote|retire|hold>` (A94 1413). */

@@ -43,27 +43,26 @@ async function fixture(candidates: Candidate[]): Promise<void> {
     await mkdir(workflowsDir, { recursive: true });
     await writeFile(configPath, `${JSON.stringify({ schemaVersion: 1, candidates }, null, 2)}\n`);
     // The resolver reads actions from `states[].onEnter`; three `agent.run` actions = the ADR-076 bar.
+    // The definition must also VALIDATE cleanly: 1487's rule-errors invariant counts validation errors.
     await writeFile(
         join(workflowsDir, 'task-pipeline.yaml'),
         [
             'kind: state-machine',
             'name: task-pipeline',
             'version: "1"',
+            'initialState: implement',
             'states:',
             '  - id: implement',
-            '    initial: true',
             '    onEnter:',
-            '      - kind: agent.run',
-            '        options:',
-            '          prompt: a',
-            '      - kind: agent.run',
-            '        options:',
-            '          prompt: b',
-            '      - kind: agent.run',
-            '        options:',
-            '          prompt: c',
+            ...['a', 'b', 'c'].flatMap((prompt) => [
+                '      - kind: agent.run',
+                '        options:',
+                '          agent: claude',
+                '          role: coder',
+                '          ownedSections: [Plan]',
+                `          prompt: ${prompt}`,
+            ]),
             '  - id: done',
-            '    terminal: true',
             'transitions:',
             '  - from: implement',
             '    to: done',
@@ -74,22 +73,53 @@ async function fixture(candidates: Candidate[]): Promise<void> {
     );
 }
 
-/** Seed the history plane directly (fixture setup; never live run data). */
-function seedHistory(realRuns: number): void {
+/**
+ * Seed the history plane directly (fixture setup; never live run data). Baseline runs land before
+ * the candidate's cutover (`createdAt` = 2026-11-01), candidate runs after it, so the 1487 cohort
+ * split has evidence on both sides. Wall clock and `agent.run` counts are per cohort.
+ */
+function seedHistory(
+    spec: {
+        baselineRuns?: number;
+        candidateRuns?: number;
+        baselineAgentRuns?: number;
+        candidateAgentRuns?: number;
+        candidateWallMin?: number;
+    } = {},
+): void {
+    const {
+        baselineRuns = 2,
+        candidateRuns = 2,
+        baselineAgentRuns = 3,
+        candidateAgentRuns = 2,
+        candidateWallMin = 10,
+    } = spec;
     const db = new Database(dbPath);
     db.run(
-        'CREATE TABLE runs (id TEXT, workflow_name TEXT, status TEXT, started_at TEXT, completed_at TEXT, metadata_json TEXT)',
+        'CREATE TABLE runs (id TEXT, workflow_name TEXT, status TEXT, started_at TEXT, completed_at TEXT, metadata_json TEXT, terminal_reason TEXT)',
     );
     db.run('CREATE TABLE action_runs (id TEXT, run_id TEXT, node TEXT, kind TEXT, status TEXT, duration_ms INTEGER)');
-    const insRun = db.query("INSERT INTO runs VALUES (?, 'task-pipeline', 'done', ?, ?, '{}')");
+    db.run('CREATE TABLE transition_runs (run_id TEXT, created_at INTEGER)');
+    db.run('CREATE TABLE history_run_session (run_id TEXT, source TEXT, session_id TEXT, exactness TEXT)');
+    db.run(
+        'CREATE TABLE history_message (source TEXT, session_id TEXT, cost_usd REAL, input_tokens INTEGER, output_tokens INTEGER)',
+    );
+    const insRun = db.query(
+        "INSERT INTO runs (id, workflow_name, status, started_at, completed_at, metadata_json) VALUES (?, 'task-pipeline', 'done', ?, ?, '{}')",
+    );
     const insAction = db.query('INSERT INTO action_runs VALUES (?, ?, ?, ?, ?, ?)');
-    for (let index = 0; index < realRuns; index += 1) {
-        const started = `2026-08-2${index}T00:00:00.000Z`;
-        const completed = `2026-08-2${index}T00:30:00.000Z`;
-        insRun.run(`run-${index}`, started, completed);
-        insAction.run(`run-${index}-a1`, `run-${index}`, 'implement', 'agent.run', 'done', 100);
-        insAction.run(`run-${index}-a2`, `run-${index}`, 'review', 'agent.run', 'done', 200);
-    }
+    const seedCohort = (prefix: string, count: number, agentRuns: number, day: string, wallMin: number): void => {
+        for (let index = 0; index < count; index += 1) {
+            const runId = `${prefix}-${index}`;
+            const pad = (n: number) => String(n).padStart(2, '0');
+            insRun.run(runId, `${day}T0${index}:00:00.000Z`, `${day}T0${index}:${pad(wallMin)}:00.000Z`);
+            for (let hop = 0; hop < agentRuns; hop += 1) {
+                insAction.run(`${runId}-a${hop}`, runId, `hop${hop}`, 'agent.run', 'done', 100);
+            }
+        }
+    };
+    seedCohort('base', baselineRuns, baselineAgentRuns, '2026-08-20', 30);
+    seedCohort('cand', candidateRuns, candidateAgentRuns, '2026-11-05', candidateWallMin);
     db.close();
 }
 
@@ -107,7 +137,12 @@ function promotion(args: string[]): { code: number; stdout: string; stderr: stri
 }
 
 /** The persisted verdict of the single fixture candidate. */
-async function savedVerdict(): Promise<{ decision: string; evaluatedAt?: string; reason: string }> {
+async function savedVerdict(): Promise<{
+    decision: string;
+    evaluatedAt?: string;
+    reason: string;
+    missingEvidence?: string[];
+}> {
     const saved = JSON.parse(await readFile(configPath, 'utf-8')) as { candidates: { verdict: unknown }[] };
     const verdict = saved.candidates[0]?.verdict;
     if (verdict === null || typeof verdict !== 'object') throw new Error('fixture candidate has no recorded verdict');
@@ -148,50 +183,64 @@ afterEach(async () => {
 });
 
 describe('promotion evaluate through the dispatcher', () => {
-    test('a measured reduction promotes and records the fixed evaluation time', async () => {
+    test('a measured Pareto win promotes and records the fixed evaluation time', async () => {
         await fixture([baseCandidate()]);
-        seedHistory(2);
+        seedHistory();
         const result = promotion(evaluateArgs('c1'));
         expect(result.code, result.stderr).toBe(0);
         expect(result.stdout).toContain('promote');
         const verdict = await savedVerdict();
         expect(verdict.decision).toBe('promote');
         expect(verdict.evaluatedAt).toBe(NOW);
-        expect(verdict.reason).toContain('2 real run(s)');
+        expect(verdict.reason).toContain('baseline n=2');
+        expect(verdict.reason).toContain('candidate n=2');
     });
 
-    test('an equal action count is rejected by the ADR-076 bar', async () => {
+    test('a candidate with no better axis is rejected', async () => {
         await fixture([baseCandidate({ delta: { agentRunCount: 3 } })]);
-        seedHistory(2);
+        seedHistory({ baselineAgentRuns: 3, candidateAgentRuns: 3, candidateWallMin: 30 });
         const result = promotion(evaluateArgs('c1'));
         expect(result.code).toBe(0);
         const saved = await savedVerdict();
         expect(saved.decision).toBe('delete');
+        expect(saved.reason).toContain('no axis improved');
     });
 
     test('zero real runs cannot promote, however small the projection', async () => {
         await fixture([baseCandidate({ delta: { agentRunCount: 1 } })]);
-        seedHistory(0);
+        seedHistory({ baselineRuns: 0, candidateRuns: 0 });
         const result = promotion(evaluateArgs('c1'));
         expect(result.code).toBe(0);
         const verdict = await savedVerdict();
         expect(verdict.decision).toBe('delete');
-        expect(verdict.reason).toContain('no measured real-run history');
+        expect(verdict.reason).toContain('baseline-cohort');
     });
 
-    test('a pinned baseline still promotes an already-applied change', async () => {
+    test('a pinned baseline still cites the incumbent it replaces', async () => {
         await fixture([baseCandidate({ delta: { agentRunCount: 3, baselineAgentRunCount: 4 } })]);
-        seedHistory(3);
+        seedHistory({ baselineAgentRuns: 4, candidateAgentRuns: 3 });
         const result = promotion(evaluateArgs('c1'));
         expect(result.code).toBe(0);
         const verdict = await savedVerdict();
         expect(verdict.decision).toBe('promote');
-        expect(verdict.reason).toContain('incumbent baseline of 4');
+        expect(verdict.reason).toContain('3 agent.run action(s) against 4');
+    });
+
+    test('a required holdout report without its baseline side deletes naming the gap (1487 R4/R9)', async () => {
+        await fixture([baseCandidate()]);
+        seedHistory();
+        const report = join(root, 'candidate-eval.json');
+        await writeFile(report, JSON.stringify({ report: { holdoutPassRate: 1 } }));
+        const result = promotion([...evaluateArgs('c1'), '--eval-report', report]);
+        expect(result.code).toBe(0);
+        const verdict = await savedVerdict();
+        expect(verdict.decision).toBe('delete');
+        expect((verdict as { missingEvidence: string[] }).missingEvidence).toContain('holdout-pass-rate:baseline');
     });
 
     test('an unknown candidate fails loudly instead of writing', async () => {
         await fixture([baseCandidate()]);
-        seedHistory(1);
+        seedHistory({ baselineRuns: 1, candidateRuns: 1 });
         const result = promotion(evaluateArgs('nope'));
         expect(result.code).not.toBe(0);
         expect(result.stderr).toContain('candidate nope not found');

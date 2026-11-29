@@ -129,6 +129,8 @@ spur workflow promote-evaluate [options] <id>
 | `--workflows-dir <dir>` | Workflow definitions (default: `config/workflows`) |
 | `--db <path>` | Project database (default: `.spur/spur.db`) |
 | `--now <iso>` | Clock override for the measurement window |
+| `--eval-report <path>` | Candidate `spur workflow eval --json` report (supplies `holdoutPassRate`) |
+| `--baseline-eval-report <path>` | Baseline `spur workflow eval --json` report |
 | `--json` | Machine-readable report |
 
 ## spur workflow promote-resolve

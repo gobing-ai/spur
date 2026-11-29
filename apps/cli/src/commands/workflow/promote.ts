@@ -17,6 +17,7 @@ import { bootFree } from '../../boot-free-route';
 import type { CliContext } from '../../context';
 import { toEnvelopeJson, toJson } from '../../output';
 import { SHARED_OPTIONS } from '../shared-options';
+import { makeWorkflowService } from './shared';
 
 /** Options shared by the three promotion verbs. */
 interface PromotionOptions {
@@ -25,6 +26,8 @@ interface PromotionOptions {
     db?: string;
     now?: string;
     decision?: string;
+    evalReport?: string;
+    baselineEvalReport?: string;
     json?: boolean;
     jsonEnvelope?: boolean;
 }
@@ -37,7 +40,21 @@ function promotionArgv(options: PromotionOptions, includeDb = true): string[] {
     if (includeDb && options.db !== undefined) argv.push('--db', options.db);
     if (options.now !== undefined) argv.push('--now', options.now);
     if (options.decision !== undefined) argv.push('--decision', options.decision);
+    if (options.evalReport !== undefined) argv.push('--eval-report', options.evalReport);
+    if (options.baselineEvalReport !== undefined) argv.push('--baseline-eval-report', options.baselineEvalReport);
     return argv;
+}
+
+/**
+ * Count error-level validation findings for a canonical definition (1487 R10). The workflow service
+ * owns schema + composition validation, so the promotion gate consumes its answer instead of
+ * re-implementing a rule check; error-level composition findings count as errors.
+ */
+async function countCanonicalErrors(context: CliContext, file: string): Promise<number> {
+    const result = await makeWorkflowService(context).validate(file);
+    if (!result.valid) return result.errors.length;
+    const compositionErrors = (result.composition?.findings ?? []).filter((f) => f.level === 'error').length;
+    return compositionErrors;
 }
 
 /** Run a promotion verb and render its outcome; an unknown candidate or usage failure exits 2. */
@@ -109,11 +126,18 @@ export function registerWorkflowPromoteCommand(noun: Command, context: CliContex
         .option('--workflows-dir <dir>', 'workflow definitions directory (default: the project config)')
         .option('--db <path>', 'project database (default: .spur/spur.db)')
         .option('--now <iso>', 'clock override for the measurement window')
+        .option('--eval-report <path>', 'candidate `spur workflow eval --json` report (supplies holdoutPassRate)')
+        .option('--baseline-eval-report <path>', 'baseline `spur workflow eval --json` report')
         .option(...SHARED_OPTIONS.json)
         .option(...SHARED_OPTIONS.jsonEnvelope)
         .action(async (id: string, options: PromotionOptions) => {
             configurePromotionRoots(context.cwd);
-            await runVerb(context, options, () => promoteEvaluate(id, { argv: promotionArgv(options) }));
+            await runVerb(context, options, () =>
+                promoteEvaluate(id, {
+                    argv: promotionArgv(options),
+                    validateCanonical: (file) => countCanonicalErrors(context, file),
+                }),
+            );
         });
 
     bootFree(noun.command('promote-resolve'))

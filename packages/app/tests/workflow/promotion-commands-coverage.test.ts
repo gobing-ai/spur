@@ -1,6 +1,6 @@
 import { Database } from 'bun:sqlite';
 import { afterEach, beforeEach, describe, expect, spyOn, test } from 'bun:test';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { DbAdapter } from '@gobing-ai/spur-domain';
@@ -25,6 +25,8 @@ import {
     type AgentRunMeasurement,
     evaluateCandidate,
     measureAgentRunHistory,
+    type ParetoCohort,
+    type ParetoEvidence,
     type WorkflowCandidateVerdict,
 } from '../../src/workflow/promotion-evaluation';
 
@@ -185,7 +187,28 @@ describe('measureAgentRunHistory (0873 R1/R2 shadow-run inputs)', () => {
     });
 });
 
-describe('evaluateCandidate (0873 R2 verdict)', () => {
+/** Evidence where the candidate dominates on every axis and every invariant passes. */
+function paretoEvidence(over: Partial<ParetoEvidence> = {}): ParetoEvidence {
+    const cohort = (o: Partial<ParetoCohort> = {}): ParetoCohort => ({
+        runs: 11,
+        agentRunCountMedian: 4,
+        wallClockMsP50: 400_000,
+        tokenCostUsdP50: 1,
+        verifiedRate: 0.9,
+        verifiedWithoutCorrectionRate: 0.8,
+        linkedTasks: 11,
+        ...o,
+    });
+    return {
+        baseline: cohort(),
+        candidate: cohort({ agentRunCountMedian: 3, wallClockMsP50: 300_000, tokenCostUsdP50: 0.7 }),
+        holdout: { required: false, baseline: null, candidate: null, missing: [] },
+        ruleErrors: 0,
+        ...over,
+    };
+}
+
+describe('evaluateCandidate (0873 R2 verdict → Pareto gate, 1487)', () => {
     const measured = (median: number, runs: number, durationMedian: number): AgentRunMeasurement => ({
         workflow: 'task-pipeline',
         agentRunCount: { runs, mean: median, median, min: median, max: median },
@@ -198,35 +221,50 @@ describe('evaluateCandidate (0873 R2 verdict)', () => {
         },
     });
 
-    test('promotes a candidate that projects strictly fewer agent.run actions than the canonical', () => {
+    test('promotes a candidate that dominates on the measured axes', () => {
         const v = evaluateCandidate(
             candidate({ delta: { agentRunCount: 3 } }),
             measured(4, 10, 600),
             4,
             '2026-09-16T00:00:00Z',
+            paretoEvidence(),
         );
         expect(v.decision).toBe('promote');
         expect(v.agentRunCount.median).toBe(4);
         expect(v.agentRunDurationMs.median).toBe(600);
         expect(v.candidateAgentRunCount).toBe(3);
         expect(v.canonicalAgentRunCount).toBe(4);
-        expect(v.reason).toContain('median 4');
+        expect(v.reason).toContain('baseline n=11');
     });
 
-    test('deletes a candidate that does not reduce agent.run count (equal or more)', () => {
+    test('deletes a candidate whose axes do not dominate', () => {
+        const flat = paretoEvidence({
+            candidate: {
+                runs: 11,
+                agentRunCountMedian: 4,
+                wallClockMsP50: 400_000,
+                tokenCostUsdP50: 1,
+                verifiedRate: 0.9,
+                verifiedWithoutCorrectionRate: 0.8,
+                linkedTasks: 11,
+            },
+        });
         expect(
-            evaluateCandidate(candidate({ delta: { agentRunCount: 4 } }), measured(4, 10, 600), 4, 'x').decision,
-        ).toBe('delete');
-        expect(
-            evaluateCandidate(candidate({ delta: { agentRunCount: 5 } }), measured(4, 10, 600), 4, 'x').decision,
+            evaluateCandidate(candidate({ delta: { agentRunCount: 4 } }), measured(4, 10, 600), 4, 'x', flat).decision,
         ).toBe('delete');
     });
 
-    test('cannot promote a candidate with zero measured real runs (0878 R6 ADR-076 gate)', () => {
-        const v = evaluateCandidate(candidate({ delta: { agentRunCount: 3 } }), emptyMeasurement(), 4, 'x');
-        expect(v.decision).toBe('delete'); // static reduction 4 -> 3 holds, but the gate refuses unmeasured
+    test('cannot promote without measured runs on both sides (0878 R6 gate)', () => {
+        const v = evaluateCandidate(
+            candidate({ delta: { agentRunCount: 3 } }),
+            emptyMeasurement(),
+            4,
+            'x',
+            paretoEvidence({ candidate: { ...paretoEvidence().candidate, runs: 0 } }),
+        );
+        expect(v.decision).toBe('delete');
         expect(v.agentRunCount.median).toBeNull();
-        expect(v.reason).toContain('no measured real-run history');
+        expect(v.missingEvidence).toContain('candidate-cohort');
     });
 });
 
@@ -237,54 +275,17 @@ describe('evaluateCandidate (0921 declared-count baseline)', () => {
         agentRunDurationMs: { runs: 11, mean: 500000, median: 400000, min: 10000, max: 900000 },
     };
 
-    test('promotes an already-applied candidate: projection 3 < baseline 4 while the live canonical also declares 3', () => {
+    test('cites the pinned incumbent when the live canonical count already moved', () => {
         const c = candidate({ delta: { agentRunCount: 3, baselineAgentRunCount: 4 } });
-        const v = evaluateCandidate(c, measured, 3, '2026-09-24T00:00:00.000Z');
-        expect(v.decision).toBe('promote');
+        const v = evaluateCandidate(c, measured, 3, '2026-09-24T00:00:00.000Z', paretoEvidence());
         expect(v.candidateAgentRunCount).toBe(3);
         expect(v.canonicalAgentRunCount).toBe(3);
-        expect(v.reason).toContain('incumbent baseline of 4');
-        expect(v.reason).toContain('now declares 3');
+        expect(v.reason).toContain('3 agent.run action(s) against 4');
     });
 
-    test('keeps the pre-0921 rule without a baseline: projection vs the live canonical count', () => {
-        const v = evaluateCandidate(candidate({ delta: { agentRunCount: 2 } }), measured, 3, 'x');
-        expect(v.decision).toBe('promote');
-        expect(v.reason).toContain('canonical task-pipeline count of 3');
-    });
-
-    // 0935 R7 (0921 Review P4): the degenerate and applied-regression deletes pin the gate's
-    // exact reason phrasing, so a wording change in the verdict strings cannot slip through.
-    // Note the degenerate case takes the canonical-context branch (baseline === live), so its
-    // phrasing intentionally differs from the applied-regression case below.
-    test('deletes the degenerate baseline==live case with the exact rejection phrasing', () => {
-        const v = evaluateCandidate(
-            candidate({ delta: { agentRunCount: 3, baselineAgentRunCount: 3 } }),
-            measured,
-            3,
-            'x',
-        );
-        expect(v.decision).toBe('delete');
-        expect(v.reason).toBe(
-            'candidate projects 3 agent.run action(s), not fewer than the canonical task-pipeline ' +
-                'count of 3 (11 real run(s), median 3 agent.run action(s)/run, ' +
-                'median 400000 ms/run) — ADR-076 rejected a graph adding a model hop',
-        );
-    });
-
-    test('deletes a baseline<live applied-regression case with the exact rejection phrasing', () => {
-        const v = evaluateCandidate(
-            candidate({ delta: { agentRunCount: 4, baselineAgentRunCount: 3 } }),
-            measured,
-            4,
-            'x',
-        );
-        expect(v.decision).toBe('delete');
-        expect(v.reason).toBe(
-            'candidate projects 4 agent.run action(s), not fewer than the incumbent baseline of 3 ' +
-                '(canonical task-pipeline now declares 4) (11 real run(s), median 3 agent.run action(s)/run, ' +
-                'median 400000 ms/run) — ADR-076 rejected a graph adding a model hop',
-        );
+    test('without a pinned baseline the live canonical count is the comparator', () => {
+        const v = evaluateCandidate(candidate({ delta: { agentRunCount: 2 } }), measured, 3, 'x', paretoEvidence());
+        expect(v.reason).toContain('2 agent.run action(s) against 3');
     });
 });
 
@@ -312,6 +313,10 @@ describe('resolve CLI (0878 R6)', () => {
         candidateAgentRunCount: 3,
         canonicalAgentRunCount: 4,
         reason: 'test',
+        invariants: [],
+        axes: [],
+        missingEvidence: [],
+        cohorts: { cutover: '2026-09-01T00:00:00.000Z', baselineRuns: 2, candidateRuns: 2 },
     });
 
     async function candidatesFile(cands: WorkflowCandidate[]): Promise<string> {
@@ -644,3 +649,203 @@ async function runWorkflowPromotion(argv: string[]): Promise<number> {
     }
     return outcome.ok ? 0 : 1;
 }
+
+describe('promoteEvaluate evidence assembly (1487 R4/R9/R10)', () => {
+    /** A disposable root: candidate catalogue, canonical definition, optional history plane. */
+    async function evaluateFixture(options: { db?: boolean; candidates?: WorkflowCandidate[] } = {}): Promise<{
+        dir: string;
+        candidatesPath: string;
+        workflowsDir: string;
+        dbPath: string;
+        close: () => Promise<void>;
+    }> {
+        const dir = await mkdtemp(join(tmpdir(), 'promote-evaluate-'));
+        const workflowsDir = join(dir, 'workflows');
+        await mkdir(workflowsDir, { recursive: true });
+        await writeFile(
+            join(workflowsDir, 'task-pipeline.yaml'),
+            [
+                'kind: state-machine',
+                'name: task-pipeline',
+                'initialState: s',
+                'states:',
+                '  - id: s',
+                'transitions: []',
+                '',
+            ].join('\n'),
+        );
+        const candidatesPath = join(dir, 'workflow-candidates.json');
+        await writeFile(candidatesPath, JSON.stringify(config(options.candidates ?? [candidate()]), null, 4));
+        const dbPath = join(dir, 'spur.db');
+        if (options.db === true) {
+            const db = new Database(dbPath);
+            db.run(
+                'CREATE TABLE runs (id TEXT, workflow_name TEXT, status TEXT, started_at TEXT, completed_at TEXT, metadata_json TEXT, terminal_reason TEXT)',
+            );
+            db.run(
+                'CREATE TABLE action_runs (id TEXT, run_id TEXT, node TEXT, kind TEXT, status TEXT, duration_ms INTEGER)',
+            );
+            db.run('CREATE TABLE transition_runs (run_id TEXT, created_at INTEGER)');
+            db.run('CREATE TABLE history_run_session (run_id TEXT, source TEXT, session_id TEXT, exactness TEXT)');
+            db.run(
+                'CREATE TABLE history_message (source TEXT, session_id TEXT, cost_usd REAL, input_tokens INTEGER, output_tokens INTEGER)',
+            );
+            db.close();
+        }
+        return {
+            dir,
+            candidatesPath,
+            workflowsDir,
+            dbPath,
+            close: () => rm(dir, { recursive: true, force: true }),
+        };
+    }
+
+    test('a missing history DB evaluates as an unmeasured window, never an error', async () => {
+        const fixture = await evaluateFixture();
+        try {
+            configurePromotionRoots(fixture.dir);
+            const argv = [
+                '--db',
+                fixture.dbPath,
+                '--config',
+                fixture.candidatesPath,
+                '--workflows-dir',
+                fixture.workflowsDir,
+            ];
+            const outcome = await promoteEvaluate('c1', {
+                argv,
+                validateCanonical: async () => 0,
+            });
+            expect(outcome.ok).toBe(true);
+            expect(outcome.status).toBe('delete');
+            const saved = JSON.parse(await readFile(fixture.candidatesPath, 'utf-8')) as WorkflowCandidatesConfig;
+            const verdict = saved.candidates[0]?.verdict;
+            expect(verdict?.missingEvidence).toEqual(expect.arrayContaining(['baseline-cohort', 'candidate-cohort']));
+            // The text line keeps naming the measured sample size even when it is zero.
+            expect(outcome.lines[0]).toContain('measured n=0');
+        } finally {
+            await fixture.close();
+        }
+    });
+
+    test('both eval reports satisfy the holdout invariant; an unreadable one is a named gap', async () => {
+        const fixture = await evaluateFixture({ db: true });
+        try {
+            configurePromotionRoots(fixture.dir);
+            const write = async (name: string, rate: number | null): Promise<string> => {
+                const path = join(fixture.dir, name);
+                await writeFile(path, JSON.stringify({ report: { holdoutPassRate: rate } }));
+                return path;
+            };
+            const candidateReport = await write('candidate.json', 0.1);
+            const baselineReport = await write('baseline.json', 0.05);
+            const base = [
+                '--db',
+                fixture.dbPath,
+                '--config',
+                fixture.candidatesPath,
+                '--workflows-dir',
+                fixture.workflowsDir,
+            ];
+            await promoteEvaluate('c1', {
+                argv: [...base, '--eval-report', candidateReport, '--baseline-eval-report', baselineReport],
+                validateCanonical: async () => 0,
+            });
+            const saved = JSON.parse(await readFile(fixture.candidatesPath, 'utf-8')) as WorkflowCandidatesConfig;
+            const invariants = saved.candidates[0]?.verdict?.invariants ?? [];
+            const holdout = invariants.find((invariant) => invariant.id === 'holdout-pass-rate');
+            // Both cohorts are empty in this fixture, so the verdict still deletes — but the holdout
+            // invariant itself was evaluated, not skipped.
+            expect(holdout?.status).toBe('pass');
+            expect(holdout?.observed).toBe(0.1);
+
+            const unreadable = await promoteEvaluate('c1', {
+                argv: [...base, '--eval-report', join(fixture.dir, 'missing.json')],
+                validateCanonical: async () => 0,
+            });
+            const second = JSON.parse(await readFile(fixture.candidatesPath, 'utf-8')) as WorkflowCandidatesConfig;
+            expect(second.candidates[0]?.verdict?.missingEvidence).toContain('holdout-pass-rate');
+            // The rendered lines name the gap, so an operator sees why the candidate deleted.
+            expect(unreadable.lines.join('\n')).toContain('missing evidence: holdout-pass-rate');
+        } finally {
+            await fixture.close();
+        }
+    });
+
+    test('an unvalidated or failing canonical definition cannot promote (1487 R10)', async () => {
+        const fixture = await evaluateFixture({ db: true });
+        try {
+            configurePromotionRoots(fixture.dir);
+            const argv = [
+                '--db',
+                fixture.dbPath,
+                '--config',
+                fixture.candidatesPath,
+                '--workflows-dir',
+                fixture.workflowsDir,
+            ];
+            await promoteEvaluate('c1', { argv });
+            const unvalidated = JSON.parse(await readFile(fixture.candidatesPath, 'utf-8')) as WorkflowCandidatesConfig;
+            expect(unvalidated.candidates[0]?.verdict?.missingEvidence).toContain('rule-errors');
+
+            await promoteEvaluate('c1', { argv, validateCanonical: async () => 3 });
+            const failing = JSON.parse(await readFile(fixture.candidatesPath, 'utf-8')) as WorkflowCandidatesConfig;
+            const ruleErrors = failing.candidates[0]?.verdict?.invariants.find(
+                (invariant) => invariant.id === 'rule-errors',
+            );
+            expect(ruleErrors?.status).toBe('fail');
+            expect(ruleErrors?.observed).toBe(3);
+        } finally {
+            await fixture.close();
+        }
+    });
+
+    test('a throwing validator is unknown evidence, not a pass', async () => {
+        const fixture = await evaluateFixture({ db: true });
+        try {
+            configurePromotionRoots(fixture.dir);
+            await promoteEvaluate('c1', {
+                argv: [
+                    '--db',
+                    fixture.dbPath,
+                    '--config',
+                    fixture.candidatesPath,
+                    '--workflows-dir',
+                    fixture.workflowsDir,
+                ],
+                validateCanonical: async () => {
+                    throw new Error('unreadable definition');
+                },
+            });
+            const saved = JSON.parse(await readFile(fixture.candidatesPath, 'utf-8')) as WorkflowCandidatesConfig;
+            expect(saved.candidates[0]?.verdict?.decision).toBe('delete');
+            expect(saved.candidates[0]?.verdict?.missingEvidence).toEqual(expect.arrayContaining(['rule-errors']));
+        } finally {
+            await fixture.close();
+        }
+    });
+
+    test('validateCandidate accepts the 1487 cohort controls and rejects malformed ones', () => {
+        expect(validateCandidate(candidate())).toBeNull();
+        expect(
+            validateCandidate(
+                candidate({
+                    measurement: {
+                        workflow: 'task-pipeline',
+                        cutoverAt: '2026-11-01T00:00:00.000Z',
+                        requireHoldout: true,
+                    },
+                }),
+            ),
+        ).toBeNull();
+        expect(
+            validateCandidate(candidate({ measurement: { workflow: 'task-pipeline', cutoverAt: 'November' } })),
+        ).toContain('cutoverAt must be an ISO-8601 UTC timestamp');
+        expect(
+            validateCandidate(
+                candidate({ measurement: { workflow: 'task-pipeline', requireHoldout: 'yes' as unknown as boolean } }),
+            ),
+        ).toContain('requireHoldout must be a boolean');
+    });
+});

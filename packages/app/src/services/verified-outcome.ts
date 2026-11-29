@@ -68,6 +68,11 @@ interface LinkedRun {
 export interface VerifiedOutcomeWindow {
     since?: string | null;
     until?: string | null;
+    /**
+     * Narrow the population to one workflow's runs (1487 R7). Absent = every workflow, the
+     * project-wide reading `analyze` has always reported.
+     */
+    workflow?: string;
 }
 
 /** Extract the effective run definition digest, or null when absent/unparseable. */
@@ -107,6 +112,7 @@ export async function deriveVerifiedOutcome(
         // and the row cap matches the SQL-era LIMIT semantics (R7: bounded work).
         const runs = await new RunDao(deps.db).traceRows({
             status: undefined,
+            workflow: window.workflow,
             since: window.since ?? undefined,
             limit: MAX_TASKS * 20,
         });

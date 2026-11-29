@@ -69,7 +69,7 @@ spur workflow promote-check [--candidates <path>] [--workflows-dir <dir>] [--db 
 ## spur workflow promote-evaluate
 
 ```bash
-spur workflow promote-evaluate <id> [--candidates <path>] [--workflows-dir <dir>] [--db <path>] [--now <iso>] [--json]
+spur workflow promote-evaluate <id> [--candidates <path>] [--workflows-dir <dir>] [--db <path>] [--now <iso>] [--eval-report <path>] [--baseline-eval-report <path>] [--json]
 ```
 
 | Flag | Description |
@@ -78,6 +78,8 @@ spur workflow promote-evaluate <id> [--candidates <path>] [--workflows-dir <dir>
 | `--workflows-dir <dir>` | Workflow definitions (default: `config/workflows`) |
 | `--db <path>` | Project database (default: `.spur/spur.db`) |
 | `--now <iso>` | Clock override for the measurement window |
+| `--eval-report <path>` | Candidate `spur workflow eval --json` report (supplies `holdoutPassRate`) |
+| `--baseline-eval-report <path>` | Baseline `spur workflow eval --json` report |
 | `--json` | Machine-readable report |
 
 ## spur workflow promote-resolve
