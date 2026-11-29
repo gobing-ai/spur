@@ -77,14 +77,48 @@ export interface EvolutionProposalQuery {
     limit?: number;
 }
 
+/** A write the ingest bracket applies atomically — see {@link EvolutionProposalDao.applyIngest}. */
+export interface EvolutionProposalTouch {
+    id: string;
+    evidence_ref: string | null;
+    updated_at: string;
+}
+
+/** Plan of proposal writes applied as one all-or-nothing batch. */
+export interface EvolutionIngestPlan {
+    inserts?: readonly NewEvolutionProposal[];
+    touches?: readonly EvolutionProposalTouch[];
+}
+
 const COLUMNS = `id, source, finding_key, target_surface, target_path, autonomy_tier, hypothesis,
     expected_delta_json, status, cooldown_until, evidence_ref, created_at, updated_at`;
+
+const INSERT_SQL = `INSERT INTO evolution_proposals (${COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`;
 
 const ACTIVE_STATUSES: readonly EvolutionProposalStatus[] = ['queued', 'evaluating'];
 
 /** Reads tolerate a missing table (foundation-only DBs), like the other CLI-owned DAOs. */
 function isMissingTable(error: unknown): boolean {
     return error instanceof Error && error.message.includes('no such table: evolution_');
+}
+
+/** Bind order for {@link EvolutionProposalDao.insert} / the ingest batch. */
+function insertParams(input: NewEvolutionProposal): unknown[] {
+    return [
+        input.id,
+        input.source,
+        input.finding_key,
+        input.target_surface,
+        input.target_path,
+        input.autonomy_tier,
+        input.hypothesis,
+        input.expected_delta_json,
+        input.status,
+        input.cooldown_until ?? null,
+        input.evidence_ref ?? null,
+        input.created_at,
+        input.updated_at,
+    ];
 }
 
 /**
@@ -101,25 +135,43 @@ export class EvolutionProposalDao extends BaseDao {
 
     async insert(input: NewEvolutionProposal): Promise<EvolutionProposalRow> {
         const [row] = await this.adapter.queryAll<EvolutionProposalRow>(
-            `INSERT INTO evolution_proposals (${COLUMNS})
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-             RETURNING ${COLUMNS}`,
-            input.id,
-            input.source,
-            input.finding_key,
-            input.target_surface,
-            input.target_path,
-            input.autonomy_tier,
-            input.hypothesis,
-            input.expected_delta_json,
-            input.status,
-            input.cooldown_until ?? null,
-            input.evidence_ref ?? null,
-            input.created_at,
-            input.updated_at,
+            `${INSERT_SQL} RETURNING ${COLUMNS}`,
+            ...insertParams(input),
         );
         if (row === undefined) throw new Error(`evolution proposal insert returned no row for ${input.id}`);
         return row;
+    }
+
+    /**
+     * Apply an ingest plan as one all-or-nothing write (I622 R5).
+     *
+     * The service decides each item from reads first; this brackets the writes so a failure —
+     * notably the partial unique index rejecting a concurrent duplicate — leaves no partial
+     * ingest behind. `adapter.batch` is the adapter's atomic primitive; a drizzle `tx` bracket
+     * is NOT usable here because its synchronous bun:sqlite driver does not roll back an awaited
+     * callback.
+     */
+    async applyIngest(plan: EvolutionIngestPlan): Promise<void> {
+        const operations = [
+            ...(plan.inserts ?? []).map((input) => ({ sql: INSERT_SQL, params: insertParams(input) })),
+            ...(plan.touches ?? []).map((touch) => ({
+                sql: 'UPDATE evolution_proposals SET evidence_ref = ?, updated_at = ? WHERE id = ?',
+                params: [touch.evidence_ref, touch.updated_at, touch.id],
+            })),
+        ];
+        if (operations.length === 0) return;
+        await this.adapter.batch(operations);
+    }
+
+    /** One proposal by id, or null. */
+    async findById(id: string): Promise<EvolutionProposalRow | null> {
+        const rows = await this.adapter
+            .queryAll<EvolutionProposalRow>(`SELECT ${COLUMNS} FROM evolution_proposals WHERE id = ?`, id)
+            .catch((error: unknown) => {
+                if (isMissingTable(error)) return [];
+                throw error;
+            });
+        return rows[0] ?? null;
     }
 
     /** The active (`queued`/`evaluating`) proposal for a dedupe key, or null. */

@@ -200,6 +200,15 @@ See [contract detail](design/cli-contracts.md#spur-rule-validate---file-path--pr
 
 See [contract detail](design/cli-contracts.md#spur-workflow-show-workflowyaml---format-mermaidtodo---json--spur-workflow-validate-workflowyaml---json---no-schema--spur-workflow-run-workflowyaml---run-id-id---vars-json---dry-run---async---from-state-id---from-run-run-id---no-plan---detail-minimalinvocationfull---quiet--silent--verbose---trace-file---steer---no-log---json--spur-workflow-continue-run-id---yes---answer-yesnocancel----answer-text-text---async---no-log---json--spur-workflow-cancel-run-id---json--spur-workflow-list---json--spur-workflow-trace-run-id---workflow-name---status-s---since-date---last-n---follow---poll-ms---output---timeout-ms---json--spur-workflow-clean---older-than-minutes---force---logs---dry-run---json--spur-workflow-progress-run-id---json).
 
+#### `spur workflow proposals [--status <s>]... [--target <path>] [--limit <n>] [--json]` · `spur workflow proposal-ingest --file <json> [--json]` · `spur workflow memory [--finding-key <k>] [--target <path>] [--limit <n>] [--json]` · `spur workflow trial-record --proposal <id> --outcome <o> --delta-file <json> [--root-cause <text>] [--cooldown-hours <n>] [--run-id <id>] [--json]`
+
+The RSI proposal queue and Self-Improvement Memory (feature I622 / task 1491). Zero new top-level
+nouns (ADR-130 / A35): typed proposals govern workflow·rule·decision·skill evolution, so they sit
+beside `workflow eval` / `workflow promote-*`. Ingest validates every item before any write and
+applies the batch atomically; SIM suppression (`sim-cooldown` / `sim-repeat-negative`) keeps an
+autonomous loop from re-running a dead end. Schema and data flow:
+[design](design/rsi-proposal-queue-and-sim.md#4-cli-surface-zero-new-top-level-nouns--adr-130--a35).
+
 #### `spur history import --source <source> [--file <path>|--root <path>] [--mode <mode>] [--dry-run] [--source-timeout <ms|none>] [--json]`
 
 See [contract detail](design/history-cli-contracts.md#spur-history-import---source-source---file-path--root-path---mode-mode---dry-run---source-timeout-msnone---json).

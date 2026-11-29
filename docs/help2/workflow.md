@@ -254,6 +254,74 @@ run id exits `1` with `Run <run-id> not found.`
 spur workflow progress <run-id> --json
 ```
 
+## spur workflow proposals
+
+```bash
+spur workflow proposals [--status <status>]... [--target <path>] [--limit <n>] [--json]
+```
+
+| Flag | Description |
+| --- | --- |
+| `--status <status>` | Filter by status (repeatable) |
+| `--target <path>` | Filter by `target_path` |
+| `--limit <n>` | Max rows (default 100) |
+| `--json` | Output machine-readable JSON |
+
+The typed RSI proposal queue in `.spur/spur.db`, newest `updated_at` first. Rows are written by
+`proposal-ingest`, never by hand.
+
+## spur workflow proposal-ingest
+
+```bash
+spur workflow proposal-ingest --file <json> [--json]
+```
+
+| Flag | Description |
+| --- | --- |
+| `--file <json>` | Proposal payload: an array or `{"proposals": [...]}` |
+| `--json` | Output machine-readable JSON |
+
+Ingests the JSON proposals `history-anatomy` and `sp:spur-doctor` emit beside their Markdown
+reports. Every item is validated before any write, so one invalid item exits `1` with zero rows.
+Active duplicates update in place; SIM suppression refuses a cooling-down target or a hypothesis
+that already failed. Missing `--file` exits `2`.
+
+## spur workflow memory
+
+```bash
+spur workflow memory [--finding-key <key>] [--target <path>] [--limit <n>] [--json]
+```
+
+| Flag | Description |
+| --- | --- |
+| `--finding-key <key>` | Dedupe key to look up |
+| `--target <path>` | `target_path` to look up |
+| `--limit <n>` | Max rows per list (default 200) |
+| `--json` | Output machine-readable JSON |
+
+Self-Improvement Memory: prior `rejected` / `reverted` / `error` trials with their root causes, plus
+every active cooldown. `cooldownActive` is meaningful only when both keys are given.
+
+## spur workflow trial-record
+
+```bash
+spur workflow trial-record --proposal <id> --outcome <outcome> --delta-file <json> [--root-cause <text>] [--cooldown-hours <n>] [--run-id <id>] [--json]
+```
+
+| Flag | Description |
+| --- | --- |
+| `--proposal <id>` | Proposal the trial belongs to |
+| `--outcome <outcome>` | `promoted`, `pr-opened`, `rejected`, `reverted`, `error` |
+| `--delta-file <json>` | Measured-delta JSON object |
+| `--root-cause <text>` | Required for `rejected` / `reverted` / `error` |
+| `--cooldown-hours <n>` | Arm a cooldown of `n` hours |
+| `--run-id <id>` | Evaluation or canary run id |
+| `--json` | Output machine-readable JSON |
+
+The trial insert and the proposal's status/cooldown move are one atomic write. `error` returns the
+proposal to `queued`. Unknown `--proposal` exits `1` with `NOT_FOUND`; a negative outcome without
+`--root-cause` exits `1` with `VALIDATION_FAILED`.
+
 ## spur workflow persist-out
 
 Flat since task 1242, which retired the inline driver and its `spur workflow inline *` transport

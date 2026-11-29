@@ -57,6 +57,16 @@ export interface EvolutionNegativeTrialQuery {
     limit?: number;
 }
 
+/** Plan for the atomic trial-record write — see {@link EvolutionTrialDao.recordWithStatus}. */
+export interface EvolutionTrialRecord {
+    trial: NewEvolutionTrial;
+    /** The proposal the trial belongs to; its status/cooldown move in the same batch. */
+    proposalId: string;
+    status: string;
+    cooldown_until: string | null;
+    updated_at: string;
+}
+
 const COLUMNS = `id, proposal_id, run_id, measured_delta_json, outcome, negative_root_cause, created_at`;
 
 /** Reads tolerate a missing table (foundation-only DBs), like {@link EvolutionProposalDao}. */
@@ -88,6 +98,37 @@ export class EvolutionTrialDao extends BaseDao {
             input.created_at,
         );
         if (row === undefined) throw new Error(`evolution trial insert returned no row for ${input.id}`);
+        return row;
+    }
+
+    /**
+     * Record one trial and move its proposal's status/cooldown in the same all-or-nothing write
+     * (I622 R6 of task 1491). Two statements, one batch: a trial row can never land without the
+     * proposal update that records what the outcome meant.
+     */
+    async recordWithStatus(record: EvolutionTrialRecord): Promise<EvolutionTrialRow> {
+        const { trial } = record;
+        const params = [
+            trial.id,
+            trial.proposal_id,
+            trial.run_id ?? null,
+            trial.measured_delta_json,
+            trial.outcome,
+            trial.negative_root_cause ?? null,
+            trial.created_at,
+        ];
+        await this.adapter.batch([
+            { sql: `INSERT INTO evolution_trials (${COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?)`, params },
+            {
+                sql: 'UPDATE evolution_proposals SET status = ?, cooldown_until = ?, updated_at = ? WHERE id = ?',
+                params: [record.status, record.cooldown_until, record.updated_at, record.proposalId],
+            },
+        ]);
+        const [row] = await this.adapter.queryAll<EvolutionTrialRow>(
+            `SELECT ${COLUMNS} FROM evolution_trials WHERE id = ?`,
+            trial.id,
+        );
+        if (row === undefined) throw new Error(`evolution trial insert returned no row for ${trial.id}`);
         return row;
     }
 

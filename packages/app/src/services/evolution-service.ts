@@ -1,0 +1,351 @@
+/**
+ * EvolutionService — RSI proposal ingestion, Self-Improvement Memory (SIM) and trial recording
+ * (feature I622, task 1491).
+ *
+ * All business logic for the typed proposal queue lives here; the four `spur workflow` verbs are
+ * thin Commander wrappers (ADR-021). Persistence is the 1490 DAOs over `.spur/spur.db`.
+ *
+ * Invariants:
+ *  - a malformed payload writes zero rows (validate every item before any write);
+ *  - the writes of one ingest are one all-or-nothing batch, so the partial unique index rejecting
+ *    a concurrent duplicate leaves no partial ingest behind;
+ *  - SIM suppression (`sim-cooldown` / `sim-repeat-negative`) is bypassed only by
+ *    `overrideHypothesis: true` together with a hypothesis that differs from every prior negative
+ *    one for that target.
+ */
+
+import {
+    createId,
+    type EvolutionNegativeTrial,
+    type EvolutionProposalDao,
+    type EvolutionProposalRow,
+    type EvolutionProposalStatus,
+    type EvolutionProposalTouch,
+    type EvolutionTrialDao,
+    type EvolutionTrialOutcome,
+    type EvolutionTrialRow,
+    NEGATIVE_TRIAL_OUTCOMES,
+    type NewEvolutionProposal,
+} from '@gobing-ai/spur-domain';
+import { z } from 'zod';
+
+/** Payload/schema rejection — the caller maps this to exit 1 with `VALIDATION_FAILED`. */
+export class EvolutionValidationError extends Error {
+    constructor(message: string) {
+        super(message);
+        this.name = 'EvolutionValidationError';
+    }
+}
+
+/** Unknown proposal id — the caller maps this to exit 1 with `NOT_FOUND`. */
+export class EvolutionNotFoundError extends Error {
+    constructor(message: string) {
+        super(message);
+        this.name = 'EvolutionNotFoundError';
+    }
+}
+
+const SOURCES = [
+    'history-anatomy',
+    'workflow-profile',
+    'rule-trace',
+    'decision-reliability',
+    'spur-doctor',
+    'canary-rollback',
+    // I624's cross-project aggregator (1491 R8).
+    'cross-project-aggregator',
+] as const;
+
+const TARGET_SURFACES = ['rule', 'workflow', 'decision', 'skill', 'budget', 'code'] as const;
+
+const STATUSES = ['queued', 'evaluating', 'promoted', 'pr-opened', 'rejected', 'reverted', 'suppressed'] as const;
+
+/** One proposal as emitted by `history-anatomy` or `spur-doctor` (design §2.1). */
+export const evolutionProposalInputSchema = z.object({
+    source: z.enum(SOURCES),
+    findingKey: z.string().trim().min(1),
+    targetSurface: z.enum(TARGET_SURFACES),
+    targetPath: z.string().trim().min(1),
+    autonomyTier: z.union([z.literal(0), z.literal(1), z.literal(2), z.literal(3)]),
+    hypothesis: z.string().trim().min(1),
+    /** Expected metric deltas — values stay loose so a future metric needs no schema change. */
+    expectedDelta: z.record(z.string(), z.union([z.number(), z.string(), z.boolean(), z.null()])),
+    evidenceRef: z.string().trim().min(1).nullish(),
+    /** Opt out of SIM suppression, but only with a hypothesis the ledger has not failed already. */
+    overrideHypothesis: z.boolean().optional(),
+});
+
+/** Validated proposal input. */
+export type EvolutionProposalInput = z.infer<typeof evolutionProposalInputSchema>;
+
+/** Why an item was not persisted. */
+export type EvolutionSuppressionReason = 'sim-cooldown' | 'sim-repeat-negative';
+
+/** Result of {@link EvolutionService.ingestProposals}. */
+export interface EvolutionIngestResult {
+    inserted: EvolutionProposalRow[];
+    updated: EvolutionProposalRow[];
+    suppressed: { findingKey: string; targetPath: string; reason: EvolutionSuppressionReason }[];
+}
+
+/** One active cooldown window, as the SIM read exposes it. */
+export interface EvolutionCooldown {
+    findingKey: string;
+    targetPath: string;
+    cooldownUntil: string;
+}
+
+/** Result of {@link EvolutionService.lookupMemory} (1491 R4). */
+export interface EvolutionMemoryResult {
+    negativeTrials: EvolutionNegativeTrial[];
+    cooldowns: EvolutionCooldown[];
+    /** Meaningful only when both `findingKey` and `targetPath` were supplied. */
+    cooldownActive: boolean;
+    cooldownUntil: string | null;
+}
+
+/** Input for {@link EvolutionService.recordTrial} (1491 R6). */
+export interface RecordEvolutionTrialInput {
+    proposalId: string;
+    outcome: EvolutionTrialOutcome;
+    measuredDelta: Record<string, unknown>;
+    rootCause?: string;
+    cooldownHours?: number;
+    runId?: string;
+    now?: Date;
+}
+
+/** Persisted trial plus the proposal state the same write produced. */
+export interface RecordEvolutionTrialResult {
+    trial: EvolutionTrialRow;
+    proposal: EvolutionProposalRow;
+}
+
+export interface EvolutionServiceDeps {
+    proposals: EvolutionProposalDao;
+    trials: EvolutionTrialDao;
+}
+
+/** Hypothesis identity for SIM: trimmed, whitespace-collapsed, case-folded (design §2.1 amendment). */
+export function normalizeHypothesis(hypothesis: string): string {
+    return hypothesis.trim().replace(/\s+/g, ' ').toLowerCase();
+}
+
+function iso(now: Date): string {
+    return now.toISOString();
+}
+
+function toRow(input: NewEvolutionProposal): EvolutionProposalRow {
+    return {
+        id: input.id,
+        source: input.source,
+        finding_key: input.finding_key,
+        target_surface: input.target_surface,
+        target_path: input.target_path,
+        autonomy_tier: input.autonomy_tier,
+        hypothesis: input.hypothesis,
+        expected_delta_json: input.expected_delta_json,
+        status: input.status,
+        cooldown_until: input.cooldown_until ?? null,
+        evidence_ref: input.evidence_ref ?? null,
+        created_at: input.created_at,
+        updated_at: input.updated_at,
+    };
+}
+
+export class EvolutionService {
+    constructor(private readonly deps: EvolutionServiceDeps) {}
+
+    /** List the queue, newest `updatedAt` first. */
+    async listProposals(query: {
+        statuses?: readonly EvolutionProposalStatus[];
+        targetPath?: string;
+        limit?: number;
+    }): Promise<EvolutionProposalRow[]> {
+        return this.deps.proposals.list(query);
+    }
+
+    /**
+     * SIM read (1491 R4). With no keys it lists every active cooldown and the newest negative
+     * trials; `cooldownActive` / `cooldownUntil` are only meaningful for a keyed lookup.
+     */
+    async lookupMemory(query: {
+        findingKey?: string;
+        targetPath?: string;
+        now?: Date;
+        limit?: number;
+    }): Promise<EvolutionMemoryResult> {
+        const nowIso = iso(query.now ?? new Date());
+        const limit = query.limit ?? 200;
+        const negativeTrials = await this.deps.trials.listNegative({
+            ...(query.findingKey !== undefined ? { findingKey: query.findingKey } : {}),
+            ...(query.targetPath !== undefined ? { targetPath: query.targetPath } : {}),
+            limit,
+        });
+        const proposals = await this.deps.proposals.list({
+            ...(query.targetPath !== undefined ? { targetPath: query.targetPath } : {}),
+            limit: 1000,
+        });
+        const cooldowns: EvolutionCooldown[] = proposals
+            .filter((row) => row.cooldown_until !== null && row.cooldown_until > nowIso)
+            .map((row) => ({
+                findingKey: row.finding_key,
+                targetPath: row.target_path,
+                cooldownUntil: row.cooldown_until as string,
+            }))
+            .slice(0, limit);
+
+        const keyed = query.findingKey !== undefined && query.targetPath !== undefined;
+        const match = keyed
+            ? cooldowns.find((entry) => entry.findingKey === query.findingKey && entry.targetPath === query.targetPath)
+            : undefined;
+        return {
+            negativeTrials,
+            cooldowns,
+            cooldownActive: match !== undefined,
+            cooldownUntil: match?.cooldownUntil ?? null,
+        };
+    }
+
+    /**
+     * Validate, SIM-check, dedupe and persist a batch of proposals (1491 R5/R6).
+     *
+     * Every item is validated first, so one bad item writes nothing. Valid items are decided from
+     * reads and then applied as one batch: a concurrent duplicate trips the partial unique index and
+     * fails the whole ingest instead of half-writing it.
+     */
+    async ingestProposals(items: readonly unknown[], options: { now?: Date } = {}): Promise<EvolutionIngestResult> {
+        const parsed = items.map((item, index) => {
+            const result = evolutionProposalInputSchema.safeParse(item);
+            if (!result.success) {
+                const issue = result.error.issues[0];
+                const field = issue?.path.join('.') ?? '(root)';
+                throw new EvolutionValidationError(
+                    `proposal ${index}: ${field} — ${issue?.message ?? 'invalid proposal'}`,
+                );
+            }
+            return result.data;
+        });
+
+        const now = options.now ?? new Date();
+        const nowIso = iso(now);
+        const result: EvolutionIngestResult = { inserted: [], updated: [], suppressed: [] };
+        const inserts: NewEvolutionProposal[] = [];
+        const touches: EvolutionProposalTouch[] = [];
+
+        for (const input of parsed) {
+            const suppressed = await this.suppressionReason(input, now);
+            if (suppressed !== null) {
+                result.suppressed.push({
+                    findingKey: input.findingKey,
+                    targetPath: input.targetPath,
+                    reason: suppressed,
+                });
+                continue;
+            }
+
+            const evidenceRef = input.evidenceRef ?? null;
+            const active = await this.deps.proposals.findActive(input.findingKey, input.targetPath);
+            if (active !== null) {
+                touches.push({ id: active.id, evidence_ref: evidenceRef, updated_at: nowIso });
+                result.updated.push({ ...active, evidence_ref: evidenceRef, updated_at: nowIso });
+                continue;
+            }
+
+            const row: NewEvolutionProposal = {
+                id: createId('evp'),
+                source: input.source,
+                finding_key: input.findingKey,
+                target_surface: input.targetSurface,
+                target_path: input.targetPath,
+                autonomy_tier: input.autonomyTier,
+                hypothesis: input.hypothesis,
+                expected_delta_json: JSON.stringify(input.expectedDelta),
+                status: 'queued',
+                evidence_ref: evidenceRef,
+                created_at: nowIso,
+                updated_at: nowIso,
+            };
+            inserts.push(row);
+            result.inserted.push(toRow(row));
+        }
+
+        await this.deps.proposals.applyIngest({ inserts, touches });
+        return result;
+    }
+
+    /**
+     * SIM suppression for one item: an active cooldown, or a hypothesis this target already failed.
+     * `overrideHypothesis: true` clears either, but only for a hypothesis no negative trial carries.
+     */
+    private async suppressionReason(
+        input: EvolutionProposalInput,
+        now: Date,
+    ): Promise<EvolutionSuppressionReason | null> {
+        const negative = await this.deps.trials.listNegative({
+            findingKey: input.findingKey,
+            targetPath: input.targetPath,
+        });
+        const priorHypotheses = new Set(negative.map((trial) => normalizeHypothesis(trial.hypothesis)));
+        const overrides =
+            input.overrideHypothesis === true && !priorHypotheses.has(normalizeHypothesis(input.hypothesis));
+
+        const memory = await this.lookupMemory({
+            findingKey: input.findingKey,
+            targetPath: input.targetPath,
+            now,
+        });
+        if (memory.cooldownActive && !overrides) return 'sim-cooldown';
+        if (priorHypotheses.has(normalizeHypothesis(input.hypothesis)) && !overrides) return 'sim-repeat-negative';
+        return null;
+    }
+
+    /** Record one trial and move its proposal's status/cooldown in the same write (1491 R6). */
+    async recordTrial(input: RecordEvolutionTrialInput): Promise<RecordEvolutionTrialResult> {
+        const proposal = await this.deps.proposals.findById(input.proposalId);
+        if (proposal === null) {
+            throw new EvolutionNotFoundError(`proposal ${input.proposalId} not found`);
+        }
+        const rootCause = input.rootCause?.trim() ?? '';
+        if (NEGATIVE_TRIAL_OUTCOMES.includes(input.outcome) && rootCause === '') {
+            throw new EvolutionValidationError(`outcome ${input.outcome} requires --root-cause`);
+        }
+        if (input.cooldownHours !== undefined && !(input.cooldownHours >= 0)) {
+            throw new EvolutionValidationError('--cooldown-hours must be a non-negative number');
+        }
+
+        const now = input.now ?? new Date();
+        const nowIso = iso(now);
+        // `error` sends the proposal back to the queue: nothing was learned about the mutation.
+        const status: EvolutionProposalStatus = input.outcome === 'error' ? 'queued' : input.outcome;
+        const cooldownUntil =
+            input.cooldownHours === undefined
+                ? null
+                : new Date(now.getTime() + input.cooldownHours * 3_600_000).toISOString();
+
+        const trial = await this.deps.trials.recordWithStatus({
+            trial: {
+                id: createId('evt'),
+                proposal_id: proposal.id,
+                run_id: input.runId ?? null,
+                measured_delta_json: JSON.stringify(input.measuredDelta),
+                outcome: input.outcome,
+                negative_root_cause: rootCause === '' ? null : rootCause,
+                created_at: nowIso,
+            },
+            proposalId: proposal.id,
+            status,
+            cooldown_until: cooldownUntil,
+            updated_at: nowIso,
+        });
+        return {
+            trial,
+            proposal: { ...proposal, status, cooldown_until: cooldownUntil, updated_at: nowIso },
+        };
+    }
+}
+
+/** The status vocabulary, re-exported so the CLI validates `--status` without a second list. */
+export const EVOLUTION_PROPOSAL_STATUSES = STATUSES;
+/** The outcome vocabulary, for `trial-record --outcome`. */
+export const EVOLUTION_TRIAL_OUTCOMES = ['promoted', 'pr-opened', 'rejected', 'reverted', 'error'] as const;

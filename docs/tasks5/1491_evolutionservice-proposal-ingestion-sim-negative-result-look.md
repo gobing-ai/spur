@@ -1,10 +1,10 @@
 ---
 schema_version: 1
 name: EvolutionService proposal ingestion, SIM negative-result lookup, and spur workflow ledger verbs
-status: todo
+status: done
 template: feature-impl
 created_at: 2026-11-29T06:59:06.320Z
-updated_at: "2026-11-29T08:07:00.515Z"
+updated_at: "2026-11-29T08:54:34.097Z"
 feature_id: I622
 priority: P1
 tags:
@@ -16,6 +16,8 @@ tags:
 estimate_hours: 6
 
 dependencies: ["1490"]
+done_forced: "false"
+done_reason: unforced close
 ---
 
 ## 1491. EvolutionService proposal ingestion, SIM negative-result lookup, and spur workflow ledger verbs
@@ -44,34 +46,34 @@ Feature I622 (RSI Phase 2: Typed Proposal Queue and Self-Improvement Memory), de
 
 ### Requirements
 
-- [ ] R1. Implement `EvolutionService` in `packages/app/src/services/evolution-service.ts` with strict Zod validation (`evolutionProposalInputSchema`), deterministic deduplication on active `(findingKey, targetPath)`, and fail-closed rejection on malformed payloads.
-- [ ] R2. Implement `lookupMemory({ findingKey, targetPath, now })` returning prior negative trials (`rejected` | `reverted` | `error`), root causes, and active `cooldownUntil` status; suppress duplicate/cooled-down proposals during ingestion unless an explicit new hypothesis overrides.
-- [ ] R3. Register four flat two-level CLI verbs under `spur workflow` (`proposals`, `proposal-ingest`, `memory`, `trial-record`) supporting `--json` and `--json-envelope` without adding any new top-level CLI noun (ADR-130, A35).
+- [x] R1. Implement `EvolutionService` in `packages/app/src/services/evolution-service.ts` with strict Zod validation (`evolutionProposalInputSchema`), deterministic deduplication on active `(findingKey, targetPath)`, and fail-closed rejection on malformed payloads.
+- [x] R2. Implement `lookupMemory({ findingKey, targetPath, now })` returning prior negative trials (`rejected` | `reverted` | `error`), root causes, and active `cooldownUntil` status; suppress duplicate/cooled-down proposals during ingestion unless an explicit new hypothesis overrides.
+- [x] R3. Register four flat two-level CLI verbs under `spur workflow` (`proposals`, `proposal-ingest`, `memory`, `trial-record`) supporting `--json` and `--json-envelope` without adding any new top-level CLI noun (ADR-130, A35).
 
-- [ ] R4. (Refine 2026-11-28, supersedes R2's signature) `lookupMemory({ findingKey?, targetPath?, now, limit = 200 })` → `{ negativeTrials[], cooldowns[{findingKey, targetPath, cooldownUntil}], cooldownActive, cooldownUntil }`. `cooldownActive`/`cooldownUntil` are meaningful only when both keys are given. With no keys the call lists every active cooldown and the newest negative trials.
-- [ ] R5. (Refine 2026-11-28) `ingestProposals(items, { now })` validates every item with `evolutionProposalInputSchema` before any write.
+- [x] R4. (Refine 2026-11-28, supersedes R2's signature) `lookupMemory({ findingKey?, targetPath?, now, limit = 200 })` → `{ negativeTrials[], cooldowns[{findingKey, targetPath, cooldownUntil}], cooldownActive, cooldownUntil }`. `cooldownActive`/`cooldownUntil` are meaningful only when both keys are given. With no keys the call lists every active cooldown and the newest negative trials.
+- [x] R5. (Refine 2026-11-28) `ingestProposals(items, { now })` validates every item with `evolutionProposalInputSchema` before any write.
   - Any invalid item → `ValidationError` naming the item index and field; zero rows.
   - Valid items write in one transaction. Per item: SIM suppression (`sim-cooldown` / `sim-repeat-negative`, bypassed only by `overrideHypothesis: true` with a hypothesis that differs from every prior negative one), else update in place of the active row (`evidenceRef`, `updatedAt`), else insert `queued`.
   - Returns `{ inserted[], updated[], suppressed[{findingKey, targetPath, reason}] }`. Suppressed items are not persisted.
-- [ ] R6. (Refine 2026-11-28) `recordTrial({ proposalId, outcome, measuredDelta, rootCause?, cooldownHours?, runId?, now })` runs in one transaction.
+- [x] R6. (Refine 2026-11-28) `recordTrial({ proposalId, outcome, measuredDelta, rootCause?, cooldownHours?, runId?, now })` runs in one transaction.
   - `rootCause` is required for `rejected|reverted|error`.
   - Proposal status follows the outcome (`promoted`, `pr-opened`, `rejected`, `reverted`); `error` returns it to `queued`.
   - `cooldownHours` sets `cooldownUntil = now + h`. An unknown proposal id → `NotFoundError`.
-- [ ] R7. (Refine 2026-11-28) Exit codes: usage errors (missing `--file`, bad flag) exit 2; payload or schema failures and unknown ids exit 1 with a `VALIDATION_FAILED`/`NOT_FOUND` JSON error. Every verb supports `--json` and `--json-envelope`.
+- [x] R7. (Refine 2026-11-28) Exit codes: usage errors (missing `--file`, bad flag) exit 2; payload or schema failures and unknown ids exit 1 with a `VALIDATION_FAILED`/`NOT_FOUND` JSON error. Every verb supports `--json` and `--json-envelope`.
 
-- [ ] R8. (Refine 2026-11-29, cross-task from I624 1497) The `evolutionProposalInputSchema` `source` enum accepts `'cross-project-aggregator'`, with a schema test case.
+- [x] R8. (Refine 2026-11-29, cross-task from I624 1497) The `evolutionProposalInputSchema` `source` enum accepts `'cross-project-aggregator'`, with a schema test case.
 
 ### Acceptance Criteria
 
-- [ ] AC1 — History-anatomy and spur-doctor emit structured JSON proposals deduplicated by findingKey and targetPath
-- [ ] AC2 — Self-Improvement Memory negative-result lookup blocks blind retries of rejected or cooled-down mutations
-- [ ] AC3 — Proposal queue and SIM inspection live under existing Spur CLI nouns with JSON output
-- [ ] AC4 — Proposal ingestion fails closed on malformed JSON or missing required fields
-- [ ] AC5 — SIM lookup handles empty ledger and expired cooldowns cleanly
+- [x] AC1 — History-anatomy and spur-doctor emit structured JSON proposals deduplicated by findingKey and targetPath
+- [x] AC2 — Self-Improvement Memory negative-result lookup blocks blind retries of rejected or cooled-down mutations
+- [x] AC3 — Proposal queue and SIM inspection live under existing Spur CLI nouns with JSON output
+- [x] AC4 — Proposal ingestion fails closed on malformed JSON or missing required fields
+- [x] AC5 — SIM lookup handles empty ledger and expired cooldowns cleanly
 
-- [ ] AC6 — (Refine 2026-11-28, scopes AC1 to ingestion) Ingesting the same payload twice yields one active row per `(findingKey, targetPath)`: the second run reports it under `updated` with a refreshed `updatedAt`
-- [ ] AC7 — (Refine 2026-11-28) A file with one invalid item among valid ones exits 1 and writes zero rows; `spur workflow memory --json` with no filters lists every active cooldown and returns `[]` lists on an empty ledger
-- [ ] AC8 — (Refine 2026-11-28) `apps/cli/tests/json-envelope-inventory.test.ts` counts 103 advertising verbs, and the facade reference and help pages list the four verbs
+- [x] AC6 — (Refine 2026-11-28, scopes AC1 to ingestion) Ingesting the same payload twice yields one active row per `(findingKey, targetPath)`: the second run reports it under `updated` with a refreshed `updatedAt`
+- [x] AC7 — (Refine 2026-11-28) A file with one invalid item among valid ones exits 1 and writes zero rows; `spur workflow memory --json` with no filters lists every active cooldown and returns `[]` lists on an empty ledger
+- [x] AC8 — (Refine 2026-11-28) `apps/cli/tests/json-envelope-inventory.test.ts` counts 103 advertising verbs, and the facade reference and help pages list the four verbs
 
 ### Q&A
 
@@ -113,18 +115,66 @@ Feature I622 (RSI Phase 2: Typed Proposal Queue and Self-Improvement Memory), de
 
 ### Solution
 
-<!-- Filled during implementation: file:line change map and concise rationale. -->
+- **`packages/app/src/services/evolution-service.ts:1`** — `EvolutionService` owns every rule the four verbs need. `evolutionProposalInputSchema` (Zod, `:64`) validates `source` (all seven, incl. `cross-project-aggregator` for I624), `findingKey`, `targetSurface`, `targetPath`, `autonomyTier` 0..3, non-empty `hypothesis`, object `expectedDelta`, optional `evidenceRef`/`overrideHypothesis`. `ingestProposals` (`:217`) parses **every** item before any write (`:218-229`), so a bad payload writes nothing, then decides each item from reads (SIM suppression → active-row update → insert) and applies all writes in one batch. `lookupMemory` (`:172`) returns `{negativeTrials, cooldowns, cooldownActive, cooldownUntil}`. `recordTrial` (`:304`) maps outcome→status (`error` → `queued`), requires a root cause for `rejected|reverted|error`, and writes the trial + proposal move atomically.
+- **`packages/domain/src/dao/evolution-proposal-dao.ts:154`** — `applyIngest({inserts, touches})` (`:154`) batches the ingest writes through `adapter.batch`, and `findById` (`:167`) backs the not-found check. `adapter.batch` is the atomic primitive because a drizzle `tx` bracket does **not** roll back an awaited callback on the bun:sqlite driver (verified empirically before choosing).
+- **`packages/domain/src/dao/evolution-trial-dao.ts:109`** — `recordWithStatus({trial, proposalId, status, cooldown_until, updated_at})` (`:109`): the trial INSERT and the proposal UPDATE in one batch, so a trial can never land without the status move it implies.
+- **`apps/cli/src/commands/workflow/evolution.ts:1`** and its registration in `apps/cli/src/commands/workflow/index.ts:43` — the four flat verbs (`proposals`, `proposal-ingest`, `memory`, `trial-record`) with zero new top-level nouns (ADR-130 / A35). Each is a thin wrapper over `context.getDb()` + the two DAOs; `EvolutionValidationError` → `VALIDATION_FAILED` (exit 1), `EvolutionNotFoundError` → `NOT_FOUND` (exit 1), missing required flags → exit 2, and every verb threads `--json` / `--json-envelope`.
+- **Tests** — `packages/app/tests/services/evolution-service.test.ts` pins R1/R4-R6: schema vocabulary (incl. I624's source), validate-all-then-write, dedupe update-in-place, both suppression reasons, the override rule (distinct hypothesis only), expired cooldown, empty ledger, `error` → `queued`, missing root cause, unknown id (18 tests) pins R1/R4-R6: schema vocabulary (incl. I624's source), validate-all-then-write, dedupe update-in-place, both suppression reasons, the override rule (distinct hypothesis only), expired cooldown, empty ledger, `error` → `queued`, missing root cause, unknown id. `apps/cli/tests/commands/workflow/evolution.test.ts` pins the surface: exit codes, `--json`/`--json-envelope` payloads, the suppressed-item report, and the usage-vs-payload split.
+- **Docs** — `apps/cli/tests/json-envelope-inventory.test.ts:302` (99 → 103 advertising verbs), `docs/help/cmd_workflow.md`, `docs/help2/workflow.md`, `docs/help/spur-cli-matrix.md` (verb rows + counts) and `plugins/sp/skills/spur-cli/references/workflows.md` (operation table + usage block) list the four verbs; `docs/04_DESIGN.md:203` indexes the surface against the I622 design satellite.
+- **Naming note** — the typed errors are `EvolutionValidationError` / `EvolutionNotFoundError` (not bare `ValidationError` / `NotFoundError`) so `packages/app`'s barrel has no generic name collision with future services; the CLI maps each to the documented `VALIDATION_FAILED` / `NOT_FOUND` code.
 
 ### Testing
 
-<!-- Filled during verification: commands run, outcomes, coverage claim or N/A. -->
+**Pipeline verify results**
+
+- Verdict: PASS (from verdict artifact)
+
+| Requirement | Status | Evidence |
+|-------------|--------|----------|
+| R1 | MET | `packages/app/src/services/evolution-service.ts:64` defines the strict Zod schema; `:217` validates every item before any write; active `(findingKey, targetPath)` dedupe updates in place at `:248-252`; fail-closed rejection at `:218-229` |
+| R2 | MET | `lookupMemory` at `evolution-service.ts:172` returns negative trials, root causes and cooldown state; suppression decides at `:281-300` and is bypassed only by a distinct `overrideHypothesis` (`:289-291`) |
+| R3 | MET | four flat verbs registered under `spur workflow` in `apps/cli/src/commands/workflow/evolution.ts:72,117,164,209` and wired at `apps/cli/src/commands/workflow/index.ts:43`; zero new top-level nouns (ADR-130/A35) |
+| R4 | MET | `lookupMemory({findingKey?, targetPath?, now, limit})` at `evolution-service.ts:172` → `{negativeTrials, cooldowns, cooldownActive, cooldownUntil}`; keyed-only semantics at `:198-206` |
+| R5 | MET | validate-first `:217-229`; one batched write via `EvolutionProposalDao.applyIngest` (`packages/domain/src/dao/evolution-proposal-dao.ts:154`); per-item decide at `:236-272`; returns `{inserted, updated, suppressed[{findingKey, targetPath, reason}]}` at `:230` |
+| R6 | MET | `recordTrial` at `evolution-service.ts:304`: root cause required for negative outcomes (`:310-312`), status follows the outcome with `error` → `queued` (`:320`), `cooldownHours` computed at `:321-324`, unknown id → `EvolutionNotFoundError` (`:305-308`), trial + proposal move atomic through `EvolutionTrialDao.recordWithStatus` (`packages/domain/src/dao/evolution-trial-dao.ts:109`) |
+| R7 | MET | `VALIDATION_FAILED` at `apps/cli/src/commands/workflow/evolution.ts:47-51`, `NOT_FOUND` at `:52-56`, usage exits 2 at `:40-45`; every verb declares `--json` + `--json-envelope` and routes both |
+| R8 | MET | `'cross-project-aggregator'` in the schema enum at `evolution-service.ts:59`, asserted by `packages/app/tests/services/evolution-service.test.ts:61` |
+
+| Acceptance Criteria | Status | Evidence Type | Evidence |
+|---------------------|--------|---------------|----------|
+| AC1 | MET | test | `evolution-service.test.ts:84` (persist as queued), `:98` (re-ingest dedupes); CLI path `apps/cli/tests/commands/workflow/evolution.test.ts:65` |
+| AC2 | MET | test | `evolution-service.test.ts:127` (sim-cooldown), `:149` (sim-repeat-negative), `:160` (override only with a distinct hypothesis); CLI `evolution.test.ts:138` |
+| AC3 | MET | test | `evolution.test.ts:65` (ingest → `proposals` list), `:96` (trial-record → `memory`), `:50` (empty ledger); all four verbs emit `--json` (`:82` envelope case) |
+| AC4 | MET | test | `evolution-service.test.ts:116` (one invalid item → throws, zero rows); CLI `evolution.test.ts:148` (exit 1, `VALIDATION_FAILED`, row count unchanged) |
+| AC5 | MET | test | `evolution-service.test.ts:199` (empty ledger), `:262` (expired cooldown), `:178` (post-cooldown re-proposal accepted) |
+| AC6 | MET | test | `evolution-service.test.ts:98` — second ingest reports `updated`, one row, refreshed `updatedAt`; CLI `evolution.test.ts:82` |
+| AC7 | MET | test | `evolution.test.ts:148` (mixed file exits 1, zero rows), `:50`/`evolution-service.test.ts:242` (keyless memory lists cooldowns, `[]` on empty) |
+| AC8 | MET | command | `apps/cli/tests/json-envelope-inventory.test.ts:302` asserts 103 advertising verbs; the four verbs are listed in `docs/help/cmd_workflow.md:475-549`, `docs/help2/workflow.md:257-320`, `docs/help/spur-cli-matrix.md:80,97,98,125` and the `sp:spur-cli` facade reference at `plugins/sp/skills/spur-cli/references/workflows.md:123-126` |
+- Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
 
-<!-- Filled during review: P1-P4 findings, residual risk, and final disposition. -->
+Three-dimensional review of the 1491 diff (16 files, +1515/−25). Every requirement and AC resolves to a `path:line` witness; the witnesses are 18 service tests, 10 CLI surface tests, the envelope census (103 verbs) and the docs/help flag parity check.
+
+**Functional traceability** — R1-R8 MET. The service owns validation, dedupe, SIM suppression and trial recording; the four verbs only build the service from `context.getDb()` and map typed errors to `VALIDATION_FAILED` / `NOT_FOUND` / usage exit 2.
+
+**SECUA** — no shell interpolation, DAO statements stay parameterized, three distinct failure outcomes all routed through `writeJsonError` so `--json-envelope` never silently degrades. Ingest decides from reads then applies one `adapter.batch`, so a racing duplicate trips the partial unique index and fails the whole batch instead of half-writing; `adapter.batch` replaced a drizzle `tx` bracket after a probe showed the bun:sqlite driver does not roll back an awaited callback.
+
+**Architecture** — business logic sits in `packages/app` (ADR-021), persistence in `packages/domain` (ADR-011), and the CLI carries no rules. Zero new top-level nouns (ADR-130 / A35): the verbs join `workflow eval` / `workflow promote-*`. The two domain batch helpers keep cross-table atomicity in the DAO layer instead of leaking the adapter into the service.
+
+**Docs** — surface docs updated in the same change: `docs/help/cmd_workflow.md`, `docs/help2/workflow.md`, `docs/help/spur-cli-matrix.md`, the `sp:spur-cli` facade reference and the `docs/04_DESIGN.md` index. `help-doc-parity` and `json-envelope-inventory` both pass.
+
+**Findings** — P1-P3: none open. P4 (informational): delta objects stay caller-shaped JSON (no per-metric validation) by design. P4 (pre-existing, unrelated): `packages/app/tests/services/quality-gate-receipt.test.ts` times out at 5 s on this machine — reproduced identically on the clean base commit.
+
+Disposition: **PASS** (0 P1/P2/P3 open).
 
 ### References
 
 <!-- Links to the parent feature, design docs, related tasks, or external references. -->
 
 ### History
+
+- 2026-11-29T08:52:38.242Z todo → wip (system)
+- 2026-11-29T08:54:32.105Z wip → testing (system)
+- 2026-11-29T08:54:34.093Z testing → done (system)
+

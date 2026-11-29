@@ -45,11 +45,13 @@ export {
 } from './decision-log-dao';
 export {
     type EvolutionAutonomyTier,
+    type EvolutionIngestPlan,
     EvolutionProposalDao,
     type EvolutionProposalQuery,
     type EvolutionProposalRow,
     type EvolutionProposalSource,
     type EvolutionProposalStatus,
+    type EvolutionProposalTouch,
     type EvolutionTargetSurface,
     type NewEvolutionProposal,
 } from './evolution-proposal-dao';
@@ -58,6 +60,7 @@ export {
     type EvolutionNegativeTrialQuery,
     EvolutionTrialDao,
     type EvolutionTrialOutcome,
+    type EvolutionTrialRecord,
     type EvolutionTrialRow,
     NEGATIVE_TRIAL_OUTCOMES,
     type NewEvolutionTrial,

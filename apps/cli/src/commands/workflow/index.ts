@@ -6,6 +6,7 @@ import { registerWorkflowCommitGuardCommand } from './commit-guard';
 import { registerWorkflowContinueCommand } from './continue';
 import { registerWorkflowCostCommand } from './cost';
 import { registerWorkflowEvalCommand } from './eval';
+import { registerWorkflowEvolutionCommand } from './evolution';
 import { registerWorkflowListCommand } from './list';
 import { registerWorkflowPersistCommand } from './persist';
 import { registerWorkflowProfileCommand } from './profile';
@@ -38,6 +39,8 @@ export function registerWorkflowCommand(program: Command, context: CliContext): 
     registerWorkflowCommitGuardCommand(workflow, context);
     registerWorkflowPersistCommand(workflow, context);
     registerWorkflowCostCommand(workflow, context);
+    // I622 1491: the RSI proposal queue and Self-Improvement Memory verbs.
+    registerWorkflowEvolutionCommand(workflow, context);
 }
 
 export { waitForResumeClaim } from './continue';

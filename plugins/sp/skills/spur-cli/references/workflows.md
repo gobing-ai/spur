@@ -120,6 +120,10 @@ The skill's logic divides by **whether the LLM adds value**:
 | `summary` | `spur workflow summary` (CLI) | `--progress <[label=]file>`… \| `--rollup <[label=]file>`… `[--transcript] [--since] [--markdown]` | Measured execution summary (per-stage time, wait, tool calls, tokens, actor split) or the batch roll-up `/sp:dev-run --all` prints. `n/a` exit 0 without a transcript; exit 2 on usage or unreadable input |
 | `profile` | `spur workflow profile` (CLI) | `<workflow> [--last n] [--window sec] [--spur-bin cmd] [--json]` | Read-only per-node step profile from `spur workflow trace` with the ADR-115 cache-window flags, for `sp:spur-doctor`. Exit 1 when a trace read fails |
 | `cost` | `spur workflow cost` (CLI) | `[--workflow <name>]… [--by-state] [--include-bookkeeping] [--since <date>] [--budget <file>] [--measured-file <json>] [--json]` | Real terminal non-dry run measurements, or a budget result; unknown measurements stay null. Budget failures exit 1 |
+| `proposals` | `spur workflow proposals` (CLI) | `[--status <s>]… [--target <path>] [--limit <n>] [--json]` | The typed RSI proposal queue (`evolution_proposals`), newest `updated_at` first. An unknown `--status` exits 1 with `VALIDATION_FAILED` |
+| `proposal-ingest` | `spur workflow proposal-ingest` (CLI) | `--file <json> [--json]` | Validate-all-then-write ingestion of `history-anatomy` / `spur-doctor` proposals: `{inserted, updated, suppressed}`. One invalid item exits 1 with zero rows; an active duplicate updates in place; SIM suppression (`sim-cooldown` / `sim-repeat-negative`) skips a dead end |
+| `memory` | `spur workflow memory` (CLI) | `[--finding-key <k>] [--target <path>] [--limit <n>] [--json]` | Self-Improvement Memory: `{negativeTrials, cooldowns, cooldownActive, cooldownUntil}`. Query it before proposing again; an empty ledger returns empty lists |
+| `trial-record` | `spur workflow trial-record` (CLI) | `--proposal <id> --outcome <o> --delta-file <json> [--root-cause <text>] [--cooldown-hours <n>] [--run-id <id>] [--json]` | One atomic trial insert + proposal status/cooldown move. `--root-cause` is required for rejected/reverted/error; `error` returns the proposal to `queued`; unknown id exits 1 NOT_FOUND |
 | `persist-out` | `spur workflow persist-out` (CLI) | `--from <worktree> [--task-file <path>]…` | WT-4 landing: copy a worktree's run rows, two-file records and cited/owned evidence into the invoking tree before teardown; exit 1 fail closed (retain the worktree) |
 | `persist-check` | `spur workflow persist-check` (CLI) | `--from <worktree> [--task-file <path>]… [--run-id <id>]… [--root <tree>] [--success-json <path>]` | WT-4 pre-removal assertion that the worktree owns no unpersisted durable evidence; exit 0 ok / 1 blocked or divergent / 2 usage |
 | `commit-guard-start` | `spur workflow commit-guard-start` (CLI) | `--run <id>` | Fingerprint HEAD and the dirty working files into `.spur/run/<run>-tree-start.json` |
@@ -283,6 +287,10 @@ spur workflow progress <run-id> [--json]
 spur workflow summary  (--progress <[label=]file>... | --rollup <[label=]file>...) [--transcript <path>] [--since <iso>] [--markdown]
 spur workflow profile  <workflow> [--last <n>] [--window <sec>] [--spur-bin <cmd>] [--json]
 spur workflow cost     [--workflow <name>]... [--by-state] [--include-bookkeeping] [--since <YYYY-MM-DD>] [--budget <file>] [--measured-file <json>] [--json]
+spur workflow proposals  [--status <s>]... [--target <path>] [--limit <n>] [--json]
+spur workflow proposal-ingest --file <json> [--json]
+spur workflow memory     [--finding-key <k>] [--target <path>] [--limit <n>] [--json]
+spur workflow trial-record --proposal <id> --outcome <o> --delta-file <json> [--root-cause <text>] [--cooldown-hours <n>] [--run-id <id>] [--json]
 spur workflow persist-out   --from <worktree> [--task-file <path>]...
 spur workflow persist-check --from <worktree> [--task-file <path>]... [--run-id <id>]... [--root <tree>]
 spur workflow commit-guard-start --run <id>

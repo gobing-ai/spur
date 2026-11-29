@@ -395,6 +395,25 @@ export {
     readVerdictArtifact,
 } from './services/done-transition-guard';
 export { bridgeEventBus } from './services/event-bridge';
+export type {
+    EvolutionCooldown,
+    EvolutionIngestResult,
+    EvolutionMemoryResult,
+    EvolutionProposalInput,
+    EvolutionServiceDeps,
+    EvolutionSuppressionReason,
+    RecordEvolutionTrialInput,
+    RecordEvolutionTrialResult,
+} from './services/evolution-service';
+export {
+    EVOLUTION_PROPOSAL_STATUSES,
+    EVOLUTION_TRIAL_OUTCOMES,
+    EvolutionNotFoundError,
+    EvolutionService,
+    EvolutionValidationError,
+    evolutionProposalInputSchema,
+    normalizeHypothesis,
+} from './services/evolution-service';
 export type { TimeoutPolicyMs } from './services/execution-policy';
 export {
     assertCanonicalTimeoutMs,

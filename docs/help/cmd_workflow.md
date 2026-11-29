@@ -20,6 +20,10 @@
 | `summary` | Measured execution summary of runs (per-stage time, wait, tool calls, tokens) or a batch roll-up |
 | `profile <workflow>` | Per-node step profile of a workflow's last N runs with the cache-window flags (read-only) |
 | `cost` | Per-workflow wall-clock/cost from real (terminal, non-dry) runs; with `--budget`, the pipeline budget gate |
+| `proposals` | List RSI evolution proposals from the typed queue (`evolution_proposals`) |
+| `proposal-ingest` | Validate, SIM-check, dedupe and persist proposals from a JSON file |
+| `memory` | Query Self-Improvement Memory: negative trials and active cooldowns |
+| `trial-record` | Record an evaluation trial and move its proposal status/cooldown |
 | `cancel <run-id>` | Cancel a single non-terminal run by id (mark as failed; SIGTERM async worker when live) |
 | `clean` | Housekeeping: finalize stale non-terminal runs **and** reclaim retained run logs |
 | `inline <op>` | Host-inline run lifecycle transport for the inline pipeline driver (begin, trace, close, decide, persist-out/check, dispatch) |
@@ -467,6 +471,84 @@ missing-budget, or silent-raise failure. `--json` emits the byte-stable baseline
 (workflow + state rows, key-sorted). Absorbed from the retired `real-run-cost` and
 `pipeline-budgets` scripts (script-absorption PR-9); workflow-promotion keeps its own
 selected-run replay query and is not served by this aggregate payload.
+
+## spur workflow proposals
+
+```
+spur workflow proposals [--status <status>]... [--target <path>] [--limit <n>] [--json]
+```
+
+| Flag | Description |
+|---|---|
+| `--status <status>` | Filter by status (repeatable): `queued`, `evaluating`, `promoted`, `pr-opened`, `rejected`, `reverted`, `suppressed` |
+| `--target <path>` | Filter by `target_path` |
+| `--limit <n>` | Max rows (default 100) |
+| `--json` | Output machine-readable JSON (the row array) |
+
+Lists the typed proposal queue in `.spur/spur.db`, newest `updated_at` first. Rows are written by
+`proposal-ingest`, never by hand. An unknown `--status` exits `1` with `VALIDATION_FAILED`.
+
+## spur workflow proposal-ingest
+
+```
+spur workflow proposal-ingest --file <json> [--json]
+```
+
+| Flag | Description |
+|---|---|
+| `--file <json>` | Proposal payload: an array, or `{"proposals": [...]}` |
+| `--json` | Output machine-readable JSON (`inserted` / `updated` / `suppressed`) |
+
+Ingests the JSON proposals `history-anatomy` and `sp:spur-doctor` emit alongside their Markdown
+reports. Every item is validated (`source`, `findingKey`, `targetSurface`, `targetPath`,
+`autonomyTier` 0..3, non-empty `hypothesis`, object `expectedDelta`, optional `evidenceRef` and
+`overrideHypothesis`) **before any write**, so one invalid item exits `1` with `VALIDATION_FAILED`,
+zero rows, and the offending `proposal <index>: <field>`. Valid items then land in one
+all-or-nothing batch: an active `(findingKey, targetPath)` proposal is updated in place
+(`evidenceRef` + `updatedAt`), and SIM suppression skips an item whose target is inside an active
+cooldown (`sim-cooldown`) or whose hypothesis already failed for that target
+(`sim-repeat-negative`). `overrideHypothesis: true` clears suppression only when the hypothesis
+differs from every prior negative one. Missing `--file` exits `2` (usage).
+
+## spur workflow memory
+
+```
+spur workflow memory [--finding-key <key>] [--target <path>] [--limit <n>] [--json]
+```
+
+| Flag | Description |
+|---|---|
+| `--finding-key <key>` | Dedupe key to look up |
+| `--target <path>` | `target_path` to look up |
+| `--limit <n>` | Max rows per list (default 200) |
+| `--json` | Output machine-readable JSON (`negativeTrials`, `cooldowns`, `cooldownActive`, `cooldownUntil`) |
+
+The Self-Improvement Memory read: prior `rejected` / `reverted` / `error` trials with their
+hypothesis and root cause, plus every active cooldown. `cooldownActive` / `cooldownUntil` are
+meaningful only when both keys are given; with no filters the command lists every active cooldown
+and the newest negative trials (an empty ledger returns empty lists, not an error).
+
+## spur workflow trial-record
+
+```
+spur workflow trial-record --proposal <id> --outcome <outcome> --delta-file <json> [--root-cause <text>] [--cooldown-hours <n>] [--run-id <id>] [--json]
+```
+
+| Flag | Description |
+|---|---|
+| `--proposal <id>` | Proposal id the trial belongs to |
+| `--outcome <outcome>` | `promoted`, `pr-opened`, `rejected`, `reverted`, `error` |
+| `--delta-file <json>` | Measured-delta JSON object |
+| `--root-cause <text>` | Required for `rejected` / `reverted` / `error` |
+| `--cooldown-hours <n>` | Arm a cooldown of `n` hours from now |
+| `--run-id <id>` | Evaluation or canary run id |
+| `--json` | Output machine-readable JSON (`trial`, `proposal`) |
+
+Records what an evaluation or canary run measured; the trial insert and the proposal's
+status/cooldown update are one atomic write. `error` returns the proposal to `queued` because
+nothing was learned about the mutation. An unknown `--proposal` exits `1` with `NOT_FOUND`; a
+negative outcome without `--root-cause` exits `1` with `VALIDATION_FAILED`; missing required flags
+exit `2`.
 
 ## spur workflow cancel
 
