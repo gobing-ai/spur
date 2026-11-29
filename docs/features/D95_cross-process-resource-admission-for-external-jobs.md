@@ -6,36 +6,103 @@ status: backlog
 priority: P2
 tags: []
 created_at: "2026-11-29T00:47:37.375Z"
-updated_at: "2026-11-29T00:47:58.870Z"
+updated_at: "2026-11-29T01:26:30.598Z"
 ---
 
 # D95: Cross-process resource admission for external jobs
 
 ## Goal
 
-Admit external jobs against a named resource with a cross-process maximum (e.g. `colab-gpu:1`, `replicate:4`) so concurrent workflow runs and daemons on one project database cannot oversubscribe a GPU or provider quota. Today's `exclusiveKey` is in-process only (`packages/app/src/services/job-exclusion-guard.ts`) and the ts-db queue has no concurrency key, so this needs a released ts-db/ts-infra facade change rather than a Spur workaround; it replaces downstream single-flight locks such as `kk lock`. Source: idea-pipeline run 0ad48a22 inventory I10.
+Admit external jobs against a named resource with a cross-process maximum (e.g. `colab-gpu: 1`, `replicate: 4`) so concurrent workflow runs, workers and the serve daemon on one project database never oversubscribe a GPU or provider quota. The slot is a durable, TTL-renewed lease from a released ts-db facade, held for the external job's whole lifetime across pause and resume, and released by the D94 single settle path — replacing host-local single-flight locks such as `kk lock`.
 
 ## Scope
 
-- In:
-- Out:
+- In: `resource_leases` table + `ResourceLeaseDao` (tryAcquire / renew / release / list, TTL reclaim) in ts-libs `packages/db`, released as a ts-db minor and adopted by Spur.
+- In: `externalJobs.resources` limits in spur config; `job.await` `resource` option admitting before submit, idempotent per D93 stable key.
+- In: not-admitted waiting in worker mode (backoff to deadline) and daemon mode (D94 poll job retries admission); renew on poll; release on every terminal settle and on cancel.
+- In: admission state + holders in progress/trace, `GET /runs/external-jobs` and the Board External Jobs tab; cross-process heavy E2E.
+- Out: downstream `kk lock` migration (knowledge-kit adopts; satellite documents it).
+- Out: replacing the in-process history-producer `exclusiveKey` guard (task 0806 scope).
+- Out: weighted/fractional slots, priority or fairness ordering, multi-database admission.
 
 ## Acceptance Criteria
 
 ```gherkin
-# Keep the Feature: line (feature check L3.ac-bdd-error without it). Each Scenario: title is the
-# identity key tasks reference verbatim ("- [ ] AC1 — <title>"); number R1, R2, …; never rename after tasks link.
 Feature: Cross-process resource admission for external jobs
 
-  Scenario: Basic acceptance
-    Given a precondition
-    When an action
-    Then an expected outcome
+  Scenario: R1 — A configured resource limit is enforced by name
+    # covers: I1
+    Given spur config declares the resource colab-gpu with a maximum of 1
+    And a workflow node with a job.await action naming the resource colab-gpu
+    When the run reaches the job.await
+    Then the action admits against the configured maximum
+    And a job.await naming an undeclared resource fails validation before submit
+
+  Scenario: R2 — The lease primitive never exceeds the maximum under concurrent acquires
+    # covers: I2
+    Given a released ts-db with the resource lease DAO and a resource with maximum 1
+    When two processes on one database try to acquire it at the same time
+    Then exactly one acquire succeeds
+    And the other reports not admitted with the current holder
+
+  Scenario: R3 — A re-entered job.await keeps its own slot
+    # covers: I3
+    Given a job.await that already holds a lease under its stable job key
+    When the action is entered again after a rerun or resume
+    Then it renews its existing lease instead of taking a second slot
+    And the submit count stays one
+
+  Scenario: R4 — A run that is not admitted waits without submitting
+    # covers: I4
+    Given the resource colab-gpu is fully held by another run
+    When a second run reaches a job.await naming colab-gpu
+    Then it does not submit the job
+    And it retries admission with backoff until its deadline in either wait mode
+    And a daemon-wait run pauses only after it is admitted and has submitted
+
+  Scenario: R5 — A waiting run is admitted when the holder settles
+    # covers: I4, I5
+    Given a second run waiting for colab-gpu
+    When the holding run's job succeeds, fails or is cancelled
+    Then the holder's lease is released
+    And the waiting run is admitted and submits its job
+
+  Scenario: R6 — A crashed holder's slot is reclaimed by lease expiry
+    # covers: I5
+    Given a run holding colab-gpu whose process died without settling
+    When the lease passes its expiry without a renewal
+    Then another run can acquire colab-gpu
+    And the reclaimed holder is named in the admission record
+
+  Scenario: R7 — A running job keeps its lease renewed
+    # covers: I5
+    Given a run holding colab-gpu whose job is still running
+    When the worker loop or the daemon polls the job
+    Then the lease expiry moves forward
+
+  Scenario: R8 — Operators can see admission state and holders
+    # covers: I6
+    Given one run holding colab-gpu and one run waiting for it
+    When the operator views workflow progress, the external-jobs API or the Board
+    Then the holder shows the resource it holds
+    And the waiting run shows waiting on resource colab-gpu with the held count and maximum
+
+  Scenario: R9 — Concurrent runs in separate processes never oversubscribe
+    # covers: I7
+    Given colab-gpu has a maximum of 1 and three runs start in separate processes
+    When all three reach the job.await
+    Then at no point is more than one job submitted and unsettled
+    And all three runs eventually complete
 ```
 
 ## Tasks
 
 <!-- AUTO-GENERATED by spur feature refresh -->
+| WBS | Task | Status |
+| --- | ---- | ------ |
+| 1484 | job.await resource admission: config limits, acquire before submit, renew and release | todo |
+| 1485 | Resource admission visibility and cross-process admission E2E | todo |
+| 1483 | ts-db ResourceLeaseDao: cross-process lease admission with TTL reclaim (upstream release) | todo |
 <!-- END AUTO-GENERATED -->
 
 ## Notes
