@@ -121,6 +121,7 @@ export interface RecordEvolutionTrialResult {
     proposal: EvolutionProposalRow;
 }
 
+/** Persistence seams the service needs — the two 1490 DAOs, injected so tests own the DB. */
 export interface EvolutionServiceDeps {
     proposals: EvolutionProposalDao;
     trials: EvolutionTrialDao;
@@ -153,6 +154,10 @@ function toRow(input: NewEvolutionProposal): EvolutionProposalRow {
     };
 }
 
+/**
+ * The RSI proposal-queue service: fail-closed ingestion, SIM suppression and lookup, and atomic
+ * trial recording over the 1490 DAOs. The four `spur workflow` verbs are thin wrappers over this.
+ */
 export class EvolutionService {
     constructor(private readonly deps: EvolutionServiceDeps) {}
 

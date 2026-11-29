@@ -15,6 +15,7 @@ export type EvolutionProposalSource =
     /** I624's cross-project aggregator (1490 R8). */
     | 'cross-project-aggregator';
 
+/** The surface a proposal targets — closed now, extended only with a deliberate schema review. */
 export type EvolutionTargetSurface = 'rule' | 'workflow' | 'decision' | 'skill' | 'budget' | 'code';
 
 /** `queued`/`evaluating` are the *active* statuses the partial unique index dedupes on. */
