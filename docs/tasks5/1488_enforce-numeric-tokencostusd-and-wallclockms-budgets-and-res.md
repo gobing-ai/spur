@@ -1,16 +1,18 @@
 ---
 schema_version: 1
 name: Enforce numeric tokenCostUsd and wallClockMs budgets and resolve pending workflow candidates
-status: todo
+status: done
 template: feature-impl
 created_at: 2026-11-29T06:39:42.490Z
-updated_at: "2026-11-29T18:44:42.373Z"
+updated_at: "2026-11-29T18:45:54.911Z"
 feature_id: I621
 priority: P2
 tags: ["rsi", "budgets", "workflow", "I621"]
 estimate_hours: 10
 
 dependencies: ["1487"]
+done_forced: "false"
+done_reason: unforced close
 ---
 
 ## 1488. Enforce numeric tokenCostUsd and wallClockMs budgets and resolve pending workflow candidates
@@ -42,14 +44,14 @@ Feature I621 (RSI Phase 1: Eval and Measurement Spine), design doc `docs/design/
 
 ### Acceptance Criteria
 
-- [ ] AC1 — Pipeline budgets populate and enforce numeric tokenCostUsd and wallClockMs ceilings (measured workflows compared against both; a breach exits 1 naming pipeline and metric)
-- [ ] AC2 — Pending workflow candidates in workflow-candidates.json are evaluated and resolved before deadline (no `verdict: null` left for the four ids; `spur workflow promote-check --json` exits 0)
-- [ ] AC3 — Budget gate fails closed on malformed budget entries (negative/string/object ceiling exits 1 with a schema error naming pipeline and field) while tolerating unmeasured workflows (zero runs → note, exit 0)
-- [ ] AC4 — All Phase 1 capabilities live under existing Spur CLI nouns and SQLite storage (only `spur workflow cost` / `promote-*`, no new noun or store)
-- [ ] AC5 — `spur-check-feature` runs the budget gate, and a numeric ceiling raise without a same-commit `decision` still fails as a silent raise
+- [x] AC1 — Pipeline budgets populate and enforce numeric tokenCostUsd and wallClockMs ceilings (measured workflows compared against both; a breach exits 1 naming pipeline and metric)
+- [x] AC2 — Pending workflow candidates in workflow-candidates.json are evaluated and resolved before deadline (no `verdict: null` left for the four ids; `spur workflow promote-check --json` exits 0)
+- [x] AC3 — Budget gate fails closed on malformed budget entries (negative/string/object ceiling exits 1 with a schema error naming pipeline and field) while tolerating unmeasured workflows (zero runs → note, exit 0)
+- [x] AC4 — All Phase 1 capabilities live under existing Spur CLI nouns and SQLite storage (only `spur workflow cost` / `promote-*`, no new noun or store)
+- [x] AC5 — `spur-check-feature` runs the budget gate, and a numeric ceiling raise without a same-commit `decision` still fails as a silent raise
 
-- [ ] AC6 — (Refine 2026-11-28) A workflow whose cost-mapped runs each sit under the ceiling passes even when their sum exceeds it; a workflow with <5 mapped runs and a numeric ceiling reports `unenforced` and exits 0
-- [ ] AC7 — (Refine 2026-11-28) After the repair, `promote-resolve` succeeds for all four candidates with their evaluated verdicts, and plain `spur workflow cost --json` lists the bundled workflows in a checkout without `.spur/workflows`
+- [x] AC6 — (Refine 2026-11-28) A workflow whose cost-mapped runs each sit under the ceiling passes even when their sum exceeds it; a workflow with <5 mapped runs and a numeric ceiling reports `unenforced` and exits 0
+- [x] AC7 — (Refine 2026-11-28) After the repair, `promote-resolve` succeeds for all four candidates with their evaluated verdicts, and plain `spur workflow cost --json` lists the bundled workflows in a checkout without `.spur/workflows`
 
 ### Q&A
 
@@ -118,11 +120,48 @@ Feature I621 (RSI Phase 1: Eval and Measurement Spine), design doc `docs/design/
 
 ### Testing
 
-<!-- Filled during verification: commands run, outcomes, coverage claim or N/A. -->
+**Pipeline verify results**
+
+- Verdict: PASS (from verdict artifact)
+
+| Requirement | Status | Evidence |
+|-------------|--------|----------|
+| R1 | MET | Zod schema at `packages/app/src/workflow/run-cost.ts:218`, validated loader at `:240`, `MALFORMED BUDGET` through `errors[]` at `:423` before any measured value is consulted |
+| R2 | MET | `checkBudgets` `:262` keeps both numeric ceilings; coverage through `runBudgetGate` in `packages/app/tests/workflow/run-cost-budget.test.ts` (wall breach, per-run cost breach, zero-run note) |
+| R3 | MET | `config/pipeline-budgets.json` — every populated pipeline carries measured ceilings (task-pipeline 3,504,000 ms, idea-pipeline 511,200, wrapup-pipeline 212,400 + 0.2846 USD, history-anatomy 1,287,600 + 0.7807); the one raise carries a `decision` block |
+| R4 | MET | `package.json:93` runs `workflow cost --budget config/pipeline-budgets.json` inside `spur-check-feature`; no new npm script |
+| R5 | MET | `config/workflow-candidates.json` now holds zero candidates: all four evaluated and resolved as `delete` with the gate's verdict; `spur workflow promote-check --json` exits 0 with no findings |
+| R6 | MET | `MIN_COST_MAPPED_RUNS = 5` `:207`, skipped comparison `:267`, `unenforced` note `:480`; the measured value is the per-run median `run-measurements.ts:160` |
+| R7 | MET | `apps/cli/src/commands/workflow/cost.ts:61` falls back to the bundled workflow tree when `.spur/workflows` is absent |
+
+| Acceptance Criteria | Status | Evidence Type | Evidence |
+|---------------------|--------|---------------|----------|
+| AC1 | MET | command | `spur workflow cost --budget config/pipeline-budgets.json --json` → PASS, 6 pipelines, 0 violations; a forced breach exits 1 naming pipeline and metric (test above) |
+| AC2 | MET | command | `spur workflow promote-check --json` → ok true, findings empty; the four ids were evaluated then resolved as `delete` |
+| AC3 | MET | test | `packages/app/tests/workflow/run-cost-budget.test.ts` — six malformed classes fail closed naming pipeline and field, zero-run workflows only note |
+| AC4 | MET | command | `spur workflow cost --help` and `spur workflow promote-evaluate --help` expose the work on existing verbs; `apps/cli/tests/help-doc-parity.test.ts` passes, and no new noun or store was added |
+| AC5 | MET | test | `spur-check-feature` carries the step (`package.json:93`); a numeric raise without a fresh decision still fails as `SILENT BUDGET RAISE` (test above) |
+| AC6 | MET | test | per-run cost test — 55 runs at 0.237 each pass a 0.28 ceiling though the cumulative sum is 12.09; 4 mapped runs report `unenforced`, exit 0 |
+| AC7 | MET | test | all four candidates resolved via `spur workflow promote-resolve`; `apps/cli/tests/commands/workflow/cost.test.ts` asserts a checkout with no `.spur/workflows` still lists the bundled workflows |
+| AC8 | MET | test | malformed-budget cases exit 1 with `MALFORMED BUDGET` and no `BUDGET EXCEEDED` line, proving nothing was compared |
+- Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
 
-<!-- Filled during review: P1-P4 findings, residual risk, and final disposition. -->
+**Verdict: PASS** — all seven requirements and all eight acceptance criteria are MET with cited evidence (`.spur/run/cb4ee255-bd63-44b7-8234-1b08d4212a0e-review-cert.md`).
+
+Dimensions
+
+- **Functional** — schema at `packages/app/src/workflow/run-cost.ts:218,240,423`, comparison at `:262,267,310,480`, fallback at `apps/cli/src/commands/workflow/cost.ts:61`, feature wiring at `package.json:93`, and the resolved catalogue in `config/workflow-candidates.json` (zero pending).
+- **SECUA** — one fail-closed channel that cannot degrade into a note, a missing file distinguishable from a malformed one, nearest-rank p50 instead of an interpolated mean-of-pair, and a cost ceiling skipped below 5 mapped runs instead of certifying an uncertifiable median.
+- **Architecture** — validation, comparison and coverage stay in one module with injected seams; `perRunCostMedian` is shared with 1487's promotion axis; the feature boundary reuses the existing verb.
+
+Residual risk (none blocking)
+
+- P3 — the cost JSON payload grew two documented keys (`medianTokenCostUsd`, `costMappedRuns`); the PR-9 golden was updated with them.
+- P3 — the feature-boundary cost step depends on the project history plane; a thin DB reports ceilings unenforced rather than measured.
+- P3 — resolving a candidate deletes its entry, so the delete rationale survives only in this task's Solution.
+- P4 — task-pipeline's `tokenCostUsd` stays `null` at 4 mapped runs and switches on with the next cost-mapped run.
 
 ### References
 
@@ -131,4 +170,7 @@ Feature I621 (RSI Phase 1: Eval and Measurement Spine), design doc `docs/design/
 ### History
 
 - 2026-11-29T06:49:41.362Z feature_id L1 → I621 (system)
+- 2026-11-29T18:44:57.077Z todo → wip (system)
+- 2026-11-29T18:45:53.089Z wip → testing (system)
+- 2026-11-29T18:45:54.906Z testing → done (system)
 
