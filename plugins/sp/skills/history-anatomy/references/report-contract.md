@@ -190,6 +190,30 @@ executed — the `spur task create` invocation that lands it, carrying the propo
 to the task corpus from a model-authored report would bypass the CLI-gated write contract; the
 operator remains the gate.
 
+### Typed proposal sidecar (I622 / 1492 R5)
+
+The workflow's publish stage ingests a sibling JSON array, `.spur/run/<runId>-anatomy-proposals.json`,
+written by `enrich` next to the candidate report. It is the machine-readable half of section 8 —
+the report stays the product, the sidecar only feeds the proposal ledger.
+
+- **One item per remediation option that has a stable finding key.** An option without one gets no
+  item (the report still carries it). `[]` is a legitimate sidecar: no qualifying option.
+- **Shape** — each item matches `evolutionProposalInputSchema`: `source: "history-anatomy"`,
+  `findingKey` (the section-4 finding key the option answers), `targetSurface`
+  (`rule` | `workflow` | `decision` | `skill` | `budget` | `code`), `targetPath` (the concrete
+  owning path, not a glob), `autonomyTier` `0..3` (0 = propose only … 3 = safe to auto-apply),
+  `hypothesis` (what change and why it should move the metric), `expectedDelta` (metric → expected
+  delta object), and `evidenceRef` (this run's report path or run id).
+- **Consult memory first.** Read `.spur/run/<runId>-sim-memory.json` (the `spur workflow memory
+  --json` capture the enrich stage makes) and do not emit an item whose `(findingKey, targetPath)`
+  is inside an active cooldown or whose hypothesis already failed there. Emitting it anyway needs a
+  distinctly new hypothesis plus `overrideHypothesis: true`; a verbatim retry is
+  `sim-repeat-negative` and a cooled-down target is `sim-cooldown`, both of which the ingest reports
+  back as suppressed.
+- **Never hand-write the ledger.** Only `spur workflow proposal-ingest --file <sidecar> --json`
+  persists an item (the workflow runs it after publication and never gates on it). A sidecar that
+  fails validation, or a run with no sidecar at all, still publishes the report.
+
 ### Report-only advisories (0680 R5)
 
 Section 10 is the standing home for observations that inform workflow hygiene but must never

@@ -195,8 +195,23 @@ states:
       Model enrichment via the skill operation sp:history-anatomy enrich (0658 operations.md).
       Consumes the two artifacts; authors the model half of the report. A porcelain baseline
       is captured before dispatch and asserted after: any working-tree file created outside the
-      declared output fails the run (0676 R3).
+      declared output fails the run (0676 R3). I622 (1492 R4): Self-Improvement Memory is read
+      first so enrichment never re-proposes a cooled-down or already-failed remediation, and the
+      same pass emits the typed proposal sidecar the publish stage ingests.
     onEnter:
+      - kind: shell
+        options:
+          # SIM read before enrichment (I622 / 1492 R4). A missing verb, an unreachable DB or a
+          # malformed payload must not fail the report: the enrich prompt always finds a valid
+          # memory file, empty when nothing is known. `memory` is global — it is not keyed by
+          # finding, so every remediation option is checked against the same ledger.
+          command: >-
+            mkdir -p .spur/run;
+            ( $spurBin workflow memory --json > .spur/run/$__runId-sim-memory.json 2>/dev/null
+            && grep -q 'negativeTrials' .spur/run/$__runId-sim-memory.json )
+            || printf '%s\n' '{"negativeTrials":[],"cooldowns":[]}' > .spur/run/$__runId-sim-memory.json
+          # The ingest is inside publish, not here: a sidecar that fails validation must never
+          # fail the report (AC5).
       - kind: shell
         options:
           command: >-
@@ -204,10 +219,17 @@ states:
       - kind: agent.run
         options:
           agent: ${vars.agent}
-          input: "Run sp:history-anatomy enrich: given .spur/run/${vars.__runId}-history-anatomy-current.json and -baseline.json, author the model half of the report (Baseline comparison, Findings, Recurrence ledger, Remediation options, Performance analysis, Workflow/process improvements, Positive patterns) to .spur/run/${vars.__runId}-candidate.md per references/report-contract.md. This operation never launches a workflow."
+          input: "Run sp:history-anatomy enrich: given .spur/run/${vars.__runId}-history-anatomy-current.json and -baseline.json, author the model half of the report (Baseline comparison, Findings, Recurrence ledger, Remediation options, Performance analysis, Workflow/process improvements, Positive patterns) to .spur/run/${vars.__runId}-candidate.md per references/report-contract.md. Read .spur/run/${vars.__runId}-sim-memory.json first: never re-propose a remediation whose target is cooling down or whose hypothesis already failed there unless you state a distinct new hypothesis. Also write .spur/run/${vars.__runId}-anatomy-proposals.json — one evolutionProposalInputSchema item per remediation option that has a stable finding key (source \"history-anatomy\"), or []. This operation never launches a workflow."
           # Declared Layer-1 role (0538 R2): enrichment is model judgment.
           role: reviewer
+          # The report half is the enforced completion artifact; the proposal sidecar is a
+          # declared (metadata-visible) second output so the composition lint can see that this
+          # stage produces the path its own prompt names. A missing sidecar is NOT a run failure
+          # (AC5) — the ingest simply finds nothing to read.
           expectFile: .spur/run/${vars.__runId}-candidate.md
+          expectFiles:
+            - .spur/run/${vars.__runId}-candidate.md
+            - .spur/run/${vars.__runId}-anatomy-proposals.json
           timeoutMs: ${vars.stepTimeoutMs}
       - kind: shell
         options:
@@ -378,6 +400,16 @@ states:
             . .spur/run/$__runId-paths.txt;
             mkdir -p "$(dirname "$HA_TARGET")";
             $spurBin --no-logo history anatomy-publish .spur/run/$__runId-publishable.md "$HA_TARGET"
+      - kind: shell
+        options:
+          # I622 (1492 R4): ingest the enrich stage's typed proposal sidecar into the ledger.
+          # Advisory by construction (AC5): a cache-hit run, an absent sidecar or a malformed one
+          # still publishes — the report is the product, the queue is a side effect — so this
+          # action always exits 0 and never gates `published`.
+          command: >-
+            [ -f .spur/run/$__runId-anatomy-proposals.json ] || exit 0;
+            $spurBin workflow proposal-ingest --file .spur/run/$__runId-anatomy-proposals.json --json
+            || echo "proposal ingest failed" >&2
 
   - id: published
     description: Terminal — report published atomically after a passing validation.

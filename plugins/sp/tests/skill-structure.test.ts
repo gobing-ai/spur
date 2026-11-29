@@ -2631,3 +2631,35 @@ describe('A81 1347 — the module-shell UI contract and the composer route to it
         }
     });
 });
+
+// ─── (feature I622 / task 1492) typed proposal emission + Self-Improvement Memory ──────────────
+describe('task 1492 — proposal emission contracts keep the doctor read-only', () => {
+    const doctor = readFileSync(join(SKILLS_DIR, 'spur-doctor', 'SKILL.md'), 'utf8');
+    const contract = readFileSync(join(SKILLS_DIR, 'history-anatomy', 'references', 'report-contract.md'), 'utf8');
+    const operations = readFileSync(join(SKILLS_DIR, 'history-anatomy', 'references', 'operations.md'), 'utf8');
+
+    test('R2/AC6 — the doctor returns a typed payload and names the ingest route without running it', () => {
+        expect(doctor).toContain('evolutionProposalInputSchema');
+        expect(doctor).toContain('spur workflow proposal-ingest --file');
+        expect(doctor).toContain('spur workflow memory --json');
+        // The read-only invariant is byte-identical and the new section restates it.
+        expect(doctor).toContain('The doctor **writes nothing and executes no mutating verb**');
+        expect(doctor).toContain('The doctor still executes nothing');
+        expect(doctor).toContain('sim-repeat-negative');
+        expect(doctor).toContain('sim-cooldown');
+    });
+
+    test('R5 — the history-anatomy sidecar contract is owned by the report contract and the enrich rubric', () => {
+        expect(contract).toContain('### Typed proposal sidecar');
+        expect(contract).toContain('-anatomy-proposals.json');
+        expect(contract).toContain('evolutionProposalInputSchema');
+        expect(contract).toContain('spur workflow proposal-ingest --file');
+        expect(operations).toContain('-anatomy-proposals.json');
+        expect(operations).toContain('sim-memory.json');
+    });
+
+    test('R2 — both producers degrade to Markdown-only when the verbs are unavailable', () => {
+        expect(doctor).toContain('Markdown-only degradation');
+        expect(contract).toContain('fails validation, or a run with no sidecar at all, still publishes the report');
+    });
+});

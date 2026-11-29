@@ -203,6 +203,35 @@ Rules:
 - A `task` row carries the finding `key` in the task body (the history-anatomy handoff route).
 - Rows are proposals only. No applied change, diff, or command output claimed as run.
 
+### Typed proposal payload and Self-Improvement Memory (I622)
+
+Read the ledger before reflecting, so the pass does not re-propose a dead end:
+
+```bash
+spur workflow memory --json
+```
+
+`negativeTrials[]` carries the hypotheses and root causes already rejected, reverted or errored;
+`cooldowns[]` the targets inside an active cooldown window. Drop a candidate row whose
+`(findingKey, targetPath)` is cooling down or whose hypothesis already failed there, unless the row
+states a distinctly new hypothesis worth an `overrideHypothesis`.
+
+Alongside the six-column table, return a JSON array of proposals matching
+`evolutionProposalInputSchema` — `source: "spur-doctor"`, `findingKey` (the row `key`),
+`targetSurface`, `targetPath`, `autonomyTier` `0..3`, `hypothesis`, `expectedDelta` object, and
+`evidenceRef`. The payload and the table carry the same rows: one item per proposed change with a
+stable finding key, and no item for a no-op row. A caller saves the array and ingests it:
+
+```bash
+spur workflow proposal-ingest --file <payload.json> --json
+```
+
+That command is the row's `apply` route for queue rows; the operator, or `sp:spur-composer`, runs it.
+**The doctor still executes nothing** — no ingest, no ledger row, no file write. A suppressed item
+comes back as `reason: sim-cooldown` or `sim-repeat-negative`, which is the ledger agreeing with the
+skip. When `spur workflow memory` is unavailable, emit the table and payload as text and say the SIM
+read was skipped — Markdown-only degradation, never a failure.
+
 ## What this skill is not
 
 - **Not the applier.** `sp:spur-composer` applies accepted corpus rows and document authors apply

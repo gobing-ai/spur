@@ -752,3 +752,150 @@ describe('paths skill resolution without a helper (PR-6)', () => {
         }
     });
 });
+
+// I622 (task 1492) — the proposal-queue wiring in history-anatomy.yaml. Same discipline as the
+// 0771 guard block above: parse the shipped YAML, run the real shell command against a temp dir,
+// assert the observable outcome. No whole-YAML equality.
+describe('I622 proposal wiring (1492 R4/R5)', () => {
+    const { parse } = require('yaml') as typeof import('yaml');
+    const doc = parse(readFileSync(join(REPO_ROOT, 'config', 'workflows', 'history-anatomy.yaml'), 'utf8')) as {
+        states: Array<{
+            id: string;
+            onEnter?: Array<{
+                kind: string;
+                options?: { command?: string; input?: string; expectFiles?: string[] };
+            }>;
+        }>;
+    };
+    const state = (id: string) => doc.states.find((s) => s.id === id);
+    const shell = (id: string, index: number): string => {
+        const cmd = state(id)?.onEnter?.[index]?.options?.command;
+        if (cmd === undefined) throw new Error(`${id} onEnter[${index}] shell command missing`);
+        return cmd;
+    };
+    const enrich = state('enrich')?.onEnter ?? [];
+    const agentStep = enrich.find((action) => action.kind === 'agent.run');
+
+    const sh = (cmd: string, cwd: string): { code: number; stdout: string; stderr: string } => {
+        const proc = Bun.spawnSync(['/bin/sh', '-c', cmd], { cwd });
+        return { code: proc.exitCode ?? -1, stdout: proc.stdout.toString(), stderr: proc.stderr.toString() };
+    };
+
+    /** A stand-in `spur` that records its argv and exits with `code`. */
+    function fakeSpur(dir: string, body: string): string {
+        const path = join(dir, 'spur-fake.sh');
+        writeFileSync(path, `#!/bin/sh\n${body}\n`);
+        Bun.spawnSync(['chmod', '+x', path]);
+        return path;
+    }
+
+    test('AC4: the enrich stage runs the SIM read BEFORE the agent and captures a memory file', () => {
+        const simIndex = enrich.findIndex((action) => action.options?.command?.includes('workflow memory --json'));
+        const agentIndex = enrich.findIndex((action) => action.kind === 'agent.run');
+        expect(simIndex).toBeGreaterThanOrEqual(0);
+        expect(agentIndex).toBeGreaterThan(simIndex);
+    });
+
+    test('AC4: the SIM capture is the memory payload, or the empty fallback when the verb is unavailable', () => {
+        const cmd = shell('enrich', 0);
+        const dir = mkdtempSync(join(tmpdir(), 'ha-sim-'));
+        try {
+            mkdirSync(join(dir, '.spur', 'run'), { recursive: true });
+            const ok = fakeSpur(dir, 'echo \'{"negativeTrials":[{"hypothesis":"x"}],"cooldowns":[]}\'');
+            expect(sh(`spurBin=${ok}; __runId=abc; ${cmd}`, dir).code).toBe(0);
+            expect(JSON.parse(readFileSync(join(dir, '.spur/run/abc-sim-memory.json'), 'utf8'))).toEqual({
+                negativeTrials: [{ hypothesis: 'x' }],
+                cooldowns: [],
+            });
+
+            // Unavailable verb (non-zero exit) AND a verb that answers something unusable.
+            for (const body of ['exit 3', "echo 'not json at all'"]) {
+                rmSync(join(dir, '.spur/run/abc-sim-memory.json'));
+                const bad = fakeSpur(dir, body);
+                expect(sh(`spurBin=${bad}; __runId=abc; ${cmd}`, dir).code).toBe(0);
+                expect(JSON.parse(readFileSync(join(dir, '.spur/run/abc-sim-memory.json'), 'utf8'))).toEqual({
+                    negativeTrials: [],
+                    cooldowns: [],
+                });
+            }
+        } finally {
+            rmSync(dir, { recursive: true, force: true });
+        }
+    });
+
+    test('AC4: the enrich prompt names the SIM capture and the sidecar, and declares both artifacts', () => {
+        expect(agentStep?.options?.input).toContain('-sim-memory.json');
+        expect(agentStep?.options?.input).toContain('-anatomy-proposals.json');
+        expect(agentStep?.options?.input).toContain('evolutionProposalInputSchema');
+        const expectFiles = agentStep?.options?.expectFiles ?? [];
+        expect(expectFiles).toHaveLength(2);
+        expect(expectFiles[0]?.endsWith('-candidate.md')).toBe(true);
+        expect(expectFiles[1]?.endsWith('-anatomy-proposals.json')).toBe(true);
+    });
+
+    test('AC4/AC5: publish ingests a present sidecar, and stays exit 0 when the sidecar is absent', () => {
+        const publishActions = state('publish')?.onEnter ?? [];
+        const ingestIndex = publishActions.findIndex((action) =>
+            action.options?.command?.includes('workflow proposal-ingest'),
+        );
+        expect(ingestIndex).toBeGreaterThan(0);
+        const cmd = shell('publish', ingestIndex);
+        const dir = mkdtempSync(join(tmpdir(), 'ha-ingest-'));
+        try {
+            mkdirSync(join(dir, '.spur', 'run'), { recursive: true });
+            const recorder = join(dir, 'argv.txt');
+            const fake = fakeSpur(dir, `echo "$@" > ${recorder}`);
+            const run = (): { code: number; stderr: string } => sh(`spurBin=${fake}; __runId=abc; ${cmd}`, dir);
+
+            // Absent sidecar: no ingest call at all, still success (cache-hit path, AC5).
+            expect(run().code).toBe(0);
+            expect(existsSync(recorder)).toBe(false);
+
+            // Present sidecar: the verb is invoked with the sidecar path.
+            writeFileSync(join(dir, '.spur/run/abc-anatomy-proposals.json'), '[]');
+            expect(run().code).toBe(0);
+            expect(readFileSync(recorder, 'utf8').trim()).toBe(
+                'workflow proposal-ingest --file .spur/run/abc-anatomy-proposals.json --json',
+            );
+        } finally {
+            rmSync(dir, { recursive: true, force: true });
+        }
+    });
+
+    test('AC5: a failing ingest is advisory — the publish step still exits 0 and says so', () => {
+        const publishActions = state('publish')?.onEnter ?? [];
+        const cmd = shell(
+            'publish',
+            publishActions.findIndex((action) => action.options?.command?.includes('workflow proposal-ingest')),
+        );
+        const dir = mkdtempSync(join(tmpdir(), 'ha-ingest-fail-'));
+        try {
+            mkdirSync(join(dir, '.spur', 'run'), { recursive: true });
+            writeFileSync(join(dir, '.spur/run/abc-anatomy-proposals.json'), '{"not":"an array"}');
+            const fake = fakeSpur(dir, 'echo "proposal 0: findingKey — Required" >&2; exit 1');
+            const result = sh(`spurBin=${fake}; __runId=abc; ${cmd}`, dir);
+            expect(result.code).toBe(0);
+            expect(result.stderr).toContain('proposal ingest failed');
+        } finally {
+            rmSync(dir, { recursive: true, force: true });
+        }
+    });
+
+    test('AC5/R6: the workflow validates with 0 errors (pre-existing prompt/shell warns aside)', () => {
+        const proc = Bun.spawnSync(
+            [
+                'bun',
+                CLI_ENTRY,
+                'workflow',
+                'validate',
+                join(REPO_ROOT, 'config', 'workflows', 'history-anatomy.yaml'),
+                '--no-logo',
+            ],
+            { cwd: REPO_ROOT },
+        );
+        const output = `${proc.stdout.toString()}${proc.stderr.toString()}`;
+        expect(proc.exitCode).toBe(0);
+        expect(output).toContain('workflow valid');
+        expect(output).not.toContain('composition error');
+    });
+});

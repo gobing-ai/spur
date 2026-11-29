@@ -44,7 +44,9 @@ finding the full field set, with evidence rules and an explicit comparability ve
 
 **Then apply the operations.** The workflow calls `enrich` to author the model half, and
 `validate` to gate a candidate report; neither operation launches a workflow:
-`references/operations.md`.
+`references/operations.md`. Enrich also emits the typed proposal sidecar the publish stage
+ingests into the RSI proposal queue (feature I622), after reading Self-Improvement Memory so a
+dead end is not re-proposed — [report-contract.md § Typed proposal sidecar](references/report-contract.md#typed-proposal-sidecar-i622--1492-r5).
 
 ## Primary directive
 

@@ -110,6 +110,31 @@ document authors apply accepted document rows, then re-run their `verify` eviden
 carries the finding `key` in its body, as the history-anatomy handoff route requires. There is no
 new artifact store: a caller that wants a record saves the table under `docs/reports/`.
 
+### 5.1 Typed proposal queue and Self-Improvement Memory (feature I622)
+
+The table's machine-readable half is a typed ledger, not an artifact store (ADR-011 keeps
+persistence in `packages/domain`, ADR-130 keeps the surface under existing nouns):
+
+| Piece | Owner | Contract |
+| --- | --- | --- |
+| `evolution_proposals` / `evolution_trials` tables | `packages/domain` (migration `0059_spur_cli_evolution_ledger`) | typed queue + trial ledger in `.spur/spur.db`; one *active* proposal per `(finding_key, target_path)` is a DB invariant |
+| `EvolutionService` | `packages/app` | validate-all-then-write ingestion, SIM suppression, memory lookup, atomic trial record |
+| `spur workflow proposals` · `proposal-ingest` · `memory` · `trial-record` | `apps/cli` | inspection, ingestion, memory read and trial recording — all `--json` / `--json-envelope` |
+
+Both producers emit a sidecar beside their Markdown: `history-anatomy` writes
+`.spur/run/<runId>-anatomy-proposals.json` and its publish stage ingests it, `sp:spur-doctor` returns
+an equivalent payload with its table and names `spur workflow proposal-ingest --file <path> --json`
+in its `apply` column. **The doctor's read-only boundary is unchanged:** it never runs the ingest,
+never writes a ledger row, and degrades to Markdown-only when the verbs are unavailable. Ingestion is
+the caller's (or composer's) action.
+
+Self-Improvement Memory is why the loop does not oscillate: before proposing, a producer reads
+`spur workflow memory --json` — prior `rejected` / `reverted` / `error` trials with their hypotheses
+and root causes, plus active `cooldownUntil` windows — and skips a repeat (`sim-repeat-negative`) or
+a cooling-down target (`sim-cooldown`) unless it states a distinctly new hypothesis with
+`overrideHypothesis`. The ledger is what makes "we already tried that" a recorded fact instead of
+model memory.
+
 ## 6. Workflow catalog and selection
 
 - The catalog is `spur workflow list --json` across all layers. Each entry carries the definition's

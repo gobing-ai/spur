@@ -48,7 +48,13 @@ Given the current and baseline artifacts, author the model half of the report. A
 5. **Telemetry gaps** — every dimension the artifact cannot support, rendered `not available`.
 6. **Remediation options** — proposals only (owner surface, expected impact, verification method,
    reversibility), plus the printed `spur task create` handoff invocation carrying the finding's
-   stable key for accepted proposals. No applied change/diff/auto-write to the corpus.
+   stable key for accepted proposals. No applied change/diff/auto-write to the corpus. Read the
+   stage's `.spur/run/<runId>-sim-memory.json` capture first (Self-Improvement Memory): do not
+   re-propose an option whose target is inside an active cooldown or whose hypothesis already
+   failed, unless you state a distinctly new hypothesis. Then write the typed sidecar
+   `.spur/run/<runId>-anatomy-proposals.json` — one `evolutionProposalInputSchema` item per option
+   with a stable finding key, `[]` when none qualifies. The contract is
+   [report-contract.md § Typed proposal sidecar](report-contract.md#typed-proposal-sidecar-i622--1492-r5).
 7. **Report-only advisories** — repeated identical tool-and-argument signatures surfaced with
    repetition counts; proposes no automatic interruption (report-only, 0680 R5).
 8. **Positive patterns** — same evidence standard as problems.
