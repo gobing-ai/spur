@@ -474,10 +474,13 @@ export class FeatureCheckService extends PlanningCheckService {
             // `/\b[Ii]n:\b/`: a `\b` after a colon only matches when a word character
             // follows, so that form could never match the `- In:` / `- Out:` bullets the
             // scaffold itself emits (feature-service.ts) — every scaffolded feature warned.
-            // Optional leading bullet and `**bold**` wrapping are both accepted.
+            // Optional leading bullet and `**bold**` wrapping are both accepted, as are the
+            // `### In Scope` / `### Out of Scope` sub-headings the feature scaffold and
+            // hand-authored features use — hence `[Ss]cope`, not `scope`: case-folding only
+            // the first letter silently rejected every title-case heading.
             const hasInOut =
-                /\b[Ii]n\s*scope\b/.test(scopeBody) ||
-                /\b[Oo]ut\s*of\s*scope\b/.test(scopeBody) ||
+                /\b[Ii]n\s*[Ss]cope\b/.test(scopeBody) ||
+                /\b[Oo]ut\s*of\s*[Ss]cope\b/.test(scopeBody) ||
                 /^\s*(?:[-*+]\s*)?\*{0,2}[Ii]n\*{0,2}\s*:/m.test(scopeBody) ||
                 /^\s*(?:[-*+]\s*)?\*{0,2}[Oo]ut\*{0,2}\s*:/m.test(scopeBody);
             if (!hasInOut) {

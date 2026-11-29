@@ -478,6 +478,50 @@ describe('FeatureCheckService', () => {
         expect(scopeWarnings.length).toBe(1);
     });
 
+    test('L3: title-case `### In Scope` / `### Out of Scope` sub-headings satisfy scope delineation', async () => {
+        const content = [
+            '---',
+            'schema_version: 1',
+            'id: "S"',
+            'name: "Sub-Heading Scope"',
+            'status: active',
+            'priority: P1',
+            'created_at: 2026-06-14T00:00:00.000Z',
+            'updated_at: 2026-06-14T00:00:00.000Z',
+            '---',
+            '',
+            '# S: Sub-Heading Scope',
+            '',
+            '## Goal',
+            '',
+            'Build something.',
+            '',
+            '## Scope',
+            '',
+            '### In Scope',
+            '',
+            '- The good part.',
+            '',
+            '### Out of Scope',
+            '',
+            '- The rest.',
+            '',
+            '## Acceptance Criteria',
+            '',
+            '### Not yet specified',
+            '',
+            'Deferred.',
+        ].join('\n');
+
+        const { fs, path, cleanup } = seedFile(content);
+        const svc = new FeatureCheckService(fs);
+        const result = await svc.check(path, 'S');
+        cleanup();
+
+        const scopeWarnings = result.findings.filter((f) => f.layer === 'L3' && f.code === 'L3.scope-delineation');
+        expect(scopeWarnings).toHaveLength(0);
+    });
+
     test('L3: untagged feature with prose AC still gets BDD errors', async () => {
         const content = [
             '---',
