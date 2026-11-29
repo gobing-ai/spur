@@ -327,7 +327,11 @@ export async function collectParetoEvidence(input: ParetoEvidenceInput): Promise
     const candidateRows = narrowed.filter((row) => row.startedAt >= cutover && row.startedAt <= nowIso);
     const deps = { fs: createNodeFileSystem(), db, cwd: projectRoot };
     const readVerified = async (window: { since?: string; until?: string }): Promise<VerifiedRateReading> => {
-        const stat = await deriveVerifiedOutcome(deps, { ...window, workflow: candidate.measurement.workflow });
+        const stat = await deriveVerifiedOutcome(deps, {
+            ...window,
+            workflow: candidate.measurement.workflow,
+            runIds: candidate.measurement.runIds,
+        });
         if (stat === null) return { rate: null, withoutCorrectionRate: null, tasks: 0 };
         return {
             rate: stat.verifiedRate,
@@ -336,7 +340,8 @@ export async function collectParetoEvidence(input: ParetoEvidenceInput): Promise
         };
     };
     const [baselineVerified, candidateVerified] = [
-        await readVerified({ until: cutover }),
+        // Verified windows include `until`; the baseline must exclude the cutover millisecond.
+        await readVerified({ until: new Date(Date.parse(cutover) - 1).toISOString() }),
         await readVerified({ since: cutover, until: nowIso }),
     ];
     const required =
@@ -507,13 +512,13 @@ export function evaluateCandidate(
         });
         missingEvidence.push(`holdout-pass-rate:${absent}`);
     } else {
-        const passed = evidence.holdout.candidate >= evidence.holdout.baseline - tolerance;
+        const passed = evidence.holdout.candidate >= evidence.holdout.baseline;
         invariants.push({
             id: 'holdout-pass-rate',
             status: passed ? 'pass' : 'fail',
             observed: evidence.holdout.candidate,
             baseline: evidence.holdout.baseline,
-            detail: `holdoutPassRate ${evidence.holdout.candidate} vs baseline ${evidence.holdout.baseline} (tolerance ${tolerance})`,
+            detail: `holdoutPassRate ${evidence.holdout.candidate} vs baseline ${evidence.holdout.baseline} (zero-regression)`,
         });
     }
 

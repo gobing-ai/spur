@@ -73,6 +73,8 @@ export interface VerifiedOutcomeWindow {
      * project-wide reading `analyze` has always reported.
      */
     workflow?: string;
+    /** Limit the verified population to the same recorded runs as the metric cohort. */
+    runIds?: readonly string[];
 }
 
 /** Extract the effective run definition digest, or null when absent/unparseable. */
@@ -119,6 +121,7 @@ export async function deriveVerifiedOutcome(
         const linkDao = new TaskRunLinkDao(deps.db);
         linkRows = [];
         for (const run of runs) {
+            if (window.runIds !== undefined && !window.runIds.includes(run.id)) continue;
             // 1326: parse, don't order text — an offset bound and its UTC equivalent must admit
             // the same rows. Unparseable/NULL starts stay excluded, as in the SQL predicate.
             const startedAt = Date.parse(run.started_at ?? '');

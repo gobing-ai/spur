@@ -280,7 +280,7 @@ describe('evaluateCandidate — holdout evidence (1487 R9/AC8)', () => {
             measured(5, 4),
             4,
             NOW,
-            evidence({ holdout: { required: true, baseline: 0.9, candidate: 0.5, missing: [] } }),
+            evidence({ holdout: { required: true, baseline: 0.9, candidate: 0.89, missing: [] } }),
         );
         expect(regressed.invariants.find((invariant) => invariant.id === 'holdout-pass-rate')?.status).toBe('fail');
         const improved = evaluateCandidate(
