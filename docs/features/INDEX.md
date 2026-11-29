@@ -202,13 +202,8 @@
     ├── [done] **I6**: Spur harness self-improvement program: dev-* spine cost, event 5W1H SSOT, run-record consolidation, and board module boundaries ([I6_spur-harness-self-improvement-program-dev-spine-cost-event-5w1h-ssot-run-record-consolidation-and-board-module-boundaries.md](./I6_spur-harness-self-improvement-program-dev-spine-cost-event-5w1h-ssot-run-record-consolidation-and-board-module-boundaries.md))
         ├── [done] **I61**: Tool-usage feedback loop: protocol events into history-anatomy, doctor and rule-scan ([I61_tool-usage-feedback-loop-protocol-events-into-history-anatomy-doctor-and-rule-scan.md](./I61_tool-usage-feedback-loop-protocol-events-into-history-anatomy-doctor-and-rule-scan.md))
         └── [backlog] **I62**: Automatic Recursive Self-Improvement (RSI) ([I62_automatic-recursive-self-improvement-rsi.md](./I62_automatic-recursive-self-improvement-rsi.md))
-<<<<<<< HEAD
-            ├── [backlog] **I621**: RSI Phase 1: Eval and Measurement Spine ([I621_rsi-phase-1-eval-and-measurement-spine.md](./I621_rsi-phase-1-eval-and-measurement-spine.md))
+            ├── [verifying] **I621**: RSI Phase 1: Eval and Measurement Spine ([I621_rsi-phase-1-eval-and-measurement-spine.md](./I621_rsi-phase-1-eval-and-measurement-spine.md))
             ├── [done] **I622**: RSI Phase 2: Typed Proposal Queue and Self-Improvement Memory (SIM) ([I622_rsi-phase-2-typed-proposal-queue-and-self-improvement-memory-sim.md](./I622_rsi-phase-2-typed-proposal-queue-and-self-improvement-memory-sim.md))
-=======
-            ├── [active] **I621**: RSI Phase 1: Eval and Measurement Spine ([I621_rsi-phase-1-eval-and-measurement-spine.md](./I621_rsi-phase-1-eval-and-measurement-spine.md))
-            ├── [backlog] **I622**: RSI Phase 2: Typed Proposal Queue and Self-Improvement Memory (SIM) ([I622_rsi-phase-2-typed-proposal-queue-and-self-improvement-memory-sim.md](./I622_rsi-phase-2-typed-proposal-queue-and-self-improvement-memory-sim.md))
->>>>>>> bd38dfcf6 (feat(workflow): ship a stratified Golden Eval suite with --split selection)
             ├── [backlog] **I623**: RSI Phase 3: Worktree Ratchet, Tiered Autonomy (Tier 0-3), and Canary Rollback ([I623_rsi-phase-3-worktree-ratchet-tiered-autonomy-tier-0-3-and-canary-rollback.md](./I623_rsi-phase-3-worktree-ratchet-tiered-autonomy-tier-0-3-and-canary-rollback.md))
             └── [backlog] **I624**: RSI Phase 4: Cross-Project Compounding and GEPA Skill Tuning ([I624_rsi-phase-4-cross-project-compounding-and-gepa-skill-tuning.md](./I624_rsi-phase-4-cross-project-compounding-and-gepa-skill-tuning.md))
     ├── [verifying] **I7**: Semantic-class drift layer and wayfinder --section tags fix ([I7_semantic-class-drift-layer-and-wayfinder-section-tags-fix.md](./I7_semantic-class-drift-layer-and-wayfinder-section-tags-fix.md))
