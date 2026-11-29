@@ -604,6 +604,12 @@
             "reason": "Process-level gateway proof that picks a free-port band and waits on readiness (apps/cli/tests/commands/serve-gateway.heavy.test.ts:9,27-29,61); a concurrent lane can hand a second process the same free port, and the readiness wait is time-bound — doubt resolves to serial."
         },
         {
+            "path": "apps/cli/tests/commands/workflow/job-await.heavy.test.ts",
+            "lane": "concurrent",
+            "shares": ["cli-spawn"],
+            "reason": "Detached `--async` workers in their own temp project and db (apps/cli/tests/commands/workflow/job-await.heavy.test.ts:41-58); time reads are poll deadlines only, no port, no elapsed assertion."
+        },
+        {
             "path": "apps/cli/tests/release-ops.heavy.test.ts",
             "lane": "concurrent",
             "shares": ["cli-spawn"],
@@ -674,6 +680,12 @@
             "lane": "concurrent",
             "shares": ["cli-spawn"],
             "reason": "Astro dev server bound to port 0 (apps/web/tests/modules/dev-server.heavy.test.ts:6-7) with readiness polling (…:21-23); the port is ephemeral and no duration is asserted."
+        },
+        {
+            "path": "apps/web/tests/modules/external-jobs-browser.heavy.test.ts",
+            "lane": "concurrent",
+            "shares": ["browser", "board-build"],
+            "reason": "Board build plus CDP for the External jobs tab with stubbed list/cancel routes (apps/web/tests/modules/external-jobs-browser.heavy.test.ts:38-52); port 0, per-launch profile, poll deadlines only."
         },
         {
             "path": "apps/web/tests/modules/integrations-browser.heavy.test.ts",
