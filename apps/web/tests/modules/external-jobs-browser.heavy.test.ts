@@ -69,7 +69,7 @@ test.skipIf(availableBrowserBinary() === undefined)(
                 `Array.from(document.querySelectorAll('${rowSel} td'), (td) => td.textContent.trim())`,
                 { sessionId: page },
             );
-            expect(cells.slice(0, 6)).toEqual(['image-gen', 'j-1', 'render', 'running', '40%', '42s']);
+            expect(cells.slice(0, 7)).toEqual(['image-gen', '—', 'j-1', 'render', 'running', '40%', '42s']);
             await shot(page, 'list');
 
             await browser.click(`[data-testid="external-job-cancel-${KEY}"]`, page);

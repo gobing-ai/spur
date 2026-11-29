@@ -32,6 +32,7 @@ type BuiltinsOptions = Parameters<typeof registerSpurBuiltins>[1];
 async function stubOptions(db: Awaited<ReturnType<typeof createDbAdapter>>): Promise<BuiltinsOptions> {
     return {
         getDb: async () => db,
+        externalJobResources: { render: 1 },
         processExecutor: new NodeProcessExecutor(),
         agentService: { runTraced: async () => ({ exitCode: 0, stdout: '' }) } as unknown as AgentService,
         ruleService: { evaluate: async () => ({ exitCode: 0, findings: [] }) } as unknown as RuleService,
@@ -64,6 +65,7 @@ describe('job.await through the engine and a subprocess downstream (task 1478)',
                                     kind: 'job.await',
                                     options: {
                                         id: 'render-image',
+                                        resource: 'render',
                                         submit: [process.execPath, fakeJob, 'submit', 'image-gen'],
                                         status: [process.execPath, fakeJob, 'status', 'image-gen', '{jobId}'],
                                         intervalMs: 10,

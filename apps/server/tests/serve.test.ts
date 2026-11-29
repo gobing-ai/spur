@@ -3,13 +3,21 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import {
+    EXTERNAL_JOB_POLL_JOB,
+    ExternalJobStore,
     handleSchedulerCustomJob,
     normalizeProjectPath,
     ProjectRegistry,
     registerSystemEventTap,
     SCHEDULER_CUSTOM_ACTIVE_INDEX,
 } from '@gobing-ai/spur-app';
-import { AgentExecutorUpdateDao, applyCliMigrations, ProjectStrategyDao, SystemEventDao } from '@gobing-ai/spur-domain';
+import {
+    AgentExecutorUpdateDao,
+    applyCliMigrations,
+    ProjectStrategyDao,
+    RunDao,
+    SystemEventDao,
+} from '@gobing-ai/spur-domain';
 import { createDbAdapter } from '@gobing-ai/ts-db';
 import { EventBus, type ExecutionContext, type ScheduledAction } from '@gobing-ai/ts-infra';
 import type { ApplicationRuntime, ApplicationStopReason, SchedulerJobConfig } from '@gobing-ai/ts-infra/application';
@@ -1618,6 +1626,8 @@ describe('startServer', () => {
 
         const registeredHandlers: Record<string, (payload?: unknown) => Promise<void>> = {};
         let pruneCallCount: number | undefined;
+        const pollDb = await createDbAdapter({ driver: 'bun-sqlite', url: ':memory:' });
+        await applyCliMigrations(pollDb);
         const queueConsumer = {
             register: (type: string, handler: (payload?: unknown) => Promise<void>) => {
                 registeredHandlers[type] = handler;
@@ -1643,10 +1653,7 @@ describe('startServer', () => {
             createServerContext: (() =>
                 ({
                     queueConsumer: async () => queueConsumer,
-                    getDb: async () => ({
-                        queryFirst: async () => undefined,
-                        run: async () => {},
-                    }),
+                    getDb: async () => pollDb,
                     systemEventDao: async () => ({
                         pruneQuotas: async () => {
                             pruneCallCount = 10_000;
@@ -1664,7 +1671,14 @@ describe('startServer', () => {
         });
 
         await startServer(
-            { port: 5001, host: '127.0.0.1', openBrowser: false, keepAlive: false, jobWorkerStartDelayMs: 0 },
+            {
+                port: 5001,
+                host: '127.0.0.1',
+                openBrowser: false,
+                keepAlive: false,
+                jobWorkerStartDelayMs: 0,
+                spurInvocation: ['bun', 'spur.ts'],
+            },
             deps,
         );
         // Deferred start (Sep 2026): the worker start is armed on a post-listen
@@ -1683,6 +1697,74 @@ describe('startServer', () => {
         expect(registeredHandlers[FEATURE_ACTION_JOB]).toBeDefined();
         await expect(registeredHandlers[FEATURE_ACTION_JOB]?.({})).rejects.toThrow();
         expect(registeredHandlers[HISTORY_REFRESH_JOB]).toBeDefined();
+        // Stale poll deliveries must complete harmlessly after a run disappears.
+        const poll = registeredHandlers[EXTERNAL_JOB_POLL_JOB];
+        expect(poll).toBeDefined();
+        await expect(poll?.({ payload: {} })).resolves.toBeUndefined();
+        await expect(
+            poll?.({ payload: { runId: 'missing-run', key: 'missing-job', pollIndex: 0 } }),
+        ).resolves.toBeUndefined();
+        const run = await new RunDao(pollDb).open({ status: 'paused' });
+        const store = new ExternalJobStore(async () => pollDb);
+        await store.put(run.id, {
+            node: 'render',
+            id: 'job',
+            attempt: 1,
+            provider: 'test',
+            jobId: 'j-1',
+            key: 'render:job',
+            submittedAt: new Date().toISOString(),
+            state: 'running',
+            progress: null,
+            message: null,
+            lastPolledAt: null,
+            terminalAt: null,
+            cancel: null,
+            commandTimeoutMs: 1000,
+            wait: 'daemon',
+            status: { argv: ['test-job', 'status', '{jobId}'] },
+            poll: {
+                intervalMs: 10,
+                backoff: 2,
+                maxIntervalMs: 40,
+                deadlineMs: 60000,
+                commandTimeoutMs: 1000,
+                outputKeys: {},
+            },
+        });
+        const execute = spyOn(NodeProcessExecutor.prototype, 'run').mockResolvedValue({
+            command: 'test-job',
+            args: [],
+            durationMs: 1,
+            exitCode: 0,
+            stdout: '{"state":"running"}',
+            stderr: '',
+        });
+        try {
+            await poll?.({ payload: { runId: run.id, key: 'render:job', pollIndex: 0 } });
+            expect(await store.get(run.id, 'render:job')).toMatchObject({ state: 'running' });
+            expect(
+                await pollDb.queryFirst<{ count: number }>('SELECT COUNT(*) AS count FROM queue_jobs WHERE type = ?', [
+                    EXTERNAL_JOB_POLL_JOB,
+                ]),
+            ).toEqual({ count: 1 });
+            execute.mockResolvedValue({
+                command: 'test-job',
+                args: [],
+                durationMs: 1,
+                exitCode: 0,
+                stdout: '{"state":"succeeded"}',
+                stderr: '',
+            });
+            await poll?.({ payload: { runId: run.id, key: 'render:job', pollIndex: 1 } });
+            expect(await store.get(run.id, 'render:job')).toMatchObject({ state: 'succeeded' });
+            expect(execute.mock.calls.at(-1)?.[0]).toMatchObject({
+                command: 'bun',
+                args: ['spur.ts', 'workflow', 'continue', run.id, '--async', '--yes', '--json'],
+            });
+        } finally {
+            execute.mockRestore();
+        }
         // Task 0734: the configured-job handler runs commands in the worker, not
         // the scheduler tick, so it must be registered alongside the built-ins.
         expect(registeredHandlers[SCHEDULER_CUSTOM_JOB]).toBeDefined();
@@ -1695,6 +1777,7 @@ describe('startServer', () => {
         sigint();
         await exitCalled;
         expect(order).toEqual(['worker.start', 'worker.stop', 'server.stop', 'runtime.stop']);
+        await pollDb.close();
     });
 
     test('job worker never runs during boot: shutdown before the start delay skips it entirely (Sep 2026)', async () => {

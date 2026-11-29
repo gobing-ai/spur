@@ -556,6 +556,23 @@ describe('continue headless guard (0901 R3)', () => {
     });
 });
 
+describe('continue --wait (D94 R3)', () => {
+    test('--wait with --async is refused (exit 2) before any run is touched', async () => {
+        const dir = await createTempProject();
+        const output = createCapturedOutput();
+        const db = await createMigratedDb({ url: ':memory:' });
+
+        const exitCode = await main(
+            ['workflow', 'continue', 'some-run', '--json', '--answer', 'yes', '--wait', '--async'],
+            { output, cwd: dir, db },
+        );
+
+        expect(exitCode).toBe(2);
+        expect(output.errors.join('\n')).toContain('--wait and --async are contradictory');
+        await rm(dir, { recursive: true, force: true });
+    });
+});
+
 describe('continue --answer-text (H1 R27/R28)', () => {
     test('headless --json --answer-text answers the input gate and routes on the text (AC1)', async () => {
         const { dir, dbUrl } = await pauseAtGate('in-1', INPUT_GATE_CLI_YAML, 'input-gate.yaml');
