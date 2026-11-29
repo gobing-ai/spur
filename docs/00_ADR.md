@@ -3098,7 +3098,7 @@ re-import pressure this entry already records).
 
 ## ADR-155: Daemon-Waited External Jobs Pause the Run and Settle Through One Path
 
-- **Status:** Proposed · **Date:** 2026-11-28 · **Feature:** D94
+- **Status:** Accepted · **Date:** 2026-11-28 · **Feature:** D94
 - **Decision:** `job.await` with `wait: daemon` records the job, enqueues a delayed, self-re-arming
   `workflow.external-job.poll` queue job and pauses the run. One app function,
   `settleExternalPause`, decides every external pause — success resumes skip-enter with the outputs

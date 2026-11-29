@@ -177,6 +177,37 @@ async function expand(runId: string, key: 'Enter' | 'click' = 'click') {
     });
 }
 
+describe('buildRecovery — external job pause (D94 R3)', () => {
+    test('a daemon-wait pause hints --wait instead of an answer flag', () => {
+        const view = policy.buildRecovery({
+            runId: 'run_1',
+            runStatus: 'paused',
+            wbs: null,
+            taskStatus: null,
+            resultSummary: [],
+            recordStatus: 'record',
+            waitingOn: 'external-job',
+        });
+        expect(view.guidance.kind).toBe('continue');
+        expect(view.guidance.kind === 'continue' ? view.guidance.command : '').toBe(
+            'spur workflow continue run_1 --wait',
+        );
+        expect(view.guidance.kind === 'continue' ? view.guidance.inputLabel : '').toContain('external job');
+    });
+
+    test('without the label the operator-pause guidance is unchanged', () => {
+        const view = policy.buildRecovery({
+            runId: 'run_1',
+            runStatus: 'paused',
+            wbs: null,
+            taskStatus: null,
+            resultSummary: [],
+            recordStatus: 'record',
+        });
+        expect(JSON.stringify(view.guidance)).not.toContain('--wait');
+    });
+});
+
 describe('run recovery policy', () => {
     test('retry eligibility follows the task board run action', () => {
         for (const [status, actions] of Object.entries(TASK_STATUS_ACTIONS)) {

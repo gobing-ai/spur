@@ -160,6 +160,19 @@ export async function settleExternalPause(
     }
 
     const store = new ExternalJobStore(deps.getDb);
+    if (initial.state === 'succeeded') {
+        // Another settle already marked the record terminal and is asking us to finish the resume
+        // (the daemon hands its success to a child `continue`). Outputs are never stored, so the one
+        // fresh status call is what binds them; the engine's ownership claim keeps this once-only.
+        const poll = await pollOnce(deps, initial);
+        if (typeof poll === 'string') return { outcome: 'stale', key, message: bound(poll) };
+        const outputs = mapOutputs(initial, poll.outputs ?? {});
+        if (typeof outputs === 'string') {
+            return await failSettle(deps, store, runId, initial, outputs, bound);
+        }
+        const claimed = await resumeOnce(deps, runId, outputs);
+        return claimed ? { outcome: 'succeeded', key, outputs } : { outcome: 'stale', key, message: 'already claimed' };
+    }
     let record = initial;
     let delay = record.poll?.intervalMs ?? 5_000;
     for (;;) {
@@ -313,13 +326,91 @@ async function resumeOnce(
     }
 }
 
-/** The first non-terminal daemon record in a run's metadata, keyed like the store. */
+/**
+ * The daemon record a settle should act on: the first non-terminal one, else a `succeeded` record
+ * another settle left behind for this resume to finish (D94 §6.2). A `failed` record is nothing to
+ * settle — the run was failed by whichever settle wrote it.
+ */
 function firstDaemonRecord(metadata: Record<string, unknown>): [string | undefined, ExternalJobRecord | undefined] {
     if (!(EXTERNAL_JOBS_KEY in metadata)) return [undefined, undefined];
     for (const [key, record] of Object.entries(readExternalJobs(metadata))) {
         if (record.wait !== 'daemon') continue;
-        if (record.state === 'succeeded' || record.state === 'failed') continue;
+        if (record.state === 'failed') continue;
         return [key, record];
     }
     return [undefined, undefined];
+}
+
+/** The launch workdir a resumed run must use (mirrors `continuePaused`'s pinning). */
+export function externalJobLaunchWorkdir(metadata: unknown, fallback: string): string {
+    if (metadata === null || typeof metadata !== 'object') return fallback;
+    const source = (metadata as Record<string, unknown>).definitionSource;
+    if (source === null || typeof source !== 'object') return fallback;
+    const workdir = (source as Record<string, unknown>).workdir;
+    return typeof workdir === 'string' && workdir !== '' ? workdir : fallback;
+}
+
+/** What one served poll decided, for the serve log and the tests. */
+export interface ExternalJobPollOutcome {
+    /** The settle's own outcome. */
+    settlement: ExternalPauseSettlement['outcome'];
+    /** True when this poll queued its successor. */
+    rearmed: boolean;
+    /** Delay used for that successor, when it was queued. */
+    delayMs?: number;
+}
+
+/** Dependencies of the served poll handler (the settle deps plus the child resumer and queue). */
+export interface ExternalJobPollHandlerDeps extends SettleExternalPauseDeps {
+    /** Fallback workdir when the run recorded none. */
+    cwd: string;
+    /** Enqueue the next poll; defaults to the project queue. */
+    enqueue?: ExternalJobPollEnqueuer;
+}
+
+/**
+ * Serve handler for one daemon poll (D94 R1/R2, AC1/AC2).
+ *
+ * One short status call per attempt: `pending` re-arms with an exponential delay capped at
+ * `maxIntervalMs`, `succeeded` starts the child `spur workflow continue --async` exactly once, and
+ * `failed`/`stale` stop the chain. The queue row always completes — a job outcome is data, never a
+ * row failure — and a chain whose run stopped waiting dies at its next poll (`stale`).
+ */
+export async function handleExternalJobPoll(
+    deps: ExternalJobPollHandlerDeps,
+    payload: ExternalJobPollPayload,
+): Promise<ExternalJobPollOutcome> {
+    const db = await deps.getDb();
+    const settlement = await settleExternalPause(deps, payload.runId, { mode: 'once' });
+    if (settlement.outcome !== 'pending' || settlement.message === 'aborted') {
+        return { settlement: settlement.outcome, rearmed: false };
+    }
+    const row = await new RunDao(db).findById(payload.runId);
+    let metadata: Record<string, unknown> = {};
+    try {
+        metadata = JSON.parse(row?.metadataJson ?? '{}') as Record<string, unknown>;
+    } catch {
+        metadata = {};
+    }
+    const record = readExternalJobs(metadata)[payload.key];
+    const policy = record?.poll;
+    if (record === undefined || policy === undefined) return { settlement: settlement.outcome, rearmed: false };
+    // The chain also stops when the record already settled between the poll and this read.
+    if (record.state === 'succeeded' || record.state === 'failed') {
+        return { settlement: settlement.outcome, rearmed: false };
+    }
+    const nextIndex = payload.pollIndex + 1;
+    const delayMs = rearmDelayMs(policy, nextIndex);
+    const enqueue = deps.enqueue ?? enqueueExternalJobPoll;
+    await enqueue(db, { runId: payload.runId, key: payload.key, pollIndex: nextIndex }, delayMs);
+    return { settlement: settlement.outcome, rearmed: true, delayMs };
+}
+
+/** `min(intervalMs × backoff^pollIndex, maxIntervalMs)` — the documented re-arm curve. */
+export function rearmDelayMs(
+    policy: { intervalMs: number; backoff: number; maxIntervalMs: number },
+    pollIndex: number,
+): number {
+    const raw = policy.intervalMs * policy.backoff ** pollIndex;
+    return Math.min(Math.round(raw), policy.maxIntervalMs);
 }

@@ -1350,6 +1350,19 @@ export {
     renderEscalationMarkdown,
 } from './workflow/escalation-packet';
 export {
+    EXTERNAL_JOB_POLL_JOB,
+    type ExternalJobPollHandlerDeps,
+    type ExternalJobPollOutcome,
+    type ExternalJobPollPayload,
+    type ExternalPauseSettlement,
+    enqueueExternalJobPoll,
+    externalJobLaunchWorkdir,
+    externalJobPauseAt,
+    handleExternalJobPoll,
+    rearmDelayMs,
+    settleExternalPause,
+} from './workflow/external-job-settle';
+export {
     EXTERNAL_JOB_LIST_LIMIT,
     type ExternalJobListRow,
     ExternalJobStore,
@@ -1536,6 +1549,7 @@ export {
     resolveOutputLogConfig,
     resolveWorkflowLogRetentionDays,
 } from './workflow/run-record';
+export { splitLaunchCommand } from './workflow/split-launch-command';
 // Fresh-run start state — app-layer early validation + `--from-run` lineage (1072)
 export {
     assertStartStateStartable,

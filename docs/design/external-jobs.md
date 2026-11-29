@@ -141,10 +141,11 @@ wholesale). The cancel argv is stored so `workflow cancel` does not need to re-r
   in `workflow validate`, so the runner re-checks its own options at execute and fails loud.
 - Secrets: argv and env go through existing redaction before persistence; `outputs` values are
   stored only in run vars, not in the record.
-- Environment (D94): `status` and `cancel` may run from the `spur self serve` daemon (launchd env,
-  run launch workdir as cwd), not the submitting shell. Downstream commands must resolve their own
-  credentials/config (e.g. project `.env`) and must not rely on variables exported only in the
-  submitter's shell.
+- Environment (D94, built): `status` and `cancel` may run from the `spur self serve` daemon (launchd
+  env, the run's pinned launch workdir as cwd via `externalJobLaunchWorkdir`), not the submitting
+  shell. Downstream commands must resolve their own credentials/config (e.g. project `.env`) and must
+  not rely on variables exported only in the submitter's shell. The daemon resume runs as a child
+  `spur workflow continue <runId> --async`, so a long workflow tail never occupies a serve queue slot.
 
 ## 5. Tradeoffs and open questions
 
@@ -157,7 +158,7 @@ wholesale). The cancel argv is stored so `workflow cancel` does not need to re-r
 - Resolved (refine 2026-11-28): engine `actionId` is a new row per execution
   (`ts-dual-workflow-engine/dist/action-step.js:31`), so the key uses the author-stable `id`.
 
-## 6. Daemon-driven polling (D94, ADR-155)
+## 6. Daemon-driven polling (D94, ADR-155 — built)
 
 ### 6.1 Shape
 
@@ -172,6 +173,12 @@ wholesale). The cancel argv is stored so `workflow cancel` does not need to re-r
 
 Re-entry with a non-terminal daemon record (e.g. rerun after a crash before the pause landed)
 re-enqueues one poll and pauses again; it never polls inline and never re-submits.
+
+Shipped surfaces: `wait`, `status`, `poll` and `statusFailures` on the record
+(`packages/contracts/src/external-jobs.ts`); `EXTERNAL_JOB_POLL_JOB`,
+`enqueueExternalJobPoll`, `externalJobPauseAt` and `settleExternalPause` in
+`packages/app/src/workflow/external-job-settle.ts`; the daemon branch in
+`JobAwaitActionRunner`; the `serve` poll handler `handleExternalJobPoll`.
 
 ### 6.2 One settle path
 
@@ -212,9 +219,11 @@ no longer paused.
 
 ### 6.5 Visibility
 
-The record's `wait` field flows through the §3.4 progress/trace/endpoint shapes. The Board labels a
-paused run whose current node holds a non-terminal `wait: daemon` record "waiting on external job",
-not "waiting for operator".
+The progress projection carries `waitingOn: 'external-job'` when a PAUSED run's current node holds a
+non-terminal `wait: 'daemon'` record (`isWaitingOnExternalJob`), and `externalJobs` shows provider,
+job id, progress and elapsed. The Board's run-recovery guidance reads that label and offers
+`spur workflow continue <runId> --wait` instead of an answer flag, so a daemon pause is never
+presented as an operator pause.
 
 ### 6.6 Non-goals
 

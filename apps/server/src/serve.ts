@@ -9,9 +9,12 @@ import {
     configuredSecretValues,
     createSystemEventCatchAllSink,
     declaredBoardModules,
+    EXTERNAL_JOB_POLL_JOB,
+    externalJobLaunchWorkdir,
     type FeatureActionJob,
     FleetService,
     HISTORY_REFRESH_JOB,
+    handleExternalJobPoll,
     handleHistoryRefreshJob,
     handleSchedulerCustomJob,
     historyProducerExclusiveKeyFor,
@@ -33,6 +36,7 @@ import {
     runObservationRefresh,
     SCHEDULER_CUSTOM_JOB,
     StrategyRuntime,
+    splitLaunchCommand,
     startAgentQuotaUpdateConsumer,
     type TaskActionJob,
     terminateJobChildren,
@@ -49,9 +53,11 @@ import {
 import { loadSpurConfig, resolveConfigFile } from '@gobing-ai/spur-config/loader';
 import type { BoardHostRuntime, DesktopServerStartupErrorMessage } from '@gobing-ai/spur-contracts';
 import {
+    createJobQueue,
     failOrphanedProcessingJobs,
     failStaleSchedulerCustomJob,
     findActiveSchedulerCustomJob,
+    RunDao,
     SystemEventDao,
 } from '@gobing-ai/spur-domain';
 import type { ApplicationRuntime, ApplicationStopReason, SchedulerJobConfig } from '@gobing-ai/ts-infra/application';
@@ -1198,6 +1204,75 @@ export async function startServer(options: StartServerOptions, deps: StartServer
                         // Configured `bootstrap.scheduler.jobs` ticks (task 0734): the
                         // scheduler only enqueues; the command runs here, in a child, under
                         // the queue's existing attempt/retry policy.
+                        // Daemon-waited external jobs (D94/ADR-155 R1): one short status call per
+                        // attempt, self-re-arming with an exponential delay. The resume runs as a
+                        // child `workflow continue --async`, so a long workflow tail never occupies a
+                        // serve queue slot; the queue row always completes — a job outcome is data.
+                        registry.register(EXTERNAL_JOB_POLL_JOB, async (job) => {
+                            await emitQueueJobStarted(ctx, job);
+                            const payload = job.payload as { runId?: unknown; key?: unknown; pollIndex?: unknown };
+                            if (
+                                typeof payload.runId !== 'string' ||
+                                typeof payload.key !== 'string' ||
+                                typeof payload.pollIndex !== 'number'
+                            ) {
+                                appRt.logger.warn(`${EXTERNAL_JOB_POLL_JOB}: malformed payload ignored`);
+                                return;
+                            }
+                            const db = await ctx.getDb();
+                            const row = await new RunDao(db).findById(payload.runId);
+                            let runMetadata: unknown;
+                            try {
+                                runMetadata = JSON.parse(row?.metadataJson ?? '{}') as unknown;
+                            } catch {
+                                runMetadata = {};
+                            }
+                            const workdir = externalJobLaunchWorkdir(runMetadata, ctx.cwd);
+                            // A configured argv form is already split; a string form is validated here.
+                            const rawInvocation = options.spurInvocation ?? '';
+                            const invocation =
+                                typeof rawInvocation === 'string'
+                                    ? splitLaunchCommand(rawInvocation, 'external job resume')
+                                    : {
+                                          command: rawInvocation[0] ?? '',
+                                          leadingArgs: rawInvocation.slice(1),
+                                      };
+                            if ('error' in invocation) {
+                                appRt.logger.warn(`${EXTERNAL_JOB_POLL_JOB}: ${invocation.error}`);
+                                return;
+                            }
+                            await handleExternalJobPoll(
+                                {
+                                    getDb: () => ctx.getDb(),
+                                    processExecutor: childExecutor,
+                                    cwd: workdir,
+                                    secretValues: configuredSecretValues(env),
+                                    enqueue: async (adapter, next, delayMs) => {
+                                        const queue = await createJobQueue<typeof next>(adapter);
+                                        await queue.enqueue(EXTERNAL_JOB_POLL_JOB, next, {
+                                            delay: delayMs,
+                                            maxRetries: 1,
+                                        });
+                                    },
+                                    resume: async (runId) => {
+                                        await childExecutor.run({
+                                            command: invocation.command,
+                                            args: [
+                                                ...invocation.leadingArgs,
+                                                'workflow',
+                                                'continue',
+                                                runId,
+                                                '--async',
+                                                '--yes',
+                                                '--json',
+                                            ],
+                                            cwd: workdir,
+                                        });
+                                    },
+                                },
+                                { runId: payload.runId, key: payload.key, pollIndex: payload.pollIndex },
+                            );
+                        });
                         registry.register(SCHEDULER_CUSTOM_JOB, async (job) => {
                             await emitQueueJobStarted(ctx, job);
                             // Declared per-job policy (`bootstrap.scheduler.jobs[].timeoutMs`).

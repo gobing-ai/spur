@@ -1266,6 +1266,8 @@ function RecoveryPanel({
         resultSummary: detail.actions.map((action) => action.resultSummary),
         recordStatus: detail.recordStatus,
         recordReason: detail.recordReason,
+        // D94 R3: the daemon owns this pause, so the hint is --wait rather than an answer flag.
+        ...(detail.projection?.waitingOn === undefined ? {} : { waitingOn: detail.projection.waitingOn }),
     });
     const summary = cause?.resultSummary ?? null;
     return (

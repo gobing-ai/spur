@@ -124,6 +124,11 @@ export const workflowProgressProjectionSchema = z.object({
     diagnostics: z.array(workflowProgressDiagnosticSchema),
     /** External jobs this run submitted and has not settled (D93). */
     externalJobs: z.array(externalJobViewSchema).optional(),
+    /**
+     * `external-job` when a paused run's current node holds a non-terminal daemon-wait job record
+     * (D94 R3): the daemon is polling it, so the pause is not an operator pause.
+     */
+    waitingOn: z.literal('external-job').optional(),
     projectedAt: z.string(),
 });
 

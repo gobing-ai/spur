@@ -40,6 +40,11 @@ export interface WorkflowProgressProjection {
     diagnostics: WorkflowProgressDiagnostic[];
     /** External jobs this run submitted (D93 R3); empty for runs that never used `job.await`. */
     externalJobs?: WorkflowExternalJobView[];
+    /**
+     * Set to `external-job` when a PAUSED run's current node holds a non-terminal `wait: 'daemon'`
+     * record (D94 R3): the run is not waiting for an operator answer, a daemon is polling it.
+     */
+    waitingOn?: 'external-job';
     /** Timestamp when projection was computed. */
     projectedAt: string;
 }
@@ -285,6 +290,24 @@ export function projectExternalJobs(metadata: unknown, now: number = Date.now())
             elapsedMs,
         };
     });
+}
+
+/**
+ * True when a paused run's current node holds a non-terminal `wait: 'daemon'` record (D94 R3).
+ *
+ * The current node comes from the transition/state projection, so this reads the same job map the
+ * progress view shows rather than a second source of truth.
+ */
+export function isWaitingOnExternalJob(metadata: unknown, currentState: string | null): boolean {
+    if (currentState === null) return false;
+    return Object.values(readExternalJobs(metadata)).some(
+        (record) => record.wait === 'daemon' && record.node === currentState && !isTerminalJobState(record.state),
+    );
+}
+
+/** True for the two terminal job states. */
+function isTerminalJobState(state: string): boolean {
+    return state === 'succeeded' || state === 'failed';
 }
 
 /**
@@ -706,6 +729,11 @@ export async function projectWorkflowProgress(
         nextTransitions,
         diagnostics,
         externalJobs: projectExternalJobs(rawMeta, Date.now()),
+        // D94 R3: a paused run whose current node still holds a non-terminal daemon record is being
+        // polled by the daemon, not waiting for the operator.
+        ...(runRow.status === 'paused' && isWaitingOnExternalJob(rawMeta, currentState)
+            ? { waitingOn: 'external-job' as const }
+            : {}),
         projectedAt,
     };
 }

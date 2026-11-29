@@ -3,13 +3,18 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { getEnvVars } from '@gobing-ai/spur-config';
-import { applyCliMigrations, RunDao } from '@gobing-ai/spur-domain';
+import { applyCliMigrations, createJobQueue, createQueueConsumer, RunDao } from '@gobing-ai/spur-domain';
 import { createDbAdapter } from '@gobing-ai/ts-db';
 import type { PipeProcess, ProcessExecutor, ProcessOptions, ProcessResult } from '@gobing-ai/ts-runtime';
 import { ValidationError } from '@gobing-ai/ts-utils';
 import type { AgentService } from '../../src/services/agent-service';
 import type { RuleService } from '../../src/services/rule-service';
 import { WorkflowAppService } from '../../src/services/workflow-service';
+import {
+    EXTERNAL_JOB_POLL_JOB,
+    enqueueExternalJobPoll,
+    handleExternalJobPoll,
+} from '../../src/workflow/external-job-settle';
 import { ExternalJobStore } from '../../src/workflow/external-job-store';
 
 /** Answers the downstream verbs scripted per test; everything else succeeds silently. */
@@ -160,6 +165,64 @@ describe('continuePaused on a daemon external pause (D94 R3)', () => {
             await expect(svc.continuePaused('daemon-ext-2')).rejects.toThrow(/quota exceeded|not paused|failed/);
             const row = await new RunDao(db).traceRowById('daemon-ext-2');
             expect(row?.status).toBe('failed');
+        } finally {
+            db.close();
+            await rm(dir, { recursive: true, force: true });
+        }
+    }, 60_000);
+});
+
+describe('queue-driven daemon poll (D94 R1/R2, AC1/AC2)', () => {
+    test('the enqueued poll row drains through the handler, settles once and stops the chain', async () => {
+        const dir = await mkdtemp(join(tmpdir(), 'spur-ext-queue-'));
+        const videoPath = join(dir, 'video.txt');
+        const db = await createDbAdapter({ driver: 'bun-sqlite', url: ':memory:' });
+        await applyCliMigrations(db);
+        const downstream = new ScriptedDownstream({ schema: 'spur.job/v1', state: 'running', progress: 0.5 });
+        const file = join(dir, 'daemon.yaml');
+        await writeFile(file, daemonWorkflow(videoPath), 'utf8');
+        try {
+            const svc = new WorkflowAppService({
+                cwd: dir,
+                getDb: async () => db,
+                agentService: () => ({ run: async () => 0 }) as unknown as AgentService,
+                ruleService: () =>
+                    ({ evaluate: async () => ({ exitCode: 0, findings: [] }) }) as unknown as RuleService,
+                hitlResponder: () => ({ respond: async () => ({ value: 'yes' }) }),
+                processExecutor: () => downstream,
+            });
+            await svc.run(file, { runId: 'queue-ext-1', vars: {} });
+
+            // The action left exactly one delayed poll row behind.
+            const queue = await createJobQueue(db);
+            expect((await queue.stats()).pending).toBe(1);
+
+            // The job settles; draining the queue settles the pause and resumes the run.
+            downstream.setStatus({ schema: 'spur.job/v1', state: 'succeeded', outputs: { path: 'out.mp4' } });
+            const consumer = await createQueueConsumer(db);
+            consumer.register(EXTERNAL_JOB_POLL_JOB, async (job) => {
+                const payload = job.payload as { runId: string; key: string; pollIndex: number };
+                await handleExternalJobPoll(
+                    {
+                        getDb: async () => db,
+                        processExecutor: downstream,
+                        cwd: dir,
+                        enqueue: enqueueExternalJobPoll,
+                        resume: (runId) => svc.continuePaused(runId, { externalWait: true }),
+                    },
+                    payload,
+                );
+            });
+            // The row was enqueued with `delay: intervalMs` (10ms), so it becomes claimable just after.
+            await Bun.sleep(25);
+            await consumer.processOnce();
+
+            const row = await new RunDao(db).traceRowById('queue-ext-1');
+            expect(row?.status).toBe('done');
+            expect(await readFile(videoPath, 'utf8')).toBe('out.mp4');
+            // One submit for the whole lifecycle, and no successor poll was queued.
+            expect(downstream.calls.filter((call) => call[1] === 'submit')).toHaveLength(1);
+            expect((await queue.stats()).pending).toBe(0);
         } finally {
             db.close();
             await rm(dir, { recursive: true, force: true });

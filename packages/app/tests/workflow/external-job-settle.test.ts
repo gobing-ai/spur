@@ -7,6 +7,8 @@ import type { PipeProcess, ProcessExecutor, ProcessOptions, ProcessResult } from
 import {
     EXTERNAL_JOB_POLL_JOB,
     externalJobPauseAt,
+    handleExternalJobPoll,
+    rearmDelayMs,
     type SettleExternalPauseDeps,
     settleExternalPause,
 } from '../../src/workflow/external-job-settle';
@@ -240,8 +242,8 @@ describe('settleExternalPause (D94 R2, AC2-AC5)', () => {
         }
     });
 
-    test('a terminal record is stale and makes no status call', async () => {
-        const { db, runId, deps } = await setup(daemonRecord({ state: 'succeeded', terminalAt: SUBMITTED }));
+    test('a terminal FAILED record is stale and makes no status call', async () => {
+        const { db, runId, deps } = await setup(daemonRecord({ state: 'failed', terminalAt: SUBMITTED }));
         const executor = new ScriptedStatus([{ json: { state: 'succeeded' } }]);
         try {
             const settle = await settleExternalPause(
@@ -253,6 +255,24 @@ describe('settleExternalPause (D94 R2, AC2-AC5)', () => {
             );
             expect(settle.outcome).toBe('stale');
             expect(executor.calls).toEqual([]);
+        } finally {
+            db.close();
+        }
+    });
+
+    test('a record another settle already marked succeeded resumes with fresh outputs (D94 §6.2)', async () => {
+        const { db, runId, deps } = await setup(daemonRecord({ state: 'succeeded', terminalAt: SUBMITTED }));
+        const resumed: Array<Record<string, string>> = [];
+        const executor = new ScriptedStatus([{ json: { state: 'succeeded', outputs: { path: 'fresh.mp4' } } }]);
+        try {
+            const settle = await settleExternalPause(
+                { ...deps(async (_id, vars) => void resumed.push(vars)), processExecutor: executor },
+                runId,
+                { mode: 'once' },
+            );
+            expect(settle).toMatchObject({ outcome: 'succeeded', outputs: { video: 'fresh.mp4' } });
+            expect(resumed).toEqual([{ video: 'fresh.mp4' }]);
+            expect(executor.calls).toHaveLength(1);
         } finally {
             db.close();
         }
@@ -360,5 +380,109 @@ describe('externalJobPauseAt (D94 R3)', () => {
 
     test('the poll job kind is the daemon contract constant', () => {
         expect(EXTERNAL_JOB_POLL_JOB).toBe('workflow.external-job.poll');
+    });
+});
+
+describe('handleExternalJobPoll (D94 R1/R2, AC1/AC2)', () => {
+    /** One pending→pending→succeeded downstream with a re-arm recorder. */
+    async function handlerSetup(answers: Array<{ json?: unknown; exit?: number; stderr?: string }>) {
+        const db = await createDbAdapter({ driver: 'bun-sqlite', url: ':memory:' });
+        await applyCliMigrations(db);
+        const run = await new RunDao(db).open({ status: 'paused' });
+        await new ExternalJobStore(async () => db).put(run.id, daemonRecord());
+        const enqueued: Array<{ payload: unknown; delayMs: number }> = [];
+        const resumes: string[] = [];
+        const executor = new ScriptedStatus(answers);
+        return {
+            db,
+            runId: run.id,
+            enqueued,
+            resumes,
+            deps: {
+                getDb: async () => db,
+                processExecutor: executor,
+                cwd: '/tmp',
+                clock: { now: () => Date.parse(SUBMITTED) + 1_000, sleep: async () => undefined },
+                enqueue: async (_adapter: unknown, payload: unknown, delayMs: number) =>
+                    void enqueued.push({ payload, delayMs }),
+                resume: async (runId: string) => void resumes.push(runId),
+            },
+        };
+    }
+
+    test('a pending job re-arms with the documented backoff delay', async () => {
+        const ctx = await handlerSetup([{ json: { state: 'running' } }]);
+        try {
+            const first = await handleExternalJobPoll(ctx.deps, { runId: ctx.runId, key: 'render:job', pollIndex: 0 });
+            expect(first).toMatchObject({ settlement: 'pending', rearmed: true, delayMs: 20 });
+            expect(ctx.enqueued[0]).toMatchObject({ payload: { pollIndex: 1 }, delayMs: 20 });
+
+            const second = await handleExternalJobPoll(ctx.deps, { runId: ctx.runId, key: 'render:job', pollIndex: 1 });
+            // 10 × 2^2 = 40 = maxIntervalMs cap.
+            expect(second).toMatchObject({ rearmed: true, delayMs: 40 });
+        } finally {
+            ctx.db.close();
+        }
+    });
+
+    test('a succeeded job starts the child resume once and stops the chain', async () => {
+        const ctx = await handlerSetup([{ json: { state: 'succeeded', outputs: { path: 'out.mp4' } } }]);
+        try {
+            const first = await handleExternalJobPoll(ctx.deps, { runId: ctx.runId, key: 'render:job', pollIndex: 0 });
+            expect(first).toMatchObject({ settlement: 'succeeded', rearmed: false });
+            expect(ctx.resumes).toEqual([ctx.runId]);
+            // The run is no longer a daemon pause: the next poll finds nothing to settle.
+            const second = await handleExternalJobPoll(ctx.deps, { runId: ctx.runId, key: 'render:job', pollIndex: 1 });
+            expect(second.rearmed).toBe(false);
+            expect(ctx.enqueued).toEqual([]);
+        } finally {
+            ctx.db.close();
+        }
+    });
+
+    test('a failed job does not re-arm and does not resume', async () => {
+        const ctx = await handlerSetup([{ json: { state: 'failed', error: 'quota exceeded' } }]);
+        try {
+            const result = await handleExternalJobPoll(ctx.deps, { runId: ctx.runId, key: 'render:job', pollIndex: 0 });
+            expect(result).toMatchObject({ settlement: 'failed', rearmed: false });
+            expect(ctx.enqueued).toEqual([]);
+            expect(ctx.resumes).toEqual([]);
+        } finally {
+            ctx.db.close();
+        }
+    });
+
+    test('a run that stopped waiting ends the chain as stale', async () => {
+        const ctx = await handlerSetup([{ json: { state: 'running' } }]);
+        try {
+            await new RunDao(ctx.db).cancelRun(ctx.runId);
+            const result = await handleExternalJobPoll(ctx.deps, { runId: ctx.runId, key: 'render:job', pollIndex: 3 });
+            expect(result).toMatchObject({ settlement: 'stale', rearmed: false });
+            expect(ctx.enqueued).toEqual([]);
+        } finally {
+            ctx.db.close();
+        }
+    });
+
+    test('status failures increment the record and re-arm until the third consecutive one', async () => {
+        const ctx = await handlerSetup([{ exit: 1, stderr: 'status blew up' }]);
+        try {
+            const first = await handleExternalJobPoll(ctx.deps, { runId: ctx.runId, key: 'render:job', pollIndex: 0 });
+            expect(first).toMatchObject({ settlement: 'pending', rearmed: true });
+            const recorded = await new ExternalJobStore(async () => ctx.db).get(ctx.runId, 'render:job');
+            expect(recorded?.statusFailures).toBe(1);
+
+            await handleExternalJobPoll(ctx.deps, { runId: ctx.runId, key: 'render:job', pollIndex: 1 });
+            const third = await handleExternalJobPoll(ctx.deps, { runId: ctx.runId, key: 'render:job', pollIndex: 2 });
+            expect(third).toMatchObject({ settlement: 'failed', rearmed: false });
+            expect((await new RunDao(ctx.db).traceRowById(ctx.runId))?.status).toBe('failed');
+        } finally {
+            ctx.db.close();
+        }
+    });
+
+    test('the re-arm curve caps at maxIntervalMs', () => {
+        expect(rearmDelayMs({ intervalMs: 100, backoff: 2, maxIntervalMs: 400 }, 1)).toBe(200);
+        expect(rearmDelayMs({ intervalMs: 100, backoff: 2, maxIntervalMs: 400 }, 5)).toBe(400);
     });
 });

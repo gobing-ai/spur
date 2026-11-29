@@ -63,6 +63,11 @@ export interface RecoveryInput {
     resultSummary: unknown;
     recordStatus: EvidenceStatus;
     recordReason?: string;
+    /**
+     * `external-job` when the progress projection reports a daemon-wait external job (D94 R3): the
+     * pause belongs to the poller, so the operator hint is `--wait`, not an answer flag.
+     */
+    waitingOn?: 'external-job' | null;
 }
 
 /** Evidence line. `reusableAsFresh` is always false: a retained record is not a new receipt. */
@@ -234,6 +239,14 @@ export function taskRetryCommand(wbs: string): string | null {
 }
 
 function pausedGuidance(input: RecoveryInput, traceCommand: string): RecoveryGuidance {
+    if (input.waitingOn === 'external-job') {
+        return {
+            kind: 'continue',
+            command: `spur workflow continue ${input.runId} --wait`,
+            inputLabel:
+                'Waiting on an external job: the daemon settles it, or --wait polls it here. No answer is required.',
+        };
+    }
     if (workItemRejected(input)) {
         return {
             kind: 'inspection-only',

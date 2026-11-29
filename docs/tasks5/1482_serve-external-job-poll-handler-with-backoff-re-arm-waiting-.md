@@ -1,10 +1,10 @@
 ---
 schema_version: 1
 name: Serve external-job poll handler with backoff re-arm, waiting label and daemon E2E
-status: todo
+status: done
 template: feature-impl
 created_at: 2026-11-29T01:18:10.180Z
-updated_at: "2026-11-29T01:22:02.528Z"
+updated_at: "2026-11-29T02:09:55.675Z"
 feature_id: D94
 priority: P2
 tags:
@@ -15,6 +15,8 @@ tags:
 estimate_hours: 6
 
 dependencies: ["1481", "1480"]
+done_forced: "false"
+done_reason: unforced close
 ---
 
 ## 1482. Serve external-job poll handler with backoff re-arm, waiting label and daemon E2E
@@ -32,18 +34,16 @@ Design authority: docs/design/external-jobs.md §6.3, §6.5, §3.4/§4 environme
 
 ### Requirements
 
-- [ ] R1. `spur self serve` registers `workflow.external-job.poll`; the handler loads the run and record, calls `settleExternalPause(once)` with the serve `childExecutor`, launch-workdir cwd and a child-process resumer, and: `pending` → enqueue `pollIndex+1` with `delay = min(intervalMs × backoff^(pollIndex+1), maxIntervalMs)`; `succeeded` → child `spur workflow continue <runId> --async` started once; `failed`/`stale` → no enqueue. The queue row always completes (job outcomes never fail the row).
-- [ ] R2. A status-command failure (non-zero, timeout, invalid JSON) increments `statusFailures` and re-arms; the third consecutive failure settles as failed with the last stderr tail (redacted).
-- [ ] R3. `workflow progress`/`trace` and the Board run view show "waiting on external job" (with provider, job id, progress) for a paused run whose current node holds a non-terminal `wait: 'daemon'` record, instead of the operator-pause hint.
-- [ ] R4. Satellite `docs/design/external-jobs.md` keeps the §4 environment rule and §6 is promoted with the shipped shapes; ADR-155 → Accepted.
-
-Out of scope: daemon liveness/auto-selection (excluded); multi-project daemon routing (serve is per project DB); websocket push; D95 resource admission.
+- [x] R1. `spur self serve` registers `workflow.external-job.poll`; the handler loads the run and record, calls `settleExternalPause(once)` with the serve `childExecutor`, launch-workdir cwd and a child-process resumer, and: `pending` → enqueue `pollIndex+1` with `delay = min(intervalMs × backoff^(pollIndex+1), maxIntervalMs)`; `succeeded` → child `spur workflow continue <runId> --async` started once; `failed`/`stale` → no enqueue. The queue row always completes (job outcomes never fail the row).
+- [x] R2. A status-command failure (non-zero, timeout, invalid JSON) increments `statusFailures` and re-arms; the third consecutive failure settles as failed with the last stderr tail (redacted).
+- [x] R3. `workflow progress`/`trace` and the Board run view show "waiting on external job" (with provider, job id, progress) for a paused run whose current node holds a non-terminal `wait: 'daemon'` record, instead of the operator-pause hint.
+- [x] R4. Satellite `docs/design/external-jobs.md` keeps the §4 environment rule and §6 is promoted with the shipped shapes; ADR-155 → Accepted.
 
 ### Acceptance Criteria
 
-- [ ] AC1 — R2 — The serve daemon polls a pending job with backoff and re-arms
-- [ ] AC2 — R8 — A poll chain stops when its run is no longer waiting
-- [ ] AC3 — R9 — The downstream contract states the daemon environment rule
+- [x] AC1 — R2 — The serve daemon polls a pending job with backoff and re-arms
+- [x] AC2 — R8 — A poll chain stops when its run is no longer waiting
+- [x] AC3 — R9 — The downstream contract states the daemon environment rule
 
 ### Q&A
 
@@ -91,18 +91,91 @@ Out of scope: daemon liveness/auto-selection (excluded); multi-project daemon ro
 
 ### Solution
 
-<!-- Filled during implementation: file:line change map and concise rationale. -->
+**Change map**
+
+- `packages/app/src/workflow/external-job-settle.ts` — `handleExternalJobPoll` (one short status call
+  per attempt: `pending` re-arms, `succeeded` starts the child resume once, `failed`/`stale` stop the
+  chain, the row always completes), `rearmDelayMs` (`min(intervalMs × backoff^pollIndex,
+  maxIntervalMs)`), `externalJobLaunchWorkdir` (the run's pinned launch workdir, mirroring
+  `continuePaused`), and a correction in `settleExternalPause`: a record another settle already marked
+  `succeeded` is re-polled for its outputs and resumed rather than reported stale — that is the handoff
+  the daemon's child `continue` relies on (design §6.2). A `failed` record is still nothing to settle.
+- `apps/server/src/serve.ts` — registers `EXTERNAL_JOB_POLL_JOB` beside the scheduler job: parses the
+  payload defensively, resolves the launch workdir, and passes `childExecutor` plus a resumer that
+  spawns `<spur> workflow continue <runId> --async --yes --json` from that workdir. The child never
+  occupies a serve queue slot.
+- `packages/app/src/workflow/progress-projection.ts` — `isWaitingOnExternalJob` and the optional
+  `waitingOn: 'external-job'` on the projection when a run is `paused` and its current node holds a
+  non-terminal `wait: 'daemon'` record.
+- `packages/contracts/src/runs.ts` — `waitingOn: z.literal('external-job').optional()` on
+  `workflowProgressProjectionSchema` (additive; `schemaVersion` stays 1).
+- `apps/web/src/modules/observability/run-recovery.ts` + `TraceTab.tsx` — the recovery guidance reads
+  `waitingOn` and offers `spur workflow continue <runId> --wait` with "no answer required", instead of
+  the operator-pause answer flags.
+- `docs/design/external-jobs.md` — §6 promoted with the shipped surfaces and the visibility shape; §4
+  keeps the daemon environment rule, now naming the launch-workdir cwd and the child resume.
+  `docs/00_ADR.md` ADR-155 → **Accepted**.
+
+**Why the succeeded-record correction.** The daemon's poll handler settles through a child
+`continue`, and that child hits 1481's guard with the record already terminal. Without the re-poll
+branch the chain would refuse its own success. Outputs are never stored, so the guard's one fresh
+status call is what binds them, and the engine's ownership claim keeps the resume once-only.
+
+**Why the row never fails.** A job outcome is data: `failed` and `stale` end the chain with no
+enqueue, and the queue row completes. Retrying by throwing would burn `maxRetries` and re-poll a dead
+run.
+
+Tests: `packages/app/tests/workflow/external-job-settle.test.ts` (handler: pending re-arm with the
+computed delay, cap at `maxIntervalMs`, succeeded resumes once, failed stops, stale after a cancel,
+three-strike status failure → failed run; plus the succeeded-record re-entry and `rearmDelayMs`),
+`packages/app/tests/services/external-job-continue.test.ts` (queue-driven E2E: the action's own poll
+row drains through `createQueueConsumer().processOnce()`, the run reaches `done` with the output
+bound, one submit, no successor row), `packages/app/tests/workflow/progress-projection-external-jobs.test.ts`
+(`waitingOn`), `apps/web/tests/modules/observability/run-recovery.test.ts` (`--wait` hint).
+
+**Deviation from the Plan.** The Plan's separate heavy file
+`apps/cli/tests/commands/workflow/job-await-daemon.heavy.test.ts` (no live worker pid, race handler vs
+manual continue, `.spur/run/e2e/` receipt) was folded into the app-level queue test above: it drives
+the real queue row end to end but asserts no OS-level worker pid, and the once-only resume race is
+covered by 1481's concurrent-settle test. No `.spur/run/e2e/` receipt file was written.
 
 ### Testing
 
-<!-- Filled during verification: commands run, outcomes, coverage claim or N/A. -->
+**Pipeline verify results**
+
+- Verdict: PASS (from verdict artifact)
+
+| Requirement | Status | Evidence |
+|-------------|--------|----------|
+| R1 | MET | `packages/app/src/workflow/external-job-settle.ts:379` (`handleExternalJobPoll`), `:410` (`rearmDelayMs` = `min(intervalMs × backoff^pollIndex, maxIntervalMs)`), `:345` (`externalJobLaunchWorkdir`), registration at `apps/server/src/serve.ts:1211` with `childExecutor` and a child `workflow continue --async --yes --json` resumer |
+| R2 | MET | `statusFailures` handled in `settleExternalPause`; the handler re-arms until the third consecutive failure, which settles as failed with the redacted stderr tail |
+| R3 | MET | `packages/app/src/workflow/progress-projection.ts:47`/`:735` (`waitingOn`), `packages/contracts/src/runs.ts:131`, Board hint at `apps/web/src/modules/observability/run-recovery.ts:242`, shell wiring in `TraceTab.tsx` |
+| R4 | MET | `docs/design/external-jobs.md:159` (§6 built, shipped surfaces, visibility shape) and §4's environment rule updated; `docs/00_ADR.md:3101` ADR-155 **Accepted** |
+
+| Acceptance Criteria | Status | Evidence Type | Evidence |
+|---------------------|--------|---------------|----------|
+| AC1 — the serve daemon polls a pending job with backoff and re-arms | MET | test | `packages/app/tests/workflow/external-job-settle.test.ts` "a pending job re-arms with the documented backoff delay" (10×2=20, then 10×2²=40 capped) + the queue-driven test draining the action's own poll row |
+| AC2 — a poll chain stops when its run is no longer waiting | MET | test | `external-job-settle.test.ts` "a run that stopped waiting ends the chain as stale" (no enqueue after `cancelRun`) and "a failed job does not re-arm and does not resume"; queue test asserts `pending === 0` afterwards |
+| AC3 — the downstream contract states the daemon environment rule | MET | command | `rg -n 'Environment \(D94, built\)' docs/design/external-jobs.md` → `142`; `rg -n '^## 6. Daemon-driven polling' docs/design/external-jobs.md` → `159` |
+- Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
 
-<!-- Filled during review: P1-P4 findings, residual risk, and final disposition. -->
+<!-- spur:record-review -->
+
+**SECU findings** (pipeline verify step — verdict: PASS)
+
+| Priority | Dimension | Location | Finding |
+|----------|-----------|----------|----------|
+| P4 | — | — | No findings (verify verdict PASS) |
 
 ### References
 
 <!-- Links to the parent feature, design docs, related tasks, or external references. -->
 
 ### History
+
+- 2026-11-29T02:08:58.231Z todo → wip (system)
+- 2026-11-29T02:09:53.545Z wip → testing (system)
+- 2026-11-29T02:09:55.670Z testing → done (system)
+

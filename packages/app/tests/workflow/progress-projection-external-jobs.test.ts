@@ -3,7 +3,7 @@ import type { ExternalJobRecord } from '@gobing-ai/spur-contracts';
 import { applyCliMigrations, RunDao } from '@gobing-ai/spur-domain';
 import { createDbAdapter } from '@gobing-ai/ts-db';
 import { ExternalJobStore } from '../../src/workflow/external-job-store';
-import { projectExternalJobs } from '../../src/workflow/progress-projection';
+import { isWaitingOnExternalJob, projectExternalJobs } from '../../src/workflow/progress-projection';
 
 const SUBMITTED = '2026-01-01T00:00:00.000Z';
 
@@ -79,5 +79,30 @@ describe('projectExternalJobs (D93 R3)', () => {
         } finally {
             db.close();
         }
+    });
+});
+
+describe('waitingOn label (D94 R3, AC1)', () => {
+    test('a paused run whose current node holds a non-terminal daemon job reports external-job', () => {
+        const metadata = {
+            externalJobs: { 'render:job': record({ node: 'render', wait: 'daemon' }) },
+        };
+        expect(isWaitingOnExternalJob(metadata, 'render')).toBe(true);
+    });
+
+    test('a terminal or worker-wait record, a different node, or no current state does not', () => {
+        expect(
+            isWaitingOnExternalJob(
+                { externalJobs: { 'render:job': record({ wait: 'daemon', state: 'succeeded' }) } },
+                'render',
+            ),
+        ).toBe(false);
+        expect(isWaitingOnExternalJob({ externalJobs: { 'render:job': record({ wait: 'worker' }) } }, 'render')).toBe(
+            false,
+        );
+        expect(isWaitingOnExternalJob({ externalJobs: { 'render:job': record({ wait: 'daemon' }) } }, 'other')).toBe(
+            false,
+        );
+        expect(isWaitingOnExternalJob({ externalJobs: {} }, null)).toBe(false);
     });
 });
