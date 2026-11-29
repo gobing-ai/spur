@@ -62,10 +62,10 @@ export interface WorkflowExternalJobView {
     node: string;
     /** Provider label from `submit`, or null. */
     provider: string | null;
-    /** Downstream job id. */
-    jobId: string;
+    /** Downstream job id; null while the record is still admitting (D95). */
+    jobId: string | null;
     /** Last observed job state. */
-    state: 'pending' | 'running' | 'succeeded' | 'failed';
+    state: 'admitting' | 'pending' | 'running' | 'succeeded' | 'failed';
     /** Last reported progress (0..1), or null. */
     progress: number | null;
     /** Last human-readable downstream message, or null. */

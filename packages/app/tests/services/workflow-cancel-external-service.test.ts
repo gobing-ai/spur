@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { applyCliMigrations, RunDao } from '@gobing-ai/spur-domain';
+import { applyCliMigrations, ResourceLeaseDao, RunDao } from '@gobing-ai/spur-domain';
 import { createDbAdapter } from '@gobing-ai/ts-db';
 import type { PipeProcess, ProcessExecutor, ProcessOptions, ProcessResult } from '@gobing-ai/ts-runtime';
 import type { AgentService } from '../../src/services/agent-service';
@@ -105,6 +105,36 @@ describe('WorkflowAppService.cancel — external jobs (D93 R1/R2)', () => {
 
             expect(result.externalCancels).toBeUndefined();
             expect(executor.calls).toEqual([]);
+            db.close();
+        } finally {
+            await rm(dir, { recursive: true, force: true });
+        }
+    });
+});
+
+describe('WorkflowAppService.cancel — resource leases (D95 R6)', () => {
+    test('a cancel releases every lease the run owns', async () => {
+        const dir = await mkdtemp(join(tmpdir(), 'spur-cancel-lease-'));
+        const db = await createDbAdapter({ driver: 'bun-sqlite', url: ':memory:' });
+        await applyCliMigrations(db);
+        try {
+            const leases = new ResourceLeaseDao(db);
+            const svc = new WorkflowAppService({
+                cwd: dir,
+                getDb: async () => db,
+                agentService: () => ({ run: async () => 0 }) as unknown as AgentService,
+                ruleService: () =>
+                    ({ evaluate: async () => ({ exitCode: 0, findings: [] }) }) as unknown as RuleService,
+                hitlResponder: () => ({ respond: async () => ({ value: 'yes' }) }),
+                processExecutor: () => new RecordingExecutor(),
+            });
+            const run = await new RunDao(db).open({ status: 'running' });
+            await leases.tryAcquire({ resource: 'gpu', max: 2, holder: 'h1', ttlMs: 600_000, ownerRef: run.id });
+            await leases.tryAcquire({ resource: 'gpu', max: 2, holder: 'h2', ttlMs: 600_000, ownerRef: 'other-run' });
+
+            await svc.cancel(run.id);
+
+            expect((await leases.listLive({ resource: 'gpu' })).map((lease) => lease.holder)).toEqual(['h2']);
             db.close();
         } finally {
             await rm(dir, { recursive: true, force: true });

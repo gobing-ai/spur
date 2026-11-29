@@ -235,6 +235,9 @@ export function collectJobAwaitViolations(def: WorkflowDef): string[] {
                     violations.push(`${owner}: job.await \`cancel\` argv must address the job with a {jobId} token`);
                 }
             }
+            if (options.resource !== undefined && (typeof options.resource !== 'string' || options.resource === '')) {
+                violations.push(`${owner}: job.await \`resource\` must be a non-empty string (D95)`);
+            }
             if (options.wait !== undefined && options.wait !== 'worker' && options.wait !== 'daemon') {
                 violations.push(`${owner}: job.await \`wait\` must be 'worker' or 'daemon' (ADR-155)`);
             }

@@ -1380,6 +1380,23 @@ export const serverProtocolConfigSchema = z
     });
 
 /**
+ * External-job admission limits (D95 R1, task 1484).
+ *
+ * `resources` maps a resource name to its maximum live slots, so limits live in project config and
+ * a workflow cannot disagree with them: a `job.await` declares `resource: <name>` and the runner
+ * reads the bound here. A resource absent from this map is not admitted at all — the runner refuses
+ * before submit and names the config key.
+ */
+export const externalJobsConfigSchema = z
+    .object({
+        resources: z.record(z.string().min(1), z.number().int().positive()).default({}),
+    })
+    .default({ resources: {} });
+
+/** External-job admission config resolved from `.spur/config.yaml`. */
+export type ExternalJobsConfig = z.infer<typeof externalJobsConfigSchema>;
+
+/**
  * Root schema for a merged `.spur/config.yaml` document (global + project layers,
  * loaded exclusively by {@link loadSpurConfig} per ADR-027).
  */
@@ -1397,6 +1414,7 @@ export const spurConfigSchema = z.object({
     builder: BuilderConfigSchema.optional(),
     tasks: tasksConfigSchema.optional(),
     features: featuresConfigSchema.optional(),
+    externalJobs: externalJobsConfigSchema.optional(),
 });
 
 /** Inferred type for the unified {@link spurConfigSchema}. */

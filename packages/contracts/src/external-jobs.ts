@@ -14,8 +14,11 @@ import { z } from 'zod';
 /** Version literal for the external-job contract; a future `v2` can coexist beside it. */
 export const JOB_CONTRACT_SCHEMA = 'spur.job/v1';
 
-/** Terminal and non-terminal states a downstream job can report. */
-export const jobStateSchema = z.enum(['pending', 'running', 'succeeded', 'failed']);
+/**
+ * Job states. `admitting` is Spur-side only (D95): the run holds no slot yet, so no downstream job
+ * exists and `jobId` is null.
+ */
+export const jobStateSchema = z.enum(['admitting', 'pending', 'running', 'succeeded', 'failed']);
 
 /** One downstream status state. */
 export type JobState = z.infer<typeof jobStateSchema>;
@@ -72,8 +75,11 @@ export const externalJobRecordSchema = z.object({
     attempt: z.number().int().min(1),
     /** Provider label from `submit`, or the action's declared `provider` option. */
     provider: z.string().nullable().default(null),
-    /** Downstream job id returned by `submit`. */
-    jobId: z.string(),
+    /**
+     * Downstream job id returned by `submit`; null while the record is still `admitting` (D95).
+     * Defaulted like the other nullable fields because `json_patch` deletes a `null` member.
+     */
+    jobId: z.string().nullable().default(null),
     /** Idempotency key handed to `submit` as `SPUR_JOB_KEY`. */
     key: z.string(),
     /** ISO instant of the accepted submit; the deadline is measured from here. */
@@ -115,6 +121,28 @@ export const externalJobRecordSchema = z.object({
         .optional(),
     /** Daemon mode: consecutive status-command failures, reset on a valid answer. */
     statusFailures: z.number().int().min(0).optional(),
+    /**
+     * Resource-admission state for this job (D95 R4/R5): absent on a run that declared no
+     * `resource`, otherwise the slot this attempt holds, waits for, or released.
+     */
+    admission: z
+        .object({
+            /** Resource name the slot is admitted against. */
+            resource: z.string(),
+            /** `waiting` = polling for a slot, `held` = owns one, `released` = gave it back. */
+            state: z.enum(['waiting', 'held', 'released']),
+            /** Live slots observed at the last refused acquire. */
+            held: z.number().int().min(0).optional(),
+            /** Configured maximum for the resource. */
+            max: z.number().int().positive().optional(),
+            /** ISO instant the first refused acquire happened (the deadline runs from here). */
+            since: z.string().optional(),
+            /** ISO instant the slot was acquired. */
+            acquiredAt: z.string().optional(),
+            /** True once a `renew` reported the lease lost. */
+            lost: z.boolean().optional(),
+        })
+        .optional(),
 });
 
 /** Durable external-job record as stored and re-read. */

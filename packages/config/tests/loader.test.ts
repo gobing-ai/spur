@@ -114,6 +114,20 @@ describe('spurConfigSchema (merged)', () => {
         expect(result.tasks?.folders).toEqual({});
     });
 
+    test('externalJobs.resources defaults to an empty map and accepts positive limits (D95 R1)', () => {
+        expect(spurConfigSchema.parse({}).externalJobs).toEqual({ resources: {} });
+        expect(spurConfigSchema.parse({ externalJobs: {} }).externalJobs).toEqual({ resources: {} });
+        expect(
+            spurConfigSchema.parse({ externalJobs: { resources: { 'colab-gpu': 1, replicate: 4 } } }).externalJobs,
+        ).toEqual({ resources: { 'colab-gpu': 1, replicate: 4 } });
+    });
+
+    test('externalJobs.resources rejects a zero, negative or fractional limit and an empty name', () => {
+        for (const resources of [{ gpu: 0 }, { gpu: -1 }, { gpu: 1.5 }, { '': 1 }]) {
+            expect(spurConfigSchema.safeParse({ externalJobs: { resources } }).success).toBe(false);
+        }
+    });
+
     test('features sub-schema defaults dir to DEFAULT_FEATURES_DIR', () => {
         const result = spurConfigSchema.parse({ features: {} });
         expect(result.features?.dir).toBe(DEFAULT_FEATURES_DIR);

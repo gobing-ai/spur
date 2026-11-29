@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import type { ExternalJobRecord } from '@gobing-ai/spur-contracts';
-import { applyCliMigrations, RunDao } from '@gobing-ai/spur-domain';
+import { applyCliMigrations, ResourceLeaseDao, RunDao } from '@gobing-ai/spur-domain';
 import { createDbAdapter } from '@gobing-ai/ts-db';
 import type { WorkflowDef } from '@gobing-ai/ts-dual-workflow-engine';
 import type { PipeProcess, ProcessExecutor, ProcessOptions, ProcessResult } from '@gobing-ai/ts-runtime';
@@ -484,5 +484,87 @@ describe('handleExternalJobPoll (D94 R1/R2, AC1/AC2)', () => {
     test('the re-arm curve caps at maxIntervalMs', () => {
         expect(rearmDelayMs({ intervalMs: 100, backoff: 2, maxIntervalMs: 400 }, 1)).toBe(200);
         expect(rearmDelayMs({ intervalMs: 100, backoff: 2, maxIntervalMs: 400 }, 5)).toBe(400);
+    });
+});
+
+describe('settle-path admission (D95 R5/R6)', () => {
+    /** A paused run whose record holds a lease slot, plus a real lease DAO on the same DB. */
+    async function leaseSetup(admission: ExternalJobRecord['admission']) {
+        const db = await createDbAdapter({ driver: 'bun-sqlite', url: ':memory:' });
+        await applyCliMigrations(db);
+        const run = await new RunDao(db).open({ status: 'paused' });
+        const leases = new ResourceLeaseDao(db);
+        const record = daemonRecord({ admission });
+        await new ExternalJobStore(async () => db).put(run.id, record);
+        if (admission !== undefined && admission.state === 'held') {
+            await leases.tryAcquire({
+                resource: admission.resource,
+                max: admission.max ?? 1,
+                holder: record.key,
+                ttlMs: 600_000,
+            });
+        }
+        const deps = (executor: ScriptedStatus): SettleExternalPauseDeps => ({
+            getDb: async () => db,
+            processExecutor: executor,
+            leases: async () => leases,
+            resume: async () => undefined,
+            clock: { now: () => Date.parse(SUBMITTED) + 1_000, sleep: async () => undefined },
+        });
+        return { db, runId: run.id, leases, record, deps, store: new ExternalJobStore(async () => db) };
+    }
+
+    test('a pending settle renews the slot', async () => {
+        const ctx = await leaseSetup({ resource: 'gpu', state: 'held', max: 1 });
+        const executor = new ScriptedStatus([{ json: { state: 'running' } }]);
+        try {
+            const settle = await settleExternalPause(ctx.deps(executor), ctx.runId, { mode: 'once' });
+            expect(settle.outcome).toBe('pending');
+            const live = await ctx.leases.listLive({ resource: 'gpu' });
+            expect(live.map((lease) => lease.holder)).toEqual([ctx.record.key]);
+            expect((await ctx.store.get(ctx.runId, 'render:job'))?.admission).toMatchObject({ state: 'held' });
+        } finally {
+            ctx.db.close();
+        }
+    });
+
+    test('a terminal settle releases the slot', async () => {
+        const ctx = await leaseSetup({ resource: 'gpu', state: 'held', max: 1 });
+        const executor = new ScriptedStatus([{ json: { state: 'succeeded', outputs: { path: 'out.mp4' } } }]);
+        try {
+            const settle = await settleExternalPause(ctx.deps(executor), ctx.runId, { mode: 'once' });
+            expect(settle.outcome).toBe('succeeded');
+            expect(await ctx.leases.listLive({ resource: 'gpu' })).toEqual([]);
+            expect((await ctx.store.get(ctx.runId, 'render:job'))?.admission).toMatchObject({ state: 'released' });
+        } finally {
+            ctx.db.close();
+        }
+    });
+
+    test('a failed settle releases the slot before failing the paused run', async () => {
+        const ctx = await leaseSetup({ resource: 'gpu', state: 'held', max: 1 });
+        const executor = new ScriptedStatus([{ json: { state: 'failed', error: 'quota exceeded' } }]);
+        try {
+            const settle = await settleExternalPause(ctx.deps(executor), ctx.runId, { mode: 'once' });
+            expect(settle.outcome).toBe('failed');
+            expect(await ctx.leases.listLive({ resource: 'gpu' })).toEqual([]);
+            expect((await new RunDao(ctx.db).traceRowById(ctx.runId))?.status).toBe('failed');
+        } finally {
+            ctx.db.close();
+        }
+    });
+
+    test('a lost lease during a settle marks the record without resubmitting', async () => {
+        const ctx = await leaseSetup({ resource: 'gpu', state: 'held', max: 1 });
+        const executor = new ScriptedStatus([{ json: { state: 'running' } }]);
+        try {
+            // Drop the row behind the settle's back.
+            await ctx.db.run('DELETE FROM resource_leases');
+            const settle = await settleExternalPause(ctx.deps(executor), ctx.runId, { mode: 'once' });
+            expect(settle.outcome).toBe('pending');
+            expect((await ctx.store.get(ctx.runId, 'render:job'))?.admission?.lost).toBeTrue();
+        } finally {
+            ctx.db.close();
+        }
     });
 });

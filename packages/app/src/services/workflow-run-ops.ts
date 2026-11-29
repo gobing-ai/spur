@@ -1,4 +1,4 @@
-import { createId, RunDao, TaskRunLinkDao } from '@gobing-ai/spur-domain';
+import { createId, ResourceLeaseDao, RunDao, TaskRunLinkDao } from '@gobing-ai/spur-domain';
 import { type WorkflowRunResult as EngineWorkflowRunResult, loadWorkflowDef } from '@gobing-ai/ts-dual-workflow-engine';
 import { createNodeFileSystem, NodeProcessExecutor } from '@gobing-ai/ts-runtime';
 import { projectRunStateStatus } from '../observability/workflow-run-log-sink';
@@ -308,6 +308,13 @@ export class WorkflowRunOps {
         // already terminal (or raced to terminal), status is unchanged and finalized
         // is false. A pre-existing `failed` row also stays untouched.
         const finalized = after?.status === 'failed' && isNonTerminal;
+        // D95 R6: a cancelled run holds no resource slot any more. Best-effort — a release failure
+        // must never change the cancellation outcome (the lease expires on its own).
+        try {
+            await new ResourceLeaseDao(db).releaseByOwner(runId);
+        } catch (error) {
+            this.ctx.warn?.(`cancel: could not release resource leases for ${runId}: ${(error as Error).message}`);
+        }
         // D93 R1: the run's own outcome is already decided above; the remote side of every
         // non-terminal external job is cancelled here, and its outcome never changes `finalized`.
         const externalCancels = await cancelExternalJobs(

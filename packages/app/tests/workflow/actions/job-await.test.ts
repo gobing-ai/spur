@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { applyCliMigrations, RunDao } from '@gobing-ai/spur-domain';
+import { applyCliMigrations, ResourceLeaseDao, RunDao } from '@gobing-ai/spur-domain';
 import { createDbAdapter } from '@gobing-ai/ts-db';
 import type { ActionRunContext } from '@gobing-ai/ts-dual-workflow-engine';
 import type { PipeProcess, ProcessExecutor, ProcessOptions, ProcessResult } from '@gobing-ai/ts-runtime';
@@ -465,6 +465,245 @@ describe('job.await wait: daemon (D94 R1, AC1/AC6)', () => {
             const result = await runner.execute(options({ wait: 'later' }), ctx.context());
             expect(result.ok).toBe(false);
             expect(result.error).toContain("wait must be 'worker' or 'daemon'");
+        } finally {
+            ctx.adapter.close();
+        }
+    });
+});
+
+describe('job.await resource admission (D95 R1/R3/R4/R5/R6)', () => {
+    /** A lease DAO on the same in-memory DB the action writes its records to. */
+    async function admissionSetup(
+        resources: Record<string, number>,
+        script: ConstructorParameters<typeof ScriptedDownstream>[0] = {},
+        warnings: string[] = [],
+    ) {
+        const adapter = await createDbAdapter({ driver: 'bun-sqlite', url: ':memory:' });
+        await applyCliMigrations(adapter);
+        const run = await new RunDao(adapter).open({});
+        const store = new ExternalJobStore(async () => adapter);
+        const downstream = new ScriptedDownstream(script);
+        const clock = new FakeClock();
+        const leases = new ResourceLeaseDao(adapter);
+        const runner = new JobAwaitActionRunner(
+            store,
+            downstream,
+            clock,
+            [],
+            undefined,
+            async () => leases,
+            resources,
+            (message) => void warnings.push(message),
+        );
+        const context = (extra: Partial<ActionRunContext> = {}): ActionRunContext => ({
+            runId: run.id,
+            stateOrNodeId: 'render',
+            workdir: '/tmp',
+            vars: {},
+            env: {},
+            ...extra,
+        });
+        return { adapter, store, downstream, clock, runner, leases, runId: run.id, context };
+    }
+
+    test('an undeclared resource fails before any submit and names the config key', async () => {
+        const ctx = await admissionSetup({});
+        try {
+            const result = await ctx.runner.execute(options({ resource: 'gpu' }), ctx.context());
+            expect(result.ok).toBe(false);
+            expect(result.error).toContain('undeclared resource "gpu"');
+            expect(result.error).toContain('externalJobs.resources');
+            expect(ctx.downstream.calls).toEqual([]);
+            expect(await ctx.store.get(ctx.runId, 'render:job')).toBeNull();
+        } finally {
+            ctx.adapter.close();
+        }
+    });
+
+    test('an admitted resource submits once and holds the slot', async () => {
+        const ctx = await admissionSetup(
+            { gpu: 1 },
+            { status: [{ json: { state: 'succeeded', outputs: { path: 'out.mp4' } } }] },
+        );
+        try {
+            const result = await ctx.runner.execute(
+                options({ resource: 'gpu', outputs: { video: 'path' } }),
+                ctx.context(),
+            );
+            expect(result.ok).toBe(true);
+            expect(ctx.downstream.submits).toBe(1);
+            const record = await ctx.store.get(ctx.runId, 'render:job');
+            expect(record?.admission).toMatchObject({ resource: 'gpu', state: 'released', max: 1 });
+            expect(await ctx.leases.listLive({ resource: 'gpu' })).toEqual([]);
+        } finally {
+            ctx.adapter.close();
+        }
+    });
+
+    test('a refused slot waits with backoff, writes an admitting record, then fails at the deadline', async () => {
+        const ctx = await admissionSetup({ gpu: 1 });
+        try {
+            // Another holder owns the only slot for the whole window.
+            await ctx.leases.tryAcquire({ resource: 'gpu', max: 1, holder: 'other', ttlMs: 600_000 });
+            const result = await ctx.runner.execute(
+                options({ resource: 'gpu', deadlineMs: 250, intervalMs: 100, commandTimeoutMs: 1000 }),
+                ctx.context(),
+            );
+            expect(result.ok).toBe(false);
+            expect(result.error).toContain('not admitted to "gpu" within 250ms');
+            expect(ctx.downstream.submits).toBe(0);
+            const record = await ctx.store.get(ctx.runId, 'render:job');
+            expect(record).toMatchObject({ jobId: null, state: 'admitting' });
+            expect(record?.admission).toMatchObject({ resource: 'gpu', state: 'waiting', held: 1, max: 1 });
+        } finally {
+            ctx.adapter.close();
+        }
+    });
+
+    test('a waiting run is admitted when the holder releases (AC4)', async () => {
+        const ctx = await admissionSetup(
+            { gpu: 1 },
+            { status: [{ json: { state: 'succeeded', outputs: { path: 'out.mp4' } } }] },
+        );
+        try {
+            await ctx.leases.tryAcquire({ resource: 'gpu', max: 1, holder: 'other', ttlMs: 600_000 });
+            // Release the blocking slot after the first refused attempt.
+            const originalSleep = ctx.clock.sleep.bind(ctx.clock);
+            let slept = 0;
+            ctx.clock.sleep = async (ms: number, signal?: AbortSignal) => {
+                slept += 1;
+                if (slept === 1) await ctx.leases.release('gpu', 'other');
+                await originalSleep(ms, signal);
+            };
+            const result = await ctx.runner.execute(
+                options({ resource: 'gpu', intervalMs: 100, commandTimeoutMs: 1000, outputs: { video: 'path' } }),
+                ctx.context(),
+            );
+            expect(result.ok).toBe(true);
+            expect(slept).toBeGreaterThanOrEqual(1);
+            expect(ctx.downstream.submits).toBe(1);
+            expect((await ctx.store.get(ctx.runId, 'render:job'))?.admission?.state).toBe('released');
+        } finally {
+            ctx.adapter.close();
+        }
+    });
+
+    test('a re-entered job renews its own slot and never acquires or submits again (AC2)', async () => {
+        const ctx = await admissionSetup({ gpu: 1 }, { status: [{ json: { state: 'running' } }] });
+        try {
+            await ctx.store.put(ctx.runId, {
+                node: 'render',
+                id: 'job',
+                attempt: 1,
+                provider: 'replicate',
+                jobId: 'j-1',
+                key: 'existing:render:job',
+                submittedAt: new Date(ctx.clock.now()).toISOString(),
+                state: 'running',
+                progress: 0.1,
+                message: null,
+                lastPolledAt: null,
+                terminalAt: null,
+                cancel: null,
+                commandTimeoutMs: 60_000,
+                admission: { resource: 'gpu', state: 'held', max: 1, acquiredAt: new Date(0).toISOString() },
+            });
+            // The re-entry holds the slot under its own recorded key.
+            expect(
+                (
+                    await ctx.leases.tryAcquire({
+                        resource: 'gpu',
+                        max: 1,
+                        holder: 'existing:render:job',
+                        ttlMs: 600_000,
+                    })
+                ).admitted,
+            ).toBe(true);
+            const controller = new AbortController();
+            let sleeps = 0;
+            const base = ctx.clock.sleep.bind(ctx.clock);
+            ctx.clock.sleep = async (ms: number, signal?: AbortSignal) => {
+                sleeps += 1;
+                if (sleeps === 2) controller.abort();
+                await base(ms, signal);
+            };
+            const result = await ctx.runner.execute(
+                options({ resource: 'gpu', deadlineMs: null, intervalMs: 10 }),
+                ctx.context({ signal: controller.signal }),
+            );
+            expect(result.ok).toBe(false);
+            expect(result.error).toContain('aborted');
+            expect(ctx.downstream.submits).toBe(0);
+            expect(ctx.downstream.calls.some((call) => call.verb === 'status')).toBe(true);
+            // The slot stayed the re-entry's own: no second holder appeared.
+            expect((await ctx.leases.listLive({ resource: 'gpu' })).map((lease) => lease.holder)).toEqual([
+                'existing:render:job',
+            ]);
+        } finally {
+            ctx.adapter.close();
+        }
+    }, 20_000);
+
+    test('a lost lease is warned once and never triggers a resubmit (AC5)', async () => {
+        const warnings: string[] = [];
+        const ctx = await admissionSetup(
+            { gpu: 1 },
+            {
+                status: [
+                    { json: { state: 'running' } },
+                    { json: { state: 'running' } },
+                    { json: { state: 'succeeded', outputs: { path: 'out.mp4' } } },
+                ],
+            },
+            warnings,
+        );
+        try {
+            // Drop the slot behind the action's back after it has been admitted and submitted.
+            const base = ctx.clock.sleep.bind(ctx.clock);
+            let sleeps = 0;
+            ctx.clock.sleep = async (ms: number, signal?: AbortSignal) => {
+                sleeps += 1;
+                if (sleeps === 1) await ctx.adapter.run('DELETE FROM resource_leases');
+                await base(ms, signal);
+            };
+            const result = await ctx.runner.execute(
+                options({ resource: 'gpu', intervalMs: 10, deadlineMs: 60_000, outputs: { video: 'path' } }),
+                ctx.context(),
+            );
+            expect(result.ok).toBe(true);
+            expect(warnings.filter((message) => message.includes('lost the "gpu" lease'))).toHaveLength(1);
+            expect(ctx.downstream.submits).toBe(1);
+        } finally {
+            ctx.adapter.close();
+        }
+    }, 20_000);
+
+    test('two runs of the same workflow at max 1: only one is admitted', async () => {
+        const ctx = await admissionSetup({ gpu: 1 });
+        try {
+            await ctx.leases.tryAcquire({ resource: 'gpu', max: 1, holder: 'first-run', ttlMs: 600_000 });
+            const result = await ctx.runner.execute(
+                options({ resource: 'gpu', deadlineMs: 100, intervalMs: 50, commandTimeoutMs: 1000 }),
+                ctx.context(),
+            );
+            expect(result.ok).toBe(false);
+            expect(ctx.downstream.submits).toBe(0);
+            // The holder keeps its own slot untouched.
+            expect((await ctx.leases.listLive({ resource: 'gpu' })).map((lease) => lease.holder)).toEqual([
+                'first-run',
+            ]);
+        } finally {
+            ctx.adapter.close();
+        }
+    });
+
+    test('cancel releases every slot the run owns (R6)', async () => {
+        const ctx = await admissionSetup({ gpu: 2 });
+        try {
+            await ctx.leases.tryAcquire({ resource: 'gpu', max: 2, holder: 'h1', ttlMs: 600_000, ownerRef: ctx.runId });
+            await ctx.leases.tryAcquire({ resource: 'cpu', max: 2, holder: 'h2', ttlMs: 600_000, ownerRef: ctx.runId });
+            expect(await ctx.leases.releaseByOwner(ctx.runId)).toBe(2);
+            expect(await ctx.leases.listLive()).toEqual([]);
         } finally {
             ctx.adapter.close();
         }

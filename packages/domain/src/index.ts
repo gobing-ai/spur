@@ -1,3 +1,11 @@
+// Resource admission facade (D95 / ADR-011): the app layer consumes the lease DAO through this
+// package, never `@gobing-ai/ts-db` directly (`ts-db-only-in-domain`).
+export {
+    type ResourceLease,
+    type ResourceLeaseAcquireInput,
+    type ResourceLeaseAcquireResult,
+    ResourceLeaseDao,
+} from '@gobing-ai/ts-db';
 export * from './analytics';
 export * from './bdd';
 export * from './dao';

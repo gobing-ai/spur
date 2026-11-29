@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createDbAdapter, type DbAdapter } from '@gobing-ai/ts-db';
 import { applyHistoryImportSchema } from '@gobing-ai/ts-llm-jsonl-importer';
+import { ResourceLeaseDao } from '../../src';
 import {
     AGENT_EXECUTOR_UPDATES_OWNER_COLUMNS_SCHEMA_SQL,
     applyCliMigrations,
@@ -22,6 +23,7 @@ import {
     loadSqlMigrations,
     PROJECT_CLAIMS_SCHEMA_SQL,
     PROJECT_STRATEGY_SCHEMA_SQL,
+    RESOURCE_LEASES_SCHEMA_SQL,
     RUNS_EXTERNAL_KEY_COLUMN_SCHEMA_SQL,
     SCHEDULER_CUSTOM_ACTIVE_UNIQUE_SCHEMA_SQL,
     SYSTEM_EVENTS_CORRELATION_COLUMNS_SCHEMA_SQL,
@@ -131,8 +133,8 @@ describe('db migrations', () => {
             );
         });
 
-        test('has foundation through History Board indexes, rollups, checkpoint identity, the history-refresh single-flight index, the 0722 task↔session attribution table, the 0817 queue-jobs deadline/lease columns, the 0832 inbox request key, the 0833 coordination-runs receipt columns, the 0836 project_claims table, the 0838 project_strategy table, the 0863 scheduler-custom single-flight index, and the 0890 executor-update owner columns', () => {
-            expect(CLI_MIGRATIONS).toHaveLength(58);
+        test('has foundation through History Board indexes, rollups, checkpoint identity, the history-refresh single-flight index, the 0722 task↔session attribution table, the 0817 queue-jobs deadline/lease columns, the 0832 inbox request key, the 0833 coordination-runs receipt columns, the 0836 project_claims table, the 0838 project_strategy table, the 0863 scheduler-custom single-flight index, and the 0890 executor-update owner columns, and the 0058 resource-lease mirror', () => {
+            expect(CLI_MIGRATIONS).toHaveLength(59);
             expect(CLI_MIGRATIONS[0]?.id).toBe('0000_spur_cli_foundation');
             expect(CLI_MIGRATIONS[1]?.id).toBe('0001_spur_cli_team_inbox');
             expect(CLI_MIGRATIONS[2]?.id).toBe('0002_spur_cli_rule_history');
@@ -322,6 +324,57 @@ describe('db migrations', () => {
             adapter.close();
         });
 
+        test('resource-lease migration mirrors ts-db 0015 and converges with a ts-db-created table (D95 1484)', async () => {
+            const index = CLI_MIGRATIONS.findIndex((m) => m.id === '0058_spur_cli_resource_leases');
+            expect(index).toBeGreaterThanOrEqual(0);
+            expect(CLI_MIGRATIONS[index]?.sql).toBe(RESOURCE_LEASES_SCHEMA_SQL);
+            // The mirror keeps the ts-db column set and the liveness index, adding IF NOT EXISTS.
+            for (const fragment of [
+                '`resource` text NOT NULL',
+                '`holder` text NOT NULL',
+                '`owner_ref` text',
+                '`acquired_at` integer NOT NULL',
+                '`renewed_at` integer NOT NULL',
+                '`expires_at` integer NOT NULL',
+                'PRIMARY KEY(`resource`, `holder`)',
+                'resource_leases_liveness_idx',
+                'CREATE TABLE IF NOT EXISTS',
+                'CREATE INDEX IF NOT EXISTS',
+            ]) {
+                expect(RESOURCE_LEASES_SCHEMA_SQL).toContain(fragment);
+            }
+
+            // Fresh database: the migration creates the table and the DAO works on it.
+            const fresh = await createDbAdapter({ driver: 'bun-sqlite', url: ':memory:' });
+            await applyCliMigrations(fresh);
+            const tables = await fresh.queryAll<{ name: string }>(
+                "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'resource_leases'",
+            );
+            expect(tables).toHaveLength(1);
+            const dao = new ResourceLeaseDao(fresh);
+            expect((await dao.tryAcquire({ resource: 'gpu', max: 1, holder: 'a', ttlMs: 1_000 })).admitted).toBeTrue();
+            expect(await applyCliMigrations(fresh)).toBe(0);
+            fresh.close();
+
+            // Existing database where ts-db's own 0015 already created the table: converging, not failing.
+            const converged = await createDbAdapter({ driver: 'bun-sqlite', url: ':memory:' });
+            await converged.exec(`CREATE TABLE \`resource_leases\` (
+                \`resource\` text NOT NULL, \`holder\` text NOT NULL, \`owner_ref\` text,
+                \`acquired_at\` integer NOT NULL, \`renewed_at\` integer NOT NULL, \`expires_at\` integer NOT NULL,
+                PRIMARY KEY(\`resource\`, \`holder\`))`);
+            await expect(applyCliMigrations(converged)).resolves.toBeGreaterThan(0);
+            const cols = await converged.queryAll<{ name: string }>('PRAGMA table_info(resource_leases)');
+            expect(cols.map((column) => column.name)).toEqual([
+                'resource',
+                'holder',
+                'owner_ref',
+                'acquired_at',
+                'renewed_at',
+                'expires_at',
+            ]);
+            converged.close();
+        });
+
         test('run-pid migration adds a pid column to runs', () => {
             expect(CLI_MIGRATIONS[5]?.sql).toContain('ALTER TABLE runs ADD COLUMN pid');
         });
@@ -414,7 +467,7 @@ describe('db migrations', () => {
             // 0054 journals + applies: DROP IF EXISTS + CREATE (1266 R1), no guard needed.
             // 0057 adds the nullable served_model column (P12); the stub has decision_logs, so it
             // applies behind the column guard.
-            expect(applied).toBe(54);
+            expect(applied).toBe(55);
             // 0005 and 0007 backfilled columns on the legacy runs table.
             const cols = await adapter.queryAll<{ name: string }>('PRAGMA table_info(runs)');
             expect(cols.some((c) => c.name === 'pid')).toBe(true);
@@ -470,7 +523,7 @@ describe('db migrations', () => {
             // 0048 likewise: CLI_SCHEMA_SQL already ships the owner columns (journal counts).
             // 0054 rebuilds inbox_messages (1266 R1) — journaled and applied.
             // 0057 adds decision_logs.served_model — journaled; applied where the table exists.
-            expect(applied).toBe(57);
+            expect(applied).toBe(58);
             await adapter.run(
                 'INSERT INTO inbox_messages (id, from_id, to_id, body, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)',
                 'm1',
@@ -734,7 +787,7 @@ describe('db migrations', () => {
             // + 0054 inbox rebuild (journaled and applied: DROP IF EXISTS + CREATE, no guard needed).
             // + 0057 decision_logs served_model (journaled but skipped: no decision_logs here —
             // the 0041 table-absence precedent).
-            expect(await applyCliMigrations(adapter)).toBe(49);
+            expect(await applyCliMigrations(adapter)).toBe(50);
             const columns = await adapter.queryAll<{ name: string }>(
                 'PRAGMA index_info(idx_history_message_provenance_run)',
             );
@@ -791,10 +844,10 @@ describe('db migrations', () => {
             adapter.close();
         });
 
-        test('upgraded DB journaled through 0021 receives 0022-0057 and converges with a fresh DB', async () => {
+        test('upgraded DB journaled through 0021 receives 0022-0058 and converges with a fresh DB', async () => {
             const upgraded = await createDbAdapter({ driver: 'bun-sqlite', url: ':memory:' });
             await applyCliMigrations(upgraded, CLI_MIGRATIONS.slice(0, 22));
-            expect(await applyCliMigrations(upgraded)).toBe(36);
+            expect(await applyCliMigrations(upgraded)).toBe(37);
 
             const fresh = await createDbAdapter({ driver: 'bun-sqlite', url: ':memory:' });
             await applyCliMigrations(fresh);

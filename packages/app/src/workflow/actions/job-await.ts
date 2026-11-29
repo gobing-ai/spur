@@ -5,6 +5,7 @@ import {
     jobStatusResultSchema,
     jobSubmitResultSchema,
 } from '@gobing-ai/spur-contracts';
+import type { ResourceLeaseDao } from '@gobing-ai/spur-domain';
 import type { ActionResult, ActionRunContext, ActionRunner, Vars } from '@gobing-ai/ts-dual-workflow-engine';
 import type { ProcessExecutor } from '@gobing-ai/ts-runtime';
 import { redactAndBound } from '../../observability/agent-execution';
@@ -62,6 +63,8 @@ interface JobAwaitOptions {
     outputs: Record<string, string>;
     /** `worker` polls in this process (D93); `daemon` records, enqueues a poll and pauses (D94). */
     wait: 'worker' | 'daemon';
+    /** Resource to admit against before submitting (D95); absent = no admission. */
+    resource: string | null;
 }
 
 /**
@@ -83,6 +86,11 @@ export class JobAwaitActionRunner implements ActionRunner {
         private readonly secretValues: readonly string[] = [],
         /** Daemon mode only: enqueues the delayed poll this action's pause leaves behind. */
         private readonly enqueuePoll: ExternalJobPollEnqueuer | undefined = undefined,
+        /** D95: lease DAO factory (absent = admission unavailable) and the configured limits. */
+        private readonly leases: (() => Promise<ResourceLeaseDao>) | undefined = undefined,
+        private readonly resources: Readonly<Record<string, number>> = {},
+        /** D95: one warning sink per run, so a lost lease is reported exactly once. */
+        private readonly warn: ((message: string) => void) | undefined = undefined,
     ) {}
 
     /** Redact configured secrets and bound a downstream message before it reaches the run. */
@@ -103,11 +111,14 @@ export class JobAwaitActionRunner implements ActionRunner {
         if (recorded !== null && isTerminal(recorded.state)) {
             if (recorded.state === 'succeeded') return await this.succeededFromRecord(opts, recorded, context);
             // A failed job is over: re-entry is a new attempt with a fresh idempotency key.
-            return await this.startAttempt(opts, context, recorded.attempt + 1, recorded);
+            const attempt = await this.startAttempt(opts, context, recorded.attempt + 1, recorded);
+            return attempt;
         }
-        if (recorded !== null) return await this.poll(opts, recorded, context);
+        // D95 R3: a recorded, already-submitted job renews its own slot and keeps polling; it never
+        // acquires again and never submits again.
+        if (recorded !== null && recorded.jobId !== null) return await this.poll(opts, recorded, context);
 
-        return await this.startAttempt(opts, context, 1, null);
+        return await this.startAttempt(opts, context, recorded === null ? 1 : recorded.attempt, recorded);
     }
 
     /**
@@ -151,6 +162,10 @@ export class JobAwaitActionRunner implements ActionRunner {
         previous: ExternalJobRecord | null,
     ): Promise<ActionResult> {
         const key = jobKey(context.runId, context.stateOrNodeId, opts.id, attempt);
+        // D95 R4: no submit until the resource slot is held. Waiting writes an `admitting` record so
+        // an operator (and the next resume) can see why nothing has been submitted yet.
+        const admission = await this.admit(opts, context, attempt, previous, key);
+        if (typeof admission === 'string') return { ok: false, error: `job.await: ${admission}` };
         const submit = await this.runCommand(opts.submit, opts, context, key, null);
         if (typeof submit === 'string') return { ok: false, error: `job.await: ${submit}` };
         const answer = jobSubmitResultSchema.safeParse(submit);
@@ -219,11 +234,19 @@ export class JobAwaitActionRunner implements ActionRunner {
         previous: ExternalJobRecord | null,
     ): Promise<ActionResult> {
         const key = jobKey(context.runId, context.stateOrNodeId, opts.id, attempt);
+        // D95 R4: no submit until the resource slot is held. Waiting writes an `admitting` record so
+        // an operator (and the next resume) can see why nothing has been submitted yet.
+        const admission = await this.admit(opts, context, attempt, previous, key);
+        if (typeof admission === 'string') return { ok: false, error: `job.await: ${admission}` };
         const submit = await this.runCommand(opts.submit, opts, context, key, null);
-        if (typeof submit === 'string') return { ok: false, error: `job.await: ${submit}` };
+        if (typeof submit === 'string') {
+            await this.releaseAdmission(admission, key);
+            return { ok: false, error: `job.await: ${submit}` };
+        }
 
         const answer = jobSubmitResultSchema.safeParse(submit);
         if (!answer.success) {
+            await this.releaseAdmission(admission, key);
             return {
                 ok: false,
                 error: `job.await: submit answer does not match ${JOB_CONTRACT_SCHEMA}: ${answer.error.issues
@@ -247,6 +270,7 @@ export class JobAwaitActionRunner implements ActionRunner {
             terminalAt: null,
             cancel: opts.cancel === null ? null : { argv: opts.cancel },
             commandTimeoutMs: opts.commandTimeoutMs,
+            ...(admission === null ? {} : { admission }),
         };
         // Record BEFORE the first status call: a crash between the remote accept and this write is
         // covered by the idempotency key, and a crash after it needs no second submit at all.
@@ -270,11 +294,15 @@ export class JobAwaitActionRunner implements ActionRunner {
                 // Leave the record non-terminal: the remote job may still be running.
                 return { ok: false, error: `job.await: aborted while waiting for job ${record.jobId}` };
             }
+            // D95 R5: every poll renews the slot, in both wait modes and after a resume.
+            record = await this.renewAdmission(opts, context, record);
             const poll = await this.runCommand(opts.status, opts, context, record.key, record.jobId);
             let status: JobStatusResult | null = null;
             if (typeof poll === 'string') {
                 failures += 1;
                 if (failures >= MAX_STATUS_FAILURES) {
+                    const released = await this.releaseAdmission(record.admission, record.key);
+                    if (released !== null) await this.store.put(context.runId, { ...record, admission: released });
                     return {
                         ok: false,
                         error: `job.await: ${failures} consecutive status failures for job ${record.jobId}: ${poll}`,
@@ -311,8 +339,14 @@ export class JobAwaitActionRunner implements ActionRunner {
                     await this.store.put(context.runId, record);
                     writtenAt = now;
                 }
-                if (status.state === 'succeeded') return this.boundOutputs(opts, record, status.outputs ?? {});
-                if (status.state === 'failed') {
+                if (status.state === 'succeeded' || status.state === 'failed') {
+                    // D95 R6: a terminal outcome in worker mode gives the slot back, once.
+                    const released = await this.releaseAdmission(record.admission, record.key);
+                    if (released !== null) {
+                        record = { ...record, admission: released };
+                        await this.store.put(context.runId, record);
+                    }
+                    if (status.state === 'succeeded') return this.boundOutputs(opts, record, status.outputs ?? {});
                     const reason = status.error ?? status.message ?? 'no reason reported';
                     return { ok: false, error: `job.await: job ${record.jobId} failed: ${this.bound(reason)}` };
                 }
@@ -320,8 +354,10 @@ export class JobAwaitActionRunner implements ActionRunner {
 
             const now = this.clock.now();
             if (deadlineAt !== null && now >= deadlineAt) {
+                const released = await this.releaseAdmission(record.admission, record.key);
                 const failed: ExternalJobRecord = {
                     ...record,
+                    ...(released === null ? {} : { admission: released }),
                     state: 'failed',
                     message: this.bound(
                         `deadline exceeded: no terminal state within deadlineMs=${String(opts.deadlineMs)}`,
@@ -402,6 +438,147 @@ export class JobAwaitActionRunner implements ActionRunner {
     }
 
     /**
+     * Admit this attempt against its declared resource (D95 R3/R4).
+     *
+     * Returns `null` when the action declared no `resource` (unchanged D93 behaviour), the held
+     * admission on success, or an error string. Waiting writes an `admitting` record once so the
+     * wait is observable, then retries with backoff until the deadline; a `null` deadline waits
+     * indefinitely.
+     */
+    private async admit(
+        opts: JobAwaitOptions,
+        context: ActionRunContext,
+        attempt: number,
+        previous: ExternalJobRecord | null,
+        key: string,
+    ): Promise<ExternalJobRecord['admission'] | null | string> {
+        if (opts.resource === null) return null;
+        const resource = opts.resource;
+        const max = this.resources[resource];
+        if (max === undefined) {
+            return `undeclared resource "${resource}": add it to \`externalJobs.resources\` in .spur/config.yaml before running this workflow`;
+        }
+        if (this.leases === undefined) {
+            return `resource "${resource}" needs admission, but no lease DAO was wired at the composition root`;
+        }
+        const dao = await this.leases();
+        const ttlMs = 2 * (opts.maxIntervalMs + opts.commandTimeoutMs);
+        const deadlineAt = opts.deadlineMs === null ? null : this.clock.now() + opts.deadlineMs;
+
+        let since: string | null = null;
+        let delay = opts.intervalMs;
+        let held = 0;
+        for (;;) {
+            const result = await dao.tryAcquire({ resource, max, holder: key, ttlMs, ownerRef: context.runId });
+            if (result.admitted) {
+                return {
+                    resource,
+                    state: 'held',
+                    max,
+                    acquiredAt: new Date(this.clock.now()).toISOString(),
+                    ...(since === null ? {} : { since }),
+                };
+            }
+            held = result.held;
+            since ??= new Date(this.clock.now()).toISOString();
+            // Write the waiting record once per stage: no job exists yet, so `jobId` is null.
+            await this.store.put(context.runId, {
+                ...(previous ?? {}),
+                node: context.stateOrNodeId,
+                id: opts.id,
+                attempt,
+                provider: opts.provider ?? previous?.provider ?? null,
+                jobId: null,
+                key,
+                submittedAt: since,
+                state: 'admitting',
+                progress: null,
+                message: null,
+                lastPolledAt: null,
+                terminalAt: null,
+                cancel: opts.cancel === null ? null : { argv: opts.cancel },
+                commandTimeoutMs: opts.commandTimeoutMs,
+                admission: { resource, state: 'waiting', held, max, since },
+            });
+            if (deadlineAt !== null && this.clock.now() >= deadlineAt) {
+                return `not admitted to "${resource}" within ${String(opts.deadlineMs)}ms (${held}/${max} held)`;
+            }
+            if (context.signal?.aborted === true) return `aborted while waiting for "${resource}"`;
+            try {
+                await this.clock.sleep(delay, context.signal);
+            } catch {
+                return `aborted while waiting for "${resource}"`;
+            }
+            delay = Math.min(Math.round(delay * opts.backoff), opts.maxIntervalMs);
+        }
+    }
+
+    /**
+     * Renew the held slot before a poll (D95 R5). A lost lease marks the record, warns once, and
+     * re-attempts admission — it never leads to another submit.
+     */
+    private async renewAdmission(
+        opts: JobAwaitOptions,
+        context: ActionRunContext,
+        record: ExternalJobRecord,
+    ): Promise<ExternalJobRecord> {
+        const admission = record.admission;
+        if (opts.resource === null || admission === undefined || admission.state !== 'held') return record;
+        if (this.leases === undefined) return record;
+        const dao = await this.leases();
+        const ttlMs = 2 * (opts.maxIntervalMs + opts.commandTimeoutMs);
+        const renewed = await dao.renew(admission.resource, record.key, ttlMs);
+        if (renewed) return record;
+
+        const max = this.resources[admission.resource];
+        const retry =
+            max === undefined
+                ? null
+                : await dao.tryAcquire({
+                      resource: admission.resource,
+                      max,
+                      holder: record.key,
+                      ttlMs,
+                      ownerRef: context.runId,
+                  });
+        const lost: ExternalJobRecord = {
+            ...record,
+            admission: {
+                ...admission,
+                ...(retry?.admitted === true
+                    ? { state: 'held' as const, lost: false, acquiredAt: new Date(this.clock.now()).toISOString() }
+                    : { lost: true }),
+            },
+        };
+        await this.store.put(context.runId, lost);
+        this.warn?.(
+            `job.await: lost the "${admission.resource}" lease for job ${record.jobId ?? record.key} during a poll; ${retry?.admitted === true ? 're-acquired it' : 'the job keeps polling but holds no slot'}`,
+        );
+        return lost;
+    }
+
+    /**
+     * Give the slot back (D95 R6) and return the admission to persist.
+     *
+     * A release failure is reported and never masks the job outcome: the lease expires on its own,
+     * so the worst case is a delayed slot rather than a lost job.
+     */
+    private async releaseAdmission(
+        admission: ExternalJobRecord['admission'] | null | undefined,
+        holder: string,
+    ): Promise<ExternalJobRecord['admission'] | null> {
+        if (admission === undefined || admission === null) return null;
+        if (admission.state === 'released' || this.leases === undefined) return admission;
+        try {
+            await (await this.leases()).release(admission.resource, holder);
+            return { ...admission, state: 'released' };
+        } catch (error) {
+            this.warn?.(`job.await: could not release the "${admission.resource}" lease: ${(error as Error).message}`);
+            return admission;
+        }
+    }
+
+    /**
      * Run one downstream command. Returns the parsed JSON value, or an error string.
      * `{jobId}` is replaced per argv element — an exact token substitution, never a shell.
      */
@@ -453,6 +630,11 @@ function parseOptions(options: Record<string, unknown>): JobAwaitOptions | strin
 
     const provider = options.provider;
     if (provider !== undefined && typeof provider !== 'string') return 'provider must be a string';
+
+    const resourceRaw = options.resource;
+    if (resourceRaw !== undefined && (typeof resourceRaw !== 'string' || resourceRaw === '')) {
+        return 'resource must be a non-empty string';
+    }
 
     const submit = stringArgv(options.submit, 'submit');
     if (typeof submit === 'string') return submit;
@@ -508,6 +690,7 @@ function parseOptions(options: Record<string, unknown>): JobAwaitOptions | strin
         commandTimeoutMs,
         outputs,
         wait: waitRaw,
+        resource: typeof resourceRaw === 'string' ? resourceRaw : null,
     };
 }
 

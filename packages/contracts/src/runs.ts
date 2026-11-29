@@ -91,10 +91,10 @@ export const externalJobViewSchema = z.object({
     node: z.string(),
     /** Provider label from `submit`, or null when the downstream reported none. */
     provider: z.string().nullable(),
-    /** Downstream job id. */
-    jobId: z.string(),
-    /** Last observed job state. */
-    state: z.enum(['pending', 'running', 'succeeded', 'failed']),
+    /** Downstream job id; null while the record is still admitting (D95). */
+    jobId: z.string().nullable(),
+    /** Last observed job state (`admitting` = waiting for a resource slot, D95). */
+    state: z.enum(['admitting', 'pending', 'running', 'succeeded', 'failed']),
     /** Last reported progress (0..1), or null. */
     progress: z.number().nullable(),
     /** Last human-readable downstream message, or null. */

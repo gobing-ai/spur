@@ -118,12 +118,15 @@ export async function cancelExternalJobs(
 
     for (const [key, record] of Object.entries(jobs)) {
         if (record.state === 'succeeded' || record.state === 'failed') continue;
+        // D95: an `admitting` record has no downstream job yet, so there is nothing to cancel.
+        if (record.jobId === null) continue;
+        const jobId = record.jobId;
         const cancel = record.cancel;
         if (cancel === null) {
-            outcomes.push({ key, jobId: record.jobId, ok: false, message: 'no cancel verb' });
+            outcomes.push({ key, jobId, ok: false, message: 'no cancel verb' });
             continue;
         }
-        const argv = cancel.argv.map((part) => part.replaceAll('{jobId}', record.jobId));
+        const argv = cancel.argv.map((part) => part.replaceAll('{jobId}', jobId));
         const command = argv[0] ?? '';
         let ok = false;
         let message = '';
@@ -192,7 +195,8 @@ export interface ExternalJobListRow {
     /** Job view fields, identical to the progress projection's `externalJobs` entries. */
     node: string;
     provider: string | null;
-    jobId: string;
+    /** Downstream job id; null while the record is still admitting (D95). */
+    jobId: string | null;
     state: ExternalJobRecord['state'];
     progress: number | null;
     message: string | null;

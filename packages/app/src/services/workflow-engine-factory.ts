@@ -106,6 +106,9 @@ export class WorkflowEngineFactory {
             ...(opts.steeringController !== undefined ? { steeringController: opts.steeringController } : {}),
             agentConfig: agentSlice,
             getDb: () => this.ctx.getDb(),
+            // D95: resource limits come from the merged config, so a workflow cannot disagree with
+            // the project; absent config means every resource is undeclared and refused.
+            externalJobResources: this.ctx.spurConfig?.externalJobs?.resources ?? {},
             // 0941 R4: decide degrades to its declared default unless the config switch is on.
             decideDecisionMaker: this.ctx.spurConfig?.workflows?.decideDecisionMaker === true,
             // 1100: the workflow caller's decision-log sink — mode/secrets from this

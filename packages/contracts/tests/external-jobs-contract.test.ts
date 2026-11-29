@@ -29,7 +29,8 @@ describe('external job contract (spur.job/v1)', () => {
     });
 
     test('terminal states are exactly succeeded and failed, and an unknown state is rejected with its path', () => {
-        expect(jobStateSchema.options).toEqual(['pending', 'running', 'succeeded', 'failed']);
+        // D95 adds Spur-side `admitting` (a run waiting for a resource slot, no job id yet).
+        expect(jobStateSchema.options).toEqual(['admitting', 'pending', 'running', 'succeeded', 'failed']);
         const rejected = jobStatusResultSchema.safeParse({ state: 'done' });
         expect(rejected.success).toBe(false);
         if (!rejected.success) expect(rejected.error.issues[0]?.path).toEqual(['state']);

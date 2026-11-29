@@ -1,4 +1,5 @@
 import type { ArtifactDao, DbAdapter } from '@gobing-ai/spur-domain';
+import { ResourceLeaseDao } from '@gobing-ai/spur-domain';
 import type { DecisionMaker } from '@gobing-ai/ts-ai-runner';
 import type { HitlResponder, WorkflowEngineHost } from '@gobing-ai/ts-dual-workflow-engine';
 import {
@@ -69,6 +70,11 @@ export interface SpurWorkflowBuiltinsOptions {
     warn?: (message: string) => void;
     /** Fleet executor deps for `agent.run` (0942/ADR-126). Absent = a selected fleet surface fails 'not wired'. */
     fleetDispatchDeps?: FleetDispatchDeps;
+    /**
+     * D95: configured resource limits (`externalJobs.resources`). A `job.await` naming a resource
+     * outside this map is refused before submit; absent map = every resource is undeclared.
+     */
+    externalJobResources?: Readonly<Record<string, number>>;
 }
 
 /** Register all spur-specific built-in action runners on a workflow host. */
@@ -164,6 +170,10 @@ export function registerSpurBuiltins(host: WorkflowEngineHost, options: SpurWork
                 options.secretValues ?? [],
                 // D94: daemon-wait records enqueue their delayed poll here instead of holding the worker.
                 enqueueExternalJobPoll,
+                // D95: resource admission over ts-db's lease table, on the same database.
+                async () => new ResourceLeaseDao(await (options.getDb as () => Promise<DbAdapter>)()),
+                options.externalJobResources ?? {},
+                options.warn,
             ),
             'builtin',
         );

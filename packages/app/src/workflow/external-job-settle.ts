@@ -1,6 +1,6 @@
 import type { ExternalJobRecord, JobStatusResult } from '@gobing-ai/spur-contracts';
 import { jobStatusResultSchema } from '@gobing-ai/spur-contracts';
-import type { DbAdapter } from '@gobing-ai/spur-domain';
+import type { DbAdapter, ResourceLeaseDao } from '@gobing-ai/spur-domain';
 import { createJobQueue, RunDao } from '@gobing-ai/spur-domain';
 import type { ActionDef, WorkflowDef } from '@gobing-ai/ts-dual-workflow-engine';
 import type { ProcessExecutor } from '@gobing-ai/ts-runtime';
@@ -54,6 +54,8 @@ export interface SettleExternalPauseDeps {
     resume: (runId: string, vars: Record<string, string>) => Promise<unknown>;
     /** Test seam: wall clock and sleeper for `mode: 'wait'`. */
     clock?: { now(): number; sleep(ms: number, signal?: AbortSignal): Promise<void> };
+    /** D95: lease DAO factory; absent = the run declared no resource or admission is unavailable. */
+    leases?: () => Promise<ResourceLeaseDao>;
 }
 
 /** Options for one settle call. */
@@ -190,6 +192,8 @@ export async function settleExternalPause(
         }
         if (options.signal?.aborted === true) return { outcome: 'pending', key, message: 'aborted' };
 
+        // D95 R5: a daemon settle renews the slot on every poll, exactly like the worker loop.
+        record = await renewSettledAdmission(deps, record);
         const poll = await pollOnce(deps, record);
         if (typeof poll === 'string') {
             const failures = (record.statusFailures ?? 0) + 1;
@@ -220,6 +224,7 @@ export async function settleExternalPause(
                         : record.terminalAt,
             };
             if (poll.state === 'succeeded') {
+                record = await releaseSettledAdmission(deps, record);
                 const outputs = mapOutputs(record, poll.outputs ?? {});
                 if (typeof outputs === 'string') return await failSettle(deps, store, runId, record, outputs, bound);
                 await store.put(runId, record);
@@ -229,6 +234,7 @@ export async function settleExternalPause(
                     : { outcome: 'stale', key, message: 'already claimed' };
             }
             if (poll.state === 'failed') {
+                record = await releaseSettledAdmission(deps, record);
                 const reason = poll.error ?? poll.message ?? 'no reason reported';
                 return await failSettle(deps, store, runId, record, `job ${record.jobId} failed: ${reason}`, bound);
             }
@@ -249,7 +255,9 @@ export async function settleExternalPause(
 async function pollOnce(deps: SettleExternalPauseDeps, record: ExternalJobRecord): Promise<JobStatusResult | string> {
     const argv = record.status?.argv;
     if (argv === undefined || argv.length === 0) return 'daemon record has no stored status argv';
-    const resolved = argv.map((part) => part.replaceAll('{jobId}', record.jobId));
+    // D95: an `admitting` record never submitted, so there is no job to poll yet.
+    if (record.jobId === null) return 'record has no downstream job id yet';
+    const resolved = argv.map((part) => part.replaceAll('{jobId}', record.jobId as string));
     const command = resolved[0] ?? '';
     const result = await deps.processExecutor.run({
         command,
@@ -287,10 +295,11 @@ async function failSettle(
     deps: SettleExternalPauseDeps,
     store: ExternalJobStore,
     runId: string,
-    record: ExternalJobRecord,
+    incoming: ExternalJobRecord,
     reason: string,
     bound: (value: string) => string,
 ): Promise<ExternalPauseSettlement> {
+    const record = await releaseSettledAdmission(deps, incoming);
     const message = bound(reason);
     const terminal: ExternalJobRecord = {
         ...record,
@@ -413,4 +422,34 @@ export function rearmDelayMs(
 ): number {
     const raw = policy.intervalMs * policy.backoff ** pollIndex;
     return Math.min(Math.round(raw), policy.maxIntervalMs);
+}
+
+/** Renew a held slot during a daemon settle (D95 R5); a lost lease marks the record, never resubmits. */
+async function renewSettledAdmission(
+    deps: SettleExternalPauseDeps,
+    record: ExternalJobRecord,
+): Promise<ExternalJobRecord> {
+    const admission = record.admission;
+    if (admission === undefined || admission.state !== 'held' || deps.leases === undefined) return record;
+    const policy = record.poll;
+    if (policy === undefined) return record;
+    const dao = await deps.leases();
+    const ttlMs = 2 * (policy.maxIntervalMs + policy.commandTimeoutMs);
+    if (await dao.renew(admission.resource, record.key, ttlMs)) return record;
+    return { ...record, admission: { ...admission, lost: true } };
+}
+
+/** Release a held slot on a terminal settle (D95 R6). Failures never mask the settlement. */
+async function releaseSettledAdmission(
+    deps: SettleExternalPauseDeps,
+    record: ExternalJobRecord,
+): Promise<ExternalJobRecord> {
+    const admission = record.admission;
+    if (admission === undefined || admission.state !== 'held' || deps.leases === undefined) return record;
+    try {
+        await (await deps.leases()).release(admission.resource, record.key);
+        return { ...record, admission: { ...admission, state: 'released' } };
+    } catch {
+        return record;
+    }
 }

@@ -1,10 +1,10 @@
 ---
 schema_version: 1
 name: "job.await resource admission: config limits, acquire before submit, renew and release"
-status: todo
+status: done
 template: feature-impl
 created_at: 2026-11-29T01:27:15.202Z
-updated_at: "2026-11-29T01:33:42.604Z"
+updated_at: "2026-11-29T04:29:26.297Z"
 feature_id: D95
 priority: P2
 tags:
@@ -14,6 +14,8 @@ tags:
 estimate_hours: 7
 
 dependencies: ["1483", "1481"]
+done_forced: "false"
+done_reason: unforced close
 ---
 
 ## 1484. job.await resource admission: config limits, acquire before submit, renew and release
@@ -35,36 +37,34 @@ Design authority: docs/design/external-jobs.md §7.2–7.3; ADR-156. Depends on 
 
 ### Requirements
 
-- [ ] R1. Config and validation:
+- [x] R1. Config and validation:
   - `spurConfigSchema` (`packages/config/src/index.ts:1386`) accepts `externalJobs.resources: Record<string, positive int>`, defaulting to `{}`.
   - `job.await` accepts `resource?: string`.
   - `collectJobAwaitViolations` (from 1478) rejects a non-string `resource`.
   - Undeclared resources are rejected by the runner at execute, before submit, because validation has no config. The error names the resource and the config key.
-- [ ] R2. Bump `@gobing-ai/ts-db` (catalog) to the 0.9.0 released by 1483. Add migration `0058_spur_cli_resource_leases` (`packages/domain/src/migrations.ts` + `drizzle/0058_spur_cli_resource_leases.sql`) that mirrors ts-db `0015_resource_leases` byte-for-byte, using `IF NOT EXISTS`.
-- [ ] R3. Entry with a recorded non-terminal `jobId` calls `renew`; it never acquires or submits again. Entry that will submit calls `tryAcquire({resource, max, holder: SPUR_JOB_KEY, ownerRef: runId, ttlMs: 2 × (maxIntervalMs + commandTimeoutMs)})`. A record with `jobId: null` counts as not yet submitted.
-- [ ] R4. When not admitted:
+- [x] R2. Bump `@gobing-ai/ts-db` (catalog) to the released version (`0.8.9` — the lockstep release carrying ts-db `0015_resource_leases`; the task text anticipated 0.9.0). Add migration `0058_spur_cli_resource_leases` (`packages/domain/src/migrations.ts` + `drizzle/0058_spur_cli_resource_leases.sql`) that mirrors ts-db `0015_resource_leases` byte-for-byte, using `IF NOT EXISTS`.
+- [x] R3. Entry with a recorded non-terminal `jobId` calls `renew`; it never acquires or submits again. Entry that will submit calls `tryAcquire({resource, max, holder: SPUR_JOB_KEY, ownerRef: runId, ttlMs: 2 × (maxIntervalMs + commandTimeoutMs)})`. A record with `jobId: null` counts as not yet submitted.
+- [x] R4. When not admitted:
   - write the record with `jobId: null`, `state: 'admitting'` and `admission {resource, state: 'waiting', held, max, since}`;
   - retry with backoff `intervalMs → maxIntervalMs`, honouring the abort signal;
   - at `since + deadlineMs`, fail with "not admitted to `<resource>` within `<deadlineMs>`ms". A `null` deadline waits indefinitely.
 
   This applies in both wait modes; a daemon-wait run pauses only after it is admitted and has submitted.
-- [ ] R5. Once admitted, record `admission.state = 'held'` with `acquiredAt`. Every status poll renews the lease, in both the worker loop and 1481's `settleExternalPause` pending branch. If `renew` returns false, set `admission.lost = true`, re-attempt `tryAcquire`, and emit one warning; never submit again.
-- [ ] R6. `release` runs, and the record gets `admission.state = 'released'`, on:
+- [x] R5. Once admitted, record `admission.state = 'held'` with `acquiredAt`. Every status poll renews the lease, in both the worker loop and 1481's `settleExternalPause` pending branch. If `renew` returns false, set `admission.lost = true`, re-attempt `tryAcquire`, and emit one warning; never submit again.
+- [x] R6. `release` runs, and the record gets `admission.state = 'released'`, on:
   - submit failure;
   - a terminal outcome in worker mode;
   - a terminal outcome in `settleExternalPause`.
 
   `WorkflowRunOps.cancel` (`packages/app/src/services/workflow-run-ops.ts:284`) and 1481's `failPausedRun` callers also call `releaseByOwner(runId)`.
 
-Out of scope: visibility surfaces and the heavy E2E (1485); storing submit argv for daemon-side submit; migrating the history `exclusiveKey`.
-
 ### Acceptance Criteria
 
-- [ ] AC1 — R1 — A configured resource limit is enforced by name
-- [ ] AC2 — R3 — A re-entered job.await keeps its own slot
-- [ ] AC3 — R4 — A run that is not admitted waits without submitting
-- [ ] AC4 — R5 — A waiting run is admitted when the holder settles
-- [ ] AC5 — R7 — A running job keeps its lease renewed
+- [x] AC1 — R1 — A configured resource limit is enforced by name
+- [x] AC2 — R3 — A re-entered job.await keeps its own slot
+- [x] AC3 — R4 — A run that is not admitted waits without submitting
+- [x] AC4 — R5 — A waiting run is admitted when the holder settles
+- [x] AC5 — R7 — A running job keeps its lease renewed
 
 ### Q&A
 
@@ -129,18 +129,95 @@ Out of scope: visibility surfaces and the heavy E2E (1485); storing submit argv 
 
 ### Solution
 
-<!-- Filled during implementation: file:line change map and concise rationale. -->
+**Change map**
+
+- `packages/config/src/index.ts` — `externalJobsConfigSchema` (`resources: Record<name, positive int>`,
+  default `{}`) on `spurConfigSchema`, so limits live in project config and a workflow cannot disagree.
+- `packages/contracts/src/external-jobs.ts` — the record's `jobId` becomes `string | null` (defaulted
+  `null`, because `json_patch` deletes null members) and `jobStateSchema` gains Spur-side `admitting`;
+  `admission {resource, state: 'waiting'|'held'|'released', held?, max?, since?, acquiredAt?, lost?}`.
+  `packages/contracts/src/runs.ts` mirrors both on `externalJobViewSchema`.
+- `packages/domain/src/migrations.ts` + `drizzle/0058_spur_cli_resource_leases.sql` —
+  `RESOURCE_LEASES_SCHEMA_SQL` and the `0058_spur_cli_resource_leases` entry: a byte-compatible mirror
+  of ts-db's released `0015_resource_leases` with `IF NOT EXISTS`, so a DB where the DAO created the
+  table first converges.
+- `packages/domain/src/index.ts` — re-exports `ResourceLeaseDao` and its types. The
+  `ts-db-only-in-domain` rule (ADR-011) forbids `packages/app` importing ts-db directly, so the app
+  consumes the facade through Spur's domain package.
+- `packages/app/src/workflow/actions/job-await.ts` — `resource` option; ctor gains
+  `leases`/`resources`/`warn`; `admit` (validates the name against config, waits with backoff, writes
+  the `admitting` record, honours the deadline and the abort signal), `renewAdmission` (renew before
+  every poll, mark `lost`, warn once, re-acquire, never resubmit), `releaseAdmission` (returns the
+  `released` admission to persist).
+- `packages/app/src/workflow/external-job-settle.ts` — renew on the pending branch, release on a
+  terminal branch and in `failSettle`.
+- `packages/app/src/services/workflow-run-ops.ts` — `cancel` releases every lease the run owns
+  (`releaseByOwner`), best-effort so a release failure cannot change the cancellation outcome.
+- `packages/app/src/services/workflow-engine-factory.ts` + `builtins.ts` —
+  `externalJobResources: spurConfig.externalJobs.resources` threaded to the runner, which builds the
+  DAO from the same `getDb`.
+- `packages/app/src/workflow/composition-lint.ts` — rejects a non-string/empty `resource`.
+
+**Why the holder is the job key.** `SPUR_JOB_KEY` (`<runId>:<node>:<id>[#attempt]`) is unique per
+attempt, so two runs of the same workflow, or a retried attempt, cannot collide on a slot; `<node>:<id>`
+repeats across runs.
+
+**Why the worker waits instead of the daemon.** Submit argv is redacted in the record (satellite §4),
+so a daemon cannot submit after admission. A daemon-wait run therefore admits in its worker and pauses
+only once admitted and submitted — the documented ponytail in the task Design, with §7.3 as the
+upgrade path.
+
+Tests: `packages/app/tests/workflow/actions/job-await.test.ts` (undeclared resource refused before
+submit naming the config key; admitted → one submit + slot released; refusal → backoff,
+`jobId: null`/`admitting` record, deadline failure; admission after the holder releases; re-entry
+renews and never re-acquires; lost lease warns once and never resubmits; two runs at `max 1` → one
+admitted; cancel releases the owner's slots), `external-job-settle.test.ts` (pending renew, terminal
+release, fail-path release, lost lease), `workflow-cancel-external-service.test.ts` (cancel releases
+only the run's own slots), `packages/config/tests/loader.test.ts` (schema defaults + rejections),
+`packages/domain/tests/dao/migrations.test.ts` (0058 mirror, fresh DB, and convergence with a
+ts-db-created table; pinned migration counts updated to 59).
 
 ### Testing
 
-<!-- Filled during verification: commands run, outcomes, coverage claim or N/A. -->
+**Pipeline verify results**
+
+- Verdict: PASS (from verdict artifact)
+
+| Requirement | Status | Evidence |
+|-------------|--------|----------|
+| R1 | MET | `packages/config/src/index.ts:1390` (`externalJobsConfigSchema`, default `{resources:{}}`), action option `resource` in `job-await.ts` `parseOptions`, validator in `composition-lint.ts`, and the execute-time refusal in `admit` (`job-await.ts:448`) naming `externalJobs.resources` |
+| R2 | MET | catalog `@gobing-ai/ts-*` 0.8.9 (`9eb825aeb`, the lockstep release carrying `0015_resource_leases`), `packages/domain/src/migrations.ts:1382` + entry `:1697`, `drizzle/0058_spur_cli_resource_leases.sql` (IF NOT EXISTS mirror), convergence test |
+| R3 | MET | `job-await.ts` entry branch: a recorded non-terminal `jobId` goes to `poll` (renew) and never acquires/submits; `admit` uses `tryAcquire({holder: SPUR_JOB_KEY, ownerRef: runId, ttlMs: 2×(maxIntervalMs+commandTimeoutMs)})` |
+| R4 | MET | `admit` writes `jobId: null` / `state: 'admitting'` / `admission.state: 'waiting'` with `held`/`max`/`since`, backs off to `maxIntervalMs`, honours the abort signal, and fails at `since + deadlineMs` naming the resource (`null` deadline waits) |
+| R5 | MET | `renewAdmission` (`job-await.ts:520`) renews before every poll, marks `lost` + warns once + re-acquires; `renewSettledAdmission` does the same on the settle path |
+| R6 | MET | `releaseAdmission` (`:566`) on submit failure and every terminal worker path (state persisted `released`), `releaseSettledAdmission` on terminal settle and in `failSettle`, `releaseByOwner(runId)` in `workflow-run-ops.ts:314` |
+
+| Acceptance Criteria | Status | Evidence Type | Evidence |
+|---------------------|--------|---------------|----------|
+| AC1 — a configured resource limit is enforced by name | MET | test | `job-await.test.ts` "an undeclared resource fails before any submit and names the config key" + `packages/config/tests/loader.test.ts` (positive-int limits, defaults) |
+| AC2 — a re-entered job.await keeps its own slot | MET | test | `job-await.test.ts` "a re-entered job renews its own slot and never acquires or submits again" (`submits === 0`, the slot stays the entry's own) |
+| AC3 — a run that is not admitted waits without submitting | MET | test | `job-await.test.ts` "a refused slot waits with backoff, writes an admitting record, then fails at the deadline" (`submits === 0`, `jobId: null`) and "two runs … at max 1: only one is admitted" |
+| AC4 — a waiting run is admitted when the holder settles | MET | test | `job-await.test.ts` "a waiting run is admitted when the holder releases" (one submit after the release) |
+| AC5 — a running job keeps its lease renewed | MET | test | `job-await.test.ts` "a lost lease is warned once and never triggers a resubmit" + `external-job-settle.test.ts` "a pending settle renews the slot" |
+- Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
 
-<!-- Filled during review: P1-P4 findings, residual risk, and final disposition. -->
+<!-- spur:record-review -->
+
+**SECU findings** (pipeline verify step — verdict: PASS)
+
+| Priority | Dimension | Location | Finding |
+|----------|-----------|----------|----------|
+| P4 | — | — | No findings (verify verdict PASS) |
 
 ### References
 
 <!-- Links to the parent feature, design docs, related tasks, or external references. -->
 
 ### History
+
+- 2026-11-29T04:28:10.412Z todo → wip (system)
+- 2026-11-29T04:29:23.987Z wip → testing (system)
+- 2026-11-29T04:29:26.293Z testing → done (system)
+

@@ -1370,6 +1370,28 @@ ALTER TABLE queue_jobs ADD COLUMN attempt_token TEXT;
 ALTER TABLE queue_jobs ADD COLUMN lease_expires_at INTEGER;
 `;
 
+/**
+ * DDL for the ts-db-owned `resource_leases` table (D95 R2, task 1484).
+ *
+ * `@gobing-ai/ts-db`'s `ResourceLeaseDao` owns every read and write; this is a BYTE-COMPATIBLE mirror
+ * of the package's shipped `0015_resource_leases` migration (released 0.8.9), differing only by
+ * `IF NOT EXISTS` so a database where ts-db created the table first converges. Keep the two in
+ * lockstep: a column or index change upstream needs the same change here and in
+ * `drizzle/0058_spur_cli_resource_leases.sql`.
+ */
+export const RESOURCE_LEASES_SCHEMA_SQL = `
+CREATE TABLE IF NOT EXISTS \`resource_leases\` (
+\t\`resource\` text NOT NULL,
+\t\`holder\` text NOT NULL,
+\t\`owner_ref\` text,
+\t\`acquired_at\` integer NOT NULL,
+\t\`renewed_at\` integer NOT NULL,
+\t\`expires_at\` integer NOT NULL,
+\tPRIMARY KEY(\`resource\`, \`holder\`)
+);
+CREATE INDEX IF NOT EXISTS \`resource_leases_liveness_idx\` ON \`resource_leases\` (\`resource\`,\`expires_at\`);
+`;
+
 export const CLI_MIGRATIONS: CliMigration[] = [
     { id: '0000_spur_cli_foundation', sql: CLI_SCHEMA_SQL },
     // Renamed from `0001_spur_team_inbox` so the filename carries the
@@ -1668,6 +1690,12 @@ export const CLI_MIGRATIONS: CliMigration[] = [
         id: '0057_spur_cli_decision_logs_served_model',
         sql: DECISION_LOGS_SERVED_MODEL_SCHEMA_SQL,
         addColumnIfMissing: { table: 'decision_logs', column: 'served_model' },
+    },
+    {
+        // D95 R2 (task 1484): the ts-db-owned lease table, mirrored with IF NOT EXISTS so a
+        // database where `ResourceLeaseDao` created it first converges instead of failing.
+        id: '0058_spur_cli_resource_leases',
+        sql: RESOURCE_LEASES_SCHEMA_SQL,
     },
 ];
 
