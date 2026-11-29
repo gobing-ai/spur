@@ -4,7 +4,7 @@ name: External jobs server read endpoint and Board Observability view
 status: done
 template: feature-impl
 created_at: 2026-11-29T00:51:53.973Z
-updated_at: "2026-11-29T01:49:19.434Z"
+updated_at: "2026-11-29T02:28:34.147Z"
 feature_id: D93
 priority: P2
 tags:
@@ -125,16 +125,16 @@ tests it consumes; AC1 evidence is therefore the tab registration plus the serve
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | `packages/contracts/src/runs.ts:186` (`externalJobs` route + list-row schema), `packages/domain/src/dao/run-dao.ts` `runsWithExternalJobs`, `packages/app/src/workflow/external-job-store.ts` `listExternalJobs` (active/all, newest first, 200 cap), `apps/server/src/modules/runs/index.ts` handler registered BEFORE `:runId` |
-| R2 | MET | `packages/contracts/src/runs.ts:201` (`cancel` route + `workflowCancelResultSchema`), `apps/server/src/modules/runs/index.ts` POST handler delegating to `ctx.workflowService().cancel` with 404 `RUN_NOT_FOUND` |
-| R3 | MET | `apps/web/src/modules/observability/ExternalJobsTab.tsx` (Waiting/All, refresh, table with provider/job/node/state/progress/elapsed/run link, confirm-then-cancel calling the cancel route, empty/error/loading states), registered in `apps/web/src/modules/observability/tabs.ts` |
-| R4 | MET | `docs/design/external-jobs.md:4` `status: implemented` with the shipped route/Board shapes; `docs/00_ADR.md:3082` ADR-154 **Accepted**; `docs/04_DESIGN.md:119` index row unchanged (T3) |
+| R1 | MET | `apps/server/src/modules/runs/index.ts:86` (registered before `:runId`), `packages/contracts/src/runs.ts:146`, `packages/app/src/workflow/external-job-store.ts:209`; live probe this run: `GET /api/runs/external-jobs` against a seeded project returned the waiting `render:render-image` row, `?status=active` emptied after cancel, `?status=all` kept it as `failed` |
+| R2 | MET | `apps/server/src/modules/runs/index.ts:24` POST route, `packages/contracts/src/runs.ts:154`; live probe this run: `POST /api/runs/<id>/cancel` (same-origin) → `finalized: true`, `externalCancels: [{ok: true, message: "cancelled j-1"}]`, DB record `failed`/`cancelled` |
+| R3 | MET | `apps/web/src/modules/observability/ExternalJobsTab.tsx:100` (table, filters, refresh, confirm-then-cancel, empty/error states), registered at `apps/web/src/modules/observability/tabs.ts:68`; rebuilt `dist/web` contains the tab (`dist/web/_astro/BoardApp.CX8GsXbF.js`) |
+| R4 | MET | `docs/design/external-jobs.md:4` `status: implemented` (plus the outputs-as-declared-vars rule added this run at `:139`); `docs/00_ADR.md:3080` ADR-154; `docs/04_DESIGN.md:119` index row |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 — the Board view lists runs waiting on external jobs with a cancel affordance | MET | test | `apps/web/tests/modules/observability/external-jobs-tab.test.ts` (registry entry `external-jobs` → `ExternalJobsTab`, component type) + `apps/web/tests/modules/observability/tabs.test.ts` exact-list; the cancel affordance calls `POST /runs/{runId}/cancel`, covered by the server test |
-| AC2 — downstream Board modules read waiting external jobs from the server API | MET | test | `apps/server/tests/modules/runs/index.test.ts` "GET /api/runs/external-jobs wins over the :runId route and lists the waiting job" (+ malformed-status 400, cancel delegation, cancel 404) |
-| AC3 — the job.await surface is documented in its owning satellite before release | MET | command | `rg -n '^status: implemented' docs/design/external-jobs.md` → `4:status: implemented`; `rg -n 'Status:\*\* Accepted · \*\*Date:\*\* 2026-11-28' docs/00_ADR.md` → `3082`; `rg -n external-jobs.md docs/04_DESIGN.md` → `119` |
+| AC1 — the Board view lists runs waiting on external jobs with a cancel affordance | MET | test | `apps/web/tests/modules/observability/external-jobs-tab.test.ts` + `tabs.test.ts` (web suite green this run); the cancel affordance's route proven live this run (R2). A real-browser render was attempted but headless Chromium cannot start in this sandbox |
+| AC2 — downstream Board modules read waiting external jobs from the server API | MET | test | `apps/server/tests/modules/runs/index.test.ts` external-jobs + cancel cases (server suite 19 pass this run); live `GET /api/runs/external-jobs` probe |
+| AC3 — the job.await surface is documented in its owning satellite before release | MET | command | `rg -n "^status: implemented" docs/design/external-jobs.md` → `4`; `rg -n "^## ADR-154" docs/00_ADR.md` → `3080`; `rg -n external-jobs.md docs/04_DESIGN.md` → `119` (run this session) |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review

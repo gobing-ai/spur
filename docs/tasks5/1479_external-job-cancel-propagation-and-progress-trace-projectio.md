@@ -4,7 +4,7 @@ name: External job cancel propagation and progress/trace projection
 status: done
 template: feature-impl
 created_at: 2026-11-29T00:51:53.972Z
-updated_at: "2026-11-29T01:44:25.419Z"
+updated_at: "2026-11-29T02:28:33.543Z"
 feature_id: D93
 priority: P2
 tags:
@@ -125,15 +125,15 @@ service layers, and the HTTP cancel route arrives in 1480 where the Board exerci
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | `packages/app/src/workflow/external-job-store.ts:102` (`cancelExternalJobs`) and `:79` (`ExternalCancelOutcome`); wiring at `packages/app/src/services/workflow-run-ops.ts:313`/`:330` after the unchanged `cancelRun`; result type at `packages/app/src/services/workflow-service.ts:156` |
-| R2 | MET | non-zero/timeout/invalid-JSON cancel paths in `cancelExternalJobs` (each reports, never throws); `finalized`/`status` computed before the cancels run (`workflow-run-ops.ts:305` precedes `:313`); human lines at `apps/cli/src/commands/workflow/cancel.ts:38` |
-| R3 | MET | `packages/app/src/workflow/progress-projection.ts:270` (`projectExternalJobs`), contract field at `packages/contracts/src/runs.ts:125`, trace projection at `packages/app/src/services/workflow-inspect-ops.ts:422`, block at `apps/cli/src/commands/workflow/trace.ts:69` |
+| R1 | MET | `packages/app/src/workflow/external-job-store.ts:102` (`cancelExternalJobs`), wired at `packages/app/src/services/workflow-run-ops.ts:313` after the unchanged `cancelRun`; real-CLI E2E this run `apps/cli/tests/commands/workflow/continue-job-await.test.ts:159` (worker gone → `externalCancels` `[{key, jobId: j-1, ok: true, message}]`, record `failed`/`cancelled`) |
+| R2 | MET | `finalized` computed before cancels (`packages/app/src/services/workflow-run-ops.ts:313` follows the `cancelRun` decision); human lines at `apps/cli/src/commands/workflow/cancel.ts:36`; failure paths in `packages/app/tests/services/workflow-cancel-external.test.ts` (app suite green this run) |
+| R3 | MET | `packages/app/src/workflow/progress-projection.ts:270` (`projectExternalJobs`), contract field `packages/contracts/src/runs.ts:125`, trace block `apps/cli/src/commands/workflow/trace.ts:67` |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 — cancelling a run that waits on an external job invokes the cancel verb | MET | test | `packages/app/tests/services/workflow-cancel-external-service.test.ts` (WorkflowAppService.cancel → argv `['fake-job','cancel','image-gen','j-1']`, `externalCancels` returned) and `workflow-cancel-external.test.ts` "runs the stored cancel verb with {jobId} substituted" |
-| AC2 — a failing downstream cancel still cancels the run and reports the failure | MET | test | `workflow-cancel-external.test.ts` non-zero exit / timeout / invalid JSON / refused cases; the service test asserts `finalized: true` and `status: 'failed'` |
-| AC3 — progress and trace expose the waiting external job | MET | test | `packages/app/tests/workflow/progress-projection-external-jobs.test.ts` (elapsed math: now−submitted while running, terminalAt−submitted after, NaN guard) and `apps/cli/tests/commands/workflow/trace.test.ts` "renders a waiting-external block" |
+| AC1 — cancelling a run that waits on an external job invokes the cancel verb | MET | test | `apps/cli/tests/commands/workflow/continue-job-await.test.ts:159` (real subprocess cancel verb; 3/3 green this run); `packages/app/tests/services/workflow-cancel-external-service.test.ts` |
+| AC2 — a failing downstream cancel still cancels the run and reports the failure | MET | test | `packages/app/tests/services/workflow-cancel-external.test.ts` non-zero / timeout / invalid-JSON / refused cases (app suite green this run) |
+| AC3 — progress and trace expose the waiting external job | MET | test | `packages/app/tests/workflow/progress-projection-external-jobs.test.ts`; `apps/cli/tests/commands/workflow/trace.test.ts` waiting-external block (CLI suite green this run) |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review

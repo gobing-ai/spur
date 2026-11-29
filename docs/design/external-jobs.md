@@ -135,7 +135,9 @@ wholesale). The cancel argv is stored so `workflow cancel` does not need to re-r
   `spur.job/v1` downstream contract. All additive; existing workflows are untouched.
 - Validator rules (`collectJobAwaitViolations` in `composition-lint.ts`, wired into `workflow
   validate`): `job.await` requires `submit`, `status`, `deadlineMs` and a `resumeRerun: true` host
-  node; `{jobId}` must appear in `status`/`cancel` argv; `id` unique per node. Validation runs only
+  node; `{jobId}` must appear in `status`/`cancel` argv; `id` unique per node. The keys of a
+  `job.await` `outputs` map count as declared vars for the undeclared shell-var check (0674 R5),
+  so a later shell action reads them without a `vars:` entry. Validation runs only
   in `workflow validate`, so the runner re-checks its own options at execute and fails loud.
 - Secrets: argv and env go through existing redaction before persistence; `outputs` values are
   stored only in run vars, not in the record.
