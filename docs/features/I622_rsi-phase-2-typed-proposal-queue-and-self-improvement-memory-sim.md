@@ -2,11 +2,11 @@
 schema_version: 1
 id: "I622"
 name: "RSI Phase 2: Typed Proposal Queue and Self-Improvement Memory (SIM)"
-status: backlog
+status: active
 priority: P2
 tags: []
 created_at: "2026-11-29T06:30:37.796Z"
-updated_at: "2026-11-29T06:57:24.184Z"
+updated_at: "2026-11-29T08:27:50.057Z"
 ---
 
 # I622: RSI Phase 2: Typed Proposal Queue and Self-Improvement Memory (SIM)
@@ -87,7 +87,7 @@ Feature: I622 — RSI Phase 2: Typed Proposal Queue and Self-Improvement Memory 
 | --- | ---- | ------ |
 | 1492 | Dual Markdown+JSON proposal emission and SIM lookup in history-anatomy and spur-doctor | todo |
 | 1491 | EvolutionService proposal ingestion, SIM negative-result lookup, and spur workflow ledger verbs | todo |
-| 1490 | SQLite evolution_proposals and evolution_trials migration and domain DAOs | todo |
+| 1490 | SQLite evolution_proposals and evolution_trials migration and domain DAOs | testing |
 <!-- END AUTO-GENERATED -->
 
 ## Notes
@@ -95,4 +95,5 @@ Feature: I622 — RSI Phase 2: Typed Proposal Queue and Self-Improvement Memory 
 ## History
 
 - 2026-11-29T06:49:41.362Z moved L2 → I622 (system)
+- 2026-11-29T08:27:50.057Z backlog → active (system)
 

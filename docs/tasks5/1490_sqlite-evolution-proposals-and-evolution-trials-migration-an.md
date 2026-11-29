@@ -1,10 +1,10 @@
 ---
 schema_version: 1
 name: SQLite evolution_proposals and evolution_trials migration and domain DAOs
-status: todo
+status: done
 template: feature-impl
 created_at: 2026-11-29T06:59:06.318Z
-updated_at: "2026-11-29T08:07:00.149Z"
+updated_at: "2026-11-29T08:27:50.975Z"
 feature_id: I622
 priority: P1
 tags:
@@ -15,6 +15,8 @@ tags:
   - I622
 estimate_hours: 4
 
+done_forced: "false"
+done_reason: unforced close
 ---
 
 ## 1490. SQLite evolution_proposals and evolution_trials migration and domain DAOs
@@ -36,23 +38,23 @@ Feature I622 (RSI Phase 2: Typed Proposal Queue and Self-Improvement Memory), de
 
 ### Requirements
 
-- [ ] R1. Add SQLite migration `drizzle/0059_spur_cli_evolution_ledger.sql` creating `evolution_proposals` (id, source, finding_key, target_surface, target_path, autonomy_tier, hypothesis, expected_delta_json, status, cooldown_until, evidence_ref, created_at, updated_at) and `evolution_trials` (id, proposal_id FK cascade, run_id, measured_delta_json, outcome, negative_root_cause, created_at) with dedupe and cooldown indexes.
-- [ ] R2. Implement `EvolutionProposalDao` and `EvolutionTrialDao` in `packages/domain/src/dao/` extending `BaseDao` over `@gobing-ai/ts-db`, plus schema exports in `packages/domain/src/schema/` and migration registration in `packages/domain/src/migrations.ts`.
-- [ ] R3. Enforce valid enum/tier constraints and foreign-key integrity in DAO tests using in-memory SQLite, keeping offline migration verification (`A331`) green.
+- [x] R1. Add SQLite migration `drizzle/0059_spur_cli_evolution_ledger.sql` creating `evolution_proposals` (id, source, finding_key, target_surface, target_path, autonomy_tier, hypothesis, expected_delta_json, status, cooldown_until, evidence_ref, created_at, updated_at) and `evolution_trials` (id, proposal_id FK cascade, run_id, measured_delta_json, outcome, negative_root_cause, created_at) with dedupe and cooldown indexes.
+- [x] R2. Implement `EvolutionProposalDao` and `EvolutionTrialDao` in `packages/domain/src/dao/` extending `BaseDao` over `@gobing-ai/ts-db`, plus schema exports in `packages/domain/src/schema/` and migration registration in `packages/domain/src/migrations.ts`.
+- [x] R3. Enforce valid enum/tier constraints and foreign-key integrity in DAO tests using in-memory SQLite, keeping offline migration verification (`A331`) green.
 
-- [ ] R4. (Refine 2026-11-28, supersedes R2's `BaseDao`/schema wording) DAOs are plain raw-SQL classes over `DbAdapter` (decision-log-dao shape); row and insert interfaces live in the DAO files; both DAOs and types are exported from `packages/domain/src/index.ts`. No Drizzle schema module.
-- [ ] R5. (Refine 2026-11-28) DDL: `CHECK (autonomy_tier BETWEEN 0 AND 3)`; a partial `CREATE UNIQUE INDEX evolution_proposals_active_key_idx ON evolution_proposals (finding_key, target_path) WHERE status IN ('queued','evaluating')`; `evolution_proposals_cooldown_idx (target_path, cooldown_until)`; `evolution_trials_proposal_idx (proposal_id, created_at DESC)`. All statements `IF NOT EXISTS`. Enum columns (`source`, `target_surface`, `status`, `outcome`) carry no CHECK — they are validated by typed DAO unions and the 1491 Zod schema, so a new source or status needs no table rebuild.
-- [ ] R6. (Refine 2026-11-28) `EvolutionProposalDao`: `insert`, `findActive(findingKey, targetPath)`, `touch(id, evidenceRef, updatedAt)`, `updateStatus(id, status, cooldownUntil, updatedAt)`, `list({ statuses?, targetPath?, limit })` (newest `updated_at` first). `EvolutionTrialDao`: `insert`, `listForProposal(id)`, `listNegative({ findingKey?, targetPath?, limit })` joining proposals (outcome in `rejected|reverted|error`, newest first). Reads tolerate a missing table (return empty), like `DecisionLogDao`.
+- [x] R4. (Refine 2026-11-28, supersedes R2's `BaseDao`/schema wording) DAOs are plain raw-SQL classes over `DbAdapter` (decision-log-dao shape); row and insert interfaces live in the DAO files; both DAOs and types are exported from `packages/domain/src/index.ts`. No Drizzle schema module.
+- [x] R5. (Refine 2026-11-28) DDL: `CHECK (autonomy_tier BETWEEN 0 AND 3)`; a partial `CREATE UNIQUE INDEX evolution_proposals_active_key_idx ON evolution_proposals (finding_key, target_path) WHERE status IN ('queued','evaluating')`; `evolution_proposals_cooldown_idx (target_path, cooldown_until)`; `evolution_trials_proposal_idx (proposal_id, created_at DESC)`. All statements `IF NOT EXISTS`. Enum columns (`source`, `target_surface`, `status`, `outcome`) carry no CHECK — they are validated by typed DAO unions and the 1491 Zod schema, so a new source or status needs no table rebuild.
+- [x] R6. (Refine 2026-11-28) `EvolutionProposalDao`: `insert`, `findActive(findingKey, targetPath)`, `touch(id, evidenceRef, updatedAt)`, `updateStatus(id, status, cooldownUntil, updatedAt)`, `list({ statuses?, targetPath?, limit })` (newest `updated_at` first). `EvolutionTrialDao`: `insert`, `listForProposal(id)`, `listNegative({ findingKey?, targetPath?, limit })` joining proposals (outcome in `rejected|reverted|error`, newest first). Reads tolerate a missing table (return empty), like `DecisionLogDao`.
 
-- [ ] R8. (Refine 2026-11-29, cross-task from I624 1497) The `EvolutionProposalSource` TS union includes `'cross-project-aggregator'` alongside the design §1.1 sources.
+- [x] R8. (Refine 2026-11-29, cross-task from I624 1497) The `EvolutionProposalSource` TS union includes `'cross-project-aggregator'` alongside the design §1.1 sources.
 
 ### Acceptance Criteria
 
-- [ ] AC1 — SQLite migration and DAOs persist typed evolution proposals and trial outcomes
-- [ ] AC2 — Proposal ingestion fails closed on malformed JSON or missing required fields
+- [x] AC1 — SQLite migration and DAOs persist typed evolution proposals and trial outcomes
+- [x] AC2 — Proposal ingestion fails closed on malformed JSON or missing required fields
 
-- [ ] AC3 — (Refine 2026-11-28, scopes AC2 to the DAO layer) Inserting a proposal with `autonomy_tier` 4 or a trial with an unknown `proposal_id` throws and leaves both tables at zero rows; a second active proposal on the same `(finding_key, target_path)` violates the partial unique index, while one whose first row is `rejected` inserts
-- [ ] AC4 — (Refine 2026-11-28) `CLI_MIGRATIONS` ends with `0059_spur_cli_evolution_ledger`, whose SQL equals the `drizzle/0059_spur_cli_evolution_ledger.sql` body, and applying migrations twice is idempotent
+- [x] AC3 — (Refine 2026-11-28, scopes AC2 to the DAO layer) Inserting a proposal with `autonomy_tier` 4 or a trial with an unknown `proposal_id` throws and leaves both tables at zero rows; a second active proposal on the same `(finding_key, target_path)` violates the partial unique index, while one whose first row is `rejected` inserts
+- [x] AC4 — (Refine 2026-11-28) `CLI_MIGRATIONS` ends with `0059_spur_cli_evolution_ledger`, whose SQL equals the `drizzle/0059_spur_cli_evolution_ledger.sql` body, and applying migrations twice is idempotent
 
 ### Q&A
 
@@ -91,18 +93,59 @@ Feature I622 (RSI Phase 2: Typed Proposal Queue and Self-Improvement Memory), de
 
 ### Solution
 
-<!-- Filled during implementation: file:line change map and concise rationale. -->
+- **`packages/domain/src/migrations.ts:1383`** — new `EVOLUTION_LEDGER_SCHEMA_SQL` (byte-identical to the drizzle file) plus the `0059_spur_cli_evolution_ledger` entry appended to `CLI_MIGRATIONS:1740`. DDL carries only the constraints the later phases cannot evolve: `CHECK (autonomy_tier BETWEEN 0 AND 3)`, the `ON DELETE CASCADE` FK, the partial unique `evolution_proposals_active_key_idx` and the cooldown/status/trial indexes. Enums stay in TS because SQLite cannot alter a CHECK when I623 adds values (R5).
+- **`drizzle/0059_spur_cli_evolution_ledger.sql:1`** — the folder-load twin of that constant, so `loadSqlMigrations` (regenerated-migration path) applies exactly the same bytes.
+- **`packages/domain/src/dao/evolution-proposal-dao.ts:1`** — `EvolutionProposalDao extends BaseDao` (raw SQL through the ts-db adapter, as `InboxDao` does): `insert`, `findActive(findingKey, targetPath)`, `touch`, `updateStatus`, `list({statuses, targetPath, limit})`. Source/status/tier/surface unions live here; `cross-project-aggregator` is already in the source union (R8). Reads catch `no such table: evolution_%` and return empty, matching the CLI-owned DAO table-absence precedent (R6).
+- **`packages/domain/src/dao/evolution-trial-dao.ts:1`** — `EvolutionTrialDao extends BaseDao`: `insert`, `listForProposal`, and `listNegative({findingKey, targetPath, limit})`, which joins each `rejected|reverted|error` trial to its proposal so the SIM caller sees the failed hypothesis and root cause.
+- **`packages/domain/src/dao/index.ts:35`** — barrel exports for both DAOs and their row/insert/union types (re-exported through `packages/domain/src/index.ts` via `./dao`), so `packages/app` never imports `@gobing-ai/ts-db` directly (ADR-011).
+- **Tests** — `packages/domain/tests/dao/evolution-proposal-dao.test.ts` covers the tier CHECK, the active-key dedupe (active conflict vs rejected-then-new), `touch`/`updateStatus`/`list` and the missing-table read; `packages/domain/tests/dao/evolution-trial-dao.test.ts` covers the orphan-FK rejection, cascade delete, `listNegative` filtering/limit and the missing-table read (one test file per DAO: the `require-corresponding-test` rule pairs them by filename). `packages/domain/tests/dao/migrations.test.ts` gains the AC4 index/byte-match assertions and the idempotent second apply, and the five hardcoded migration-count expectations move by one (0059 is now the tail).
+- **Why not a Drizzle schema module:** the last two CLI-owned tables (`decision_logs`, `resource_leases`) keep row types in the DAO file; a Drizzle definition is only needed for `EntityDao`-style CRUD, which these DAOs do not use (refined R4).
 
 ### Testing
 
-<!-- Filled during verification: commands run, outcomes, coverage claim or N/A. -->
+**Pipeline verify results**
+
+- Verdict: PASS (from verdict artifact)
+
+| Requirement | Status | Evidence |
+|-------------|--------|----------|
+| R1 | MET | `drizzle/0059_spur_cli_evolution_ledger.sql:5` creates `evolution_proposals` with all 13 named columns; `:23` creates `evolution_trials` (proposal_id/run_id/measured_delta_json/outcome/negative_root_cause/created_at); dedupe + cooldown indexes at `:20`/`:21` |
+| R2 | MET | `packages/domain/src/dao/evolution-proposal-dao.ts:97` and `evolution-trial-dao.ts:74` both `extend BaseDao`; migration registered at `migrations.ts:1747`; exported through `dao/index.ts:46` (re-exported by `packages/domain/src/index.ts` via `./dao`) |
+| R3 | MET | enum/tier + FK integrity proved on in-memory SQLite: `tests/dao/evolution-proposal-dao.test.ts:47` (tier CHECK), `tests/dao/evolution-trial-dao.test.ts:64` (orphan FK), `:73` (cascade); offline migration verification stays green — `tests/dao/migration-ownership.test.ts` 7 pass, `tests/dao/migrations.test.ts` 71 pass |
+| R4 | MET | raw-SQL DAOs over the ts-db adapter, no Drizzle schema module; row/insert interfaces live in the DAO files (`evolution-proposal-dao.ts:34,54`; `evolution-trial-dao.ts:11,25`); both DAOs + types exported (`dao/index.ts:46-64`) |
+| R5 | MET | `CHECK (autonomy_tier BETWEEN 0 AND 3)` at `drizzle/0059…sql:11`; partial unique `evolution_proposals_active_key_idx … WHERE status IN ('queued','evaluating')` at `:20`; `…_cooldown_idx (target_path, cooldown_until)` at `:21`; `…_trials_proposal_idx (proposal_id, created_at DESC)` at `:32`; every statement `IF NOT EXISTS`; no CHECK on the enum columns |
+| R6 | MET | `insert`/`findActive`/`touch`/`updateStatus`/`list` at `evolution-proposal-dao.ts:102,126,143,153,169`; `insert`/`listForProposal`/`listNegative` at `evolution-trial-dao.ts:79,95,108`; missing-table tolerance at both `isMissingTable` guards, proved by `evolution-proposal-dao.test.ts:110` and `evolution-trial-dao.test.ts:148` |
+| R8 | MET | `cross-project-aggregator` in the source union at `evolution-proposal-dao.ts:16`, asserted at `evolution-proposal-dao.test.ts:121` |
+
+| Acceptance Criteria | Status | Evidence Type | Evidence |
+|---------------------|--------|---------------|----------|
+| AC1 | MET | test | `bun test tests/dao/evolution-proposal-dao.test.ts tests/dao/evolution-trial-dao.test.ts` → 14 pass, persisted rows and trial outcomes read back |
+| AC2 | MET | test | DAO-layer scope per the task's refine note: `evolution-proposal-dao.test.ts:46` (tier outside 0..3 throws, zero rows), `evolution-trial-dao.test.ts:64` (unknown `proposal_id` throws, zero rows). Payload JSON/Zod validation is 1491's obligation |
+| AC3 | MET | test | `evolution-proposal-dao.test.ts:57` — second active proposal on `(finding_key, target_path)` throws, while one after `rejected` inserts |
+| AC4 | MET | test | `tests/dao/migrations.test.ts:379` — `CLI_MIGRATIONS` length 60, `[59].id === '0059_spur_cli_evolution_ledger'`, `sql` identical to the constant and `.trim()`-identical to `drizzle/0059_spur_cli_evolution_ledger.sql`; `:400` applies migrations twice → 0 new |
+- Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
 
-<!-- Filled during review: P1-P4 findings, residual risk, and final disposition. -->
+Three-dimensional review of the 1490 diff (9 files, +776/−11). Requirements and ACs are all MET with `path:line` evidence; the witnesses are the two DAO test files (14 pass) and the migration assertions in `migrations.test.ts` (71 pass) plus `migration-ownership.test.ts` (7 pass).
+
+**Functional traceability** — R1–R6 and R8 each resolve to the DDL fragment, DAO method or test that implements them; AC2 is judged at the DAO altitude the task's refine note fixes (tier CHECK + orphan FK), with payload/Zod validation explicitly 1491's.
+
+**SECUA** — every statement is parameterized; the only interpolated fragments are `?`-lists derived from array lengths. Writes propagate (constraints are the arbiter), reads degrade to empty only on `no such table: evolution_*` so a foundation-only DB never crashes. The partial unique index — not application code — holds "one active proposal per key" under concurrent ingests.
+
+**Architecture** — one seam (migration + DAO), no service/CLI leak; enum vocabularies stay in TypeScript so I623/I624 extend them without a table rebuild. One deliberate addition beyond R5's index list: `evolution_proposals_status_idx (status, updated_at)` backstopping the required `list({statuses})` ordering.
+
+**Findings** — P1–P3: none open. P4 (informational): `ORDER BY updated_at DESC` assumes UTC RFC3339 stamps, which the design fixes; a non-UTC stamp would be a 1491 caller defect.
+
+Disposition: **PASS** (0 P1/P2/P3 open).
 
 ### References
 
 <!-- Links to the parent feature, design docs, related tasks, or external references. -->
 
 ### History
+
+- 2026-11-29T08:23:51.911Z todo → wip (system)
+- 2026-11-29T08:27:48.561Z wip → testing (system)
+- 2026-11-29T08:27:50.970Z testing → done (system)
+

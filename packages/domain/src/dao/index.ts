@@ -44,6 +44,25 @@ export {
     type DecisionSummaryVolumeBucket,
 } from './decision-log-dao';
 export {
+    type EvolutionAutonomyTier,
+    EvolutionProposalDao,
+    type EvolutionProposalQuery,
+    type EvolutionProposalRow,
+    type EvolutionProposalSource,
+    type EvolutionProposalStatus,
+    type EvolutionTargetSurface,
+    type NewEvolutionProposal,
+} from './evolution-proposal-dao';
+export {
+    type EvolutionNegativeTrial,
+    type EvolutionNegativeTrialQuery,
+    EvolutionTrialDao,
+    type EvolutionTrialOutcome,
+    type EvolutionTrialRow,
+    NEGATIVE_TRIAL_OUTCOMES,
+    type NewEvolutionTrial,
+} from './evolution-trial-dao';
+export {
     type InboxClaim,
     InboxDao,
     type InboxEventFactory,
