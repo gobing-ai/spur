@@ -108,6 +108,7 @@ export const externalJobViewSchema = z.object({
 /** Wire DTO for one waiting external job. */
 export type ExternalJobViewDto = z.infer<typeof externalJobViewSchema>;
 
+/** Wire schema for the shared progress projection (`GET /runs/{runId}/progress`). */
 export const workflowProgressProjectionSchema = z.object({
     schemaVersion: z.literal(1),
     runId: z.string(),
@@ -129,8 +130,84 @@ export const workflowProgressProjectionSchema = z.object({
 /** Wire DTO inferred from the progress projection schema. */
 export type WorkflowProgressProjectionDto = z.infer<typeof workflowProgressProjectionSchema>;
 
+/** One row of the cross-run external-job list: the job view plus its run identity. */
+export const externalJobListRowSchema = externalJobViewSchema.extend({
+    /** Run that submitted the job. */
+    runId: z.string(),
+    /** Workflow name of that run. */
+    workflow: z.string(),
+    /** Run status at read time, so a client can tell a live wait from a dead run. */
+    runStatus: z.string(),
+});
+
+/** Wire DTO for one external-job list row. */
+export type ExternalJobListRowDto = z.infer<typeof externalJobListRowSchema>;
+
+/** `GET /runs/external-jobs` response: newest `submittedAt` first, capped by the server. */
+export const externalJobsResponseSchema = z.object({
+    items: z.array(externalJobListRowSchema),
+});
+
+/** Wire DTO for the external-job list response. */
+export type ExternalJobsResponseDto = z.infer<typeof externalJobsResponseSchema>;
+
+/** One downstream cancel attempted by `POST /runs/{runId}/cancel`. */
+export const externalCancelOutcomeSchema = z.object({
+    /** Record key (`<node>:<id>`). */
+    key: z.string(),
+    /** Downstream job id the cancel addressed. */
+    jobId: z.string(),
+    /** True only when the downstream accepted the cancellation. */
+    ok: z.boolean(),
+    /** Downstream message, stderr tail, or the reason no cancel ran. */
+    message: z.string(),
+});
+
+/**
+ * Wire mirror of `WorkflowCancelResult` (D93 R2): additive over the CLI's own shape so the HTTP
+ * cancel reports the same external-job outcomes the CLI prints.
+ */
+export const workflowCancelResultSchema = z.object({
+    runId: z.string(),
+    finalized: z.boolean(),
+    status: z.string(),
+    killed: z.boolean(),
+    externalCancels: z.array(externalCancelOutcomeSchema).optional(),
+});
+
+/** Wire DTO for a run cancellation. */
+export type WorkflowCancelResultDto = z.infer<typeof workflowCancelResultSchema>;
+
 /** Runs contract — CONTRACT ONLY, served by the Hono runs module. */
 export const runsContract = {
+    /**
+     * Cross-run external jobs (D93 R1). Registered before `/runs/{runId}` on the server: both are
+     * two-segment paths and a static segment must win over the parameter.
+     */
+    externalJobs: oc
+        .route({
+            method: 'GET',
+            path: '/runs/external-jobs',
+            summary: 'List runs waiting on external jobs (read-only, newest first)',
+            tags: ['runs'],
+        })
+        .input(
+            z.object({
+                /** `active` = non-terminal records only (default); `all` includes settled jobs. */
+                status: z.enum(['active', 'all']).optional(),
+            }),
+        )
+        .output(externalJobsResponseSchema),
+    /** Cancel one run, including the remote side of the jobs it waits on (D93 R2). */
+    cancel: oc
+        .route({
+            method: 'POST',
+            path: '/runs/{runId}/cancel',
+            summary: 'Cancel a run and the external jobs it is waiting on',
+            tags: ['runs'],
+        })
+        .input(z.object({ runId: z.string() }))
+        .output(workflowCancelResultSchema),
     progress: oc
         .route({
             method: 'GET',

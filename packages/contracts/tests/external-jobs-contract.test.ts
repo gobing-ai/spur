@@ -6,7 +6,7 @@ import {
     jobStatusResultSchema,
     jobSubmitResultSchema,
 } from '../src/external-jobs';
-import { externalJobViewSchema } from '../src/runs';
+import { externalJobViewSchema, runsContract, workflowCancelResultSchema } from '../src/runs';
 
 describe('external job contract (spur.job/v1)', () => {
     test('accepts a submit answer with and without the version literal', () => {
@@ -81,5 +81,37 @@ describe('external job view (D93 R3)', () => {
         };
         expect(externalJobViewSchema.safeParse({ ...base, state: 'done' }).success).toBe(false);
         expect(externalJobViewSchema.safeParse({ ...base, elapsedMs: 'fast' }).success).toBe(false);
+    });
+});
+
+describe('external job routes (D93 R1/R2)', () => {
+    /** Route metadata as oRPC stores it. */
+    function routeOf(proc: object): { method: string; path: string } | undefined {
+        const orpc = (proc as Record<string, unknown>)['~orpc'] as
+            | { route: { method: string; path: string } }
+            | undefined;
+        return orpc?.route;
+    }
+
+    test('the list route is a GET on the static segment before any run-id route', () => {
+        expect(routeOf(runsContract.externalJobs)).toMatchObject({ method: 'GET', path: '/runs/external-jobs' });
+    });
+
+    test('the cancel route is a POST addressing one run', () => {
+        expect(routeOf(runsContract.cancel)).toMatchObject({ method: 'POST', path: '/runs/{runId}/cancel' });
+    });
+
+    test('a cancel result carries the external outcomes additively', () => {
+        const parsed = workflowCancelResultSchema.parse({
+            runId: 'run_1',
+            finalized: true,
+            status: 'failed',
+            killed: false,
+            externalCancels: [{ key: 'render:job', jobId: 'j-1', ok: false, message: 'no cancel verb' }],
+        });
+        expect(parsed.externalCancels?.[0]?.message).toBe('no cancel verb');
+        expect(
+            workflowCancelResultSchema.parse({ runId: 'run_1', finalized: false, status: 'done', killed: false }),
+        ).not.toHaveProperty('externalCancels');
     });
 });

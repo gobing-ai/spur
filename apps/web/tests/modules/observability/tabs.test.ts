@@ -28,7 +28,8 @@ describe('OBSERVABILITY_TABS', () => {
         // Legacy tasks and tool-using are removed. E72 adds the run-centric Trace tab.
         // Task 1100 adds the decision-log Decisions tab.
         const ids = OBSERVABILITY_TABS.map((t) => t.id);
-        expect(ids).toEqual(['summary', 'system-events', 'jobs', 'trace', 'routing', 'decisions']);
+        // Task 1480 (D93) adds the External jobs tab over the recorded `job.await` records.
+        expect(ids).toEqual(['summary', 'system-events', 'jobs', 'trace', 'routing', 'decisions', 'external-jobs']);
         expect(ids).not.toContain('tasks');
         expect(ids).not.toContain('tool-using');
         expect(ids).not.toContain('inbox');

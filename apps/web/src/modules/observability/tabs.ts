@@ -1,5 +1,6 @@
 import type { ComponentType } from 'react';
 import DecisionsTab from './DecisionsTab';
+import ExternalJobsTab from './ExternalJobsTab';
 import JobsTab from './JobsTab';
 import RoutingTab from './RoutingTab';
 import SummaryTab from './SummaryTab';
@@ -54,7 +55,8 @@ export interface ObservabilityTab {
  * J92 consolidation: Observability keeps system-wide telemetry: system events,
  * jobs, and routing. Legacy tasks and tool-using tabs removed. E72 adds the
  * run-centric Trace tab in place of the removed task-centric TasksTab.
- * Task 1100 adds the Decisions tab over `decision_logs`.
+ * Task 1100 adds the Decisions tab over `decision_logs`; task 1480 (D93) adds
+ * External jobs over the run-recorded `job.await` records.
  */
 export const OBSERVABILITY_TABS: readonly ObservabilityTab[] = [
     { id: 'summary', label: 'Summary', component: SummaryTab },
@@ -63,4 +65,5 @@ export const OBSERVABILITY_TABS: readonly ObservabilityTab[] = [
     { id: 'trace', label: 'Trace', component: TraceTab },
     { id: 'routing', label: 'Routing', component: RoutingTab },
     { id: 'decisions', label: 'Decisions', component: DecisionsTab },
+    { id: 'external-jobs', label: 'External jobs', component: ExternalJobsTab },
 ];

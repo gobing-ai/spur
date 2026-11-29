@@ -1,7 +1,7 @@
 ---
 kind: design
 title: "External jobs: the job.await action and the downstream job contract"
-status: proposed
+status: implemented
 created_at: 2026-11-28
 updated_at: 2026-11-28
 related: [D93, D94, D95]
@@ -115,15 +115,18 @@ wholesale). The cancel argv is stored so `workflow cancel` does not need to re-r
   non-terminal state runs its stored cancel argv (bounded by `commandTimeoutMs`) and returns
   `externalCancels: [{ jobId, ok, message }]`. A failing cancel never blocks the run cancellation.
 - **Progress / trace:** `projectWorkflowProgress` and the contract schema
-  `workflowProgressProjectionSchema` (`packages/contracts/src/runs.ts:82`) gain an optional
-  `externalJobs[]` (record + `elapsedMs`; `schemaVersion` stays 1);
-  `workflow trace` prints the same block.
-- **Server / Board:** `runsContract.externalJobs` — `GET /runs/external-jobs?status=active` (served
-  under `/api`) lists records across runs. No HTTP run-cancel route exists today (only the MCP tool
-  `sp_workflow_cancel`), so D93 adds `runsContract.cancel` — `POST /runs/{runId}/cancel` →
-  `WorkflowAppService.cancel`, behind the same gateway bearer guard as other project routes.
-  Observability shows the records with a cancel control on that route. Downstream Board modules
-  consume the same endpoints.
+  `workflowProgressProjectionSchema` gain an optional `externalJobs[]` (record + `elapsedMs`;
+  `schemaVersion` stays 1). `elapsedMs` counts to `terminalAt` once a job settles.
+  `spur workflow trace` prints a "Waiting external" block from it, and `traceRun` carries the
+  projection's jobs so the command needs no second read.
+- **Server / Board:** `runsContract.externalJobs` — `GET /runs/external-jobs?status=active|all`
+  (served under `/api`) lists records across runs through `listExternalJobs` (newest `submittedAt`
+  first, capped at 200). The route is registered BEFORE `/api/runs/:runId`: both are two-segment
+  paths. D93 adds `runsContract.cancel` — `POST /runs/{runId}/cancel` → `WorkflowAppService.cancel`
+  (404 `RUN_NOT_FOUND` for an unknown run), behind the same gateway bearer guard as other project
+  routes. Observability's **External jobs** tab lists provider, job id, node, state, progress,
+  elapsed and the run link, with a confirm-then-cancel control on that route; downstream Board
+  modules consume the same endpoints. Live push is out of scope — the tab refreshes on demand.
 
 ## 4. Contract and compatibility
 

@@ -173,3 +173,70 @@ function stderrTail(stderr: string): string {
     const trimmed = stderr.trim();
     return trimmed === '' ? '' : `: ${trimmed.slice(0, CANCEL_MESSAGE_BOUND)}`;
 }
+
+/** One row of the cross-run external-job list (D93 R1). */
+export interface ExternalJobListRow {
+    /** Record key (`<node>:<id>`). */
+    key: string;
+    /** Run that submitted the job. */
+    runId: string;
+    /** Workflow name of that run. */
+    workflow: string;
+    /** Run status at read time. */
+    runStatus: string;
+    /** Job view fields, identical to the progress projection's `externalJobs` entries. */
+    node: string;
+    provider: string | null;
+    jobId: string;
+    state: ExternalJobRecord['state'];
+    progress: number | null;
+    message: string | null;
+    submittedAt: string;
+    elapsedMs: number;
+}
+
+/** Server-side cap on the cross-run list. */
+export const EXTERNAL_JOB_LIST_LIMIT = 200;
+
+/**
+ * List every recorded external job across runs, newest `submittedAt` first (D93 R1).
+ *
+ * `status: 'active'` keeps only non-terminal records — what an operator is actually waiting on; `all`
+ * includes settled jobs for an audit view. Deliberately a bounded full scan of runs carrying an
+ * `externalJobs` key: a cross-run table with an index is D94's problem, and the cap keeps the scan
+ * cheap (ADR-154 deferred the table).
+ */
+export async function listExternalJobs(
+    db: DbAdapter,
+    options: { status?: 'active' | 'all'; limit?: number; now?: number } = {},
+): Promise<ExternalJobListRow[]> {
+    const status = options.status ?? 'active';
+    const limit = Math.min(options.limit ?? EXTERNAL_JOB_LIST_LIMIT, EXTERNAL_JOB_LIST_LIMIT);
+    const now = options.now ?? Date.now();
+    const rows = await new RunDao(db).runsWithExternalJobs();
+    const items: ExternalJobListRow[] = [];
+    for (const row of rows) {
+        for (const [key, record] of Object.entries(readExternalJobs(parseMetadata(row.metadata_json)))) {
+            if (status === 'active' && (record.state === 'succeeded' || record.state === 'failed')) continue;
+            const submittedAt = Date.parse(record.submittedAt);
+            const settleAt = record.terminalAt === null ? now : Date.parse(record.terminalAt);
+            items.push({
+                key,
+                runId: row.id,
+                workflow: row.workflow_name ?? 'unknown',
+                runStatus: row.status,
+                node: record.node,
+                provider: record.provider,
+                jobId: record.jobId,
+                state: record.state,
+                progress: record.progress,
+                message: record.message,
+                submittedAt: record.submittedAt,
+                elapsedMs:
+                    Number.isFinite(submittedAt) && Number.isFinite(settleAt) ? Math.max(0, settleAt - submittedAt) : 0,
+            });
+        }
+    }
+    items.sort((a, b) => Date.parse(b.submittedAt) - Date.parse(a.submittedAt) || a.key.localeCompare(b.key));
+    return items.slice(0, limit);
+}

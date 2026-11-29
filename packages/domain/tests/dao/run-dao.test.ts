@@ -465,3 +465,38 @@ describe('RunDao', () => {
         });
     });
 });
+
+describe('RunDao.runsWithExternalJobs (D93 R1)', () => {
+    test('returns only rows whose metadata carries an externalJobs map', async () => {
+        const adapter = await createDbAdapter({ driver: 'bun-sqlite', url: ':memory:' });
+        await applyCliMigrations(adapter);
+        try {
+            const dao = new RunDao(adapter);
+            const withJobs = await dao.open({ status: 'running' });
+            const withoutJobs = await dao.open({});
+            await dao.mergeMetadata(withJobs.id, {
+                externalJobs: { 'render:job': { node: 'render', id: 'job', state: 'running' } },
+            });
+            await dao.mergeMetadata(withoutJobs.id, { hostPauses: [] });
+
+            const rows = await dao.runsWithExternalJobs();
+            expect(rows.map((row) => row.id)).toEqual([withJobs.id]);
+            expect(rows[0]?.status).toBe('running');
+        } finally {
+            adapter.close();
+        }
+    });
+
+    test('an empty or malformed metadata_json is skipped, not an error', async () => {
+        const adapter = await createDbAdapter({ driver: 'bun-sqlite', url: ':memory:' });
+        await applyCliMigrations(adapter);
+        try {
+            const dao = new RunDao(adapter);
+            const empty = await dao.open({});
+            await adapter.run("UPDATE runs SET metadata_json = '' WHERE id = ?1", empty.id);
+            expect(await dao.runsWithExternalJobs()).toEqual([]);
+        } finally {
+            adapter.close();
+        }
+    });
+});

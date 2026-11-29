@@ -149,6 +149,19 @@ export class RunDao extends EntityDao<typeof runs, typeof runs.id> {
         );
     }
 
+    /**
+     * Run rows whose metadata carries a recorded external-job map (D93 R1).
+     *
+     * The read is a bounded full scan by `json_type` — a cross-run table with an index is the
+     * follow-up (ADR-154 defers it), and callers cap and sort the result.
+     */
+    runsWithExternalJobs(): Promise<Array<Pick<RunTraceRow, 'id' | 'workflow_name' | 'status' | 'metadata_json'>>> {
+        return this.adapter.queryAll<Pick<RunTraceRow, 'id' | 'workflow_name' | 'status' | 'metadata_json'>>(
+            `SELECT id, workflow_name, status, metadata_json FROM runs
+             WHERE json_type(COALESCE(NULLIF(metadata_json, ''), '{}'), '$.externalJobs') = 'object'`,
+        );
+    }
+
     /** Merge metadata into metadata_json using json_patch without replacing existing keys. */
     mergeMetadata(runId: string, patch: Record<string, unknown>): Promise<void> {
         return this.adapter.run(

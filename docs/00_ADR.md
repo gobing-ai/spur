@@ -3079,7 +3079,7 @@ re-import pressure this entry already records).
 
 ## ADR-154: Long External Jobs Are a Typed `job.await` Action That Records the Job Before Waiting and Never Re-submits
 
-- **Status:** Proposed · **Date:** 2026-11-28 · **Feature:** D93
+- **Status:** Accepted · **Date:** 2026-11-28 · **Feature:** D93
 - **Decision:** Spur runs long remote jobs through a built-in `job.await` action over a three-verb
   downstream contract (`submit` / `status` / `cancel`, `spur.job/v1`). The action passes a stable
   idempotency key to `submit`, records the job on the run before the first status call, and on any

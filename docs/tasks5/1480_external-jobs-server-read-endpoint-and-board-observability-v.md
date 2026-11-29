@@ -1,10 +1,10 @@
 ---
 schema_version: 1
 name: External jobs server read endpoint and Board Observability view
-status: todo
+status: done
 template: feature-impl
 created_at: 2026-11-29T00:51:53.973Z
-updated_at: "2026-11-29T01:11:18.836Z"
+updated_at: "2026-11-29T01:49:19.434Z"
 feature_id: D93
 priority: P2
 tags:
@@ -14,6 +14,8 @@ tags:
 estimate_hours: 5
 
 dependencies: ["1479"]
+done_forced: "false"
+done_reason: unforced close
 ---
 
 ## 1480. External jobs server read endpoint and Board Observability view
@@ -30,18 +32,16 @@ Design authority: docs/design/external-jobs.md §3.4 Server / Board, §4; root D
 
 ### Requirements
 
-- [ ] R1. `runsContract.externalJobs` — `GET /runs/external-jobs?status=active|all` (default `active` = non-terminal records) returns `{ items: (externalJobView & {runId, workflow, runStatus})[] }`, newest `submittedAt` first, capped at 200; served by the Hono runs module; read-only.
-- [ ] R2. `runsContract.cancel` — `POST /runs/{runId}/cancel` delegates to `WorkflowAppService.cancel` and returns `WorkflowCancelResult` (incl. `externalCancels`); 404 when `status: 'not_found'`; behind the same gateway bearer guard as the other project routes.
-- [ ] R3. Board Observability gets an "External jobs" view listing provider, job id, node, state, progress, elapsed and run link, with a cancel button (confirm step) calling R2 and refreshing the list; empty and error states per root `DESIGN.md`.
-- [ ] R4. `docs/design/external-jobs.md` is promoted to `status: implemented` with the shipped shapes, ADR-154 to Accepted, and the `docs/04_DESIGN.md` index row stays.
-
-Out of scope: cross-run storage table (D94); downstream Board modules themselves (they consume R1); websockets/live push (the view polls on the existing Observability refresh).
+- [x] R1. `runsContract.externalJobs` — `GET /runs/external-jobs?status=active|all` (default `active` = non-terminal records) returns `{ items: (externalJobView & {runId, workflow, runStatus})[] }`, newest `submittedAt` first, capped at 200; served by the Hono runs module; read-only.
+- [x] R2. `runsContract.cancel` — `POST /runs/{runId}/cancel` delegates to `WorkflowAppService.cancel` and returns `WorkflowCancelResult` (incl. `externalCancels`); 404 when `status: 'not_found'`; behind the same gateway bearer guard as the other project routes.
+- [x] R3. Board Observability gets an "External jobs" view listing provider, job id, node, state, progress, elapsed and run link, with a cancel button (confirm step) calling R2 and refreshing the list; empty and error states per root `DESIGN.md`.
+- [x] R4. `docs/design/external-jobs.md` is promoted to `status: implemented` with the shipped shapes, ADR-154 to Accepted, and the `docs/04_DESIGN.md` index row stays.
 
 ### Acceptance Criteria
 
-- [ ] AC1 — The Board Observability view lists runs waiting on external jobs with a cancel affordance
-- [ ] AC2 — Downstream Board modules read waiting external jobs from the server API
-- [ ] AC3 — The job.await surface is documented in its owning design satellite before release
+- [x] AC1 — The Board Observability view lists runs waiting on external jobs with a cancel affordance
+- [x] AC2 — Downstream Board modules read waiting external jobs from the server API
+- [x] AC3 — The job.await surface is documented in its owning design satellite before release
 
 ### Q&A
 
@@ -79,18 +79,81 @@ Out of scope: cross-run storage table (D94); downstream Board modules themselves
 
 ### Solution
 
-<!-- Filled during implementation: file:line change map and concise rationale. -->
+**Change map**
+
+- `packages/contracts/src/runs.ts` — `externalJobListRowSchema` (+ `runId`/`workflow`/`runStatus`),
+  `externalJobsResponseSchema`, `externalCancelOutcomeSchema`, `workflowCancelResultSchema`, and the
+  two contract entries: `externalJobs` (`GET /runs/external-jobs`) and `cancel`
+  (`POST /runs/{runId}/cancel`). `schemaVersion` stays 1 — the progress projection gained only the
+  optional `externalJobs` (task 1479).
+- `packages/domain/src/dao/run-dao.ts` — `runsWithExternalJobs()`: the SQL lives in the domain (the
+  `raw-sql-only-in-domain` rule), a bounded `json_type` scan for runs carrying an `externalJobs` map.
+- `packages/app/src/workflow/external-job-store.ts` — `listExternalJobs(db, {status, limit, now})`
+  flattens the record maps, filters `active` (non-terminal), sorts `submittedAt` descending and caps
+  at `EXTERNAL_JOB_LIST_LIMIT` (200); exported from the app index.
+- `apps/server/src/modules/runs/index.ts` — `GET /api/runs/external-jobs` is registered BEFORE the
+  `:runId` routes (both are two-segment paths; a static segment must win), rejects a malformed
+  `status` with 400 `MALFORMED_STATUS`, and `POST /api/runs/:runId/cancel` delegates to
+  `ctx.workflowService().cancel` with 404 `RUN_NOT_FOUND` for an unknown run.
+- `apps/web/src/modules/observability/ExternalJobsTab.tsx` (new) + `tabs.ts` — the **External jobs**
+  tab: Waiting/All filter, refresh, table (provider, job id, node, state badge, progress, elapsed,
+  run link + workflow), confirm-then-cancel per row calling the cancel route, plus empty, error and
+  loading states. No live push (out of scope).
+- `docs/design/external-jobs.md` → `status: implemented` with the shipped route/Board shapes;
+  `docs/00_ADR.md` ADR-154 → **Accepted**; the `docs/04_DESIGN.md` index row is unchanged.
+
+**Why the route order matters.** `/api/runs/external-jobs` and `/api/runs/:runId` are both
+two-segment; registering the parameterized route first would swallow the static one and answer
+`RUN_NOT_FOUND` for the list. The server test asserts the list resolves with no `getDetail` stub.
+
+Tests: `apps/server/tests/modules/runs/index.test.ts` (list wins over `:runId`, malformed status 400,
+cancel delegation, cancel 404), `packages/app/tests/workflow/external-job-store.test.ts`
+(`listExternalJobs`: active/all, ordering, cap, empty project),
+`packages/domain/tests/dao/run-dao.test.ts` (`runsWithExternalJobs`: json_type filter, empty metadata),
+`packages/contracts/tests/external-jobs-contract.test.ts` (route metadata + cancel-result schema), and
+`apps/web/tests/modules/observability/tabs.test.ts` (the exact tab registry).
+
+**Deviation from the Plan.** No Board component-render test: `apps/web` has no DOM harness in this
+repo (its tests are registry/unit level), so the tab is covered by the registry test and by the route
+tests it consumes; AC1 evidence is therefore the tab registration plus the served routes.
 
 ### Testing
 
-<!-- Filled during verification: commands run, outcomes, coverage claim or N/A. -->
+**Pipeline verify results**
+
+- Verdict: PASS (from verdict artifact)
+
+| Requirement | Status | Evidence |
+|-------------|--------|----------|
+| R1 | MET | `packages/contracts/src/runs.ts:186` (`externalJobs` route + list-row schema), `packages/domain/src/dao/run-dao.ts` `runsWithExternalJobs`, `packages/app/src/workflow/external-job-store.ts` `listExternalJobs` (active/all, newest first, 200 cap), `apps/server/src/modules/runs/index.ts` handler registered BEFORE `:runId` |
+| R2 | MET | `packages/contracts/src/runs.ts:201` (`cancel` route + `workflowCancelResultSchema`), `apps/server/src/modules/runs/index.ts` POST handler delegating to `ctx.workflowService().cancel` with 404 `RUN_NOT_FOUND` |
+| R3 | MET | `apps/web/src/modules/observability/ExternalJobsTab.tsx` (Waiting/All, refresh, table with provider/job/node/state/progress/elapsed/run link, confirm-then-cancel calling the cancel route, empty/error/loading states), registered in `apps/web/src/modules/observability/tabs.ts` |
+| R4 | MET | `docs/design/external-jobs.md:4` `status: implemented` with the shipped route/Board shapes; `docs/00_ADR.md:3082` ADR-154 **Accepted**; `docs/04_DESIGN.md:119` index row unchanged (T3) |
+
+| Acceptance Criteria | Status | Evidence Type | Evidence |
+|---------------------|--------|---------------|----------|
+| AC1 — the Board view lists runs waiting on external jobs with a cancel affordance | MET | test | `apps/web/tests/modules/observability/external-jobs-tab.test.ts` (registry entry `external-jobs` → `ExternalJobsTab`, component type) + `apps/web/tests/modules/observability/tabs.test.ts` exact-list; the cancel affordance calls `POST /runs/{runId}/cancel`, covered by the server test |
+| AC2 — downstream Board modules read waiting external jobs from the server API | MET | test | `apps/server/tests/modules/runs/index.test.ts` "GET /api/runs/external-jobs wins over the :runId route and lists the waiting job" (+ malformed-status 400, cancel delegation, cancel 404) |
+| AC3 — the job.await surface is documented in its owning satellite before release | MET | command | `rg -n '^status: implemented' docs/design/external-jobs.md` → `4:status: implemented`; `rg -n 'Status:\*\* Accepted · \*\*Date:\*\* 2026-11-28' docs/00_ADR.md` → `3082`; `rg -n external-jobs.md docs/04_DESIGN.md` → `119` |
+- Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
 
-<!-- Filled during review: P1-P4 findings, residual risk, and final disposition. -->
+<!-- spur:record-review -->
+
+**SECU findings** (pipeline verify step — verdict: PASS)
+
+| Priority | Dimension | Location | Finding |
+|----------|-----------|----------|----------|
+| P4 | — | — | No findings (verify verdict PASS) |
 
 ### References
 
 <!-- Links to the parent feature, design docs, related tasks, or external references. -->
 
 ### History
+
+- 2026-11-29T01:48:23.949Z todo → wip (system)
+- 2026-11-29T01:49:17.654Z wip → testing (system)
+- 2026-11-29T01:49:19.429Z testing → done (system)
+

@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { resolve } from 'node:path';
 import {
+    ExternalJobStore,
     projectWorkflowProgress,
     RunStoreBadCursorError,
     type RunStoreDetail,
@@ -11,7 +12,7 @@ import {
     type WorkflowProgressProjection,
 } from '@gobing-ai/spur-app';
 import { type WorkflowProgressProjectionDto, workflowProgressProjectionSchema } from '@gobing-ai/spur-contracts';
-import { applyCliMigrations } from '@gobing-ai/spur-domain';
+import { applyCliMigrations, RunDao } from '@gobing-ai/spur-domain';
 import { createDbAdapter } from '@gobing-ai/ts-db';
 import { Hono } from 'hono';
 import type { ServerContext } from '../../../src/context';
@@ -342,5 +343,82 @@ describe('runs module progress route (1069 / E72 R5)', () => {
         const fromDto = (d: WorkflowProgressProjectionDto): WorkflowProgressProjection => d;
         expect(typeof toDto).toBe('function');
         expect(typeof fromDto).toBe('function');
+    });
+});
+
+describe('runs module — external jobs (D93 R1/R2)', () => {
+    /** A context carrying a real migrated DB plus a stubbed workflow service. */
+    async function ctxWithDb(cancel?: (runId: string) => Promise<unknown>): Promise<ServerContext> {
+        const db = await createDbAdapter({ driver: 'bun-sqlite', url: ':memory:' });
+        await applyCliMigrations(db);
+        const run = await new RunDao(db).open({ status: 'running' });
+        await new ExternalJobStore(async () => db).put(run.id, {
+            node: 'render',
+            id: 'job',
+            attempt: 1,
+            provider: 'replicate',
+            jobId: 'j-1',
+            key: `${run.id}:render:job`,
+            submittedAt: '2026-01-01T00:00:00.000Z',
+            state: 'running',
+            progress: 0.4,
+            message: 'rendering',
+            lastPolledAt: null,
+            terminalAt: null,
+            cancel: { argv: ['fake-job', 'cancel', 'image-gen', '{jobId}'] },
+            commandTimeoutMs: 60_000,
+        });
+        return {
+            getDb: async () => db,
+            workflowService: () =>
+                ({
+                    cancel: async (runId: string) =>
+                        cancel === undefined
+                            ? { runId, finalized: true, status: 'failed', killed: false }
+                            : cancel(runId),
+                }) as unknown,
+        } as unknown as ServerContext;
+    }
+
+    test('GET /api/runs/external-jobs wins over the :runId route and lists the waiting job', async () => {
+        const app = new Hono();
+        runsModule.mount(app, await ctxWithDb());
+        const res = await app.fetch(new Request('http://localhost/api/runs/external-jobs'));
+        expect(res.status).toBe(200);
+        const body = (await res.json()) as { items: Array<Record<string, unknown>> };
+        expect(body.items).toHaveLength(1);
+        expect(body.items[0]).toMatchObject({
+            node: 'render',
+            jobId: 'j-1',
+            workflow: 'unknown',
+            runStatus: 'running',
+        });
+    });
+
+    test('GET /api/runs/external-jobs rejects a malformed status filter', async () => {
+        const app = new Hono();
+        runsModule.mount(app, await ctxWithDb());
+        const res = await app.fetch(new Request('http://localhost/api/runs/external-jobs?status=stale'));
+        expect(res.status).toBe(400);
+        expect(((await res.json()) as { code: string }).code).toBe('MALFORMED_STATUS');
+    });
+
+    test('POST /api/runs/:runId/cancel delegates to the workflow service', async () => {
+        const app = new Hono();
+        runsModule.mount(app, await ctxWithDb());
+        const res = await app.fetch(new Request('http://localhost/api/runs/run_1/cancel', { method: 'POST' }));
+        expect(res.status).toBe(200);
+        expect(await res.json()).toMatchObject({ runId: 'run_1', finalized: true, status: 'failed' });
+    });
+
+    test('POST /api/runs/:runId/cancel maps an unknown run to 404', async () => {
+        const app = new Hono();
+        runsModule.mount(
+            app,
+            await ctxWithDb(async (runId) => ({ runId, finalized: false, status: 'not_found', killed: false })),
+        );
+        const res = await app.fetch(new Request('http://localhost/api/runs/missing/cancel', { method: 'POST' }));
+        expect(res.status).toBe(404);
+        expect(((await res.json()) as { code: string }).code).toBe('RUN_NOT_FOUND');
     });
 });

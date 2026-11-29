@@ -1,4 +1,5 @@
 import {
+    listExternalJobs,
     projectWorkflowProgress,
     RunStoreBadCursorError,
     RunStoreNotFoundError,
@@ -19,6 +20,8 @@ import type { ServerModule } from '../types';
  * | --- | --- | --- |
  * | GET | `/api/runs` | List + status/workflow/since filters + keyset paging; bad `since` → 400 `MALFORMED_SINCE` |
  * | GET | `/api/runs/by-wbs/:wbs` | WBS → linked runs (empty list, not error) |
+ * | GET | `/api/runs/external-jobs` | Cross-run external jobs (D93 R1); static segment registered BEFORE `:runId` |
+ * | POST | `/api/runs/:runId/cancel` | Cancel a run + its external jobs (D93 R2); unknown run → 404 |
  * | GET | `/api/runs/:runId/progress` | `projectWorkflowProgress` projection; unknown run → 404 `RUN_NOT_FOUND` |
  * | GET | `/api/runs/:runId` | Detail: phases, transitions, actions |
  */
@@ -75,6 +78,28 @@ export const runsModule: ServerModule = {
             }
             const service = ctx.runStoreService();
             const result = await service.listByWbs(wbs, limit);
+            return c.json(result);
+        });
+
+        // GET /api/runs/external-jobs — cross-run external jobs (D93 R1). Registered BEFORE the
+        // `:runId` routes: both are two-segment paths, and a static segment must win.
+        app.get('/api/runs/external-jobs', async (c) => {
+            const raw = c.req.query('status');
+            if (raw !== undefined && raw !== 'active' && raw !== 'all') {
+                return c.json({ error: `malformed status: ${raw}`, code: 'MALFORMED_STATUS' }, 400);
+            }
+            const items = await listExternalJobs(await ctx.getDb(), raw === undefined ? {} : { status: raw });
+            return c.json({ items });
+        });
+
+        // POST /api/runs/:runId/cancel — the operator cancel affordance (D93 R2). Reuses the one
+        // cancel owner (`WorkflowAppService.cancel`), so HTTP, CLI and MCP share its behaviour.
+        app.post('/api/runs/:runId/cancel', async (c) => {
+            const runId = c.req.param('runId');
+            const result = await ctx.workflowService().cancel(runId);
+            if (result.status === 'not_found') {
+                return c.json({ error: `run not found: ${runId}`, code: 'RUN_NOT_FOUND', runId }, 404);
+            }
             return c.json(result);
         });
 

@@ -1349,6 +1349,15 @@ export {
     extractProofDigest,
     renderEscalationMarkdown,
 } from './workflow/escalation-packet';
+export {
+    EXTERNAL_JOB_LIST_LIMIT,
+    type ExternalJobListRow,
+    ExternalJobStore,
+    externalJobKey,
+    listExternalJobs,
+    readExternalJob,
+    readExternalJobs,
+} from './workflow/external-job-store';
 export type {
     CompleteFeatureReceiptOptions,
     FeatureReceiptPaths,
@@ -1455,10 +1464,12 @@ export {
 } from './workflow/progress-follow';
 export {
     type ProjectWorkflowProgressOptions,
+    projectExternalJobs,
     projectWorkflowProgress,
     type WorkflowActionAttempt,
     type WorkflowActionProgress,
     type WorkflowArtifactRef,
+    type WorkflowExternalJobView,
     type WorkflowNextTransition,
     type WorkflowProgressDiagnostic,
     type WorkflowProgressProjection,
