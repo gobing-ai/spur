@@ -349,3 +349,22 @@ Chain state for the remaining work to 1077: 1079 (G72) -> 1080 (G73) -> 1081 (G7
   missing TSDoc on three exports was added.
 - **Deferred gate paid:** three task gates recorded `DEFERRED` (1111 R3) and the integrated feature
   pass was owed — it was run once on `main`, which is also what produced the tsdoc finding.
+
+## 2026-11-29 — I621 batch run (authorized: --feature I621 --auto --agent inline --next --worktree --wrap)
+
+- Baseline `main` 3431aef2b, clean tree; worktree `spur-new-runall-i621-94df`, branch
+  `sp/runall-i621-94df`, marker `dev-run-all-i621-94df` (now `merged`, merge commit `7c43bcad0`).
+- Four tasks, dependency order 1486 → 1487 → 1488 → 1489, all `done` with review PASS:
+  - 1486 stratified Golden Eval suite + `--split` (7 tuning / 3 holdout manifest, fail-closed validation).
+  - 1487 Pareto promotion gate (cohorts at a cutover, 5 invariants, 4 axes, `--eval-report`).
+  - 1488 schema-validated budgets, per-run cost median at the p50 with a 5-run floor, bundled
+    workflows-dir fallback, budget gate in `spur-check-feature`, all four pending candidates
+    evaluated and resolved (`delete`, each with a named reason).
+  - 1489 catalog outcome settlement (idea-eval gate, anatomy assertion, executor next dispatch) plus
+    the `decisions.outcomeMap`.
+- Per-task gates were light tier (deferred policy). Integrated `spur-check-feature` on main:
+  `spur-check` unit suite green on its own (13754 pass) apart from load-sensitive spawn timeouts that
+  pass in isolation; `test-repo-wide` shows 3 pre-existing findings owned by the concurrent I622/fleet
+  batch (`scripts/commands/fleet-e2e-turn-perf.heavy.test.ts` unclaimed in the A94 ownership report,
+  plus the ADR-144 changelog-anchor check). `bun run test:heavy` not run.
+- Feature I621 synced to `verifying`; learnings appended above.
