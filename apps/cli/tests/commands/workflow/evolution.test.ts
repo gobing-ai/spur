@@ -52,6 +52,10 @@ describe('spur workflow proposal-ingest / proposals / memory / trial-record', ()
         expect(listed.exitCode).toBe(0);
         expect(JSON.parse(listed.stdout)).toEqual([]);
 
+        const emptyText = await run(['workflow', 'proposals']);
+        expect(emptyText.exitCode).toBe(0);
+        expect(emptyText.stdout).toContain('no evolution proposals');
+
         const memory = await run(['workflow', 'memory', '--json']);
         expect(memory.exitCode).toBe(0);
         expect(JSON.parse(memory.stdout)).toEqual({
@@ -220,5 +224,120 @@ describe('spur workflow proposal-ingest / proposals / memory / trial-record', ()
         const memory = await run(['workflow', 'memory']);
         expect(memory.exitCode).toBe(0);
         expect(readFileSync(writeJson('noop.json', {}), 'utf8')).toBe('{}');
+    });
+});
+
+describe('spur workflow evolution verbs — remaining surface branches', () => {
+    test('human-readable output for each verb, including suppression and negative-trial lines', async () => {
+        const file = writeJson('human-1.json', {
+            proposals: [proposal({ findingKey: 'human-key', hypothesis: 'a human-readable idea' })],
+        });
+        const ingest = await run(['workflow', 'proposal-ingest', '--file', file]);
+        expect(ingest.exitCode).toBe(0);
+        expect(ingest.stdout).toContain('inserted 1 · updated 0 · suppressed 0');
+
+        // A cooled-down target reports its suppression reason in text, not only in JSON.
+        const proposals = JSON.parse((await run(['workflow', 'proposals', '--json'])).stdout) as { id: string }[];
+        const delta = writeJson('human-delta.json', {});
+        const recorded = await run([
+            'workflow',
+            'trial-record',
+            '--proposal',
+            proposals[0]?.id as string,
+            '--outcome',
+            'rejected',
+            '--delta-file',
+            delta,
+            '--root-cause',
+            'measured nothing',
+            '--cooldown-hours',
+            '5',
+        ]);
+        expect(recorded.exitCode).toBe(0);
+        expect(recorded.stdout).toContain('recorded evt_');
+        expect(recorded.stdout).toContain('until');
+
+        const suppressedFile = writeJson('human-2.json', [
+            proposal({ findingKey: 'human-key', hypothesis: 'another idea for the same target' }),
+        ]);
+        const suppressed = await run(['workflow', 'proposal-ingest', '--file', suppressedFile]);
+        expect(suppressed.stdout).toContain('suppressed human-key');
+        expect(suppressed.stdout).toContain('sim-cooldown');
+
+        const memory = await run([
+            'workflow',
+            'memory',
+            '--finding-key',
+            'human-key',
+            '--target',
+            'packages/app/src/services/gate-x.ts',
+        ]);
+        expect(memory.exitCode).toBe(0);
+        expect(memory.stdout).toContain('cooldown active until');
+        expect(memory.stdout).toContain('cooling human-key');
+        expect(memory.stdout).toContain('measured nothing');
+    });
+
+    test('payload and file failures map to VALIDATION_FAILED or INTERNAL_ERROR without crashing', async () => {
+        const notArray = writeJson('bad-shape.json', { notProposals: [] });
+        const shape = await run(['workflow', 'proposal-ingest', '--file', notArray, '--json', '--json-envelope']);
+        expect(shape.exitCode).toBe(1);
+        expect(shape.stdout).toContain('VALIDATION_FAILED');
+        expect(shape.stdout).toContain('payload must be a proposal array');
+
+        const malformed = join(scratch, 'malformed.json');
+        writeFileSync(malformed, '{not json');
+        const broken = await run(['workflow', 'proposal-ingest', '--file', malformed, '--json', '--json-envelope']);
+        expect(broken.exitCode).toBe(1);
+        expect(broken.stdout).toContain('--file is not valid JSON');
+
+        const missingFile = await run([
+            'workflow',
+            'proposal-ingest',
+            '--file',
+            join(scratch, 'absent.json'),
+            '--json',
+            '--json-envelope',
+        ]);
+        expect(missingFile.exitCode).toBe(1);
+        expect(missingFile.stdout).toContain('INTERNAL_ERROR');
+
+        const badOutcome = await run([
+            'workflow',
+            'trial-record',
+            '--proposal',
+            'evp_any',
+            '--outcome',
+            'nonsense',
+            '--delta-file',
+            writeJson('empty-object.json', {}),
+            '--json',
+            '--json-envelope',
+        ]);
+        expect(badOutcome.exitCode).toBe(1);
+        expect(badOutcome.stdout).toContain('VALIDATION_FAILED');
+        expect(badOutcome.stdout).toContain('unknown --outcome');
+
+        const arrayDelta = writeJson('array-delta.json', [1, 2]);
+        const proposals = JSON.parse((await run(['workflow', 'proposals', '--json'])).stdout) as { id: string }[];
+        const badDelta = await run([
+            'workflow',
+            'trial-record',
+            '--proposal',
+            proposals[0]?.id as string,
+            '--outcome',
+            'promoted',
+            '--delta-file',
+            arrayDelta,
+            '--json',
+            '--json-envelope',
+        ]);
+        expect(badDelta.exitCode).toBe(1);
+        expect(badDelta.stdout).toContain('must contain a JSON object');
+
+        // The memory read's own failure path: a non-numeric limit reaches SQLite as NaN.
+        const badLimit = await run(['workflow', 'memory', '--limit', 'not-a-number', '--json', '--json-envelope']);
+        expect(badLimit.exitCode).toBe(1);
+        expect(badLimit.stdout).toContain('INTERNAL_ERROR');
     });
 });
