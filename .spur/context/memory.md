@@ -332,3 +332,20 @@ Chain state for the remaining work to 1077: 1079 (G72) -> 1080 (G73) -> 1081 (G7
 - Governing execution-batch.md:103-114 requires abort before task verification. Zero attempted; no verdict/status/source/task changes.
 - Evidence: .spur/run/verifyall-G74-20261024/batch-report.md and batch-report.json; strict findings and classifier JSON beside them.
 - Next: repair task-to-feature AC traceability through task CLI and run real G74 dogfood evidence; rerun authorized invocation. Do not report G74 shippable or use past PASS verdicts as fresh verification.
+
+## 2026-11-29 — feature I622 batch (dev-run --all, --worktree, --agent inline)
+
+- **Scope:** tasks 1490 (0059 migration + evolution DAOs), 1491 (EvolutionService + four `spur
+  workflow` verbs), 1492 (history-anatomy SIM-first enrichment + typed sidecar, spur-doctor payload).
+  All three `done`, 39/39 boxes checked, feature I622 `done`.
+- **Blocker fixed first:** `L3.scope-delineation` case-folding bug aborted the strict feature
+  preflight; fixed in `packages/app/src/services/feature-check.ts` with a regression test and the
+  bundle rebuilt (`2d1c0ae7`).
+- **Process:** worktree `spur-new-dev-run-i622-af66` on `sp/run-i622-af66`, FF-merged to `main`
+  (`6d1f03e7`), persist-out 60 evidence files, worktree removed, marker `merged`.
+- **Gate evidence:** `spur-check` 13,759/1 (a pre-existing 5 s timeout in
+  `quality-gate-receipt.test.ts`, reproduced on the base commit); coverage thresholds clean after
+  covering the CLI verb branches; `feature verify I622` PASS (13,760/0 + post-check rules) after the
+  missing TSDoc on three exports was added.
+- **Deferred gate paid:** three task gates recorded `DEFERRED` (1111 R3) and the integrated feature
+  pass was owed — it was run once on `main`, which is also what produced the tsdoc finding.
