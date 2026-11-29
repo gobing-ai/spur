@@ -1,16 +1,18 @@
 ---
 schema_version: 1
 name: Multi-objective Pareto promotion gate for spur workflow promote-evaluate
-status: todo
+status: done
 template: feature-impl
 created_at: 2026-11-29T06:39:42.489Z
-updated_at: "2026-11-29T18:03:13.725Z"
+updated_at: "2026-11-29T18:04:48.262Z"
 feature_id: I621
 priority: P2
 tags: ["rsi", "promotion", "workflow", "I621"]
 estimate_hours: 10
 
 dependencies: ["1486"]
+done_forced: "false"
+done_reason: unforced close
 ---
 
 ## 1487. Multi-objective Pareto promotion gate for spur workflow promote-evaluate
@@ -45,15 +47,15 @@ Feature I621 (RSI Phase 1: Eval and Measurement Spine), design doc `docs/design/
 
 ### Acceptance Criteria
 
-- [ ] AC1 — Pareto promotion evaluation gates on multi-objective dominance with zero-regression invariants (verdict `promote` only when every invariant passes and at least one axis strictly improves with none regressing beyond tolerance)
-- [ ] AC2 — Pareto promote-evaluate handles incomplete or zero-run history without false promotion (zero/absent cohort or missing holdout evidence yields `delete` plus named `missingEvidence[]`, and null is never treated as 0)
-- [ ] AC3 — All Phase 1 capabilities live under existing Spur CLI nouns and SQLite storage (still `spur workflow promote-evaluate`, no new noun, no new store)
-- [ ] AC4 — A candidate that lowers token cost or wall clock while regressing `verifiedRate` or `holdoutPassRate` receives `delete` with the failing invariant named in the JSON report
-- [ ] AC5 — `--eval-report <path>` supplies `holdoutPassRate` and its absence is reported as missing evidence; all pre-existing `promote-evaluate` flags and the text verdict line keep working
+- [x] AC1 — Pareto promotion evaluation gates on multi-objective dominance with zero-regression invariants (verdict `promote` only when every invariant passes and at least one axis strictly improves with none regressing beyond tolerance)
+- [x] AC2 — Pareto promote-evaluate handles incomplete or zero-run history without false promotion (zero/absent cohort or missing holdout evidence yields `delete` plus named `missingEvidence[]`, and null is never treated as 0)
+- [x] AC3 — All Phase 1 capabilities live under existing Spur CLI nouns and SQLite storage (still `spur workflow promote-evaluate`, no new noun, no new store)
+- [x] AC4 — A candidate that lowers token cost or wall clock while regressing `verifiedRate` or `holdoutPassRate` receives `delete` with the failing invariant named in the JSON report
+- [x] AC5 — `--eval-report <path>` supplies `holdoutPassRate` and its absence is reported as missing evidence; all pre-existing `promote-evaluate` flags and the text verdict line keep working
 
-- [ ] AC6 — (Refine 2026-11-28) A fixture DB with runs on both sides of `cutoverAt` yields baseline/candidate cohorts split exactly at the cutover; a candidate with no runs after cutover gets `delete` with `missingEvidence` naming the candidate cohort
-- [ ] AC7 — (Refine 2026-11-28) For a workflow with no task-linked runs (idea-pipeline shape), the verified-rate invariants report `not-applicable` and do not block promotion; with links on only one side they report missing evidence
-- [ ] AC8 — (Refine 2026-11-28) Without `--eval-report` and without `requireHoldout`, the holdout invariant is `not-applicable`; with `--eval-report` but no `--baseline-eval-report` (or a null `holdoutPassRate`) the verdict is `delete` naming the missing side
+- [x] AC6 — (Refine 2026-11-28) A fixture DB with runs on both sides of `cutoverAt` yields baseline/candidate cohorts split exactly at the cutover; a candidate with no runs after cutover gets `delete` with `missingEvidence` naming the candidate cohort
+- [x] AC7 — (Refine 2026-11-28) For a workflow with no task-linked runs (idea-pipeline shape), the verified-rate invariants report `not-applicable` and do not block promotion; with links on only one side they report missing evidence
+- [x] AC8 — (Refine 2026-11-28) Without `--eval-report` and without `requireHoldout`, the holdout invariant is `not-applicable`; with `--eval-report` but no `--baseline-eval-report` (or a null `holdoutPassRate`) the verdict is `delete` naming the missing side
 
 ### Q&A
 
@@ -129,11 +131,51 @@ Feature I621 (RSI Phase 1: Eval and Measurement Spine), design doc `docs/design/
 
 ### Testing
 
-<!-- Filled during verification: commands run, outcomes, coverage claim or N/A. -->
+**Pipeline verify results**
+
+- Verdict: PASS (from verdict artifact)
+
+| Requirement | Status | Evidence |
+|-------------|--------|----------|
+| R1 | MET | Five hard invariants at `packages/app/src/workflow/promotion-evaluation.ts:405` (cohorts, verified zero-regression, holdout when required, zero rule errors), each carrying `id/status/observed/baseline/detail` with explicit `not-applicable` and no zero substitution |
+| R2 | MET | `axisDelta` `:366` and `classifyAxis` `:389` — four axes, `DEFAULT_TOLERANCE = 0.03`, `DEFAULT_MARGIN = 0.05`, exact hop counts for `agentRunCount` |
+| R3 | MET | `WorkflowCandidateVerdict` `:68` gains `invariants[]`, `axes[]`, `missingEvidence[]`, `cohorts`; pre-1487 fields kept so `promotion-resolve` (`promotion-commands.ts:724`) and the text renderer still work |
+| R4 | MET | `--eval-report` / `--baseline-eval-report` declared at `apps/cli/src/commands/workflow/promote.ts:129`, parsed at `packages/app/src/workflow/promotion-commands.ts:504`; an unreadable report is a named gap (`readEvalHoldoutPassRate` `:281`) |
+| R5 | MET | Missing DB is an unmeasured window (`collectEvidenceFor` `:580`), drift refusal untouched (`:565`), zero runs cannot promote, text line still prints `measured n=` and now the cohort counts; live `workflow promote-check` still PASS |
+| R6 | MET | `resolveCutover` `:276`; `collectParetoEvidence` `:318` splits `startedAt < cutover` / `cutover..now`; `measurement.cutoverAt` validated at `promotion-commands.ts:186` |
+| R7 | MET | `deriveVerifiedOutcome` called twice with `{workflow, until}` and `{since, until}`; `VerifiedOutcomeWindow.workflow` forwarded to `RunDao.traceRows` (`packages/app/src/services/verified-outcome.ts:75`); both-zero is `not-applicable`, one-zero is missing evidence |
+| R8 | MET | Cohort medians from `foldWorkflow` plus `perRunCostMedian` (`run-measurements.ts:172`); a null p50 is an `unmeasured` axis, never a regression |
+| R9 | MET | `ParetoHoldoutReading.required` = report attached or `requireHoldout`; both sides required, regression tolerance 3%, missing side named |
+| R10 | MET | `countCanonicalErrors` (`apps/cli/src/commands/workflow/promote.ts:53`) delegates to `WorkflowService.validate`; `ruleErrors: null` yields a `fail` invariant plus `missingEvidence` |
+
+| Acceptance Criteria | Status | Evidence Type | Evidence |
+|---------------------|--------|---------------|----------|
+| AC1 | MET | test | `packages/app/tests/workflow/promotion-evaluation.test.ts` — strict multi-objective win promotes, equal projection with a wall-clock win promotes, a 10% regression deletes |
+| AC2 | MET | test | same file — zero-run cohort and unvalidated definition each delete with `missingEvidence` naming the gap; `null` measured as `unmeasured` |
+| AC3 | MET | command | `spur workflow promote-evaluate --help` shows the two new flags on the existing verb and `spur --help` gains no noun; `apps/cli/tests/help-doc-parity.test.ts` passes |
+| AC4 | MET | test | same evaluation suite — cost win with a `verifiedRate` regression deletes and the `verified-rate` invariant is named |
+| AC5 | MET | test | `apps/cli/tests/commands/workflow/promote.e2e.test.ts` — `--eval-report` without its baseline deletes naming `holdout-pass-rate:baseline`; pre-existing flags and the text verdict line still pass |
+| AC6 | MET | test | evaluation suite `seedCohortDb` case — cohorts split exactly at the cutover and a post-cutover-empty candidate reports `runs: 0` |
+| AC7 | MET | test | evaluation suite — both cohorts linkless is `not-applicable`, links on one side is `verified-rate:candidate-links` missing evidence |
+| AC8 | MET | test | evaluation suite plus `promotion-commands-coverage` — holdout `not-applicable` without a report, missing baseline side deletes |
+- Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
 
-<!-- Filled during review: P1-P4 findings, residual risk, and final disposition. -->
+**Verdict: PASS** — all ten requirements and all eight acceptance criteria are MET with cited evidence (`.spur/run/52c8d1c7-d007-4547-8ff1-af20ec4d3223-review-cert.md`).
+
+Dimensions
+
+- **Functional** — the Pareto gate lives in `packages/app/src/workflow/promotion-evaluation.ts:405` over evidence assembled at `:318`, the cohort rule at `:276`, axis math at `:366`/`:389`, and the transport wiring at `apps/cli/src/commands/workflow/promote.ts:53,129` with `packages/app/src/workflow/promotion-commands.ts:488,580`.
+- **SECUA** — one missing-evidence vocabulary, every parse failure caught and named, no division by a zero baseline, and the pre-1487 verdict fields and drift/resolve guards untouched.
+- **Architecture** — evidence collection and the pure decision are separate, and `WorkflowService.validate` is injected rather than re-implemented; the report change is additive against the frozen candidate verdict.
+
+Residual risk (none blocking)
+
+- P3 — a candidate whose only difference is an unmapped cost axis stays `unchanged`, so a cohort with no cost mapping must be resolved before the cost axis can dominate.
+- P3 — the verified-rate invariant is strict while `verifiedWithoutCorrectionRate` is a tolerance axis; intentional (R1 vs R2) but easy to skim.
+- P3 — the verified fold runs twice per evaluation (baseline and candidate windows) against a bounded row cap.
+- P4 — `ParetoOptions` is not flag-reachable yet; the defaults are the contract.
 
 ### References
 
@@ -142,4 +184,7 @@ Feature I621 (RSI Phase 1: Eval and Measurement Spine), design doc `docs/design/
 ### History
 
 - 2026-11-29T06:49:41.362Z feature_id L1 → I621 (system)
+- 2026-11-29T18:03:29.345Z todo → wip (system)
+- 2026-11-29T18:04:45.814Z wip → testing (system)
+- 2026-11-29T18:04:48.255Z testing → done (system)
 
