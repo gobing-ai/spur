@@ -4,7 +4,7 @@ name: Enforce numeric tokenCostUsd and wallClockMs budgets and resolve pending w
 status: done
 template: feature-impl
 created_at: 2026-11-29T06:39:42.490Z
-updated_at: "2026-11-29T18:45:54.911Z"
+updated_at: "2026-11-29T22:29:48.300Z"
 feature_id: I621
 priority: P2
 tags: ["rsi", "budgets", "workflow", "I621"]
@@ -126,24 +126,23 @@ Feature I621 (RSI Phase 1: Eval and Measurement Spine), design doc `docs/design/
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | Zod schema at `packages/app/src/workflow/run-cost.ts:218`, validated loader at `:240`, `MALFORMED BUDGET` through `errors[]` at `:423` before any measured value is consulted |
-| R2 | MET | `checkBudgets` `:262` keeps both numeric ceilings; coverage through `runBudgetGate` in `packages/app/tests/workflow/run-cost-budget.test.ts` (wall breach, per-run cost breach, zero-run note) |
-| R3 | MET | `config/pipeline-budgets.json` — every populated pipeline carries measured ceilings (task-pipeline 3,504,000 ms, idea-pipeline 511,200, wrapup-pipeline 212,400 + 0.2846 USD, history-anatomy 1,287,600 + 0.7807); the one raise carries a `decision` block |
-| R4 | MET | `package.json:93` runs `workflow cost --budget config/pipeline-budgets.json` inside `spur-check-feature`; no new npm script |
-| R5 | MET | `config/workflow-candidates.json` now holds zero candidates: all four evaluated and resolved as `delete` with the gate's verdict; `spur workflow promote-check --json` exits 0 with no findings |
-| R6 | MET | `MIN_COST_MAPPED_RUNS = 5` `:207`, skipped comparison `:267`, `unenforced` note `:480`; the measured value is the per-run median `run-measurements.ts:160` |
-| R7 | MET | `apps/cli/src/commands/workflow/cost.ts:61` falls back to the bundled workflow tree when `.spur/workflows` is absent |
+| R1 | MET | packages/app/src/workflow/run-cost.ts:240; packages/app/tests/workflow/run-cost-budget.test.ts — malformed and negative ceiling failures passed |
+| R2 | MET | packages/app/src/workflow/run-cost.ts:257; focused runBudgetGate breach and zero-run tests passed |
+| R3 | MET | config/pipeline-budgets.json:1; measured wrapup/history numeric ceilings; task/idea cost stays null under the refined five-mapped-run floor |
+| R4 | MET | package.json:94; spur-check-feature includes workflow cost --budget; live .spur/run/I621-budget-check.json reports 6 pipelines, zero violations |
+| R5 | MET | config/workflow-candidates.json:5 — candidates empty; live .spur/run/I621-promotion-check.json PASS, no findings |
+| R6 | MET | packages/app/src/workflow/run-cost.ts:267; focused tests prove median rather than sum and fewer-than-five mapped samples unenforced |
+| R7 | MET | apps/cli/tests/commands/workflow/cost.test.ts — checkout without project workflows uses bundled definitions; focused CLI test passed |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 | MET | command | `spur workflow cost --budget config/pipeline-budgets.json --json` → PASS, 6 pipelines, 0 violations; a forced breach exits 1 naming pipeline and metric (test above) |
-| AC2 | MET | command | `spur workflow promote-check --json` → ok true, findings empty; the four ids were evaluated then resolved as `delete` |
-| AC3 | MET | test | `packages/app/tests/workflow/run-cost-budget.test.ts` — six malformed classes fail closed naming pipeline and field, zero-run workflows only note |
-| AC4 | MET | command | `spur workflow cost --help` and `spur workflow promote-evaluate --help` expose the work on existing verbs; `apps/cli/tests/help-doc-parity.test.ts` passes, and no new noun or store was added |
-| AC5 | MET | test | `spur-check-feature` carries the step (`package.json:93`); a numeric raise without a fresh decision still fails as `SILENT BUDGET RAISE` (test above) |
-| AC6 | MET | test | per-run cost test — 55 runs at 0.237 each pass a 0.28 ceiling though the cumulative sum is 12.09; 4 mapped runs report `unenforced`, exit 0 |
-| AC7 | MET | test | all four candidates resolved via `spur workflow promote-resolve`; `apps/cli/tests/commands/workflow/cost.test.ts` asserts a checkout with no `.spur/workflows` still lists the bundled workflows |
-| AC8 | MET | test | malformed-budget cases exit 1 with `MALFORMED BUDGET` and no `BUDGET EXCEEDED` line, proving nothing was compared |
+| AC1 | MET | test | packages/app/tests/workflow/run-cost-budget.test.ts:1; apps/cli/tests/commands/workflow/cost.test.ts:1; fresh focused suites in .spur/run/I621-app-verify.log |
+| AC2 | MET | test | packages/app/tests/workflow/run-cost-budget.test.ts:1; apps/cli/tests/commands/workflow/cost.test.ts:1; fresh focused suites in .spur/run/I621-app-verify.log |
+| AC3 | MET | test | packages/app/tests/workflow/run-cost-budget.test.ts:1; apps/cli/tests/commands/workflow/cost.test.ts:1; fresh focused suites in .spur/run/I621-app-verify.log |
+| AC4 | MET | test | packages/app/tests/workflow/run-cost-budget.test.ts:1; apps/cli/tests/commands/workflow/cost.test.ts:1; fresh focused suites in .spur/run/I621-app-verify.log |
+| AC5 | MET | test | packages/app/tests/workflow/run-cost-budget.test.ts:1; apps/cli/tests/commands/workflow/cost.test.ts:1; fresh focused suites in .spur/run/I621-app-verify.log |
+| AC6 | MET | test | packages/app/tests/workflow/run-cost-budget.test.ts:1; apps/cli/tests/commands/workflow/cost.test.ts:1; fresh focused suites in .spur/run/I621-app-verify.log |
+| AC7 | MET | test | packages/app/tests/workflow/run-cost-budget.test.ts:1; apps/cli/tests/commands/workflow/cost.test.ts:1; fresh focused suites in .spur/run/I621-app-verify.log |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
