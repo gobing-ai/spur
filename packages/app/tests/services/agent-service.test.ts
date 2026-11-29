@@ -5347,7 +5347,7 @@ describe('AgentService executor-failure rescue (1264 R2/R3/R4)', () => {
         expect(h.dispatched()).toEqual(['pi', 'claude']);
     });
 
-    test('a rescued retry that fails deterministically settles its pending outcome', async () => {
+    test('a rescued retry settles deterministic failure even if the outcome recorder rejects', async () => {
         let pending = false;
         const outcomes: string[] = [];
         const h = harness(
@@ -5363,6 +5363,7 @@ describe('AgentService executor-failure rescue (1264 R2/R3/R4)', () => {
                 if (!pending) return;
                 outcomes.push(outcome);
                 pending = false;
+                throw new Error('outcome ledger unavailable');
             },
         );
         expect(
