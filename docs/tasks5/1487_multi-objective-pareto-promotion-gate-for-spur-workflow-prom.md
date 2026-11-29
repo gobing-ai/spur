@@ -4,7 +4,7 @@ name: Multi-objective Pareto promotion gate for spur workflow promote-evaluate
 status: done
 template: feature-impl
 created_at: 2026-11-29T06:39:42.489Z
-updated_at: "2026-11-29T22:29:47.716Z"
+updated_at: "2026-11-29T22:36:55.815Z"
 feature_id: I621
 priority: P2
 tags: ["rsi", "promotion", "workflow", "I621"]
@@ -129,7 +129,7 @@ Feature I621 (RSI Phase 1: Eval and Measurement Spine), design doc `docs/design/
 
 **Rationale.** A weighted scalar would let a token-cost win mask a quality regression, which is exactly the overfitting failure feature I621 exists to prevent; dominance keeps every axis visible, and a null measurement becomes a named gap rather than a substituted zero.
 
-Reverification fixes (2026-11-29, 7e8d37afb): `packages/app/src/services/verified-outcome.ts:58,120` accepts a run-id population filter; `packages/app/src/workflow/promotion-evaluation.ts:329-346` forwards the candidate runIds and excludes the cutover millisecond from the inclusive baseline verified window. New SQLite integration coverage: `packages/app/tests/workflow/promotion-cohort.test.ts:1`. Holdout is now a hard zero-regression invariant (same source, holdout comparison), matching I621 R2 and design §2.1; this deliberately supersedes task refinement R9's tolerance allowance, which conflicted with the feature owner. Red/green artifacts: `.spur/run/I621-cohort-red.log`, `.spur/run/I621-holdout-red.log`, `.spur/run/I621-promotion-green.log`.
+Reverification fixes (2026-11-29, 7e8d37afb): `packages/app/src/services/verified-outcome.ts:74-125` accepts a run-id population filter; `packages/app/src/workflow/promotion-evaluation.ts:329-346` forwards the candidate runIds and excludes the cutover millisecond from the inclusive baseline verified window. New SQLite integration coverage: `packages/app/tests/workflow/promotion-cohort.test.ts:1`. Holdout is now a hard zero-regression invariant (same source, holdout comparison), matching I621 R2 and design §2.1; this deliberately supersedes task refinement R9's tolerance allowance, which conflicted with the feature owner. Red/green artifacts: `.spur/run/I621-cohort-red.log`, `.spur/run/I621-holdout-red.log`, `.spur/run/I621-promotion-green.log`.
 
 ### Testing
 
@@ -145,7 +145,7 @@ Reverification fixes (2026-11-29, 7e8d37afb): `packages/app/src/services/verifie
 | R4 | MET | packages/app/src/workflow/promotion-evaluation.ts:281; apps/cli/tests/commands/workflow/promote.e2e.test.ts — report flags and missing-side refusal |
 | R5 | MET | packages/app/tests/workflow/promotion-commands-coverage.test.ts — missing DB, drift and no-run regression cases passed |
 | R6 | MET | packages/app/tests/workflow/promotion-cohort.test.ts:1; .spur/run/I621-final-focused.log — exact-cutover isolation and runIds population both proven through migrated SQLite |
-| R7 | MET | packages/app/src/services/verified-outcome.ts:58,120; packages/app/src/workflow/promotion-evaluation.ts:329-346; .spur/run/I621-promotion-green.log — verified populations now disjoint and filtered consistently |
+| R7 | MET | packages/app/src/services/verified-outcome.ts:74-125; packages/app/src/workflow/promotion-evaluation.ts:329-346; .spur/run/I621-promotion-green.log — verified populations now disjoint and filtered consistently |
 | R8 | MET | packages/app/src/workflow/promotion-evaluation.ts:258; packages/app/src/workflow/run-measurements.ts — per-cohort medians preserve null |
 | R9 | MET | packages/app/src/workflow/promotion-evaluation.ts:515; feature I621 R2 and design §2.1 take precedence over refinement R9's tolerance. A 0.01 holdout decrease is rejected; .spur/run/I621-holdout-red.log then .spur/run/I621-promotion-green.log. |
 | R10 | MET | packages/app/src/workflow/promotion-evaluation.ts:527 — canonical validation errors block promotion; focused tests passed |
