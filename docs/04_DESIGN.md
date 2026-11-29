@@ -116,6 +116,7 @@ Root [DESIGN.md](../DESIGN.md) owns visual and interaction design;
 | Environment-improvement lens | [environment-improvement-lens.md](design/environment-improvement-lens.md) |
 | Active session review | [session-review.md](design/session-review.md) |
 | Execution deadlines and renewable job ownership | [execution-deadlines.md](design/execution-deadlines.md) |
+| External jobs (`job.await`, `spur.job/v1`, daemon wait) | [external-jobs.md](design/external-jobs.md) |
 | System-event ingestion and presentation | [observabilities-module-polish.md](design/observabilities-module-polish.md) |
 | Task creation and readiness | [task-creation-readiness.md](design/task-creation-readiness.md) |
 | Historical forensics measurement (2026-08-17; evidence, not a current contract) | [sqlite-forensics-token-time-per-step.md](design/sqlite-forensics-token-time-per-step.md) |

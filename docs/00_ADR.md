@@ -3076,3 +3076,43 @@ re-import pressure this entry already records).
   `apps/cli/tests/workflow/dsh-executor-e2e.heavy.test.ts`). The shipped `deepseek` executor entry
   stays **disabled** with no `tier`: the wrap is proven, but joining a default rung is an operator
   cost/quality opt-in for their own dsh profile, so nothing routes to dsh by default.
+
+## ADR-154: Long External Jobs Are a Typed `job.await` Action That Records the Job Before Waiting and Never Re-submits
+
+- **Status:** Proposed · **Date:** 2026-11-28 · **Feature:** D93
+- **Decision:** Spur runs long remote jobs through a built-in `job.await` action over a three-verb
+  downstream contract (`submit` / `status` / `cancel`, `spur.job/v1`). The action passes a stable
+  idempotency key to `submit`, records the job on the run before the first status call, and on any
+  re-entry resumes polling the recorded job. Cancelling the run calls the job's `cancel` verb.
+- **Why:** downstream generators each hand-rolled submit/poll/timeout inside one blocking shell step,
+  so a crash re-billed, cancel never reached the provider, and Spur could not show what a run waited
+  on. Correctness comes from the record plus the idempotency key, not from where polling runs.
+- **Alternatives:** a shared downstream polling library (fixes duplication only); a `shell`
+  convention with `--async` (no job identity for cancel, progress or recovery); daemon-driven polling
+  first (adds process release, not correctness — follow-up D94).
+- **Consequence:** the action holds its worker while polling until D94 lands. Nodes hosting it must
+  be `resumeRerun: true`; the idempotency key uses the action's author-stable `id`, never the per-execution
+  engine `actionId`. Downstream projects adopt the contract per job kind; cross-process
+  resource limits stay downstream until D95.
+- **Detail:** [External jobs](design/external-jobs.md).
+
+## ADR-155: Daemon-Waited External Jobs Pause the Run and Settle Through One Path
+
+- **Status:** Proposed · **Date:** 2026-11-28 · **Feature:** D94
+- **Decision:** `job.await` with `wait: daemon` records the job, enqueues a delayed, self-re-arming
+  `workflow.external-job.poll` queue job and pauses the run. One app function,
+  `settleExternalPause`, decides every external pause — success resumes skip-enter with the outputs
+  as resume vars, failure or deadline CAS-fails the paused run — and both the serve handler and a
+  manual `spur workflow continue` call it. `claimRunOwnership` makes the resume exactly-once.
+  `wait: worker` stays the default.
+- **Why:** a skip-enter resume treats the pausing action as complete, so a bare `continue` would skip
+  an unsettled job and drop its outputs; routing every resume of an external pause through one
+  settle path closes that. Releasing the worker is the only gain — correctness stays with ADR-154's
+  record and idempotency key.
+- **Alternatives:** auto-select daemon mode when serve is up (no liveness signal exists); resume
+  in-process inside serve (a long workflow tail would occupy a daemon queue slot); rerun-enter the
+  action on settle (the pause cursor resumes after the action, so it would not re-run).
+- **Consequence:** the external-job record also stores the status argv and poll policy; `RunDao`
+  gains a paused→failed CAS with a reason; downstream status/cancel commands must work from the
+  daemon's environment.
+- **Detail:** [External jobs §6](design/external-jobs.md).
