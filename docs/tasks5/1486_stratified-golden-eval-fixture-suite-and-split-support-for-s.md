@@ -4,7 +4,7 @@ name: Stratified Golden Eval fixture suite and --split support for spur workflow
 status: done
 template: feature-impl
 created_at: 2026-11-29T06:39:42.484Z
-updated_at: "2026-11-29T09:04:21.399Z"
+updated_at: "2026-11-29T22:29:47.117Z"
 feature_id: I621
 priority: P2
 tags: ["rsi", "eval", "workflow", "I621"]
@@ -103,6 +103,8 @@ Feature I621 (RSI Phase 1: Eval and Measurement Spine), design doc `docs/design/
 
 **Rationale.** Splits are declared data beside the fixtures (a rename cannot silently move a fixture across the tuning/holdout boundary, which name-prefix inference could), and the two aggregates are computed from records actually produced so "no evidence" reads as `null` rather than a failing 0.
 
+Reverification fixes (2026-11-29, e48bcf06a): `apps/cli/src/commands/workflow/eval.ts:80` suppresses the fixture progress line in JSON mode; the transport regression now parses all stdout. `packages/app/src/workflow/pipeline-eval.ts:908-909` returns null split pass rates for dry runs, preventing synthetic planning success from becoming holdout promotion evidence. The existing CLI and app tests were changed before production code; red and green artifacts are `.spur/run/I621-json-red.log`, `.spur/run/I621-rates-red.log`, `.spur/run/I621-cli-eval-green.log`, and `.spur/run/I621-eval-green.log`.
+
 ### Testing
 
 **Pipeline verify results**
@@ -111,18 +113,18 @@ Feature I621 (RSI Phase 1: Eval and Measurement Spine), design doc `docs/design/
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | Manifest + 10 bodies: `config/templates/pipeline-eval/manifest.json:1`, `config/templates/pipeline-eval/fast-doc-edit.md:1`..`holdout-feature-integration.md:1`; live `spur workflow eval --dry-run --json` prints `fixtures: 10 (tuning 7, holdout 3)` |
-| R2 | MET | `packages/app/src/workflow/pipeline-eval.ts:225` shared selection, `:510` parsing, `apps/cli/src/commands/workflow/eval.ts:28,40`; precedence proven by `packages/app/tests/workflow/pipeline-eval.test.ts:571` |
-| R3 | MET | `packages/app/src/workflow/pipeline-eval.ts:168` loader validation, `apps/cli/src/commands/workflow/eval.ts:106` exit-2 mapping; tests `packages/app/tests/workflow/pipeline-eval.test.ts:592,606,614,627,634`; live `spur workflow eval --dry-run --split bogus` exits 2 |
-| R4 | MET | `packages/app/src/workflow/pipeline-eval.ts:257` record field, `:908` rates; dry-run payload carries `split` per record and both rates (`.spur/run/1486-eval-dryrun-payload.json`) |
+| R1 | MET | config/templates/pipeline-eval/manifest.json:1; packages/app/tests/workflow/pipeline-eval.test.ts — manifest validation and 7/3 selection |
+| R2 | MET | packages/app/src/workflow/pipeline-eval.ts:225,968; apps/cli/src/commands/workflow/eval.ts:28 — shared selection and explicit-fixture precedence |
+| R3 | MET | packages/app/src/workflow/pipeline-eval.ts:168; fresh focused app tests: duplicate, invalid split, missing template, fixture count rejected |
+| R4 | MET | packages/app/src/workflow/pipeline-eval.ts:908-909; apps/cli/src/commands/workflow/eval.ts:80; dry-run rates now null and stdout one JSON document |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 | MET | command | `spur workflow eval --dry-run --json` → 10 records, 7 `tuning`, 3 `holdout`, printed as `fixtures: 10 (tuning 7, holdout 3)` |
-| AC2 | MET | command | `spur workflow eval --help` lists `--split` on the existing verb and `spur --help` still shows only decision/history/rule/self/workflow plus its peers; `apps/cli/tests/help-doc-parity.test.ts` passes with the new flag documented |
-| AC3 | MET | test | `packages/app/tests/workflow/pipeline-eval.test.ts:545` strata, `:571` explicit-fixture override; `apps/cli/tests/commands/workflow/eval.test.ts:163` live holdout selection |
-| AC4 | MET | test | `packages/app/tests/workflow/pipeline-eval.test.ts:592,606,614,627,634`; `apps/cli/tests/commands/workflow/eval.test.ts:178` (exit 2, no worktree) |
-| AC5 | MET | test | `packages/app/tests/workflow/pipeline-eval.test.ts:638` rates present, `:658` null for an empty split |
+| AC1 | MET | test | packages/app/tests/workflow/pipeline-eval.test.ts:545; apps/cli/tests/commands/workflow/eval.test.ts:130; fresh focused suites in .spur/run/I621-eval-green.log |
+| AC2 | MET | test | packages/app/tests/workflow/pipeline-eval.test.ts:545; apps/cli/tests/commands/workflow/eval.test.ts:130; fresh focused suites in .spur/run/I621-eval-green.log |
+| AC3 | MET | test | packages/app/tests/workflow/pipeline-eval.test.ts:545; apps/cli/tests/commands/workflow/eval.test.ts:130; fresh focused suites in .spur/run/I621-eval-green.log |
+| AC4 | MET | test | packages/app/tests/workflow/pipeline-eval.test.ts:545; apps/cli/tests/commands/workflow/eval.test.ts:130; fresh focused suites in .spur/run/I621-eval-green.log |
+| AC5 | MET | test | packages/app/tests/workflow/pipeline-eval.test.ts:545; apps/cli/tests/commands/workflow/eval.test.ts:130; fresh focused suites in .spur/run/I621-eval-green.log |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
