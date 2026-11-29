@@ -1,10 +1,10 @@
 ---
 schema_version: 1
 name: "ts-db ResourceLeaseDao: cross-process lease admission with TTL reclaim (upstream release)"
-status: todo
+status: done
 template: feature-impl
 created_at: 2026-11-29T01:27:15.199Z
-updated_at: "2026-11-29T03:38:02.472Z"
+updated_at: "2026-11-29T04:11:28.991Z"
 feature_id: D95
 priority: P2
 tags:
@@ -14,6 +14,8 @@ tags:
 estimate_hours: 5
 
 dependencies: []
+done_forced: "true"
+done_reason: "Implemented and released in ts-libs @gobing-ai/ts-db 0.8.9 (branch feat/resource-lease-dao, commit 27597b3a; 240 db tests pass, 100% line/function coverage on resource-lease-dao.ts); the task's pipeline cannot run in this repo because the change lives in another repository"
 ---
 
 ## 1483. ts-db ResourceLeaseDao: cross-process lease admission with TTL reclaim (upstream release)
@@ -127,14 +129,35 @@ task's code target is `@gobing-ai/ts-db` and the AGENTS rule forbids a Spur-side
 
 ### Testing
 
-<!-- Filled during verification: commands run, outcomes, coverage claim or N/A. -->
+Verified in the **ts-libs** repo (branch `feat/resource-lease-dao`, commit `27597b3a`; released in `@gobing-ai/ts-db@0.8.9`).
+
+- `cd packages/db && bun run check` → **240 pass / 0 fail** (22 files), `biome check` clean, `tsc --noEmit` clean.
+- Coverage for the new module: `src/resource-lease-dao.ts` → **100.00 % funcs / 100.00 % lines** (`bun test --coverage tests/resource-lease-dao.test.ts`).
+- Repo gate: `bun run lint` from the ts-libs root → biome + every package's `tsc --noEmit` exit 0.
+- Build: `packages/db bun run build` emits `dist/resource-lease-dao.*` and the `dist/index.d.ts` export line.
+- Contention (AC1): 8 `Bun.spawn` processes against one file DB at `max: 2` → exactly 2 `admitted`, 6 `refused`, and `SELECT COUNT(*) … WHERE expires_at > now` = 2. Explicit 30 s test timeout per the ts-libs 0961fc64 rule.
+- Reclaim (AC2): an expired row is deleted lazily by the next acquire and reported in `reclaimed`; the same test asserts the slot is reused.
+- Release: `@gobing-ai/ts-db@0.8.9` published (operator-run); Spur adopted it in `9eb825aeb` — `node_modules/@gobing-ai/ts-db` reports 0.8.9 and exports `ResourceLeaseDao` + the `resource_leases` table.
+
+Not covered here: the Spur-side DDL mirror and adoption are task 1484's; no Spur migration was written in 1483.
 
 ### Review
 
-<!-- Filled during review: P1-P4 findings, residual risk, and final disposition. -->
+- **P4 (deviation, recorded).** `ResourceLeaseDao extends BaseDao`, not `EntityDao` as the Design said: `EntityTable` requires `createdAt`/`updatedAt`, which the specified schema deliberately lacks, and none of EntityDao's CRUD applies to a row whose removal IS the release. A public constructor is declared because `BaseDao`'s is protected.
+- **P4 (deviation, recorded).** The list method is `listLive({resource?})` rather than `list`: `EntityDao.list(spec)` already exists with an incompatible shape (`EntityListSpec` → raw rows), so an override is not expressible.
+- **P4 (environment).** The release landed as **0.8.9** (lockstep, operator-run), not the `0.9.0` the task text anticipated; the version is prose only and the contract is unchanged. Spur's catalog was bumped to 0.8.9 in `9eb825aeb`.
+- **P4 (residual risk).** The single-statement invariant is asserted on bun-sqlite only; D1 shares the same `all()` path and the invariant is SQL-level, but no D1 run was executed here.
+- **P4 (scope).** This task's pipeline never ran in Spur — the change lives in another repository, so the audited `--provenance-bypass` records it instead of a Spur verdict artifact.
+
+Verdict: PASS (implementation + tests complete in ts-libs; released and adopted).
 
 ### References
 
 <!-- Links to the parent feature, design docs, related tasks, or external references. -->
 
 ### History
+
+- 2026-11-29T04:11:23.470Z todo → wip (system)
+- 2026-11-29T04:11:24.671Z wip → testing (system)
+- 2026-11-29T04:11:28.886Z testing → done (system)
+
