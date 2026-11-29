@@ -100,7 +100,7 @@ in the worktree copy; the invoking tree keeps the pre-run statuses until the FF-
 - Full pipeline (default `--mode full`): interactive omit/`--agent inline` runs
   [the engine loop](../skills/spur-dev/references/cross-cutting.md#inline-default-execution-surface)
   with `executor=host` — `spur workflow run` returns a work item, this session performs it, and
-  `spur workflow continue <run-id> --answer-text <receipt>` advances the run; `--agent auto` or a
+  `spur workflow continue <run-id> --answer-text <receipt-path>` advances the run; `--agent auto` or a
   named executor runs the same definition as a child process. Both go through
   `Skill(skill="sp:spur-dev", args="run $ARGUMENTS")`.
 - Implement step only (`--mode implement`): `Skill(skill="sp:code-implementation", args="$ARGUMENTS")`

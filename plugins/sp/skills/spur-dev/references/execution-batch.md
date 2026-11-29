@@ -351,7 +351,7 @@ for wbs in plan:                                       # default sequential mode
     visible plan (§2.7): letter in_progress + batch-plan-children digits at start; letter ← outcome at end
     run: if interactive sequential omit/inline:
              spur workflow run task-pipeline.yaml --vars <vars with executor=host> --json
-             perform the returned work item; spur workflow continue <run-id> --answer-text <receipt>
+             perform the returned work item; spur workflow continue <run-id> --answer-text <receipt-path>
          else:
              spur workflow run task-pipeline.yaml --vars <vars> --async --json
              follow trace until terminal    # spur workflow trace "$RUN" --follow --timeout 600000

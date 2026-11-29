@@ -120,7 +120,7 @@ inside that subprocess boundary runs its backing skill in that process; it must 
 model-bearing work. Interactive omit/`inline` therefore uses the
 engine loop: `spur workflow run <file> --vars '{"executor":"host",…}'` executes every guard and
 deterministic action on the engine and pauses with one work item per model stage, which this session
-performs through the backing skill before `spur workflow continue <run-id> --answer-text <receipt>`
+performs through the backing skill before `spur workflow continue <run-id> --answer-text <receipt-path>`
 advances the run. `auto` or a named executor is merged into per-task `vars.agent` and
 `vars.implementAgent`, and the workflow's `agent.run` steps run under that subprocess executor (see
 `execution-batch.md` § 3.2). The loop itself continues in the current session.
