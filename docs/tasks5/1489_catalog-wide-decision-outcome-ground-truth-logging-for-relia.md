@@ -4,7 +4,7 @@ name: Catalog-wide decision.outcome ground-truth logging for reliability scoring
 status: done
 template: feature-impl
 created_at: 2026-11-29T06:39:42.491Z
-updated_at: "2026-11-29T22:29:48.867Z"
+updated_at: "2026-11-29T22:40:31.730Z"
 feature_id: I621
 priority: P2
 tags: ["rsi", "decision", "observability", "I621"]
@@ -129,6 +129,8 @@ Feature I621 (RSI Phase 1: Eval and Measurement Spine), design doc `docs/design/
 **Rationale.** Recording the observation where it happens (the gate's answer, the assertion's exit status, the next dispatch result) keeps one join key — the served `invocationId` — and no post-hoc scraping of logs for a correlation the settlement site already holds.
 
 Reverification fix (2026-11-29, c6723ce79): `packages/app/src/services/agent-run-executor.ts:940` settles the prior invocation from either successful or failed dispatch results before objective classification can bypass the rescue. `packages/app/tests/services/agent-service.test.ts:5350` drives a rescued retry followed by deterministic permission failure; it proves the pending label becomes failed while preserving the CLI permission exit code 3. Red/green artifacts: `.spur/run/I621-settlement-red.log` and `.spur/run/I621-settlement-green.log` (230 passing cases). Feature I621 R5 still exceeds this task's refined four-id scope: maker-liveness is excluded and gate-evidence/needs-design remain deferred. No feature criterion was weakened.
+
+Coverage follow-up (2026-11-29): the 13,811-case full suite had zero failing tests but hit the 90% per-file function gate on agent-run-executor.ts (87.88%). The service-level retry regression now makes the outcome recorder reject after receiving failed, proving that the rejection is swallowed and permission exit code 3 survives. Production code was reverted before extending this regression, it failed, then the same production fix was reapplied and all 230 service cases passed. Artifacts: .spur/run/I621-settlement-rejection-red.log and .spur/run/I621-settlement-rejection-green.log. No threshold or assertion was suppressed.
 
 ### Testing
 
