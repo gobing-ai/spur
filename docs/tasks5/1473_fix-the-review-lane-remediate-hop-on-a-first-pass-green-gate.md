@@ -4,7 +4,7 @@ name: Fix the review-lane remediate hop on a first-pass-green gate
 status: done
 template: issue
 created_at: 2026-11-27T18:18:55.414Z
-updated_at: "2026-11-27T22:32:17.760Z"
+updated_at: "2026-11-30T08:22:26.362Z"
 
 ac_altitude: task-local
 ac_numbering: task-local
@@ -210,16 +210,16 @@ or moved file in any test.
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | `packages/app/src/services/quality-gate.ts:894` keeps the FAIL branch byte-identical (`findings` else `tailLines(gateLog, 40)`), `:897` adds the DEFERRED branch writing `extractFindings(gateLog)` — an empty anchor set writes an empty file, never a log tail; the `:889` comment now states both lanes. Pinned by `packages/app/tests/services/quality-gate-receipt.test.ts:406` (light tier PASS → findings file exists and is `''`), which fails on the pre-fix code. |
-| R2 | MET | `packages/app/src/workflow/actions/file-read-into-var.ts:59` resolves `missing` (default `'error'`) and `:60` rejects any other value with an error naming the option; `:69` returns `ok: true` with `''` projected and `missing: true` in `data` when `'empty'` and the file is absent. The TSDoc option list documents the contract at `:33`. Matrix pinned by `packages/app/tests/workflow/actions/file-read-into-var.test.ts:62` (absent/present, default/`error`/`empty`, invalid value). |
-| R3 | MET | `config/workflows/task-pipeline.yaml:586` is its own `shell` action after the 1262 R6 projection and before the read: the predicate `gate.status = PASS` **and** `-f <runId>-review-answer.txt` scopes it to the review lane, and it overwrites `<wbs>-test-gate.findings` from the answer's `path:line` anchors (ERE + `head -n 20` mirror `FINDINGS_PATTERN` / `MAX_FINDINGS`); `:598` sets `missing: empty` on the read. Gate-red lane untouched: the same command with `gate.status = FAIL` leaves the file byte-identical (`packages/app/tests/workflow/task-pipeline-proof-chain.test.ts:366`). |
-| R4 | MET | The three AC files above; the behavioral R3 test drives the real YAML `shell` command through `runSh` and then the real `FileReadIntoVarActionRunner` with the YAML's own options, and asserts the YAML ERE equals `FINDINGS_PATTERN.source`. Suite result: 40/40 in `quality-gate-receipt`, 12/12 in `file-read-into-var`, 25/25 in `task-pipeline-proof-chain`. |
+| R1 | MET | `packages/app/src/services/quality-gate.ts:906` writes extracted findings on DEFERRED; `packages/app/tests/services/quality-gate-receipt.test.ts:425` asserts an existing empty artifact. Fresh receipt suite: 40 pass, 0 fail. |
+| R2 | MET | `packages/app/src/workflow/actions/file-read-into-var.ts:60` validates missing policy and line 72 projects empty only for missing:empty. Fresh file-read/action/proof-chain run: 112 pass, 0 fail. |
+| R3 | MET | `config/workflows/task-pipeline.yaml:589` seeds review anchors only after PASS; `packages/app/tests/workflow/task-pipeline-proof-chain.test.ts:1` drives real YAML shell actions and preserves red-gate findings. Fresh combined run: 112 pass, 0 fail. |
+| R4 | MET | `packages/app/tests/services/quality-gate-receipt.test.ts:425`, `packages/app/tests/workflow/actions/file-read-into-var.test.ts:1`, `packages/app/tests/workflow/task-pipeline-proof-chain.test.ts:1`: all named regression layers executed freshly (112 app tests plus 40 receipt tests pass). |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 — A green deferred gate always leaves a findings artifact (req: R1) | MET | test | `cd packages/app && bun test --timeout 20000 tests/services/quality-gate-receipt.test.ts` → 40 pass / 0 fail; assertion at `packages/app/tests/services/quality-gate-receipt.test.ts:409` (file exists, content `''`). Red before the fix (file absent). |
-| AC2 — file.read.into-var can read an optional artifact (req: R2) | MET | test | `cd packages/app && bun test --timeout 20000 tests/workflow/actions/file-read-into-var.test.ts` → 12 pass / 0 fail; `''` projection, default/`error` refusal and the bogus-value error all asserted (`:62`, `:73`, `:83`). |
-| AC3 — A PARTIAL review on a first-pass-green gate reaches remediate with real anchors (req: R3, R4) | MET | test | `cd packages/app && bun test --timeout 20000 tests/workflow/task-pipeline-proof-chain.test.ts` → 25 pass / 0 fail; `:366` asserts `gateFindings` contains `src/a.ts:12` from a PASS gate with no findings file, the gate-red lane's file is byte-identical, and the YAML ERE equals `FINDINGS_PATTERN.source`. |
+| AC1 | MET | test | `packages/app/src/services/quality-gate.ts:906` writes extracted findings on DEFERRED; `packages/app/tests/services/quality-gate-receipt.test.ts:425` asserts an existing empty artifact. Fresh receipt suite: 40 pass, 0 fail. |
+| AC2 | MET | test | `packages/app/src/workflow/actions/file-read-into-var.ts:60` validates missing policy and line 72 projects empty only for missing:empty. Fresh file-read/action/proof-chain run: 112 pass, 0 fail. |
+| AC3 | MET | test | `config/workflows/task-pipeline.yaml:589` seeds review anchors only after PASS; `packages/app/tests/workflow/task-pipeline-proof-chain.test.ts:1` drives real YAML shell actions and preserves red-gate findings. Fresh combined run: 112 pass, 0 fail. |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
