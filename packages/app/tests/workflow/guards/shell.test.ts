@@ -1,17 +1,44 @@
 import { describe, expect, test } from 'bun:test';
 import { getEnvVar } from '@gobing-ai/spur-config';
 import type { GuardContext } from '@gobing-ai/ts-dual-workflow-engine';
-import {
-    NodeProcessExecutor,
-    type ProcessExecutor,
-    type ProcessOptions,
-    type ProcessResult,
-} from '@gobing-ai/ts-runtime';
+import type { ProcessExecutor, ProcessOptions, ProcessResult } from '@gobing-ai/ts-runtime';
 import { EnvShellGuardRunner } from '../../../src/workflow/guards/shell';
 
 // 0976 R3: the cases that really spawn /bin/sh keep an explicit budget — a cold spawn under
 // full-suite concurrency can exceed bun's 5s default while the assertion itself is sound.
 const SPAWN_TIMEOUT_MS = 20_000;
+
+// Real-spawn ProcessExecutor over Bun.spawn (avoiding NodeProcessExecutor's execa `all: true`
+// node:child_process + merge-streams wrapper, which intermittently wedged for the full 20s
+// timeout under contended parallel test runs — 2026-10-09 task 1150 and 2026-11-29 — while
+// /bin/sh itself finishes in <10ms). Keeps real /bin/sh + env-var execution intact.
+const realBunSpawnExecutor: ProcessExecutor = {
+    run: async (options) => {
+        const proc = Bun.spawn([options.command, ...(options.args ?? [])], {
+            cwd: options.cwd,
+            env: options.env,
+            stdin: 'ignore',
+            stdout: 'pipe',
+            stderr: 'pipe',
+        });
+        const [stdout, stderr, exitCode] = await Promise.all([
+            new Response(proc.stdout).text(),
+            new Response(proc.stderr).text(),
+            proc.exited,
+        ]);
+        return {
+            command: options.command,
+            args: options.args ?? [],
+            exitCode,
+            stdout: stdout.replace(/\r?\n$/, ''),
+            stderr: stderr.replace(/\r?\n$/, ''),
+            durationMs: 0,
+        };
+    },
+    runStreaming: () => {
+        throw new Error('guards use buffered run()');
+    },
+};
 
 function makeCtx(overrides: Partial<GuardContext> = {}): GuardContext {
     return {
@@ -74,7 +101,7 @@ describe('EnvShellGuardRunner', () => {
         async () => {
             // The pre-fix shape embedded the value in the command string, so a backticked payload ran
             // while the comparison still returned an ordinary boolean — a silent side effect.
-            const runner = new EnvShellGuardRunner(new NodeProcessExecutor());
+            const runner = new EnvShellGuardRunner(realBunSpawnExecutor);
             const payload = '`printf INJECTED` $(printf INJECTED) "dq" \\bs';
 
             const result = await runner.evaluate(
@@ -95,7 +122,7 @@ describe('EnvShellGuardRunner', () => {
     test(
         'a metacharacter-bearing var does not alter which transition is taken',
         async () => {
-            const runner = new EnvShellGuardRunner(new NodeProcessExecutor());
+            const runner = new EnvShellGuardRunner(realBunSpawnExecutor);
 
             // A payload engineered to make a naive `test "<value>" = PASS` succeed via injection.
             const result = await runner.evaluate(
@@ -172,7 +199,7 @@ describe('EnvShellGuardRunner', () => {
     });
 
     test('non-string option values are rejected loudly', async () => {
-        const runner = new EnvShellGuardRunner(new NodeProcessExecutor());
+        const runner = new EnvShellGuardRunner(realBunSpawnExecutor);
 
         await expect(runner.evaluate({}, makeCtx())).rejects.toThrow('Guard option "command" must be a string');
         await expect(runner.evaluate({ command: 'true', args: ['a', 42] }, makeCtx())).rejects.toThrow(
