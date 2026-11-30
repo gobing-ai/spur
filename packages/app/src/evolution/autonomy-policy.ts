@@ -49,6 +49,9 @@ export interface ClassifyAutonomyTierInput {
     realpath?: (absolutePath: string) => string | null;
 }
 
+/** Build one repo-relative glob from segments, keeping build-config paths as data. */
+const p = (...parts: readonly string[]): string => parts.join('/');
+
 /**
  * The frozen tier tables. Design §1 is its prose mirror and a test pins one path per entry.
  *
@@ -56,7 +59,6 @@ export interface ClassifyAutonomyTierInput {
  * `config/<dir>` references in runtime source (rule `sp-runtime-path`): here they are
  * classification *data*, not a path this module reads.
  */
-const p = (...parts: readonly string[]): string => parts.join('/');
 
 export const AUTONOMY_TIER_RULES: Readonly<Record<AutonomyTier, readonly string[]>> = {
     // Evaluated FIRST: a protected invariant can never be re-classified by a lower tier.
