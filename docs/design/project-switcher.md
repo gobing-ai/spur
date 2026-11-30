@@ -2,7 +2,7 @@
 kind: design
 title: "Project switcher — system design (feature K1)"
 created_at: 2026-07-29
-updated_at: 2026-11-23
+updated_at: 2026-11-29
 related: [K1]
 tags: [system, K1, web, server]
 doc: design/project-switcher
@@ -204,6 +204,7 @@ Registration preserves an existing project name because fleet mailbox IDs use th
 | `list [--json] [--fleet]` | Table / JSON of name, path, port, running; `--fleet` (0835/0836/0858) also resolves each project's `agent.fleet` declaration, orchestrator binding and capacity under the same verb |
 | `start <name\|path> [--port]` | Spawn `spur self serve` in project path (detached child); wait until health OK; update registry |
 | `stop <name\|path>` | Ownership-verified stop (1156): SIGTERM the registered port's listener only after it proves `service:spur` and the exact project path over loopback HTTP with a stable PID; refuse (exit 1, port preserved, never `Stopped`) for foreign/unverified listeners and for remote-host entries (another machine's serve — this CLI cannot verify or signal it); an absent listener is an idempotent success that sets port 0 |
+| `signals [--window-days <n>] [--min-projects <n>] [--json]` | Read-only failure-signature aggregation over the **local** registry entries (window default 30 days, `min-projects` default 2): prints `signals[]`, `skippedProjects[]`, `sourceWarnings[]` and per-project context, and flags `crossProject` only at ≥2 distinct projects. Skips a missing/locked/unmigrated/remote project with a reason and still exits 0 (nonzero only for an unreadable registry); opens no network, writes nothing. Contract: [RSI cross-project compounding](rsi-cross-project-compounding-and-gepa.md) §1 |
 
 **Host is part of an entry's identity.** `upsert`, `setPort`, and `remove` all key on path **+ host**,
 so one path registered for a remote host and for `localhost` stays two independent entries. A

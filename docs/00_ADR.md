@@ -2,9 +2,9 @@
 doc: 00_ADR
 owns: WHY — lasting architectural choices, context and tradeoffs
 authority: authoritative
-version: 1.78.0
+version: 1.79.0
 owner: Robin Min
-updated_at: 2026-11-23
+updated_at: 2026-11-29
 read_before: any structural change; before diverging from a decision
 edit_rules: 99 §6.1
 sync: [T1, T2]
@@ -3138,4 +3138,33 @@ re-import pressure this entry already records).
   daemon-wait run waits for admission in its worker before pausing, because redacted submit argv
   cannot be replayed by the daemon; a holder that misses renewals for one TTL can lose its slot.
 - **Detail:** [External jobs §7](design/external-jobs.md).
+
+## ADR-157: Cross-Project Failure Signals Are Read Locally, Keyed by Identifier, and Never Uploaded
+
+- **Status:** Accepted · **Date:** 2026-11-29 · **Feature:** I624
+- **Decision:** Compounding across projects is a read-only local fan-out, not shared telemetry.
+  `packages/app/src/evolution/cross-project-aggregator.ts` lists the local entries of
+  `~/.config/spur/projects.json`, treats one project as one `realpath` collapsed by git root commit,
+  and reads each project's `.spur/spur.db` through the domain `openExistingDb` facade — existence
+  checked first, `SELECT`s only, closed in `finally`. Every unreadable project is reported in
+  `skippedProjects[]` with a reason (`remote` · `missing` · `locked` · `unmigrated` · `error`)
+  instead of failing the run or creating a database. A signal is keyed by
+  `sha256(category, artifactId)` over identifiers only; excerpts are redacted evidence and never
+  enter the key. Only an artifact that resolves to a bundled Spur artifact is eligible upstream, and
+  ingestion into the proposal ledger stays a separate workflow step. Nothing leaves the machine.
+- **Why:** recurrence across projects is the evidence that a rule, decision or skill is defective
+  rather than project-local, and Spur's local-first promise forbids a central collector. Keying on
+  identifiers makes the same defect hash identically in two unrelated projects, where free-text
+  normalization would be brittle and would carry one project's content into another.
+- **Alternatives:** a central remote telemetry store (violates local-first and per-project data
+  ownership); normalizing error text across repositories (brittle, leaks content into prompts);
+  matching on registry names (names are not unique — the live registry carries duplicate names and
+  template copies, so a copied repository would manufacture recurrence); promoting single-project
+  signatures upstream (a project-local artifact is not evidence about Spur itself).
+- **Consequence:** `mode=ro` is not in the ts-db facade yet, so the read path keeps its existence
+  check and `SELECT`-only discipline until that facade lands; a project on an older build
+  contributes only the source tables it has (a missing table warns per source, it does not skip the
+  project); single-project signatures stay local by construction, so the upstream Tier-2 path cannot
+  fire on one project.
+- **Detail:** `03 §8.2`; [RSI cross-project compounding](design/rsi-cross-project-compounding-and-gepa.md) §1.
 

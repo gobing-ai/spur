@@ -13,6 +13,7 @@ tags: [system, rsi, gepa, gateway, projects, skills, I624]
 **Program:** The culminating phase of parent feature **I62** (under **I6**). It builds on **I621** (split eval and the Pareto comparator), **I622** (ledger and SIM) and **I623** (lanes, tiers, the ratchet and `rsi-loop`).
 **Surface constraint:** no new CLI nouns (ADR-130, A35). The single new verb, `spur projects signals`, has operator consent (2026-11-29). Execution is strictly local-first: the only egress is the operator's own configured agent provider, and prompts are redacted first. Tier-2 changes are **never** merged automatically.
 **Tasks:** 1497 (§1), 1498 (§2), 1499 (§3).
+**Status:** §1 is implemented (1497). §2–§3 are accepted design, not built: `gepa-skill-optimizer.ts`, the `tier-promotion.ts` extension and the `cross-project-ingest` step in `rsi-loop.yaml` do not exist yet, so read them as proposed behavior.
 
 ---
 

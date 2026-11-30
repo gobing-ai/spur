@@ -2,10 +2,10 @@
 doc: 03_ARCHITECTURE
 owns: HOW — module boundaries, data flow, runtime model, invariants
 authority: derived
-version: 1.83.0
+version: 1.84.0
 derived_from: [01_PRD, 00_ADR]
 owner: Robin Min
-updated_at: 2026-11-23
+updated_at: 2026-11-29
 read_before: cross-module, seam, or schema work
 edit_rules: 99 §6.4
 sync: [T1]
@@ -438,6 +438,21 @@ model, so table/DDL/Zod drift is structurally impossible. Five rules, enforced b
    mirror is generated as a string module (`migration-sql.generated.ts`, created by
    `scripts/commands/emit-migration-sql.ts` in `build:bundle`, task 1312). That is not a `.sql` text
    import, so the offline bundle still reads no files.
+
+### 8.2 Cross-project read boundary (evolution signals)
+
+The RSI evolution services live in `packages/app/src/evolution/` and are exported through
+`@gobing-ai/spur-app`; the CLI only transports them (ADR-021). `cross-project-aggregator.ts`
+(ADR-157) is the one reader of *another* project's database, so it holds three invariants: remote
+registry entries never open a file; a missing `.spur/spur.db` is reported and never created, because
+`openExistingDb` opens read-write — the existence check precedes it, only `SELECT`s run, and the
+handle closes in `finally`; and every skip becomes a `skippedProjects[]` reason (`remote` ·
+`missing` · `locked` · `unmigrated` · `error`) instead of a failure. Project identity is `realpath`,
+collapsed by git root commit, so clones and template copies count once. Signals are keyed by
+`sha256(category, artifactId)` over identifiers only and carry redacted excerpts as evidence; no
+aggregated text leaves the machine, and the read path writes nothing — ledger ingestion belongs to a
+separate workflow step that is still design. Shapes, source tables and upstream eligibility:
+[RSI cross-project compounding](design/rsi-cross-project-compounding-and-gepa.md) §1–§3.
 
 ## 9. Observability & Security
 

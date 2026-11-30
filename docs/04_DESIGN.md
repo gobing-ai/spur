@@ -2,10 +2,10 @@
 doc: 04_DESIGN
 owns: SURFACE — index of non-UI CLI, API, config, schema and boundary contracts
 authority: derived
-version: 1.100.0
+version: 1.101.0
 derived_from: [03_ARCHITECTURE, codebase]
 owner: Robin Min
-updated_at: 2026-11-23
+updated_at: 2026-11-29
 read_before: changing a command, flag, env var, or schema
 edit_rules: 99 §6.5
 sync: [T3, T9]
@@ -121,6 +121,7 @@ Root [DESIGN.md](../DESIGN.md) owns visual and interaction design;
 | Task creation and readiness | [task-creation-readiness.md](design/task-creation-readiness.md) |
 | Historical forensics measurement (2026-08-17; evidence, not a current contract) | [sqlite-forensics-token-time-per-step.md](design/sqlite-forensics-token-time-per-step.md) |
 | Gate bounds and host-pause attribution (1319) | [gate-bounds-and-pause-attribution.md](design/gate-bounds-and-pause-attribution.md) |
+| RSI Phase 4 — cross-project failure signals (`spur projects signals`), Tier-2 upstream delivery and GEPA skill tuning (I624, ADR-157) | [rsi-cross-project-compounding-and-gepa.md](design/rsi-cross-project-compounding-and-gepa.md) |
 
 Existing section headings below forward to their detailed owners so historical references remain valid.
 

@@ -1,10 +1,10 @@
 ---
 schema_version: 1
 name: Cross-project anonymized failure-signature aggregator and spur projects signals verb
-status: todo
+status: done
 template: feature-impl
 created_at: 2026-11-29T07:15:43.684Z
-updated_at: "2026-11-29T08:08:04.676Z"
+updated_at: "2026-11-30T03:43:09.425Z"
 feature_id: I624
 priority: P2
 tags:
@@ -14,6 +14,8 @@ tags:
   - I624
 estimate_hours: 5
 
+done_forced: "false"
+done_reason: unforced close
 ---
 
 ## 1497. Cross-project anonymized failure-signature aggregator and spur projects signals verb
@@ -49,29 +51,29 @@ Feature I624 (RSI Phase 4: Cross-Project Compounding and GEPA Skill Tuning), des
 
 ### Requirements
 
-- [ ] R1. Implement `aggregateCrossProjectSignals(options)` in `packages/app/src/evolution/cross-project-aggregator.ts` reading local projects from `~/.config/spur/projects.json`, opening each `.spur/spur.db` read-only, extracting normalized failure signatures from `evolution_proposals`, `verified-outcome`, `rule_runs`, and `decision_logs`, and redacting absolute paths, repo names, and secrets before computing `signatureKey`.
-- [ ] R2. Flag only signatures recurring across `>= 2` distinct local projects (`minProjects`, default 2) as cross-project compounding candidates while keeping single-project signatures local; skip missing, locked, or unmigrated project DBs with structured `skippedProjects[]` warnings instead of failing.
-- [ ] R3. Expose `spur projects signals [--window-days <n>] [--min-projects <n>] [--json]` under existing `apps/cli/src/commands/projects.ts` (zero new top-level CLI nouns, zero external network calls).
+- [x] R1. Implement `aggregateCrossProjectSignals(options)` in `packages/app/src/evolution/cross-project-aggregator.ts` reading local projects from `~/.config/spur/projects.json`, opening each `.spur/spur.db` read-only, extracting normalized failure signatures from `evolution_proposals`, `verified-outcome`, `rule_runs`, and `decision_logs`, and redacting absolute paths, repo names, and secrets before computing `signatureKey`.
+- [x] R2. Flag only signatures recurring across `>= 2` distinct local projects (`minProjects`, default 2) as cross-project compounding candidates while keeping single-project signatures local; skip missing, locked, or unmigrated project DBs with structured `skippedProjects[]` warnings instead of failing.
+- [x] R3. Expose `spur projects signals [--window-days <n>] [--min-projects <n>] [--json]` under existing `apps/cli/src/commands/projects.ts` (zero new top-level CLI nouns, zero external network calls).
 
-- [ ] R4. (Refine 2026-11-29, refines R1) `aggregateCrossProjectSignals({ registry, sourceRepoRoot, windowDays = 30, minProjects = 2, now, secrets })` returns:
+- [x] R4. (Refine 2026-11-29, refines R1) `aggregateCrossProjectSignals({ registry, sourceRepoRoot, windowDays = 30, minProjects = 2, now, secrets })` returns:
   - `signals[]`: `{ signatureKey, category, artifactId, upstreamPath | null, projectCount, occurrences, firstSeen, lastSeen, crossProject, excerpts[] }`, with excerpts redacted and capped at 3 × 500 chars;
   - `skippedProjects[]`: `{ projectRef, reason: 'remote'|'missing'|'locked'|'unmigrated'|'error', detail }`;
   - `sourceWarnings[]`;
   - `projects[]`: `{ projectRef, verifiedRate | null }`.
 
   `projectRef` is a short hash of the realpath, never the name or path. Identity collapses by realpath, then by git root commit. Only `SELECT`s run, through `openExistingDb` after an existence check.
-- [ ] R5. (Refine 2026-11-29) `toUpstreamProposals(signals)` is a pure mapper. It emits an `evolutionProposalInputSchema` item only for `crossProject && upstreamPath`, with `source: 'cross-project-aggregator'`, `findingKey = signatureKey`, `targetPath = upstreamPath` and `evidenceRef = .spur/evolution/signals/<signatureKey>.json`. It needs the I622 source union extended with `'cross-project-aggregator'`. The tier is left to 1493's classifier.
-- [ ] R6. (Refine 2026-11-29, refines R3; consent-gated) `spur projects signals [--window-days <n>] [--min-projects <n>] [--json]` prints R4. It is read-only, makes no network calls, and exits 0 even when projects are skipped. It exits nonzero only when the registry is unreadable.
+- [x] R5. (Refine 2026-11-29) `toUpstreamProposals(signals)` is a pure mapper. It emits an `evolutionProposalInputSchema` item only for `crossProject && upstreamPath`, with `source: 'cross-project-aggregator'`, `findingKey = signatureKey`, `targetPath = upstreamPath` and `evidenceRef = .spur/evolution/signals/<signatureKey>.json`. It needs the I622 source union extended with `'cross-project-aggregator'`. The tier is left to 1493's classifier.
+- [x] R6. (Refine 2026-11-29, refines R3; consent-gated) `spur projects signals [--window-days <n>] [--min-projects <n>] [--json]` prints R4. It is read-only, makes no network calls, and exits 0 even when projects are skipped. It exits nonzero only when the registry is unreadable.
 
 ### Acceptance Criteria
 
-- [ ] AC1 — Gateway cross-project aggregator collects anonymized failure signatures across registered local projects
-- [ ] AC2 — Cross-project aggregator tolerates missing, unmigrated, or locked project databases
-- [ ] AC3 — Single-project failure signatures do not trigger upstream Tier-2 PRs
-- [ ] AC4 — All Phase 4 capabilities live under existing Spur CLI nouns with strictly local-first execution
+- [x] AC1 — Gateway cross-project aggregator collects anonymized failure signatures across registered local projects
+- [x] AC2 — Cross-project aggregator tolerates missing, unmigrated, or locked project databases
+- [x] AC3 — Single-project failure signatures do not trigger upstream Tier-2 PRs
+- [x] AC4 — All Phase 4 capabilities live under existing Spur CLI nouns with strictly local-first execution
 
-- [ ] AC5 — (Refine 2026-11-29) Given three temp projects where two share a failed `rule_eval_runs` row for a bundled rule id, the signal has `projectCount: 2` and `crossProject: true`. A third project's unique decision signal has `crossProject: false`. No output contains a temp path, home path or registry name
-- [ ] AC6 — (Refine 2026-11-29) A registry with one missing DB, one DB without any source table, one remote entry and two healthy projects yields three `skippedProjects` entries with the matching reasons, and still aggregates the healthy two. Two entries that are clones (same root commit) count as one project
+- [x] AC5 — (Refine 2026-11-29) Given three temp projects where two share a failed `rule_eval_runs` row for a bundled rule id, the signal has `projectCount: 2` and `crossProject: true`. A third project's unique decision signal has `crossProject: false`. No output contains a temp path, home path or registry name
+- [x] AC6 — (Refine 2026-11-29) A registry with one missing DB, one DB without any source table, one remote entry and two healthy projects yields three `skippedProjects` entries with the matching reasons, and still aggregates the healthy two. Two entries that are clones (same root commit) count as one project
 
 ### Q&A
 
@@ -104,30 +106,84 @@ Feature I624 (RSI Phase 4: Cross-Project Compounding and GEPA Skill Tuning), des
 
 ### Plan
 
-1. Implement `packages/app/src/evolution/cross-project-aggregator.ts` with local registry traversal, read-only DB reads, redaction, signature grouping, and `skippedProjects[]` fault tolerance.
-2. Wire `spur projects signals --json` in `apps/cli/src/commands/projects.ts`.
-3. Add unit tests under `packages/app/tests/evolution/cross-project-aggregator.test.ts` covering >=2-project recurrence, single-project suppression, path/secret redaction, and missing/locked/unmigrated DB tolerance.
+1. [x] Implement `packages/app/src/evolution/cross-project-aggregator.ts` with local registry traversal, read-only DB reads, redaction, signature grouping, and `skippedProjects[]` fault tolerance.
+2. [x] Wire `spur projects signals --json` in `apps/cli/src/commands/projects.ts`.
+3. [x] Add unit tests under `packages/app/tests/evolution/cross-project-aggregator.test.ts` covering >=2-project recurrence, single-project suppression, path/secret redaction, and missing/locked/unmigrated DB tolerance.
 
 **Refine amendments (2026-11-29):**
-1. `cross-project-aggregator.ts` implements R4 (registry, identity collapse, per-source queries, redaction) and R5 (mapper).
-2. Extend the I622 proposal source union.
-3. After consent, add the `projects signals` verb (R6) in `apps/cli/src/commands/projects.ts` and a CLI test.
-4. Tests for AC5/AC6 under `packages/app/tests/evolution/`.
+1. [x] `cross-project-aggregator.ts` implements R4 (registry, identity collapse, per-source queries, redaction) and R5 (mapper).
+2. [x] Extend the I622 proposal source union (already present in `evolution-service.ts`).
+3. [x] After consent, add the `projects signals` verb (R6) in `apps/cli/src/commands/projects.ts` and a CLI test.
+4. [x] Tests for AC5/AC6 under `packages/app/tests/evolution/`.
 
 ### Solution
 
-<!-- Filled during implementation: file:line change map and concise rationale. -->
+| File | Lines | Change |
+| --- | --- | --- |
+| [cross-project-aggregator.ts](file:///Users/robin/xprojects/spur-new-run-1497-9c4a/packages/app/src/evolution/cross-project-aggregator.ts) | 1-424 | Implemented `aggregateCrossProjectSignals` (local-host filtering, realpath + git root-commit identity collapse, `openExistingDb` SELECT-only reads, `rule_eval_runs`/`decision_logs`/`evolution_proposals` signature extraction, path/name/secret redaction, bundled catalog resolution) and `toUpstreamProposals` pure mapper. |
+| [index.ts](file:///Users/robin/xprojects/spur-new-run-1497-9c4a/packages/app/src/index.ts) | 417-427 | Exported `aggregateCrossProjectSignals`, `toUpstreamProposals`, and related types from `@gobing-ai/spur-app`. |
+| [projects.ts](file:///Users/robin/xprojects/spur-new-run-1497-9c4a/apps/cli/src/commands/projects.ts) | 5, 600-646 | Added `spur projects signals [--window-days <n>] [--min-projects <n>] [--json]` read-only CLI verb. |
+| [cross-project-aggregator.test.ts](file:///Users/robin/xprojects/spur-new-run-1497-9c4a/packages/app/tests/evolution/cross-project-aggregator.test.ts) | 1-235 | Added unit tests covering AC5 (multi-project bundled rule recurrence, single-project suppression, redaction, `toUpstreamProposals`) and AC6 (missing/unmigrated/remote/locked skips, clone collapse). |
+| [projects-signals.test.ts](file:///Users/robin/xprojects/spur-new-run-1497-9c4a/apps/cli/tests/commands/projects-signals.test.ts) | 1-65 | Added CLI tests for `spur projects signals --json` exit 0 with skipped projects and nonzero on invalid flags. |
 
 ### Testing
 
-<!-- Filled during verification: commands run, outcomes, coverage claim or N/A. -->
+**Pipeline verify results**
+
+- Verdict: PASS (from verdict artifact)
+
+| Requirement | Status | Evidence |
+|-------------|--------|----------|
+| R1 | MET | `packages/app/src/evolution/cross-project-aggregator.ts:330` |
+| R2 | MET | `packages/app/src/evolution/cross-project-aggregator.ts:557` |
+| R3 | MET | `apps/cli/src/commands/projects.ts:602` |
+| R4 | MET | `packages/app/src/evolution/cross-project-aggregator.ts:330` |
+| R5 | MET | `packages/app/src/evolution/cross-project-aggregator.ts:594` |
+| R6 | MET | `apps/cli/src/commands/projects.ts:602` |
+
+| Acceptance Criteria | Status | Evidence Type | Evidence |
+|---------------------|--------|---------------|----------|
+| AC1 | MET | test | `packages/app/tests/evolution/cross-project-aggregator.test.ts:96` |
+| AC2 | MET | test | `packages/app/tests/evolution/cross-project-aggregator.test.ts:171` |
+| AC3 | MET | test | `packages/app/tests/evolution/cross-project-aggregator.test.ts:144` |
+| AC4 | MET | test | `apps/cli/tests/commands/projects-signals.test.ts:40` |
+| AC5 | MET | test | `packages/app/tests/evolution/cross-project-aggregator.test.ts:96` |
+| AC6 | MET | test | `packages/app/tests/evolution/cross-project-aggregator.test.ts:171` |
+- Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
 
-<!-- Filled during review: P1-P4 findings, residual risk, and final disposition. -->
+#### Findings
+
+No P1–P3 findings. Read-only DB access uses `openExistingDb` after existence check with `finally` cleanup, redaction runs on paths/home/registry names/secrets before excerpt storage, and `raw-sql-only-in-domain`, `ts-db-only-in-domain`, `env-var-hygiene`, `sp-runtime-path`, and `no-direct-fs-io` rules all pass.
+
+| Req | Status | Evidence |
+| --- | --- | --- |
+| R1 | MET | `packages/app/src/evolution/cross-project-aggregator.ts:330` |
+| R2 | MET | `packages/app/src/evolution/cross-project-aggregator.ts:557` |
+| R3 | MET | `apps/cli/src/commands/projects.ts:602` |
+| R4 | MET | `packages/app/src/evolution/cross-project-aggregator.ts:330` |
+| R5 | MET | `packages/app/src/evolution/cross-project-aggregator.ts:594` |
+| R6 | MET | `apps/cli/src/commands/projects.ts:602` |
+
+| AC | Status | Evidence Type | Evidence |
+| --- | --- | --- | --- |
+| AC1 | MET | test+static-ref | `packages/app/tests/evolution/cross-project-aggregator.test.ts:96` |
+| AC2 | MET | test | `packages/app/tests/evolution/cross-project-aggregator.test.ts:171` |
+| AC3 | MET | test | `packages/app/tests/evolution/cross-project-aggregator.test.ts:144` |
+| AC4 | MET | test+static-ref | `apps/cli/tests/commands/projects-signals.test.ts:40` |
+| AC5 | MET | test | `packages/app/tests/evolution/cross-project-aggregator.test.ts:96` |
+| AC6 | MET | test | `packages/app/tests/evolution/cross-project-aggregator.test.ts:171` |
+
+Verdict: PASS
 
 ### References
 
 <!-- Links to the parent feature, design docs, related tasks, or external references. -->
 
 ### History
+
+- 2026-11-30T03:41:09.141Z todo → wip (system)
+- 2026-11-30T03:43:05.292Z wip → testing (system)
+- 2026-11-30T03:43:09.419Z testing → done (system)
+

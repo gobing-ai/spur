@@ -2,6 +2,7 @@ import { tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import type { Command } from '@commander-js/extra-typings';
 import {
+    aggregateCrossProjectSignals,
     defaultResolveOwnerPort,
     FleetService,
     type FleetServiceContext,
@@ -581,6 +582,54 @@ export function registerProjectsCommand(program: Command, context: CliContext): 
                     );
                 }
                 // Text mode stays silent on success: the exit code is the signal.
+            } catch (err) {
+                const message = err instanceof Error ? err.message : String(err);
+                if (options.json) {
+                    context.output.write(
+                        toEnvelopeJson(
+                            { ok: false, error: message },
+                            { enveloped: options.jsonEnvelope, error: { code: 'INTERNAL_ERROR', message } },
+                        ),
+                    );
+                } else {
+                    context.output.error(`Error: ${message}`);
+                }
+                context.setExitCode(1);
+            }
+        });
+
+    projectsCmd
+        .command('signals')
+        .summary('aggregate anonymized failure signatures across registered local projects')
+        .option('--window-days <n>', 'Lookback window in days', '30')
+        .option('--min-projects <n>', 'Minimum distinct projects required for crossProject flag', '2')
+        .option(...SHARED_OPTIONS.jsonProjectsResponse)
+        .option(...SHARED_OPTIONS.jsonEnvelope)
+        .action(async (options) => {
+            try {
+                const windowDays = Number(options.windowDays);
+                const minProjects = Number(options.minProjects);
+                if (!Number.isInteger(windowDays) || windowDays < 1) {
+                    throw new Error(`Invalid --window-days value: "${options.windowDays}"`);
+                }
+                if (!Number.isInteger(minProjects) || minProjects < 1) {
+                    throw new Error(`Invalid --min-projects value: "${options.minProjects}"`);
+                }
+
+                const result = await aggregateCrossProjectSignals({
+                    sourceRepoRoot: context.cwd,
+                    windowDays,
+                    minProjects,
+                });
+
+                if (options.json) {
+                    context.output.write(toEnvelopeJson(result, { enveloped: options.jsonEnvelope }));
+                } else {
+                    const crossCount = result.signals.filter((s) => s.crossProject).length;
+                    context.output.write(
+                        `Signals: ${result.signals.length} (${crossCount} cross-project), projects: ${result.projects.length}, skipped: ${result.skippedProjects.length}`,
+                    );
+                }
             } catch (err) {
                 const message = err instanceof Error ? err.message : String(err);
                 if (options.json) {

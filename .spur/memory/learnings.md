@@ -8271,3 +8271,56 @@ Skipped: no full `spur-check` / `spur-check-feature` run (this is a wrapup doc r
   (`lane`, `shares`, `reason`) — the generator only fills `subprocess` lanes, and `--check` fails with
   "heavy test file missing from the manifest `heavy` section" until the entry exists.
 
+Drift repaired (5 files, all under `docs/`, no corpus writes):
+
+| File | Repair | Trigger |
+| --- | --- | --- |
+| `docs/00_ADR.md` | **ADR-157** — cross-project signals are read locally, keyed by identifier, never uploaded (trust + persistence boundary binding I622/I623/I624); version 1.79.0 | T1, §6.1 |
+| `docs/03_ARCHITECTURE.md` | **§8.2 Cross-project read boundary** — new `packages/app/src/evolution/` module, three read invariants, realpath/git-root identity, identifier-only key; version 1.84.0 | §6.4 (missing mechanism) |
+| `docs/04_DESIGN.md` | §0 row for the I624 satellite (`spur-team-mode-design.md` row **not** re-added — it is `status: superseded`, pinned by `repo-wide-tests/adr-supersession.test.ts` (g2)); version 1.101.0 | T9, T3 |
+| `docs/design/project-switcher.md` §6 | `signals [--window-days] [--min-projects] [--json]` row in the owning `spur projects` verb table | T3 |
+| `docs/design/rsi-cross-project-compounding-and-gepa.md` | Status line: §1 implemented (1497); §2–§3 proposed — `gepa-skill-optimizer.ts`, the `tier-promotion.ts` extension, `cross-project-ingest` and `rsi-loop.yaml` do not exist | §6.5 |
+
+Verification: `bun test repo-wide-tests/adr-supersession.test.ts` 10 pass / 0 fail; `bun test apps/cli/tests/consistency.test.ts` 3 pass. Unrepaired (reported, not touched): `docs/design/planning-command-contracts.md:76` still lists `spur projects [add|remove|list|start|stop]` — pre-existing stale duplicate that omits `clean`/`refresh` too, so the single owner stays `project-switcher.md` §6.
+
+Skipped: `docs/help/*` regeneration (no generated-help drift gate covers `projects`, and it is outside the four named surfaces); the pre-existing §8 table inventory in `03` that omits `evolution_proposals`/`decision_logs`. Risk: ADR-157 asserts the identifier-only/no-upload invariant that 1499's ingest step must honor — if 1499 changes the evidence path, the ADR needs an amendment rather than an edit.
+
+# Working learnings
+
+## 2026-11-29 — 1497 (I624) Cross-project failure-signature aggregator + `spur projects signals`
+
+### Conventions that held
+
+- Loader ownership: `projects-summary.ts` collects a live HTTP health view (`collectProjectsView`, `fetch /api/health`); it is **not** the registry loader. Registry reads come from `ProjectRegistry.list()` (`packages/app/src/services/project-registry.ts`), entries `{ name, path, host, port }`.
+- Public-surface consent is a gate even when the verb lands under an existing noun. `spur projects signals` was recorded as operator-granted in the task **before** implementation; read-only keeps the blast radius at one file.
+- Side-effect boundary: 1497 reads and reports. Ledger writes were deliberately left to the loop step owned by 1499, so the verb stays read-only.
+- App-layer placement: the aggregator lives in `packages/app/src/evolution/`, is exported through `@gobing-ai/spur-app` (`packages/app/src/index.ts`), and the CLI only transports it (ADR-021).
+- Facade gaps get proposed upstream, not patched in app code: no `mode=ro` in ts-db meant an approved local workaround plus a follow-up proposal to ts-db, not a new DB open path in Spur.
+
+### Errors found and fixed
+
+- `openExistingDb` opens **read-write**, migrates nothing, creates a missing file and sets no `busy_timeout`. Fixed by an existence check before the open, `SELECT`s only, and a `finally` close; `SQLITE_BUSY` maps to skip reason `locked`, so a missing DB can never be created as a side effect of reading.
+- Registry names are not unique (the live registry lists `knowledge-kit` twice plus several `kk-editor-project-*` template copies). Fixed by keying identity on `realpath` and collapsing entries that share a git root commit (`git rev-list --max-parents=0 HEAD`), so a copied repo cannot manufacture "cross-project" recurrence.
+- Source tables were assumed, not verified. Actual shapes: `rule_runs` holds aggregate counts only (per-rule rows live in `rule_eval_runs`, `status ∈ done|failed|running`), `decision_logs.outcome ∈ accepted|fallback|rejected`, `verified-outcome` is a per-project scalar rate (not a signature), and `evolution_proposals` exists only on builds carrying I622. Fixed by three concrete signature sources and a per-source warning when a table is absent — a missing table skips that source, never the project.
+- Rule *findings* were originally treated as signatures. Wrong model: a project violating a rule says nothing about a rule defect. Fixed by using failed rule **evaluations** (`rule_eval_runs.status = 'failed'`) as the `rule-error` signature.
+
+### Patterns worth reusing
+
+- Hash identifiers, not prose: `signatureKey = sha256(category, artifactId)`. Excerpts are redacted evidence and never enter the key, so the same defect hashes identically in unrelated repos without carrying one project's content into another.
+- Structured skip over failure: `skippedProjects[]` with `remote | missing | locked | unmigrated | error` plus `sourceWarnings[]` keeps one broken project from failing the whole sweep.
+- Upstream eligibility is what makes `projectCount ≥ 2` mean something: an artifact counts only if it resolves to a bundled Spur artifact (rule catalog, `config/decisions/`, `plugins/sp/`, `config/`), so project-local artifacts stay local even on id collision.
+- Test seams that made AC5/AC6 cheap: inject `registry` (temp dirs), `now`, and the git root-commit resolver; seed each temp `.spur/spur.db` with only the tables that case needs.
+- Wrapup doc-sync scope is mechanical: `docs/**` minus `docs/tasks*` and `docs/features/*` (`isDocSyncAllowedPath`), and the drift probe treats `apps/cli/src/commands/**` as a doc-owned surface, so a CLI verb change **must** land a `docs/` edit in the same run.
+
+### Gotchas
+
+- A satellite's present tense is not evidence. `rsi-cross-project-compounding-and-gepa.md` §2–§3 described `gepa-skill-optimizer.ts`, a `tier-promotion.ts` extension and a `cross-project-ingest` step in `rsi-loop.yaml`; none of them exist yet (`config/workflows/` has no `rsi-loop.yaml`), and neither does the `evolution.rsi.crossProject` config key. Repaired with an explicit §1-implemented / §2–§3-proposed status line (§6.5 separates proposed from current).
+- Index ownership is per noun, not global: `spur projects` verbs are documented in `docs/design/project-switcher.md` §6, not in `docs/04_DESIGN.md` §1. Add the verb where its noun already lives, and add a §0 row only for the satellite itself.
+- `docs/design/spur-team-mode-design.md` is `status: superseded` and is **deliberately absent** from the `04` §0 index; `repo-wide-tests/adr-supersession.test.ts` (g2) fails if the link comes back. History stays on disk, the pointer stays deleted.
+- ADR admission for this task passed on the trust/persistence axis, not on the feature: reading every registered local project's database, keying on identifiers only, never uploading, and never creating a missing DB is a cross-module invariant (ADR-157), while the aggregator's own shapes stayed in the satellite.
+
+### Verification evidence
+
+- `bun test repo-wide-tests/adr-supersession.test.ts` → 10 pass, 0 fail (ADR identities/dates intact, ADR-157 additive, team-mode design still delinked).
+- `bun test apps/cli/tests/consistency.test.ts` → 3 pass (`--json` claims in code still match the documented surface).
+- Docs touched: `docs/00_ADR.md` (ADR-157 + 1.79.0), `docs/03_ARCHITECTURE.md` (§8.2 cross-project read boundary + 1.84.0), `docs/04_DESIGN.md` (I624 satellite row + 1.101.0), `docs/design/project-switcher.md` (§6 `signals` row), `docs/design/rsi-cross-project-compounding-and-gepa.md` (status line).

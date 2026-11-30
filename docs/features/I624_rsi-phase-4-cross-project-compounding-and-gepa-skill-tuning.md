@@ -2,11 +2,11 @@
 schema_version: 1
 id: "I624"
 name: "RSI Phase 4: Cross-Project Compounding and GEPA Skill Tuning"
-status: backlog
+status: active
 priority: P2
 tags: []
 created_at: "2026-11-29T06:30:54.699Z"
-updated_at: "2026-11-29T07:14:08.935Z"
+updated_at: "2026-11-30T03:43:08.124Z"
 ---
 
 # I624: RSI Phase 4: Cross-Project Compounding and GEPA Skill Tuning
@@ -86,7 +86,7 @@ Feature: I624 — RSI Phase 4: Cross-Project Compounding and GEPA Skill Tuning
 | WBS | Task | Status |
 | --- | ---- | ------ |
 | 1499 | Cross-project Tier-2 PR factory against spur-new with holdout eval receipts | todo |
-| 1497 | Cross-project anonymized failure-signature aggregator and spur projects signals verb | todo |
+| 1497 | Cross-project anonymized failure-signature aggregator and spur projects signals verb | testing |
 | 1498 | Reflective GEPA skill and prompt optimizer with structural and Pareto pre-gates | todo |
 <!-- END AUTO-GENERATED -->
 
@@ -95,4 +95,5 @@ Feature: I624 — RSI Phase 4: Cross-Project Compounding and GEPA Skill Tuning
 ## History
 
 - 2026-11-29T06:49:41.362Z moved L4 → I624 (system)
+- 2026-11-30T03:43:08.124Z backlog → active (system)
 
