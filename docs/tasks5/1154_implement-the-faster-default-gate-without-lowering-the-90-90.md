@@ -4,7 +4,7 @@ name: Implement the faster default gate without lowering the 90/90 coverage floo
 status: done
 template: feature-impl
 created_at: 2026-10-10T05:19:45.655Z
-updated_at: "2026-11-30T08:35:20.938Z"
+updated_at: "2026-11-30T16:16:21.321Z"
 feature_id: H16
 
 ac_altitude: task-local
@@ -331,7 +331,7 @@ The first canonical feature pass exposed generated TypeScript diagnostic text to
 | R3 | PARTIAL | `package.json:85` passes --parallel=2; `docs/features/H16_faster-default-quality-gate-while-keeping-per-file-90-90-coverage.md:28` explicitly says the no-isolate/speed bar is unmeasured. The later operator decision at `docs/features/H161_laned-root-test-suite-subprocess-heavy-lane-plus-full-parallel-in-process-lane.md:58` retains the lane policy. Contract reconciliation is required. |
 | R4 | MET | `tooling/typescript/base.json:14` enables incremental checking; `apps/cli/tsconfig.json:4` places cache in generated state; `plugins/sp/tests/feature-verification-scope.test.ts:92` proves a warm cache rejects an imported type error. Cold/repeat typecheck: 36.22s/13.61s; host activity concurrent. Both exit 0. Fix artifacts: Spur local evidence `.spur/run/1154-verify-answer.txt` lines 1-50 and `.spur/run/1154-verdict.json` lines 1-120; repair commits f91a758be and 4b14c21d7. |
 | R5 | PARTIAL | `packages/app/src/services/quality-gate.ts:1630` reacquires the full-gate lock under the later D65/1235 decision. This contradicts the task's unconditional no-lock requirement. Current lock/gate suites pass 63 tests; preserve the later policy pending contract reconciliation. |
-| R6 | PARTIAL | `bunfig.toml:15` retains per-file 90/90 thresholds. The fresh canonical run reported no numeric coverage row below 90%, but ended with 13940 pass / 1 fail in `packages/app/tests/rules/coverage-certification.test.ts:592` after 815.67s. The failed watchdog test prevented coverage certification and all post/repo-wide/heavy stages; complete green/inventory certification is unavailable. |
+| R6 | PARTIAL | `bunfig.toml:15` retains per-file 90/90 thresholds. Final run run_9c887982-6037-4a0f-bf4f-1bdb4458c3f6 reported no numeric file coverage row below 90% (aggregate functions 99.20%, lines 98.95%), but ended with 13942 pass / 1 fail in `packages/app/tests/evolution/cross-project-aggregator-branches.test.ts:199` after 578.60s. I624 source/test edits changed the input digest during the run. No coverage certification or later post/repo-wide/heavy stages were obtained. The isolated RSI test passed after those edits, which does not repair this canonical receipt. |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
@@ -340,7 +340,7 @@ The first canonical feature pass exposed generated TypeScript diagnostic text to
 | AC3 | PARTIAL | test | `package.json:85` passes --parallel=2; `docs/features/H16_faster-default-quality-gate-while-keeping-per-file-90-90-coverage.md:28` explicitly says the no-isolate/speed bar is unmeasured. The later operator decision at `docs/features/H161_laned-root-test-suite-subprocess-heavy-lane-plus-full-parallel-in-process-lane.md:58` retains the lane policy. Contract reconciliation is required. |
 | AC4 | MET | test | `tooling/typescript/base.json:14` enables incremental checking; `apps/cli/tsconfig.json:4` places cache in generated state; `plugins/sp/tests/feature-verification-scope.test.ts:92` proves a warm cache rejects an imported type error. Cold/repeat typecheck: 36.22s/13.61s; host activity concurrent. Both exit 0. Fix artifacts: Spur local evidence `.spur/run/1154-verify-answer.txt` lines 1-50 and `.spur/run/1154-verdict.json` lines 1-120; repair commits f91a758be and 4b14c21d7. |
 | AC5 | PARTIAL | test | `packages/app/src/services/quality-gate.ts:1630` reacquires the full-gate lock under the later D65/1235 decision. This contradicts the task's unconditional no-lock requirement. Current lock/gate suites pass 63 tests; preserve the later policy pending contract reconciliation. |
-| AC6 | PARTIAL | test | `bunfig.toml:15` retains per-file 90/90 thresholds. The fresh canonical run reported no numeric coverage row below 90%, but ended with 13940 pass / 1 fail in `packages/app/tests/rules/coverage-certification.test.ts:592` after 815.67s. The failed watchdog test prevented coverage certification and all post/repo-wide/heavy stages; complete green/inventory certification is unavailable. |
+| AC6 | PARTIAL | test | `bunfig.toml:15` retains per-file 90/90 thresholds. Final run run_9c887982-6037-4a0f-bf4f-1bdb4458c3f6 reported no numeric file coverage row below 90% (aggregate functions 99.20%, lines 98.95%), but ended with 13942 pass / 1 fail in `packages/app/tests/evolution/cross-project-aggregator-branches.test.ts:199` after 578.60s. I624 source/test edits changed the input digest during the run. No coverage certification or later post/repo-wide/heavy stages were obtained. The isolated RSI test passed after those edits, which does not repair this canonical receipt. |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
