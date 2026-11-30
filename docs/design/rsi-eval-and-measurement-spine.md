@@ -2,7 +2,7 @@
 kind: design
 title: "RSI Phase 1: Eval and Measurement Spine (feature I621)"
 created_at: 2026-11-28
-updated_at: 2026-11-28
+updated_at: 2026-11-30
 related: [I6, I62, I621, I622, I623, I624]
 tags: [system, rsi, eval, workflow, decision, I621]
 ---
@@ -72,9 +72,16 @@ Evaluate all four pending candidates (`task-pipeline-triage-lanes`, `check-dedup
 
 ---
 
-## 5. Catalog-Wide `decision.outcome` Ground-Truth Logging
+## 5. Measurable `decision.outcome` Ground-Truth Logging
 
-Audit every decision ID in `config/decisions/*.yaml` (`executor.yaml`, `gates.yaml`, `history-anatomy.yaml`, `idea-pipeline.yaml`, `maker-liveness.yaml`, `task-pipeline.yaml`) and wire `recordDecisionOutcome` (`packages/app/src/decision/decision-outcome.ts`) at each downstream settlement point (e.g., retry success/failure for `failure-class`, publication survival for `anatomy-validation-verdict`, post-eval acceptance for `idea-recommendation`) so `spur decision status --reliability --json` reports real accuracy across all catalog decisions.
+Wire `recordDecisionOutcome` (`packages/app/src/decision/decision-outcome.ts`) at the downstream settlement points for the four catalog decisions with an independent, observable ground truth:
+
+- `failure-class`: the existing gate-recheck emission, with `fix: [fixed]` in `decisions.outcomeMap`.
+- `idea-recommendation`: `proceed` / `reshape` settle at the `idea-eval` gate as `approved` or `rejected`.
+- `anatomy-validation-verdict`: `PASS` / `FAIL` settle at `history anatomy-assert-clean` as `clean` / `dirty`.
+- `executor-failure-class`: `resource-exhaustion` / `auth` settle as `succeeded` on the next dispatch, while `task-defect` settles as `failed`; the central `executorFailureOutcome` mapper owns the exit-code conversion.
+
+`maker-liveness` is excluded because its probe intentionally writes no decision log or `decision.*` event (`config/decisions/maker-liveness.yaml`). `gate-evidence` and `needs-design` remain deferred until an independent ground-truth signal exists; routing caused by the decision itself is not independent evidence. The reliability report scores these four ids through `decisions.outcomeMap` without inventing outcomes or accuracy for the other three. Operator approved this four-id scope on 2026-11-30.
 
 ---
 

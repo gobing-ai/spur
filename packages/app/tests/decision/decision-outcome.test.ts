@@ -9,6 +9,7 @@ import { applyCliMigrations, SystemEventDao } from '@gobing-ai/spur-domain';
 import { createDbAdapter, type DbAdapter } from '@gobing-ai/ts-db';
 import {
     DECISION_OUTCOME_PATTERN,
+    executorFailureOutcome,
     recordDecisionOutcome,
     reviewSeverityOutcome,
     UnknownDecisionInvocationError,
@@ -77,6 +78,17 @@ describe('recordDecisionOutcome (task 1263 R2)', () => {
         for (const ok of ['fixed', 'not-fixed', 'p2', 'none']) expect(DECISION_OUTCOME_PATTERN.test(ok)).toBe(true);
         for (const bad of ['Fixed', 'not fixed', '', 'p2;rm -rf /', 'x'.repeat(33)]) {
             expect(DECISION_OUTCOME_PATTERN.test(bad)).toBe(false);
+        }
+    });
+});
+
+describe('executorFailureOutcome (task 1489 R3)', () => {
+    test('maps the next dispatch result to the bounded ground-truth label', () => {
+        expect(executorFailureOutcome(0)).toBe('succeeded');
+        expect(executorFailureOutcome(null)).toBe('failed');
+        for (const exitCode of [1, 2, 3, 130]) {
+            expect(executorFailureOutcome(exitCode)).toBe('failed');
+            expect(DECISION_OUTCOME_PATTERN.test(executorFailureOutcome(exitCode))).toBe(true);
         }
     });
 });

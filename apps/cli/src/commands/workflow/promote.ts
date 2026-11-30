@@ -76,6 +76,15 @@ async function runVerb(
                             id: finding.candidateId,
                             detail: finding.detail,
                         })),
+                        ...(outcome.verdict === undefined
+                            ? {}
+                            : {
+                                  verdict: outcome.verdict.decision,
+                                  invariants: outcome.verdict.invariants,
+                                  axes: outcome.verdict.axes,
+                                  missingEvidence: outcome.verdict.missingEvidence,
+                                  cohorts: outcome.verdict.cohorts,
+                              }),
                     },
                     { enveloped: options.jsonEnvelope === true },
                 ),

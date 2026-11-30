@@ -7,7 +7,7 @@
  *   - `--dry-run` creating a worktree, a fixture or a report
  *   - an eval started inside an eval (the nesting refusal) resuming instead of refusing
  */
-import { describe, expect, test } from 'bun:test';
+import { beforeEach, describe, expect, test } from 'bun:test';
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -42,6 +42,11 @@ async function run(
 }
 
 describe('spur workflow eval', () => {
+    beforeEach(() => {
+        // A killed slow case must not leak the process-global nesting refusal into its siblings.
+        removeEnvVar('SPUR_EVAL_PIPELINE_ACTIVE');
+    });
+
     test('--dry-run prints the resolved plan and creates nothing', async () => {
         const cwd = mkdtempSync(join(tmpdir(), 'spur-eval-plan-'));
         try {
@@ -158,7 +163,9 @@ describe('spur workflow eval', () => {
         } finally {
             await rm(root, { recursive: true, force: true });
         }
-    }, 120_000);
+        // Two full-gate runs exceeded 120s under parallel host load (63-75s in isolation); bound only
+        // this real ten-fixture integration case, never the suite-wide timeout.
+    }, 240_000);
 
     test('--split holdout selects only the holdout fixtures', async () => {
         const cwd = mkdtempSync(join(tmpdir(), 'spur-eval-split-'));

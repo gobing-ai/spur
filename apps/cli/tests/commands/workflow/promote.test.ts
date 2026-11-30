@@ -172,4 +172,26 @@ describe('spur workflow promote-evaluate and promote-resolve', () => {
             await rm(fx.root, { recursive: true, force: true });
         }
     });
+
+    test('promote-evaluate --json emits the structured Pareto breakdown', async () => {
+        const fx = project([candidate]);
+        try {
+            const result = await run(['workflow', 'promote-evaluate', 'c1', ...fx.args, '--json'], fx.root);
+            expect(result.code, result.messages.join('\n')).toBe(0);
+            const payload = result.json as {
+                status: string;
+                verdict?: string;
+                invariants?: unknown[];
+                axes?: unknown[];
+                missingEvidence?: string[];
+            };
+            expect(payload.status).toBe('delete');
+            expect(payload.verdict).toBe('delete');
+            expect(payload.invariants).toEqual(expect.any(Array));
+            expect(payload.axes).toEqual(expect.any(Array));
+            expect(payload.missingEvidence).toEqual(expect.arrayContaining(['baseline-cohort', 'candidate-cohort']));
+        } finally {
+            await rm(fx.root, { recursive: true, force: true });
+        }
+    });
 });

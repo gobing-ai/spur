@@ -95,6 +95,11 @@ export async function recordDecisionOutcome(
     return { invocationId: input.invocationId, decisionId: end.decisionId, outcome: input.outcome, recorded: true };
 }
 
+/** Ground truth for `executor-failure-class`: a zero next-dispatch exit clears the class. */
+export function executorFailureOutcome(exitCode: number | null): 'succeeded' | 'failed' {
+    return exitCode === 0 ? 'succeeded' : 'failed';
+}
+
 /** Ordering the severity vocabulary maps to; `none` sits below P4. */
 const SEVERITY_ORDER = ['p1', 'p2', 'p3', 'p4'] as const;
 

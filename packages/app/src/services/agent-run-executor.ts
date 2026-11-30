@@ -32,6 +32,7 @@ import {
     type ProcessOptions,
     type ProcessResult,
 } from '@gobing-ai/ts-runtime';
+import { executorFailureOutcome } from '../decision/decision-outcome';
 import {
     AgentExecutionLifecycle,
     type AgentExecutionOptions,
@@ -939,7 +940,7 @@ export class AgentRunExecutor {
 
                 // Settle the previous classification before this result can bypass rescue or serve a new one.
                 await this.ctx
-                    .settleExecutorFailure?.(lifecycle.identity.runId, result.exitCode === 0 ? 'succeeded' : 'failed')
+                    .settleExecutorFailure?.(lifecycle.identity.runId, executorFailureOutcome(result.exitCode))
                     .catch(() => undefined);
                 if (result.exitCode === 0) {
                     break;

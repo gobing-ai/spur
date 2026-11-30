@@ -844,6 +844,13 @@ describe('promoteEvaluate evidence assembly (1487 R4/R9/R10)', () => {
         ).toContain('cutoverAt must be an ISO-8601 UTC timestamp');
         expect(
             validateCandidate(
+                candidate({
+                    measurement: { workflow: 'task-pipeline', cutoverAt: '2026-99-99T00:00:00.000Z' },
+                }),
+            ),
+        ).toContain('cutoverAt must be an ISO-8601 UTC timestamp');
+        expect(
+            validateCandidate(
                 candidate({ measurement: { workflow: 'task-pipeline', requireHoldout: 'yes' as unknown as boolean } }),
             ),
         ).toContain('requireHoldout must be a boolean');

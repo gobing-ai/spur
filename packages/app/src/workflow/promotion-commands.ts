@@ -181,7 +181,8 @@ export function validateCandidate(candidate: WorkflowCandidate): string | null {
     if (
         candidate.measurement.cutoverAt !== undefined &&
         (typeof candidate.measurement.cutoverAt !== 'string' ||
-            !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z$/.test(candidate.measurement.cutoverAt))
+            !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z$/.test(candidate.measurement.cutoverAt) ||
+            !Number.isFinite(Date.parse(candidate.measurement.cutoverAt)))
     ) {
         return `candidate ${candidate.id}: measurement.cutoverAt must be an ISO-8601 UTC timestamp`;
     }
@@ -453,6 +454,8 @@ export interface PromotionOutcome {
     ok: boolean;
     /** `PASS`/`FAIL` for check, `promoted`/`rejected`... for resolve, the verdict token for evaluate. */
     status: string;
+    /** Structured Pareto evidence for evaluate; check/resolve have no candidate measurement payload. */
+    verdict?: WorkflowCandidateVerdict;
     findings: PromotionCheckFinding[];
     lines: string[];
 }
@@ -564,6 +567,7 @@ export async function promoteEvaluate(
     return {
         ok: true,
         status: verdict.decision,
+        verdict,
         findings: [],
         lines: [
             `verdict ${verdict.decision}: candidate ${id} projects ${verdict.candidateAgentRunCount} ` +
