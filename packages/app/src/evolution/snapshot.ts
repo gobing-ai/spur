@@ -187,3 +187,14 @@ export function writeJsonFile(absolutePath: string, body: unknown): void {
     mkdirSync(dirname(absolutePath), { recursive: true });
     writeFileSync(absolutePath, `${JSON.stringify(body, null, 4)}\n`, 'utf-8');
 }
+
+/** Read a JSON document, or null when the file is absent or unparseable (a marker, not a fact). */
+export function readJsonFile<T>(absolutePath: string): T | null {
+    const bytes = readTargetBytes(absolutePath);
+    if (bytes === null) return null;
+    try {
+        return JSON.parse(bytes) as T;
+    } catch {
+        return null;
+    }
+}

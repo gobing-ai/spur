@@ -59,6 +59,13 @@ export interface HistoryRefreshPayload {
      * reinterpret the in-flight attempt. Absent inherits the configured default.
      */
     timeoutMs?: TimeoutPolicyMs;
+    /**
+     * Optional post-refresh hook (feature I623 1495 R4): the serve bootstrap passes a best-effort
+     * Canary Watch settlement here so the promoted-override probation advances on the refresh
+     * cadence. Correctness never depends on it — the rsi-loop's `canary-settle` step is the
+     * authoritative caller — so a throw is logged and swallowed.
+     */
+    onRefreshed?: () => Promise<void>;
 }
 
 /** Outcome of {@link enqueueHistoryRefresh}. */
@@ -294,6 +301,13 @@ export interface HistoryRefreshJobDeps {
      * job payload takes precedence (R3).
      */
     timeoutMs?: TimeoutPolicyMs;
+    /**
+     * Optional post-refresh hook (feature I623 1495 R4): the serve bootstrap passes a best-effort
+     * Canary Watch settlement here so a promoted override's probation advances on the refresh
+     * cadence. Correctness never depends on it — the rsi-loop's `canary-settle` step is the
+     * authoritative caller — so a throw is logged and swallowed.
+     */
+    onRefreshed?: () => Promise<void>;
 }
 
 /**
@@ -422,6 +436,16 @@ export async function handleHistoryRefreshJob(deps: HistoryRefreshJobDeps, job: 
     }
     if (result.exitCode !== 0) {
         throw new Error(`history daily exited ${result.exitCode}${stdoutDetail || stderrDetail}`);
+    }
+    // 1495 R4: cadence-only settlement. A failure here must never fail the refresh that already
+    // succeeded, and it must never change the job's queue state.
+    if (deps.onRefreshed !== undefined) {
+        try {
+            await deps.onRefreshed();
+        } catch {
+            // Best effort by contract: the refresh already succeeded, and the rsi-loop's
+            // `canary-settle` step remains the authoritative settlement caller.
+        }
     }
 }
 

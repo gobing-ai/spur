@@ -24,7 +24,8 @@ export type SystemEventSource =
     | 'api'
     | 'mcp'
     | 'a2a'
-    | 'decision';
+    | 'decision'
+    | 'evolution';
 /** Visibility tier for board consumers. Diagnostic entries only persist/stream when the runtime toggle is on. */
 export type SystemEventTier = 'default' | 'diagnostic';
 
@@ -98,6 +99,7 @@ const SOURCE_PROFILES: Record<SystemEventSource, SourceProfile> = {
     mcp: { producerPackage: 'spur', subsystem: 'embedded-mcp', remediationKind: 'prefix-filter' },
     a2a: { producerPackage: 'spur', subsystem: 'a2a-listener', remediationKind: 'prefix-filter' },
     decision: { producerPackage: 'spur', subsystem: 'decision', remediationKind: 'prefix-filter' },
+    evolution: { producerPackage: 'spur', subsystem: 'evolution', remediationKind: 'prefix-filter' },
 };
 
 // ─── Presenter contract (R1) ────────────────────────────────────────────
@@ -449,6 +451,12 @@ const BASE_CATALOG = [
     baseEvent('decision.rejected', 'decision', 'decision'),
     // Outcome recorded after the fact — acceptance is not accuracy (task 1263 R2).
     baseEvent('decision.outcome', 'decision', 'decision'),
+
+    // Evolution lifecycle — the ratchet's Canary Watch (feature I623, task 1495). A promotion that
+    // survives its window and one that is rolled back are both first-class events so the Board can
+    // show what autonomy changed without reading the ledger.
+    baseEvent('evolution.promoted', 'evolution', 'evolution'),
+    baseEvent('evolution.rollback', 'evolution', 'evolution'),
 ] satisfies readonly BaseCatalogEntry[];
 
 /** Union of all system event names registered in the base catalog policy. */
@@ -1931,6 +1939,23 @@ export const SYSTEM_EVENT_PRESENTERS: Record<SystemEventName, SystemEventPresent
         outcome: derivedFromValue('reason'),
     },
     // 1263 R2: what actually happened after the decision, recorded by the caller that observed it.
+    'evolution.promoted': {
+        description: 'A Canary Watch window completed without regression and the promotion was locked.',
+        fields: [field('proposalId', 'Proposal'), field('trialId', 'Trial'), field('targetPath', 'Target')],
+        retain: [field('targetPath', 'Target')],
+        summary: ({ data }) =>
+            `[evolution] promoted ${s(data, 'targetPath') ?? 'target'} (${s(data, 'proposalId') ?? '?'})`,
+        outcome: { support: 'unsupported' },
+    },
+    'evolution.rollback': {
+        description: 'A promoted candidate regressed inside its Canary Watch window and was rolled back.',
+        fields: [field('proposalId', 'Proposal'), field('trialId', 'Trial'), field('targetPath', 'Target')],
+        retain: [field('targetPath', 'Target')],
+        summary: ({ data }) =>
+            `[evolution] rolled back ${s(data, 'targetPath') ?? 'target'} (${s(data, 'proposalId') ?? '?'})`,
+        outcome: { support: 'unsupported' },
+    },
+
     'decision.outcome': {
         description: 'A recorded outcome for a served decision invocation (fixed, not-fixed, a review severity, …).',
         fields: [

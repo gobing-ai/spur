@@ -157,6 +157,20 @@ export {
     defaultRealpath,
     isMutationAllowed,
 } from './evolution/autonomy-policy';
+export { type CanaryCohortInput, measureCanaryCohort, TRIPWIRE_EVENT_NAME } from './evolution/canary-cohort';
+// Canary Watch settlement (feature I623 R4/R6): pull-based probation for a promoted override.
+export {
+    type CanaryCohort,
+    type CanarySettlementDeps,
+    type CanarySettlementRecord,
+    type CanaryWatchDeps,
+    createCanarySettlement,
+    readSettlement,
+    settleCanaries,
+    tripwireRegressed,
+    verifiedRateRegressed,
+    windowComplete,
+} from './evolution/canary-watch';
 export {
     fallbackCostUsd,
     type RatchetCaps,
@@ -1612,11 +1626,15 @@ export {
     validateCandidate,
     WORKFLOWS_RELATIVE_DIR,
 } from './workflow/promotion-commands';
+// Pareto comparison without a candidate record (I623 1494): the lane gate reuses 1487's axes.
 export {
     type AgentRunMeasurement,
     type AgentRunStat,
+    compareParetoMetrics,
     evaluateCandidate,
     measureAgentRunHistory,
+    type ParetoComparison,
+    type ParetoMetricSet,
     readAgentRunHistory,
     type WorkflowCandidate,
     type WorkflowCandidateDelta,

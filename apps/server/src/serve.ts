@@ -6,9 +6,12 @@ import {
     AgentService,
     acquireProjectServerOwner,
     assertProjectServerAvailable,
+    buildSystemEventEnvelope,
     configuredSecretValues,
+    createCanarySettlement,
     createSystemEventCatchAllSink,
     declaredBoardModules,
+    EvolutionService,
     EXTERNAL_JOB_POLL_JOB,
     externalJobLaunchWorkdir,
     externalJobResumeArgs,
@@ -23,6 +26,7 @@ import {
     isSchedulerCustomActiveConflict,
     JobHandlerRegistry,
     JobWorkerService,
+    listWatches,
     loadSectionMatrix,
     normalizeProjectPath,
     ProjectRegistry,
@@ -37,8 +41,10 @@ import {
     runObservationRefresh,
     SCHEDULER_CUSTOM_JOB,
     StrategyRuntime,
+    SYSTEM_EVENT_CATALOG,
     splitLaunchCommand,
     startAgentQuotaUpdateConsumer,
+    systemEventProjectContext,
     type TaskActionJob,
     terminateJobChildren,
 } from '@gobing-ai/spur-app';
@@ -49,12 +55,15 @@ import {
     isBoardModuleConfigError,
     isLocalHost,
     resolveProjectGatewayUrl,
+    type SpurConfig,
     validateBoardModuleDeclarations,
 } from '@gobing-ai/spur-config';
 import { loadSpurConfig, resolveConfigFile } from '@gobing-ai/spur-config/loader';
 import type { BoardHostRuntime, DesktopServerStartupErrorMessage } from '@gobing-ai/spur-contracts';
 import {
     createJobQueue,
+    EvolutionProposalDao,
+    EvolutionTrialDao,
     failOrphanedProcessingJobs,
     failStaleSchedulerCustomJob,
     findActiveSchedulerCustomJob,
@@ -515,6 +524,55 @@ export function registerSchedulerEntries(
 /** Task 0806 R5: emit the started lifecycle anchor so queued→started→terminal
  * correlate in the normal observability ledger. Payload is bounded metadata:
  * job identity plus the configured name when the payload carries one. */
+/**
+ * Best-effort Canary Watch settlement for a serve `history.refresh` tick (feature I623 1495 R4).
+ *
+ * Settlement is a PULL: no completion event exists to subscribe to, so the refresh cadence is where
+ * a promoted override's probation advances while `spur serve` is up. Everything is built lazily and
+ * only when a watch is actually open, so a project that never promoted anything pays no query.
+ * `evolution.*` rows go straight to the ledger — the serve path has no run bus here.
+ */
+async function settleEvolutionCanaries(
+    ctx: ServerContext,
+    spurConfig: SpurConfig | null,
+    env: Record<string, string | undefined>,
+): Promise<void> {
+    if (listWatches(ctx.cwd).length === 0) return;
+    const db = await ctx.getDb();
+    const evolution = new EvolutionService({
+        proposals: new EvolutionProposalDao(db),
+        trials: new EvolutionTrialDao(db),
+    });
+    const settle = createCanarySettlement({
+        db,
+        projectRoot: ctx.cwd,
+        nowIso: new Date().toISOString(),
+        cooldownHours: spurConfig?.evolution?.rsi.cooldownHours ?? 72,
+        recordTrial: async (input) => {
+            await evolution.recordTrial(input);
+        },
+        emit: async (event, payload) => {
+            const entry = SYSTEM_EVENT_CATALOG.find((candidate) => candidate.name === event);
+            if (entry === undefined) return;
+            const envelope = buildSystemEventEnvelope(
+                entry,
+                { ...payload, severity: 'info' },
+                systemEventProjectContext(ctx.cwd),
+                configuredSecretValues(env),
+                null,
+            );
+            await new SystemEventDao(db).insert({
+                id: `evt_${crypto.randomUUID()}`,
+                event_name: event,
+                occurred_at: new Date().toISOString(),
+                payload_json: JSON.stringify(envelope),
+                run_id: null,
+            });
+        },
+    });
+    await settle();
+}
+
 async function emitQueueJobStarted(
     ctx: ServerContext,
     job: { id: string; type: string; payload: unknown },
@@ -1198,6 +1256,10 @@ export async function startServer(options: StartServerOptions, deps: StartServer
                                     // scheduler.custom default so its budget is tuned on its own
                                     // `bootstrap.options` key.
                                     timeoutMs: resolveHistoryRefreshTimeoutMs(spurConfig),
+                                    // 1495 R4: cadence-only Canary Watch settlement after a successful
+                                    // refresh. Best effort by contract (the rsi-loop's canary-settle step
+                                    // is authoritative), so the handler logs and swallows a failure.
+                                    onRefreshed: () => settleEvolutionCanaries(ctx, spurConfig, env),
                                 },
                                 job,
                             );
