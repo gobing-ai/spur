@@ -2,11 +2,11 @@
 schema_version: 1
 id: "I623"
 name: "RSI Phase 3: Worktree Ratchet, Tiered Autonomy (Tier 0-3), and Canary Rollback"
-status: backlog
+status: active
 priority: P2
 tags: []
 created_at: "2026-11-29T06:30:49.551Z"
-updated_at: "2026-11-29T07:07:43.917Z"
+updated_at: "2026-11-30T03:06:42.050Z"
 ---
 
 # I623: RSI Phase 3: Worktree Ratchet, Tiered Autonomy (Tier 0-3), and Canary Rollback
@@ -100,7 +100,7 @@ Feature: I623 — RSI Phase 3: Worktree Ratchet, Tiered Autonomy (Tier 0-3), and
 | --- | ---- | ------ |
 | 1495 | Canary Watch settlement, automatic snapshot rollback, and evolution.rollback EventBus wiring | todo |
 | 1496 | Scheduled rsi-loop.yaml workflow with single-flight locking and nightly budget caps | todo |
-| 1493 | Tier 0-3 blast-radius autonomy policy and Tier-3 hard-block guard | todo |
+| 1493 | Tier 0-3 blast-radius autonomy policy and Tier-3 hard-block guard | testing |
 | 1494 | Detached worktree ratchet runner with deterministic replay, Pareto eval, and Tier 1-2 dispatch | todo |
 <!-- END AUTO-GENERATED -->
 
@@ -109,4 +109,5 @@ Feature: I623 — RSI Phase 3: Worktree Ratchet, Tiered Autonomy (Tier 0-3), and
 ## History
 
 - 2026-11-29T06:49:41.362Z moved L3 → I623 (system)
+- 2026-11-30T03:06:42.050Z backlog → active (system)
 

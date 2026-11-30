@@ -1397,6 +1397,55 @@ export const externalJobsConfigSchema = z
 export type ExternalJobsConfig = z.infer<typeof externalJobsConfigSchema>;
 
 /**
+ * Evolution / RSI caps (feature I623 R3/R5).
+ *
+ * The nightly loop's bounds live in config, not in the loop's YAML, so one project setting governs
+ * every cycle: how many trials may run, what a cycle may cost in USD and wall clock, how long a
+ * rejected proposal cools down, and how much evidence a canary promotion window needs.
+ *
+ * `tier2Pr` (1494) lets a Tier-2 shared-surface change open a PR instead of being refused; it
+ * defaults `false`, so autonomy stays local-override-only until an operator opts in.
+ * `crossProject` (1499, cross-task from I624) gates the loop's cross-project ingest step.
+ *
+ * Defaults are applied to the whole block, so a config with no `evolution` key still resolves
+ * concrete caps (AC3); a non-positive cap fails load naming its `evolution.rsi.<key>` path.
+ */
+export const EVOLUTION_RSI_DEFAULTS = {
+    maxTrialsPerCycle: 3,
+    maxCostUsdPerCycle: 2.0,
+    maxWallClockMsPerCycle: 1_200_000,
+    cooldownHours: 72,
+    canaryWindowRuns: 5,
+    canaryWindowHours: 48,
+    tier2Pr: false,
+    crossProject: false,
+} as const;
+
+/** Caps and switches for the scheduled RSI loop (I623 R3/R5/R6). */
+export const evolutionRsiConfigSchema = z
+    .object({
+        maxTrialsPerCycle: z.number().int().positive().default(EVOLUTION_RSI_DEFAULTS.maxTrialsPerCycle),
+        maxCostUsdPerCycle: z.number().positive().default(EVOLUTION_RSI_DEFAULTS.maxCostUsdPerCycle),
+        maxWallClockMsPerCycle: z.number().int().positive().default(EVOLUTION_RSI_DEFAULTS.maxWallClockMsPerCycle),
+        cooldownHours: z.number().positive().default(EVOLUTION_RSI_DEFAULTS.cooldownHours),
+        canaryWindowRuns: z.number().int().positive().default(EVOLUTION_RSI_DEFAULTS.canaryWindowRuns),
+        canaryWindowHours: z.number().positive().default(EVOLUTION_RSI_DEFAULTS.canaryWindowHours),
+        tier2Pr: z.boolean().default(EVOLUTION_RSI_DEFAULTS.tier2Pr),
+        crossProject: z.boolean().default(EVOLUTION_RSI_DEFAULTS.crossProject),
+    })
+    .default(EVOLUTION_RSI_DEFAULTS);
+
+/** The `evolution` root section: absent yields the defaults rather than no caps. */
+export const evolutionConfigSchema = z
+    .object({ rsi: evolutionRsiConfigSchema })
+    .default({ rsi: EVOLUTION_RSI_DEFAULTS });
+
+/** Resolved evolution caps for a parsed config. */
+export type EvolutionConfig = z.infer<typeof evolutionConfigSchema>;
+/** Resolved RSI caps for a parsed config. */
+export type EvolutionRsiConfig = z.infer<typeof evolutionRsiConfigSchema>;
+
+/**
  * Root schema for a merged `.spur/config.yaml` document (global + project layers,
  * loaded exclusively by {@link loadSpurConfig} per ADR-027).
  */
@@ -1415,6 +1464,7 @@ export const spurConfigSchema = z.object({
     tasks: tasksConfigSchema.optional(),
     features: featuresConfigSchema.optional(),
     externalJobs: externalJobsConfigSchema.optional(),
+    evolution: evolutionConfigSchema.optional(),
 });
 
 /** Inferred type for the unified {@link spurConfigSchema}. */

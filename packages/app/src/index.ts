@@ -145,6 +145,18 @@ export type {
     CrossProjectSourceWarning,
 } from './evolution/cross-project-aggregator';
 export { aggregateCrossProjectSignals, toUpstreamProposals } from './evolution/cross-project-aggregator';
+// Blast-radius autonomy policy (feature I623 R1/R2/R4): one classifier for every autonomous mutation.
+export {
+    AUTONOMY_TIER_RULES,
+    type AutonomyClassification,
+    type AutonomyHandler,
+    type AutonomyMatch,
+    type AutonomyTier,
+    type ClassifyAutonomyTierInput,
+    classifyAutonomyTier,
+    defaultRealpath,
+    isMutationAllowed,
+} from './evolution/autonomy-policy';
 export {
     type AgentExecutionEvent,
     AgentExecutionLifecycle,

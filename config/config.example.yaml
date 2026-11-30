@@ -272,6 +272,30 @@ redaction:
 #     check: [lint, test, rules-post]
 #     release: ./scripts/release.sh
 
+# ── Evolution / RSI (feature I623; schema packages/config/src/index.ts) ──
+# Bounds for the scheduled self-improvement loop. The values below are the built-in defaults;
+# a project sets only what it wants to change, and an absent block resolves these same caps.
+# Each cap must be a positive number (an integer where the key counts), so a negative value
+# fails config load naming `evolution.rsi.<key>`.
+#   maxTrialsPerCycle      proposals tried per cycle
+#   maxCostUsdPerCycle     measured cost ceiling per cycle (USD)
+#   maxWallClockMsPerCycle wall-clock ceiling per cycle (ms)
+#   cooldownHours          how long a rejected proposal stays out of the queue
+#   canaryWindowRuns       terminal runs a canary promotion window needs
+#   canaryWindowHours      wall-clock span those runs may take
+#   tier2Pr                let a Tier-2 shared-surface change open a PR (default false: refuse)
+#   crossProject           allow the cross-project ingest step (default false)
+# evolution:
+#   rsi:
+#     maxTrialsPerCycle: 3
+#     maxCostUsdPerCycle: 2.0
+#     maxWallClockMsPerCycle: 1200000
+#     cooldownHours: 72
+#     canaryWindowRuns: 5
+#     canaryWindowHours: 48
+#     tier2Pr: false
+#     crossProject: false
+
 # ── Planning (design §2.1 / §9) ──
 tasks:
   active: docs/tasks
