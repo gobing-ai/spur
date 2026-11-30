@@ -8,6 +8,100 @@
 - ship the module-kit declaration mirror behind the CLI package's `./board/ui` export
   <!-- src: packages/app/src/builder/emit-board-types.ts:76 · confidence: HIGH -->
 
+## [0.4.51] - 2026-11-30
+
+### Added
+- the evolution ledger lands end to end: a `0059` migration with proposal and trial DAOs, `EvolutionService` ingestion and SIM lookup, evolution workflow verbs, and typed proposal emission from history-anatomy (00384eaed, 68b264159, 6d1f03e71, 4fe2f9dab)
+  <!-- src: packages/domain/src/dao/evolution-proposal-dao.ts:132, packages/app/src/services/evolution-service.ts:111 · confidence: HIGH -->
+- a stratified Golden Eval suite ships with `--split` selection, promotion gates on Pareto dominance over measured cohorts instead of one tuning pass, and pipeline budgets stop a run on a projected overrun (2c400010f, 1e0d5266f, d0fc226d2, be76d55c7)
+  <!-- src: packages/app/src/workflow/pipeline-eval.ts:118, packages/app/src/workflow/promotion-evaluation.ts:427, packages/app/src/workflow/run-cost.ts:257 · confidence: HIGH -->
+- decision outcomes settle catalog-wide and the accuracy map reads from them (feb9ad4e6)
+  <!-- src: packages/app/src/decision/decision-log.ts:45 · confidence: HIGH -->
+- autonomy classifies every candidate path into tiers 0–3 and fails closed on `unclassified`, with the loop's caps resolved from `evolution.rsi` (82da4227b)
+  <!-- src: packages/app/src/evolution/autonomy-policy.ts:63 · confidence: HIGH -->
+- ratchet trials run inside an isolated worktree lane and promote only on a measured Pareto comparison (40ddfa848)
+  <!-- src: packages/app/src/evolution/ratchet-runner.ts:166 · confidence: HIGH -->
+- Canary Watch settles its open windows and restores the snapshot when a regression is measured (b83818876)
+  <!-- src: packages/app/src/evolution/canary-watch.ts:158 · confidence: HIGH -->
+- the RSI loop runs under a durable single-flight lease, and its four `evolution.*` builtins are composed in production instead of injected only by tests (b6785a8a4, 422a951e2, 54fa438eb)
+  <!-- src: packages/app/src/evolution/rsi-loop-service.ts:147, packages/app/src/evolution/production-deps.ts:136 · confidence: HIGH -->
+- a cross-project failure-signature aggregator reads registered projects without healing them, behind the new `spur projects signals` verb (3cd8db603)
+  <!-- src: packages/app/src/evolution/cross-project-aggregator.ts:336, apps/cli/src/commands/projects.ts:541 · confidence: HIGH -->
+- the GEPA skill optimizer and the cross-project Tier-2 PR factory land, with the eval subprocess receiving the lane's plugin dir (24b1becd4)
+  <!-- src: packages/app/src/evolution/gepa-skill-optimizer.ts:212 · confidence: HIGH -->
+- `job.await` ships over the `spur.job/v1` contract, so a step waits on an external job instead of a polling loop (115b00029)
+  <!-- src: packages/app/src/workflow/actions/job-await.ts:79 · confidence: HIGH -->
+- external jobs can be cancelled, and the waiting state projects onto every operator surface (2bcfec8e8)
+  <!-- src: docs/design/external-jobs.md:236 · confidence: HIGH -->
+- serve polls daemon-waited external jobs and hands them to one settle path (fa5757973, b82a54649)
+  <!-- src: packages/app/src/workflow/external-job-settle.ts:12 · confidence: HIGH -->
+- external jobs admit against named resources under an ADR-156 lease (389d80352, 2eea3091f, 870b11149)
+  <!-- src: docs/design/external-jobs.md:236 · confidence: HIGH -->
+- the Board serves external jobs and cancels them from the UI (ce7af8336, 4ea042d80)
+  <!-- src: docs/design/external-jobs.md:236 · confidence: HIGH -->
+- feature verification records its receipt owner and refuses a second live pass (18803101a, 851af1c25)
+  <!-- src: packages/app/src/services/feature-receipt-run-port.ts · confidence: MEDIUM -->
+- `/sp:dev-job-continue` recovers a job stranded by an agent usage limit (dbb56d821)
+  <!-- src: plugins/sp/commands/dev-job-continue.md:36 · confidence: HIGH -->
+- session timelines read antigravity transcripts (2414d26bf)
+  <!-- src: packages/app/src/services/history-board-service.ts:138 · confidence: HIGH -->
+- `dev-find` selects its lens with `--lens`, defaulting to `next` (305b7b14f)
+  <!-- src: plugins/sp/commands/dev-find.md:5 · confidence: HIGH -->
+
+### Fixed
+- canary settlement reconstructs a missing baseline from the equal-duration pre-promotion window, a Tier-1 promotion keeps its proposal `evaluating` until settlement, and the aggregator hashes a redacted signature key (d250b6873, 8d2a0e9eb, 5db1cdbdc)
+  <!-- src: packages/app/src/evolution/canary-watch.ts:158, packages/app/src/evolution/cross-project-aggregator.ts:336 · confidence: HIGH -->
+- MCP `sp_feature_check` forwards the receipt run port, the task dirs and the severity overrides, so it can refuse missing completion evidence (82db78110)
+  <!-- src: apps/server/src/modules/mcp/tools-feature.ts:164 · confidence: HIGH -->
+- a holdout regression is forbidden and promotion cohorts are isolated, while eval JSON and dry-run quality evidence stay honest (7e8d37afb, e48bcf06a)
+  <!-- src: packages/app/src/workflow/promotion-evaluation.ts:427, packages/app/src/workflow/pipeline-eval.ts:118 · confidence: HIGH -->
+- a rescued retry settles deterministically, so a failed settlement cannot rewrite its retry status (c6723ce79, 4d0ae7c4f)
+  <!-- src: packages/app/src/decision/decision-outcome.ts:22 · confidence: HIGH -->
+- the composite verification timeout is shared, one watchdog owns the child process group, and a host receipt missing `expectFiles` names the resolved path (80f658656, 0c627f8a1, 91219ef26)
+  <!-- src: packages/app/src/services/execution-policy.ts:13, packages/app/src/services/bounded-child-run.ts · confidence: MEDIUM -->
+- typecheck runs incrementally with its cache in generated state, and a warm cache still rejects an imported type error (f91a758be, 4b14c21d7)
+  <!-- src: tooling/typescript/base.json:14, apps/cli/tsconfig.json:4 · confidence: HIGH -->
+- `job.await` outputs count as declared vars (c4073fa5f)
+  <!-- src: packages/app/src/workflow/actions/job-await.ts:79 · confidence: HIGH -->
+- the daemon holds its admission slot and shows queued jobs in progress, and a daemon-waited job resumes with an answer and a launch cwd (f6f1e4be4, 3de79f21e)
+  <!-- src: packages/app/src/workflow/external-job-settle.ts:12, packages/app/src/workflow/external-job-store.ts · confidence: MEDIUM -->
+- L3 scope delineation accepts title-case In/Out Scope sub-headings (2d1c0ae72)
+  <!-- src: packages/config/src/finding-codes.ts · confidence: MEDIUM -->
+- `spur projects stop` stays silent on success (b3cd4fb49)
+  <!-- src: apps/cli/src/commands/projects.ts:541 · confidence: HIGH -->
+- invalid `workflow evolution` flags exit 2, and capability preflight is skipped for a host executor or an unresolved var pin (aaa19a824, a9e9a9fb8)
+  <!-- src: docs/04_DESIGN.md · confidence: MEDIUM -->
+- the `.spur` bookkeeping filter narrows to runtime paths, so an ordinary file under `.spur` is no longer swallowed (6b12c9a47)
+  <!-- src: packages/app/src/services/quality-gate.ts:825 · confidence: HIGH -->
+- `externalJobs.resources` and `evolution.rsi` are mirrored in the committed JSON Schema, so config validation and replay follow the runtime (d6f37f546, b036af29e)
+  <!-- src: packages/config/src/index.ts · confidence: MEDIUM -->
+
+### Changed
+- the default suite returns to serial and the full gate keeps its feature/batch boundary; no parallel speedup is claimed on this pin (55db45945)
+  <!-- src: package.json:85 · confidence: HIGH -->
+- test lanes: the manifest is regenerated and re-registered for the job.await, external-job, daemon-topology, warm-dispatch and turn-perf suites, warm adapter tests move to the heavy serial lane, and receipt tests stop spawning bun (d92b91d2b, 813487826, 00632711d, 3a65528b3, 1ebd429af, cf2d80f98, 02ea55df0)
+  <!-- src: config/test-lanes.json:553 · confidence: HIGH -->
+- `@gobing-ai/ts-*` moves to 0.8.9 for the lease primitive (9eb825aeb)
+  <!-- src: package.json:39 · confidence: HIGH -->
+- the eight H84 one-release command redirects are removed, so the retired spellings no longer resolve (c1ee648e0)
+  <!-- src: docs/help/spur-cli-matrix.md · confidence: MEDIUM -->
+- the autonomy glob helper is relocated and the tree is formatted after the I623 rebase (f0ab009c5, 95da30dbb)
+  <!-- src: packages/app/src/evolution/autonomy-policy.ts:52 · confidence: HIGH -->
+
+### Other
+- the RSI feature tree, its phase 2–4 scenarios and its eval satellite are authored and aligned with the code they land on, alongside the design note that lets a transport act as composition root (0453e4c8a, 494bf6fc6, e2231cc7d, 3431aef2b, e3c58c688)
+  <!-- src: docs/design/rsi-cross-project-compounding-and-gepa.md:16 · confidence: HIGH -->
+- ADR-154, ADR-155 and ADR-156 land with the external-jobs satellite, and the D93–D95 acceptance is rewritten for lease-based admission (16eac1975, c8b46cd08, c1a2af8e9, 90810f6aa)
+  <!-- src: docs/design/external-jobs.md:236 · confidence: HIGH -->
+- the D93–D95, I621 and gate/verify task records are filed, refined and closed with their verification evidence refreshed per batch (a5c46734e, 024532294, c53d1bc6d, b8da7dde1, e2856bfe2, c643cb9b8, 772f5669e, 848e8a203, 8cf128d51, 1c9cba213, 501a4fb07, b3e19c1bc, e1a41a9bf, b4c4446ed, c0e99adfe, 21779f529, 741b6a93a, 00f70c673, b8c7a741e)
+  <!-- src: docs/tasks5/1322_task-pipeline-gate-efficiency-detached-execution-and-affecte.md:90 · confidence: HIGH -->
+- feature statuses follow their batches: I62, I621, I622, I623 and I624 close, D93–D95 close, and G7, G71, G75, G76, K44, K45 and B811 move to verifying or done (167369fb9, a108387ea, 3ab165d06, 9dcb16f0d, a7416860e, a28714fc9, 0d8b9ea94, 8a42c8c32, 0ad66cb0c, 07ac7bd94, c9d7b86e0, 89fc5c12f)
+  <!-- src: docs/features/INDEX.md:208 · confidence: HIGH -->
+- session memory, wrap writes, plugin docs and review verdicts are recorded as each batch and feature ran (63f534ba1, 7a2719360, 33ff66814, 2fa33cff5, 5199d5479, edda0438a, f2c30558a, 44cba6b56, 8b28bbe58, b822d8584, 7c43bcad0, fe9bcb89b, 6ceb54e6c, 965e38291, f29de6bd7, 411f973e2, 498900b58, 4b380fcaf, 1a7ffb50a, 04e38473f, e60b9f72c, 2a05d5bf4, 64f007526, be2cc9722, 4808faaff)
+  <!-- src: docs/tasks5/1504_investigate-sqlite-busy-during-gate-pre-check-despite-busy-t.md · confidence: MEDIUM -->
+- warm-turn dispatch races are synchronized on output frames and given a real per-test budget, guard tests drive `/bin/sh` through `Bun.spawn`, the idea E2E budget rises to 240 s, and the evolution verb branches, `job.await` across a killed worker and the shared job.await fixture are covered (76493e4fd, 12b7dd56d, f5f541080, 91f064a2d, c0697d081, 787345359, f92417ec6, c6d15eb73, 23bd50bff)
+  <!-- src: plugins/sp/tests/feature-verification-scope.test.ts:80 · confidence: HIGH -->
+
 ## [0.4.50] - 2026-11-27
 
 ### Added
