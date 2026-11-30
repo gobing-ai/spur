@@ -2,11 +2,11 @@
 schema_version: 1
 id: "I621"
 name: "RSI Phase 1: Eval and Measurement Spine"
-status: verifying
+status: done
 priority: P2
 tags: []
 created_at: "2026-11-29T06:30:18.719Z"
-updated_at: "2026-11-29T20:43:06.213Z"
+updated_at: "2026-11-30T02:45:38.088Z"
 ---
 
 # I621: RSI Phase 1: Eval and Measurement Spine
@@ -22,7 +22,7 @@ Establish a trustworthy, anti-overfitting evaluation and measurement spine for S
 - Upgrade `spur workflow promote-evaluate` from `agentRunCount`-only comparison to a multi-objective Pareto dominance gate across `verifiedRate`, `verifiedWithoutCorrectionRate`, `wallClockMs`, `tokenCostUsd`, and holdout pass rate with strict zero-regression invariants.
 - Populate numeric `tokenCostUsd` and `wallClockMs` ceilings in `config/pipeline-budgets.json` and enforce `spur workflow cost --budget` inside `spur-check-feature`.
 - Evaluate and resolve the 4 pending `verdict: null` candidates in `config/workflow-candidates.json` (`task-pipeline-triage-lanes`, `check-dedup-task-pipeline`, `wrapup-drift-probe`, `idea-pipeline-guard-legibility`) before their 2026-12-24 deadline.
-- Wire `decision.outcome` ground-truth logging across all catalog decisions in `config/decisions/*.yaml` so `spur decision status --reliability` reports real accuracy.
+- Wire `decision.outcome` ground-truth logging for the four measurable catalog decisions — `failure-class`, `idea-recommendation`, `anatomy-validation-verdict`, and `executor-failure-class` — so `spur decision status --reliability` reports real accuracy. `maker-liveness` is excluded by its no-event probe design; `gate-evidence` and `needs-design` remain deferred until independent ground truth exists.
 - Keep all surface additions inside existing CLI nouns (`workflow`, `history`, `rule`, `decision`, `self`) and `.spur/spur.db` (ADR-130).
 
 ### Out of Scope
@@ -70,12 +70,12 @@ Feature: I621 — RSI Phase 1: Eval and Measurement Spine
     And "spur workflow promote-check --json" exits zero with zero overdue or unresolved candidate findings
 
   @core
-  Scenario: R5 — All catalog decisions emit ground-truth decision.outcome events for reliability scoring
+  Scenario: R5 — Measurable catalog decisions emit ground-truth decision.outcome events for reliability scoring
     # covers: I5
-    Given every decision declared across "config/decisions/*.yaml"
-    When a workflow or service completes the downstream step governed by each catalog decision
+    Given the four measurable catalog decisions "failure-class", "idea-recommendation", "anatomy-validation-verdict", and "executor-failure-class"
+    When a workflow or service completes the downstream step governed by each measurable catalog decision
     Then a corresponding "decision.outcome" event is persisted with the decision correlation id and observed ground-truth outcome
-    And "spur decision status --reliability --json" reports non-null accuracy metrics once outcomes are recorded
+    And "spur decision status --reliability --json" reports non-null accuracy metrics once outcomes are recorded for the relevant accepted or fallback samples
 
   @core
   Scenario: R6 — All Phase 1 capabilities live under existing Spur CLI nouns and SQLite storage
@@ -115,9 +115,12 @@ Feature: I621 — RSI Phase 1: Eval and Measurement Spine
 
 ## Notes
 
+- **2026-11-30 — R5 scope amended with operator approval.** I621 now covers the four catalog decisions with independent, measurable ground truth: `failure-class`, `idea-recommendation`, `anatomy-validation-verdict`, and `executor-failure-class`. `maker-liveness` is excluded because its catalog probe intentionally emits no decision log or `decision.*` event. `gate-evidence` and `needs-design` remain deferred until an independent settlement signal exists; the routing caused by a decision is not independent evidence. This scope correction does not waive any test, verdict, or shippable gate.
+
 ## History
 
 - 2026-11-29T06:49:41.362Z moved L1 → I621 (system)
 - 2026-11-29T09:04:20.560Z backlog → active (system)
 - 2026-11-29T20:43:06.213Z active → verifying (system)
+- 2026-11-30T02:45:38.088Z verifying → done (system)
 

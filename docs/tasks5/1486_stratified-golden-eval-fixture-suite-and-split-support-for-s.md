@@ -4,7 +4,7 @@ name: Stratified Golden Eval fixture suite and --split support for spur workflow
 status: done
 template: feature-impl
 created_at: 2026-11-29T06:39:42.484Z
-updated_at: "2026-11-29T22:29:47.117Z"
+updated_at: "2026-11-30T00:37:59.303Z"
 feature_id: I621
 priority: P2
 tags: ["rsi", "eval", "workflow", "I621"]
@@ -113,18 +113,18 @@ Reverification fixes (2026-11-29, e48bcf06a): `apps/cli/src/commands/workflow/ev
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | config/templates/pipeline-eval/manifest.json:1; packages/app/tests/workflow/pipeline-eval.test.ts — manifest validation and 7/3 selection |
-| R2 | MET | packages/app/src/workflow/pipeline-eval.ts:225,968; apps/cli/src/commands/workflow/eval.ts:28 — shared selection and explicit-fixture precedence |
-| R3 | MET | packages/app/src/workflow/pipeline-eval.ts:168; fresh focused app tests: duplicate, invalid split, missing template, fixture count rejected |
-| R4 | MET | packages/app/src/workflow/pipeline-eval.ts:908-909; apps/cli/src/commands/workflow/eval.ts:80; dry-run rates now null and stdout one JSON document |
+| R1 | MET | `config/templates/pipeline-eval/manifest.json:1` declares 10 fixtures (7 tuning/3 holdout); all 10 source and bundled bodies passed the fresh existence loop. `packages/app/tests/workflow/pipeline-eval.test.ts:550-618` covers project-layer resolution and validation. |
+| R2 | MET | `packages/app/src/workflow/pipeline-eval.ts:225-238` implements explicit-fixture > split > manifest-all precedence; `packages/app/src/workflow/pipeline-eval.ts:963-973` and `:825-827` use the same selector for plan and run. Fresh tests at `packages/app/tests/workflow/pipeline-eval.test.ts:560-586` passed. |
+| R3 | MET | `packages/app/src/workflow/pipeline-eval.ts:168-207` fails closed before run creation; fresh tests at `packages/app/tests/workflow/pipeline-eval.test.ts:589-637` passed for duplicate/invalid split/missing body/count/unknown split. Live `--split bogus` exited 2 and left `git worktree list --porcelain` unchanged (`.spur/run/verifyall-I621-20261130T003022Z-1486-bogus.stderr`). |
+| R4 | MET | `packages/app/src/workflow/pipeline-eval.ts:257-291` adds record/report fields and `:908-909` keeps dry-run rates null. Live golden path exited 0 with 10 records, split 7/3 and both rates null: `.spur/run/verifyall-I621-20261130T003022Z-1486-golden.json`. |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 | MET | test | packages/app/tests/workflow/pipeline-eval.test.ts:545; apps/cli/tests/commands/workflow/eval.test.ts:130; fresh focused suites in .spur/run/I621-eval-green.log |
-| AC2 | MET | test | packages/app/tests/workflow/pipeline-eval.test.ts:545; apps/cli/tests/commands/workflow/eval.test.ts:130; fresh focused suites in .spur/run/I621-eval-green.log |
-| AC3 | MET | test | packages/app/tests/workflow/pipeline-eval.test.ts:545; apps/cli/tests/commands/workflow/eval.test.ts:130; fresh focused suites in .spur/run/I621-eval-green.log |
-| AC4 | MET | test | packages/app/tests/workflow/pipeline-eval.test.ts:545; apps/cli/tests/commands/workflow/eval.test.ts:130; fresh focused suites in .spur/run/I621-eval-green.log |
-| AC5 | MET | test | packages/app/tests/workflow/pipeline-eval.test.ts:545; apps/cli/tests/commands/workflow/eval.test.ts:130; fresh focused suites in .spur/run/I621-eval-green.log |
+| AC-1 | MET | command | `bun run apps/cli/src/index.ts workflow eval --dry-run --json` exited 0; `.spur/run/verifyall-I621-20261130T003022Z-1486-golden.json` has 10 records (7 tuning/3 holdout). Fresh manifest/body loop also passed. |
+| AC-2 | MET | test | The capability is registered under the existing workflow noun at `apps/cli/src/commands/workflow/eval.ts:23-31`; both fresh owning suites passed (app 33/33, CLI 10/10) with no new top-level command in scope. |
+| AC-3 | MET | test | `packages/app/tests/workflow/pipeline-eval.test.ts:560-586` and `apps/cli/tests/commands/workflow/eval.test.ts:163-200` passed: tuning/holdout/all, flagless default, and explicit-fixture precedence. |
+| AC-4 | MET | test | `packages/app/tests/workflow/pipeline-eval.test.ts:589-637` and `apps/cli/tests/commands/workflow/eval.test.ts:178-186` passed; live bogus split exited 2, named `bogus`, and created no worktree. |
+| AC-5 | MET | test | Live JSON golden path `.spur/run/verifyall-I621-20261130T003022Z-1486-golden.json` carries per-record `split` and null `tuningPassRate`/`holdoutPassRate`; `packages/app/tests/workflow/pipeline-eval.test.ts:640-674` passed, including null empty-split rates. |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review

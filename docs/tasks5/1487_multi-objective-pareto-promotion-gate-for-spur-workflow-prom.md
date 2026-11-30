@@ -4,7 +4,7 @@ name: Multi-objective Pareto promotion gate for spur workflow promote-evaluate
 status: done
 template: feature-impl
 created_at: 2026-11-29T06:39:42.489Z
-updated_at: "2026-11-29T22:36:55.815Z"
+updated_at: "2026-11-30T00:44:54.685Z"
 feature_id: I621
 priority: P2
 tags: ["rsi", "promotion", "workflow", "I621"]
@@ -139,27 +139,27 @@ Reverification fixes (2026-11-29, 7e8d37afb): `packages/app/src/services/verifie
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | packages/app/src/workflow/promotion-evaluation.ts:405-540; focused promotion-evaluation tests cover cohort, verified-rate, holdout and rule invariants under refined R9 |
-| R2 | MET | packages/app/src/workflow/promotion-evaluation.ts:366-395,543-564; focused tests cover Pareto improvement, tolerance, unmeasured axes and regression |
-| R3 | MET | packages/app/src/workflow/promotion-evaluation.ts:596; packages/app/src/workflow/promotion-commands.ts — structured persisted verdict and named missing evidence |
-| R4 | MET | packages/app/src/workflow/promotion-evaluation.ts:281; apps/cli/tests/commands/workflow/promote.e2e.test.ts — report flags and missing-side refusal |
-| R5 | MET | packages/app/tests/workflow/promotion-commands-coverage.test.ts — missing DB, drift and no-run regression cases passed |
-| R6 | MET | packages/app/tests/workflow/promotion-cohort.test.ts:1; .spur/run/I621-final-focused.log — exact-cutover isolation and runIds population both proven through migrated SQLite |
-| R7 | MET | packages/app/src/services/verified-outcome.ts:74-125; packages/app/src/workflow/promotion-evaluation.ts:329-346; .spur/run/I621-promotion-green.log — verified populations now disjoint and filtered consistently |
-| R8 | MET | packages/app/src/workflow/promotion-evaluation.ts:258; packages/app/src/workflow/run-measurements.ts — per-cohort medians preserve null |
-| R9 | MET | packages/app/src/workflow/promotion-evaluation.ts:515; feature I621 R2 and design §2.1 take precedence over refinement R9's tolerance. A 0.01 holdout decrease is rejected; .spur/run/I621-holdout-red.log then .spur/run/I621-promotion-green.log. |
-| R10 | MET | packages/app/src/workflow/promotion-evaluation.ts:527 — canonical validation errors block promotion; focused tests passed |
+| R1 | MET | `packages/app/src/workflow/promotion-evaluation.ts:410-592` evaluates both cohorts, verified-rate zero regression, holdout zero regression, and rule errors with explicit fail/not-applicable and null-preserving values. Fresh tests at `packages/app/tests/workflow/promotion-evaluation.test.ts:90-310` passed. |
+| R2 | MET | `packages/app/src/workflow/promotion-evaluation.ts:371-407` implements the four Pareto axes, 3% tolerance, 5% margin, and exact agent-count improvement. Fresh dominance/tolerance/unmeasured-axis tests at `packages/app/tests/workflow/promotion-evaluation.test.ts:90-174` passed. |
+| R3 | MET | `packages/app/src/workflow/promotion-commands.ts:453-459,568-574` persists and returns the structured verdict; `apps/cli/src/commands/workflow/promote.ts:81-88` now emits `verdict`, `invariants`, `axes`, `missingEvidence`, and `cohorts`. Live fixture JSON `.spur/run/verifyall-I621-20261130T003022Z-1487-golden.json` contains 5 invariants, 4 axes, and named cohort gaps. |
+| R4 | MET | `apps/cli/src/commands/workflow/promote.ts:138-139` registers both report flags; `packages/app/src/workflow/promotion-evaluation.ts:281-296` tolerantly reads them. Missing-side behavior passed at `apps/cli/tests/commands/workflow/promote.e2e.test.ts:229-241`; later R9/AC8 makes an unattached, non-required holdout not-applicable. |
+| R5 | MET | Fresh tests passed for missing DB (`packages/app/tests/workflow/promotion-commands-coverage.test.ts:704`), registry/live drift (`:368`), zero runs (`apps/cli/tests/commands/workflow/promote.e2e.test.ts:209`), and text sample counts. Live `workflow promote-check --json` returned `{"ok":true,"status":"PASS","findings":[]}`. |
+| R6 | MET | `packages/app/src/workflow/promotion-evaluation.ts:276-278,318-347` splits terminal non-dry rows exactly at cutover and preserves runIds. `packages/app/tests/workflow/promotion-cohort.test.ts:7-52` passed for unfiltered and narrowed populations. Malformed calendar cutovers are now rejected at `packages/app/src/workflow/promotion-commands.ts:181-187`. |
+| R7 | MET | `packages/app/src/services/verified-outcome.ts:69-78,113-130` applies workflow/runIds/window filters; `packages/app/src/workflow/promotion-evaluation.ts:329-346` makes the baseline verified window end 1 ms before cutover. Fresh cohort and verified-outcome suites passed. |
+| R8 | MET | `packages/app/src/workflow/promotion-evaluation.ts:253-267` folds cohort medians; `packages/app/src/workflow/run-measurements.ts:181-185` computes nearest-rank per-run cost with null for no cost mapping. Fresh run-measurements tests passed. |
+| R9 | MET | `packages/app/src/workflow/promotion-evaluation.ts:474-515` requires both reports when holdout is attached/required, treats otherwise as not-applicable, names missing sides, and enforces zero regression. Tests at `packages/app/tests/workflow/promotion-evaluation.test.ts:257-310` and `apps/cli/tests/commands/workflow/promote.e2e.test.ts:229-241` passed. |
+| R10 | MET | `apps/cli/src/commands/workflow/promote.ts:53-59` consumes `WorkflowService.validate`; `packages/app/src/workflow/promotion-evaluation.ts:517-534` blocks unvalidated or failing definitions. Fresh tests at `packages/app/tests/workflow/promotion-commands-coverage.test.ts:776-826` passed. |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 | MET | test | packages/app/tests/workflow/promotion-evaluation.test.ts:90; apps/cli/tests/commands/workflow/promote.e2e.test.ts:1; fresh focused suites in .spur/run/I621-app-verify.log |
-| AC2 | MET | test | packages/app/tests/workflow/promotion-evaluation.test.ts:90; apps/cli/tests/commands/workflow/promote.e2e.test.ts:1; fresh focused suites in .spur/run/I621-app-verify.log |
-| AC3 | MET | test | packages/app/tests/workflow/promotion-evaluation.test.ts:90; apps/cli/tests/commands/workflow/promote.e2e.test.ts:1; fresh focused suites in .spur/run/I621-app-verify.log |
-| AC4 | MET | test | packages/app/tests/workflow/promotion-cohort.test.ts:1; packages/app/tests/workflow/promotion-evaluation.test.ts:278; .spur/run/I621-final-focused.log — 386 tests passed after cohort and zero-regression fixes. |
-| AC5 | MET | test | packages/app/tests/workflow/promotion-evaluation.test.ts:90; apps/cli/tests/commands/workflow/promote.e2e.test.ts:1; fresh focused suites in .spur/run/I621-app-verify.log |
-| AC6 | MET | test | packages/app/tests/workflow/promotion-cohort.test.ts:1; packages/app/tests/workflow/promotion-evaluation.test.ts:278; .spur/run/I621-final-focused.log — 386 tests passed after cohort and zero-regression fixes. |
-| AC7 | MET | test | packages/app/tests/workflow/promotion-evaluation.test.ts:90; apps/cli/tests/commands/workflow/promote.e2e.test.ts:1; fresh focused suites in .spur/run/I621-app-verify.log |
-| AC8 | MET | test | packages/app/tests/workflow/promotion-evaluation.test.ts:90; apps/cli/tests/commands/workflow/promote.e2e.test.ts:1; fresh focused suites in .spur/run/I621-app-verify.log |
+| AC-1 | MET | test | Strict multi-objective promotion and all hard-invariant/Pareto rejection paths passed at `packages/app/tests/workflow/promotion-evaluation.test.ts:90-310` and `apps/cli/tests/commands/workflow/promote.e2e.test.ts:186-207`. |
+| AC-2 | MET | test | Zero-cohort and missing-holdout tests passed; live fixture `.spur/run/verifyall-I621-20261130T003022Z-1487-golden.json` returns `delete` with `baseline-cohort` and `candidate-cohort`, never substituting 0 for null measurements. |
+| AC-3 | MET | test | The existing `workflow promote-evaluate` transport and SQLite fixtures passed end to end at `apps/cli/tests/commands/workflow/promote.e2e.test.ts:186-241`; no new noun or store was added. |
+| AC-4 | MET | test | Cost-win/verified-rate regression deletes at `packages/app/tests/workflow/promotion-evaluation.test.ts:117-128`; holdout regression fails at `:277-294`. Both fresh suites passed. |
+| AC-5 | MET | test | Both report flags, missing-side handling, existing text verdict, and pre-existing flags passed at `apps/cli/tests/commands/workflow/promote.e2e.test.ts:186-241` and `apps/cli/tests/commands/workflow/promote.test.ts:151-197`. Unattached non-required holdout follows refined AC-8 (`not-applicable`). |
+| AC-6 | MET | test | Exact cutover and empty-post-cutover behavior passed at `packages/app/tests/workflow/promotion-evaluation.test.ts:322-368` and `packages/app/tests/workflow/promotion-cohort.test.ts:7-52`. |
+| AC-7 | MET | test | Linkless-on-both-sides is not-applicable and one-sided links are missing evidence at `packages/app/tests/workflow/promotion-evaluation.test.ts:224-255`; fresh tests passed. |
+| AC-8 | MET | test | No-report/not-required, missing-baseline, and null/unreadable report cases passed at `packages/app/tests/workflow/promotion-evaluation.test.ts:257-310` and `apps/cli/tests/commands/workflow/promote.e2e.test.ts:229-241`. |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review

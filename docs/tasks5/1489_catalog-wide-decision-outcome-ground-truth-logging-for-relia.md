@@ -4,7 +4,7 @@ name: Catalog-wide decision.outcome ground-truth logging for reliability scoring
 status: done
 template: feature-impl
 created_at: 2026-11-29T06:39:42.491Z
-updated_at: "2026-11-29T22:40:31.730Z"
+updated_at: "2026-11-30T00:54:38.038Z"
 feature_id: I621
 priority: P2
 tags: ["rsi", "decision", "observability", "I621"]
@@ -140,22 +140,22 @@ Coverage follow-up (2026-11-29): the 13,811-case full suite had zero failing tes
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | .spur/config.yaml:101; packages/app/tests/workflow/catalog-outcome-wiring.test.ts:49 — four mapped ids under superseding R6, three explicitly excluded/deferred |
-| R2 | MET | packages/app/src/services/agent-run-executor.ts:940; packages/app/tests/services/agent-service.test.ts:5350; .spur/run/I621-settlement-red.log then .spur/run/I621-settlement-green.log — rescued deterministic retry failure settles pending failed outcome |
-| R3 | MET | apps/cli/src/context.ts:292; refined R7 replaces centralized mappers with validated literal YAML labels plus executor app settlement |
-| R4 | MET | .spur/run/I621-reliability.json; failure-class fallbackAccuracy numeric; accepted/fallback denominators separate, null without samples is correct |
-| R5 | MET | packages/app/src/decision/decision-outcome.ts:60 — existing SystemEventDao ledger; no new noun or table |
-| R6 | MET | .spur/config.yaml:101-127; packages/app/tests/workflow/catalog-outcome-wiring.test.ts:49 — exact four-id refined map and explicit excluded/deferred ids |
-| R7 | MET | config/workflows/idea-pipeline.yaml and history-anatomy.yaml settlement commands; packages/app/src/services/agent-run-executor.ts:940 settles prior executor classification on either result, preserving best-effort error swallowing. |
+| R1 | MET | `.spur/config.yaml:96-128` inventories the seven catalog ids and maps only the four in-scope ids under superseding R6; `packages/app/tests/workflow/catalog-outcome-wiring.test.ts:45-68` proves exact labels and that maker-liveness/gate-evidence/needs-design stay unmapped rather than guessed. |
+| R2 | MET | `packages/app/src/services/agent-run-executor.ts:940-946` settles the originating run's pending invocation on either next-dispatch result; `apps/cli/src/context.ts:238-276` correlates repeated classifications and `recordDecisionOutcome` remains first-write-wins. `packages/app/tests/services/agent-service.test.ts:5350-5373` proves deterministic failure is settled even when recording rejects. |
+| R3 | MET | `packages/app/src/decision/decision-outcome.ts:98-101` now owns the typed executor mapper; `packages/app/src/services/agent-run-executor.ts:35,940-943` consumes it instead of an inline string conversion. `packages/app/tests/decision/decision-outcome.test.ts:85-95` covers success, non-zero and null exits plus slug validity; YAML shell labels remain literal under refined R7. |
+| R4 | MET | Live `bun run apps/cli/src/index.ts decision status --reliability --json` exited 0 at `.spur/run/verifyall-I621-20261130T003022Z-1489-reliability.json`: failure-class has numeric `fallbackAccuracy` 0.391304347826087 over 23 fallback outcomes. Accepted-sample `accuracy` is null because no accepted sample has an outcome; idea/anatomy have no outcome rows and executor has `evidence: none`, all null by contract rather than fabricated ratios. |
+| R5 | MET | `packages/app/src/decision/decision-outcome.ts:60-95` writes through the existing SystemEventDao/system_events plane with first-write-wins; no CLI noun, schema/table, or second ledger was added. Fresh DAO tests passed at `packages/app/tests/decision/decision-outcome.test.ts:41-82`. |
+| R6 | MET | `.spur/config.yaml:96-128` carries exactly failure-class, idea-recommendation, anatomy-validation-verdict, and executor-failure-class mappings; the catalog wiring suite passed for all four and for the excluded/deferred ids. |
+| R7 | MET | `config/workflows/idea-pipeline.yaml:175-184` and `config/workflows/history-anatomy.yaml:289-317` settle shell-served ids best-effort while preserving routing/status; `packages/app/src/services/agent-run-executor.ts:940-943` is the only app settlement. Both workflows validated, and wiring/decision-scan tests passed. |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 | N/A | n/a | Superseded by task-author refinement AC5/R6; feature-wide R5 remains unresolved and is reported as a shippable gap. |
-| AC2 | MET | test | packages/app/tests/workflow/catalog-outcome-wiring.test.ts:49; apps/cli/tests/context.test.ts:161; fresh focused suites in .spur/run/I621-cli-verify.log |
-| AC3 | MET | test | packages/app/tests/workflow/catalog-outcome-wiring.test.ts:49; apps/cli/tests/context.test.ts:161; fresh focused suites in .spur/run/I621-cli-verify.log |
-| AC4 | MET | test | packages/app/tests/workflow/catalog-outcome-wiring.test.ts:49; apps/cli/tests/context.test.ts:161; fresh focused suites in .spur/run/I621-cli-verify.log |
-| AC5 | MET | test | packages/app/tests/workflow/catalog-outcome-wiring.test.ts:49; apps/cli/tests/context.test.ts:161; fresh focused suites in .spur/run/I621-cli-verify.log |
-| AC6 | MET | test | packages/app/tests/workflow/catalog-outcome-wiring.test.ts:49; apps/cli/tests/context.test.ts:161; fresh focused suites in .spur/run/I621-cli-verify.log |
+| AC-1 | N/A | n/a | Superseded by task-author refinement R6/AC5: four in-scope ids, with maker-liveness excluded and gate-evidence/needs-design deferred for lack of an independent settlement signal. Feature-level residual is evaluated once by the batch shippable gate, not hidden in this task row. |
+| AC-2 | MET | test | Existing decision/outcome surfaces and the existing system_events ledger passed at `packages/app/tests/decision/decision-outcome.test.ts:41-82` and `apps/cli/tests/context.test.ts:161-225`; no new noun/table was introduced. |
+| AC-3 | MET | test | Live reliability JSON at `.spur/run/verifyall-I621-20261130T003022Z-1489-reliability.json` gives numeric failure-class `fallbackAccuracy`, null accepted accuracy without an accepted outcome, and `evidence: none`/null for executor. `packages/app/src/decision/decision-reliability.ts:66-80` preserves the accepted/fallback denominator distinction. |
+| AC-4 | MET | test | Unknown invocation and ledger failure are swallowed at `apps/cli/tests/context.test.ts:206-224`; duplicate first-write-wins at `packages/app/tests/decision/decision-outcome.test.ts:56-82`; recorder rejection preserves permission exit 3 at `packages/app/tests/services/agent-service.test.ts:5350-5373`. |
+| AC-5 | MET | test | Exact four-id map and exclusions passed at `packages/app/tests/workflow/catalog-outcome-wiring.test.ts:45-68`; three wiring sites passed at `:71-103`; live failure-class `fallbackAccuracy` is numeric at `.spur/run/verifyall-I621-20261130T003022Z-1489-reliability.json`. |
+| AC-6 | MET | test | Idea and anatomy settlement labels, invocation correlation, and best-effort status preservation passed at `packages/app/tests/workflow/catalog-outcome-wiring.test.ts:71-103` and `apps/cli/tests/workflow-decision-scan.test.ts:1-20`; both workflow definitions returned `valid: true`. |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review

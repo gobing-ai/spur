@@ -4,7 +4,7 @@ name: Enforce numeric tokenCostUsd and wallClockMs budgets and resolve pending w
 status: done
 template: feature-impl
 created_at: 2026-11-29T06:39:42.490Z
-updated_at: "2026-11-29T22:29:48.300Z"
+updated_at: "2026-11-30T00:47:53.229Z"
 feature_id: I621
 priority: P2
 tags: ["rsi", "budgets", "workflow", "I621"]
@@ -126,23 +126,23 @@ Feature I621 (RSI Phase 1: Eval and Measurement Spine), design doc `docs/design/
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | packages/app/src/workflow/run-cost.ts:240; packages/app/tests/workflow/run-cost-budget.test.ts — malformed and negative ceiling failures passed |
-| R2 | MET | packages/app/src/workflow/run-cost.ts:257; focused runBudgetGate breach and zero-run tests passed |
-| R3 | MET | config/pipeline-budgets.json:1; measured wrapup/history numeric ceilings; task/idea cost stays null under the refined five-mapped-run floor |
-| R4 | MET | package.json:94; spur-check-feature includes workflow cost --budget; live .spur/run/I621-budget-check.json reports 6 pipelines, zero violations |
-| R5 | MET | config/workflow-candidates.json:5 — candidates empty; live .spur/run/I621-promotion-check.json PASS, no findings |
-| R6 | MET | packages/app/src/workflow/run-cost.ts:267; focused tests prove median rather than sum and fewer-than-five mapped samples unenforced |
-| R7 | MET | apps/cli/tests/commands/workflow/cost.test.ts — checkout without project workflows uses bundled definitions; focused CLI test passed |
+| R1 | MET | `packages/app/src/workflow/run-cost.ts:211-252` validates the complete budget shape with Zod before measurement; `:417-431` returns `MALFORMED BUDGET` through exit 1. Six malformed classes passed at `packages/app/tests/workflow/run-cost-budget.test.ts:373-406`, each naming pipeline and field. |
+| R2 | MET | `packages/app/src/workflow/run-cost.ts:257-272` compares both numeric ceilings and skips null/unmeasured values. End-to-end gate tests passed for wall breach (`packages/app/tests/workflow/run-cost-budget.test.ts:408`), cost breach (`:421`), and zero-run note/exit 0 (`:457`). |
+| R3 | MET | `config/pipeline-budgets.json:1-78` carries measured wall ceilings for four populated workflows and numeric per-run token-cost ceilings for wrapup/history-anatomy; task/idea token cost remains null below the measured floor, delegate entries remain unmeasured, and the task-pipeline raise has a same-file 1488 decision. Live budget gate returned PASS with 6 pipelines/0 violations. |
+| R4 | MET | `package.json:93` invokes the existing `workflow cost --budget config/pipeline-budgets.json` in `spur-check-feature` immediately after promotion check. The same underlying command exited 0 with `.spur/run/verifyall-I621-20261130T003022Z-1488-budget.json`. |
+| R5 | MET | `git show d0fc226d^:config/workflow-candidates.json` names the four former pending ids; `d0fc226d` removes all four after evaluation/resolution. Current `config/workflow-candidates.json:5` has zero candidates/null verdicts, and fresh `workflow promote-check --json` returned `{"ok":true,"status":"PASS","findings":[]}`. The tested evaluator/resolve guards passed in the 1487 slice. |
+| R6 | MET | `packages/app/src/workflow/run-cost.ts:207,267,310-321,477-486` enforces per-run median cost only at 5+ mapped runs. `packages/app/tests/workflow/run-cost-budget.test.ts:421-455` proves sum-over-ceiling still passes when each run is under, and <5 mapped runs is noted/unenforced with exit 0. |
+| R7 | MET | `apps/cli/src/commands/workflow/cost.ts:56-67` falls back from absent `.spur/workflows` to bundled definitions. `apps/cli/tests/commands/workflow/cost.test.ts:70-87` passed against a bare checkout and proved bundled workflows are listed. |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 | MET | test | packages/app/tests/workflow/run-cost-budget.test.ts:1; apps/cli/tests/commands/workflow/cost.test.ts:1; fresh focused suites in .spur/run/I621-app-verify.log |
-| AC2 | MET | test | packages/app/tests/workflow/run-cost-budget.test.ts:1; apps/cli/tests/commands/workflow/cost.test.ts:1; fresh focused suites in .spur/run/I621-app-verify.log |
-| AC3 | MET | test | packages/app/tests/workflow/run-cost-budget.test.ts:1; apps/cli/tests/commands/workflow/cost.test.ts:1; fresh focused suites in .spur/run/I621-app-verify.log |
-| AC4 | MET | test | packages/app/tests/workflow/run-cost-budget.test.ts:1; apps/cli/tests/commands/workflow/cost.test.ts:1; fresh focused suites in .spur/run/I621-app-verify.log |
-| AC5 | MET | test | packages/app/tests/workflow/run-cost-budget.test.ts:1; apps/cli/tests/commands/workflow/cost.test.ts:1; fresh focused suites in .spur/run/I621-app-verify.log |
-| AC6 | MET | test | packages/app/tests/workflow/run-cost-budget.test.ts:1; apps/cli/tests/commands/workflow/cost.test.ts:1; fresh focused suites in .spur/run/I621-app-verify.log |
-| AC7 | MET | test | packages/app/tests/workflow/run-cost-budget.test.ts:1; apps/cli/tests/commands/workflow/cost.test.ts:1; fresh focused suites in .spur/run/I621-app-verify.log |
+| AC-1 | MET | test | Wall/cost breach tests passed at `packages/app/tests/workflow/run-cost-budget.test.ts:408-442`; live `workflow cost --budget config/pipeline-budgets.json --json` exited 0 with 6 pipelines and 0 violations at `.spur/run/verifyall-I621-20261130T003022Z-1488-budget.json`. |
+| AC-2 | MET | command | Current candidate catalogue has zero candidates and no null verdicts; fresh `bun run apps/cli/src/index.ts workflow promote-check --json` returned PASS/no findings. `d0fc226d` is the recorded transition from the four named pending candidates to the empty resolved catalogue. |
+| AC-3 | MET | test | Negative/string/object/model-query/source/decision malformed entries failed closed at `packages/app/tests/workflow/run-cost-budget.test.ts:373-406`; zero-run workflow is a note with exit 0 at `:457-466`. Fresh suite: 41 pass/0 fail. |
+| AC-4 | MET | test | Existing `workflow cost` and `promote-*` paths passed at `apps/cli/tests/commands/workflow/cost.test.ts:34-87` and `apps/cli/tests/commands/workflow/promote.e2e.test.ts:186-275`; all measurements use the existing SQLite history plane. |
+| AC-5 | MET | test | `package.json:93` wires the feature-boundary gate; silent-raise tests passed at `packages/app/tests/workflow/run-cost-budget.test.ts:99-117,468-493`; the direct live budget gate exited 0. |
+| AC-6 | MET | test | `packages/app/tests/workflow/run-cost-budget.test.ts:421-455` passed: per-run medians, a larger cumulative sum does not breach, and 4 mapped runs reports unenforced/exit 0. |
+| AC-7 | MET | test | All four former candidates are absent after `d0fc226d` and live promotion check PASSes; bundled fallback passed at `apps/cli/tests/commands/workflow/cost.test.ts:70-87`, proving plain cost lists bundled workflows without `.spur/workflows`. |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
