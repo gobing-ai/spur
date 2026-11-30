@@ -4,7 +4,7 @@ name: "Feature verify: async launcher with stall watchdog and detached mode"
 status: done
 template: issue
 created_at: 2026-11-30T00:00:28.847Z
-updated_at: "2026-11-30T00:35:50.922Z"
+updated_at: "2026-11-30T08:23:58.004Z"
 
 feature_id: H16
 ac_altitude: task-local
@@ -107,36 +107,40 @@ The default launcher is `spawnSync` (`feature-verification-run.ts:398`), which b
 | `docs/design/workflow-execution-economy.md` | 354 | Documented optional `failureReason` (`STALLED` \| `TIMEOUT`) in `feature-verification-receipt/v1`. |
 | `packages/app/tests/workflow/feature-verification-run.test.ts` | 67, 602, 645, 684, 698-756 | Updated `launch:` stubs to async and added AC1–AC3 tests for `STALLED`, active log growth, and `TIMEOUT`. |
 
+#### Forced verification repair — 2026-11-30
+
+`packages/app/src/workflow/feature-verification-run.ts:506` retains the SIGKILL escalation while descendants remain alive after the process-group leader exits, and waits for cleanup rather than unreferencing its timer. `packages/app/tests/workflow/feature-verification-run.test.ts:699` runs a real shell leader and SIGTERM-resistant grandchild. The regression failed before the fix (grandchild still alive after the grace period) and passes afterward. All 34 feature-verification-run tests pass; commit `0c627f8a1`. Reproducible proof: named origin Spur local evidence `.spur/run/h16-verification/h16-watchdog-green.junit.xml` line 1; red/green logs remain under `.spur/`.
+
 ### Testing
 
 **Pipeline verify results**
 
-- Verdict: PASS (from verdict artifact)
+- Verdict: PARTIAL (from verdict artifact)
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | `packages/app/src/workflow/feature-verification-run.ts:104-116,474-480` |
-| R2 | MET | `packages/app/src/workflow/feature-verification-run.ts:487-520,695-712` |
-| R3 | MET | `packages/app/src/workflow/feature-verification-run.ts:522,695-712`, `packages/app/src/workflow/feature-verification-receipt.ts:138,280` |
-| R4 | MET | `packages/app/tests/workflow/feature-verification-run.test.ts:95-583` |
+| R1 | MET | `packages/app/src/workflow/feature-verification-run.ts:474` uses asynchronous detached spawn; real launcher/receipt integration and all 34 feature-run tests pass. |
+| R2 | MET | `packages/app/src/workflow/feature-verification-run.ts:506` retains the SIGKILL escalation after leader exit. `packages/app/tests/workflow/feature-verification-run.test.ts:699` failed before the fix and passes with a real SIGTERM-resistant grandchild; all 34 feature-run tests pass. Forced-verification fix artifacts: Spur local evidence `.spur/run/1502-verify-answer.txt` lines 1-30 and `.spur/run/1502-verdict.json` lines 1-100. |
+| R3 | PARTIAL | `packages/app/src/workflow/feature-verification-run.ts:716` passes the entire timeoutMs to every composite stage. Individual child timeout/kill is proven at `packages/app/tests/workflow/feature-verification-run.test.ts:767`, but the composite pass can exceed the documented four-hour overall ceiling. The group-cleanup fix does not change this separate budget behavior. |
+| R4 | MET | `packages/app/tests/workflow/feature-verification-run.test.ts:94` and lines 271,585 execute lifecycle, whole-pass reuse and stage reuse on the asynchronous seam. All 34 pass; fresh CLI verify tests also pass. |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 | MET | test | `packages/app/tests/workflow/feature-verification-run.test.ts:699-715` |
-| AC2 | MET | test | `packages/app/tests/workflow/feature-verification-run.test.ts:717-736` |
-| AC3 | MET | test | `packages/app/tests/workflow/feature-verification-run.test.ts:738-755` |
-| AC4 | MET | test | `packages/app/tests/workflow/feature-verification-run.test.ts:95-696` |
+| AC1 | MET | test | `packages/app/src/workflow/feature-verification-run.ts:506` retains the SIGKILL escalation after leader exit. `packages/app/tests/workflow/feature-verification-run.test.ts:699` failed before the fix and passes with a real SIGTERM-resistant grandchild; all 34 feature-run tests pass. |
+| AC2 | MET | test | `packages/app/src/workflow/feature-verification-run.ts:506` retains the SIGKILL escalation after leader exit. `packages/app/tests/workflow/feature-verification-run.test.ts:699` failed before the fix and passes with a real SIGTERM-resistant grandchild; all 34 feature-run tests pass. |
+| AC3 | PARTIAL | test | `packages/app/src/workflow/feature-verification-run.ts:716` passes the entire timeoutMs to every composite stage. Individual child timeout/kill is proven at `packages/app/tests/workflow/feature-verification-run.test.ts:767`, but the composite pass can exceed the documented four-hour overall ceiling. The group-cleanup fix does not change this separate budget behavior. |
+| AC4 | MET | test | `packages/app/tests/workflow/feature-verification-run.test.ts:94` and lines 271,585 execute lifecycle, whole-pass reuse and stage reuse on the asynchronous seam. All 34 pass; fresh CLI verify tests also pass. |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
 
 <!-- spur:record-review -->
 
-**SECU findings** (pipeline verify step — verdict: PASS)
+**SECU findings** (pipeline verify step — verdict: PARTIAL)
 
 | Priority | Dimension | Location | Finding |
 |----------|-----------|----------|----------|
-| P4 | — | — | No findings (verify verdict PASS) |
+| P2 | design-conformance | — | P2 correctness: composite stages each receive the full timeout budget instead of a shared pass deadline; residual after the bounded fix pass. |
 
 ### References
 
