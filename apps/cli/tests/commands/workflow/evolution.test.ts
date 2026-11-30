@@ -209,8 +209,41 @@ describe('spur workflow proposal-ingest / proposals / memory / trial-record', ()
         expect(missing.exitCode).toBe(2);
 
         const badStatus = await run(['workflow', 'proposals', '--status', 'nonsense', '--json', '--json-envelope']);
-        expect(badStatus.exitCode).toBe(1);
+        expect(badStatus.exitCode).toBe(2);
         expect(badStatus.stdout).toContain('VALIDATION_FAILED');
+
+        const badLimit = await run(['workflow', 'proposals', '--limit', 'nope', '--json']);
+        expect(badLimit.exitCode).toBe(2);
+        const badMemoryLimit = await run(['workflow', 'memory', '--limit', 'nope', '--json']);
+        expect(badMemoryLimit.exitCode).toBe(2);
+
+        const delta = writeJson('usage-delta.json', {});
+        const badOutcome = await run([
+            'workflow',
+            'trial-record',
+            '--proposal',
+            'evp_missing',
+            '--outcome',
+            'nonsense',
+            '--delta-file',
+            delta,
+            '--json',
+        ]);
+        expect(badOutcome.exitCode).toBe(2);
+        const badCooldown = await run([
+            'workflow',
+            'trial-record',
+            '--proposal',
+            'evp_missing',
+            '--outcome',
+            'promoted',
+            '--cooldown-hours',
+            'nope',
+            '--delta-file',
+            delta,
+            '--json',
+        ]);
+        expect(badCooldown.exitCode).toBe(2);
 
         const noTrialFlags = await run(['workflow', 'trial-record', '--json']);
         expect(noTrialFlags.exitCode).toBe(2);
@@ -314,7 +347,7 @@ describe('spur workflow evolution verbs — remaining surface branches', () => {
             '--json',
             '--json-envelope',
         ]);
-        expect(badOutcome.exitCode).toBe(1);
+        expect(badOutcome.exitCode).toBe(2);
         expect(badOutcome.stdout).toContain('VALIDATION_FAILED');
         expect(badOutcome.stdout).toContain('unknown --outcome');
 
@@ -335,9 +368,9 @@ describe('spur workflow evolution verbs — remaining surface branches', () => {
         expect(badDelta.exitCode).toBe(1);
         expect(badDelta.stdout).toContain('must contain a JSON object');
 
-        // The memory read's own failure path: a non-numeric limit reaches SQLite as NaN.
+        // Bad numeric flags are usage errors, rejected before any SQLite query.
         const badLimit = await run(['workflow', 'memory', '--limit', 'not-a-number', '--json', '--json-envelope']);
-        expect(badLimit.exitCode).toBe(1);
-        expect(badLimit.stdout).toContain('INTERNAL_ERROR');
+        expect(badLimit.exitCode).toBe(2);
+        expect(badLimit.stdout).toContain('VALIDATION_FAILED');
     });
 });

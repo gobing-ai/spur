@@ -79,7 +79,7 @@ export function registerWorkflowEvolutionCommand(workflow: Command, context: Cli
         )
         .option('--status <status>', 'filter by status (repeatable)', collect, [] as string[])
         .option('--target <path>', 'filter by target_path')
-        .option('--limit <n>', 'max rows (default 100)', (value) => Number.parseInt(value, 10))
+        .option('--limit <n>', 'max rows (default 100)', (value) => Number(value))
         .option(...SHARED_OPTIONS.json)
         .option(...SHARED_OPTIONS.jsonEnvelope)
         .action(async (options) => {
@@ -87,11 +87,20 @@ export function registerWorkflowEvolutionCommand(workflow: Command, context: Cli
                 const statuses: EvolutionProposalStatus[] = [];
                 for (const status of options.status) {
                     if (!(EVOLUTION_PROPOSAL_STATUSES as readonly string[]).includes(status)) {
-                        throw new EvolutionValidationError(
-                            `unknown --status '${status}' (expected ${EVOLUTION_PROPOSAL_STATUSES.join(' | ')})`,
+                        context.setExitCode(
+                            usage(
+                                context,
+                                options,
+                                `unknown --status '${status}' (expected ${EVOLUTION_PROPOSAL_STATUSES.join(' | ')})`,
+                            ),
                         );
+                        return;
                     }
                     statuses.push(status as EvolutionProposalStatus);
+                }
+                if (options.limit !== undefined && (!Number.isInteger(options.limit) || options.limit < 1)) {
+                    context.setExitCode(usage(context, options, '--limit must be a positive integer'));
+                    return;
                 }
                 const rows = await (await serviceFrom(context)).listProposals({
                     ...(statuses.length > 0 ? { statuses } : {}),
@@ -171,11 +180,15 @@ export function registerWorkflowEvolutionCommand(workflow: Command, context: Cli
         )
         .option('--finding-key <key>', 'dedupe key to look up')
         .option('--target <path>', 'target_path to look up')
-        .option('--limit <n>', 'max rows per list (default 200)', (value) => Number.parseInt(value, 10))
+        .option('--limit <n>', 'max rows per list (default 200)', (value) => Number(value))
         .option(...SHARED_OPTIONS.json)
         .option(...SHARED_OPTIONS.jsonEnvelope)
         .action(async (options) => {
             try {
+                if (options.limit !== undefined && (!Number.isInteger(options.limit) || options.limit < 1)) {
+                    context.setExitCode(usage(context, options, '--limit must be a positive integer'));
+                    return;
+                }
                 const memory = await (await serviceFrom(context)).lookupMemory({
                     ...(options.findingKey !== undefined ? { findingKey: options.findingKey } : {}),
                     ...(options.target !== undefined ? { targetPath: options.target } : {}),
@@ -236,9 +249,21 @@ export function registerWorkflowEvolutionCommand(workflow: Command, context: Cli
             }
             try {
                 if (!(EVOLUTION_TRIAL_OUTCOMES as readonly string[]).includes(options.outcome)) {
-                    throw new EvolutionValidationError(
-                        `unknown --outcome '${options.outcome}' (expected ${EVOLUTION_TRIAL_OUTCOMES.join(' | ')})`,
+                    context.setExitCode(
+                        usage(
+                            context,
+                            options,
+                            `unknown --outcome '${options.outcome}' (expected ${EVOLUTION_TRIAL_OUTCOMES.join(' | ')})`,
+                        ),
                     );
+                    return;
+                }
+                if (
+                    options.cooldownHours !== undefined &&
+                    (!Number.isFinite(options.cooldownHours) || options.cooldownHours < 0)
+                ) {
+                    context.setExitCode(usage(context, options, '--cooldown-hours must be a non-negative number'));
+                    return;
                 }
                 const measured = parseJsonFile(await context.fs.readFile(options.deltaFile), '--delta-file');
                 if (typeof measured !== 'object' || measured === null || Array.isArray(measured)) {
