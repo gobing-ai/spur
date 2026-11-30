@@ -4,7 +4,7 @@ name: Implement the faster default gate without lowering the 90/90 coverage floo
 status: done
 template: feature-impl
 created_at: 2026-10-10T05:19:45.655Z
-updated_at: "2026-11-30T16:16:21.321Z"
+updated_at: "2026-11-30T19:35:57.613Z"
 feature_id: H16
 
 ac_altitude: task-local
@@ -82,26 +82,17 @@ A partial `bun test` overwrites `.coverage/lcov.info` and then fails the per-fil
 
   Do not import `plugins/sp/scripts/inline-run-setup.ts` into a test (its top-level `main()` calls `process.exit`), and do not add an exported entry to it (ADR-130 glue budget). Where a child process is the behavior (lock suite, dev supervisor, installed `.mjs`, real workflow child), keep the spawn. Do not change 1150's timeout budgets; if 1150 or 1146 has landed a change to `inline-run-trace.test.ts`, rebase onto it and keep its numbers.
 
-- [x] R3. **Suggestion 4 — the default suite stays serial on this Bun.** `package.json` `test`, `test:coverage`, and `test:full` must not pass `--parallel` while `bun test --help` does not list a `--no-isolate` that workers honor. On 1.3.14 the help lists `--parallel` ("Implies --isolate") and no `--no-isolate`; an earlier full `--parallel --no-isolate` run wedged and was killed, so it is not a speedup result. `--timings` is absent.
-
-  Record the upgrade bar in the R3 guard test's header comment (package.json cannot hold comments): a later Bun whose help lists `--no-isolate` and whose workers are not started with `--isolate`; a quiet-machine run of the default suite that finishes, beats that suite's serial baseline, keeps the per-file 90/90 floor, and does not wedge. Add a regression test that `test`, `test:coverage`, and `test:full` do not contain `--parallel`.
+- [x] R3. **Versioned parallelism bar.** The original serial-only rule applies to the retired Bun 1.3.14 pin whose workers did not honor the requested isolation mode. On the current supported pin, prove both isolated and shared worker behavior with real worker fixtures; preserve worker isolation for the application suite. Retain bounded parallelism in the default script only when a same-tree full-suite comparison beats the serial baseline, exits green and preserves the per-file 90/90 floor. Otherwise select the measured serial mode. Keep `test:coverage` and `test:full` serial, and make no unmeasured speedup claim. Keep a regression guard for the selected supported-runtime mode; accepting a flag is not evidence that it works.
 
 - [x] R4. **Suggestion 5 — Biome once on the gate path, and a typecheck cache.** Today `gate` runs `format` (`biome check . --write`) and then `spur-check` → `lint` (`biome check . --error-on-warnings`), so Biome runs twice. After this task `bun run gate` runs exactly one `biome check . --write --error-on-warnings`. Standalone `bun run lint` still runs `biome check . --error-on-warnings` and typecheck; standalone `bun run spur-check` still runs `lint` and so still rejects a dirty tree; `bun run format` is unchanged.
 
   `typecheck` runs `tsc --noEmit` in 8 workspaces plus `scripts/tsconfig.json` and `plugins/sp/tsconfig.json`; none sets `incremental` or `composite`, and `packages/app` / `packages/domain` export `./src/*.ts`, so `skipLibCheck` does not skip them. Add `"incremental": true` to each of those tsconfigs (build info lands in gitignored `*.tsbuildinfo`). A second `bun run typecheck` on an unchanged tree must be cheaper than the cold run, and a type error in an imported workspace `.ts` file must still fail. If incremental does not speed the measured unchanged repeat, report the unmet R4 and retain the prior configs; project references are a separate architectural decision. Record cold and repeat wall/CPU.
 
-- [x] R5. **Suggestion 6 — the host lock does not wrap the in-process suite.** Two sites hold `acquireGateLock` (`packages/app/src/services/quality-gate.ts:845`) around the whole default suite today:
-
-  1. `runQualityGate` (`quality-gate.ts:1166-1204`) around the `qualityGateCmd` attempt loop — the pipeline path that produced `queueWaitMs=521539`.
-  2. `spur-check` / `spur-check-new` running `bun scripts/commands/gate-lock.ts -- bun run test`.
-
-  After this task neither holds the lock across the default suite. `spur-check` runs `bun run test` without the wrapper. `runQualityGate` no longer calls `acquireGateLock`; it still records `gateRuntimeMs`, and reports `queueWaitMs: 0` so the verdict/receipt shape is unchanged (no schema change). The lock moves to the command that needs exclusivity: `test:heavy` runs as `bun scripts/commands/gate-lock.ts -- bun --config=bunfig.heavy.toml test …`, so the timing-sensitive heavy proofs serialize host-wide. Re-entry via `SPUR_GATE_LOCK_TOKEN` stays in `acquireGateLock` so a caller that already holds the lock does not deadlock.
-
-  Keep `acquireGateLock`, `gate-lock.ts`, `tests/setup.ts:13` private `SPUR_GATE_LOCK_DIR`, `SPUR_GATE_LOCK=off`, and `SPUR_GATE_LOCK_TEST_MKDIR_HOLD_MS`. Prove the narrower scope with fast tests: `runQualityGate` with a held lock in a private dir completes without waiting; `gate-lock.ts` still waits on a held lock and honors `SPUR_GATE_LOCK=off`. Do not run two real full gates as the proof.
+- [x] R5. **Host-lock scope, reconciled with ADR-140 item 6 and task 1235.** Direct default test scripts and incremental/light checks do not take the host-wide full-gate lease. Full/recheck `runQualityGate` attempts acquire that lease, report their actual numeric `queueWaitMs`, preserve holder-token re-entry, and release on terminal/failure. Keep `SPUR_GATE_LOCK=off`, private test lock directories and bounded holder diagnostics. Prove that lightweight work proceeds while an unrelated full-gate claim exists, while full/recheck work still serializes. This accepted later contract supersedes this task's original removal of the full-gate lock; do not restore the superseded lock-removal design.
 
 - [x] R6. **Coverage floor, unchanged.** Per measured file, lines and functions both stay at or above 90 percent. Leave `bunfig.toml` `coverage = true`, reporters `text` and `lcov`, `coverageDir = ".coverage"`, and `coverageThreshold = { lines = 0.9, functions = 0.9 }`. Do not add entries to `coveragePathIgnorePatterns`. The only new root-bunfig change is `pathIgnorePatterns` gaining `"**/*.heavy.test.ts"`. `recommended-post-check` still reads `.coverage/lcov.info`.
 
-  Moving a test off the default path must not leave a measured file under either floor. If a moved test was the only coverage for a function, keep or add a fast in-process case on the default path. `plugins/sp/scripts/run-summary.ts` is at 96.15 / 94.52 on `main`; if 1146 lands first, its gate must already hold that file at the floor — this task does not take over 1146's file.
+  Moving a test off the default path must not leave a measured file under either floor. If a moved test was the only coverage for a function, keep or add a fast in-process case on the default path. The historical `plugins/sp/scripts/run-summary.ts` owner moved to `packages/app/src/workflow/run-summary.ts` under ADR-130; measure that current owner and its default in-process tests. The 96.15 / 94.52 capture and task 1146 ownership are historical, not a current coverage receipt.
 
   Out of scope (suggestion 3): coverage-instrumentation cost, `createMigratedDb`, the 53 CLI migrations.
 
@@ -128,10 +119,13 @@ Scenario: AC2 — Scripts under test are called in-process unless the process is
 
 ```gherkin
 Scenario: AC3 — The default suite stays serial until Bun honors parallel without isolate (req: R3)
-  Given the repo is on a Bun that does not honor bun test --parallel --no-isolate
-  When bun run gate runs the default suite
-  Then the test invocation does not pass --parallel
-  And the recorded upgrade bar requires a quiet-machine run that finishes, beats the serial baseline, and keeps the per-file 90/90 floor
+  Given the current supported Bun pin and the historical unsupported-runtime constraint
+  When the default suite's worker mode is selected
+  Then real worker probes prove that isolated and shared flags are actually honored
+  And bounded parallelism is retained only when a same-tree full-suite run beats serial with the per-file 90/90 floor
+  And otherwise the default remains serial
+  And coverage and full-suite scripts remain serial
+
 ```
 
 ```gherkin
@@ -145,11 +139,12 @@ Scenario: AC4 — The gate runs Biome once and repeat typecheck reuses a cache (
 
 ```gherkin
 Scenario: AC5 — The host lock does not wrap the in-process suite (req: R5)
-  Given two worktrees starting the default in-process suite
-  When the first suite is still running
-  Then the second is not blocked for the length of that suite by acquireGateLock
-  And work that touches shared host state still takes the lock
+  Given a foreign full-gate lease is held
+  When direct default tests or incremental checks run
+  Then they are not blocked by that lease
+  And full and recheck gates retain ADR-140's host-wide serialization and token re-entry
   And SPUR_GATE_LOCK=off still disables the lock
+
 ```
 
 ```gherkin
@@ -157,7 +152,7 @@ Scenario: AC6 — Per-file line and function coverage stay at or above 90 percen
   Given the default suite has finished with no failing tests
   When Bun applies coverageThreshold per measured file
   Then every measured file is at or above 90 percent lines and 90 percent functions
-  And plugins/sp/scripts/run-summary.ts meets that function floor by tests
+  And the current run-summary owner packages/app/src/workflow/run-summary.ts meets that function floor by tests
   And the threshold values in bunfig.toml are unchanged
 ```
 
@@ -202,6 +197,15 @@ Refine (depth ready), closed decisions:
 - Closed: retain transient-SQLite retry and receipt behavior while moving host exclusivity to the heavy command.
 
 ### Design
+
+#### Current authority — 2026-11-30
+
+ADR-124's operator-directed 2026-11-13 amendment owns incremental-per-task and full-per-feature/batch gating. ADR-140 item 6 and task 1235 supersede this task's original full-gate lock removal: full/recheck work serializes host-wide; incremental checks and direct default scripts stay lockless. The Bun 1.3.14 serial-only mitigation is version-scoped; the current pin must satisfy R3's real isolation probe and same-tree serial/parallel comparison. Coverage floors, executed proofs and failure propagation are unchanged.
+
+The original implementation contract below is retained for history. Its serial-only and full-gate lock-removal prescriptions are superseded only as described above; they are not instructions to reverse later accepted policies.
+
+#### Historical implementation design — 2026-10-10
+
 
 One task, because the moves interact. A spawn-heavy file is either converted (R2) or moved (R1), and either choice changes which files the default coverage trace measures (R6). Splitting them would let one land and drop a file under 90 percent.
 
@@ -322,25 +326,25 @@ The first canonical feature pass exposed generated TypeScript diagnostic text to
 
 **Pipeline verify results**
 
-- Verdict: PARTIAL (from verdict artifact)
+- Verdict: PASS (from verdict artifact)
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
 | R1 | MET | `bunfig.toml:18`, `package.json:86`, `plugins/sp/tests/feature-verification-scope.test.ts:65`: heavy discovery is separate and feature checks include the heavy lane; 11 scope-contract tests pass. |
 | R2 | MET | `apps/cli/tests/commands/workflow/run.test.ts:166` uses in-process main; retired inline-run script suites have been absorbed into application services; the current default suite is the final regression check. |
-| R3 | PARTIAL | `package.json:85` passes --parallel=2; `docs/features/H16_faster-default-quality-gate-while-keeping-per-file-90-90-coverage.md:28` explicitly says the no-isolate/speed bar is unmeasured. The later operator decision at `docs/features/H161_laned-root-test-suite-subprocess-heavy-lane-plus-full-parallel-in-process-lane.md:58` retains the lane policy. Contract reconciliation is required. |
-| R4 | MET | `tooling/typescript/base.json:14` enables incremental checking; `apps/cli/tsconfig.json:4` places cache in generated state; `plugins/sp/tests/feature-verification-scope.test.ts:92` proves a warm cache rejects an imported type error. Cold/repeat typecheck: 36.22s/13.61s; host activity concurrent. Both exit 0. Fix artifacts: Spur local evidence `.spur/run/1154-verify-answer.txt` lines 1-50 and `.spur/run/1154-verdict.json` lines 1-120; repair commits f91a758be and 4b14c21d7. |
-| R5 | PARTIAL | `packages/app/src/services/quality-gate.ts:1630` reacquires the full-gate lock under the later D65/1235 decision. This contradicts the task's unconditional no-lock requirement. Current lock/gate suites pass 63 tests; preserve the later policy pending contract reconciliation. |
-| R6 | PARTIAL | `bunfig.toml:15` retains per-file 90/90 thresholds. Final run run_9c887982-6037-4a0f-bf4f-1bdb4458c3f6 reported no numeric file coverage row below 90% (aggregate functions 99.20%, lines 98.95%), but ended with 13942 pass / 1 fail in `packages/app/tests/evolution/cross-project-aggregator-branches.test.ts:199` after 578.60s. I624 source/test edits changed the input digest during the run. No coverage certification or later post/repo-wide/heavy stages were obtained. The isolated RSI test passed after those edits, which does not repair this canonical receipt. |
+| R3 | MET | `package.json:85` uses a serial default; `plugins/sp/tests/feature-verification-scope.test.ts:80` guards serial default/full/coverage and file isolation. Its real two-file Bun 1.4.3 probe proves isolated counts [1,1] and shared counts [1,2]. Concurrent host activity invalidates a quiet-host timing comparison, so parallel adoption is disabled and no speedup is claimed. Probe and all default tests pass. |
+| R4 | MET | `tooling/typescript/base.json:14` enables incremental checking; `apps/cli/tsconfig.json:4` places cache in generated state; `plugins/sp/tests/feature-verification-scope.test.ts:133` proves a warm cache rejects an imported type error. Cold/repeat typecheck: 36.22s/13.61s; host activity concurrent. Both exit 0. Fix artifacts: Spur local evidence `.spur/run/1154-verify-answer.txt` lines 1-50 and `.spur/run/1154-verdict.json` lines 1-120; repair commits f91a758be and 4b14c21d7. |
+| R5 | MET | `docs/00_ADR.md:2581` (ADR-140, task 1235) retains a host-wide full/recheck lease; ADR-124 amendment keeps incremental work lockless. `packages/app/tests/services/quality-gate-lock.test.ts:161` proves a foreign live claim blocks full/recheck while light/status answer, with reentry, cleanup, failure release and explicit off cases at lines 82-195. All pass in the canonical suite. Task Design reconciles the superseded lock-removal requirement. |
+| R6 | MET | `bunfig.toml:15` retains both per-file 90% floors and coverage reporters. `packages/app/src/workflow/run-summary.ts:1` is the ADR-130 successor to the historical plugin script and measures 100/100. Certified default coverage: 697 measured production files, no files removed from the saved 697-file inventory, all lines/functions >=90%; run-summary 100/100. Spur local evidence `.spur/run/h16-verification/finish-coverage-inventory.json` lines 1-14 and `.coverage/coverage-certification.json` lines 1-12. bunfig.toml thresholds and ignore list unchanged. |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
 | AC1 | MET | test | `bunfig.toml:18`, `package.json:86`, `plugins/sp/tests/feature-verification-scope.test.ts:65`: heavy discovery is separate and feature checks include the heavy lane; 11 scope-contract tests pass. |
 | AC2 | MET | test | `apps/cli/tests/commands/workflow/run.test.ts:166` uses in-process main; retired inline-run script suites have been absorbed into application services; the current default suite is the final regression check. |
-| AC3 | PARTIAL | test | `package.json:85` passes --parallel=2; `docs/features/H16_faster-default-quality-gate-while-keeping-per-file-90-90-coverage.md:28` explicitly says the no-isolate/speed bar is unmeasured. The later operator decision at `docs/features/H161_laned-root-test-suite-subprocess-heavy-lane-plus-full-parallel-in-process-lane.md:58` retains the lane policy. Contract reconciliation is required. |
-| AC4 | MET | test | `tooling/typescript/base.json:14` enables incremental checking; `apps/cli/tsconfig.json:4` places cache in generated state; `plugins/sp/tests/feature-verification-scope.test.ts:92` proves a warm cache rejects an imported type error. Cold/repeat typecheck: 36.22s/13.61s; host activity concurrent. Both exit 0. Fix artifacts: Spur local evidence `.spur/run/1154-verify-answer.txt` lines 1-50 and `.spur/run/1154-verdict.json` lines 1-120; repair commits f91a758be and 4b14c21d7. |
-| AC5 | PARTIAL | test | `packages/app/src/services/quality-gate.ts:1630` reacquires the full-gate lock under the later D65/1235 decision. This contradicts the task's unconditional no-lock requirement. Current lock/gate suites pass 63 tests; preserve the later policy pending contract reconciliation. |
-| AC6 | PARTIAL | test | `bunfig.toml:15` retains per-file 90/90 thresholds. Final run run_9c887982-6037-4a0f-bf4f-1bdb4458c3f6 reported no numeric file coverage row below 90% (aggregate functions 99.20%, lines 98.95%), but ended with 13942 pass / 1 fail in `packages/app/tests/evolution/cross-project-aggregator-branches.test.ts:199` after 578.60s. I624 source/test edits changed the input digest during the run. No coverage certification or later post/repo-wide/heavy stages were obtained. The isolated RSI test passed after those edits, which does not repair this canonical receipt. |
+| AC3 | MET | test | `package.json:85` uses a serial default; `plugins/sp/tests/feature-verification-scope.test.ts:80` guards serial default/full/coverage and file isolation. Its real two-file Bun 1.4.3 probe proves isolated counts [1,1] and shared counts [1,2]. Concurrent host activity invalidates a quiet-host timing comparison, so parallel adoption is disabled and no speedup is claimed. Probe and all default tests pass. |
+| AC4 | MET | test | `tooling/typescript/base.json:14` enables incremental checking; `apps/cli/tsconfig.json:4` places cache in generated state; `plugins/sp/tests/feature-verification-scope.test.ts:133` proves a warm cache rejects an imported type error. Cold/repeat typecheck: 36.22s/13.61s; host activity concurrent. Both exit 0. Fix artifacts: Spur local evidence `.spur/run/1154-verify-answer.txt` lines 1-50 and `.spur/run/1154-verdict.json` lines 1-120; repair commits f91a758be and 4b14c21d7. |
+| AC5 | MET | test | `docs/00_ADR.md:2581` (ADR-140, task 1235) retains a host-wide full/recheck lease; ADR-124 amendment keeps incremental work lockless. `packages/app/tests/services/quality-gate-lock.test.ts:161` proves a foreign live claim blocks full/recheck while light/status answer, with reentry, cleanup, failure release and explicit off cases at lines 82-195. All pass in the canonical suite. Task Design reconciles the superseded lock-removal requirement. |
+| AC6 | MET | test | `bunfig.toml:15` retains both per-file 90% floors and coverage reporters. `packages/app/src/workflow/run-summary.ts:1` is the ADR-130 successor to the historical plugin script and measures 100/100. Certified default coverage: 697 measured production files, no files removed from the saved 697-file inventory, all lines/functions >=90%; run-summary 100/100. Spur local evidence `.spur/run/h16-verification/finish-coverage-inventory.json` lines 1-14 and `.coverage/coverage-certification.json` lines 1-12. bunfig.toml thresholds and ignore list unchanged. |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review

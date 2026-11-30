@@ -2,10 +2,10 @@
 doc: 03_ARCHITECTURE
 owns: HOW — module boundaries, data flow, runtime model, invariants
 authority: derived
-version: 1.85.0
+version: 1.86.0
 derived_from: [01_PRD, 00_ADR]
 owner: Robin Min
-updated_at: 2026-11-29
+updated_at: 2026-11-30
 read_before: cross-module, seam, or schema work
 edit_rules: 99 §6.4
 sync: [T1]
@@ -1341,10 +1341,16 @@ and [ADR-123](00_ADR.md#adr-123-optional-decisionmaker-policy-decorates-spurs-ex
 Feature D64's three choices are implemented and each is additive or opt-in, so the canonical
 catalogue of §20/§27 keeps running unchanged by default.
 
-- **Check receipts (ADR-124).** One two-tier primitive owns task-local checking — `light` accumulates
-  during development, `full` runs once at the task quality boundary. Its receipt carries the git tree
+- **Check receipts (ADR-124, amended 2026-11-13).** The default per-task gate is incremental:
+  changed-scope lint/rules, typechecks of touched workspaces and their dependents, related/sibling
+  tests, and the unchanged per-file coverage floor. The full project gate runs once per feature or
+  batch; `deferQualityGate=false` restores the full gate per task. Shared-package changes widen
+  dependent typechecks; unmapped paths still receive lint/rules and the feature's full suite.
+  Light/incremental work stays lockless; full/recheck gates take ADR-140's host-wide lease.
+  The task receipt carries the git tree
   the gate computes for itself (`captureGateGitTree`, excluding `docs/tasks*` and `docs/features*`):
-  a later stage reuses PASS only while that tree hash still matches and otherwise re-runs `full`, and
+  a later stage reuses PASS only while that tree hash and the required tier match, and otherwise
+  re-runs the required tier. Full and incremental receipts are not interchangeable, and
   stages never invoke gate commands directly. Check truth therefore has one writer per task, and a
   stale receipt can only cost a re-run, never correctness. Feature-verification receipts retain
   their own digest chain (ADR-142). `bun run spur-check` stays the `full` chain, ADR-119 keeps

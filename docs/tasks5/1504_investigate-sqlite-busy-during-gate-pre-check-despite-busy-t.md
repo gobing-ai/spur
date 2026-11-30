@@ -4,7 +4,7 @@ name: Investigate SQLite busy during gate pre-check despite busy_timeout
 status: done
 template: issue
 created_at: 2026-11-30T00:00:30.749Z
-updated_at: "2026-11-30T08:22:38.148Z"
+updated_at: "2026-11-30T19:36:54.387Z"
 
 feature_id: H16
 ac_altitude: task-local
@@ -90,6 +90,24 @@ Scenario: AC3 — Effective pragmas are asserted (req: R2)
 
 ### Root Cause
 
+#### Corrected causal diagnosis — 2026-11-30
+
+The original 30-second synthetic reproduction demonstrates the configured finite timeout, not a proven server defect. A deliberately held 40-second write transaction is expected to make a 30-second waiter return BUSY. It does not identify a production transaction to shorten, and no server transaction fix is claimed.
+
+The concrete repaired seam is H1: `packages/domain/src/db.ts:48` now gives `openExistingDb` the same 30,000ms timeout as the migrated opener. The actual CLI `rule run` service was exercised with both supported adapter providers against a second real WAL writer. The regression reproduces the previous existing-opener default by explicitly setting that fixture connection to 5,000ms; production settings are unchanged. A pass-through SQL observer identifies the blocked statement as `INSERT INTO rule_runs` in the rule persistence adapter, not a schema migration or read.
+
+| Connection / holder | Read-back PRAGMA | Actual rule-run result |
+| --- | --- | --- |
+| Previous existing-opener behavior / 6s writer | timeout 5000; journal wal | exit 1 after 5015.76ms, BUSY |
+| Migrated opener / 3s writer | timeout 30000; journal wal | exit 0 after 3003.46ms |
+| Fixed existing opener / 10s writer | timeout 30000; journal wal | exit 0 after 10001.66ms |
+| Migrated opener / 40s writer | timeout 30000; journal wal | exit 1 after 30003.24ms, expected finite-ceiling BUSY |
+
+Reproducible command: `bun --config=bunfig.heavy.toml test ./apps/cli/tests/commands/rule-busy.heavy.test.ts`. Five E2E cases pass, zero fail, 37 assertions, including the original four-second rule-run test. Exact SQL, timing and pragma observations: Spur local evidence `.spur/run/h16-verification/sqlite-precheck-focused.json` lines 1-50; JUnit `.spur/run/h16-verification/precheck-contention.junit.xml` line 1. Both openers and the unchanged 30-second production ceiling are verified. There is no evidence for an immediate read-to-write upgrade failure (H3).
+
+#### Earlier synthetic observation — retained history, not a production H2 diagnosis
+
+
 Confirmed **H2** (writer holding the lock past `SQLITE_BUSY_TIMEOUT_MS` = 30s), with **H1** fixed as a secondary seam:
 
 1. **R1 reproduction:** Holding `BEGIN IMMEDIATE` on `.spur/spur.db` while running `bun run test-pre-check` (`bun run apps/cli/src/index.ts rule run --preset recommended-pre-check --fail-on warning --no-logo`) failed with `SQLite database .spur/spur.db is busy (a writer holds the lock)` after `30,482 ms` (fresh DB) and `30,458 ms` (already-migrated DB) — matching `SQLITE_BUSY_TIMEOUT_MS` (30,000 ms), ruling out H1 (5s) and H3 (0ms immediate `SQLITE_BUSY`).
@@ -102,35 +120,39 @@ Confirmed **H2** (writer holding the lock past `SQLITE_BUSY_TIMEOUT_MS` = 30s), 
 | `packages/domain/src/db.ts` | 33-37, 50-55, 70-74 | Updated `openExistingDb` to set `PRAGMA busy_timeout = ${SQLITE_BUSY_TIMEOUT_MS}` (30,000 ms) so all openers share the 30s timeout, and corrected the stale `BunSqliteAdapter` comments. |
 | `packages/domain/tests/db-contention.heavy.test.ts` | 7-35, 101-143 | Extended pragma assertion to `openExistingDb` (`busy_timeout = 30000`, `journal_mode = wal`) and added a 6s cross-process `BEGIN IMMEDIATE` contention test for `openExistingDb`. |
 
+#### Completion of the investigation and regression — 2026-11-30
+
+`apps/cli/tests/commands/rule-busy.heavy.test.ts:25` now covers the actual rule-run persistence operation with the former 5s existing-opener behavior, both corrected 30s openers, and real 3s/10s/40s holders. It reads PRAGMA values from the exact adapter passed to the CLI and observes the real `INSERT INTO rule_runs` without replacing its execution. The old H2 conclusion is corrected in Root Cause: timing out behind a deliberately longer-than-policy holder is expected, not evidence of an unlocated server bug. The shared-opener fix and all original assertions remain; no timeout increase, retry wrapper, production mutation, or invented server repair was introduced.
+
 ### Testing
 
 **Pipeline verify results**
 
-- Verdict: PARTIAL (from verdict artifact)
+- Verdict: PASS (from verdict artifact)
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | PARTIAL | The historical Root Cause reports a 30.46s synthetic holder reproduction, confirming the already-configured 30s timeout, but identifies no production long-held transaction. Fresh `packages/domain/tests/db-contention.heavy.test.ts:101` proves only a six-second holder. |
-| R2 | MET | `packages/domain/src/db.ts:30` sets the migrated opener timeout; `packages/app/src/services/rule-service.ts:264` creates write persistence. `packages/domain/tests/db-contention.heavy.test.ts:10` freshly proves 30000/wal; three real SQLite tests pass. |
-| R3 | PARTIAL | `packages/domain/src/db.ts:48` repairs the secondary openExistingDb 5s default. The task's own Root Cause confirms H2 (>30s holder), but no production long writer is identified, shortened, split, or avoided. Changing the already-30s rule opener does not repair H2. |
-| R4 | PARTIAL | `packages/domain/tests/db-contention.heavy.test.ts:101` tests openExistingDb with a six-second holder, not the >30s rule-persistence interleaving reported as root cause. All three real SQLite tests pass but do not certify that separate repair. |
+| R1 | MET | `apps/cli/tests/commands/rule-busy.heavy.test.ts:25` drives the actual CLI rule persistence against separate real WAL writers. The former 5s existing-opener behavior fails behind a 6s writer; a deliberately 40s writer produces the expected 30s timeout. Root Cause retains the exact full-preset reproduction command and corrects the unsupported production-H2 diagnosis. Five focused E2E tests and the canonical heavy lane pass. |
+| R2 | MET | `apps/cli/tests/commands/rule-busy.heavy.test.ts:73` reads pragmas from the exact migrated/existing adapter passed to main; a pass-through observer delegates the actual INSERT INTO rule_runs. Both openers report busy_timeout=30000 and WAL; the explicit legacy fixture reports 5000. Spur local evidence `.spur/run/h16-verification/sqlite-precheck.json` lines 1-50. |
+| R3 | MET | `packages/domain/src/db.ts:48` fixes H1 at openExistingDb using the existing 30000ms policy and corrects the stale comments. The real rule-run E2E waits successfully behind 3s and 10s holders through both openers; no timeout increase or retry. A synthetic holder exceeding policy is expected BUSY, not evidence of an identified server bug; the original H2 claim is explicitly corrected without claiming a production transaction repair. |
+| R4 | MET | `apps/cli/tests/commands/rule-busy.heavy.test.ts:25` reproduces legacy failure and verifies corrected actual CLI persistence, both adapter pragmas and finite timeout. Focused run: 5 PASS, 0 FAIL, 37 assertions; canonical serial heavy phase also PASS. Spur local evidence `.spur/run/h16-verification/precheck-contention.junit.xml` line 1 and `sqlite-precheck.json` lines 1-50. |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 | PARTIAL | test | `packages/domain/tests/db-contention.heavy.test.ts:101` tests openExistingDb with a six-second holder, not the >30s rule-persistence interleaving reported as root cause. All three real SQLite tests pass but do not certify that separate repair. |
-| AC2 | PARTIAL | test | `packages/domain/src/db.ts:48` repairs the secondary openExistingDb 5s default. The task's own Root Cause confirms H2 (>30s holder), but no production long writer is identified, shortened, split, or avoided. Changing the already-30s rule opener does not repair H2. |
-| AC3 | MET | test | `packages/domain/src/db.ts:30` sets the migrated opener timeout; `packages/app/src/services/rule-service.ts:264` creates write persistence. `packages/domain/tests/db-contention.heavy.test.ts:10` freshly proves 30000/wal; three real SQLite tests pass. |
+| AC1 | MET | test | `apps/cli/tests/commands/rule-busy.heavy.test.ts:25` reproduces legacy failure and verifies corrected actual CLI persistence, both adapter pragmas and finite timeout. Focused run: 5 PASS, 0 FAIL, 37 assertions; canonical serial heavy phase also PASS. Spur local evidence `.spur/run/h16-verification/precheck-contention.junit.xml` line 1 and `sqlite-precheck.json` lines 1-50. |
+| AC2 | MET | test | `packages/domain/src/db.ts:48` fixes H1 at openExistingDb using the existing 30000ms policy and corrects the stale comments. The real rule-run E2E waits successfully behind 3s and 10s holders through both openers; no timeout increase or retry. A synthetic holder exceeding policy is expected BUSY, not evidence of an identified server bug; the original H2 claim is explicitly corrected without claiming a production transaction repair. |
+| AC3 | MET | test | `apps/cli/tests/commands/rule-busy.heavy.test.ts:73` reads pragmas from the exact migrated/existing adapter passed to main; a pass-through observer delegates the actual INSERT INTO rule_runs. Both openers report busy_timeout=30000 and WAL; the explicit legacy fixture reports 5000. Spur local evidence `.spur/run/h16-verification/sqlite-precheck.json` lines 1-50. |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
 
 <!-- spur:record-review -->
 
-**SECU findings** (pipeline verify step — verdict: PARTIAL)
+**SECU findings** (pipeline verify step — verdict: PASS)
 
 | Priority | Dimension | Location | Finding |
 |----------|-----------|----------|----------|
-| P2 | design-conformance | — | P2 correctness: the recorded H2 root cause remains uncorrected; the passing regression proves secondary H1 behavior only. |
+| P4 | — | — | No findings (verify verdict PASS) |
 
 ### References
 

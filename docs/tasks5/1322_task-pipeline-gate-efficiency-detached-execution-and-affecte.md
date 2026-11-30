@@ -4,7 +4,7 @@ name: "Task-pipeline gate efficiency: detached execution and affected-scope test
 status: done
 template: feature-impl
 created_at: 2026-11-10T07:34:38.988Z
-updated_at: "2026-11-30T08:22:23.785Z"
+updated_at: "2026-11-30T19:35:52.675Z"
 feature_id: H16
 
 priority: P1
@@ -32,12 +32,8 @@ repeatedly.
 - [x] R1. Detached gate execution: the task pipeline's gate step runs in the background with its log
    persisted under `.spur/run/<wbs>-gate.log`; the driver resumes via a completion signal
    (workflow trace/follow, engine event, or inbox notification), not hand polling.
-- [x] R2. Tiering: the light check tier (biome changed-scope, per-workspace typecheck, related tests)
-   runs between implement phases; the full gate runs once at the quality boundary, reusing a PASS
-   check receipt at the same proof digest per the sp-spur-check contract.
-- [x] R3. Affected-scope selection: derive scope from the change set (git status/diff) plus the workspace
-   dependency graph and select test files under affected workspaces for light/phase tiers; fall
-   back to the full suite when the change crosses a shared package or cannot be mapped.
+- [x] R2. Tiering follows ADR-124's operator-directed amendment of 2026-11-13: incremental checks run per task and between implement phases; the full project gate runs once at the feature/batch quality boundary. `deferQualityGate=false` restores full checking per task. PASS receipts are reused only at the same gate-computed git tree and required tier; an incremental receipt cannot certify the full boundary.
+- [x] R3. Affected-scope selection derives changed files from git status/diff and the workspace dependency graph. Related/sibling suites are selected when mapped; shared-package changes add dependent workspaces to typechecks. Unmapped paths retain lint/rule checks and remain covered by the mandatory feature/batch full suite. This replaces the original per-task full-suite fallback under the same ADR-124 amendment.
 - [x] R4. A failing detached gate surfaces the failure with the log path in the step result; selected-scope
    runs record the selection rationale (files + reason) in the check receipt.
 
@@ -47,8 +43,7 @@ repeatedly.
   sleep/poll tool calls, with gate output reachable at the persisted log path.
 - [x] AC2 — (req: R4): A failing detached gate marks the gate step failed with the log path in the step result and
   the pipeline pauses for remediation as it does today.
-- [x] AC3 — (req: R3): The light tier runs between phases and the full gate exactly once per task at the quality
-  boundary, verified on a mid-size monorepo fixture.
+- [x] AC3 — (req: R2; R3): Incremental checks run between phases with related/sibling suites and dependent typechecks on a mid-size monorepo fixture; the full gate is paid at the feature/batch quality boundary by default, and explicit `deferQualityGate=false` retains per-task full gating. An unmapped path is never a feature-level test waiver.
 
 ### Q&A
 
@@ -80,12 +75,10 @@ long the driver waits.
 1. **Affected-scope selection** lives in the quality-gate service: read the change set
    (`git status --porcelain` + diff against the run base sha recorded by precheck at
    `.spur/run/<wbs>-base.sha`), map changed files to workspaces via the Bun workspace graph,
-   select test files under affected workspaces for the light tier. Shared-package changes
-   (`packages/*`) or unmappable paths fall back to the full suite.
+   select test files under affected workspaces for the light tier. Shared-package changes widen the dependent typecheck set; unmappable paths retain lint/rules. The mandatory feature/batch full suite remains the safety net, per ADR-124's 2026-11-13 amendment.
 2. **Tier discipline**: the gate step already distinguishes recheck visits (`recheckProbeCmd`);
    extend that to a light tier (changed-scope biome + per-workspace typecheck + affected tests)
-   for gate visits before remediation, and require the full gate exactly once at the quality
-   boundary, reusing a PASS check receipt at the same tree digest.
+   for gate visits before remediation, and run incremental checking by default. Require the full project gate once at the feature/batch quality boundary, or per task when `deferQualityGate=false`, reusing only PASS receipts for the same tree and required tier.
 3. **Wait discipline**: pipeline docs and the driver prompt replace sleep-polling with the bounded
    wait the engine already exposes (step status via run record; no new notification channel).
    The gate log path `.spur/run/<wbs>-gate.log` is included in the gate step result on failure so
@@ -93,6 +86,11 @@ long the driver waits.
 
 Out of scope: a new detached gate daemon, engine FSM changes, and any change to the
 `check-receipt.json` schema.
+
+
+#### Authority reconciliation — 2026-11-30
+
+ADR-124's operator-directed 2026-11-13 amendment supersedes this task's original per-task-full and shared-package-fallback prescriptions. ADR-140 owns the host-wide full-gate lease and git-tree receipt identity. This record now projects those accepted contracts; it does not remove the full feature/batch gate, lower coverage, change the wait discipline, or introduce a new policy. The original implementation history remains in Solution/History.
 
 ### Plan
 
@@ -137,20 +135,20 @@ Design kept: `command.gate` stays synchronous; wait-asynchrony moves to the driv
 
 **Pipeline verify results**
 
-- Verdict: PARTIAL (from verdict artifact)
+- Verdict: PASS (from verdict artifact)
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
 | R1 | MET | `packages/app/src/workflow/actions/command-gate.ts:221` persists command output and publishes its log path. `packages/app/tests/workflow/actions/command-gate.test.ts:527` verifies real failure/log transport; fresh app proof-chain/action run: 112 pass, 0 fail. Solution documents synchronous command.gate with detached driver observation. |
-| R2 | PARTIAL | `packages/app/src/services/quality-gate.ts:1610` retains light/recheck/full behavior and tree-keyed reuse, but current feature-scoped/incremental policy differs from the task's full-exactly-once-per-task wording. Current proof-chain and gate suites pass; historical contract needs reconciliation. |
-| R3 | PARTIAL | `packages/app/src/services/quality-gate.ts:736` explicitly never refuses a scope: shared packages add dependent typechecks; unmapped roots get lint/rules. `packages/app/tests/services/quality-gate-affected-scope.test.ts:197` and line 211 pin this behavior, contrary to the task's mandatory full-suite fallback. Reverting it would reverse later incremental policy. |
+| R2 | MET | `docs/00_ADR.md:2115` records the operator-directed ADR-124 amendment; `config/workflows/task-pipeline.yaml:205` defaults deferQualityGate=true. `packages/app/tests/workflow/task-pipeline-proof-chain.test.ts:233` proves deferred default and explicit false run/recheck behavior; `packages/app/tests/services/quality-gate-tree-receipt.test.ts:168` and quality-gate-receipt.test.ts:198 reject stale/wrong-tier reuse. Canonical suite PASS. |
+| R3 | MET | `packages/app/tests/services/quality-gate-affected-scope.test.ts:197` selects dependent workspaces for shared packages; line 211 pins lint/rules for unmapped paths, line 245 verifies cross-workspace mappings. ADR-124 requires the full feature/batch gate rather than a per-task full fallback. All scope tests and the complete feature/batch safety boundary PASS. |
 | R4 | MET | `packages/app/tests/services/quality-gate-affected-scope.test.ts:318` verifies selection rationale; `packages/app/tests/workflow/actions/command-gate.test.ts:527` verifies failure log paths. Fresh app run: 112 pass, 0 fail. |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
 | AC1 | MET | test | `packages/app/src/workflow/actions/command-gate.ts:221` persists command output and publishes its log path. `packages/app/tests/workflow/actions/command-gate.test.ts:527` verifies real failure/log transport; fresh app proof-chain/action run: 112 pass, 0 fail. Solution documents synchronous command.gate with detached driver observation. |
-| AC2 | MET | test | `packages/app/tests/services/quality-gate-affected-scope.test.ts:318` verifies selection rationale; `packages/app/tests/workflow/actions/command-gate.test.ts:527` verifies failure log paths. Fresh app run: 112 pass, 0 fail. |
-| AC3 | PARTIAL | test | `packages/app/src/services/quality-gate.ts:1610` retains light/recheck/full behavior and tree-keyed reuse, but current feature-scoped/incremental policy differs from the task's full-exactly-once-per-task wording. Current proof-chain and gate suites pass; historical contract needs reconciliation. |
+| AC2 | MET | test | `docs/00_ADR.md:2115` records the operator-directed ADR-124 amendment; `config/workflows/task-pipeline.yaml:205` defaults deferQualityGate=true. `packages/app/tests/workflow/task-pipeline-proof-chain.test.ts:233` proves deferred default and explicit false run/recheck behavior; `packages/app/tests/services/quality-gate-tree-receipt.test.ts:168` and quality-gate-receipt.test.ts:198 reject stale/wrong-tier reuse. Canonical suite PASS. |
+| AC3 | MET | test | `docs/00_ADR.md:2115` records the operator-directed ADR-124 amendment; `config/workflows/task-pipeline.yaml:205` defaults deferQualityGate=true. `packages/app/tests/workflow/task-pipeline-proof-chain.test.ts:233` proves deferred default and explicit false run/recheck behavior; `packages/app/tests/services/quality-gate-tree-receipt.test.ts:168` and quality-gate-receipt.test.ts:198 reject stale/wrong-tier reuse. Canonical suite PASS. |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
