@@ -700,6 +700,19 @@ describe('1392: guarded corpus write tools', () => {
         expect(result.body.result).toBeDefined();
     });
 
+    test('sp_feature_check projects done and refuses missing completion evidence', async () => {
+        const result = await call('sp_feature_check', { id: 'K41', as: 'done', strict: true });
+        expect(result.body.error).toBeUndefined();
+        const checked = result.body.result as {
+            status: string;
+            pass: boolean;
+            findings: Array<{ code: string }>;
+        };
+        expect(checked.status).toBe('done');
+        expect(checked.pass).toBe(false);
+        expect(checked.findings.some((finding) => finding.code.startsWith('L4.feature-receipt-'))).toBe(true);
+    });
+
     test('a done transition without a verdict is refused with the CLI guard message (R4)', async () => {
         const created = await createTask('mcp transition parity');
         const wbs = (created.body.result as { wbs: string }).wbs;

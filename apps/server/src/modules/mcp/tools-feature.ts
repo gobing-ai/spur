@@ -5,7 +5,7 @@
  * verbatim so each domain owns one file.
  */
 
-import type { FeatureSyncOptions } from '@gobing-ai/spur-app';
+import { createFeatureReceiptRunPort, type FeatureSyncOptions } from '@gobing-ai/spur-app';
 import { FEATURE_STATUSES, normalizeFeatureStatus } from '@gobing-ai/spur-domain';
 import { InvalidArgumentsError, type McpToolDescriptor } from './protocol';
 import {
@@ -158,7 +158,11 @@ export const dispatch: Record<string, ToolHandler> = {
         const checked = await new FeatureCheckService(ctx.fs).check(feature.filePath, id, {
             featuresDir: folders.featuresDir,
             tasksDir: folders.tasksDir,
-            ...(as !== undefined ? { as } : {}),
+            tasksDirs: [...new Set([folders.tasksDir, ...Object.keys(folders.foldersConfig.folders)])],
+            runDir: ctx.runDir,
+            ...(as !== undefined ? { asStatus: as } : {}),
+            ...(as === 'done' ? { receiptRunPort: createFeatureReceiptRunPort(await ctx.getDb(), ctx.fs) } : {}),
+            severityOverrides: folders.severityOverrides,
             ...(strict ? { strict: true } : {}),
         });
         return Array.isArray(checked) ? [...checked] : { ...checked };
