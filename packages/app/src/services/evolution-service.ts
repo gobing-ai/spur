@@ -108,6 +108,8 @@ export interface EvolutionMemoryResult {
 export interface RecordEvolutionTrialInput {
     proposalId: string;
     outcome: EvolutionTrialOutcome;
+    /** Optional lifecycle override for probation: a Tier-1 trial stays evaluating until settlement. */
+    proposalStatus?: EvolutionProposalStatus;
     measuredDelta: Record<string, unknown>;
     rootCause?: string;
     cooldownHours?: number;
@@ -322,7 +324,8 @@ export class EvolutionService {
         const now = input.now ?? new Date();
         const nowIso = iso(now);
         // `error` sends the proposal back to the queue: nothing was learned about the mutation.
-        const status: EvolutionProposalStatus = input.outcome === 'error' ? 'queued' : input.outcome;
+        const status: EvolutionProposalStatus =
+            input.proposalStatus ?? (input.outcome === 'error' ? 'queued' : input.outcome);
         const cooldownUntil =
             input.cooldownHours === undefined
                 ? null

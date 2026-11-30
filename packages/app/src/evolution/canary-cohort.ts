@@ -22,12 +22,24 @@ export const TRIPWIRE_EVENT_NAME = 'workflow.tripwire.fired';
 /** Caps the scan so a long window cannot turn one settlement pass into an unbounded read. */
 const MAX_COHORT_RUNS = 500;
 
+/** Match the run ledger's dry-run marker without treating malformed metadata as a dry run. */
+function isDryRunMetadata(metadataJson: string): boolean {
+    try {
+        const metadata = JSON.parse(metadataJson) as { dryRun?: unknown };
+        return metadata.dryRun === true || metadata.dryRun === 1;
+    } catch {
+        return false;
+    }
+}
+
 /** Inputs for {@link measureCanaryCohort}. */
 export interface CanaryCohortInput {
     db: DbAdapter;
     projectRoot: string;
     /** ISO timestamp of the promotion; only runs that started after it count. */
     sinceIso: string;
+    /** Exclusive end of the measurement window; used to reconstruct a pre-promotion baseline. */
+    untilIso?: string;
     /** Injected so tests drive the tripwire read without a seeded event plane. */
     countTripwireRuns?: (runIds: readonly string[]) => Promise<number>;
 }
@@ -56,13 +68,15 @@ export async function measureCanaryCohort(input: CanaryCohortInput): Promise<Can
     const cohortRuns = runs.filter(
         (run) =>
             run.workflow_name !== '' &&
+            !isDryRunMetadata(run.metadata_json) &&
             Date.parse(run.started_at ?? '') >= Date.parse(input.sinceIso) &&
+            (input.untilIso === undefined || Date.parse(run.started_at ?? '') < Date.parse(input.untilIso)) &&
             (run.status === 'done' || run.status === 'failed'),
     );
     const runIds = cohortRuns.map((run) => run.id);
     const verified = await deriveVerifiedOutcome(
         { fs: createNodeFileSystem(), db: input.db, cwd: input.projectRoot },
-        { since: input.sinceIso },
+        { since: input.sinceIso, runIds, ...(input.untilIso !== undefined ? { until: input.untilIso } : {}) },
     );
     const fired = await (input.countTripwireRuns !== undefined
         ? input.countTripwireRuns(runIds)

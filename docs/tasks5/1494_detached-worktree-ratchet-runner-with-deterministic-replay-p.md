@@ -4,7 +4,7 @@ name: Detached worktree ratchet runner with deterministic replay, Pareto eval, a
 status: done
 template: feature-impl
 created_at: 2026-11-29T07:09:39.320Z
-updated_at: "2026-11-30T03:19:51.028Z"
+updated_at: "2026-11-30T05:12:05.674Z"
 feature_id: I623
 priority: P1
 tags:
@@ -151,26 +151,26 @@ Feature I623 (RSI Phase 3: Worktree Ratchet, Tiered Autonomy, and Canary Rollbac
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | `packages/app/src/evolution/ratchet-runner.ts:129-186` isolates every mutation in an injected lane (production wraps `WorktreeLaneService`); the live tree is only written by a Tier-1 winner |
-| R2 | MET | Order at `:170-231`: scope check → commit → zero-token replay → tuning eval → holdout → Pareto; every rejection records a trial with root cause and `cooldownHours: 72` |
-| R3 | MET | `packages/app/src/evolution/tier-promotion.ts:66-120` (Tier 1 snapshot + atomic override, watch) and `:150-200` (Tier 2 task, PR only under `tier2Pr`) |
-| R4 | MET | `:129-140` pre-lane refusals (Tier 3, Tier 0, skill, SIM cooldown), `:150-186` lane → stage → mutate → scope, `finally` disposal unless Tier 2 retained |
-| R5 | MET | `:66-108` — dirty guard and sha256 live-change guard before any write; `snapshot.ts` `capture`/`restore`/`listWatches`; the proposal stays with 1495 for settlement |
-| R6 | MET | `:150-200` — the lane is retained, a task carries finding key, receipt path and lane branch, and the PR path is gated by `tier2Pr` |
-| R7 | MET | receipt written at `.spur/evolution/receipts/<trialId>.json` with both reports, both comparisons, cost and lane branch (`ratchet-runner.ts:96-108`); `fallbackCostUsd` charges one cycle share when cost is unreported |
-| R8 | MET | commit precedes replay and every eval (`:188-193`), asserted by event order in the test suite |
-| R9 | MET | `targetSurface === 'skill'` rejects `skill-eval-unsupported` before a lane opens |
+| R1 | MET | `packages/app/src/evolution/ratchet-runner.ts:67-119` defines the injected lane boundary and `:148-218` opens/stages every candidate outside the live tree; only a Tier-1 winner reaches the guarded live promotion. |
+| R2 | MET | `packages/app/src/evolution/ratchet-runner.ts:282-333` orders commit → replay → tuning comparison → conditional holdout; `:156-188` records rejection root cause and configured cooldown. The documented eval-report comparator replaces the unsuitable live-only `promote-evaluate` verb. |
+| R3 | MET | `packages/app/src/evolution/tier-promotion.ts:60-91` snapshots and atomically promotes Tier 1 with a watch; `:128-169` delivers Tier 2 by task or opt-in PR without writing main. |
+| R4 | MET | `packages/app/src/evolution/ratchet-runner.ts:148-418` implements tier/SIM/lane/mutate/scope/commit/replay/eval/dispatch order, records non-promotion outcomes, and disposes in `finally` unless `retain` completed. |
+| R5 | MET | `packages/app/src/evolution/ratchet-runner.ts:210-212` captures the live hash before lane/eval work and `:350-371` passes it to `promoteTier1`; `tier-promotion.ts:60-91` enforces dirty/hash guards before snapshot/watch/write; `snapshot.ts:82-173` supplies capture/restore/list/atomic primitives. |
+| R6 | MET | `packages/app/src/evolution/ratchet-runner.ts:381-411` retains only after successful lane retention and records delivery; `tier-promotion.ts:128-169` includes finding, receipt and lane in the task, gates PR on `tier2Pr`, and keeps the task on publish failure. |
+| R7 | MET | `packages/app/src/evolution/ratchet-runner.ts:131-140` writes receipts and applies one-cycle-share fallback cost; `:335-347` includes both reports, comparisons, cost and lane branch. |
+| R8 | MET | `packages/app/src/evolution/ratchet-runner.ts:291-294` commits before replay/eval; `packages/app/tests/evolution/ratchet-runner.test.ts:150-185` explicitly proves that order. |
+| R9 | MET | `packages/app/src/evolution/ratchet-runner.ts:199-201` fails closed without an optimizer and `:220-279` dispatches an injected GEPA winner; `packages/app/tests/evolution/gepa-skill-optimizer.test.ts:182-260` exercises the post-1498 winner path. |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 | MET | test | `packages/app/tests/evolution/ratchet-runner.test.ts` 14 pass — isolate → replay → Pareto in one trial, order pinned by the recorded event list |
-| AC2 | MET | test | `tier-promotion.test.ts` 6 pass — a Tier-1 winner writes live bytes, snapshots them and opens a watch; a Tier-2 winner delivers a task and never touches the live tree |
-| AC3 | N/A | static-ref | Superseded for this task: the scheduled loop is 1496 (R6 reroute); this task ships the runner that loop calls |
-| AC4 | MET | test | out-of-scope edit → `scope-violation` with the lane disposed and the live target byte-identical; replay failure → `workflow-invalid` with a 72 h cooldown |
-| AC5 | MET | test | `snapshot.test.ts` 6 pass — restore returns the original bytes, an absent snapshot unlinks, and both Tier-1 guards refuse with `live-target-changed` |
-| AC6 | MET | test | a Tier-2 delivery creates the task citing the receipt and lane, retains the lane, and pushes nothing without `tier2Pr`; the opt-in path opens a PR and a failure keeps the task |
-| AC7 | MET | test | Tier 3, a symlink-escaped path, a skill target and a live SIM cooldown each reject with zero lane events |
-| AC8 | MET | test | the commit-before-eval order is asserted explicitly; a skill target records `skill-eval-unsupported` |
+| AC1 | MET | test | `(cd packages/app && bun test tests/evolution tests/workflow/promotion-evaluation.test.ts)` — 94 pass / 0 fail; `packages/app/tests/evolution/ratchet-runner.test.ts:149-209` proves isolated trial order and Tier-1 promotion. |
+| AC2 | MET | test | The same 94-test run passed; `packages/app/tests/evolution/tier-promotion.test.ts:27-189` covers snapshot/watch/restore and Tier-2 task/PR delivery. |
+| AC3 | N/A | n/a | The scheduled `rsi-loop.yaml` is owned by 1496; 1494 ships the runner that the loop invokes. |
+| AC4 | MET | test | `packages/app/tests/evolution/ratchet-runner.test.ts:276-324` covers scope violation, replay rejection, disposal and Pareto rejection; `:311-324` now also proves tuning failure skips holdout. |
+| AC5 | MET | test | `packages/app/tests/evolution/snapshot.test.ts:25-111` and `tier-promotion.test.ts:27-135` prove byte/absent restore and dirty/moved-target refusal; `ratchet-runner.test.ts:365-392` adds clean-concurrent-edit and deletion guards. |
+| AC6 | MET | test | `packages/app/tests/evolution/tier-promotion.test.ts:138-189` proves task receipt/lane delivery, no push without opt-in, and PR-failure fallback; `ratchet-runner.test.ts:395-407` proves failed retain still disposes. |
+| AC7 | MET | test | `packages/app/tests/evolution/ratchet-runner.test.ts:211-274` rejects Tier 3, symlink escape, missing skill optimizer, SIM cooldown and Tier 0 before lane mutation. |
+| AC8 | MET | test | `packages/app/tests/evolution/ratchet-runner.test.ts:150-185` proves commit-before-eval; `gepa-skill-optimizer.test.ts:182-260` proves optimizer dispatch, while `ratchet-runner.test.ts:237-249` preserves the unsupported guard. |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review

@@ -40,7 +40,7 @@ export interface EvolutionActionsDeps {
     ingestCrossProject?: () => Promise<{ ingested: number }>;
 }
 
-/** `evolution.lease` — take the durable single-flight lease for this run. */
+/** `evolution.lease` — take the durable single-flight lease for this run; refusals route start → done. */
 export class EvolutionLeaseActionRunner implements ActionRunner {
     readonly kind = 'evolution.lease';
 
@@ -62,7 +62,6 @@ export class EvolutionLeaseActionRunner implements ActionRunner {
         if (!lease.admitted) {
             return {
                 ok: true,
-                terminal: true,
                 data: {
                     admitted: false,
                     reason: 'already-running',

@@ -102,6 +102,8 @@ export interface RatchetDeps {
     recordTrial: (input: {
         proposalId: string;
         outcome: 'promoted' | 'pr-opened' | 'rejected' | 'error';
+        /** Tier-1 probation keeps the proposal active until Canary settlement. */
+        proposalStatus?: 'evaluating';
         measuredDelta: Record<string, unknown>;
         rootCause?: string;
         cooldownHours?: number;
@@ -207,6 +209,10 @@ export async function runRatchetTrial(proposal: RatchetProposal, deps: RatchetDe
             return await reject('rejected', 'sim-cooldown', { cooldownUntil: memory.cooldownUntil });
         }
 
+        // Capture before any lane/eval work: comparing at dispatch time would compare the live file
+        // with itself and miss a clean concurrent edit.
+        const trialStartSha256 = tier === 1 ? liveSha256(join(deps.repoRoot, proposal.targetPath)) : null;
+
         // 3. Lane.
         lane = await deps.lane.open(attempt);
         if (deps.stageGitignoredTarget !== undefined) {
@@ -253,8 +259,8 @@ export async function runRatchetTrial(proposal: RatchetProposal, deps: RatchetDe
                 createTask: deps.deliverTask,
                 ...(deps.openPullRequest !== undefined ? { openPullRequest: deps.openPullRequest } : {}),
             });
-            retained = true;
             await deps.lane.retain(attempt, 'tier-2-delivery');
+            retained = true;
             await deps.recordTrial({
                 proposalId: proposal.id,
                 outcome: 'pr-opened',
@@ -297,20 +303,28 @@ export async function runRatchetTrial(proposal: RatchetProposal, deps: RatchetDe
             });
         }
 
-        // 7. Tuning eval, then holdout only when tuning passed (cost discipline).
+        // 7. Tuning eval and comparison. A regression stops here; holdout is never bought for a
+        // candidate that already failed tuning.
         const tuning = await deps.evalSplit(lane, 'tuning');
         if (tuning === null) return await reject('rejected', 'tuning-eval-missing');
-        const holdout = await deps.evalSplit(lane, 'holdout');
-        if (holdout === null) return await reject('rejected', 'holdout-eval-missing');
-
-        // 8. Pareto comparison against the HEAD baseline reports.
         const baselineTuning = deps.baseline.tuning;
         const baselineHoldout = deps.baseline.holdout;
         if (baselineTuning === null || baselineHoldout === null) {
             return await reject('error', 'baseline-eval-missing');
         }
         const comparison = compareParetoMetrics(baselineTuning.metrics, tuning.metrics);
+        if (comparison.verdict === 'worse') {
+            return await reject('rejected', 'pareto-not-better', {
+                tuning: { verdict: comparison.verdict, regressed: comparison.regressed },
+                reports: { tuning: tuning.raw ?? null, holdout: null },
+            });
+        }
+
+        const holdout = await deps.evalSplit(lane, 'holdout');
+        if (holdout === null) return await reject('rejected', 'holdout-eval-missing');
         const holdoutComparison = compareParetoMetrics(baselineHoldout.metrics, holdout.metrics);
+
+        // 8. Pareto comparison against both HEAD baseline reports.
         const regressed = [...new Set([...comparison.regressed, ...holdoutComparison.regressed])];
         if (regressed.length > 0 || (comparison.verdict !== 'better' && holdoutComparison.verdict !== 'better')) {
             return await reject('rejected', 'pareto-not-better', {
@@ -336,15 +350,15 @@ export async function runRatchetTrial(proposal: RatchetProposal, deps: RatchetDe
         });
 
         if (tier === 1) {
-            const candidates = readTargetBytes(join(lane.path, proposal.targetPath)) ?? '';
-            const liveSha = deps.isDirty?.(proposal.targetPath) === true ? 'dirty' : null;
+            const candidates = readTargetBytes(join(lane.path, proposal.targetPath));
+            if (candidates === null) return await reject('rejected', 'no-change');
             const promotion = promoteTier1({
                 projectRoot: deps.repoRoot,
                 proposalId: proposal.id,
                 trialId,
                 targetPath: proposal.targetPath,
                 candidateBytes: candidates,
-                trialStartSha256: liveSha === 'dirty' ? null : liveSha256(join(deps.repoRoot, proposal.targetPath)),
+                trialStartSha256,
                 baselineMetrics: { ...baselineTuning.metrics } as Record<string, number | null>,
                 windowRuns: deps.caps.canaryWindowRuns,
                 windowHours: deps.caps.canaryWindowHours,
@@ -355,6 +369,7 @@ export async function runRatchetTrial(proposal: RatchetProposal, deps: RatchetDe
             await deps.recordTrial({
                 proposalId: proposal.id,
                 outcome: 'promoted',
+                proposalStatus: 'evaluating',
                 measuredDelta: { comparison, holdoutComparison, laneBranch: lane.branch },
             });
             return {
@@ -379,8 +394,8 @@ export async function runRatchetTrial(proposal: RatchetProposal, deps: RatchetDe
             createTask: deps.deliverTask,
             ...(deps.openPullRequest !== undefined ? { openPullRequest: deps.openPullRequest } : {}),
         });
-        retained = true;
         await deps.lane.retain(attempt, 'tier-2-delivery');
+        retained = true;
         await deps.recordTrial({
             proposalId: proposal.id,
             outcome: 'pr-opened',

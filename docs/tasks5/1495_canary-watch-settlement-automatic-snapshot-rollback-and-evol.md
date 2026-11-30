@@ -4,7 +4,7 @@ name: Canary Watch settlement, automatic snapshot rollback, and evolution.rollba
 status: done
 template: feature-impl
 created_at: 2026-11-29T07:09:39.320Z
-updated_at: "2026-11-30T03:32:31.197Z"
+updated_at: "2026-11-30T05:22:41.736Z"
 feature_id: I623
 priority: P1
 tags:
@@ -127,21 +127,21 @@ Feature I623 (RSI Phase 3: Worktree Ratchet, Tiered Autonomy, and Canary Rollbac
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | `packages/app/src/evolution/canary-watch.ts:118-176` settles every open watch from `listWatches()`; persistence and idempotency via `snapshots/<trialId>/settled.json` |
-| R2 | MET | rollback path at `:118-150` — `restore` first, then a `reverted` trial with `canary-regression:<metric>` and `cooldownHours`, then `evolution.rollback`; the event is registered in the catalog |
-| R3 | MET | lock path at `:158-176` — records `promoted`, emits `evolution.promoted`; the `canary-check` verb is out of scope by refinement (Q&A) |
-| R4 | MET | `settleCanaries(deps)` is a pull method; the serve `history.refresh` handler calls it through the new `onRefreshed` hook (`history-refresh-service.ts:304,440`), wired in `apps/server/src/serve.ts:519` and swallowed on failure |
-| R5 | MET | `'evolution'` added to `SystemEventSource` plus its source profile, and both presenters with fields/summaries (`event-names.ts:27,451,1941`), mirrored in `docs/design/event-tracking.md` rows 83/84 |
-| R6 | MET | rules in code at `:44-60` and tested: a null verified rate on either side is not a regression, expiry with zero runs locks `inconclusive`, tripwire is `≥2×` or `≥2` fired runs at a zero baseline |
+| R1 | MET | `packages/app/src/evolution/canary-watch.ts:158-228` iterates open watches and writes `settled.json`; `history-refresh-service.ts:440-449` and `apps/server/src/serve.ts:535-570` provide the refined pull-based settlement triggers. |
+| R2 | MET | `packages/app/src/evolution/canary-watch.ts:163-206` reconstructs missing baselines, restores first, records `reverted` with `canary-regression:<metric>` and cooldown, then emits `evolution.rollback`; `packages/app/src/services/evolution-service.ts:309-344` persists outcome and proposal status together. |
+| R3 | MET | `packages/app/src/evolution/canary-watch.ts:209-226` archives a healthy watch, records `promoted`, and emits `evolution.promoted`; `EvolutionService.recordTrial` moves the proposal to `promoted`. The unapproved `canary-check` verb remains out of scope by Q&A. |
+| R4 | MET | `packages/app/src/evolution/canary-cohort.ts:66-88` measures bounded non-dry cohorts with exact run IDs and optional exclusive cutoff; `canary-watch.ts:134-149` wires live and baseline cohorts; `history-refresh-service.ts:442-448` swallows cadence-only failures. |
+| R5 | MET | `packages/app/src/services/event-names.ts:27-28` adds the `evolution` source, `:102` its profile, `:455-459` both catalog entries, and `:1942-1956` their presenters/metadata. |
+| R6 | MET | `packages/app/src/evolution/canary-watch.ts:86-103` implements null-safe verified/tripwire and completion rules; `:209-212` marks zero-run expiry `inconclusive`; `canary-cohort.ts:26-33` and `:70-79` exclude dry runs and preserve null measurements. |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 | N/A | static-ref | Tier-1 promotion with snapshot and watch is 1494's AC2, delivered there; this task owns settlement |
-| AC2 | MET | test | regression case: cohort 0.5 vs baseline 0.9 → `reverted`, live bytes restored from the snapshot, trial `reverted` with cooldown 72, `evolution.rollback` emitted once |
-| AC3 | MET | test | healthy cohort of 5 runs → `promoted`, live file untouched, `evolution.promoted`; expiry with zero runs → `promoted` + `inconclusive: true` |
-| AC4 | N/A | static-ref | The scheduled loop is 1496's AC4 (R6 reroute) |
-| AC5 | MET | test | the rollback case plus `a second settle pass is a no-op` — one trial, one event, `settled.json` present |
-| AC6 | MET | test | the lock case and `an open window inside its bounds settles nothing at all` |
+| AC1 | N/A | n/a | Tier-1 snapshot/watch promotion and Tier-2 delivery are 1494's AC2; 1495 owns settlement only. |
+| AC2 | MET | test | `(cd packages/app && bun test tests/evolution tests/services/history-refresh-service.test.ts tests/services/event-names.test.ts tests/workflow/promotion-evaluation.test.ts)` — 168 pass / 0 fail; `packages/app/tests/evolution/canary-watch.test.ts:113-146` restores true original bytes and emits once, and `:207-226` covers baseline reconstruction. |
+| AC3 | MET | test | The same app run passed; `packages/app/tests/evolution/canary-watch.test.ts:149-176` proves healthy and zero-run-expiry promotion without touching live bytes. |
+| AC4 | N/A | n/a | Scheduled single-flight/cap behavior belongs to 1496. |
+| AC5 | MET | test | `packages/app/tests/evolution/canary-watch.test.ts:113-146` verifies rollback plus second-pass idempotency; `:190-226` verifies tripwire-only and missing-baseline rollback with cooldown/event evidence. |
+| AC6 | MET | test | `packages/app/tests/evolution/canary-watch.test.ts:149-188` verifies healthy, inconclusive-expiry, and still-open windows; server wiring independently passed 75 tests with `(cd apps/server && bun test tests/modules/events/event-names.test.ts tests/serve.test.ts)`. |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review

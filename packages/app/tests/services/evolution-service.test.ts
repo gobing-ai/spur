@@ -301,6 +301,22 @@ describe('EvolutionService.recordTrial (1491 R6)', () => {
         close();
     });
 
+    test('a canary trial can record promoted while the proposal stays evaluating', async () => {
+        const { service, proposals, close } = await setup();
+        const ingested = await service.ingestProposals([proposal()], { now: NOW });
+        const result = await service.recordTrial({
+            proposalId: ingested.inserted[0]?.id as string,
+            outcome: 'promoted',
+            proposalStatus: 'evaluating',
+            measuredDelta: {},
+            now: NOW,
+        });
+
+        expect(result.proposal.status).toBe('evaluating');
+        expect((await proposals.findById(result.proposal.id))?.status).toBe('evaluating');
+        close();
+    });
+
     test('`error` returns the proposal to queued', async () => {
         const { service, close } = await setup();
         const ingested = await service.ingestProposals([proposal()], { now: NOW });

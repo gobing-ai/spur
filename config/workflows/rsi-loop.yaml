@@ -9,8 +9,8 @@
 #
 # Single flight is a durable `resource_leases` row on `rsi-loop` (not the in-process exclusive key):
 # a manual `spur workflow run` and the serve scheduler are separate processes, so only the database
-# spans them. `evolution.lease` returns `terminal: true` when another run holds the lease, which
-# routes straight to `done` with `stopReason: already-running` and starts no trial.
+# spans them. A refusal sets `__evolutionLease=already-running`, so the guarded start → done edge
+# records the skip and starts no trial.
 #
 # Every terminal path runs `evolution.release`; the lease TTL (wall cap + 5 min) reclaims a crashed
 # holder. Caps come from `evolution.rsi` in project config, never from vars.
@@ -39,8 +39,8 @@ vars:
 states:
   - id: start
     description: >
-      Take the single-flight lease. `terminal: true` from the action means another run holds it, so
-      the run ends cleanly at `done` with `stopReason: already-running` and no trial starts.
+      Take the single-flight lease. A refusal sets `__evolutionLease=already-running`, so the
+      guarded start → done edge records the skip and no trial starts.
     onEnter:
       - kind: evolution.lease
         options: {}
@@ -86,10 +86,18 @@ states:
             exit 0
 
   - id: done
-    description: "Release the lease and close the run."
+    description: "Release the lease, record the lease outcome, and close the run."
     onEnter:
       - kind: evolution.release
         options: {}
+      # Terminal edges skip start.onExit, so the blocked path records its receipt here too.
+      - kind: shell
+        options:
+          command: >-
+            mkdir -p .spur/run;
+            v="$__evolutionLease"; [ -n "$v" ] || v=unknown;
+            printf '%s\n' "$v" > ".spur/run/$__runId-rsi-lease.status";
+            exit 0
 
   - id: failed
     description: "Release the lease on any failure path, then close the run."

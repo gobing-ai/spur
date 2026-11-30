@@ -34,10 +34,19 @@ describe('measureCanaryCohort (I623 R4)', () => {
                      VALUES ('${id}','task-pipeline','${status}','2026-11-29T01:00:00.000Z','2026-11-29T01:05:00.000Z','{}')`,
                 );
             }
+            await adapter.queryAll(
+                `INSERT INTO runs (id, workflow_name, status, started_at, completed_at, metadata_json)
+                 VALUES ('after-dry','task-pipeline','done','2026-11-29T01:30:00.000Z','2026-11-29T01:35:00.000Z','{"dryRun":true}')`,
+            );
+            await adapter.queryAll(
+                `INSERT INTO runs (id, workflow_name, status, started_at, completed_at, metadata_json)
+                 VALUES ('after-cutoff','task-pipeline','done','2026-11-29T03:00:00.000Z','2026-11-29T03:05:00.000Z','{}')`,
+            );
             const cohort = await measureCanaryCohort({
                 db: adapter,
                 projectRoot: dir,
                 sinceIso: '2026-11-29T00:00:00.000Z',
+                untilIso: '2026-11-29T02:00:00.000Z',
                 countTripwireRuns: async (runIds) => {
                     expect([...runIds].sort()).toEqual(['after-1', 'after-2']);
                     return 1;

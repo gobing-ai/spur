@@ -58,6 +58,12 @@ export interface CanaryWatchDeps {
     nowIso: string;
     /** Measure the cohort since a promotion. */
     measureCohort: (input: { targetPath: string; sinceIso: string }) => Promise<CanaryCohort>;
+    /** Reconstruct missing baseline keys from the same-duration window immediately before promotion. */
+    measureBaselineCohort?: (input: {
+        targetPath: string;
+        sinceIso: string;
+        untilIso: string;
+    }) => Promise<CanaryCohort>;
     /** Record the trial outcome (`reverted` needs a root cause; `promoted` does not). */
     recordTrial: (input: {
         proposalId: string;
@@ -135,6 +141,8 @@ export function createCanarySettlement(input: CanarySettlementDeps): () => Promi
             emit: input.emit,
             measureCohort: ({ sinceIso }) =>
                 measureCanaryCohort({ db: input.db, projectRoot: input.projectRoot, sinceIso }),
+            measureBaselineCohort: ({ sinceIso, untilIso }) =>
+                measureCanaryCohort({ db: input.db, projectRoot: input.projectRoot, sinceIso, untilIso }),
             ...(input.baselineVerifiedRate !== undefined ? { baselineVerifiedRate: input.baselineVerifiedRate } : {}),
             ...(input.baselineTripwireRate !== undefined ? { baselineTripwireRate: input.baselineTripwireRate } : {}),
         });
@@ -152,8 +160,21 @@ export async function settleCanaries(deps: CanaryWatchDeps): Promise<CanarySettl
     for (const watch of listWatches(deps.projectRoot)) {
         if (readSettlement(deps.projectRoot, watch.trialId) !== null) continue;
         const cohort = await deps.measureCohort({ targetPath: watch.targetPath, sinceIso: watch.promotedAt });
-        const baselineVerified = deps.baselineVerifiedRate?.(watch) ?? readBaselineNumber(watch, 'verifiedRate');
-        const baselineTripwire = deps.baselineTripwireRate?.(watch) ?? readBaselineNumber(watch, 'tripwireRate');
+        let baselineVerified = deps.baselineVerifiedRate?.(watch) ?? readBaselineNumber(watch, 'verifiedRate');
+        let baselineTripwire = deps.baselineTripwireRate?.(watch) ?? readBaselineNumber(watch, 'tripwireRate');
+        if ((baselineVerified === null || baselineTripwire === null) && deps.measureBaselineCohort !== undefined) {
+            // Early 1494 watches carry Pareto-only keys. Recover the intended Canary baseline from
+            // the equal-duration window immediately before promotion instead of disabling rollback.
+            const promotedAtMs = Date.parse(watch.promotedAt);
+            const windowMs = Math.max(0, Date.parse(watch.windowExpiresAt) - promotedAtMs);
+            const baseline = await deps.measureBaselineCohort({
+                targetPath: watch.targetPath,
+                sinceIso: new Date(promotedAtMs - windowMs).toISOString(),
+                untilIso: watch.promotedAt,
+            });
+            baselineVerified ??= baseline.verifiedRate;
+            baselineTripwire ??= baseline.tripwireRate;
+        }
 
         const regressed: string[] = [];
         if (verifiedRateRegressed(cohort, baselineVerified)) regressed.push('verifiedRate');

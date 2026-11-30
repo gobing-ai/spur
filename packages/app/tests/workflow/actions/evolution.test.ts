@@ -1,18 +1,29 @@
 import { describe, expect, test } from 'bun:test';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { applyCliMigrations } from '@gobing-ai/spur-domain';
 import { createDbAdapter } from '@gobing-ai/ts-db';
 import type { ActionRunContext } from '@gobing-ai/ts-dual-workflow-engine';
+import {
+    type HitlResponder,
+    MemoryWorkflowPersistenceAdapter,
+    StateMachineDriver,
+    type WorkflowDef,
+    WorkflowEngineHost,
+} from '@gobing-ai/ts-dual-workflow-engine';
+import { parse as parseYaml } from 'yaml';
 import type { RatchetCaps } from '../../../src/evolution/ratchet-runner';
-import { RsiLoopService } from '../../../src/evolution/rsi-loop-service';
+import { acquireRsiLoopLease, RsiLoopService } from '../../../src/evolution/rsi-loop-service';
+import type { AgentService } from '../../../src/services/agent-service';
+import type { RuleService } from '../../../src/services/rule-service';
 import {
     EvolutionCanarySettleActionRunner,
     EvolutionCycleActionRunner,
     EvolutionLeaseActionRunner,
     EvolutionReleaseActionRunner,
 } from '../../../src/workflow/actions/evolution';
+import { registerSpurBuiltins } from '../../../src/workflow/builtins';
 
 /**
  * RSI loop builtins (feature I623 R4/R5/AC3).
@@ -72,16 +83,59 @@ describe('evolution builtins (I623 R4)', () => {
             const second = await new EvolutionLeaseActionRunner(deps).execute({}, context('run-b'));
             expect(second).toMatchObject({
                 ok: true,
-                terminal: true,
                 data: { admitted: false, reason: 'already-running' },
                 setVars: { __evolutionLease: 'already-running' },
             });
+            expect(second.terminal).toBeUndefined();
             expect(await new EvolutionReleaseActionRunner(deps).execute({}, context('run-a'))).toMatchObject({
                 ok: true,
                 data: { released: true },
             });
         } finally {
             await adapter.close();
+        }
+    });
+
+    test('a held lease follows start → done and records already-running without a cycle', async () => {
+        const adapter = await createDbAdapter({ driver: 'bun-sqlite', url: ':memory:' });
+        await applyCliMigrations(adapter);
+        const dir = mkdtempSync(join(tmpdir(), 'rsi-held-engine-'));
+        try {
+            await acquireRsiLoopLease(adapter, { runId: 'holder', wallClockMs: 60_000 });
+            const host = new WorkflowEngineHost();
+            registerSpurBuiltins(host, {
+                agentService: { runTraced: async () => ({ exitCode: 0, stdout: '' }) } as unknown as AgentService,
+                ruleService: { evaluate: async () => ({ exitCode: 0, findings: [] }) } as unknown as RuleService,
+                hitlResponder: { respond: async () => ({ value: 'yes' }) } as unknown as HitlResponder,
+                evolution: {
+                    getDb: async () => adapter,
+                    caps: () => CAPS,
+                    loopService: () =>
+                        new RsiLoopService({
+                            projectRoot: dir,
+                            candidates: async () => [],
+                            isSuppressed: async () => false,
+                            runTrial: async () => {
+                                throw new Error('a held lease must not start a trial');
+                            },
+                            now: () => new Date('2026-11-29T05:30:00.000Z'),
+                        }),
+                },
+            });
+            const definition = parseYaml(
+                readFileSync(join(import.meta.dir, '../../../../../config/workflows/rsi-loop.yaml'), 'utf-8'),
+            ) as WorkflowDef;
+            const result = await new StateMachineDriver({
+                host,
+                persistence: new MemoryWorkflowPersistenceAdapter(),
+            }).run(definition, { runId: 'run-blocked', workdir: dir, vars: { __runId: 'run-blocked' } });
+            expect(result).toMatchObject({ status: 'done', finalState: 'done', transitionsTaken: 1 });
+            expect(readFileSync(join(dir, '.spur/run/run-blocked-rsi-lease.status'), 'utf-8')).toBe(
+                'already-running\n',
+            );
+        } finally {
+            await adapter.close();
+            rmSync(dir, { recursive: true, force: true });
         }
     });
 

@@ -4,7 +4,7 @@ name: Tier 0-3 blast-radius autonomy policy and Tier-3 hard-block guard
 status: done
 template: feature-impl
 created_at: 2026-11-29T07:09:39.316Z
-updated_at: "2026-11-30T03:06:43.419Z"
+updated_at: "2026-11-30T05:02:05.407Z"
 feature_id: I623
 priority: P1
 tags:
@@ -119,19 +119,19 @@ Feature I623 (RSI Phase 3: Worktree Ratchet, Tiered Autonomy, and Canary Rollbac
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | `packages/app/src/evolution/autonomy-policy.ts:44-58` — Tier 3 table evaluated before every allow tier (boundary rules, security forward guard, tripwire, `packages/config/**`, `.github/workflows/**`, constitution, `.env*`, plus the classifier's own file); handler for Tier 3 is `refuse` |
-| R2 | MET | `:59-80` — Tier 0 exact mechanical targets, Tier 1 `.spur/**` local overrides, Tier 2 shared surfaces, each mapped to a typed handler via `HANDLER_BY_TIER`; `AUTONOMY_TIER_RULES` is the frozen const the design mirrors |
-| R3 | MET | `packages/config/src/index.ts:1400-1450` — `evolutionRsiConfigSchema` with the six caps (`3`, `2.0`, `1200000`, `72`, `5`, `48`) plus `tier2Pr`/`crossProject`, on the `spurConfigSchema` root; no CLI noun added |
-| R4 | MET | `autonomy-policy.ts:186-260` — `{tier, handler, matched, resolvedPath}`, lexical normalization, outside-repo refusal, lexical+resolved classification keeping the higher tier, injected `realpath`, unmatched → Tier 3 `unclassified` |
-| R5 | MET | `packages/config/src/index.ts:1398-1445` — `evolution` is an optional root key whose block defaults resolve; `config/config.example.yaml:279-297` documents every key with its default |
-| R6 | MET | `evolution.rsi.crossProject` defaults `false` and is part of both the schema and the example block |
+| R1 | MET | `packages/app/src/evolution/autonomy-policy.ts:61-75` — Tier 3 protected rules precede every allow tier and map to `refuse`; `packages/app/tests/evolution/autonomy-policy.test.ts:80-101` passed. |
+| R2 | MET | `packages/app/src/evolution/autonomy-policy.ts:76-104` — only the approved Tier 0/1/2 surfaces route to `mechanical`, `local-override`, and `shared-review`; the seven undeclared Tier-2 globs were removed. |
+| R3 | MET | `packages/config/src/index.ts:1413-1467` — optional `evolution.rsi` resolves all documented caps and switches on the root schema; no CLI command module changed. |
+| R4 | MET | `packages/app/src/evolution/autonomy-policy.ts:154-242` — lexical normalization, outside-repo refusal, nearest-ancestor realpath, higher-of-lexical/resolved classification, injected resolver, and `unclassified` fail-closed behavior. |
+| R5 | MET | `packages/config/src/index.ts:1413-1446` plus `config/config.example.yaml:279-297`; `packages/config/tests/evolution-rsi.test.ts:16-72` proves defaults, partial overrides, boolean types, and key-path validation. |
+| R6 | MET | `packages/config/src/index.ts:1421` and `:1434` define `crossProject: false`; `config/config.example.yaml:296` documents it, and the fresh config suite passed. |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 | MET | test | `packages/app/tests/evolution/autonomy-policy.test.ts` 11 pass / 0 fail: one representative per glob, handler mapping, protected-path-inside-Tier-2 precedence, escape and unclassified refusals |
-| AC2 | N/A | static-ref | Superseded for this task by AC3 (R6 routed the scheduled loop to 1496); this task ships only the caps that loop reads |
-| AC3 | MET | test | `packages/config/tests/evolution-rsi.test.ts` 5 pass / 0 fail — absent block resolves the documented defaults, partial block keeps the rest, eight non-positive caps each fail at `['evolution','rsi',<key>]`, and a project file with a negative cap fails `loadSpurConfig` naming `evolution.rsi.maxCostUsdPerCycle` |
-| AC4 | MET | test | the same app suite proves the symlink case with a real on-disk symlink: `.spur/rules/boundary/x.yaml` → Tier 3 while `.spur/rules/foo.yaml` → Tier 2, and `../outside`, `/etc/passwd` and an unmatched path each classify Tier 3 |
+| AC1 | MET | test | `(cd packages/app && bun test tests/evolution/autonomy-policy.test.ts tests/evolution/ratchet-runner.test.ts)` at HEAD `24b1bec` — 26 pass / 0 fail; `packages/app/tests/evolution/autonomy-policy.test.ts:36-145` covers every declared glob and fail-closed behavior. |
+| AC2 | N/A | n/a | Superseded for this task by AC3: the scheduled loop belongs to 1496, and 1493 supplies only the cap defaults. |
+| AC3 | MET | test | `(cd packages/config && bun test tests/evolution-rsi.test.ts)` at HEAD `24b1bec` — 5 pass / 0 fail; `packages/config/tests/evolution-rsi.test.ts:16-72` covers absent/partial blocks and negative-cap key paths. |
+| AC4 | MET | test | The same 26-test app run passed; `packages/app/tests/evolution/autonomy-policy.test.ts:103-195` covers outside/unmatched paths and real/injected symlink resolution, including boundary Tier 3 versus sibling Tier 2. |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review

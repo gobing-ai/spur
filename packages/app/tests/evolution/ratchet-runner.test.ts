@@ -31,7 +31,7 @@ interface Harness {
     dir: string;
     deps: RatchetDeps;
     events: string[];
-    trials: { outcome: string; rootCause?: string; cooldownHours?: number }[];
+    trials: { outcome: string; rootCause?: string; cooldownHours?: number; proposalStatus?: string }[];
     disposed: string[];
     retained: string[];
     lanePath: string;
@@ -120,6 +120,7 @@ function harness(
                 outcome: input.outcome,
                 ...(input.rootCause !== undefined ? { rootCause: input.rootCause } : {}),
                 ...(input.cooldownHours !== undefined ? { cooldownHours: input.cooldownHours } : {}),
+                ...(input.proposalStatus !== undefined ? { proposalStatus: input.proposalStatus } : {}),
             });
         },
         deliverTask: async () => ({ wbs: '9640' }),
@@ -196,7 +197,7 @@ describe('trial order (I623 R4/R8/AC8)', () => {
             // A Tier-1 trial disposes its lane; only Tier 2 retains one.
             expect(h.disposed).toEqual(['1']);
             expect(h.retained).toEqual([]);
-            expect(h.trials).toEqual([{ outcome: 'promoted' }]);
+            expect(h.trials).toEqual([{ outcome: 'promoted', proposalStatus: 'evaluating' }]);
         } finally {
             rmSync(h.dir, { recursive: true, force: true });
         }
@@ -316,6 +317,8 @@ describe('rejections after a lane (I623 AC4)', () => {
             const receipt = readFileSync(join(h.dir, result.receiptPath), 'utf-8');
             expect(receipt).toContain('p50WallClockMs');
             expect(receipt).toContain('worse');
+            // Cost discipline: a tuning failure must not pay for holdout.
+            expect(h.events).toEqual(['lane.open', 'mutate', 'commit', 'replay', 'eval.tuning', 'lane.dispose']);
         } finally {
             rmSync(h.dir, { recursive: true, force: true });
         }
@@ -355,6 +358,50 @@ describe('rejections after a lane (I623 AC4)', () => {
             const result = await runRatchetTrial(TIER1_PROPOSAL, h.deps);
             expect(result).toMatchObject({ outcome: 'error', rootCause: 'live-target-changed' });
             expect(readFileSync(join(h.dir, TIER1_PROPOSAL.targetPath), 'utf-8')).toBe('original\n');
+        } finally {
+            rmSync(h.dir, { recursive: true, force: true });
+        }
+    });
+
+    test('a clean concurrent live edit still fails the trial-start hash guard', async () => {
+        const h = harness({ isDirty: () => false }, { target: TIER1_PROPOSAL.targetPath });
+        const evalSplit = h.deps.evalSplit;
+        h.deps.evalSplit = async (lane, split) => {
+            if (split === 'tuning') {
+                // A committed operator edit is clean in git, but it is not the bytes the trial read.
+                writeFileSync(join(h.dir, TIER1_PROPOSAL.targetPath), 'operator edit during eval\n');
+            }
+            return evalSplit(lane, split);
+        };
+        try {
+            const result = await runRatchetTrial(TIER1_PROPOSAL, h.deps);
+            expect(result).toMatchObject({ outcome: 'error', rootCause: 'live-target-changed' });
+            expect(readFileSync(join(h.dir, TIER1_PROPOSAL.targetPath), 'utf-8')).toBe('operator edit during eval\n');
+        } finally {
+            rmSync(h.dir, { recursive: true, force: true });
+        }
+    });
+
+    test('a deleted Tier-1 candidate rejects instead of promoting an empty file', async () => {
+        const h = harness({ mutate: async () => {} }, { target: TIER1_PROPOSAL.targetPath });
+        try {
+            const result = await runRatchetTrial(TIER1_PROPOSAL, h.deps);
+            expect(result).toMatchObject({ outcome: 'rejected', rootCause: 'no-change' });
+            expect(readFileSync(join(h.dir, TIER1_PROPOSAL.targetPath), 'utf-8')).toBe('original\n');
+        } finally {
+            rmSync(h.dir, { recursive: true, force: true });
+        }
+    });
+
+    test('a failed Tier-2 retain records an error and still disposes the lane', async () => {
+        const h = harness();
+        h.deps.lane.retain = async () => {
+            throw new Error('retain failed');
+        };
+        try {
+            const result = await runRatchetTrial(TARGET_PROPOSAL, h.deps);
+            expect(result).toMatchObject({ outcome: 'error', rootCause: 'trial-threw' });
+            expect(h.disposed).toEqual(['1']);
         } finally {
             rmSync(h.dir, { recursive: true, force: true });
         }

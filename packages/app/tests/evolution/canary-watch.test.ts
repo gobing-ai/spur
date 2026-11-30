@@ -43,7 +43,7 @@ function fixture(
 ): Fixture {
     const dir = mkdtempSync(join(tmpdir(), 'rsi-canary-'));
     mkdirSync(join(dir, '.spur', 'context'), { recursive: true });
-    writeFileSync(join(dir, TARGET), 'promoted bytes\n', 'utf-8');
+    writeFileSync(join(dir, TARGET), 'original bytes\n', 'utf-8');
     // Capture the pre-promotion state, as 1494's promoteTier1 would have.
     capture({ projectRoot: dir, trialId: 't1', proposalId: 'pr1', targetPath: TARGET });
     writeFileSync(join(dir, TARGET), 'promoted bytes\n', 'utf-8');
@@ -121,7 +121,7 @@ describe('settleCanaries (I623 AC5/AC6)', () => {
                 inconclusive: false,
             });
             // The live bytes are the pre-promotion snapshot again.
-            expect(readFileSync(join(h.dir, TARGET), 'utf-8')).toBe('promoted bytes\n');
+            expect(readFileSync(join(h.dir, TARGET), 'utf-8')).toBe('original bytes\n');
             expect(h.trials).toEqual([
                 { outcome: 'reverted', rootCause: 'canary-regression:verifiedRate', cooldownHours: 72 },
             ]);
@@ -199,6 +199,26 @@ describe('settleCanaries (I623 AC5/AC6)', () => {
                 regressedMetric: 'tripwireRate',
             });
             expect(h.trials[0]?.rootCause).toBe('canary-regression:tripwireRate');
+        } finally {
+            rmSync(h.dir, { recursive: true, force: true });
+        }
+    });
+
+    test('missing watch baseline keys fall back to the pre-promotion cohort', async () => {
+        const h = fixture({
+            cohort: { runs: 3, verifiedRate: 0.5, tripwireRate: 0.5 },
+            baseline: { verifiedRate: null, tripwireRate: null },
+        });
+        h.deps.measureBaselineCohort = async ({ sinceIso, untilIso }) => {
+            expect(Date.parse(sinceIso)).toBe(Date.parse('2026-11-28T00:00:00.000Z'));
+            expect(untilIso).toBe('2026-11-29T00:00:00.000Z');
+            return { runs: 4, verifiedRate: 0.9, tripwireRate: 0.1 };
+        };
+        try {
+            const outcomes = await settleCanaries(h.deps);
+            expect(outcomes[0]?.record).toMatchObject({ settlement: 'reverted', regressedMetric: 'verifiedRate' });
+            expect(readFileSync(join(h.dir, TARGET), 'utf-8')).toBe('original bytes\n');
+            expect(h.events.map((entry) => entry.event)).toEqual(['evolution.rollback']);
         } finally {
             rmSync(h.dir, { recursive: true, force: true });
         }
