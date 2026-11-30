@@ -134,17 +134,6 @@ export {
     hitlConfirmDefault,
     LockTimeoutError,
 } from './errors';
-export type {
-    AggregateCrossProjectSignalsOptions,
-    CrossProjectAggregationResult,
-    CrossProjectContextSummary,
-    CrossProjectSignal,
-    CrossProjectSignalCategory,
-    CrossProjectSkippedProject,
-    CrossProjectSkipReason,
-    CrossProjectSourceWarning,
-} from './evolution/cross-project-aggregator';
-export { aggregateCrossProjectSignals, toUpstreamProposals } from './evolution/cross-project-aggregator';
 // Blast-radius autonomy policy (feature I623 R1/R2/R4): one classifier for every autonomous mutation.
 export {
     AUTONOMY_TIER_RULES,
@@ -171,6 +160,17 @@ export {
     verifiedRateRegressed,
     windowComplete,
 } from './evolution/canary-watch';
+export type {
+    AggregateCrossProjectSignalsOptions,
+    CrossProjectAggregationResult,
+    CrossProjectContextSummary,
+    CrossProjectSignal,
+    CrossProjectSignalCategory,
+    CrossProjectSkippedProject,
+    CrossProjectSkipReason,
+    CrossProjectSourceWarning,
+} from './evolution/cross-project-aggregator';
+export { aggregateCrossProjectSignals, toUpstreamProposals } from './evolution/cross-project-aggregator';
 export {
     fallbackCostUsd,
     type RatchetCaps,
