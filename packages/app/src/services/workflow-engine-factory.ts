@@ -16,6 +16,7 @@ import type { EventBus } from '@gobing-ai/ts-infra';
 import { createNodeFileSystem } from '@gobing-ai/ts-runtime';
 import { decisionLogSink } from '../decision/decision-log';
 import { getDecisionService } from '../decision/decision-service';
+import { createEvolutionActionsDeps } from '../evolution/production-deps';
 import type { SystemEventBus } from '../services/system-event-tap';
 import { createRunLogTraceFailureRecorder, withActionTrace } from '../workflow/action-trace';
 import { resolveDurableArtifactPath, resolveRunArtifactPath } from '../workflow/actions/run-path';
@@ -58,6 +59,7 @@ export class WorkflowEngineFactory {
         const processExec = this.ctx.processExecutor?.();
         const host = createDefaultWorkflowEngineHost(processExec !== undefined ? { processExecutor: processExec } : {});
         const bus = this.ctx.observabilityBus?.();
+        const canonicalEvents = this.ctx.events?.();
         // R1 (0451): load agent config slice at composition root so AgentRunActionRunner
         // receives real config values instead of reading a fake context.config cast.
         // R4 (0451): also inject requireDiff excludeGlobs from all registered task folders
@@ -122,6 +124,25 @@ export class WorkflowEngineFactory {
             warn: (message: string) => this.ctx.warn?.(message),
             // 0942/ADR-126: the fleet executor surface for `agent.run`.
             fleetDispatchDeps,
+            // I623: real production composition for the four evolution.* builtins. Construction is
+            // lazy; DAO/model/eval work happens only when the RSI workflow invokes a step.
+            evolution: createEvolutionActionsDeps({
+                projectRoot: this.ctx.cwd,
+                getDb: () => this.ctx.getDb(),
+                agentService: this.ctx.agentService(),
+                spurConfig: this.ctx.spurConfig,
+                ...(processExec !== undefined ? { processExecutor: processExec } : {}),
+                ...(canonicalEvents !== undefined
+                    ? {
+                          emit: async (
+                              event: 'evolution.promoted' | 'evolution.rollback',
+                              payload: Record<string, unknown>,
+                          ) => {
+                              await canonicalEvents.emit(event, payload);
+                          },
+                      }
+                    : {}),
+            }),
             // 0901 R5: configured secrets redact streamed shell output at the
             // emission boundary (bus → CLI logs + system-event ledger).
             ...(this.ctx.secretValues !== undefined ? { secretValues: this.ctx.secretValues } : {}),
