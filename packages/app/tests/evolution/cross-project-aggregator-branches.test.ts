@@ -6,6 +6,7 @@ import type { ProjectEntry } from '@gobing-ai/spur-config';
 import { createMigratedDb, EvolutionProposalDao } from '@gobing-ai/spur-domain';
 import type { CrossProjectSignal } from '../../src/evolution/cross-project-aggregator';
 import { aggregateCrossProjectSignals, toUpstreamProposals } from '../../src/evolution/cross-project-aggregator';
+import type { ProjectRegistry } from '../../src/services/project-registry';
 
 const tempDirs: string[] = [];
 const rp = (...parts: readonly string[]): string => parts.join('/');
@@ -151,5 +152,68 @@ describe('cross-project aggregator edge branches', () => {
                 { ...decisionInput, upstreamPath: null },
             ]),
         ).toEqual([]);
+    });
+
+    test('uses read-only registry snapshots and redacts artifact identifiers before hashing', async () => {
+        const sourceRepoRoot = sourceRepo();
+        const alpha = project('spur-redact-alpha-');
+        const beta = project('spur-redact-beta-');
+        const secret = 'sk-redaction-test';
+        for (const [index, root] of [alpha, beta].entries()) {
+            const db = await createMigratedDb({ url: join(root, '.spur', 'spur.db') });
+            try {
+                await new EvolutionProposalDao(db).insert({
+                    id: `evp-redact-${index}`,
+                    source: 'history-anatomy',
+                    finding_key: `${root}/AlphaSecretName/${secret}`,
+                    target_surface: 'code',
+                    target_path: 'packages/app/src/local.ts',
+                    autonomy_tier: 2,
+                    hypothesis: `contains ${secret}`,
+                    expected_delta_json: '{}',
+                    status: 'queued',
+                    created_at: '2026-11-28T12:00:00.000Z',
+                    updated_at: '2026-11-28T12:00:00.000Z',
+                });
+            } finally {
+                await db.close();
+            }
+        }
+        const registry = {
+            peek: () => ({
+                projects: [
+                    { name: 'AlphaSecretName', path: alpha, host: 'localhost', port: 0 },
+                    { name: 'AlphaSecretName', path: beta, host: 'localhost', port: 0 },
+                ] satisfies ProjectEntry[],
+                unreadable: false,
+            }),
+            list: async () => {
+                throw new Error('list() must not run for a read-only aggregator');
+            },
+        } as unknown as ProjectRegistry;
+        const result = await aggregateCrossProjectSignals({
+            registry,
+            sourceRepoRoot,
+            secrets: [secret],
+            now: () => new Date('2026-11-29T12:00:00.000Z'),
+        });
+        expect(result.signals).toHaveLength(1);
+        expect(result.signals[0]).toMatchObject({
+            artifactId: '<project>/<project>/[REDACTED]',
+            projectCount: 2,
+            crossProject: false,
+        });
+        const serialized = JSON.stringify(result);
+        expect(serialized).not.toContain(alpha);
+        expect(serialized).not.toContain(beta);
+        expect(serialized).not.toContain('AlphaSecretName');
+        expect(serialized).not.toContain(secret);
+
+        await expect(
+            aggregateCrossProjectSignals({
+                registry: { peek: () => ({ projects: [], unreadable: true }) } as unknown as ProjectRegistry,
+                sourceRepoRoot,
+            }),
+        ).rejects.toThrow(/unreadable/);
     });
 });

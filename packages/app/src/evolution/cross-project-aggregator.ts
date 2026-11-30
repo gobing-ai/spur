@@ -224,7 +224,7 @@ interface RedactionContext {
     secrets: readonly string[];
 }
 
-function redactExcerpt(raw: string, ctx: RedactionContext): string {
+function redactExcerpt(raw: string, ctx: RedactionContext, maxChars = MAX_EXCERPT_CHARS): string {
     let text = raw.trim();
     if (!text) return '';
 
@@ -246,7 +246,12 @@ function redactExcerpt(raw: string, ctx: RedactionContext): string {
         }
     }
 
-    return redactAndBound(text, ctx.secrets, MAX_EXCERPT_CHARS);
+    return redactAndBound(text, ctx.secrets, maxChars);
+}
+
+function redactArtifactId(artifactId: string, ctx: RedactionContext): string {
+    const redacted = redactExcerpt(artifactId, ctx, Number.MAX_SAFE_INTEGER);
+    return redacted === '' ? '<redacted>' : redacted;
 }
 
 interface RawObservation {
@@ -277,14 +282,15 @@ async function recordObservation(
     obs: RawObservation,
     redactionCtx: RedactionContext,
 ): Promise<void> {
-    const signatureKey = computeSignatureKey(obs.category, obs.artifactId);
-    const upstreamPath = await resolveUpstreamPath(catalog, obs.category, obs.artifactId, obs.proposalTargetPath);
+    const artifactId = redactArtifactId(obs.artifactId, redactionCtx);
+    const signatureKey = computeSignatureKey(obs.category, artifactId);
+    const upstreamPath = await resolveUpstreamPath(catalog, obs.category, artifactId, obs.proposalTargetPath);
     let acc = accumulators.get(signatureKey);
     if (!acc) {
         acc = {
             signatureKey,
             category: obs.category,
-            artifactId: obs.artifactId,
+            artifactId,
             upstreamPath,
             projectKeys: new Set<string>(),
             occurrences: 0,
@@ -339,9 +345,19 @@ export async function aggregateCrossProjectSignals(
     const openDb = options.openDb ?? openExistingDb;
     const readVerifiedRate = options.readVerifiedRate ?? defaultReadVerifiedRate;
 
-    const entries: readonly ProjectEntry[] = Array.isArray(options.registry)
-        ? options.registry
-        : await (options.registry instanceof ProjectRegistry ? options.registry : new ProjectRegistry()).list();
+    let entries: readonly ProjectEntry[];
+    if (Array.isArray(options.registry)) {
+        entries = options.registry as readonly ProjectEntry[];
+    } else {
+        const registry = (options.registry ?? new ProjectRegistry()) as ProjectRegistry;
+        if (typeof registry.peek === 'function') {
+            const snapshot = registry.peek();
+            if (snapshot.unreadable) throw new Error('project registry is unreadable');
+            entries = snapshot.projects;
+        } else {
+            entries = await registry.list();
+        }
+    }
 
     const fs = createNodeFileSystem();
     const registryNames = entries.map((e) => e.name).filter((n) => n.length > 0);

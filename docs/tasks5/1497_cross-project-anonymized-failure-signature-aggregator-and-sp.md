@@ -4,7 +4,7 @@ name: Cross-project anonymized failure-signature aggregator and spur projects si
 status: done
 template: feature-impl
 created_at: 2026-11-29T07:15:43.684Z
-updated_at: "2026-11-30T03:43:09.425Z"
+updated_at: "2026-11-30T16:17:47.315Z"
 feature_id: I624
 priority: P2
 tags:
@@ -134,21 +134,21 @@ Feature I624 (RSI Phase 4: Cross-Project Compounding and GEPA Skill Tuning), des
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | `packages/app/src/evolution/cross-project-aggregator.ts:330` |
-| R2 | MET | `packages/app/src/evolution/cross-project-aggregator.ts:557` |
-| R3 | MET | `apps/cli/src/commands/projects.ts:602` |
-| R4 | MET | `packages/app/src/evolution/cross-project-aggregator.ts:330` |
-| R5 | MET | `packages/app/src/evolution/cross-project-aggregator.ts:594` |
-| R6 | MET | `apps/cli/src/commands/projects.ts:602` |
+| R1 | MET | `packages/app/src/evolution/cross-project-aggregator.ts:336-577` aggregates rule/decision/proposal traces locally; `:252-254` and `:285-287` redact artifact IDs before hashing; `:219-249` redacts paths, registry names and secrets before excerpt export. |
+| R2 | MET | `:547-574` flags only `upstreamPath && projectCount >= minProjects`; `:364-444` emits structured `skippedProjects[]` for remote/missing/locked/unmigrated/error instead of failing healthy aggregation. |
+| R3 | MET | `apps/cli/src/commands/projects.ts:602-646` implements read-only `spur projects signals [--window-days] [--min-projects] [--json]` under the existing noun with no new top-level command. |
+| R4 | MET | `:27-64` defines the exact result shape; `:285-312` groups occurrences/firstSeen/lastSeen and caps excerpts at three; `:578-588` sorts results deterministically. |
+| R5 | MET | `:610-627` maps only `crossProject && upstreamPath` to the cross-project source, signature key, upstream target and `.spur/evolution/signals/<key>.json`; `cross-project-aggregator-branches.test.ts:90-154` covers every target surface. |
+| R6 | MET | `:348-361` uses read-only `registry.peek()` and rejects unreadable registries. A SHA-256 comparison of `~/.config/spur/projects.json` before/after a real `spur projects signals` run was unchanged. |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 | MET | test | `packages/app/tests/evolution/cross-project-aggregator.test.ts:96` |
-| AC2 | MET | test | `packages/app/tests/evolution/cross-project-aggregator.test.ts:171` |
-| AC3 | MET | test | `packages/app/tests/evolution/cross-project-aggregator.test.ts:144` |
-| AC4 | MET | test | `apps/cli/tests/commands/projects-signals.test.ts:40` |
-| AC5 | MET | test | `packages/app/tests/evolution/cross-project-aggregator.test.ts:96` |
-| AC6 | MET | test | `packages/app/tests/evolution/cross-project-aggregator.test.ts:171` |
+| AC1 | MET | test | `packages/app/tests/evolution/cross-project-aggregator.test.ts:96-169` proves two-project bundled rule recurrence, cross-project flagging and path/name/secret redaction. |
+| AC2 | MET | test | `packages/app/tests/evolution/cross-project-aggregator.test.ts:171-235` covers missing, unmigrated, remote and locked DBs plus clone collapse; all five tests across both aggregator files pass. |
+| AC3 | MET | test | `cross-project-aggregator-branches.test.ts:54-88` keeps a single-project decision local with zero upstream proposals; the multi-project eligibility tests separate bundled from local signatures. |
+| AC4 | MET | test | `apps/cli/tests/commands/projects-signals.test.ts:22-65` passes JSON success and invalid-flag behavior; `spur projects signals --window-days 1 --min-projects 1 --json` returned 12 signals, 12 project contexts, 13 skips and one cross-project candidate with no registry mutation. |
+| AC5 | MET | test | `cross-project-aggregator.test.ts:96-169` plus `cross-project-aggregator-branches.test.ts:157-214` prove recurrence and that paths, home, registry names and secrets are absent from output and signatures. |
+| AC6 | MET | test | `cross-project-aggregator.test.ts:171-235` proves all three skip reasons and root-commit clone collapse; `cross-project-aggregator-branches.test.ts:157-214` additionally proves `peek()` is used instead of mutating `list()`. |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
