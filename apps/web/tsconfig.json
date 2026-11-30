@@ -2,6 +2,7 @@
     "$schema": "https://json.schemastore.org/tsconfig",
     "extends": "../../tooling/typescript/react.json",
     "compilerOptions": {
+        "tsBuildInfoFile": "./.spur/typecheck.tsbuildinfo",
         "types": ["bun"],
         "jsx": "react-jsx",
         "jsxImportSource": "react",

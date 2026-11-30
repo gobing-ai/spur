@@ -1,6 +1,7 @@
 {
     "extends": "../../tooling/typescript/base.json",
     "compilerOptions": {
+        "tsBuildInfoFile": "./.spur/typecheck.tsbuildinfo",
         "types": ["bun"],
         "paths": { "@gobing-ai/spur-app": ["../../packages/app/src/index.ts"] }
     },

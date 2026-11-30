@@ -1,6 +1,7 @@
 {
     "extends": "../tooling/typescript/base.json",
     "compilerOptions": {
+        "tsBuildInfoFile": "./.spur/typecheck.tsbuildinfo",
         "types": ["bun"]
     },
     "include": ["**/*.ts"]

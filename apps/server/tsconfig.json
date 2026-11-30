@@ -1,5 +1,8 @@
 {
     "$schema": "https://json.schemastore.org/tsconfig",
     "extends": "../../tooling/typescript/server.json",
+    "compilerOptions": {
+        "tsBuildInfoFile": "./.spur/typecheck.tsbuildinfo"
+    },
     "include": ["src/**/*.ts", "tests/**/*.ts", "vitest.cf.config.ts"]
 }
