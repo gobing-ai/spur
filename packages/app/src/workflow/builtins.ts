@@ -19,6 +19,7 @@ import { DoctorProbeActionRunner } from './actions/doctor-probe';
 import {
     type EvolutionActionsDeps,
     EvolutionCanarySettleActionRunner,
+    EvolutionCrossProjectIngestActionRunner,
     EvolutionCycleActionRunner,
     EvolutionLeaseActionRunner,
     EvolutionReleaseActionRunner,
@@ -125,6 +126,7 @@ export function registerSpurBuiltins(host: WorkflowEngineHost, options: SpurWork
     if (options.evolution !== undefined) {
         host.registerAction(new EvolutionLeaseActionRunner(options.evolution), 'builtin');
         host.registerAction(new EvolutionCanarySettleActionRunner(options.evolution), 'builtin');
+        host.registerAction(new EvolutionCrossProjectIngestActionRunner(options.evolution), 'builtin');
         host.registerAction(new EvolutionCycleActionRunner(options.evolution), 'builtin');
         host.registerAction(new EvolutionReleaseActionRunner(options.evolution), 'builtin');
     }

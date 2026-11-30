@@ -1,6 +1,7 @@
 import { join } from 'node:path';
 import { compareParetoMetrics, type ParetoMetricSet } from '../workflow/promotion-evaluation';
 import { type AutonomyTier, classifyAutonomyTier } from './autonomy-policy';
+import type { OptimizeSkillResult } from './gepa-skill-optimizer';
 import { EVOLUTION_STATE_DIR, liveSha256, readTargetBytes, writeJsonFile } from './snapshot';
 import { promoteTier1, promoteTier2 } from './tier-promotion';
 
@@ -112,6 +113,8 @@ export interface RatchetDeps {
     isDirty?: (relativePath: string) => boolean;
     /** Measured trial cost in USD; null/absent counts as one cycle's share (R7). */
     measureCostUsd?: () => number | null;
+    /** Reflective GEPA skill optimizer for `targetSurface === 'skill'` (1498 R6). */
+    optimizeSkill?: (lane: RatchetLane, proposal: RatchetProposal) => Promise<OptimizeSkillResult>;
     now: () => Date;
 }
 
@@ -193,8 +196,10 @@ export async function runRatchetTrial(proposal: RatchetProposal, deps: RatchetDe
         const tier: AutonomyTier = classification.tier;
         if (tier === 3) return await reject('rejected', 'tier-3-protected', { matched: classification.matched });
         if (tier === 0) return await reject('rejected', 'tier-0-unhandled', { matched: classification.matched });
-        // 1b. A skill target needs I624's `optimizeSkill` (1498), which does not exist yet.
-        if (proposal.targetSurface === 'skill') return await reject('rejected', 'skill-eval-unsupported');
+        // 1b. A skill target without an injected GEPA optimizer fails closed as unsupported.
+        if (proposal.targetSurface === 'skill' && deps.optimizeSkill === undefined) {
+            return await reject('rejected', 'skill-eval-unsupported');
+        }
 
         // 2. SIM pre-check: a live cooldown rejects without spending a lane or a token.
         const memory = await deps.lookupMemory(proposal);
@@ -206,6 +211,68 @@ export async function runRatchetTrial(proposal: RatchetProposal, deps: RatchetDe
         lane = await deps.lane.open(attempt);
         if (deps.stageGitignoredTarget !== undefined) {
             await deps.stageGitignoredTarget(lane, proposal.targetPath);
+        }
+
+        // 3b. Skill targets dispatch to the 1498 GEPA reflective optimizer inside the lane.
+        if (proposal.targetSurface === 'skill' && deps.optimizeSkill !== undefined) {
+            const gepa = await deps.optimizeSkill(lane, proposal);
+            if (!gepa.winner) {
+                const last = gepa.rejected[gepa.rejected.length - 1];
+                const rootCause = last?.rootCause ?? 'tuning-dominated';
+                const outcome =
+                    rootCause === 'skill-eval-unsupported' || rootCause === 'pre-gate-unavailable'
+                        ? 'error'
+                        : 'rejected';
+                return await reject(outcome, rootCause, { rejected: gepa.rejected });
+            }
+            const receiptPath = writeReceipt(deps.repoRoot, trialId, {
+                proposalId: proposal.id,
+                attempt,
+                startedAt: startedIso,
+                outcome: 'pending-dispatch',
+                costUsd: deps.measureCostUsd?.() ?? fallbackCostUsd(deps.caps),
+                wallClockMs: deps.now().getTime() - startedAt,
+                laneBranch: lane.branch,
+                commit: gepa.winner.commit,
+                comparison: gepa.winner.comparison,
+                holdoutComparison: gepa.winner.holdoutComparison,
+                reports: {
+                    tuning: gepa.winner.tuningReport.raw ?? null,
+                    holdout: gepa.winner.holdoutReport.raw ?? null,
+                },
+            });
+            const delivery = await promoteTier2({
+                projectRoot: deps.repoRoot,
+                proposalId: proposal.id,
+                trialId,
+                proposalHypothesis: proposal.hypothesis,
+                targetPath: proposal.targetPath,
+                laneBranch: lane.branch,
+                receiptPath,
+                tier2Pr: deps.caps.tier2Pr,
+                createTask: deps.deliverTask,
+                ...(deps.openPullRequest !== undefined ? { openPullRequest: deps.openPullRequest } : {}),
+            });
+            retained = true;
+            await deps.lane.retain(attempt, 'tier-2-delivery');
+            await deps.recordTrial({
+                proposalId: proposal.id,
+                outcome: 'pr-opened',
+                measuredDelta: {
+                    taskWbs: delivery.taskWbs,
+                    prUrl: delivery.prUrl,
+                    prError: delivery.prError,
+                    laneBranch: lane.branch,
+                    commit: gepa.winner.commit,
+                },
+            });
+            return {
+                outcome: 'pr-opened',
+                costUsd: deps.measureCostUsd?.() ?? fallbackCostUsd(deps.caps),
+                wallClockMs: deps.now().getTime() - startedAt,
+                laneBranch: lane.branch,
+                receiptPath,
+            };
         }
 
         // 4. Mutate, then hold the scope line: only the declared target may change.

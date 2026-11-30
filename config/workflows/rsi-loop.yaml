@@ -23,7 +23,7 @@ kind: state-machine
 name: rsi-loop
 version: "1"
 description: "Bounded RSI cycle: settle canaries, run one cached-cap trial cycle, summarize"
-iterationBound: 6
+iterationBound: 7
 initialState: start
 terminalStates: [done, failed]
 failureStates: [failed]
@@ -57,6 +57,12 @@ states:
     description: "Settle every open Canary Watch window before spending model budget on new trials."
     onEnter:
       - kind: evolution.canary-settle
+        options: {}
+
+  - id: cross-project-ingest
+    description: "Optional cross-project signal ingestion (1499 R6): gated by evolution.rsi.crossProject and source-repo check."
+    onEnter:
+      - kind: evolution.cross-project-ingest
         options: {}
 
   - id: cycle
@@ -104,6 +110,10 @@ transitions:
     guard:
       kind: always
   - from: canary-settle
+    to: cross-project-ingest
+    guard:
+      kind: always
+  - from: cross-project-ingest
     to: cycle
     guard:
       kind: always

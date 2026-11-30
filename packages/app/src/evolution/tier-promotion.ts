@@ -1,4 +1,7 @@
 import { join } from 'node:path';
+import { createNodeFileSystem } from '@gobing-ai/ts-runtime';
+import type { ParetoComparison } from '../workflow/promotion-evaluation';
+import type { CrossProjectSignal } from './cross-project-aggregator';
 import { capture, liveSha256, openWatch, type WatchRecord, writeAtomic } from './snapshot';
 
 /**
@@ -157,5 +160,217 @@ export async function promoteTier2(input: PromoteTier2Input): Promise<PromoteTie
             }
         }
     }
+    return { ok: true, taskWbs: task.wbs, prUrl, prError, retainLane: true };
+}
+
+const MAX_RECEIPT_BYTES = 60_000;
+
+/** Check whether `repoRoot/package.json` identifies the `@gobing-ai/spur` source repo (1499 R4). */
+export async function isSpurSourceRepo(repoRoot: string): Promise<boolean> {
+    const fs = createNodeFileSystem();
+    const pkgPath = join(repoRoot, 'package.json');
+    if (!(await fs.exists(pkgPath))) return false;
+    try {
+        const parsed = JSON.parse(await fs.readFile(pkgPath)) as { name?: unknown };
+        return parsed.name === '@gobing-ai/spur';
+    } catch {
+        return false;
+    }
+}
+
+/** Input for {@link renderCrossProjectReceipt}. */
+export interface CrossProjectReceiptInput {
+    signal: CrossProjectSignal;
+    sidecarPath: string;
+    receiptPath: string;
+    simPassed: boolean;
+    tuningComparison: ParetoComparison;
+    holdoutComparison: ParetoComparison;
+}
+
+/** Render the Markdown body (<= 60 kB) attached to a cross-project Tier-2 task or PR (1499 R5). */
+export function renderCrossProjectReceipt(input: CrossProjectReceiptInput): string {
+    const excerpts = input.signal.excerpts.slice(0, 3);
+    const excerptBlock =
+        excerpts.length > 0 ? excerpts.map((e, i) => `${i + 1}. ${e}`).join('\n') : '_No excerpts recorded._';
+
+    const formatRow = (split: string, cmp: ParetoComparison): string =>
+        `| ${split} | ${cmp.verdict} | ${cmp.improved.join(', ') || 'none'} | ${cmp.regressed.join(', ') || 'none'} |`;
+
+    const md = [
+        `# Cross-Project RSI Candidate: \`${input.signal.signatureKey}\``,
+        '',
+        `- **Signature Key:** \`${input.signal.signatureKey}\``,
+        `- **Category:** \`${input.signal.category}\``,
+        `- **Artifact:** \`${input.signal.artifactId}\``,
+        `- **Target Path:** \`${input.signal.upstreamPath ?? 'unknown'}\``,
+        `- **Distinct Projects:** ${input.signal.projectCount} (${input.signal.occurrences} occurrences)`,
+        `- **First Seen:** ${input.signal.firstSeen}`,
+        `- **Last Seen:** ${input.signal.lastSeen}`,
+        `- **SIM No-Repeat Check:** ${input.simPassed ? 'PASS' : 'FAIL'}`,
+        `- **Eval Receipt:** \`${input.receiptPath}\``,
+        `- **Signal Sidecar:** \`${input.sidecarPath}\``,
+        '',
+        '## Redacted Excerpts',
+        '',
+        excerptBlock,
+        '',
+        '## Pareto Evaluation',
+        '',
+        '| Split | Verdict | Improved | Regressed |',
+        '| --- | --- | --- | --- |',
+        formatRow('tuning', input.tuningComparison),
+        formatRow('holdout', input.holdoutComparison),
+        '',
+        'Operator review required; auto-merge is disabled.',
+    ].join('\n');
+
+    return Buffer.byteLength(md, 'utf8') <= MAX_RECEIPT_BYTES ? md : `${md.slice(0, MAX_RECEIPT_BYTES - 1)}…`;
+}
+
+/** Refusal root causes for {@link publishCrossProjectTier2}. */
+export type CrossProjectPublishRefusal =
+    | 'not-source-repo'
+    | 'cross-project-evidence-missing'
+    | 'single-project-only'
+    | 'holdout-failed'
+    | 'sim-repeat-negative';
+
+/** Input for {@link publishCrossProjectTier2} (1499 R4). */
+export interface PublishCrossProjectTier2Input {
+    projectRoot: string;
+    proposalId: string;
+    trialId: string;
+    hypothesis: string;
+    targetPath: string;
+    laneBranch: string;
+    receiptPath: string;
+    sidecarPath: string;
+    tier2Pr: boolean;
+    tuningComparison: ParetoComparison;
+    holdoutComparison: ParetoComparison;
+    checkSimNoRepeat: () => Promise<boolean>;
+    recordRejected: (rootCause: CrossProjectPublishRefusal, detail: string) => Promise<void>;
+    disposeLane: () => Promise<void>;
+    createTask: (input: { title: string; body: string }) => Promise<{ wbs: string }>;
+    openPullRequest?: (input: { branch: string; title: string; body: string }) => Promise<{ url: string }>;
+}
+
+/** Output of {@link publishCrossProjectTier2}. */
+export type PublishCrossProjectTier2Result =
+    | ({ ok: true } & PromoteTier2Result)
+    | { ok: false; rootCause: CrossProjectPublishRefusal; detail: string };
+
+/** Command runner signature for {@link createAllowlistedGhPrOpener}. */
+export type GhPrCmdRunner = (
+    command: string,
+    args: readonly string[],
+) => Promise<{ exitCode: number; stdout: string; stderr: string }>;
+
+/**
+ * Create a Tier-2 PR opener whose `gh` argv allowlists `pr create` only — never `merge`, never
+ * `--auto` (1499 R7). Pushes the lane branch under `refs/heads/rsi/gepa-<sig12>`.
+ */
+export function createAllowlistedGhPrOpener(
+    signatureKey: string,
+    runCmd: GhPrCmdRunner,
+): (input: { branch: string; title: string; body: string }) => Promise<{ url: string }> {
+    const remoteBranch = `rsi/gepa-${signatureKey.slice(0, 12)}`;
+    return async ({ branch, title, body }) => {
+        const push = await runCmd('git', ['push', 'origin', `${branch}:refs/heads/${remoteBranch}`]);
+        if (push.exitCode !== 0) {
+            throw new Error(`git push failed: ${push.stderr || push.stdout}`.trim());
+        }
+        const ghArgs = ['pr', 'create', '--title', title, '--body', body, '--head', remoteBranch];
+        const pr = await runCmd('gh', ghArgs);
+        if (pr.exitCode !== 0) {
+            throw new Error(`gh pr create failed: ${pr.stderr || pr.stdout}`.trim());
+        }
+        return { url: pr.stdout.trim() };
+    };
+}
+
+/**
+ * Re-verify source-repo, signal sidecar (`projectCount >= 2`), holdout Pareto PASS, and SIM
+ * no-repeat at publish time before dispatching Tier-2 delivery (1499 R4).
+ */
+export async function publishCrossProjectTier2(
+    input: PublishCrossProjectTier2Input,
+): Promise<PublishCrossProjectTier2Result> {
+    const refuse = async (
+        rootCause: CrossProjectPublishRefusal,
+        detail: string,
+    ): Promise<PublishCrossProjectTier2Result> => {
+        await input.recordRejected(rootCause, detail);
+        await input.disposeLane();
+        return { ok: false, rootCause, detail };
+    };
+
+    if (!(await isSpurSourceRepo(input.projectRoot))) {
+        return refuse('not-source-repo', 'current checkout is not @gobing-ai/spur');
+    }
+
+    const fs = createNodeFileSystem();
+    const fullSidecarPath = join(input.projectRoot, input.sidecarPath);
+    if (!(await fs.exists(fullSidecarPath))) {
+        return refuse('cross-project-evidence-missing', `missing signal sidecar at ${input.sidecarPath}`);
+    }
+
+    let signal: CrossProjectSignal;
+    try {
+        signal = JSON.parse(await fs.readFile(fullSidecarPath)) as CrossProjectSignal;
+    } catch {
+        return refuse('cross-project-evidence-missing', `unparseable signal sidecar at ${input.sidecarPath}`);
+    }
+
+    if (!signal.crossProject || signal.projectCount < 2) {
+        return refuse(
+            'single-project-only',
+            `signal ${signal.signatureKey} has projectCount=${signal.projectCount} (< 2)`,
+        );
+    }
+
+    if (input.holdoutComparison.regressed.length > 0 || input.holdoutComparison.verdict !== 'better') {
+        return refuse('holdout-failed', `holdout verdict=${input.holdoutComparison.verdict}`);
+    }
+
+    const simOk = await input.checkSimNoRepeat();
+    if (!simOk) {
+        return refuse('sim-repeat-negative', 'SIM flagged hypothesis as a prior negative repeat');
+    }
+
+    const body = renderCrossProjectReceipt({
+        signal,
+        sidecarPath: input.sidecarPath,
+        receiptPath: input.receiptPath,
+        simPassed: true,
+        tuningComparison: input.tuningComparison,
+        holdoutComparison: input.holdoutComparison,
+    });
+
+    const task = await input.createTask({
+        title: `RSI cross-project candidate: ${signal.artifactId} (${input.targetPath})`,
+        body,
+    });
+
+    let prUrl: string | null = null;
+    let prError: string | null = null;
+    if (input.tier2Pr) {
+        if (input.openPullRequest === undefined) {
+            prError = 'tier2Pr is enabled but no PR opener was supplied';
+        } else {
+            try {
+                const pr = await input.openPullRequest({
+                    branch: input.laneBranch,
+                    title: `rsi(gepa): ${signal.artifactId} (${signal.projectCount} projects)`,
+                    body,
+                });
+                prUrl = pr.url;
+            } catch (error) {
+                prError = error instanceof Error ? error.message : String(error);
+            }
+        }
+    }
+
     return { ok: true, taskWbs: task.wbs, prUrl, prError, retainLane: true };
 }

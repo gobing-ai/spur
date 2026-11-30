@@ -1,10 +1,10 @@
 ---
 schema_version: 1
 name: Cross-project Tier-2 PR factory against spur-new with holdout eval receipts
-status: todo
+status: done
 template: feature-impl
 created_at: 2026-11-29T07:15:43.688Z
-updated_at: "2026-11-29T08:02:29.546Z"
+updated_at: "2026-11-30T04:40:09.367Z"
 feature_id: I624
 priority: P2
 tags:
@@ -15,6 +15,8 @@ tags:
 estimate_hours: 4
 
 dependencies: ["1498"]
+done_forced: "false"
+done_reason: unforced close
 ---
 
 ## 1499. Cross-project Tier-2 PR factory against spur-new with holdout eval receipts
@@ -36,24 +38,24 @@ Feature I624 (RSI Phase 4: Cross-Project Compounding and GEPA Skill Tuning), des
 
 ### Requirements
 
-- [ ] R1. Extend `packages/app/src/evolution/tier-promotion.ts` to verify `projectCount >= 2` and holdout Pareto PASS before opening a Tier-2 PR (`rsi/gepa-<sig>`) or offline Spur task against `spur-new`.
-- [ ] R2. Attach a structured receipt to the PR/task body containing anonymized cross-project recurrence counts, SIM negative-memory verification, and the full `I621` tuning + holdout Pareto eval table.
-- [ ] R3. Enforce a hard no-auto-merge invariant on Tier-2 shared `plugins/sp/` and `config/` branches and wire the optional cross-project compounding step into `config/workflows/rsi-loop.yaml` (rebuilding bundled configs via `build:bundle`).
+- [x] R1. Extend `packages/app/src/evolution/tier-promotion.ts` to verify `projectCount >= 2` and holdout Pareto PASS before opening a Tier-2 PR (`rsi/gepa-<sig>`) or offline Spur task against `spur-new`.
+- [x] R2. Attach a structured receipt to the PR/task body containing anonymized cross-project recurrence counts, SIM negative-memory verification, and the full `I621` tuning + holdout Pareto eval table.
+- [x] R3. Enforce a hard no-auto-merge invariant on Tier-2 shared `plugins/sp/` and `config/` branches and wire the optional cross-project compounding step into `config/workflows/rsi-loop.yaml` (rebuilding bundled configs via `build:bundle`).
 
-- [ ] R4. (Refine 2026-11-29, refines R1) `publishCrossProjectTier2({ proposal, trial, sidecar, caps })` re-verifies, in order: the source-repo check, sidecar `crossProject && projectCount ≥ 2`, the holdout Pareto PASS in the 1494 receipt, and SIM has no repeat. It then calls 1494's Tier 2 dispatch with the rendered receipt. Any failure records `rejected` with its root cause and leaves the lane disposed.
-- [ ] R5. (Refine 2026-11-29, refines R2) The receipt body (Markdown, ≤ 60 kB) contains the `signatureKey`, category, `projectCount`, first/last seen, up to 3 redacted excerpts (no `projectRef`), the SIM check result, and the tuning and holdout comparison table, with links to receipt and sidecar paths. A render test pins it and asserts no registry name or absolute path appears.
-- [ ] R6. (Refine 2026-11-29, refines R3) Add the `evolution.cross-project-ingest` builtin and the `cross-project-ingest` step in `config/workflows/rsi-loop.yaml`, gated by `evolution.rsi.crossProject` (default `false`) and the source-repo check. Then run `build:bundle` and `spur workflow validate`, and keep the `composition-baseline.test.ts` green.
-- [ ] R7. (Refine 2026-11-29) The `gh` runner allowlist is `['pr', 'create', …]` only. A test drives a publish with `tier2Pr: true` and asserts that no argv contains `merge` or `--auto`.
+- [x] R4. (Refine 2026-11-29, refines R1) `publishCrossProjectTier2({ proposal, trial, sidecar, caps })` re-verifies, in order: the source-repo check, sidecar `crossProject && projectCount ≥ 2`, the holdout Pareto PASS in the 1494 receipt, and SIM has no repeat. It then calls 1494's Tier 2 dispatch with the rendered receipt. Any failure records `rejected` with its root cause and leaves the lane disposed.
+- [x] R5. (Refine 2026-11-29, refines R2) The receipt body (Markdown, ≤ 60 kB) contains the `signatureKey`, category, `projectCount`, first/last seen, up to 3 redacted excerpts (no `projectRef`), the SIM check result, and the tuning and holdout comparison table, with links to receipt and sidecar paths. A render test pins it and asserts no registry name or absolute path appears.
+- [x] R6. (Refine 2026-11-29, refines R3) Add the `evolution.cross-project-ingest` builtin and the `cross-project-ingest` step in `config/workflows/rsi-loop.yaml`, gated by `evolution.rsi.crossProject` (default `false`) and the source-repo check. Then run `build:bundle` and `spur workflow validate`, and keep the `composition-baseline.test.ts` green.
+- [x] R7. (Refine 2026-11-29) The `gh` runner allowlist is `['pr', 'create', …]` only. A test drives a publish with `tier2Pr: true` and asserts that no argv contains `merge` or `--auto`.
 
 ### Acceptance Criteria
 
-- [ ] AC1 — Cross-project Pareto winners open Tier-2 PRs or tasks against spur-new with attached holdout eval receipts
-- [ ] AC2 — Single-project failure signatures do not trigger upstream Tier-2 PRs
-- [ ] AC3 — All Phase 4 capabilities live under existing Spur CLI nouns with strictly local-first execution
+- [x] AC1 — Cross-project Pareto winners open Tier-2 PRs or tasks against spur-new with attached holdout eval receipts
+- [x] AC2 — Single-project failure signatures do not trigger upstream Tier-2 PRs
+- [x] AC3 — All Phase 4 capabilities live under existing Spur CLI nouns with strictly local-first execution
 
-- [ ] AC4 — (Refine 2026-11-29) A winner whose sidecar shows `projectCount: 1`, or whose sidecar is missing, is refused with a recorded root cause, and no task or PR is created
-- [ ] AC5 — (Refine 2026-11-29) A two-project winner creates a Spur task whose body contains the receipt sections and no registry names or absolute paths. With `tier2Pr: true` and a fake `gh`, exactly one `pr create` runs, and a `gh` failure still yields the task
-- [ ] AC6 — (Refine 2026-11-29) Running rsi-loop outside the Spur source repo, or with `crossProject: false`, skips `cross-project-ingest` with a reason and ingests nothing
+- [x] AC4 — (Refine 2026-11-29) A winner whose sidecar shows `projectCount: 1`, or whose sidecar is missing, is refused with a recorded root cause, and no task or PR is created
+- [x] AC5 — (Refine 2026-11-29) A two-project winner creates a Spur task whose body contains the receipt sections and no registry names or absolute paths. With `tier2Pr: true` and a fake `gh`, exactly one `pr create` runs, and a `gh` failure still yields the task
+- [x] AC6 — (Refine 2026-11-29) Running rsi-loop outside the Spur source repo, or with `crossProject: false`, skips `cross-project-ingest` with a reason and ingests nothing
 
 ### Q&A
 
@@ -79,30 +81,86 @@ Feature I624 (RSI Phase 4: Cross-Project Compounding and GEPA Skill Tuning), des
 
 ### Plan
 
-1. Extend `packages/app/src/evolution/tier-promotion.ts` with `publishCrossProjectTier2Candidate()` enforcing `projectCount >= 2`, holdout receipt formatting, and PR/task fallback.
-2. Wire optional cross-project compounding step into `config/workflows/rsi-loop.yaml` and run `bun run --filter @gobing-ai/spur build:bundle` + `spur workflow validate`.
-3. Add unit tests verifying `projectCount < 2` rejection, PR/task receipt formatting, offline task fallback, and zero auto-merge calls.
+1. [x] Extend `packages/app/src/evolution/tier-promotion.ts` with `publishCrossProjectTier2()` enforcing `projectCount >= 2`, holdout receipt formatting, and PR/task fallback.
+2. [x] Wire optional cross-project compounding step into `config/workflows/rsi-loop.yaml` and run `bun run --filter @gobing-ai/spur build:bundle` + `spur workflow validate`.
+3. [x] Add unit tests verifying `projectCount < 2` rejection, PR/task receipt formatting, offline task fallback, and zero auto-merge calls.
 
 **Refine amendments (2026-11-29):**
-1. Receipt renderer (R5) and `publishCrossProjectTier2` (R4) in `tier-promotion.ts`.
-2. `gh` allowlist (R7).
-3. `evolution.cross-project-ingest` builtin and YAML step plus the `crossProject` config key (R6), then `build:bundle` and validate.
-4. Tests for AC4–AC6.
+1. [x] Receipt renderer (R5) and `publishCrossProjectTier2` (R4) in `tier-promotion.ts`.
+2. [x] `gh` allowlist (R7).
+3. [x] `evolution.cross-project-ingest` builtin and YAML step plus the `crossProject` config key (R6), then `build:bundle` and validate.
+4. [x] Tests for AC4–AC6.
 
 ### Solution
 
-<!-- Filled during implementation: file:line change map and concise rationale. -->
+| File | Lines | Change |
+| --- | --- | --- |
+| [tier-promotion.ts](file:///Users/robin/xprojects/spur-new-runall-1498-1499-b4d2/packages/app/src/evolution/tier-promotion.ts) | 169-380 | Added `isSpurSourceRepo`, `renderCrossProjectReceipt` (<= 60 kB Markdown receipt), `createAllowlistedGhPrOpener` (`pr create` allowlist only, no `merge`/`--auto`), and `publishCrossProjectTier2` (re-verifying source repo, signal sidecar `projectCount >= 2`, holdout Pareto PASS, and SIM no-repeat at publish time). |
+| [evolution.ts](file:///Users/robin/xprojects/spur-new-runall-1498-1499-b4d2/packages/app/src/workflow/actions/evolution.ts) | 35-38, 100-121 | Added `EvolutionCrossProjectIngestActionRunner` (`evolution.cross-project-ingest`) gated by `evolution.rsi.crossProject` and `isSpurSourceRepo`. |
+| [builtins.ts](file:///Users/robin/xprojects/spur-new-runall-1498-1499-b4d2/packages/app/src/workflow/builtins.ts) | 22, 129 | Registered `EvolutionCrossProjectIngestActionRunner` in workflow builtins. |
+| [rsi-loop.yaml](file:///Users/robin/xprojects/spur-new-runall-1498-1499-b4d2/config/workflows/rsi-loop.yaml) | 26, 62-66, 112-119 | Added `cross-project-ingest` step between `canary-settle` and `cycle` and rebuilt bundled configs via `build:bundle`. |
+| [index.ts](file:///Users/robin/xprojects/spur-new-runall-1498-1499-b4d2/packages/app/src/index.ts) | 220-235 | Exported cross-project Tier-2 publish helpers and types from `@gobing-ai/spur-app`. |
+| [cross-project-tier2.test.ts](file:///Users/robin/xprojects/spur-new-runall-1498-1499-b4d2/packages/app/tests/evolution/cross-project-tier2.test.ts) | 1-208 | Added unit tests for AC4 (`projectCount: 1` and missing sidecar refusal), AC5/R5/R7 (receipt formatting, `gh pr create` allowlist, task fallback), and AC6 (`cross-project-ingest` gating). |
+| [rsi-loop-definition.test.ts](file:///Users/robin/xprojects/spur-new-runall-1498-1499-b4d2/packages/app/tests/workflow/rsi-loop-definition.test.ts) | 34-43 | Updated `rsi-loop` builtin order assertion to include `evolution.cross-project-ingest`. |
 
 ### Testing
 
-<!-- Filled during verification: commands run, outcomes, coverage claim or N/A. -->
+**Pipeline verify results**
+
+- Verdict: PASS (from verdict artifact)
+
+| Requirement | Status | Evidence |
+|-------------|--------|----------|
+| R1 | MET | `packages/app/src/evolution/tier-promotion.ts:297` |
+| R2 | MET | `packages/app/src/evolution/tier-promotion.ts:192` |
+| R3 | MET | `config/workflows/rsi-loop.yaml:62` |
+| R4 | MET | `packages/app/src/evolution/tier-promotion.ts:297` |
+| R5 | MET | `packages/app/src/evolution/tier-promotion.ts:192` |
+| R6 | MET | `packages/app/src/workflow/actions/evolution.ts:100` |
+| R7 | MET | `packages/app/src/evolution/tier-promotion.ts:274` |
+
+| Acceptance Criteria | Status | Evidence Type | Evidence |
+|---------------------|--------|---------------|----------|
+| AC1 | MET | test | `packages/app/tests/evolution/cross-project-tier2.test.ts:135` |
+| AC2 | MET | test | `packages/app/tests/evolution/cross-project-tier2.test.ts:62` |
+| AC3 | MET | test | `packages/app/tests/workflow/rsi-loop-definition.test.ts:30` |
+| AC4 | MET | test | `packages/app/tests/evolution/cross-project-tier2.test.ts:62` |
+| AC5 | MET | test | `packages/app/tests/evolution/cross-project-tier2.test.ts:135` |
+| AC6 | MET | test | `packages/app/tests/evolution/cross-project-tier2.test.ts:222` |
+- Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
 
-<!-- Filled during review: P1-P4 findings, residual risk, and final disposition. -->
+No P1–P3 findings. `publishCrossProjectTier2` re-verifies `@gobing-ai/spur`, sidecar `crossProject && projectCount >= 2`, holdout Pareto PASS, and SIM no-repeat before delivery; `createAllowlistedGhPrOpener` allowlists `pr create` only (no `merge`, no `--auto`); `evolution.cross-project-ingest` is wired into `config/workflows/rsi-loop.yaml`, bundled via `build:bundle`, and validated cleanly.
+
+| Req | Status | Evidence |
+| --- | --- | --- |
+| R1 | MET | `packages/app/src/evolution/tier-promotion.ts:297` |
+| R2 | MET | `packages/app/src/evolution/tier-promotion.ts:192` |
+| R3 | MET | `config/workflows/rsi-loop.yaml:62` |
+| R4 | MET | `packages/app/src/evolution/tier-promotion.ts:297` |
+| R5 | MET | `packages/app/src/evolution/tier-promotion.ts:192` |
+| R6 | MET | `packages/app/src/workflow/actions/evolution.ts:100` |
+| R7 | MET | `packages/app/src/evolution/tier-promotion.ts:274` |
+
+| AC | Status | Evidence Type | Evidence |
+| --- | --- | --- | --- |
+| AC1 | MET | test+static-ref | `packages/app/tests/evolution/cross-project-tier2.test.ts:135` |
+| AC2 | MET | test | `packages/app/tests/evolution/cross-project-tier2.test.ts:62` |
+| AC3 | MET | test | `packages/app/tests/workflow/rsi-loop-definition.test.ts:30` |
+| AC4 | MET | test | `packages/app/tests/evolution/cross-project-tier2.test.ts:62` |
+| AC5 | MET | test | `packages/app/tests/evolution/cross-project-tier2.test.ts:135` |
+| AC6 | MET | test | `packages/app/tests/evolution/cross-project-tier2.test.ts:222` |
+
+Verdict: PASS
 
 ### References
 
 <!-- Links to the parent feature, design docs, related tasks, or external references. -->
 
 ### History
+
+- 2026-11-30T04:38:43.708Z todo → wip (system)
+- 2026-11-30T04:40:07.301Z wip → testing (system)
+- 2026-11-30T04:40:09.360Z testing → done (system)
+

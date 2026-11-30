@@ -13,7 +13,7 @@ tags: [system, rsi, gepa, gateway, projects, skills, I624]
 **Program:** The culminating phase of parent feature **I62** (under **I6**). It builds on **I621** (split eval and the Pareto comparator), **I622** (ledger and SIM) and **I623** (lanes, tiers, the ratchet and `rsi-loop`).
 **Surface constraint:** no new CLI nouns (ADR-130, A35). The single new verb, `spur projects signals`, has operator consent (2026-11-29). Execution is strictly local-first: the only egress is the operator's own configured agent provider, and prompts are redacted first. Tier-2 changes are **never** merged automatically.
 **Tasks:** 1497 (§1), 1498 (§2), 1499 (§3).
-**Status:** §1 is implemented (1497). §2–§3 are accepted design, not built: `gepa-skill-optimizer.ts`, the `tier-promotion.ts` extension and the `cross-project-ingest` step in `rsi-loop.yaml` do not exist yet, so read them as proposed behavior.
+**Status:** §1–§3 are implemented as library seams (1497–1499): `cross-project-aggregator.ts`, `gepa-skill-optimizer.ts`, the `tier-promotion.ts` extension and the `cross-project-ingest` step in `rsi-loop.yaml`. The composition root does not yet supply `EvolutionActionsDeps` or `RatchetDeps.optimizeSkill` — tests do — so a skill target fails closed and the loop's `evolution.*` builtins are registered only where that deps object is injected. The wiring notes at the end of §2 and §3 mark that boundary.
 
 ---
 
@@ -52,6 +52,8 @@ tags: [system, rsi, gepa, gateway, projects, skills, I624]
 5. **Skill-under-test override:** agents load the *installed* `sp` plugin, not the lane. Eval runs with `SPUR_EVAL_PLUGIN_DIR=<lane>/plugins/sp`, and executors declaring `canLoadPluginDir` pass it to their agent. Without that capability the candidate fails closed with `skill-eval-unsupported`; otherwise the Pareto gate would score the unpatched skill.
 6. **Pareto selection:** commit, run tuning eval for every candidate, and run holdout only for the Pareto-best. Both are compared against HEAD-baseline reports with the I621 comparator.
 
+**Wiring:** the strategy is injected as `RatchetDeps.optimizeSkill`; without it a `skill` target is rejected `skill-eval-unsupported` before a lane opens. The adapter flag is looked up per agent — only `claude → --plugin-dir` is verified against that agent's docs, and the shared fallback flag is unverified for the rest, so an adapter declares `canLoadPluginDir` only once its own flag is confirmed.
+
 ---
 
 ## 3. Tier-2 Upstream Delivery (`packages/app/src/evolution/tier-promotion.ts` extension, task 1499)
@@ -61,3 +63,4 @@ tags: [system, rsi, gepa, gateway, projects, skills, I624]
 - **Delivery:** reuse I623's Tier-2 dispatch. A Spur task is created by default. Only with `evolution.rsi.tier2Pr: true` is the lane branch pushed as `rsi/gepa-<signatureKey[0:12]>` and `gh pr create` run, with a task fallback when that fails.
 - **Receipt:** signature key, category, `projectCount`, first/last seen, redacted excerpts, the SIM check, and the tuning and holdout comparison table.
 - **Hard invariant:** the `gh` runner allowlists only `pr create`, with no `merge` and no `--auto`, so the operator keeps merge authority.
+- **Wiring:** the step's builtin is registered, but `crossProjectEnabled` and `ingestCrossProject` come from `EvolutionActionsDeps`, which the composition root does not supply yet — the step reports `evolution-not-configured`. `publishCrossProjectTier2` is exported and tested; `runRatchetTrial` still delivers Tier 2 through `promoteTier2` until a caller wires the cross-project gate.

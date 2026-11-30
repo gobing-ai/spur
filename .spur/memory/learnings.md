@@ -8324,3 +8324,63 @@ Skipped: `docs/help/*` regeneration (no generated-help drift gate covers `projec
 - `bun test repo-wide-tests/adr-supersession.test.ts` → 10 pass, 0 fail (ADR identities/dates intact, ADR-157 additive, team-mode design still delinked).
 - `bun test apps/cli/tests/consistency.test.ts` → 3 pass (`--json` claims in code still match the documented surface).
 - Docs touched: `docs/00_ADR.md` (ADR-157 + 1.79.0), `docs/03_ARCHITECTURE.md` (§8.2 cross-project read boundary + 1.84.0), `docs/04_DESIGN.md` (I624 satellite row + 1.101.0), `docs/design/project-switcher.md` (§6 `signals` row), `docs/design/rsi-cross-project-compounding-and-gepa.md` (status line).
+**Doc-evolve wrapup for WBS 1498 / 1499 — 2 findings, both repaired; scope clean.**
+
+Drift report (detection → repair):
+
+| Doc | Code says | Doc said | Repair |
+|---|---|---|---|
+| `docs/design/rsi-cross-project-compounding-and-gepa.md:16` | `gepa-skill-optimizer.ts`, `publishCrossProjectTier2`/receipt, `evolution.cross-project-ingest` + `rsi-loop.yaml` step all exist (`packages/app/src/evolution/*`, `config/workflows/rsi-loop.yaml:62`) | "§2–§3 are accepted design, not built … do not exist yet" | Status rewritten to "implemented as library seams", plus wiring notes in §2 (injected `RatchetDeps.optimizeSkill`, fail-closed) and §3 (deps not yet injected, `publishCrossProjectTier2` not yet called from `runRatchetTrial`) |
+| `docs/03_ARCHITECTURE.md:453` (§8.2) | `evolution.cross-project-ingest` is the ledger-ingestion step, gated by `evolution.rsi.crossProject` + source-repo check (`packages/app/src/workflow/actions/evolution.ts:100-121`) | "ledger ingestion belongs to a separate workflow step that is still design" | Clause replaced; added the two fail-closed ratchet invariants (`SPUR_EVAL_PLUGIN_DIR` skill-under-test override, re-verify-at-publish). Frontmatter `version` 1.84.0 → 1.85.0 |
+
+Checks run, no delta: `00_ADR.md` (ADR-157 already covers the I624 decisions; no reversal, no new cross-module choice → no ADR edit under §6.1); `04_DESIGN.md` index row `:124` still accurate and its indexed facts unchanged (T9) — the absent superseded-satellite row was not re-added; `docs/design/rsi-worktree-ratchet-and-canary-rollback.md` already lists `tier2Pr`/`crossProject` and the thin YAML chain; grep for `not built|still design|does not exist yet` in `docs/design/` now returns nothing for I624; markdown links resolve; `config/rules/docs/sourced-api-claims.yaml` reports only pre-existing INFO hits in other files, none in the two edited ones.
+
+Scope: only `docs/03_ARCHITECTURE.md` and `docs/design/rsi-cross-project-compounding-and-gepa.md` changed by me. The `docs/tasks5/1498*`, `docs/tasks5/1499*` and `packages/app/**`, `config/workflows/rsi-loop.yaml` modifications predate this session (pipeline writes) and were left untouched.
+
+Unverified/residual observation (not documented as live): the composition root passes no `EvolutionActionsDeps`, so the whole `evolution.*` builtin family is registered only in tests — pre-existing since 1496, worth its own task.
+
+Learnings artifact written to `.spur/run/083eceb4-6349-4e51-bb8b-e2aa23f9a8ca-wrapup-learnings.md`.
+
+# Working learnings — wrap 1498 / 1499 (feature I624, RSI Phase 4)
+
+## 2026-11-29 — 1498 Reflective GEPA skill and prompt optimizer
+
+### Conventions
+- New evolution capability goes in `packages/app/src/evolution/` with injected runners (`runAgent`, `runEval`, `runCmd`) and optional deps (`RatchetDeps.optimizeSkill`), so unit tests drive fakes and production has no hidden I/O path.
+- Order work cheapest-first: free guards (overfit guard, structural pre-gate) → tokens (tuning eval) → biggest spend last (holdout, best candidate only). A reject must happen before any eval token is spent.
+- Env-dependent behavior reads through `getEnvVars()` as an injected parameter, so a test passes an env object instead of mutating the process.
+- The optimizer is a mutation strategy, not a second loop: caps, lanes, receipts and SIM stay in the ratchet runner (1494). Reuse wins over a parallel pipeline.
+
+### Errors fixed
+- A Pareto "win" on `plugins/sp/skills/**` measured the *installed* plugin, not the lane edit. Fix: `SPUR_EVAL_PLUGIN_DIR=<lane>/plugins/sp` plus a per-executor `canLoadPluginDir` declaration, failing closed with `skill-eval-unsupported`. Any future eval of a skill/workflow patch needs that override or its score is noise.
+- Eval worktrees start at HEAD, so an uncommitted lane edit is invisible. The candidate must be committed in the lane before eval.
+- `plugin-smoke` needs `superskill` on PATH; a missing binary is `pre-gate-unavailable`, never a pass.
+- Task-agnostic guard became concrete: no `ProjectRegistry.list()` name, no home path, no absolute path in added lines, and ≤ 40 net added lines. This catches both overfitting and prompt bloat before eval.
+
+### Gotchas
+- `rg -rn PATTERN` silently replaces matches with the string "n" (`-r` is `--replace`), producing plausible-looking but corrupted output. Use `rg -n`; `-r` always consumes the next argument as its replacement.
+
+## 2026-11-29 — 1499 Cross-project Tier-2 PR factory
+
+### Conventions
+- Outward actions stay opt-in: a Spur task is the default delivery, `gh pr create` runs only with `evolution.rsi.tier2Pr: true`, and a `gh`/remote failure still leaves the task.
+- Enforce "no auto-merge" structurally, not by prose: the runner allowlists `pr create` only, and a test asserts no argv contains `merge` or `--auto`.
+- Re-verify at the edge: publish re-reads the source-repo check, the signal sidecar (`crossProject`, `projectCount >= 2`), the holdout PASS in the receipt and SIM memory instead of trusting earlier steps. A stale sidecar refuses with `cross-project-evidence-missing`.
+- Gate a cross-project loop step on identity: run only when the checkout is `@gobing-ai/spur` and `evolution.rsi.crossProject: true` (default false), so downstream projects never file against themselves.
+- Workflow wiring stays thin: one builtin (`evolution.cross-project-ingest`) between `canary-settle` and `cycle`, then `build:bundle` and `spur workflow validate`.
+
+### Errors fixed
+- "Open a PR against spur-new from main in a detached worktree" conflicted with the shipped lane model. Resolution: lanes stay `sp/run-<wbs>-<attempt>`; push the lane branch under `rsi/gepa-<signatureKey[0:12]>` only when publishing.
+- `projectCount` had no ledger column, so promotion re-reads the 1497 sidecar rather than adding a schema column for one gate.
+
+## 2026-11-29 — doc wrap for 1498 / 1499 (docs only)
+
+### Conventions
+- Refine usually pre-updates the feature's design satellite while implementing; the residue is the status line. After an implementation task, grep `docs/design/` for `not built|still design|does not exist yet` before writing new prose.
+- `docs/03_ARCHITECTURE.md` §8.2 owns cross-module evolution invariants (read boundary, fail-closed eval, re-verify-at-publish). Bump `version` minor and `updated_at` in the same edit; the index row in `04` stays untouched when the satellite's indexed facts do not change.
+- A row absent from `docs/04_DESIGN.md` for a superseded satellite is intentional; do not re-add it.
+
+### Pitfalls
+- The composition root (`packages/app/src/services/workflow-engine-factory.ts`) passes no `evolution` deps, so every `evolution.*` builtin is registered only where those deps are injected (today: tests). Documentation must state "registered as a seam" rather than claim the loop runs.
+- `publishCrossProjectTier2` is exported and tested, but `runRatchetTrial` still delivers Tier 2 through `promoteTier2`; do not describe the cross-project gate as live until a caller wires it.
+- The per-agent plugin-dir flag map verifies only `claude → --plugin-dir`; the shared fallback is unverified for other agents, so an adapter must claim `canLoadPluginDir` only after its own flag is confirmed.

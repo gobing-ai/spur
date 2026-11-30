@@ -32,11 +32,17 @@ describe('rsi-loop definition (I623 R4/AC1)', () => {
         const kinds = definition.states.flatMap((state) => (state.onEnter ?? []).map((action) => action.kind));
         expect(kinds).toContain('evolution.lease');
         expect(kinds).toContain('evolution.canary-settle');
+        expect(kinds).toContain('evolution.cross-project-ingest');
         expect(kinds).toContain('evolution.cycle');
         expect(kinds).toContain('evolution.release');
-        // Settlement precedes the cycle: probation is judged before new budget is spent.
+        // Settlement precedes cross-project ingest and the cycle.
         const order = kinds.filter((kind) => kind.startsWith('evolution.'));
-        expect(order.slice(0, 3)).toEqual(['evolution.lease', 'evolution.canary-settle', 'evolution.cycle']);
+        expect(order.slice(0, 4)).toEqual([
+            'evolution.lease',
+            'evolution.canary-settle',
+            'evolution.cross-project-ingest',
+            'evolution.cycle',
+        ]);
     });
 
     test('every terminal path releases the lease', () => {

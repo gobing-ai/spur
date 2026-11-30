@@ -171,6 +171,24 @@ export type {
     CrossProjectSourceWarning,
 } from './evolution/cross-project-aggregator';
 export { aggregateCrossProjectSignals, toUpstreamProposals } from './evolution/cross-project-aggregator';
+export type {
+    GepaCmdResult,
+    GepaEvalRequest,
+    GepaNegativeMemory,
+    GepaRejectRootCause,
+    GepaSignalEvidence,
+    GepaSkillRejection,
+    GepaSkillWinner,
+    OptimizeSkillInput,
+    OptimizeSkillResult,
+    SkillEvalExecutorCapability,
+} from './evolution/gepa-skill-optimizer';
+export {
+    buildGepaSkillPrompt,
+    checkOverfitGuard,
+    optimizeSkill,
+    resolveSkillEvalPluginArgs,
+} from './evolution/gepa-skill-optimizer';
 export {
     fallbackCostUsd,
     type RatchetCaps,
@@ -200,12 +218,21 @@ export {
     writeAtomic,
 } from './evolution/snapshot';
 export {
+    type CrossProjectPublishRefusal,
+    type CrossProjectReceiptInput,
+    createAllowlistedGhPrOpener,
+    type GhPrCmdRunner,
+    isSpurSourceRepo,
     type PromoteTier1Input,
     type PromoteTier1Result,
     type PromoteTier2Input,
     type PromoteTier2Result,
+    type PublishCrossProjectTier2Input,
+    type PublishCrossProjectTier2Result,
     promoteTier1,
     promoteTier2,
+    publishCrossProjectTier2,
+    renderCrossProjectReceipt,
 } from './evolution/tier-promotion';
 export {
     type AgentExecutionEvent,

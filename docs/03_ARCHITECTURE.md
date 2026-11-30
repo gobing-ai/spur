@@ -2,7 +2,7 @@
 doc: 03_ARCHITECTURE
 owns: HOW — module boundaries, data flow, runtime model, invariants
 authority: derived
-version: 1.84.0
+version: 1.85.0
 derived_from: [01_PRD, 00_ADR]
 owner: Robin Min
 updated_at: 2026-11-29
@@ -450,8 +450,15 @@ handle closes in `finally`; and every skip becomes a `skippedProjects[]` reason 
 `missing` · `locked` · `unmigrated` · `error`) instead of a failure. Project identity is `realpath`,
 collapsed by git root commit, so clones and template copies count once. Signals are keyed by
 `sha256(category, artifactId)` over identifiers only and carry redacted excerpts as evidence; no
-aggregated text leaves the machine, and the read path writes nothing — ledger ingestion belongs to a
-separate workflow step that is still design. Shapes, source tables and upstream eligibility:
+aggregated text leaves the machine, and the read path writes nothing. Ledger ingestion is the
+`evolution.cross-project-ingest` step: it runs only when `evolution.rsi.crossProject: true` and the
+checkout is `@gobing-ai/spur`, so a downstream project never files against itself. Two fail-closed
+invariants protect the ratchet's evidence: a `skill` target is measured with
+`SPUR_EVAL_PLUGIN_DIR=<lane>/plugins/sp`, because agents load the *installed* plugin — an executor
+that cannot load a plugin directory makes the candidate `skill-eval-unsupported` instead of scoring
+the unpatched skill — and a Tier-2 upstream delivery re-reads the signal sidecar, the holdout
+receipt and SIM memory at publish time rather than trusting earlier steps. Shapes, source tables and
+upstream eligibility:
 [RSI cross-project compounding](design/rsi-cross-project-compounding-and-gepa.md) §1–§3.
 
 ## 9. Observability & Security

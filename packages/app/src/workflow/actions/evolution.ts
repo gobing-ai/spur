@@ -6,6 +6,7 @@ import {
     type RsiLoopService,
     releaseRsiLoopLease,
 } from '../../evolution/rsi-loop-service';
+import { isSpurSourceRepo } from '../../evolution/tier-promotion';
 
 /**
  * RSI loop builtins (feature I623 R4/R5, AC1/AC3).
@@ -31,6 +32,12 @@ export interface EvolutionActionsDeps {
     caps?: () => import('../../evolution/ratchet-runner').RatchetCaps;
     /** Clock seam. */
     now?: () => Date;
+    /** Opt-in flag from `evolution.rsi.crossProject` (default false). */
+    crossProjectEnabled?: () => boolean;
+    /** Repo root for source-repo check and sidecar writes. */
+    repoRoot?: string;
+    /** Ingest cross-project signals when enabled and in source repo (1499 R6). */
+    ingestCrossProject?: () => Promise<{ ingested: number }>;
 }
 
 /** `evolution.lease` — take the durable single-flight lease for this run. */
@@ -88,6 +95,28 @@ export class EvolutionCanarySettleActionRunner implements ActionRunner {
                 promoted: outcomes.filter((outcome) => outcome.record.settlement === 'promoted').length,
             },
         };
+    }
+}
+
+/** `evolution.cross-project-ingest` — optional cross-project signal ingestion (1499 R6). */
+export class EvolutionCrossProjectIngestActionRunner implements ActionRunner {
+    readonly kind = 'evolution.cross-project-ingest';
+
+    constructor(private readonly deps: EvolutionActionsDeps) {}
+
+    async execute(): Promise<ActionResult> {
+        if (this.deps.crossProjectEnabled?.() !== true) {
+            return { ok: true, data: { ingested: 0, skipped: 'cross-project-disabled' } };
+        }
+        const root = this.deps.repoRoot ?? process.cwd();
+        if (!(await isSpurSourceRepo(root))) {
+            return { ok: true, data: { ingested: 0, skipped: 'not-source-repo' } };
+        }
+        if (this.deps.ingestCrossProject === undefined) {
+            return { ok: true, data: { ingested: 0, skipped: 'evolution-not-configured' } };
+        }
+        const res = await this.deps.ingestCrossProject();
+        return { ok: true, data: { ingested: res.ingested } };
     }
 }
 
