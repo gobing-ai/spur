@@ -4,7 +4,7 @@ name: Reduce duplicated test mocks behind retained behavioral and gate evidence
 status: done
 template: feature-impl
 created_at: 2026-11-05T20:01:23.921Z
-updated_at: "2026-11-07T06:54:43.091Z"
+updated_at: "2026-11-30T08:22:21.825Z"
 ac_altitude: task-local
 ac_numbering: task-local
 feature_id: H16
@@ -133,11 +133,11 @@ probe: not-applicable (no public surface changed)
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | `apps/web/src/lib/rpc-fetch.ts:1-46` dependency-free injectable fetch seam; `apps/web/src/lib/rpc-client.ts:8-17` client imports the seam at the same path; `apps/web/tests/test-helpers/rpc-client-mock.ts:19-26` mock reuses the real seam instead of a copy; apps/web 76 pass / 0 fail. |
+| R1 | MET | `apps/web/src/lib/rpc-fetch.ts:23` owns timeout/abort/cleanup; `apps/web/tests/lib/rpc-fetch.test.ts:21` and lines 49,59,113 cover deadlines, pre/in-flight abort, listener cleanup and mock identity. Fresh six-file web run: 63 pass, 0 fail; duplicate mock seam remains removed. |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 — Test scaffolding shrinks only behind equivalent behavioral evidence (req: R1) | MET | test | `apps/web/tests/lib/rpc-fetch.test.ts:21` 30s deadline and TimeoutError for fetch and adapter; `apps/web/tests/lib/rpc-fetch.test.ts:85` method, headers and body preserved; `apps/web/tests/lib/rpc-fetch.test.ts:113` mock shares real fetch state without polluting siblings; `apps/web/tests/modules/task-kanban/markdown-safety.test.ts:12` expected safety probes retained — pass this session. |
+| AC1 | MET | test | `apps/web/src/lib/rpc-fetch.ts:23` owns timeout/abort/cleanup; `apps/web/tests/lib/rpc-fetch.test.ts:21` and lines 49,59,113 cover deadlines, pre/in-flight abort, listener cleanup and mock identity. Fresh six-file web run: 63 pass, 0 fail; duplicate mock seam remains removed. |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
