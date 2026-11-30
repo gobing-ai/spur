@@ -50,8 +50,7 @@ states:
           command: >-
             mkdir -p .spur/run;
             v="$__evolutionLease"; [ -n "$v" ] || v=unknown;
-            printf '%s\n' "$v" > ".spur/run/$__runId-rsi-lease.status";
-            exit 0
+            printf '%s\n' "$v" > ".spur/run/$__runId-rsi-lease.status"
 
   - id: canary-settle
     description: "Settle every open Canary Watch window before spending model budget on new trials."
@@ -82,8 +81,7 @@ states:
           command: >-
             mkdir -p .spur/run;
             r="$__rsiStopReason"; [ -n "$r" ] || r=unknown;
-            printf 'rsi-loop %s stopReason=%s\n' "$__runId" "$r" >> ".spur/run/$__runId-rsi-loop.status";
-            exit 0
+            printf 'rsi-loop %s stopReason=%s\n' "$__runId" "$r" >> ".spur/run/$__runId-rsi-loop.status"
 
   - id: done
     description: "Release the lease, record the lease outcome, and close the run."
@@ -96,8 +94,7 @@ states:
           command: >-
             mkdir -p .spur/run;
             v="$__evolutionLease"; [ -n "$v" ] || v=unknown;
-            printf '%s\n' "$v" > ".spur/run/$__runId-rsi-lease.status";
-            exit 0
+            printf '%s\n' "$v" > ".spur/run/$__runId-rsi-lease.status"
 
   - id: failed
     description: "Release the lease on any failure path, then close the run."

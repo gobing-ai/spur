@@ -4,7 +4,7 @@ name: Scheduled rsi-loop.yaml workflow with single-flight locking and nightly bu
 status: done
 template: feature-impl
 created_at: 2026-11-29T07:09:39.321Z
-updated_at: "2026-11-30T03:38:26.928Z"
+updated_at: "2026-11-30T06:12:37.363Z"
 feature_id: I623
 priority: P1
 tags:
@@ -122,20 +122,20 @@ Feature I623 (RSI Phase 3: Worktree Ratchet, Tiered Autonomy, and Canary Rollbac
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | `config/workflows/rsi-loop.yaml:1` — `start` → `canary-settle` → `cycle` → `summary` → `done`; `spur workflow validate` returns `valid: true` with zero errors and zero composition errors. The `job.await` daemon in R1's text is dropped by refinement (no external job) |
-| R2 | MET | `packages/app/src/evolution/rsi-loop-service.ts:85-125` — `maxTrialsPerCycle`, `maxCostUsdPerCycle`, `maxWallClockMsPerCycle` and `cooldownHours` resolved from `evolution.rsi`; a cap ends the cycle with its `stopReason` and leaves proposals `queued` |
-| R3 | MET | `config/config.example.yaml:66-73` (opt-in `rsi-loop` entry, `timeoutMs: 1800000`), `config/pipeline-budgets.json` `budgets.rsi-loop`, bundled config rebuilt, validate clean |
-| R4 | MET | the four `evolution.*` builtins at `packages/app/src/workflow/actions/evolution.ts:1` registered in `builtins.ts:90`; every terminal path runs `evolution.release` (pinned by test) |
-| R5 | MET | `rsi-loop-service.ts:150-160` — `ResourceLeaseDao.tryAcquire({resource:'rsi-loop', max:1, ttlMs: wall+5min})`; a refusal returns `terminal: true` with `already-running`, and the `start → done` guard routes it without a trial |
-| R6 | MET | `runCycle` returns `{trials, spentUsd, elapsedMs, stopReason, remaining}` and writes `.spur/evolution/cycles/<runId>.json`; caps come from `evolution.rsi` (1493) |
-| R7 | MET | the scheduler entry is commented out (opt-in), the budget entry follows the file's schema (`modelQueries`, `wallClockMs`, `tokenCostUsd`, `source`, `decision`), and `build:bundle`/`bundle:config` regenerated the bundled tree |
+| R1 | MET | `config/workflows/rsi-loop.yaml:39-126` implements the refined thin `start → canary-settle → cross-project-ingest → cycle → summary → done` flow with guarded lease refusal and release on terminal paths. The Q&A-approved removal of `job.await` is preserved. |
+| R2 | MET | `packages/app/src/evolution/rsi-loop-service.ts:75-142` enforces trial, cost and wall projections before each trial and leaves unrun IDs in `remaining`; caps resolve through `production-deps.ts:149-160` from `evolution.rsi`. |
+| R3 | MET | `config/config.example.yaml:66-73` carries the commented opt-in `30 5 * * *` / `timeoutMs: 1800000` entry; `config/pipeline-budgets.json:56-62` declares `rsi-loop`; `build:bundle` exited 0 and `spur workflow validate config/workflows/rsi-loop.yaml --json` returned `valid: true` with zero composition findings. |
+| R4 | MET | `packages/app/src/workflow/actions/evolution.ts:17-177` provides the builtins; `production-deps.ts:125-397` supplies real queue/trial/settlement dependencies; `workflow-engine-factory.ts:127-145` registers them. The former `evolution-not-configured` production no-op is removed. |
+| R5 | MET | `packages/app/src/evolution/rsi-loop-service.ts:147-162` uses `ResourceLeaseDao` on `rsi-loop`, max 1, TTL wall+5min; `workflow/actions/evolution.ts:50-75` sets the refusal token without an early terminal, allowing the real `start → done` guard to run. |
+| R6 | MET | `packages/app/src/evolution/rsi-loop-service.ts:75-142` returns `{trials, spentUsd, elapsedMs, stopReason, remaining}` and writes `.spur/evolution/cycles/<runId>.json`; cap defaults come from 1493's schema. |
+| R7 | MET | The scheduler remains commented/opt-in, the budget entry follows the existing schema, and the generated bundle was rebuilt after the final YAML cleanup. Validation reports zero errors and zero composition warnings. |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 | MET | test | `packages/app/tests/workflow/rsi-loop-definition.test.ts` 3 pass — four builtins in order (settle before cycle), release on every terminal path, held-lease edge to `done`; the definition validates and its dry run resolves |
-| AC2 | MET | test | `packages/app/tests/evolution/rsi-loop-service.test.ts` 7 pass — max-trials leaves two proposals queued, cost projection stops before the offending trial, wall-clock projection stops, empty queue is `queue-empty` |
-| AC3 | MET | test | lease cases: refused while held (`holders: ['run-a']`), admitted after release, re-entrant acquire admitted; the builtin returns `terminal: true` on refusal |
-| AC4 | MET | test | five queued with `maxTrials: 3` runs exactly three and reports `remaining: ['d','e']`; a projected cost over the cap stops with `max-cost` before the trial starts; both are also asserted in the persisted cycle record |
+| AC1 | MET | test | Source CLI in an empty temp project completed with `admitted`, `stopReason=queue-empty`; a held lease produced `finalState=done`, `transitionsTaken=1`, `already-running`, and no cycle record. `packages/app/tests/workflow/actions/evolution.test.ts:99-140` repeats the full engine proof; `production-deps.test.ts:25-120` runs a real Tier-1 worktree trial. |
+| AC2 | MET | test | `(cd packages/app && bun test tests/evolution tests/services/evolution-service.test.ts tests/services/workflow-engine-factory.test.ts tests/workflow/actions/evolution.test.ts tests/workflow/rsi-loop-definition.test.ts tests/workflow/promotion-evaluation.test.ts)` — 125 pass / 0 fail, including trial, USD and wall-cap stops. |
+| AC3 | MET | test | `packages/app/tests/evolution/rsi-loop-service.test.ts:119-139` proves refusal/release/re-entry; the actual cross-process CLI check returned `already-running` with no trial, then admitted after release. |
+| AC4 | MET | test | `packages/app/tests/evolution/rsi-loop-service.test.ts:44-117` proves three-of-five trials with two remaining, projected max-cost/max-wall stops before the next trial, and persisted cycle records. |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review

@@ -168,7 +168,8 @@ export async function runRatchetTrial(proposal: RatchetProposal, deps: RatchetDe
             proposalId: proposal.id,
             outcome,
             measuredDelta: { rootCause, ...extra },
-            ...(outcome === 'rejected' ? { rootCause, cooldownHours: deps.caps.cooldownHours } : {}),
+            rootCause,
+            ...(outcome === 'rejected' ? { cooldownHours: deps.caps.cooldownHours } : {}),
         });
         const receiptPath = writeReceipt(deps.repoRoot, trialId, {
             proposalId: proposal.id,

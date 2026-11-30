@@ -48,8 +48,10 @@ It reuses `WorktreeLaneService`. Lanes are **branches** `sp/run-<wbs>-<attempt>`
 5. **Replay gate (no LLM tokens):** `spur workflow validate`, `spur rule validate` and targeted tests.
 6. **Pareto gate:** `spur workflow eval --split tuning`, then `--split holdout` only if tuning passes. Both are compared against HEAD-baseline reports with the I621 comparator. `promote-evaluate` is not used here: it judges live cohorts, which an unmerged candidate cannot have.
 7. **Dispatch:**
-   - **Tier 1:** refuse if the live target changed since trial start. Otherwise snapshot it to `.spur/evolution/snapshots/<trialId>/`, write `watch.json`, and write the target atomically.
+   - **Tier 1:** refuse if the live target changed since trial start. Otherwise snapshot it to `.spur/evolution/snapshots/<trialId>/`, write `watch.json`, and write the target atomically. Record the trial as `promoted` with `proposalStatus: 'evaluating'` so the proposal remains active until Canary settlement.
    - **Tier 2:** retain the lane and create a Spur task, or open a PR on opt-in.
+
+Production composition lives in `packages/app/src/evolution/production-deps.ts`. It maps queued rows in `created_at` order, filters tiers, and supplies the real `WorktreeLaneService`, `EvolutionService`, replay/eval and delivery adapters to `runRatchetTrial`. `WorkflowEngineFactory` injects this bundle into the four builtins, so an enabled loop cannot silently finish as `evolution-not-configured`. Tier-2 review tasks are unscoped (portable across projects); outward PR publication still requires `tier2Pr: true`.
 
 Every non-promote exit records a trial with a root cause and cooldown, and disposes the lane in `finally`. Receipts go to `.spur/evolution/receipts/<trialId>.json`; `/.spur/evolution` is gitignored. An unreported agent cost counts as `maxCost / maxTrials`.
 
@@ -59,9 +61,9 @@ Every non-promote exit records a trial with a root cause and cooldown, and dispo
 
 - Snapshot capture and the watch record are written at Tier 1 promotion (§2). Canary Watch owns settlement only.
 - **Settlement is pulled, not pushed.** Spur has no `history.refresh` or `workflow.completed` event: `history.refresh` is a queue job. `settleCanaries(now)` is idempotent and is called from the rsi-loop `canary-settle` step and, best-effort, at the end of the serve `history.refresh` job handler.
-- The **cohort** is terminal non-dry runs started after `promotedAt`. `verifiedRate` comes from verified-outcome. The tripwire rate is the share of runs with at least one `workflow.tripwire.fired` record in the run log.
+- The **cohort** is terminal non-dry runs started after `promotedAt`, narrowed to the exact run IDs used for verified-outcome. `verifiedRate` comes from verified-outcome. The tripwire rate is the share of runs with at least one `workflow.tripwire.fired` record in the run log. An optional exclusive `untilIso` reconstructs the equal-duration pre-promotion baseline when a legacy watch carries only Pareto keys instead of `verifiedRate` / `tripwireRate`.
 - **Regression** is `verifiedRate < baseline`, or a tripwire rate of `≥ 2×` baseline (`≥ 2` fired runs when the baseline is 0). A null rate is never a regression. On regression: restore the snapshot (or unlink a newly created file), record a `reverted` trial with a cooldown, and emit `evolution.rollback`.
-- **Healthy completion** happens after `windowRuns` runs, or at expiry. Expiry with zero runs settles `promoted` with `inconclusive: true`. It archives the watch and emits `evolution.promoted`.
+- **Healthy completion** happens after `windowRuns` runs, or at expiry. Expiry with zero runs settles `promoted` with `inconclusive: true`. Until this point the proposal stays `evaluating`; healthy settlement moves it to `promoted`, archives the watch and emits `evolution.promoted`.
 - `SystemEventSource` gains `'evolution'`, with catalog entries in `packages/app/src/services/event-names.ts`. There is no `canary-check` verb; watch state is read through `spur workflow proposals` and `watch.json`.
 
 ---
@@ -69,6 +71,7 @@ Every non-promote exit records a trial with a root cause and cooldown, and dispo
 ## 4. Closed-Loop Scheduled Workflow (`config/workflows/rsi-loop.yaml`, task 1496)
 
 - **Thin YAML:** `start` (`evolution.lease`) → `canary-settle` → `cross-project-ingest` (I624; off by default) → `cycle` (`evolution.cycle` → `RsiLoopService.runCycle`) → `summary` → `done`. `evolution.release` runs on every terminal path. The cap and cooldown loop lives in code, which keeps ADR-115 counts flat and makes it unit-testable. `job.await` is not used, because the cycle runs in-process, bounded by the wall cap.
-- **Single-flight** uses an ADR-156 `ResourceLeaseDao` lease (`resource: 'rsi-loop'`, `max: 1`, TTL = wall cap + 5 min), since a manual run and serve are separate processes. A refused acquire ends the run `skipped`/`already-running`.
+- **Single-flight** uses an ADR-156 `ResourceLeaseDao` lease (`resource: 'rsi-loop'`, `max: 1`, TTL = wall cap + 5 min), since a manual run and serve are separate processes. A refused acquire sets `__evolutionLease=already-running` and follows the guarded `start → done` edge without starting a trial or cycle record; the terminal state records that token after release. There is no early `terminal: true` shortcut.
+- **Production composition:** `WorkflowEngineFactory` supplies the lazy `production-deps.ts` bundle to every builtin. Empty queues still exercise the real lease and `RsiLoopService` instead of reporting a configuration skip.
 - **Caps** (`evolution.rsi`): `maxTrialsPerCycle: 3`, `maxCostUsdPerCycle: 2.0`, `maxWallClockMsPerCycle: 1200000`, `cooldownHours: 72`. They are checked before each trial using the last trial's cost and wall clock as the projection.
 - **Schedule:** an opt-in, commented-out `bootstrap.scheduler.jobs` entry in `config/config.example.yaml`: cron `30 5 * * *`, `timeoutMs: 1800000` (the scheduler default is 10 min). `config/pipeline-budgets.json` gains `budgets.rsi-loop` with `wallClockMs: null` until measured.

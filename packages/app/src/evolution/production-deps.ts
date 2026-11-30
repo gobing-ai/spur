@@ -38,6 +38,8 @@ export interface EvolutionProductionOptions {
     processExecutor?: ProcessExecutor;
     /** Test seam for tuning/holdout reports; production uses `evalPipeline` in the supplied lane. */
     evalSplit?: (lane: RatchetLane, split: EvalSplit) => Promise<RatchetEvalReport | null>;
+    /** Lower-level eval-runner seam; used only when `evalSplit` is absent. */
+    evalRunner?: typeof evalPipeline;
     /** Event transport; absent writes the same catalog envelope to the system-event ledger. */
     emit?: (event: 'evolution.promoted' | 'evolution.rollback', payload: Record<string, unknown>) => Promise<void>;
     now?: () => Date;
@@ -183,7 +185,8 @@ export function createEvolutionActionsDeps(options: EvolutionProductionOptions):
         options.evalSplit ??
         (async (lane: RatchetLane, split: EvalSplit): Promise<RatchetEvalReport | null> => {
             try {
-                const outcome = await evalPipeline(['--split', split], { projectRoot: lane.path });
+                const runEval = options.evalRunner ?? evalPipeline;
+                const outcome = await runEval(['--split', split], { projectRoot: lane.path });
                 return toRatchetEvalReport(outcome.report, split);
             } catch {
                 return null;
@@ -293,16 +296,7 @@ export function createEvolutionActionsDeps(options: EvolutionProductionOptions):
             deliverTask: async ({ title, body }) => {
                 const bodyPath = `.spur/evolution/receipts/task-${randomUUID()}.md`;
                 writeAtomic(options.projectRoot, bodyPath, body);
-                const createArgs = [
-                    '--no-logo',
-                    'task',
-                    'create',
-                    title,
-                    '--feature',
-                    'I623',
-                    '--skip-ready',
-                    '--json',
-                ];
+                const createArgs = ['--no-logo', 'task', 'create', title, '--skip-ready', '--json'];
                 const created = await run('spur', createArgs, options.projectRoot);
                 assertCommand('spur', createArgs, created);
                 const parsed = JSON.parse(created.stdout) as {

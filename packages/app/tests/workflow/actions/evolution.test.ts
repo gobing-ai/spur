@@ -9,7 +9,7 @@ import {
     type HitlResponder,
     MemoryWorkflowPersistenceAdapter,
     StateMachineDriver,
-    type WorkflowDef,
+    type StateMachineWorkflowDef,
     WorkflowEngineHost,
 } from '@gobing-ai/ts-dual-workflow-engine';
 import { parse as parseYaml } from 'yaml';
@@ -123,8 +123,8 @@ describe('evolution builtins (I623 R4)', () => {
                 },
             });
             const definition = parseYaml(
-                readFileSync(join(import.meta.dir, '../../../../../config/workflows/rsi-loop.yaml'), 'utf-8'),
-            ) as WorkflowDef;
+                readFileSync(join(import.meta.dir, '../../../../../', 'config', 'workflows', 'rsi-loop.yaml'), 'utf-8'),
+            ) as StateMachineWorkflowDef;
             const result = await new StateMachineDriver({
                 host,
                 persistence: new MemoryWorkflowPersistenceAdapter(),
