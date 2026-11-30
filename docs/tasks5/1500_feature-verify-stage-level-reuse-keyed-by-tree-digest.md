@@ -1,16 +1,18 @@
 ---
 schema_version: 1
 name: "Feature verify: stage-level reuse keyed by tree digest"
-status: todo
+status: done
 template: issue
 created_at: 2026-11-30T00:00:26.694Z
-updated_at: "2026-11-30T00:15:18.344Z"
+updated_at: "2026-11-30T00:27:32.801Z"
 
 feature_id: H16
 ac_altitude: task-local
 ac_numbering: task-local
 priority: P2
 estimate_hours: 5
+done_forced: "false"
+done_reason: unforced close
 ---
 
 ## 1500. Feature verify: stage-level reuse keyed by tree digest
@@ -26,11 +28,11 @@ estimate_hours: 5
 
 ### Requirements
 
-- [ ] R1. When the `check-feature` action resolves to `composite`, `feature verify` launches each step as its own stage and records one row per stage in the receipt (`stages[]`: `id`, `cmd`, `status`, `durationMs`, `reused`).
-- [ ] R2. On a rerun, a stage is skipped when the feature-latest receipt has a PASS row with the same `cmd` and the same `treeDigest` as the current tree, and the verifier identity is unchanged. Skipped stages are listed as `reused: true` and logged as `stage <id>: reused`.
-- [ ] R3. Any tree change (different digest), a missing digest (capture failed), or a different stage list invalidates every stage row. There is no partial-tree reasoning. Whole-pass reuse (`findReusableFeaturePass`, `findReusableFullGatePass`) is unchanged.
-- [ ] R4. A `command`-kind `check-feature` (the bun preset and other projects) keeps today's single launch and records no `stages[]`.
-- [ ] R5. This repo declares `check-feature` as a composite of today's 12 links in `.spur/config.yaml`. `package.json` `spur-check-feature` delegates to `spur self exec check-feature` so the list has one owner.
+- [x] R1. When the `check-feature` action resolves to `composite`, `feature verify` launches each step as its own stage and records one row per stage in the receipt (`stages[]`: `id`, `cmd`, `status`, `durationMs`, `reused`).
+- [x] R2. On a rerun, a stage is skipped when the feature-latest receipt has a PASS row with the same `cmd` and the same `treeDigest` as the current tree, and the verifier identity is unchanged. Skipped stages are listed as `reused: true` and logged as `stage <id>: reused`.
+- [x] R3. Any tree change (different digest), a missing digest (capture failed), or a different stage list invalidates every stage row. There is no partial-tree reasoning. Whole-pass reuse (`findReusableFeaturePass`, `findReusableFullGatePass`) is unchanged.
+- [x] R4. A `command`-kind `check-feature` (the bun preset and other projects) keeps today's single launch and records no `stages[]`.
+- [x] R5. This repo declares `check-feature` as a composite of today's 12 links in `.spur/config.yaml`. `package.json` `spur-check-feature` delegates to `spur self exec check-feature` so the list has one owner.
 
 Out of scope: reuse across different trees; parallel stages; changing which checks run; the coverage fail-fast (1501); the async launcher (1502).
 
@@ -96,15 +98,46 @@ Scenario: AC4 — The repo's composite matches today's chain (req: R5)
 
 ### Solution
 
-<!-- Filled during implementation: file:line change map and concise rationale. -->
+| File | Lines | Change |
+| --- | --- | --- |
+| `packages/app/src/workflow/feature-verification-receipt.ts` | 89-103, 136, 251, 274, 372-390 | Added `FeatureVerificationStage`, optional `stages` on `FeatureVerificationReceipt` and `CompleteFeatureReceiptOptions`, and strict array/entry validation in `parseFeatureVerificationReceipt`. |
+| `packages/app/src/workflow/feature-verification-run.ts` | 336-395, 515-528, 600-653 | Added `resolveCompositeStageCommands`, `stageIdFor`, `findReusableStages`, and the composite per-stage execution/reuse loop in `runFeatureVerificationPass`. |
+| `.spur/config.yaml` | 170-189 | Declared `check-feature` as a 12-step composite action and its supporting custom action bindings. |
+| `package.json` | 93 | Delegated `spur-check-feature` to `bun run apps/cli/src/index.ts self exec check-feature`. |
+| `docs/design/workflow-execution-economy.md` | 353 | Documented the optional `stages` field in `feature-verification-receipt/v1`. |
+| `packages/app/tests/workflow/feature-verification-run.test.ts` | 584-691 | Added AC1, AC2, and AC3 tests for composite stage-level reuse and command-kind fallback. |
 
 ### Testing
 
-<!-- Filled during verification: regression command(s), outcomes, coverage claim or N/A. -->
+**Pipeline verify results**
+
+- Verdict: PASS (from verdict artifact)
+
+| Requirement | Status | Evidence |
+|-------------|--------|----------|
+| R1 | MET | `packages/app/src/workflow/feature-verification-receipt.ts:89-103`, `packages/app/src/workflow/feature-verification-run.ts:600-645` |
+| R2 | MET | `packages/app/src/workflow/feature-verification-run.ts:371-401`, `packages/app/src/workflow/feature-verification-run.ts:606-611` |
+| R3 | MET | `packages/app/src/workflow/feature-verification-run.ts:378-395` |
+| R4 | MET | `packages/app/src/workflow/feature-verification-run.ts:518-521`, `packages/app/src/workflow/feature-verification-run.ts:656` |
+| R5 | MET | `.spur/config.yaml:170-189`, `package.json:93` |
+
+| Acceptance Criteria | Status | Evidence Type | Evidence |
+|---------------------|--------|---------------|----------|
+| AC1 | MET | test | `packages/app/tests/workflow/feature-verification-run.test.ts:595-637` |
+| AC2 | MET | test | `packages/app/tests/workflow/feature-verification-run.test.ts:639-673` |
+| AC3 | MET | test | `packages/app/tests/workflow/feature-verification-run.test.ts:675-691` |
+| AC4 | MET | command | `bun run apps/cli/src/index.ts self exec check-feature --dry-run --json` |
+- Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
 
-<!-- Filled during review: P1-P4 findings, residual risk, and final disposition. -->
+<!-- spur:record-review -->
+
+**SECU findings** (pipeline verify step — verdict: PASS)
+
+| Priority | Dimension | Location | Finding |
+|----------|-----------|----------|----------|
+| P4 | — | — | No findings (verify verdict PASS) |
 
 ### References
 
@@ -113,3 +146,8 @@ Scenario: AC4 — The repo's composite matches today's chain (req: R5)
 - Related: 1501 (coverage fail-fast), 1502 (async launcher, same file).
 
 ### History
+
+- 2026-11-30T00:25:18.860Z todo → wip (system)
+- 2026-11-30T00:27:30.955Z wip → testing (system)
+- 2026-11-30T00:27:32.797Z testing → done (system)
+

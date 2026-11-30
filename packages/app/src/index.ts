@@ -882,6 +882,15 @@ export {
     type ProjectViewState,
 } from './services/projects-summary';
 export {
+    type CoverageThreshold,
+    type LightScope,
+    lightScope,
+    parseCoverageThreshold,
+    readWorkspaceGraph,
+    scanCoverageShortfalls,
+    type WorkspaceGraph,
+} from './services/quality-gate';
+export {
     type Colorize,
     type FailOnSeverity,
     type RuleEvaluateOptions,

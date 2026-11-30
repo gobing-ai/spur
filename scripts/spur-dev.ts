@@ -71,6 +71,8 @@ const DELEGATED: Record<string, string> = {
     'validate-commands': 'validate-commands.ts',
     'flag-contract-check': 'validate-flag-contracts.ts',
     'surface-drift-inventory': 'surface-drift-inventory.ts',
+    'coverage-precheck': 'coverage-precheck.ts',
+    'gate-preflight': 'gate-preflight.ts',
     'skill-eval': 'skill-eval.ts',
 };
 

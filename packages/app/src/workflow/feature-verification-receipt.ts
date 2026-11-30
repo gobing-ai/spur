@@ -86,6 +86,20 @@ export interface FeatureVerifierIdentity {
 /** Receipt lifecycle status. Only PASS satisfies the completion boundary. */
 export type FeatureReceiptStatus = 'RUNNING' | 'PASS' | 'FAIL';
 
+/** One stage row recorded when `check-feature` resolves to a `composite` builder action. */
+export interface FeatureVerificationStage {
+    /** Stable stage identifier (`step-<n>-<first two command words>`). */
+    id: string;
+    /** Exact resolved command string for this stage. */
+    cmd: string;
+    /** Stage outcome. Remaining stages after a FAIL are recorded as `NOT_RUN`. */
+    status: 'PASS' | 'FAIL' | 'NOT_RUN';
+    /** Elapsed execution time in milliseconds (omitted for `NOT_RUN` or reused stages). */
+    durationMs?: number;
+    /** True when this stage was satisfied from a prior receipt on the same tree without launching. */
+    reused?: boolean;
+}
+
 /** Durable receipt for one feature-scoped verification pass (schema v1). */
 export interface FeatureVerificationReceipt {
     /** Receipt schema version; validation rejects other versions as malformed. */
@@ -119,6 +133,10 @@ export interface FeatureVerificationReceipt {
     ownerHost?: string;
     /** Outcome of the verification pass. Only PASS satisfies completion. */
     status: FeatureReceiptStatus;
+    /** Per-stage outcomes when `check-feature` resolves to a composite action. */
+    stages?: FeatureVerificationStage[];
+    /** Set when the pass was aborted by the stall watchdog or timeout ceiling. */
+    failureReason?: 'STALLED' | 'TIMEOUT';
     /** ISO-8601 UTC start time of the pass. */
     startedAt: string;
     /** ISO-8601 UTC completion time; null while RUNNING. */
@@ -232,6 +250,10 @@ export interface CompleteFeatureReceiptOptions {
     inputDigest?: string;
     /** The run whose PASS this one reuses (no command was launched). */
     reusedFromRunId?: string;
+    /** Per-stage outcomes when `check-feature` resolves to a composite action. */
+    stages?: FeatureVerificationStage[];
+    /** Set when the pass was aborted by the stall watchdog or timeout ceiling. */
+    failureReason?: 'STALLED' | 'TIMEOUT';
     completedAt?: string;
 }
 
@@ -254,6 +276,8 @@ export async function completeFeatureVerificationReceipt(
         status: options.status,
         inputDigest: options.inputDigest ?? running.inputDigest,
         ...(options.reusedFromRunId !== undefined ? { reusedFromRunId: options.reusedFromRunId } : {}),
+        ...(options.stages !== undefined ? { stages: options.stages } : {}),
+        ...(options.failureReason !== undefined ? { failureReason: options.failureReason } : {}),
         completedAt: options.completedAt ?? new Date().toISOString().replace(/\.\d{3}Z$/, 'Z'),
     };
     const paths = featureReceiptPaths(runDir, receipt.featureId, receipt.runId);
@@ -348,9 +372,30 @@ export function parseFeatureVerificationReceipt(raw: string): FeatureVerificatio
         typeof r.startedAt !== 'string' ||
         (r.completedAt !== null && typeof r.completedAt !== 'string') ||
         (r.ownerPid !== undefined && !Number.isInteger(r.ownerPid)) ||
-        (r.ownerHost !== undefined && typeof r.ownerHost !== 'string')
+        (r.ownerHost !== undefined && typeof r.ownerHost !== 'string') ||
+        (r.failureReason !== undefined && r.failureReason !== 'STALLED' && r.failureReason !== 'TIMEOUT')
     ) {
         throw new Error('required fields missing or mistyped');
+    }
+    if (r.stages !== undefined) {
+        if (!Array.isArray(r.stages)) {
+            throw new Error('stages must be an array');
+        }
+        for (const entry of r.stages) {
+            if (entry === null || typeof entry !== 'object') {
+                throw new Error('stages entry must be an object');
+            }
+            const s = entry as Partial<FeatureVerificationStage>;
+            if (
+                typeof s.id !== 'string' ||
+                typeof s.cmd !== 'string' ||
+                (s.status !== 'PASS' && s.status !== 'FAIL' && s.status !== 'NOT_RUN') ||
+                (s.durationMs !== undefined && typeof s.durationMs !== 'number') ||
+                (s.reused !== undefined && typeof s.reused !== 'boolean')
+            ) {
+                throw new Error('stages entry has missing or mistyped fields');
+            }
+        }
     }
     // Legacy receipts may still carry the retired `confidence*` keys (task 1221, ADR-138); they
     // parse with the values ignored.

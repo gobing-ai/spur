@@ -31,10 +31,8 @@ export async function createMigratedDb(options: CreateDomainDbOptions): Promise<
     const { createDbAdapter } = await import('@gobing-ai/ts-db');
     const adapter = await createDbAdapter({ driver: 'bun-sqlite', url: options.url });
     // Concurrent spur processes (or a stale WAL lock) retry within
-    // SQLITE_BUSY_TIMEOUT_MS instead of throwing SQLITE_BUSY immediately; the
-    // upstream BunSqliteAdapter defaults omit busy_timeout. (Run via exec
-    // because the typed pragmas option only accepts journalMode/synchronous/
-    // foreignKeys — the runtime constructor only applies those three.)
+    // SQLITE_BUSY_TIMEOUT_MS instead of throwing SQLITE_BUSY at the 5s
+    // BunSqliteAdapter default (ts-db/src/adapters/bun-sqlite.ts:33).
     await adapter.exec(`PRAGMA busy_timeout = ${SQLITE_BUSY_TIMEOUT_MS}`);
     await applyCliMigrations(adapter);
     return adapter;
@@ -49,7 +47,9 @@ export async function createMigratedDb(options: CreateDomainDbOptions): Promise<
  */
 export async function openExistingDb(url: string): Promise<DbAdapter> {
     const { createDbAdapter } = await import('@gobing-ai/ts-db');
-    return createDbAdapter({ driver: 'bun-sqlite', url });
+    const adapter = await createDbAdapter({ driver: 'bun-sqlite', url });
+    await adapter.exec(`PRAGMA busy_timeout = ${SQLITE_BUSY_TIMEOUT_MS}`);
+    return adapter;
 }
 
 /**
@@ -68,10 +68,8 @@ export async function createMigratedDbViaRuntime(config: DatabaseConfig): Promis
     const runtimeAdapter = await factory.createDbAdapter(config);
     try {
         // Concurrent spur processes (or a stale WAL lock) retry within
-        // SQLITE_BUSY_TIMEOUT_MS instead of throwing SQLITE_BUSY immediately; the
-        // upstream BunSqliteAdapter defaults omit busy_timeout. (Run via exec
-        // because the typed pragmas option only accepts journalMode/synchronous/
-        // foreignKeys — the runtime constructor only applies those three.)
+        // SQLITE_BUSY_TIMEOUT_MS instead of throwing SQLITE_BUSY at the 5s
+        // BunSqliteAdapter default (ts-db/src/adapters/bun-sqlite.ts:33).
         await runtimeAdapter.exec(`PRAGMA busy_timeout = ${SQLITE_BUSY_TIMEOUT_MS}`);
         // SAFETY: the runtime factory's Bun/Node adapter implements the full ts-db DbAdapter
         // surface; its declared factory return type is the narrower runtime subset, so the

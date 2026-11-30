@@ -64,7 +64,7 @@ function harness(over: Partial<FeatureVerificationRunInput> = {}, status: number
                 // the DEFAULT_FEATURE_VERIFICATION_CMD constant unless `--cmd` overrides it.
                 workflow: { vars: { verificationCmd: 'bun run spur-check-feature' } },
             }) as never,
-        launch: (_command, args) => {
+        launch: async (_command, args) => {
             lastArgs.push(...args);
             return { status };
         },
@@ -275,7 +275,7 @@ describe('runFeatureVerification — tree-keyed reuse', () => {
         let tree = 'tree:A';
         let launches = 0;
         if (workdir !== undefined) h.input.workdir = workdir;
-        h.input.launch = () => {
+        h.input.launch = async () => {
             launches += 1;
             return { status: 0 };
         };
@@ -340,7 +340,7 @@ describe('runFeatureVerification — tree-keyed reuse', () => {
 
     test('a prior FAIL is never reused', async () => {
         const a = reuseHarness('H99', 'run-a');
-        a.h.input.launch = () => ({ status: 1 });
+        a.h.input.launch = async () => ({ status: 1 });
         expect((await runFeatureVerification(a.h.input)).status).toBe('FAIL');
         const b = reuseHarness('H98', 'run-b', a.h.workdir);
         await runFeatureVerification(b.h.input);
@@ -579,5 +579,180 @@ describe('runFeatureVerification — single live pass per feature', () => {
         const h = harness({ probeOwner: () => true });
         await seedRunning(h.workdir, {});
         expect((await runFeatureVerification(h.input)).status).toBe('PASS');
+    });
+});
+
+describe('runFeatureVerification — composite stage-level reuse (task 1500)', () => {
+    const compositeBuilder = BuilderConfigSchema.parse({
+        preset: 'none',
+        actions: {
+            'step-a': 'echo stage-a',
+            'step-b': 'echo stage-b',
+            'step-c': 'echo stage-c',
+            'check-feature': ['step-a', 'step-b', 'step-c'],
+        },
+    });
+
+    test('AC1: failed later stage reruns alone on an unchanged tree', async () => {
+        const launched: string[] = [];
+        const tree = 'sha256:tree-1';
+        let failC = true;
+        const h = harness({
+            builder: compositeBuilder,
+            launch: async (command, args) => {
+                const full = [command, ...args].join(' ');
+                launched.push(full);
+                if (full.includes('stage-c') && failC) return { status: 1 };
+                return { status: 0 };
+            },
+            receipts: {
+                start: startFeatureVerificationReceipt,
+                complete: completeFeatureVerificationReceipt,
+                captureDigest: async () => `sha256:input-${tree}`,
+                captureTreeDigest: async () => tree,
+            },
+        });
+
+        const first = await runFeatureVerification(h.input);
+        expect(first.status).toBe('FAIL');
+        expect(launched).toEqual(['echo stage-a', 'echo stage-b', 'echo stage-c']);
+
+        launched.length = 0;
+        failC = false;
+        h.input.runId = 'run-h99-2';
+        const second = await runFeatureVerification(h.input);
+        expect(second.status).toBe('PASS');
+        expect(launched).toEqual(['echo stage-c']);
+
+        const receipt = JSON.parse(readFileSync(second.receiptPath, 'utf8')) as {
+            status: string;
+            stages?: Array<{ id: string; cmd: string; status: string; reused?: boolean }>;
+        };
+        expect(receipt.status).toBe('PASS');
+        expect(receipt.stages).toHaveLength(3);
+        expect(receipt.stages?.[0]).toMatchObject({ cmd: 'echo stage-a', status: 'PASS', reused: true });
+        expect(receipt.stages?.[1]).toMatchObject({ cmd: 'echo stage-b', status: 'PASS', reused: true });
+        expect(receipt.stages?.[2]).toMatchObject({ cmd: 'echo stage-c', status: 'PASS', reused: false });
+        expect(readFileSync(second.logPath, 'utf8')).toContain('stage step-1-echo-stage-a: reused');
+    });
+
+    test('AC2: tree change invalidates every stage', async () => {
+        const launched: string[] = [];
+        let tree = 'sha256:tree-1';
+        let failC = true;
+        const h = harness({
+            builder: compositeBuilder,
+            launch: async (command, args) => {
+                const full = [command, ...args].join(' ');
+                launched.push(full);
+                if (full.includes('stage-c') && failC) return { status: 1 };
+                return { status: 0 };
+            },
+            receipts: {
+                start: startFeatureVerificationReceipt,
+                complete: completeFeatureVerificationReceipt,
+                captureDigest: async () => `sha256:input-${tree}`,
+                captureTreeDigest: async () => tree,
+            },
+        });
+
+        const first = await runFeatureVerification(h.input);
+        expect(first.status).toBe('FAIL');
+
+        launched.length = 0;
+        failC = false;
+        tree = 'sha256:tree-2';
+        h.input.runId = 'run-h99-2';
+        const second = await runFeatureVerification(h.input);
+        expect(second.status).toBe('PASS');
+        expect(launched).toEqual(['echo stage-a', 'echo stage-b', 'echo stage-c']);
+
+        const receipt = JSON.parse(readFileSync(second.receiptPath, 'utf8')) as {
+            stages?: Array<{ reused?: boolean }>;
+        };
+        expect(receipt.stages?.every((s) => s.reused !== true)).toBe(true);
+    });
+
+    test('AC3: command-kind check-feature keeps one launch and records no stages field', async () => {
+        const commandBuilder = BuilderConfigSchema.parse({
+            preset: 'none',
+            actions: { 'check-feature': 'echo single-command' },
+        });
+        const launched: string[] = [];
+        const h = harness({
+            builder: commandBuilder,
+            launch: async (command, args) => {
+                launched.push([command, ...args].join(' '));
+                return { status: 0 };
+            },
+        });
+
+        const result = await runFeatureVerification(h.input);
+        expect(result.status).toBe('PASS');
+        expect(launched).toEqual(['spur self exec check-feature']);
+        const receipt = JSON.parse(readFileSync(result.receiptPath, 'utf8')) as { stages?: unknown };
+        expect('stages' in receipt).toBe(false);
+    });
+});
+
+describe('runFeatureVerification — async launcher and stall watchdog (task 1502)', () => {
+    test('AC1: silent child is killed and recorded STALLED', async () => {
+        const h = harness({
+            launch: undefined,
+            cmdOverride: 'bun run child.ts',
+            stallMs: 120,
+        });
+        writeFileSync(join(h.workdir, 'child.ts'), 'console.log(1); setTimeout(() => {}, 10000);\n');
+        const result = await runFeatureVerification(h.input);
+        expect(result.status).toBe('FAIL');
+        expect(result.message).toContain('120ms');
+        const receipt = JSON.parse(readFileSync(result.receiptPath, 'utf8')) as {
+            status: string;
+            failureReason?: string;
+        };
+        expect(receipt.status).toBe('FAIL');
+        expect(receipt.failureReason).toBe('STALLED');
+    });
+
+    test('AC2: child that keeps writing is not killed and passes with no failureReason', async () => {
+        const h = harness({
+            launch: undefined,
+            cmdOverride: 'bun child.ts',
+            stallMs: 2500,
+        });
+        writeFileSync(
+            join(h.workdir, 'child.ts'),
+            "import { writeSync } from 'node:fs'; writeSync(1, '0\\n'); let n = 0; const id = setInterval(() => { writeSync(1, String(++n) + '\\n'); if (n >= 60) { clearInterval(id); process.exit(0); } }, 50);\n",
+        );
+        const result = await runFeatureVerification(h.input);
+        expect(result.message).toContain('PASS');
+        expect(result.status).toBe('PASS');
+        const receipt = JSON.parse(readFileSync(result.receiptPath, 'utf8')) as {
+            status: string;
+            failureReason?: string;
+        };
+        expect(receipt.status).toBe('PASS');
+        expect(receipt.failureReason).toBeUndefined();
+    });
+
+    test('AC3: timeout ceiling kills process group and records TIMEOUT', async () => {
+        const h = harness({
+            launch: undefined,
+            cmdOverride: 'bun run child.ts',
+            stallMs: 5000,
+            timeoutMs: 150,
+        });
+        writeFileSync(
+            join(h.workdir, 'child.ts'),
+            'setInterval(() => console.log(1), 30); setTimeout(() => process.exit(0), 10000);\n',
+        );
+        const result = await runFeatureVerification(h.input);
+        expect(result.status).toBe('FAIL');
+        const receipt = JSON.parse(readFileSync(result.receiptPath, 'utf8')) as {
+            status: string;
+            failureReason?: string;
+        };
+        expect(receipt.status).toBe('FAIL');
+        expect(receipt.failureReason).toBe('TIMEOUT');
     });
 });

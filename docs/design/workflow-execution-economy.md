@@ -350,6 +350,8 @@ digest is path-relative), `verifier` (`name`, `sourcePath`, `layer`, `definition
 (null while `RUNNING`), optional `treeDigest` (tree + learnings without the feature spec; the
 reuse key — absent on `--cmd` overrides and legacy receipts, which are never reused), optional
 `reusedFromRunId` (this PASS was certified from that run's PASS on the same tree, nothing launched),
+optional `stages` (when `check-feature` resolves to a `composite` action: array of `{ id, cmd, status: 'PASS'|'FAIL'|'NOT_RUN', durationMs?, reused? }`, where a rerun on the same tree, verifier, and stage list skips prior PASS rows with `reused: true`),
+optional `failureReason` (`STALLED` | `TIMEOUT`, set when the stall watchdog or ceiling aborts the child process group),
 optional `ownerPid`/`ownerHost` (the `feature verify` process and host; absent on legacy receipts),
 `inputDigest` — the proof-input fingerprint (feature
 markdown + git tree of tracked sources, shared `ProofInputFingerprint` engine)

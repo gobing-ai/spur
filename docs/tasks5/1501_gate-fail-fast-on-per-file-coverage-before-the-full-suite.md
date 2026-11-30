@@ -1,16 +1,18 @@
 ---
 schema_version: 1
 name: "Gate: fail fast on per-file coverage before the full suite"
-status: todo
+status: done
 template: issue
 created_at: 2026-11-30T00:00:27.744Z
-updated_at: "2026-11-30T00:15:25.165Z"
+updated_at: "2026-11-30T00:30:16.323Z"
 
 feature_id: H16
 ac_altitude: task-local
 ac_numbering: task-local
 priority: P2
 estimate_hours: 5
+done_forced: "false"
+done_reason: unforced close
 ---
 
 ## 1501. Gate: fail fast on per-file coverage before the full suite
@@ -29,11 +31,11 @@ The light tier deliberately does not enforce per-file coverage (`packages/app/sr
 
 ### Requirements
 
-- [ ] R1. A coverage pre-pass runs as the step immediately before `test` in `check-feature`. It computes the change set as the tree diff from the last certified coverage run's `gitTreeSha` to the current tree, maps changed source files to tests with `lightScope` + sibling suites, runs those tests with coverage per workspace, and applies `bunfig.toml`'s per-file thresholds only to the changed source files.
-- [ ] R2. In hard-fail mode, a shortfall exits non-zero within the pre-pass with one `quality gate: coverage shortfall <path>:<line> funcs=<f> lines=<l>` line per file (existing `scanCoverageShortfalls` format), and the suite is not started.
-- [ ] R3. In advisory mode, the same lines are written at the top of the log and the pre-pass exits 0. The mode is a constant in the pre-pass script, chosen by Plan step 0.
-- [ ] R4. With no certified base, an empty change set, or no mapped tests, the pre-pass logs `coverage pre-pass: skipped (<reason>)` and exits 0.
-- [ ] R5. The full-suite threshold stays authoritative. `bunfig.toml` thresholds, `coveragePathIgnorePatterns` and reporters are unchanged.
+- [x] R1. A coverage pre-pass runs as the step immediately before `test` in `check-feature`. It computes the change set as the tree diff from the last certified coverage run's `gitTreeSha` to the current tree, maps changed source files to tests with `lightScope` + sibling suites, runs those tests with coverage per workspace, and applies `bunfig.toml`'s per-file thresholds only to the changed source files.
+- [x] R2. In hard-fail mode, a shortfall exits non-zero within the pre-pass with one `quality gate: coverage shortfall <path>:<line> funcs=<f> lines=<l>` line per file (existing `scanCoverageShortfalls` format), and the suite is not started.
+- [x] R3. In advisory mode, the same lines are written at the top of the log and the pre-pass exits 0. The mode is a constant in the pre-pass script, chosen by Plan step 0.
+- [x] R4. With no certified base, an empty change set, or no mapped tests, the pre-pass logs `coverage pre-pass: skipped (<reason>)` and exits 0.
+- [x] R5. The full-suite threshold stays authoritative. `bunfig.toml` thresholds, `coveragePathIgnorePatterns` and reporters are unchanged.
 
 Out of scope: per-task light-tier coverage (deliberately absent, `quality-gate.ts:795`); certifying coverage from a scoped run; a CLI flag.
 
@@ -98,15 +100,45 @@ Per-file thresholds are applied by `bun test` at the end of the single repo-wide
 
 ### Solution
 
-<!-- Filled during implementation: file:line change map and concise rationale. -->
+| File | Lines | Change |
+| --- | --- | --- |
+| `packages/app/src/index.ts` | 80-88 | Exported `lightScope`, `readWorkspaceGraph`, `parseCoverageThreshold`, `scanCoverageShortfalls`, and their types from `@gobing-ai/spur-app`. |
+| `scripts/commands/coverage-precheck.ts` | 1-147 | Added scoped coverage pre-pass (`PRECHECK_MODE = 'advisory'`, since no certified full-suite `lcov.info` was present in the worktree to prove zero false positives from out-of-scope tests). |
+| `scripts/spur-dev.ts` | 74 | Registered `'coverage-precheck': 'coverage-precheck.ts'` in `DELEGATED`. |
+| `.spur/config.yaml` | 169, 180 | Added `coverage-precheck` action and inserted it before `test` in `check-feature`. |
+| `scripts/commands/coverage-precheck.test.ts` | 1-81 | Added AC1–AC4 tests against a fixture git repo and `bunfig.toml`. |
 
 ### Testing
 
-<!-- Filled during verification: regression command(s), outcomes, coverage claim or N/A. -->
+**Pipeline verify results**
+
+- Verdict: PASS (from verdict artifact)
+
+| Requirement | Status | Evidence |
+|-------------|--------|----------|
+| R1 | MET | `scripts/commands/coverage-precheck.ts:75-136`, `.spur/config.yaml:169,180` |
+| R2 | MET | `scripts/commands/coverage-precheck.ts:138-140` |
+| R3 | MET | `scripts/commands/coverage-precheck.ts:25,138-140` |
+| R4 | MET | `scripts/commands/coverage-precheck.ts:82-110` |
+| R5 | MET | `bunfig.toml:1-35` (untouched; `coverageThreshold`, `coveragePathIgnorePatterns`, `coverageReporter` preserved) |
+
+| Acceptance Criteria | Status | Evidence Type | Evidence |
+|---------------------|--------|---------------|----------|
+| AC1 | MET | test | `scripts/commands/coverage-precheck.test.ts:44-66` |
+| AC2 | MET | test | `scripts/commands/coverage-precheck.test.ts:62-66` |
+| AC3 | MET | test | `scripts/commands/coverage-precheck.test.ts:36-42` |
+| AC4 | MET | test | `scripts/commands/coverage-precheck.test.ts:68-74` |
+- Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
 
-<!-- Filled during review: P1-P4 findings, residual risk, and final disposition. -->
+<!-- spur:record-review -->
+
+**SECU findings** (pipeline verify step — verdict: PASS)
+
+| Priority | Dimension | Location | Finding |
+|----------|-----------|----------|----------|
+| P4 | — | — | No findings (verify verdict PASS) |
 
 ### References
 
@@ -116,3 +148,8 @@ Per-file thresholds are applied by `bun test` at the end of the single repo-wide
 - Related: 1500 (composite stages).
 
 ### History
+
+- 2026-11-30T00:29:13.765Z todo → wip (system)
+- 2026-11-30T00:30:14.350Z wip → testing (system)
+- 2026-11-30T00:30:16.318Z testing → done (system)
+

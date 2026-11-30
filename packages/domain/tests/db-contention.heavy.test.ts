@@ -4,21 +4,35 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { DbAdapter } from '@gobing-ai/ts-db';
-import { createMigratedDb, createMigratedDbViaRuntime, SQLITE_BUSY_TIMEOUT_MS } from '../src/db';
+import { createMigratedDb, createMigratedDbViaRuntime, openExistingDb, SQLITE_BUSY_TIMEOUT_MS } from '../src/db';
 
 describe('SQLite contention: WAL + busy_timeout (bug-245 lineage, dogfood 2026-08-31)', () => {
-    test('both factories set PRAGMA busy_timeout to SQLITE_BUSY_TIMEOUT_MS', async () => {
+    test('all openers set PRAGMA busy_timeout to SQLITE_BUSY_TIMEOUT_MS and WAL', async () => {
+        const dir = mkdtempSync(join(tmpdir(), 'spur-pragma-'));
+        const url = join(dir, 'spur.db');
         const a = await createMigratedDb({ url: ':memory:' });
         let b: DbAdapter | undefined;
+        let c: DbAdapter | undefined;
         try {
             const rows = await a.queryAll<{ timeout: number }>('PRAGMA busy_timeout');
             expect(rows[0]?.timeout).toBe(SQLITE_BUSY_TIMEOUT_MS);
             b = await createMigratedDbViaRuntime({ url: ':memory:' });
             const rowsB = await b.queryAll<{ timeout: number }>('PRAGMA busy_timeout');
             expect(rowsB[0]?.timeout).toBe(SQLITE_BUSY_TIMEOUT_MS);
+            c = await openExistingDb(url);
+            const rowsC = await c.queryAll<{ timeout: number }>('PRAGMA busy_timeout');
+            expect(rowsC[0]?.timeout).toBe(SQLITE_BUSY_TIMEOUT_MS);
+            const raw = new Database(url);
+            try {
+                expect(raw.prepare('PRAGMA journal_mode').get()).toEqual({ journal_mode: 'wal' });
+            } finally {
+                raw.close();
+            }
         } finally {
             a.close();
             b?.close();
+            c?.close();
+            rmSync(dir, { recursive: true, force: true });
         }
     });
 
@@ -87,4 +101,50 @@ setTimeout(() => {
             rmSync(dir, { recursive: true, force: true });
         }
     }, 40_000); // the 6s lock hold plus child spawn needs more than the 5s default
+
+    test('openExistingDb waits past 5s default within SQLITE_BUSY_TIMEOUT_MS (task 1504 AC1-AC2)', async () => {
+        const dir = mkdtempSync(join(tmpdir(), 'spur-1504-'));
+        const url = join(dir, 'spur.db');
+        const seed = await createMigratedDb({ url });
+        seed.close();
+        const existing = await openExistingDb(url);
+        try {
+            const child = Bun.spawn(
+                [
+                    'bun',
+                    '-e',
+                    `const { Database } = require('bun:sqlite');
+const db = new Database(${JSON.stringify(url)});
+db.exec('BEGIN IMMEDIATE');
+db.exec(\`INSERT INTO queue_jobs (id, type, payload, status, attempts, max_retries, created_at, updated_at, next_retry_at)
+VALUES ('child-1504', 'y', '{}', 'pending', 0, 0, 1, 1, NULL)\`);
+process.stdout.write('locked\\n');
+setTimeout(() => {
+  db.exec('COMMIT');
+  process.exit(0);
+}, 6000);`,
+                ],
+                { stderr: 'inherit' },
+            );
+            await new Promise<void>((resolve) => {
+                (child.stdout as ReadableStream<Uint8Array>)
+                    .getReader()
+                    .read()
+                    .then(() => resolve());
+            });
+
+            const t0 = performance.now();
+            await existing.run(
+                `INSERT INTO queue_jobs (id, type, payload, status, attempts, max_retries, created_at, updated_at, next_retry_at)
+                 VALUES ('waited-1504', 'y', '{}', 'pending', 0, 0, 2, 2, NULL)`,
+            );
+            const elapsedMs = performance.now() - t0;
+            await child.exited;
+            expect(elapsedMs).toBeGreaterThanOrEqual(4000);
+            expect(elapsedMs).toBeLessThan(SQLITE_BUSY_TIMEOUT_MS);
+        } finally {
+            existing.close();
+            rmSync(dir, { recursive: true, force: true });
+        }
+    }, 40_000);
 });

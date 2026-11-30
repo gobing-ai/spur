@@ -1,16 +1,18 @@
 ---
 schema_version: 1
 name: "Gate: environment preflight before the feature suite"
-status: todo
+status: done
 template: issue
 created_at: 2026-11-30T00:00:29.888Z
-updated_at: "2026-11-30T00:15:35.617Z"
+updated_at: "2026-11-30T00:37:58.731Z"
 
 feature_id: H16
 ac_altitude: task-local
 ac_numbering: task-local
 priority: P3
 estimate_hours: 2
+done_forced: "false"
+done_reason: unforced close
 ---
 
 ## 1503. Gate: environment preflight before the feature suite
@@ -27,9 +29,9 @@ The suite needs host capabilities that a sandboxed or read-only checkout can lac
 
 ### Requirements
 
-- [ ] R1. A preflight runs as the first step of `check-feature` and probes, each with cleanup: (a) `git worktree add --detach <tmp> HEAD` then `git worktree remove --force <tmp>`; (b) `git init` of a temporary directory under `apps/cli/tests/` (hook-template copy); (c) create and remove a temporary file under `.spur/`; (d) spawn `bun --version`.
-- [ ] R2. A failed probe exits non-zero within seconds with one line per failure: `gate preflight: <capability> unavailable — <OS error>`, and no later step runs.
-- [ ] R3. All probes pass → one line `gate preflight: ok (<n> probes, <ms>ms)` and exit 0. Probe artifacts are removed on both paths, including after a failed probe.
+- [x] R1. A preflight runs as the first step of `check-feature` and probes, each with cleanup: (a) `git worktree add --detach <tmp> HEAD` then `git worktree remove --force <tmp>`; (b) `git init` of a temporary directory under `apps/cli/tests/` (hook-template copy); (c) create and remove a temporary file under `.spur/`; (d) spawn `bun --version`.
+- [x] R2. A failed probe exits non-zero within seconds with one line per failure: `gate preflight: <capability> unavailable — <OS error>`, and no later step runs.
+- [x] R3. All probes pass → one line `gate preflight: ok (<n> probes, <ms>ms)` and exit 0. Probe artifacts are removed on both paths, including after a failed probe.
 
 Out of scope: the per-task gate (`spur-check`); sandbox configuration; making tests tolerate a missing capability.
 
@@ -86,15 +88,41 @@ Scenario: AC3 — Cleanup runs after a failed probe (req: R3)
 
 ### Solution
 
-<!-- Filled during implementation: file:line change map and concise rationale. -->
+| File | Lines | Change |
+| --- | --- | --- |
+| `scripts/commands/gate-preflight.ts` | 1-109 | Added capability preflight probing `git worktree`, `fixture git init`, `.spur write` (temp file, never `spur.db`), and `child spawn`, with `finally` cleanup. |
+| `scripts/spur-dev.ts` | 75 | Registered `'gate-preflight': 'gate-preflight.ts'` in `DELEGATED`. |
+| `.spur/config.yaml` | 170, 180 | Added `gate-preflight` action and prepended it as the first step of `check-feature`. |
+| `scripts/commands/gate-preflight.test.ts` | 1-62 | Added AC1–AC3 tests over temporary fixture repos. |
 
 ### Testing
 
-<!-- Filled during verification: regression command(s), outcomes, coverage claim or N/A. -->
+**Pipeline verify results**
+
+- Verdict: PASS (from verdict artifact)
+
+| Requirement | Status | Evidence |
+|-------------|--------|----------|
+| R1 | MET | `scripts/commands/gate-preflight.ts:27-71`, `.spur/config.yaml:170,180` |
+| R2 | MET | `scripts/commands/gate-preflight.ts:86-96` |
+| R3 | MET | `scripts/commands/gate-preflight.ts:32-65,98-100` |
+
+| Acceptance Criteria | Status | Evidence Type | Evidence |
+|---------------------|--------|---------------|----------|
+| AC1 | MET | test | `scripts/commands/gate-preflight.test.ts:26-34` |
+| AC2 | MET | test | `scripts/commands/gate-preflight.test.ts:36-46`, `bun scripts/spur-dev.ts gate-preflight` |
+| AC3 | MET | test | `scripts/commands/gate-preflight.test.ts:48-60` |
+- Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
 
-<!-- Filled during review: P1-P4 findings, residual risk, and final disposition. -->
+<!-- spur:record-review -->
+
+**SECU findings** (pipeline verify step — verdict: PASS)
+
+| Priority | Dimension | Location | Finding |
+|----------|-----------|----------|----------|
+| P4 | — | — | No findings (verify verdict PASS) |
 
 ### References
 
@@ -103,3 +131,8 @@ Scenario: AC3 — Cleanup runs after a failed probe (req: R3)
 - Related: 1502 (stall watchdog for the hang that followed), 1504 (why the probe avoids the database).
 
 ### History
+
+- 2026-11-30T00:36:49.872Z todo → wip (system)
+- 2026-11-30T00:37:56.422Z wip → testing (system)
+- 2026-11-30T00:37:58.727Z testing → done (system)
+

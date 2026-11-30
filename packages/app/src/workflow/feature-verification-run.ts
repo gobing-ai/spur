@@ -16,8 +16,8 @@
  * registration), with the application defaults used in production.
  */
 
-import { spawnSync } from 'node:child_process';
-import { closeSync, mkdirSync, openSync } from 'node:fs';
+import { spawn } from 'node:child_process';
+import { closeSync, mkdirSync, openSync, statSync, writeSync } from 'node:fs';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
 import type { BuilderConfig } from '@gobing-ai/spur-config';
 import { ArtifactDao, createId } from '@gobing-ai/spur-domain';
@@ -35,6 +35,8 @@ import {
     DEFAULT_FEATURE_VERIFICATION_CMD,
     FEATURE_VERIFIER_DEFINITION,
     type FeatureVerificationReceipt,
+    type FeatureVerificationStage,
+    type FeatureVerifierIdentity,
     featureReceiptPaths,
     findReusableFeaturePass,
     type OwnerProbe,
@@ -50,6 +52,9 @@ export const SAFE_RECEIPT_ID_RE = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 
 /** The pass ceiling for the effective command (unchanged from the plugin entry: 4 h). */
 export const FEATURE_VERIFICATION_TIMEOUT_MS = 4 * 60 * 60 * 1000;
+
+/** Default log-silence window before the watchdog terminates a hung child process group (15 min). */
+export const FEATURE_VERIFICATION_STALL_MS = 15 * 60_000;
 
 /** Refuse ids that could escape the run directory through receipt filenames. */
 export function assertSafeReceiptId(kind: string, id: string): void {
@@ -96,17 +101,19 @@ export async function createFeatureLookup(
     };
 }
 
-/** Minimal launcher shape (injectable; defaults to `spawnSync`). */
+/** Minimal launcher shape (injectable; defaults to detached `spawn` with stall/timeout watchdog). */
 export interface LaunchResultLike {
     status?: number | null;
+    signal?: NodeJS.Signals | null;
+    failureReason?: 'STALLED' | 'TIMEOUT';
 }
 
-/** The process launcher seam (defaults to `spawnSync`; injected by tests). */
+/** The process launcher seam (defaults to detached `spawn`; injected by tests). */
 export type LaunchLike = (
     command: string,
     args: string[],
-    options: { cwd: string; stdio: ['ignore', number, number]; timeout: number },
-) => LaunchResultLike;
+    options: { cwd: string; stdio: ['ignore', number, number]; timeout: number; stallMs: number; logPath: string },
+) => Promise<LaunchResultLike>;
 
 /**
  * The run row a pass opens for itself when the caller supplies no `--run-id` (task 1246 R2).
@@ -155,6 +162,10 @@ export interface FeatureVerificationRunInput {
     captureGitTree?: typeof captureGateGitTree;
     /** Owner liveness probe for a prior RUNNING receipt (defaults to `process.kill(pid, 0)`). */
     probeOwner?: OwnerProbe;
+    /** Log-silence window in ms before the watchdog kills the child process group (tests only; default 15m). */
+    stallMs?: number;
+    /** Overall child timeout ceiling in ms (tests only; default 4h). */
+    timeoutMs?: number;
 }
 
 /** The pass outcome: its status plus the paths and message the caller reports. */
@@ -333,6 +344,71 @@ function actionCommandString(resolved: ResolvedAction): string | null {
     return null;
 }
 
+/** Resolve a `composite` `check-feature` action into its ordered concrete shell commands, or null if not composite. */
+function resolveCompositeStageCommands(builder: BuilderConfig | undefined): string[] | null {
+    const resolved = resolveAction(builder, 'check-feature');
+    if (resolved.kind !== 'composite') return null;
+    const commands: string[] = [];
+    const collect = (name: string): boolean => {
+        const step = resolveAction(builder, name);
+        if (step.kind === 'command') {
+            commands.push(step.command.trim());
+            return true;
+        }
+        if (step.kind === 'composite') return step.steps.every(collect);
+        return false;
+    };
+    return resolved.steps.every(collect) ? commands : null;
+}
+
+/** Stable stage identifier: `step-<n>-<first two command words>`. */
+function stageIdFor(index: number, cmd: string): string {
+    const words = cmd
+        .trim()
+        .split(/\s+/)
+        .slice(0, 2)
+        .map((w) => w.replace(/[^A-Za-z0-9_-]/g, ''))
+        .filter((w) => w.length > 0);
+    return words.length > 0 ? `step-${index + 1}-${words.join('-')}` : `step-${index + 1}`;
+}
+
+/** Collect reusable PASS stage rows from the feature-latest receipt when tree, verifier, and stage list match. */
+async function findReusableStages(
+    fileSystem: FileSystem,
+    featureScopedPath: string,
+    treeDigest: string | undefined,
+    verifier: FeatureVerifierIdentity,
+    verificationCmd: string,
+    stageCommands: string[],
+): Promise<Map<number, FeatureVerificationStage>> {
+    const reusable = new Map<number, FeatureVerificationStage>();
+    if (treeDigest === undefined) return reusable;
+    let prior: FeatureVerificationReceipt;
+    try {
+        if (!(await fileSystem.exists(featureScopedPath))) return reusable;
+        prior = parseFeatureVerificationReceipt(await fileSystem.readFile(featureScopedPath));
+    } catch {
+        return reusable;
+    }
+    if (
+        prior.treeDigest !== treeDigest ||
+        prior.verificationCmd !== verificationCmd ||
+        prior.verifier.name !== verifier.name ||
+        prior.verifier.layer !== verifier.layer ||
+        prior.verifier.definitionDigest !== verifier.definitionDigest ||
+        !Array.isArray(prior.stages) ||
+        prior.stages.length !== stageCommands.length ||
+        !prior.stages.every((s, i) => s.cmd === stageCommands[i])
+    ) {
+        return reusable;
+    }
+    for (let i = 0; i < prior.stages.length; i++) {
+        const row = prior.stages[i];
+        if (row !== undefined && row.status === 'PASS') reusable.set(i, row);
+    }
+    return reusable;
+}
+
 /**
  * Reuse a fresh `tier: "full"` PASS quality-gate receipt on the exact same git tree when it
  * already ran the equivalent check (`check-feature` resolves to the same command as `check`, or
@@ -386,6 +462,80 @@ async function findReusableFullGatePass(
     return null;
 }
 
+function safeLogSize(logPath: string): number {
+    try {
+        return statSync(logPath).size;
+    } catch {
+        return 0;
+    }
+}
+
+/** Default async launcher: detached process group + log-silence watchdog + timeout ceiling. */
+const defaultSpawnLauncher: LaunchLike = (command, args, options) =>
+    new Promise((resolvePromise) => {
+        const child = spawn(command, args, {
+            cwd: options.cwd,
+            stdio: options.stdio,
+            detached: true,
+        });
+        let lastSize = safeLogSize(options.logPath);
+        let lastGrowthAt = Date.now();
+        let failureReason: 'STALLED' | 'TIMEOUT' | undefined;
+        let settled = false;
+        let killTimer: ReturnType<typeof setTimeout> | undefined;
+
+        const killGroup = (reason: 'STALLED' | 'TIMEOUT'): void => {
+            if (failureReason !== undefined) return;
+            failureReason = reason;
+            if (child.pid !== undefined) {
+                try {
+                    process.kill(-child.pid, 'SIGTERM');
+                } catch {
+                    // Process group already gone.
+                }
+                killTimer = setTimeout(() => {
+                    if (child.pid !== undefined) {
+                        try {
+                            process.kill(-child.pid, 'SIGKILL');
+                        } catch {
+                            // Process group already gone.
+                        }
+                    }
+                }, 10_000);
+                killTimer.unref?.();
+            }
+        };
+
+        const pollMs = Math.max(10, Math.min(30_000, Math.floor(options.stallMs / 4)));
+        const pollTimer = setInterval(() => {
+            const size = safeLogSize(options.logPath);
+            if (size > lastSize) {
+                lastSize = size;
+                lastGrowthAt = Date.now();
+            } else if (Date.now() - lastGrowthAt >= options.stallMs) {
+                killGroup('STALLED');
+            }
+        }, pollMs);
+
+        const timeoutTimer = setTimeout(() => killGroup('TIMEOUT'), options.timeout);
+
+        const finish = (status: number | null, signal: NodeJS.Signals | null): void => {
+            if (settled) return;
+            settled = true;
+            clearInterval(pollTimer);
+            clearTimeout(timeoutTimer);
+            if (killTimer !== undefined) clearTimeout(killTimer);
+            resolvePromise({
+                status,
+                signal,
+                ...(failureReason !== undefined ? { failureReason } : {}),
+            });
+        };
+
+        child.on('exit', (code, signal) => finish(code, signal));
+        child.on('error', () => finish(1, null));
+    });
+
 /** The pass itself — {@link runFeatureVerification} owns the run row and cannot-run status. */
 async function runFeatureVerificationPass(
     input: FeatureVerificationRunInput,
@@ -395,7 +545,9 @@ async function runFeatureVerificationPass(
     assertSafeReceiptId('run id', input.runId);
 
     const fileSystem = input.fileSystem ?? createNodeFileSystem();
-    const launch: LaunchLike = input.launch ?? ((command, args, options) => spawnSync(command, args, options));
+    const launch: LaunchLike = input.launch ?? defaultSpawnLauncher;
+    const stallMs = input.stallMs ?? FEATURE_VERIFICATION_STALL_MS;
+    const timeoutMs = input.timeoutMs ?? FEATURE_VERIFICATION_TIMEOUT_MS;
     const openLog = input.openLog ?? ((path: string): number => openSync(path, 'a'));
     const closeLog = input.closeLog ?? ((fd: number): void => closeSync(fd));
     const split = input.splitCommand ?? splitLaunchCommand;
@@ -444,7 +596,13 @@ async function runFeatureVerificationPass(
             treeDigest = undefined;
         }
     }
-    const { runScoped } = featureReceiptPaths(runDir, input.featureId, input.runId);
+    const { runScoped, featureScoped } = featureReceiptPaths(runDir, input.featureId, input.runId);
+    const compositeCommands =
+        effectiveCmd === DEFAULT_FEATURE_VERIFICATION_CMD ? resolveCompositeStageCommands(input.builder) : null;
+    const reusableStages =
+        compositeCommands !== null
+            ? await findReusableStages(fileSystem, featureScoped, treeDigest, verifier, effectiveCmd, compositeCommands)
+            : new Map<number, FeatureVerificationStage>();
     const reusable =
         treeDigest === undefined
             ? null
@@ -516,6 +674,74 @@ async function runFeatureVerificationPass(
         };
     }
 
+    if (compositeCommands !== null) {
+        const logFd = openLog(logPath);
+        try {
+            const stages: FeatureVerificationStage[] = [];
+            let chainFailed = false;
+            let failureReason: 'STALLED' | 'TIMEOUT' | undefined;
+            for (const [i, cmd] of compositeCommands.entries()) {
+                const id = stageIdFor(i, cmd);
+                if (chainFailed) {
+                    stages.push({ id, cmd, status: 'NOT_RUN' });
+                    writeSync(logFd, `--- stage ${id}: NOT_RUN (0ms)\n`);
+                    continue;
+                }
+                const priorStage = reusableStages.get(i);
+                if (priorStage !== undefined) {
+                    stages.push({ id, cmd, status: 'PASS', reused: true });
+                    writeSync(logFd, `--- stage ${id}: reused\n`);
+                    continue;
+                }
+                const stageSplit = split(cmd, 'feature verification stage');
+                if ('error' in stageSplit) {
+                    stages.push({ id, cmd, status: 'FAIL', durationMs: 0, reused: false });
+                    writeSync(logFd, `--- stage ${id}: FAIL (0ms)\n`);
+                    chainFailed = true;
+                    continue;
+                }
+                const startedAtMs = Date.now();
+                const result = await launch(stageSplit.command, stageSplit.leadingArgs, {
+                    cwd: input.workdir,
+                    stdio: ['ignore', logFd, logFd],
+                    timeout: timeoutMs,
+                    stallMs,
+                    logPath,
+                });
+                const durationMs = Date.now() - startedAtMs;
+                const stageStatus: 'PASS' | 'FAIL' =
+                    result.failureReason === undefined && (result.status ?? 1) === 0 ? 'PASS' : 'FAIL';
+                stages.push({ id, cmd, status: stageStatus, durationMs, reused: false });
+                writeSync(logFd, `--- stage ${id}: ${stageStatus} (${durationMs}ms)\n`);
+                if (stageStatus === 'FAIL') {
+                    chainFailed = true;
+                    if (result.failureReason !== undefined) failureReason = result.failureReason;
+                }
+            }
+            const afterDigest = await receipts.captureDigest(input.workdir, spec.content, learningsContent);
+            const status: 'PASS' | 'FAIL' = !chainFailed && afterDigest === beforeDigest ? 'PASS' : 'FAIL';
+            await receipts.complete(fileSystem, runDir, receipt, {
+                status,
+                inputDigest: afterDigest,
+                stages,
+                ...(failureReason !== undefined ? { failureReason } : {}),
+            });
+            const detail =
+                failureReason === 'STALLED'
+                    ? ` (stalled after ${stallMs}ms without log output)`
+                    : failureReason === 'TIMEOUT'
+                      ? ` (timed out after ${timeoutMs}ms)`
+                      : '';
+            return {
+                ...base,
+                status,
+                message: `verification ${status}${detail} (run ${input.runId}, log ${logPath})`,
+            };
+        } finally {
+            closeLog(logFd);
+        }
+    }
+
     // 3. Run the effective command via the safe splitter (no `sh -c` interpolation).
     const launchSplit = split(effectiveCmd, 'feature verification command');
     if ('error' in launchSplit) {
@@ -532,25 +758,36 @@ async function runFeatureVerificationPass(
 
     const logFd = openLog(logPath);
     try {
-        const result = launch(launchSplit.command, launchSplit.leadingArgs, {
+        const result = await launch(launchSplit.command, launchSplit.leadingArgs, {
             cwd: input.workdir,
             stdio: ['ignore', logFd, logFd],
-            timeout: FEATURE_VERIFICATION_TIMEOUT_MS,
+            timeout: timeoutMs,
+            stallMs,
+            logPath,
         });
         const exit = result.status ?? 1;
+        const failureReason = result.failureReason;
 
         // 4/5. After digest — a mismatch records FAIL (the pass did not verify the tree it left
-        // behind); otherwise the exit code decides.
+        // behind); otherwise the exit code and failureReason decide.
         const afterDigest = await receipts.captureDigest(input.workdir, spec.content, learningsContent);
-        const status: 'PASS' | 'FAIL' = exit === 0 && afterDigest === beforeDigest ? 'PASS' : 'FAIL';
+        const status: 'PASS' | 'FAIL' =
+            failureReason === undefined && exit === 0 && afterDigest === beforeDigest ? 'PASS' : 'FAIL';
         await receipts.complete(fileSystem, runDir, receipt, {
             status,
             inputDigest: afterDigest,
+            ...(failureReason !== undefined ? { failureReason } : {}),
         });
+        const detail =
+            failureReason === 'STALLED'
+                ? ` (stalled after ${stallMs}ms without log output)`
+                : failureReason === 'TIMEOUT'
+                  ? ` (timed out after ${timeoutMs}ms)`
+                  : '';
         return {
             ...base,
             status,
-            message: `verification ${status} (run ${input.runId}, log ${logPath})`,
+            message: `verification ${status}${detail} (run ${input.runId}, log ${logPath})`,
         };
     } finally {
         closeLog(logFd);

@@ -166,7 +166,31 @@ builder:
     # not exist (oven-sh/bun#7789), so `cd <ws> && bun test` timed out spawn-per-check fixtures that
     # legitimately take ~5.0-5.2 s and reddened the light tier on an otherwise green tree.
     test-changed: cd {workspace} && bun test --timeout 20000 --coverage --coverage-reporter=text {paths}
+    coverage-precheck: bun scripts/spur-dev.ts coverage-precheck
+    gate-preflight: bun scripts/spur-dev.ts gate-preflight
     test-repo-wide: bun run test-repo-wide
+    test-post-check: bun run test-post-check
+    check-deps: bun run check-deps
+    transition-shim-check: bun run transition-shim-check
+    script-contract-check: bun run script-contract-check
+    workflow-promotion-check: bun run workflow-promotion-check
+    workflow-cost-check: bun run apps/cli/src/index.ts workflow cost --budget config/pipeline-budgets.json
+    importer-schema-check: bun run importer-schema-check
+    check-feature:
+      - gate-preflight
+      - lint
+      - rules-pre
+      - coverage-precheck
+      - test
+      - test-post-check
+      - check-deps
+      - transition-shim-check
+      - script-contract-check
+      - workflow-promotion-check
+      - workflow-cost-check
+      - importer-schema-check
+      - test-repo-wide
+      - test-heavy
     plugin-smoke: bun run plugin-smoke
     corpus-check: bun run corpus-check
     eval: bun run eval
