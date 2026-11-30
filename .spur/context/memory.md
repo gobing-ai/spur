@@ -368,3 +368,20 @@ Chain state for the remaining work to 1077: 1079 (G72) -> 1080 (G73) -> 1081 (G7
   batch (`scripts/commands/fleet-e2e-turn-perf.heavy.test.ts` unclaimed in the A94 ownership report,
   plus the ADR-144 changelog-anchor check). `bun run test:heavy` not run.
 - Feature I621 synced to `verifying`; learnings appended above.
+
+## 2026-11-30 — I623 batch run (authorized: --feature I623 --auto --agent inline --next --worktree --wrap)
+
+- Baseline `main` a7416860e; worktree `spur-new-runall-i623-d64a`, branch `sp/runall-i623-d64a`,
+  marker `dev-run-all-i623-d64a` (now `merged`, merge commit `167369fb9` after a rebase onto main).
+- Four tasks in dependency order, all `done` with review PASS:
+  - 1493 fail-closed Tier 0-3 autonomy classifier + `evolution.rsi` caps with resolved defaults.
+  - 1494 lane-isolated ratchet trial (scope line, commit-before-eval, Pareto on two splits) plus
+    Tier-1 snapshot promotion and Tier-2 task delivery.
+  - 1495 Canary Watch settlement (restore-before-record, idempotent `settled.json`), `evolution.*`
+    catalog events, and the serve `history.refresh` cadence hook.
+  - 1496 thin `rsi-loop.yaml` over four `evolution.*` builtins, durable `resource_leases` single
+    flight, pre-spend cap projection, and an opt-in scheduler entry.
+- Post-merge integration: `spur-check-feature` red only on five `projects signals` parity findings
+  owned by the concurrent I624/1497 session (undocumented verb/flags); `test-repo-wide` 66 pass;
+  `test:heavy` not run. Two follow-ups committed on main for artifacts this batch's new config block
+  and workflow owed (JSON Schema mirror, replay-matrix row).
