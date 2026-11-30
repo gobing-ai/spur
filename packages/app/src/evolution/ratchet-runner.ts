@@ -1,9 +1,11 @@
 import { join } from 'node:path';
+import { normalizeHypothesis } from '../services/evolution-service';
 import { compareParetoMetrics, type ParetoMetricSet } from '../workflow/promotion-evaluation';
 import { type AutonomyTier, classifyAutonomyTier } from './autonomy-policy';
+import type { CrossProjectSignal } from './cross-project-aggregator';
 import type { OptimizeSkillResult } from './gepa-skill-optimizer';
-import { EVOLUTION_STATE_DIR, liveSha256, readTargetBytes, writeJsonFile } from './snapshot';
-import { promoteTier1, promoteTier2 } from './tier-promotion';
+import { EVOLUTION_STATE_DIR, liveSha256, readJsonFile, readTargetBytes, writeJsonFile } from './snapshot';
+import { createAllowlistedGhPrOpener, promoteTier1, promoteTier2, publishCrossProjectTier2 } from './tier-promotion';
 
 /**
  * The worktree ratchet (feature I623 R1/R2/R4/R7/R8).
@@ -25,6 +27,8 @@ export interface RatchetProposal {
     targetSurface: string;
     targetPath: string;
     hypothesis: string;
+    /** Signal sidecar for cross-project proposals; absent for ordinary local mutations. */
+    evidenceRef?: string;
     expectedDelta?: Record<string, unknown>;
 }
 
@@ -80,7 +84,9 @@ export interface RatchetDeps {
     /** Prior trials for this proposal, so the attempt number continues rather than colliding. */
     priorAttempts: number;
     /** SIM pre-check; a live cooldown rejects without opening a lane. */
-    lookupMemory: (proposal: RatchetProposal) => Promise<{ cooldownActive: boolean; cooldownUntil: string | null }>;
+    lookupMemory: (
+        proposal: RatchetProposal,
+    ) => Promise<{ cooldownActive: boolean; cooldownUntil: string | null; negativeHypotheses?: readonly string[] }>;
     /** Copy a gitignored target's live bytes into the lane before the mutation. */
     stageGitignoredTarget?: (lane: RatchetLane, targetPath: string) => Promise<void>;
     /** The mutation (agent run). Writes into the lane only. */
@@ -95,7 +101,11 @@ export interface RatchetDeps {
         proposal: RatchetProposal,
     ) => Promise<{ ok: boolean; rootCause?: string; detail?: string }>;
     /** Run `spur workflow eval --split <split>` against a lane whose HEAD carries the candidate. */
-    evalSplit: (lane: RatchetLane, split: 'tuning' | 'holdout') => Promise<RatchetEvalReport | null>;
+    evalSplit: (
+        lane: RatchetLane,
+        split: 'tuning' | 'holdout',
+        env?: Record<string, string>,
+    ) => Promise<RatchetEvalReport | null>;
     /** Baseline reports measured at HEAD for the same splits. */
     baseline: { tuning: RatchetEvalReport | null; holdout: RatchetEvalReport | null };
     /** Record the trial in the evolution ledger (I622). */
@@ -113,6 +123,12 @@ export interface RatchetDeps {
     openPullRequest?: (input: { branch: string; title: string; body: string }) => Promise<{ url: string }>;
     /** Dirty check over the live tree for the Tier-1 guard. */
     isDirty?: (relativePath: string) => boolean;
+    /** Command runner used by the allowlisted cross-project PR opener. */
+    runCmd?: (
+        cwd: string,
+        command: string,
+        args: readonly string[],
+    ) => Promise<{ exitCode: number; stdout: string; stderr: string }>;
     /** Measured trial cost in USD; null/absent counts as one cycle's share (R7). */
     measureCostUsd?: () => number | null;
     /** Reflective GEPA skill optimizer for `targetSurface === 'skill'` (1498 R6). */
@@ -248,6 +264,60 @@ export async function runRatchetTrial(proposal: RatchetProposal, deps: RatchetDe
                     holdout: gepa.winner.holdoutReport.raw ?? null,
                 },
             });
+            if (proposal.evidenceRef !== undefined) {
+                const sidecar = readJsonFile<CrossProjectSignal>(join(deps.repoRoot, proposal.evidenceRef));
+                if (sidecar === null) return await reject('rejected', 'cross-project-evidence-missing');
+                if (!sidecar.crossProject) return await reject('rejected', 'single-project-only');
+                const openPr =
+                    deps.runCmd !== undefined
+                        ? createAllowlistedGhPrOpener(sidecar.signatureKey, async (command, args) => {
+                              if (deps.runCmd === undefined) throw new Error('runCmd is required');
+                              return deps.runCmd(deps.repoRoot, command, args);
+                          })
+                        : deps.openPullRequest;
+                const delivery = await publishCrossProjectTier2({
+                    projectRoot: deps.repoRoot,
+                    proposalId: proposal.id,
+                    trialId,
+                    hypothesis: proposal.hypothesis,
+                    targetPath: proposal.targetPath,
+                    laneBranch: lane.branch,
+                    receiptPath,
+                    sidecarPath: proposal.evidenceRef,
+                    tier2Pr: deps.caps.tier2Pr,
+                    tuningComparison: gepa.winner.comparison,
+                    holdoutComparison: gepa.winner.holdoutComparison,
+                    checkSimNoRepeat: async () => {
+                        const memory = await deps.lookupMemory(proposal);
+                        return !memory.negativeHypotheses?.includes(normalizeHypothesis(proposal.hypothesis));
+                    },
+                    recordRejected: async () => {},
+                    disposeLane: async () => {},
+                    createTask: deps.deliverTask,
+                    ...(openPr !== undefined ? { openPullRequest: openPr } : {}),
+                });
+                if (!delivery.ok) return await reject('rejected', delivery.rootCause, { detail: delivery.detail });
+                await deps.lane.retain(attempt, 'tier-2-delivery');
+                retained = true;
+                await deps.recordTrial({
+                    proposalId: proposal.id,
+                    outcome: 'pr-opened',
+                    measuredDelta: {
+                        taskWbs: delivery.taskWbs,
+                        prUrl: delivery.prUrl,
+                        prError: delivery.prError,
+                        laneBranch: lane.branch,
+                        commit: gepa.winner.commit,
+                    },
+                });
+                return {
+                    outcome: 'pr-opened',
+                    costUsd: deps.measureCostUsd?.() ?? fallbackCostUsd(deps.caps),
+                    wallClockMs: deps.now().getTime() - startedAt,
+                    laneBranch: lane.branch,
+                    receiptPath,
+                };
+            }
             const delivery = await promoteTier2({
                 projectRoot: deps.repoRoot,
                 proposalId: proposal.id,

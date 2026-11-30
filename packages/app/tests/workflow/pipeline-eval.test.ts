@@ -1,6 +1,6 @@
 import { Database } from 'bun:sqlite';
 import { afterAll, afterEach, beforeEach, describe, expect, spyOn, test } from 'bun:test';
-import { mkdir, mkdtemp, readdir, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { getEnvVar, removeEnvVar, setEnvVar } from '@gobing-ai/spur-config';
@@ -669,6 +669,27 @@ describe('Golden Eval manifest + --split (1486)', () => {
                 });
                 expect(outcome.report.tuningPassRate).toBeNull();
                 expect(outcome.report.holdoutPassRate).toBeNull();
+            } finally {
+                await rm(root, { recursive: true, force: true });
+            }
+        },
+        SPAWN_TIMEOUT_MS,
+    );
+
+    test(
+        'forwards SPUR_EVAL_PLUGIN_DIR to the workflow subprocess environment',
+        async () => {
+            const root = await manifestProject(rows(8));
+            const capture = join(root, 'plugin-dir.txt');
+            try {
+                const script = `if [ -n "$SPUR_EVAL_PLUGIN_DIR" ]; then printf '%s' "$SPUR_EVAL_PLUGIN_DIR" > ${capture}; fi; printf '{"wbs":"9500"}'`;
+                const outcome = await evalPipeline(['--fixture', 'fixture-minimal'], {
+                    projectRoot: root,
+                    env: { SPUR_EVAL_PLUGIN_DIR: '/tmp/lane/plugins/sp' },
+                    spurArgv: ['/bin/sh', '-c', script, 'spur'],
+                });
+                expect(outcome.report.records[0]?.exitCode).toBe(0);
+                expect(await readFile(capture, 'utf-8')).toBe('/tmp/lane/plugins/sp');
             } finally {
                 await rm(root, { recursive: true, force: true });
             }

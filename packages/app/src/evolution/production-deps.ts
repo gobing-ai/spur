@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { EVOLUTION_RSI_DEFAULTS, getEnvVars, type SpurConfig } from '@gobing-ai/spur-config';
 import {
@@ -18,16 +19,19 @@ import { configuredSecretValues } from '../observability/agent-execution';
 import type { AgentService } from '../services/agent-service';
 import { SYSTEM_EVENT_CATALOG } from '../services/event-names';
 import { EvolutionService, normalizeHypothesis } from '../services/evolution-service';
+import { ProjectRegistry } from '../services/project-registry';
 import { buildSystemEventEnvelope, systemEventProjectContext } from '../services/system-event-envelope';
 import { WorktreeLaneService } from '../services/worktree-lane-service';
 import type { EvolutionActionsDeps } from '../workflow/actions/evolution';
 import { type EvalReport, type EvalSplit, evalPipeline } from '../workflow/pipeline-eval';
 import { classifyAutonomyTier } from './autonomy-policy';
 import { createCanarySettlement } from './canary-watch';
+import { aggregateCrossProjectSignals, toUpstreamProposals } from './cross-project-aggregator';
+import { optimizeSkill } from './gepa-skill-optimizer';
 import type { RatchetCaps, RatchetDeps, RatchetEvalReport, RatchetLane, RatchetProposal } from './ratchet-runner';
 import { runRatchetTrial } from './ratchet-runner';
 import { RsiLoopService } from './rsi-loop-service';
-import { readTargetBytes, writeAtomic } from './snapshot';
+import { readJsonFile, readTargetBytes, writeAtomic, writeJsonFile } from './snapshot';
 
 /** Production services the composition root already owns; model/eval boundaries remain injectable. */
 export interface EvolutionProductionOptions {
@@ -37,7 +41,11 @@ export interface EvolutionProductionOptions {
     spurConfig?: SpurConfig | null;
     processExecutor?: ProcessExecutor;
     /** Test seam for tuning/holdout reports; production uses `evalPipeline` in the supplied lane. */
-    evalSplit?: (lane: RatchetLane, split: EvalSplit) => Promise<RatchetEvalReport | null>;
+    evalSplit?: (
+        lane: RatchetLane,
+        split: EvalSplit,
+        env?: Record<string, string>,
+    ) => Promise<RatchetEvalReport | null>;
     /** Lower-level eval-runner seam; used only when `evalSplit` is absent. */
     evalRunner?: typeof evalPipeline;
     /** Event transport; absent writes the same catalog envelope to the system-event ledger. */
@@ -94,6 +102,7 @@ function toProposal(row: EvolutionProposalRow): RatchetProposal {
         targetSurface: row.target_surface,
         targetPath: row.target_path,
         hypothesis: row.hypothesis,
+        ...(row.evidence_ref !== null ? { evidenceRef: row.evidence_ref } : {}),
         expectedDelta: expectedDelta(row),
     };
 }
@@ -183,10 +192,17 @@ export function createEvolutionActionsDeps(options: EvolutionProductionOptions):
         });
     const evalSplit =
         options.evalSplit ??
-        (async (lane: RatchetLane, split: EvalSplit): Promise<RatchetEvalReport | null> => {
+        (async (
+            lane: RatchetLane,
+            split: EvalSplit,
+            env?: Record<string, string>,
+        ): Promise<RatchetEvalReport | null> => {
             try {
                 const runEval = options.evalRunner ?? evalPipeline;
-                const outcome = await runEval(['--split', split], { projectRoot: lane.path });
+                const outcome = await runEval(['--split', split], {
+                    projectRoot: lane.path,
+                    ...(env !== undefined ? { env } : {}),
+                });
                 return toRatchetEvalReport(outcome.report, split);
             } catch {
                 return null;
@@ -201,7 +217,7 @@ export function createEvolutionActionsDeps(options: EvolutionProductionOptions):
         const priorAttempts = (await new EvolutionTrialDao(db).listForProposal(proposal.id)).length;
         const tier = classifyAutonomyTier({ repoRoot: options.projectRoot, targetPath: proposal.targetPath }).tier;
         const liveLane = { path: options.projectRoot, branch: 'HEAD' };
-        const eligible = (tier === 1 || tier === 2) && proposal.targetSurface !== 'skill';
+        const eligible = tier === 1 || tier === 2;
         const baseline = {
             tuning: eligible ? await evalSplit(liveLane, 'tuning') : null,
             holdout: eligible ? await evalSplit(liveLane, 'holdout') : null,
@@ -225,7 +241,11 @@ export function createEvolutionActionsDeps(options: EvolutionProductionOptions):
                     targetPath: candidate.targetPath,
                     now: now(),
                 });
-                return { cooldownActive: memory.cooldownActive, cooldownUntil: memory.cooldownUntil };
+                return {
+                    cooldownActive: memory.cooldownActive,
+                    cooldownUntil: memory.cooldownUntil,
+                    negativeHypotheses: memory.negativeTrials.map((trial) => trial.hypothesis),
+                };
             },
             stageGitignoredTarget: async (lane, targetPath) => {
                 const bytes = readTargetBytes(join(options.projectRoot, targetPath));
@@ -337,10 +357,61 @@ export function createEvolutionActionsDeps(options: EvolutionProductionOptions):
                 const result = runSync('git', ['status', '--porcelain', '--', relativePath], options.projectRoot);
                 return result.exitCode !== 0 || result.stdout.trim() !== '';
             },
+            runCmd: async (cwd, command, args) => run(command, args, cwd),
             // Partial agent-only accounting would undercount eval work; use 1494's conservative share.
             measureCostUsd: () => null,
             now,
         };
+        if (proposal.targetSurface === 'skill') {
+            deps.optimizeSkill = async (lane, candidate) => {
+                const row = await new EvolutionProposalDao(db).findById(candidate.id);
+                const sidecar =
+                    row?.evidence_ref === null || row?.evidence_ref === undefined
+                        ? null
+                        : readJsonFile<{ excerpts?: unknown }>(join(options.projectRoot, row.evidence_ref));
+                const excerpts = Array.isArray(sidecar?.excerpts)
+                    ? sidecar.excerpts.filter((value): value is string => typeof value === 'string').slice(0, 3)
+                    : [];
+                const memory = await evolution.lookupMemory({
+                    findingKey: candidate.findingKey,
+                    targetPath: candidate.targetPath,
+                    now: now(),
+                    limit: 50,
+                });
+                const resolved = await options.agentService.resolve({ agent: 'coder' });
+                const registryNames = (() => {
+                    try {
+                        return new ProjectRegistry().peek().projects.map((entry) => entry.name);
+                    } catch {
+                        return [];
+                    }
+                })();
+                const baseCommit = runSync('git', ['rev-parse', 'HEAD'], options.projectRoot).stdout.trim() || 'HEAD';
+                return optimizeSkill({
+                    proposal: candidate,
+                    lane,
+                    signal: { excerpts },
+                    memory: { negativeHypotheses: memory.negativeTrials.map((trial) => trial.hypothesis) },
+                    executor: {
+                        agent: resolved.ok ? resolved.agent : 'unknown',
+                        canLoadPluginDir: resolved.ok && resolved.agent === 'claude',
+                    },
+                    baseline,
+                    baseCommit,
+                    registryNames,
+                    homeDir: homedir(),
+                    runAgent: async ({ cwd, prompt, candidate: candidateNumber }) => {
+                        const result = await options.agentService.runTraced(
+                            `${prompt}\nCandidate: ${candidateNumber}`,
+                            { agent: 'coder', cwd },
+                        );
+                        return { exitCode: result.exitCode };
+                    },
+                    runEval: async (req) => evalSplit(req.lane, req.split, req.env),
+                    runCmd: async (cwd, command, args) => run(command, args, cwd),
+                });
+            };
+        }
         return runRatchetTrial(proposal, deps);
     };
 
@@ -396,6 +467,19 @@ export function createEvolutionActionsDeps(options: EvolutionProductionOptions):
             })();
         },
         crossProjectEnabled: () => options.spurConfig?.evolution?.rsi.crossProject ?? false,
+        ingestCrossProject: async () => {
+            const result = await aggregateCrossProjectSignals({ sourceRepoRoot: options.projectRoot });
+            for (const signal of result.signals) {
+                writeJsonFile(
+                    join(options.projectRoot, '.spur', 'evolution', 'signals', `${signal.signatureKey}.json`),
+                    signal,
+                );
+            }
+            const proposals = toUpstreamProposals(result.signals);
+            if (proposals.length === 0) return { ingested: 0 };
+            const ingested = await evolutionFor(await options.getDb()).ingestProposals(proposals);
+            return { ingested: ingested.inserted.length + ingested.updated.length };
+        },
         repoRoot: options.projectRoot,
     };
 }

@@ -13,14 +13,14 @@ tags: [system, rsi, gepa, gateway, projects, skills, I624]
 **Program:** The culminating phase of parent feature **I62** (under **I6**). It builds on **I621** (split eval and the Pareto comparator), **I622** (ledger and SIM) and **I623** (lanes, tiers, the ratchet and `rsi-loop`).
 **Surface constraint:** no new CLI nouns (ADR-130, A35). The single new verb, `spur projects signals`, has operator consent (2026-11-29). Execution is strictly local-first: the only egress is the operator's own configured agent provider, and prompts are redacted first. Tier-2 changes are **never** merged automatically.
 **Tasks:** 1497 (§1), 1498 (§2), 1499 (§3).
-**Status:** §1–§3 are implemented as library seams (1497–1499): `cross-project-aggregator.ts`, `gepa-skill-optimizer.ts`, the `tier-promotion.ts` extension and the `cross-project-ingest` step in `rsi-loop.yaml`. The composition root does not yet supply `EvolutionActionsDeps` or `RatchetDeps.optimizeSkill` — tests do — so a skill target fails closed and the loop's `evolution.*` builtins are registered only where that deps object is injected. The wiring notes at the end of §2 and §3 mark that boundary.
+**Status:** §1–§3 are implemented as library seams (1497–1499): `cross-project-aggregator.ts`, `gepa-skill-optimizer.ts`, the `tier-promotion.ts` extension and the `cross-project-ingest` step in `rsi-loop.yaml`. `WorkflowEngineFactory` supplies `EvolutionActionsDeps` through `production-deps.ts`, including the GEPA optimizer and `SPUR_EVAL_PLUGIN_DIR` propagation, so the loop's `evolution.*` builtins have a real production composition.
 
 ---
 
 ## 1. Cross-Project Failure-Signature Aggregator (`packages/app/src/evolution/cross-project-aggregator.ts`, task 1497)
 
 ### 1.1 Read-Only Local Fan-Out
-- **Projects:** `ProjectRegistry.list()` (`packages/app/src/services/project-registry.ts`). Remote entries (non-local `host`) are skipped.
+- **Projects:** `ProjectRegistry.peek()` returns the read-only registry snapshot; `list()` is deliberately not called because it heals paths, purges missing directories and resets stale ports. Remote entries (non-local `host`) are skipped.
 - **Identity:** a project is its `realpath`. Entries sharing a git root commit (clones, template copies) collapse into one project, so copies cannot inflate `projectCount`. Output uses a short `projectRef` hash, never a name or path.
 - **Database access:** `openExistingDb` after a file-existence check; only `SELECT`s run; the handle closes in `finally`. Skip reasons: `missing`, `locked` (`SQLITE_BUSY`), `unmigrated` (no source table at all), `remote`, `error`. A missing *table* skips only that source. True read-only opening (`mode=ro`) is a proposed ts-db facade change.
 - **Signature sources:**
@@ -29,7 +29,7 @@ tags: [system, rsi, gepa, gateway, projects, skills, I624]
   - `evolution_proposals.finding_key`, where present → `('proposal', finding_key)`.
 
   Verified-outcome is reported per project as context only, since it is a rate rather than a signature.
-- **Key and redaction:** `signatureKey = sha256(category, artifactId)`, computed over identifiers only. Excerpts are redacted (project realpath → `<project>`, home → `~`, configured secrets via `redactAndBound`, registry names dropped) and are never hashed.
+- **Key and redaction:** `signatureKey = sha256(category, artifactId)`, computed over identifiers only after applying the same project-path, home, registry-name and configured-secret redaction used for excerpts. Artifact IDs are not truncated, avoiding suffix collisions on long finding keys. Excerpts are redacted (project realpath → `<project>`, home → `~`, configured secrets via `redactAndBound`, registry names dropped), capped at 3 × 500 chars and are never hashed.
 
 ### 1.2 Upstream Eligibility
 - An artifact counts toward `projectCount ≥ 2` only if it resolves to a **bundled** artifact in the Spur source repo (rule catalog, `config/decisions/`, `plugins/sp/`, `config/`). Project-local artifacts stay local, which is the feature's R6.
@@ -52,7 +52,7 @@ tags: [system, rsi, gepa, gateway, projects, skills, I624]
 5. **Skill-under-test override:** agents load the *installed* `sp` plugin, not the lane. Eval runs with `SPUR_EVAL_PLUGIN_DIR=<lane>/plugins/sp`, and executors declaring `canLoadPluginDir` pass it to their agent. Without that capability the candidate fails closed with `skill-eval-unsupported`; otherwise the Pareto gate would score the unpatched skill.
 6. **Pareto selection:** commit, run tuning eval for every candidate, and run holdout only for the Pareto-best. Both are compared against HEAD-baseline reports with the I621 comparator.
 
-**Wiring:** the strategy is injected as `RatchetDeps.optimizeSkill`; without it a `skill` target is rejected `skill-eval-unsupported` before a lane opens. The adapter flag is looked up per agent — only `claude → --plugin-dir` is verified against that agent's docs, and the shared fallback flag is unverified for the rest, so an adapter declares `canLoadPluginDir` only once its own flag is confirmed.
+**Wiring:** `production-deps.ts` injects `optimizeSkill` and resolves the actual eval executor. Claude resolves to `canLoadPluginDir: true` and receives `SPUR_EVAL_PLUGIN_DIR=<lane>/plugins/sp` through `pipeline-eval`'s `env` option into the workflow subprocess. Other agents fail closed with `skill-eval-unsupported`; no adapter declares capability by assumption.
 
 ---
 
@@ -63,4 +63,4 @@ tags: [system, rsi, gepa, gateway, projects, skills, I624]
 - **Delivery:** reuse I623's Tier-2 dispatch. A Spur task is created by default. Only with `evolution.rsi.tier2Pr: true` is the lane branch pushed as `rsi/gepa-<signatureKey[0:12]>` and `gh pr create` run, with a task fallback when that fails.
 - **Receipt:** signature key, category, `projectCount`, first/last seen, redacted excerpts, the SIM check, and the tuning and holdout comparison table.
 - **Hard invariant:** the `gh` runner allowlists only `pr create`, with no `merge` and no `--auto`, so the operator keeps merge authority.
-- **Wiring:** the step's builtin is registered, but `crossProjectEnabled` and `ingestCrossProject` come from `EvolutionActionsDeps`, which the composition root does not supply yet — the step reports `evolution-not-configured`. `publishCrossProjectTier2` is exported and tested; `runRatchetTrial` still delivers Tier 2 through `promoteTier2` until a caller wires the cross-project gate.
+- **Wiring:** `production-deps.ts` supplies both `crossProjectEnabled` and `ingestCrossProject`. Ingest writes `.spur/evolution/signals/<signatureKey>.json` before calling `EvolutionService.ingestProposals`. When a GEPA winner carries that sidecar, `runRatchetTrial` routes through `publishCrossProjectTier2` and the allowlisted `rsi/gepa-<signatureKey[0:12]>` opener; ordinary local skill mutations still use the generic Tier-2 dispatch.

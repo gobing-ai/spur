@@ -4,7 +4,7 @@ name: Reflective GEPA skill and prompt optimizer with structural and Pareto pre-
 status: done
 template: feature-impl
 created_at: 2026-11-29T07:15:43.687Z
-updated_at: "2026-11-30T04:35:57.931Z"
+updated_at: "2026-11-30T16:40:03.071Z"
 feature_id: I624
 priority: P2
 tags:
@@ -116,20 +116,20 @@ Feature I624 (RSI Phase 4: Cross-Project Compounding and GEPA Skill Tuning), des
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | `packages/app/src/evolution/gepa-skill-optimizer.ts:119` |
-| R2 | MET | `packages/app/src/evolution/gepa-skill-optimizer.ts:151` |
-| R3 | MET | `packages/app/src/evolution/gepa-skill-optimizer.ts:251` |
-| R4 | MET | `packages/app/src/evolution/gepa-skill-optimizer.ts:212` |
-| R5 | MET | `packages/app/src/evolution/gepa-skill-optimizer.ts:31` |
-| R6 | MET | `packages/app/src/evolution/ratchet-runner.ts:217` |
+| R1 | MET | `packages/app/src/evolution/gepa-skill-optimizer.ts:114-156` assembles redacted signal excerpts and SIM negative hypotheses into a bounded reflective prompt; `production-deps.ts:225-262` supplies actual sidecar excerpts and SIM memory. |
+| R2 | MET | `:212-216` caps candidates at two; `:151-191` rejects registry names, home/absolute paths and net additions above 40 before eval. |
+| R3 | MET | `:242-283` runs skill-structure and plugin-smoke before commit/tuning; `gepa-skill-branches.test.ts:62-153` proves pre-gate, unavailable, agent, commit, tuning and holdout rejection paths with root causes. |
+| R4 | MET | `:285-357` resets per candidate, commits, compares tuning and runs holdout only for the Pareto-best; it returns winner commit/reports/comparison and typed rejections. |
+| R5 | MET | `:26-44` implements `canLoadPluginDir` plus argument mapping; `pipeline-eval.ts:639-650` and `:700-727` propagate `SPUR_EVAL_PLUGIN_DIR` into the workflow subprocess. |
+| R6 | MET | `production-deps.ts:207-278` injects `optimizeSkill` with real executor resolution and SIM/trial delivery; `ratchet-runner.ts:199-278` dispatches a GEPA winner to Tier 2 while unsupported execution records `skill-eval-unsupported`. |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 | MET | test | `packages/app/tests/evolution/gepa-skill-optimizer.test.ts:191` |
-| AC2 | MET | test | `packages/app/tests/evolution/gepa-skill-optimizer.test.ts:242` |
-| AC3 | MET | test | `packages/app/tests/evolution/gepa-skill-optimizer.test.ts:34` |
-| AC4 | MET | test | `packages/app/tests/evolution/gepa-skill-optimizer.test.ts:121` |
-| AC5 | MET | test | `packages/app/tests/evolution/gepa-skill-optimizer.test.ts:191` |
+| AC1 | MET | test | `gepa-skill-optimizer.test.ts:182-246` plus `gepa-skill-branches.test.ts:26-153` prove reflective candidate generation, ranking, minimal-diff behavior and SIM negative memory. |
+| AC2 | MET | test | `gepa-skill-optimizer.test.ts:242-246` confirms local-only injected runners with zero network egress; `production-deps-branches.test.ts:295-363` proves production composition without external publication. |
+| AC3 | MET | test | `gepa-skill-optimizer.test.ts:34-113` rejects registry names, >40 net lines and broken frontmatter before eval; `gepa-skill-branches.test.ts:62-100` covers agent/commit/structural failures. |
+| AC4 | MET | test | `gepa-skill-optimizer.test.ts:121-180` covers unsupported versus capable fake executors; `production-deps-branches.test.ts:295-363` proves three eval requests (two tuning, one holdout) carry the lane plugin directory, and Codex fails closed with no further candidate eval. |
+| AC5 | MET | test | `gepa-skill-optimizer.test.ts:182-188` verifies prior rejected hypotheses appear in the negative-memory prompt block and `runRatchetTrial` records no repeat. |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review

@@ -504,6 +504,8 @@ export interface Args {
     runs: number;
     keep: boolean;
     dry: boolean;
+    /** Extra environment for the workflow subprocess (1498 skill-under-test override). */
+    env?: Record<string, string>;
 }
 
 /** Parse the verb's operands; every rejection names the argument (the verb maps it to exit 2). */
@@ -723,6 +725,7 @@ async function runOnce(pipeline: string, fixtures: EvalFixtureSelection[], args:
                         }),
                     ],
                     cwd: run.projectDir,
+                    ...(args.env !== undefined ? { env: args.env } : {}),
                 });
                 exitCode = proc.exitCode ?? 1;
             }
@@ -822,6 +825,8 @@ export interface EvalOptions {
     projectRoot: string;
     /** The CLI invocation the harness drives; defaults to the checkout/dev-CLI resolution. */
     spurArgv?: readonly string[];
+    /** Extra environment for the workflow subprocess (1498 skill-under-test override). */
+    env?: Record<string, string>;
 }
 
 /**
@@ -855,7 +860,7 @@ export async function evalPipeline(argv: string[], options: EvalOptions): Promis
     assertNotNested();
     setEnvVar(NESTING_ENV, '1');
     try {
-        return await runEval(argv);
+        return await runEval(argv, options);
     } finally {
         // The guard is per-invocation: children spawned during the call inherit it, and the next
         // invocation in the same process (tests, a long-lived host) must start clean.
@@ -864,8 +869,9 @@ export async function evalPipeline(argv: string[], options: EvalOptions): Promis
 }
 
 /** The eval body, run under the nesting guard. */
-async function runEval(argv: string[]): Promise<EvalOutcome> {
+async function runEval(argv: string[], options: EvalOptions): Promise<EvalOutcome> {
     const args = parseArgs(argv);
+    if (options.env !== undefined) args.env = options.env;
     const fixtures = selectEvalFixtures(args, roots().projectRoot);
     const label = args.label ?? 'run';
     const workflowFacts = await loadWorkflowFacts(join(roots().projectRoot, WORKFLOWS_DIR_SEGMENT));

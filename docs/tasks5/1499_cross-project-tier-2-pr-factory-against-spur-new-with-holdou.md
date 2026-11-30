@@ -4,7 +4,7 @@ name: Cross-project Tier-2 PR factory against spur-new with holdout eval receipt
 status: done
 template: feature-impl
 created_at: 2026-11-29T07:15:43.688Z
-updated_at: "2026-11-30T04:40:09.367Z"
+updated_at: "2026-11-30T17:18:50.558Z"
 feature_id: I624
 priority: P2
 tags:
@@ -111,22 +111,22 @@ Feature I624 (RSI Phase 4: Cross-Project Compounding and GEPA Skill Tuning), des
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | `packages/app/src/evolution/tier-promotion.ts:297` |
-| R2 | MET | `packages/app/src/evolution/tier-promotion.ts:192` |
-| R3 | MET | `config/workflows/rsi-loop.yaml:62` |
-| R4 | MET | `packages/app/src/evolution/tier-promotion.ts:297` |
-| R5 | MET | `packages/app/src/evolution/tier-promotion.ts:192` |
-| R6 | MET | `packages/app/src/workflow/actions/evolution.ts:100` |
-| R7 | MET | `packages/app/src/evolution/tier-promotion.ts:274` |
+| R1 | MET | `packages/app/src/evolution/tier-promotion.ts:297-374` re-verifies source repo, sidecar `crossProject && projectCount >= 2`, holdout Pareto PASS and SIM no-repeat before delivery; `production-deps-branches.test.ts:320-404` proves a two-project winner and `single-project-only` refusal. |
+| R2 | MET | `:192-227` renders the bounded receipt with signature/category/project counts, first/last seen, up to three redacted excerpts, SIM result, and tuning/holdout comparison plus receipt/sidecar links. |
+| R3 | MET | `packages/app/src/workflow/actions/evolution.ts:100-121` gates ingest by config and source repo; `config/workflows/rsi-loop.yaml:62-66` places `cross-project-ingest` between settle and cycle with no merge path; `build:bundle` and validation returned zero composition findings. |
+| R4 | MET | `ratchet-runner.ts:246-310` re-reads `evidenceRef`, rejects missing/single-project sidecars, and invokes `publishCrossProjectTier2` with tuning/holdout, SIM, receipt and disposal handled once. |
+| R5 | MET | `production-deps-branches.test.ts:398-404` proves the task body carries `Cross-Project RSI Candidate` and `Pareto Evaluation` without temp paths or registry names; `tier-promotion.ts:192-227` enforces the 60 kB cap and redaction. |
+| R6 | MET | `production-deps.ts:466-479` writes `.spur/evolution/signals/<signatureKey>.json` then ingests only mapper-eligible proposals; `EvolutionCrossProjectIngestActionRunner` returns `cross-project-disabled` when off and `not-source-repo` outside `@gobing-ai/spur`. |
+| R7 | MET | `createAllowlistedGhPrOpener` emits only `git push` + `gh pr create` for `rsi/gepa-<sig12>`; the production test proves no argv token is `merge` or `--auto`. |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 | MET | test | `packages/app/tests/evolution/cross-project-tier2.test.ts:135` |
-| AC2 | MET | test | `packages/app/tests/evolution/cross-project-tier2.test.ts:62` |
-| AC3 | MET | test | `packages/app/tests/workflow/rsi-loop-definition.test.ts:30` |
-| AC4 | MET | test | `packages/app/tests/evolution/cross-project-tier2.test.ts:62` |
-| AC5 | MET | test | `packages/app/tests/evolution/cross-project-tier2.test.ts:135` |
-| AC6 | MET | test | `packages/app/tests/evolution/cross-project-tier2.test.ts:222` |
+| AC1 | MET | test | `production-deps-branches.test.ts:320-404` proves a real two-project ingest/winner with an attached holdout receipt and an allowlisted PR; `cross-project-tier2.test.ts:135-208` covers task/PR fallback. |
+| AC2 | MET | test | `production-deps-branches.test.ts:407-449` proves one-project signals ingest zero proposals and start no trial, hence no upstream PR. |
+| AC3 | MET | test | `apps/cli/tests/commands/projects-signals.test.ts` passes under the existing noun; `spur workflow validate config/workflows/rsi-loop.yaml --json` returned `valid: true` with zero composition findings and no new noun. |
+| AC4 | MET | test | `cross-project-tier2.test.ts:62-130` proves `projectCount: 1` and missing sidecars are refused with recorded root causes and no task/PR; the production single-project run also creates none. |
+| AC5 | MET | test | `cross-project-tier2.test.ts:135-208` pins receipt sections, allowlisted `pr create`, and task fallback after a `gh` failure; the production run captures the same receipt shape and no auto-merge tokens. |
+| AC6 | MET | test | `cross-project-tier2.test.ts:222-253` proves `crossProject: false` and non-source checkouts skip ingest; the production single-project case also leaves the queue empty. |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
