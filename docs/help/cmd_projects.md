@@ -11,6 +11,7 @@
 | `list` | List registered projects |
 | `start <target>` | Start a project's server (`--port <n>` to bind explicitly) |
 | `stop <target>` | Stop a project's server (local entries only; remote entries are refused) |
+| `signals` | Aggregate anonymized failure signatures across registered local projects |
 | `clean` | Purge missing project directories, report stale entries and terminate lingering processes |
 
 All verbs accept `--json` for machine-readable output.
@@ -101,6 +102,23 @@ spur projects clean [options]
 | `--no-terminate-processes` | Skip process termination on occupied ports |
 | `--remove-suspects` | Also remove entries whose directory exists but whose path is ephemeral (`/tmp`, `$TMPDIR`) or registered more than once; without it the suspects are reported only |
 | `--json` | Output JSON response (`suspects`, and `removedSuspects` with `--remove-suspects`) |
+
+## spur projects signals
+
+```
+spur projects signals [options]
+```
+
+Read-only aggregation of anonymized failure signatures across registered local projects. No network
+calls are made. Skipped projects are reported in `skippedProjects[]`; healthy projects still
+aggregate and the command exits 0. An unreadable registry or invalid numeric flag exits nonzero.
+
+| Flag | Description |
+|---|---|
+| `--window-days <n>` | Lookback window in days (default: `30`) |
+| `--min-projects <n>` | Minimum distinct projects required for the `crossProject` flag (default: `2`) |
+| `--json` | Output JSON response |
+| `--json-envelope` | Wrap the JSON response in the standard `{ok, data|error}` envelope |
 
 ## Example
 

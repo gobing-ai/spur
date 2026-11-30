@@ -23,6 +23,7 @@ shapes live in `apps/cli/src/commands/projects.ts`.
 | `list` | List entries with live running status, their resolved Board URL and any derived prefix collision | `--json` `--fleet` |
 | `start <target>` | Start or reuse a detached project server | `--port <n>` `--json` |
 | `stop <target>` | Ownership-verified stop of the listener and clear its recorded port | `--json` |
+| `signals` | Aggregate anonymized failure signatures across registered local projects (read-only) | `--window-days <n>` `--min-projects <n>` `--json` |
 
 Every verb also advertises `--json-envelope`; use the facade's machine-output contract. Success is
 exit `0`; validation, registry, spawn, health, or lookup failure is exit `1`.
@@ -62,6 +63,15 @@ exit `0`; validation, registry, spawn, health, or lookup failure is exit `1`.
   persisted row, or `unavailable (<error>)` on a db failure. Under `--json` each
   project gains `strategy` (`{ strategy, strategyVersion }`, `null` when
   unpersisted) and, on failure, `strategyError`.
+
+## Signals
+
+`spur projects signals [--window-days <n>] [--min-projects <n>] [--json]` performs read-only,
+local-first aggregation of anonymized failure signatures across registered local projects. The
+lookback defaults to 30 days; `min-projects` defaults to 2 and controls the `crossProject` flag.
+The verb makes no network calls and does not ingest anything into the evolution ledger. Missing,
+locked, remote, or unmigrated project databases are reported in `skippedProjects[]` without
+suppressing healthy aggregation; an unreadable registry or invalid numeric flag exits nonzero.
 
 ## Gateway prefix (feature K4, ADR-151)
 

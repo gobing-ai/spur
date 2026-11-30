@@ -299,7 +299,8 @@ describe('0699 R1 — no flag-declaring verb exits non-zero without JSON', () =>
         //          count had already drifted to 91 with `self uninstall`'s second flag pair).
         // 94 → 98 (A94 1413: `workflow eval`, `promote-check`, `promote-evaluate`, `promote-resolve`).
         // 99 → 103 (I622 1491: `workflow proposals`, `proposal-ingest`, `memory`, `trial-record`).
-        expect(advertising.length).toBe(103);
+        // 103 → 104 (I624 1497: `projects signals`).
+        expect(advertising.length).toBe(104);
         expect(new Set(advertising.map((b) => `${b.noun} ${b.verb}`)).size).toBe(advertising.length);
     });
 

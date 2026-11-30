@@ -12,6 +12,7 @@ workflow can address and start/stop them.
 | `list` | List registered projects |
 | `start <target>` | Start a registered project's server |
 | `stop <target>` | Stop a registered project's server |
+| `signals` | Aggregate anonymized failure signatures across registered local projects |
 | `clean` | Purge missing project directories, report stale entries and terminate lingering processes |
 
 All verbs accept `--json` (and `--json-envelope`).
@@ -34,6 +35,18 @@ entries whose directory is gone, reports entries whose directory still exists bu
 ephemeral (`/tmp`, `$TMPDIR`) or registered more than once, and terminates processes lingering on
 occupied ports (`--no-terminate-processes` skips the termination; `--remove-suspects` also removes
 the reported entries).
+
+## Signals
+
+```bash
+spur projects signals [--window-days <n>] [--min-projects <n>] [--json]
+```
+
+Read-only aggregation across registered local projects. `--window-days` sets the lookback window
+(default `30`), and `--min-projects` sets the distinct-project threshold for the `crossProject`
+flag (default `2`). The command makes no network calls and exits 0 even when projects are skipped;
+skips are reported in `skippedProjects[]` with structured reasons. It exits nonzero only when the
+registry or its flags cannot be read.
 
 ## Start and stop
 
