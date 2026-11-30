@@ -4,7 +4,7 @@ name: "Gate: environment preflight before the feature suite"
 status: done
 template: issue
 created_at: 2026-11-30T00:00:29.888Z
-updated_at: "2026-11-30T00:37:58.731Z"
+updated_at: "2026-11-30T08:22:36.439Z"
 
 feature_id: H16
 ac_altitude: task-local
@@ -103,15 +103,15 @@ Scenario: AC3 — Cleanup runs after a failed probe (req: R3)
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | `scripts/commands/gate-preflight.ts:27-71`, `.spur/config.yaml:170,180` |
-| R2 | MET | `scripts/commands/gate-preflight.ts:86-96` |
-| R3 | MET | `scripts/commands/gate-preflight.ts:32-65,98-100` |
+| R1 | MET | `scripts/commands/gate-preflight.ts:90` probes worktree, fixture git init, .spur write and child spawn with cleanup; fresh script suites: 6 pass, 0 fail. Real feature gate preflight also passed all four probes. |
+| R2 | MET | `scripts/commands/gate-preflight.test.ts:28` blocks .git/worktrees and asserts named nonzero failure. Fresh script suites: 6 pass. |
+| R3 | MET | `scripts/commands/gate-preflight.test.ts:38` verifies clean worktree/tests/.spur after success and line 50 checks cleanup after later failure. Fresh script suites: 6 pass. |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 | MET | test | `scripts/commands/gate-preflight.test.ts:26-34` |
-| AC2 | MET | test | `scripts/commands/gate-preflight.test.ts:36-46`, `bun scripts/spur-dev.ts gate-preflight` |
-| AC3 | MET | test | `scripts/commands/gate-preflight.test.ts:48-60` |
+| AC1 | MET | test | `scripts/commands/gate-preflight.test.ts:28` blocks .git/worktrees and asserts named nonzero failure. Fresh script suites: 6 pass. |
+| AC2 | MET | test | `scripts/commands/gate-preflight.test.ts:38` verifies clean worktree/tests/.spur after success and line 50 checks cleanup after later failure. Fresh script suites: 6 pass. |
+| AC3 | MET | test | `scripts/commands/gate-preflight.test.ts:38` verifies clean worktree/tests/.spur after success and line 50 checks cleanup after later failure. Fresh script suites: 6 pass. |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
