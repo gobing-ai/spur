@@ -4,7 +4,7 @@ name: "Task-pipeline gate efficiency: detached execution and affected-scope test
 status: done
 template: feature-impl
 created_at: 2026-11-10T07:34:38.988Z
-updated_at: "2026-11-10T19:52:56.009Z"
+updated_at: "2026-11-30T08:22:23.785Z"
 feature_id: H16
 
 priority: P1
@@ -137,20 +137,20 @@ Design kept: `command.gate` stays synchronous; wait-asynchrony moves to the driv
 
 **Pipeline verify results**
 
-- Verdict: PASS (from verdict artifact)
+- Verdict: PARTIAL (from verdict artifact)
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | Background gate run with persisted output: `logFile` option confined under `.spur/run/` via `resolveRunArtifactPath` (`packages/app/src/workflow/actions/command-gate.ts:172-181`), per-attempt capture into one step log (`packages/app/src/workflow/actions/command-gate.ts:221`), PASS persists the log and lands `data.logFile` in the step result (`packages/app/src/workflow/actions/command-gate.ts:244-256`); gate step declares `logFile: .spur/run/${vars.wbs}-gate.log` (`config/workflows/task-pipeline.yaml:546`); live output at the declared path (`.spur/run/1322-gate.log:1-2`); driver wait discipline is one bounded `--follow` plus one log read, never sleep/poll (`plugins/sp/skills/spur-dev/references/execution-workflow.md:157-161`, `plugins/sp/skills/spur-dev/references/cross-cutting.md:489-496`). |
-| R2 | MET | Recheck visits triage through the affected-scope light tier before the probe/full chain — red fails the visit cheaply without minting a full receipt, green/fallback falls through to the single full gate (`packages/app/src/services/quality-gate.ts:1557-1591`); light receipt write guarded on tree identity so it cannot forge boundary state (`packages/app/src/services/quality-gate.ts:1028-1040`); same-digest PASS reuse live this run: `.spur/run/1322-gate.log:2` (`check.reused` — full-tier PASS receipt at git tree 8cb785d2...) and `.spur/run/1322-check-receipt.json:5` (tier full, inputDigest 8cb785d2...). |
-| R3 | MET | Pure workspace graph (`packages/app/src/services/quality-gate.ts:527-560`), fs reader (`packages/app/src/services/quality-gate.ts:580-641`), `lightScope` refusal — shared package names its dependents, unmapped path refuses (`packages/app/src/services/quality-gate.ts:644-731`), change-set base fold reads the precheck's `.spur/run/<wbs>-base.sha` (`packages/app/src/services/quality-gate.ts:808-824`; live `.spur/run/1322-base.sha:1` = d7c0bc402...); selection rationale opens the light log (`packages/app/src/services/quality-gate.ts:931-935`), fallback exits BLOCKED naming the rationale; tests `packages/app/tests/services/quality-gate-affected-scope.test.ts:111-283` (fresh: 39 pass / 0 fail). |
-| R4 | MET | Gate failure data carries the resolved log path (`packages/app/src/workflow/actions/command-gate.ts:281-293`; PASS `packages/app/src/workflow/actions/command-gate.ts:244-256`); selection rationale is the light log's opening lines with receipt rows pointing back (`packages/app/src/services/quality-gate.ts:931-935`, test `packages/app/tests/services/quality-gate-affected-scope.test.ts:215`); capture-less light gate logs why and writes no forged receipt (`packages/app/tests/services/run-storage.test.ts:981-988`); live failure surfaced and the FSM paused for remediation (`.spur/run/1322-failure-class.decision:3` — `value: fix`). |
+| R1 | MET | `packages/app/src/workflow/actions/command-gate.ts:221` persists command output and publishes its log path. `packages/app/tests/workflow/actions/command-gate.test.ts:527` verifies real failure/log transport; fresh app proof-chain/action run: 112 pass, 0 fail. Solution documents synchronous command.gate with detached driver observation. |
+| R2 | PARTIAL | `packages/app/src/services/quality-gate.ts:1610` retains light/recheck/full behavior and tree-keyed reuse, but current feature-scoped/incremental policy differs from the task's full-exactly-once-per-task wording. Current proof-chain and gate suites pass; historical contract needs reconciliation. |
+| R3 | PARTIAL | `packages/app/src/services/quality-gate.ts:736` explicitly never refuses a scope: shared packages add dependent typechecks; unmapped roots get lint/rules. `packages/app/tests/services/quality-gate-affected-scope.test.ts:197` and line 211 pin this behavior, contrary to the task's mandatory full-suite fallback. Reverting it would reverse later incremental policy. |
+| R4 | MET | `packages/app/tests/services/quality-gate-affected-scope.test.ts:318` verifies selection rationale; `packages/app/tests/workflow/actions/command-gate.test.ts:527` verifies failure log paths. Fresh app run: 112 pass, 0 fail. |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 | MET | test | `packages/app/tests/workflow/actions/command-gate.test.ts:556` — a passing gate persists the log and the success data carries the path; `packages/app/tests/workflow/actions/command-gate.test.ts:584` — retry attempts all land in the persisted log; wait discipline `plugins/sp/skills/spur-dev/references/execution-workflow.md:157-161`; declaration `config/workflows/task-pipeline.yaml:546`; live gate output reachable at the persisted path (`.spur/run/1322-gate.log:1-2`). |
-| AC2 | MET | test | `packages/app/tests/workflow/actions/command-gate.test.ts:527` — a failing gate persists its output at the log path and carries the path in its data; source `packages/app/src/workflow/actions/command-gate.ts:281-293`; live this run: the gate failure marked the step failed with the log path and the pipeline paused for remediation (`.spur/run/1322-failure-class.decision:3` — `value: fix`). |
-| AC3 | MET | test | Mid-size monorepo fixture (`packages/app/tests/services/quality-gate-affected-scope.test.ts:57` — `apps/leaf-app` depends on `packages/shared-lib`); `packages/app/tests/services/quality-gate-affected-scope.test.ts:302` — red light tier fails the recheck without paying the full chain, no full receipt minted; `:346` — green tier falls through: full gate runs, full receipt lands; `:373` — full-suite fallback falls through; triage ordering `packages/app/src/services/quality-gate.ts:1557-1591`; fresh run 39 pass / 0 fail; full gate exactly once with same-digest reuse live (`.spur/run/1322-gate.log:2`; `.spur/run/1322-test-gate.status:1` — PASS, 12584 tests across 815 files per `.spur/run/1322-remediate-receipt.md:87`). |
+| AC1 | MET | test | `packages/app/src/workflow/actions/command-gate.ts:221` persists command output and publishes its log path. `packages/app/tests/workflow/actions/command-gate.test.ts:527` verifies real failure/log transport; fresh app proof-chain/action run: 112 pass, 0 fail. Solution documents synchronous command.gate with detached driver observation. |
+| AC2 | MET | test | `packages/app/tests/services/quality-gate-affected-scope.test.ts:318` verifies selection rationale; `packages/app/tests/workflow/actions/command-gate.test.ts:527` verifies failure log paths. Fresh app run: 112 pass, 0 fail. |
+| AC3 | PARTIAL | test | `packages/app/src/services/quality-gate.ts:1610` retains light/recheck/full behavior and tree-keyed reuse, but current feature-scoped/incremental policy differs from the task's full-exactly-once-per-task wording. Current proof-chain and gate suites pass; historical contract needs reconciliation. |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
