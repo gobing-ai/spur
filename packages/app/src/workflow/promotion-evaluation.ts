@@ -399,6 +399,58 @@ function classifyAxis(axis: ParetoAxisDelta, tolerance: number, margin: number):
     return { ...axis, status: 'unchanged' };
 }
 
+/** Metric inputs for {@link compareParetoMetrics} — one value per target axis. */
+export interface ParetoMetricSet {
+    verifiedWithoutCorrectionRate: number | null;
+    p50WallClockMs: number | null;
+    p50TokenCostUsd: number | null;
+    agentRunCount: number | null;
+}
+
+/** Report-level comparison result (1487's axes, applied to any metric pair). */
+export interface ParetoComparison {
+    axes: ParetoAxisDelta[];
+    /** `better` needs a strict improvement and no regression; `worse` carries at least one regression. */
+    verdict: 'better' | 'worse' | 'equal';
+    improved: ParetoAxisId[];
+    regressed: ParetoAxisId[];
+    unmeasured: ParetoAxisId[];
+}
+
+/**
+ * Compare two metric sets with 1487's dominance rules, without a candidate record or a live cohort.
+ *
+ * Extracted for I623's pre-promotion gate: a lane candidate has eval reports, not run history, so
+ * the ratchet must judge "is this better?" by the same definition the live gate uses. One
+ * implementation of dominance keeps both gates from drifting.
+ */
+export function compareParetoMetrics(
+    baseline: ParetoMetricSet,
+    candidate: ParetoMetricSet,
+    options: ParetoOptions = {},
+): ParetoComparison {
+    const tolerance = options.tolerance ?? DEFAULT_TOLERANCE;
+    const margin = options.margin ?? DEFAULT_MARGIN;
+    const axes = (
+        [
+            axisDelta(
+                'verifiedWithoutCorrectionRate',
+                baseline.verifiedWithoutCorrectionRate,
+                candidate.verifiedWithoutCorrectionRate,
+            ),
+            axisDelta('p50WallClockMs', baseline.p50WallClockMs, candidate.p50WallClockMs),
+            axisDelta('p50TokenCostUsd', baseline.p50TokenCostUsd, candidate.p50TokenCostUsd),
+            axisDelta('agentRunCount', baseline.agentRunCount, candidate.agentRunCount),
+        ] as ParetoAxisDelta[]
+    ).map((axis) => classifyAxis(axis, tolerance, margin));
+    const improved = axes.filter((axis) => axis.status === 'improved').map((axis) => axis.id);
+    const regressed = axes.filter((axis) => axis.status === 'regressed').map((axis) => axis.id);
+    const unmeasured = axes.filter((axis) => axis.status === 'unmeasured').map((axis) => axis.id);
+    const verdict: ParetoComparison['verdict'] =
+        regressed.length > 0 ? 'worse' : improved.length > 0 ? 'better' : 'equal';
+    return { axes, verdict, improved, regressed, unmeasured };
+}
+
 /**
  * Emit the Pareto promotion verdict (1487 R1/R2/R3). The decision is `promote` only when every
  * hard invariant passed, nothing required is missing, no axis regressed beyond tolerance and at

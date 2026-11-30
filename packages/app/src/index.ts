@@ -158,6 +158,42 @@ export {
     isMutationAllowed,
 } from './evolution/autonomy-policy';
 export {
+    fallbackCostUsd,
+    type RatchetCaps,
+    type RatchetDeps,
+    type RatchetEvalReport,
+    type RatchetLane,
+    type RatchetOutcome,
+    type RatchetProposal,
+    type RatchetTrialResult,
+    receiptPathFor,
+    runRatchetTrial,
+    trialIdFor,
+} from './evolution/ratchet-runner';
+// The ratchet's Tier-1 snapshot and Canary Watch primitives (feature I623 R5).
+export {
+    type CaptureResult,
+    capture,
+    EVOLUTION_STATE_DIR,
+    listWatches,
+    openWatch,
+    readSnapshot,
+    restore,
+    type SnapshotRecord,
+    settleWatch,
+    sha256Of,
+    type WatchRecord,
+    writeAtomic,
+} from './evolution/snapshot';
+export {
+    type PromoteTier1Input,
+    type PromoteTier1Result,
+    type PromoteTier2Input,
+    type PromoteTier2Result,
+    promoteTier1,
+    promoteTier2,
+} from './evolution/tier-promotion';
+export {
     type AgentExecutionEvent,
     AgentExecutionLifecycle,
     type AgentExecutionObserver,

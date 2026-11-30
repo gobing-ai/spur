@@ -7,6 +7,7 @@ import { openExistingDb } from '@gobing-ai/spur-domain';
 import {
     type AgentRunMeasurement,
     collectParetoEvidence,
+    compareParetoMetrics,
     evaluateCandidate,
     measureAgentRunHistory,
     type ParetoCohort,
@@ -510,5 +511,30 @@ describe('readAgentRunHistory and measureAgentRunHistory', () => {
         } finally {
             await fixture.close();
         }
+    });
+});
+
+describe('compareParetoMetrics (I623 1494 extraction)', () => {
+    const base = {
+        verifiedWithoutCorrectionRate: 0.8,
+        p50WallClockMs: 1000,
+        p50TokenCostUsd: 1,
+        agentRunCount: 3,
+    };
+
+    test('a strict win on one axis with nothing regressing is better', () => {
+        const comparison = compareParetoMetrics(base, { ...base, p50WallClockMs: 800 });
+        expect(comparison.verdict).toBe('better');
+        expect(comparison.improved).toEqual(['p50WallClockMs']);
+        expect(comparison.regressed).toEqual([]);
+    });
+
+    test('a regression dominates any improvement, and a null axis is unmeasured not better', () => {
+        const worse = compareParetoMetrics(base, { ...base, p50WallClockMs: 800, agentRunCount: 5 });
+        expect(worse.verdict).toBe('worse');
+        expect(worse.regressed).toEqual(['agentRunCount']);
+        const unmeasured = compareParetoMetrics(base, { ...base, p50TokenCostUsd: null });
+        expect(unmeasured.unmeasured).toEqual(['p50TokenCostUsd']);
+        expect(unmeasured.verdict).toBe('equal');
     });
 });

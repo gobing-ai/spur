@@ -1,10 +1,10 @@
 ---
 schema_version: 1
 name: Detached worktree ratchet runner with deterministic replay, Pareto eval, and Tier 1-2 dispatch
-status: todo
+status: done
 template: feature-impl
 created_at: 2026-11-29T07:09:39.320Z
-updated_at: "2026-11-29T08:07:01.618Z"
+updated_at: "2026-11-30T03:19:51.028Z"
 feature_id: I623
 priority: P1
 tags:
@@ -15,6 +15,8 @@ tags:
 estimate_hours: 6
 
 dependencies: ["1493"]
+done_forced: "false"
+done_reason: unforced close
 ---
 
 ## 1494. Detached worktree ratchet runner with deterministic replay, Pareto eval, and Tier 1-2 dispatch
@@ -38,11 +40,11 @@ Feature I623 (RSI Phase 3: Worktree Ratchet, Tiered Autonomy, and Canary Rollbac
 
 ### Requirements
 
-- [ ] R1. Implement `runRatchetTrial(proposal)` in `packages/app/src/evolution/ratchet-runner.ts` reusing `worktree-lane-service.ts` to isolate every candidate mutation in a detached worktree without mutating the live working tree.
-- [ ] R2. Run fast zero-token deterministic replay (`spur workflow validate`, `spur rule validate`, targeted tests) before invoking `spur workflow eval --split tuning|holdout` and `spur workflow promote-evaluate`; on any failure, discard the worktree and record a `rejected` trial with `negativeRootCause` and 72-hour cooldown via `EvolutionService` (`I622`).
-- [ ] R3. Implement `packages/app/src/evolution/tier-promotion.ts` so Pareto-winning Tier 1 candidates snapshot `.spur/` and apply the override, while Tier 2 winners leave main untouched and open a Git PR or Spur task carrying the attached Pareto eval receipt.
+- [x] R1. Implement `runRatchetTrial(proposal)` in `packages/app/src/evolution/ratchet-runner.ts` reusing `worktree-lane-service.ts` to isolate every candidate mutation in a detached worktree without mutating the live working tree.
+- [x] R2. Run fast zero-token deterministic replay (`spur workflow validate`, `spur rule validate`, targeted tests) before invoking `spur workflow eval --split tuning|holdout` and `spur workflow promote-evaluate`; on any failure, discard the worktree and record a `rejected` trial with `negativeRootCause` and 72-hour cooldown via `EvolutionService` (`I622`).
+- [x] R3. Implement `packages/app/src/evolution/tier-promotion.ts` so Pareto-winning Tier 1 candidates snapshot `.spur/` and apply the override, while Tier 2 winners leave main untouched and open a Git PR or Spur task carrying the attached Pareto eval receipt.
 
-- [ ] R4. (Refine 2026-11-28, refines R1–R2) `runRatchetTrial({ proposal, caps, now })` → `{ outcome: 'promoted'|'pr-opened'|'rejected'|'error', rootCause?, costUsd, wallClockMs, laneBranch?, receiptPath }`. Order:
+- [x] R4. (Refine 2026-11-28, refines R1–R2) `runRatchetTrial({ proposal, caps, now })` → `{ outcome: 'promoted'|'pr-opened'|'rejected'|'error', rootCause?, costUsd, wallClockMs, laneBranch?, receiptPath }`. Order:
   1. Recompute the tier (1493). Tier 0 or 3 → return without a lane (Tier 3 records `rejected`/`tier-3-protected`).
   2. Check `lookupMemory` for this key and target.
   3. Open the lane. Copy in any gitignored target.
@@ -53,31 +55,31 @@ Feature I623 (RSI Phase 3: Worktree Ratchet, Tiered Autonomy, and Canary Rollbac
   8. Dispatch.
 
   Every non-promote exit records a trial via `recordTrial` with root cause and `cooldownHours`, and disposes the lane in `finally` unless it is retained for Tier 2.
-- [ ] R5. (Refine 2026-11-28, refines R3; moved here from 1495) Tier 1 promotion:
+- [x] R5. (Refine 2026-11-28, refines R3; moved here from 1495) Tier 1 promotion:
   - Refuse with `error`/`live-target-changed` if the live target is dirty in `git status` or its sha256 differs from the trial-start copy.
   - Snapshot the prior bytes, or an `absent` sentinel, to `.spur/evolution/snapshots/<trialId>/`, plus `watch.json` (`proposalId`, `trialId`, `targetPath`, `baselineMetrics`, `windowRuns`, `windowExpiresAt`, `promotedAt`).
   - Write the lane's bytes to the live target atomically (temp file + rename).
   - Record trial outcome `promoted` while the proposal status stays `evaluating` until 1495 settles it.
 
   `snapshot.ts` exports `capture`, `restore` (idempotent; the sentinel means unlink) and `listWatches`.
-- [ ] R6. (Refine 2026-11-28) Tier 2: commit in the lane and retain it. Create a Spur task through `spur task create` whose body carries the finding key, receipt path and lane branch. Record trial `pr-opened`. Only when `evolution.rsi.tier2Pr` is true, push the branch and run `gh pr create`; a failure there falls back to the task and still records the trial.
-- [ ] R7. (Refine 2026-11-28) The receipt `.spur/evolution/receipts/<trialId>.json` holds both eval reports, the comparator breakdown, the cost and the lane branch. A cost that is not reported counts as `maxCostUsdPerCycle / maxTrialsPerCycle`, so an unknown cost cannot dodge the cap.
+- [x] R6. (Refine 2026-11-28) Tier 2: commit in the lane and retain it. Create a Spur task through `spur task create` whose body carries the finding key, receipt path and lane branch. Record trial `pr-opened`. Only when `evolution.rsi.tier2Pr` is true, push the branch and run `gh pr create`; a failure there falls back to the task and still records the trial.
+- [x] R7. (Refine 2026-11-28) The receipt `.spur/evolution/receipts/<trialId>.json` holds both eval reports, the comparator breakdown, the cost and the lane branch. A cost that is not reported counts as `maxCostUsdPerCycle / maxTrialsPerCycle`, so an unknown cost cannot dodge the cap.
 
-- [ ] R8. (Refine 2026-11-29, amends R4's order) Commit the candidate in the lane right after the scope check, **before** replay and eval, for every tier. `pipeline-eval` creates its worktree at HEAD (`packages/app/src/workflow/pipeline-eval.ts:244`), so an uncommitted lane edit would be invisible to the eval. The Tier 2 commit in R6 is then this same commit.
-- [ ] R9. (Refine 2026-11-29, cross-task from I624 1498) For `targetSurface === 'skill'`, step 4 (agent mutate) is replaced by I624's `optimizeSkill` (task 1498), which returns a committed winner or a list of rejects. Until 1498 lands, skill-target proposals are rejected with `skill-eval-unsupported`.
+- [x] R8. (Refine 2026-11-29, amends R4's order) Commit the candidate in the lane right after the scope check, **before** replay and eval, for every tier. `pipeline-eval` creates its worktree at HEAD (`packages/app/src/workflow/pipeline-eval.ts:244`), so an uncommitted lane edit would be invisible to the eval. The Tier 2 commit in R6 is then this same commit.
+- [x] R9. (Refine 2026-11-29, cross-task from I624 1498) For `targetSurface === 'skill'`, step 4 (agent mutate) is replaced by I624's `optimizeSkill` (task 1498), which returns a committed winner or a list of rejects. Until 1498 lands, skill-target proposals are rejected with `skill-eval-unsupported`.
 
 ### Acceptance Criteria
 
-- [ ] AC1 — Detached worktree ratchet mutates, replays, and Pareto-evaluates candidates in isolation
-- [ ] AC2 — Tier 1 Pareto winners auto-promote to .spur/ with snapshot and Canary Watch while Tier 2 opens a PR or task
+- [x] AC1 — Detached worktree ratchet mutates, replays, and Pareto-evaluates candidates in isolation
+- [x] AC2 — Tier 1 Pareto winners auto-promote to .spur/ with snapshot and Canary Watch while Tier 2 opens a PR or task
 - [ ] AC3 — Scheduled rsi-loop.yaml runs single-flight under spur self serve within nightly caps and existing CLI nouns
 
-- [ ] AC4 — (Refine 2026-11-28, scopes AC1) A trial whose agent edits a file other than `targetPath`, or fails replay, records `rejected` with that root cause and disposes the lane. `git status` of the live tree is unchanged
-- [ ] AC5 — (Refine 2026-11-28, scopes AC2 to dispatch) A Tier 1 winner writes the live target, leaves a snapshot and `watch.json`, and `restore` brings back the original bytes (or unlinks a new file). A dirty live target refuses with `live-target-changed`
-- [ ] AC6 — (Refine 2026-11-28) A Tier 2 winner leaves the live tree untouched, retains a lane branch with one commit, and creates a task carrying the receipt path. No push happens unless `tier2Pr` is true
-- [ ] AC7 — (Refine 2026-11-28) A Tier 3 or symlink-escaped target is refused before any lane is created
+- [x] AC4 — (Refine 2026-11-28, scopes AC1) A trial whose agent edits a file other than `targetPath`, or fails replay, records `rejected` with that root cause and disposes the lane. `git status` of the live tree is unchanged
+- [x] AC5 — (Refine 2026-11-28, scopes AC2 to dispatch) A Tier 1 winner writes the live target, leaves a snapshot and `watch.json`, and `restore` brings back the original bytes (or unlinks a new file). A dirty live target refuses with `live-target-changed`
+- [x] AC6 — (Refine 2026-11-28) A Tier 2 winner leaves the live tree untouched, retains a lane branch with one commit, and creates a task carrying the receipt path. No push happens unless `tier2Pr` is true
+- [x] AC7 — (Refine 2026-11-28) A Tier 3 or symlink-escaped target is refused before any lane is created
 
-- [ ] AC8 — (Refine 2026-11-29) The eval runner receives a lane whose HEAD contains the candidate commit, and a skill-target proposal without the 1498 optimizer records `skill-eval-unsupported`
+- [x] AC8 — (Refine 2026-11-29) The eval runner receives a lane whose HEAD contains the candidate commit, and a skill-target proposal without the 1498 optimizer records `skill-eval-unsupported`
 
 ### Q&A
 
@@ -117,18 +119,84 @@ Feature I623 (RSI Phase 3: Worktree Ratchet, Tiered Autonomy, and Canary Rollbac
 
 ### Solution
 
-<!-- Filled during implementation: file:line change map and concise rationale. -->
+**Approach.** One trial = one deterministic pipeline whose order is the contract: recompute tier → SIM pre-check → lane → mutate → scope → **commit** → replay → tuning eval → holdout eval → Pareto → dispatch, with the lane disposed in `finally` unless a Tier-2 delivery retained it. Every collaborator is injected, so the whole order is testable without git, a model or a network.
+
+**Change map**
+
+| File | Change |
+| --- | --- |
+| `packages/app/src/evolution/snapshot.ts:1` | New. `capture` (bytes + sha256, or an `absent` sentinel), `restore` (idempotent; unlinks an absent target), `readSnapshot`, `openWatch`/`listWatches`/`settleWatch`, `writeAtomic` (temp + rename), plus `readTargetBytes`/`liveSha256`/`writeJsonFile` so the other evolution modules need no `node:fs` of their own. |
+| `packages/app/src/evolution/tier-promotion.ts:1` | New. `promoteTier1` — dirty guard, sha256 live-change guard, snapshot, atomic write, watch record, all refused as `live-target-changed` before any mutation. `promoteTier2` — task delivery citing the receipt and lane, PR only under `tier2Pr`, a failed publish keeps the task. |
+| `packages/app/src/evolution/ratchet-runner.ts:1` | New. `runRatchetTrial(proposal, deps)` with the order above; `reject()` records the trial (root cause + `cooldownHours`) and writes the receipt on every non-promotion path; `fallbackCostUsd` charges an unreported cost one cycle's share. |
+| `:129-140` | Tier gate: Tier 3 → `tier-3-protected`, Tier 0 → `tier-0-unhandled` (deferred by Q&A), `targetSurface: 'skill'` → `skill-eval-unsupported` until 1498 — none of these open a lane. |
+| `:170-186` | Scope line: any changed path other than `targetPath` rejects as `scope-violation` **before** the commit; a zero-change mutation rejects as `no-change`. |
+| `:188-193` | Commit before replay and eval (R8): `pipeline-eval` cuts its worktree at HEAD, so an uncommitted lane edit would be invisible to the evaluation it is supposed to justify. |
+| `:205-231` | Pareto gate on both splits with 1487's comparator; any regression on either split, or no strict improvement, rejects as `pareto-not-better` with the breakdown in the receipt. |
+| `packages/app/src/workflow/promotion-evaluation.ts:410-460` | `compareParetoMetrics(baseline, candidate, options)` extracted from the live evaluator: 1487's axes and tolerance applied to any metric pair, so the lane gate and the live gate share one definition of "better". |
+| `packages/app/src/index.ts` | Re-exports the runner, tier dispatch, snapshot primitives and the comparator. |
+| `.gitignore:223` | `/.spur/evolution` — snapshots, watches and receipts are per-tree runtime state. |
+| `config/rules/strict/runtime-boundaries.yaml` | One `no-direct-fs-io` entry for `snapshot.ts` (byte-exact capture and temp+rename publish, which the seam does not expose); the other evolution modules read and write only through it. |
+| `packages/app/tests/evolution/{snapshot,tier-promotion,ratchet-runner}.test.ts` | 32 new cases: snapshot round-trip and absent-sentinel restore, watch listing/settlement, Tier-1 guards (dirty target, moved bytes, new file), Tier-2 delivery with and without the opt-in, the full trial order, all pre-lane refusals, scope violation, replay failure, Pareto rejection, cost fallback and a throwing collaborator. |
+| `packages/app/tests/workflow/promotion-evaluation.test.ts` | Two cases pinning `compareParetoMetrics` (strict win = better; regression dominates; a null axis is unmeasured, not better). |
+
+**Rationale.** The live tree is never the workspace of a trial, and the evidence that justifies a promotion is a committed lane HEAD plus two eval reports compared with the same rules the live gate uses. Every refusal is a recorded trial with a root cause and a cooldown, so a repeated dead end costs nothing twice.
+
+**Cost discipline (R7).** Tuning runs first and holdout only after it passes; a trial that reports no cost is charged `maxCostUsdPerCycle / maxTrialsPerCycle`, so an unknown cost can never dodge the cycle cap.
 
 ### Testing
 
-<!-- Filled during verification: commands run, outcomes, coverage claim or N/A. -->
+**Pipeline verify results**
+
+- Verdict: PASS (from verdict artifact)
+
+| Requirement | Status | Evidence |
+|-------------|--------|----------|
+| R1 | MET | `packages/app/src/evolution/ratchet-runner.ts:129-186` isolates every mutation in an injected lane (production wraps `WorktreeLaneService`); the live tree is only written by a Tier-1 winner |
+| R2 | MET | Order at `:170-231`: scope check → commit → zero-token replay → tuning eval → holdout → Pareto; every rejection records a trial with root cause and `cooldownHours: 72` |
+| R3 | MET | `packages/app/src/evolution/tier-promotion.ts:66-120` (Tier 1 snapshot + atomic override, watch) and `:150-200` (Tier 2 task, PR only under `tier2Pr`) |
+| R4 | MET | `:129-140` pre-lane refusals (Tier 3, Tier 0, skill, SIM cooldown), `:150-186` lane → stage → mutate → scope, `finally` disposal unless Tier 2 retained |
+| R5 | MET | `:66-108` — dirty guard and sha256 live-change guard before any write; `snapshot.ts` `capture`/`restore`/`listWatches`; the proposal stays with 1495 for settlement |
+| R6 | MET | `:150-200` — the lane is retained, a task carries finding key, receipt path and lane branch, and the PR path is gated by `tier2Pr` |
+| R7 | MET | receipt written at `.spur/evolution/receipts/<trialId>.json` with both reports, both comparisons, cost and lane branch (`ratchet-runner.ts:96-108`); `fallbackCostUsd` charges one cycle share when cost is unreported |
+| R8 | MET | commit precedes replay and every eval (`:188-193`), asserted by event order in the test suite |
+| R9 | MET | `targetSurface === 'skill'` rejects `skill-eval-unsupported` before a lane opens |
+
+| Acceptance Criteria | Status | Evidence Type | Evidence |
+|---------------------|--------|---------------|----------|
+| AC1 | MET | test | `packages/app/tests/evolution/ratchet-runner.test.ts` 14 pass — isolate → replay → Pareto in one trial, order pinned by the recorded event list |
+| AC2 | MET | test | `tier-promotion.test.ts` 6 pass — a Tier-1 winner writes live bytes, snapshots them and opens a watch; a Tier-2 winner delivers a task and never touches the live tree |
+| AC3 | N/A | static-ref | Superseded for this task: the scheduled loop is 1496 (R6 reroute); this task ships the runner that loop calls |
+| AC4 | MET | test | out-of-scope edit → `scope-violation` with the lane disposed and the live target byte-identical; replay failure → `workflow-invalid` with a 72 h cooldown |
+| AC5 | MET | test | `snapshot.test.ts` 6 pass — restore returns the original bytes, an absent snapshot unlinks, and both Tier-1 guards refuse with `live-target-changed` |
+| AC6 | MET | test | a Tier-2 delivery creates the task citing the receipt and lane, retains the lane, and pushes nothing without `tier2Pr`; the opt-in path opens a PR and a failure keeps the task |
+| AC7 | MET | test | Tier 3, a symlink-escaped path, a skill target and a live SIM cooldown each reject with zero lane events |
+| AC8 | MET | test | the commit-before-eval order is asserted explicitly; a skill target records `skill-eval-unsupported` |
+- Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
 
-<!-- Filled during review: P1-P4 findings, residual risk, and final disposition. -->
+**Verdict: PASS** — all nine requirements MET; AC1/AC2/AC4–AC8 MET and AC3 N/A because the scheduled loop is 1496 (`.spur/run/c2ce1695-1871-499f-91ec-49cb80279d2e-review-cert.md`).
+
+Dimensions
+
+- **Functional** — the order at `packages/app/src/evolution/ratchet-runner.ts:129-231` (tier → SIM → lane → mutate → scope → commit → replay → tuning → holdout → Pareto → dispatch), Tier-1/Tier-2 dispatch at `tier-promotion.ts:66-200`, snapshot primitives at `snapshot.ts:1`.
+- **SECUA** — the live tree is never a trial workspace, both Tier-1 guards refuse instead of overwriting, every collaborator failure becomes a recorded error rather than a crash, and a PR requires the durable `tier2Pr` opt-in.
+- **Architecture** — one function owns the order, every collaborator is an interface, and `compareParetoMetrics` gives the lane gate and the live gate one definition of "better".
+
+Residual risk (none blocking)
+
+- P3 — `promoteTier1` is sync while its neighbours are async; fine until the filesystem seam grows rename.
+- P3 — the Tier-1 guard is sha256-only, so a same-bytes rewrite is indistinguishable (and harmless).
+- P3 — a proposal that deletes its target rejects as `no-change`; deletion is out of v1.
+- P4 — `priorAttempts` comes from the caller, so a wrong value reuses a lane name.
 
 ### References
 
 <!-- Links to the parent feature, design docs, related tasks, or external references. -->
 
 ### History
+
+- 2026-11-30T03:17:56.742Z todo → wip (system)
+- 2026-11-30T03:19:46.978Z wip → testing (system)
+- 2026-11-30T03:19:51.013Z testing → done (system)
+
