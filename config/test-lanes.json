@@ -411,6 +411,10 @@
                 "reason": "direct"
             },
             {
+                "path": "packages/app/tests/workflow/guards/shell.test.ts",
+                "reason": "direct"
+            },
+            {
                 "path": "packages/app/tests/workflow/idea-pipeline-definition.test.ts",
                 "reason": "direct"
             },
@@ -567,7 +571,15 @@
                 "reason": "direct"
             },
             {
+                "path": "scripts/commands/coverage-precheck.test.ts",
+                "reason": "direct"
+            },
+            {
                 "path": "scripts/commands/fleet-e2e-perf.test.ts",
+                "reason": "direct"
+            },
+            {
+                "path": "scripts/commands/gate-preflight.test.ts",
                 "reason": "direct"
             },
             {

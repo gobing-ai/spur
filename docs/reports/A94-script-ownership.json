@@ -1,7 +1,7 @@
 {
     "schemaVersion": 2,
-    "generatedAt": "2026-11-28T03:29:00Z",
-    "sourceCommit": "ffe7ea4f8015b136ea3b6ca910791db7508e45dd",
+    "generatedAt": "2026-11-30T01:50:00Z",
+    "sourceCommit": "c643cb9b8124bdec914da558c3f0ae55d0832598",
     "consentStatus": {
         "state": "granted",
         "at": "2026-11-19",
@@ -75,6 +75,31 @@
             "downstreamReason": "Retained: enforces sp-plugin contracts; the generic form belongs to Superskill",
             "noRuntimeCaller": true,
             "subject": "plugins/sp/commands"
+        },
+        {
+            "path": "scripts/commands/coverage-precheck.test.ts",
+            "responsibility": "Companion tests for the scoped per-change coverage pre-pass",
+            "tests": [],
+            "callers": [],
+            "downstream": "retain",
+            "disposition": "retained",
+            "downstreamReason": "Retained: repository-only feature-gate proof with no downstream consumer",
+            "noRuntimeCaller": true,
+            "subject": "scripts/commands/coverage-precheck.ts"
+        },
+        {
+            "path": "scripts/commands/coverage-precheck.ts",
+            "responsibility": "Scoped per-change coverage pre-pass before the full feature suite",
+            "tests": ["scripts/commands/coverage-precheck.test.ts"],
+            "callers": [
+                {
+                    "path": "scripts/spur-dev.ts",
+                    "line": 74
+                }
+            ],
+            "downstream": "retain",
+            "disposition": "retained",
+            "downstreamReason": "Retained: repository-only feature-gate proof with no downstream consumer"
         },
         {
             "path": "scripts/commands/delegate-workflow-e2e.ts",
@@ -196,8 +221,8 @@
             "subject": "scripts/commands/fleet-e2e.ts"
         },
         {
-            "path": "scripts/commands/fleet-e2e-turn-perf.test.ts",
-            "responsibility": "Companion tests for paired turn-perf comparison rows",
+            "path": "scripts/commands/fleet-e2e-turn-perf.heavy.test.ts",
+            "responsibility": "Heavy companion tests for paired turn-perf comparison trials",
             "tests": [],
             "callers": [],
             "downstream": "retain",
@@ -209,7 +234,7 @@
         {
             "path": "scripts/commands/fleet-e2e-turn-perf.ts",
             "responsibility": "Paired turn-perf comparison trials and measured-row projection",
-            "tests": ["scripts/commands/fleet-e2e-turn-perf.test.ts"],
+            "tests": ["scripts/commands/fleet-e2e-turn-perf.heavy.test.ts"],
             "callers": [
                 {
                     "path": "scripts/commands/fleet-e2e.ts",
@@ -237,6 +262,31 @@
             "downstream": "retain",
             "disposition": "retained",
             "downstreamReason": "Retained: fleet E2E scenario fixture; only the host-probe arm moves (1414)"
+        },
+        {
+            "path": "scripts/commands/gate-preflight.test.ts",
+            "responsibility": "Companion tests for feature-suite host capability preflight",
+            "tests": [],
+            "callers": [],
+            "downstream": "retain",
+            "disposition": "retained",
+            "downstreamReason": "Retained: repository-only feature-gate proof with no downstream consumer",
+            "noRuntimeCaller": true,
+            "subject": "scripts/commands/gate-preflight.ts"
+        },
+        {
+            "path": "scripts/commands/gate-preflight.ts",
+            "responsibility": "Host capability preflight before the feature verification suite",
+            "tests": ["scripts/commands/gate-preflight.test.ts"],
+            "callers": [
+                {
+                    "path": "scripts/spur-dev.ts",
+                    "line": 75
+                }
+            ],
+            "downstream": "retain",
+            "disposition": "retained",
+            "downstreamReason": "Retained: repository-only feature-gate proof with no downstream consumer"
         },
         {
             "path": "scripts/commands/install-sh.test.ts",
