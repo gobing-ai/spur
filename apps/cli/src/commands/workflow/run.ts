@@ -791,7 +791,8 @@ export function registerWorkflowRunCommand(workflow: Command, context: CliContex
             // requiresCapabilities under attestation. Advisory only: the fail-closed
             // pre-spawn gate (0706 R5) still refuses the dispatch; this moves the
             // signal from ~1s-after-launch to run start.
-            if (resolvedDefinition !== undefined) {
+            const varsRecord = vars as Record<string, unknown>;
+            if (resolvedDefinition !== undefined && varsRecord.executor !== 'host') {
                 const executors = context.spurConfig?.agent?.executors;
                 const flow = resolvedDefinition.workflow;
                 const agentRunActions =
@@ -801,9 +802,12 @@ export function registerWorkflowRunCommand(workflow: Command, context: CliContex
                         ? flow.nodes.flatMap((node) => (node.action?.kind === 'agent.run' ? [node.action] : []))
                         : flow.states.flatMap((state) => (state.onEnter ?? []).filter((a) => a.kind === 'agent.run'));
                 for (const action of agentRunActions) {
-                    const pin = action.options?.agent;
+                    const rawPin = action.options?.agent;
                     const requires = parseRequiresCapabilities(action.options?.requiresCapabilities);
-                    if (typeof pin !== 'string' || !requires.ok) continue;
+                    if (typeof rawPin !== 'string' || !requires.ok) continue;
+                    const templateMatch = /^\$\{vars\.([A-Za-z0-9_]+)\}$/.exec(rawPin);
+                    const pin = templateMatch !== null ? varsRecord[templateMatch[1] ?? ''] : rawPin;
+                    if (typeof pin !== 'string' || pin.length === 0 || pin.includes('${')) continue;
                     const evaluation = evaluateCapabilities(
                         requires.requires,
                         executors?.find((e) => e.name === pin),

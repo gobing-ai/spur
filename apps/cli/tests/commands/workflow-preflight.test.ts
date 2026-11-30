@@ -108,4 +108,21 @@ describe('workflow run capability preflight (0777 R4)', () => {
             await rm(dir, { recursive: true, force: true });
         }
     });
+
+    test('stays silent for executor=host runs (host session owns agent.run stages)', async () => {
+        const dir = await createTempProject();
+        const workflowFile = join(dir, 'workflow.yaml');
+        await Bun.write(workflowFile, PINNED_WORKFLOW_YAML);
+        const output = createCapturedOutput();
+        try {
+            await main(['workflow', 'run', workflowFile, '--vars', '{"executor":"host"}'], {
+                output,
+                cwd: dir,
+                dbUrl: ':memory:',
+            });
+            expect(output.errors.join('\n')).not.toContain('capability preflight');
+        } finally {
+            await rm(dir, { recursive: true, force: true });
+        }
+    });
 });
