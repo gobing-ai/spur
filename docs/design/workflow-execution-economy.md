@@ -329,7 +329,10 @@ that, a wrapper definition did), whose application operation in
 the `feature-lifecycle` definition, captures the before digest, records a RUNNING receipt, shells
 the configured command via `splitLaunchCommand` (log appended to
 `.spur/run/<runId>-feature-verification.log`, 4h timeout), captures the after digest and
-completes the receipt atomically (tmp+rename). The former plugin script was retired when the
+completes the receipt atomically (tmp+rename). One live pass per feature: `start` refuses while
+the feature-latest receipt is RUNNING and its owner process is alive on this host (EPERM counts as
+alive); a dead-owner RUNNING receipt is reported as orphaned by validation and superseded by the
+next pass. The former plugin script was retired when the
 `feature verify` transport absorbed this operation.
 
 **Artifacts** (written by the receipt service in `packages/app/src/workflow/feature-verification-receipt.ts`,
@@ -347,6 +350,7 @@ digest is path-relative), `verifier` (`name`, `sourcePath`, `layer`, `definition
 (null while `RUNNING`), optional `treeDigest` (tree + learnings without the feature spec; the
 reuse key — absent on `--cmd` overrides and legacy receipts, which are never reused), optional
 `reusedFromRunId` (this PASS was certified from that run's PASS on the same tree, nothing launched),
+optional `ownerPid`/`ownerHost` (the `feature verify` process and host; absent on legacy receipts),
 `inputDigest` — the proof-input fingerprint (feature
 markdown + git tree of tracked sources, shared `ProofInputFingerprint` engine)
 captured at completion, i.e. the tree *after* the pass; completion re-checks it

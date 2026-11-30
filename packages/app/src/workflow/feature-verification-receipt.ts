@@ -41,6 +41,7 @@
  * `FeatureCheckService`).
  */
 
+import { hostname } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import type { FileSystem } from '@gobing-ai/ts-runtime';
 import { ensureDurablePlaneIgnored } from '../services/durable-plane-ignore';
@@ -109,6 +110,13 @@ export interface FeatureVerificationReceipt {
     treeDigest?: string;
     /** Set when this PASS was certified from another run's PASS on the same tree, not a fresh launch. */
     reusedFromRunId?: string;
+    /**
+     * Process that owns the pass (the `spur feature verify` process blocking on the command) and its
+     * host. Lets a RUNNING receipt whose owner died (agent session/quota exit) be told apart from a
+     * live pass. Absent on legacy receipts.
+     */
+    ownerPid?: number;
+    ownerHost?: string;
     /** Outcome of the verification pass. Only PASS satisfies completion. */
     status: FeatureReceiptStatus;
     /** ISO-8601 UTC start time of the pass. */
@@ -204,6 +212,8 @@ export async function startFeatureVerificationReceipt(
         verificationCmd: options.verificationCmd,
         inputDigest: options.inputDigest,
         ...(options.treeDigest !== undefined ? { treeDigest: options.treeDigest } : {}),
+        ownerPid: process.pid,
+        ownerHost: hostname(),
         status: 'RUNNING',
         startedAt: options.startedAt ?? new Date().toISOString().replace(/\.\d{3}Z$/, 'Z'),
         completedAt: null,
@@ -299,6 +309,8 @@ export interface ValidateFeatureReceiptOptions {
     currentVerificationCmd: string;
     /** Run-store ports; omitted when the caller cannot observe the run store. */
     runPort?: FeatureReceiptRunPort;
+    /** Owner liveness probe for RUNNING receipts (defaults to `process.kill(pid, 0)`). */
+    probeOwner?: OwnerProbe;
 }
 
 /** Result of receipt validation: the bound receipt, or a fail-closed rejection with detail. */
@@ -334,7 +346,9 @@ export function parseFeatureVerificationReceipt(raw: string): FeatureVerificatio
         typeof r.inputDigest !== 'string' ||
         (r.status !== 'RUNNING' && r.status !== 'PASS' && r.status !== 'FAIL') ||
         typeof r.startedAt !== 'string' ||
-        (r.completedAt !== null && typeof r.completedAt !== 'string')
+        (r.completedAt !== null && typeof r.completedAt !== 'string') ||
+        (r.ownerPid !== undefined && !Number.isInteger(r.ownerPid)) ||
+        (r.ownerHost !== undefined && typeof r.ownerHost !== 'string')
     ) {
         throw new Error('required fields missing or mistyped');
     }
@@ -419,10 +433,14 @@ export async function validateFeatureVerificationReceipt(
         };
     }
     if (latest.status === 'RUNNING') {
+        const orphaned =
+            receiptOwnerLiveness(latest, options.probeOwner) === 'dead'
+                ? ` — orphaned: owner pid ${latest.ownerPid} is gone; re-run \`spur feature verify ${options.featureId}\``
+                : '';
         return {
             ok: false,
             reason: 'run',
-            detail: `verification pass is still RUNNING (started ${latest.startedAt}); no completion evidence exists`,
+            detail: `verification pass is still RUNNING (started ${latest.startedAt}); no completion evidence exists${orphaned}`,
         };
     }
 
@@ -599,4 +617,28 @@ export async function findReusableFeaturePass(
 /** True when the capture failure should surface as the stale/deny path (fail-closed). */
 export function isProofCaptureError(err: unknown): err is ProofCaptureError {
     return err instanceof ProofCaptureError;
+}
+
+/** Signal-0 probe: returns normally when the pid exists; throws (ESRCH/EPERM) otherwise. */
+export type OwnerProbe = (pid: number) => unknown;
+
+const defaultOwnerProbe: OwnerProbe = (pid) => process.kill(pid, 0);
+
+/**
+ * Whether a receipt's owning process is still alive. `unknown` when the receipt has no owner
+ * (legacy) or was written on another host — never guessed as dead. EPERM means the pid exists but
+ * this process may not signal it (sandbox, other user), so it counts as alive.
+ * ponytail: pid reuse after a crash can read as `alive`; compare process start time if that bites.
+ */
+export function receiptOwnerLiveness(
+    receipt: Pick<FeatureVerificationReceipt, 'ownerPid' | 'ownerHost'>,
+    probe: OwnerProbe = defaultOwnerProbe,
+): 'alive' | 'dead' | 'unknown' {
+    if (receipt.ownerPid === undefined || receipt.ownerHost !== hostname()) return 'unknown';
+    try {
+        probe(receipt.ownerPid);
+        return 'alive';
+    } catch (err) {
+        return (err as { code?: string }).code === 'ESRCH' ? 'dead' : 'alive';
+    }
 }

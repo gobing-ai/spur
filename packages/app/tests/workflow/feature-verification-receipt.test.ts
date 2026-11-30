@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { hostname, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createNodeFileSystem } from '@gobing-ai/ts-runtime';
 import {
@@ -12,6 +12,7 @@ import {
     featureReceiptPaths,
     isProofCaptureError,
     parseFeatureVerificationReceipt,
+    receiptOwnerLiveness,
     startFeatureVerificationReceipt,
     validateFeatureVerificationReceipt,
 } from '../../src/workflow/feature-verification-receipt';
@@ -662,6 +663,99 @@ describe('feature verification receipt (0915, v1 contract)', () => {
             expect(isProofCaptureError(captured)).toBe(true);
         } finally {
             rmSync(nonRepo, { recursive: true, force: true });
+        }
+    });
+});
+
+/**
+ * Owner liveness (orphaned-RUNNING diagnosis). Failure modes this guards, written before the code:
+ *  1. the verifying process died (agent quota/session exit) → receipt stays RUNNING forever and
+ *     looks identical to a live pass; validation must name it orphaned;
+ *  2. a probe that is denied (EPERM: sandbox / other user) must NOT be read as dead;
+ *  3. a receipt from another host, or a legacy receipt with no owner, is unknowable — never "dead";
+ *  4. a mistyped owner field is malformed, not silently ignored.
+ */
+describe('feature verification receipt — owner liveness', () => {
+    const esrch = () => {
+        throw Object.assign(new Error('no such process'), { code: 'ESRCH' });
+    };
+    const eperm = () => {
+        throw Object.assign(new Error('not permitted'), { code: 'EPERM' });
+    };
+    const base = {
+        schemaVersion: 1,
+        featureId: 'T1',
+        runId: 'run-1',
+        workdir: '/w',
+        verifier: VERIFIER,
+        verificationCmd: DEFAULT_FEATURE_VERIFICATION_CMD,
+        inputDigest: 'sha256:x',
+        status: 'RUNNING',
+        startedAt: '2026-01-01T00:00:00Z',
+        completedAt: null,
+    } as FeatureVerificationReceipt;
+
+    test('start records the owning process and host', async () => {
+        const repo = makeTempGitRepo();
+        try {
+            const receipt = await startFeatureVerificationReceipt(fs, join(repo, '.spur', 'run'), {
+                featureId: 'T1',
+                runId: 'run-1',
+                workdir: repo,
+                verifier: VERIFIER,
+                verificationCmd: DEFAULT_FEATURE_VERIFICATION_CMD,
+                inputDigest: 'sha256:x',
+            });
+            expect(receipt.ownerPid).toBe(process.pid);
+            expect(receipt.ownerHost).toBe(hostname());
+        } finally {
+            rmSync(repo, { recursive: true, force: true });
+        }
+    });
+
+    test('liveness: live, dead, denied, foreign host, legacy', () => {
+        const mine = { ...base, ownerPid: 4242, ownerHost: hostname() };
+        expect(receiptOwnerLiveness(mine, () => true)).toBe('alive');
+        expect(receiptOwnerLiveness(mine, esrch)).toBe('dead');
+        expect(receiptOwnerLiveness(mine, eperm)).toBe('alive');
+        expect(receiptOwnerLiveness({ ...mine, ownerHost: 'elsewhere' }, esrch)).toBe('unknown');
+        expect(receiptOwnerLiveness(base, esrch)).toBe('unknown');
+    });
+
+    test('a mistyped owner pid is malformed', () => {
+        expect(() => parseFeatureVerificationReceipt(JSON.stringify({ ...base, ownerPid: 'x' }))).toThrow();
+        expect(parseFeatureVerificationReceipt(JSON.stringify(base)).ownerPid).toBeUndefined();
+    });
+
+    test('validation names an orphaned RUNNING receipt and the re-run remedy', async () => {
+        const repo = makeTempGitRepo();
+        try {
+            const digest = await captureFeatureReceiptDigest(repo, FEATURE_MD);
+            const runDir = join(repo, '.spur', 'run');
+            const running = await startFeatureVerificationReceipt(fs, runDir, {
+                featureId: 'T1',
+                runId: 'run-1',
+                workdir: repo,
+                verifier: VERIFIER,
+                verificationCmd: DEFAULT_FEATURE_VERIFICATION_CMD,
+                inputDigest: digest,
+            });
+            const result = await validateFeatureVerificationReceipt(fs, {
+                featureId: 'T1',
+                runDir,
+                currentDigest: digest,
+                currentVerifier: VERIFIER,
+                currentVerificationCmd: DEFAULT_FEATURE_VERIFICATION_CMD,
+                probeOwner: esrch,
+            });
+            expect(result.ok).toBe(false);
+            if (!result.ok) {
+                expect(result.reason).toBe('run');
+                expect(result.detail).toContain(`orphaned: owner pid ${running.ownerPid} is gone`);
+                expect(result.detail).toContain('spur feature verify T1');
+            }
+        } finally {
+            rmSync(repo, { recursive: true, force: true });
         }
     });
 });

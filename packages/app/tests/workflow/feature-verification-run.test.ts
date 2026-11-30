@@ -11,7 +11,7 @@
 
 import { afterAll, describe, expect, test } from 'bun:test';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { hostname, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { BuilderConfigSchema } from '@gobing-ai/spur-config';
 import { RunDao } from '@gobing-ai/spur-domain';
@@ -522,5 +522,62 @@ describe('runFeatureVerification — tree-keyed reuse', () => {
             expect(result.status).toBe('PASS');
             expect(a.launches()).toBe(1);
         });
+    });
+});
+
+/**
+ * One live pass per feature. Failure modes: a second `feature verify` while the first is alive would
+ * overwrite the feature-latest receipt and contend for the DB; an orphaned (dead-owner) or legacy
+ * RUNNING receipt must not block a re-run forever.
+ */
+describe('runFeatureVerification — single live pass per feature', () => {
+    async function seedRunning(workdir: string, owner: { ownerPid?: number; ownerHost?: string }) {
+        const runDir = join(workdir, '.spur', 'run');
+        const running = await startFeatureVerificationReceipt(createNodeFileSystem(), runDir, {
+            featureId: 'H99',
+            runId: 'run-prior',
+            workdir,
+            verifier: { name: 'feature-lifecycle', sourcePath: 'x', layer: 'shared', definitionDigest: 'sha256:d' },
+            verificationCmd: 'spur self exec check-feature',
+            inputDigest: 'sha256:before',
+        });
+        const path = featureReceiptPaths(runDir, 'H99', 'run-prior').featureScoped;
+        const { ownerPid: _p, ownerHost: _h, ...legacy } = running;
+        writeFileSync(path, JSON.stringify({ ...legacy, ...owner }));
+    }
+
+    test('refuses while the prior pass owner is alive, before opening a run row or launching', async () => {
+        let opened = 0;
+        const h = harness({
+            runId: '',
+            probeOwner: () => true,
+            passRun: {
+                open: async () => {
+                    opened++;
+                    return 'run-new';
+                },
+                finalize: async () => {},
+            },
+        });
+        await seedRunning(h.workdir, { ownerPid: 4242, ownerHost: hostname() });
+        await expect(runFeatureVerification(h.input)).rejects.toThrow(/already RUNNING.*run-prior.*pid 4242/);
+        expect(opened).toBe(0);
+        expect(h.lastArgs).toEqual([]);
+    });
+
+    test('supersedes an orphaned (dead-owner) RUNNING receipt', async () => {
+        const h = harness({
+            probeOwner: () => {
+                throw Object.assign(new Error('gone'), { code: 'ESRCH' });
+            },
+        });
+        await seedRunning(h.workdir, { ownerPid: 4242, ownerHost: hostname() });
+        expect((await runFeatureVerification(h.input)).status).toBe('PASS');
+    });
+
+    test('a legacy RUNNING receipt with no owner does not block', async () => {
+        const h = harness({ probeOwner: () => true });
+        await seedRunning(h.workdir, {});
+        expect((await runFeatureVerification(h.input)).status).toBe('PASS');
     });
 });

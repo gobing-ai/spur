@@ -115,6 +115,8 @@ export function normalize(text: string, cwd: string): string {
         .replaceAll(REPO_ROOT, '<REPO>')
         .replace(/\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z/g, '<TS>')
         .replace(/"durationMs":\s*\d+/g, '"durationMs":<N>')
+        .replace(/"ownerPid":\s*\d+/g, '"ownerPid": "<PID>"')
+        .replace(/"ownerHost":\s*"[^"]*"/g, '"ownerHost": "<HOST>"')
         .replace(/sha256:[0-9a-f]{64}/g, 'sha256:<DIGEST>')
         .replace(/\b[0-9a-f]{64}\b/g, '<DIGEST>')
         .replaceAll(BUNDLED_WORKFLOWS, '<BUNDLED_WORKFLOWS>');

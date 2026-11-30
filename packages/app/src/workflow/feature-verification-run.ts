@@ -37,6 +37,9 @@ import {
     type FeatureVerificationReceipt,
     featureReceiptPaths,
     findReusableFeaturePass,
+    type OwnerProbe,
+    parseFeatureVerificationReceipt,
+    receiptOwnerLiveness,
     startFeatureVerificationReceipt,
 } from './feature-verification-receipt';
 import { splitLaunchCommand } from './split-launch-command';
@@ -150,6 +153,8 @@ export interface FeatureVerificationRunInput {
     builder?: BuilderConfig;
     /** Git tree capture seam for full-gate receipt reuse (defaults to {@link captureGateGitTree}). */
     captureGitTree?: typeof captureGateGitTree;
+    /** Owner liveness probe for a prior RUNNING receipt (defaults to `process.kill(pid, 0)`). */
+    probeOwner?: OwnerProbe;
 }
 
 /** The pass outcome: its status plus the paths and message the caller reports. */
@@ -249,6 +254,7 @@ export async function runFeatureVerification(
     // and — when this pass owns its run id — the definition the run row is bound to.
     const resolveDefinition = input.resolveDefinition ?? resolveWorkflowDefinition;
     const selected = await resolveDefinition(input.workdir, FEATURE_VERIFIER_DEFINITION);
+    await assertNoLivePass(input);
 
     // 1246 R2: without an explicit `--run-id` the verb owns its run identity. An explicit id keeps
     // today's behaviour — the caller's run owns the row and finalizes it.
@@ -274,6 +280,33 @@ export async function runFeatureVerification(
         await writeFailedStatus(owned);
         await passRun.finalize(runId, 'failed');
         throw error;
+    }
+}
+
+/**
+ * One live pass per feature: a second pass would overwrite the feature-latest receipt mid-run and
+ * contend for the project DB. Checked before a run row is opened. A dead-owner (orphaned), foreign
+ * or legacy RUNNING receipt does not block — the new pass supersedes it.
+ */
+async function assertNoLivePass(input: FeatureVerificationRunInput): Promise<void> {
+    assertSafeReceiptId('feature id', input.featureId);
+    const fileSystem = input.fileSystem ?? createNodeFileSystem();
+    const path = featureReceiptPaths(
+        join(input.workdir, '.spur', 'run'),
+        input.featureId,
+        input.featureId,
+    ).featureScoped;
+    if (!(await fileSystem.exists(path))) return;
+    let prior: FeatureVerificationReceipt;
+    try {
+        prior = parseFeatureVerificationReceipt(await fileSystem.readFile(path));
+    } catch {
+        return; // malformed evidence is superseded by a fresh pass, never a reason to refuse one
+    }
+    if (prior.status === 'RUNNING' && receiptOwnerLiveness(prior, input.probeOwner) === 'alive') {
+        throw new Error(
+            `feature ${input.featureId} verification is already RUNNING (run ${prior.runId}, pid ${prior.ownerPid}, started ${prior.startedAt}); wait for it or stop that process`,
+        );
     }
 }
 

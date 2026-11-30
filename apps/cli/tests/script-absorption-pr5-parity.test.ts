@@ -76,6 +76,7 @@ function expected(group: string, id: string): CaseOutcome {
     if (group === 'featureVerify') retireReceiptConfidence(out);
     if (group === 'featureVerify') rebindVerifierIdentity(out);
     if (group === 'featureVerify') recordCannotRunFailStatus(out, id);
+    if (group === 'featureVerify') recordReceiptOwner(out);
     return out;
 }
 
@@ -92,6 +93,23 @@ function recordCannotRunFailStatus(out: CaseOutcome, id: string): void {
     // 1246 R2: the third step has no --run-id, so its FAIL lands under the pass's own run id
     // (the harness normalizes that random id to <RUNID>).
     out.files['.spur/run/<RUNID>-feature-verification.status'] = 'FAIL\n';
+}
+
+/**
+ * Receipts now record the owning `feature verify` process and host (orphaned-RUNNING diagnosis,
+ * 2026-11-29), placed before `status`. The harness normalizes both values.
+ */
+function recordReceiptOwner(out: CaseOutcome): void {
+    for (const [path, content] of Object.entries(out.files)) {
+        if (!path.endsWith('-feature-verification.json')) continue;
+        const receipt = JSON.parse(content) as Record<string, unknown>;
+        const owned: Record<string, unknown> = {};
+        for (const [key, value] of Object.entries(receipt)) {
+            if (key === 'status') Object.assign(owned, { ownerPid: '<PID>', ownerHost: '<HOST>' });
+            owned[key] = value;
+        }
+        out.files[path] = `${JSON.stringify(owned, null, 4)}\n`;
+    }
 }
 
 /**
