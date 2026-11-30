@@ -16,6 +16,13 @@ import { AgentRunActionRunner, type AgentRunAgentConfig } from './actions/agent-
 import { CommandGateActionRunner } from './actions/command-gate';
 import { type DecideActionDeps, DecideActionRunner } from './actions/decide';
 import { DoctorProbeActionRunner } from './actions/doctor-probe';
+import {
+    type EvolutionActionsDeps,
+    EvolutionCanarySettleActionRunner,
+    EvolutionCycleActionRunner,
+    EvolutionLeaseActionRunner,
+    EvolutionReleaseActionRunner,
+} from './actions/evolution';
 import { FileExistsActionRunner } from './actions/file-exists';
 import { FileReadActionRunner } from './actions/file-read';
 import { FileReadIntoVarActionRunner } from './actions/file-read-into-var';
@@ -75,6 +82,12 @@ export interface SpurWorkflowBuiltinsOptions {
      * outside this map is refused before submit; absent map = every resource is undeclared.
      */
     externalJobResources?: Readonly<Record<string, number>>;
+    /**
+     * Evolution (RSI loop) seams (feature I623 1496): the four `evolution.*` actions are registered
+     * only when the composition root supplies this bundle, so a project that never opted in runs a
+     * validation or dry run without an evolution stack.
+     */
+    evolution?: EvolutionActionsDeps;
 }
 
 /** Register all spur-specific built-in action runners on a workflow host. */
@@ -109,6 +122,12 @@ export function registerSpurBuiltins(host: WorkflowEngineHost, options: SpurWork
     // outcome to a distinct repair edge. Opt-in per definition — absent an edge
     // the outcome keeps today's behaviour.
     host.registerGuard(new ContractViolationGuardRunner(), 'builtin');
+    if (options.evolution !== undefined) {
+        host.registerAction(new EvolutionLeaseActionRunner(options.evolution), 'builtin');
+        host.registerAction(new EvolutionCanarySettleActionRunner(options.evolution), 'builtin');
+        host.registerAction(new EvolutionCycleActionRunner(options.evolution), 'builtin');
+        host.registerAction(new EvolutionReleaseActionRunner(options.evolution), 'builtin');
+    }
     host.registerAction(new RuleCheckActionRunner(options.ruleService), 'builtin');
     host.registerAction(new FileExistsActionRunner(fileSystem), 'builtin');
     host.registerAction(new FileReadActionRunner(fileSystem), 'builtin');

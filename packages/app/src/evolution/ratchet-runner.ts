@@ -31,6 +31,8 @@ export interface RatchetProposal {
 export interface RatchetCaps {
     maxCostUsdPerCycle: number;
     maxTrialsPerCycle: number;
+    /** Wall-clock ceiling for one night's cycle (1496 sizes the lease TTL from it). */
+    maxWallClockMsPerCycle: number;
     cooldownHours: number;
     canaryWindowRuns: number;
     canaryWindowHours: number;

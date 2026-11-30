@@ -69,6 +69,7 @@ function harness(
         caps: {
             maxCostUsdPerCycle: 2,
             maxTrialsPerCycle: 4,
+            maxWallClockMsPerCycle: 1_200_000,
             cooldownHours: 72,
             canaryWindowRuns: 5,
             canaryWindowHours: 48,

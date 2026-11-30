@@ -1,0 +1,117 @@
+# RSI loop — one bounded self-improvement cycle over the queued evolution proposals
+# (feature I623 R4/R5, docs/design/rsi-worktree-ratchet-and-canary-rollback.md §4).
+#
+# Shape: start -> canary-settle -> cycle -> summary -> done, with `failed` as the only failure state.
+# The loop's CONTROL FLOW is here; its selection rules, cap projection and accounting live in
+# `RsiLoopService.runCycle` (packages/app/src/evolution/rsi-loop-service.ts), and Canary Watch
+# settlement in `settleCanaries` (1495). Expressing the cap chain as transitions would grow the
+# ADR-115 step budget and could not be unit-tested, which is why the cycle is one action.
+#
+# Single flight is a durable `resource_leases` row on `rsi-loop` (not the in-process exclusive key):
+# a manual `spur workflow run` and the serve scheduler are separate processes, so only the database
+# spans them. `evolution.lease` returns `terminal: true` when another run holds the lease, which
+# routes straight to `done` with `stopReason: already-running` and starts no trial.
+#
+# Every terminal path runs `evolution.release`; the lease TTL (wall cap + 5 min) reclaims a crashed
+# holder. Caps come from `evolution.rsi` in project config, never from vars.
+#
+# Vars: none required. `evolution.rsi` supplies maxTrialsPerCycle / maxCostUsdPerCycle /
+# maxWallClockMsPerCycle / cooldownHours / canaryWindowRuns / canaryWindowHours.
+
+"$schema": "@gobing-ai/spur/schemas/state-machine-workflow.schema.json"
+kind: state-machine
+name: rsi-loop
+version: "1"
+description: "Bounded RSI cycle: settle canaries, run one cached-cap trial cycle, summarize"
+iterationBound: 6
+initialState: start
+terminalStates: [done, failed]
+failureStates: [failed]
+# Declared so the shell steps can reference them (0674 R5): `__runId` is the engine's run id, and
+# the three evolution vars are SET by the actions (`setVars`) and only read by the shell steps.
+vars:
+  __runId: ""
+  __evolutionLease: ""
+  __rsiStopReason: ""
+  __rsiTrials: ""
+  __rsiSpentUsd: ""
+
+states:
+  - id: start
+    description: >
+      Take the single-flight lease. `terminal: true` from the action means another run holds it, so
+      the run ends cleanly at `done` with `stopReason: already-running` and no trial starts.
+    onEnter:
+      - kind: evolution.lease
+        options: {}
+    onExit:
+      - kind: shell
+        options:
+          command: >-
+            mkdir -p .spur/run;
+            v="$__evolutionLease"; [ -n "$v" ] || v=unknown;
+            printf '%s\n' "$v" > ".spur/run/$__runId-rsi-lease.status";
+            exit 0
+
+  - id: canary-settle
+    description: "Settle every open Canary Watch window before spending model budget on new trials."
+    onEnter:
+      - kind: evolution.canary-settle
+        options: {}
+
+  - id: cycle
+    description: >
+      One bounded cycle: queued Tier 1-2 proposals with no active cooldown, checked against the
+      trial, cost and wall-clock caps before each trial. A cap hit ends the cycle with its
+      stopReason and leaves the unrun proposals queued.
+    onEnter:
+      - kind: evolution.cycle
+        options: {}
+
+  - id: summary
+    description: "Record the cycle summary line; the JSON record is written by the cycle action."
+    onEnter:
+      - kind: shell
+        options:
+          command: >-
+            mkdir -p .spur/run;
+            r="$__rsiStopReason"; [ -n "$r" ] || r=unknown;
+            printf 'rsi-loop %s stopReason=%s\n' "$__runId" "$r" >> ".spur/run/$__runId-rsi-loop.status";
+            exit 0
+
+  - id: done
+    description: "Release the lease and close the run."
+    onEnter:
+      - kind: evolution.release
+        options: {}
+
+  - id: failed
+    description: "Release the lease on any failure path, then close the run."
+    onEnter:
+      - kind: evolution.release
+        options: {}
+
+transitions:
+  # A held lease ends the run immediately: the other run owns this night's cycle.
+  - from: start
+    to: done
+    guard:
+      kind: shell
+      options:
+        command: 'test "$__evolutionLease" = "already-running"'
+  - from: start
+    to: canary-settle
+    guard:
+      kind: always
+  - from: canary-settle
+    to: cycle
+    guard:
+      kind: always
+  - from: cycle
+    to: summary
+    guard:
+      kind: always
+  - from: summary
+    to: done
+    guard:
+      kind: always

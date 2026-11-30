@@ -1,10 +1,10 @@
 ---
 schema_version: 1
 name: Scheduled rsi-loop.yaml workflow with single-flight locking and nightly budget caps
-status: todo
+status: done
 template: feature-impl
 created_at: 2026-11-29T07:09:39.321Z
-updated_at: "2026-11-29T07:55:52.707Z"
+updated_at: "2026-11-30T03:38:26.928Z"
 feature_id: I623
 priority: P1
 tags:
@@ -15,6 +15,8 @@ tags:
 estimate_hours: 5
 
 dependencies: ["1495"]
+done_forced: "false"
+done_reason: unforced close
 ---
 
 ## 1496. Scheduled rsi-loop.yaml workflow with single-flight locking and nightly budget caps
@@ -36,22 +38,22 @@ Feature I623 (RSI Phase 3: Worktree Ratchet, Tiered Autonomy, and Canary Rollbac
 
 ### Requirements
 
-- [ ] R1. Author `config/workflows/rsi-loop.yaml` (ADR-115 compliant) implementing `start` (single-flight lock + budget init) -> `canary-settle` -> `select-proposal` (cap check + SIM/Tier filter) -> `ratchet-trial` (loop while under caps) -> `summary` -> `done` using `job.await` (`wait: daemon`) for async eval runs.
-- [ ] R2. Enforce default nightly caps (`maxTrials: 3`, `maxCostUsd: 2.0`, `maxWallClockMs: 1200000`, `cooldownHours: 72`) so reaching any cap terminates cleanly without starting another trial and leaves remaining proposals queued.
-- [ ] R3. Register the opt-in nightly schedule (`05:30` daily) in `config/config.example.yaml`, add a `rsi-loop` entry to `config/pipeline-budgets.json`, rebuild bundled configs via `build:bundle`, and verify `spur workflow validate config/workflows/rsi-loop.yaml --json` passes with 0 errors.
+- [x] R1. Author `config/workflows/rsi-loop.yaml` (ADR-115 compliant) implementing `start` (single-flight lock + budget init) -> `canary-settle` -> `select-proposal` (cap check + SIM/Tier filter) -> `ratchet-trial` (loop while under caps) -> `summary` -> `done` using `job.await` (`wait: daemon`) for async eval runs.
+- [x] R2. Enforce default nightly caps (`maxTrials: 3`, `maxCostUsd: 2.0`, `maxWallClockMs: 1200000`, `cooldownHours: 72`) so reaching any cap terminates cleanly without starting another trial and leaves remaining proposals queued.
+- [x] R3. Register the opt-in nightly schedule (`05:30` daily) in `config/config.example.yaml`, add a `rsi-loop` entry to `config/pipeline-budgets.json`, rebuild bundled configs via `build:bundle`, and verify `spur workflow validate config/workflows/rsi-loop.yaml --json` passes with 0 errors.
 
-- [ ] R4. (Refine 2026-11-28, replaces R1's loop/await) `config/workflows/rsi-loop.yaml` is thin: `start` (`evolution.lease`) → `canary-settle` (`evolution.canary-settle`, 1495) → `cycle` (`evolution.cycle` → `RsiLoopService.runCycle`) → `summary` → `done`. Every terminal path, including failure, runs `evolution.release`. It passes `spur workflow validate` with 0 errors and stays within the ADR-115 composition budgets.
-- [ ] R5. (Refine 2026-11-28) Single-flight uses a `ResourceLeaseDao` lease on resource `rsi-loop`, max 1, TTL = wall cap + 5 min. A second concurrent run exits `skipped` with `already-running` and starts no trial.
-- [ ] R6. (Refine 2026-11-28, refines R2) `runCycle` → `{ trials: TrialSummary[], spentUsd, elapsedMs, stopReason: 'queue-empty'|'max-trials'|'max-cost'|'max-wall-clock' }`. The cap check runs before each trial using the projection rules in Background, and caps come from `evolution.rsi` (1493 R5). It also writes the summary to `.spur/evolution/cycles/<runId>.json`.
-- [ ] R7. (Refine 2026-11-28, refines R3) The example scheduler entry `rsi-loop` (cron `30 5 * * *`, `timeoutMs: 1800000`) is commented out (opt-in). Add `budgets.rsi-loop` to `config/pipeline-budgets.json` per its schema, then run `build:bundle`.
+- [x] R4. (Refine 2026-11-28, replaces R1's loop/await) `config/workflows/rsi-loop.yaml` is thin: `start` (`evolution.lease`) → `canary-settle` (`evolution.canary-settle`, 1495) → `cycle` (`evolution.cycle` → `RsiLoopService.runCycle`) → `summary` → `done`. Every terminal path, including failure, runs `evolution.release`. It passes `spur workflow validate` with 0 errors and stays within the ADR-115 composition budgets.
+- [x] R5. (Refine 2026-11-28) Single-flight uses a `ResourceLeaseDao` lease on resource `rsi-loop`, max 1, TTL = wall cap + 5 min. A second concurrent run exits `skipped` with `already-running` and starts no trial.
+- [x] R6. (Refine 2026-11-28, refines R2) `runCycle` → `{ trials: TrialSummary[], spentUsd, elapsedMs, stopReason: 'queue-empty'|'max-trials'|'max-cost'|'max-wall-clock' }`. The cap check runs before each trial using the projection rules in Background, and caps come from `evolution.rsi` (1493 R5). It also writes the summary to `.spur/evolution/cycles/<runId>.json`.
+- [x] R7. (Refine 2026-11-28, refines R3) The example scheduler entry `rsi-loop` (cron `30 5 * * *`, `timeoutMs: 1800000`) is commented out (opt-in). Add `budgets.rsi-loop` to `config/pipeline-budgets.json` per its schema, then run `build:bundle`.
 
 ### Acceptance Criteria
 
-- [ ] AC1 — Scheduled rsi-loop.yaml runs single-flight under spur self serve within nightly caps and existing CLI nouns
-- [ ] AC2 — Nightly RSI loop stops cleanly when trial, cost, or wall-clock cap is reached
+- [x] AC1 — Scheduled rsi-loop.yaml runs single-flight under spur self serve within nightly caps and existing CLI nouns
+- [x] AC2 — Nightly RSI loop stops cleanly when trial, cost, or wall-clock cap is reached
 
-- [ ] AC3 — (Refine 2026-11-28) While one process holds the `rsi-loop` lease, a second run ends `skipped`/`already-running` with zero trials. After the holder releases, or its TTL lapses, the next run acquires the lease
-- [ ] AC4 — (Refine 2026-11-28) With 5 queued proposals and `maxTrials: 3`, `runCycle` runs 3 trials and stops with `max-trials`. With a projected cost over the cap it stops with `max-cost` before the trial starts. The unrun proposals remain `queued`
+- [x] AC3 — (Refine 2026-11-28) While one process holds the `rsi-loop` lease, a second run ends `skipped`/`already-running` with zero trials. After the holder releases, or its TTL lapses, the next run acquires the lease
+- [x] AC4 — (Refine 2026-11-28) With 5 queued proposals and `maxTrials: 3`, `runCycle` runs 3 trials and stops with `max-trials`. With a projected cost over the cap it stops with `max-cost` before the trial starts. The unrun proposals remain `queued`
 
 ### Q&A
 
@@ -90,18 +92,76 @@ Feature I623 (RSI Phase 3: Worktree Ratchet, Tiered Autonomy, and Canary Rollbac
 
 ### Solution
 
-<!-- Filled during implementation: file:line change map and concise rationale. -->
+**Approach.** The loop's control flow is the workflow; its policy is code. `rsi-loop.yaml` is five states of four `evolution.*` builtins, and `RsiLoopService.runCycle` owns selection, cap projection and accounting — a cap chain expressed as transitions would spend the ADR-115 budget and could not be unit-tested.
+
+**Change map**
+
+| File | Change |
+| --- | --- |
+| `config/workflows/rsi-loop.yaml:1` | New. `start` (`evolution.lease`) → `canary-settle` → `cycle` → `summary` → `done`, with `failed` also releasing. A held lease takes the `start → done` shell guard straight to `done` with no trial. Vars are declared for the shell steps (0674 R5) and SET by the actions. |
+| `packages/app/src/evolution/rsi-loop-service.ts:1` | New. `RsiLoopService.runCycle({runId, caps})` → `{trials, spentUsd, elapsedMs, stopReason, remaining}`; the cycle record lands in `.spur/evolution/cycles/<runId>.json`. Caps checked **before** each trial, projecting with the last measured cost/wall (the first trial uses `maxCost / maxTrials`). A cycle that consumes its whole allowance reports `max-trials`, never `queue-empty`. |
+| `:150-175` | `acquireRsiLoopLease` / `releaseRsiLoopLease` on resource `rsi-loop`, max 1, TTL = wall cap + 5 min grace, through `ResourceLeaseDao` (ADR-156): a manual run and the serve tick are separate processes, so only the database spans them. |
+| `packages/app/src/workflow/actions/evolution.ts:1` | New. The four builtins: lease (terminal `already-running`), canary-settle, cycle (sets `__rsiStopReason`/`__rsiTrials`/`__rsiSpentUsd`), release (never fails the closing path). Each reports `skipped: evolution-not-configured` when the composition root supplies no evolution stack, so an un-opted project still validates and dry-runs. |
+| `packages/app/src/workflow/builtins.ts:31,90` | `evolution?: EvolutionActionsDeps` on the options and conditional registration of the four actions. |
+| `packages/app/src/evolution/ratchet-runner.ts:31` | `RatchetCaps.maxWallClockMsPerCycle` — the wall ceiling the loop and the lease TTL both size from. |
+| `config/config.example.yaml:66-73` | Opt-in `rsi-loop` scheduler entry, commented out (it spends model budget unattended): cron `30 5 * * *` (after the 05:03 daily report), `timeoutMs: 1800000` for the 20-minute wall cap plus release. |
+| `config/pipeline-budgets.json` | `budgets.rsi-loop` with `modelQueries: 0` (the YAML declares none; trial cost is charged to the cycle caps) and null wall/cost ceilings until a cycle is measured — never 0. |
+| `packages/app/tests/evolution/rsi-loop-service.test.ts` | 7 cases: max-trials with two proposals left queued, cost projection stopping before the offending trial, wall-clock projection, empty queue, a suppressed proposal not consuming a slot, and the lease refused-while-held / admitted-after-release / re-entrant cases. |
+| `packages/app/tests/workflow/rsi-loop-definition.test.ts` | 3 structure pins: the four builtins in order (settle before cycle), every terminal path releases, and the held-lease edge routes to `done`. |
+| `packages/app/tests/workflow/actions/evolution.test.ts` | 4 adapter cases: unconfigured host reports skipped everywhere, held lease ends terminally with its routing var, the cycle action sets the summary vars, the settle action counts settlements. |
+
+**Rationale.** A nightly loop that can overlap itself, or that checks a cap after spending it, is worse than no loop. Durable leasing gives single flight across processes, the projection check makes the cap honest before the spend, and leaving unrun proposals `queued` keeps a partial night visible instead of silently dropped.
+
+**Deliberate omissions (refinement).** `job.await`/daemon waits are not used (there is no external job; the cycle is bounded in-process), the YAML carries no `ratchet-trial` transition loop, and the scheduler entry ships commented out.
 
 ### Testing
 
-<!-- Filled during verification: commands run, outcomes, coverage claim or N/A. -->
+**Pipeline verify results**
+
+- Verdict: PASS (from verdict artifact)
+
+| Requirement | Status | Evidence |
+|-------------|--------|----------|
+| R1 | MET | `config/workflows/rsi-loop.yaml:1` — `start` → `canary-settle` → `cycle` → `summary` → `done`; `spur workflow validate` returns `valid: true` with zero errors and zero composition errors. The `job.await` daemon in R1's text is dropped by refinement (no external job) |
+| R2 | MET | `packages/app/src/evolution/rsi-loop-service.ts:85-125` — `maxTrialsPerCycle`, `maxCostUsdPerCycle`, `maxWallClockMsPerCycle` and `cooldownHours` resolved from `evolution.rsi`; a cap ends the cycle with its `stopReason` and leaves proposals `queued` |
+| R3 | MET | `config/config.example.yaml:66-73` (opt-in `rsi-loop` entry, `timeoutMs: 1800000`), `config/pipeline-budgets.json` `budgets.rsi-loop`, bundled config rebuilt, validate clean |
+| R4 | MET | the four `evolution.*` builtins at `packages/app/src/workflow/actions/evolution.ts:1` registered in `builtins.ts:90`; every terminal path runs `evolution.release` (pinned by test) |
+| R5 | MET | `rsi-loop-service.ts:150-160` — `ResourceLeaseDao.tryAcquire({resource:'rsi-loop', max:1, ttlMs: wall+5min})`; a refusal returns `terminal: true` with `already-running`, and the `start → done` guard routes it without a trial |
+| R6 | MET | `runCycle` returns `{trials, spentUsd, elapsedMs, stopReason, remaining}` and writes `.spur/evolution/cycles/<runId>.json`; caps come from `evolution.rsi` (1493) |
+| R7 | MET | the scheduler entry is commented out (opt-in), the budget entry follows the file's schema (`modelQueries`, `wallClockMs`, `tokenCostUsd`, `source`, `decision`), and `build:bundle`/`bundle:config` regenerated the bundled tree |
+
+| Acceptance Criteria | Status | Evidence Type | Evidence |
+|---------------------|--------|---------------|----------|
+| AC1 | MET | test | `packages/app/tests/workflow/rsi-loop-definition.test.ts` 3 pass — four builtins in order (settle before cycle), release on every terminal path, held-lease edge to `done`; the definition validates and its dry run resolves |
+| AC2 | MET | test | `packages/app/tests/evolution/rsi-loop-service.test.ts` 7 pass — max-trials leaves two proposals queued, cost projection stops before the offending trial, wall-clock projection stops, empty queue is `queue-empty` |
+| AC3 | MET | test | lease cases: refused while held (`holders: ['run-a']`), admitted after release, re-entrant acquire admitted; the builtin returns `terminal: true` on refusal |
+| AC4 | MET | test | five queued with `maxTrials: 3` runs exactly three and reports `remaining: ['d','e']`; a projected cost over the cap stops with `max-cost` before the trial starts; both are also asserted in the persisted cycle record |
+- Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
 
-<!-- Filled during review: P1-P4 findings, residual risk, and final disposition. -->
+**Verdict: PASS** — all seven requirements and all four acceptance criteria MET (`.spur/run/baa31032-24a3-4a23-8d25-031a51a20cf4-review-cert.md`).
+
+Dimensions
+
+- **Functional** — `config/workflows/rsi-loop.yaml` (thin control flow), `packages/app/src/evolution/rsi-loop-service.ts` (caps + accounting + lease), `packages/app/src/workflow/actions/evolution.ts` (the four builtins), the opt-in scheduler entry and the `budgets.rsi-loop` entry.
+- **SECUA** — durable cross-process single flight, projection caps checked before the spend, unrun proposals left `queued`, and an unconfigured stack that reports `skipped` instead of throwing.
+- **Architecture** — control flow observable as a workflow run, policy in one unit-testable service, adapters in builtins.
+
+Residual risk (none blocking)
+
+- P3 — the composition root must pass an `evolution` bundle; until it does, a scheduled run reaches `done` with `skipped: evolution-not-configured`.
+- P3 — the cost projection uses the last measured trial, so an unusually expensive first trial can overshoot the cap once.
+- P3 — `evolution.release` on the failure path is best effort; a hard crash relies on the lease TTL.
+- P4 — the example scheduler command uses `spur` on PATH while this repo's own config uses the repo-local CLI.
 
 ### References
 
 <!-- Links to the parent feature, design docs, related tasks, or external references. -->
 
 ### History
+
+- 2026-11-30T03:37:52.539Z todo → wip (system)
+- 2026-11-30T03:38:24.547Z wip → testing (system)
+- 2026-11-30T03:38:26.917Z testing → done (system)
+
