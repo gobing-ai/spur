@@ -4,7 +4,7 @@ name: Restore ordinary-suite execution of real-renderer Markdown security proofs
 status: done
 template: feature-impl
 created_at: 2026-11-05T20:01:23.912Z
-updated_at: "2026-11-07T06:50:38.911Z"
+updated_at: "2026-11-30T08:22:19.328Z"
 ac_altitude: task-local
 ac_numbering: task-local
 feature_id: H16
@@ -119,11 +119,11 @@ Verification evidence:
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | `apps/web/tests/modules/task-kanban/markdown-safety.test.ts:12` pins the expected real-renderer probes; `apps/web/tests/modules/task-kanban/markdown-safety.test.ts:43-45` fails on zero, missing or failed child cases; `apps/web/tests/modules/task-kanban/markdown-safety-pipeline.tsx:128` holds the isolated real-renderer cases; apps/web focused run 104 pass / 0 fail this session (child probe diagnostic printed). |
+| R1 | MET | `apps/web/tests/modules/task-kanban/markdown-safety.test.ts:12` enumerates all 12 real-renderer probes; `apps/web/tests/modules/task-kanban/markdown-safety.test.ts:43` rejects missing/failed/zero proofs, and lines 89-113 exercise success and failures. Fresh web run: 63 pass, 0 fail; wrapper ran real isolated renderer. |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 — Routine tests execute every isolated Markdown security proof (req: R1) | MET | test | `apps/web/tests/modules/task-kanban/markdown-safety.test.ts:90` all probes ran; `apps/web/tests/modules/task-kanban/markdown-safety.test.ts:98-114` missing JUnit, zero cases and failing child fail closed; 104 pass / 0 fail. |
+| AC1 | MET | test | `apps/web/tests/modules/task-kanban/markdown-safety.test.ts:12` enumerates all 12 real-renderer probes; `apps/web/tests/modules/task-kanban/markdown-safety.test.ts:43` rejects missing/failed/zero proofs, and lines 89-113 exercise success and failures. Fresh web run: 63 pass, 0 fail; wrapper ran real isolated renderer. |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
