@@ -289,7 +289,9 @@ export async function runRatchetTrial(proposal: RatchetProposal, deps: RatchetDe
                     holdoutComparison: gepa.winner.holdoutComparison,
                     checkSimNoRepeat: async () => {
                         const memory = await deps.lookupMemory(proposal);
-                        return !memory.negativeHypotheses?.includes(normalizeHypothesis(proposal.hypothesis));
+                        const hypothesis = normalizeHypothesis(proposal.hypothesis);
+                        // Stored hypotheses are trim-only, so normalize both sides like the SIM gate does.
+                        return !memory.negativeHypotheses?.some((prior) => normalizeHypothesis(prior) === hypothesis);
                     },
                     recordRejected: async () => {},
                     disposeLane: async () => {},

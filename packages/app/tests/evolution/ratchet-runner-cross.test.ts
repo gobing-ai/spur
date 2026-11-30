@@ -137,6 +137,23 @@ describe('runRatchetTrial cross-project delivery', () => {
         }
     });
 
+    test('a prior negative hypothesis stored raw still blocks the repeat publish', async () => {
+        const h = harness({ sourceName: '@gobing-ai/spur', withRunCmd: false });
+        try {
+            // Production lookupMemory returns stored (trim-only) hypotheses, not normalized ones.
+            h.deps.lookupMemory = async () => ({
+                cooldownActive: false,
+                cooldownUntil: null,
+                negativeHypotheses: ['Improve   Skill'],
+            });
+            const result = await runRatchetTrial(proposal(), h.deps);
+            expect(result).toMatchObject({ outcome: 'rejected', rootCause: 'sim-repeat-negative' });
+            expect(h.retained).toEqual([]);
+        } finally {
+            rmSync(h.dir, { recursive: true, force: true });
+        }
+    });
+
     test('a missing sidecar is rejected before publish', async () => {
         const h = harness({ sourceName: '@gobing-ai/spur', withRunCmd: false });
         try {
