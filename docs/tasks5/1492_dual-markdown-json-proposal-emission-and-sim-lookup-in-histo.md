@@ -4,7 +4,7 @@ name: Dual Markdown+JSON proposal emission and SIM lookup in history-anatomy and
 status: done
 template: feature-impl
 created_at: 2026-11-29T06:59:06.321Z
-updated_at: "2026-11-29T09:05:27.742Z"
+updated_at: "2026-11-30T03:04:50.268Z"
 feature_id: I622
 priority: P1
 tags:
@@ -119,21 +119,21 @@ Feature I622 (RSI Phase 2: Typed Proposal Queue and Self-Improvement Memory), de
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | `config/workflows/history-anatomy.yaml:210` captures `workflow memory --json` (with the empty fallback), `:222` names that file and the sidecar, `:410` ingests the sidecar after `anatomy-publish`; ordering asserted at `packages/app/tests/services/history-anatomy-cli.test.ts:792` |
-| R2 | MET | `plugins/sp/skills/spur-doctor/SKILL.md:206-238` (SIM read, payload contract, ingest `apply` route) and `plugins/sp/skills/history-anatomy/SKILL.md:47-49` + `references/report-contract.md:193-215` + `references/operations.md:49-57` |
-| R3 | MET | `docs/design/spur-artifact-evolution.md:113` § 5.1 documents the typed ledger seam and keeps the doctor read-only; `bun run --filter @gobing-ai/spur build:bundle` regenerated `apps/cli/config/workflows/history-anatomy.yaml` (new steps present at `:210-412`) |
-| R4 | MET | sim capture at `history-anatomy.yaml:210`, prompt at `:222`, ingest at `:410`; the clean-tree asserts are untouched (`git diff` shows no change to the `anatomy-assert-clean` steps), and the sidecar lives in gitignored `.spur/run` |
-| R5 | MET | sidecar contract in `references/report-contract.md:193` (one item per stable finding key, field mapping, memory-first, never hand-write the ledger) and the enrich rubric in `references/operations.md:49`; spur-doctor returns the payload and names the ingest route without running it (`SKILL.md:226-238`); both skills state the Markdown-only degradation |
-| R6 | MET | `workflow validate` → `workflow valid`, `expect(output).not.toContain('composition error')` at `history-anatomy-cli.test.ts:884`; the generated mirror refreshed by `build:bundle` |
+| R1 | MET | `config/workflows/history-anatomy.yaml:210-212` captures SIM memory with an empty fallback, `:222-232` names memory and the typed sidecar in the enrich input/declared outputs, and `:413-415` ingests after publication. Executable ordering tests passed at `packages/app/tests/services/history-anatomy-cli.test.ts:792-883`. |
+| R2 | MET | `plugins/sp/skills/spur-doctor/SKILL.md:206-238` specifies SIM pre-read, schema payload, and caller-run ingest; `plugins/sp/skills/history-anatomy/SKILL.md:47-49`, `references/report-contract.md:193-216`, and `references/operations.md:49-57` own the sidecar contract and Markdown-only degradation. Plugin structure tests passed 102/102. |
+| R3 | MET | `docs/design/spur-artifact-evolution.md:113-137` documents the typed SQLite ledger while keeping the doctor read-only. `bun run --filter @gobing-ai/spur build:bundle` exited 0 and `cmp` confirms `apps/cli/config/workflows/history-anatomy.yaml` is byte-identical to the source. |
+| R4 | MET | SIM capture, prompt/sidecar, and post-publish ingest are at `config/workflows/history-anatomy.yaml:210-232,413-415`; clean-tree asserts are unchanged. Present/absent sidecar and failing-ingest tests all passed. |
+| R5 | MET | `references/report-contract.md:193-216` freezes field mapping, stable-key cardinality, memory-first suppression, and never-hand-write-ledger; `references/operations.md:49-57` carries the enrich rubric. The doctor returns the payload and route without executing it, and both skills degrade to Markdown-only. |
+| R6 | MET | `bun apps/cli/src/index.ts workflow validate config/workflows/history-anatomy.yaml --json` exited 0 with `valid: true` and 0 errors. The output retains five pre-existing prompt/shell warnings documented in the task Review (CHANGED, goal-equivalent: no error and no new warning); the generated mirror refreshed and matches byte-for-byte. |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 | MET | test | `packages/app/tests/services/history-anatomy-cli.test.ts:826` proves the enrich prompt demands the sidecar with one item per stable finding key; `plugins/sp/tests/skill-structure.test.ts:2636,2641` proves the sidecar/payload contract exists in both skills; dedupe on `findingKey`+`targetPath` is pinned by `packages/app/tests/services/evolution-service.test.ts:98` (re-ingest updates in place) |
-| AC2 | MET | test | `history-anatomy-cli.test.ts:799` (SIM captured before the agent dispatch); the suppression itself is proven end-to-end by `packages/app/tests/services/evolution-service.test.ts:127,149` |
-| AC3 | MET | command | `spur workflow proposals/memory --json` exercised at `apps/cli/tests/commands/workflow/evolution.test.ts:50,65,96` |
-| AC4 | MET | test | `history-anatomy-cli.test.ts:792` (ordering), `:799` (memory file written, both fallbacks), `:826` (prompt + `expectFiles`), `:836` (ingest invoked with the exact argv when the sidecar exists) |
-| AC5 | MET | test | `:836` (absent sidecar → no ingest call, exit 0), `:865` (failing ingest → exit 0 with the advisory on stderr), `:884` (validate reports no `composition error`) |
-| AC6 | MET | test | `plugins/sp/tests/skill-structure.test.ts:2641` asserts the read-only invariant sentence is unchanged AND the new payload section names the ingest route while stating "The doctor still executes nothing"; `bun test plugins/sp/tests/skill-structure.test.ts` → 102 pass |
+| AC-1 | MET | test | `packages/app/tests/services/history-anatomy-cli.test.ts:826` proves the prompt requires schema sidecars; `plugins/sp/tests/skill-structure.test.ts:2636-2668` proves both payload contracts; `packages/app/tests/services/evolution-service.test.ts:98-114` proves active-key dedupe. |
+| AC-2 | MET | test | `packages/app/tests/services/history-anatomy-cli.test.ts:792-825` proves SIM is captured before the agent with both fallbacks; `packages/app/tests/services/evolution-service.test.ts:127-176` proves suppression blocks blind retries. |
+| AC-3 | MET | test | Existing `workflow proposals` / `memory` JSON paths passed at `apps/cli/tests/commands/workflow/evolution.test.ts:50-140`; the real disposable-project receipt in this batch at `.spur/run/verifyall-I622-20261130T025200Z-1491-golden-*.json` also passed. |
+| AC-4 | MET | test | `packages/app/tests/services/history-anatomy-cli.test.ts:792-855` proves pre-enrich memory capture, both fallbacks, prompt/expectFiles, and exact publish-ingest argv when the sidecar exists. |
+| AC-5 | MET | test | `:836-883` proves absent sidecar skips ingest with exit 0 and failing ingest remains advisory; `:884-887` proves validation returns 0 errors. The five pre-existing warnings are disclosed, not suppressed. |
+| AC-6 | MET | test | `plugins/sp/tests/skill-structure.test.ts:2641-2653` asserts the byte-identical read-only invariant, payload route, and “The doctor still executes nothing”; `spur-doctor/SKILL.md:230-238` preserves that boundary. |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review

@@ -4,7 +4,7 @@ name: EvolutionService proposal ingestion, SIM negative-result lookup, and spur 
 status: done
 template: feature-impl
 created_at: 2026-11-29T06:59:06.320Z
-updated_at: "2026-11-29T08:54:34.097Z"
+updated_at: "2026-11-30T03:01:01.894Z"
 feature_id: I622
 priority: P1
 tags:
@@ -131,25 +131,25 @@ Feature I622 (RSI Phase 2: Typed Proposal Queue and Self-Improvement Memory), de
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | `packages/app/src/services/evolution-service.ts:64` defines the strict Zod schema; `:217` validates every item before any write; active `(findingKey, targetPath)` dedupe updates in place at `:248-252`; fail-closed rejection at `:218-229` |
-| R2 | MET | `lookupMemory` at `evolution-service.ts:172` returns negative trials, root causes and cooldown state; suppression decides at `:281-300` and is bypassed only by a distinct `overrideHypothesis` (`:289-291`) |
-| R3 | MET | four flat verbs registered under `spur workflow` in `apps/cli/src/commands/workflow/evolution.ts:72,117,164,209` and wired at `apps/cli/src/commands/workflow/index.ts:43`; zero new top-level nouns (ADR-130/A35) |
-| R4 | MET | `lookupMemory({findingKey?, targetPath?, now, limit})` at `evolution-service.ts:172` → `{negativeTrials, cooldowns, cooldownActive, cooldownUntil}`; keyed-only semantics at `:198-206` |
-| R5 | MET | validate-first `:217-229`; one batched write via `EvolutionProposalDao.applyIngest` (`packages/domain/src/dao/evolution-proposal-dao.ts:154`); per-item decide at `:236-272`; returns `{inserted, updated, suppressed[{findingKey, targetPath, reason}]}` at `:230` |
-| R6 | MET | `recordTrial` at `evolution-service.ts:304`: root cause required for negative outcomes (`:310-312`), status follows the outcome with `error` → `queued` (`:320`), `cooldownHours` computed at `:321-324`, unknown id → `EvolutionNotFoundError` (`:305-308`), trial + proposal move atomic through `EvolutionTrialDao.recordWithStatus` (`packages/domain/src/dao/evolution-trial-dao.ts:109`) |
-| R7 | MET | `VALIDATION_FAILED` at `apps/cli/src/commands/workflow/evolution.ts:47-51`, `NOT_FOUND` at `:52-56`, usage exits 2 at `:40-45`; every verb declares `--json` + `--json-envelope` and routes both |
-| R8 | MET | `'cross-project-aggregator'` in the schema enum at `evolution-service.ts:59`, asserted by `packages/app/tests/services/evolution-service.test.ts:61` |
+| R1 | MET | `packages/app/src/services/evolution-service.ts:64-77` defines strict Zod input validation; `:222-230` validates every item before any write; active dedupe updates in place at `:247-252`. Fresh schema/service tests passed 18/18. |
+| R2 | MET | `packages/app/src/services/evolution-service.ts:177-213` returns negative trials/root causes and cooldown state; suppression at `:286-305` allows only a distinct `overrideHypothesis`. Fresh cooldown/repeat-negative/override tests passed. |
+| R3 | MET | Four flat verbs are registered at `apps/cli/src/commands/workflow/evolution.ts:72,126,173,222`, with JSON/envelope output and no new top-level noun. Envelope census remains 103 verbs and help-doc parity passes. |
+| R4 | MET | `lookupMemory` at `packages/app/src/services/evolution-service.ts:177-213` implements optional filters, bounded lists, keyed-only `cooldownActive`/`cooldownUntil`, and keyless listing of every active cooldown. Tests at `packages/app/tests/services/evolution-service.test.ts:199-284` passed. |
+| R5 | MET | Validation precedes all writes at `packages/app/src/services/evolution-service.ts:222-230`; the adapter's synchronous transaction wraps every batch operation (@gobing-ai/ts-db `dist/adapters/bun-sqlite.js` line 75). Per-item suppression/update/insert returns the documented triple; mixed-invalid files write zero rows. |
+| R6 | MET | `packages/app/src/services/evolution-service.ts:309-345` requires negative root causes, maps `error` to queued, computes cooldown, and throws on unknown ids; `EvolutionTrialDao.recordWithStatus` at `packages/domain/src/dao/evolution-trial-dao.ts:109-133` atomically inserts trial and updates proposal. |
+| R7 | MET | `apps/cli/src/commands/workflow/evolution.ts:88-105,183-193,248-270` now routes unknown status/outcome and malformed limits/cooldowns through usage exit 2 before any SQLite query; payload and unknown-id errors remain exit 1. New regression at `apps/cli/tests/commands/workflow/evolution.test.ts:207-250` passed, and all 20 CLI/parity tests passed. |
+| R8 | MET | `packages/app/src/services/evolution-service.ts:39-49` includes `cross-project-aggregator`; `packages/app/tests/services/evolution-service.test.ts:61-73` passed. |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 | MET | test | `evolution-service.test.ts:84` (persist as queued), `:98` (re-ingest dedupes); CLI path `apps/cli/tests/commands/workflow/evolution.test.ts:65` |
-| AC2 | MET | test | `evolution-service.test.ts:127` (sim-cooldown), `:149` (sim-repeat-negative), `:160` (override only with a distinct hypothesis); CLI `evolution.test.ts:138` |
-| AC3 | MET | test | `evolution.test.ts:65` (ingest → `proposals` list), `:96` (trial-record → `memory`), `:50` (empty ledger); all four verbs emit `--json` (`:82` envelope case) |
-| AC4 | MET | test | `evolution-service.test.ts:116` (one invalid item → throws, zero rows); CLI `evolution.test.ts:148` (exit 1, `VALIDATION_FAILED`, row count unchanged) |
-| AC5 | MET | test | `evolution-service.test.ts:199` (empty ledger), `:262` (expired cooldown), `:178` (post-cooldown re-proposal accepted) |
-| AC6 | MET | test | `evolution-service.test.ts:98` — second ingest reports `updated`, one row, refreshed `updatedAt`; CLI `evolution.test.ts:82` |
-| AC7 | MET | test | `evolution.test.ts:148` (mixed file exits 1, zero rows), `:50`/`evolution-service.test.ts:242` (keyless memory lists cooldowns, `[]` on empty) |
-| AC8 | MET | command | `apps/cli/tests/json-envelope-inventory.test.ts:302` asserts 103 advertising verbs; the four verbs are listed in `docs/help/cmd_workflow.md:475-549`, `docs/help2/workflow.md:257-320`, `docs/help/spur-cli-matrix.md:80,97,98,125` and the `sp:spur-cli` facade reference at `plugins/sp/skills/spur-cli/references/workflows.md:123-126` |
+| AC-1 | MET | test | `packages/app/tests/services/evolution-service.test.ts:84-114` persists queued and dedupes re-ingest; CLI golden ingest/list produced exactly one active row for `verifyall-golden`. |
+| AC-2 | MET | test | `packages/app/tests/services/evolution-service.test.ts:127-176` covers cooldown, repeat-negative, and distinct-only override; golden rejected trial appears in memory with `cooldownActive: true`. |
+| AC-3 | MET | test | All four verbs emit JSON/envelope at `apps/cli/tests/commands/workflow/evolution.test.ts:50-217`; real disposable-project CLI receipt at `.spur/run/verifyall-I622-20261130T025200Z-1491-golden-*.json` proves ingest/list/trial/memory. |
+| AC-4 | MET | test | `packages/app/tests/services/evolution-service.test.ts:116-125` and `apps/cli/tests/commands/workflow/evolution.test.ts:152-165` prove one invalid item writes zero rows with `VALIDATION_FAILED`. |
+| AC-5 | MET | test | Empty ledger and expired cooldown cases passed at `packages/app/tests/services/evolution-service.test.ts:199-208,262-284`; post-cooldown acceptance passed at `:178-196`. |
+| AC-6 | MET | test | `packages/app/tests/services/evolution-service.test.ts:98-114` and `apps/cli/tests/commands/workflow/evolution.test.ts:86-98` prove second ingest reports `updated` with refreshed timestamp and one active row. |
+| AC-7 | MET | test | Mixed file failure writes zero rows at `apps/cli/tests/commands/workflow/evolution.test.ts:152-165`; keyless memory and empty-ledger behavior passed at `packages/app/tests/services/evolution-service.test.ts:199-260`. |
+| AC-8 | MET | test | `apps/cli/tests/json-envelope-inventory.test.ts:301-303` asserts 103 advertising verbs; help/facade docs at `docs/help/cmd_workflow.md:475-549`, `docs/help2/workflow.md:257-320`, `docs/help/spur-cli-matrix.md:80-125`, and `plugins/sp/skills/spur-cli/references/workflows.md:123-126` list all four; help parity passes. |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review

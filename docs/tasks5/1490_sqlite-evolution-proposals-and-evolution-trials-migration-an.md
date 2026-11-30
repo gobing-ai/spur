@@ -4,7 +4,7 @@ name: SQLite evolution_proposals and evolution_trials migration and domain DAOs
 status: done
 template: feature-impl
 created_at: 2026-11-29T06:59:06.318Z
-updated_at: "2026-11-29T08:27:50.975Z"
+updated_at: "2026-11-30T02:54:39.118Z"
 feature_id: I622
 priority: P1
 tags:
@@ -109,20 +109,20 @@ Feature I622 (RSI Phase 2: Typed Proposal Queue and Self-Improvement Memory), de
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | `drizzle/0059_spur_cli_evolution_ledger.sql:5` creates `evolution_proposals` with all 13 named columns; `:23` creates `evolution_trials` (proposal_id/run_id/measured_delta_json/outcome/negative_root_cause/created_at); dedupe + cooldown indexes at `:20`/`:21` |
-| R2 | MET | `packages/domain/src/dao/evolution-proposal-dao.ts:97` and `evolution-trial-dao.ts:74` both `extend BaseDao`; migration registered at `migrations.ts:1747`; exported through `dao/index.ts:46` (re-exported by `packages/domain/src/index.ts` via `./dao`) |
-| R3 | MET | enum/tier + FK integrity proved on in-memory SQLite: `tests/dao/evolution-proposal-dao.test.ts:47` (tier CHECK), `tests/dao/evolution-trial-dao.test.ts:64` (orphan FK), `:73` (cascade); offline migration verification stays green — `tests/dao/migration-ownership.test.ts` 7 pass, `tests/dao/migrations.test.ts` 71 pass |
-| R4 | MET | raw-SQL DAOs over the ts-db adapter, no Drizzle schema module; row/insert interfaces live in the DAO files (`evolution-proposal-dao.ts:34,54`; `evolution-trial-dao.ts:11,25`); both DAOs + types exported (`dao/index.ts:46-64`) |
-| R5 | MET | `CHECK (autonomy_tier BETWEEN 0 AND 3)` at `drizzle/0059…sql:11`; partial unique `evolution_proposals_active_key_idx … WHERE status IN ('queued','evaluating')` at `:20`; `…_cooldown_idx (target_path, cooldown_until)` at `:21`; `…_trials_proposal_idx (proposal_id, created_at DESC)` at `:32`; every statement `IF NOT EXISTS`; no CHECK on the enum columns |
-| R6 | MET | `insert`/`findActive`/`touch`/`updateStatus`/`list` at `evolution-proposal-dao.ts:102,126,143,153,169`; `insert`/`listForProposal`/`listNegative` at `evolution-trial-dao.ts:79,95,108`; missing-table tolerance at both `isMissingTable` guards, proved by `evolution-proposal-dao.test.ts:110` and `evolution-trial-dao.test.ts:148` |
-| R8 | MET | `cross-project-aggregator` in the source union at `evolution-proposal-dao.ts:16`, asserted at `evolution-proposal-dao.test.ts:121` |
+| R1 | MET | `drizzle/0059_spur_cli_evolution_ledger.sql:5-34` creates both tables with every required column, the FK cascade, and dedupe/cooldown/trial indexes. `packages/domain/src/migrations.ts:1403-1448` carries the twin DDL and `:1747-1748` registers 0059. |
+| R2 | MET | `packages/domain/src/dao/evolution-proposal-dao.ts:132` and `evolution-trial-dao.ts:84` extend ts-db `BaseDao`; migration is registered and both DAOs/types are exported through `packages/domain/src/dao/index.ts:46-64` and the domain barrel. The later erratum supersedes R4's raw-class wording. |
+| R3 | MET | In-memory tests prove tier CHECK (`packages/domain/tests/dao/evolution-proposal-dao.test.ts:46`), orphan FK rejection and cascade (`packages/domain/tests/dao/evolution-trial-dao.test.ts:64-84`). Fresh migration/offline ownership suites passed 92/92 and `self migrate --check` reported the installed version matched. |
+| R4 | MET | Raw SQL runs through the ts-db adapter; row/insert unions live in the DAO files and are exported. No Drizzle schema module exists, while the documented erratum settles the final `BaseDao` shape rather than the earlier plain-class wording. |
+| R5 | MET | `drizzle/0059_spur_cli_evolution_ledger.sql:11` bounds tier 0..3; `:20` is the partial unique active-key index, `:21` the cooldown index, and `:32` the descending proposal/trial index. Statements use IF NOT EXISTS and enum columns have no CHECK. |
+| R6 | MET | Proposal methods at `packages/domain/src/dao/evolution-proposal-dao.ts:137-243` and trial methods at `evolution-trial-dao.ts:89-181` implement all named reads/writes, including negative joins and newest-first ordering. Missing-table reads return empty and are proven at `packages/domain/tests/dao/evolution-proposal-dao.test.ts:110` and `evolution-trial-dao.test.ts:148`. |
+| R8 | MET | `packages/domain/src/dao/evolution-proposal-dao.ts:8-16` includes `cross-project-aggregator`; `packages/domain/tests/dao/evolution-proposal-dao.test.ts:119-123` passed. |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 | MET | test | `bun test tests/dao/evolution-proposal-dao.test.ts tests/dao/evolution-trial-dao.test.ts` → 14 pass, persisted rows and trial outcomes read back |
-| AC2 | MET | test | DAO-layer scope per the task's refine note: `evolution-proposal-dao.test.ts:46` (tier outside 0..3 throws, zero rows), `evolution-trial-dao.test.ts:64` (unknown `proposal_id` throws, zero rows). Payload JSON/Zod validation is 1491's obligation |
-| AC3 | MET | test | `evolution-proposal-dao.test.ts:57` — second active proposal on `(finding_key, target_path)` throws, while one after `rejected` inserts |
-| AC4 | MET | test | `tests/dao/migrations.test.ts:379` — `CLI_MIGRATIONS` length 60, `[59].id === '0059_spur_cli_evolution_ledger'`, `sql` identical to the constant and `.trim()`-identical to `drizzle/0059_spur_cli_evolution_ledger.sql`; `:400` applies migrations twice → 0 new |
+| AC-1 | MET | test | `packages/domain/tests/dao/evolution-proposal-dao.test.ts:32-44` and `evolution-trial-dao.test.ts:50-62` persist and read typed proposals/trials; fresh combined suite passed 92/92. |
+| AC-2 | MET | test | DAO-altitude failure modes passed: tier 4 throws with zero rows (`evolution-proposal-dao.test.ts:46-55`) and unknown proposal id throws (`evolution-trial-dao.test.ts:64-71`). Payload JSON/Zod validation is independently covered by 1491. |
+| AC-3 | MET | test | `packages/domain/tests/dao/evolution-proposal-dao.test.ts:57-71` proves active duplicate rejection and rejected-then-new insertion, plus the tier/FK zero-row checks above. |
+| AC-4 | MET | test | `packages/domain/tests/dao/migrations.test.ts:379-397` asserts 60 migrations, 0059 at index 59, and byte-matching DDL; `:400-414` proves second application is a no-op. Live `self migrate --check` also passed. |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
