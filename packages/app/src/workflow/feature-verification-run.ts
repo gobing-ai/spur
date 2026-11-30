@@ -689,6 +689,7 @@ async function runFeatureVerificationPass(
             const stages: FeatureVerificationStage[] = [];
             let chainFailed = false;
             let failureReason: 'STALLED' | 'TIMEOUT' | undefined;
+            const deadline = Date.now() + timeoutMs;
             for (const [i, cmd] of compositeCommands.entries()) {
                 const id = stageIdFor(i, cmd);
                 if (chainFailed) {
@@ -710,13 +711,17 @@ async function runFeatureVerificationPass(
                     continue;
                 }
                 const startedAtMs = Date.now();
-                const result = await launch(stageSplit.command, stageSplit.leadingArgs, {
-                    cwd: input.workdir,
-                    stdio: ['ignore', logFd, logFd],
-                    timeout: timeoutMs,
-                    stallMs,
-                    logPath,
-                });
+                const remainingMs = deadline - startedAtMs;
+                const result: LaunchResultLike =
+                    remainingMs <= 0
+                        ? { failureReason: 'TIMEOUT' }
+                        : await launch(stageSplit.command, stageSplit.leadingArgs, {
+                              cwd: input.workdir,
+                              stdio: ['ignore', logFd, logFd],
+                              timeout: remainingMs,
+                              stallMs,
+                              logPath,
+                          });
                 const durationMs = Date.now() - startedAtMs;
                 const stageStatus: 'PASS' | 'FAIL' =
                     result.failureReason === undefined && (result.status ?? 1) === 0 ? 'PASS' : 'FAIL';

@@ -696,6 +696,26 @@ describe('runFeatureVerification — composite stage-level reuse (task 1500)', (
 });
 
 describe('runFeatureVerification — async launcher and stall watchdog (task 1502)', () => {
+    test('AC3: composite stages share one timeout budget', async () => {
+        const h = harness({
+            launch: undefined,
+            timeoutMs: 750,
+            stallMs: 5000,
+            builder: BuilderConfigSchema.parse({
+                actions: {
+                    'check-feature': ['first', 'second'],
+                    first: '/bin/sleep 0.5',
+                    second: '/bin/sleep 0.5',
+                },
+            }),
+        });
+        const result = await runFeatureVerification(h.input);
+        expect(result.status).toBe('FAIL');
+        const receipt = JSON.parse(readFileSync(result.receiptPath, 'utf8'));
+        expect(receipt.failureReason).toBe('TIMEOUT');
+        expect(receipt.stages.map((stage: { status: string }) => stage.status)).toEqual(['PASS', 'FAIL']);
+    });
+
     test('AC1: SIGKILL reaches a resistant grandchild after the group leader exits', async () => {
         const h = harness({ launch: undefined, cmdOverride: '/bin/sh child.sh', stallMs: 500 });
         const pidPath = join(h.workdir, 'grandchild.pid');
