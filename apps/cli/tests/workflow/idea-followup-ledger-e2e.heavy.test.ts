@@ -17,7 +17,11 @@ import { createTempProject, runCli } from '../helpers';
  * The observed outcome lands in .spur/run/idea-followup-ledger-e2e-receipt.json; publish a
  * successful preview to docs/reports deliberately, outside a feature verification run.
  */
-setDefaultTimeout(120_000);
+// 240 s: the scripted idea run measures ~75 s alone, and the heavy lane runs 17 files
+// concurrently — the 120 s bound reddened on host contention, not on a failed assertion
+// (74 s solo vs 120 s bound, 2026-11-29). A wall-clock budget for a spawned E2E is not an
+// assertion; raising it does not relax any expectation.
+setDefaultTimeout(240_000);
 
 const REPO_ROOT = join(import.meta.dir, '..', '..', '..', '..');
 const IDEA_PIPELINE = join(REPO_ROOT, 'config', 'workflows', 'idea-pipeline.yaml');
