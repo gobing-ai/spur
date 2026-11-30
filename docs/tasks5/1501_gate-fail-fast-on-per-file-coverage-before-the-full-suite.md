@@ -4,7 +4,7 @@ name: "Gate: fail fast on per-file coverage before the full suite"
 status: done
 template: issue
 created_at: 2026-11-30T00:00:27.744Z
-updated_at: "2026-11-30T00:30:16.323Z"
+updated_at: "2026-11-30T08:22:32.486Z"
 
 feature_id: H16
 ac_altitude: task-local
@@ -116,18 +116,18 @@ Per-file thresholds are applied by `bun test` at the end of the single repo-wide
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | `scripts/commands/coverage-precheck.ts:75-136`, `.spur/config.yaml:169,180` |
-| R2 | MET | `scripts/commands/coverage-precheck.ts:138-140` |
-| R3 | MET | `scripts/commands/coverage-precheck.ts:25,138-140` |
-| R4 | MET | `scripts/commands/coverage-precheck.ts:82-110` |
-| R5 | MET | `bunfig.toml:1-35` (untouched; `coverageThreshold`, `coveragePathIgnorePatterns`, `coverageReporter` preserved) |
+| R1 | MET | `scripts/commands/coverage-precheck.ts:113` scopes changed sources from certified base and sibling tests; `.spur/config.yaml:183` places it immediately before test. Fresh script suites: 6 pass, 0 fail. |
+| R2 | MET | `scripts/commands/coverage-precheck.test.ts:54` creates a real changed source with missing function coverage and proves fail-mode exit 1 and named shortfall. Fresh script suites: 6 pass. |
+| R3 | MET | `scripts/commands/coverage-precheck.ts:20` defaults advisory; `scripts/commands/coverage-precheck.test.ts:54` proves the same shortfall reports with exit 0. Fresh script suites pass. |
+| R4 | MET | `scripts/commands/coverage-precheck.ts:93` skips no base; subsequent branches skip no changes/no mappings. `scripts/commands/coverage-precheck.test.ts:46` executes no-base skip. Fresh script suites pass. |
+| R5 | MET | `bunfig.toml:15` keeps the 90/90 threshold and text/lcov reporters; `scripts/commands/coverage-precheck.test.ts:80` pins unchanged settings. The prepass does not publish coverage. Fresh script suites: 6 pass. |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 | MET | test | `scripts/commands/coverage-precheck.test.ts:44-66` |
-| AC2 | MET | test | `scripts/commands/coverage-precheck.test.ts:62-66` |
-| AC3 | MET | test | `scripts/commands/coverage-precheck.test.ts:36-42` |
-| AC4 | MET | test | `scripts/commands/coverage-precheck.test.ts:68-74` |
+| AC1 | MET | test | `scripts/commands/coverage-precheck.test.ts:54` creates a real changed source with missing function coverage and proves fail-mode exit 1 and named shortfall. Fresh script suites: 6 pass. |
+| AC2 | MET | test | `scripts/commands/coverage-precheck.ts:20` defaults advisory; `scripts/commands/coverage-precheck.test.ts:54` proves the same shortfall reports with exit 0. Fresh script suites pass. |
+| AC3 | MET | test | `scripts/commands/coverage-precheck.ts:93` skips no base; subsequent branches skip no changes/no mappings. `scripts/commands/coverage-precheck.test.ts:46` executes no-base skip. Fresh script suites pass. |
+| AC4 | MET | test | `bunfig.toml:15` keeps the 90/90 threshold and text/lcov reporters; `scripts/commands/coverage-precheck.test.ts:80` pins unchanged settings. The prepass does not publish coverage. Fresh script suites: 6 pass. |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
