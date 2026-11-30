@@ -696,6 +696,35 @@ describe('runFeatureVerification — composite stage-level reuse (task 1500)', (
 });
 
 describe('runFeatureVerification — async launcher and stall watchdog (task 1502)', () => {
+    test('AC1: SIGKILL reaches a resistant grandchild after the group leader exits', async () => {
+        const h = harness({ launch: undefined, cmdOverride: '/bin/sh child.sh', stallMs: 500 });
+        const pidPath = join(h.workdir, 'grandchild.pid');
+        writeFileSync(
+            join(h.workdir, 'grandchild.sh'),
+            "trap '' TERM\necho $$ > grandchild.pid\nwhile :; do sleep 1; done\n",
+        );
+        writeFileSync(join(h.workdir, 'child.sh'), '/bin/sh grandchild.sh &\nwait\n');
+        let grandchildPid: number | undefined;
+        const startedAt = Date.now();
+        try {
+            const result = await runFeatureVerification(h.input);
+            expect(result.status).toBe('FAIL');
+            expect(existsSync(pidPath), readFileSync(result.logPath, 'utf8')).toBe(true);
+            grandchildPid = Number(readFileSync(pidPath, 'utf8'));
+            await new Promise((resolve) => setTimeout(resolve, Math.max(0, 11_000 - (Date.now() - startedAt))));
+            const pid = grandchildPid;
+            expect(() => process.kill(pid, 0)).toThrow();
+        } finally {
+            if (grandchildPid !== undefined) {
+                try {
+                    process.kill(grandchildPid, 'SIGKILL');
+                } catch {
+                    // The watchdog already killed the fixture.
+                }
+            }
+        }
+    }, 15_000);
+
     test('AC1: silent child is killed and recorded STALLED', async () => {
         const h = harness({
             launch: undefined,

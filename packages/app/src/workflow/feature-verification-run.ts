@@ -501,8 +501,9 @@ const defaultSpawnLauncher: LaunchLike = (command, args, options) =>
                             // Process group already gone.
                         }
                     }
+                    killTimer = undefined;
+                    finish(child.exitCode, child.signalCode);
                 }, 10_000);
-                killTimer.unref?.();
             }
         };
 
@@ -521,10 +522,18 @@ const defaultSpawnLauncher: LaunchLike = (command, args, options) =>
 
         const finish = (status: number | null, signal: NodeJS.Signals | null): void => {
             if (settled) return;
-            settled = true;
             clearInterval(pollTimer);
             clearTimeout(timeoutTimer);
-            if (killTimer !== undefined) clearTimeout(killTimer);
+            if (killTimer !== undefined && child.pid !== undefined) {
+                try {
+                    // The leader can exit while a grandchild still needs the scheduled SIGKILL.
+                    process.kill(-child.pid, 0);
+                    return;
+                } catch {
+                    clearTimeout(killTimer);
+                }
+            }
+            settled = true;
             resolvePromise({
                 status,
                 signal,
