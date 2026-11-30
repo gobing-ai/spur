@@ -4,44 +4,96 @@ name: Investigate SQLite busy during gate pre-check despite busy_timeout
 status: todo
 template: issue
 created_at: 2026-11-30T00:00:30.749Z
-updated_at: "2026-11-30T00:06:11.669Z"
+updated_at: "2026-11-30T00:15:40.784Z"
 
 feature_id: H16
+ac_altitude: task-local
+ac_numbering: task-local
+priority: P2
+estimate_hours: 4
 ---
 
 ## 1504. Investigate SQLite busy during gate pre-check despite busy_timeout
 
 ### Background
 
-Captured from the creation title: "Investigate SQLite busy during gate pre-check despite busy_timeout".
+In `run_58c6b14e` (2026-11-29) the feature pass died at its first test link: `test-pre-check` (`spur rule run --preset recommended-pre-check`) printed `SQLite database .spur/spur.db is busy (a writer holds the lock)` (`.spur/run/run_58c6b14e-…-feature-verification.log:20-21`). That message is the CLI's mapping of an `SQLITE_BUSY` error (`apps/cli/src/errors.ts:40-45`). A local spur server was holding the database at the time.
+
+Connection facts on the current tree:
+- `createMigratedDb` and `createMigratedDbViaRuntime` set `PRAGMA busy_timeout = 30000` (`packages/domain/src/db.ts:19,38`, and the runtime path).
+- `openExistingDb` (`db.ts:50`) relies on the ts-db defaults, which are WAL and `busy_timeout = 5000` (`node_modules/@gobing-ai/ts-db/src/adapters/bun-sqlite.ts:30,33`). It has several callers: `promotion-commands.ts:467,640`, `promotion-evaluation.ts:197`, `history-service.ts:1706`, `pipeline-eval.ts:584`, `run-cost.ts:378`, `self/migrate.ts:33`.
+
+**Refine corrections (2026-11-29)**
+- R2 "a connection opened without busy_timeout (e.g. `openExistingDb` paths)" → verified: the installed ts-db applies `busy_timeout = 5000` by default, so `openExistingDb` waits 5s, not 0s. The comment at `db.ts:34-37` ("upstream BunSqliteAdapter defaults omit busy_timeout") is stale for the installed version. → resolution: the hypothesis became "a 5s connection loses to a writer that holds the lock longer than 5s".
+- R2 "confirm journal_mode is WAL" → verified: WAL is the ts-db default (`bun-sqlite.ts:30`). → resolution: the requirement was dropped as already confirmed; R2 now asks for an on-disk check of the live database only.
+- Added a hypothesis that the original task omitted: in WAL, a transaction that starts as a reader and then upgrades to a writer while another connection writes gets `SQLITE_BUSY` *immediately*; the busy handler is not invoked (SQLite docs, "BEGIN DEFERRED" / `SQLITE_BUSY_SNAPSHOT`). That would explain a busy error despite any timeout.
 
 ### Requirements
 
-- [ ] R1: reproduce 'database is busy' at test-pre-check while the local spur server holds .spur/spur.db (run_58c6b14e, 2026-11-29); busy_timeout is already 30s (packages/domain/src/db.ts:19).
-- [ ] R2: identify the long writer or the connection opened without busy_timeout (e.g. openExistingDb paths) and confirm journal_mode is WAL.
-- [ ] R3: fix the root cause; pre-check rule reads use a read-only connection where possible.
+- [ ] R1. Reproduce: with `spur self serve` (or a test harness holding a write transaction on `.spur/spur.db`) running, `bun run test-pre-check` fails with the busy message. Record the exact command, the holder, and the elapsed time to failure. An immediate failure points to H3; about 5s to H1; about 30s to H2.
+- [ ] R2. Identify which connection in the `rule run` path raises `SQLITE_BUSY`: the opener used (`createMigratedDb`, `createMigratedDbViaRuntime` or `openExistingDb`), the statement (migration, system-event insert, or a read), and its effective `busy_timeout` and `journal_mode` read back with `PRAGMA` on that connection.
+- [ ] R3. Fix the verified cause at its shared seam. Per hypothesis: H1 → `openExistingDb` sets `SQLITE_BUSY_TIMEOUT_MS`; H2 → shorten or split the server's long write transaction; H3 → start write transactions `IMMEDIATE`, or make the pre-check path read-only. Also correct the stale comment at `db.ts:34-37`.
+- [ ] R4. A regression test reproduces the failing interleaving and passes after the fix.
+
+Hypotheses: H1 a 5s `openExistingDb` connection; H2 a writer that holds the lock for more than 30s; H3 a deferred read→write upgrade (`SQLITE_BUSY` without a wait).
+
+Out of scope: changing `SQLITE_BUSY_TIMEOUT_MS`; the busy message wording (`errors.ts`); cross-process admission (D95).
 
 ### Acceptance Criteria
 
-<!-- Number items AC1, AC2, … (never R<n> — that is the Requirements namespace). Preferred: `Scenario: AC1 — <concrete outcome> (req: R1)` blocks with Given/When/Then, declaring both `ac_altitude: task-local` and `ac_numbering: task-local` for task-local regression criteria (altitude skips only the feature-subset check; numbering makes `(req: R<n>)` count toward requirement coverage). Parsed checkbox rows `- [ ] AC1 — <title>` are supported but never bind requirements — only `Scenario:` titles read `(req: R<n>)`. Bare `- AC1` bullets are legacy unparsed records, not a traceability bypass. Requirements use `- [ ] R1. <text>`, checked at close. Use a regression scenario proving the bug is fixed. -->
+```gherkin
+Scenario: AC1 — The failing interleaving is reproduced in a test (req: R1, R4)
+  Given a second connection holding the write pattern identified in R2 on a temporary WAL database
+  When the pre-check database path runs against that database before the fix
+  Then it raises SQLITE_BUSY, and the test records the elapsed time and the hypothesis it confirms
+
+Scenario: AC2 — After the fix the pre-check path waits or avoids the write (req: R3, R4)
+  Given the same interleaving with a holder shorter than SQLITE_BUSY_TIMEOUT_MS
+  When the pre-check database path runs after the fix
+  Then it completes without SQLITE_BUSY
+
+Scenario: AC3 — Effective pragmas are asserted (req: R2)
+  Given a connection from the opener the fix touched
+  When PRAGMA busy_timeout and PRAGMA journal_mode are read back
+  Then they equal 30000 and wal
+```
 
 ### Q&A
 
 <!-- Clarifications and triage decisions. Keep empty if none. -->
 
+#### Q&A entry — 2026-11-30T00:15:40.119Z
+
+- Closed (refine 2026-11-29): the fix is chosen by the R1 timing evidence per hypothesis (H1/H2/H3), not decided in advance. If the cause is inside `@gobing-ai/ts-db`, fix it upstream.
+
 ### Design
 
-<!-- Fix approach and tradeoffs. Keep this short unless the issue changes architecture. -->
+**What:** an investigation with a bounded fix. **Why:** the gate died at pre-check on a busy error despite the 30s timeout. **Where:** `packages/domain/src/db.ts` (openers, stale comment); the `rule run` path in `apps/cli/src/commands/rule/` and `apps/cli/src/context.ts:153` (lazy `getDb` → `createMigratedDb`); `apps/cli/src/system-event-ledger.ts:72` (event inserts); the server writer in `apps/cli/src/commands/self/serve.ts`.
+
+**Method:** open the connection with an instrumented opener (read back `PRAGMA busy_timeout`, `PRAGMA journal_mode`), log the statement that throws, and time the failure against a holder held for 3s, 10s and 40s. The timing picks the hypothesis (see Requirements).
+
+**Fix rules:** fix at the shared opener or transaction seam, not per caller. Prefer `BEGIN IMMEDIATE` for write transactions in short-lived CLI connections (H3). Give `openExistingDb` the same `SQLITE_BUSY_TIMEOUT_MS` (H1; harmless even if H1 is not the cause, but record it as a secondary change). If the cause is in the released `@gobing-ai/ts-db`, fix the facade upstream, not with a Spur workaround (AGENTS.md "Reusable engines").
+
+**Test layer:** `packages/domain/tests/db-contention.heavy.test.ts` already exercises contention. Extend it, or add a sibling heavy test with two real connections on a temporary WAL file. Do not mock the adapter, because the behavior lives in SQLite's locking.
+
+**Anti-patterns:** do not raise `SQLITE_BUSY_TIMEOUT_MS`; do not add retry loops around the pre-check; do not delete or kill the server's connection from the gate.
 
 ### Plan
 
-1. Reproduce with server running
-2. Trace connections/pragmas
-3. Fix and add a regression check
+1. Reproduce with a held write transaction and the real `bun run test-pre-check`; time it (R1).
+2. Instrument the opener and statement on the failing path; read back the pragmas (R2).
+3. Write the failing heavy test for the confirmed interleaving (AC1, AC3).
+4. Apply the fix at the shared seam and correct the `db.ts:34-37` comment (R3); the test turns green (AC2).
+5. Verify: `bun run test:heavy` for the touched test, `bun run spur-check`; record the root cause with `file:line` in Root Cause.
 
 ### Root Cause
 
-<!-- Verified underlying cause with file:line evidence. Fill once reproduced/isolated. -->
+Unconfirmed; this is an investigation task. Candidates with evidence:
+- H1: `openExistingDb` waits only the ts-db default of 5s (`db.ts:50`; `bun-sqlite.ts:33`).
+- H2: a server write that holds the lock for more than 30s.
+- H3: a deferred read→write upgrade gets `SQLITE_BUSY` immediately under WAL.
+
+R1's timing decides which one; fill this section with `file:line` once confirmed.
 
 ### Solution
 
@@ -57,6 +109,9 @@ Captured from the creation title: "Investigate SQLite busy during gate pre-check
 
 ### References
 
-<!-- Links to failing logs, related issues, tasks, docs, or external references. -->
+- `.spur/run/run_58c6b14e-8dc0-49a7-ba63-d92daacb64f6-feature-verification.log:20-21` — the failure.
+- `packages/domain/src/db.ts:19,38,50`; `node_modules/@gobing-ai/ts-db/src/adapters/bun-sqlite.ts:30,33,72`.
+- `packages/domain/tests/db-contention.heavy.test.ts` — existing contention test layer.
+- Prior lineage: task 0801 (spur-check SQLite lock vs running server, done), task 0805 R4 (busy remediation message).
 
 ### History
