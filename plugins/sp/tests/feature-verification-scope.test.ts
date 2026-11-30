@@ -55,7 +55,16 @@ describe('feature-verification scope split (task 0872)', () => {
 
     test('R3: the feature pass (spur-check-feature) owns every repo-wide check', () => {
         const scripts = readScripts();
-        const featureGate = scripts['spur-check-feature'];
+        const rawGate = scripts['spur-check-feature'] ?? '';
+        let featureGate = rawGate;
+        if (rawGate.includes('self exec check-feature')) {
+            const spurConfig = parseYaml(readFileSync(join(REPO_ROOT, '.spur', 'config.yaml'), 'utf8')) as {
+                builder?: { actions?: Record<string, string | string[]> };
+            };
+            const actions = spurConfig.builder?.actions ?? {};
+            const steps = Array.isArray(actions['check-feature']) ? actions['check-feature'] : [];
+            featureGate = steps.map((s) => `${s}:${typeof actions[s] === 'string' ? actions[s] : ''}`).join('\n');
+        }
         for (const check of REPO_WIDE_CHECKS) {
             expect(featureGate, `spur-check-feature must run ${check}`).toContain(check);
         }
