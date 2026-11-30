@@ -4,7 +4,7 @@ name: Let a project declare which tests a non-code corpus change affects
 status: done
 template: feature-impl
 created_at: 2026-11-27T18:20:16.898Z
-updated_at: "2026-11-27T22:23:01.087Z"
+updated_at: "2026-11-30T08:22:28.696Z"
 feature_id: H16
 
 ac_altitude: task-local
@@ -184,17 +184,17 @@ validation of `tests` paths at load; no change to `planLightChecks`, the full ti
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | `packages/config/src/index.ts:1185` declares `ScopeTestMapEntrySchema` (`when`: non-empty string, `tests`: non-empty `string[]`) and exports `ScopeTestMapEntry`; `:1236` binds it as `builder.scopeTestMap` with a `[]` default, so `.spur/config.yaml` accepts the declared list and every existing config parses unchanged. Pinned by `packages/config/tests/builder-actions-schema.test.ts:120` (default + a valid mapping round-trip). |
-| R2 | MET | `packages/app/src/services/quality-gate.ts:659` takes the map as a fourth parameter, `:665` compiles the patterns once, and `:668` applies every matching entry per changed file *before* the `plugins/sp/` branch (whose `continue` would skip it), adding each declared test that passes the injected `exists` and deduping into the existing set; `:964` passes `options.builder?.scopeTestMap` from the same builder object the CLI already supplies. Pinned by `packages/app/tests/services/quality-gate-affected-scope.test.ts:244` (AC1 selects a cross-workspace suite and `planLightChecks` emits `test:apps/cli` carrying it; the union/dedupe case at `:277`). |
-| R3 | MET | No map ⇒ the fourth parameter defaults to `[]`, no entry can match, and the function body is otherwise unchanged; the AC2 test asserts `lightScope(changed, exists, graph, [])` is `toEqual(lightScope(changed, exists, graph))` plus 40 passing `quality-gate-receipt` tests on the unchanged selection path (`packages/app/tests/services/quality-gate-affected-scope.test.ts:262`). Existing callers keep their 3-argument form. |
-| R4 | MET | `packages/config/src/index.ts:1198` compiles each `when` at load and raises `builder.scopeTestMap.<i>.when: invalid regular expression: …` (asserted at `packages/config/tests/builder-actions-schema.test.ts:135`); the `tests` list is deliberately not filesystem-checked, and the stale-path case is asserted to select nothing (`packages/app/tests/services/quality-gate-affected-scope.test.ts:290`). |
-| R5 | MET | `apps/cli/schemas/spur-config.schema.json:679` mirrors the key (array of `{when, tests}` with `minItems: 1`); the Zod↔JSON-Schema parity test passes (`cd apps/cli && bun test tests/config/spur-config-schema-parity.test.ts` → 1 pass). `docs/design/sdlc-actions.md:143` documents the key, union semantics, the no-widening rule and the load-time failure in the same commit (T3). |
+| R1 | MET | `packages/config/src/index.ts:1182` defines declared regex-to-test mappings; `packages/config/tests/builder-actions-schema.test.ts:120` verifies defaults/valid mappings. Fresh config suite: 18 pass, 0 fail. |
+| R2 | MET | `packages/app/src/services/quality-gate.ts:665` compiles and unions matching mappings before the plugin branch; `packages/app/tests/services/quality-gate-affected-scope.test.ts:245` verifies cross-workspace test planning. Fresh combined app suite: 112 pass, 0 fail. |
+| R3 | MET | `packages/app/tests/services/quality-gate-affected-scope.test.ts:274` proves unchanged selection without a map. Fresh combined app suite passes. |
+| R4 | MET | `packages/config/tests/builder-actions-schema.test.ts:137` rejects invalid regex, line 144 rejects empty tests; `packages/app/tests/services/quality-gate-affected-scope.test.ts:302` skips stale paths. Config 18 pass and app 112 pass. |
+| R5 | MET | `apps/cli/schemas/spur-config.schema.json:764` mirrors builder.scopeTestMap; `docs/design/sdlc-actions.md:143` documents it. Fresh CLI schema/feature verify suite: 3 pass, 0 fail. |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 — A declared corpus mapping selects its test across workspaces (req: R1, R2) | MET | test | `packages/app/tests/services/quality-gate-affected-scope.test.ts:244` (`lightScope` selects `apps/cli/tests/kk-news-generate-dag.test.ts` for the declared YAML change, `workspaces` stays empty, and `planLightChecks` yields a `test:apps/cli` plan naming it) — 22 pass / 0 fail in that file. |
-| AC2 — The map never widens a project that declares none (req: R3) | MET | test | `packages/app/tests/services/quality-gate-affected-scope.test.ts:265` asserts equality with the pre-change selection for an absent map; the untouched `quality-gate-receipt` suite (40 pass) exercises the same selection path through `runLightGate`. |
-| AC3 — A bad mapping fails config load, a stale one degrades quietly (req: R4, R5) | MET | test | `packages/config/tests/builder-actions-schema.test.ts:120` (invalid regex names `scopeTestMap.0.when`; empty `tests` and blank `when` rejected) — 18 pass / 0 fail; `apps/cli/tests/config/spur-config-schema-parity.test.ts` 1 pass for the mirrored key; the stale path case is asserted at `packages/app/tests/services/quality-gate-affected-scope.test.ts:290`. |
+| AC1 | MET | test | `packages/app/src/services/quality-gate.ts:665` compiles and unions matching mappings before the plugin branch; `packages/app/tests/services/quality-gate-affected-scope.test.ts:245` verifies cross-workspace test planning. Fresh combined app suite: 112 pass, 0 fail. |
+| AC2 | MET | test | `packages/app/tests/services/quality-gate-affected-scope.test.ts:274` proves unchanged selection without a map. Fresh combined app suite passes. |
+| AC3 | MET | test | `packages/config/tests/builder-actions-schema.test.ts:137` rejects invalid regex, line 144 rejects empty tests; `packages/app/tests/services/quality-gate-affected-scope.test.ts:302` skips stale paths. Config 18 pass and app 112 pass. |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
