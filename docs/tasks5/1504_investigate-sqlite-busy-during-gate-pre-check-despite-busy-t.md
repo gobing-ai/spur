@@ -4,7 +4,7 @@ name: Investigate SQLite busy during gate pre-check despite busy_timeout
 status: done
 template: issue
 created_at: 2026-11-30T00:00:30.749Z
-updated_at: "2026-11-30T00:45:35.945Z"
+updated_at: "2026-11-30T08:22:38.148Z"
 
 feature_id: H16
 ac_altitude: task-local
@@ -106,31 +106,31 @@ Confirmed **H2** (writer holding the lock past `SQLITE_BUSY_TIMEOUT_MS` = 30s), 
 
 **Pipeline verify results**
 
-- Verdict: PASS (from verdict artifact)
+- Verdict: PARTIAL (from verdict artifact)
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | `docs/tasks5/1504_investigate-sqlite-busy-during-gate-pre-check-despite-busy-t.md` (Root Cause: `bun run test-pre-check` under `BEGIN IMMEDIATE` failed at `30,482 ms` / `30,458 ms`, confirming H2) |
-| R2 | MET | `apps/cli/src/index.ts:110`, `packages/domain/src/db.ts:30-41`, `packages/app/src/services/rule-service.ts:264-303` (`busy_timeout = 30000`, `journal_mode = wal`) |
-| R3 | MET | `packages/domain/src/db.ts:33-37,50-55,70-74` (`openExistingDb` sets `SQLITE_BUSY_TIMEOUT_MS`; stale `BunSqliteAdapter` comments corrected) |
-| R4 | MET | `packages/domain/tests/db-contention.heavy.test.ts:101-143` |
+| R1 | PARTIAL | The historical Root Cause reports a 30.46s synthetic holder reproduction, confirming the already-configured 30s timeout, but identifies no production long-held transaction. Fresh `packages/domain/tests/db-contention.heavy.test.ts:101` proves only a six-second holder. |
+| R2 | MET | `packages/domain/src/db.ts:30` sets the migrated opener timeout; `packages/app/src/services/rule-service.ts:264` creates write persistence. `packages/domain/tests/db-contention.heavy.test.ts:10` freshly proves 30000/wal; three real SQLite tests pass. |
+| R3 | PARTIAL | `packages/domain/src/db.ts:48` repairs the secondary openExistingDb 5s default. The task's own Root Cause confirms H2 (>30s holder), but no production long writer is identified, shortened, split, or avoided. Changing the already-30s rule opener does not repair H2. |
+| R4 | PARTIAL | `packages/domain/tests/db-contention.heavy.test.ts:101` tests openExistingDb with a six-second holder, not the >30s rule-persistence interleaving reported as root cause. All three real SQLite tests pass but do not certify that separate repair. |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 | MET | test | `packages/domain/tests/db-contention.heavy.test.ts:101-143`, `bun run test-pre-check` reproduction (`30,458 ms`) |
-| AC2 | MET | test | `packages/domain/tests/db-contention.heavy.test.ts:101-143` |
-| AC3 | MET | test | `packages/domain/tests/db-contention.heavy.test.ts:10-35` |
+| AC1 | PARTIAL | test | `packages/domain/tests/db-contention.heavy.test.ts:101` tests openExistingDb with a six-second holder, not the >30s rule-persistence interleaving reported as root cause. All three real SQLite tests pass but do not certify that separate repair. |
+| AC2 | PARTIAL | test | `packages/domain/src/db.ts:48` repairs the secondary openExistingDb 5s default. The task's own Root Cause confirms H2 (>30s holder), but no production long writer is identified, shortened, split, or avoided. Changing the already-30s rule opener does not repair H2. |
+| AC3 | MET | test | `packages/domain/src/db.ts:30` sets the migrated opener timeout; `packages/app/src/services/rule-service.ts:264` creates write persistence. `packages/domain/tests/db-contention.heavy.test.ts:10` freshly proves 30000/wal; three real SQLite tests pass. |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
 
 <!-- spur:record-review -->
 
-**SECU findings** (pipeline verify step — verdict: PASS)
+**SECU findings** (pipeline verify step — verdict: PARTIAL)
 
 | Priority | Dimension | Location | Finding |
 |----------|-----------|----------|----------|
-| P4 | — | — | No findings (verify verdict PASS) |
+| P2 | design-conformance | — | P2 correctness: the recorded H2 root cause remains uncorrected; the passing regression proves secondary H1 behavior only. |
 
 ### References
 
