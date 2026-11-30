@@ -64,17 +64,16 @@ describe('tier tables (I623 R2)', () => {
                 rp('config', 'decisions', 'gates.yaml'),
                 rp('plugins', 'sp', 'skills', 'spur-cli', 'SKILL.md'),
                 rp('packages', 'app', 'src', 'workflow', 'eval.ts'),
-                rp('apps', 'cli', 'src', 'index.ts'),
-                rp('docs', 'tasks5', '1493_x.md'),
             ],
         };
         for (const tier of [0, 1, 2, 3] as const) {
-            for (const path of sample[tier]) {
+            expect(sample[tier]).toHaveLength(AUTONOMY_TIER_RULES[tier].length);
+            for (const [index, path] of sample[tier].entries()) {
                 const result = classify(path);
-                expect([path, result.tier]).toEqual([path, tier]);
+                const expectedGlob = AUTONOMY_TIER_RULES[tier][index];
+                if (expectedGlob === undefined) throw new Error(`Missing ${tier} rule at ${index}`);
+                expect([path, result.tier, result.matched]).toEqual([path, tier, expectedGlob]);
             }
-            // Every declared glob is exercised by at least one sample above.
-            expect(sample[tier].length).toBeGreaterThanOrEqual(AUTONOMY_TIER_RULES[tier].length > 0 ? 1 : 0);
         }
     });
 
@@ -128,6 +127,20 @@ describe('path normalization and escapes (I623 R4, AC4)', () => {
             matched: 'unclassified',
             resolvedPath: 'some/unknown/place.txt',
         });
+    });
+
+    test('undeclared shared surfaces fail closed instead of widening Tier 2', () => {
+        for (const path of [
+            rp('packages', 'domain', 'src', 'index.ts'),
+            rp('packages', 'contracts', 'src', 'index.ts'),
+            rp('apps', 'cli', 'src', 'index.ts'),
+            rp('apps', 'server', 'src', 'index.ts'),
+            rp('apps', 'web', 'src', 'index.ts'),
+            rp('docs', 'design', 'undeclared.md'),
+            rp('scripts', 'undeclared.ts'),
+        ]) {
+            expect([path, classify(path).tier, classify(path).matched]).toEqual([path, 3, 'unclassified']);
+        }
     });
 });
 

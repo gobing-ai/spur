@@ -164,6 +164,9 @@ describe('host receipt validation', () => {
         expect(check.ok ? '' : check.error).toMatch(
             /expected file\(s\) missing after the host run: \.spur\/run\/summary\.md/,
         );
+        // The resolved path is named too, so a refusal from the wrong tree is diagnosable.
+        expect(check.ok ? '' : check.error).toContain('(looked in');
+        expect(check.ok ? '' : check.error).toContain(dir);
     });
 
     // ADR-126 A4: every outcome other than `done` refuses, and names the outcome.

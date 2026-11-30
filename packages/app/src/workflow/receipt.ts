@@ -207,10 +207,17 @@ export async function validateWorkItemReceipt(
 
     const missing: string[] = [];
     for (const path of workItem.expectFiles) {
-        if (!(await fs.exists(isAbsolute(path) ? path : join(workdir, path)))) missing.push(path);
+        const resolved = isAbsolute(path) ? path : join(workdir, path);
+        if (!(await fs.exists(resolved))) missing.push(`${path} (looked in ${resolved})`);
     }
     if (missing.length > 0) {
-        return { ok: false, error: `expected file(s) missing after the host run: ${missing.join(', ')}` };
+        // The resolved path is part of the message on purpose: the stage-relative name alone cannot
+        // distinguish "the host did not write it" from "it was resolved against the wrong tree", and
+        // that ambiguity is what makes this refusal hard to diagnose from the run log.
+        return {
+            ok: false,
+            error: `expected file(s) missing after the host run: ${missing.join(', ')} — write each file the stage declares in expectFiles under the run's workdir (${workdir})`,
+        };
     }
 
     if (workItem.ownedSections.length === 0) return { ok: true };
