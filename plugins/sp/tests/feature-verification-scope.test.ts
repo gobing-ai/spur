@@ -13,7 +13,7 @@
  *        consult the feature pass or the relocated repo-wide test tree.
  */
 import { describe, expect, test } from 'bun:test';
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { getEnvVars } from '@gobing-ai/ts-utils';
@@ -88,6 +88,46 @@ describe('feature-verification scope split (task 0872)', () => {
             expect(scripts[key], `${key} must not pass --parallel`).not.toContain('--parallel');
         }
     });
+
+    test('1154 R4: a warm typecheck cache still rejects errors in imported workspace source', () => {
+        const dir = mkdtempSync(join(tmpdir(), 'spur-typecheck-cache-'));
+        try {
+            mkdirSync(join(dir, 'app'));
+            mkdirSync(join(dir, 'dep'));
+            writeFileSync(
+                join(dir, 'app/index.ts'),
+                "import { value } from '../dep/value'; export const n: number = value;\n",
+            );
+            writeFileSync(join(dir, 'dep/value.ts'), 'export const value = 1;\n');
+            writeFileSync(
+                join(dir, 'tsconfig.json'),
+                JSON.stringify({
+                    extends: join(REPO_ROOT, 'tooling/typescript/base.json'),
+                    compilerOptions: { types: [] },
+                    include: ['app/**/*.ts'],
+                }),
+            );
+            const check = () =>
+                Bun.spawnSync(
+                    [
+                        process.execPath,
+                        join(REPO_ROOT, 'node_modules/typescript/lib/tsc.js'),
+                        '-p',
+                        join(dir, 'tsconfig.json'),
+                    ],
+                    { cwd: dir },
+                );
+            expect(check().exitCode).toBe(0);
+            expect(existsSync(join(dir, 'tsconfig.tsbuildinfo'))).toBe(true);
+            expect(check().exitCode).toBe(0);
+            writeFileSync(join(dir, 'dep/value.ts'), "export const value = 'wrong';\n");
+            const failed = check();
+            expect(failed.exitCode).not.toBe(0);
+            expect(failed.stdout.toString()).toContain('not assignable to type');
+        } finally {
+            rmSync(dir, { recursive: true, force: true });
+        }
+    }, 20_000);
 
     test('1154 R3: no top-level await in the test preload or app sources (breaks --isolate)', () => {
         const files = ['tests/setup.ts', ...new Bun.Glob('{packages,apps}/*/src/**/*.{ts,tsx}').scanSync(REPO_ROOT)];
