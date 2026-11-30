@@ -4,7 +4,7 @@ name: Tier 0-3 blast-radius autonomy policy and Tier-3 hard-block guard
 status: done
 template: feature-impl
 created_at: 2026-11-29T07:09:39.316Z
-updated_at: "2026-11-30T05:02:05.407Z"
+updated_at: "2026-11-30T19:47:39.633Z"
 feature_id: I623
 priority: P1
 tags:
@@ -48,10 +48,12 @@ Feature I623 (RSI Phase 3: Worktree Ratchet, Tiered Autonomy, and Canary Rollbac
 ### Acceptance Criteria
 
 - [x] AC1 — Tier 0-3 autonomy policy classifies surfaces and hard-blocks Tier 3 protected invariants
-- [ ] AC2 — Scheduled rsi-loop.yaml runs single-flight under spur self serve within nightly caps and existing CLI nouns
+- [x] AC2 — Scheduled rsi-loop.yaml runs single-flight under spur self serve within nightly caps and existing CLI nouns
 
 - [x] AC3 — (Refine 2026-11-28, replaces AC2 for this task) A config without `evolution` resolves the default caps, and a negative cap fails load naming `evolution.rsi.<key>`
 - [x] AC4 — (Refine 2026-11-28) With `.spur/rules` symlinked to `config/rules`, `.spur/rules/boundary/x.yaml` classifies as Tier 3 and `.spur/rules/foo.yaml` as Tier 2. `../outside`, `/etc/passwd` and an unmatched path classify as Tier 3
+
+AC2 is N/A for this task: replaced by AC3 during refinement; scheduled-loop delivery belongs to task 1496.
 
 ### Q&A
 

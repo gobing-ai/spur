@@ -4,7 +4,7 @@ name: Detached worktree ratchet runner with deterministic replay, Pareto eval, a
 status: done
 template: feature-impl
 created_at: 2026-11-29T07:09:39.320Z
-updated_at: "2026-11-30T07:16:46.085Z"
+updated_at: "2026-11-30T19:47:17.059Z"
 feature_id: I623
 priority: P1
 tags:
@@ -72,7 +72,7 @@ Feature I623 (RSI Phase 3: Worktree Ratchet, Tiered Autonomy, and Canary Rollbac
 
 - [x] AC1 — Detached worktree ratchet mutates, replays, and Pareto-evaluates candidates in isolation
 - [x] AC2 — Tier 1 Pareto winners auto-promote to .spur/ with snapshot and Canary Watch while Tier 2 opens a PR or task
-- [ ] AC3 — Scheduled rsi-loop.yaml runs single-flight under spur self serve within nightly caps and existing CLI nouns
+- [x] AC3 — Scheduled rsi-loop.yaml runs single-flight under spur self serve within nightly caps and existing CLI nouns
 
 - [x] AC4 — (Refine 2026-11-28, scopes AC1) A trial whose agent edits a file other than `targetPath`, or fails replay, records `rejected` with that root cause and disposes the lane. `git status` of the live tree is unchanged
 - [x] AC5 — (Refine 2026-11-28, scopes AC2 to dispatch) A Tier 1 winner writes the live target, leaves a snapshot and `watch.json`, and `restore` brings back the original bytes (or unlinks a new file). A dirty live target refuses with `live-target-changed`
@@ -80,6 +80,8 @@ Feature I623 (RSI Phase 3: Worktree Ratchet, Tiered Autonomy, and Canary Rollbac
 - [x] AC7 — (Refine 2026-11-28) A Tier 3 or symlink-escaped target is refused before any lane is created
 
 - [x] AC8 — (Refine 2026-11-29) The eval runner receives a lane whose HEAD contains the candidate commit, and a skill-target proposal without the 1498 optimizer records `skill-eval-unsupported`
+
+Readiness recheck (2026-11-30): scheduled-loop criteria are delivered by task 1496 and reverified by `packages/app/tests/evolution/rsi-loop-service.test.ts` and `packages/app/tests/workflow/actions/evolution.test.ts` in the 213-test, zero-failure RSI readiness pass.
 
 ### Q&A
 

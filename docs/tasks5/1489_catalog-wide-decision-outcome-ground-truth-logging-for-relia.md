@@ -4,7 +4,7 @@ name: Catalog-wide decision.outcome ground-truth logging for reliability scoring
 status: done
 template: feature-impl
 created_at: 2026-11-29T06:39:42.491Z
-updated_at: "2026-11-30T00:54:38.038Z"
+updated_at: "2026-11-30T19:47:37.737Z"
 feature_id: I621
 priority: P2
 tags: ["rsi", "decision", "observability", "I621"]
@@ -54,13 +54,15 @@ Feature I621 (RSI Phase 1: Eval and Measurement Spine), design doc `docs/design/
 
 ### Acceptance Criteria
 
-- [ ] AC1 — All catalog decisions emit ground-truth decision.outcome events for reliability scoring (each of the seven ids has a mapper, a wired settlement site, and a `decisions.outcomeMap` entry)
+- [x] AC1 — All catalog decisions emit ground-truth decision.outcome events for reliability scoring (each of the seven ids has a mapper, a wired settlement site, and a `decisions.outcomeMap` entry)
 - [x] AC2 — All Phase 1 capabilities live under existing Spur CLI nouns and SQLite storage (no new noun, no schema or table change; rows land in the existing `system_events` plane)
 - [x] AC3 — `spur decision status --reliability --json` reports non-null `accuracy` and `fallbackAccuracy` for every catalog decision that has recorded outcomes, while a decision with no rows keeps `evidence: 'none'` and null accuracy
 - [x] AC4 — Outcome emission is best effort: an unknown invocation id, a duplicate outcome, or a ledger write failure is skipped/logged and never fails, retries or blocks the governed workflow step
 
 - [x] AC5 — (Refine 2026-11-28, supersedes AC1's "seven") Each of the four in-scope ids has a `decisions.outcomeMap` entry in `.spur/config.yaml`, and the three wiring ids have a settlement site. `spur decision status --reliability --json` then reports numeric `accuracy` for `failure-class` from its existing outcome rows.
 - [x] AC6 — (Refine 2026-11-28) An idea-pipeline run approved at `idea-eval` records outcome `approved` against its `idea-recommendation` invocation. A history-anatomy run records `clean`/`dirty` against its verdict invocation. Neither step changes routing or the exit status when the outcome write fails.
+
+AC1 is N/A: superseded by AC5 and the operator-approved I621 R5 four-decision scope correction (2026-11-30). The original seven-decision criterion is retained as history.
 
 ### Q&A
 

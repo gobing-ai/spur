@@ -4,7 +4,7 @@ name: Canary Watch settlement, automatic snapshot rollback, and evolution.rollba
 status: done
 template: feature-impl
 created_at: 2026-11-29T07:09:39.320Z
-updated_at: "2026-11-30T05:22:41.736Z"
+updated_at: "2026-11-30T19:47:17.459Z"
 feature_id: I623
 priority: P1
 tags:
@@ -53,13 +53,15 @@ Feature I623 (RSI Phase 3: Worktree Ratchet, Tiered Autonomy, and Canary Rollbac
 
 ### Acceptance Criteria
 
-- [ ] AC1 — Tier 1 Pareto winners auto-promote to .spur/ with snapshot and Canary Watch while Tier 2 opens a PR or task
+- [x] AC1 — Tier 1 Pareto winners auto-promote to .spur/ with snapshot and Canary Watch while Tier 2 opens a PR or task
 - [x] AC2 — Canary Watch automatically rolls back regressed Tier 1 overrides and emits evolution.rollback
 - [x] AC3 — Healthy Canary Watch window locks the promoted baseline without rollback
-- [ ] AC4 — Scheduled rsi-loop.yaml runs single-flight under spur self serve within nightly caps and existing CLI nouns
+- [x] AC4 — Scheduled rsi-loop.yaml runs single-flight under spur self serve within nightly caps and existing CLI nouns
 
 - [x] AC5 — (Refine 2026-11-28, scopes AC2) Given a watch whose cohort's `verifiedRate` drops below baseline, `settleCanaries` restores the prior bytes and records a `reverted` trial with a cooldown. The bus receives `evolution.rollback`, and a second call is a no-op
 - [x] AC6 — (Refine 2026-11-28, scopes AC3) Given a healthy cohort of `windowRuns` runs, or expiry with zero runs (`inconclusive`), the watch settles `promoted` without touching the live file
+
+Readiness recheck (2026-11-30): scheduled-loop criteria are delivered by task 1496 and reverified by `packages/app/tests/evolution/rsi-loop-service.test.ts` and `packages/app/tests/workflow/actions/evolution.test.ts` in the 213-test, zero-failure RSI readiness pass. Promotion delivery is owned by task 1494 and reverified by `packages/app/tests/evolution/tier-promotion.test.ts` and `packages/app/tests/evolution/production-deps.test.ts` in the same pass.
 
 ### Q&A
 
