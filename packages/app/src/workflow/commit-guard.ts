@@ -60,8 +60,20 @@ export interface CommitGuardStageReport extends CommitGuardReport {
 export const COMMIT_GUARD_USAGE =
     'usage: spur workflow commit-guard-start --run <id> | commit-guard-stage --run <id> [--base <sha>] -- <paths…> | commit-guard-check --run <id> [--base <sha>]';
 
-/** Run bookkeeping is not product work — neither set may contain it (task-diffstat's rule). */
-const isBookkeeping = (path: string): boolean => path === '.spur' || path.startsWith('.spur/');
+/** Run bookkeeping is not product work — tracked `.spur/config.yaml`, `.spur/rules/**`, etc. remain stageable. */
+const BOOKKEEPING_PREFIXES = [
+    '.spur/run/',
+    '.spur/memory/',
+    '.spur/logs/',
+    '.spur/context/',
+    '.spur/tmp/',
+    '.spur/worktrees/',
+];
+const isBookkeeping = (path: string): boolean =>
+    path === '.spur' ||
+    BOOKKEEPING_PREFIXES.some((prefix) => path.startsWith(prefix)) ||
+    path === '.spur/spur.db' ||
+    path.startsWith('.spur/spur.db-');
 /** Probe/artifact paths are repo-relative; `cwd` only anchors them for tests and callers. */
 const at = (options: CommitGuardOptions, rel: string): string => (options.cwd ? join(options.cwd, rel) : rel);
 const artifactPath = (run: string): string => join('.spur', 'run', `${run}-tree-start.json`);

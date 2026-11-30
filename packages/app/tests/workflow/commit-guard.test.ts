@@ -207,6 +207,7 @@ describe('commit-guard (1129 R1–R4, AC1–AC3)', () => {
             'b.txt',
         ]);
         expect(parsePorcelainZ('?? .spur/run/r1-tree-start.json\u0000')).toEqual([]);
+        expect(parsePorcelainZ(' M .spur/config.yaml\u0000')).toEqual(['.spur/config.yaml']);
     });
 
     test('conflictMarkerLine finds a marker on any line, not inside one', () => {

@@ -169,9 +169,25 @@ export function runDiffstat(
     }
     const others = git(['ls-files', '--others', '--exclude-standard', '-z']);
     if (others.status !== 0) return failSafe(`git ls-files failed (status=${others.status})`);
+    const bookkeeping = [
+        '.spur/run/',
+        '.spur/memory/',
+        '.spur/logs/',
+        '.spur/context/',
+        '.spur/tmp/',
+        '.spur/worktrees/',
+    ];
     for (const path of others.stdout.split('\u0000')) {
-        // Pipeline bookkeeping (the run's own .spur state) is not product work — skip it.
-        if (path.length === 0 || path === '.spur' || path.startsWith('.spur/')) continue;
+        // Pipeline bookkeeping (the run's own .spur runtime state) is not product work — skip it.
+        if (
+            path.length === 0 ||
+            path === '.spur' ||
+            bookkeeping.some((prefix) => path.startsWith(prefix)) ||
+            path === '.spur/spur.db' ||
+            path.startsWith('.spur/spur.db-')
+        ) {
+            continue;
+        }
         paths.add(path);
         insertions += countNewlines(path, cwd);
     }
