@@ -4,7 +4,7 @@ name: "Feature verify: stage-level reuse keyed by tree digest"
 status: done
 template: issue
 created_at: 2026-11-30T00:00:26.694Z
-updated_at: "2026-11-30T00:27:32.801Z"
+updated_at: "2026-11-30T08:22:30.721Z"
 
 feature_id: H16
 ac_altitude: task-local
@@ -115,18 +115,18 @@ Scenario: AC4 — The repo's composite matches today's chain (req: R5)
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | `packages/app/src/workflow/feature-verification-receipt.ts:89-103`, `packages/app/src/workflow/feature-verification-run.ts:600-645` |
-| R2 | MET | `packages/app/src/workflow/feature-verification-run.ts:371-401`, `packages/app/src/workflow/feature-verification-run.ts:606-611` |
-| R3 | MET | `packages/app/src/workflow/feature-verification-run.ts:378-395` |
-| R4 | MET | `packages/app/src/workflow/feature-verification-run.ts:518-521`, `packages/app/src/workflow/feature-verification-run.ts:656` |
-| R5 | MET | `.spur/config.yaml:170-189`, `package.json:93` |
+| R1 | MET | `packages/app/src/workflow/feature-verification-receipt.ts:137` carries optional validated stages; `packages/app/src/workflow/feature-verification-run.ts:689` records ordered PASS/FAIL/NOT_RUN rows. Fresh feature-run suite: 34 pass, 0 fail. |
+| R2 | MET | `packages/app/src/workflow/feature-verification-run.ts:377` validates tree/verifier/command-list identity; `packages/app/tests/workflow/feature-verification-run.test.ts:596` proves only failed C relaunches. Fresh feature-run suite: 34 pass. |
+| R3 | MET | `packages/app/tests/workflow/feature-verification-run.test.ts:639` proves changed-tree invalidation; source rejects absent/mismatched tree/verifier/stage list before reuse. Fresh feature-run suite: 34 pass. |
+| R4 | MET | `packages/app/tests/workflow/feature-verification-run.test.ts:676` proves command-kind launches once without stages. Fresh feature-run suite passes. |
+| R5 | MET | `.spur/config.yaml:179` owns the ordered composite; `package.json:93` delegates to self exec check-feature. The initial 12 steps now include the explicitly required 1501 coverage and 1503 preflight additions. Fresh plugin scope suite: 11 pass. |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 | MET | test | `packages/app/tests/workflow/feature-verification-run.test.ts:595-637` |
-| AC2 | MET | test | `packages/app/tests/workflow/feature-verification-run.test.ts:639-673` |
-| AC3 | MET | test | `packages/app/tests/workflow/feature-verification-run.test.ts:675-691` |
-| AC4 | MET | command | `bun run apps/cli/src/index.ts self exec check-feature --dry-run --json` |
+| AC1 | MET | test | `packages/app/src/workflow/feature-verification-run.ts:377` validates tree/verifier/command-list identity; `packages/app/tests/workflow/feature-verification-run.test.ts:596` proves only failed C relaunches. Fresh feature-run suite: 34 pass. |
+| AC2 | MET | test | `packages/app/tests/workflow/feature-verification-run.test.ts:639` proves changed-tree invalidation; source rejects absent/mismatched tree/verifier/stage list before reuse. Fresh feature-run suite: 34 pass. |
+| AC3 | MET | test | `packages/app/tests/workflow/feature-verification-run.test.ts:676` proves command-kind launches once without stages. Fresh feature-run suite passes. |
+| AC4 | MET | test | `.spur/config.yaml:179` owns the ordered composite; `package.json:93` delegates to self exec check-feature. The initial 12 steps now include the explicitly required 1501 coverage and 1503 preflight additions. Fresh plugin scope suite: 11 pass. |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
