@@ -77,17 +77,58 @@ describe('feature-verification scope split (task 0872)', () => {
         expect(scripts['test-repo-wide']).toContain('repo-wide-tests');
     });
 
-    test('1154 R3: the gate test script runs --parallel; coverage/full scripts stay serial', () => {
-        // Upgrade bar met on Bun 1.4.3: --parallel (implies --isolate) passes the full suite and
-        // merges per-worker coverage correctly (per-file numbers match the serial run; 1.3.14
-        // undercounted functions split across workers, failing 219 files spuriously). The
-        // earlier TDZ/wedge failures were top-level await, guarded below.
+    test('1154 R3: default, coverage and full scripts stay serial until the speed bar is measured', () => {
         const scripts = readScripts();
-        expect(scripts.test).toContain('--parallel');
-        for (const key of ['test:coverage', 'test:full']) {
+        for (const key of ['test', 'test:coverage', 'test:full']) {
             expect(scripts[key], `${key} must not pass --parallel`).not.toContain('--parallel');
+            expect(scripts[key], `${key} must retain file isolation`).not.toContain('--no-isolate');
         }
     });
+
+    test('1154 R3: Bun honors the isolated and shared worker flags', () => {
+        const dir = mkdtempSync(join(tmpdir(), 'spur-isolation-probe-'));
+        try {
+            const report = join(dir, 'observations.jsonl');
+            for (const name of ['a', 'b']) {
+                writeFileSync(
+                    join(dir, `${name}.test.ts`),
+                    `import { test, expect } from 'bun:test';
+import { appendFileSync } from 'node:fs';
+const state = globalThis as typeof globalThis & { __h16Probe?: number };
+const count = state.__h16Probe = (state.__h16Probe ?? 0) + 1;
+test('${name}', () => {
+    appendFileSync(${JSON.stringify(report)}, JSON.stringify({ count, argv: Bun.argv }) + '\\n');
+    expect(count).toBeGreaterThan(0);
+});
+`,
+                );
+            }
+            const observations: Record<string, unknown> = { bun: Bun.version };
+            for (const [flag, expected] of [
+                ['--isolate', [1, 1]],
+                ['--no-isolate', [1, 2]],
+            ] as const) {
+                writeFileSync(report, '');
+                const result = Bun.spawnSync([process.execPath, 'test', '--parallel=1', flag], {
+                    cwd: dir,
+                    stdout: 'pipe',
+                    stderr: 'pipe',
+                });
+                expect(result.exitCode, result.stderr.toString()).toBe(0);
+                const rows = readFileSync(report, 'utf8')
+                    .trim()
+                    .split('\n')
+                    .map((line) => JSON.parse(line));
+                expect(rows.map((row) => row.count).sort()).toEqual([...expected]);
+                observations[flag] = rows;
+            }
+            const evidenceDir = join(REPO_ROOT, '.spur/run/h16-verification');
+            mkdirSync(evidenceDir, { recursive: true });
+            writeFileSync(join(evidenceDir, 'bun-isolation.json'), `${JSON.stringify(observations, null, 2)}\n`);
+        } finally {
+            rmSync(dir, { recursive: true, force: true });
+        }
+    }, 20_000);
 
     test('1154 R4: a warm typecheck cache still rejects errors in imported workspace source', () => {
         const dir = mkdtempSync(join(tmpdir(), 'spur-typecheck-cache-'));

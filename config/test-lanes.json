@@ -551,6 +551,10 @@
                 "reason": "direct"
             },
             {
+                "path": "plugins/sp/tests/hooks/token-estimate.test.ts",
+                "reason": "direct"
+            },
+            {
                 "path": "plugins/sp/tests/issue-finding-fallback.test.ts",
                 "reason": "helper:plugins/sp/tests/helpers/cli-surface.ts#captureCliSurface"
             },
@@ -601,7 +605,7 @@
             "path": "apps/cli/tests/commands/rule-busy.heavy.test.ts",
             "lane": "serial",
             "shares": ["sqlite", "cli-spawn", "timing-sensitive"],
-            "reason": "Spawns a child that holds the db (apps/cli/tests/commands/rule-busy.heavy.test.ts:38,43) and asserts an elapsed floor (\u2026:74 toBeGreaterThanOrEqual(2000)); a shared worker count moves the measurement."
+            "reason": "Spawns a child that holds the db (apps/cli/tests/commands/rule-busy.heavy.test.ts:38,43) and asserts an elapsed floor (…:74 toBeGreaterThanOrEqual(2000)); a shared worker count moves the measurement."
         },
         {
             "path": "apps/cli/tests/commands/self/exec-parallel.heavy.test.ts",
@@ -613,7 +617,7 @@
             "path": "apps/cli/tests/commands/serve-gateway.heavy.test.ts",
             "lane": "serial",
             "shares": ["cli-spawn", "timing-sensitive"],
-            "reason": "Process-level gateway proof that picks a free-port band and waits on readiness (apps/cli/tests/commands/serve-gateway.heavy.test.ts:9,27-29,61); a concurrent lane can hand a second process the same free port, and the readiness wait is time-bound \u2014 doubt resolves to serial."
+            "reason": "Process-level gateway proof that picks a free-port band and waits on readiness (apps/cli/tests/commands/serve-gateway.heavy.test.ts:9,27-29,61); a concurrent lane can hand a second process the same free port, and the readiness wait is time-bound — doubt resolves to serial."
         },
         {
             "path": "apps/cli/tests/commands/workflow/job-await.heavy.test.ts",
@@ -649,7 +653,7 @@
             "path": "apps/cli/tests/workflow/grok-bot-notify-recipe.heavy.test.ts",
             "lane": "concurrent",
             "shares": ["cli-spawn"],
-            "reason": "Spawns the recipe CLI once in a temp project (apps/cli/tests/workflow/grok-bot-notify-recipe.heavy.test.ts:74) and asserts ordering, not duration (\u2026:130 toBeGreaterThanOrEqual(0)); no shared resource beyond its own temp dir."
+            "reason": "Spawns the recipe CLI once in a temp project (apps/cli/tests/workflow/grok-bot-notify-recipe.heavy.test.ts:74) and asserts ordering, not duration (…:130 toBeGreaterThanOrEqual(0)); no shared resource beyond its own temp dir."
         },
         {
             "path": "apps/cli/tests/workflow/idea-followup-ledger-e2e.heavy.test.ts",
@@ -667,7 +671,7 @@
             "path": "apps/web/tests/board-base-path.heavy.test.ts",
             "lane": "concurrent",
             "shares": ["browser", "board-build"],
-            "reason": "Builds and serves the board, then writes into its own build dir (apps/web/tests/board-base-path.heavy.test.ts:21,24,41-43) \u2014 the per-caller copy keeps the shared seed immutable; port 0."
+            "reason": "Builds and serves the board, then writes into its own build dir (apps/web/tests/board-base-path.heavy.test.ts:21,24,41-43) — the per-caller copy keeps the shared seed immutable; port 0."
         },
         {
             "path": "apps/web/tests/branch-topology-graph.heavy.test.ts",
@@ -703,7 +707,7 @@
             "path": "apps/web/tests/modules/dev-server.heavy.test.ts",
             "lane": "concurrent",
             "shares": ["cli-spawn"],
-            "reason": "Astro dev server bound to port 0 (apps/web/tests/modules/dev-server.heavy.test.ts:6-7) with readiness polling (\u2026:21-23); the port is ephemeral and no duration is asserted."
+            "reason": "Astro dev server bound to port 0 (apps/web/tests/modules/dev-server.heavy.test.ts:6-7) with readiness polling (…:21-23); the port is ephemeral and no duration is asserted."
         },
         {
             "path": "apps/web/tests/modules/external-jobs-browser.heavy.test.ts",
