@@ -4,7 +4,7 @@ name: Implement the faster default gate without lowering the 90/90 coverage floo
 status: done
 template: feature-impl
 created_at: 2026-10-10T05:19:45.655Z
-updated_at: "2026-10-11T17:37:00.783Z"
+updated_at: "2026-11-30T08:35:20.938Z"
 feature_id: H16
 
 ac_altitude: task-local
@@ -310,30 +310,37 @@ Suggestion 3. H15 `deferQualityGate`. H52's twice-per-task bound. 1150's load fi
 - `AGENTS.md:163`: Documented `bun run test:heavy` under build commands.
 - `docs/03_ARCHITECTURE.md:1168`: Updated gate scope documentation to name `bun run test:heavy`.
 
+#### Forced verification repair — 2026-11-30
+
+`tooling/typescript/base.json:14` now enables incremental checking for inheriting workspace, script and plugin configurations. `plugins/sp/tests/feature-verification-scope.test.ts:93` drives the real compiler through cold/warm checks and then changes an imported sibling source to an incompatible type; it proves cache creation and rejection of the new error. The test failed before the configuration change and passes after it. Commit: `f91a758be`.
+
+Observed whole-project typecheck timings: cold 36.22s wall / 80.70s user / 6.41s system; repeat 13.61s wall / 30.80s user / 2.99s system. Host activity was concurrent, so these are observations, not a stable benchmark. Logs: named origin Spur local evidence `.spur/h16-typecheck-cold.log` and `.spur/h16-typecheck-warm.log`. The serialism/parallelism requirement remains in conflict with the later operator-scoped H161 lane policy; this repair does not rewrite that acceptance contract.
+
+The first canonical feature pass exposed generated TypeScript diagnostic text to the existing source secret scan. Commit `4b14c21d7` sets each of the nine gate configurations' `tsBuildInfoFile` to its workspace-local `.spur/typecheck.tsbuildinfo`, using the established generated-state boundary. Existing cache files were moved to those locations; no scanner rule, threshold, suppression or policy was changed. The second canonical feature pass cleared the unchanged pre-check rules before entering the full suite.
+
 ### Testing
 
 **Pipeline verify results**
 
-- Verdict: PASS (from verdict artifact)
-- Confidence: HIGH
+- Verdict: PARTIAL (from verdict artifact)
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | Heavy proofs moved to *.heavy.test.ts, pathIgnorePatterns in bunfig.toml:17 excludes them from default suite, test:heavy runs all 35 tests in 93s |
-| R2 | MET | In-process calls in apps/cli/tests/release-ops.test.ts preserve 92.08% lines and 100% functions while install tests run in release-ops.heavy.test.ts |
-| R3 | MET | plugins/sp/tests/feature-verification-scope.test.ts:70 asserts test, test:coverage, test:full do not contain --parallel on Bun 1.3.14 (package.json:151) |
-| R4 | MET | package.json:73 gate script runs biome check . --write --error-on-warnings once, followed by typecheck and spur-check:tests |
-| R5 | MET | packages/app/src/services/quality-gate.ts:1168 removes acquireGateLock from runQualityGate, unit test asserts queueWaitMs: 0 |
-| R6 | MET | bun run spur-check passes all 10836 tests with every measured module >= 90% lines and >= 90% functions |
+| R1 | MET | `bunfig.toml:18`, `package.json:86`, `plugins/sp/tests/feature-verification-scope.test.ts:65`: heavy discovery is separate and feature checks include the heavy lane; 11 scope-contract tests pass. |
+| R2 | MET | `apps/cli/tests/commands/workflow/run.test.ts:166` uses in-process main; retired inline-run script suites have been absorbed into application services; the current default suite is the final regression check. |
+| R3 | PARTIAL | `package.json:85` passes --parallel=2; `docs/features/H16_faster-default-quality-gate-while-keeping-per-file-90-90-coverage.md:28` explicitly says the no-isolate/speed bar is unmeasured. The later operator decision at `docs/features/H161_laned-root-test-suite-subprocess-heavy-lane-plus-full-parallel-in-process-lane.md:58` retains the lane policy. Contract reconciliation is required. |
+| R4 | MET | `tooling/typescript/base.json:14` enables incremental checking; `apps/cli/tsconfig.json:4` places cache in generated state; `plugins/sp/tests/feature-verification-scope.test.ts:92` proves a warm cache rejects an imported type error. Cold/repeat typecheck: 36.22s/13.61s; host activity concurrent. Both exit 0. Fix artifacts: Spur local evidence `.spur/run/1154-verify-answer.txt` lines 1-50 and `.spur/run/1154-verdict.json` lines 1-120; repair commits f91a758be and 4b14c21d7. |
+| R5 | PARTIAL | `packages/app/src/services/quality-gate.ts:1630` reacquires the full-gate lock under the later D65/1235 decision. This contradicts the task's unconditional no-lock requirement. Current lock/gate suites pass 63 tests; preserve the later policy pending contract reconciliation. |
+| R6 | PARTIAL | `bunfig.toml:15` retains per-file 90/90 thresholds. The fresh canonical run reported no numeric coverage row below 90%, but ended with 13940 pass / 1 fail in `packages/app/tests/rules/coverage-certification.test.ts:592` after 815.67s. The failed watchdog test prevented coverage certification and all post/repo-wide/heavy stages; complete green/inventory certification is unavailable. |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 — Heavy proofs leave the default test path (req: R1) | MET | test | `bun run test:heavy` executes all 35 heavy tests across 7 files under bunfig.heavy.toml |
-| AC2 — Scripts under test are called in-process unless the process is the subject (req: R2) | MET | test | `bun test apps/cli/tests/release-ops.test.ts` runs 28 in-process tests in 11.5s with >=90% coverage |
-| AC3 — The default suite stays serial until Bun honors parallel without isolate (req: R3) | MET | test | `bun test plugins/sp/tests/feature-verification-scope.test.ts -t "1154 R3"` passes asserting no --parallel in default test scripts |
-| AC4 — The gate runs Biome once and repeat typecheck reuses a cache (req: R4) | MET | command | `bun run gate` executes single Biome pass and passes typecheck and test suites |
-| AC5 — The host lock does not wrap the in-process suite (req: R5) | MET | test | `bun test packages/app/tests/services/quality-gate.test.ts -t "1154 R5"` passes asserting runQualityGate runs without waiting on held lock |
-| AC6 — Per-file line and function coverage stay at or above 90 percent (req: R6) | MET | command | `bun run spur-check` passes all 10836 tests and satisfies coverageThreshold with 99.17% funcs and 98.84% lines |
+| AC1 | MET | test | `bunfig.toml:18`, `package.json:86`, `plugins/sp/tests/feature-verification-scope.test.ts:65`: heavy discovery is separate and feature checks include the heavy lane; 11 scope-contract tests pass. |
+| AC2 | MET | test | `apps/cli/tests/commands/workflow/run.test.ts:166` uses in-process main; retired inline-run script suites have been absorbed into application services; the current default suite is the final regression check. |
+| AC3 | PARTIAL | test | `package.json:85` passes --parallel=2; `docs/features/H16_faster-default-quality-gate-while-keeping-per-file-90-90-coverage.md:28` explicitly says the no-isolate/speed bar is unmeasured. The later operator decision at `docs/features/H161_laned-root-test-suite-subprocess-heavy-lane-plus-full-parallel-in-process-lane.md:58` retains the lane policy. Contract reconciliation is required. |
+| AC4 | MET | test | `tooling/typescript/base.json:14` enables incremental checking; `apps/cli/tsconfig.json:4` places cache in generated state; `plugins/sp/tests/feature-verification-scope.test.ts:92` proves a warm cache rejects an imported type error. Cold/repeat typecheck: 36.22s/13.61s; host activity concurrent. Both exit 0. Fix artifacts: Spur local evidence `.spur/run/1154-verify-answer.txt` lines 1-50 and `.spur/run/1154-verdict.json` lines 1-120; repair commits f91a758be and 4b14c21d7. |
+| AC5 | PARTIAL | test | `packages/app/src/services/quality-gate.ts:1630` reacquires the full-gate lock under the later D65/1235 decision. This contradicts the task's unconditional no-lock requirement. Current lock/gate suites pass 63 tests; preserve the later policy pending contract reconciliation. |
+| AC6 | PARTIAL | test | `bunfig.toml:15` retains per-file 90/90 thresholds. The fresh canonical run reported no numeric coverage row below 90%, but ended with 13940 pass / 1 fail in `packages/app/tests/rules/coverage-certification.test.ts:592` after 815.67s. The failed watchdog test prevented coverage certification and all post/repo-wide/heavy stages; complete green/inventory certification is unavailable. |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
