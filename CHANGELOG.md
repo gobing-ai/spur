@@ -8,6 +8,16 @@
 - ship the module-kit declaration mirror behind the CLI package's `./board/ui` export
   <!-- src: packages/app/src/builder/emit-board-types.ts:76 · confidence: HIGH -->
 
+## [0.4.52] - 2026-11-30
+
+### Fixed
+- a stored negative hypothesis is normalized before the SIM repeat gate, so a rejected edit can no longer re-enter the ratchet (60dc2f9b3)
+  <!-- src: packages/app/src/evolution/ratchet-runner.ts:294 · confidence: HIGH -->
+
+### Other
+- the RSI acceptance criteria are rechecked against the loop, promotion, ratchet and canary suites, with 1489 AC1 and 1493 AC2 recorded as superseded (9e80beed2)
+  <!-- src: docs/tasks5/1489_catalog-wide-decision-outcome-ground-truth-logging-for-relia.md:65 · confidence: HIGH -->
+
 ## [0.4.51] - 2026-11-30
 
 ### Added
