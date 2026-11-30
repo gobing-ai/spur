@@ -532,7 +532,7 @@ export function registerSchedulerEntries(
  * only when a watch is actually open, so a project that never promoted anything pays no query.
  * `evolution.*` rows go straight to the ledger — the serve path has no run bus here.
  */
-async function settleEvolutionCanaries(
+export async function settleEvolutionCanaries(
     ctx: ServerContext,
     spurConfig: SpurConfig | null,
     env: Record<string, string | undefined>,

@@ -63,6 +63,39 @@ describe('measureCanaryCohort (I623 R4)', () => {
         }
     });
 
+    test('reads tripwire events directly from the ledger and ignores malformed dry metadata', async () => {
+        const adapter = await createDbAdapter({ driver: 'bun-sqlite', url: ':memory:' });
+        await applyCliMigrations(adapter);
+        const dir = mkdtempSync(join(tmpdir(), 'rsi-cohort-ledger-'));
+        try {
+            for (const [id, metadata] of [
+                ['after-1', '{}'],
+                ['after-2', '{}'],
+                ['malformed-dry', '{not-json'],
+            ] as const) {
+                await adapter.queryAll(
+                    `INSERT INTO runs (id, workflow_name, status, started_at, completed_at, metadata_json)
+                     VALUES ('${id}','task-pipeline','done','2026-11-29T01:00:00.000Z','2026-11-29T01:05:00.000Z','${metadata}')`,
+                );
+            }
+            for (const runId of ['after-1', 'after-2']) {
+                await adapter.queryAll(
+                    `INSERT INTO system_events (id, event_name, occurred_at, payload_json, run_id)
+                     VALUES ('${runId}-event','workflow.tripwire.fired','2026-11-29T01:06:00.000Z','{}','${runId}')`,
+                );
+            }
+            const cohort = await measureCanaryCohort({
+                db: adapter,
+                projectRoot: dir,
+                sinceIso: '2026-11-29T00:00:00.000Z',
+            });
+            expect(cohort).toEqual({ runs: 3, verifiedRate: null, tripwireRate: 2 / 3 });
+        } finally {
+            await adapter.close();
+            rmSync(dir, { recursive: true, force: true });
+        }
+    });
+
     test('an empty cohort reports a null tripwire rate', async () => {
         const adapter = await createDbAdapter({ driver: 'bun-sqlite', url: ':memory:' });
         await applyCliMigrations(adapter);
