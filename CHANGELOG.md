@@ -8,6 +8,55 @@
 - ship the module-kit declaration mirror behind the CLI package's `./board/ui` export
   <!-- src: packages/app/src/builder/emit-board-types.ts:76 · confidence: HIGH -->
 
+## [0.4.53] - 2026-12-01
+
+### Added
+- refuse a second concurrent canonical coverage run while a live pending PID is active unless `SPUR_FORCE_CANONICAL_RUN=1` is set (12d0b662d)
+  <!-- src: scripts/commands/run-tests.ts:364 · confidence: HIGH -->
+- add `/sp:dev-rsi` operator command for list, run, and triage over the `rsi-loop.yaml` workflow (d13c22a8b)
+  <!-- src: plugins/sp/commands/dev-rsi.md:11 · confidence: HIGH -->
+- share run-start capability preflight across `workflow run` and `workflow eval`, refusing eval runs whose required capabilities have no eligible executor (3b7ddadcd)
+  <!-- src: packages/app/src/workflow/capability-preflight.ts:133 · confidence: HIGH -->
+
+### Fixed
+- isolate Node-only `./projects` and `./slash-commands` modules on `@gobing-ai/spur-config/loader` so the core entry stays Workers-safe (39dccbc79)
+  <!-- src: packages/config/src/loader.ts:41 · confidence: HIGH -->
+- align `dev-rsi` with the command contract, workflow reference, planner role, and `--fix none|auto|all` vocabulary (5e48966bd)
+  <!-- src: plugins/sp/commands/dev-rsi.md:23 · confidence: HIGH -->
+- harden RSI trial lanes against all-error eval runs and untrusted repo hooks in ephemeral lanes (2400df8ab)
+  <!-- src: packages/app/src/evolution/production-deps.ts:327 · confidence: HIGH -->
+
+### Changed
+- extend `core-portability.test.ts` to match dynamic `import()` specifiers in the Workers-safe core guard (20f2de788)
+  <!-- src: packages/config/tests/core-portability.test.ts:23 · confidence: HIGH -->
+- forbid `drizzle-orm` imports across all Spur source files in the DAO boundary rule (93b13469e)
+  <!-- src: config/rules/boundary/dao-boundary.yaml:50 · confidence: HIGH -->
+- lift heavy `job.await` admission test deadlines for 4x parallel load (531b338b1)
+  <!-- src: apps/cli/tests/commands/workflow/job-await-admission.heavy.test.ts:110 · confidence: HIGH -->
+- replace fixed poll budgets with 45s deadlines in heavy `job.await` tests (2c20dfbd0)
+  <!-- src: apps/cli/tests/commands/workflow/job-await.heavy.test.ts:54 · confidence: HIGH -->
+- exclude `spur *` commands from the Claude sandbox in `.claude/settings.json` (30dc47ada)
+  <!-- src: .claude/settings.json:7 · confidence: HIGH -->
+- sync `server.gateway.allowedHosts`, `serve --gateway/--json-envelope`, `database.url`, and MCP contract details across design docs (88463f667)
+  <!-- src: docs/design/configuration-contracts.md:137 · confidence: HIGH -->
+
+### Removed
+- drop stale `agent.plan.json` and `workflow.plan.json` import-plan artifacts (deac5b7e5)
+
+### Other
+- record 1506 package-boundary audit learnings in memory (4a58f08d4)
+- delink the superseded team-mode design from the 04 design index (2182ababb)
+- add task 1506 package-boundary conflict fixes from conflict audit F-0017/18/19 (cf0c0c88b)
+- record A93/A94 absorption and the 1388 self-alias removal in docs (d18df53cd)
+- update tasks after verification (977aa221f)
+- refresh 1505 evidence anchors in tasks (0b570ae34)
+- record D93 `job.await` task receipts and move feature to verifying (2ab2f7a05)
+- sync capability-preflight and RSI evidence surfaces across architecture and design docs (febfb86eb)
+- mark feature D91 done after feature verification (706b604e1)
+- refresh D93 external-job verification evidence in tasks 1478–1480 (0af59de58)
+- add 1505 RSI 0.4.52 dogfood follow-ups to tasks (ba95412a8)
+- refresh 0962 verification evidence against the current tree (b52dc1fa9)
+
 ## [0.4.52] - 2026-11-30
 
 ### Fixed
