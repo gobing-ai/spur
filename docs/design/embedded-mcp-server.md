@@ -3,7 +3,7 @@ kind: design
 title: "Embedded MCP 2.0+ server in spur self serve"
 status: accepted
 created_at: 2026-11-17
-updated_at: 2026-11-23
+updated_at: 2026-12-01
 related:
   - docs/features/B9_embedded-mcp-2-0-server-in-spur-serve.md
   - docs/design/configuration-contracts.md
@@ -66,9 +66,10 @@ resolves the project namespace once when `McpDispatcher` constructs:
   `server/discover` (negotiated version + capability surface), `tools/list`, `tools/call`,
   `resources/list`, `resources/read`.
 - **Auth.** `Authorization: Bearer <token>` where `<token>` is the current value of the environment
-  variable `server.mcp.authEnv` names. Missing/wrong → `401` with
-  `WWW-Authenticate: Bearer realm="spur-mcp"`; unset token variable at request time fails closed
-  (`500`, no challenge).
+  variable `server.mcp.authEnv` names. When a token is set, missing/wrong → `401` with
+  `WWW-Authenticate: Bearer realm="spur-mcp"`, even with `allowUnauthenticated: true`.
+  An unset token fails closed (`500`, no challenge) unless `allowUnauthenticated: true` explicitly
+  permits requests without a token.
 - **Hop and caller headers (task 1446 R1).** `X-Spur-Mcp-Via` (`direct` | `gateway` | `stdio`;
   absent or invalid → `direct`) and `X-Spur-Actor` (client identity, sanitized to
   `^[A-Za-z0-9._:@-]{1,64}$`, otherwise dropped). The adapter parses both once per request into
@@ -212,8 +213,10 @@ registry method would double-count — the method, not the call, is the unit. Em
 `spur mcp [--cwd <path>] [--url <mcpUrl> | --gateway]` reads NDJSON from stdin and writes JSON-RPC
 replies to stdout. Stateless requests and replies pass through unchanged.
 Headers always include `Mcp-Protocol-Version: 2026-07-28` and `Content-Type: application/json`;
-`Authorization: Bearer` is attached only when the `server.mcp.authEnv` variable is set — unset is a
-loud `CommandError`, never a silent unauthenticated call. URL resolution order: `--url` → the
+`Authorization: Bearer` is attached only when the `server.mcp.authEnv` variable is set. A named
+token variable that is unset or empty raises `CommandError` unless `server.mcp.allowUnauthenticated`
+is true; the gateway bridge also refuses a missing token-variable name without that option.
+URL resolution order: `--url` → the
 cwd project's canonical gateway prefix (`http://localhost:<gateway.port><prefix>/mcp` for every
 registered local entry, independent of gateway liveness) → direct `server.port` only when no local
 prefix can be derived (unregistered project). `--gateway` targets the gateway root at
@@ -235,8 +238,8 @@ bypasses it.
 ## 7. Invariants
 
 - `mcpModule` mounts only on `server.mcp.enabled === true`; default-off.
-- Enabled without `authEnv` fails the config load — an enabled endpoint with no token can only
-  reject everyone.
+- Enabled without `authEnv` fails the config load unless `allowUnauthenticated: true` explicitly
+  permits an unset token. A configured token remains enforced in either mode.
 - Tool/resource execution delegates to `@gobing-ai/spur-app`; neither the adapter nor the bridge
   spawns the CLI or duplicates the workflow FSM.
 - Legacy protocol versions and stateful transports are rejected explicitly, never negotiated.

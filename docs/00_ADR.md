@@ -2,7 +2,7 @@
 doc: 00_ADR
 owns: WHY — lasting architectural choices, context and tradeoffs
 authority: authoritative
-version: 1.80.0
+version: 1.80.1
 owner: Robin Min
 updated_at: 2026-12-01
 read_before: any structural change; before diverging from a decision
@@ -3018,15 +3018,17 @@ re-import pressure this entry already records).
   delegate exclusively in-process to `@gobing-ai/spur-app` with no CLI spawn.
 - **Amended 2026-11-25 (K44 1450):** `server.mcp` is the only MCP config. It governs this
   per-project endpoint and the gateway root `/mcp` (ADR-151 amendment of the same date) with one
-  switch and one bearer token variable.
+  switch, one bearer token variable and the explicit `allowUnauthenticated` option. When that option
+  is true, an unset token permits requests; a configured token remains enforced.
 - **Decision:** `spur serve` mounts `mcpModule` on `POST /mcp` (registered in the server module
   registry, off unless `server.mcp.enabled`) speaking stateless MCP 2.0+ Streamable HTTP only: a
   `2026-07-28` protocol-version floor is enforced on every request and legacy versions
   (`2024-11-05`, `2025-03-26`, `2025-11-25`) are rejected, never negotiated. Requests are
   self-contained — no `initialize` handshake, no `Mcp-Session-Id` session store, no persistent SSE;
   answers are `application/json` or one request-scoped SSE frame. Bearer auth reads the token from
-  the environment variable `server.mcp.authEnv` names (required at config load when enabled; only
-  the NAME is configuration, the value is never persisted). The `sp_*` built-in tool catalog — 41
+  the environment variable `server.mcp.authEnv` names (required at config load when enabled unless
+  `allowUnauthenticated` is true; only the NAME is configuration, the value is never persisted).
+  The `sp_*` built-in tool catalog — 41
   tools over eight domains since 1445, every name in the `sp` namespace (task 1379) — and three
   `spur://` resources (tasks/features/context) delegate directly to `@gobing-ai/spur-app` services —
   no CLI spawn, no second workflow state machine. Stdio-only agents reach the endpoint through the thin `spur mcp`
@@ -3039,7 +3041,7 @@ re-import pressure this entry already records).
   the project runtime reuses `@gobing-ai/spur-app` as the single execution seam (ADR-021) with no
   second runtime, port or database. Statelessness keeps the trust posture of a loopback bearer
   endpoint: nothing to hijack between requests, and fail-closed config (enabled without `authEnv`
-  fails the load).
+  fails the load unless `allowUnauthenticated` explicitly permits an unset token).
 - **Alternatives:** a separate `spur mcp serve` process (a second runtime and failure domain
   duplicating DB/scheduler access); supporting legacy protocol versions and sticky sessions (a
   session store and SSE lifecycle inside a process-scoped serve, and a weaker default);

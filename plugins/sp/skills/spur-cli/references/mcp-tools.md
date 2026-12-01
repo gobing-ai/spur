@@ -16,7 +16,7 @@ Which agents expose these tools: [mcp-agent-adoption](../../../../../docs/design
 | --- | --- | --- |
 | `sp_task_show` | `spur task show <wbs> --json` | identical payload |
 | `sp_task_list` | `spur task list [--status …] [--feature …] --json` | filters match the schema properties |
-| `sp_task_create` | `spur task create --title … [--feature …] [--parent …]` | the tool never runs model-backed ready-prep; refine afterwards with `spur task refine` |
+| `sp_task_create` | `spur task create <title> --skip-ready [--feature …] [--parent …]` | the tool never runs model-backed ready-prep; refine afterwards with `/sp:dev-refine <wbs>` |
 | `sp_task_update` | `spur task update <wbs> [--section … --from-file …] [--priority …]` | writes inline content; `append` extends the named section instead of replacing it; `status` is refused — use `sp_task_transition` |
 | `sp_task_transition` | `spur task update <wbs> <status>` | same guarded seam, so a refusal carries the same `GUARD_DENIED` code and message |
 | `sp_task_check` | `spur task check <wbs> [--as …] --json` | the same one-entry result list |
@@ -32,7 +32,7 @@ Which agents expose these tools: [mcp-agent-adoption](../../../../../docs/design
 | `sp_feature_show` | `spur feature show <id> --json` | unknown id is an error, as on the CLI |
 | `sp_feature_list` | `spur feature list [--status …]` | `parentId` keeps direct children only (DD-14) |
 | `sp_feature_create` | `spur feature create <name> [--parent …]` | allocates the hierarchical id |
-| `sp_feature_update` | `spur feature update <id> --priority …` | section+content or field+value; `status` is refused — use `sp_feature_transition` |
+| `sp_feature_update` | `spur feature update <id> --field priority --value …` | section+content or field+value; `status` is refused — use `sp_feature_transition` |
 | `sp_feature_transition` | `spur feature update <id> <status>` | same guard code as the CLI |
 | `sp_feature_sync` | `spur feature sync [id] [--dry-run] [--force]` | no `id` syncs every feature |
 | `sp_feature_refresh` | `spur feature refresh` | rebuilds INDEX.md and the `## Tasks` tables |
@@ -67,9 +67,9 @@ Which agents expose these tools: [mcp-agent-adoption](../../../../../docs/design
 | Tool | CLI verb | Notes |
 | --- | --- | --- |
 | `sp_agent_status` | `spur agent status --json` | roster, bindings and capacity from the same service |
-| `sp_message_send` | `spur message send --to … --body …` | `from` is caller-supplied, as on the CLI |
-| `sp_message_inbox` | `spur message inbox <member>` | `mode: list \| requests` |
-| `sp_message_reply` | `spur message reply <messageId> --body …` | replies as the original recipient |
+| `sp_message_send` | `spur message send --to <member> <body>` | `from` is caller-supplied, as on the CLI |
+| `sp_message_inbox` | `spur message inbox --agent <member>` | tool `mode: requests` selects pending dispatch requests; the CLI lists inbox messages |
+| `sp_message_reply` | `spur message reply <messageId> <body>` | replies as the original recipient |
 | `sp_builder_check_deps` | `spur builder check-deps --json` | read-only; the configured dependency scope |
 | `sp_builder_show_branches` | `spur builder show-branches --json` | read-only branch topology |
 
@@ -96,7 +96,7 @@ construction rather than by discipline. Run the CLI verb for them:
 - **builder `bump-ver` / `drop-tags` / `publish` / `build-*`** — release and build actions are not agent operations.
 - **`spur self serve|install|uninstall|init|maintain|migrate`** and any shell execution (including running a resolved action) — the server cannot manage itself.
 - **gateway-daemon status** — a CLI-local probe; a caller that reached `/mcp` already proved the server is up.
-- **ready-prep on create** — a server tool never dispatches a model; `spur task refine` is the explicit follow-up.
+- **ready-prep on create** — a server tool never dispatches a model; `/sp:dev-refine <wbs>` is the explicit follow-up.
 - **batch-create** — multi-task authoring stays a CLI operation with its own transaction shape.
 
 Anything that edits `.spur/config.yaml` is CLI-only for the same reason.
@@ -108,8 +108,9 @@ and live `tools/list` and `server/discover` probes. The plugin ships one server 
 `spur` → `spur mcp --gateway`. Superskill owns writing the entry for supported targets.
 `--gateway` targets `http://localhost:<server.gateway.port>/mcp` and takes its bearer from the
 variable named by `server.mcp.authEnv` (one token for the gateway and every project) — the token stays in the environment, never in an agent
-config file. `--gateway` and `--url` are mutually exclusive, and a disabled `server.mcp`, an unset or empty
-token variable, or a gateway that is not answering each fail with the remedy named.
+config file. `--gateway` and `--url` are mutually exclusive. A disabled `server.mcp`, a required token
+that is unset or empty, or a gateway that is not answering each fail with the remedy named.
+`server.mcp.allowUnauthenticated: true` permits an unset token; a configured token is still enforced.
 
 ## When the tools are absent
 

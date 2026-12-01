@@ -2,7 +2,7 @@
 doc: 03_ARCHITECTURE
 owns: HOW — module boundaries, data flow, runtime model, invariants
 authority: derived
-version: 1.88.0
+version: 1.88.1
 derived_from: [01_PRD, 00_ADR]
 owner: Robin Min
 updated_at: 2026-12-01
@@ -1543,7 +1543,8 @@ freshness and confinement correctness. The durable plane is kept git-proof-inert
 
 `spur self serve` mounts `mcpModule` (`apps/server/src/modules/mcp/`, registered in the server module
 registry) on `POST /mcp` only when `server.mcp.enabled` is true (default off; enabled without
-`server.mcp.authEnv` fails the config load), speaking stateless MCP 2.0+ Streamable HTTP: a
+`server.mcp.authEnv` fails the config load unless `server.mcp.allowUnauthenticated` is true),
+speaking stateless MCP 2.0+ Streamable HTTP: a
 `2026-07-28` protocol-version floor rejects legacy versions and sessions instead of negotiating
 them, and every request is self-contained (`application/json` or one request-scoped SSE frame).
 The `sp_*` built-in catalog (41 tools over eight domains: task, feature, workflow, rule, decision,

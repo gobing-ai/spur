@@ -2,7 +2,7 @@
 kind: design
 title: "Project gateway — one port, path prefixes, LaunchAgent (feature K4)"
 created_at: 2026-11-16
-updated_at: 2026-11-23
+updated_at: 2026-12-01
 related: [K4, K1]
 tags: [system, K4, server, web, cli]
 doc: design/project-gateway
@@ -100,10 +100,10 @@ real boundary: the same origin already proxies `/<prefix>/mcp`, guarded by the s
 | Aspect | Contract |
 | --- | --- |
 | Route | `POST /mcp` at the gateway root, matched **before** prefix routing. Disabled ⇒ `404`; never a proxy attempt at a project prefix |
-| Auth | the shared `bearerGuard` (1375) with realm `spur-gateway-mcp` and the `server.mcp.authEnv` token variable — the same token the gateway forwards upstream. Missing/wrong token ⇒ 401; unset variable ⇒ 500 fail-closed |
+| Auth | the shared `bearerGuard` (1375) with realm `spur-gateway-mcp` and the `server.mcp.authEnv` token variable — the same token the gateway forwards upstream. With a token set, missing/wrong ⇒ 401. An unset token ⇒ 500 unless `server.mcp.allowUnauthenticated: true` explicitly permits it; a configured token remains enforced |
 | CSRF | root `/mcp` is exempt from the same-origin check (bearer-authenticated, like `/<prefix>/mcp`); the host allowlist still applies |
 | Reserved | `mcp` joined `RESERVED_PREFIX_SEGMENTS`, so a project can never be prefixed `/mcp` and silently shadow the endpoint |
-| Composition | `apps/server/src/gateway.ts` builds the handler from `{ enabled, authEnv, env }` and injects it as `GatewayDeps.mcp`; `packages/app` stays transport-free |
+| Composition | `apps/server/src/gateway.ts` builds the handler from `{ enabled, authEnv, allowUnauthenticated, env }` and injects it as `GatewayDeps.mcp`; `packages/app` stays transport-free |
 | `server/discover` | additive `projects: [{ name, prefix, namespace }]` for local entries and `diagnostics: [{ name, reason: 'remote-not-proxied (ADR-151)', remedy: 'run the project locally and spur projects add <path>' }]` |
 
 ### 4.1b Tool aggregation and call routing (task 1383)
