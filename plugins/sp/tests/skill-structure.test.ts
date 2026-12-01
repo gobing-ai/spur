@@ -2675,10 +2675,10 @@ describe('dev-rsi — RSI operator command contract', () => {
     test('uses --json CLI verbs for preflight, inventory, and cycle execution', () => {
         for (const cmd of [
             'spur agent doctor --json',
-            'spur workflow validate config/workflows/rsi-loop.yaml --json',
+            'spur workflow validate rsi-loop.yaml --json',
             'spur workflow proposals --status queued --json',
             'spur workflow memory --json',
-            'spur workflow run config/workflows/rsi-loop.yaml --json',
+            'spur workflow run rsi-loop.yaml --json',
         ]) {
             expect(command, `dev-rsi.md must invoke ${cmd}`).toContain(cmd);
         }

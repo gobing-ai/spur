@@ -3,12 +3,12 @@ description: "Run and triage Spur's bounded Recursive Self-Improvement (RSI) wor
 requires: [cli:spur, local-fs]
 role: planner
 argument-hint: "[list|run|triage] [--dry-run] [--auto] [--fix <none|auto|all>]"
-allowed-tools: ["Bash", "Read", "Edit", "Write", "Grep", "Glob", "Skill"]
+allowed-tools: ["Bash", "Read", "Edit", "Write", "Grep", "Glob"]
 ---
 
 # Dev RSI
 
-Operator surface for Spur's bounded Recursive Self-Improvement loop (`config/workflows/rsi-loop.yaml`,
+Operator surface for Spur's bounded Recursive Self-Improvement loop (`rsi-loop.yaml`,
 features `I621`–`I624`). Composes the existing deterministic `spur workflow … --json` CLI verbs
 with structured post-cycle triage and optional bounded remediation — adding zero new CLI nouns or
 verbs.
@@ -37,16 +37,15 @@ For shared semantics, see the [flag glossary](../skills/spur-dev/references/flag
 
 ## Implementation
 
-Apply the [inline-default execution-surface contract](../skills/spur-dev/references/cross-cutting.md#inline-default-execution-surface).
-Always parse `spur` CLI output with `--json` and never direct-write task/feature corpus files.
+Runs inline in the host session; `spur workflow` verbs and flags follow the [workflow reference](../skills/spur-cli/references/workflows.md). Always parse `spur` CLI output with `--json` and never direct-write task/feature corpus files.
 
-### 1. Preflight & Inventory (`list`, and start of `run`)
+**1. Preflight & Inventory (`list`, and start of `run`)**
 
 Gather current RSI and executor readiness state using deterministic CLI reads:
 
 ```bash
 spur agent doctor --json
-spur workflow validate config/workflows/rsi-loop.yaml --json
+spur workflow validate rsi-loop.yaml --json
 spur workflow proposals --status queued --json
 spur workflow memory --json
 ```
@@ -59,8 +58,6 @@ Readiness checks before any live cycle:
 - For first-time or post-upgrade verification, graduate in order: `list` → `run --dry-run` →
   `run --fix none` (one live cycle proving at least one end-to-end Tier-1/Tier-2 outcome) before
   enabling `--auto --fix auto` or `--auto --fix all`.
-- After editing plugin or CLI sources, rebuild/link and run `superskill install plugins/sp` in a
-  fresh session so the host loads the current command and CLI bundle.
 
 Inspect local evolution state when present (read-only):
 - Open Canary Watches: `.spur/evolution/snapshots/*/watch.json`
@@ -71,17 +68,17 @@ Summarize counts: queued proposals (noting Tier 1–2 eligible vs Tier-3 exclude
 cooldowns/negative trials, open watches, and retained lanes. If mode is `list`, stop here and
 print the summary table.
 
-### 2. Cycle Execution (`run`)
+**2. Cycle Execution (`run`)**
 
-- If `--dry-run`: run `spur workflow run config/workflows/rsi-loop.yaml --dry-run --json` and report
+- If `--dry-run`: run `spur workflow run rsi-loop.yaml --dry-run --json` and report
   status/transitions; skip Step 3 remediation.
 - Otherwise (confirm with operator unless `--auto` is set): run
-  `spur workflow run config/workflows/rsi-loop.yaml --json`.
+  `spur workflow run rsi-loop.yaml --json`.
   - Capture `runId`, `status`, `.spur/run/<runId>-rsi-lease.status`, and
     `.spur/run/<runId>-rsi-loop.status`.
   - If the lease returned `already-running`, report the single-flight skip and stop cleanly.
 
-### 3. Post-Cycle Triage (`run` and `triage`)
+**3. Post-Cycle Triage (`run` and `triage`)**
 
 Read `.spur/evolution/cycles/<runId>.json` (or the newest cycle record in `triage` mode) and every
 trial receipt referenced under `.spur/evolution/receipts/`.
@@ -92,7 +89,7 @@ Report a compact triage table covering:
 3. **Excluded Tier-3 proposals:** list `excludedTier3` IDs/paths so silent drops are visible.
 4. **Actionable findings:** group failures or harness/environment defects by severity (`P1`–`P3`) with `file:line` evidence.
 
-### 4. Bounded Remediation (`--fix <none|auto|all>`)
+**4. Bounded Remediation (`--fix <none|auto|all>`)**
 
 - **`--fix none` (default):** Report findings and recommended next commands (`/sp:dev-review`,
   `/sp:dev-refine <wbs>`, or `git worktree remove`) without editing files or creating tasks.
@@ -105,10 +102,10 @@ Report a compact triage table covering:
      (verify with `spur task check <wbs> --json`).
 - **`--fix all`:** Fix every actionable finding inline with targeted verification and file no task.
 
-### Safety Boundaries (Non-Negotiable)
+**Safety Boundaries (Non-Negotiable)**
 
 - Never auto-widen `AUTONOMY_TIER_RULES` (`packages/app/src/evolution/autonomy-policy.ts`) or edit
-  Tier-3 protected files (`config/rules/boundary/**`, `packages/config/**`, `.github/workflows/**`,
+  Tier-3 protected files (the boundary rule pack, `packages/config/**`, `.github/workflows/**`,
   `docs/99_PROJECT_CONSTITUTION.md`, `.env*`) under `--fix auto` or `--fix all` — always surface
   those as operator decisions.
 - Never auto-merge or push retained Tier-2 lanes; outward PRs remain gated by `evolution.rsi.tier2Pr`.
