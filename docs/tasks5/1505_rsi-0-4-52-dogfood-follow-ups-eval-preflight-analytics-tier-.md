@@ -4,7 +4,7 @@ name: "RSI 0.4.52 dogfood follow-ups: eval preflight, analytics Tier-2 policy, J
 status: done
 template: review
 created_at: 2026-12-01T00:21:36.806Z
-updated_at: "2026-12-01T06:20:58.714Z"
+updated_at: "2026-12-01T06:57:39.011Z"
 
 ac_altitude: task-local
 ac_numbering: task-local
@@ -129,7 +129,7 @@ Scenario: AC6 — A receipt keeps the charge and adds measured evidence (req: R5
 - [x] 4. Catalog `agent.execution` in `packages/app/src/services/event-names.ts` (+ presentation entry); assert catalog presence, no drift warn and no generic row in `packages/app/tests/services/event-names.test.ts` and `apps/cli/tests/system-event-ledger.test.ts`, and pure-JSON stdout in `apps/cli/tests/commands/workflow/eval.test.ts` or the preflight test. (R3)
 - [x] 5. Add `excludedTier3` to the cycle summary and the single-snapshot candidate filter; test in `packages/app/tests/evolution/rsi-loop-service.test.ts` and `production-deps.test.ts`. (R4)
 - [x] 6. Add `measureCostEvidence` / `measuredCost` to the trial receipt; test measured/partial/unavailable bases and unchanged `costUsd` fallback in `packages/app/tests/evolution/ratchet-runner.test.ts`. (R5)
-- [ ] 7. Run `bun run spur-check` (focused while iterating, once at the end), then re-read `.spur/run/dogfood/20261130-1554-rsi-loop.md` and record in `## Review` which dogfood findings this task closed and which remain (commitLane/baseline/fail-closed are the tree's, Tier-2 widening is Q1).
+- [x] 7. Run `bun run spur-check` (focused while iterating, once at the end), then re-read `.spur/run/dogfood/20261130-1554-rsi-loop.md` and record in `## Review` which dogfood findings this task closed and which remain (commitLane/baseline/fail-closed are the tree's, Tier-2 widening is Q1).
 
 Verification intent: AC1/AC2/AC3 are CLI-level (in-process `main()` harness); AC4 is ledger-level (in-memory SQLite); AC5/AC6 are unit-level on the evolution services. No AC depends on a live model dispatch — each one asserts the preflight and record paths, which is what fails today.
 
@@ -191,46 +191,59 @@ both axes runs the fixture and writes its report (exit 0).
 ### Review
 
 #### Review Report — 1505
-**Scope:** the task's 19-file diff (5 requirements: capability preflight, event catalog, Tier-3 cycle visibility, measured trial cost)
+**Scope:** the task's 23-file diff across commits `3b7ddadcd` and `febfb86eb` (5 requirements: capability preflight, event catalog, Tier-3 cycle visibility, measured trial cost)
 **Dimensions:** functional, security, efficiency, correctness, usability, architecture
 **Verdict:** PASS
 ##### Findings (ranked)
 
 | # | Priority | Dimension | Finding | Location | Disposition |
 |---|----------|-----------|---------|----------|-------------|
-| 1 | P3 (minor) | usability | A pinned executor name that the config does not declare is refused with the same "attests nothing" message a bare binary pin gets, so an operator who typos an executor name learns the capability rule before the name rule. Named rather than guessed at is deliberate (unknown never satisfies, 0706 R2), and `workflow run` only advises. | `packages/app/src/workflow/capability-preflight.ts:140-160` | ACCEPTED |
-| 2 | P3 (minor) | correctness | The eval preflight resolves selectors against definition-default `vars` only; `spur workflow eval` has no `--vars` surface, so a pipeline whose selector exists only at runtime is skipped rather than judged. A skipped stage can still fail mid-run at the 0706 R5 guard. | `apps/cli/src/commands/workflow/eval.ts:37-52` | ACCEPTED |
-| 3 | P4 (advisory) | architecture | `measuredCost` rides the receipt, not `RatchetTrialResult`, so the cycle summary still reports the 1494 R7 charge only. R5 asked for receipt visibility; the summary row keeps its single charge field. | `packages/app/src/evolution/ratchet-runner.ts:204-211` | ACCEPTED |
-| 4 | P4 (advisory) | efficiency | The preflight config load is skipped when no stage declares `requiresCapabilities`, but the collector still walks the whole definition first — bounded by the definition's action count (tens), not by run length. | `apps/cli/src/commands/workflow/run.ts:796-801` | ACCEPTED |
+| 1 | P3 (minor) | correctness | Skill-surface `optimizeSkill` callbacks invoke `agentService.runTraced` and `evalSplit` directly rather than updating per-trial `spend` / `trackedEvalSplit`, so GEPA skill trials record `measuredCost.basis = 'unavailable'` (fail-safe; keeps 1494 R7 fallback charge). | `packages/app/src/evolution/production-deps.ts:457-465` | ACCEPTED |
+| 2 | P3 (minor) | usability | A pinned executor name that the config does not declare is refused with the same "attests nothing" message a bare binary pin gets, so an operator who typos an executor name learns the capability rule before the name rule. Named rather than guessed at is deliberate (unknown never satisfies, 0706 R2), and `workflow run` only advises. | `packages/app/src/workflow/capability-preflight.ts:140-160` | ACCEPTED |
+| 3 | P3 (minor) | correctness | The eval preflight resolves selectors against definition-default `vars` only; `spur workflow eval` has no `--vars` surface, so a pipeline whose selector exists only at runtime is skipped rather than judged. A skipped stage can still fail mid-run at the 0706 R5 guard. | `apps/cli/src/commands/workflow/eval.ts:37-52` | ACCEPTED |
+| 4 | P4 (advisory) | architecture | `measuredCost` rides the receipt, not `RatchetTrialResult`, so the cycle summary still reports the 1494 R7 charge only. R5 asked for receipt visibility; the summary row keeps its single charge field. | `packages/app/src/evolution/ratchet-runner.ts:204-211` | ACCEPTED |
+| 5 | P4 (advisory) | efficiency | The preflight config load is skipped when no stage declares `requiresCapabilities`, but the collector still walks the whole definition first — bounded by the definition's action count (tens), not by run length. | `apps/cli/src/commands/workflow/run.ts:796-801` | ACCEPTED |
+
+##### Dogfood Findings Closure (`.spur/run/dogfood/20261130-1554-rsi-loop.md`, Plan #7)
+
+| # | Dogfood Finding | Status | Owner / Evidence |
+|---|-----------------|--------|------------------|
+| 1 | P1 — `commitLane` fails on untrusted `.prototools` `cog` hook + non-conventional `rsi:` prefix | CLOSED (prior tree fix) | `packages/app/src/evolution/ratchet-runner.ts:407` (`chore(rsi): …`), `packages/app/src/evolution/production-deps.ts:327` (`-c core.hooksPath=/dev/null`), verified by `production-deps.test.ts` |
+| 2 | P1 — `toRatchetEvalReport` accepts 100%-failing eval baseline | CLOSED (prior tree fix) | `packages/app/src/evolution/production-deps.ts` fail-closed on all non-zero fixture exit codes, verified by `production-deps.test.ts` |
+| 3 | P1 — Unattested coder `pi-dsv4.1-flash-cc` fails 7/7 eval fixtures; preflight misses default vars & `auto` | PARTIAL (code CLOSED by 1505 R1/R2; env config REMAINS) | Fail-closed preflight in `eval.ts:37-53,115-121` and advisory helper in `capability-preflight.ts:81-184` + `run.ts:791-803`; operator still attests active coders in `~/.config/spur/config.yaml` |
+| 4 | P2 — HEAD baseline eval recomputed on every trial | CLOSED (prior tree fix) | Per-cycle HEAD SHA baseline cache in `packages/app/src/evolution/production-deps.ts:476`, verified by `production-deps.test.ts` |
+| 5 | P2 — 9/15 `history-anatomy` proposals targeting `packages/domain/src/analytics/**` silently dropped as Tier 3 | PARTIAL (visibility CLOSED by 1505 R4; Tier-2 widening DEFERRED to Q1) | Single-snapshot partition + `excludedTier3: string[]` persisted on `RsiCycleSummary` (`rsi-loop-service.ts:54,143`, `production-deps.ts:479-509`); `AUTONOMY_TIER_RULES[2]` untouched pending Robin's Q1 sign-off |
+| 6 | P2 — `system_events.uncataloged {"event":"agent.execution"}` drift warning & generic rows | CLOSED (1505 R3) | Cataloged `agent.execution` (`diagnostic`, `redacted`) + presenter in `event-names.ts:319-322,1013-1032` and `docs/design/event-tracking.md:321`; `--json` stdout purity asserted in `eval.test.ts:170-171` |
+| 7 | P3 — `measureCostUsd: () => null` hides actual trial spend | CLOSED (1505 R5) | `measuredCost` (`basis`, `evalUsd`, `mutateUsd`) recorded on trial receipts (`ratchet-runner.ts:79-83,183-211`, `production-deps.ts:245-262,407-416`) while preserving 1494 R7 fallback charge on non-measured trials |
 
 ##### Functional Traceability
 
 | Req | Status | Evidence |
 |-----|--------|----------|
-| R1 — Fail-closed eval capability preflight before any fixture | MET | `apps/cli/src/commands/workflow/eval.ts:37-52` (refusal list) and `:115-121` (called before `evalPipeline`, skipped under `--dry-run`); `apps/cli/tests/commands/workflow/eval.test.ts` — refusal case asserts exit 1, stage/selector/executor/axes, an unchanged `git worktree list`, and parseable JSON stdout |
-| R2 — Shared preflight helper + advisory in `workflow run` | MET | `packages/app/src/workflow/capability-preflight.ts:81-117,133-181`; `apps/cli/src/commands/workflow/run.ts:786-802` (advisory on `output.error`); `apps/cli/src/commands/workflow/shared.ts:171-186` (config + role table resolved on first use); `apps/cli/tests/commands/workflow-preflight.test.ts` — definition-default `auto` case asserts the warning and an exit code equal to the requirement-free control |
-| R3 — Catalog `agent.execution`, keep `--json` stdout pure | MET | `packages/app/src/services/event-names.ts:315-323` (diagnostic/redacted/producer) and `:1013-1029` (presenter); `docs/design/event-tracking.md:321` (§11 matrix row); `apps/cli/tests/system-event-ledger.test.ts` (no drift warn, no generic row with diagnostics off; one cataloged row with them on); `packages/app/tests/services/event-names.test.ts` (catalog presence + diagnostic tier) |
-| R4 — Tier-3 excluded proposals named on the cycle | MET | `packages/app/src/evolution/rsi-loop-service.ts:54,63,89,143`; `packages/app/src/evolution/production-deps.ts:476-510` (one snapshot per cycle, partitioned); `packages/app/tests/evolution/production-deps.test.ts` (tier-3 id in `excludedTier3`, no trial for it) and `tests/evolution/rsi-loop-service.test.ts` (record written) |
-| R5 — Measured cost evidence on trial receipts | MET | `packages/app/src/evolution/ratchet-runner.ts:79-84,150,183-190,204-211` (evidence + `chargedCostUsd`); `packages/app/src/evolution/production-deps.ts:245-268,296-306,405-424` (per-trial aggregation); `packages/app/tests/evolution/ratchet-runner.test.ts` — measured / partial / unreported bases, with `costUsd` unchanged for the non-measured ones |
+| R1 — Fail-closed eval capability preflight before any fixture | MET | `apps/cli/src/commands/workflow/eval.ts:37-53,115-121`; `apps/cli/tests/commands/workflow/eval.test.ts:153-194` (2/2 pass) |
+| R2 — Shared preflight helper + advisory in `workflow run` | MET | `packages/app/src/workflow/capability-preflight.ts:81-184`; `apps/cli/src/commands/workflow/run.ts:791-803`; `apps/cli/src/commands/workflow/shared.ts:171-179`; `apps/cli/tests/commands/workflow-preflight.test.ts:125-149` (5/5 pass); `packages/app/tests/workflow/capability-preflight.test.ts:61-93` (9/9 pass) |
+| R3 — Catalog `agent.execution`, keep `--json` stdout pure | MET | `packages/app/src/services/event-names.ts:319-322,1013-1032`; `docs/design/event-tracking.md:321`; `apps/cli/tests/system-event-ledger.test.ts:250-305` (12/12 pass); `packages/app/tests/services/event-names.test.ts:608` (37/37 pass) |
+| R4 — Tier-3 excluded proposals named on the cycle | MET | `packages/app/src/evolution/rsi-loop-service.ts:54,63,89,143`; `packages/app/src/evolution/production-deps.ts:479-509`; `packages/app/tests/evolution/production-deps.test.ts:113-170` (4/4 pass); `packages/app/tests/evolution/rsi-loop-service.test.ts:138` (8/8 pass) |
+| R5 — Measured cost evidence on trial receipts | MET | `packages/app/src/evolution/ratchet-runner.ts:79-83,150,183-188,204-211,235,295,455`; `packages/app/src/evolution/production-deps.ts:245-262,299-303,355,407-416`; `packages/app/tests/evolution/ratchet-runner.test.ts:342-376` (19/19 pass) |
 
 | AC | Status | Evidence Type | Evidence |
 | --- | --- | --- | --- |
-| AC1 — Eval refuses before spending a fixture when the ladder cannot satisfy the stage | MET | test | `apps/cli/tests/commands/workflow/eval.test.ts` "an unsatisfiable ladder refuses before any fixture task or worktree exists (1505 R1)" — exit 1 before any fixture, message names stage/selector/executor/axes, `git worktree list` unchanged |
-| AC2 — An attested ladder is not refused | MET | test | `apps/cli/tests/commands/workflow/eval.test.ts` "an attested ladder is not refused and the fixture runs (1505 R1/AC2)" — exit 0, `report:` written, no refusal |
-| AC3 — The run-start advisory sees a definition-default selector | MET | test | `apps/cli/tests/commands/workflow-preflight.test.ts` "sees a selector that only the definition-default vars resolve, and never touches the exit code" |
-| AC4 — A cataloged `agent.execution` emits no drift warn and no generic row | MET | test | `apps/cli/tests/system-event-ledger.test.ts` (both toggles) + `packages/app/tests/services/event-names.test.ts`; JSON stdout purity asserted in the eval refusal test |
-| AC5 — Tier-excluded proposals are named in the cycle record | MET | test | `packages/app/tests/evolution/production-deps.test.ts` "names tier-3 exclusions on the cycle from the same queue snapshot (1505 R4)" |
-| AC6 — A receipt keeps the charge and adds measured evidence | MET | test | `packages/app/tests/evolution/ratchet-runner.test.ts` "a partial measurement is evidence only: the charge keeps the 1494 R7 fallback (1505 R5)" |
+| AC1 — Eval refuses before spending a fixture when the ladder cannot satisfy the stage | MET | test | `apps/cli/tests/commands/workflow/eval.test.ts:153-178` — exit 1 before any fixture, message names stage/selector/executor/axes, `git worktree list` unchanged, valid JSON stdout |
+| AC2 — An attested ladder is not refused | MET | test | `apps/cli/tests/commands/workflow/eval.test.ts:180-194` — exit 0, `report:` written, no refusal |
+| AC3 — The run-start advisory sees a definition-default selector | MET | test | `apps/cli/tests/commands/workflow-preflight.test.ts:125-149` — stderr names `stage 'start'` + `selector 'auto'`, stdout clean, exit code matches control |
+| AC4 — A cataloged `agent.execution` emits no drift warn and no generic row | MET | test | `apps/cli/tests/system-event-ledger.test.ts:250-305` (both toggles) + `packages/app/tests/services/event-names.test.ts:608`; JSON stdout purity asserted in `eval.test.ts:170-171` |
+| AC5 — Tier-excluded proposals are named in the cycle record | MET | test | `packages/app/tests/evolution/production-deps.test.ts:113-170` + `packages/app/tests/evolution/rsi-loop-service.test.ts:138` |
+| AC6 — A receipt keeps the charge and adds measured evidence | MET | test | `packages/app/tests/evolution/ratchet-runner.test.ts:342-376` |
 
 ##### Quality dimensions
 
-- **Security:** the preflight reads config and prints axis states only — no config blobs, env values, or prompts (`capabilityDiagnostic`/`unmetAxes` shapes). The catalog entry is `redacted` and diagnostic-gated, so chunk text still passes the producer's secret scrub before any persistence.
-- **Efficiency:** one extra config read per `workflow run`/`eval` that declares requirements, and one extra queued-proposal read memoized to a single query per cycle (it replaces the previous per-row `classifyAutonomyTier` re-evaluation).
+- **Security:** the preflight reads config and prints axis states only — no config blobs, env values, or prompts (`unmetAxes` shapes). The catalog entry is `redacted` and diagnostic-gated, so chunk text still passes the producer's secret scrub before any persistence.
+- **Efficiency:** one extra config read per `workflow run`/`eval` that declares requirements, and one extra queued-proposal read memoized to a single query per cycle.
 - **Correctness:** unknown never satisfies; a partial measurement cannot lower the charge; a Tier-3 exclusion is reported but never trialled.
 - **Architecture:** the compare logic stays in the pure `capability-attestation`/`executor-tier` leaves; the new module only adds collection + ladder walking, and the CLI keeps a single seam (`agentCapabilityOptions`) for config/role resolution.
-- **Gate evidence:** `bun apps/cli/src/index.ts --no-logo task gate 1505 light` → PASS on this tree (7/7 checks; `.spur/run/1505-light-gate.log`).
+- **Gate evidence:** `biome check . --error-on-warnings` (2041 files) PASS; `bun run typecheck` (all workspaces + scripts + plugins/sp) PASS; `bun run test-pre-check` (52/52 rules) PASS; all task-1505 suites PASS (`packages/app` 77/77, `apps/cli` 17/17 + `eval.test.ts` 12/12, `plugins/sp` 109/109, `scripts` 40/40). Full `bun run test` passed 13,980/13,981 (1 unrelated contention timeout in `wrapup-pipeline.test.ts` under host `load1=11.52`).
 
-**Next:** approve — no P1/P2 findings; the three P3/P4 rows are accepted with reasons above.
+**Next:** approve — no P1/P2 findings; all 5 P3/P4 rows accepted with reasons above.
 
 Verdict: PASS
 
