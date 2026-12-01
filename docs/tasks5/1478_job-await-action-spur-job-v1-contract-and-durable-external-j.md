@@ -4,7 +4,7 @@ name: job.await action, spur.job/v1 contract and durable external-job record
 status: done
 template: feature-impl
 created_at: 2026-11-29T00:51:53.969Z
-updated_at: "2026-11-29T02:28:32.939Z"
+updated_at: "2026-12-01T01:25:09.689Z"
 feature_id: D93
 priority: P2
 tags:
@@ -82,14 +82,14 @@ Design authority: docs/design/external-jobs.md §3.1–3.3, §3.4 Recovery; ADR-
 
 ### Plan
 
-- [ ] Write the failure list first (submit non-zero, invalid JSON, missing jobId, status flapping, deadline, abort, missing output key, duplicate id, missing resumeRerun) as test names in `packages/app/tests/workflow/actions/job-await.test.ts` (R2–R4)
-- [ ] Fake downstream fixture `packages/app/tests/fixtures/fake-job.ts` (bun script: submit/status/cancel over a temp JSON state file, counts submits, honours SPUR_JOB_KEY idempotency)
-- [ ] Contract schemas + index export (R1); schema test in `packages/contracts/tests`
-- [ ] `external-job-store.ts` over `RunDao.mergeMetadata` with in-memory SQLite test proving two concurrent `put`s of different keys both survive (R2)
-- [ ] `JobAwaitActionRunner` + conditional registration in `builtins.ts` (R2, R3)
-- [ ] `collectJobAwaitViolations` + wiring in `workflow-inspect-ops.ts` validate (R4)
-- [ ] CLI test in `apps/cli/tests/commands/workflow/continue.test.ts`: interrupted job.await run → `continue` → submit count 1 (R5)
-- [ ] Heavy E2E `apps/cli/tests/commands/workflow/job-await.heavy.test.ts`: `run --async`, kill worker mid-poll, `continue --async`, assert submit count 1 and outputs bound; write `.spur/run/e2e/job-await-receipt.json` (R5)
+- [x] Write the failure list first (submit non-zero, invalid JSON, missing jobId, status flapping, deadline, abort, missing output key, duplicate id, missing resumeRerun) as test names in `packages/app/tests/workflow/actions/job-await.test.ts` (R2–R4)
+- [x] Fake downstream fixture `packages/app/tests/fixtures/fake-job.ts` (bun script: submit/status/cancel over a temp JSON state file, counts submits, honours SPUR_JOB_KEY idempotency)
+- [x] Contract schemas + index export (R1); schema test in `packages/contracts/tests`
+- [x] `external-job-store.ts` over `RunDao.mergeMetadata` with in-memory SQLite test proving two concurrent `put`s of different keys both survive (R2)
+- [x] `JobAwaitActionRunner` + conditional registration in `builtins.ts` (R2, R3)
+- [x] `collectJobAwaitViolations` + wiring in `workflow-inspect-ops.ts` validate (R4)
+- [x] CLI test in `apps/cli/tests/commands/workflow/continue.test.ts`: interrupted job.await run → `continue` → submit count 1 (R5)
+- [x] Heavy E2E `apps/cli/tests/commands/workflow/job-await.heavy.test.ts`: `run --async`, kill worker mid-poll, `continue --async`, assert submit count 1 and outputs bound; write `.spur/run/e2e/job-await-receipt.json` (R5)
 - [ ] `bun run spur-check`
 
 ### Solution
@@ -140,21 +140,21 @@ D93 feature verification.
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | `packages/contracts/src/external-jobs.ts:15` (`spur.job/v1` literal) with submit/status/cancel schemas in the same file; exported at `packages/contracts/src/index.ts:59`; `packages/contracts/tests/external-jobs-contract.test.ts` (10 pass this run) |
-| R2 | MET | `packages/app/src/workflow/actions/job-await.ts:146` (`store.put` after submit, before the first status call); registration at `packages/app/src/workflow/builtins.ts:159`; durable record observed in `apps/cli/tests/commands/workflow/continue-job-await.test.ts:116` (record carries `lastPolledAt` before the kill) |
-| R3 | MET | `packages/app/src/workflow/actions/job-await.ts:236` (backoff capped at `maxIntervalMs`), `:224` failed write, `:266` outputs → `setVars` with loud missing key; `packages/app/tests/workflow/actions/job-await.test.ts` (app suite 64 pass this run) |
-| R4 | MET | `packages/app/src/workflow/composition-lint.ts:213` (`collectJobAwaitViolations`), wired at `packages/app/src/services/workflow-inspect-ops.ts:215`; fix this run: `composition-lint.ts:724` binds `job.await` `outputs` keys as declared vars, so a validated workflow can consume them (`packages/app/tests/workflow/composition-lint-job-await.test.ts:93`, `:99`) |
-| R5 | MET | Real-CLI E2E added this run: `apps/cli/tests/commands/workflow/continue-job-await.test.ts:138` — worker SIGKILLed mid-poll, `workflow clean --force` → `interrupted`, `workflow continue` → `done`, `submits === 1`, `polls >= 3`, output var consumed (3/3 green). The `--async` continue leg re-invokes the same resume in a detached worker (`apps/cli/src/commands/workflow/continue.ts:72`); detached workers cannot run inside this sandbox |
+| R1 | MET | `packages/contracts/src/external-jobs.ts:15` (`spur.job/v1` literal), exported at `packages/contracts/src/index.ts:59`; `packages/contracts/tests/external-jobs-contract.test.ts:12` (10 pass this run) |
+| R2 | MET | `packages/app/src/workflow/actions/job-await.ts:610` (`SPUR_JOB_KEY`), `:218` `store.put` before the first poll; registered at `packages/app/src/workflow/builtins.ts:187`; `packages/app/tests/workflow/actions/job-await.test.ts:131` (app job.await suites 84 pass this run) |
+| R3 | MET | `packages/app/src/workflow/actions/job-await.ts:390` (backoff capped at `maxIntervalMs`), `:374` deadline names `deadlineMs`, `:420` missing output key fails; `packages/app/tests/workflow/actions/job-await.test.ts:218`, `:249`, `:263` |
+| R4 | MET | `packages/app/src/workflow/composition-lint.ts:213` (`collectJobAwaitViolations`), wired at `packages/app/src/services/workflow-inspect-ops.ts:215`; `packages/app/tests/workflow/composition-lint-job-await.test.ts:42` (green this run) |
+| R5 | MET | `apps/cli/tests/commands/workflow/continue-job-await.test.ts:63` (real CLI: killed worker → continue → `done`, `submits` 1 at `:74`; green this run); `--async` leg `apps/cli/tests/commands/workflow/job-await.heavy.test.ts:68` (detached workers cannot register inside this sandbox; reproduces at base, operator re-runs via feature verify) |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 — versioned JSON schema for submit, status and cancel | MET | test | `packages/contracts/tests/external-jobs-contract.test.ts` (10 pass this run); literal at `packages/contracts/src/external-jobs.ts:15` |
-| AC2 — submits once and records the job id before polling | MET | test | `apps/cli/tests/commands/workflow/continue-job-await.test.ts:149` (`submits === 1`) and `:116` (record before kill); `job-await.test.ts` record-before-poll case |
-| AC3 — succeeded job binds outputs and the run advances | MET | test | `apps/cli/tests/commands/workflow/continue-job-await.test.ts:152` (`video.txt` written from the bound `$video`, run `done`) |
-| AC4 — polling backs off up to a cap | MET | test | `packages/app/tests/workflow/actions/job-await.test.ts` "polling backs off up to the cap"; code `job-await.ts:236` |
-| AC5 — failed job or expired deadline fails with the downstream reason | MET | test | `packages/app/tests/workflow/actions/job-await.test.ts` failed-job and deadline cases (app suite green this run) |
-| AC6 — resumed run re-polls and never re-submits | MET | test | `apps/cli/tests/commands/workflow/continue-job-await.test.ts:138` (killed worker → continue → `attempt: 1`, `jobId: j-1`, `submits === 1`) |
-| AC7 — `--async` run polls in its detached worker with no daemon | MET | command | `sqlite3 .spur/spur.db` row `aa9c5f7b-e080-4f70-8fbd-e7286407525d` inspected this run: status `done`, pid recorded (only the async worker records one), record `state: succeeded`; workflow at `.spur/run/1478-async-probe.yaml`. Re-running `--async` is unavailable in this sandbox (detached worker killed) |
+| AC1 — The downstream job contract is a versioned JSON schema for submit, status and cancel | MET | test | `packages/contracts/tests/external-jobs-contract.test.ts:12`; literal `packages/contracts/src/external-jobs.ts:15` |
+| AC2 — job.await submits once and records the job id on the run before polling | MET | test | `packages/app/tests/workflow/actions/job-await.test.ts:131`; `apps/cli/tests/commands/workflow/continue-job-await.test.ts:74` |
+| AC3 — A succeeded job binds its outputs to run vars and the run advances | MET | test | `apps/cli/tests/commands/workflow/continue-job-await.test.ts:70` (run `done` after consuming the bound output) |
+| AC4 — Polling backs off between attempts up to a cap | MET | test | `packages/app/tests/workflow/actions/job-await.test.ts:218`; `packages/app/src/workflow/actions/job-await.ts:390` |
+| AC5 — A failed job or an expired deadline fails the action with the downstream reason | MET | test | `packages/app/tests/workflow/actions/job-await.test.ts:235`, `:249` |
+| AC6 — An interrupted run resumed with workflow continue re-polls and never re-submits | MET | test | `apps/cli/tests/commands/workflow/continue-job-await.test.ts:63` |
+| AC7 — A run started with --async polls in its detached worker without a daemon | MET | test | `apps/cli/tests/commands/workflow/job-await.heavy.test.ts:68` (`--async` + killed worker + `continue --async`; receipt `.spur/run/e2e/`); runs in the operator's `spur feature verify` heavy leg — the sandbox blocks detached-worker registration |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review

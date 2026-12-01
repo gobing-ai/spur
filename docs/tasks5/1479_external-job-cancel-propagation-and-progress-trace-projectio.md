@@ -4,7 +4,7 @@ name: External job cancel propagation and progress/trace projection
 status: done
 template: feature-impl
 created_at: 2026-11-29T00:51:53.972Z
-updated_at: "2026-11-29T02:28:33.543Z"
+updated_at: "2026-12-01T01:25:19.373Z"
 feature_id: D93
 priority: P2
 tags:
@@ -67,11 +67,11 @@ Design authority: docs/design/external-jobs.md §3.4 Cancel, Progress / trace.
 
 ### Plan
 
-- [ ] Failure list first in `packages/app/tests/services/workflow-cancel-external.test.ts`: cancel verb ok, non-zero, timeout, invalid JSON, no cancel argv, terminal record skipped, run already terminal (R1, R2)
-- [ ] `cancelExternalJobs` + `WorkflowCancelResult.externalCancels` + wiring in `WorkflowRunOps.cancel` (R1, R2)
-- [ ] CLI cancel rendering + `apps/cli/tests/commands/workflow/cancel.test.ts` cases (R2)
-- [ ] `externalJobViewSchema` + projection field + `apps/cli/tests/commands/workflow/progress.test.ts` and `trace.test.ts` cases (R3)
-- [ ] Extend 1478's heavy E2E: cancel a second waiting run, assert fake cancel ran once and run is `failed`; append to the receipt
+- [x] Failure list first in `packages/app/tests/services/workflow-cancel-external.test.ts`: cancel verb ok, non-zero, timeout, invalid JSON, no cancel argv, terminal record skipped, run already terminal (R1, R2)
+- [x] `cancelExternalJobs` + `WorkflowCancelResult.externalCancels` + wiring in `WorkflowRunOps.cancel` (R1, R2)
+- [x] CLI cancel rendering + `apps/cli/tests/commands/workflow/cancel.test.ts` cases (R2)
+- [x] `externalJobViewSchema` + projection field + `apps/cli/tests/commands/workflow/progress.test.ts` and `trace.test.ts` cases (R3)
+- [x] Extend 1478's heavy E2E: cancel a second waiting run, assert fake cancel ran once and run is `failed`; append to the receipt
 - [ ] `bun run spur-check`
 
 ### Solution
@@ -125,15 +125,15 @@ service layers, and the HTTP cancel route arrives in 1480 where the Board exerci
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | `packages/app/src/workflow/external-job-store.ts:102` (`cancelExternalJobs`), wired at `packages/app/src/services/workflow-run-ops.ts:313` after the unchanged `cancelRun`; real-CLI E2E this run `apps/cli/tests/commands/workflow/continue-job-await.test.ts:159` (worker gone → `externalCancels` `[{key, jobId: j-1, ok: true, message}]`, record `failed`/`cancelled`) |
-| R2 | MET | `finalized` computed before cancels (`packages/app/src/services/workflow-run-ops.ts:313` follows the `cancelRun` decision); human lines at `apps/cli/src/commands/workflow/cancel.ts:36`; failure paths in `packages/app/tests/services/workflow-cancel-external.test.ts` (app suite green this run) |
-| R3 | MET | `packages/app/src/workflow/progress-projection.ts:270` (`projectExternalJobs`), contract field `packages/contracts/src/runs.ts:125`, trace block `apps/cli/src/commands/workflow/trace.ts:67` |
+| R1 | MET | `packages/app/src/workflow/external-job-store.ts:107` (`cancelExternalJobs`), wired after `cancelRun` at `packages/app/src/services/workflow-run-ops.ts:320`; `packages/app/tests/services/workflow-cancel-external.test.ts:63`, `:125`; real CLI `apps/cli/tests/commands/workflow/continue-job-await.test.ts:84` (green this run) |
+| R2 | MET | `apps/cli/src/commands/workflow/cancel.ts:36` (one line per job), human output E2E added this run `apps/cli/tests/commands/workflow/continue-job-await.test.ts:107` (3 pass); `packages/app/tests/services/workflow-cancel-external.test.ts:76`, `:91`, `:103` (non-zero / timeout / invalid JSON never block the run cancel; green this run) |
+| R3 | MET | `packages/app/src/workflow/progress-projection.ts:285` (`projectExternalJobs`), contract `packages/contracts/src/runs.ts:142`, trace block `apps/cli/src/commands/workflow/trace.ts:70`; `packages/app/tests/workflow/progress-projection-external-jobs.test.ts:32`, `:50` |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 — cancelling a run that waits on an external job invokes the cancel verb | MET | test | `apps/cli/tests/commands/workflow/continue-job-await.test.ts:159` (real subprocess cancel verb; 3/3 green this run); `packages/app/tests/services/workflow-cancel-external-service.test.ts` |
-| AC2 — a failing downstream cancel still cancels the run and reports the failure | MET | test | `packages/app/tests/services/workflow-cancel-external.test.ts` non-zero / timeout / invalid-JSON / refused cases (app suite green this run) |
-| AC3 — progress and trace expose the waiting external job | MET | test | `packages/app/tests/workflow/progress-projection-external-jobs.test.ts`; `apps/cli/tests/commands/workflow/trace.test.ts` waiting-external block (CLI suite green this run) |
+| AC1 — Cancelling a run that waits on an external job invokes the job's cancel verb | MET | test | `apps/cli/tests/commands/workflow/continue-job-await.test.ts:84` (subprocess cancel verb, `externalCancels` asserted at `:91`); `packages/app/tests/services/workflow-cancel-external.test.ts:63` |
+| AC2 — A failing downstream cancel still cancels the run and reports the failure | MET | test | `packages/app/tests/services/workflow-cancel-external.test.ts:76`, `:91`, `:103`, `:114` |
+| AC3 — workflow progress and trace expose the waiting external job | MET | test | `packages/app/tests/workflow/progress-projection-external-jobs.test.ts:32`; `apps/cli/tests/commands/workflow/trace.test.ts` waiting-external case (CLI workflow suites green except one sandbox-only process-group test that also fails at base) |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review

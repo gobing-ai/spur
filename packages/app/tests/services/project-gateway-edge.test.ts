@@ -125,6 +125,22 @@ describe('gateway host guard and CSRF (K4 R8)', () => {
         expect(res?.status).toBe(421);
     });
 
+    // D93 1480 R2: the run-cancel mutation has no exemption — project routes carry no bearer token,
+    // so this edge guard is the only gateway control between a public origin and the cancel.
+    it('guards the run-cancel route like every other project mutation (D93 1480 R2)', () => {
+        const cancel = (init: RequestInit & { host?: string }) =>
+            gatewayGuard(req('/alpha/api/runs/run-1/cancel', { method: 'POST', ...init }), edge);
+        expect(cancel({ host: 'evil.test' })?.status).toBe(421);
+        expect(cancel({ host: 'board.example.com', headers: { origin: 'https://evil.test' } })?.status).toBe(403);
+        expect(cancel({ host: 'board.example.com', headers: { 'content-type': 'text/plain' } })?.status).toBe(403);
+        expect(
+            cancel({
+                host: 'board.example.com',
+                headers: { origin: 'https://board.example.com', 'content-type': 'application/json' },
+            }),
+        ).toBeNull();
+    });
+
     it('rewrites Host and Origin to the loopback upstream and drops hop-by-hop headers', () => {
         const headers = upstreamRequestHeaders(
             new Request('http://board.example.com/alpha/api/tasks', {

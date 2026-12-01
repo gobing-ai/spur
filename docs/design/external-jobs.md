@@ -123,9 +123,10 @@ wholesale). The cancel argv is stored so `workflow cancel` does not need to re-r
   (served under `/api`) lists records across runs through `listExternalJobs` (newest `submittedAt`
   first, capped at 200). The route is registered BEFORE `/api/runs/:runId`: both are two-segment
   paths. D93 adds `runsContract.cancel` — `POST /runs/{runId}/cancel` → `WorkflowAppService.cancel`
-  (404 `RUN_NOT_FOUND` for an unknown run), behind the same gateway bearer guard as other project
-  routes. Observability's **External jobs** tab lists provider, job id, node, state, progress,
-  elapsed and the run link, with a confirm-then-cancel control on that route; downstream Board
+  (404 `RUN_NOT_FOUND` for an unknown run), behind the same edge controls as every other project
+  mutation: same-origin CSRF on the serve, and the gateway's host allowlist + CSRF guard on a public
+  origin (`gatewayGuard`; project routes carry no bearer token). Observability's **External jobs**
+  tab lists provider, job id, node, state, progress, elapsed and the run link, with a confirm-then-cancel control on that route; downstream Board
   modules consume the same endpoints. Live push is out of scope — the tab refreshes on demand.
 
 ## 4. Contract and compatibility

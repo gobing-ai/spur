@@ -103,4 +103,18 @@ describe('job.await survives a killed worker (D93)', () => {
             await rm(cwd, { recursive: true, force: true });
         }
     }, 90_000);
+
+    test('human cancel output prints one line per external job (1479 R2)', async () => {
+        const cwd = await createTempProject();
+        const { db, runId } = await startInterruptedRun(cwd);
+        try {
+            const cancelled = await runCli(['workflow', 'cancel', runId], cwd);
+            expect(cancelled.code).toBe(0);
+            expect(cancelled.stdout).toContain(`Cancelled run ${runId}`);
+            expect(cancelled.stdout).toContain(`external job j-1 (${JOB_KEY}): cancelled — cancelled j-1`);
+        } finally {
+            db.close();
+            await rm(cwd, { recursive: true, force: true });
+        }
+    }, 90_000);
 });
