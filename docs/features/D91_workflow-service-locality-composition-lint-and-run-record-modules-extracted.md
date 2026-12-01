@@ -2,11 +2,11 @@
 schema_version: 1
 id: "D91"
 name: "workflow-service locality: composition lint and run-record modules extracted"
-status: verifying
+status: done
 priority: P3
 tags: []
 created_at: "2026-09-26T04:49:52.652Z"
-updated_at: "2026-11-22T17:31:18.162Z"
+updated_at: "2026-12-01T01:12:47.516Z"
 ---
 
 # D91: workflow-service locality: composition lint and run-record modules extracted
@@ -82,4 +82,5 @@ Follow-up: inspect the feature’s receipt findings, run `/sp-dev-verify --all -
 
 - 2026-09-26T07:25:21.566Z backlog → active (system)
 - 2026-09-26T07:25:23.814Z active → verifying (system)
+- 2026-12-01T01:12:47.516Z verifying → done (system)
 
