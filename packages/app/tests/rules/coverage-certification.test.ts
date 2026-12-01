@@ -706,3 +706,63 @@ describe('treeFingerprint (A94 1412 surface)', () => {
         }
     }, 30000);
 });
+
+describe('run-tests concurrent canonical guard', () => {
+    test('refuses a second canonical run while a live pending run owns the window, unless forced', async () => {
+        const fixture = initFixtureRepo(PASSING, 3000);
+        const first = Bun.spawn(
+            [process.execPath, PRODUCER, '--publish-coverage', 'test', '--timeout=15000', join(fixture, 'case')],
+            {
+                cwd: fixture,
+                env: getEnvVars(),
+                stdout: 'ignore',
+                stderr: 'pipe',
+            },
+        );
+        try {
+            await waitUntilExists(join(fixture, CERT_RELATIVE_PATH));
+            const firstMarker = readMarker(fixture);
+            expect(firstMarker.status).toBe('pending');
+
+            const second = runProducer(fixture);
+            expect(second.exitCode).toBe(1);
+            expect(second.stderr).toContain('run-tests: refused — canonical run');
+            expect(readMarker(fixture).runId).toBe(firstMarker.runId);
+
+            const [firstExit, firstStderr] = await Promise.all([first.exited, new Response(first.stderr).text()]);
+            expect(firstExit, firstStderr).toBe(0);
+            expect(readMarker(fixture).status).toBe('certified');
+        } finally {
+            first.kill(9);
+            await first.exited;
+        }
+    }, 30000);
+
+    test('SPUR_FORCE_CANONICAL_RUN=1 overrides the live-run guard and supersedes the active run', async () => {
+        const fixture = initFixtureRepo(PASSING, 3000);
+        const first = Bun.spawn(
+            [process.execPath, PRODUCER, '--publish-coverage', 'test', '--timeout=15000', join(fixture, 'case')],
+            {
+                cwd: fixture,
+                env: getEnvVars(),
+                stdout: 'ignore',
+                stderr: 'pipe',
+            },
+        );
+        try {
+            await waitUntilExists(join(fixture, CERT_RELATIVE_PATH));
+            const firstMarker = readMarker(fixture);
+
+            const forced = runProducer(fixture, { SPUR_FORCE_CANONICAL_RUN: '1' });
+            expect(forced.exitCode).toBe(0);
+            expect(readMarker(fixture).runId).not.toBe(firstMarker.runId);
+            expect(readMarker(fixture).status).toBe('certified');
+
+            const firstExit = await first.exited;
+            expect(firstExit).toBe(1);
+        } finally {
+            first.kill(9);
+            await first.exited;
+        }
+    }, 30000);
+});

@@ -197,6 +197,11 @@ export async function startCanonicalRun(cwd: string): Promise<CanonicalRunStart>
     return { runId, treeDigest, gitTree, startedAt, coverageDir };
 }
 
+/** Read the on-disk certification marker if present and structurally identifiable. */
+export function readCoverageMarker(cwd: string): CertificationMarker | undefined {
+    return readMarker(cwd);
+}
+
 function readMarker(cwd: string): CertificationMarker | undefined {
     try {
         const marker = JSON.parse(readFileSync(certPath(cwd), 'utf8')) as CertificationMarker | null;

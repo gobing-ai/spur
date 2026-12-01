@@ -41,9 +41,11 @@ import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileS
 import { availableParallelism, loadavg, tmpdir } from 'node:os';
 import { basename, delimiter, dirname, join, resolve, sep } from 'node:path';
 import {
+    type CanonicalRunStart,
     certifyCanonicalRun,
     diffHeavyLanes,
     type HeavyLaneEntry,
+    readCoverageMarker,
     readLaneManifest,
     startCanonicalRun,
 } from '@gobing-ai/spur-app';
@@ -341,52 +343,78 @@ async function runHeavyPhases(isolatedConfig: string, suiteArgs: string[], phase
     return firstFailure;
 }
 
+function isProcessAlive(pid: number): boolean {
+    if (!Number.isInteger(pid) || pid <= 0) return false;
+    try {
+        process.kill(pid, 0);
+        return true;
+    } catch (error) {
+        // EPERM means the process exists under another user; ESRCH means it is gone.
+        return (error as NodeJS.ErrnoException).code === 'EPERM';
+    }
+}
+
 // Canonical coverage window (task 1203 R1): invalidate prior certification and capture
 // the tested-tree fingerprint BEFORE launching, so the window is closed while the suite
 // runs and any mid-run source change is caught at publish time.
 let exitCode = 1;
+let canonicalStart: CanonicalRunStart | undefined;
+let blockedByActiveRun = false;
 try {
-    const canonicalStart = publishCoverage ? await startCanonicalRun(process.cwd()) : undefined;
-    const coverageDir = canonicalStart?.coverageDir ?? join(registryDir, 'coverage');
-    let configPath = resolve('bunfig.toml');
-    let explicitConfig = false;
-    const suiteArgs: string[] = [];
-    for (let i = 0; i < forwardedArgs.length; i++) {
-        const arg = forwardedArgs[i] as string;
-        if (arg === '--config' || arg === '-c' || arg.startsWith('--config=')) {
-            const value = arg.startsWith('--config=') ? arg.slice('--config='.length) : forwardedArgs[++i];
-            if (!value || value.startsWith('-')) throw new Error('run-tests: --config requires a file path');
-            configPath = resolve(value);
-            explicitConfig = true;
-        } else if (arg === '--coverage-dir') i++;
-        else if (!arg.startsWith('--coverage-dir=')) suiteArgs.push(arg);
+    if (publishCoverage && getEnvVar('SPUR_FORCE_CANONICAL_RUN') !== '1') {
+        const active = readCoverageMarker(process.cwd());
+        if (active?.status === 'pending' && active.pid !== process.pid && isProcessAlive(active.pid)) {
+            process.stderr.write(
+                `run-tests: refused — canonical run ${active.runId.slice(0, 8)} (pid ${active.pid}, started ${active.startedAt}) is already running in this workspace; wait for it to finish or set SPUR_FORCE_CANONICAL_RUN=1 to supersede it\n`,
+            );
+            blockedByActiveRun = true;
+        }
     }
-    if (explicitConfig && !existsSync(configPath)) throw new Error(`run-tests: config file not found: ${configPath}`);
-    const heavyPhases = planHeavyPhases(configPath, suiteArgs);
-    const config = (existsSync(configPath) ? Bun.TOML.parse(readFileSync(configPath, 'utf8')) : {}) as TestConfig;
-    config.test ??= {};
-    config.test.coverageDir = coverageDir;
-    if (config.test.preload) {
-        config.test.preload = config.test.preload.map((path) => resolve(dirname(configPath), path));
-    }
-    // Bun's configured coverageDir overrides its CLI flag; copy the config without changing its gates.
-    const isolatedConfig = join(registryDir, 'bunfig.toml');
-    writeFileSync(isolatedConfig, Bun.TOML.stringify(config));
-    exitCode =
-        heavyPhases === undefined
-            ? await runSuiteChild(['bun', `--config=${isolatedConfig}`, ...suiteArgs])
-            : await runHeavyPhases(isolatedConfig, suiteArgs, heavyPhases);
+    if (!blockedByActiveRun) {
+        canonicalStart = publishCoverage ? await startCanonicalRun(process.cwd()) : undefined;
+        const coverageDir = canonicalStart?.coverageDir ?? join(registryDir, 'coverage');
+        let configPath = resolve('bunfig.toml');
+        let explicitConfig = false;
+        const suiteArgs: string[] = [];
+        for (let i = 0; i < forwardedArgs.length; i++) {
+            const arg = forwardedArgs[i] as string;
+            if (arg === '--config' || arg === '-c' || arg.startsWith('--config=')) {
+                const value = arg.startsWith('--config=') ? arg.slice('--config='.length) : forwardedArgs[++i];
+                if (!value || value.startsWith('-')) throw new Error('run-tests: --config requires a file path');
+                configPath = resolve(value);
+                explicitConfig = true;
+            } else if (arg === '--coverage-dir') i++;
+            else if (!arg.startsWith('--coverage-dir=')) suiteArgs.push(arg);
+        }
+        if (explicitConfig && !existsSync(configPath))
+            throw new Error(`run-tests: config file not found: ${configPath}`);
+        const heavyPhases = planHeavyPhases(configPath, suiteArgs);
+        const config = (existsSync(configPath) ? Bun.TOML.parse(readFileSync(configPath, 'utf8')) : {}) as TestConfig;
+        config.test ??= {};
+        config.test.coverageDir = coverageDir;
+        if (config.test.preload) {
+            config.test.preload = config.test.preload.map((path) => resolve(dirname(configPath), path));
+        }
+        // Bun's configured coverageDir overrides its CLI flag; copy the config without changing its gates.
+        const isolatedConfig = join(registryDir, 'bunfig.toml');
+        writeFileSync(isolatedConfig, Bun.TOML.stringify(config));
+        exitCode =
+            heavyPhases === undefined
+                ? await runSuiteChild(['bun', `--config=${isolatedConfig}`, ...suiteArgs])
+                : await runHeavyPhases(isolatedConfig, suiteArgs, heavyPhases);
 
-    if (canonicalStart !== undefined && exitCode === 0) {
-        const certified = await certifyCanonicalRun(process.cwd(), canonicalStart);
-        if (certified.ok) {
-            rmSync(canonicalStart.coverageDir, { recursive: true, force: true });
-        } else {
-            process.stderr.write(`coverage-certification: refused (${certified.reason}) — ${certified.message}\n`);
-            exitCode = 1;
+        if (canonicalStart !== undefined && exitCode === 0) {
+            const certified = await certifyCanonicalRun(process.cwd(), canonicalStart);
+            if (!certified.ok) {
+                process.stderr.write(`coverage-certification: refused (${certified.reason}) — ${certified.message}\n`);
+                exitCode = 1;
+            }
         }
     }
 } finally {
+    if (canonicalStart !== undefined) {
+        rmSync(canonicalStart.coverageDir, { recursive: true, force: true });
+    }
     rmSync(registryDir, { recursive: true, force: true });
 }
 process.exit(exitCode);

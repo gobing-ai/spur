@@ -281,6 +281,7 @@ export {
     certifyCanonicalRun,
     certifyCommand,
     LCOV_RELATIVE_PATH,
+    readCoverageMarker,
     startCanonicalRun,
     treeFingerprint,
     type ValidationResult,
