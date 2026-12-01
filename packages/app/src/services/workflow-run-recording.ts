@@ -111,6 +111,7 @@ interface WorkflowRunIdentity {
     definitionDigest: string;
     workflowVersion: string | null;
     source?: RunDefinitionSource;
+    dryRun?: boolean;
 }
 
 /**
@@ -131,12 +132,22 @@ export function withRunIdentityRecording(
         // deletes keys whose value is null, which would erase a known-unversioned
         // workflowVersion instead of recording it. The DAO merge is conditional on
         // an absent digest, so identity is immutable once stamped (0784 R1).
-        await new RunDao(db).stampRunIdentity(
-            runId,
-            identity.definitionDigest,
-            identity.workflowVersion,
-            identity.source,
-        );
+        if (identity.dryRun === true) {
+            await new RunDao(db).stampRunIdentity(
+                runId,
+                identity.definitionDigest,
+                identity.workflowVersion,
+                identity.source,
+                { dryRun: true },
+            );
+        } else {
+            await new RunDao(db).stampRunIdentity(
+                runId,
+                identity.definitionDigest,
+                identity.workflowVersion,
+                identity.source,
+            );
+        }
     };
     return new Proxy(inner, {
         get(target, prop, receiver) {

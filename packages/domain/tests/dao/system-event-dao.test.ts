@@ -1374,6 +1374,141 @@ describe('SystemEventDao.routingSummary (task 0546)', () => {
 
         adapter.close();
     });
+
+    test('eventSummary excludes dry-run probes, tolerates malformed metadata, and deduplicates companion finalized errors', async () => {
+        const adapter = await createDbAdapter({ driver: 'bun-sqlite', url: ':memory:' });
+        await applyCliMigrations(adapter);
+        const dao = new SystemEventDao(adapter);
+
+        const since = '2026-09-06T12:00:00.000Z';
+        const until = '2026-09-06T13:00:00.000Z';
+        const now = Date.now();
+
+        // Dry-run probe run (boolean true) — all correlated events must be excluded
+        await adapter.run(
+            `INSERT INTO runs (id, workflow_name, mode, status, started_at, metadata_json, created_at, updated_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+            'run-dry-bool',
+            'wrapup-pipeline',
+            'state-machine',
+            'failed',
+            since,
+            '{"dryRun":true}',
+            now,
+            now,
+        );
+        // Dry-run probe run with malformed metadata_json — must not throw and must be treated as non-dry-run
+        await adapter.run(
+            `INSERT INTO runs (id, workflow_name, mode, status, started_at, metadata_json, created_at, updated_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+            'run-malformed',
+            'task-pipeline',
+            'state-machine',
+            'failed',
+            since,
+            '{not-json',
+            now,
+            now,
+        );
+        // Real failed run with BOTH workflow.run.finalized and workflow.run.failed
+        await adapter.run(
+            `INSERT INTO runs (id, workflow_name, mode, status, started_at, metadata_json, created_at, updated_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+            'run-real-both',
+            'task-pipeline',
+            'state-machine',
+            'failed',
+            since,
+            '{}',
+            now,
+            now,
+        );
+        // Real failed run with ONLY workflow.run.finalized (no workflow.run.failed)
+        await adapter.run(
+            `INSERT INTO runs (id, workflow_name, mode, status, started_at, metadata_json, created_at, updated_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+            'run-real-finalized-only',
+            'idea-pipeline',
+            'state-machine',
+            'failed',
+            since,
+            '{}',
+            now,
+            now,
+        );
+
+        // Events for dry-run probe (must be excluded everywhere)
+        await dao.insert({
+            id: 'ev-dry-warn',
+            event_name: 'workflow.run.paused',
+            occurred_at: '2026-09-06T12:05:00.000Z',
+            run_id: 'run-dry-bool',
+            payload_json: JSON.stringify({ presentation: { severity: 'warning', summary: 'dry paused' } }),
+        });
+        await dao.insert({
+            id: 'ev-dry-fail',
+            event_name: 'workflow.run.failed',
+            occurred_at: '2026-09-06T12:06:00.000Z',
+            run_id: 'run-dry-bool',
+            payload_json: JSON.stringify({ presentation: { severity: 'error', summary: 'dry failed' } }),
+        });
+
+        // Malformed metadata run error (treated as real)
+        await dao.insert({
+            id: 'ev-malformed-fail',
+            event_name: 'workflow.run.failed',
+            occurred_at: '2026-09-06T12:10:00.000Z',
+            run_id: 'run-malformed',
+            payload_json: JSON.stringify({ presentation: { severity: 'error', summary: 'malformed run failed' } }),
+        });
+
+        // Real failed run with both finalized + failed: recentErrors must include only workflow.run.failed
+        await dao.insert({
+            id: 'ev-both-finalized',
+            event_name: 'workflow.run.finalized',
+            occurred_at: '2026-09-06T12:20:00.000Z',
+            run_id: 'run-real-both',
+            payload_json: JSON.stringify({
+                presentation: { severity: 'error', summary: '[workflow] task-pipeline finalized' },
+            }),
+        });
+        await dao.insert({
+            id: 'ev-both-failed',
+            event_name: 'workflow.run.failed',
+            occurred_at: '2026-09-06T12:20:00.050Z',
+            run_id: 'run-real-both',
+            payload_json: JSON.stringify({
+                presentation: { severity: 'error', summary: '[workflow] task-pipeline failed' },
+            }),
+        });
+
+        // Real failed run with only finalized: recentErrors must still include workflow.run.finalized
+        await dao.insert({
+            id: 'ev-only-finalized',
+            event_name: 'workflow.run.finalized',
+            occurred_at: '2026-09-06T12:30:00.000Z',
+            run_id: 'run-real-finalized-only',
+            payload_json: JSON.stringify({
+                presentation: { severity: 'error', summary: '[workflow] idea-pipeline finalized' },
+            }),
+        });
+
+        const summary = await dao.eventSummary({ since, until, bucketMs: 3_600_000 });
+        expect(summary.totalEvents).toBe(4);
+        expect(summary.errorEventCount).toBe(4);
+        expect(summary.warningEventCount).toBe(0);
+        expect(summary.eventVolumeBuckets[0]?.total).toBe(4);
+        expect(summary.topEventTypes.find((t) => t.name === 'workflow.run.paused')).toBeUndefined();
+        expect(summary.topEventTypes.find((t) => t.name === 'workflow.run.failed')?.count).toBe(2);
+
+        expect(summary.recentErrors.map((e) => e.id)).toEqual([
+            'ev-only-finalized',
+            'ev-both-failed',
+            'ev-malformed-fail',
+        ]);
+
+        adapter.close();
+    });
 });
 
 // ---------------------------------------------------------------------------

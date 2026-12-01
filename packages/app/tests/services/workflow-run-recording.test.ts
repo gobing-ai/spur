@@ -98,4 +98,11 @@ describe('withRunIdentityRecording', () => {
         ]);
         expect(await (wrapped as unknown as { listRuns: () => Promise<string[]> }).listRuns()).toEqual(['r']);
     });
+
+    test('forwards { dryRun: true } to stampRunIdentity only when dryRun is true', async () => {
+        const stamp = spyOn(RunDao.prototype, 'stampRunIdentity').mockResolvedValue(undefined as never);
+        const wrapped = withRunIdentityRecording(fakeAdapter(), db, { ...identity, dryRun: true });
+        await wrapped.createRun({ id: 'dry-1' } as never);
+        expect(stamp.mock.calls as unknown[]).toEqual([['dry-1', 'sha256:d', '2', 'project', { dryRun: true }]]);
+    });
 });

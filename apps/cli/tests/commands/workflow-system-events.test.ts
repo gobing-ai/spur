@@ -8,10 +8,11 @@
  * the CLI-local bus that `attachSystemEventLedger` taps.
  */
 import { afterAll, describe, expect, test } from 'bun:test';
+import { existsSync } from 'node:fs';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { SystemEventDao, type SystemEventRow } from '@gobing-ai/spur-domain';
+import { RunDao, SystemEventDao, type SystemEventRow } from '@gobing-ai/spur-domain';
 import { createMigratedDbAdapter } from '../../src/context';
 import { main } from '../../src/index';
 import { createCapturedOutput } from '../helpers';
@@ -112,5 +113,58 @@ describe('CLI workflow events -> system_events ledger (0370)', () => {
         // No mutation / no run → ledger stays empty.
         const rows = await readSystemEvents(cwd);
         expect(rows).toHaveLength(0);
+    });
+
+    test('--dry-run failing workflow stamps dryRun: true early and writes no system_events, escalation packet, or run log', async () => {
+        const { cwd } = await freshProject();
+        const failingWorkflow = join(cwd, 'dry-fail-flow.yaml');
+        await writeFile(
+            failingWorkflow,
+            `name: dry-fail-flow
+kind: state-machine
+initialState: start
+states:
+  - id: start
+    onEnter:
+      - kind: note
+        options:
+          message: probe start
+  - id: failed
+transitions:
+  - from: start
+    to: failed
+    terminalReason: failed-check
+    guard:
+      kind: always
+terminalStates:
+  - failed
+failureStates:
+  - failed
+`,
+        );
+        const output = createCapturedOutput();
+        const runId = 'dry-fail-probe';
+
+        const exitCode = await main(['workflow', 'run', '--dry-run', '--run-id', runId, failingWorkflow], {
+            cwd,
+            output,
+        });
+        expect(exitCode).toBe(1);
+
+        const rows = await readSystemEvents(cwd);
+        expect(rows.filter((r) => r.run_id === runId)).toHaveLength(0);
+        expect(existsSync(join(cwd, '.spur', 'run', `${runId}-escalation.json`))).toBe(false);
+        expect(existsSync(join(cwd, '.spur', 'memory', 'runs', `${runId}.md`))).toBe(false);
+        expect(existsSync(join(cwd, '.spur', 'memory', 'runs', `${runId}.state.json`))).toBe(false);
+
+        const db = await createMigratedDbAdapter(cwd);
+        try {
+            const runRow = await new RunDao(db).traceRowById(runId);
+            expect(runRow).toBeDefined();
+            const meta = JSON.parse(runRow?.metadata_json ?? '{}') as { dryRun?: unknown };
+            expect(meta.dryRun).toBe(true);
+        } finally {
+            await db.close();
+        }
     });
 });

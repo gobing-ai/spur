@@ -54,6 +54,8 @@ export class WorkflowEngineFactory {
             extensions?: { workflow: WorkflowDef; file: string };
             /** Resolved launch source recorded with the run identity (0784 R1). */
             definitionSource?: RunDefinitionSource;
+            /** Stamp `dryRun: true` into metadata_json at run creation so probes are recognizable immediately. */
+            dryRun?: boolean;
         } = {},
     ): Promise<EngineWorkflowService> {
         const processExec = this.ctx.processExecutor?.();
@@ -179,6 +181,7 @@ export class WorkflowEngineFactory {
                 definitionDigest: computeDefinitionDigest(opts.extensions.workflow),
                 workflowVersion: workflowVersionLiteral(opts.extensions.workflow),
                 ...(opts.definitionSource !== undefined ? { source: opts.definitionSource } : {}),
+                ...(opts.dryRun === true ? { dryRun: true } : {}),
             });
         }
         const adapter = bus

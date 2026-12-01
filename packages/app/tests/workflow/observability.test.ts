@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import type { WorkflowPersistenceAdapter, WorkflowRunRecord } from '@gobing-ai/ts-dual-workflow-engine';
 import { EventBus } from '@gobing-ai/ts-infra';
 import {
+    bounded,
     createWorkflowEventIdentity,
     decorateWorkflowEvent,
     ObservableWorkflowAdapter,
@@ -501,5 +502,19 @@ describe('ObservableWorkflowAdapter terminal-reason causality (1256 R1/R3)', () 
         await dec.finalizeRun('run-1256-p', 'done', '2026-10-19T00:00:02.000Z');
         expect(persisted).toEqual(['failed-guard', undefined]);
         expect(emitted).toEqual(['failed-guard', undefined]);
+    });
+
+    test('bounded preserves benign hyphenated identifiers containing sk- while redacting real secrets', () => {
+        expect(bounded('task-pipeline')).toBe('task-pipeline');
+        expect(bounded('task-lifecycle')).toBe('task-lifecycle');
+        expect(bounded('disk-usage-check')).toBe('disk-usage-check');
+        expect(bounded('risk-assessment')).toBe('risk-assessment');
+
+        expect(bounded('sk-live-abc1234567890')).toBe('[REDACTED]');
+        expect(bounded('api_key=sk-live-12345678')).toBe('[REDACTED]');
+        expect(bounded('Bearer sk-live-12345678')).toBe('[REDACTED]');
+        expect(bounded('prefix:sk-live-12345678:suffix')).toBe('prefix:[REDACTED]:suffix');
+        expect(bounded('sess-sk-live-12345678')).toBe('sess-[REDACTED]');
+        expect(bounded('MY_API_KEY=secretvalue')).toBe('MY_[REDACTED]');
     });
 });

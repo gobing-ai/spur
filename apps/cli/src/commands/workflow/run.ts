@@ -565,12 +565,15 @@ export function registerWorkflowRunCommand(workflow: Command, context: CliContex
                 } catch {
                     // If spawn throws, fall through to the sync path so the workflow still runs.
                     markWorkflowRunActive();
+                    const isDry = options.dryRun === true;
                     // 1262 R2: the fallback is still the same run, so it carries the same
                     // observability bus + ledger bridge the sync path builds below — without
                     // it a fallback run records zero system_events/decision rows.
                     const fallbackBus: WorkflowObservabilityBus = new EventBus();
                     // SAFETY: one structural ts-infra EventBus behind the nominal names (ADR-044).
-                    await attachSystemEventLedger(fallbackBus as unknown as SystemEventBus, context);
+                    const fallbackLedger = isDry
+                        ? { flush: async () => {}, unsubscribe: () => {} }
+                        : await attachSystemEventLedger(fallbackBus as unknown as SystemEventBus, context);
                     let result: Awaited<ReturnType<WorkflowAppService['run']>>;
                     try {
                         result = await makeWorkflowService(context, options.json, fallbackBus).run(file, {
@@ -588,9 +591,11 @@ export function registerWorkflowRunCommand(workflow: Command, context: CliContex
                         });
                     } finally {
                         clearWorkflowRunActive();
+                        await fallbackLedger.flush();
+                        fallbackLedger.unsubscribe();
                     }
                     result = await withCloseSummary(context, runId, result, {
-                        dryRun: options.dryRun === true,
+                        dryRun: isDry,
                         summary: options.summary,
                     });
                     if (json) context.output.write(toEnvelopeJson(result, { enveloped: options.jsonEnvelope }));
@@ -602,7 +607,9 @@ export function registerWorkflowRunCommand(workflow: Command, context: CliContex
                     context.setExitCode(result.status === 'done' ? 0 : 1);
                     // Pipeline-run completion trigger (task 0549) — the async-spawn
                     // fallback completed a run synchronously, so it counts.
-                    await maybeTriggerHistoryRefresh(context, 'pipeline-run', runId);
+                    if (!isDry) {
+                        await maybeTriggerHistoryRefresh(context, 'pipeline-run', runId);
+                    }
                     return;
                 }
                 // Confirm the run actually registered before reporting 'started'. The nohup + `&`
@@ -714,11 +721,15 @@ export function registerWorkflowRunCommand(workflow: Command, context: CliContex
             // / --steer reuse the same bus; under --json the progress handlers stay off
             // so machine output remains byte-identical. commander negates --no-plan to
             // options.plan=false.
+            const isDry = options.dryRun === true;
             const humanProgress = !json && !quiet && !silent;
             const bus: WorkflowObservabilityBus = new EventBus();
             // SAFETY: the same EventBus serves as both the workflow observability bus and the system-event
             // ledger bridge; the nominal WorkflowObservabilityBus/SystemEventBus types are structurally one.
-            const ledger = await attachSystemEventLedger(bus as unknown as SystemEventBus, context);
+            // Dry-run probes never persist into the shared system_events ledger (keep bus live for humanProgress / --trace-file).
+            const ledger = isDry
+                ? { flush: async () => {}, unsubscribe: () => {} }
+                : await attachSystemEventLedger(bus as unknown as SystemEventBus, context);
             // 0799 R1: persist quota events from this run's agent dispatches so the
             // server can apply them after restart, independent of this process's exit.
             // SAFETY: one structural ts-infra EventBus behind the nominal names (ADR-044).
@@ -809,7 +820,7 @@ export function registerWorkflowRunCommand(workflow: Command, context: CliContex
             // `--no-log` (task 0427) opts out entirely so no file is opened or written.
             // Configured secrets are re-scrubbed at the sink's persistence boundary.
             const runLog =
-                options.log === false
+                options.log === false || isDry
                     ? undefined
                     : new WorkflowRunLogSink({
                           bus,
@@ -831,7 +842,8 @@ export function registerWorkflowRunCommand(workflow: Command, context: CliContex
             // Escalation packets (task 0709): project the canonical packet on
             // trip wires and terminal failures. Advisory — construction never
             // aborts the run, and projection failure cannot erase the failure.
-            const escalationSink = await makeEscalationPacketSink(bus, context);
+            // Dry-run probes never project escalation packets.
+            const escalationSink = isDry ? undefined : await makeEscalationPacketSink(bus, context);
             if (humanProgress) {
                 // 1064 R1: the run id prints only once the row is committed, signalled
                 // by `workflow.run.started` (the adapter emits it after `createRun`
@@ -985,7 +997,9 @@ export function registerWorkflowRunCommand(workflow: Command, context: CliContex
             // Pipeline-run completion trigger (task 0549 R1): a run reaching terminal
             // status enqueues a coalesced history refresh. The `--async` launcher does
             // NOT reach here — its detached worker runs the sync path above, so the
-            // trigger fires exactly once, in the worker.
-            await maybeTriggerHistoryRefresh(context, 'pipeline-run', runId);
+            // trigger fires exactly once, in the worker. Dry-run probes do not trigger refresh.
+            if (!isDry) {
+                await maybeTriggerHistoryRefresh(context, 'pipeline-run', runId);
+            }
         });
 }

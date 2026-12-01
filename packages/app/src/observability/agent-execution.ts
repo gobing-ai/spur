@@ -4,7 +4,7 @@ import { type NormalizedAgentUsage, unavailableAgentUsage } from '../services/ag
 
 const MAX_CHUNK_CHARS = 4096;
 const MAX_PENDING_CHUNKS = 64;
-const SECRET_PATTERN = /(?:sk-[a-z0-9_-]{8,}|(?:api[_-]?key|token|secret|password)\s*[:=]\s*\S+|bearer\s+\S+)/gi;
+const SECRET_PATTERN = /(?:\bsk-[a-z0-9_-]{8,}|(?:api[_-]?key|token|secret|password)\s*[:=]\s*\S+|\bbearer\s+\S+)/gi;
 
 /** Versioned identity shared by every event in one agent execution. */
 export interface AgentExecutionBase {

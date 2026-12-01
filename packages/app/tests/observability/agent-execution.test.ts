@@ -117,6 +117,20 @@ describe('agent observability redaction', () => {
         expect(value).not.toContain('configured-secret');
         expect(value.length).toBeLessThanOrEqual(25);
     });
+
+    test('preserves benign hyphenated identifiers containing sk- while redacting real keys and secrets', () => {
+        expect(redactAndBound('task-pipeline', [], 256)).toBe('task-pipeline');
+        expect(redactAndBound('task-lifecycle', [], 256)).toBe('task-lifecycle');
+        expect(redactAndBound('disk-usage-check', [], 256)).toBe('disk-usage-check');
+        expect(redactAndBound('risk-assessment', [], 256)).toBe('risk-assessment');
+
+        expect(redactAndBound('sk-live-abc1234567890', [], 256)).toBe('[REDACTED]');
+        expect(redactAndBound('api_key=sk-live-12345678', [], 256)).toBe('[REDACTED]');
+        expect(redactAndBound('Bearer sk-live-12345678', [], 256)).toBe('[REDACTED]');
+        expect(redactAndBound('prefix:sk-live-12345678:suffix', [], 256)).toBe('prefix:[REDACTED]:suffix');
+        expect(redactAndBound('sess-sk-live-12345678', [], 256)).toBe('sess-[REDACTED]');
+        expect(redactAndBound('MY_API_KEY=secretvalue', [], 256)).toBe('MY_[REDACTED]');
+    });
 });
 
 describe('agent execution pid propagation (0421 R5)', () => {

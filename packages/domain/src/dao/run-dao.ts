@@ -245,6 +245,7 @@ export class RunDao extends EntityDao<typeof runs, typeof runs.id> {
         definitionDigest: string,
         workflowVersion: string | null,
         source?: RunDefinitionSource,
+        opts?: { dryRun?: boolean },
     ): Promise<void> {
         const sourceSet =
             source === undefined
@@ -253,12 +254,13 @@ export class RunDao extends EntityDao<typeof runs, typeof runs.id> {
                  '$.definitionSource.path', ?4,
                  '$.definitionSource.layer', ?5,
                  '$.definitionSource.workdir', ?6`;
+        const dryRunSet = opts?.dryRun === true ? `,\n                 '$.dryRun', json('true')` : '';
         return this.adapter.run(
             `UPDATE runs
              SET metadata_json = json_set(
                  COALESCE(NULLIF(metadata_json, ''), '{}'),
                  '$.definitionDigest', ?1,
-                 '$.workflowVersion', ?2${sourceSet}
+                 '$.workflowVersion', ?2${sourceSet}${dryRunSet}
              )
              WHERE id = ?3
                AND json_type(COALESCE(NULLIF(metadata_json, ''), '{}'), '$.definitionDigest') IS NULL`,

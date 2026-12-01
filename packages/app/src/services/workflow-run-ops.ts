@@ -71,6 +71,8 @@ export class WorkflowRunOps {
         }
         const continued =
             continuedFrom === undefined ? undefined : await readContinuedFrom(await this.ctx.getDb(), continuedFrom);
+        const runId = opts.runId ?? crypto.randomUUID();
+        const isDry = opts.dryRun === true;
         const svc = await this.engine.createEngineService({
             recordSelfPid: opts.recordSelfPid === true,
             events: eventsBus,
@@ -80,9 +82,8 @@ export class WorkflowRunOps {
             // identity (one json_set, before any action executes) so resume
             // replays this exact definition even from another ambient cwd.
             definitionSource: { path: absolute, layer: resolved.layer, workdir: this.ctx.cwd },
+            ...(isDry ? { dryRun: true } : {}),
         });
-        const runId = opts.runId ?? crypto.randomUUID();
-        const isDry = opts.dryRun === true;
         // R8 (0366): inject __runId so discovery artifacts can stamp run provenance.
         // Survives pause/resume via the effective-vars snapshot (R1–R3). Inert for
         // workflows that don't reference ${vars.__runId}.

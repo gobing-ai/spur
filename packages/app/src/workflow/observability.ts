@@ -318,7 +318,7 @@ export type WorkflowObservabilityBus = EventBus<WorkflowObservabilityEventMap>;
 
 const now = (): string => new Date().toISOString();
 const MAX_FIELD_LENGTH = 256;
-const SECRET_PATTERN = /(?:sk-[a-z0-9_-]{8,}|(?:api[_-]?key|token|secret|password)\s*[:=]\s*\S+|bearer\s+\S+)/gi;
+const SECRET_PATTERN = /(?:\bsk-[a-z0-9_-]{8,}|(?:api[_-]?key|token|secret|password)\s*[:=]\s*\S+|\bbearer\s+\S+)/gi;
 
 // ─── Workflow identity (R3) ──────────────────────────────────────────────
 

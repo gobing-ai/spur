@@ -95,4 +95,24 @@ describe('RunDao.stampRunIdentity (0768)', () => {
             workdir: '/repo',
         });
     });
+
+    test('stamps JSON boolean dryRun: true at identity creation when opts.dryRun is true', async () => {
+        const db = await setup();
+        const dao = new RunDao(db);
+        await insertRunRow(db, 'r5', '{}');
+
+        await dao.stampRunIdentity(
+            'r5',
+            'sha256:dry',
+            '1.0.0',
+            { path: '/repo/config/workflows/task-pipeline.yaml', layer: 'project', workdir: '/repo' },
+            { dryRun: true },
+        );
+
+        const row = await dao.traceRowById('r5');
+        const meta = JSON.parse(row?.metadata_json ?? '{}');
+        expect(meta.dryRun).toBe(true);
+        expect(meta.definitionDigest).toBe('sha256:dry');
+        expect(meta.workflowVersion).toBe('1.0.0');
+    });
 });

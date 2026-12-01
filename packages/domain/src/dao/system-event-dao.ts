@@ -910,6 +910,11 @@ export class SystemEventDao {
         }
 
         try {
+            // Exclude events belonging to dry-run workflow probes so probe sweeps never
+            // pollute observability KPIs, volume buckets, top event types, or recent failures.
+            const NON_DRY_RUN_EVENT_PREDICATE =
+                "NOT EXISTS (SELECT 1 FROM runs r WHERE r.id = system_events.run_id AND json_valid(r.metadata_json) = 1 AND json_extract(r.metadata_json, '$.dryRun') IN (1, 'true'))";
+
             // 1. KPI and severity totals
             const totalsRow = await this.db.queryFirst<{
                 total: number;
@@ -924,6 +929,7 @@ export class SystemEventDao {
                     SELECT COALESCE(json_extract(payload_json, '$.presentation.severity'), 'unknown') AS sev
                     FROM system_events
                     WHERE occurred_at >= ?1 AND occurred_at < ?2
+                      AND ${NON_DRY_RUN_EVENT_PREDICATE}
                 )`,
                 since,
                 until,
@@ -943,6 +949,7 @@ export class SystemEventDao {
                     COUNT(*) AS cnt
                 FROM system_events
                 WHERE occurred_at >= ?3 AND occurred_at < ?4
+                  AND ${NON_DRY_RUN_EVENT_PREDICATE}
                 GROUP BY bucket_idx, prefix, sev`,
                 sinceMs,
                 bucketMs,
@@ -1003,6 +1010,7 @@ export class SystemEventDao {
                     ) AS failure_count
                 FROM system_events
                 WHERE occurred_at >= ?1 AND occurred_at < ?2
+                  AND ${NON_DRY_RUN_EVENT_PREDICATE}
                 GROUP BY event_name
                 ORDER BY count DESC, event_name ASC
                 LIMIT 10`,
@@ -1010,7 +1018,7 @@ export class SystemEventDao {
                 until,
             );
 
-            // 4. Recent event errors
+            // 4. Recent event errors (suppress companion workflow.run.finalized when workflow.run.failed exists for the same run)
             const recentRows = await this.db.queryAll<{
                 id: string;
                 name: string;
@@ -1032,6 +1040,16 @@ export class SystemEventDao {
                 FROM system_events
                 WHERE occurred_at >= ?1 AND occurred_at < ?2
                   AND COALESCE(json_extract(payload_json, '$.presentation.severity'), '') = 'error'
+                  AND ${NON_DRY_RUN_EVENT_PREDICATE}
+                  AND NOT (
+                      event_name = 'workflow.run.finalized'
+                      AND run_id IS NOT NULL
+                      AND EXISTS (
+                          SELECT 1 FROM system_events f
+                          WHERE f.run_id = system_events.run_id
+                            AND f.event_name = 'workflow.run.failed'
+                      )
+                  )
                 ORDER BY occurred_at DESC, id DESC
                 LIMIT 10`,
                 since,
