@@ -71,7 +71,7 @@
     └── [done] **D9**: Workflow seam stabilization and proportional gate rollout ([D9_workflow-seam-stabilization-and-proportional-gate-rollout.md](./D9_workflow-seam-stabilization-and-proportional-gate-rollout.md))
         ├── [done] **D91**: workflow-service locality: composition lint and run-record modules extracted ([D91_workflow-service-locality-composition-lint-and-run-record-modules-extracted.md](./D91_workflow-service-locality-composition-lint-and-run-record-modules-extracted.md))
         ├── [done] **D92**: Live relay of out-of-process system events to the server bus ([D92_live-relay-of-out-of-process-system-events-to-the-server-bus.md](./D92_live-relay-of-out-of-process-system-events-to-the-server-bus.md))
-        ├── [verifying] **D93**: Async external jobs: durable job.await workflow action and downstream job contract ([D93_async-external-jobs-durable-job-await-workflow-action-and-downstream-job-contract.md](./D93_async-external-jobs-durable-job-await-workflow-action-and-downstream-job-contract.md))
+        ├── [done] **D93**: Async external jobs: durable job.await workflow action and downstream job contract ([D93_async-external-jobs-durable-job-await-workflow-action-and-downstream-job-contract.md](./D93_async-external-jobs-durable-job-await-workflow-action-and-downstream-job-contract.md))
         ├── [done] **D94**: Daemon-driven external job polling ([D94_daemon-driven-external-job-polling.md](./D94_daemon-driven-external-job-polling.md))
         └── [active] **D95**: Cross-process resource admission for external jobs ([D95_cross-process-resource-admission-for-external-jobs.md](./D95_cross-process-resource-admission-for-external-jobs.md))
 [done] **E**: History ([E_history.md](./E_history.md))

@@ -2,11 +2,11 @@
 schema_version: 1
 id: "D93"
 name: "Async external jobs: durable job.await workflow action and downstream job contract"
-status: verifying
+status: done
 priority: P2
 tags: []
 created_at: "2026-11-29T00:47:36.749Z"
-updated_at: "2026-12-01T03:27:01.035Z"
+updated_at: "2026-12-01T06:02:07.011Z"
 ---
 
 # D93: Async external jobs: durable job.await workflow action and downstream job contract
@@ -147,4 +147,5 @@ Feature: Async external jobs — durable job.await workflow action and downstrea
 
 - 2026-11-29T01:38:43.062Z backlog → active (system)
 - 2026-12-01T03:27:01.035Z active → verifying (system)
+- 2026-12-01T06:02:07.011Z verifying → done (system)
 

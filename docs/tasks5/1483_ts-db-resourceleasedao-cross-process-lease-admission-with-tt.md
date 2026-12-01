@@ -4,7 +4,7 @@ name: "ts-db ResourceLeaseDao: cross-process lease admission with TTL reclaim (u
 status: done
 template: feature-impl
 created_at: 2026-11-29T01:27:15.199Z
-updated_at: "2026-11-29T07:52:25.844Z"
+updated_at: "2026-12-01T06:07:57.141Z"
 feature_id: D95
 priority: P2
 tags:
@@ -142,8 +142,8 @@ task's code target is `@gobing-ai/ts-db` and the AGENTS rule forbids a Spur-side
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| R2 — The lease primitive never exceeds the maximum under concurrent acquires | MET | test | @gobing-ai/ts-db `packages/db/tests/resource-lease-dao.test.ts` line 1 — 8 `Bun.spawn` processes at max 2 → 2 admitted, ≤2 live rows; Spur cross-process proof `apps/cli/tests/commands/workflow/job-await-admission.heavy.test.ts:152` |
-| R6 — A crashed holder's slot is reclaimed by lease expiry | MET | test | @gobing-ai/ts-db `packages/db/tests/resource-lease-dao.test.ts` line 1 — expired row reclaimed and reported in `reclaimed`; Spur kill-holder leg `apps/cli/tests/commands/workflow/job-await-admission.heavy.test.ts:182` |
+| R2 — The lease primitive never exceeds the maximum under concurrent acquires | MET | test | @gobing-ai/ts-db `packages/db/tests/resource-lease-dao.test.ts` line 1 — 8 `Bun.spawn` processes at max 2 → 2 admitted, ≤2 live rows; Spur cross-process proof `apps/cli/tests/commands/workflow/job-await-admission.heavy.test.ts:162` |
+| R6 — A crashed holder's slot is reclaimed by lease expiry | MET | test | @gobing-ai/ts-db `packages/db/tests/resource-lease-dao.test.ts` line 1 — expired row reclaimed and reported in `reclaimed`; Spur kill-holder leg `apps/cli/tests/commands/workflow/job-await-admission.heavy.test.ts:192` |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review

@@ -635,7 +635,7 @@
             "path": "apps/cli/tests/commands/workflow/job-await-admission.heavy.test.ts",
             "lane": "serial",
             "shares": ["cli-spawn", "sqlite", "timing-sensitive"],
-            "reason": "Three concurrent `--async` workers contend for one lease slot on a shared project db and the reclaim leg measures elapsed time against a 6.4 s lease TTL (apps/cli/tests/commands/workflow/job-await-admission.heavy.test.ts:150,205-230); a concurrent suite distorts both the admission race and the timing assertion."
+            "reason": "Three concurrent `--async` workers contend for one lease slot on a shared project db and the reclaim leg measures elapsed time against a 6.4 s lease TTL (apps/cli/tests/commands/workflow/job-await-admission.heavy.test.ts:162,216-241); a concurrent suite distorts both the admission race and the timing assertion."
         },
         {
             "path": "apps/cli/tests/release-ops.heavy.test.ts",

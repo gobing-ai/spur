@@ -4,7 +4,7 @@ name: "job.await resource admission: config limits, acquire before submit, renew
 status: done
 template: feature-impl
 created_at: 2026-11-29T01:27:15.202Z
-updated_at: "2026-11-29T07:52:28.223Z"
+updated_at: "2026-12-01T06:07:59.468Z"
 feature_id: D95
 priority: P2
 tags:
@@ -193,7 +193,7 @@ ts-db-created table; pinned migration counts updated to 59).
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
 | R1 | MET | `packages/config/src/index.ts:1392` resources record of positive ints, default {}; `packages/app/src/workflow/actions/job-await.ts:653` non-string resource rejected; undeclared resource fails before submit naming the key `packages/app/src/workflow/actions/job-await.ts:470`; tests `packages/config/tests/loader.test.ts:117`, `packages/app/tests/workflow/actions/job-await.test.ts:509` |
-| R2 | MET | `package.json:39` ts-db 0.8.9; `drizzle/0058_spur_cli_resource_leases.sql:1` + `packages/domain/src/migrations.ts:1697`; mirror/convergence test `packages/domain/tests/dao/migrations.test.ts:327` |
+| R2 | MET | `package.json:39` ts-db 0.8.9; `drizzle/0058_spur_cli_resource_leases.sql:1` + `packages/domain/src/migrations.ts:1697`; mirror/convergence test `packages/domain/tests/dao/migrations.test.ts:328` |
 | R3 | MET | worker re-entry with jobId polls/renews, never re-submits `packages/app/src/workflow/actions/job-await.ts:117`; daemon re-entry on a `jobId: null` admitting record admits and submits the same attempt `packages/app/src/workflow/actions/job-await.ts:140` (verify fix); tests `packages/app/tests/workflow/actions/job-await.test.ts:591`, `packages/app/tests/workflow/actions/job-await.test.ts:700` |
 | R4 | MET | admit loop: admitting record with jobId null, backoff, abort, deadline error `packages/app/src/workflow/actions/job-await.ts:459-528`; message at `packages/app/src/workflow/actions/job-await.ts:515`; test `packages/app/tests/workflow/actions/job-await.test.ts:543` |
 | R5 | MET | held admission recorded in both modes `packages/app/src/workflow/actions/job-await.ts:216` (daemon, verify fix) and `packages/app/src/workflow/actions/job-await.ts:284` (worker); worker renew `packages/app/src/workflow/actions/job-await.ts:531`; daemon settle renew `packages/app/src/workflow/external-job-settle.ts:206`; tests `packages/app/tests/workflow/actions/job-await.test.ts:647`, `packages/app/tests/workflow/external-job-settle.test.ts:557`, `packages/app/tests/workflow/external-job-settle.test.ts:597`, `packages/app/tests/workflow/actions/job-await.test.ts:744` |

@@ -4,7 +4,7 @@ name: Resource admission visibility and cross-process admission E2E
 status: done
 template: feature-impl
 created_at: 2026-11-29T01:27:15.203Z
-updated_at: "2026-11-29T07:52:29.736Z"
+updated_at: "2026-12-01T06:08:00.779Z"
 feature_id: D95
 priority: P2
 tags:
@@ -151,13 +151,13 @@ Tests: the heavy E2E (2 legs, both passing and re-runnable),
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
 | R1 | MET | view schema `admission` `packages/contracts/src/runs.ts:111`, `packages/contracts/src/external-jobs.ts:128`; shared line formatter `apps/cli/src/commands/workflow/trace.ts:102` used by trace and by `workflow progress` `apps/cli/src/commands/workflow/progress.ts:65` (progress human view added in verify — it previously printed no external jobs); active list keeps admitting records `packages/app/tests/workflow/external-job-store.test.ts:192`; Board Resource column `apps/web/src/modules/observability/ExternalJobsTab.tsx:182`; tests `apps/cli/tests/commands/workflow/trace.test.ts:504`, `apps/cli/tests/commands/workflow/progress.test.ts:226`, `apps/web/tests/modules/observability/external-jobs-tab.test.ts:26` |
-| R2 | MET | `apps/cli/tests/commands/workflow/job-await-admission.heavy.test.ts:152` (3 `--async` runs, non-overlapping downstream intervals) and `apps/cli/tests/commands/workflow/job-await-admission.heavy.test.ts:182` (killed holder reclaimed); receipt `.spur/run/e2e/job-await-admission-receipt.json` (gitignored): 3 runs/3 submits, disjoint [submit,settle] intervals, reclaimMs 5684 < ttlMs 6400 |
-| R3 | MET | satellite §7 shipped shapes `docs/design/external-jobs.md:236`; ADR-156 Accepted `docs/00_ADR.md:3122` |
+| R2 | MET | `apps/cli/tests/commands/workflow/job-await-admission.heavy.test.ts:162` (3 `--async` runs, non-overlapping downstream intervals) and `apps/cli/tests/commands/workflow/job-await-admission.heavy.test.ts:192` (killed holder reclaimed); receipt `.spur/run/e2e/job-await-admission-receipt.json` (gitignored): 3 runs/3 submits, disjoint [submit,settle] intervals, reclaimMs 5591 < ttlMs 6400 |
+| R3 | MET | satellite §7 shipped shapes `docs/design/external-jobs.md:237`; ADR-156 Accepted `docs/00_ADR.md:3122` |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
 | The admission state is visible on every operator surface (progress/trace label, active list, Board column) | MET | test | `apps/cli/tests/commands/workflow/progress.test.ts:226`; `apps/cli/tests/commands/workflow/trace.test.ts:504`; `packages/app/tests/workflow/external-job-store.test.ts:192`; `apps/web/tests/modules/observability/external-jobs-tab.test.ts:26` |
-| Concurrent runs sharing one slot never overlap at the downstream, and a killed holder's slot is reclaimed within the TTL | MET | test | `apps/cli/tests/commands/workflow/job-await-admission.heavy.test.ts:152`; `apps/cli/tests/commands/workflow/job-await-admission.heavy.test.ts:182`; receipt `.spur/run/e2e/job-await-admission-receipt.json` |
+| Concurrent runs sharing one slot never overlap at the downstream, and a killed holder's slot is reclaimed within the TTL | MET | test | `apps/cli/tests/commands/workflow/job-await-admission.heavy.test.ts:162`; `apps/cli/tests/commands/workflow/job-await-admission.heavy.test.ts:192`; receipt `.spur/run/e2e/job-await-admission-receipt.json` |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review

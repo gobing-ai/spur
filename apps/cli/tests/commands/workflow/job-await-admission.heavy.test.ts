@@ -44,7 +44,17 @@ async function setupProject(): Promise<string> {
     await mkdir(join(cwd, '.spur'), { recursive: true });
     await writeFile(
         join(cwd, '.spur', 'config.yaml'),
-        ['externalJobs:', '  resources:', '    colab-gpu: 1', ''].join('\n'),
+        // The heavy phase runs 4x parallel: a cold detached worker can outlast the 5s default async
+        // registration budget, which is load, not admission (the operator knob, cli-contracts.md).
+        [
+            'bootstrap:',
+            '  options:',
+            '    asyncRegisterTimeoutMs: 30000',
+            'externalJobs:',
+            '  resources:',
+            '    colab-gpu: 1',
+            '',
+        ].join('\n'),
     );
     const argv = (verb: string, ...rest: string[]) =>
         JSON.stringify([process.execPath, fakeJob, verb, 'image-gen', ...rest]);
@@ -188,7 +198,8 @@ test('a killed holder frees its slot for a waiting run within the lease TTL (R2 
         try {
             // Wait until the holder is admitted and has submitted, then kill its worker.
             let holder: { id: string; pid: number | null; recorded: boolean } | undefined;
-            for (let i = 0; i < 200; i++) {
+            const holderDeadline = Date.now() + 45_000;
+            while (Date.now() < holderDeadline) {
                 const all = await rows(db);
                 const first = all[0];
                 if (first !== undefined) {
