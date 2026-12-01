@@ -2663,3 +2663,31 @@ describe('task 1492 — proposal emission contracts keep the doctor read-only', 
         expect(contract).toContain('fails validation, or a run with no sidecar at all, still publishes the report');
     });
 });
+
+// ─── dev-rsi operator command contract ──────────────────────────────────────────────────────────
+describe('dev-rsi — RSI operator command contract', () => {
+    const command = readFileSync(join(PLUGIN_ROOT, 'commands', 'dev-rsi.md'), 'utf8');
+
+    test('declares modes, --dry-run, --auto, and --fix <none|auto|all> in argument-hint', () => {
+        expect(command).toContain('argument-hint: "[list|run|triage] [--dry-run] [--auto] [--fix <none|auto|all>]"');
+    });
+
+    test('uses --json CLI verbs for preflight, inventory, and cycle execution', () => {
+        for (const cmd of [
+            'spur agent doctor --json',
+            'spur workflow validate config/workflows/rsi-loop.yaml --json',
+            'spur workflow proposals --status queued --json',
+            'spur workflow memory --json',
+            'spur workflow run config/workflows/rsi-loop.yaml --json',
+        ]) {
+            expect(command, `dev-rsi.md must invoke ${cmd}`).toContain(cmd);
+        }
+    });
+
+    test('preserves Tier-3 protection, Tier-2 review-only delivery, and CLI-gated corpus writes', () => {
+        expect(command).toContain('Never auto-widen `AUTONOMY_TIER_RULES`');
+        expect(command).toContain('Never auto-merge or push retained Tier-2 lanes');
+        expect(command).toContain('Never raw-write task/feature files');
+        expect(command).toContain('executionCapabilities');
+    });
+});
