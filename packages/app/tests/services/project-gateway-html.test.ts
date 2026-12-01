@@ -45,6 +45,33 @@ describe('renderGatewayIndex', () => {
         expect(html).not.toContain('id="project-filter"');
     });
 
+    it('omits port 0 and port 80 on remote project cards while keeping non-80 ports', () => {
+        const html = renderGatewayIndex({
+            port: 3000,
+            projects: [
+                {
+                    entry: { name: 'kk-0', path: '/srv/kk-0', host: 'spur.robinmin.net', port: 0 },
+                    prefix: null,
+                },
+                {
+                    entry: { name: 'kk-80', path: '/srv/kk-80', host: 'spur80.robinmin.net', port: 80 },
+                    prefix: null,
+                },
+                {
+                    entry: { name: 'kk-8080', path: '/srv/kk-8080', host: '192.168.1.50', port: 8080 },
+                    prefix: null,
+                },
+            ],
+        });
+
+        expect(html).toContain('href="http://spur.robinmin.net/board"');
+        expect(html).not.toContain('spur.robinmin.net:0');
+        expect(html).toContain('href="http://spur80.robinmin.net/board"');
+        expect(html).not.toContain('spur80.robinmin.net:80');
+        expect(html).toContain('href="http://192.168.1.50:8080/board"');
+        expect(html).toContain('192.168.1.50:8080');
+    });
+
     it('renders empty state when no projects are registered', () => {
         const html = renderGatewayIndex({
             port: 3000,

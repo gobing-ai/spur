@@ -52,7 +52,9 @@ export function directBoardUrl(
     }
     if (project.url !== undefined && project.url !== '') return project.url;
     if (project.port <= 0) return null;
-    return `http://${project.host?.trim() || 'localhost'}:${project.port}/board`;
+    const host = project.host?.trim() || 'localhost';
+    const portSuffix = project.port === 80 ? '' : `:${project.port}`;
+    return `http://${host}${portSuffix}/board`;
 }
 
 /** Stable React identity for local-or-remote rows that share a path or display name. */
@@ -62,9 +64,10 @@ export function projectIdentity(project: Pick<RegistryProject, 'host' | 'path'>)
     return `${host}|${path}`;
 }
 
-/** Public route label; internal loopback ports are not presented as local destinations. */
+/** Public route label; internal loopback ports and default/unset remote ports (0, 80) are omitted. */
 export function projectEndpointLabel(project: Pick<RegistryProject, 'prefix' | 'port'>): string {
-    return project.prefix ?? `:${project.port}`;
+    if (project.prefix) return project.prefix;
+    return project.port > 0 && project.port !== 80 ? `:${project.port}` : '';
 }
 
 /**
@@ -261,9 +264,13 @@ export default function ProjectSwitcher({ currentName, collapsed = false }: Proj
         const controller = new AbortController();
         fetchWithTimeout(new Request(`${resolveApiUrl()}/projects`, { signal: controller.signal }))
             .then(async (res) => {
-                if (!res.ok) return;
+                if (!res.ok) {
+                    if (!controller.signal.aborted) setError('Failed to load projects');
+                    return;
+                }
                 const body = (await res.json()) as { projects: RegistryProject[]; findings?: unknown };
                 if (controller.signal.aborted) return;
+                setError(null);
                 setFindings(registryFindingMessages(body.findings));
                 setProjects(body.projects ?? []);
             })
@@ -432,9 +439,11 @@ export default function ProjectSwitcher({ currentName, collapsed = false }: Proj
                                 {p.current ? (
                                     <span className="shrink-0 text-[10px] font-semibold text-spur-accent">current</span>
                                 ) : (
-                                    <span className="shrink-0 text-[10px] text-spur-text-muted">
-                                        {projectEndpointLabel(p)}
-                                    </span>
+                                    projectEndpointLabel(p) && (
+                                        <span className="shrink-0 text-[10px] text-spur-text-muted">
+                                            {projectEndpointLabel(p)}
+                                        </span>
+                                    )
                                 )}
                             </button>
                         ))

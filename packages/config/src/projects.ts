@@ -86,6 +86,21 @@ export function resolveProjectGatewayUrl(
 }
 
 /**
+ * Format a remote project's `host[:port]` authority, omitting the port when it is
+ * `0` (unset) or `80` (default HTTP port) so reverse-proxied hosts resolve cleanly.
+ */
+export function formatRemoteAuthority(host: string, port: number): string {
+    const trimmed = host.trim() || 'localhost';
+    const authority = trimmed.includes(':') ? `[${trimmed}]` : trimmed;
+    return port > 0 && port !== 80 ? `${authority}:${port}` : authority;
+}
+
+/** Build a remote project's Board URL (`http://<host>[:<port>]<suffix>`), omitting ports 0 and 80. */
+export function resolveRemoteBoardUrl(host: string, port: number, suffix = '/board'): string {
+    return `http://${formatRemoteAuthority(host, port)}${suffix}`;
+}
+
+/**
  * Map each resolved prefix shared by more than one local entry to those entry names.
  *
  * Derived collisions must not fail a load (a pre-existing registry has to stay readable),

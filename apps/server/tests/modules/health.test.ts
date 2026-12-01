@@ -181,6 +181,24 @@ describe('healthModule', () => {
         expect(body.projects[0]?.port).toBe(3003);
     });
 
+    test('/api/projects omits port 0 and 80 from remote project URLs', async () => {
+        const registry = new ProjectRegistry(projectsFile);
+        await registry.upsert({ name: 'kk-0', path: '/srv/kk-0', host: 'spur.robinmin.net', port: 0 });
+        await registry.upsert({ name: 'kk-80', path: '/srv/kk-80', host: 'spur80.robinmin.net', port: 80 });
+        await registry.upsert({ name: 'kk-3003', path: '/srv/kk-3003', host: '192.168.87.27', port: 3003 });
+
+        const app = new Hono();
+        healthModule.mount(app, { cwd: tempDir } as ServerContext);
+
+        const res = await app.request('/api/projects');
+        const body = (await res.json()) as {
+            projects: Array<{ name: string; url: string }>;
+        };
+        expect(body.projects.find((p) => p.name === 'kk-0')?.url).toBe('http://spur.robinmin.net/board');
+        expect(body.projects.find((p) => p.name === 'kk-80')?.url).toBe('http://spur80.robinmin.net/board');
+        expect(body.projects.find((p) => p.name === 'kk-3003')?.url).toBe('http://192.168.87.27:3003/board');
+    });
+
     test('/api/projects scopes same-path current and direct URLs by host and request context', async () => {
         const registry = new ProjectRegistry(projectsFile);
         await registry.upsert({ name: 'kk', path: normalizeProjectPath(tempDir), host: '192.168.87.27', port: 3003 });

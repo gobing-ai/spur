@@ -1,6 +1,16 @@
 import { afterEach, beforeEach, describe, expect, it, spyOn } from 'bun:test';
 import * as fs from 'node:fs';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
+import {
+    chmodSync,
+    existsSync,
+    mkdirSync,
+    mkdtempSync,
+    readdirSync,
+    rmSync,
+    unlinkSync,
+    utimesSync,
+    writeFileSync,
+} from 'node:fs';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -421,6 +431,18 @@ describe('ProjectRegistry', () => {
 
         const started = Date.now();
         expect(await registry.withLock(async () => 'ok')).toBe('ok');
+        expect(Date.now() - started).toBeLessThan(1000);
+        expect(existsSync(lockDir)).toBe(false);
+    });
+
+    it('withLock reclaims an abandoned empty lock directory older than the grace window', async () => {
+        const lockDir = `${projectsFile}.lock`;
+        mkdirSync(lockDir);
+        const staleTime = new Date(Date.now() - 2000);
+        utimesSync(lockDir, staleTime, staleTime);
+
+        const started = Date.now();
+        expect(await registry.withLock(async () => 'reclaimed')).toBe('reclaimed');
         expect(Date.now() - started).toBeLessThan(1000);
         expect(existsSync(lockDir)).toBe(false);
     });

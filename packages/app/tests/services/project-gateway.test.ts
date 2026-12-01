@@ -384,6 +384,28 @@ describe('gateway handler (K4 R3/R4/R5)', () => {
         );
         expect(missingRes.status).toBe(404);
     });
+
+    it('returns structured 500 JSON when removeProject throws', async () => {
+        const handler = createGatewayHandler(
+            deps({
+                listProjects: async () => [],
+                ensureUpstream: async () => 0,
+                removeProject: async () => {
+                    throw new Error('Failed to acquire lock for project registry');
+                },
+            }),
+        );
+
+        const res = await handler(
+            new Request('http://gw.test/api/projects/remove', {
+                method: 'POST',
+                headers: { 'content-type': 'application/json' },
+                body: JSON.stringify({ path: '/tmp/alpha' }),
+            }),
+        );
+        expect(res.status).toBe(500);
+        expect(await res.json()).toEqual({ ok: false, error: 'Failed to acquire lock for project registry' });
+    });
 });
 
 describe('allocatePort reserved ports (K4 R3)', () => {

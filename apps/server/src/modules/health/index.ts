@@ -28,6 +28,7 @@ import {
     resolveConfigLayers,
     resolveProjectGatewayUrl,
     resolveProjectPrefix,
+    resolveRemoteBoardUrl,
     setExecutorAvailability,
 } from '@gobing-ai/spur-config/loader';
 import { REGISTERED_CANONICAL_STAGES, TIER_RANK } from '@gobing-ai/spur-domain';
@@ -461,7 +462,7 @@ export const healthModule: ServerModule = {
                         prefix,
                         url:
                             prefix === null
-                                ? `http://${host}:${p.port}/board`
+                                ? resolveRemoteBoardUrl(host, p.port, '/board')
                                 : forwardedPrefix
                                   ? `${prefix}/board`
                                   : resolveProjectGatewayUrl(

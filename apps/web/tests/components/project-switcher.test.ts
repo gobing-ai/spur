@@ -85,6 +85,9 @@ describe('directBoardUrl', () => {
         expect(directBoardUrl({ host: '192.168.87.27', port: 3003, running: false, prefix: null }, '/kk/')).toBe(
             'http://192.168.87.27:3003/board',
         );
+        expect(directBoardUrl({ host: 'spur.robinmin.net', port: 80, running: false, prefix: null }, '/kk/')).toBe(
+            'http://spur.robinmin.net/board',
+        );
     });
 });
 
@@ -101,6 +104,8 @@ describe('project identity and endpoint labels (1444 R8)', () => {
     it('shows a local prefix rather than presenting its internal port as the destination', () => {
         expect(projectEndpointLabel({ prefix: '/kk', port: 3002 })).toBe('/kk');
         expect(projectEndpointLabel({ prefix: null, port: 3003 })).toBe(':3003');
+        expect(projectEndpointLabel({ prefix: null, port: 0 })).toBe('');
+        expect(projectEndpointLabel({ prefix: null, port: 80 })).toBe('');
     });
 });
 
@@ -198,5 +203,25 @@ describe('ProjectSwitcher UI without start/stop logic', () => {
         expect(menu.textContent).not.toContain('stopped');
         expect(menu.textContent).not.toContain('Starting...');
         expect(menu.querySelector('[title="Stopped"]')).toBeNull();
+    });
+
+    it('surfaces an error message when /api/projects returns HTTP 500', async () => {
+        const mockFetch: typeof fetch = Object.assign(
+            async () =>
+                new Response(JSON.stringify({ ok: false, error: { message: 'lock failure' } }), {
+                    status: 500,
+                    headers: { 'content-type': 'application/json' },
+                }),
+            { preconnect: () => {} },
+        );
+        setFetchForTesting(mockFetch);
+
+        const view = render(createElement(ProjectSwitcher, { currentName: 'spur-new' }));
+        fireEvent.click(view.getByTestId('project-switcher-trigger'));
+
+        await waitFor(() => {
+            expect(view.getByTestId('project-switcher-menu').textContent).toContain('Failed to load projects');
+        });
+        expect(view.getByTestId('project-switcher-menu').textContent).not.toContain('No projects registered');
     });
 });

@@ -792,11 +792,18 @@ export function createGatewayHandler(deps: GatewayDeps): (req: Request) => Promi
             return Response.json({ ok: false, error: 'Project path is required' }, { status: 400 });
         }
         const host = typeof body.host === 'string' && body.host.trim() !== '' ? body.host.trim() : undefined;
-        const removed = await deps.removeProject(body.path, host);
-        if (!removed) {
-            return Response.json({ ok: false, error: 'Project not found' }, { status: 404 });
+        try {
+            const removed = await deps.removeProject(body.path, host);
+            if (!removed) {
+                return Response.json({ ok: false, error: 'Project not found' }, { status: 404 });
+            }
+            return Response.json({ ok: true });
+        } catch (err) {
+            return Response.json(
+                { ok: false, error: err instanceof Error ? err.message : String(err) },
+                { status: 500 },
+            );
         }
-        return Response.json({ ok: true });
     }
 
     /**

@@ -2,11 +2,13 @@ import { describe, expect, it } from 'bun:test';
 
 import {
     findPrefixCollisions,
+    formatRemoteAuthority,
     normalizePrefix,
     projectEntrySchema,
     RESERVED_PREFIX_SEGMENTS,
     resolveProjectGatewayUrl,
     resolveProjectPrefix,
+    resolveRemoteBoardUrl,
     slugifyProjectName,
     validatePrefix,
 } from '../src/projects';
@@ -151,6 +153,17 @@ describe('project prefix contract (K4 R1/R2)', () => {
             const parsed = projectEntrySchema.parse({ name: 'Legacy', path: '/tmp/legacy', port: 3003 });
             expect(parsed.prefix).toBeUndefined();
             expect(parsed.port).toBe(3003);
+        });
+    });
+
+    describe('remote authority and URL formatting', () => {
+        it('omits port when 0 or 80 and preserves other ports', () => {
+            expect(formatRemoteAuthority('spur.robinmin.net', 0)).toBe('spur.robinmin.net');
+            expect(formatRemoteAuthority('spur.robinmin.net', 80)).toBe('spur.robinmin.net');
+            expect(formatRemoteAuthority('192.168.87.27', 3003)).toBe('192.168.87.27:3003');
+            expect(resolveRemoteBoardUrl('spur.robinmin.net', 0)).toBe('http://spur.robinmin.net/board');
+            expect(resolveRemoteBoardUrl('spur.robinmin.net', 80)).toBe('http://spur.robinmin.net/board');
+            expect(resolveRemoteBoardUrl('192.168.87.27', 3003)).toBe('http://192.168.87.27:3003/board');
         });
     });
 });

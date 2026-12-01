@@ -20,6 +20,7 @@ import {
     findRegistrySuspects,
     resolveProjectGatewayUrl,
     resolveProjectPrefix,
+    resolveRemoteBoardUrl,
 } from '@gobing-ai/spur-config/loader';
 import { createMigratedDb, type DbAdapter, type ProjectStrategy, ProjectStrategyDao } from '@gobing-ai/spur-domain';
 import { NodeProcessExecutor } from '@gobing-ai/ts-runtime';
@@ -262,7 +263,7 @@ export function registerProjectsCommand(program: Command, context: CliContext): 
                             prefix,
                             url:
                                 resolveProjectGatewayUrl(p, { host: server.host, port: gatewayPort }, '/board') ??
-                                `http://${host}:${p.port}/board`,
+                                resolveRemoteBoardUrl(host, p.port, '/board'),
                         };
                     }),
                 );

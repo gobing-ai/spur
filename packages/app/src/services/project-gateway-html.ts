@@ -1,4 +1,4 @@
-import type { ProjectEntry } from '@gobing-ai/spur-config/loader';
+import { formatRemoteAuthority, type ProjectEntry, resolveRemoteBoardUrl } from '@gobing-ai/spur-config/loader';
 import type { GatewayEdgeOptions } from './project-gateway';
 
 /** Escape one HTML text/attribute value — project names and paths come from the local registry. */
@@ -168,9 +168,11 @@ export function renderGatewayIndex(input: GatewayIndexInput): string {
                         const safePath = escapeHtml(entry.path);
                         const isRemote = prefix === null;
                         const host = entry.host?.trim() || 'localhost';
-                        const hostPort = entry.port > 0 ? `${host}:${entry.port}` : host;
+                        const hostPort = formatRemoteAuthority(host, entry.port);
                         const safeTag = escapeHtml(isRemote ? hostPort : prefix);
-                        const href = escapeHtml(isRemote ? `http://${hostPort}/board` : `${prefix}/board`);
+                        const href = escapeHtml(
+                            isRemote ? resolveRemoteBoardUrl(host, entry.port, '/board') : `${prefix}/board`,
+                        );
                         const targetAttrs = isRemote ? ' target="_blank" rel="noopener noreferrer"' : '';
                         const safeHostAttr = isRemote ? ` data-host="${escapeHtml(host)}"` : '';
                         const remoteBadge = isRemote ? '<span class="remote-pill">Remote</span>' : '';

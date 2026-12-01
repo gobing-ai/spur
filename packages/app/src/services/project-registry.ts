@@ -6,6 +6,7 @@ import {
     renameSync,
     rmdirSync,
     rmSync,
+    statSync,
     unlinkSync,
     writeFileSync,
 } from 'node:fs';
@@ -217,18 +218,31 @@ export class ProjectRegistry {
 
     /**
      * Reclaim a lock abandoned by a killed holder: every `<pid>-<uuid>` marker names a process
-     * that no longer exists. A marker-less dir is a holder between mkdir and marker write, so it
-     * stays contention. The lock is moved aside with an atomic rename, so only one reclaimer wins.
+     * that no longer exists. A marker-less dir younger than `EMPTY_LOCK_STALE_MS` is a holder
+     * between mkdir and marker write (or unlink and rmdir), so it stays contention; once older
+     * than the grace window it is abandoned and reclaimed. The lock is moved aside with an atomic
+     * rename, so only one reclaimer wins.
      * ponytail: check-then-rename race if a live writer re-acquires between the check and the rename; needs flock-style locking to close.
      */
     private reclaimDeadOwnerLock(): boolean {
+        const EMPTY_LOCK_STALE_MS = 1000;
         let markers: string[];
         try {
             markers = readdirSync(this.lockDir);
         } catch {
             return false;
         }
-        if (markers.length === 0 || markers.some((marker) => isPidAlive(Number.parseInt(marker, 10)))) return false;
+        if (markers.length === 0) {
+            let mtimeMs: number;
+            try {
+                mtimeMs = statSync(this.lockDir).mtimeMs;
+            } catch {
+                return false;
+            }
+            if (Date.now() - mtimeMs < EMPTY_LOCK_STALE_MS) return false;
+        } else if (markers.some((marker) => isPidAlive(Number.parseInt(marker, 10)))) {
+            return false;
+        }
         const tombstone = `${this.lockDir}.stale-${crypto.randomUUID()}`;
         try {
             renameSync(this.lockDir, tombstone);
