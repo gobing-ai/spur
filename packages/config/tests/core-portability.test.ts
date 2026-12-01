@@ -18,8 +18,9 @@ const CORE_ENTRY = join(SRC_DIR, 'index.ts');
 function staticSpecifiers(file: string): string[] {
     const text = readFileSync(file, 'utf8');
     const specifiers: string[] = [];
-    // `from '<spec>'` covers import/export ... from and `import type`; the bare form covers `import '<spec>'`.
-    for (const match of text.matchAll(/(?:from|import)\s+['"]([^'"]+)['"]/g)) {
+    // `from '<spec>'` covers import/export ... from and `import type`; the bare form covers `import '<spec>'`;
+    // `import('<spec>')` covers dynamic imports, which miniflare also has to resolve.
+    for (const match of text.matchAll(/(?:from\s+|import\s*\(?\s*)['"]([^'"]+)['"]/g)) {
         const specifier = match[1];
         if (specifier === undefined) continue;
         specifiers.push(specifier);

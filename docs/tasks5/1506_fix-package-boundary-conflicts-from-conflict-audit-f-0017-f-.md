@@ -4,7 +4,7 @@ name: Fix package boundary conflicts from conflict audit (F-0017, F-0018, F-0019
 status: done
 template: issue
 created_at: 2026-12-01T08:05:02.242Z
-updated_at: "2026-12-01T17:08:03.460Z"
+updated_at: "2026-12-01T18:19:02.761Z"
 
 ac_altitude: task-local
 ac_numbering: task-local
@@ -161,7 +161,13 @@ No new public CLI commands, flags, or HTTP endpoints. Existing package export ch
 
 ### Root Cause
 
-<!-- Verified underlying cause with file:line evidence. Fill once reproduced/isolated. -->
+The ADR-027 core/loader split of `@gobing-ai/spur-config`, the `@gobing-ai/*` cross-workspace import rule, and ADR-011 were enforced only by convention or by rules that did not cover these shapes. So three convenience shortcuts went in unnoticed:
+
+- **F-0017:** `packages/config/src/index.ts` (former lines 1719-1720) used `export * from './projects'` / `'./slash-commands'`, which pulled `node:os` / `node:path` into the Workers-safe core graph. `config/rules/boundary/config-loading-ownership.yaml` guards loader *usage*, not the core's transitive import shape, and nothing walked that graph. `@gobing-ai/ts-utils` resolved through the hoisted workspace install, so its missing `package.json` declaration never failed.
+- **F-0018:** `packages/app/tests/builder/emit-migration-sql.test.ts` deep-imported `packages/domain/src/*` because `HISTORY_DIMENSION_MARTS_SCHEMA_SQL` was not re-exported from `packages/domain/src/index.ts`.
+- **F-0019:** `packages/app/package.json` kept `@gobing-ai/ts-db` in runtime `dependencies` after `packages/app/src/` stopped importing it. `check-deps` checks version parity, not dependency classification.
+
+Fix: close each shortcut at its source, and add `packages/config/tests/core-portability.test.ts` so the core-graph invariant (static, bare and dynamic imports) is checked mechanically.
 
 ### Solution
 
@@ -193,16 +199,16 @@ Plan boxes: the `## Plan` is a numbered procedure without checkbox items, so no 
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 — `@gobing-ai/spur-config` core has zero `node:*`/`bun:*`/`yaml` imports, `./projects` + `./slash-commands` live on `./loader`, `@gobing-ai/ts-utils` declared | MET | `packages/config/src/index.ts:1717` (both re-exports removed), `packages/config/src/loader.ts:52-53` (both re-exported), `packages/config/package.json:19` (`@gobing-ai/ts-utils`: `catalog:`); independent repro `grep -E "node:\|bun:\|yaml"` over the core graph = 0 hits; `bun run --filter … typecheck` green for cli, server, web, app, config, domain, contracts |
-| R2 — `HISTORY_DIMENSION_MARTS_SCHEMA_SQL` exported from `@gobing-ai/spur-domain`; `emit-migration-sql.test.ts` free of deep cross-workspace relative imports | MET | `packages/domain/src/index.ts:56` (re-export, backed by `packages/domain/src/migrations.ts:1314`), `packages/app/tests/builder/emit-migration-sql.test.ts:16` (single `@gobing-ai/spur-domain` import); `bun test tests/builder/emit-migration-sql.test.ts` 5 pass / 0 fail |
-| R3 — `@gobing-ai/ts-db` reclassified as a `packages/app` devDependency; checks green | MET | `packages/app/package.json:41` (removed from `dependencies`), `packages/app/package.json:61` (`devDependencies`); `bun run check-deps` → "check-deps OK"; `grep -rn "@gobing-ai/ts-db" packages/app/src/` returns only string literals in `packages/app/src/builder/compile.ts:13,155,160` and a comment in `check-deps.ts:157` — no static runtime import |
-| R4 — regression test fails when a `node:*`/`bun:*`/`yaml` import enters the core graph | MET | `packages/config/tests/core-portability.test.ts:59-77` (recursive static-specifier walk from `src/index.ts`); test passes 2/2 |
+| R1 | MET | `packages/config/src/index.ts` has no `./projects`/`./slash-commands` re-export (grep 0 hits); `packages/config/src/loader.ts:51-52` re-exports both; `packages/config/package.json:20` declares `@gobing-ai/ts-utils`; `bun run typecheck` exit 0 across domain, cli, server, app, web |
+| R2 | MET | `packages/domain/src/index.ts:56` exports `HISTORY_DIMENSION_MARTS_SCHEMA_SQL` (with `CLI_MIGRATIONS` at :49); `packages/app/tests/builder/emit-migration-sql.test.ts:16` imports both from `@gobing-ai/spur-domain`; `bun test tests/builder/emit-migration-sql.test.ts` 5 pass / 0 fail |
+| R3 | MET | `packages/app/package.json:61` lists `@gobing-ai/ts-db` under devDependencies only; `packages/app/src/` has no static ts-db import (only string literals in `packages/app/src/builder/compile.ts:155`); `bun run check-deps` OK; `bun run lint` exit 0; `bun run test-cf` exit 0 |
+| R4 | MET | `packages/config/tests/core-portability.test.ts:20-27` matches static, bare and dynamic `import()` specifiers; 2 pass; mutation checks on `packages/config/src/index.ts` (each restored): dynamic `import('node:os')` → 1 fail, bare `import 'node:fs'` → 1 fail, `export * from './projects'` → 2 fail |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 — core has zero Node/Bun/yaml imports and declares `@gobing-ai/ts-utils`; callers compile | MET | test | `packages/config/tests/core-portability.test.ts` (2 pass); `bun run --filter @gobing-ai/spur-config typecheck` green |
-| AC2 — `emit-migration-sql.test.ts` imports from `@gobing-ai/spur-domain`, zero relative `packages/domain/src/` imports, tests pass | MET | test | `packages/app/tests/builder/emit-migration-sql.test.ts:16`; 5 pass / 0 fail |
-| AC3 — `@gobing-ai/ts-db` is a devDependency and check-deps, lint, typecheck, workspace tests stay green | MET | command | `bun run check-deps` OK; `bunx biome check` clean on changed files; `bun run --filter @gobing-ai/spur-domain test` 1528 pass / 0 fail; `packages/app` targeted suites 79 pass / 0 fail |
+| AC1 | MET | test | `packages/config/tests/core-portability.test.ts:59` (packages/config suite 353 pass / 0 fail; mutation proves it fails on a violation); `bun run typecheck` exit 0; `bun run test-cf` exit 0 |
+| AC2 | MET | test | `packages/app/tests/builder/emit-migration-sql.test.ts:16`; no `packages/domain/src` import specifier (only a readFile path literal at :44); 5 pass / 0 fail |
+| AC3 | MET | command | `packages/app/package.json:61`; `bun run check-deps` OK, `bun run lint` exit 0 (biome --error-on-warnings + typecheck) |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
