@@ -3,7 +3,7 @@ kind: design
 title: "Configuration and asset contracts"
 status: implemented
 created_at: 2026-09-09
-updated_at: 2026-11-20
+updated_at: 2026-11-30
 related: ["0857", "0858", "0861", "0890"]
 tags: [contract, config]
 ---
@@ -50,7 +50,7 @@ Two top-level concerns:
   executor; `enabled: false` preserves its derived id index). It replaced `.spur/fleet.json` (0835)
   and `agent.team` (0857) — a leftover of either fails the load and names `agent.fleet`, and a
   global-layer `agent.fleet` is rejected because a fleet belongs to one project (ADR-116). An invalid
-  section lists every issue with its `agent.fleet.*` path. Every finding emitted by task/feature check carries a stable machine code (e.g. `L3.plan-format`, `L4.feature-not-found`) registered in `packages/config/src/finding-codes.ts` (63 codes: L1×2, L2×6, L3×18; L4×37 — `L3.testing-coverage` retired by task 0688, `L3.status-claim-contradiction` retired by task 0691 / ADR-090; `L2.unclosed-code-fence` added by task 1008). `tasks.severity` overrides finding severities or drops findings (`off`) before pass gate evaluation (overrides do not apply to essential codes — see `essential-workflow-checks.md`); unknown codes fail config validation. The dogfood `L4.anchor-subject-mismatch: error` override was removed by task 0688 / ADR-088 (residue after the matcher fix is frozen-legacy warnings, not a worked-down true-positive set). The folder fields tolerate a blank/`null` value (an empty YAML…
+  section lists every issue with its `agent.fleet.*` path. Every finding emitted by task/feature check carries a stable machine code (e.g. `L3.plan-format`, `L4.feature-not-found`) registered in `packages/config/src/finding-codes.ts` (63 codes: L1×3, L2×6, L3×16, L4×33, plus 5 unprefixed codes — `L3.testing-coverage` retired by task 0688, `L3.status-claim-contradiction` retired by task 0691 / ADR-090; `L2.unclosed-code-fence` added by task 1008). `tasks.severity` overrides finding severities or drops findings (`off`) before pass gate evaluation (overrides do not apply to essential codes — see `essential-workflow-checks.md`); unknown codes fail config validation. The dogfood `L4.anchor-subject-mismatch: error` override was removed by task 0688 / ADR-088 (residue after the matcher fix is frozen-legacy warnings, not a worked-down true-positive set). The folder fields tolerate a blank/`null` value (an empty YAML…
   the canonical default. `@gobing-ai/spur-config` is the SSOT; `apps/cli/schemas/spur-config.schema.json`
   mirrors it for editor completion, and the CLI validates the merged config against it at load.
   `apps/cli/tests/config/spur-config-schema-parity.test.ts` fails when a Zod key is missing from it.
@@ -123,17 +123,18 @@ Env-derived config (`ln(env)`), consumed by both the CLI context and the server 
 
 | Key                  | Env var                   | Default                                                                                                              |
 | -------------------- | ------------------------- | -------------------------------------------------------------------------------------------------------------------- |
-| `database.url`       | `DATABASE_URL`            | `:memory:`                                                                                                           |
+| `database.url`       | `DATABASE_URL`            | `.spur/spur.db`                                                                                                      |
 | `server.port`        | `PORT`                    | `3000`                                                                                                               |
 | `server.host`        | `HOST`                    | `localhost`                                                                                                          |
 | `server.openBrowser` | —                         | `true` (spur self serve only)                                                                                             |
 | `server.webDistPath` | —                         | `null` (auto-resolve: cwd `dist/web`, package `web/` next to `spur.js`, binary-adjacent `web/`, monorepo `dist/web`) |
 | `server.a2a.enabled` | `SPUR_A2A_ENABLED`        | `false` (A2A listener in `spur self serve`; off mounts no route)                                                          |
-| `server.a2a.authEnv` | `SPUR_A2A_AUTH_ENV`       | — (NAME of the variable holding the A2A bearer token; required when `enabled` is true, never stored)                  |
+| `server.a2a.authEnv` | `SPUR_A2A_AUTH_ENV`       | — (NAME of the variable holding the A2A bearer token; required when `enabled` is true unless `allowUnauthenticated` is true, never stored) |
 | `server.mcp.enabled`   | `SPUR_MCP_ENABLED`        | `false` (embedded MCP server in `spur self serve` **and** the gateway root `/mcp` — one switch and one token for both, K44 1450; off mounts no route)                                                   |
-| `server.mcp.authEnv`   | `SPUR_MCP_AUTH_ENV`       | — (NAME of the variable holding the MCP bearer token; required when `enabled` is true, never stored)                 |
+| `server.mcp.authEnv`   | `SPUR_MCP_AUTH_ENV`       | — (NAME of the variable holding the MCP bearer token; required when `enabled` is true unless `allowUnauthenticated` is true, never stored) |
 | `server.mcp.namespace` | `SPUR_MCP_NAMESPACE`      | — (optional project MCP namespace matching `/^[a-z][a-z0-9]{1,15}$/`; invalid value fails config load)               |
 | `server.gateway.port`  | `SPUR_GATEWAY_PORT`       | `3000` (shared by the gateway and its stdio bridge)                                                                      |
+| `server.gateway.allowedHosts` | `SPUR_GATEWAY_ALLOWED_HOSTS` | `[]` (additional allowed `Host` header entries for the project gateway)                                             |
 | `telemetry.enabled`  | `SPUR_TELEMETRY_ENABLED`  | `false`                                                                                                              |
 | `telemetry.endpoint` | `SPUR_TELEMETRY_ENDPOINT` | —                                                                                                                    |
 | `logging.level`      | `SPUR_LOG_LEVEL`          | `info` (debug\|info\|warn\|error)                                                                                    |

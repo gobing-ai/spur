@@ -196,8 +196,8 @@ violation and the workflow-tool argument checks all throw `InvalidArgumentsError
 validator message therefore cannot silently degrade to `tool_error`. An unknown or renamed tool name
 stays `unknown_tool`, and a service's own failure stays `tool_error`.
 
-**Call telemetry (task 1446 R1/R2).** `mcp.tool.called` and `mcp.tool.failed` add `origin`
-(`built-in` | `workflow` | `unknown`), `access` (`read` | `write`, from the descriptor's
+**Call telemetry (task 1446 R1/R2; extended with `'manifest'` in task 1447).** `mcp.tool.called` and `mcp.tool.failed` add `origin`
+(`built-in` | `workflow` | `manifest` | `unknown`), `access` (`read` | `write`, from the descriptor's
 `readOnlyHint`), `via` and `actor` — so `ProtocolUsage.byActor` attributes a caller instead of
 reading `unknown` for every row. Three diagnostic-tier, metadata-only events record protocol
 discovery, once per request and keyed on the request's method: `mcp.server.discovered`

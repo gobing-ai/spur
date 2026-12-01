@@ -1,6 +1,6 @@
 ---
 name: spur-cli-serve
-description: "spur-cli noun reference: operate `spur self serve` as the local web-server fallback - start the Hono/Cloudflare-Worker server that backs the web Task Kanban and the supervisor API. Single verb, five flags."
+description: "spur-cli noun reference: operate `spur self serve` as the local web-server fallback (or one-port project gateway with `--gateway`) - start the Hono/Cloudflare-Worker server that backs the web Task Kanban and the supervisor API. Single verb, seven flags."
 see_also:
   - spur-cli
 ---
@@ -15,7 +15,7 @@ when no remote server is configured.
 
 | Verb | Purpose | Key flags |
 | ---- | ------- | --------- |
-| `serve` | Start the Spur web server (local fallback) | `--port <n>` `--host <addr>` `--no-open` `--cwd <path>` `--json` |
+| `serve` | Start the Spur web server (local fallback) or one-port project gateway (`--gateway`) | `--port <n>` `--host <addr>` `--gateway` `--no-open` `--cwd <path>` `--json` `--json-envelope` |
 
 **Exit codes:** `0` success, `1` error.
 
@@ -37,9 +37,11 @@ the supervisor API become available at `http://<host>:<port>`.
 |------|---------|
 | `--port <n>` | Server port (env: `PORT`, default: `3000`). |
 | `--host <addr>` | Bind address (env: `HOST`, default: `localhost`). |
+| `--gateway` | Run the one-port project gateway instead of a single-project server. |
 | `--no-open` | Skip opening the browser (default: opens). |
 | `--cwd <path>` | Working directory (default: current directory). |
 | `--json` | Dry machine-readable probe: print `{ port, url, pid, running }` and exit. No server is started. |
+| `--json-envelope` | With `--json`, wrap output in the standard `{ ok, data \| error }` envelope (ADR-091). |
 
 `--json` is a **dry probe** - it reports the resolved port/url without starting the server
 (`running: false`, `pid: null`). Use it to check what *would* start, not to launch.
