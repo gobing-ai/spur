@@ -69,9 +69,12 @@ function median(values: readonly number[]): number | null {
     return lower === undefined || upper === undefined ? null : (lower + upper) / 2;
 }
 
-/** Reduce an eval report to the shared Pareto axes; unmeasured agent actions stay null. */
-function toRatchetEvalReport(report: EvalReport, split: EvalSplit): RatchetEvalReport {
+/** Reduce an eval report to the shared Pareto axes; unmeasured agent actions stay null. Fail closed when every fixture failed. */
+function toRatchetEvalReport(report: EvalReport, split: EvalSplit): RatchetEvalReport | null {
     const records = report.records.filter((record) => record.split === split || record.split === null);
+    if (records.length > 0 && records.every((record) => record.exitCode !== 0)) {
+        return null;
+    }
     return {
         metrics: {
             // Fixture exit-pass rate is not the task-level verified-without-correction metric.
@@ -209,19 +212,32 @@ export function createEvolutionActionsDeps(options: EvolutionProductionOptions):
             }
         });
 
-    const runTrial: (proposal: RatchetProposal) => ReturnType<typeof runRatchetTrial> = async (proposal) => {
+    type BaselinePair = { tuning: RatchetEvalReport | null; holdout: RatchetEvalReport | null };
+    const getBaseline = async (cache: Map<string, BaselinePair>): Promise<BaselinePair> => {
+        const headSha = runSync('git', ['rev-parse', 'HEAD'], options.projectRoot).stdout.trim() || 'HEAD';
+        const cached = cache.get(headSha);
+        if (cached !== undefined) return cached;
+        const liveLane = { path: options.projectRoot, branch: 'HEAD' };
+        const computed = {
+            tuning: await evalSplit(liveLane, 'tuning'),
+            holdout: await evalSplit(liveLane, 'holdout'),
+        };
+        cache.set(headSha, computed);
+        return computed;
+    };
+
+    const runTrial = async (
+        proposal: RatchetProposal,
+        baselineCache: Map<string, BaselinePair>,
+    ): ReturnType<typeof runRatchetTrial> => {
         const db = await options.getDb();
         const evolution = evolutionFor(db);
         const currentCaps = caps();
         const wbs = `rsi-${proposal.id}`;
         const priorAttempts = (await new EvolutionTrialDao(db).listForProposal(proposal.id)).length;
         const tier = classifyAutonomyTier({ repoRoot: options.projectRoot, targetPath: proposal.targetPath }).tier;
-        const liveLane = { path: options.projectRoot, branch: 'HEAD' };
         const eligible = tier === 1 || tier === 2;
-        const baseline = {
-            tuning: eligible ? await evalSplit(liveLane, 'tuning') : null,
-            holdout: eligible ? await evalSplit(liveLane, 'holdout') : null,
-        };
+        const baseline = eligible ? await getBaseline(baselineCache) : { tuning: null, holdout: null };
 
         const deps: RatchetDeps = {
             repoRoot: options.projectRoot,
@@ -280,7 +296,9 @@ export function createEvolutionActionsDeps(options: EvolutionProductionOptions):
             commitLane: async (lane, message) => {
                 const add = await run('git', ['add', '-A'], lane.path);
                 assertCommand('git', ['add', '-A'], add);
-                const commit = await run('git', ['commit', '-m', message], lane.path);
+                // Ephemeral trial lanes live outside the main checkout where repo-scoped hook tools
+                // (e.g. proto-managed cog in .prototools) may be untrusted; keep hooks at PR/merge.
+                const commit = await run('git', ['-c', 'core.hooksPath=/dev/null', 'commit', '-m', message], lane.path);
                 assertCommand('git', ['commit', '-m', message], commit);
                 const head = await run('git', ['rev-parse', 'HEAD'], lane.path);
                 assertCommand('git', ['rev-parse', 'HEAD'], head);
@@ -418,8 +436,9 @@ export function createEvolutionActionsDeps(options: EvolutionProductionOptions):
     return {
         getDb: options.getDb,
         caps,
-        loopService: () =>
-            new RsiLoopService({
+        loopService: () => {
+            const baselineCache = new Map<string, BaselinePair>();
+            return new RsiLoopService({
                 projectRoot: options.projectRoot,
                 candidates: async () => {
                     const rows = await evolutionFor(await options.getDb()).listProposals({
@@ -449,9 +468,10 @@ export function createEvolutionActionsDeps(options: EvolutionProductionOptions):
                         memory.negativeTrials.some((trial) => normalizeHypothesis(trial.hypothesis) === hypothesis)
                     );
                 },
-                runTrial,
+                runTrial: (proposal) => runTrial(proposal, baselineCache),
                 now,
-            }),
+            });
+        },
         settleCanaries: async () => {
             const db = await options.getDb();
             const evolution = evolutionFor(db);

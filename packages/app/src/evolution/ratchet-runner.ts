@@ -365,7 +365,7 @@ export async function runRatchetTrial(proposal: RatchetProposal, deps: RatchetDe
 
         // 5. Commit BEFORE replay and eval (R8): the eval harness cuts its worktree at HEAD, so an
         // uncommitted lane edit would be invisible to it.
-        const commit = await deps.commitLane(lane, `rsi: ${proposal.id} attempt ${attempt}`);
+        const commit = await deps.commitLane(lane, `chore(rsi): ${proposal.id} attempt ${attempt}`);
         if (commit === '') return await reject('error', 'commit-failed');
 
         // 6. Deterministic, zero-token replay.

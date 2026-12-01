@@ -109,4 +109,193 @@ describe('RSI production composition (I623 1496)', () => {
             rmSync(laneRoot, { recursive: true, force: true });
         }
     });
+
+    test('uses conventional commit prefix, bypasses repo hooks in trial lanes, and caches HEAD baseline across trials', async () => {
+        const root = mkdtempSync(join(tmpdir(), 'rsi-prod-cache-'));
+        const laneRoot = join(dirname(root), `${basename(root)}.spur-lanes`);
+        const db = await migratedDb();
+        try {
+            mkdirSync(join(root, '.spur', 'context'), { recursive: true });
+            mkdirSync(join(root, '.git', 'hooks'), { recursive: true });
+            writeFileSync(join(root, 'package.json'), '{"name":"@gobing-ai/spur"}\n');
+            writeFileSync(join(root, TARGET), 'original\n');
+            git(root, 'init', '-q');
+            git(root, 'config', 'user.name', 'RSI Test');
+            git(root, 'config', 'user.email', 'rsi@example.invalid');
+            git(root, 'add', '-A');
+            git(root, 'commit', '-qm', 'init');
+            // Install a failing commit-msg hook to simulate untrusted proto/cog in worktree lanes.
+            writeFileSync(join(root, '.git', 'hooks', 'commit-msg'), '#!/bin/sh\nexit 1\n', { mode: 0o755 });
+
+            const evolution = new EvolutionService({
+                proposals: new EvolutionProposalDao(db),
+                trials: new EvolutionTrialDao(db),
+            });
+            await evolution.ingestProposals(
+                [
+                    {
+                        source: 'history-anatomy',
+                        findingKey: 'cache:trial-1',
+                        targetSurface: 'code',
+                        targetPath: TARGET,
+                        autonomyTier: 1,
+                        hypothesis: 'first hypothesis',
+                        expectedDelta: { p50WallClockMs: -0.1 },
+                    },
+                    {
+                        source: 'history-anatomy',
+                        findingKey: 'cache:trial-2',
+                        targetSurface: 'code',
+                        targetPath: '.spur/context/pitfalls.md',
+                        autonomyTier: 1,
+                        hypothesis: 'second hypothesis',
+                        expectedDelta: { p50WallClockMs: -0.1 },
+                    },
+                ],
+                { now: NOW },
+            );
+
+            let baselineCalls = 0;
+            const committedMessages: string[] = [];
+            const agentService = {
+                runTraced: async (_prompt: string | undefined, flags: Record<string, string | boolean>) => {
+                    const cwd = String(flags.cwd);
+                    const target = _prompt?.includes('pitfalls.md') ? '.spur/context/pitfalls.md' : TARGET;
+                    writeAtomic(cwd, target, 'candidate\n');
+                    return { exitCode: 0, stdout: '' };
+                },
+            } as unknown as AgentService;
+            const deps = createEvolutionActionsDeps({
+                projectRoot: root,
+                getDb: async () => db,
+                agentService,
+                now: () => NOW,
+                evalSplit: async (lane, split) => {
+                    if (lane.path === root) {
+                        baselineCalls += 1;
+                    } else {
+                        const log = new NodeSyncProcessExecutor().runSync({
+                            command: 'git',
+                            args: ['log', '-1', '--pretty=%s'],
+                            cwd: lane.path,
+                        });
+                        if (split === 'tuning') committedMessages.push(log.stdout.trim());
+                    }
+                    return {
+                        metrics: {
+                            verifiedWithoutCorrectionRate: 0.8,
+                            p50WallClockMs: lane.path === root ? 1000 : 800,
+                            p50TokenCostUsd: 1,
+                            agentRunCount: 3,
+                        },
+                        raw: { lane: lane.path, split },
+                    };
+                },
+            });
+
+            if (deps.loopService === undefined || deps.caps === undefined) {
+                throw new Error('production evolution stack was not configured');
+            }
+            const summary = await deps.loopService().runCycle({ runId: 'cache-check', caps: deps.caps() });
+            expect(summary?.trials).toHaveLength(2);
+            expect(summary?.trials.every((t) => t.outcome === 'promoted')).toBe(true);
+            // Baseline computed once for HEAD (1 tuning + 1 holdout), reused on trial 2.
+            expect(baselineCalls).toBe(2);
+            expect(committedMessages.every((msg) => msg.startsWith('chore(rsi): '))).toBe(true);
+        } finally {
+            await db.close();
+            rmSync(root, { recursive: true, force: true });
+            rmSync(laneRoot, { recursive: true, force: true });
+        }
+    });
+
+    test('fails closed when evalRunner returns all non-zero fixture exit codes', async () => {
+        const root = mkdtempSync(join(tmpdir(), 'rsi-prod-failclosed-'));
+        const laneRoot = join(dirname(root), `${basename(root)}.spur-lanes`);
+        const db = await migratedDb();
+        try {
+            mkdirSync(join(root, '.spur', 'context'), { recursive: true });
+            writeFileSync(join(root, 'package.json'), '{"name":"@gobing-ai/spur"}\n');
+            writeFileSync(join(root, TARGET), 'original\n');
+            git(root, 'init', '-q');
+            git(root, 'config', 'user.name', 'RSI Test');
+            git(root, 'config', 'user.email', 'rsi@example.invalid');
+            git(root, 'add', '-A');
+            git(root, 'commit', '-qm', 'init');
+
+            const evolution = new EvolutionService({
+                proposals: new EvolutionProposalDao(db),
+                trials: new EvolutionTrialDao(db),
+            });
+            await evolution.ingestProposals(
+                [
+                    {
+                        source: 'history-anatomy',
+                        findingKey: 'failclosed:eval',
+                        targetSurface: 'code',
+                        targetPath: TARGET,
+                        autonomyTier: 1,
+                        hypothesis: 'should not pass against broken eval',
+                        expectedDelta: { p50WallClockMs: -0.1 },
+                    },
+                ],
+                { now: NOW },
+            );
+
+            const agentService = {
+                runTraced: async (_prompt: string | undefined, flags: Record<string, string | boolean>) => {
+                    writeAtomic(String(flags.cwd), TARGET, 'candidate\n');
+                    return { exitCode: 0, stdout: '' };
+                },
+            } as unknown as AgentService;
+            const deps = createEvolutionActionsDeps({
+                projectRoot: root,
+                getDb: async () => db,
+                agentService,
+                now: () => NOW,
+                evalRunner: (async (args: string[]) => ({
+                    ok: false,
+                    report: {
+                        label: 'run',
+                        generatedAt: NOW.toISOString(),
+                        runCount: 1,
+                        singleRun: true,
+                        pipelines: ['task-pipeline.yaml'],
+                        records: [
+                            {
+                                wbs: '9500',
+                                pipeline: 'task-pipeline.yaml',
+                                verdict: null,
+                                split: args[1] === 'holdout' ? 'holdout' : 'tuning',
+                                gateOutcomes: [],
+                                artifactsWritten: [],
+                                tokenCost: null,
+                                wallClockMs: 5400,
+                                exitCode: 1,
+                            },
+                        ],
+                        variance: null,
+                        tuningPassRate: 0,
+                        holdoutPassRate: 0,
+                        promotionBarProposal: '',
+                        modelQueries: {},
+                        breakdown: {},
+                    },
+                    reportPath: '',
+                    keptWorktrees: [],
+                })) as unknown as Parameters<typeof createEvolutionActionsDeps>[0]['evalRunner'],
+            });
+
+            if (deps.loopService === undefined || deps.caps === undefined) {
+                throw new Error('production evolution stack was not configured');
+            }
+            const summary = await deps.loopService().runCycle({ runId: 'fail-closed', caps: deps.caps() });
+            expect(summary?.trials).toHaveLength(1);
+            expect(summary?.trials[0]).toMatchObject({ outcome: 'rejected', rootCause: 'tuning-eval-missing' });
+        } finally {
+            await db.close();
+            rmSync(root, { recursive: true, force: true });
+            rmSync(laneRoot, { recursive: true, force: true });
+        }
+    });
 });
