@@ -1634,31 +1634,34 @@ updated_at: "${new Date().toISOString()}"
     });
 
     describe('fulfillAction', () => {
-        test('enqueues supported action for existing feature and returns queued result', async () => {
+        test.each([
+            ['brainstorm', (id: string) => `/sp:dev-brainstorm "Improve existing feature ${id}" --skip-discovery`],
+            ['plan', (id: string) => `/sp:dev-plan "Plan existing feature ${id}" --feature ${id} --auto`],
+        ])('enqueues %s for the selected existing feature', async (action, command) => {
             const feat = await svc.create('Action Test Feat');
             let enqueuedJob: unknown;
 
             const res = await svc.fulfillAction(
                 feat.ref.id,
-                'brainstorm',
+                action,
                 async (job) => {
                     enqueuedJob = job;
                     return 'job-123';
                 },
-                { channel: 'claude' },
+                { channel: 'claude', skipDeps: true },
             );
 
             expect(res).toEqual({
                 runId: 'job-123',
-                action: 'brainstorm',
+                action,
                 status: 'queued',
             });
             expect(enqueuedJob).toEqual({
                 featureId: feat.ref.id,
-                action: 'brainstorm',
-                command: `spur dev brainstorm --feature ${feat.ref.id}`,
+                action,
+                command: command(feat.ref.id),
                 channel: 'claude',
-                skipDeps: undefined,
+                skipDeps: true,
             });
         });
 

@@ -1585,7 +1585,15 @@ describe('startServer', () => {
         } as unknown as ServerContext;
 
         await runTaskActionJob(ctx, {}, { wbs: '0001', action: 'run', command: '/sp:dev-run 0001' });
-        await runFeatureActionJob(ctx, {}, { featureId: 'F1', action: 'plan', command: 'spur dev plan --feature F1' });
+        await runFeatureActionJob(
+            ctx,
+            {},
+            {
+                featureId: 'F1',
+                action: 'plan',
+                command: '/sp:dev-plan "Plan existing feature F1" --feature F1 --auto',
+            },
+        );
         expect(agentRunCalls).toBe(2);
 
         const writes: string[] = [];
@@ -2853,13 +2861,13 @@ describe('startServer', () => {
             parseFeatureActionJob({
                 featureId: 'F3',
                 action: 'brainstorm',
-                command: 'spur dev brainstorm --feature F3',
+                command: '/sp:dev-brainstorm "Improve existing feature F3" --skip-discovery',
                 channel: 'claude',
             }),
         ).toEqual({
             featureId: 'F3',
             action: 'brainstorm',
-            command: 'spur dev brainstorm --feature F3',
+            command: '/sp:dev-brainstorm "Improve existing feature F3" --skip-discovery',
             channel: 'claude',
             skipDeps: undefined,
         });
@@ -2887,13 +2895,18 @@ describe('startServer', () => {
         await runFeatureActionJob(
             ctx,
             {},
-            { featureId: 'F3', action: 'brainstorm', command: 'spur dev brainstorm --feature F3', channel: 'claude' },
+            {
+                featureId: 'F3',
+                action: 'brainstorm',
+                command: '/sp:dev-brainstorm "Improve existing feature F3" --skip-discovery',
+                channel: 'claude',
+            },
             createAgentService,
         );
 
         expect(calls).toEqual([
             {
-                prompt: 'spur dev brainstorm --feature F3',
+                prompt: '/sp:dev-brainstorm "Improve existing feature F3" --skip-discovery',
                 flags: { cwd: '/tmp/spur-workspace', json: true, agent: 'claude' },
             },
         ]);
@@ -2905,7 +2918,11 @@ describe('startServer', () => {
             runFeatureActionJob(
                 ctx,
                 {},
-                { featureId: 'F3', action: 'plan', command: 'spur dev plan --feature F3' },
+                {
+                    featureId: 'F3',
+                    action: 'plan',
+                    command: '/sp:dev-plan "Plan existing feature F3" --feature F3 --auto',
+                },
                 failingAgentService,
             ),
         ).rejects.toThrow('Feature action plan for F3 failed with exit code 1');

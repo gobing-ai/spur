@@ -151,8 +151,8 @@ export function isFeatureActionName(action: string): action is FeatureActionName
 
 /** Map supported feature action names to their CLI command invocations. */
 export const FEATURE_ACTION_COMMANDS: Record<FeatureActionName, (id: string) => string> = {
-    brainstorm: (id) => `spur dev brainstorm --feature ${id}`,
-    plan: (id) => `spur dev plan --feature ${id}`,
+    brainstorm: (id) => `/sp:dev-brainstorm "Improve existing feature ${id}" --skip-discovery`,
+    plan: (id) => `/sp:dev-plan "Plan existing feature ${id}" --feature ${id} --auto`,
 };
 
 const FEATURE_FILE_RE = /^([A-Z][1-9]*)_(.+)\.md$/;

@@ -85,6 +85,11 @@ export function createFeatureHandlers(ctx: ServerContext) {
                 data: await svc.check(feature.filePath, input.id, {
                     featuresDir: folders.featuresDir,
                     tasksDir: folders.tasksDir,
+                    tasksDirs: [...new Set([folders.tasksDir, ...Object.keys(folders.foldersConfig.folders)])].map(
+                        (dir) => ctx.fs.resolve(dir),
+                    ),
+                    runDir: ctx.runDir,
+                    severityOverrides: folders.severityOverrides,
                 }),
             };
         }),

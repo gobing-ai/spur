@@ -4,10 +4,81 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createNodeFileSystem } from '@gobing-ai/ts-runtime';
-import type { ServerContext } from '../../../src/context';
+import { createApp } from '../../../src/bootstrap';
+import { createServerContext, type ServerContext } from '../../../src/context';
 import { createFeatureHandlers } from '../../../src/modules/feature';
+import { mockRuntime } from '../../middleware/helpers';
 
 describe('feature handlers', () => {
+    test.each(['done', 'todo'])('HTTP check sees a %s task in a registered archive folder', async (status) => {
+        const root = mkdtempSync(join(tmpdir(), 'spur-feature-archive-'));
+        try {
+            const featuresDir = join(root, 'features');
+            const tasksDir = join(root, 'tasks');
+            const archiveDir = join(root, 'archive');
+            await Promise.all([featuresDir, tasksDir, archiveDir].map((dir) => mkdir(dir)));
+            await writeFile(
+                join(featuresDir, 'F2_feature.md'),
+                [
+                    '---',
+                    'schema_version: 1',
+                    'id: F2',
+                    'name: Archived task feature',
+                    'status: verifying',
+                    'created_at: 2026-12-01T00:00:00Z',
+                    'updated_at: 2026-12-01T00:00:00Z',
+                    '---',
+                    '# F2: Archived task feature',
+                    '## Goal',
+                    'Keep archived task links visible.',
+                    '## Scope',
+                    '- In: task links.',
+                    '- Out: execution.',
+                    '## Acceptance Criteria',
+                    '```gherkin',
+                    'Feature: Archived links',
+                    '  Scenario: Linked work remains visible',
+                    '    Given an archived task',
+                    '    When the feature is checked',
+                    '    Then its linked work is counted',
+                    '```',
+                    '## Tasks',
+                    '## Notes',
+                ].join('\n'),
+            );
+            await writeFile(
+                join(archiveDir, '0001_archived.md'),
+                `---\nschema_version: 1\nname: Archived task\nstatus: ${status}\nfeature_id: F2\n---\n`,
+            );
+            const ctx = createServerContext(mockRuntime(), {
+                cwd: root,
+                fs: createNodeFileSystem(root),
+                dbUrl: ':memory:',
+                folders: {
+                    featuresDir,
+                    tasksDir,
+                    foldersConfig: {
+                        active_folder: tasksDir,
+                        folders: { tasks: { baseCounter: 0 }, archive: { baseCounter: 0 } },
+                    },
+                },
+            });
+            const response = await createApp(undefined, { ctx }).request('http://localhost/api/features/F2/check', {
+                method: 'POST',
+                headers: { origin: 'http://localhost' },
+            });
+            expect(response.status).toBe(200);
+            const result = (await response.json()) as { ok: boolean; data: { findings: Array<{ message: string }> } };
+            expect(result.ok).toBe(true);
+            expect(result.data.findings.some((finding) => finding.message.includes('no linked task'))).toBe(false);
+            expect(result.data.findings.some((finding) => finding.message.includes('not done/cancelled'))).toBe(
+                status === 'todo',
+            );
+        } finally {
+            rmSync(root, { recursive: true, force: true });
+        }
+    });
+
     function makeCtx(overrides?: Record<string, unknown>, fsRoot?: string) {
         const fs = createNodeFileSystem(fsRoot ?? tmpdir());
         return {
@@ -361,7 +432,7 @@ describe('feature handlers', () => {
                     const runId = await enqueue({
                         featureId: id,
                         action,
-                        command: 'spur dev brainstorm --feature F3',
+                        command: '/sp:dev-brainstorm "Improve existing feature F3" --skip-discovery',
                         channel: options?.channel,
                     });
                     return { runId, action, status: 'queued' };
@@ -386,7 +457,7 @@ describe('feature handlers', () => {
         expect(enqueuedPayload).toEqual({
             featureId: 'F3',
             action: 'brainstorm',
-            command: 'spur dev brainstorm --feature F3',
+            command: '/sp:dev-brainstorm "Improve existing feature F3" --skip-discovery',
             channel: 'claude',
         });
     });

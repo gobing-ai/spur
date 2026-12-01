@@ -2,7 +2,7 @@
 kind: design
 title: "Feature detail action progress transparency — system design (feature F83)"
 created_at: 2026-07-29
-updated_at: 2026-07-29
+updated_at: 2026-12-01
 related: [F83]
 tags: [system, F83, web, planning]
 doc: design/feature-action-progress-transparency
@@ -71,6 +71,16 @@ interface FeatureActionJob {
 ```
 
 Consumer: `runFeatureActionJob` registered beside `runTaskActionJob` in serve bootstrap. On success, feature mutations emit existing `feature.updated` / `feature.transitioned` via PlanningWriteService.
+
+The command map invokes installed slash commands. Brainstorm uses
+`/sp:dev-brainstorm "Improve existing feature <id>" --skip-discovery` without `--feature` or
+`--task` creation exits: it discusses the selected feature. Plan uses
+`/sp:dev-plan "Plan existing feature <id>" --feature <id> --auto` to attach planning to that feature.
+Both preserve the selected channel and `skipDeps` queue metadata.
+
+The synchronous `POST /api/features/{id}/check` uses the configured active and archive task folders,
+resolved against the project root, plus the project's run directory and severity policy. Archived
+task links count toward traceability and incomplete-work findings, as they do in CLI feature checks.
 
 ### 3.3 Lifecycle states (UI)
 
