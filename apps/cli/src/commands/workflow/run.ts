@@ -30,11 +30,7 @@ import {
     WorkflowSteeringController,
     WorkflowTraceWriter,
 } from '@gobing-ai/spur-app';
-import {
-    capabilityDiagnostic,
-    evaluateCapabilities,
-    parseRequiresCapabilities,
-} from '@gobing-ai/spur-app/capability-attestation';
+import { collectAgentStageRequirements, preflightAgentCapabilities } from '@gobing-ai/spur-app/capability-preflight';
 import { getEnvVar, removeEnvVar, setEnvVar } from '@gobing-ai/spur-config';
 import { EventBus } from '@gobing-ai/ts-infra';
 import { attachAgentQuotaPersistence } from '../../agent-quota-persistence';
@@ -46,6 +42,7 @@ import { attachSystemEventLedger } from '../../system-event-ledger';
 import { resolveSpurArgv, resolveSpurBin } from '../../workflow/resolve-spur-bin';
 import { SHARED_OPTIONS } from '../shared-options';
 import {
+    agentCapabilityOptions,
     asyncRegisterTimeoutMs,
     makeEscalationPacketSink,
     makeWorkflowService,
@@ -786,38 +783,23 @@ export function registerWorkflowRunCommand(workflow: Command, context: CliContex
                 }
                 planPreview = renderRunPlan(resolvedDefinition.workflow, options.from);
             }
-            // 0777 R4 (F4): run-start capability preflight — BEFORE plan display and
-            // any dispatch, warn when a pinned executor cannot satisfy a step's
-            // requiresCapabilities under attestation. Advisory only: the fail-closed
-            // pre-spawn gate (0706 R5) still refuses the dispatch; this moves the
+            // 0777 R4 (F4) + 1505 R2: run-start capability preflight — BEFORE plan display and
+            // any dispatch, warn when a stage's requiresCapabilities cannot be met by the resolved
+            // executor or the whole role ladder (definition-default vars included). Advisory only:
+            // the fail-closed pre-spawn gate (0706 R5) still refuses the dispatch; this moves the
             // signal from ~1s-after-launch to run start.
             const varsRecord = vars as Record<string, unknown>;
             if (resolvedDefinition !== undefined && varsRecord.executor !== 'host') {
-                const executors = context.spurConfig?.agent?.executors;
-                const flow = resolvedDefinition.workflow;
-                const agentRunActions =
-                    // `kind` is optional on the state-machine shape, so a discriminant test cannot
-                    // narrow the union; membership does (`nodes` exists on transition-flow and dag).
-                    'nodes' in flow
-                        ? flow.nodes.flatMap((node) => (node.action?.kind === 'agent.run' ? [node.action] : []))
-                        : flow.states.flatMap((state) => (state.onEnter ?? []).filter((a) => a.kind === 'agent.run'));
-                for (const action of agentRunActions) {
-                    const rawPin = action.options?.agent;
-                    const requires = parseRequiresCapabilities(action.options?.requiresCapabilities);
-                    if (typeof rawPin !== 'string' || !requires.ok) continue;
-                    const templateMatch = /^\$\{vars\.([A-Za-z0-9_]+)\}$/.exec(rawPin);
-                    const pin = templateMatch !== null ? varsRecord[templateMatch[1] ?? ''] : rawPin;
-                    if (typeof pin !== 'string' || pin.length === 0 || pin.includes('${')) continue;
-                    const evaluation = evaluateCapabilities(
-                        requires.requires,
-                        executors?.find((e) => e.name === pin),
-                    );
-                    if (!evaluation.ok) {
-                        context.output.error(
-                            `Warning: capability preflight (0777 R4): ${capabilityDiagnostic(pin, evaluation)}`,
-                        );
-                    }
+                const stageVars: Record<string, string | undefined> = {};
+                for (const [key, value] of Object.entries(varsRecord)) {
+                    if (typeof value === 'string') stageVars[key] = value;
                 }
+                const stageRequirements = collectAgentStageRequirements(resolvedDefinition.workflow, stageVars);
+                const failures =
+                    stageRequirements.length === 0
+                        ? []
+                        : preflightAgentCapabilities(stageRequirements, await agentCapabilityOptions(context));
+                for (const failure of failures) context.output.error(`Warning: ${failure.diagnostic}`);
             }
             // Two-file run record (E7 / task 0925, on the feature D2 / 0426 sink): a
             // read-only subscriber on the bus that appends the durable record pair

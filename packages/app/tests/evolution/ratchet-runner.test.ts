@@ -329,6 +329,47 @@ describe('rejections after a lane (I623 AC4)', () => {
         try {
             const result = await runRatchetTrial(TARGET_PROPOSAL, h.deps);
             expect(result.costUsd).toBe(0.5); // maxCostUsdPerCycle 2 / maxTrialsPerCycle 4
+            // 1505 R5: the receipt still states what is known — nothing here.
+            const receipt = JSON.parse(readFileSync(join(h.dir, result.receiptPath), 'utf-8')) as {
+                measuredCost: unknown;
+            };
+            expect(receipt.measuredCost).toEqual({ basis: 'unavailable', evalUsd: null, mutateUsd: null });
+        } finally {
+            rmSync(h.dir, { recursive: true, force: true });
+        }
+    });
+
+    test('a fully priced trial charges measured spend and records it (1505 R5)', async () => {
+        const h = harness({
+            measureCostEvidence: () => ({ basis: 'measured', evalUsd: 0.3, mutateUsd: 0.1 }),
+        });
+        try {
+            const result = await runRatchetTrial(TARGET_PROPOSAL, h.deps);
+            expect(result.costUsd).toBeCloseTo(0.4);
+            const receipt = JSON.parse(readFileSync(join(h.dir, result.receiptPath), 'utf-8')) as {
+                measuredCost: unknown;
+                costUsd: number;
+            };
+            expect(receipt.measuredCost).toEqual({ basis: 'measured', evalUsd: 0.3, mutateUsd: 0.1 });
+            expect(receipt.costUsd).toBeCloseTo(0.4);
+        } finally {
+            rmSync(h.dir, { recursive: true, force: true });
+        }
+    });
+
+    test('a partial measurement is evidence only: the charge keeps the 1494 R7 fallback (1505 R5)', async () => {
+        const h = harness({
+            measureCostEvidence: () => ({ basis: 'partial', evalUsd: 0.3, mutateUsd: null }),
+        });
+        try {
+            const result = await runRatchetTrial(TARGET_PROPOSAL, h.deps);
+            expect(result.costUsd).toBe(0.5);
+            const receipt = JSON.parse(readFileSync(join(h.dir, result.receiptPath), 'utf-8')) as {
+                measuredCost: unknown;
+                costUsd: number;
+            };
+            expect(receipt.measuredCost).toEqual({ basis: 'partial', evalUsd: 0.3, mutateUsd: null });
+            expect(receipt.costUsd).toBe(0.5);
         } finally {
             rmSync(h.dir, { recursive: true, force: true });
         }

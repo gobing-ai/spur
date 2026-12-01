@@ -71,6 +71,17 @@ export interface RatchetTrialResult {
     receiptPath: string;
 }
 
+/**
+ * Measured spend for one trial (1505 R5). `basis` states what is actually known:
+ * `measured` when both legs reported a price, `partial` when exactly one did, and
+ * `unavailable` when neither did — never a fabricated zero.
+ */
+export interface RatchetMeasuredCost {
+    basis: 'measured' | 'partial' | 'unavailable';
+    evalUsd: number | null;
+    mutateUsd: number | null;
+}
+
 /** Everything the runner calls out to. */
 export interface RatchetDeps {
     repoRoot: string;
@@ -131,6 +142,12 @@ export interface RatchetDeps {
     ) => Promise<{ exitCode: number; stdout: string; stderr: string }>;
     /** Measured trial cost in USD; null/absent counts as one cycle's share (R7). */
     measureCostUsd?: () => number | null;
+    /**
+     * Per-trial measured spend evidence (1505 R5). The receipt records it so the operator can see
+     * real spend; `costUsd` stays governed by 1494 R7 and is only taken from evidence when both
+     * legs are priced (`basis === 'measured'`).
+     */
+    measureCostEvidence?: () => RatchetMeasuredCost;
     /** Reflective GEPA skill optimizer for `targetSurface === 'skill'` (1498 R6). */
     optimizeSkill?: (lane: RatchetLane, proposal: RatchetProposal) => Promise<OptimizeSkillResult>;
     now: () => Date;
@@ -159,6 +176,18 @@ export function fallbackCostUsd(caps: RatchetCaps): number {
 }
 
 /**
+ * The charge a trial lands on the cycle cap (1494 R7 as amended by 1505 R5): a fully measured
+ * spend is used as-is; anything less keeps the injected measurement or one cycle's share, because a
+ * partial total must never undercount what the cycle actually spent.
+ */
+function chargedCostUsd(deps: RatchetDeps, evidence: RatchetMeasuredCost): number {
+    if (evidence.basis === 'measured' && evidence.evalUsd !== null && evidence.mutateUsd !== null) {
+        return evidence.evalUsd + evidence.mutateUsd;
+    }
+    return deps.measureCostUsd?.() ?? fallbackCostUsd(deps.caps);
+}
+
+/**
  * Run one trial. Order is the contract (R4 as amended by R8/R9):
  * tier → SIM → lane → stage → mutate → scope → **commit** → replay → tuning → holdout → Pareto →
  * dispatch, with the lane disposed in `finally` unless a Tier-2 delivery retained it.
@@ -171,14 +200,23 @@ export async function runRatchetTrial(proposal: RatchetProposal, deps: RatchetDe
     let lane: RatchetLane | null = null;
     let retained = false;
 
+    /** 1505 R5: measured spend evidence plus the charge the cap sees, read once per write site. */
+    const costFields = (): { measuredCost: RatchetMeasuredCost; costUsd: number } => {
+        const measuredCost: RatchetMeasuredCost = deps.measureCostEvidence?.() ?? {
+            basis: 'unavailable',
+            evalUsd: null,
+            mutateUsd: null,
+        };
+        return { measuredCost, costUsd: chargedCostUsd(deps, measuredCost) };
+    };
+
     /** Finish a non-promotion path: charge, record the trial and write the receipt. */
     const reject = async (
         outcome: 'rejected' | 'error',
         rootCause: string,
         extra: Record<string, unknown> = {},
     ): Promise<RatchetTrialResult> => {
-        let costUsd = deps.measureCostUsd?.() ?? null;
-        if (costUsd === null) costUsd = fallbackCostUsd(deps.caps);
+        const { measuredCost, costUsd } = costFields();
         const wallClockMs = deps.now().getTime() - startedAt;
         await deps.recordTrial({
             proposalId: proposal.id,
@@ -194,6 +232,7 @@ export async function runRatchetTrial(proposal: RatchetProposal, deps: RatchetDe
             outcome,
             rootCause,
             costUsd,
+            measuredCost,
             wallClockMs,
             laneBranch: lane?.branch ?? null,
             ...extra,
@@ -253,7 +292,7 @@ export async function runRatchetTrial(proposal: RatchetProposal, deps: RatchetDe
                 attempt,
                 startedAt: startedIso,
                 outcome: 'pending-dispatch',
-                costUsd: deps.measureCostUsd?.() ?? fallbackCostUsd(deps.caps),
+                ...costFields(),
                 wallClockMs: deps.now().getTime() - startedAt,
                 laneBranch: lane.branch,
                 commit: gepa.winner.commit,
@@ -314,7 +353,7 @@ export async function runRatchetTrial(proposal: RatchetProposal, deps: RatchetDe
                 });
                 return {
                     outcome: 'pr-opened',
-                    costUsd: deps.measureCostUsd?.() ?? fallbackCostUsd(deps.caps),
+                    costUsd: costFields().costUsd,
                     wallClockMs: deps.now().getTime() - startedAt,
                     laneBranch: lane.branch,
                     receiptPath,
@@ -347,7 +386,7 @@ export async function runRatchetTrial(proposal: RatchetProposal, deps: RatchetDe
             });
             return {
                 outcome: 'pr-opened',
-                costUsd: deps.measureCostUsd?.() ?? fallbackCostUsd(deps.caps),
+                costUsd: costFields().costUsd,
                 wallClockMs: deps.now().getTime() - startedAt,
                 laneBranch: lane.branch,
                 receiptPath,
@@ -413,7 +452,7 @@ export async function runRatchetTrial(proposal: RatchetProposal, deps: RatchetDe
             attempt,
             startedAt: startedIso,
             outcome: 'pending-dispatch',
-            costUsd: deps.measureCostUsd?.() ?? fallbackCostUsd(deps.caps),
+            ...costFields(),
             wallClockMs: deps.now().getTime() - startedAt,
             laneBranch: lane.branch,
             commit,
@@ -447,7 +486,7 @@ export async function runRatchetTrial(proposal: RatchetProposal, deps: RatchetDe
             });
             return {
                 outcome: 'promoted',
-                costUsd: deps.measureCostUsd?.() ?? fallbackCostUsd(deps.caps),
+                costUsd: costFields().costUsd,
                 wallClockMs: deps.now().getTime() - startedAt,
                 laneBranch: lane.branch,
                 receiptPath,
@@ -481,7 +520,7 @@ export async function runRatchetTrial(proposal: RatchetProposal, deps: RatchetDe
         });
         return {
             outcome: 'pr-opened',
-            costUsd: deps.measureCostUsd?.() ?? fallbackCostUsd(deps.caps),
+            costUsd: costFields().costUsd,
             wallClockMs: deps.now().getTime() - startedAt,
             laneBranch: lane.branch,
             receiptPath,

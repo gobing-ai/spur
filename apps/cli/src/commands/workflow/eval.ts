@@ -8,15 +8,48 @@
  * its own pipelines. Refuses to nest: an eval started from inside a pipeline run would fork unbounded work.
  */
 import type { Command } from '@commander-js/extra-typings';
-import { assertNotNested, EvalNestingError, EvalUsageError, evalPipeline, planEval } from '@gobing-ai/spur-app';
+import {
+    assertNotNested,
+    EvalNestingError,
+    EvalUsageError,
+    evalPipeline,
+    planEval,
+    resolveWorkflowDefinition,
+} from '@gobing-ai/spur-app';
+import { collectAgentStageRequirements, preflightAgentCapabilities } from '@gobing-ai/spur-app/capability-preflight';
 import { bootFree } from '../../boot-free-route';
+import { EMBEDDED_SPUR_SCHEMAS } from '../../config/embedded-schemas';
 import type { CliContext } from '../../context';
 import { toEnvelopeJson, toJson } from '../../output';
 import { SHARED_OPTIONS } from '../shared-options';
+import { agentCapabilityOptions, resolveWorkflowPaths } from './shared';
 
 /** Accumulate a repeatable option into an array. */
 function collect(value: string, previous: string[]): string[] {
     return [...previous, value];
+}
+
+/**
+ * 1505 R1: fail-closed capability preflight over every planned pipeline, BEFORE `evalPipeline`
+ * creates a fixture task or worktree. Returns one line per unsatisfiable stage; empty means the
+ * whole run may spend.
+ */
+async function capabilityFailures(context: CliContext, pipelines: readonly string[]): Promise<string[]> {
+    const failures: string[] = [];
+    for (const pipeline of pipelines) {
+        const resolved = await resolveWorkflowDefinition(context.cwd, pipeline, {
+            embeddedSchemas: EMBEDDED_SPUR_SCHEMAS,
+            registered: resolveWorkflowPaths(context.spurConfig ?? null),
+        });
+        const stageRequirements = collectAgentStageRequirements(resolved.workflow);
+        // No declared requirements ⇒ nothing to attest against, so skip the config load entirely.
+        const stageFailures =
+            stageRequirements.length === 0
+                ? []
+                : preflightAgentCapabilities(stageRequirements, await agentCapabilityOptions(context));
+        for (const failure of stageFailures) failures.push(`${pipeline}: ${failure.diagnostic}`);
+    }
+    return failures;
 }
 
 /** Register `spur workflow eval`. */
@@ -77,6 +110,15 @@ export function registerWorkflowEvalCommand(noun: Command, context: CliContext):
                 // The flagless default is the whole manifest, so name the resolved set BEFORE any
                 // pipeline spawn — a 10× wider default must never be discovered from the bill.
                 const planned = planEval(argv, context.cwd);
+                // 1505 R1: refuse before the first fixture task/worktree exists. The eval verb is a
+                // deliberate measurement run, so an unsatisfiable ladder is a refusal, not an advisory.
+                if (options.dryRun !== true) {
+                    const refusals = await capabilityFailures(context, planned.pipelines);
+                    if (refusals.length > 0) {
+                        fail(`eval: capability preflight refused the run (0706 R5) — ${refusals.join(' | ')}`, 1);
+                        return;
+                    }
+                }
                 if (options.json !== true)
                     context.output.write(
                         `fixtures: ${planned.fixtures.length} ` +

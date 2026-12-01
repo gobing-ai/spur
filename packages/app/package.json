@@ -8,6 +8,7 @@
         "./branch-topology": "./src/services/branch-topology/index.ts",
         "./builder": "./src/builder/index.ts",
         "./capability-attestation": "./src/services/capability-attestation.ts",
+        "./capability-preflight": "./src/workflow/capability-preflight.ts",
         "./close-summary": "./src/workflow/run-summary-render.ts",
         "./commit-guard": "./src/workflow/commit-guard.ts",
         "./daily-summary": "./src/services/daily-summary.ts",

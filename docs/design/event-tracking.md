@@ -318,6 +318,7 @@ The following matrix fixes summary behavior, retained facts, and outcome support
 | `agent.started` | `agentId`, `agentType`, `pid` | `[agent] {agentId} started` | — |
 | `agent.stopped` | `agentId`, `exitCode` | `[agent] {agentId} stopped` | `exitCode` |
 | `agent.message.sent` | `agentId`, `ok` | `[agent] message -> {agentId}` | `ok` |
+| `agent.execution` | `kind`, `agent`, `model`, `runId`, `executionId`, `stream`, `outcome`, `durationMs` | `[agent] {agent} · {kind}` | `outcome` |
 | `agent.lifecycle.changed` | `member`, `state`, `seq` | `[agent] {member} · {state}` | `state` |
 | `strategy.changed` | `projectPath`, `strategy`, `version` | `[strategy] {strategy} (v{version})` | — |
 | `fleet.capacity.changed` | `projectPath`, `change`, `holderId` | `[fleet] write slot {change} — {holderId}` | — |

@@ -247,6 +247,65 @@ describe('attachSystemEventLedger', () => {
         }
     });
 
+    test('agent.execution is cataloged: no drift warn, no generic row with diagnostics off (1505 R3)', async () => {
+        const db = await createMigratedDbAdapter(undefined, undefined, ':memory:');
+        try {
+            const { context, output } = fakeContext({ getDb: async () => db });
+            const bus = new EventBus() as SystemEventBus;
+            const ledger = await attachSystemEventLedger(bus, context as never, { diagnosticEnabled: false });
+
+            bus.emit('agent.execution', {
+                schemaVersion: 1,
+                eventId: 'evt-exec',
+                sequence: 1,
+                runId: 'run-exec',
+                executionId: 'exec-1',
+                kind: 'started',
+                agent: 'pi',
+                invocation: 'pi prompt',
+                at: '2026-07-28T12:00:00.000Z',
+            });
+            await ledger.flush();
+
+            // Cataloged, so the catch-all leaves it alone — and diagnostic gating keeps it out of the
+            // ledger while the toggle is off. One persisted row here would mean the generic sink ran.
+            expect(await new SystemEventDao(db).query({ name: 'agent.execution', limit: 50 })).toHaveLength(0);
+            expect(output.errors.filter((m) => m.includes('system_events.uncataloged'))).toHaveLength(0);
+            ledger.unsubscribe();
+        } finally {
+            await db.close();
+        }
+    });
+
+    test('agent.execution persists through the catalog when diagnostics are on (1505 R3)', async () => {
+        const db = await createMigratedDbAdapter(undefined, undefined, ':memory:');
+        try {
+            const { context, output } = fakeContext({ getDb: async () => db });
+            const bus = new EventBus() as SystemEventBus;
+            const ledger = await attachSystemEventLedger(bus, context as never, { diagnosticEnabled: true });
+
+            bus.emit('agent.execution', {
+                schemaVersion: 1,
+                eventId: 'evt-exec-on',
+                sequence: 1,
+                runId: 'run-exec-on',
+                executionId: 'exec-2',
+                kind: 'finished',
+                outcome: 'done',
+                at: '2026-07-28T12:00:01.000Z',
+            });
+            await ledger.flush();
+
+            const rows = await new SystemEventDao(db).query({ name: 'agent.execution', limit: 50 });
+            expect(rows).toHaveLength(1);
+            expect(rows[0]?.run_id).toBe('run-exec-on');
+            expect(output.errors.filter((m) => m.includes('system_events.uncataloged'))).toHaveLength(0);
+            ledger.unsubscribe();
+        } finally {
+            await db.close();
+        }
+    });
+
     test('cataloged events are not duplicated when the catch-all is installed (0794 R8)', async () => {
         const db = await createMigratedDbAdapter(undefined, undefined, ':memory:');
         try {

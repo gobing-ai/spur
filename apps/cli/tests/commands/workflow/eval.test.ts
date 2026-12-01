@@ -21,6 +21,38 @@ interface Captured {
     json: unknown;
 }
 
+/** 1505 R1: a pipeline whose implement stage requires two attested capabilities. */
+const CAPABILITY_PIPELINE_YAML = `name: task-pipeline
+kind: state-machine
+initialState: implement
+vars:
+  pinnedExecutor: unattested-exec
+states:
+  - id: implement
+    onEnter:
+      - kind: agent.run
+        options:
+          agent: \${vars.pinnedExecutor}
+          prompt: hi
+          requiresCapabilities:
+            fsWrite: available
+            processSpawn: available
+  - id: done
+transitions:
+  - from: implement
+    to: done
+terminalStates:
+  - done
+`;
+
+/** The pinned executor: unattested by default, attesting both required axes on request. */
+function capabilityConfigYaml(attested: boolean): string {
+    const attestation = attested
+        ? `      executionCapabilities:\n        version: 1\n        axes:\n          fsWrite:\n            state: available\n            provenance: operator-configured\n          processSpawn:\n            state: available\n            provenance: operator-configured\n`
+        : '';
+    return `tasks:\n  folders: {}\n\nfeatures:\n  folders: {}\n\nagent:\n  default: coder\n  executors:\n    - name: unattested-exec\n      agent: echo-agent\n      tier: standard\n${attestation}`;
+}
+
 async function run(
     args: string[],
     cwd: string,
@@ -118,6 +150,49 @@ describe('spur workflow eval', () => {
         }
     }, 60_000);
 
+    test('an unsatisfiable ladder refuses before any fixture task or worktree exists (1505 R1)', async () => {
+        const root = mkdtempSync(join(tmpdir(), 'spur-eval-preflight-'));
+        try {
+            seedProject(root);
+            writeFileSync(join(root, '.spur', 'config.yaml'), capabilityConfigYaml(false));
+            writeFileSync(join(root, 'config', 'workflows', 'task-pipeline.yaml'), CAPABILITY_PIPELINE_YAML);
+            const worktreesBefore = Bun.spawnSync(['git', 'worktree', 'list'], { cwd: root }).stdout.toString();
+            const result = await run(['workflow', 'eval', '--split', 'tuning', '--json'], root);
+            const text = result.messages.join('\n');
+            expect(result.code, text).toBe(1);
+            expect(text).toContain('capability preflight refused');
+            // The refusal names the stage, the selector, the elected executor and the unmet axes.
+            expect(text).toContain("stage 'implement'");
+            expect(text).toContain("selector 'unattested-exec'");
+            expect(text).toContain("elected executor 'unattested-exec'");
+            expect(text).toContain('fsWrite');
+            expect(text).toContain('processSpawn');
+            // --json stdout stays one parseable document; the diagnostic rode the error payload.
+            expect(result.json).toBeDefined();
+            // Nothing was spent: no fixture ran, so no worktree and no report appeared.
+            const worktreesAfter = Bun.spawnSync(['git', 'worktree', 'list'], { cwd: root }).stdout.toString();
+            expect(worktreesAfter).toBe(worktreesBefore);
+        } finally {
+            await rm(root, { recursive: true, force: true });
+        }
+    });
+
+    test('an attested ladder is not refused and the fixture runs (1505 R1/AC2)', async () => {
+        const root = mkdtempSync(join(tmpdir(), 'spur-eval-attested-'));
+        try {
+            seedProject(root);
+            writeFileSync(join(root, '.spur', 'config.yaml'), capabilityConfigYaml(true));
+            writeFileSync(join(root, 'config', 'workflows', 'task-pipeline.yaml'), CAPABILITY_PIPELINE_YAML);
+            const result = await run(['workflow', 'eval', '--fixture', 'fixture-minimal'], root);
+            const text = result.messages.join('\n');
+            expect(text).not.toContain('capability preflight refused');
+            expect(result.code, text).toBe(0);
+            expect(text).toContain('report:');
+        } finally {
+            await rm(root, { recursive: true, force: true });
+        }
+    }, 60_000);
+
     test('a harness failure is reported through the JSON error path', async () => {
         const root = mkdtempSync(join(tmpdir(), 'spur-eval-broken-'));
         try {
@@ -165,7 +240,9 @@ describe('spur workflow eval', () => {
         }
         // Two full-gate runs exceeded 120s under parallel host load (63-75s in isolation); bound only
         // this real ten-fixture integration case, never the suite-wide timeout.
-    }, 240_000);
+        // 1505 added two real eval invocations to this file; under parallel host load the flagless
+        // ten-fixture default now needs more than the 240s the two-run case alone required.
+    }, 360_000);
 
     test('--split holdout selects only the holdout fixtures', async () => {
         const cwd = mkdtempSync(join(tmpdir(), 'spur-eval-split-'));

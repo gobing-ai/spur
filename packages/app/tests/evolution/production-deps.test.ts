@@ -110,6 +110,92 @@ describe('RSI production composition (I623 1496)', () => {
         }
     });
 
+    test('names tier-3 exclusions on the cycle from the same queue snapshot (1505 R4)', async () => {
+        const root = mkdtempSync(join(tmpdir(), 'rsi-prod-tier3-'));
+        const laneRoot = join(dirname(root), `${basename(root)}.spur-lanes`);
+        const db = await migratedDb();
+        try {
+            mkdirSync(join(root, '.spur', 'context'), { recursive: true });
+            writeFileSync(join(root, 'package.json'), '{"name":"@gobing-ai/spur"}\n');
+            writeFileSync(join(root, TARGET), 'original\n');
+            git(root, 'init', '-q');
+            git(root, 'config', 'user.name', 'RSI Test');
+            git(root, 'config', 'user.email', 'rsi@example.invalid');
+            git(root, 'add', '-A');
+            git(root, 'commit', '-qm', 'init');
+
+            const evolution = new EvolutionService({
+                proposals: new EvolutionProposalDao(db),
+                trials: new EvolutionTrialDao(db),
+            });
+            const tier3Path = 'packages/config/config.global.yaml';
+            const ingested = await evolution.ingestProposals(
+                [
+                    {
+                        source: 'history-anatomy',
+                        findingKey: 'production:tier3',
+                        targetSurface: 'code',
+                        targetPath: tier3Path,
+                        autonomyTier: 3,
+                        hypothesis: 'protected surface',
+                        expectedDelta: { p50WallClockMs: -0.1 },
+                    },
+                    {
+                        source: 'history-anatomy',
+                        findingKey: 'production:tier1',
+                        targetSurface: 'code',
+                        targetPath: TARGET,
+                        autonomyTier: 1,
+                        hypothesis: 'make one bounded local improvement',
+                        expectedDelta: { p50WallClockMs: -0.2 },
+                    },
+                ],
+                { now: NOW },
+            );
+            const ids = ingested.inserted.map((row) => row.id);
+            const [tier3Id, tier1Id] = ids;
+            if (tier3Id === undefined || tier1Id === undefined) throw new Error('proposal ingest returned no ids');
+
+            const agentService = {
+                runTraced: async (_prompt: string | undefined, flags: Record<string, string | boolean>) => {
+                    writeAtomic(String(flags.cwd), TARGET, 'candidate\n');
+                    return { exitCode: 0, stdout: '' };
+                },
+            } as unknown as AgentService;
+            const deps = createEvolutionActionsDeps({
+                projectRoot: root,
+                getDb: async () => db,
+                agentService,
+                now: () => NOW,
+                evalSplit: async (lane, split) => ({
+                    metrics: {
+                        verifiedWithoutCorrectionRate: 0.8,
+                        p50WallClockMs: lane.path === root ? 1000 : 800,
+                        p50TokenCostUsd: 1,
+                        agentRunCount: 3,
+                    },
+                    raw: { lane: lane.path, split },
+                }),
+            });
+            if (deps.loopService === undefined || deps.caps === undefined) {
+                throw new Error('production evolution stack was not configured');
+            }
+            const summary = await deps.loopService().runCycle({ runId: 'production-tier3', caps: deps.caps() });
+            // Named on the record, and never trialled: the tier-3 path cannot reach a lane.
+            expect(summary?.excludedTier3).toEqual([tier3Id]);
+            expect(summary?.trials.map((trial) => trial.proposalId)).toEqual([tier1Id]);
+            expect(summary?.remaining).toEqual([]);
+            const record = JSON.parse(
+                readFileSync(join(root, '.spur', 'evolution', 'cycles', 'production-tier3.json'), 'utf-8'),
+            ) as { excludedTier3: string[] };
+            expect(record.excludedTier3).toEqual([tier3Id]);
+        } finally {
+            await db.close();
+            rmSync(root, { recursive: true, force: true });
+            rmSync(laneRoot, { recursive: true, force: true });
+        }
+    });
+
     test('uses conventional commit prefix, bypasses repo hooks in trial lanes, and caches HEAD baseline across trials', async () => {
         const root = mkdtempSync(join(tmpdir(), 'rsi-prod-cache-'));
         const laneRoot = join(dirname(root), `${basename(root)}.spur-lanes`);

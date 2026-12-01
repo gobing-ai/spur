@@ -3,10 +3,12 @@ import {
     configuredSecretValues,
     EscalationPacketSink,
     registeredWorkflowPaths,
+    resolveAgentRoles,
     type SystemEventBus,
     WorkflowAppService,
     type WorkflowObservabilityBus,
 } from '@gobing-ai/spur-app';
+import type { CapabilityPreflightOptions } from '@gobing-ai/spur-app/capability-preflight';
 import { writeRunCloseSummary } from '@gobing-ai/spur-app/close-summary';
 import { getAppOptions, getEnvVar, getEnvVars, removeEnvVar, type SpurConfig } from '@gobing-ai/spur-config';
 import { NodeProcessExecutor } from '@gobing-ai/ts-runtime';
@@ -158,6 +160,22 @@ export async function makeEscalationPacketSink(
  */
 export function resolveWorkflowPaths(config: SpurConfig | null): string[] {
     return registeredWorkflowPaths(config);
+}
+
+/**
+ * 1505 R1/R2: the agent inputs the run-start capability preflight compares against. The merged
+ * config is loaded on first use — `context.spurConfig` is only populated when an earlier stage
+ * already needed it — so both `workflow run` and `workflow eval` see the operator's executors and
+ * role tiers instead of an empty ladder.
+ */
+export async function agentCapabilityOptions(context: CliContext): Promise<CapabilityPreflightOptions> {
+    const config = context.spurConfig ?? (await context.loadAgentConfig(context.cwd));
+    const agentConfig = config?.agent;
+    return {
+        executors: agentConfig?.executors,
+        roles: resolveAgentRoles(agentConfig),
+        ...(agentConfig?.default !== undefined ? { defaultRole: agentConfig.default } : {}),
+    };
 }
 
 /**

@@ -239,6 +239,28 @@ export function createEvolutionActionsDeps(options: EvolutionProductionOptions):
         const eligible = tier === 1 || tier === 2;
         const baseline = eligible ? await getBaseline(baselineCache) : { tuning: null, holdout: null };
 
+        // 1505 R5: measured spend evidence for THIS trial. Only the candidate-side splits run in the
+        // lane are counted; the HEAD baseline is measured once per cycle outside the trial. A leg
+        // with no priced records stays null, so a partial total can never read as a measurement.
+        const spend = { evalUsd: 0, evalPriced: true, evalSeen: false, mutateUsd: null as number | null };
+        const trackedEvalSplit = async (
+            lane: RatchetLane,
+            split: EvalSplit,
+            env?: Record<string, string>,
+        ): Promise<RatchetEvalReport | null> => {
+            const report = await evalSplit(lane, split, env);
+            const records = ((report?.raw as EvalReport | undefined)?.records ?? []).filter(
+                (record) => record.split === split || record.split === null,
+            );
+            spend.evalSeen = true;
+            if (records.length === 0) spend.evalPriced = false;
+            for (const record of records) {
+                if (record.tokenCost === null) spend.evalPriced = false;
+                else spend.evalUsd += record.tokenCost;
+            }
+            return report;
+        };
+
         const deps: RatchetDeps = {
             repoRoot: options.projectRoot,
             caps: currentCaps,
@@ -275,6 +297,10 @@ export function createEvolutionActionsDeps(options: EvolutionProductionOptions):
                     'Touch only the declared target file, then stop.',
                 ].join('\n');
                 const result = await options.agentService.runTraced(prompt, { agent: 'coder', cwd: lane.path });
+                // 1505 R5: only a provider-reported cost is measured spend; the absent case stays null.
+                if (result.usage?.availability === 'measured' && typeof result.usage.costUsd === 'number') {
+                    spend.mutateUsd = (spend.mutateUsd ?? 0) + result.usage.costUsd;
+                }
                 if (result.exitCode !== 0) {
                     throw new Error(`mutation agent exited ${result.exitCode}: ${result.message ?? 'agent failed'}`);
                 }
@@ -326,7 +352,7 @@ export function createEvolutionActionsDeps(options: EvolutionProductionOptions):
                 }
                 return { ok: true };
             },
-            evalSplit,
+            evalSplit: trackedEvalSplit,
             baseline,
             recordTrial: async (input) => {
                 await evolution.recordTrial(input);
@@ -378,6 +404,16 @@ export function createEvolutionActionsDeps(options: EvolutionProductionOptions):
             runCmd: async (cwd, command, args) => run(command, args, cwd),
             // Partial agent-only accounting would undercount eval work; use 1494's conservative share.
             measureCostUsd: () => null,
+            measureCostEvidence: () => {
+                const evalUsd = spend.evalSeen && spend.evalPriced ? spend.evalUsd : null;
+                const basis =
+                    evalUsd !== null && spend.mutateUsd !== null
+                        ? 'measured'
+                        : evalUsd !== null || spend.mutateUsd !== null
+                          ? 'partial'
+                          : 'unavailable';
+                return { basis, evalUsd, mutateUsd: spend.mutateUsd };
+            },
             now,
         };
         if (proposal.targetSurface === 'skill') {
@@ -438,24 +474,39 @@ export function createEvolutionActionsDeps(options: EvolutionProductionOptions):
         caps,
         loopService: () => {
             const baselineCache = new Map<string, BaselinePair>();
-            return new RsiLoopService({
-                projectRoot: options.projectRoot,
-                candidates: async () => {
+            // 1505 R4: one queued-proposal snapshot per cycle, partitioned into Tier 1-2 candidates
+            // and Tier-3 exclusions, so the cycle record can name what the autonomy table held back.
+            let queueSnapshot: Promise<{ candidates: RatchetProposal[]; excludedTier3: string[] }> | null = null;
+            const snapshotQueue = async (): Promise<{
+                candidates: RatchetProposal[];
+                excludedTier3: string[];
+            }> => {
+                queueSnapshot ??= (async () => {
                     const rows = await evolutionFor(await options.getDb()).listProposals({
                         statuses: ['queued'],
                         limit: 100,
                     });
-                    return rows
-                        .filter(
-                            (row) =>
-                                classifyAutonomyTier({ repoRoot: options.projectRoot, targetPath: row.target_path })
-                                    .tier !== 0 &&
-                                classifyAutonomyTier({ repoRoot: options.projectRoot, targetPath: row.target_path })
-                                    .tier !== 3,
-                        )
-                        .sort((a, b) => a.created_at.localeCompare(b.created_at) || a.id.localeCompare(b.id))
-                        .map(toProposal);
-                },
+                    const candidates: Array<{ proposal: RatchetProposal; createdAt: string; id: string }> = [];
+                    const excludedTier3: string[] = [];
+                    for (const row of rows) {
+                        const tier = classifyAutonomyTier({
+                            repoRoot: options.projectRoot,
+                            targetPath: row.target_path,
+                        }).tier;
+                        if (tier === 3) excludedTier3.push(row.id);
+                        else if (tier !== 0) {
+                            candidates.push({ proposal: toProposal(row), createdAt: row.created_at, id: row.id });
+                        }
+                    }
+                    candidates.sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id));
+                    return { candidates: candidates.map((entry) => entry.proposal), excludedTier3 };
+                })();
+                return queueSnapshot;
+            };
+            return new RsiLoopService({
+                projectRoot: options.projectRoot,
+                candidates: async () => (await snapshotQueue()).candidates,
+                excludedTier3: async () => (await snapshotQueue()).excludedTier3,
                 isSuppressed: async (proposal) => {
                     const memory = await evolutionFor(await options.getDb()).lookupMemory({
                         findingKey: proposal.findingKey,

@@ -51,7 +51,13 @@ const trialAt = (proposalId: string, costUsd: number, wallClockMs = 1000): Ratch
 /** A cycle over a fixed queue with a controllable clock. */
 function cycle(
     ids: string[],
-    over: { costs?: number[]; walls?: number[]; suppressed?: string[]; clockStepMs?: number } = {},
+    over: {
+        costs?: number[];
+        walls?: number[];
+        suppressed?: string[];
+        excluded?: string[];
+        clockStepMs?: number;
+    } = {},
 ) {
     const dir = mkdtempSync(join(tmpdir(), 'rsi-cycle-'));
     let clock = Date.parse('2026-11-29T05:30:00.000Z');
@@ -60,6 +66,7 @@ function cycle(
     const service = new RsiLoopService({
         projectRoot: dir,
         candidates: async () => ids.map(proposal),
+        excludedTier3: async () => over.excluded ?? [],
         isSuppressed: async (candidate) => (over.suppressed ?? []).includes(candidate.id),
         runTrial: async (candidate) => {
             ran.push(candidate.id);
@@ -123,6 +130,23 @@ describe('runCycle caps (I623 AC4)', () => {
             const summary = await h.service.runCycle({ runId: 'run-4', caps: CAPS });
             expect(summary).toMatchObject({ stopReason: 'queue-empty', trials: [], remaining: [] });
             expect(h.ran).toEqual([]);
+        } finally {
+            h.cleanup();
+        }
+    });
+
+    test('tier-3 exclusions ride the cycle record instead of vanishing', async () => {
+        const h = cycle(['a'], { excluded: ['tier3-x', 'tier3-y'] });
+        try {
+            const summary = await h.service.runCycle({ runId: 'run-6', caps: CAPS });
+            expect(summary.excludedTier3).toEqual(['tier3-x', 'tier3-y']);
+            // An excluded proposal is neither run nor reported as still queued.
+            expect(h.ran).toEqual(['a']);
+            expect(summary.remaining).toEqual([]);
+            const record = JSON.parse(
+                readFileSync(join(h.dir, '.spur', 'evolution', 'cycles', 'run-6.json'), 'utf-8'),
+            ) as { excludedTier3: string[] };
+            expect(record.excludedTier3).toEqual(['tier3-x', 'tier3-y']);
         } finally {
             h.cleanup();
         }

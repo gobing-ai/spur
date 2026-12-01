@@ -311,6 +311,15 @@ const BASE_CATALOG = [
     baseEvent('agent.started', 'agent', 'agent'),
     baseEvent('agent.stopped', 'agent', 'agent'),
     baseEvent('agent.message.sent', 'agent', 'agent'),
+    // 1505 R3: the dispatch lifecycle relay (`AgentExecutionObserver`) emits one
+    // `agent.execution` per chunk/heartbeat/finish, so the family is diagnostic tier —
+    // cataloged to stop the uncataloged-drift warning and the generic catch-all rows,
+    // never persisted or streamed unless the diagnostic toggle is on. Chunks are
+    // already secret-scrubbed by the producer, hence `redacted`.
+    baseEvent('agent.execution', 'agent', 'agent', 'redacted', 'diagnostic', {
+        package: 'spur',
+        subsystem: 'agent-execution',
+    }),
     // G73 R2 (task 1080): a fleet member's host hooks report working/idle/blocked.
     // The newest accepted row for the actor IS the member's state (no state table),
     // so this name is also the state store the strategy and the Board read.
@@ -1000,6 +1009,26 @@ export const SYSTEM_EVENT_PRESENTERS: Record<SystemEventName, SystemEventPresent
             return id !== undefined ? `[agent] ${id} started` : '[agent] started';
         },
         outcome: unsupported,
+    },
+    'agent.execution': {
+        description:
+            'One bounded, redacted dispatch-lifecycle mark from an agent execution (started, output chunk, heartbeat, dropped, phase, finished).',
+        fields: [
+            field('kind', 'Kind'),
+            field('agent', 'Agent'),
+            field('model', 'Model'),
+            field('runId', 'Run'),
+            field('executionId', 'Execution'),
+            field('stream', 'Stream'),
+            field('outcome', 'Outcome'),
+            field('durationMs', 'Duration'),
+        ],
+        summary: ({ data }) => {
+            const kind = s(data, 'kind') ?? 'event';
+            const agent = s(data, 'agent');
+            return agent !== undefined ? `[agent] ${agent} · ${kind}` : `[agent] execution ${kind}`;
+        },
+        outcome: derivedFromValue('outcome'),
     },
     'agent.stopped': {
         description: 'An agent stopped, reporting its exit code.',

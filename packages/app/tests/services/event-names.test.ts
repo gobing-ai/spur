@@ -605,6 +605,17 @@ describe('SYSTEM_EVENT_PRESENTERS two-sided semantic gate (R1/R8/R10)', () => {
         expect(missingFromMatrix).toEqual([]);
     });
 
+    test('agent.execution is cataloged as a diagnostic redacted entry (1505 R3)', () => {
+        const entry = SYSTEM_EVENT_CATALOG.find((candidate) => candidate.name === 'agent.execution');
+        expect(entry).toBeDefined();
+        expect(entry?.tier).toBe('diagnostic');
+        expect(entry?.payloadPolicy).toBe('redacted');
+        expect(entry?.source).toBe('agent');
+        // Diagnostic tier is what keeps a per-chunk event family out of the ledger by default.
+        expect(SYSTEM_EVENT_DIAGNOSTIC_NAMES).toContain('agent.execution');
+        expect(SYSTEM_EVENT_DEFAULT_NAMES).not.toContain('agent.execution');
+    });
+
     test('every catalog entry resolves to a fully authored, bounded, single-outcome presenter', () => {
         for (const entry of SYSTEM_EVENT_CATALOG) {
             const presenter = SYSTEM_EVENT_PRESENTERS[entry.name as keyof typeof SYSTEM_EVENT_PRESENTERS];

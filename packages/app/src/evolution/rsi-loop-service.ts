@@ -47,6 +47,11 @@ export interface RsiCycleSummary {
     stopReason: RsiStopReason;
     /** Proposals still queued when the cycle stopped — never silently dropped. */
     remaining: string[];
+    /**
+     * Queued proposals the autonomy table excluded as Tier 3 when the cycle snapshotted the queue
+     * (1505 R4). Named rather than dropped: the operator sees the work the policy is holding back.
+     */
+    excludedTier3: string[];
 }
 
 /** Collaborators for {@link RsiLoopService.runCycle}; all injected. */
@@ -54,6 +59,8 @@ export interface RsiLoopDeps {
     projectRoot: string;
     /** Queued candidates, already filtered to tier 1–2 (the caller recomputes the tier). */
     candidates: () => Promise<RatchetProposal[]>;
+    /** Tier-3 proposals from the SAME queue snapshot as {@link candidates} (1505 R4). */
+    excludedTier3?: () => Promise<string[]>;
     /** True while a cooldown or a repeat negative still blocks this proposal. */
     isSuppressed: (proposal: RatchetProposal) => Promise<boolean>;
     /** One trial (1494's runner). */
@@ -79,6 +86,7 @@ export class RsiLoopService {
         let lastCostUsd = input.caps.maxCostUsdPerCycle / Math.max(input.caps.maxTrialsPerCycle, 1);
         let lastWallMs = 0;
         const queued = await this.deps.candidates();
+        const excludedTier3 = this.deps.excludedTier3 !== undefined ? await this.deps.excludedTier3() : [];
         const skipped: string[] = [];
         let stopReason: RsiStopReason = 'queue-empty';
 
@@ -132,6 +140,7 @@ export class RsiLoopService {
             elapsedMs: this.deps.now().getTime() - startedAt.getTime(),
             stopReason,
             remaining,
+            excludedTier3,
         };
         // A cycle record is evidence, not control flow: a failed write must not fail the loop.
         try {
