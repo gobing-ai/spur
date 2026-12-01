@@ -35,7 +35,16 @@ import { runFleetWorkItem } from '../../../src/workflow/fleet-work-item';
 const surfaces = ['host', 'fleet', 'subprocess'] as const;
 type Surface = (typeof surfaces)[number];
 
+let sharedDbPromise: ReturnType<typeof createMigratedDb> | undefined;
+let fixtureCounter = 0;
+
+function getSharedDb() {
+    sharedDbPromise ??= createMigratedDb({ url: ':memory:' });
+    return sharedDbPromise;
+}
+
 async function fixture(surface: Surface, options: Record<string, unknown> = {}, vars: Record<string, string> = {}) {
+    const childRunId = `child-${++fixtureCounter}`;
     const cwd = mkdtempSync(join(tmpdir(), 'spur-1305-admission-'));
     const calls: Record<string, string | boolean>[] = [];
     const requests: FleetDispatchRequest[] = [];
@@ -91,13 +100,13 @@ async function fixture(surface: Surface, options: Record<string, unknown> = {}, 
             awaitReceipt: async () => {
                 const envelope = join(cwd, '.spur/run/parent/prompts/stage.execution.json');
                 if (existsSync(envelope)) {
-                    const db = await createMigratedDb({ url: ':memory:' });
+                    const db = await getSharedDb();
                     await runFleetWorkItem({
                         cwd,
                         recipient: 'member-1',
                         key: 'parent/stage',
                         messageId: 'message-1',
-                        flags: { agent: 'claude', 'run-id': 'child' },
+                        flags: { agent: 'claude', 'run-id': childRunId },
                         service,
                         getDb: async () => db,
                     });
@@ -105,7 +114,7 @@ async function fixture(surface: Surface, options: Record<string, unknown> = {}, 
                     absentAtSpawn.push(!existsSync(join(cwd, 'proof.txt')));
                     writeFileSync(join(cwd, 'proof.txt'), 'fresh');
                 }
-                return { status: 'completed', messageId: 'message-1', runId: 'child' };
+                return { status: 'completed', messageId: 'message-1', runId: childRunId };
             },
         },
         now: () => 1,

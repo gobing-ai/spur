@@ -2228,6 +2228,7 @@ async function gitDiffStat(cwd: string): Promise<string> {
             command: 'git',
             args: ['diff', '--stat'],
             cwd,
+            timeout: 5_000,
             maxOutput: 1024 * 1024,
             forceBuffered: true,
             rejectOnError: false,
