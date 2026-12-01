@@ -4,7 +4,7 @@ name: "Decompose workflow-service.ts: extract composition lint, run-record inspe
 status: done
 template: standard
 created_at: 2026-09-26T04:37:18.168Z
-updated_at: "2026-09-26T21:46:41.086Z"
+updated_at: "2026-12-01T00:32:23.700Z"
 
 feature_id: D91
 ac_numbering: task-local
@@ -159,20 +159,20 @@ No barrel export was added or removed: `CompositionAdvisory`, `CompositionFindin
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | `packages/app/src/workflow/composition-lint.ts:1` (every Group A symbol); `rg -n "workflow-service" packages/app/src/workflow/composition-lint.ts` → no match (re-run 2026-09-26) |
-| R2 | MET | `packages/app/src/workflow/run-record.ts:17` (`InvalidWorkflowRunIdError` + Group B readers, retention resolvers, reclamation types); `rg -n "workflow-service" packages/app/src/workflow/run-record.ts` → no match |
-| R3 | MET | `git show --name-only 71c4b9d56 f919bc434 89b1f2ca0 -- apps/` → empty; barrel diff (`f919bc434` on `packages/app/src/index.ts`) re-points `readWorkflowRunRecord`, `resolveOutputLogConfig`, `resolveWorkflowLogRetentionDays`, `WorkflowRunRecordRead` with names unchanged; `packages/app/src/services/agent-service.ts:64` imports from `../workflow/run-record` |
-| R4 | MET | moved lines byte-identical to base `53f5fa37c` apart from headers/imports/`export` (line-set `comm` check); existing test files changed only on import lines (`git show -U0` of both refactor commits); `(cd packages/app && bun test tests/workflow)` → 951 pass / 0 fail |
-| R5 | MET | `rg -n "hitlAnswerVar\|gateSitesForState\|HitlActionSite" packages/app/src/index.ts` → no match; service imports `gateSitesForState`/`hitlAnswerVar` from the lint module (`packages/app/src/services/workflow-service.ts:67`) |
-| R6 | MET | `config/rules/strict/runtime-boundaries.yaml:76` run-record allowlist entry with justification; `:75` workflow-service comment names reclamation realpath reads (`workflow-service.ts:988`, `:1014` confirmed `realpathSync`); `spur rule run --json` (recommended-pre-check, 47 rules incl. strict) → 0 findings |
-| R7 | MET | `docs/design/planning-workflow-contracts.md:260` cites `workflow/composition-lint.ts`; `docs/design/universal-config-loading.md:75` cites `workflow/run-record.ts`; commit `f919bc434` touches no historical record |
+| R1 | MET | `packages/app/src/workflow/composition-lint.ts:51` (`COMPOSITION_CAPS`), `:305` (`collectDecideViolations`), `:842` (`collectCompositionAdvisory`); imports at `:9-22` contain no `workflow-service`; re-verify 2026-11-30 fixed stale caller comment `:301` (workflow-service → workflow-inspect-ops), after which `rg -n "workflow-service" packages/app/src/workflow/composition-lint.ts` rc=1 |
+| R2 | MET | `packages/app/src/workflow/run-record.ts:137` (`readWorkflowRunRecord`), `:271` (`inspectWorkflowRunRecord`), `:98` / `:107` retention resolvers, `:27` / `:68` reclamation types; imports `:10-14` contain no `workflow-service` (`rg` rc=1) |
+| R3 | MET | barrel re-exports from `./workflow/run-record` at `packages/app/src/index.ts:1686-1691`; `(cd packages/app && bun run typecheck)` rc=0; agent-service import later moved by 356a0e260 to `packages/app/src/services/agent-run-executor.ts:45` (still direct from `../workflow/run-record`) |
+| R4 | MET | `(cd packages/app && bun test tests/workflow tests/services/workflow-service.test.ts tests/services/agent-service.test.ts)` → 2330 pass / 3 fail; all 3 are eval-pipeline `git worktree add` EPERM on `.git/worktrees` (sandbox), outside 0962 scope |
+| R5 | MET | `rg -n "hitlAnswerVar\|gateSitesForState\|HitlActionSite" packages/app/src/index.ts` rc=1; exported only from `packages/app/src/workflow/composition-lint.ts:400` / `:411` |
+| R6 | MET | `config/rules/strict/runtime-boundaries.yaml:163` run-record allowlist entry with justification (workflow-service entry since superseded by later splits at `:161-162`); `spur rule run --json` → 0 findings, 0 `no-direct-fs-io` |
+| R7 | MET | `docs/design/planning-workflow-contracts.md:295` cites `workflow/composition-lint.ts`; `docs/design/universal-config-loading.md:75` cites `workflow/run-record.ts` |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| R1 — Composition lint lives in its own module without a back-edge | MET | command | `rg -n "workflow-service" packages/app/src/workflow/composition-lint.ts` → rc=1; `rg -n "^export (function\|const) (collect\w+Violations\|countLogicalCommands\|COMPOSITION_CAPS)" packages/app/src/services/workflow-service.ts` → rc=1; barrel probe for `hitlAnswerVar\|gateSitesForState` → rc=1 |
-| R2 — Run-record inspection and retention live in their own module | MET | command | `rg -n "workflow-service" packages/app/src/workflow/run-record.ts` → rc=1; service shows only `packages/app/src/services/workflow-service.ts:75` (import) and `:1634` (call); `spur rule run --json` → `findings: []` |
-| R3 — The spur-app public surface is unchanged | MET | command | 0962 commits touch no `apps/` file; barrel names unchanged (path-only re-point); `(cd packages/app && bun run typecheck)` rc=0; `wc -l packages/app/src/services/workflow-service.ts` = 2553 ≤ 2700 |
-| R4 — Workflow behavior is unchanged | MET | test | `(cd packages/app && bun test tests/workflow)` → 951 pass / 0 fail; workflow-service + agent-service + lint/run-record suites → 449 pass / 0 fail; `bun run test-cf` rc=0; `bun run spur-check` → 9175 pass / 1 fail, sole failure `apps/cli/tests/commands/feature.test.ts:33` fixture `git init` EPERM on `.git/hooks` (sandbox write-deny, file untouched by 0962) |
+| R1 — Composition lint lives in its own module without a back-edge | MET | command | `rg -n "workflow-service" packages/app/src/workflow/composition-lint.ts` rc=1 (after `:301` comment fix); `rg -n "^export (function\|const) (collect\w+Violations\|countLogicalCommands\|COMPOSITION_CAPS)" packages/app/src/services/workflow-service.ts` rc=1; barrel probe rc=1 |
+| R2 — Run-record inspection and retention live in their own module | MET | command | `rg -n "workflow-service" packages/app/src/workflow/run-record.ts` rc=1; no declarations of moved readers in `packages/app/src/services/workflow-service.ts`; `spur rule run --json` → 0 findings |
+| R3 — The spur-app public surface is unchanged | MET | command | 0962 commits 71c4b9d56/f919bc434/89b1f2ca0 touch no `apps/` file; `bun run typecheck` rc=0; `wc -l packages/app/src/services/workflow-service.ts` = 675 ≤ 2700 |
+| R4 — Workflow behavior is unchanged | MET | test | workflow + service suites 2330 pass (3 sandbox EPERM); `bun run spur-check` 13941 pass / 13 fail, all environmental: worktree EPERM (3), process-table invisibility in sandbox (lease renewer, agent join pid, async cancel, daemon spawn); `apps/cli/tests/commands/agent` fails identically with the fix stashed |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review

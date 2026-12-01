@@ -298,7 +298,7 @@ function isArgv(raw: unknown): raw is string[] {
  * `choices` (or outside yes/no for `noul`), a missing `resultFile`, and any other option-shape
  * drift — before a run can start. Catalog-reference actions additionally resolve against the
  * loaded catalog when `catalogTypes` is supplied: an unknown id or a non-choice/noul type is a
- * violation (score decisions are CLI-only). The map is built by the caller (workflow-service
+ * violation (score decisions are CLI-only). The map is built by the caller (workflow-inspect-ops
  * validate) only when a catalog-form action exists, so inline-only workflows never touch the
  * catalog service.
  */
