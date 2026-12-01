@@ -92,6 +92,7 @@ export const AUTONOMY_TIER_RULES: Readonly<Record<AutonomyTier, readonly string[
         p('config', 'decisions', '**'),
         p('plugins', 'sp', '**'),
         p('packages', 'app', '**'),
+        p('packages', 'domain', 'src', 'analytics', '**'),
     ],
 };
 

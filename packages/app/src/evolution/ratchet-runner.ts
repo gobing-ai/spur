@@ -199,6 +199,7 @@ export async function runRatchetTrial(proposal: RatchetProposal, deps: RatchetDe
     const trialId = trialIdFor(proposal.id, attempt);
     let lane: RatchetLane | null = null;
     let retained = false;
+    let spendStarted = false;
 
     /** 1505 R5: measured spend evidence plus the charge the cap sees, read once per write site. */
     const costFields = (): { measuredCost: RatchetMeasuredCost; costUsd: number } => {
@@ -207,7 +208,7 @@ export async function runRatchetTrial(proposal: RatchetProposal, deps: RatchetDe
             evalUsd: null,
             mutateUsd: null,
         };
-        return { measuredCost, costUsd: chargedCostUsd(deps, measuredCost) };
+        return { measuredCost, costUsd: spendStarted ? chargedCostUsd(deps, measuredCost) : 0 };
     };
 
     /** Finish a non-promotion path: charge, record the trial and write the receipt. */
@@ -265,6 +266,14 @@ export async function runRatchetTrial(proposal: RatchetProposal, deps: RatchetDe
             return await reject('rejected', 'sim-cooldown', { cooldownUntil: memory.cooldownUntil });
         }
 
+        // 2b. Fail closed before opening a lane or spending mutation tokens if the HEAD baseline
+        // eval is already missing/broken (e.g., capability-denied coder).
+        const baselineTuning = deps.baseline.tuning;
+        const baselineHoldout = deps.baseline.holdout;
+        if (baselineTuning === null || baselineHoldout === null) {
+            return await reject('error', 'baseline-eval-missing');
+        }
+
         // Capture before any lane/eval work: comparing at dispatch time would compare the live file
         // with itself and miss a clean concurrent edit.
         const trialStartSha256 = tier === 1 ? liveSha256(join(deps.repoRoot, proposal.targetPath)) : null;
@@ -277,6 +286,7 @@ export async function runRatchetTrial(proposal: RatchetProposal, deps: RatchetDe
 
         // 3b. Skill targets dispatch to the 1498 GEPA reflective optimizer inside the lane.
         if (proposal.targetSurface === 'skill' && deps.optimizeSkill !== undefined) {
+            spendStarted = true;
             const gepa = await deps.optimizeSkill(lane, proposal);
             if (!gepa.winner) {
                 const last = gepa.rejected[gepa.rejected.length - 1];
@@ -394,6 +404,7 @@ export async function runRatchetTrial(proposal: RatchetProposal, deps: RatchetDe
         }
 
         // 4. Mutate, then hold the scope line: only the declared target may change.
+        spendStarted = true;
         await deps.mutate(lane, proposal);
         const changed = await deps.changedPaths(lane);
         const outOfScope = changed.filter((path) => path !== proposal.targetPath);
@@ -419,11 +430,6 @@ export async function runRatchetTrial(proposal: RatchetProposal, deps: RatchetDe
         // candidate that already failed tuning.
         const tuning = await deps.evalSplit(lane, 'tuning');
         if (tuning === null) return await reject('rejected', 'tuning-eval-missing');
-        const baselineTuning = deps.baseline.tuning;
-        const baselineHoldout = deps.baseline.holdout;
-        if (baselineTuning === null || baselineHoldout === null) {
-            return await reject('error', 'baseline-eval-missing');
-        }
         const comparison = compareParetoMetrics(baselineTuning.metrics, tuning.metrics);
         if (comparison.verdict === 'worse') {
             return await reject('rejected', 'pareto-not-better', {

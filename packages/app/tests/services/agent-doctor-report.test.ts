@@ -257,6 +257,7 @@ function row(over: Partial<DoctorRow> = {}): DoctorRow {
             verifiedAgainst: '1.0.0',
         },
         capabilityStale: null,
+        executionCapabilities: null,
         availability: { disabled: false, owner: undefined, since: undefined, reason: undefined },
         ...over,
     } as DoctorRow;

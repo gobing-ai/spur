@@ -64,6 +64,7 @@ describe('tier tables (I623 R2)', () => {
                 rp('config', 'decisions', 'gates.yaml'),
                 rp('plugins', 'sp', 'skills', 'spur-cli', 'SKILL.md'),
                 rp('packages', 'app', 'src', 'workflow', 'eval.ts'),
+                rp('packages', 'domain', 'src', 'analytics', 'forensic-query.ts'),
             ],
         };
         for (const tier of [0, 1, 2, 3] as const) {

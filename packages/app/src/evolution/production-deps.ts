@@ -17,6 +17,7 @@ import {
 } from '@gobing-ai/ts-runtime';
 import { configuredSecretValues } from '../observability/agent-execution';
 import type { AgentService } from '../services/agent-service';
+import { evaluateCapabilities } from '../services/capability-attestation';
 import { SYSTEM_EVENT_CATALOG } from '../services/event-names';
 import { EvolutionService, normalizeHypothesis } from '../services/evolution-service';
 import { ProjectRegistry } from '../services/project-registry';
@@ -217,11 +218,33 @@ export function createEvolutionActionsDeps(options: EvolutionProductionOptions):
         const headSha = runSync('git', ['rev-parse', 'HEAD'], options.projectRoot).stdout.trim() || 'HEAD';
         const cached = cache.get(headSha);
         if (cached !== undefined) return cached;
+        if (
+            options.evalRunner === undefined &&
+            options.evalSplit === undefined &&
+            options.spurConfig !== undefined &&
+            options.spurConfig !== null &&
+            typeof options.agentService.resolve === 'function'
+        ) {
+            const resolved = await options.agentService.resolve({ agent: 'coder' });
+            const executorName = resolved.ok ? (resolved.executor ?? resolved.agent) : undefined;
+            const executor =
+                executorName !== undefined
+                    ? options.spurConfig.agent?.executors?.find((entry) => entry.name === executorName)
+                    : undefined;
+            const evaluation = evaluateCapabilities(
+                { fsRead: 'available', fsWrite: 'available', processSpawn: 'available' },
+                executor,
+            );
+            if (!resolved.ok || !evaluation.ok) {
+                const empty = { tuning: null, holdout: null };
+                cache.set(headSha, empty);
+                return empty;
+            }
+        }
         const liveLane = { path: options.projectRoot, branch: 'HEAD' };
-        const computed = {
-            tuning: await evalSplit(liveLane, 'tuning'),
-            holdout: await evalSplit(liveLane, 'holdout'),
-        };
+        const tuning = await evalSplit(liveLane, 'tuning');
+        const holdout = tuning === null ? null : await evalSplit(liveLane, 'holdout');
+        const computed = { tuning, holdout };
         cache.set(headSha, computed);
         return computed;
     };
@@ -516,7 +539,10 @@ export function createEvolutionActionsDeps(options: EvolutionProductionOptions):
                     const hypothesis = normalizeHypothesis(proposal.hypothesis);
                     return (
                         memory.cooldownActive ||
-                        memory.negativeTrials.some((trial) => normalizeHypothesis(trial.hypothesis) === hypothesis)
+                        memory.negativeTrials.some(
+                            (trial) =>
+                                trial.outcome === 'rejected' && normalizeHypothesis(trial.hypothesis) === hypothesis,
+                        )
                     );
                 },
                 runTrial: (proposal) => runTrial(proposal, baselineCache),

@@ -212,6 +212,7 @@ export class AgentDoctorOps {
                         // B8 R3/R5: runner-declared session capability + staleness.
                         capabilities: row.capabilities,
                         capabilityStale: row.capabilityStale,
+                        executionCapabilities: row.executionCapabilities,
                     };
                 });
                 this.ctx.output.write(
@@ -334,6 +335,7 @@ export class AgentDoctorOps {
                     // B8 R3/R5: runner-declared session capability + staleness.
                     capabilities: row.capabilities,
                     capabilityStale: row.capabilityStale,
+                    executionCapabilities: row.executionCapabilities,
                     // 0893 R1: the normalized availability object — owner/since/reason
                     // survive even for a bare-boolean `disabled: true` (owner `operator`).
                     availability: {

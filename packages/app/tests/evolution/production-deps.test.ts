@@ -377,7 +377,7 @@ describe('RSI production composition (I623 1496)', () => {
             }
             const summary = await deps.loopService().runCycle({ runId: 'fail-closed', caps: deps.caps() });
             expect(summary?.trials).toHaveLength(1);
-            expect(summary?.trials[0]).toMatchObject({ outcome: 'rejected', rootCause: 'tuning-eval-missing' });
+            expect(summary?.trials[0]).toMatchObject({ outcome: 'error', rootCause: 'baseline-eval-missing' });
         } finally {
             await db.close();
             rmSync(root, { recursive: true, force: true });

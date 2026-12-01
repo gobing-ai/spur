@@ -1,5 +1,9 @@
 import { createHash } from 'node:crypto';
-import { type ExecutorAvailability, normalizeExecutorAvailability } from '@gobing-ai/spur-config';
+import {
+    type ExecutionCapabilities,
+    type ExecutorAvailability,
+    normalizeExecutorAvailability,
+} from '@gobing-ai/spur-config';
 import { type CapabilityTier, isTierEligible } from '@gobing-ai/spur-domain';
 import {
     type DoctorResult,
@@ -229,6 +233,8 @@ export type DoctorRow = {
     } | null;
     /** B8 R5: detected CLI version differs from the record's `verifiedAgainst`; null when fresh or unverifiable. */
     capabilityStale: { verifiedAgainst: string; detected: string } | null;
+    /** 0706 R5: executor's attested execution capabilities from config; null when unattested. */
+    executionCapabilities: ExecutionCapabilities | null;
     /** 0893 R1: normalized availability ownership — the only shape rendering may read. */
     availability: ExecutorAvailability;
 };
@@ -289,6 +295,7 @@ export function buildDoctorRows(
         // row's canonical agent binary; compare the detected version's extracted
         // core against `verifiedAgainst` (0899 R1 — branding is not drift).
         ...sessionCapabilityFor(result.version, executorByName.get(result.agent)?.agent ?? result.agent),
+        executionCapabilities: executorByName.get(result.agent)?.executionCapabilities ?? null,
     }));
 }
 

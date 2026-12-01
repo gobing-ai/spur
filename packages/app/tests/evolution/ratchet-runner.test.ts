@@ -272,6 +272,17 @@ describe('refusals before a lane (I623 AC7)', () => {
             rmSync(h.dir, { recursive: true, force: true });
         }
     });
+
+    test('missing HEAD baseline fails closed before opening a lane or mutating', async () => {
+        const h = harness({ baseline: { tuning: null, holdout: null } }, {});
+        try {
+            const result = await runRatchetTrial(TARGET_PROPOSAL, h.deps);
+            expect(result).toMatchObject({ outcome: 'error', rootCause: 'baseline-eval-missing', costUsd: 0 });
+            expect(h.events).toEqual([]);
+        } finally {
+            rmSync(h.dir, { recursive: true, force: true });
+        }
+    });
 });
 
 describe('rejections after a lane (I623 AC4)', () => {
