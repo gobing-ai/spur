@@ -4,6 +4,7 @@
     "autoAllowBashIfSandboxed": true,
     "allowUnsandboxedCommands": false,
     "failIfUnavailable": true,
+    "excludedCommands": ["spur *"],
     "network": {
       "allowLocalBinding": true,
       "allowAllUnixSockets": true
