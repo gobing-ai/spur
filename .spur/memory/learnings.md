@@ -8384,3 +8384,62 @@ Learnings artifact written to `.spur/run/083eceb4-6349-4e51-bb8b-e2aa23f9a8ca-wr
 - The composition root (`packages/app/src/services/workflow-engine-factory.ts`) passes no `evolution` deps, so every `evolution.*` builtin is registered only where those deps are injected (today: tests). Documentation must state "registered as a seam" rather than claim the loop runs.
 - `publishCrossProjectTier2` is exported and tested, but `runRatchetTrial` still delivers Tier 2 through `promoteTier2`; do not describe the cross-project gate as live until a caller wires it.
 - The per-agent plugin-dir flag map verifies only `claude → --plugin-dir`; the shared fallback is unverified for other agents, so an adapter must claim `canLoadPluginDir` only after its own flag is confirmed.
+**Wrapup drift repair — task 1506 complete.** Wrote only inside `docs/`; no code or corpus writes.
+
+## Drift report
+
+**Checks run (detection):** recursive static-specifier walk of the `@gobing-ai/spur-config` core graph; `packages/{config,app}/package.json` dep classification; `grep` of ts-db imports in `packages/app/{src,tests}`; satellite/index cross-reference sweep for the moved symbols; frontmatter vs §4.1 rows; `git log` recency.
+
+| Fact checked | Code says | Doc said | Verdict |
+|---|---|---|---|
+| Core graph is Workers-safe | 4 local files; external specifiers exactly `["@gobing-ai/ts-utils","zod"]`, 0 `node:*`/`bun:*`/`yaml` | `03:91-98` + `design/configuration-contracts.md:246-247` list exactly this | accurate, no edit |
+| `./loader` owns `projects` + `slash-commands` | `loader.ts:52-53`; core re-exports removed | both docs say so | accurate |
+| `@gobing-ai/ts-utils` declared | `packages/config/package.json:19` | recorded | accurate |
+| `ts-db` in `packages/app` | devDependency only; `src/` has string literals only, tests import `createDbAdapter` | `03:42` "sole ts-db importer"; `03 §8.1` rule 1 unqualified | **drift → repaired** |
+| `04` metadata | row removal edited today | `version 1.102.0 / updated_at 2026-11-30` | **drift → repaired** |
+| Superseded team-mode satellite | file on disk, `status: superseded` | row absent from `04` | intentional — not re-added (pinned by `adr-supersession.test.ts` g2) |
+
+**Repairs applied**
+- `docs/03_ARCHITECTURE.md:42` — "sole **runtime** ts-db importer (ADR-011)".
+- `docs/03_ARCHITECTURE.md §8.1` rule 1 — added the `packages/app` devDependency-only test surface clause.
+- `docs/04_DESIGN.md:5,8` — `version 1.103.0`, `updated_at 2026-12-01` for its in-tree content edit.
+
+ADR-027's "dependency-free → Workers-safe" wording was already corrected in place and is a legitimate §6.1 editorial fix (core always depended on zod); number, title and date preserved. Constitution untouched (no §6.8 scope).
+
+**Verification:** `repo-wide-tests/adr-supersession.test.ts` 10 pass; `apps/cli/tests/consistency.test.ts` 3 pass; `a93-script-ownership` + `a94-shipped-surface` 24 pass; core-graph repro 0 violations.
+
+Skipped: full `bun run test:heavy` and `test-cf` (unaffected by doc-only edits, already gated at implement). Risk: none beyond a markdown table in `design/configuration-contracts.md` being visually ragged — deliberately not reflowed.
+
+---
+
+# Working learnings — run 4ee69151 (wrapup, task 1506)
+
+## 2026-12-01 — 1506 (fix package boundary conflicts F-0017/F-0018/F-0019)
+
+### Conventions
+
+- **Package entry points encode runtime portability.** `@gobing-ai/spur-config` core (`.`) must stay zod + `@gobing-ai/ts-utils` only; anything reaching `node:*`/`node:fs` (here `projects.ts`, `slash-commands.ts`) belongs on the existing `./loader` subpath. Prefer extending `./loader` over inventing a new subpath export — `loader.ts` already re-exported `./projects`.
+- **Express test-only usage as `devDependencies`.** `packages/app/tests/**` imports `createDbAdapter` from `@gobing-ai/ts-db` while `packages/app/src/` has zero static imports, so the manifest now says `devDependencies` and `packages/domain` keeps the sole *runtime* consumer role (ADR-011). Moving an already-cataloged dep between the two blocks needs no `bun install`.
+- **Symbol migration is a compiler job, not a review job.** Split mixed imports (`ProjectEntry`, `projectEntrySchema`, `resolveProjectPrefix`, `getSlashCommandsFilePath` → `@gobing-ai/spur-config/loader`; `buildConfigFromEnv`, `spurConfigSchema` → core) by running per-workspace `typecheck` until all seven workspaces report zero errors, rather than grepping file lists from the design.
+- **Cross-workspace tests import the package index.** Replacing `../../../../packages/domain/src/...` with a new named export from `packages/domain/src/index.ts` is the fix; deep relative paths across workspace boundaries are the defect.
+
+### Patterns
+
+- **Invariant tests over convention prose.** `packages/config/tests/core-portability.test.ts` recursively walks static `import`/`export … from` specifiers from `src/index.ts` and fails on any `node:*`, `bun:*` or `yaml` specifier, plus asserts the core no longer re-exports `./projects` / `./slash-commands`. A documented seam that only review enforced now fails a test.
+- **Editorial ADR correction, not a new ADR.** "dependency-free core" was already wrong (the core always depended on zod). Correcting it in place to "Workers-safe" preserves the decision, its number, title and date; `repo-wide-tests/adr-supersession.test.ts` compares issued headings and dates against `git HEAD`, so it passes only if the edit stays editorial.
+- **Phantom dependencies surface as re-exports, not imports.** `index.ts` re-exported `@gobing-ai/ts-utils` env helpers while the manifest never declared it — check `package.json` against the real import graph, not against the package's own docs.
+
+### Gotchas
+
+- **A superseded satellite's absence from `docs/04_DESIGN.md` is intentional.** The `spur-team-mode-design.md` row is delinked on purpose; re-adding it fails `adr-supersession.test.ts` (g2). Do not "repair" a deliberate absence.
+- **String literals look like imports.** `packages/app/src/builder/compile.ts:155,160` contains `'@gobing-ai/ts-db'` as a rewritten dynamic-import specifier, and `check-deps.ts:157` mentions it in a comment. `grep` hits there are not dependency evidence.
+- **Metadata parity is part of the doc edit.** `docs/04_DESIGN.md` had a content change (row removal) with `version`/`updated_at` still at the previous day; §7.1 requires the contract dates to match the actual edit. `00` and `03` were bumped with their edits, `04` was not.
+- **Growing a markdown table cell leaves the column widths stale.** The `configuration-contracts.md` §2.4 table is now visually ragged; reflowing it is churn, not a fix (§6.0 brevity). Leave the content, skip the reformat.
+- **Verify the dirty tree before touching shared docs.** The working tree already carried uncommitted doc/comment edits from the preceding conflict-audit triage (F-0001–F-0016, F-0020, F-0021); confirming zero file overlap avoided folding unrelated evidence into this task's diff.
+
+### Verification used
+
+- `bun run check-deps` → OK; `bunx biome check` clean on changed files.
+- Per-workspace `bun test`: `packages/config` (incl. 2/2 core-portability), `packages/domain` 1528 pass, `packages/app` targeted suites 79 pass, `emit-migration-sql.test.ts` 5 pass.
+- Independent repro of the invariant: recursive specifier walk of the core graph = 4 local files, external specifiers exactly `["@gobing-ai/ts-utils", "zod"]`, zero violations.
+- Doc gates: `repo-wide-tests/adr-supersession.test.ts` 10 pass, `apps/cli/tests/consistency.test.ts` 3 pass, `repo-wide-tests/a93-script-ownership.test.ts` + `a94-shipped-surface.test.ts` 24 pass.
