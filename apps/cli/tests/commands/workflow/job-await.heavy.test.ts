@@ -39,6 +39,10 @@ async function appendReceipt(leg: string, body: Record<string, unknown>): Promis
 /** Start an `--async` run and wait until its detached worker has recorded a pid and a first poll. */
 async function startAsyncRun(cwd: string): Promise<{ db: Db; runId: string; pid: number }> {
     const wfPath = await writeRenderFlow(cwd);
+    // The heavy phase runs 4x parallel: a detached worker's cold boot can outlast the 5s default
+    // registration budget, which is load, not the behavior under test (the operator knob, cli-contracts.md).
+    await mkdir(join(cwd, '.spur'), { recursive: true });
+    await writeFile(join(cwd, '.spur', 'config.yaml'), 'bootstrap:\n  options:\n    asyncRegisterTimeoutMs: 30000\n');
     const started = await runCli(['workflow', 'run', wfPath, '--async', '--json'], cwd);
     expect(started.code).toBe(0);
     const db = await createMigratedDb({ url: join(cwd, '.spur', 'spur.db') });
@@ -47,7 +51,8 @@ async function startAsyncRun(cwd: string): Promise<{ db: Db; runId: string; pid:
         db.close();
         throw new Error('the --async launcher reported success without a run row');
     }
-    for (let i = 0; i < 200; i++) {
+    const deadline = Date.now() + 45_000;
+    while (Date.now() < deadline) {
         const pid = (await db.queryFirst<{ pid: number | null }>('SELECT pid FROM runs WHERE id = ?', runId))?.pid;
         if (pid != null && (await readRecord(db, runId)).job?.lastPolledAt) return { db, runId, pid };
         await Bun.sleep(50);

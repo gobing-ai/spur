@@ -39,7 +39,10 @@ async function startInterruptedRun(cwd: string): Promise<{ db: Db; runId: string
     const db = await createMigratedDb({ url: join(cwd, '.spur', 'spur.db') });
     try {
         let runId: string | undefined;
-        for (let i = 0; i < 200 && runId === undefined; i++) {
+        // Deadline, not a fixed iteration count: under the full parallel suite the worker's cold `bun run`
+        // startup alone can exceed 10s, so a 200×50ms budget timed out before the first poll landed.
+        const deadline = Date.now() + 45_000;
+        while (runId === undefined && Date.now() < deadline) {
             await Bun.sleep(50);
             const row = await db.queryFirst<{ id: string }>('SELECT id FROM runs').catch(() => undefined);
             if (row !== undefined && (await readRecord(db, row.id)).job?.lastPolledAt) runId = row.id;

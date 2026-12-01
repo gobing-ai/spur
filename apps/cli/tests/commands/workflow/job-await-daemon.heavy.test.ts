@@ -160,7 +160,9 @@ test('a daemon-wait run pauses without a worker and the poll chain resumes it on
 
         const outcomes: ExternalJobPollOutcome[] = [];
         const consumer = await serveConsumer(db, cwd, outcomes);
-        for (let i = 0; i < 100 && !outcomes.some((o) => o.settlement === 'succeeded'); i++) {
+        // Deadline, not 100 iterations: each processOnce spawns the poll verb, which is slow under the 4x heavy phase.
+        const deadline = Date.now() + 45_000;
+        while (!outcomes.some((o) => o.settlement === 'succeeded') && Date.now() < deadline) {
             await Bun.sleep(60);
             await consumer.processOnce();
         }
