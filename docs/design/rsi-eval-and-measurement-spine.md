@@ -36,6 +36,13 @@ Add `config/templates/pipeline-eval/manifest.json` declaring 8–12 fixture temp
 ### 1.2 CLI Surface (`apps/cli/src/commands/workflow/eval.ts`, `packages/app/src/workflow/pipeline-eval.ts`)
 - Add `--split <tuning|holdout|all>` (default `all` when no `--fixture` is passed; explicit `--fixture` still works unchanged).
 - `planEval` and `evalPipeline` include `split` on each fixture record and aggregate per-split pass rates (`tuningPassRate`, `holdoutPassRate`) in the JSON report.
+- **Capability preflight (1505 R1).** Before any fixture task or worktree exists (skipped under
+  `--dry-run`), `spur workflow eval` resolves every planned pipeline and refuses with exit 1 when a
+  stage's `requiresCapabilities` cannot be satisfied by the configured executor ladder. The refusal
+  names the stage, the resolved selector, the elected or exhausted executor and the unmet axes; a
+  satisfied ladder runs unchanged. In `--json` mode the refusal is one
+  `{ error: { code: 'usage', message } }` document on stdout, so stdout stays parseable. Contract:
+  [planning workflows](planning-workflow-contracts.md#agent-capability-attestation).
 
 ---
 

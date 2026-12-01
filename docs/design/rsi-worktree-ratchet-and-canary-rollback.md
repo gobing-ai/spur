@@ -2,7 +2,7 @@
 kind: design
 title: "RSI Phase 3: Worktree Ratchet, Tiered Autonomy (Tier 0-3), and Canary Rollback (feature I623)"
 created_at: 2026-11-28
-updated_at: 2026-11-29
+updated_at: 2026-11-30
 related: [I6, I62, I621, I622, I623, I624]
 tags: [system, rsi, worktree, canary, rollback, workflow, I623]
 ---
@@ -55,6 +55,24 @@ Production composition lives in `packages/app/src/evolution/production-deps.ts`.
 
 Every non-promote exit records a trial with a root cause and cooldown, and disposes the lane in `finally`. Receipts go to `.spur/evolution/receipts/<trialId>.json`; `/.spur/evolution` is gitignored. An unreported agent cost counts as `maxCost / maxTrials`.
 
+**Measured cost is evidence, never a discount (1505 R5).** Every receipt carries `measuredCost`
+(`basis: 'measured' | 'partial' | 'unavailable'`, `evalUsd`, `mutateUsd`) beside the charge.
+`basis` is `measured` only when the eval and mutate legs both reported a priced value, `partial`
+when exactly one did, and `unavailable` when neither did — an unpriced fixture or an unreported
+agent cost stays `null`, never zero. The charge (`costUsd`) keeps the 1494 R7 rule and is taken from
+the measured total **only** when `basis === 'measured'`; every other basis charges the fallback, so
+a partial measurement can never undercount the cap.
+
+**An eval split that failed everywhere is not a score (1505).** `toRatchetEvalReport` returns no
+report when every fixture of the split errored, so a broken ladder is a failed trial instead of a
+100%-failure candidate that reads like a regression. The HEAD baseline is measured once per cycle
+and reused by that cycle's trials, not re-measured per trial.
+
+**Lane commits are conventional and hook-free (1505).** The lane commit message is prefixed
+`chore(rsi): <proposalId> attempt <n>`, and the ephemeral lane commits with
+`git -c core.hooksPath=/dev/null`: the lane lives outside the main checkout, where repo-scoped hook
+tools (for example a proto-managed `cog`) are untrusted. Hooks stay at the PR/merge boundary.
+
 ---
 
 ## 3. Canary Watch & Automatic Snapshot Rollback (`packages/app/src/evolution/canary-watch.ts`, task 1495)
@@ -73,5 +91,9 @@ Every non-promote exit records a trial with a root cause and cooldown, and dispo
 - **Thin YAML:** `start` (`evolution.lease`) → `canary-settle` → `cross-project-ingest` (I624; off by default) → `cycle` (`evolution.cycle` → `RsiLoopService.runCycle`) → `summary` → `done`. `evolution.release` runs on every terminal path. The cap and cooldown loop lives in code, which keeps ADR-115 counts flat and makes it unit-testable. `job.await` is not used, because the cycle runs in-process, bounded by the wall cap.
 - **Single-flight** uses an ADR-156 `ResourceLeaseDao` lease (`resource: 'rsi-loop'`, `max: 1`, TTL = wall cap + 5 min), since a manual run and serve are separate processes. A refused acquire sets `__evolutionLease=already-running` and follows the guarded `start → done` edge without starting a trial or cycle record; the terminal state records that token after release. There is no early `terminal: true` shortcut.
 - **Production composition:** `WorkflowEngineFactory` supplies the lazy `production-deps.ts` bundle to every builtin. Empty queues still exercise the real lease and `RsiLoopService` instead of reporting a configuration skip.
+- **Cycle record names what the autonomy table held back (1505 R4):** `RsiCycleSummary` carries
+  `excludedTier3` — the queued proposal ids the Tier policy refused — so a Tier-3 proposal dropped
+  from a cycle is visible instead of silent. One queue snapshot per cycle both selects the
+  candidates and names the exclusions, so the two can never disagree.
 - **Caps** (`evolution.rsi`): `maxTrialsPerCycle: 3`, `maxCostUsdPerCycle: 2.0`, `maxWallClockMsPerCycle: 1200000`, `cooldownHours: 72`. They are checked before each trial using the last trial's cost and wall clock as the projection.
 - **Schedule:** an opt-in, commented-out `bootstrap.scheduler.jobs` entry in `config/config.example.yaml`: cron `30 5 * * *`, `timeoutMs: 1800000` (the scheduler default is 10 min). `config/pipeline-budgets.json` gains `budgets.rsi-loop` with `wallClockMs: null` until measured.

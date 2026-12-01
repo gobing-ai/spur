@@ -3,8 +3,8 @@ kind: design
 title: "Planning workflow and operation contracts"
 status: implemented
 created_at: 2026-09-09
-updated_at: 2026-11-14
-related: ["0889", "0898", "0949", "0976", "0958", "1090", "1111", "1147"]
+updated_at: 2026-11-30
+related: ["0889", "0898", "0949", "0976", "0958", "1090", "1111", "1147", "1505"]
 tags: [contract, planning, workflow]
 ---
 
@@ -318,6 +318,20 @@ level below the requirement fails closed (exit 2) with an axis-by-axis diagnosti
 vs. actual state and provenance. Missing data resolves to `unknown`, never permissive; tier is
 never a capability signal. Satisfied gates record a bounded, redacted per-axis evidence payload
 (axis/state/provenance only — no config blobs) on `routing.capabilities` in the run trace.
+
+**Run-start and eval-start preflight (ADR-102, task 1505 R1/R2).** One shared helper
+(`packages/app/src/workflow/capability-preflight.ts`, exported as
+`@gobing-ai/spur-app/capability-preflight`) answers the same attestation question before a run
+spends anything. It collects every `agent.run` stage that declares `requiresCapabilities` —
+merging the definition-default `vars` with the caller's runtime vars, so `${vars.implementAgent}`
+resolves without a `--vars` flag — and compares the requirements against the configured executors: a
+pinned name is judged alone, a role or `auto` walks the ladder cheapest-eligible-first, and unknown
+never satisfies, so an unattested executor fails exactly as it would at dispatch. The comparison is
+process-free (no doctor probe, no spawn), so the pre-spawn guard stays the admission authority.
+`spur workflow run` is **advisory** — the diagnostic goes to stderr and the exit code and stdout are
+unchanged. `spur workflow eval` is **fail-closed**: it refuses with exit 1 before any fixture task or
+worktree exists, because a measurement run must not spend fixtures on a ladder the dispatch would
+refuse.
 
 **Session capability axes (feature B8 / task 0889).** The requirement vocabulary extends with four
 runner-declared axes — `resumeById|sessionDir|persistentStdin|structuredOutput`

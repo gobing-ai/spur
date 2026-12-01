@@ -2,7 +2,7 @@
 doc: 03_ARCHITECTURE
 owns: HOW — module boundaries, data flow, runtime model, invariants
 authority: derived
-version: 1.86.0
+version: 1.87.0
 derived_from: [01_PRD, 00_ADR]
 owner: Robin Min
 updated_at: 2026-11-30
@@ -292,6 +292,17 @@ distinguishable from a running one.
 
 Detail: [`external-jobs.md`](design/external-jobs.md).
 
+**Capability preflight at run start (ADR-102; task 1505).** One shared helper
+(`packages/app/src/workflow/capability-preflight.ts`) answers the ADR-102 attestation question
+before a run spends anything: it collects the `agent.run` stages that declare
+`requiresCapabilities` — merging the definition-default `vars` with the caller's vars — and
+compares them against the configured executor ladder, cheapest-eligible-first, with unknown never
+satisfying. It is process-free (no probe, no spawn), so the pre-spawn guard remains the admission
+authority. `spur workflow run` only advises (stderr; exit code and stdout unchanged);
+`spur workflow eval` refuses with exit 1 before any fixture task or worktree exists, because a
+measurement run must not spend fixtures on a ladder the dispatch would refuse. Contract:
+[planning workflows](design/planning-workflow-contracts.md#agent-capability-attestation).
+
 Two execution models behind one host (ADR-009):
 
 - **State-machine** — states, transitions, guards; a single readable driver loop for linear/looping
@@ -460,6 +471,13 @@ the unpatched skill — and a Tier-2 upstream delivery re-reads the signal sidec
 receipt and SIM memory at publish time rather than trusting earlier steps. Shapes, source tables and
 upstream eligibility:
 [RSI cross-project compounding](design/rsi-cross-project-compounding-and-gepa.md) §1–§3.
+
+Two more invariants protect the ratchet's cost and coverage evidence. A trial receipt carries
+`measuredCost` beside the cap charge, and the charge is taken from that measurement only when it is
+complete — a partial measurement is evidence, never a discount — while one queued-proposal snapshot
+per cycle both selects the candidates and names the Tier-3 proposals it refused, so a dropped
+proposal is recorded instead of silent. Shapes:
+[RSI worktree ratchet](design/rsi-worktree-ratchet-and-canary-rollback.md) §2, §4.
 
 ## 9. Observability & Security
 
