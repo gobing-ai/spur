@@ -4,7 +4,7 @@ name: External job cancel propagation and progress/trace projection
 status: done
 template: feature-impl
 created_at: 2026-11-29T00:51:53.972Z
-updated_at: "2026-12-01T01:25:19.373Z"
+updated_at: "2026-12-01T05:51:55.624Z"
 feature_id: D93
 priority: P2
 tags:
@@ -72,7 +72,7 @@ Design authority: docs/design/external-jobs.md §3.4 Cancel, Progress / trace.
 - [x] CLI cancel rendering + `apps/cli/tests/commands/workflow/cancel.test.ts` cases (R2)
 - [x] `externalJobViewSchema` + projection field + `apps/cli/tests/commands/workflow/progress.test.ts` and `trace.test.ts` cases (R3)
 - [x] Extend 1478's heavy E2E: cancel a second waiting run, assert fake cancel ran once and run is `failed`; append to the receipt
-- [ ] `bun run spur-check`
+- [x] `bun run spur-check`
 
 ### Solution
 

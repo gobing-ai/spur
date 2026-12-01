@@ -4,7 +4,7 @@ name: External jobs server read endpoint and Board Observability view
 status: done
 template: feature-impl
 created_at: 2026-11-29T00:51:53.973Z
-updated_at: "2026-12-01T01:25:11.429Z"
+updated_at: "2026-12-01T05:51:55.979Z"
 feature_id: D93
 priority: P2
 tags:
@@ -75,7 +75,7 @@ Design authority: docs/design/external-jobs.md §3.4 Server / Board, §4; root D
 - [x] `ExternalJobsTab.tsx` + tab registration + web test (R3)
 - [x] Browser check of list, cancel confirm, empty state; screenshot path in Testing (R3)
 - [x] Doc promotion: satellite status/shapes, ADR-154 Accepted (R4)
-- [ ] `bun run spur-check`
+- [x] `bun run spur-check`
 
 ### Solution
 

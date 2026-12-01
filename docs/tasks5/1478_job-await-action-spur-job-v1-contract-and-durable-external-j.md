@@ -4,7 +4,7 @@ name: job.await action, spur.job/v1 contract and durable external-job record
 status: done
 template: feature-impl
 created_at: 2026-11-29T00:51:53.969Z
-updated_at: "2026-12-01T01:25:09.689Z"
+updated_at: "2026-12-01T05:51:55.174Z"
 feature_id: D93
 priority: P2
 tags:
@@ -90,7 +90,7 @@ Design authority: docs/design/external-jobs.md §3.1–3.3, §3.4 Recovery; ADR-
 - [x] `collectJobAwaitViolations` + wiring in `workflow-inspect-ops.ts` validate (R4)
 - [x] CLI test in `apps/cli/tests/commands/workflow/continue.test.ts`: interrupted job.await run → `continue` → submit count 1 (R5)
 - [x] Heavy E2E `apps/cli/tests/commands/workflow/job-await.heavy.test.ts`: `run --async`, kill worker mid-poll, `continue --async`, assert submit count 1 and outputs bound; write `.spur/run/e2e/job-await-receipt.json` (R5)
-- [ ] `bun run spur-check`
+- [x] `bun run spur-check`
 
 ### Solution
 
