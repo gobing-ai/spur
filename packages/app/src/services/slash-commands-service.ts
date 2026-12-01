@@ -7,7 +7,7 @@ import {
     type SlashCommandItem,
     type SlashCommandsFile,
     slashCommandsFileSchema,
-} from '@gobing-ai/spur-config';
+} from '@gobing-ai/spur-config/loader';
 import { parse } from 'yaml';
 
 export type { SlashCommandCategory, SlashCommandItem, SlashCommandsFile };

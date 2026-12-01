@@ -49,6 +49,7 @@ export {
     resetBundledConfigCache,
 } from './bundled-config';
 export * from './projects';
+export * from './slash-commands';
 export { renderTemplate } from './template-renderer';
 
 // ---- Types ----

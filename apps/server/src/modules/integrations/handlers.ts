@@ -8,7 +8,8 @@ import {
     probeAgentMcpReadiness,
     readRemoteDialog,
 } from '@gobing-ai/spur-app';
-import { buildConfigFromEnv, isLocalHost, resolveProjectGatewayUrl, SPUR_ENV_VARS } from '@gobing-ai/spur-config';
+import { buildConfigFromEnv, SPUR_ENV_VARS } from '@gobing-ai/spur-config';
+import { isLocalHost, resolveProjectGatewayUrl } from '@gobing-ai/spur-config/loader';
 import { contract, type IntegrationsAuth, integrationsGatewayHealthSchema } from '@gobing-ai/spur-contracts';
 import { protocolUsageSummary } from '@gobing-ai/spur-domain';
 import { implement } from '@orpc/server';

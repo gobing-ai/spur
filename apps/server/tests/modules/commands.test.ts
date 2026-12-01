@@ -3,7 +3,8 @@ import { existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import * as spurApp from '@gobing-ai/spur-app';
-import { getEnvVar, removeEnvVar, setEnvVar, slashCommandsFileSchema } from '@gobing-ai/spur-config';
+import { getEnvVar, removeEnvVar, setEnvVar } from '@gobing-ai/spur-config';
+import { slashCommandsFileSchema } from '@gobing-ai/spur-config/loader';
 import { Hono } from 'hono';
 import { commandsModule } from '../../src/modules/commands';
 

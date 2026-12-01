@@ -2,9 +2,9 @@
 doc: 00_ADR
 owns: WHY — lasting architectural choices, context and tradeoffs
 authority: authoritative
-version: 1.79.0
+version: 1.80.0
 owner: Robin Min
-updated_at: 2026-11-29
+updated_at: 2026-12-01
 read_before: any structural change; before diverging from a decision
 edit_rules: 99 §6.1
 sync: [T1, T2]
@@ -227,7 +227,7 @@ done` state names above are historical.
 ## ADR-027: One Spur Config Loader with Portable Core
 
 - **Status:** Accepted · **Date:** 2026-06-26
-- **Decision:** Make `@gobing-ai/spur-config` the sole `.spur/config.yaml` loader, split dependency-free schemas/types from the Node-only loader, and retire legacy task JSONC config.
+- **Decision:** Make `@gobing-ai/spur-config` the sole `.spur/config.yaml` loader, split Workers-safe schemas/types from the Node-only loader, and retire legacy task JSONC config.
 - **Why:** Multiple loaders drifted, while Workers cannot import Node/YAML loading dependencies.
 - **Detail:** `03`; `04 §2`.
 

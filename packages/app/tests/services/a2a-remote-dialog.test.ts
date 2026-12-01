@@ -7,7 +7,7 @@
  * thread oldest first, over a loopback GET that carries no credential and follows no redirect.
  */
 import { afterAll, describe, expect, test } from 'bun:test';
-import type { ProjectEntry } from '@gobing-ai/spur-config';
+import type { ProjectEntry } from '@gobing-ai/spur-config/loader';
 import { readRemoteDialog } from '../../src/services/a2a-remote-dialog';
 
 const cleanups: Array<() => void> = [];

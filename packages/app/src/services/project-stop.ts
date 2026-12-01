@@ -1,4 +1,4 @@
-import type { ProjectEntry } from '@gobing-ai/spur-config';
+import type { ProjectEntry } from '@gobing-ai/spur-config/loader';
 import { NodeProcessExecutor, type ProcessExecutor } from '@gobing-ai/ts-runtime';
 import {
     findListeningPid,

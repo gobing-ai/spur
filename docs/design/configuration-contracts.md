@@ -3,7 +3,7 @@ kind: design
 title: "Configuration and asset contracts"
 status: implemented
 created_at: 2026-09-09
-updated_at: 2026-11-30
+updated_at: 2026-12-01
 related: ["0857", "0858", "0861", "0890"]
 tags: [contract, config]
 ---
@@ -243,8 +243,8 @@ dependency graph stays Workers-safe:
 
 | Entry                                  | Imports                            | Exports                                                                                                                 | Consumed by                                                       |
 | -------------------------------------- | ---------------------------------- | ----------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------- |
-| `@gobing-ai/spur-config` (core)        | zod only — no `yaml`, no `node:fs` | `spurConfigSchema`, `DEFAULT_TASKS_DIR`/`DEFAULT_FEATURES_DIR`, all config types (`SpurConfig`, `TaskFoldersConfig`, …) | server (Cloudflare Workers bundle), any runtime-agnostic consumer |
-| `@gobing-ai/spur-config/loader` (node) | `yaml`, `node:fs`, ts-runtime      | `loadSpurConfig(cwd)`, `resolveConfigFile(cwd)`, `resolvePlanningFolders(fs)`, embedded-schema resolution               | CLI, `packages/app` services (on Bun)                             |
+| `@gobing-ai/spur-config` (core)        | zod, `@gobing-ai/ts-utils` (Workers-safe; no `yaml`, no `node:*`) | `spurConfigSchema`, `DEFAULT_TASKS_DIR`/`DEFAULT_FEATURES_DIR`, all config types (`SpurConfig`, `TaskFoldersConfig`, …), the `ts-utils` env gateway | server (Cloudflare Workers bundle), any runtime-agnostic consumer |
+| `@gobing-ai/spur-config/loader` (node) | `yaml`, `node:fs`, ts-runtime      | `loadSpurConfig(cwd)`, `resolveConfigFile(cwd)`, `resolvePlanningFolders(fs)`, embedded-schema resolution, `projects` + `slash-commands` symbols (`ProjectEntry`, `getProjectsFilePath`, `getSlashCommandsFilePath`, …) | CLI, `packages/app` services (on Bun)                             |
 
 - `loadSpurConfig(cwd, opts?)` returns a fully-typed, validated `SpurConfig`. Missing file → schema
   defaults; invalid YAML/schema → throws (fail fast). Retired config sources throw BEFORE the merge and

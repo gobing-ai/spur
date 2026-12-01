@@ -9,7 +9,8 @@
 
 import { existsSync, mkdirSync, readlinkSync, writeFileSync } from 'node:fs';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
-import { buildConfigFromEnv, getEnvVar, getEnvVars, type ProjectEntry } from '@gobing-ai/spur-config';
+import { buildConfigFromEnv, getEnvVar, getEnvVars } from '@gobing-ai/spur-config';
+import type { ProjectEntry } from '@gobing-ai/spur-config/loader';
 import { NodeProcessExecutor, NodeSyncProcessExecutor } from '@gobing-ai/ts-runtime';
 import { readHistoryHealth } from './history-service';
 import { ProjectRegistry } from './project-registry';

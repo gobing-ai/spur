@@ -1,6 +1,7 @@
 import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { basename, join, resolve } from 'node:path';
-import { getEnvVar, getEnvVars, type ProjectEntry } from '@gobing-ai/spur-config';
+import { getEnvVar, getEnvVars } from '@gobing-ai/spur-config';
+import type { ProjectEntry } from '@gobing-ai/spur-config/loader';
 import { NodeProcessExecutor } from '@gobing-ai/ts-runtime';
 import { isLocalHost, isPidAlive, isPortLive, normalizeProjectPath, ProjectRegistry } from './project-registry';
 

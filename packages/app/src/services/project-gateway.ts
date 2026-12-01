@@ -1,10 +1,10 @@
+import type { SpurConfig } from '@gobing-ai/spur-config';
 import {
     findPrefixCollisions,
     isLocalHost,
     type ProjectEntry,
     resolveProjectPrefix,
-    type SpurConfig,
-} from '@gobing-ai/spur-config';
+} from '@gobing-ai/spur-config/loader';
 import { createNodeFileSystem, type FileSystem } from '@gobing-ai/ts-runtime';
 import { allowedHostnames, isAllowedHost, rejectHost } from './host-guard';
 import { manifestToolDescriptor } from './mcp-manifest-tools';

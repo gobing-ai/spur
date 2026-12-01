@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test';
-import { type ProjectEntry, projectEntrySchema } from '@gobing-ai/spur-config';
+import { type ProjectEntry, projectEntrySchema } from '@gobing-ai/spur-config/loader';
 import { createGatewayHandler, type GatewayDeps } from '../../src/services/project-gateway';
 
 function entry(name: string, path: string, extra: Partial<ProjectEntry> = {}): ProjectEntry {

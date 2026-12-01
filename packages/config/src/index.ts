@@ -1715,6 +1715,3 @@ export function buildConfigFromEnv(
         },
     });
 }
-
-export * from './projects';
-export * from './slash-commands';

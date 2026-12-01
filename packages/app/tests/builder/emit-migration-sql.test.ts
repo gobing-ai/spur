@@ -13,8 +13,7 @@ import { describe, expect, test } from 'bun:test';
 import { mkdtemp, readFile, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { HISTORY_DIMENSION_MARTS_SCHEMA_SQL } from '../../../../packages/domain/src/migration-sql.generated';
-import { CLI_MIGRATIONS } from '../../../../packages/domain/src/migrations';
+import { CLI_MIGRATIONS, HISTORY_DIMENSION_MARTS_SCHEMA_SQL } from '@gobing-ai/spur-domain';
 import {
     emitMigrationSql,
     migrationSqlSource,

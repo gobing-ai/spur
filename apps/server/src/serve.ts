@@ -53,12 +53,15 @@ import {
     getEnvVars,
     IN_MEMORY_DATABASE_URL,
     isBoardModuleConfigError,
-    isLocalHost,
-    resolveProjectGatewayUrl,
     type SpurConfig,
     validateBoardModuleDeclarations,
 } from '@gobing-ai/spur-config';
-import { loadSpurConfig, resolveConfigFile } from '@gobing-ai/spur-config/loader';
+import {
+    isLocalHost,
+    loadSpurConfig,
+    resolveConfigFile,
+    resolveProjectGatewayUrl,
+} from '@gobing-ai/spur-config/loader';
 import type { BoardHostRuntime, DesktopServerStartupErrorMessage } from '@gobing-ai/spur-contracts';
 import {
     createJobQueue,

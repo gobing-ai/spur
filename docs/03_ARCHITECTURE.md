@@ -2,10 +2,10 @@
 doc: 03_ARCHITECTURE
 owns: HOW — module boundaries, data flow, runtime model, invariants
 authority: derived
-version: 1.87.0
+version: 1.88.0
 derived_from: [01_PRD, 00_ADR]
 owner: Robin Min
-updated_at: 2026-11-30
+updated_at: 2026-12-01
 read_before: cross-module, seam, or schema work
 edit_rules: 99 §6.4
 sync: [T1]
@@ -39,7 +39,7 @@ spur/
 │   ├── app/         Application services — agents, coordination, fleets, history, planning, rules, workflows (ADR-021)
 │   ├── contracts/   oRPC transport contracts ONLY (health/DTOs) — @gobing-ai/spur-contracts
 │   ├── config/      Config SSOT — merged schema + the single `.spur/config.yaml` loader; core/loader split (ADR-027)
-│   ├── domain/      DAOs + schema + analytics + migrations; sole ts-db importer (ADR-011)
+│   ├── domain/      DAOs + schema + analytics + migrations; sole runtime ts-db importer (ADR-011)
 ├── plugins/sp/      Agent-facing layer: Fat Skills + thin command/subagent wrappers (ADR-016/023)
 ├── config/          Spur-owned default config SSOT — rules/, workflows/, plugins/ (ADR-015)
 ├── tooling/typescript/   Shared tsconfig presets (base/server/react); workspace and standalone TypeScript configs extend them
@@ -89,16 +89,19 @@ packages/domain ► @gobing-ai/ts-db (persistence owner — §8.1)
 ### 1.2 Config-loading boundary (ADR-027)
 
 `.spur/config.yaml` has one loader, in `@gobing-ai/spur-config`. The package splits into a
-dependency-free **core** (`.`: merged `spurConfigSchema`, `DEFAULT_*` constants, config types) and a
-node-only **`./loader`** (`loadSpurConfig`, `resolveConfigFile`, `resolvePlanningFolders`,
-embedded-schema resolution). The split exists because importing `yaml`/`node:fs` into the Cloudflare
-Workers bundle crashes miniflare — so the Worker graph imports only the core; Bun composition roots may import the loader.
+Workers-safe **core** (`.`: merged `spurConfigSchema`, `DEFAULT_*` constants, config types, the
+`@gobing-ai/ts-utils` env gateway — zod and ts-utils only, no `yaml`, no `node:*`) and a node-only
+**`./loader`** (`loadSpurConfig`, `resolveConfigFile`, `resolvePlanningFolders`, embedded-schema
+resolution, plus the Node-only `projects` and `slash-commands` config modules). The split exists
+because importing `yaml`/`node:fs` into the Cloudflare Workers bundle crashes miniflare — so the
+Worker graph imports only the core; Bun composition roots may import the loader.
 
 This replaced five parallel paths that had diverged before ADR-027: the CLI's structured-config
 loader, the app's raw-`yaml` `resolvePlanningFolders`, a CLI `resolveConfigFile`, the server's inline
 folder literals, and the server's legacy `docs/.tasks/config.jsonc` read. All consumers now derive
 the typed result from the single facade; config-shape types (`TaskFoldersConfig`) have one owner.
-Enforced by `config/rules/boundary/config-loading-ownership.yaml`.
+Enforced by `config/rules/boundary/config-loading-ownership.yaml` and, for the core graph's import
+shape, by `packages/config/tests/core-portability.test.ts`.
 
 ### 1.2.1 Composition-root merged-config wiring (built — ADR-082)
 
@@ -438,7 +441,8 @@ model, so table/DDL/Zod drift is structurally impossible. Five rules, enforced b
 
 1. **Functional `ts-db` use stays inside `packages/domain`** — other packages consume the domain
    facade. The CLI composition root has a rule-declared side-effect import for Bun bundling; it
-   calls no persistence API directly.
+   calls no persistence API directly. `packages/app` declares `@gobing-ai/ts-db` only as a
+   devDependency for its test adapters; its `src/` imports none.
 2. **`drizzle-orm` is forbidden across Spur** (`dao-boundary.yaml` enforces `exclude: []`) —
    schema files in `packages/domain/src/schema/` author tables via `defineTable` column builders
    imported from `@gobing-ai/ts-db/schema`, so no Spur source file imports `drizzle-orm` directly.

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from 'bun:test';
-import { type ProjectEntry, projectEntrySchema } from '@gobing-ai/spur-config';
+import { type ProjectEntry, projectEntrySchema } from '@gobing-ai/spur-config/loader';
 import { createGatewayHandler } from '../../src/services/project-gateway';
 import { collectProjectsView } from '../../src/services/projects-summary';
 

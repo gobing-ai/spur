@@ -42,13 +42,8 @@ function schedulerCustomActiveConflict(jobName: string): Error {
     });
 }
 
-import {
-    getEnvVar,
-    normalizeExecutorAvailability,
-    removeEnvVar,
-    setEnvVar,
-    slugifyProjectName,
-} from '@gobing-ai/spur-config';
+import { getEnvVar, normalizeExecutorAvailability, removeEnvVar, setEnvVar } from '@gobing-ai/spur-config';
+import { slugifyProjectName } from '@gobing-ai/spur-config/loader';
 import type { CreateServerContextOptions, ServerContext, ServerScheduler } from '../src/context';
 import { createServerContext } from '../src/context';
 import {

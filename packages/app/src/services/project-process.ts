@@ -2,7 +2,7 @@ import { existsSync, realpathSync } from 'node:fs';
 import { connect, createServer } from 'node:net';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { isLocalHost } from '@gobing-ai/spur-config';
+import { isLocalHost } from '@gobing-ai/spur-config/loader';
 import { NodeProcessExecutor, type ProcessExecutor } from '@gobing-ai/ts-runtime';
 
 // Process and port helpers shared by the project registry and project-stop. Extracted from

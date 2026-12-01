@@ -1,6 +1,6 @@
 import { join } from 'node:path';
 import type { SpurConfig } from '@gobing-ai/spur-config';
-import { getProjectsFilePath, resolveProjectHost } from '@gobing-ai/spur-config';
+import { getProjectsFilePath, resolveProjectHost } from '@gobing-ai/spur-config/loader';
 import { createNodeFileSystem, type FileSystem } from '@gobing-ai/ts-runtime';
 import { getDecisionService } from '../decision/decision-service';
 import { computeDecisionReadiness, type DecisionReadiness } from '../workflow/decision-readiness';

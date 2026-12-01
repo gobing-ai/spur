@@ -3,7 +3,8 @@ import { mkdir, mkdtemp, rm, symlink, utimes, writeFile } from 'node:fs/promises
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createGatewayHandler, type PreparedBoardModules, prepareBoardModules } from '@gobing-ai/spur-app';
-import { type BoardModuleDeclaration, projectEntrySchema } from '@gobing-ai/spur-config';
+import type { BoardModuleDeclaration } from '@gobing-ai/spur-config';
+import { projectEntrySchema } from '@gobing-ai/spur-config/loader';
 import type { BoardHostRuntime } from '@gobing-ai/spur-contracts';
 import { createNodeFileSystem } from '@gobing-ai/ts-runtime';
 import { createApp } from '../src/bootstrap';

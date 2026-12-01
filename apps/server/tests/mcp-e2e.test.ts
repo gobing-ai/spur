@@ -13,7 +13,8 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { loadSectionMatrix, MCP_BUILTIN_TOOL_NAMES, registerSystemEventTap } from '@gobing-ai/spur-app';
-import { getEnvVars, type ProjectEntry, setEnvVar } from '@gobing-ai/spur-config';
+import { getEnvVars, setEnvVar } from '@gobing-ai/spur-config';
+import type { ProjectEntry } from '@gobing-ai/spur-config/loader';
 import { loadSpurConfig } from '@gobing-ai/spur-config/loader';
 import { SystemEventDao } from '@gobing-ai/spur-domain';
 import { EventBus } from '@gobing-ai/ts-infra';

@@ -1,7 +1,8 @@
 import { createHash } from 'node:crypto';
 import { homedir } from 'node:os';
 import { join, relative, resolve } from 'node:path';
-import { getEnvVars, isLocalHost, type ProjectEntry } from '@gobing-ai/spur-config';
+import { getEnvVars } from '@gobing-ai/spur-config';
+import { isLocalHost, type ProjectEntry } from '@gobing-ai/spur-config/loader';
 import {
     DatabaseInspector,
     DecisionLogDao,

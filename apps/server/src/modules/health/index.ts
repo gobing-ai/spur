@@ -17,21 +17,17 @@ import {
     StrategyRuntime,
     startRegisteredProject,
 } from '@gobing-ai/spur-app';
-import {
-    buildConfigFromEnv,
-    findRegistryFindings,
-    findRegistrySuspects,
-    getEnvVars,
-    isLocalHost,
-    normalizeExecutorAvailability,
-    resolveProjectGatewayUrl,
-    resolveProjectPrefix,
-} from '@gobing-ai/spur-config';
+import { buildConfigFromEnv, getEnvVars, normalizeExecutorAvailability } from '@gobing-ai/spur-config';
 import {
     declaresExecutor,
     ExecutorUpdateError,
+    findRegistryFindings,
+    findRegistrySuspects,
     getDeclaredExecutorNames,
+    isLocalHost,
     resolveConfigLayers,
+    resolveProjectGatewayUrl,
+    resolveProjectPrefix,
     setExecutorAvailability,
 } from '@gobing-ai/spur-config/loader';
 import { REGISTERED_CANONICAL_STAGES, TIER_RANK } from '@gobing-ai/spur-domain';

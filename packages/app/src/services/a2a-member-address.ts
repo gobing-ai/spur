@@ -1,11 +1,11 @@
+import { buildConfigFromEnv } from '@gobing-ai/spur-config';
 import {
-    buildConfigFromEnv,
     isLocalHost,
     normalizePrefix,
     type ProjectEntry,
     resolveProjectPrefix,
     slugifyProjectName,
-} from '@gobing-ai/spur-config';
+} from '@gobing-ai/spur-config/loader';
 import { ProjectRegistry } from './project-registry';
 
 /** The card suffix every target serve answers under its member path (mirrors the A2A module). */

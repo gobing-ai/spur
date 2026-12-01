@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createGatewayHandler } from '@gobing-ai/spur-app';
-import type { ProjectEntry } from '@gobing-ai/spur-config';
+import type { ProjectEntry } from '@gobing-ai/spur-config/loader';
 import { createApp } from '../src/bootstrap';
 import type { ServerContext } from '../src/context';
 

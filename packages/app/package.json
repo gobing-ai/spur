@@ -44,7 +44,6 @@
         "@gobing-ai/spur-contracts": "workspace:*",
         "@gobing-ai/spur-domain": "workspace:0.4.52",
         "@gobing-ai/ts-ai-runner": "catalog:",
-        "@gobing-ai/ts-db": "catalog:",
         "@gobing-ai/ts-dual-workflow-engine": "catalog:",
         "@gobing-ai/ts-infra": "catalog:",
         "@gobing-ai/ts-llm-jsonl-importer": "catalog:",
@@ -59,6 +58,7 @@
         "@gobing-ai/ts-laya-mlx": "catalog:"
     },
     "devDependencies": {
+        "@gobing-ai/ts-db": "catalog:",
         "@types/bun": "catalog:",
         "typescript": "catalog:"
     }

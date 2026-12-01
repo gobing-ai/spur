@@ -15,7 +15,7 @@ import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createGatewayHandler, type GatewayDeps } from '@gobing-ai/spur-app';
-import type { ProjectEntry } from '@gobing-ai/spur-config';
+import type { ProjectEntry } from '@gobing-ai/spur-config/loader';
 import { buildBoardToTemp, removeBoardBuild } from './test-helpers/board-build';
 import { type BoardServer, serveBoard } from './test-helpers/board-server';
 import { availableBrowserBinary, type BrowserSession, launchBrowser } from './test-helpers/cdp';

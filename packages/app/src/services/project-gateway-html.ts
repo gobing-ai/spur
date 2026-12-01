@@ -1,4 +1,4 @@
-import type { ProjectEntry } from '@gobing-ai/spur-config';
+import type { ProjectEntry } from '@gobing-ai/spur-config/loader';
 import type { GatewayEdgeOptions } from './project-gateway';
 
 /** Escape one HTML text/attribute value — project names and paths come from the local registry. */

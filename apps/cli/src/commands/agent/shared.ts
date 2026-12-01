@@ -31,15 +31,8 @@ import {
     StrategyRuntime,
     SUPERVISOR_RUN_MARKER,
 } from '@gobing-ai/spur-app';
-import {
-    buildConfigFromEnv,
-    ExecutorDisabledError,
-    getEnvVars,
-    isLocalHost,
-    type ProjectEntry,
-    resolveExecutor,
-    resolveProjectGatewayUrl,
-} from '@gobing-ai/spur-config';
+import { buildConfigFromEnv, ExecutorDisabledError, getEnvVars, resolveExecutor } from '@gobing-ai/spur-config';
+import { isLocalHost, type ProjectEntry, resolveProjectGatewayUrl } from '@gobing-ai/spur-config/loader';
 import { CoordinationRunDao, type MemberSessionObservation } from '@gobing-ai/spur-domain';
 import { type AgentSpec, isAgentName } from '@gobing-ai/ts-ai-runner';
 import type { CliContext } from '../../context';

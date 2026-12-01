@@ -19,7 +19,7 @@ import {
     projectsFileSchema,
     resolveProjectPrefix,
     validatePrefix,
-} from '@gobing-ai/spur-config';
+} from '@gobing-ai/spur-config/loader';
 import { NodeProcessExecutor, type ProcessExecutor } from '@gobing-ai/ts-runtime';
 import {
     isPidAlive,

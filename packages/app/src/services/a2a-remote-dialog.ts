@@ -1,4 +1,4 @@
-import type { ProjectEntry } from '@gobing-ai/spur-config';
+import type { ProjectEntry } from '@gobing-ai/spur-config/loader';
 import { type InboxMessage, type IntegrationsOutboundMember, inboxMessageSchema } from '@gobing-ai/spur-contracts';
 import { resolveProjectGatewayBase } from './a2a-member-address';
 

@@ -7,7 +7,8 @@ import {
     ProjectRegistry,
     RequestKeyConflictError,
 } from '@gobing-ai/spur-app';
-import { buildConfigFromEnv, isLocalHost, resolveProjectGatewayUrl } from '@gobing-ai/spur-config';
+import { buildConfigFromEnv } from '@gobing-ai/spur-config';
+import { isLocalHost, resolveProjectGatewayUrl } from '@gobing-ai/spur-config/loader';
 import { CoordinationRunDao, type CoordinationRunRow } from '@gobing-ai/spur-domain';
 import { NodeProcessExecutor } from '@gobing-ai/ts-runtime';
 import type { Hono } from 'hono';

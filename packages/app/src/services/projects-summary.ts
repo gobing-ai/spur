@@ -6,7 +6,7 @@
  * (`ensureUpstream`) and then "stopped" could never be observed. Only running local projects are read,
  * through their stable gateway paths, with bounded health and history reads.
  */
-import { isLocalHost, type ProjectEntry, resolveProjectPrefix } from '@gobing-ai/spur-config';
+import { isLocalHost, type ProjectEntry, resolveProjectPrefix } from '@gobing-ai/spur-config/loader';
 
 /** One project's status in the daily view. */
 export type ProjectViewState = 'ok' | 'stopped' | 'unreachable' | 'gateway-down' | 'remote-not-proxied';

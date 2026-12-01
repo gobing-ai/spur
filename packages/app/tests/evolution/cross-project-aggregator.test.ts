@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test } from 'bun:test';
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { ProjectEntry } from '@gobing-ai/spur-config';
+import type { ProjectEntry } from '@gobing-ai/spur-config/loader';
 import { createMigratedDb, openExistingDb } from '@gobing-ai/spur-domain';
 import { aggregateCrossProjectSignals, toUpstreamProposals } from '../../src/evolution/cross-project-aggregator';
 

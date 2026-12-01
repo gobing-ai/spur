@@ -1,5 +1,5 @@
 import { type SlashCommandItem, SlashCommandsService } from '@gobing-ai/spur-app';
-import { getSlashCommandsFilePath } from '@gobing-ai/spur-config';
+import { getSlashCommandsFilePath } from '@gobing-ai/spur-config/loader';
 import type { Context, Hono } from 'hono';
 import type { ServerContext } from '../../context';
 import type { ServerModule } from '../types';

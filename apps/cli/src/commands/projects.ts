@@ -14,14 +14,13 @@ import {
     startRegisteredProject,
     stopRegisteredProject,
 } from '@gobing-ai/spur-app';
+import { buildConfigFromEnv, getEnvVars } from '@gobing-ai/spur-config';
 import {
-    buildConfigFromEnv,
     findRegistryFindings,
     findRegistrySuspects,
-    getEnvVars,
     resolveProjectGatewayUrl,
     resolveProjectPrefix,
-} from '@gobing-ai/spur-config';
+} from '@gobing-ai/spur-config/loader';
 import { createMigratedDb, type DbAdapter, type ProjectStrategy, ProjectStrategyDao } from '@gobing-ai/spur-domain';
 import { NodeProcessExecutor } from '@gobing-ai/ts-runtime';
 import type { CliContext } from '../context';
