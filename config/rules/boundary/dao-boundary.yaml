@@ -37,10 +37,11 @@ rules:
 
   - id: drizzle-only-in-domain-schema
     description: >
-      drizzle-orm is an internal detail of the ts-db facade. Spur may import it
-      ONLY in packages/domain/src/schema/ (table authoring via defineTable column
-      builders). DAOs, analytics, apps, and other packages must use the ts-db
-      vocabulary (EntityDao/BaseDao + predicate spec), never drizzle. (ADR-011)
+      drizzle-orm is an internal detail of the ts-db facade and is forbidden
+      across all Spur source files (exclude: []). Schema files author tables via
+      defineTable column builders from @gobing-ai/ts-db/schema; DAOs, analytics,
+      apps, and other packages use the ts-db vocabulary (EntityDao/BaseDao +
+      predicate spec), never drizzle. (ADR-011)
     severity: error
     evaluator:
       type: forbidden-import
