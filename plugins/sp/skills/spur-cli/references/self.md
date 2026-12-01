@@ -1,21 +1,16 @@
 ---
 name: spur-cli-self
-description: "spur-cli noun reference for `spur self`: self-management verbs — SDLC action runner (`exec`), scaffold (`init`), machine setup (`install`, which installs the gateway LaunchAgent with `--daemon`), database maintenance (`maintain`), schema migrations (`migrate`), hybrid rg/zg search (`search`), local web server (`serve`), machine-artifact removal (`uninstall`) and status overview (`status`, which reports the LaunchAgent). The five legacy verbs (`init`, `maintain`, `migrate`, `serve`, `status`) each mount the same command builder as their legacy top-level noun, which remains a hidden alias; `exec` and `search` have no top-level alias."
+description: "spur-cli noun reference for `spur self`: self-management verbs — SDLC action runner (`exec`), scaffold (`init`), machine setup (`install`, which installs the gateway LaunchAgent with `--daemon`), database maintenance (`maintain`), schema migrations (`migrate`), hybrid rg/zg search (`search`), local web server (`serve`), machine-artifact removal (`uninstall`) and status overview (`status`, which reports the LaunchAgent). `spur self` is the sole home for all nine verbs (the legacy top-level aliases were removed in task 1388)."
 see_also:
   - spur-cli
 ---
 
 # spur self - self-management verbs
 
-`spur self` hosts the self-management verbs. Five of them are the canonical path for a command
-that also remains registered as a legacy top-level **hidden alias** (`spur self init`, `spur self maintain`, `spur self migrate`,
-`spur self serve`, `spur self status`) so existing scripts, workflow YAML, and habits keep working unchanged.
-Both paths share the same command builder: identical flags, output, and exit codes. The legacy
-top-level forms are omitted from `spur --help`, leaving `self` as the visible surface.
-
-`exec` is the exception: it exists only as `spur self exec` — there is no `spur exec` top-level
-alias (`spur exec <action>` is an unknown command), so nothing depends on a legacy path. `search`
-is the second such verb: `spur self search` only.
+`spur self` is the sole home for all nine self-management verbs (`exec`, `init`, `install`,
+`maintain`, `migrate`, `search`, `serve`, `status`, `uninstall`). The five legacy top-level
+hidden aliases (`init`, `maintain`, `migrate`, `serve`, `status`) were removed in task 1388
+(feature A36), so every self-management action has one canonical spelling.
 
 ## Verb map
 

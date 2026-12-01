@@ -1,7 +1,7 @@
 /**
  * workflow-promotion — the ADR-076 amendment promotion gate (task 0873, feature D62).
  *
- * Usage: bun scripts/spur-dev.ts promotion <check|evaluate|resolve> [...]
+ * Usage: spur workflow promote-check [...] (absorbed from `scripts/spur-dev.ts promotion` in A94)
  *
  * ADR-076 deleted `task-pipeline2.yaml` and retired the D5-N fixture promotion bar because the
  * old open-ended comparison of two standing parallel definitions paid live model quota twice and

@@ -4,7 +4,7 @@ owns: WHAT — product vision, users, scope (in / out / deferred)
 authority: authoritative-on-scope
 version: 1.14.0
 owner: Robin Min
-updated_at: 2026-11-14
+updated_at: 2026-11-30
 read_before: adding a command or feature
 edit_rules: 99 §6.2
 sync: [T1, T4, T6]
@@ -116,7 +116,7 @@ SQLite lock cause. Delivery depends on compatible released upstream capabilities
 
 `spur self status [path]` and `spur self migrate` — operational helpers, stable but not headline surface.
 `spur self migrate` remains a temporary helper until the migration lifecycle is finalized.
-Legacy top-level `init`, `serve`, `status`, `maintain`, and `migrate` remain hidden compatibility aliases.
+Legacy top-level `init`, `serve`, `status`, `maintain`, and `migrate` aliases were removed in task 1388 (feature A36); `spur self <verb>` is the sole spelling.
 
 ### 5.3 Deferred (needs design before build)
 

@@ -14,29 +14,30 @@
  *   Retired into the CLI by A94 1410/1411 (each name now prints its replacement and exits 2):
  *   build-cli, build-server, bundle-config, bundle-web, bundle-plugins, bundle-laya-worker,
  *   emit-board-types, emit-migration-sql, verify-pack, build-binaries — all `spur builder <verb>`;
- *   link-check and dependency-drift-check — both `spur builder check-deps`.
+ *   link-check and dependency-drift-check — both `spur builder check-deps`;
+ *   promotion — `spur workflow promote-check`; eval-pipeline — `spur workflow eval`.
  *
  *   L2 test runner / coverage
  *   run-tests <bun test args>                  run the suite with the repo's hermetic env; owns coverage certification
  *   test-lanes [--timings <junit.xml>] [--check] [--profile-heavy]  regenerate/verify config/test-lanes.json;
  *                                              --profile-heavy writes .spur/run/heavy-profile.json (1459, 1461)
+ *   coverage-precheck                          delegated pre-check for coverage certification
+ *   gate-preflight                             delegated pre-flight check for the quality gate
  *
  *   L3 repo contract checks
- *   link-check                                  fail if a linked @gobing-ai pkg serves a stale dist/
  *   script-contract-check [--placement-only]    ADR-130 script/hook placement contract
- *   dependency-drift-check                     lockfile @gobing-ai versions must match installed
  *   validate-commands                          sp command files against the thin-wrapper contract
  *   flag-contract-check                        cross-surface flag parity gate for the sp contract surfaces
  *   surface-drift-inventory [--out <file>]     re-runnable plugin/workflow drift inventory against the live CLI
- *   promotion [args]                            workflow candidate promotion/retirement records
  *
  *   L4 dev / eval
- *   eval-pipeline [args]                        run fixture tasks through a pipeline and record cost/outcome
  *   fleet-e2e [--inject-failure <step>]         prove the inbox-only fleet end to end, write the receipt
  *   a2a-serve-e2e                               prove `spur self serve` speaks A2A through the real `a2a` CLI, write the receipt
  *   a2a-member-e2e                              prove A2A member delivery cold, live and on restart, write the receipt
  *   a2a-two-install-e2e                         prove two Spur installs dispatch over A2A with write fencing, write the receipt
  *   delegate-workflow-e2e                       prove both 1397 delegation workflows link tasks across two installs
+ *   integrations-e2e                            prove integrations module / MCP & A2A readiness end to end
+ *   mcp-agent-interop                           prove embedded MCP server interop across configured agents
  *   fleet-e2e --guest-join-fixture              exercise the R4 pre-1081 guest-join skip arm, write its receipt
  *   fleet-e2e --perf [--trials <n>]             task 1273 KPI arm: paired stub trials per target agent, receipts in docs/reports/
  *   skill-eval [--fixtures|--json]             run the skill scenarios and render the report

@@ -19,9 +19,10 @@ import { registerBuilderShowBranchesCommand } from './show-branches';
  * `bump-ver --check` (PR-9), by feature-A951 operator consent for `show-branches` (task 1218), and
  * by task 1219 for the four flat `pr-<verb>` verbs that replace the `pr <op>` layer).
  * Verbs: `build-cli`, `build-server`, `build-binaries`, `bump-ver`, `drop-tags`, `publish`,
- * `show-branches`, `pr-status`, `pr-check`, `pr-open`, `pr-review` (+ the hidden, deprecated `pr`
- * alias), the artifact verbs absorbed from the repository scripts in A93 1354 and A94 1410
- * (`bundle-*`, `emit-*`, `verify-pack`), and `check-deps` (A94 1411: stale linked dist + drift).
+ * `show-branches`, `pr-status`, `pr-check`, `pr-open`, `pr-review` (the former hidden `pr` alias
+ * was removed in task 1290), the artifact verbs absorbed from the repository scripts in A93 1354
+ * and A94 1410 (`bundle-*`, `emit-*`, `verify-pack`), and `check-deps` (A94 1411: stale linked
+ * dist + drift).
  */
 export function registerBuilderCommand(program: Command, context: CliContext): void {
     const noun = program

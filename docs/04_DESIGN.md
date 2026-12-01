@@ -27,7 +27,7 @@ Root [DESIGN.md](../DESIGN.md) owns visual and interaction design;
 | --- | --- |
 | CLI grammar, initialization, agents, teams and rules | [cli-contracts](design/cli-contracts.md) |
 | dsh (DeepSeek Harness) wrapped-agent shim and Spur wiring (B81) | [dsh-agent-integration](design/dsh-agent-integration.md) |
-| Proposed self install/status and staged builder tooling absorption (A93) | [concrete-spur-self](design/concrete-spur-self.md) |
+| Implemented `self install`/`status` and staged builder tooling absorption (A93) | [concrete-spur-self](design/concrete-spur-self.md) |
 | Implemented downstream-usable absorption of remaining repository scripts (A94) | [downstream-tooling-absorption](design/downstream-tooling-absorption.md) |
 | History CLI and refresh contracts | [history-cli-contracts](design/history-cli-contracts.md) |
 | Feature sync and agent command contracts | [planning-command-contracts](design/planning-command-contracts.md) |
@@ -77,6 +77,8 @@ Root [DESIGN.md](../DESIGN.md) owns visual and interaction design;
 | Project gateway — one port, path prefixes, LaunchAgent; structured event log, health counters and the cross-project delegation/daily-view contracts layered on it (K4/K42/G91/K43, ADR-151) | [project-gateway.md](design/project-gateway.md) |
 | Fleet declaration in spur config — `agent.fleet` + member session modes/observability (G65, G66) | [fleet-config-declaration.md](design/fleet-config-declaration.md) |
 | Workflow catalogue refactor — check receipts, `decide` action, fleet executor, measured candidates (feature D64) | [workflow-catalogue-refactor.md](design/workflow-catalogue-refactor.md) |
+| Workflow execution economy — check receipts, two-tier checks and feature-scoped repo-wide gate (feature D62, ADR-117/118/119) | [workflow-execution-economy.md](design/workflow-execution-economy.md) |
+| Spur Team Mode — **superseded by ADR-116** (retired by G64/G65; replaced by project fleets in `fleet-config-declaration.md`) | [spur-team-mode-design.md](design/spur-team-mode-design.md) |
 | Workflow consolidation — feature-lifecycle owns verification, wrapup/idea on D65 primitives, three workflows removed (feature D66) | [workflow-consolidation.md](design/workflow-consolidation.md) |
 | Decision catalogs and the `spur decision` noun — layered catalogs, CLI contract (`list`/`show`/`run`/`status`/`outcome`), per-decision maker config, `decisions.outcomeMap` accuracy scoring, staged workflow adoption (features P/P1, ADR-134) | [decision-catalog.md](design/decision-catalog.md) |
 | Decision lifecycle events, decision log table and Board Decisions tab, reliability report, workflow decision-point audit and staged adoption roadmap (feature P1) | [decision-observability-and-adoption.md](design/decision-observability-and-adoption.md) |

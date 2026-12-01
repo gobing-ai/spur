@@ -1,6 +1,6 @@
 # Pipeline Eval Fixtures (task 0595)
 
-Deterministic fixture task set for `scripts/spur-dev.ts eval-pipeline` — the parity
+Deterministic fixture task set for `spur workflow eval` (absorbed from `scripts/spur-dev.ts eval-pipeline` in A94) — the parity
 comparator that measures a task pipeline (R1–R7 of task 0595).
 
 ## Layout

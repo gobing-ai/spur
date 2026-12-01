@@ -22,10 +22,11 @@ and interaction rules live in root [DESIGN.md](../DESIGN.md). Task receipts stay
 ADR-130's 2026-11-16 amendment assigns reusable machine setup/readiness to `self` and coherent
 build/package/release behavior to `builder`, implemented in `packages/app`. Irreducible source
 generators, repository policy/fixtures and first-binary/source-build bootstrap remain local tooling.
-The [A93 migration design](design/concrete-spur-self.md) is proposed; existing script routes below
-remain current until their caller-complete replacement is proven. No app service imports scripts.
+Both [A93](design/concrete-spur-self.md) (`self install`/`status` and builder absorption) and
+[A94](design/downstream-tooling-absorption.md) (downstream tooling absorption) are implemented;
+the absorbed `scripts/spur-dev.ts` routes are retired. No app service imports scripts.
 
-Bun-workspace monorepo (no Turborepo, ADR-002). Spur owns four apps and four local packages
+Bun-workspace monorepo (no Turborepo, ADR-002). Spur owns three apps and four local packages
 (ADR-001 as amended); all reusable engines are external `@gobing-ai/ts-*` packages (ADR-006).
 
 ```text
@@ -438,8 +439,9 @@ model, so table/DDL/Zod drift is structurally impossible. Five rules, enforced b
 1. **Functional `ts-db` use stays inside `packages/domain`** — other packages consume the domain
    facade. The CLI composition root has a rule-declared side-effect import for Bun bundling; it
    calls no persistence API directly.
-2. **`drizzle-orm` is confined to `packages/domain/src/schema/`** — column builders are input to
-   `defineTable`; no other file (DAOs, analytics, apps) may import drizzle.
+2. **`drizzle-orm` is forbidden across Spur** (`dao-boundary.yaml` enforces `exclude: []`) —
+   schema files in `packages/domain/src/schema/` author tables via `defineTable` column builders
+   imported from `@gobing-ai/ts-db/schema`, so no Spur source file imports `drizzle-orm` directly.
 3. **Tables are defined with `defineTable`** (from `@gobing-ai/ts-db/schema`), never bare
    `sqliteTable`; each schema file exports the `DefinedTable` plus its `.table`.
 4. **DDL is derived, never hand-written** — `DOMAIN_SCHEMA_SQL` composes each table's
@@ -447,7 +449,8 @@ model, so table/DDL/Zod drift is structurally impossible. Five rules, enforced b
 5. **Raw string SQL stays inside `packages/domain`** (DAO/migration layer), never in apps.
    Embedded migration SQL is a handwritten mirror of the released `drizzle/*.sql`, except for 0037. Its
    mirror is generated as a string module (`migration-sql.generated.ts`, created by
-   `scripts/commands/emit-migration-sql.ts` in `build:bundle`, task 1312). That is not a `.sql` text
+   `spur builder emit-migration-sql` via `packages/app/src/builder/emit-migration-sql.ts` in
+   `build:bundle`, task 1312 / absorbed in A94 task 1410). That is not a `.sql` text
    import, so the offline bundle still reads no files.
 
 ### 8.2 Cross-project read boundary (evolution signals)

@@ -116,7 +116,7 @@ list this README is checked against.
 | `dev-next`          | Status-aware router — inspect a task (or next frontier under a feature), dispatch the best existing `/sp:dev-*` command, chain on clean success |
 | `dev-run`           | Run a task — full pipeline (precheck→implement→test→review→approve→verify→record→done) or single-step (implement); `--all` runs a whole batch (`--schedule`, `--tasks`/`--feature`) |
 | `dev-review`        | Multi-dimensional review for a task or path (traceability, SECUA, architecture); `--triage` fixes small findings, files the rest as tasks       |
-| `dev-pr-review`     | GitHub Codex PR review — prepare/reuse a PR, request `@codex review`, collect findings, validate/fix/re-review (fix mode); workflow-backed spine |
+| `dev-pr-review`     | Local-first PR review — status, local branch-diff review, and validated fixes; `--codex` opts into the GitHub Codex review spine (`spur builder pr-*`) |
 | `dev-verify`        | Verify a task against its requirements and Acceptance Criteria — traceability check producing a PASS/PARTIAL/FAIL verdict with evidence         |
 | `dev-unit`          | Generate or extend tests until the unit target is met                                                                                           |
 | `dev-wrap`          | Wrap up a single completed task — learnings, metrics, doc-sync, optional feature transition and branch cleanup                                  |
@@ -332,7 +332,7 @@ surface or run one workflow. All skills target the same five core platforms: `cl
 | `code-verification`         | 1.0   | Requirements-traceability verdict (PASS/PARTIAL/FAIL) + SECUA code review (Security, Efficiency, Correctness, Usability, Architecture); backs `/sp:dev-verify` and `/sp:dev-review`                                                        |
 | `code-review`               | 1.0   | Pre-commit self-review checklist (6 categories, catches 60-80% of issues) + SECUA review lenses + findings processing                                                                                                                      |
 | `code-simplification`       | 1.0   | Behavior-preserving simplification — Chesterton's Fence, signal tables, incremental change + test-after-each, scope-to-changed                                                                                                             |
-| `code-improvement`          | 1.0   | Architectural deepening — surface shallow/tightly-coupled modules and propose refactors that make them deep, testable, AI-navigable; backs `/sp:dev-arch`                                                                                  |
+| `code-improvement`          | 1.0   | Architectural deepening — surface shallow/tightly-coupled modules and propose refactors that make them deep, testable, AI-navigable; backs `/sp:dev-review --focus architecture` (`/sp:dev-arch` delegates to `sp:sys-architecture`) |
 | `code-refactoring`          | 1.0   | Lens-routed refactoring coordinator with a preservation contract — focus auto-detection, taste-lens dispatch, shared finding schema, P1–P4 severity map, objective/taste gates, fix ladder with revert-on-regression; backs `/sp:dev-refactor`  |
 | `functional-review`         | 1.0   | Requirements-traceability assessment — per-requirement verdicts with file:line evidence that the implementation satisfies ALL task requirements; pipeline Phase 8b gate                                                                    |
 | `doubt-driven-development`  | 1.0   | In-flight adversarial review of a non-trivial decision before committing it — hand artifact + contract to a fresh-context skeptic, reconcile, stop at 3 cycles                                                                             |
@@ -353,7 +353,7 @@ surface or run one workflow. All skills target the same five core platforms: `cl
 | `conflict-finding`          | 1.0   | Authority-aware semantic audit — four-pillar (source/task/feature/authority) conflict discovery, claim-specific authority resolution, reproducible evidence, confirmed owner-routed remediation; backs `/sp:dev-find --lens conflict`             |
 | `fleet-join`                | 1.0   | Guest fleet occupancy — join as a live guest occupant, loop `spur agent wait --inbox` to pull work, reply through `spur message reply`, then leave; G73 (task 1081)                                                                          |
 | `next-feature`              | 1.0   | Prompt-first feature frontier prioritizer — sync-first precondition, B3 actionability gate (cited, never restated), tiered rubric over measured signals, D1–D4 defect proposals conforming to the restructure map schema; backs `/sp:dev-find --lens next` |
-| `pr-reviewing`              | 2.0.0 | GitHub Codex PR review — PR prepare/reuse, `@codex review` request with per-HEAD dedupe, bounded polling, findings normalization, validated fix + re-review; direct `spur builder pr-status`/`pr-check`/`pr-open`/`pr-review` sequence; backs `/sp:dev-pr-review`     |
+| `pr-reviewing`              | 2.0.0 | Local-first PR review — status, local `/sp:dev-review` branch-diff review, and validated fixes; `--codex` opts into the GitHub Codex review spine via direct `spur builder pr-status`/`pr-check`/`pr-open`/`pr-review` verbs; backs `/sp:dev-pr-review` |
 | `indexed-context`           | 1.0   | Cross-agent project context — anatomy/learnings/pitfalls/buglog/memory in `.spur/context/`; hook-tracked token-ledger; graceful degradation on agents without hooks                                                                        |
 | `history-anatomy`           | 1.0   | Diagnostic interpretation owner over already-imported history — daily/ad-hoc mode contract, closed finding taxonomy, twelve-section report contract, `enrich`/`validate` rubrics; no workflow launch, no JSONL fallback, no corpus mutation                                                                   |
 | `session-review`            | 1.3.0 | Inline review of the active coding-agent session — compact outcomes, evidence-backed resolved/open issue classification, proposal-only improvements, and next actions; no workflow, import, delegation, or mutation                                                                                           |
@@ -385,8 +385,7 @@ Each skill directory contains:
   CLI noun plus per-noun sub-references for verbs, authoring, and operations; `spur-dev` carries
   planning, execution, batch, gate-checklist, and glossary references; `code-testing` ships
   per-stack adapters.
-- Executable TypeScript helpers live under plugin-level `scripts/<skill>/` (e.g. `daily-summary`,
-  `dogfood-testing`) — split from the prompt layer (`skills/`), with their suites in `tests/<skill>/`.
+- Executable hook entries live under `scripts/hooks/` (with shared pure cores in `lib/` and tests in `tests/hooks/`); skill helper scripts were absorbed into `spur` CLI in task 1213.
 - Some skills (`brainstorm`, `daily-summary`, `reverse-engineering`, `issue-finding`) carry `agents/openai.yaml` for multi-model dispatch.
 
 **Design principle:** Skills are **knowledge, not execution**. They describe _what to do and why_;
@@ -401,7 +400,7 @@ index above lists the live inventory, organized by the surface they wrap:
 
 | Prefix       | Count | Delegates to                                                                                                                                                                                                                                                                                                        | Purpose                                                                                |
 | ------------ | ----- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
-| `dev-*`      | 38    | `sp:spur-dev`, `sp:spur-cli`, `sp:next-router`, `sp:next-feature`, `sp:brainstorm`, `sp:wayfinder`, `sp:sys-architecture`, `sp:code-implementation`, `sp:code-testing`, `sp:code-verification`, `sp:functional-review`, `sp:code-improvement`, `sp:code-simplification`, `sp:sys-debugging`, `sp:dogfood-testing`, `sp:parallel-execution`, `sp:history-anatomy`, `sp:session-review`, `sp:conflict-finding`, `sp:reverse-engineering`, `sp:pr-reviewing`, inline | The dev-workflow surface — planning, execution, batch, wrap-up, review/verify, hygiene |
+| `dev-*`      | 32    | `sp:spur-dev`, `sp:spur-cli`, `sp:next-router`, `sp:next-feature`, `sp:brainstorm`, `sp:wayfinder`, `sp:sys-architecture`, `sp:code-implementation`, `sp:code-testing`, `sp:code-verification`, `sp:functional-review`, `sp:code-improvement`, `sp:code-refactoring`, `sp:code-simplification`, `sp:sys-debugging`, `sp:dogfood-testing`, `sp:parallel-execution`, `sp:history-anatomy`, `sp:session-review`, `sp:conflict-finding`, `sp:reverse-engineering`, `sp:pr-reviewing`, inline | The dev-workflow surface — planning, execution, batch, wrap-up, review/verify, hygiene |
 | `rule-*`     | 3     | `sp:spur-cli`                                                                                                                                                                                                                                                                                                       | The rule surface — `rule-add`, `rule-refine`, `rule-scan`                              |
 | `workflow-*` | 2     | `sp:spur-cli`                                                                                                                                                                                                                                                                                                       | The workflow surface — `workflow-add`, `workflow-refine`                               |
 | `spur-init`  | 1     | `sp:doc-evolve`                                                                                                                                                                                                                                                                                                     | Project bootstrap (`spur self init`) with doc-evolve integration                            |
@@ -583,10 +582,10 @@ older CLI versions do not provide the absorbed commands.
 
 #### 5. Scripts (`scripts/` + `hooks/`)
 
-Executable TypeScript that implements hook enforcement logic and deterministic helpers. Scripts are
-the runtime layer — they run as processes, not as LLM context. Per **ADR-031**, executable helpers
-live at plugin level: `scripts/<skill>/` with their suites at `tests/<skill>/`; skill directories
-hold `SKILL.md` and prompt-side companions only.
+Executable TypeScript that implements hook enforcement logic. Scripts are the runtime layer — they
+run as processes, not as LLM context. Following script absorption (task 1213), `plugins/sp/scripts/`
+holds hook entries only (`scripts/hooks/`), with shared pure cores in `lib/` and tests in
+`tests/hooks/`; skill directories hold `SKILL.md` and prompt-side companions only (ADR-031).
 
 | Script                                               | Role                                                                                                                                                                                                                                                                                              |
 | ---------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -596,8 +595,7 @@ hold `SKILL.md` and prompt-side companions only.
 | `scripts/hooks/careful-guard.ts`                     | PreToolUse `Bash` destructive-command confirm (see Hooks above); policy is `lib/destructive-policy.ts`                                                                                                                                                                                                |
 | `lib/context-{post-tool,session-start,session-stop}.ts` | Redaction-capped ledger append, session open/ownership and owner-gated teardown for `sp:indexed-context`                                                                                                                                                                                       |
 | `lib/{agent-hint,context-owner,destructive-policy,task-file-policy}.ts` | Shared hook cores — agent/model hint resolution, host-native session owner derivation, destructive-command classification, task-file matching                                                                                                                              |
-| `scripts/commands/validate-flag-contracts.ts`        | Mechanical consistency gate — compares flag claims across command files, flag-glossary, cross-cutting, dev-operations, and ADR; reports disagreements                                                                                    |
-| `*.test.ts`                                          | Unit suites — `tests/hooks/` for the hook entries and their lib cores, `tests/<skill>/` per ADR-031 pairing                                                                                                                                                                                        |
+| `*.test.ts`                                          | Unit suites — `tests/hooks/` for the hook entries and their lib cores, plus plugin contract tests in `tests/`                                                                                                                                                                                        |
 
 **Design principle:** Scripts are **deterministic enforcement**. Unlike skills (which are advisory
 knowledge consumed by the LLM), scripts run as code and make binary allow/deny decisions. They are
@@ -698,7 +696,7 @@ graph TB
    hook runtime.
 4. If the path is owned by a task → emit `permissionDecision: deny` with a system message directing
    to `spur task update --section`.
-5. If not owned → emit `permissionDecision: allow`; the tool call proceeds.
+5. If not owned → print nothing and exit 0; the tool call proceeds (emitting `permissionDecision: allow` would bypass the user's permission rules).
 
 ### Workflow pipelines
 
@@ -727,7 +725,7 @@ pipeline owns one lifecycle phase:
 Every sp entity (`skills/*/SKILL.md`, `commands/*.md`, `agents/*.md`) declares a `requires:`
 frontmatter list in the superskill 0162 grammar — a sorted YAML flow list of tokens:
 
-- `local-fs` — the entity acts on local project files. All 88 entities require it.
+- `local-fs` — the entity acts on local project files. All 84 entities require it.
 - `cli:<tool>` — a tracked CLI the entity's body invokes directly (`spur`, `superskill`, `kk`,
   `gh`) or inherits through a dispatched `Skill(skill="sp:<id>…")` skill.
 - `hooks` / `subagents` — reserved tokens; no sp entity currently declares either.
@@ -736,7 +734,7 @@ The declared set intentionally equals the union of direct invocations and the tr
 of every dispatch target, so the set stays self-maintaining:
 `plugins/sp/tests/runtime-requires.test.ts` derives the expected set from each entity body,
 compares it to the annotation (missing tokens fail on undeclared use, direct or inherited; extra
-stale tokens fail too), and pins the group snapshot from the 2026-11-04 scan: 70 entities
+stale tokens fail too), and pins the group snapshot: 66 entities
 `[cli:spur, local-fs]`, 2 `[cli:gh, local-fs]`, 2 `[cli:gh, cli:spur, local-fs]`, 14 `[local-fs]`.
 Consumers (e.g. `superskill skill validate`) read the same line, declaring what a skill needs
 before it runs instead of discovering it at invocation time.

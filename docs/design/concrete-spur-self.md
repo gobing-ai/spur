@@ -1,9 +1,9 @@
 ---
 kind: design
 title: Concrete Spur self and tooling absorption
-status: proposed
+status: implemented
 created_at: 2026-11-16
-updated_at: 2026-11-16
+updated_at: 2026-11-30
 related: [A93, docs/00_ADR.md, docs/design/harness-surface-governance.md]
 tags: [contract, A93, cli, planning]
 ---
@@ -12,7 +12,7 @@ tags: [contract, A93, cli, planning]
 
 ## 1. Issue and scope
 
-ADR-130's 2026-11-16 amendment establishes the direction first. This satellite specifies the A93 target; none of the proposed commands below is shipped by this planning change. Current signatures remain in [cli-contracts](cli-contracts.md). Earlier absorption history remains in [the October plan](../plans/2026-10-14-spur-script-absorption.md).
+ADR-130's 2026-11-16 amendment establishes the direction first. This satellite specifies the A93 design (implemented; follow-on A94 absorption is documented in [downstream-tooling-absorption](downstream-tooling-absorption.md)). Current signatures remain in [cli-contracts](cli-contracts.md). Earlier absorption history remains in [the October plan](../plans/2026-10-14-spur-script-absorption.md). §2 below preserves the pre-A93 baseline evidence captured at design time.
 
 The outcome is coherent machine setup, consolidated read-only status and gradual builder absorption. Do not empty scripts by moving fixtures into the runtime. No new nouns, generic build framework, dependency additions, actual installation, publishing or workflow mutation is part of this idea run.
 

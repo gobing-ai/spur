@@ -3,7 +3,7 @@ kind: design
 title: "CLI grammar, initialization, agents, teams and rules"
 status: implemented
 created_at: 2026-09-09
-updated_at: 2026-11-23
+updated_at: 2026-11-30
 related: ["0822", "0850", "0856", "0857", "0860", "0861", "1064", "1080", "1081", "1326"]
 tags: [contract, cli, agent]
 ---
@@ -51,20 +51,20 @@ spur <noun> [<verb>] [positionals] [--flags]
 **Noun-verb contract:**
 
 - Every multi-verb noun follows `spur <noun> <verb> …`. The verb is the second positional token.
-- **`builder`** is the noun hosting the release plumbing — `spur builder bump-ver|drop-tags`
-  (task 0617, ADR-051), later joined by `publish`, `show-branches` and the four flat PR verbs
-  `pr-status`, `pr-check`, `pr-open`, `pr-review` (the 2026-10-15/16 amendments, feature A951). The
-  former `pr <op>` pass-through was removed (task 1290). Frozen at those eight
-  verbs (see `docs/design/harness-surface-governance.md` §3).
-- **`self`** is the noun hosting the self-management verbs — `spur self exec|init|maintain|migrate|serve|status`.
-  Each of the five legacy verbs mounts the same command builder as its legacy top-level noun, so
-  behavior, flags, output, and exit codes are identical on both paths. `exec` (feature A92) is the
-  one self verb with no legacy alias: it runs the project's `builder.actions` / `builder.preset`
-  binding (see `docs/design/sdlc-actions.md` §3.3).
-- The legacy **hidden aliases** (`spur self init`, `spur self maintain`, `spur self migrate`, `spur self serve`, `spur self status`) stay
-  registered at the top level for back-compat with existing scripts and workflow YAML. They are
-  verb-less commands that accept flags and optional positionals directly, but they are omitted from
-  the `spur --help` listing (commander's `hidden` option), leaving `self` as the visible surface.
+- **`builder`** is the noun hosting release, build/package, and PR plumbing — release verbs
+  `bump-ver`, `drop-tags`, `publish`, `show-branches` and the four flat PR verbs `pr-status`,
+  `pr-check`, `pr-open`, `pr-review` (ADR-051 / feature A951; the former `pr <op>` pass-through
+  was removed in task 1290), joined by the A93/A94 build/bundle/packaging verbs `build-cli`,
+  `build-server`, `build-binaries`, `bundle-config`, `bundle-web`, `bundle-plugins`,
+  `bundle-laya-worker`, `emit-board-types`, `emit-migration-sql`, `verify-pack`, and `check-deps`
+  (19 verbs total; see `docs/design/harness-surface-governance.md` §3, `concrete-spur-self.md`, and
+  `downstream-tooling-absorption.md`).
+- **`self`** is the noun hosting the 9 self-management verbs —
+  `spur self exec|init|install|maintain|migrate|search|serve|status|uninstall`.
+  The legacy top-level hidden aliases (`init`, `maintain`, `migrate`, `serve`, `status`) were
+  removed in task 1388 (feature A36), leaving `spur self <verb>` as the sole spelling for every
+  self-management action. `exec` (feature A92) runs the project's `builder.actions` /
+  `builder.preset` binding (see `docs/design/sdlc-actions.md` §3.3).
 - All other nouns require a verb. Commander enforces this: calling `spur workflow` without a verb
   prints commander's help and exits 1.
 
@@ -149,8 +149,7 @@ arguments, and a missing action without `--list`.
 
 #### `spur self init [--name <name>] [--force] [--minimal] [--json]`
 
-> **Canonical path:** `spur self init`. The legacy `spur self init` top-level form remains a hidden alias
-> over the same command — identical flags, output, and exit codes; absent from `spur --help`.
+> **Canonical path:** `spur self init` (the legacy top-level `spur init` alias was removed in task 1388).
 
 Scaffold a local Spur project. Writes `.spur/config.yaml` (§2.1) and records the config artifact. Unless
 `--minimal`, materializes the project-owned assets from §2.3: `.spur/rules/`, `.spur/tasks/`, root docs,
@@ -211,12 +210,14 @@ project. Re-running fills missing assets and preserves existing configuration/cu
 **Release plumbing, promoted from `spur-dev` (ADR-051, task 0617).** `builder` hosts the two
 release verbs formerly hidden behind the internal `bun run scripts/spur-dev.ts release` command.
 The repo-local forwarder `scripts/commands/release.ts` and its `spur-dev` dispatcher cases were
-retired in task 1173 — `bun run bump-ver` / `bun run drop-tags` route here directly. The noun is
-**frozen at exactly these verbs plus `pr`** (the PR-review spine ops), **`publish`** (CI npm publish;
-`bump-ver --check` is the read-only pre-publish drift guard) and **`show-branches`** (the read-only
-branch topology report) — the 2026-10-15 script-absorption and 2026-10-16 feature-A951 amendments —
-no further spur-dev verb may be promoted onto it, and any
-future spur-dev → public-noun promotion needs its own consent-gate entry
+retired in task 1173 — `bun run bump-ver` / `bun run drop-tags` route here directly. Alongside
+these release verbs, `builder` hosts **`publish`** (CI npm publish; `bump-ver --check` is the
+read-only pre-publish drift guard), **`show-branches`** (read-only branch topology report), the
+four flat PR verbs (**`pr-status`**, **`pr-check`**, **`pr-open`**, **`pr-review`**; the former
+hidden `pr` alias was removed in task 1290), and the A93/A94 build/bundle/packaging verbs
+(`build-cli`, `build-server`, `build-binaries`, `bundle-config`, `bundle-web`, `bundle-plugins`,
+`bundle-laya-worker`, `emit-board-types`, `emit-migration-sql`, `verify-pack`, `check-deps`). Any
+further `spur-dev` → public-noun promotion requires its own consent-gate entry
 (`docs/design/harness-surface-governance.md` §3).
 
 - `bump-ver <package-id> <version> [--push]` — bump one workspace package: rewrite its
