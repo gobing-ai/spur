@@ -4,7 +4,7 @@ name: "RSI 0.4.52 dogfood follow-ups: eval preflight, analytics Tier-2 policy, J
 status: done
 template: review
 created_at: 2026-12-01T00:21:36.806Z
-updated_at: "2026-12-01T01:37:33.900Z"
+updated_at: "2026-12-01T06:20:58.714Z"
 
 ac_altitude: task-local
 ac_numbering: task-local
@@ -172,20 +172,20 @@ both axes runs the fixture and writes its report (exit 0).
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 — Fail-closed eval capability preflight before any fixture | MET | `apps/cli/src/commands/workflow/eval.ts:37-52` (refusal list) and `:115-121` (called before `evalPipeline`, skipped under `--dry-run`); `apps/cli/tests/commands/workflow/eval.test.ts` — refusal case asserts exit 1, stage/selector/executor/axes, an unchanged `git worktree list`, and parseable JSON stdout |
-| R2 — Shared preflight helper + advisory in `workflow run` | MET | `packages/app/src/workflow/capability-preflight.ts:81-117,133-181`; `apps/cli/src/commands/workflow/run.ts:786-802` (advisory on `output.error`); `apps/cli/src/commands/workflow/shared.ts:171-186` (config + role table resolved on first use); `apps/cli/tests/commands/workflow-preflight.test.ts` — definition-default `auto` case asserts the warning and an exit code equal to the requirement-free control |
-| R3 — Catalog `agent.execution`, keep `--json` stdout pure | MET | `packages/app/src/services/event-names.ts:315-323` (diagnostic/redacted/producer) and `:1013-1029` (presenter); `docs/design/event-tracking.md:321` (§11 matrix row); `apps/cli/tests/system-event-ledger.test.ts` (no drift warn, no generic row with diagnostics off; one cataloged row with them on); `packages/app/tests/services/event-names.test.ts` (catalog presence + diagnostic tier) |
-| R4 — Tier-3 excluded proposals named on the cycle | MET | `packages/app/src/evolution/rsi-loop-service.ts:54,63,89,143`; `packages/app/src/evolution/production-deps.ts:476-510` (one snapshot per cycle, partitioned); `packages/app/tests/evolution/production-deps.test.ts` (tier-3 id in `excludedTier3`, no trial for it) and `tests/evolution/rsi-loop-service.test.ts` (record written) |
-| R5 — Measured cost evidence on trial receipts | MET | `packages/app/src/evolution/ratchet-runner.ts:79-84,150,183-190,204-211` (evidence + `chargedCostUsd`); `packages/app/src/evolution/production-deps.ts:245-268,296-306,405-424` (per-trial aggregation); `packages/app/tests/evolution/ratchet-runner.test.ts` — measured / partial / unreported bases, with `costUsd` unchanged for the non-measured ones |
+| R1 — Fail-closed eval capability preflight before any fixture | MET | `apps/cli/src/commands/workflow/eval.ts:37-53,115-121`; `apps/cli/tests/commands/workflow/eval.test.ts:153-194` (2/2 pass) |
+| R2 — Shared capability-preflight helper for workflow run advisory | MET | `packages/app/src/workflow/capability-preflight.ts:81-184`; `apps/cli/src/commands/workflow/run.ts:791-803`; `apps/cli/src/commands/workflow/shared.ts:171-179`; `packages/app/tests/workflow/capability-preflight.test.ts:61-93` (9/9 pass); `apps/cli/tests/commands/workflow-preflight.test.ts:125-149` (5/5 pass) |
+| R3 — Catalog agent.execution & preserve --json stdout purity | MET | `packages/app/src/services/event-names.ts:319-322,1013-1032`; `docs/design/event-tracking.md:321`; `packages/app/tests/services/event-names.test.ts:608` (37/37 pass); `apps/cli/tests/system-event-ledger.test.ts:250-305` (12/12 pass); `apps/cli/tests/commands/workflow/eval.test.ts:170-171` |
+| R4 — Cycle visibility for Tier-3 excluded proposals | MET | `packages/app/src/evolution/rsi-loop-service.ts:54,63,89,143`; `packages/app/src/evolution/production-deps.ts:479-509`; `packages/app/tests/evolution/rsi-loop-service.test.ts:138` (8/8 pass); `packages/app/tests/evolution/production-deps.test.ts:113-170` (4/4 pass); `packages/app/src/evolution/autonomy-policy.ts` untouched |
+| R5 — Measured trial cost evidence on receipts | MET | `packages/app/src/evolution/ratchet-runner.ts:79-83,150,183-188,204-211,235,295,455`; `packages/app/src/evolution/production-deps.ts:245-262,299-303,355,407-416`; `packages/app/tests/evolution/ratchet-runner.test.ts:342-376` (19/19 pass) |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 — Eval refuses before spending a fixture when the ladder cannot satisfy the stage | MET | test | `apps/cli/tests/commands/workflow/eval.test.ts` "an unsatisfiable ladder refuses before any fixture task or worktree exists (1505 R1)" — exit 1 before any fixture, message names stage/selector/executor/axes, `git worktree list` unchanged |
-| AC2 — An attested ladder is not refused | MET | test | `apps/cli/tests/commands/workflow/eval.test.ts` "an attested ladder is not refused and the fixture runs (1505 R1/AC2)" — exit 0, `report:` written, no refusal |
-| AC3 — The run-start advisory sees a definition-default selector | MET | test | `apps/cli/tests/commands/workflow-preflight.test.ts` "sees a selector that only the definition-default vars resolve, and never touches the exit code" |
-| AC4 — A cataloged `agent.execution` emits no drift warn and no generic row | MET | test | `apps/cli/tests/system-event-ledger.test.ts` (both toggles) + `packages/app/tests/services/event-names.test.ts`; JSON stdout purity asserted in the eval refusal test |
-| AC5 — Tier-excluded proposals are named in the cycle record | MET | test | `packages/app/tests/evolution/production-deps.test.ts` "names tier-3 exclusions on the cycle from the same queue snapshot (1505 R4)" |
-| AC6 — A receipt keeps the charge and adds measured evidence | MET | test | `packages/app/tests/evolution/ratchet-runner.test.ts` "a partial measurement is evidence only: the charge keeps the 1494 R7 fallback (1505 R5)" |
+| AC1 — Eval refuses before spending a fixture when the ladder cannot satisfy the stage | MET | test | `apps/cli/tests/commands/workflow/eval.test.ts:153-178` (exit 1 before any fixture, names stage/selector/executor/axes, `git worktree list` unchanged, valid JSON stdout) |
+| AC2 — An attested ladder is not refused | MET | test | `apps/cli/tests/commands/workflow/eval.test.ts:180-194` (exit 0, no refusal, `report:` written) |
+| AC3 — The run-start advisory sees a definition-default selector | MET | test | `apps/cli/tests/commands/workflow-preflight.test.ts:125-149` (stderr names `stage 'start'` + `selector 'auto'`, stdout clean, exit code matches control) |
+| AC4 — A cataloged agent.execution emits no drift warn and no generic row | MET | test | `apps/cli/tests/system-event-ledger.test.ts:250-305` (zero `system_events.uncataloged` warnings, zero rows with diagnostics off, one cataloged row with diagnostics on) + `packages/app/tests/services/event-names.test.ts:608` |
+| AC5 — Tier-excluded proposals are named in the cycle record | MET | test | `packages/app/tests/evolution/production-deps.test.ts:113-170` + `packages/app/tests/evolution/rsi-loop-service.test.ts:138` (Tier-3 proposal id persisted in `excludedTier3`, not trialled) |
+| AC6 — A receipt keeps the charge and adds measured evidence | MET | test | `packages/app/tests/evolution/ratchet-runner.test.ts:342-376` (`basis: 'partial'` with `evalUsd: 0.3`, `mutateUsd: null` keeps `costUsd: 0.5` fallback; `basis: 'measured'` charges `0.4`) |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
