@@ -759,11 +759,19 @@ describe('paths skill resolution without a helper (PR-6)', () => {
 describe('I622 proposal wiring (1492 R4/R5)', () => {
     const { parse } = require('yaml') as typeof import('yaml');
     const doc = parse(readFileSync(join(REPO_ROOT, 'config', 'workflows', 'history-anatomy.yaml'), 'utf8')) as {
+        vars?: Record<string, string>;
         states: Array<{
             id: string;
             onEnter?: Array<{
                 kind: string;
-                options?: { command?: string; input?: string; expectFiles?: string[] };
+                options?: {
+                    command?: string;
+                    input?: string;
+                    expectFiles?: string[];
+                    path?: string;
+                    var?: string;
+                    missing?: string;
+                };
             }>;
         }>;
     };
@@ -897,5 +905,33 @@ describe('I622 proposal wiring (1492 R4/R5)', () => {
         expect(proc.exitCode).toBe(0);
         expect(output).toContain('workflow valid');
         expect(output).not.toContain('composition error');
+    });
+
+    test('resolve-paths injects resolved skillDir and all agent stages use anchored references and explicit artifacts', () => {
+        const varRunId = `\${vars.__runId}`;
+        const varSkillDir = `\${vars.skillDir}`;
+        expect(doc.vars?.skillDir).toBe('');
+        const resolveActions = state('resolve-paths')?.onEnter ?? [];
+        const shellStep = resolveActions.find((a) => a.kind === 'shell');
+        expect(shellStep?.options?.command).toContain('.spur/run/$__runId-skill-dir.txt');
+        const readVarStep = resolveActions.find((a) => a.kind === 'file.read.into-var');
+        expect(readVarStep?.options).toMatchObject({
+            path: `.spur/run/${varRunId}-skill-dir.txt`,
+            var: 'skillDir',
+            missing: 'empty',
+        });
+
+        for (const stageId of ['enrich', 'validate', 'correct']) {
+            const agent = (state(stageId)?.onEnter ?? []).find((a) => a.kind === 'agent.run');
+            const input = agent?.options?.input ?? '';
+            expect(input, `${stageId} must reference ${varSkillDir}/references/`).toContain(
+                `${varSkillDir}/references/`,
+            );
+            expect(input, `${stageId} must not use bare relative references/`).not.toMatch(/(?<!\/)references\//);
+        }
+
+        const validateAgent = (state('validate')?.onEnter ?? []).find((a) => a.kind === 'agent.run');
+        expect(validateAgent?.options?.input).toContain(`.spur/run/${varRunId}-history-anatomy-current.json`);
+        expect(validateAgent?.options?.input).toContain(`.spur/run/${varRunId}-history-anatomy-baseline.json`);
     });
 });

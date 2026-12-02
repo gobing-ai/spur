@@ -105,7 +105,7 @@ describe('RunDao.stampRunIdentity (0768)', () => {
             'r5',
             'sha256:dry',
             '1.0.0',
-            { path: '/repo/config/workflows/task-pipeline.yaml', layer: 'project', workdir: '/repo' },
+            { path: '/repo/.spur/workflows/task-pipeline.yaml', layer: 'project', workdir: '/repo' },
             { dryRun: true },
         );
 

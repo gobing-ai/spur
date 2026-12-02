@@ -265,6 +265,8 @@ export interface EvalRecord {
     tokenCost: number | null;
     wallClockMs: number;
     exitCode: number;
+    /** Trailing stderr/stdout when `exitCode !== 0` so silent fixture exits remain diagnosable. */
+    failureDetail?: string;
 }
 
 /** The persisted comparison report: per-record rows plus run count and variance. */
@@ -707,6 +709,7 @@ async function runOnce(pipeline: string, fixtures: EvalFixtureSelection[], args:
             const t0 = Date.now();
             const fromIso = new Date(t0).toISOString();
             let exitCode = 0;
+            let failureDetail: string | undefined;
             if (!args.dry) {
                 const [command, ...rest] = resolveSpurArgv();
                 // Async executor so the 45-minute bound stays enforceable; a sync run has no timeout.
@@ -728,6 +731,10 @@ async function runOnce(pipeline: string, fixtures: EvalFixtureSelection[], args:
                     ...(args.env !== undefined ? { env: args.env } : {}),
                 });
                 exitCode = proc.exitCode ?? 1;
+                if (exitCode !== 0) {
+                    const detail = (proc.stderr || proc.stdout || '').trim().slice(-400);
+                    if (detail.length > 0) failureDetail = detail;
+                }
             }
             const t1 = Date.now();
             const after = await snapshotDir(run.runDir);
@@ -755,6 +762,7 @@ async function runOnce(pipeline: string, fixtures: EvalFixtureSelection[], args:
                       ),
                 wallClockMs: t1 - t0,
                 exitCode,
+                ...(failureDetail !== undefined ? { failureDetail } : {}),
             });
         }
     } finally {

@@ -42,7 +42,9 @@
 #   output    — explicit report output path; default docs/report/<date>-history-anatomy.md
 #   agent     — executor for the agent.run stages (enrich/validate)
 #   spurBin   — PATH-independent spur invocation (overridden by CLI at run start)
-#   __runId   — run-scoped id for explicit artifact paths (allocated in start)
+#   workflowFile — declared workflow file path for provenance
+#   skillDir     — resolved history-anatomy skill directory (populated by resolve-paths)
+#   __runId      — run-scoped id for explicit artifact paths (allocated in start)
 #   stepTimeoutMs — agent.run budget for enrich/validate
 
 "$schema": "@gobing-ai/spur/schemas/state-machine-workflow.schema.json"
@@ -100,6 +102,7 @@ vars:
   # enrich/validate/correct stages legitimately need >30m for the 60KB candidate report.
   stepTimeoutMs: "3600000"
   workflowFile: "config/workflows/history-anatomy.yaml"
+  skillDir: ""
   contractVersion: "1"
   reportDir: "docs/report"
 
@@ -138,7 +141,13 @@ states:
             $spurBin --no-logo history anatomy-paths --report-dir "$reportDir" --date "$date"
             --output "$output" --mode "$mode" --since "$since" --until "$until"
             --focus "$focus" --recompute "$recompute" --run-id "$__runId"
-            --out .spur/run/$__runId-paths.txt
+            --out .spur/run/$__runId-paths.txt &&
+            (. .spur/run/$__runId-paths.txt && printf '%s\n' "$HA_SKILL" > .spur/run/$__runId-skill-dir.txt)
+      - kind: file.read.into-var
+        options:
+          path: .spur/run/${vars.__runId}-skill-dir.txt
+          var: skillDir
+          missing: empty
 
   - id: analyze
     description: >
@@ -219,7 +228,7 @@ states:
       - kind: agent.run
         options:
           agent: ${vars.agent}
-          input: "Run sp:history-anatomy enrich: given .spur/run/${vars.__runId}-history-anatomy-current.json and -baseline.json, author the model half of the report (Baseline comparison, Findings, Recurrence ledger, Remediation options, Performance analysis, Workflow/process improvements, Positive patterns) to .spur/run/${vars.__runId}-candidate.md per references/report-contract.md. Read .spur/run/${vars.__runId}-sim-memory.json first: never re-propose a remediation whose target is cooling down or whose hypothesis already failed there unless you state a distinct new hypothesis. Also write .spur/run/${vars.__runId}-anatomy-proposals.json — one evolutionProposalInputSchema item per remediation option that has a stable finding key (source \"history-anatomy\"), or []. This operation never launches a workflow."
+          input: "Run sp:history-anatomy enrich: given .spur/run/${vars.__runId}-history-anatomy-current.json and -baseline.json, author the model half of the report (Baseline comparison, Findings, Recurrence ledger, Remediation options, Performance analysis, Workflow/process improvements, Positive patterns) to .spur/run/${vars.__runId}-candidate.md per ${vars.skillDir}/references/report-contract.md and ${vars.skillDir}/references/operations.md (read those exact paths directly; never run find / or search the filesystem). Read .spur/run/${vars.__runId}-sim-memory.json first: never re-propose a remediation whose target is cooling down or whose hypothesis already failed there unless you state a distinct new hypothesis. Also write .spur/run/${vars.__runId}-anatomy-proposals.json — one evolutionProposalInputSchema item per remediation option that has a stable finding key (source \"history-anatomy\"), or []. This operation never launches a workflow."
           # Declared Layer-1 role (0538 R2): enrichment is model judgment.
           role: reviewer
           # The report half is the enforced completion artifact; the proposal sidecar is a
@@ -263,7 +272,7 @@ states:
       - kind: agent.run
         options:
           agent: ${vars.agent}
-          input: "Run sp:history-anatomy validate: independently check .spur/run/${vars.__runId}-candidate.md against the two artifacts per references/operations.md; write Verdict: PASS or FAIL to .spur/run/${vars.__runId}-validation.txt. This operation never launches a workflow."
+          input: "Run sp:history-anatomy validate: independently check .spur/run/${vars.__runId}-candidate.md against .spur/run/${vars.__runId}-history-anatomy-current.json and .spur/run/${vars.__runId}-history-anatomy-baseline.json per ${vars.skillDir}/references/operations.md and ${vars.skillDir}/references/report-contract.md (read those exact paths directly; never run find / or search the filesystem); write Verdict: PASS or FAIL to .spur/run/${vars.__runId}-validation.txt. This operation never launches a workflow."
           # Declared Layer-1 role (0538 R2): independent verification.
           role: reviewer
           expectFile: .spur/run/${vars.__runId}-validation.txt
@@ -343,7 +352,7 @@ states:
       - kind: agent.run
         options:
           agent: ${vars.agent}
-          input: "Repair .spur/run/${vars.__runId}-candidate.md in place. Read its structure-gate findings, optional validation notes, references/report-contract.md, and the references/operations.md validate rubric; fix every violation. Use a backticked `.md`/`.ts`/`.json` path or a `path:line` anchor, never `current #/...`; remove placeholders and empty rows; restore the twelve-section order; ensure every problem and positive finding carries the full field set; verify every quantitative claim (counts, durations, percentages, distributions) and every current/baseline full-digest match against .spur/run/${vars.__runId}-history-anatomy-current.json and -baseline.json. Overwrite only the candidate; never launch a workflow."
+          input: "Repair .spur/run/${vars.__runId}-candidate.md in place. Read its structure-gate findings, optional validation notes, ${vars.skillDir}/references/report-contract.md, and the ${vars.skillDir}/references/operations.md validate rubric (read those exact paths directly; never run find / or search the filesystem); fix every violation. Use a backticked `.md`/`.ts`/`.json` path or a `path:line` anchor, never `current #/...`; remove placeholders and empty rows; restore the twelve-section order; ensure every problem and positive finding carries the full field set; verify every quantitative claim (counts, durations, percentages, distributions) and every current/baseline full-digest match against .spur/run/${vars.__runId}-history-anatomy-current.json and -baseline.json. Overwrite only the candidate; never launch a workflow."
           # Declared Layer-1 role (0538 R2): repair reuses enrich-class judgment.
           role: reviewer
           expectFile: .spur/run/${vars.__runId}-candidate.md
