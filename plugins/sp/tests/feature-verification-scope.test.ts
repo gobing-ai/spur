@@ -13,7 +13,16 @@
  *        consult the feature pass or the relocated repo-wide test tree.
  */
 import { describe, expect, test } from 'bun:test';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+    existsSync,
+    mkdirSync,
+    mkdtempSync,
+    readFileSync,
+    realpathSync,
+    rmSync,
+    statSync,
+    writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { getEnvVars } from '@gobing-ai/ts-utils';
@@ -40,6 +49,27 @@ function readScripts(): Record<string, string> {
 
 function readWorkflow(name: string): Record<string, unknown> {
     return parseYaml(readFileSync(join(REPO_ROOT, 'config', 'workflows', name), 'utf8')) as Record<string, unknown>;
+}
+
+const BLOATED_TMPDIR_BYTES = 1_048_576;
+
+function dirIndexBytes(dir: string): number {
+    try {
+        return statSync(realpathSync(dir)).size;
+    } catch {
+        return 0;
+    }
+}
+
+/**
+ * Avoids spawning Bun/tsc inside an ambient macOS TMPDIR whose directory index has grown huge:
+ * Bun's ancestor `readdir()` walk then spends seconds per child and trips the test timeout.
+ */
+function scratchRoot(): string {
+    const ambient = tmpdir();
+    const ambientBytes = dirIndexBytes(ambient);
+    if (ambientBytes <= BLOATED_TMPDIR_BYTES) return ambient;
+    return ['/tmp', '/var/tmp'].find((c) => existsSync(c) && dirIndexBytes(c) < ambientBytes) ?? ambient;
 }
 
 describe('feature-verification scope split (task 0872)', () => {
@@ -86,7 +116,7 @@ describe('feature-verification scope split (task 0872)', () => {
     });
 
     test('1154 R3: Bun honors the isolated and shared worker flags', () => {
-        const dir = mkdtempSync(join(tmpdir(), 'spur-isolation-probe-'));
+        const dir = mkdtempSync(join(scratchRoot(), 'spur-isolation-probe-'));
         try {
             const report = join(dir, 'observations.jsonl');
             for (const name of ['a', 'b']) {
@@ -131,7 +161,7 @@ test('${name}', () => {
     }, 20_000);
 
     test('1154 R4: a warm typecheck cache still rejects errors in imported workspace source', () => {
-        const dir = mkdtempSync(join(tmpdir(), 'spur-typecheck-cache-'));
+        const dir = mkdtempSync(join(scratchRoot(), 'spur-typecheck-cache-'));
         try {
             mkdirSync(join(dir, 'app'));
             mkdirSync(join(dir, 'dep'));
@@ -218,7 +248,7 @@ test('${name}', () => {
     });
 
     test('0960 R7: a pass that cannot run leaves FAIL and exits nonzero', () => {
-        const dir = mkdtempSync(join(tmpdir(), 'spur-0960-fv-'));
+        const dir = mkdtempSync(join(scratchRoot(), 'spur-0960-fv-'));
         try {
             // The pass cannot run (this project has no features directory at all): it must still
             // leave the coarse FAIL the guards route on, and exit nonzero.

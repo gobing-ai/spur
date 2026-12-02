@@ -7,13 +7,6 @@ import util from 'node:util';
 import { setLoggerMuted } from '@gobing-ai/ts-infra';
 import { configure, reset } from '@logtape/logtape';
 
-// Task 1127 (restored by D65 1235): ordinary tests must never contend for the host-wide full-gate
-// lock — a real gate on this host may legitimately hold it for many minutes. Default every test
-// process to its own lock dir unless a test exports SPUR_GATE_LOCK_DIR to drive the lock explicitly.
-if (!process.env.SPUR_GATE_LOCK_DIR) {
-    process.env.SPUR_GATE_LOCK_DIR = mkdtempSync(join(tmpdir(), 'spur-test-gate-lock-'));
-}
-
 type UtilTypesWithEventTarget = typeof util.types & {
     isEventTarget?: (target: unknown) => boolean;
 };
@@ -101,6 +94,13 @@ process.env.SPUR_PROJECTS_FILE = testRegistryFile;
 // `HOME=$(mktemp -d) cd apps/server && bun test` left a `.config/spur/` directory behind.
 const testSlashCommandsFile = process.env.SPUR_SLASH_COMMANDS_FILE ?? join(testRegistryDir, 'slash_commands.json');
 process.env.SPUR_SLASH_COMMANDS_FILE = testSlashCommandsFile;
+// Task 1127 (restored by D65 1235): ordinary tests must never contend for the host-wide full-gate
+// lock — a real gate on this host may legitimately hold it for many minutes. Point each test
+// process at a per-pid path under `testRegistryDir` (which is cleaned up on exit) instead of
+// calling `mkdtempSync` directly in `tmpdir()`, which leaked one directory per test load.
+if (!process.env.SPUR_GATE_LOCK_DIR) {
+    process.env.SPUR_GATE_LOCK_DIR = join(testRegistryDir, `gate-lock-${process.pid}`);
+}
 // Re-assert before every test. Suites that own a registry (apps/cli projects,
 // health.test, project-registry.test) call `removeEnvVar('SPUR_PROJECTS_FILE')` in
 // `afterEach` and never restore it; because Bun runs test files in one process, that

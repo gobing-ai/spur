@@ -37,7 +37,7 @@
  * (`SPUR_TEST_HEAVY_PARALLEL` overrides), then its serial files at `--parallel=1` — sharing one
  * registry and so one Board seed. `config/test-lanes.json` `heavy` must match the tree first.
  */
-import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { availableParallelism, loadavg, tmpdir } from 'node:os';
 import { basename, delimiter, dirname, join, resolve, sep } from 'node:path';
 import {
@@ -79,18 +79,45 @@ function repositoryRoot(): string | undefined {
     return dir;
 }
 
+/**
+ * Directory index threshold above which an ambient TMPDIR (e.g., macOS /var/folders/.../T
+ * with hundreds of thousands of entries) makes Bun's ancestor `readdir()` walk take seconds per
+ * spawned test process and time out subprocess tests.
+ */
+const BLOATED_TMPDIR_BYTES = 1_048_576;
+
+function dirIndexBytes(dir: string): number {
+    try {
+        return statSync(realpathSync(dir)).size;
+    } catch {
+        return 0;
+    }
+}
+
 function testTempRoot(): string {
     const repo = repositoryRoot();
-    if (repo === undefined) return tmpdir();
     // macOS reaches the same directory as /tmp or /private/tmp, and a linked worktree can be the
     // real path while the operator typed the symlinked one.
-    const roots = new Set([resolve(repo), realpathSync(repo)]);
+    const roots = repo === undefined ? new Set<string>() : new Set([resolve(repo), realpathSync(repo)]);
     const insideRepo = (candidate: string): boolean => {
+        if (roots.size === 0) return false;
         const absolute = resolve(candidate);
         return [...roots].some((root) => absolute === root || absolute.startsWith(`${root}${sep}`));
     };
     const ambient = tmpdir();
-    if (!insideRepo(ambient) && !insideRepo(realpathSync(ambient))) return ambient;
+    const ambientInsideRepo = insideRepo(ambient) || insideRepo(realpathSync(ambient));
+    if (!ambientInsideRepo) {
+        const ambientBytes = dirIndexBytes(ambient);
+        if (ambientBytes <= BLOATED_TMPDIR_BYTES) return ambient;
+        const smaller = ['/tmp', '/var/tmp'].find(
+            (candidate) =>
+                existsSync(candidate) &&
+                !insideRepo(candidate) &&
+                !insideRepo(realpathSync(candidate)) &&
+                dirIndexBytes(candidate) < ambientBytes,
+        );
+        return smaller ?? ambient;
+    }
     const fallback = ['/tmp', '/var/tmp'].find(
         (candidate) => existsSync(candidate) && !insideRepo(candidate) && !insideRepo(realpathSync(candidate)),
     );
