@@ -629,7 +629,7 @@ export class FeatureCheckService extends PlanningCheckService {
             message:
                 `Feature "${featureId}" completion evidence rejected (${outcome.reason}): ${outcome.detail}. ` +
                 // Name the verb: `bun run spur-check-feature` alone runs the same checks but records no receipt.
-                `Re-run the feature-scoped verification pass to record current evidence: spur feature verify ${featureId}.`,
+                `Re-run the feature-scoped verification pass to record current evidence: spur feature check ${featureId} --verify.`,
         });
     }
 

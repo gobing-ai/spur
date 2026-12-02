@@ -166,6 +166,8 @@ export interface FeatureVerificationRunInput {
     stallMs?: number;
     /** Overall child timeout ceiling in ms (tests only; default 4h). */
     timeoutMs?: number;
+    /** Optional progress callback invoked before/after each composite stage (e.g. CLI stderr). */
+    onProgress?: (line: string) => void;
 }
 
 /** The pass outcome: its status plus the paths and message the caller reports. */
@@ -409,6 +411,92 @@ async function findReusableStages(
     return reusable;
 }
 
+/** Format milliseconds as a compact human duration for stage progress lines. */
+function formatStageDuration(ms: number): string {
+    if (ms < 1000) return `${ms}ms`;
+    const seconds = Math.round(ms / 1000);
+    if (seconds < 60) return `${seconds}s`;
+    const mins = Math.floor(seconds / 60);
+    const rem = seconds % 60;
+    return `${mins}m${String(rem).padStart(2, '0')}s`;
+}
+
+/** Expand a builder action into the concrete command strings it covers. */
+function expandActionCommands(builder: BuilderConfig | undefined, actionName: string): string[] {
+    const resolved = resolveAction(builder, actionName);
+    if (resolved.kind === 'command') {
+        const cmd = resolved.command.trim();
+        // `bun run spur-check` is the bun preset's `check` action (`lint && rules-pre && test && test-post-check`).
+        if (actionName === 'check' && cmd === 'bun run spur-check') {
+            const sub = ['lint', 'rules-pre', 'test', 'test-post-check'].flatMap((n) =>
+                expandActionCommands(builder, n),
+            );
+            return [cmd, ...sub];
+        }
+        return cmd.length > 0 ? [cmd] : [];
+    }
+    if (resolved.kind === 'composite') {
+        return resolved.steps.flatMap((step) => expandActionCommands(builder, step));
+    }
+    return [];
+}
+
+/**
+ * Collect stage indices already proven PASS by a fresh `tier: "full"` quality-gate receipt on the
+ * exact same git tree. Never reuses `tier: "light"` receipts or different trees.
+ */
+async function findReusableFullGateStages(
+    fileSystem: FileSystem,
+    runDir: string,
+    workdir: string,
+    builder: BuilderConfig | undefined,
+    stageCommands: string[],
+    captureTree: typeof captureGateGitTree,
+): Promise<Map<number, FeatureVerificationStage>> {
+    const reusable = new Map<number, FeatureVerificationStage>();
+    const capture = captureTree(workdir);
+    if (!capture.ok || capture.tree.length === 0) return reusable;
+    if (!(await fileSystem.exists(runDir))) return reusable;
+
+    const checkCmd = actionCommandString(resolveAction(builder, 'check'));
+    const checkCovered = new Set(expandActionCommands(builder, 'check'));
+    const provenCommands = new Set<string>();
+
+    const names = (await fileSystem.readDir(runDir)).filter((name) => name.endsWith('-check-receipt.json')).sort();
+    for (const name of names) {
+        try {
+            const parsed = JSON.parse(await fileSystem.readFile(join(runDir, name))) as Partial<CheckReceipt>;
+            if (
+                parsed.schemaVersion !== RECEIPT_SCHEMA_VERSION ||
+                parsed.tier !== 'full' ||
+                parsed.status !== 'PASS' ||
+                parsed.inputDigest !== capture.tree ||
+                !Array.isArray(parsed.checks)
+            ) {
+                continue;
+            }
+            for (const row of parsed.checks) {
+                if (row.status !== 'PASS' || typeof row.cmd !== 'string') continue;
+                const trimmed = row.cmd.trim();
+                provenCommands.add(trimmed);
+                if (trimmed === 'spur self exec check' || (checkCmd !== null && trimmed === checkCmd)) {
+                    for (const covered of checkCovered) provenCommands.add(covered);
+                }
+            }
+        } catch {
+            // Unreadable or malformed receipt — ignore and continue scanning.
+        }
+    }
+
+    for (let i = 0; i < stageCommands.length; i++) {
+        const cmd = stageCommands[i];
+        if (cmd !== undefined && provenCommands.has(cmd)) {
+            reusable.set(i, { id: stageIdFor(i, cmd), cmd, status: 'PASS', reused: true });
+        }
+    }
+    return reusable;
+}
+
 /**
  * Reuse a fresh `tier: "full"` PASS quality-gate receipt on the exact same git tree when it
  * already ran the equivalent check (`check-feature` resolves to the same command as `check`, or
@@ -612,6 +700,19 @@ async function runFeatureVerificationPass(
         compositeCommands !== null
             ? await findReusableStages(fileSystem, featureScoped, treeDigest, verifier, effectiveCmd, compositeCommands)
             : new Map<number, FeatureVerificationStage>();
+    if (compositeCommands !== null) {
+        const gateStages = await findReusableFullGateStages(
+            fileSystem,
+            runDir,
+            input.workdir,
+            input.builder,
+            compositeCommands,
+            input.captureGitTree ?? captureGateGitTree,
+        );
+        for (const [idx, stage] of gateStages) {
+            if (!reusableStages.has(idx)) reusableStages.set(idx, stage);
+        }
+    }
     const reusable =
         treeDigest === undefined
             ? null
@@ -690,8 +791,10 @@ async function runFeatureVerificationPass(
             let chainFailed = false;
             let failureReason: 'STALLED' | 'TIMEOUT' | undefined;
             const deadline = Date.now() + timeoutMs;
+            const totalStages = compositeCommands.length;
             for (const [i, cmd] of compositeCommands.entries()) {
                 const id = stageIdFor(i, cmd);
+                const prefix = `[${i + 1}/${totalStages}] ${cmd}`;
                 if (chainFailed) {
                     stages.push({ id, cmd, status: 'NOT_RUN' });
                     writeSync(logFd, `--- stage ${id}: NOT_RUN (0ms)\n`);
@@ -701,15 +804,18 @@ async function runFeatureVerificationPass(
                 if (priorStage !== undefined) {
                     stages.push({ id, cmd, status: 'PASS', reused: true });
                     writeSync(logFd, `--- stage ${id}: reused\n`);
+                    input.onProgress?.(`${prefix} — reused`);
                     continue;
                 }
                 const stageSplit = split(cmd, 'feature verification stage');
                 if ('error' in stageSplit) {
                     stages.push({ id, cmd, status: 'FAIL', durationMs: 0, reused: false });
                     writeSync(logFd, `--- stage ${id}: FAIL (0ms)\n`);
+                    input.onProgress?.(`${prefix} — FAIL (0ms)`);
                     chainFailed = true;
                     continue;
                 }
+                input.onProgress?.(`${prefix} ...`);
                 const startedAtMs = Date.now();
                 const remainingMs = deadline - startedAtMs;
                 const result: LaunchResultLike =
@@ -727,6 +833,7 @@ async function runFeatureVerificationPass(
                     result.failureReason === undefined && (result.status ?? 1) === 0 ? 'PASS' : 'FAIL';
                 stages.push({ id, cmd, status: stageStatus, durationMs, reused: false });
                 writeSync(logFd, `--- stage ${id}: ${stageStatus} (${durationMs}ms)\n`);
+                input.onProgress?.(`${prefix} — ${stageStatus} (${formatStageDuration(durationMs)})`);
                 if (stageStatus === 'FAIL') {
                     chainFailed = true;
                     if (result.failureReason !== undefined) failureReason = result.failureReason;

@@ -407,13 +407,13 @@ gate is **active**, evaluate feature AC satisfaction via the existing CLI.
    (or `AC-N` aliases) so satisfaction can mark MET.
    **Writes first, one verification pass last.** The strict check reuses a feature-verification
    receipt only while its digest matches. Task/feature corpus (`docs/tasks*`, `docs/features*`)
-   is cheap: a feature-spec edit stales the receipt, but `spur feature verify` reuses the PASS
-   recorded over the identical tree in seconds. Every other tracked or untracked file (design
-   docs, config, source) and `.spur/context/learnings.md` changes that tree and forces a full
-   ~13 min rerun. Land every such write (fix-pass edits, residual closures, doc rows, learnings
-   appends) before the first `spur feature verify <id>`; after it, write only task/feature
-   corpus. A full rerun after `L4.feature-receipt-stale` means a write slipped past this line:
-   batch any remaining writes, then rerun the pass once.
+   is cheap: a feature-spec or `.spur/context/learnings.md` edit stales `inputDigest`, but
+   `spur feature check <id> --verify` reuses the code-suite PASS recorded over the identical
+   `treeDigest` in seconds. Every other tracked or untracked file (design docs, config, source)
+   changes `treeDigest` and forces a rerun of un-reused stages. Land every such write (fix-pass
+   edits, residual closures, doc rows) before the first `spur feature check <id> --verify`; after
+   it, write only task/feature corpus or learnings. A full rerun after `L4.feature-receipt-stale`
+   means a code/config write slipped past this line: batch any remaining writes, then rerun once.
 2. Run (0568 R6 monorepo-safe: SPUR_BIN env > local CLI > PATH):
 
    ```bash

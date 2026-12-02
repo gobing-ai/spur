@@ -480,7 +480,7 @@ export async function validateFeatureVerificationReceipt(
     if (latest.status === 'RUNNING') {
         const orphaned =
             receiptOwnerLiveness(latest, options.probeOwner) === 'dead'
-                ? ` — orphaned: owner pid ${latest.ownerPid} is gone; re-run \`spur feature verify ${options.featureId}\``
+                ? ` — orphaned: owner pid ${latest.ownerPid} is gone; re-run \`spur feature check ${options.featureId} --verify\``
                 : '';
         return {
             ok: false,
@@ -497,7 +497,7 @@ export async function validateFeatureVerificationReceipt(
         return {
             ok: false,
             reason: 'stale',
-            detail: `receipt was recorded by verifier "${latest.verifier.name}", which ${FEATURE_VERIFIER_DEFINITION} replaced — re-run \`spur feature verify ${options.featureId}\` to record current evidence`,
+            detail: `receipt was recorded by verifier "${latest.verifier.name}", which ${FEATURE_VERIFIER_DEFINITION} replaced — re-run \`spur feature check ${options.featureId} --verify\` to record current evidence`,
         };
     }
 
@@ -604,12 +604,13 @@ export async function captureFeatureReceiptDigest(
 }
 
 /**
- * The pass's real inputs: checked tree (corpus excluded) + learnings, without the feature spec. The
- * verification command takes no feature argument, so two features with the same tree digest would
- * run the identical suite over identical inputs.
+ * The pass's real code inputs: checked git tree (corpus excluded), without the feature spec or
+ * gitignored `.spur/context/learnings.md`. A learning note cannot alter code/test outcomes, so
+ * keeping learnings out of `treeDigest` prevents wrap-up learning appends from invalidating a
+ * 20+ minute PASS receipt (while `inputDigest` still folds feature spec + learnings).
  */
-export async function captureFeatureTreeDigest(repoRoot: string, learningsContent?: string): Promise<string> {
-    return ProofInputFingerprint.compute({ cwd: repoRoot, learningsContent });
+export async function captureFeatureTreeDigest(repoRoot: string, _learningsContent?: string): Promise<string> {
+    return ProofInputFingerprint.compute({ cwd: repoRoot });
 }
 
 /** What a prior PASS must match to be reused: same inputs, same command, same verifier identity. */

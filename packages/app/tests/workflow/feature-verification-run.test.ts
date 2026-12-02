@@ -805,3 +805,91 @@ describe('runFeatureVerification — async launcher and stall watchdog (task 150
         expect(receipt.failureReason).toBe('TIMEOUT');
     });
 });
+
+describe('runFeatureVerification — full-gate stage reuse and live progress', () => {
+    test('reuses PASS stages from a same-tree full-tier check receipt and streams stage progress', async () => {
+        const progress: string[] = [];
+        const launched: string[] = [];
+        const h = harness({
+            builder: BuilderConfigSchema.parse({
+                preset: 'bun',
+                actions: {
+                    'check-feature': ['lint', 'test', 'check-deps'],
+                    'check-deps': 'bun run check-deps',
+                },
+            }),
+            captureGitTree: () => ({ ok: true, tree: 'tree-abc123' }),
+            onProgress: (line) => progress.push(line),
+            launch: async (command, args) => {
+                launched.push([command, ...args].join(' '));
+                return { status: 0 };
+            },
+        });
+        const runDir = join(h.workdir, '.spur', 'run');
+        mkdirSync(runDir, { recursive: true });
+        writeFileSync(
+            join(runDir, '0999-check-receipt.json'),
+            JSON.stringify({
+                schemaVersion: 'check-receipt/v1',
+                wbs: '0999',
+                runId: 'gate-run-1',
+                tier: 'full',
+                inputDigest: 'tree-abc123',
+                status: 'PASS',
+                completedAt: '2026-12-01T00:00:00Z',
+                checks: [
+                    { id: 'test', cmd: 'spur self exec check', status: 'PASS', durationMs: 1000, logPath: 'x.log' },
+                ],
+            }),
+        );
+
+        const result = await runFeatureVerification(h.input);
+        expect(result.status).toBe('PASS');
+        // `lint` and `test` were covered by the same-tree full-tier `spur self exec check` receipt;
+        // only the delta stage `check-deps` should launch.
+        expect(launched).toEqual(['bun run check-deps']);
+        expect(progress).toEqual([
+            '[1/3] bun run lint — reused',
+            '[2/3] bun run test — reused',
+            '[3/3] bun run check-deps ...',
+            expect.stringMatching(/^\[3\/3\] bun run check-deps — PASS \(.+\)$/),
+        ]);
+    });
+
+    test('never reuses stages from a light-tier check receipt', async () => {
+        const launched: string[] = [];
+        const h = harness({
+            builder: BuilderConfigSchema.parse({
+                preset: 'bun',
+                actions: {
+                    'check-feature': ['lint', 'check-deps'],
+                    'check-deps': 'bun run check-deps',
+                },
+            }),
+            captureGitTree: () => ({ ok: true, tree: 'tree-abc123' }),
+            launch: async (command, args) => {
+                launched.push([command, ...args].join(' '));
+                return { status: 0 };
+            },
+        });
+        const runDir = join(h.workdir, '.spur', 'run');
+        mkdirSync(runDir, { recursive: true });
+        writeFileSync(
+            join(runDir, '0999-check-receipt.json'),
+            JSON.stringify({
+                schemaVersion: 'check-receipt/v1',
+                wbs: '0999',
+                runId: 'light-run-1',
+                tier: 'light',
+                inputDigest: 'tree-abc123',
+                status: 'PASS',
+                completedAt: '2026-12-01T00:00:00Z',
+                checks: [{ id: 'lint', cmd: 'bun run lint', status: 'PASS', durationMs: 100, logPath: 'x.log' }],
+            }),
+        );
+
+        const result = await runFeatureVerification(h.input);
+        expect(result.status).toBe('PASS');
+        expect(launched).toEqual(['bun run lint', 'bun run check-deps']);
+    });
+});

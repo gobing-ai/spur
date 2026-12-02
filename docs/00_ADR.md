@@ -2664,9 +2664,10 @@ re-import pressure this entry already records).
 - **Status:** Accepted · **Date:** 2026-10-17 (accepted 2026-10-18, task 1252) · **Feature:** D66 ·
   **Amends:** ADR-119's consequence (the feature-scoped pass runs as its own workflow)
 - **Decision:** feature state has one workflow owner, `feature-lifecycle`. Entering `verifying` runs
-  `spur feature verify` from a `shell` onEnter action, and the verification receipt's verifier
-  identity is the resolved `feature-lifecycle` definition. `feature-verification.yaml` is deleted, and
-  `wrapup-pipeline` no longer requests feature transitions.
+  `spur feature check <id> --verify` (folded from `spur feature verify` on 2026-12-01; `spur feature verify`
+  is retained for one release as a deprecated alias) from a `shell` onEnter action, and the verification
+  receipt's verifier identity is the resolved `feature-lifecycle` definition. `feature-verification.yaml` is
+  deleted, and `wrapup-pipeline` no longer requests feature transitions.
 - **Why:** the separate workflow wrapped one verb and needed a nested-run workaround (1147 R4) to run
   from the lifecycle. Three writers of feature state (lifecycle, wrapup, idea handoff) made
   `feature-transition→failed` a wrap-up failure mode rather than a lifecycle one.

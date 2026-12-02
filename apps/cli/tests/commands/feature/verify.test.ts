@@ -39,11 +39,35 @@ async function run(argv: string[], env: Record<string, string | undefined> = {})
     }
 }
 
-describe('spur feature verify', () => {
-    test('an unsafe feature id is refused with exit 1 and the verb prefix', async () => {
-        const r = await run(['feature', 'verify', '../x', '--run-id', 'v1']);
+const DEPRECATION_WARNING =
+    'warning: `spur feature verify` is deprecated and will be removed in the next release; use `spur feature check <id> --verify` instead.';
+
+describe('spur feature check --verify', () => {
+    test('an unsafe feature id is refused with exit 1 and no deprecation warning', async () => {
+        const r = await run(['feature', 'check', '../x', '--verify', '--run-id', 'v1']);
         expect(r.exitCode).toBe(1);
         expect(r.err).toBe('feature verify: Error: refusing unsafe feature id: ../x');
+    });
+
+    test('ids and command fall back to the workflow env names', async () => {
+        const unknown = await run(['feature', 'check', '--verify'], {
+            featureId: 'D9',
+            __runId: 'v2',
+            verificationCmd: 'true',
+        });
+        expect(unknown.exitCode).toBe(1);
+        expect(unknown.err).toBe('feature verify: Error: feature D9 not found in the configured features directory');
+        const noRun = await run(['feature', 'check', 'D9', '--verify', '--cmd', 'true']);
+        expect(noRun.exitCode).toBe(1);
+        expect(noRun.err).toBe('feature verify: Error: feature D9 not found in the configured features directory');
+    });
+});
+
+describe('spur feature verify (deprecated alias)', () => {
+    test('emits deprecation warning and delegates refusal with exit 1', async () => {
+        const r = await run(['feature', 'verify', '../x', '--run-id', 'v1']);
+        expect(r.exitCode).toBe(1);
+        expect(r.err).toBe(`${DEPRECATION_WARNING}\nfeature verify: Error: refusing unsafe feature id: ../x`);
     });
 
     test('ids and command fall back to the workflow env names', async () => {
@@ -53,11 +77,15 @@ describe('spur feature verify', () => {
             verificationCmd: 'true',
         });
         expect(unknown.exitCode).toBe(1);
-        expect(unknown.err).toBe('feature verify: Error: feature D9 not found in the configured features directory');
+        expect(unknown.err).toBe(
+            `${DEPRECATION_WARNING}\nfeature verify: Error: feature D9 not found in the configured features directory`,
+        );
         const noRun = await run(['feature', 'verify', 'D9', '--cmd', 'true']);
         // 1246 R2: an empty run id is no longer refused — the pass opens its own feature-lifecycle
         // run row (and finalizes it failed when the pass cannot run, as here for unknown D9).
         expect(noRun.exitCode).toBe(1);
-        expect(noRun.err).toBe('feature verify: Error: feature D9 not found in the configured features directory');
+        expect(noRun.err).toBe(
+            `${DEPRECATION_WARNING}\nfeature verify: Error: feature D9 not found in the configured features directory`,
+        );
     });
 });

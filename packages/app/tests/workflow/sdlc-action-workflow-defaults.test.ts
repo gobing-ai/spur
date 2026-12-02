@@ -47,7 +47,7 @@ describe('shipped workflow defaults use the action map (1224 R3–R5)', () => {
         // the verb directly, and the default command lives in one exported constant.
         expect(existsSync(join(WORKFLOWS_DIR, 'feature-verification.yaml'))).toBe(false);
         const lifecycle = readFileSync(join(WORKFLOWS_DIR, 'feature-lifecycle.yaml'), 'utf8');
-        expect(lifecycle).toContain('$spurBin feature verify $featureId --no-logo');
+        expect(lifecycle).toContain('$spurBin feature check $featureId --verify --no-logo');
         const receiptSource = readFileSync(
             join(import.meta.dir, '../../src/workflow/feature-verification-receipt.ts'),
             'utf8',

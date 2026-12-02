@@ -25,8 +25,8 @@ const REPO_ROOT = join(import.meta.dir, '../../..');
 /** The repo-wide check names relocated out of the per-task gate (task 0872 R2/R3). */
 const REPO_WIDE_CHECKS = [
     // A94 1411 merged the two repository checks into one scoped builder verb.
+    // transition-shims already runs in `rules-pre` (boundary/transition-shims.yaml).
     'check-deps',
-    'transition-shim-check',
     'script-contract-check',
     'importer-schema-check',
 ] as const;
@@ -276,7 +276,7 @@ test('${name}', () => {
         expect(commands.some((c) => c.includes('SPUR_WORKFLOW_RUN_ACTIVE'))).toBe(false);
         // `__runId` IS unset: it is the env fallback behind the verb's `--run-id`, so an outer
         // workflow run's id would otherwise hijack the pass's own run row (1246 R2).
-        expect(commands).toContain('env -u __runId $spurBin feature verify $featureId --no-logo');
+        expect(commands).toContain('env -u __runId $spurBin feature check $featureId --verify --no-logo');
     });
 });
 

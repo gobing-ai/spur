@@ -551,7 +551,7 @@ describe('feature verification receipt (0915, v1 contract)', () => {
             if (!result.ok) {
                 expect(result.reason).toBe('stale');
                 expect(result.detail).toContain('feature-verification');
-                expect(result.detail).toContain('spur feature verify T1');
+                expect(result.detail).toContain('spur feature check T1 --verify');
             }
         } finally {
             rmSync(repo, { recursive: true, force: true });
@@ -752,7 +752,7 @@ describe('feature verification receipt — owner liveness', () => {
             if (!result.ok) {
                 expect(result.reason).toBe('run');
                 expect(result.detail).toContain(`orphaned: owner pid ${running.ownerPid} is gone`);
-                expect(result.detail).toContain('spur feature verify T1');
+                expect(result.detail).toContain('spur feature check T1 --verify');
             }
         } finally {
             rmSync(repo, { recursive: true, force: true });

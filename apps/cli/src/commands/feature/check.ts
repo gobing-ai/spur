@@ -4,13 +4,16 @@ import type { CliContext } from '../../context';
 import { toEnvelopeJson, writeJsonError } from '../../output';
 import { SHARED_OPTIONS } from '../shared-options';
 import { makeReceiptRunPort, makeService } from './shared';
+import { executeFeatureVerify } from './verify';
 
 /** Register `spur feature check`. */
 export function registerFeatureCheckCommand(feature: Command, context: CliContext): void {
     // ── check ──
     feature
         .command('check')
-        .summary('Validate feature file(s) through the four-layer check (design §3).')
+        .summary(
+            'Validate feature file(s) through the four-layer check (design §3), or run verification with --verify.',
+        )
         .argument('[id]', 'Feature ID (validates all features in the folder when omitted)')
         .option(...SHARED_OPTIONS.strictFeature)
         .option(...SHARED_OPTIONS.asFeature0418)
@@ -20,9 +23,16 @@ export function registerFeatureCheckCommand(feature: Command, context: CliContex
             '--inventory <report>',
             'Cross-check the report requirement inventory against the AC covers lines (errors on uncovered items)',
         )
+        .option('--verify', 'run the feature-verification pass and record its bound PASS/FAIL evidence receipt')
+        .option('--run-id <id>', 'workflow run id the verification receipt binds to (with --verify; env: __runId)')
+        .option('--cmd <command>', 'verification command override (with --verify; env: verificationCmd)')
         .option(...SHARED_OPTIONS.json)
         .option(...SHARED_OPTIONS.jsonEnvelope)
         .action(async (id, options) => {
+            if (options.verify === true) {
+                await executeFeatureVerify(id, { runId: options.runId, cmd: options.cmd }, context);
+                return;
+            }
             const resolved = await resolvePlanningFolders(context.fs);
             const featuresDir = options.folder ?? context.fs.resolve(resolved.featuresDir);
             const tasksDir = context.fs.resolve(resolved.tasksDir);

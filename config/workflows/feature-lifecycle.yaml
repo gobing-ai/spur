@@ -50,7 +50,7 @@ states:
       # opening its own — which is still `running` at verifying→done, so the done gate fails closed.
       - kind: shell
         options:
-          command: 'env -u __runId $spurBin feature verify $featureId --no-logo'
+          command: 'env -u __runId $spurBin feature check $featureId --verify --no-logo'
   - id: blocked
     description: Impediment; work suspended.
   - id: done

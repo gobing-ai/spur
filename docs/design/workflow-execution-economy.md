@@ -323,8 +323,7 @@ writer-blind. Task 0915 replaces it with a bound receipt service; the status fil
 remains as coarse routing evidence for the feature lifecycle's `verifying→done` guard, but it
 no longer satisfies completion by itself.
 
-**Writer.** `feature-lifecycle`'s `verifying` entry invokes `spur feature verify` (1246; before
-that, a wrapper definition did), whose application operation in
+**Writer.** `feature-lifecycle`'s `verifying` entry invokes `spur feature check <id> --verify` (folded from `spur feature verify` — retained 1 release as a deprecated alias — on 2026-12-01; before 1246, a wrapper definition ran it), whose application operation in
 `packages/app/src/workflow/feature-verification-run.ts` owns the pass: it resolves
 the `feature-lifecycle` definition, captures the before digest, records a RUNNING receipt, shells
 the configured command via `splitLaunchCommand` (log appended to
@@ -347,10 +346,10 @@ schema `feature-verification-receipt/v1`):
 Receipt fields: `schemaVersion`, `featureId`, `runId`, `workdir` (diagnostic; the
 digest is path-relative), `verifier` (`name`, `sourcePath`, `layer`, `definitionDigest`),
 `verificationCmd`, `status` (`PASS`/`FAIL`/`RUNNING`), `startedAt`, `completedAt`
-(null while `RUNNING`), optional `treeDigest` (tree + learnings without the feature spec; the
+(null while `RUNNING`), optional `treeDigest` (checked git tree without the feature spec or `.spur/context/learnings.md`; the
 reuse key — absent on `--cmd` overrides and legacy receipts, which are never reused), optional
 `reusedFromRunId` (this PASS was certified from that run's PASS on the same tree, nothing launched),
-optional `stages` (when `check-feature` resolves to a `composite` action: array of `{ id, cmd, status: 'PASS'|'FAIL'|'NOT_RUN', durationMs?, reused? }`, where a rerun on the same tree, verifier, and stage list skips prior PASS rows with `reused: true`),
+optional `stages` (when `check-feature` resolves to a `composite` action: array of `{ id, cmd, status: 'PASS'|'FAIL'|'NOT_RUN', durationMs?, reused? }`, where a rerun on the same tree, verifier, and stage list skips prior PASS rows — and PASS commands already proven by a same-tree `tier: "full"` task check receipt — with `reused: true`),
 optional `failureReason` (`STALLED` | `TIMEOUT`, set when the stall watchdog or ceiling aborts the child process group),
 optional `ownerPid`/`ownerHost` (the `feature verify` process and host; absent on legacy receipts),
 `inputDigest` — the proof-input fingerprint (feature
