@@ -60,7 +60,7 @@ Which agents expose these tools: [mcp-agent-adoption](../../../../../docs/design
 | `sp_decision_list` | `spur decision list [--layer …]` | `layer: project \| registered \| shared` filtered in the handler |
 | `sp_decision_show` | `spur decision show <id> --json` | contract plus effective maker and source |
 | `sp_decision_status` | `spur decision status --json` | recorded readiness only — no maker is probed |
-| `sp_decision_run` | `spur decision run <id> [--params <json>]` | inline `evidence` string only, never a path |
+| `sp_decision_run` | `spur decision run <id> [--param <key=value>]` | tool params are an inline map; CLI uses repeatable key=value parameters; tool evidence is inline, CLI evidence is a file |
 
 ### Coordination (4) and builder (2)
 

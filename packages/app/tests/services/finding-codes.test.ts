@@ -108,7 +108,7 @@ test('Config overrides a finding severity (off, error, warning)', async () => {
         const taskContent = `---
 schema_version: 1
 name: Test Task
-status: done
+status: wip
 variant: standard
 created_at: '2026-06-13T00:00:00.000Z'
 updated_at: '2026-06-13T00:00:00.000Z'

@@ -3,7 +3,7 @@ kind: design
 title: "Planning records and lifecycle contracts"
 status: implemented
 created_at: 2026-09-09
-updated_at: 2026-11-05
+updated_at: 2026-12-01
 related: ["1055", "1061", "1089", "1109"]
 tags: [contract, planning]
 ---
@@ -100,6 +100,14 @@ free-form prose that nothing parses. `L3.testing-coverage` is retired (bunfig.to
 already enforces 90/90); `L3.status-claim-contradiction` is retired (ADR-090 F96 disposition
 DELETE). Exact triggers and tokenization:
 [`lifecycle-projection-integrity.md`](lifecycle-projection-integrity.md) §2.
+
+**Advisory retirement (1508).** Checks no longer report canonical section order, requirement checkbox
+presentation, Scope label spelling, or a suggestion to split multi-action BDD scenarios. Existing
+write normalization and explicit `--fix` repairs remain. Heading diagnostics identify required
+sections hidden from the parser, not nested evidence headings when the section already parses.
+Terminal task history needs no new feature assignment or cosmetic section cleanup; declared broken
+references and required sections still fail. Cancelled/deprecated features and group umbrellas do
+not acquire leaf implementation tasks. Cancellation explanation and genuine BDD syntax diagnostics remain.
 
 **Exit codes:** 0 success, 1 error, 2 invalid usage. Follows the design §10 `api-response` envelope
 for `--json` output (`{ ok, data? }`).

@@ -337,7 +337,7 @@ Feature: Second
         expect(result.warnings.some((w) => w.message.includes('without a preceding "When"'))).toBe(true);
     });
 
-    test('When after Then warns', () => {
+    test('a multi-action scenario does not produce a splitting-style warning', () => {
         const result = validateAcceptanceCriteria(
             `Feature: Test
   Scenario: Reverse
@@ -347,7 +347,7 @@ Feature: Second
     When second action`,
         );
         expect(result.valid).toBe(true);
-        expect(result.warnings.some((w) => w.message.includes('consider splitting into separate scenario'))).toBe(true);
+        expect(result.warnings).toEqual([]);
     });
 
     test('Given -> When -> And -> Then does not warn (2.2 fix)', () => {

@@ -3,7 +3,7 @@ kind: design
 title: Stack-neutral SDLC actions — builder.actions, spur self exec, and script-structure consolidation
 status: implemented
 created_at: 2026-10-16
-updated_at: 2026-11-05
+updated_at: 2026-12-01
 related:
   - docs/features/A92_stack-neutral-sdlc-actions-builder-actions-spur-self-exec-and-script-structure-consolidation.md
   - docs/design/harness-surface-governance.md
@@ -62,7 +62,7 @@ bodies:
 | --- | --- | --- | --- | --- |
 | L1 build / package / release | `scripts/commands/build-*`, `bundle-*`, `emit-board-types`, `emit-migration-sql`, `verify-pack`, `plugin-install-smoke` | `scripts/builder.ts`, `build-plugin-zip.ts` | `scripts/bundle-plugins.ts`, `build-board.ts`, `publish*.ts`, `verify-sp-install.ts` | repo `scripts/`; release plumbing that any project needs moves to `spur builder` |
 | L2 test runner / coverage | `run-tests.ts`, `coverage-*` | — (inline in `package.json`) | — (inline) | repo `scripts/`, bound to `test*` actions |
-| L3 repo contract checks | `link-check`, `script-contract-check`, `transition-shim-check`, `dependency-drift-check`, `workflow-promotion`, `validate-*`, `surface-drift-inventory` | — | `check-tool-freshness.ts`, `rule-falsification-suites.test.ts` | repo `scripts/`, composed by `check-feature` |
+| L3 repo contract checks | `link-check`, `script-contract-check`, `transition-shim-check`, `dependency-drift-check`, `workflow-promotion`, `validate-*` | — | `check-tool-freshness.ts`, `rule-falsification-suites.test.ts` | repo `scripts/`, composed by `check-feature` |
 | L4 dev runtime / eval | `dev-all`, `eval-pipeline`, `skill-eval`, `fleet-e2e` | — | — | repo `scripts/`, bound to `dev` / custom actions |
 | L5 plugin runtime | `plugins/sp/scripts/hooks/*` + `plugins/sp/lib/*` | `plugins/cc/scripts/anti-hallucination/*` (+ `lib/env.ts`) | `plugins/kk/scripts/*-stages.ts` | plugin tree; standalone imports only |
 
@@ -321,11 +321,10 @@ survive only in dated reports/plans and task history; no live caller remains.
 `bun scripts/spur-dev.ts <command>`, and no `package.json` entry calls `bun scripts/commands/<x>.ts`
 directly (task 1226 rerouted the last 14 lines). The dispatcher runs an L2–L4 module as a child
 process with `args` forwarded verbatim, because those modules parse their own argv and own their
-exit code. The two files that had no runtime caller but still back a live contract
-(`surface-drift-inventory.ts` — L3 drift inventory; `validate-flag-contracts.ts` — L3 flag parity,
-both cited by the plugin's contract references) are registered as dispatcher commands
-(`surface-drift-inventory`, `flag-contract-check`) instead of deleted, and the `spur-check-feature`
-composition is unchanged. Tests stay colocated (`*.test.ts` beside the module) — the spur-new
+exit code. `validate-flag-contracts.ts` remains registered as `flag-contract-check`.
+The broad surface inventory was retired in 1508 after explicit MCP recipes and metadata operands
+moved to `plugins/sp/tests/cli-surface-parity.test.ts`; duplicate JSON/workflow/host probes were
+removed rather than replaced with another crawler. Tests stay colocated (`*.test.ts` beside the module) — the spur-new
 convention; the other repos may adopt it on their own migration. No folder reshuffle: the L1–L4
 layer is recorded in the `spur-dev.ts` header table, not encoded in paths.
 

@@ -24,7 +24,6 @@ const REPORT = JSON.parse(readFileSync(join(REPO_ROOT, 'docs/reports/A94-script-
 const PLUGIN_GATES = [
     'scripts/commands/validate-commands.ts',
     'scripts/commands/validate-flag-contracts.ts',
-    'scripts/commands/surface-drift-inventory.ts',
     'scripts/commands/skill-eval.ts',
     'scripts/commands/plugin-install-smoke.ts',
     'scripts/commands/script-contract-check.ts',

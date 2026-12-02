@@ -3,7 +3,7 @@ kind: design
 title: Downstream-usable tooling absorption
 status: implemented
 created_at: 2026-11-19
-updated_at: 2026-11-20
+updated_at: 2026-12-01
 related: [A94, A93, A92, docs/00_ADR.md, docs/design/concrete-spur-self.md, docs/design/sdlc-actions.md, docs/design/harness-surface-governance.md]
 tags: [contract, A94, cli, builder, rule, workflow, agent]
 ---
@@ -45,7 +45,7 @@ Companions (`*.test.ts`, `*.heavy.test.ts`) follow their subject. "Move" means t
 | `fleet-e2e.ts` `--host-probe` arm | move | `agent doctor-hosts [--real-hosts] [--agents <csv>] [--out <file>]` | Shipped `fleet-join` relies on it; host wake-channel capability is a runtime fact |
 | `fleet-e2e*.ts` (other arms), `a2a-*-e2e.ts`, `delegate-workflow-e2e.ts`, `fixtures/**` | retain | — | Isolated multi-install fixtures and benchmark receipts; not runtime behavior |
 | `dev-all.ts` | move, generalize | `builder.actions.dev: { parallel: [...] }` + `spur self exec dev` | Any project runs several dev processes; the Spur server+web topology becomes config (operator "move more") |
-| `validate-commands.ts`, `validate-flag-contracts.ts`, `surface-drift-inventory.ts`, `skill-eval.ts`, `plugin-install-smoke.ts`, `script-contract-check.ts` | retain + Superskill note | — | They enforce sp-plugin contracts; generic plugin-quality checks belong to Superskill (`superskill <noun> evaluate`), noted per file |
+| `validate-commands.ts`, `validate-flag-contracts.ts`, `skill-eval.ts`, `plugin-install-smoke.ts`, `script-contract-check.ts` | retain + Superskill note | — | They enforce sp-plugin contracts; explicit CLI recipes use the existing parity suite after broad inventory retirement (1508); generic plugin-quality checks belong to Superskill (`superskill <noun> evaluate`) |
 | `scripts/spur-dev.ts` | shrink | — | Dispatches only retained entries; a retired name exits 2 naming its replacement |
 | `scripts/install.sh` | retain | — | First-binary bootstrap (A93) |
 

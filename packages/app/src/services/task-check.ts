@@ -208,7 +208,7 @@ export class TaskCheckService extends PlanningCheckService {
 
         // ── L4 readiness (0211/R4): dependencies and gate-like prose are prerequisites.
         // Terminal tasks are completion records, not readiness candidates.
-        if (effectiveStatus !== 'done' && effectiveStatus !== 'cancelled') {
+        if (!['done', 'cancelled', 'deprecated'].includes(effectiveStatus)) {
             await this.runL4Readiness(fm, wbs, effectiveStatus, findings, tasksDir);
         }
 
@@ -414,7 +414,7 @@ export class TaskCheckService extends PlanningCheckService {
                     });
                 }
             }
-        } else {
+        } else if (!['done', 'cancelled', 'deprecated'].includes(status)) {
             findings.push({
                 layer: 'L4',
                 code: FINDING_CODES.L4_MISSING_FEATURE_ID,

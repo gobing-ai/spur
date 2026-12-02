@@ -482,31 +482,6 @@
             "downstreamReason": "Retained: repository-specific measurement preload for this suite's lane costing"
         },
         {
-            "path": "scripts/commands/surface-drift-inventory.test.ts",
-            "responsibility": "Companion tests for plugin/workflow drift inventory extraction",
-            "tests": [],
-            "callers": [],
-            "downstream": "retain",
-            "disposition": "retained",
-            "downstreamReason": "Retained: enforces sp-plugin contracts; the generic form belongs to Superskill",
-            "noRuntimeCaller": true,
-            "subject": "scripts/commands/surface-drift-inventory.ts"
-        },
-        {
-            "path": "scripts/commands/surface-drift-inventory.ts",
-            "responsibility": "Re-runnable plugin/workflow drift inventory against the live source-local CLI",
-            "tests": ["scripts/commands/surface-drift-inventory.test.ts"],
-            "callers": [
-                {
-                    "path": "scripts/spur-dev.ts",
-                    "line": 28
-                }
-            ],
-            "downstream": "retain",
-            "disposition": "retained",
-            "downstreamReason": "Retained: enforces sp-plugin contracts; the generic form belongs to Superskill"
-        },
-        {
             "path": "scripts/commands/test-lanes.test.ts",
             "responsibility": "Companion tests for the test-lane manifest generator seams",
             "tests": [],

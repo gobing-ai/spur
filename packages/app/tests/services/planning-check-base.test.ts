@@ -298,6 +298,28 @@ describe('PlanningCheckService.runL2', () => {
         expect(findings[0]?.message ?? '').toContain('not allowed');
     });
 
+    test.each(['done', 'cancelled', 'deprecated'])(
+        'terminal %s evidence keeps extra sections without cosmetic findings',
+        (status) => {
+            const svc = new TestCheckService(simpleMatrix);
+            const raw = taskDoc(['Background', 'Historical evidence'], { status });
+            const doc = MarkdownDocument.parse(raw, 'task');
+            const findings: CheckFindings[] = [];
+            svc.runL2(doc, { required: ['Background', 'Testing'], gate: true }, findings, raw);
+            expect(findings.some((finding) => finding.code === FINDING_CODES.L2_DISALLOWED_SECTION)).toBe(false);
+            expect(findings.some((finding) => finding.code === FINDING_CODES.L2_MISSING_REQUIRED_SECTION)).toBe(true);
+        },
+    );
+
+    test('optional nested headings are not independent parser obligations', () => {
+        const svc = new TestCheckService(simpleMatrix);
+        const raw = `${taskDoc(['Background'])}\n#### Requirements\n\nEvidence.`;
+        const doc = MarkdownDocument.parse(raw, 'task');
+        const findings: CheckFindings[] = [];
+        svc.runL2(doc, { required: ['Background'] }, findings, raw);
+        expect(findings).toEqual([]);
+    });
+
     test('produces no findings when all sections are declared and required are present', () => {
         const svc = new TestCheckService(simpleMatrix);
         const doc = MarkdownDocument.parse(taskDoc(['Background', 'Notes']), 'task');

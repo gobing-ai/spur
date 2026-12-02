@@ -901,6 +901,31 @@ describe('TaskCheckService', () => {
         expect(result.pass).toBe(false);
     });
 
+    test.each(['done', 'cancelled', 'deprecated'])(
+        'terminal %s history needs no invented feature ownership',
+        async (status) => {
+            const { fs, path, cleanup } = seedEnv({ taskContent: taskFm({ status }) });
+            try {
+                const result = await new TaskCheckService(fs, matrix).check(path, '0001');
+                expect(result.findings.some((finding) => finding.code === FINDING_CODES.L4_MISSING_FEATURE_ID)).toBe(
+                    false,
+                );
+                const broken = seedEnv({ taskContent: taskFm({ status, feature_id: 'Z99' }) });
+                try {
+                    const checked = await new TaskCheckService(broken.fs, matrix).check(broken.path, '0001');
+                    expect(
+                        checked.findings.some((finding) => finding.code === FINDING_CODES.L4_FEATURE_NOT_FOUND),
+                    ).toBe(true);
+                    expect(checked.pass).toBe(false);
+                } finally {
+                    broken.cleanup();
+                }
+            } finally {
+                cleanup();
+            }
+        },
+    );
+
     test('L4: missing feature_id warns (one direction)', async () => {
         const content = taskFm(); // no feature_id
         const { fs, path, cleanup } = seedEnv({ taskContent: content });
