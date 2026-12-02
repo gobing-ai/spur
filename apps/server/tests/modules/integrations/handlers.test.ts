@@ -6,11 +6,11 @@
  * could not read, and a history prefix the event catalog does not find (R7's regression lock).
  */
 import { afterAll, describe, expect, test } from 'bun:test';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { ProjectRegistry } from '@gobing-ai/spur-app';
-import { removeEnvVar, setEnvVar } from '@gobing-ai/spur-config';
+import { getEnvVar, removeEnvVar, setEnvVar } from '@gobing-ai/spur-config';
 import { createMigratedDb, SystemEventDao } from '@gobing-ai/spur-domain';
 import { createNodeFileSystem } from '@gobing-ai/ts-runtime';
 import { createApp } from '../../../src/bootstrap';
@@ -33,13 +33,15 @@ async function makeCtx(
         config?: unknown;
         /** A startup config-load failure the Board must see (1449 R1). */
         configDiagnostic?: string;
+        /** Optional filesystem override for tests that isolate host config lookups. */
+        fs?: ServerContext['fs'];
     } = {},
 ): Promise<{ ctx: ServerContext; close: () => Promise<void> }> {
     const db = await createMigratedDb({ url: ':memory:' });
     const cwd = boot.cwd ?? '/tmp/integrations-test';
     const ctx = {
         cwd,
-        fs: createNodeFileSystem(cwd),
+        fs: boot.fs ?? createNodeFileSystem(cwd),
         // Port 1 stands in for "no gateway is reachable" (and never collides with a real one).
         env: boot.env ?? { SPUR_MCP_TOKEN: MCP_TOKEN, SPUR_A2A_TOKEN: 'a2a-token-value-0000', SPUR_GATEWAY_PORT: '1' },
         logger: { debug: () => {}, info: () => {}, warn: () => {}, error: () => {} },
@@ -652,6 +654,55 @@ describe('1468 — integrations.remoteDialog (R3/R4)', () => {
             rmSync(dir, { recursive: true, force: true });
         }
     });
+
+    test('uses the loopback x-forwarded-host port when SPUR_GATEWAY_PORT is unset', async () => {
+        const dir = mkdtempSync(join(tmpdir(), 'remote-dialog-fwd-'));
+        const registryPath = join(dir, 'projects.json');
+        await new ProjectRegistry(registryPath).upsert({
+            name: 'ts-libs',
+            path: '/tmp/ts-libs',
+            prefix: '/tslibs',
+            port: 0,
+        });
+        const requested: string[] = [];
+        const gateway = Bun.serve({
+            port: 0,
+            hostname: '127.0.0.1',
+            fetch: (req) => {
+                const url = new URL(req.url);
+                if (url.pathname === '/api/health') return Response.json({ ok: true, gateway: true });
+                requested.push(`${req.method} ${url.pathname}`);
+                return Response.json(REMOTE_THREAD);
+            },
+        });
+        const { ctx, close } = await makeCtx({
+            a2a: { enabled: false, authEnv: null },
+            env: { SPUR_PROJECTS_FILE: registryPath },
+            config: { agent: { fleet: { members: [{ id: 'tslibs-coder', project: 'ts-libs', member: 'coder' }] } } },
+        });
+        try {
+            const outbound = await outboundMembers(ctx);
+            const res = (await appFor(ctx).fetch(
+                new Request(
+                    `http://127.0.0.1:3007/api/integrations/remote-dialog?member=${encodeURIComponent(outbound[0]?.member ?? '')}&remoteContextId=ctx-1`,
+                    {
+                        headers: {
+                            'x-forwarded-host': `localhost:${gateway.port}`,
+                            'x-forwarded-prefix': '/integrations-test',
+                        },
+                    },
+                ),
+            )) as Response;
+            expect(res.status).toBe(200);
+            const result = (await res.json()) as { status: string };
+            expect(result.status).toBe('remote');
+            expect(requested).toEqual(['GET /tslibs/api/inbox/messages/ctx-1/thread']);
+        } finally {
+            gateway.stop(true);
+            await close();
+            rmSync(dir, { recursive: true, force: true });
+        }
+    });
 });
 
 // ─── 1449 R1: gateway port precedence and startup config diagnostics ──────────────────────
@@ -796,6 +847,47 @@ describe('1449 — per-agent MCP readiness (R4)', () => {
             }
         } finally {
             await close();
+        }
+    });
+
+    test('uses the loopback x-forwarded-host port in readiness remedies when SPUR_GATEWAY_PORT is unset', async () => {
+        const root = mkdtempSync(join(tmpdir(), 'spur-readiness-fwd-'));
+        const binDir = join(root, 'bin');
+        mkdirSync(binDir, { recursive: true });
+        const claudeBin = join(binDir, 'claude');
+        writeFileSync(claudeBin, '#!/bin/sh\nexit 0\n', 'utf8');
+        chmodSync(claudeBin, 0o755);
+
+        const prevPath = getEnvVar('PATH');
+        setEnvVar('PATH', binDir);
+        const baseFs = createNodeFileSystem(root);
+        const { ctx, close } = await makeCtx({
+            cwd: root,
+            mcp: { enabled: false, authEnv: null },
+            env: {},
+            fs: { ...baseFs, exists: async () => false },
+        });
+        try {
+            const res = (await appFor(ctx).fetch(
+                new Request('http://127.0.0.1:3007/api/integrations/agent-readiness', {
+                    headers: {
+                        'x-forwarded-host': 'localhost:3070',
+                        'x-forwarded-prefix': '/integrations-test',
+                    },
+                }),
+            )) as Response;
+            expect(res.status).toBe(200);
+            const body = (await res.json()) as {
+                agents: Array<{ agent: string; state: string; remedy: string | null }>;
+            };
+            const claude = body.agents.find((entry) => entry.agent === 'claude');
+            expect(claude?.state).toBe('not-configured');
+            expect(claude?.remedy).toContain('http://localhost:3070/mcp');
+        } finally {
+            if (prevPath === undefined) removeEnvVar('PATH');
+            else setEnvVar('PATH', prevPath);
+            await close();
+            rmSync(root, { recursive: true, force: true });
         }
     });
 });

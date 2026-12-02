@@ -2,6 +2,7 @@ import { homedir } from 'node:os';
 import {
     FleetService,
     type IntegrationsGatewayProbe,
+    type IntegrationsRequestContext,
     IntegrationsService,
     normalizeProjectPath,
     ProjectRegistry,
@@ -230,7 +231,7 @@ export function createIntegrationsHandlers(ctx: ServerContext) {
     };
 
     /** The caller's origin plus the gateway's forwarded headers, which is all the service reads. */
-    const requestContextOf = (context: unknown) => {
+    const requestContextOf = (context: unknown): IntegrationsRequestContext => {
         const request = requestOf(context);
         if (request === undefined) return { origin: '' };
         const env = bearerEnv(ctx);
@@ -271,7 +272,8 @@ export function createIntegrationsHandlers(ctx: ServerContext) {
             const settings = mcpSettings(ctx);
             const boot = ctx.bootConfig?.();
             const usage = await protocolUsageSummary(await ctx.getDb(), {});
-            const base = visibleBase(requestContextOf(context));
+            const reqCtx = requestContextOf(context);
+            const base = visibleBase(reqCtx);
             return probeAgentMcpReadiness({
                 cwd: ctx.cwd,
                 home: homedir(),
@@ -280,7 +282,7 @@ export function createIntegrationsHandlers(ctx: ServerContext) {
                 usageActors: usage.byActor,
                 surface: {
                     mcpEnabled: settings.enabled,
-                    gatewayPort: gatewayPort(env, boot?.gateway),
+                    gatewayPort: gatewayPort(env, boot?.gateway, reqCtx.forwardedHost),
                     projectUrl: settings.enabled && base !== '' ? `${base}/mcp` : null,
                 },
             });
@@ -293,7 +295,8 @@ export function createIntegrationsHandlers(ctx: ServerContext) {
          */
         remoteDialog: os.integrations.remoteDialog.handler(async ({ input, context }) => {
             const env = bearerEnv(ctx);
-            const members = (await service().status(requestContextOf(context))).a2a.members;
+            const reqCtx = requestContextOf(context);
+            const members = (await service().status(reqCtx)).a2a.members;
             const member = members.find((entry) => entry.member === input.member);
             if (member === undefined || member.direction !== 'outbound') {
                 return {
@@ -308,7 +311,7 @@ export function createIntegrationsHandlers(ctx: ServerContext) {
             return readRemoteDialog({
                 member,
                 remoteContextId: input.remoteContextId,
-                gatewayPort: gatewayPort(env, boot?.gateway),
+                gatewayPort: gatewayPort(env, boot?.gateway, reqCtx.forwardedHost),
                 listProjects: async () => registry.peek().projects,
             });
         }),
