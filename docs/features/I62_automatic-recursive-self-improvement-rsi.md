@@ -4,9 +4,9 @@ id: "I62"
 name: "Automatic Recursive Self-Improvement (RSI)"
 status: backlog
 priority: P2
-tags: []
+tags: ["group"]
 created_at: "2026-11-29T06:29:56.668Z"
-updated_at: "2026-11-29T06:50:53.197Z"
+updated_at: "2026-12-02T00:28:34.490Z"
 ---
 
 # I62: Automatic Recursive Self-Improvement (RSI)
@@ -29,16 +29,12 @@ Drive Spur to become a safe, fast, and reliable automatic Recursive Self-Improve
 
 ## Acceptance Criteria
 
-```gherkin
-# Keep the Feature: line (feature check L3.ac-bdd-error without it). Each Scenario: title is the
-# identity key tasks reference verbatim ("- [ ] AC1 — <title>"); number R1, R2, …; never rename after tasks link.
-Feature: Automatic Recursive Self-Improvement (RSI)
+Umbrella group feature — detailed BDD acceptance criteria and linked tasks live on the four phased child features (all `done`):
 
-  Scenario: Basic acceptance
-    Given a precondition
-    When an action
-    Then an expected outcome
-```
+- [x] Phase 1 (I621 — done): Eval and Measurement Spine — stratified Golden Eval fixture suite, Pareto `promote-evaluate`, numeric `tokenCostUsd`/`wallClockMs` budgets, pending workflow candidate resolution, and catalog-wide `decision.outcome` logging.
+- [x] Phase 2 (I622 — done): Typed Proposal Queue and Self-Improvement Memory (SIM) — SQLite `evolution_proposals`/`evolution_trials` tables & DAOs, structured JSON proposal emission from `history-anatomy` and `spur-doctor`, and SIM negative-result lookup.
+- [x] Phase 3 (I623 — done): Worktree Ratchet, Tiered Autonomy (Tier 0–3), and Canary Rollback — `config/workflows/rsi-loop.yaml`, detached worktree mutate→replay→eval ratchet, Tier 1 auto-promote with Canary Watch + automatic rollback, Tier 2 PR/task with eval receipt, and Tier 3 hard-block guard.
+- [x] Phase 4 (I624 — done): Cross-Project Compounding and GEPA Skill Tuning — gateway-level anonymized failure-signature aggregation (`spur projects signals`) and reflective GEPA skill/prompt optimization targeting `plugins/sp/skills/` as Tier-2 PRs with holdout eval receipts.
 
 ## Tasks
 
