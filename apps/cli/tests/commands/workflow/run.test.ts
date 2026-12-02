@@ -1290,6 +1290,30 @@ terminalStates: [done]
         }
         await rm(dir, { recursive: true, force: true });
     });
+
+    test('0901 R1: refuses a pre-existing --run-id without overwriting', async () => {
+        const dir = await createTempProject();
+        const workflowFile = join(dir, 'workflow.yaml');
+        await writeFile(workflowFile, MINIMAL_WORKFLOW_YAML);
+        const output = createCapturedOutput();
+        const db = await createMigratedDb({ url: ':memory:' });
+        const runId = 'duplicate-run-id';
+        const now = Date.now();
+        await db.run(
+            'INSERT INTO runs (id, workflow_name, mode, status, started_at, metadata_json, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+            [runId, 'cli-test-flow', 'sync', 'completed', now, '{}', now, now],
+        );
+
+        const exitCode = await main(['workflow', 'run', '--json', '--run-id', runId, workflowFile], {
+            output,
+            cwd: dir,
+            db,
+        });
+
+        expect(exitCode).toBe(1);
+        expect(output.errors[0] ?? '').toContain(`run id ${runId} already exists`);
+        await rm(dir, { recursive: true, force: true });
+    });
 });
 
 describe('waitForRunRegistration', () => {
