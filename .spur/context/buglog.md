@@ -7007,3 +7007,14 @@ spur workflow run config/workflows/task-pipe
 - **Root cause:** Lasting data, references, migration obligations and attempt scratch shared a lifetime.
 - **Fix:** Durable owner publication plus reference/importer redirection, atomic/confined export and executable repeated-disposal checks.
 - **Tags:** run-storage, ownership, evidence, recovery
+
+## bug-1507: Board feature actions and checks drifted from their current execution contracts
+
+- **Date:** 2026-12-01
+- **File:** `packages/app/src/services/feature-service.ts`; `apps/server/src/modules/feature/handlers.ts`
+- **Root cause:** Queued prompts still named the removed spur dev surface, and HTTP feature checks
+  supplied only the active task folder while CLI/MCP supplied registered archive folders too.
+- **Fix:** Installed slash-command prompts with existing-feature semantics; existing checker wired
+  to resolved registered folders, runDir and severity policy. Test-first queue and actual HTTP
+  fixtures reproduced the failures. Task 1507 pipeline verdict PASS; focused integrated rerun 166/0.
+- **Tags:** feature-actions, command-contracts, archive-folders, traceability, task-1507

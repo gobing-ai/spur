@@ -2,11 +2,11 @@
 schema_version: 1
 id: "I14"
 name: "Grok Bot interop for spur and the sp plugin"
-status: backlog
+status: done
 priority: P2
 tags: []
 created_at: "2026-11-04T22:57:50.302Z"
-updated_at: "2026-11-22T17:31:10.384Z"
+updated_at: "2026-12-02T02:14:08.716Z"
 ---
 
 # I14: Grok Bot interop for spur and the sp plugin
@@ -75,4 +75,7 @@ Follow-up: inspect the feature’s receipt findings, run `/sp-dev-verify --all -
 ## History
 
 - 2026-11-04T23:03:29.488Z moved Q → I14 (system)
+- 2026-12-02T02:14:05.458Z backlog → active (system)
+- 2026-12-02T02:14:07.273Z active → verifying (system)
+- 2026-12-02T02:14:08.716Z verifying → done (system)
 

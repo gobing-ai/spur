@@ -385,3 +385,19 @@ Chain state for the remaining work to 1077: 1079 (G72) -> 1080 (G73) -> 1081 (G7
   owned by the concurrent I624/1497 session (undocumented verb/flags); `test-repo-wide` 66 pass;
   `test:heavy` not run. Two follow-ups committed on main for artifacts this batch's new config block
   and workflow owed (JSON Schema mirror, replay-matrix row).
+
+## 2026-12-01 — conflict audit and task 1507
+
+- Authorization: scope apps/packages/plugins/scripts, all pillars, full mode, resolve/auto; operator
+  accepted Brainstorm on the selected feature without creating another feature or task.
+- Repaired MCP map/auth prose and seven generated feature rosters; source task 1507 corrected
+  FeatureService action prompts and the HTTP feature-check registered-folder wiring. Production
+  regressions were observed failing before source edits, then passed.
+- Task pipeline b7240237-5ad3-4e20-a8a8-ddc2376607d7 finished done, verdict PASS. Incremental gate:
+  271 related tests and lint/rules/typechecks passed; full feature gate remains DEFERRED. Integrated
+  focused rerun: 166 tests passed. Deterministic wrap 1d7e17c4-e4e3-4dd7-87fa-e4e56b1fc54c finished done.
+- Concurrent integration committed source/task as d98619686, MCP docs/map as c0fce63f3, rosters as
+  bb3a0311e. Preserve subsequent unrelated working-tree edits; no claim that those are verified.
+- Audit report/receipts: .tmp/conflict-audit.md, .spur/run/1507-verdict.json. Remaining: 120 corpus
+  advisories and eleven unverified surface assertions; no full semantic-coverage claim. No live
+  external model turn or production action ran.
