@@ -406,7 +406,7 @@ export class FeatureCheckService extends PlanningCheckService {
             // not testable acceptance criteria — its AC section carries a deliberate
             // `### Not yet specified` disclaimer. Skip BDD/checklist AC validation for
             // tagged maps so the BDD gate stops blocking the charting workflow. Only
-            // AC validation is suppressed; scope, one-active-goal, and L4 traceability
+            // AC validation is suppressed; one-active-goal and L4 traceability
             // all remain live for maps.
             const tags = Array.isArray(fm.tags) ? (fm.tags as unknown[]) : [];
             const isWayfinderMap = tags.includes(WAYFINDER_MAP_TAG);
@@ -465,33 +465,6 @@ export class FeatureCheckService extends PlanningCheckService {
                         message: 'Acceptance Criteria validation failed; fix BDD syntax errors',
                     });
                 }
-            }
-        }
-
-        // Scope: should contain in/out delineation (warning)
-        const scopeBody = doc.getSection('Scope');
-        if (scopeBody !== null && scopeBody.trim().length > 0) {
-            // The `In:` / `Out:` label forms are anchored per-line rather than written as
-            // `/\b[Ii]n:\b/`: a `\b` after a colon only matches when a word character
-            // follows, so that form could never match the `- In:` / `- Out:` bullets the
-            // scaffold itself emits (feature-service.ts) — every scaffolded feature warned.
-            // Optional leading bullet and `**bold**` wrapping are both accepted, as are the
-            // `### In Scope` / `### Out of Scope` sub-headings the feature scaffold and
-            // hand-authored features use — hence `[Ss]cope`, not `scope`: case-folding only
-            // the first letter silently rejected every title-case heading.
-            const hasInOut =
-                /\b[Ii]n\s*[Ss]cope\b/.test(scopeBody) ||
-                /\b[Oo]ut\s*of\s*[Ss]cope\b/.test(scopeBody) ||
-                /^\s*(?:[-*+]\s*)?\*{0,2}[Ii]n\*{0,2}\s*:/m.test(scopeBody) ||
-                /^\s*(?:[-*+]\s*)?\*{0,2}[Oo]ut\*{0,2}\s*:/m.test(scopeBody);
-            if (!hasInOut) {
-                findings.push({
-                    layer: 'L3',
-                    code: FINDING_CODES.L3_SCOPE_DELINEATION,
-                    severity: 'warning',
-                    section: 'Scope',
-                    message: 'Scope should delineate in-scope / out-of-scope items',
-                });
             }
         }
     }
@@ -734,7 +707,12 @@ export class FeatureCheckService extends PlanningCheckService {
         // feature, so the acceptance work is untraced (DD-07 expects >=1 owner).
         const acBody = stripAcFence(doc.getSection('Acceptance Criteria') ?? '');
         const hasScenarios = /^\s*Scenario:/m.test(acBody);
-        if (hasScenarios && linkedTasks === 0) {
+        if (
+            hasScenarios &&
+            linkedTasks === 0 &&
+            !['cancelled', 'deprecated'].includes(status) &&
+            isGroupFeature(doc.frontmatterData ?? {}) !== 'group'
+        ) {
             findings.push({
                 layer: 'L4',
                 code: FINDING_CODES.L4_ORPHAN_SCENARIOS,

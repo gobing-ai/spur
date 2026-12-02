@@ -132,19 +132,21 @@ function correctedHeadings(headings: HeadingLine[], level: number, canonical: Re
 }
 
 /**
- * Detect the structural findings `--fix` can repair, so a plain check surfaces
- * the same shapes (R5). Returns findings only — never mutates.
+ * Diagnose headings hiding required sections; presentation-only repairs stay opt-in.
  */
-export function structuralFindings(content: string, domain: MarkdownDomain): CheckFindings[] {
+export function structuralFindings(
+    content: string,
+    domain: MarkdownDomain,
+    requiredSections: readonly string[] = canonicalOrder(domain),
+): CheckFindings[] {
     const findings: CheckFindings[] = [];
     const level = LEVEL[domain];
-    const order = canonicalOrder(domain);
     const { body } = splitFrontmatter(content);
     const headings = scanHeadings(body, level);
-    const canonical = new Set<string>(order);
+    const present = new Set(headings.filter((heading) => heading.atLevel).map((heading) => heading.name));
 
     for (const h of headings) {
-        if (h.atLevel || !canonical.has(h.name)) continue;
+        if (h.atLevel || present.has(h.name) || !requiredSections.includes(h.name)) continue;
         findings.push({
             layer: 'L2',
             code: FINDING_CODES.L2_HEADING_LEVEL,
@@ -152,42 +154,6 @@ export function structuralFindings(content: string, domain: MarkdownDomain): Che
             section: h.name,
             message: `Section "${h.name}" uses ${h.hashes} heading level; expected ${level} (${'#'.repeat(level)} ${h.name})`,
         });
-    }
-
-    const corrected = correctedHeadings(headings, level, canonical);
-    const atLevel = corrected.filter((h) => h.atLevel);
-    const presentCanonical = atLevel.filter((h) => canonical.has(h.name));
-    const allCanonical = atLevel.length === presentCanonical.length;
-    const ranked = presentCanonical.map((h) => order.indexOf(h.name));
-    const sorted = [...ranked].sort((a, b) => a - b);
-    const outOfOrder = ranked.some((r, i) => r !== (sorted[i] ?? -1));
-    if (allCanonical && outOfOrder && presentCanonical.length > 1) {
-        findings.push({
-            layer: 'L2',
-            code: FINDING_CODES.L2_SECTION_ORDER,
-            severity: 'warning',
-            section: '',
-            message: `Sections are out of canonical order: ${presentCanonical
-                .map((h) => h.name)
-                .join(' → ')} (expected ${order.join(' → ')})`,
-        });
-    }
-
-    const reqHeading = atLevel.find((h) => h.name === 'Requirements');
-    if (reqHeading !== undefined) {
-        const bodyStart = reqHeading.start + reqHeading.line.length + 1;
-        const next = atLevel.find((h) => h.start > reqHeading.start);
-        const bodyEnd = next !== undefined ? next.start : body.length;
-        const missing = requirementsMissingCheckbox(body.slice(bodyStart, bodyEnd));
-        if (missing.length > 0) {
-            findings.push({
-                layer: 'L3',
-                code: FINDING_CODES.L3_REQUIREMENTS_CHECKBOX,
-                severity: 'warning',
-                section: 'Requirements',
-                message: `${missing.length} R-item(s) missing the checkbox marker — write as "- [ ] R1. …"`,
-            });
-        }
     }
 
     return findings;

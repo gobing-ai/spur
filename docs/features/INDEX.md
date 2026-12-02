@@ -159,7 +159,7 @@
         └── [done] **G91**: Cross-project A2A delegation through the gateway ([G91_cross-project-a2a-delegation-through-the-gateway.md](./G91_cross-project-a2a-delegation-through-the-gateway.md))
 [done] **H**: Agent integration ([H_agent-integration.md](./H_agent-integration.md))
     ├── [done] **H1**: spur-dev umbrella skill ([H1_spur-dev-skill.md](./H1_spur-dev-skill.md))
-        ├── [verifying] **H11**: Semantic conflict finder: authority-aware indexed audit and confirmed remediation ([H11_semantic-conflict-finder-authority-aware-indexed-audit-and-confirmed-remediation.md](./H11_semantic-conflict-finder-authority-aware-indexed-audit-and-confirmed-remediation.md))
+        ├── [active] **H11**: Semantic conflict finder: authority-aware indexed audit and confirmed remediation ([H11_semantic-conflict-finder-authority-aware-indexed-audit-and-confirmed-remediation.md](./H11_semantic-conflict-finder-authority-aware-indexed-audit-and-confirmed-remediation.md))
         ├── [done] **H12**: Feature frontier prioritizer: derived importance/urgency ranking and structure-defect proposals ([H12_feature-frontier-prioritizer-derived-importance-urgency-ranking-and-structure-defect-proposals.md](./H12_feature-frontier-prioritizer-derived-importance-urgency-ranking-and-structure-defect-proposals.md))
         ├── [done] **H13**: dev-refactor: lens-routed refactoring command with preservation contract ([H13_dev-refactor-lens-routed-refactoring-command-with-preservation-contract.md](./H13_dev-refactor-lens-routed-refactoring-command-with-preservation-contract.md))
         ├── [done] **H14**: Plan and design document authoring contract ([H14_plan-and-design-document-authoring-contract.md](./H14_plan-and-design-document-authoring-contract.md))

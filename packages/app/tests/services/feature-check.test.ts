@@ -473,9 +473,9 @@ describe('FeatureCheckService', () => {
         const result = await svc.check(path, 'M');
         cleanup();
 
-        // Scope check stays live for maps — no in/out delineation → warning
+        // Scope labels are prose conventions; required Scope presence remains checked.
         const scopeWarnings = result.findings.filter((f) => f.layer === 'L3' && f.code === 'L3.scope-delineation');
-        expect(scopeWarnings.length).toBe(1);
+        expect(scopeWarnings).toHaveLength(0);
     });
 
     test('L3: title-case `### In Scope` / `### Out of Scope` sub-headings satisfy scope delineation', async () => {
@@ -567,7 +567,7 @@ describe('FeatureCheckService', () => {
         expect(acErrors.length).toBeGreaterThan(0);
     });
 
-    test('L3: warns when Scope lacks in/out delineation', async () => {
+    test('L3: scope wording is not a lexical audit obligation', async () => {
         const content = [
             '---',
             'schema_version: 1',
@@ -607,7 +607,7 @@ describe('FeatureCheckService', () => {
         const scopeWarning = result.findings.filter(
             (f) => f.layer === 'L3' && f.severity === 'warning' && f.section === 'Scope',
         );
-        expect(scopeWarning.length).toBeGreaterThan(0);
+        expect(scopeWarning).toEqual([]);
     });
 
     // The scaffold in feature-service.ts emits `- In:` / `- Out:` bullets. The check must
@@ -1087,7 +1087,13 @@ describe('FeatureCheckService', () => {
 
     // ── L4: Traceability — incoming feature_id edges + orphan scenarios ───
 
-    test('L4: orphan-scenario warning when AC has scenarios but no linked task', async () => {
+    test.each([
+        ['active', false, 1],
+        ['cancelled', false, 0],
+        ['deprecated', false, 0],
+        ['active', true, 0],
+        ['backlog', true, 0],
+    ] as const)('L4: orphan scenarios respect %s lifecycle and group=%s', async (status, group, expected) => {
         const featureDir = mkdtempSync(join(tmpdir(), 'spur-fc-orphan-feat-'));
         const tasksDir = mkdtempSync(join(tmpdir(), 'spur-fc-orphan-tasks-'));
         const fp = join(featureDir, 'A_orphan.md');
@@ -1098,7 +1104,8 @@ describe('FeatureCheckService', () => {
                 'schema_version: 1',
                 'id: "A"',
                 'name: "Orphan"',
-                'status: active',
+                `status: ${status}`,
+                `tags: ${group ? '[group]' : '[]'}`,
                 'priority: P1',
                 'created_at: 2026-06-14T00:00:00.000Z',
                 'updated_at: 2026-06-14T00:00:00.000Z',
@@ -1130,8 +1137,8 @@ describe('FeatureCheckService', () => {
         rmSync(featureDir, { recursive: true, force: true });
         rmSync(tasksDir, { recursive: true, force: true });
         const orphan = result.findings.filter((f) => f.layer === 'L4' && f.message.includes('orphan'));
-        expect(orphan).toHaveLength(1);
-        expect(orphan[0]?.severity).toBe('warning');
+        expect(orphan).toHaveLength(expected);
+        if (expected > 0) expect(orphan[0]?.severity).toBe('warning');
     });
 
     test('L4 (DD-13): a verifying feature with incomplete linked tasks warns (non-blocking)', async () => {

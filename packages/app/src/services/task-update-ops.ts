@@ -8,9 +8,7 @@ import {
     type TaskSection,
     UNIVERSAL_SECTIONS,
 } from '@gobing-ai/spur-domain';
-import { FINDING_CODES } from './planning-check-base';
 import type { EntityRef, PlanningWriteService, WriteResult } from './planning-write-service';
-import { structuralFindings } from './structural-repair';
 import type { TaskFeatureLink } from './task-feature-link';
 import type { TaskFiles } from './task-files';
 import { isTaskFrozen, undeprecateTaskCommand } from './task-freeze';
@@ -439,13 +437,6 @@ export class TaskUpdateOps {
         if (sectionName === 'Requirements' || sectionName === 'Plan') {
             const written = await this.ctx.fs.readFile(filePath);
             const warnings: string[] = [];
-            // Same predicate as `task check` (L3.requirements-checkbox), surfaced at the
-            // moment the R-items are authored so the exact form is learned once, here.
-            if (sectionName === 'Requirements') {
-                for (const f of structuralFindings(written, 'task')) {
-                    if (f.code === FINDING_CODES.L3_REQUIREMENTS_CHECKBOX) warnings.push(`${f.code}: ${f.message}`);
-                }
-            }
             const report = evaluateTaskSize(written);
             if (!report.ok) warnings.push(...report.reasons);
             if (warnings.length > 0) {

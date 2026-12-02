@@ -43,6 +43,8 @@ export interface CliSurfaceProvenance {
 }
 
 export interface CliSurfaceCapture {
+    /** Original help from the same batch capture, for explicit argument/operand contracts. */
+    helpText: string;
     /** Commands from the Commander `Commands:` block (empty when the block is absent). */
     commands: string[];
     /** Flags from the Commander `Options:` block (empty when the block is absent). */
@@ -166,6 +168,7 @@ export function captureCliSurface(commandPath: string[] = []): CliSurfaceCapture
 function surfaceOf(helpText: string, packageVersion: string): CliSurfaceCapture {
     const { commands, flags } = parseCommanderHelp(helpText);
     return {
+        helpText,
         commands,
         flags,
         provenance: {

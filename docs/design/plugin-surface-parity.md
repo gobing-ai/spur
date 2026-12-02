@@ -2,7 +2,7 @@
 kind: design
 title: "Plugin-Surface Parity Harness — design"
 created_at: 2026-08-11
-updated_at: 2026-08-11
+updated_at: 2026-12-01
 related: [I2]
 tags: [system, I2, plugin]
 doc: design/plugin-surface-parity
@@ -40,6 +40,9 @@ ADR-053/054, amended 2026-08-11). Shapes only — rationale lives in `00 ADR-053
 - The capture layer is the frozen helper `captureCliSurface(commandPath?)` / `parseCommanderHelp(text)` at `plugins/sp/tests/helpers/cli-surface.ts` (task 0512); 0516 adds structured scope parsers on top, 0517 wires the focused parity suite.
 - npm-skew scope (R2): published `spur` may lag the monorepo CLI (§2); this gate validates only the source-local surface.
 - Unmarked stale rows fail; exclusions must be explicit (§4) — never suppressed by absence of a match.
+- The same batch capture retains raw help for explicit MCP-map argument/flag checks and wayfinder
+  update-operand checks in `cli-surface-parity.test.ts` (1508). Historical prose, host hook schemas
+  and arbitrary JSON probing are outside this focused gate; the broad surface inventory is retired.
 
 ## 4. Exclusions
 

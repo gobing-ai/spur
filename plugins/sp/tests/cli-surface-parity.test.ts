@@ -22,6 +22,7 @@
 import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { FEATURE_CANONICAL_SECTIONS, UNIVERSAL_SECTIONS } from '@gobing-ai/spur-domain';
 import {
     type CliSurfaceCapture,
     captureCliSurface,
@@ -47,6 +48,85 @@ const PLUMBING_MARKER = '*Plumbing (hidden).*';
 const facadeMd = readFileSync(FACADE_SKILL, 'utf8');
 const spineMd = readFileSync(SPINE_SKILL, 'utf8');
 const agentsMd = readFileSync(AGENTS_MD, 'utf8');
+
+// Explicit executable recipes only; prose, historical examples and host schemas are not CLI inventories.
+// shortcut: mapped recipes use whitespace-separated placeholders; extend tokenization if a mapped value needs quoting.
+function recipeFindings(recipe: string): string[] {
+    const tokens = recipe.replace(/[[\]]/g, '').split(/\s+/);
+    const [, noun = '', verb = ''] = tokens;
+    if (!liveCapture().commands.includes(noun)) return [`unknown noun: ${noun}`];
+    if (!liveCapture([noun]).commands.includes(verb)) return [`unknown verb: ${noun} ${verb}`];
+    const surface = liveCapture([noun, verb]);
+    const flags = new Set([...surface.flags, ...liveCapture().flags]);
+    const usage = surface.helpText.split('\n').find((line) => line.startsWith('Usage:'));
+    if (!usage) throw new Error(`Missing Usage for ${noun} ${verb}`);
+    const argumentsInUsage = [...usage.matchAll(/<[^>]+>|\[[^\]]+\]/g)]
+        .map(([argument]) => argument)
+        .filter((argument) => argument !== '[options]');
+    const findings: string[] = [];
+    let positional = 0;
+    for (let i = 3; i < tokens.length; i++) {
+        const token = tokens[i] ?? '';
+        if (!token.startsWith('--')) {
+            positional++;
+            continue;
+        }
+        const flag = token.split('=')[0] ?? token;
+        if (!flags.has(flag)) findings.push(`unknown flag: ${flag}`);
+        const option = (surface.helpText.split('\nOptions:\n')[1] ?? '')
+            .split('\n')
+            .find((line) => new RegExp(`^ {2}.*${flag}(?:[ ,=]|$)`).test(line));
+        if (!token.includes('=') && option && /--[a-z-]+[ =]+[<[]/.test(option)) i++;
+    }
+    const required = argumentsInUsage.filter((argument) => argument.startsWith('<')).length;
+    const variadic = argumentsInUsage.some((argument) => argument.includes('...'));
+    if (positional < required || (!variadic && positional > argumentsInUsage.length)) {
+        findings.push(`positional arguments: ${positional}, expected ${required}..${argumentsInUsage.length}`);
+    }
+    if (noun === 'feature' && verb === 'update') {
+        const section = /--section(?:=|\s+)(?:"([^"]+)"|'([^']+)'|([^\s]+))/.exec(recipe);
+        const operand = section?.[1] ?? section?.[2] ?? section?.[3];
+        if (
+            operand &&
+            !operand.startsWith('<') &&
+            ![...FEATURE_CANONICAL_SECTIONS, ...UNIVERSAL_SECTIONS].some((sectionName) => sectionName === operand)
+        ) {
+            findings.push(`not a feature body section: ${operand}`);
+        }
+    }
+    return findings;
+}
+
+describe('explicit MCP and wayfinder recipes replace the retired surface crawler', () => {
+    test('all MCP map rows use live command paths, flags and positional forms', () => {
+        const markdown = readFileSync(join(REFERENCES_DIR, 'mcp-tools.md'), 'utf8');
+        const recipes = [...markdown.matchAll(/^\| `sp_[^`]+` \| `(spur [^`]+)`/gm)].map((match) => match[1] ?? '');
+        expect(recipes.length).toBeGreaterThan(40);
+        expect(recipes.flatMap((recipe) => recipeFindings(recipe).map((finding) => ({ recipe, finding })))).toEqual([]);
+    });
+
+    test.each([
+        'spur task create --title <title>',
+        'spur task refine <wbs>',
+        'spur decision run <id> --params <json>',
+        'spur feature update <id> --priority P1',
+        'spur message send --to <member> --body <body>',
+        'spur message inbox <member>',
+        'spur message reply <messageId> --body <body>',
+        'spur feature update <id> --section tags --from-file <file>',
+    ])('rejects the known invalid recipe: %s', (recipe) => {
+        expect(recipeFindings(recipe).length).toBeGreaterThan(0);
+    });
+
+    test('wayfinder metadata update recipes use fields; genuine body sections remain valid', () => {
+        const markdown = readFileSync(join(SKILLS_DIR, 'wayfinder', 'SKILL.md'), 'utf8');
+        const recipes = [...markdown.matchAll(/`(spur feature update[^`]+)`/g)].map((match) => match[1] ?? '');
+        expect(recipes.length).toBeGreaterThan(0);
+        expect(recipes.flatMap(recipeFindings)).toEqual([]);
+        expect(recipeFindings('spur feature update <id> --section Scope --from-file <file>')).toEqual([]);
+        expect(recipeFindings('spur feature update <id> --field tags --value wayfinder-map')).toEqual([]);
+    });
+});
 
 // ---------------------------------------------------------------------------
 // Live capture, cached per command path (design: one capture per path per process).

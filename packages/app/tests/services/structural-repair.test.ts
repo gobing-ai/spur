@@ -68,24 +68,21 @@ describe('structuralFindings', () => {
         expect(level?.message).toContain('### Requirements');
     });
 
-    test('reports out-of-order canonical sections', () => {
+    test('section order is not an audit obligation', () => {
         const raw = `---\nstatus: wip\n---\n\n## 9999. Probe\n\n### Plan\n\nsteps\n\n### Background\n\ntext\n`;
         const findings = structuralFindings(raw, 'task');
-        expect(findings.some((f) => f.code === 'L2.section-order')).toBe(true);
+        expect(findings).toEqual([]);
     });
 
-    test('reports R-items missing the checkbox marker', () => {
+    test('readable requirements do not need presentation warnings', () => {
         const raw = `---\nstatus: wip\n---\n\n## 9999. Probe\n\n### Requirements\n\n- R1. first\n- [ ] R2. second\n`;
         const findings = structuralFindings(raw, 'task');
-        const cb = findings.find((f) => f.code === 'L3.requirements-checkbox');
-        expect(cb).toBeDefined();
-        expect(cb?.message).toContain('1 R-item');
+        expect(findings).toEqual([]);
     });
 
-    test('reports and repairs bold R-items missing the checkbox marker', () => {
+    test('explicit repair still normalizes bold R-items without an audit warning', () => {
         const raw = `---\nstatus: wip\n---\n\n## 9999. Probe\n\n### Requirements\n\n- **R1 Lock.** first\n- **R2.** second\n`;
-        const cb = structuralFindings(raw, 'task').find((f) => f.code === 'L3.requirements-checkbox');
-        expect(cb?.message).toContain('2 R-item');
+        expect(structuralFindings(raw, 'task')).toEqual([]);
         const out = applyStructuralRepairs(raw, 'task', undefined);
         expect(out.content).toContain('- [ ] **R1 Lock.** first\n- [ ] **R2.** second');
     });
@@ -93,6 +90,10 @@ describe('structuralFindings', () => {
     test('produces no findings on a well-formed task', () => {
         const findings = structuralFindings(taskDoc(), 'task');
         expect(findings).toEqual([]);
+    });
+
+    test('nested evidence headings do not shadow a correctly parsed canonical section', () => {
+        expect(structuralFindings(taskDoc('#### Requirements\n\nHistorical evidence.'), 'task')).toEqual([]);
     });
 });
 

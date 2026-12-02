@@ -191,13 +191,6 @@ function validateGherkin(content: string): ValidationResult {
                 if (keyword === 'Given') {
                     previousStepType = 'Given';
                 } else if (keyword === 'When') {
-                    if (previousStepType === 'Then') {
-                        warnings.push({
-                            line: lineNumber,
-                            severity: 'warning',
-                            message: '"When" step after "Then" — consider splitting into separate scenario.',
-                        });
-                    }
                     previousStepType = 'When';
                 } else if (keyword === 'Then') {
                     if (previousStepType !== null && previousStepType !== 'When' && previousStepType !== 'Then') {

@@ -2,7 +2,7 @@
 kind: design
 title: "dev-* Spine Cost + Drift Inventory (feature I6 / task 0594)"
 created_at: 2026-08-18
-updated_at: 2026-10-06
+updated_at: 2026-12-01
 related: [I6, I7, "0594", "0906"]
 tags: [system, I6, I7, plugin, workflow]
 ---
@@ -140,6 +140,12 @@ CLI claim) is confirmed still-correct.
 ---
 
 ## R5 — Ranked fix path (S/M/L; recommendation only, operator decides open question 2)
+
+Current enforcement amendment (1508): the broad surface inventory and `checkSectionOperand`
+implementation described in the historical D1/F2 rows below are retired. Explicit MCP CLI-map
+recipes and wayfinder feature-update operands now use the existing
+`plugins/sp/tests/cli-surface-parity.test.ts`, with the same batch help capture. The tests reject
+metadata-only section operands and allow genuine body sections; no generic prose crawler remains.
 
 | # | Finding | Size | Expected cost delta | Recommendation |
 | --- | --- | --- | --- | --- |

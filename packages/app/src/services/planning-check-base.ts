@@ -287,7 +287,8 @@ export abstract class PlanningCheckService {
             ...(entry.forbidden ?? []),
             ...UNIVERSAL_SECTIONS,
         ]);
-        for (const sect of present) {
+        const historical = ['done', 'cancelled', 'deprecated'].includes(String(doc.frontmatterData?.status));
+        for (const sect of historical ? [] : present) {
             if (!allowed.has(sect)) {
                 findings.push({
                     layer: 'L2',
@@ -299,10 +300,8 @@ export abstract class PlanningCheckService {
             }
         }
 
-        // Structural repairs the `--fix` verb can apply (task 0619): heading level,
-        // section order, and R-item checkbox form are detected on the raw body
-        // because a mis-levelled heading is not parsed into `doc.sectionNames`.
-        findings.push(...structuralFindings(raw, this.docKind));
+        // Wrong-level required headings can hide content from the parser; order/checkboxes cannot.
+        findings.push(...structuralFindings(raw, this.docKind, entry.required ?? []));
     }
 
     /**

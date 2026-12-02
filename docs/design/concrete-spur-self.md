@@ -3,7 +3,7 @@ kind: design
 title: Concrete Spur self and tooling absorption
 status: implemented
 created_at: 2026-11-16
-updated_at: 2026-11-30
+updated_at: 2026-12-01
 related: [A93, docs/00_ADR.md, docs/design/harness-surface-governance.md]
 tags: [contract, A93, cli, planning]
 ---
@@ -107,7 +107,7 @@ All names below are relative to scripts/commands unless a full path is shown. Co
 | coverage-certification.ts, coverage-provenance-check.ts | retain coverage artifacts/policy | Root LCOV certification, not a shipped noun service |
 | dependency-drift-check.ts, link-check.ts | retain repository dependency gates | Lockfile/dist freshness of this monorepo; caller CLI services remain reusable |
 | transition-shim-check.ts, script-contract-check.ts | retain repository policy | Migration ledger and source placement checks; no new policy or weakened gates |
-| validate-commands.ts, validate-flag-contracts.ts, surface-drift-inventory.ts | retain authored-source contract gates | Source skill/CLI parity and inventory; no reason to ship test corpus |
+| validate-commands.ts, validate-flag-contracts.ts | retain authored-source contract gates | Source skill/CLI parity; explicit MCP recipes and wayfinder operands are checked in the existing plugin parity suite |
 | workflow-promotion.ts | extract reusable evaluation into app/workflow; retain repository catalogue check/resolve wiring | Candidate measurements belong with workflow facts/history services; no new public promotion verb in A93 |
 | eval-pipeline.ts | retain fixture orchestration; reuse existing workflow/task CLI | Worktrees and 95xx fixture tasks are test-only, not runtime behavior |
 | skill-eval.ts | retain repository eval fixtures | Imports plugins/sp/tests/evals; runtime must not import it |

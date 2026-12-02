@@ -3,7 +3,7 @@ kind: design
 title: "Essential workflow checks and observable execution"
 status: implemented
 created_at: 2026-09-04
-updated_at: 2026-09-17
+updated_at: 2026-12-01
 related: [D61, "0765", "0766", "0767", "0768", "0769", "0770", "1147"]
 tags: [contract, D61, workflow]
 ---
@@ -28,7 +28,7 @@ Target-state checks (`--as testing/done`) remain distinct from current-state che
 | Missing task/AC contract required by the consuming stage | Fail; malformed unparseable AC is not a style warning |
 | Parser-invisible document structure (unclosed code fence, missing required section) | Fail; a truncated parse hides every later section, so downstream checks would pass on corrupted input |
 | Unfinished linked work, missing/unverified required scenarios, stale/non-PASS proof | Diagnose pending work before implementation; fail completion |
-| Heading order, prose length, checkbox presentation, lexical/line-anchor resemblance | Advisory where actual consumer semantics remain intact |
+| Heading order, checkbox presentation, scope labels, scenario-splitting preferences | No audit finding where actual consumer semantics remain intact; normalization/repair remains available |
 | Missing required evidence artifact or explicit contradiction of completion | Fail completion independently of stylistic presentation |
 
 Use actual consumer requirements, not L3/L4 prefixes, to classify findings. Codify the selected
@@ -73,6 +73,14 @@ then remove unused accepted-map filtering. Removing the sweep alone would otherw
 checks suppressed. Delete the corpus snapshot, regenerator and regeneration-only script contracts
 after classifying the 299 keys and repairing real affected integrity defects through Spur CLI.
 No historical document-formatting campaign and no permanent exception framework.
+
+Retirement amendment (1508): terminal tasks (`done|cancelled|deprecated`) need no new feature
+assignment or closed-world section cleanup. Declared broken references, parse failures and required
+sections remain checked. A wrong-level heading is diagnostic only when it hides a required section;
+nested evidence headings do not become extra repair obligations. Cancelled/deprecated features and
+group umbrellas do not demand leaf task ownership. Cancellation Notes and blocked readiness remain
+meaningful diagnostics. BDD syntax/parse warnings remain; a multi-action scenario needs no splitting hint.
+Legacy finding-code configuration keys remain accepted for compatibility, but retired checks emit nothing.
 
 Ready-depth decision: delete the regenerator directly after consumer migration. No surviving waiver
 requires a transitional pruning/expiry/acceptance tool; do not build one. Required evidence failures
