@@ -1509,6 +1509,58 @@ describe('SystemEventDao.routingSummary (task 0546)', () => {
 
         adapter.close();
     });
+
+    test('eventSummary recentErrors populates jobId from $.data.jobId when valid and omits when absent or malformed', async () => {
+        const adapter = await createDbAdapter({ driver: 'bun-sqlite', url: ':memory:' });
+        await applyCliMigrations(adapter);
+        const dao = new SystemEventDao(adapter);
+
+        const since = '2026-09-06T12:00:00.000Z';
+        const until = '2026-09-06T13:00:00.000Z';
+
+        await dao.insert({
+            id: 'ev-q-with-job',
+            event_name: 'queue.job.failed',
+            occurred_at: '2026-09-06T12:30:00.000Z',
+            payload_json: JSON.stringify({
+                data: { jobId: 'job-83daf20e' },
+                presentation: { severity: 'error', summary: '[queue] scheduler.custom · job job-83daf20e failed' },
+            }),
+        });
+        await dao.insert({
+            id: 'ev-q-no-job',
+            event_name: 'queue.job.failed',
+            occurred_at: '2026-09-06T12:20:00.000Z',
+            payload_json: JSON.stringify({
+                presentation: { severity: 'error', summary: '[queue] scheduler.custom failed' },
+            }),
+        });
+        await dao.insert({
+            id: 'ev-malformed-json',
+            event_name: 'queue.job.failed',
+            occurred_at: '2026-09-06T12:10:00.000Z',
+            payload_json: '{not-json',
+        });
+
+        const summary = await dao.eventSummary({ since, until, bucketMs: 3_600_000 });
+        expect(summary.recentErrors).toEqual([
+            {
+                id: 'ev-q-with-job',
+                name: 'queue.job.failed',
+                occurredAt: '2026-09-06T12:30:00.000Z',
+                message: '[queue] scheduler.custom · job job-83daf20e failed',
+                jobId: 'job-83daf20e',
+            },
+            {
+                id: 'ev-q-no-job',
+                name: 'queue.job.failed',
+                occurredAt: '2026-09-06T12:20:00.000Z',
+                message: '[queue] scheduler.custom failed',
+            },
+        ]);
+
+        adapter.close();
+    });
 });
 
 // ---------------------------------------------------------------------------

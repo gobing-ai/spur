@@ -254,6 +254,7 @@ export interface EventSummaryRecentError {
     occurredAt: string;
     message: string;
     refId?: string;
+    jobId?: string;
 }
 
 /**
@@ -926,7 +927,10 @@ export class SystemEventDao {
                     SUM(CASE WHEN sev = 'error' THEN 1 ELSE 0 END) AS error_count,
                     SUM(CASE WHEN sev = 'warning' THEN 1 ELSE 0 END) AS warning_count
                 FROM (
-                    SELECT COALESCE(json_extract(payload_json, '$.presentation.severity'), 'unknown') AS sev
+                    SELECT COALESCE(
+                        CASE WHEN json_valid(payload_json) = 1 THEN json_extract(payload_json, '$.presentation.severity') END,
+                        'unknown'
+                    ) AS sev
                     FROM system_events
                     WHERE occurred_at >= ?1 AND occurred_at < ?2
                       AND ${NON_DRY_RUN_EVENT_PREDICATE}
@@ -945,7 +949,10 @@ export class SystemEventDao {
                 `SELECT
                     CAST((strftime('%s', occurred_at) * 1000 - ?1) / ?2 AS INTEGER) AS bucket_idx,
                     CASE WHEN instr(event_name, '.') > 0 THEN substr(event_name, 1, instr(event_name, '.') - 1) ELSE event_name END AS prefix,
-                    COALESCE(json_extract(payload_json, '$.presentation.severity'), 'unknown') AS sev,
+                    COALESCE(
+                        CASE WHEN json_valid(payload_json) = 1 THEN json_extract(payload_json, '$.presentation.severity') END,
+                        'unknown'
+                    ) AS sev,
                     COUNT(*) AS cnt
                 FROM system_events
                 WHERE occurred_at >= ?3 AND occurred_at < ?4
@@ -990,7 +997,7 @@ export class SystemEventDao {
                     MAX(occurred_at) AS latest_at,
                     AVG(
                         CASE
-                            WHEN typeof(COALESCE(
+                            WHEN json_valid(payload_json) = 1 AND typeof(COALESCE(
                                 json_extract(payload_json, '$.data.durationMs'),
                                 json_extract(payload_json, '$.durationMs')
                             )) IN ('integer', 'real')
@@ -1003,7 +1010,7 @@ export class SystemEventDao {
                     ) AS avg_duration_ms,
                     SUM(
                         CASE
-                            WHEN COALESCE(json_extract(payload_json, '$.presentation.severity'), '') = 'error'
+                            WHEN json_valid(payload_json) = 1 AND COALESCE(json_extract(payload_json, '$.presentation.severity'), '') = 'error'
                             THEN 1
                             ELSE 0
                         END
@@ -1025,20 +1032,26 @@ export class SystemEventDao {
                 occurred_at: string;
                 message: string | null;
                 ref_id: string | null;
+                job_id: string | null;
             }>(
                 `SELECT
                     id,
                     event_name AS name,
                     occurred_at,
-                    COALESCE(
-                        json_extract(payload_json, '$.presentation.summary'),
-                        json_extract(payload_json, '$.presentation.title'),
-                        json_extract(payload_json, '$.error'),
-                        event_name
-                    ) AS message,
-                    run_id AS ref_id
+                    CASE
+                        WHEN json_valid(payload_json) = 1 THEN COALESCE(
+                            json_extract(payload_json, '$.presentation.summary'),
+                            json_extract(payload_json, '$.presentation.title'),
+                            json_extract(payload_json, '$.error'),
+                            event_name
+                        )
+                        ELSE event_name
+                    END AS message,
+                    run_id AS ref_id,
+                    CASE WHEN json_valid(payload_json) = 1 THEN json_extract(payload_json, '$.data.jobId') ELSE NULL END AS job_id
                 FROM system_events
                 WHERE occurred_at >= ?1 AND occurred_at < ?2
+                  AND json_valid(payload_json) = 1
                   AND COALESCE(json_extract(payload_json, '$.presentation.severity'), '') = 'error'
                   AND ${NON_DRY_RUN_EVENT_PREDICATE}
                   AND NOT (
@@ -1076,6 +1089,7 @@ export class SystemEventDao {
                     occurredAt: r.occurred_at,
                     message: String(r.message ?? r.name),
                     ...(r.ref_id ? { refId: r.ref_id } : {}),
+                    ...(typeof r.job_id === 'string' && r.job_id.length > 0 ? { jobId: r.job_id } : {}),
                 })),
             };
         } catch (error) {

@@ -1071,6 +1071,82 @@ describe('GET /api/observability/summary — bucket, job-error merge, failure (t
         expect(specs[1]?.bucketMs).toBeUndefined();
     });
 
+    test('suppresses duplicate queue.job.failed event when matching failed job row is present and keeps unmatched ones', async () => {
+        const jobCounts = [{ status: 'failed', cnt: 1 }];
+        const jobErrors = [
+            { id: 'job-9', type: 'scheduler.custom', updated_at: JOB_ERROR_MS, last_error: 'job-9 failed detail' },
+        ];
+        const app = mountWithSummaryStubs({
+            eventSummary: (spec) => ({
+                window: { since: spec.since, until: spec.until },
+                totalEvents: 3,
+                errorEventCount: 3,
+                warningEventCount: 0,
+                eventVolumeBuckets: [],
+                topEventTypes: [],
+                recentErrors: [
+                    {
+                        id: 'ev-dup-job',
+                        name: 'queue.job.failed',
+                        occurredAt: '2026-09-06T15:46:00.000Z',
+                        message: '[queue] scheduler.custom · job job-9 failed',
+                        jobId: 'job-9',
+                    },
+                    {
+                        id: 'ev-other-job',
+                        name: 'queue.job.failed',
+                        occurredAt: '2026-09-06T15:45:00.000Z',
+                        message: '[queue] scheduler.custom · job job-other failed',
+                        jobId: 'job-other',
+                    },
+                    {
+                        id: 'ev-no-job-id',
+                        name: 'queue.job.failed',
+                        occurredAt: '2026-09-06T15:44:00.000Z',
+                        message: '[queue] scheduler.custom failed',
+                    },
+                ],
+            }),
+            db: {
+                queryAll: (sql: string) => (sql.includes('GROUP BY status') ? jobCounts : jobErrors),
+            },
+        });
+
+        const res = await app.request(
+            '/api/observability/summary?since=2026-09-06T12:00:00.000Z&until=2026-09-06T16:00:00.000Z',
+        );
+        expect(res.status).toBe(200);
+        const body = (await res.json()) as {
+            recentErrors: Array<Record<string, unknown>>;
+        };
+        expect(body.recentErrors).toEqual([
+            {
+                id: 'ev-other-job',
+                source: 'event',
+                name: 'queue.job.failed',
+                occurredAt: '2026-09-06T15:45:00.000Z',
+                message: '[queue] scheduler.custom · job job-other failed',
+            },
+            {
+                id: 'ev-no-job-id',
+                source: 'event',
+                name: 'queue.job.failed',
+                occurredAt: '2026-09-06T15:44:00.000Z',
+                message: '[queue] scheduler.custom failed',
+            },
+            {
+                id: 'job-9',
+                source: 'job',
+                name: 'scheduler.custom',
+                occurredAt: new Date(JOB_ERROR_MS).toISOString(),
+                message: 'job-9 failed detail',
+            },
+        ]);
+        for (const item of body.recentErrors) {
+            expect('jobId' in item).toBe(false);
+        }
+    });
+
     test('a failing aggregate surfaces a 500 with the cause', async () => {
         const app = mountWithSummaryStubs({
             eventSummary: () => {

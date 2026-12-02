@@ -399,15 +399,20 @@ function handleObservabilitySummary(ctx: ServerContext) {
                 outcomes = undefined;
             }
 
+            const failedJobIds = new Set(jobKpis.recentJobErrors.map((j) => j.id));
             const combinedErrors = [
-                ...eventSummary.recentErrors.map((e) => ({
-                    id: e.id,
-                    source: 'event' as const,
-                    name: e.name,
-                    occurredAt: e.occurredAt,
-                    message: e.message,
-                    ...(e.refId ? { refId: e.refId } : {}),
-                })),
+                ...eventSummary.recentErrors
+                    .filter(
+                        (e) => !(e.name === 'queue.job.failed' && e.jobId !== undefined && failedJobIds.has(e.jobId)),
+                    )
+                    .map((e) => ({
+                        id: e.id,
+                        source: 'event' as const,
+                        name: e.name,
+                        occurredAt: e.occurredAt,
+                        message: e.message,
+                        ...(e.refId ? { refId: e.refId } : {}),
+                    })),
                 ...jobKpis.recentJobErrors.map((j) => ({
                     id: j.id,
                     source: 'job' as const,
