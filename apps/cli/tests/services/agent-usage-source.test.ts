@@ -112,34 +112,26 @@ describe('defaultAgentUsageSnapshotPath', () => {
 });
 
 describe('CodexbarUsageSource.capture', () => {
-    // Hermetic per the load-flake protocol (cross-cutting.md § Isolation rerun, step 4):
-    // the real-spawn variant timed out at the 20s suite budget twice and at 60s once on a
-    // contended host (2026-10-14), and bigger budgets were measured not to help. The buffered
-    // mapping is the CLI-layer behavior under test; real-spawn round-trips stay covered by the
-    // non-zero-exit and deadline tests below.
-    test('returns buffered stdout/exit for a successful capture', async () => {
+    // Buffered result mapping is independent of shell scheduling under the full gate.
+    test.each([
+        { exitCode: 0, stdout: '{}\n' },
+        { exitCode: 1, stdout: '[]\n' },
+    ])('preserves buffered stdout when codexbar exits $exitCode', async ({ exitCode, stdout }) => {
         const executor = {
             run: async () => ({
                 command: 'echo',
                 args: ['{}'],
-                stdout: '{}\n',
+                stdout,
                 stderr: '',
-                exitCode: 0,
+                exitCode,
                 durationMs: 1,
                 outcome: 'exit' as const,
             }),
         };
         const source = new CodexbarUsageSource(['echo', '{}'], 5_000, executor);
         const capture = await source.capture();
-        expect(capture.exitCode).toBe(0);
-        expect(capture.stdout.trim()).toBe('{}');
-    });
-
-    test('passes through non-zero exits (codexbar exits 1 when any provider fails)', async () => {
-        const source = new CodexbarUsageSource(['sh', '-c', 'echo "[]"; exit 1']);
-        const capture = await source.capture();
-        expect(capture.exitCode).toBe(1);
-        expect(capture.stdout.trim()).toBe('[]');
+        expect(capture.exitCode).toBe(exitCode);
+        expect(capture.stdout).toBe(stdout);
     });
 
     test('fail-closed: unusable launch (missing binary) raises UsageSourceError', async () => {

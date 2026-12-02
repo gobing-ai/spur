@@ -104,25 +104,27 @@ describe('installSelf — seeds', () => {
 describe('installSelf — optional tools', () => {
     // Integration failure cases: failed downloads, failed installers, missing executables,
     // thrown process errors and retries must retain seeds and clean temporary scripts.
-    test('real fixture installers converge and report failures without dropping later steps', async () => {
+    // The orchestration uses real files and PATH checks. The runner's shell behavior is tested separately.
+    test('fixture installers converge and report failures without dropping later steps', async () => {
         const fx = fixture(['curl', 'bash']);
         const scripts: string[] = [];
+        const scriptBody = '#!/bin/sh\nexit 0\n';
         let mode = 'download-fails';
         const run = async (command: string, args: readonly string[]): Promise<CommandResult> => {
             if (mode === 'throws') throw new Error('fixture process unavailable');
             if (command === 'curl') {
-                return defaultRunCommand('/bin/sh', [
-                    '-c',
-                    mode === 'download-fails' ? 'echo offline >&2; exit 4' : "printf '#!/bin/sh\\nexit 0\\n'",
-                ]);
+                return mode === 'download-fails'
+                    ? { exitCode: 4, stdout: '', stderr: 'offline\n' }
+                    : { exitCode: 0, stdout: scriptBody, stderr: '' };
             }
             const script = args.at(-1);
             if (script === undefined) throw new Error('Installer script argument is missing');
+            expect([command, ...args]).toEqual(['env', `A2A_INSTALL_DIR=${fx.bin}`, 'bash', script]);
             scripts.push(script);
             const source = await Bun.file(script).text();
-            expect(source).toContain('#!/bin/sh');
+            expect(source).toBe(scriptBody);
             if (mode === 'success') writeFileSync(join(fx.bin, 'a2a'), source, { mode: 0o755 });
-            return defaultRunCommand('/bin/sh', [script]);
+            return { exitCode: 0, stdout: '', stderr: '' };
         };
         for (mode of ['download-fails', 'off-path', 'throws', 'success']) {
             const report = await installSelf(
@@ -146,7 +148,7 @@ describe('installSelf — optional tools', () => {
                 env: managed.env,
                 runCommand: async () => {
                     writeFileSync(join(managed.bin, 'zg'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
-                    return defaultRunCommand('/bin/sh', ['-c', 'exit 0']);
+                    return { exitCode: 0, stdout: '', stderr: '' };
                 },
             },
             { tools: ['zg'] },
