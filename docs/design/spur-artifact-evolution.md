@@ -2,7 +2,7 @@
 kind: design
 title: "Spur artifact composition and evolution (feature I21)"
 created_at: 2026-09-11
-updated_at: 2026-10-06
+updated_at: 2026-12-01
 related: [I21, "0819", "0820", "0827", "0955", "1079"]
 tags: [system, I21, plugin, workflow]
 ---
@@ -130,10 +130,12 @@ the caller's (or composer's) action.
 
 Self-Improvement Memory is why the loop does not oscillate: before proposing, a producer reads
 `spur workflow memory --json` — prior `rejected` / `reverted` / `error` trials with their hypotheses
-and root causes, plus active `cooldownUntil` windows — and skips a repeat (`sim-repeat-negative`) or
-a cooling-down target (`sim-cooldown`) unless it states a distinctly new hypothesis with
-`overrideHypothesis`. The ledger is what makes "we already tried that" a recorded fact instead of
-model memory.
+and root causes, the `promoted` / `pr-opened` trials whose measured deltas show what already worked,
+plus active `cooldownUntil` windows — and skips a repeat (`sim-repeat-negative`) or a cooling-down
+target (`sim-cooldown`) unless it states a distinctly new hypothesis with `overrideHypothesis`.
+Only the negative trials and cooldowns suppress; a promoted hypothesis never blocks a follow-up.
+The ledger is what makes "we already tried that" a recorded fact instead of model memory. Contract:
+[RSI proposal queue and SIM](rsi-proposal-queue-and-sim.md) §2.2.
 
 ## 6. Workflow catalog and selection
 

@@ -8535,3 +8535,103 @@ Batch: 1 task, WBS 1509 (feature I625). Doc-drift repair landed in 4 files, all 
   would still pass. The shipped path is clean; the test-rigor gap remains.
 
 Skipped: full `spur-check` / `test:full` (docs-only diff; post-check is blocked by the pre-existing coverage artifact). Risk: the linked `spur` binary is stale, so a manual `spur workflow memory --json` on this machine still shows the old payload until you relink.
+Doc-evolve wrap for 1509 done. One residual drift found and repaired; scope-clean (`git status` = one file, inside `docs/`).
+
+**Drift report**
+
+| Doc | Code/runtime says | Doc said | Repair |
+|---|---|---|---|
+| `docs/design/spur-artifact-evolution.md:132` (§5.1) | `spur workflow memory --json` returns `positiveTrials, negativeTrials, cooldowns, cooldownActive, cooldownUntil` (source-CLI probe) | prior `rejected/reverted/error` trials + cooldowns only — negative-only read | widened to positive + negative recall, stated that only negatives/cooldowns suppress, added the `rsi-proposal-queue-and-sim.md` §2.2 owner link |
+| same `:6` | content changed 2026-12-01 | `updated_at: 2026-10-06` | bumped (§4.3) |
+
+**Cleared with evidence, no edit**
+- `docs/00_ADR.md` — no entry: additive read over existing tables changes no boundary/trust/dependency direction (§6.1). ADR-157 untouched.
+- `docs/03_ARCHITECTURE.md` §8.2 — already generic ("SIM memory at publish time").
+- `docs/04_DESIGN.md` — satellite row "RSI Phase 2 … (I622)" and its pointer unchanged (§4.5); the deliberately absent superseded-satellite row was left absent.
+- `docs/design/rsi-proposal-queue-and-sim.md`, `rsi-cross-project-compounding-and-gepa.md`, `docs/help*/` — already synced by 73e7b82ab/5ec0de56c.
+
+**Verification:** relative-link check on the edited satellite → all targets exist; `git status --short` → 1 modified path under `docs/`; learnings artifact written to `/Users/robin/xprojects/spur-new/.spur/run/cacf2e83-b190-428c-ada8-f9294603914d-wrapup-learnings.md`. Not run: full `spur-check`/`test:full` (docs-only diff).
+
+Skipped: corpus/docs gates beyond the link check; risk: the linked `spur` binary still lags source, so a manual `spur workflow memory --json` shows the old payload until relinked.
+
+# Working learnings — wrap of 1509 (2026-12-01)
+
+Batch: 1 task, WBS 1509 (feature I625, "Extend SIM lookupMemory with positive promoted-trial recall").
+Residual doc drift repaired in one file, all under `docs/`. Learnings are grouped by date and task WBS.
+
+## 2026-12-01 — 1509 · Extend SIM lookupMemory with positive promoted-trial recall
+
+### Conventions that held up
+
+- Additive read over the existing seam, not a new artifact. `evolution_trials` already persisted
+  `outcome` and `measured_delta_json`, so positive recall became one DAO read
+  (`EvolutionTrialDao.listPositive`) with zero migrations, zero new files, zero new CLI nouns. The
+  same reasoning rejected a separate `EXPERIENCE.md` experience file.
+- One shared `outcome IN (…)` predicate behind both list verbs
+  (`packages/domain/src/dao/evolution-trial-dao.ts:227-242`) keeps `listNegative` SQL unchanged and
+  makes the existing negative tests stay valid as regression evidence — cheaper than refactoring both.
+- Recall must not become suppression. `positiveTrials` rides beside `negativeTrials`, while
+  `suppressionReason` reads only negatives and cooldowns
+  (`packages/app/src/services/evolution-service.ts:296-315`).
+- Rename a public type with a compat alias, not a break: `GepaNegativeMemory` → `GepaSkillMemory`
+  kept as a type alias (`packages/app/src/evolution/gepa-skill-optimizer.ts:61-68`).
+- A `--json` verb that envelopes the whole service result gains new fields for free; only human
+  output needed plumbing (`apps/cli/src/commands/workflow/evolution.ts:194-222`).
+
+### Doc-evolve patterns (constitution §4.3, §4.5, §6.1, §7.2)
+
+- The class sweep is not finished after one pass. The previous wrap fixed four files (the two RSI
+  satellites plus `docs/help/` and `docs/help2/`) and still left a fifth surface: the I21 artifact
+  satellite restates the SIM read as a negative-only read
+  (`docs/design/spur-artifact-evolution.md` §5.1). When a payload gains a field, grep the whole
+  `docs/` tree for the field's *old* enumeration nouns (`negativeTrials`, "negative trials",
+  `memory --json`) excluding `docs/tasks*` / `docs/features*` — duplicated contract prose drifts
+  independently of the owning satellite.
+- Duplicated contract detail is the recurring cause. §5.1 of that satellite re-described the SIM
+  read owned by `rsi-proposal-queue-and-sim.md` §2.2; repairing it and adding the owner link
+  (`§2.2`) costs one clause and stops the next divergence.
+- State the invariant, not just the added field: the repair had to say "only the negative trials and
+  cooldowns suppress", otherwise the widened payload reads as if promoted rows now gate proposals.
+- `updated_at` is part of the repair. That satellite still said 2026-10-06 for a 2026-12-01 fact fix
+  (§4.3), two months stale before this wrap.
+- Zero-change findings still need evidence. `docs/00_ADR.md` (no entry: an additive read over
+  existing tables changes no boundary, trust model or dependency direction — §6.1),
+  `docs/03_ARCHITECTURE.md` (§8.2 already says "SIM memory" generically), and `docs/04_DESIGN.md`
+  (the satellite row "RSI Phase 2 — typed proposal queue and Self-Improvement Memory (I622)" and its
+  pointer are unchanged; §4.5 updates an index only when its own facts change) were each cleared by
+  a named grep/probe rather than by reading alone.
+- A superseded satellite's absent row stays absent. Do not "repair" `docs/04_DESIGN.md` by re-adding
+  it; `repo-wide-tests/adr-supersession.test.ts` guards that omission.
+
+### Errors fixed and gotchas
+
+- DAO reads over optional ledger tables must tolerate their absence (`isMissingTable`), mirroring
+  `listNegative`; otherwise `spur workflow memory` throws on a fresh project.
+- Prompt injection needs a hard cap and an empty case: positives capped at 5
+  (`gepa-skill-optimizer.ts:130`), a measured delta rendered as `(measured delta: …)`, an empty
+  delta dropped, and an empty list rendering `(none)` instead of a dangling heading.
+- The linked CLI can lag source: `spur workflow memory --json` from the linked binary and
+  `bun run apps/cli/src/index.ts workflow memory --json` are different builds. Probe via source;
+  refresh with `bun link` + `bun run --filter @gobing-ai/spur build:bundle` after CLI changes.
+- History-anatomy reports are evidence, not contracts. `docs/report/*.md` files legitimately record
+  "no negative trials, no cooldowns" from their own run; they are dated evidence and must not be
+  rewritten by a drift repair.
+
+### Verification used this wrap
+
+- Source CLI probe: `bun run apps/cli/src/index.ts workflow memory --json` → keys
+  `positiveTrials, negativeTrials, cooldowns, cooldownActive, cooldownUntil` (the shipped contract the
+  docs must describe).
+- Relative-link check over `docs/design/spur-artifact-evolution.md` → every non-http target exists,
+  including the new `rsi-proposal-queue-and-sim.md` pointer ("link check done", zero MISSING lines).
+- `git status --short` → one modified path, `docs/design/spur-artifact-evolution.md`; no
+  task/feature corpus write, no file outside `docs/`.
+
+### Still open
+
+- The "≥3–5 real promoted rows" trigger is unproven against live output: this checkout's
+  `spur workflow memory --json` answers `positiveTrials: []`, so production GEPA scoping has only met
+  fixtures.
+- Deferred P3 from the 1509 review: the AC2 anti-leak assertion re-proposes the promoted hypothesis
+  on a different `findingKey`/target than the promoted row, so a same-target leak into suppression
+  would still pass. The shipped path is clean; the test-rigor gap remains.
