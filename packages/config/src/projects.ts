@@ -168,7 +168,6 @@ export interface RegistryFinding {
  * `spur projects list` and the Board from this single derivation.
  */
 export function findRegistryFindings(entries: ProjectEntry[]): RegistryFinding[] {
-    const canonicalize = canonicalPath;
     const findings: RegistryFinding[] = [];
     for (const [prefix, names] of findPrefixCollisions(entries)) {
         findings.push({
@@ -180,9 +179,9 @@ export function findRegistryFindings(entries: ProjectEntry[]): RegistryFinding[]
     }
     const byPath = new Map<string, { display: string; names: string[] }>();
     for (const entry of entries) {
-        // Compare canonical paths: a remote entry keeps the path as typed while a local one is
-        // normalized, so `/private/var/...` and `/var/...` are the same project on macOS.
-        const key = canonicalize(entry.path);
+        // Scope duplicate-path detection by effective host: a local entry and a remote entry
+        // can legitimately share the same directory path on their respective machines.
+        const key = hostScopedPathKey(entry);
         const bucket = byPath.get(key) ?? { display: entry.path, names: [] };
         bucket.names.push(entry.name);
         byPath.set(key, bucket);
@@ -208,6 +207,11 @@ export function findRegistryFindings(entries: ProjectEntry[]): RegistryFinding[]
  */
 function canonicalPath(path: string): string {
     return normalize(path.startsWith('~') ? join(homedir(), path.slice(1)) : path);
+}
+
+function hostScopedPathKey(entry: Pick<ProjectEntry, 'host' | 'path'>): string {
+    const host = isLocalHost(entry.host) ? 'localhost' : resolveProjectHost(entry).toLowerCase();
+    return `${host}|${canonicalPath(entry.path)}`;
 }
 
 /** Why a registry entry looks stale: two path facts, plus one live-port mismatch. */
@@ -249,7 +253,7 @@ export function findRegistrySuspects(
     const portOwners = options.portOwners;
     const byPath = new Map<string, number>();
     for (const entry of entries) {
-        const key = canonicalize(entry.path);
+        const key = hostScopedPathKey(entry);
         byPath.set(key, (byPath.get(key) ?? 0) + 1);
     }
     const suspects: RegistrySuspect[] = [];
@@ -261,7 +265,7 @@ export function findRegistrySuspects(
             if (roots.some((root) => canonical === root || canonical.startsWith(`${root}/`))) {
                 reasons.push('ephemeral-path');
             }
-            if ((byPath.get(canonical) ?? 0) > 1) reasons.push('duplicate-path');
+            if ((byPath.get(hostScopedPathKey(entry)) ?? 0) > 1) reasons.push('duplicate-path');
             // A stored port that disagrees with the port the path's live owner serves is a stale
             // number, reported only: removing an entry over a liveness artifact would be destructive.
             const ownerPort = portOwners?.get(canonical);

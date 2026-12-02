@@ -115,14 +115,20 @@ describe('findRegistryFindings (Q R6)', () => {
         expect(collision?.message).toContain('spur projects add');
     });
 
-    it('reports a path registered for more than one host', () => {
-        const findings = findRegistryFindings([
+    it('reports a path registered more than once on the same host, and allows same path across different hosts', () => {
+        const crossHost = findRegistryFindings([
             { name: 'kk', path: '/tmp/kk', host: '192.168.87.27', port: 3003 },
             { name: 'kk', path: '/tmp/kk', host: 'localhost', port: 0, prefix: '/kk' },
         ]);
-        const duplicate = findings.find((f) => f.kind === 'duplicate-path');
+        expect(crossHost.find((f) => f.kind === 'duplicate-path')).toBeUndefined();
+
+        const sameHost = findRegistryFindings([
+            { name: 'kk-a', path: '/tmp/kk', host: '127.0.0.1', port: 0, prefix: '/kk-a' },
+            { name: 'kk-b', path: '/tmp/kk', host: 'localhost', port: 0, prefix: '/kk-b' },
+        ]);
+        const duplicate = sameHost.find((f) => f.kind === 'duplicate-path');
         expect(duplicate?.path).toBe('/tmp/kk');
-        expect(duplicate?.names).toEqual(['kk', 'kk']);
+        expect(duplicate?.names).toEqual(['kk-a', 'kk-b']);
     });
 
     it('reports nothing for a clean registry', () => {
@@ -145,12 +151,19 @@ describe('findRegistrySuspects (Q R7)', () => {
         expect(suspect?.message).toContain('ephemeral');
     });
 
-    it('flags a path registered more than once, comparing canonical paths', () => {
+    it('flags a path registered more than once on the same host, ignoring cross-host matches', () => {
+        expect(
+            findRegistrySuspects([
+                { name: 'kk', path: '/Users/robin/xprojects/kk', host: '192.168.87.27', port: 3003 },
+                { name: 'kk', path: '/Users/robin/xprojects/kk', port: 0, prefix: '/kk' },
+            ]),
+        ).toEqual([]);
+
         const suspects = findRegistrySuspects([
-            { name: 'kk', path: '/Users/robin/xprojects/kk', host: '192.168.87.27', port: 3003 },
-            { name: 'kk', path: '/Users/robin/xprojects/kk', port: 0, prefix: '/kk' },
+            { name: 'kk-a', path: '/Users/robin/xprojects/kk', host: '127.0.0.1', port: 0, prefix: '/kk-a' },
+            { name: 'kk-b', path: '/Users/robin/xprojects/kk', port: 0, prefix: '/kk-b' },
         ]);
-        expect(suspects.map((s) => s.reasons)).toEqual([['duplicate-path']]);
+        expect(suspects.map((s) => s.reasons)).toEqual([['duplicate-path'], ['duplicate-path']]);
     });
 
     it('reports both reasons when an ephemeral path is also registered twice', () => {

@@ -222,10 +222,8 @@ describe('healthModule', () => {
         expect(forwarded.projects.find((p) => p.host === 'localhost')?.url).toBe('/kk/board');
     });
 
-    test('/api/projects reports a prefix collision and a duplicate path as findings (Q R6)', async () => {
+    test('/api/projects does not flag same path across different hosts and deduplicates same-host duplicate-path findings (Q R6)', async () => {
         const registry = new ProjectRegistry(projectsFile);
-        // Duplicate detection compares normalized paths: seed the remote entry with the same
-        // normalized path the local entry heals to.
         await registry.upsert({ name: 'kk', path: normalizeProjectPath(tempDir), host: '192.168.87.27', port: 3003 });
         await registry.upsert({ name: 'kk', path: tempDir, port: 0, prefix: '/kk' });
 
@@ -237,21 +235,21 @@ describe('healthModule', () => {
         const body = (await res.json()) as {
             findings: Array<{ kind: string; message: string; prefix?: string; path?: string }>;
         };
-        const duplicate = body.findings.find((f) => f.kind === 'duplicate-path');
-        expect(duplicate?.path).toBe(normalizeProjectPath(tempDir));
+        expect(body.findings.find((f) => f.kind === 'duplicate-path')).toBeUndefined();
         // A single prefix claim is not a collision: only the local entry carries the prefix.
         expect(body.findings.some((f) => f.kind === 'prefix-collision')).toBe(false);
-        expect(duplicate?.message).toContain(normalizeProjectPath(tempDir));
-        // `findRegistrySuspects` must not emit a second warning for a non-ephemeral `duplicate-path`.
+        // `findRegistrySuspects` must not emit a second warning for a non-ephemeral same-host `duplicate-path`.
         const nonEphemeralPath = normalizeProjectPath(process.cwd());
-        const nonEphemeralRegistry = new ProjectRegistry(projectsFile);
-        await nonEphemeralRegistry.upsert({
-            name: 'shared',
-            path: nonEphemeralPath,
-            host: '192.168.87.27',
-            port: 3003,
-        });
-        await nonEphemeralRegistry.upsert({ name: 'shared', path: nonEphemeralPath, port: 0, prefix: '/shared' });
+        writeFileSync(
+            projectsFile,
+            JSON.stringify({
+                schema_version: 1,
+                projects: [
+                    { name: 'shared-1', path: nonEphemeralPath, host: 'localhost', port: 0, prefix: '/shared-1' },
+                    { name: 'shared-2', path: nonEphemeralPath, host: 'localhost', port: 0, prefix: '/shared-2' },
+                ],
+            }),
+        );
         const res2 = await app.request('/api/projects');
         const body2 = (await res2.json()) as {
             findings: Array<{ kind?: string; message: string; path?: string }>;
