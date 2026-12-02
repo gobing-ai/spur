@@ -87,6 +87,10 @@
                 "reason": "direct"
             },
             {
+                "path": "apps/cli/tests/commands/feature/verify.test.ts",
+                "reason": "direct"
+            },
+            {
                 "path": "apps/cli/tests/commands/mcp-gateway.test.ts",
                 "reason": "direct"
             },
