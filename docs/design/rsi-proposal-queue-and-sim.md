@@ -3,7 +3,7 @@ kind: design
 title: "RSI Phase 2: Typed Proposal Queue and Self-Improvement Memory (feature I622)"
 created_at: 2026-11-28
 updated_at: 2026-11-29
-related: [I6, I62, I621, I622, I623, I624]
+related: [I6, I62, I621, I622, I623, I624, I625]
 tags: [system, rsi, sim, sqlite, workflow, history, I622]
 ---
 
