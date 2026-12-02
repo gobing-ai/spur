@@ -30,7 +30,11 @@ export function registerFeatureCheckCommand(feature: Command, context: CliContex
         .option(...SHARED_OPTIONS.jsonEnvelope)
         .action(async (id, options) => {
             if (options.verify === true) {
-                await executeFeatureVerify(id, { runId: options.runId, cmd: options.cmd }, context);
+                await executeFeatureVerify(
+                    id,
+                    { runId: options.runId, cmd: options.cmd, json: options.json, jsonEnvelope: options.jsonEnvelope },
+                    context,
+                );
                 return;
             }
             const resolved = await resolvePlanningFolders(context.fs);

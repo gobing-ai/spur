@@ -6,17 +6,20 @@
  */
 
 import { afterAll, beforeAll, describe, expect, spyOn, test } from 'bun:test';
-import { rmSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { mkdir } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { getEnvVars } from '@gobing-ai/spur-config';
+import { invalidateSpurConfig } from '@gobing-ai/spur-config/loader';
 import { main } from '../../../src/index';
-import { createCapturedOutput } from '../../helpers';
+import { createCapturedOutput, runMain } from '../../helpers';
 
 let cwd: string;
 
 beforeAll(async () => {
-    cwd = join(import.meta.dir, '..', '..', `.tmp-feature-verify-test-${Date.now()}`);
+    cwd = mkdtempSync(join(tmpdir(), 'spur-feature-verify-test-'));
     await mkdir(join(cwd, 'docs', 'features'), { recursive: true });
 });
 
@@ -60,6 +63,57 @@ describe('spur feature check --verify', () => {
         const noRun = await run(['feature', 'check', 'D9', '--verify', '--cmd', 'true']);
         expect(noRun.exitCode).toBe(1);
         expect(noRun.err).toBe('feature verify: Error: feature D9 not found in the configured features directory');
+    });
+
+    test('--json --json-envelope failure emits structured JSON error', async () => {
+        const r = await run(['feature', 'check', '../x', '--verify', '--run-id', 'v1', '--json', '--json-envelope']);
+        expect(r.exitCode).toBe(1);
+        expect(JSON.parse(r.out)).toMatchObject({
+            ok: false,
+            error: { message: expect.stringContaining('refusing unsafe feature id') },
+        });
+    });
+
+    test('completes PASS in human, --json, and composite-progress modes', async () => {
+        const repo = mkdtempSync(join(tmpdir(), 'spur-feature-verify-ok-'));
+        try {
+            await mkdir(join(repo, 'docs', 'features'), { recursive: true });
+            await mkdir(join(repo, '.spur'), { recursive: true });
+            writeFileSync(
+                join(repo, 'docs', 'features', 'D9_sample.md'),
+                '---\nid: D9\nname: Sample\nstatus: active\n---\n\n# D9: Sample\n',
+            );
+            writeFileSync(
+                join(repo, '.spur', 'config.yaml'),
+                'builder:\n  actions:\n    check-feature:\n      - step1\n    step1: "true"\n',
+            );
+            writeFileSync(join(repo, '.gitignore'), '.spur/\n');
+            const git = (args: string[]) => {
+                const res = spawnSync('git', args, { cwd: repo, stdio: 'ignore' });
+                if (res.status !== 0) throw new Error(`git ${args.join(' ')} failed`);
+            };
+            git(['init', '-q', '.']);
+            git(['add', '.gitignore', 'docs/features/D9_sample.md']);
+            git(['-c', 'user.name=t', '-c', 'user.email=t@example.invalid', 'commit', '-qm', 'init']);
+
+            // Human mode + explicit --cmd override (opens its own run row)
+            const human = await runMain(['feature', 'check', 'D9', '--verify', '--cmd', 'true'], repo, {
+                SPUR_SKIP_GLOBAL_CONFIG: 'true',
+            });
+            expect(human.code, human.stderr).toBe(0);
+            expect(human.stdout).toContain('feature verify: D9 verification PASS');
+
+            // --json mode + composite check-feature (exercises onProgress + toEnvelopeJson)
+            const json = await runMain(['feature', 'check', 'D9', '--verify', '--json'], repo, {
+                SPUR_SKIP_GLOBAL_CONFIG: 'true',
+            });
+            expect(json.code, json.stderr).toBe(0);
+            expect(JSON.parse(json.stdout)).toMatchObject({ status: 'PASS', featureId: 'D9' });
+            expect(json.stderr).toContain('[1/1] true');
+        } finally {
+            invalidateSpurConfig();
+            rmSync(repo, { recursive: true, force: true });
+        }
     });
 });
 

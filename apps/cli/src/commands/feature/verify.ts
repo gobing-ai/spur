@@ -1,10 +1,13 @@
 import type { Command } from '@commander-js/extra-typings';
 import type { CliContext } from '../../context';
+import { toEnvelopeJson, writeJsonError } from '../../output';
 
 /** Options accepted by the shared feature-verification CLI action. */
 export interface FeatureVerifyCliOptions {
     runId?: string;
     cmd?: string;
+    json?: boolean;
+    jsonEnvelope?: boolean;
 }
 
 /**
@@ -28,9 +31,13 @@ export async function executeFeatureVerify(
             builder: context.spurConfig?.builder,
             onProgress: (line) => context.output.error(line),
         });
-        context.output.write(`feature verify: ${featureId} ${result.message}`);
+        if (options.json === true) {
+            context.output.write(toEnvelopeJson(result, { enveloped: options.jsonEnvelope }));
+        } else {
+            context.output.write(`feature verify: ${featureId} ${result.message}`);
+        }
     } catch (err) {
-        context.output.error(`feature verify: ${String(err)}`);
+        writeJsonError(context.output, options, `feature verify: ${String(err)}`);
         context.setExitCode(1);
     }
 }

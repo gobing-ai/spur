@@ -276,6 +276,9 @@ spur feature check [options] [id]
 | `--as <status>` | Evaluate the one-active-goal rule as if the feature were in `<status>` (0418: lifecycle FSM guards pass the transition target) |
 | `--fix` | Repair structural findings in place (heading presence/level, section order, R-item checkboxes) — never authors content, never removes off-variant sections (task 0619) |
 | `--inventory <report>` | Cross-check the report's `## Requirement inventory` against the feature's AC `# covers:` lines; uncovered non-deferred items are errors (`inventory-coverage`) (task 1004) |
+| `--verify` | Run the feature-verification pass and record its bound PASS/FAIL evidence receipt |
+| `--run-id <id>` | Workflow run id the verification receipt binds to (with `--verify`; env: `__runId`) |
+| `--cmd <command>` | Verification command override (with `--verify`; env: `verificationCmd`) |
 | `--folder <path>` | Custom features folder |
 | `--json` | Output machine-readable JSON |
 
@@ -292,10 +295,12 @@ spur feature check [options] [id]
 `--strict` elevates warnings to failures.
 
 Completion evidence: when the target is `done`, `feature check` validates the feature
-verification receipt recorded by `spur feature verify`
+verification receipt recorded by `spur feature check <id> --verify`
 (see `docs/design/workflow-execution-economy.md` — v1 receipt contract).
 
 ## spur feature verify
+
+> **Deprecated:** alias for `spur feature check <id> --verify` (retained for one release).
 
 ```
 spur feature verify [options] [id]

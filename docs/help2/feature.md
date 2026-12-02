@@ -17,7 +17,7 @@ its whole subtree. Backed by the same CLI-gated write path as `spur task`.
 | `refresh` | Rebuild INDEX.md and per-feature task tables (docs only) |
 | `check [id]` | Validate feature file(s) through the four-layer check |
 | `sync [id]` | Align feature status with linked task states |
-| `verify [id]` | Run the feature verification pass and record its receipt |
+| `verify [id]` | `[deprecated]` Alias for `spur feature check <id> --verify` |
 | `handoff [id]` | Finalize the idea pipeline and write the handoff report |
 
 ## spur feature create
@@ -102,14 +102,15 @@ changes. Scope is explicit: a bare invocation refuses to sweep; pass `--feature 
 ## spur feature check
 
 ```bash
-spur feature check [id] [--strict] [--as <status>] [--fix] [--inventory <report>] [--folder <path>] [--json]
+spur feature check [id] [--strict] [--as <status>] [--fix] [--inventory <report>] [--verify] [--run-id <id>] [--cmd <command>] [--folder <path>] [--json]
 ```
 
 Four layers: frontmatter schema (L1), status-driven section matrix (L2), acceptance-criteria and
 goal rules (L3), incoming edges and coverage warnings (L4). `--strict` elevates warnings to
 failures, `--as <status>` evaluates as if the feature were in that status, `--fix` repairs
 structural findings in place (never authors content), and `--inventory <report>` errors on
-requirement-inventory items the AC does not cover (task 1004).
+requirement-inventory items the AC does not cover (task 1004). With `--verify`, runs the
+feature-verification pass and records its bound PASS/FAIL receipt (accepts `--run-id` and `--cmd`).
 
 ## spur feature sync
 
@@ -127,6 +128,8 @@ spur feature sync --all --json
 ```
 
 ## spur feature verify
+
+> **Deprecated:** alias for `spur feature check <id> --verify` (retained for one release).
 
 ```bash
 spur feature verify <id> --run-id <id> [--cmd <command>]
