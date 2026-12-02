@@ -6,7 +6,7 @@ status: cancelled
 priority: P2
 tags: []
 created_at: "2026-08-14T00:58:48.764Z"
-updated_at: "2026-08-14T01:03:46.213Z"
+updated_at: "2026-12-02T22:46:12.500Z"
 ---
 
 # E4: Session forensics implementation: retention, derived variables, report modes, find-issue rewrite
@@ -162,6 +162,10 @@ not be replaced.
 - Retention pressure — bounded at ~18 KB/session by the allowlist ruling; history-row pruning stays
   unwired and is revisited only if a future ruling retains result content.
 - TTFT/generation split — deferred by 0491; the artifact carries no intra-call latency fields.
+
+## Notes
+
+Duplicate of **E5**, cancelled. E5 was created at 2026-08-14T01:03:25Z with the same name, Goal, Scope and Acceptance Criteria; E4 moved backlog → cancelled at 01:03:43Z. All implementation, linked tasks and verification for this capability are tracked in E5. Do not reopen E4.
 
 ## History
 
