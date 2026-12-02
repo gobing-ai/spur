@@ -4,7 +4,7 @@ name: Extend SIM lookupMemory with positive promoted-trial recall
 status: done
 template: standard
 created_at: 2026-12-02T05:25:18.701Z
-updated_at: "2026-12-02T06:34:18.719Z"
+updated_at: "2026-12-02T06:49:50.150Z"
 
 tags: ["rsi", "sim"]
 ac_altitude: graduating
@@ -150,20 +150,20 @@ recall is a read over existing rows. Suppression stays driven by `negativeTrials
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | `packages/domain/src/dao/evolution-trial-dao.ts:11` `POSITIVE_TRIAL_OUTCOMES`; `:64` `EvolutionPositiveTrial`; `:79` query type; `:204` `listPositive` (join, newest first, `targetSurface` filter, `isMissingTable` tolerance at `:221`); shared predicate `:227-242`; re-exports `packages/domain/src/dao/index.ts:61-69` |
-| R2 | MET | `packages/app/src/services/evolution-service.ts:102` `positiveTrials` on the result; `:196-200` populated beside negatives in one `Promise.all`; `:218` returned; `listNegative` keeps identical SQL through the shared `outcomeFilter` (`packages/domain/src/dao/evolution-trial-dao.ts:178-190`, `:227-242`), and `suppressionReason` still reads negatives only (`:296-315`) |
-| R3 | MET | `apps/cli/src/commands/workflow/evolution.ts:194-197` — `--json` emits the same memory object via `toEnvelopeJson`, so `positiveTrials` is additive; `:217-222` human section; probe keys `positiveTrials, negativeTrials, cooldowns, cooldownActive, cooldownUntil`; no new noun, no flag changed |
-| R4 | MET | `packages/app/src/evolution/gepa-skill-optimizer.ts:53` `GepaPositiveMemory`; `:61-68` `GepaSkillMemory` plus the `GepaNegativeMemory` alias; `:130` cap of 5; `:147-150` prompt block; `:172-181` `renderPositive`; `packages/app/src/evolution/production-deps.ts:452-457` scoped `lookupMemory` and `:471-479` wiring |
-| R5 | MET | `plugins/sp/skills/spur-doctor/SKILL.md:214-220`; `plugins/sp/skills/spur-cli/references/workflows.md:125`; `docs/design/rsi-proposal-queue-and-sim.md:58-64,81` — all three name `positiveTrials[]`, and the doctor is told to build on promoted evidence |
-| R6 | MET | `packages/domain/tests/dao/evolution-trial-dao.test.ts:149-203`; `packages/app/tests/services/evolution-service.test.ts:286-317`; `packages/app/tests/evolution/gepa-skill-optimizer.test.ts:264-291`; `apps/cli/tests/commands/workflow/evolution.test.ts:263-310` — 46 targeted tests green this review |
+| R1 | MET | `packages/domain/src/dao/evolution-trial-dao.ts:204` joins proposal metadata, filters positive outcomes, orders newest first and tolerates missing tables; exports at `packages/domain/src/dao/index.ts:61`. Fresh DAO tests: 8 pass, 0 fail. |
+| R2 | MET | `packages/app/src/services/evolution-service.ts:196` recalls both outcome sets; suppression at `packages/app/src/services/evolution-service.ts:296` uses negatives and cooldowns. Fresh service tests plus same-target retry/filter probe passed. |
+| R3 | MET | `apps/cli/src/commands/workflow/evolution.ts:194` JSON and `apps/cli/src/commands/workflow/evolution.ts:217` human output. CLI tests: 13 pass, 0 fail; source CLI workflow memory --json --limit 1 exited 0 and exposed all five fields. |
+| R4 | MET | `packages/app/src/evolution/gepa-skill-optimizer.ts:147` caps positives at five; compatibility alias at `packages/app/src/evolution/gepa-skill-optimizer.ts:68`; production mapping at `packages/app/src/evolution/production-deps.ts:474`. Fresh optimizer tests passed. |
+| R5 | MET | `plugins/sp/skills/spur-doctor/SKILL.md:215`, `plugins/sp/skills/spur-cli/references/workflows.md:125`, `docs/design/rsi-proposal-queue-and-sim.md:60` document recall and consumer behavior. Fresh plugin structure/parity tests: 139 pass, 0 fail. |
+| R6 | MET | Fresh workspace test commands: domain DAO suite 8 pass; app service/optimizer suites 25 pass; CLI evolution suite 13 pass. Repeatable same-target suppression/filter probe passed: local verify `.spur/run/1509-recall-probe.ts` line 1-35, result `.spur/run/1509-recall-probe.json` line 1. Refreshed answer `.spur/run/1509-verify-answer.txt` and CLI-derived `.spur/run/1509-verdict.json` contain the complete per-requirement and AC evidence. |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 — DAO lists promoted and pr-opened trials newest first with optional filters | MET | test | `packages/domain/tests/dao/evolution-trial-dao.test.ts:149` — promoted and pr-opened newest first without `negative_root_cause`, `findingKey` / `targetPath` / `targetSurface` / `limit` filters, missing-table read at `:203` |
-| AC2 — EvolutionService.lookupMemory returns positiveTrials without altering negative suppression | MET | test | `packages/app/tests/services/evolution-service.test.ts:286` — positives beside negatives and cooldowns, keyed and unkeyed; the pre-existing `sim-cooldown` / `sim-repeat-negative` tests still pass |
-| AC3 — spur workflow memory exposes positiveTrials in JSON and human output | MET | test | `apps/cli/tests/commands/workflow/evolution.test.ts:263` — JSON `positiveTrials[0]` carries outcome, hypothesis and `measured_delta_json`; human output prints `promoted (1)` plus the delta; empty-ledger payload at `:62` |
-| AC4 — GEPA skill optimizer injects bounded positive trial guidance when available | MET | test | `packages/app/tests/evolution/gepa-skill-optimizer.test.ts:264` — 7 positives capped at 5, deltas rendered, negative block and constraints unchanged, empty case renders `(none)` |
-| AC5 — Skill, CLI reference, and RSI design docs stay synchronized with the SIM contract | MET | command | `(cd plugins/sp && bun test tests/skill-structure.test.ts)` 105 pass / 0 fail, plus the three-surface read cited under R5 |
+| AC1 — DAO lists promoted and pr-opened trials newest first with optional filters | MET | test | `packages/domain/tests/dao/evolution-trial-dao.test.ts:149` and missing-table case at `packages/domain/tests/dao/evolution-trial-dao.test.ts:203`; bun test tests/dao/evolution-trial-dao.test.ts inside packages/domain: 8 pass, 0 fail. |
+| AC2 — EvolutionService.lookupMemory returns positiveTrials without altering negative suppression | MET | test | `packages/app/tests/services/evolution-service.test.ts:286`; bun test tests/services/evolution-service.test.ts tests/evolution/gepa-skill-optimizer.test.ts inside packages/app: 25 pass, 0 fail. Additional bun .spur/run/1509-recall-probe.ts exited 0, asserting same-target retry remains unsuppressed and key/path/limit filters work. |
+| AC3 — spur workflow memory exposes positiveTrials in JSON and human output | MET | test | `apps/cli/tests/commands/workflow/evolution.test.ts:263`; bun test tests/commands/workflow/evolution.test.ts inside apps/cli: 13 pass, 0 fail. Source CLI workflow memory --json --limit 1 exited 0 with positiveTrials, negativeTrials, cooldowns, cooldownActive, cooldownUntil. |
+| AC4 — GEPA skill optimizer injects bounded positive trial guidance when available | MET | test | `packages/app/tests/evolution/gepa-skill-optimizer.test.ts:264`; fresh app suite passed assertions for seven rows capped at five, measured deltas, retained negative guidance, and empty memory. |
+| AC5 — Skill, CLI reference, and RSI design docs stay synchronized with the SIM contract | MET | command | bun test tests/skill-structure.test.ts tests/cli-surface-parity.test.ts inside plugins/sp: 139 pass, 0 fail. Inspected `plugins/sp/skills/spur-doctor/SKILL.md:215`, `plugins/sp/skills/spur-cli/references/workflows.md:125`, `docs/design/rsi-proposal-queue-and-sim.md:60`. |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
