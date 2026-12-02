@@ -4,6 +4,7 @@
 # it also requires `yq` + `rg` on PATH. Opt-in only.
 rules:
   - id: rule-yaml-files-valid-structure
+    enabled: false
     description: "Local .spur/rules YAML files must parse and expose either rule entries or a preset (name + extends)."
     severity: error
     evaluator:

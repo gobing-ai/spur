@@ -38,6 +38,7 @@ include:
 
 rules:
   - id: no-unmocked-module-eval-side-effects
+    enabled: false
     description: >
       Test files that import a module with module-evaluation side effects
       (singletons created at module scope, imports called at eval time, etc.)

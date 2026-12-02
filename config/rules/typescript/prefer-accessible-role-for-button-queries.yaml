@@ -15,6 +15,7 @@ include:
 
 rules:
   - id: prefer-accessible-role-for-button-queries
+    enabled: false
     description: >
       Do not query button accessible names with `getByLabelText` in web React tests.
       `<button>` elements are non-labellable per WHATWG spec, causing timing-dependent

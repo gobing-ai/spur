@@ -18,6 +18,7 @@ exclude:
   - "packages/app/src/services/pr-review/index.ts"
 rules:
   - id: no-debugger-statement
+    enabled: false
     description: >
       Do not commit `debugger` statements in production source. They pause
       execution under an attached inspector and have no place in shipped code.

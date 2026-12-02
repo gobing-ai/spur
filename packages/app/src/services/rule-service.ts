@@ -41,6 +41,59 @@ const LOCAL_RULES_DIR = join('.spur', 'rules');
 /** Global user rules root, relative to the home directory. */
 const GLOBAL_RULES_DIR = join('.config', 'spur', 'rules');
 
+/** Root-level directories pruned during rule evaluation walks (gitignored state + read-only vendors). */
+const RULE_WALK_ROOT_EXCLUDES = new Set(['.spur', 'vendors']);
+
+/**
+ * Wrap a FileSystem for one read-only rule-engine run: memoizes `readDir` and `stat` across all
+ * sequential rules in the preset and prunes root-level `.spur/` and `vendors/` so `discoverFiles`
+ * does not re-walk hundreds of thousands of gitignored/vendor files on every rule.
+ */
+function createCachedRuleFileSystem(base: FileSystem, cwd: string): FileSystem {
+    const resolvedRoot = resolve(cwd);
+    const dirCache = new Map<string, Promise<string[]>>();
+    const statCache = new Map<string, Promise<Awaited<ReturnType<FileSystem['stat']>>>>();
+
+    const readFileStream = base.readFileStream?.bind(base);
+    const realPath = base.realPath?.bind(base);
+
+    return {
+        exists: (path) => base.exists(path),
+        readFile: (path) => base.readFile(path),
+        ...(readFileStream ? { readFileStream } : {}),
+        writeFile: (path, content) => base.writeFile(path, content),
+        appendFile: (path, content) => base.appendFile(path, content),
+        ensureDir: (path) => base.ensureDir(path),
+        readDir: (path) => {
+            const key = resolve(path);
+            let cached = dirCache.get(key);
+            if (cached === undefined) {
+                cached = Promise.resolve(base.readDir(path)).then((entries) =>
+                    key === resolvedRoot ? entries.filter((name) => !RULE_WALK_ROOT_EXCLUDES.has(name)) : entries,
+                );
+                dirCache.set(key, cached);
+            }
+            return cached;
+        },
+        deleteFile: (path) => base.deleteFile(path),
+        rename: (src, dest) => base.rename(src, dest),
+        copy: (src, dest) => base.copy(src, dest),
+        stat: (path) => {
+            const key = resolve(path);
+            let cached = statCache.get(key);
+            if (cached === undefined) {
+                cached = Promise.resolve(base.stat(path));
+                statCache.set(key, cached);
+            }
+            return cached;
+        },
+        createWriteStream: (path) => base.createWriteStream(path),
+        ...(realPath ? { realPath } : {}),
+        resolve: (...segments) => base.resolve(...segments),
+        getProjectRoot: () => base.getProjectRoot(),
+    };
+}
+
 /** Severity threshold accepted by --fail-on. */
 export type FailOnSeverity = 'error' | 'warning' | 'info';
 
@@ -277,11 +330,12 @@ export class RuleService {
         };
         const ruleEvents = new EventBus<RuleEngineEvents>();
         this.forwardRuleEvents(ruleEvents, runId, filteredRules);
+        const ruleFs = createCachedRuleFileSystem(this.context.fs, this.context.cwd);
         const engineOptions = {
             persistence,
             runId,
             runMeta,
-            fileSystem: this.context.fs,
+            fileSystem: ruleFs,
             events: ruleEvents,
         };
         const engine = new RuleEngine(engineOptions);
@@ -603,7 +657,11 @@ export class RuleService {
         const enabledCount = enabledRules.length;
         const totalCount = rules.length;
 
-        const engine = new RuleEngine({ ...engineOptions, events: localBus, fileSystem: this.context.fs });
+        const engine = new RuleEngine({
+            ...engineOptions,
+            events: localBus,
+            fileSystem: createCachedRuleFileSystem(this.context.fs, this.context.cwd),
+        });
 
         // Header: show total rule count (enabled + disabled).
         const noun = totalCount === 1 ? 'rule' : 'rules';
