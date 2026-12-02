@@ -2,14 +2,14 @@
 kind: design
 title: "RSI Phase 2: Typed Proposal Queue and Self-Improvement Memory (feature I622)"
 created_at: 2026-11-28
-updated_at: 2026-11-29
+updated_at: 2026-12-01
 related: [I6, I62, I621, I622, I623, I624, I625]
 tags: [system, rsi, sim, sqlite, workflow, history, I622]
 ---
 
 # RSI Phase 2: Typed Proposal Queue and Self-Improvement Memory (feature I622)
 
-**Area:** SQLite persistence (`evolution_proposals`, `evolution_trials`), Zod proposal contract, `EvolutionService` (dedupe + SIM negative-result lookup), dual Markdown+JSON proposal emission from `history-anatomy` and `sp:spur-doctor`, and flat `--json` CLI inspection/recording verbs under existing nouns.
+**Area:** SQLite persistence (`evolution_proposals`, `evolution_trials`), Zod proposal contract, `EvolutionService` (dedupe + SIM positive/negative recall), dual Markdown+JSON proposal emission from `history-anatomy` and `sp:spur-doctor`, and flat `--json` CLI inspection/recording verbs under existing nouns.
 **Program:** Parent feature **I62** (under **I6**), building on **I621** (Eval & Measurement Spine) and feeding **I623** (Worktree Ratchet & Canary Rollback) and **I624** (Cross-Project Compounding & GEPA Skill Tuning).
 **Surface constraint:** Zero new top-level CLI nouns (ADR-130, A35 two-level conformance). Persistence lives in `.spur/spur.db` via `@gobing-ai/spur-domain` (ADR-011).
 
@@ -69,7 +69,7 @@ tags: [system, rsi, sim, sqlite, workflow, history, I622]
 ## 3. Dual Emission from `history-anatomy` and `sp:spur-doctor`
 
 - **`config/workflows/history-anatomy.yaml`:** At the `enrich` / `publish` boundary, emit a sibling JSON proposal sidecar (`.spur/run/<runId>-anatomy-proposals.json`) alongside `docs/report/<date>-history-anatomy.md` and ingest it deterministically via the CLI verb into `evolution_proposals`.
-- **`plugins/sp/skills/spur-doctor/SKILL.md`:** Update the reflection contract so `spur-doctor` queries SIM lookup first (passing negative memory into its reflection context) and emits a structured JSON proposal payload matching `evolutionProposalInputSchema` alongside its 6-column Markdown table. Update `docs/design/spur-artifact-evolution.md` §5 to reflect the typed ledger seam (retiring the "no artifact store" restriction for proposals while keeping `spur-doctor` itself read-only — ingestion happens through the CLI).
+- **`plugins/sp/skills/spur-doctor/SKILL.md`:** Update the reflection contract so `spur-doctor` queries SIM lookup first (passing positive and negative memory into its reflection context) and emits a structured JSON proposal payload matching `evolutionProposalInputSchema` alongside its 6-column Markdown table. Update `docs/design/spur-artifact-evolution.md` §5 to reflect the typed ledger seam (retiring the "no artifact store" restriction for proposals while keeping `spur-doctor` itself read-only — ingestion happens through the CLI).
 
 ---
 

@@ -8443,3 +8443,95 @@ Skipped: full `bun run test:heavy` and `test-cf` (unaffected by doc-only edits, 
 - Per-workspace `bun test`: `packages/config` (incl. 2/2 core-portability), `packages/domain` 1528 pass, `packages/app` targeted suites 79 pass, `emit-migration-sql.test.ts` 5 pass.
 - Independent repro of the invariant: recursive specifier walk of the core graph = 4 local files, external specifiers exactly `["@gobing-ai/ts-utils", "zod"]`, zero violations.
 - Doc gates: `repo-wide-tests/adr-supersession.test.ts` 10 pass, `apps/cli/tests/consistency.test.ts` 3 pass, `repo-wide-tests/a93-script-ownership.test.ts` + `a94-shipped-surface.test.ts` 24 pass.
+Wrap complete. Drift repaired in 4 files under `docs/` (scope-clean; no task/feature corpus writes).
+
+| Doc | What code says | What the doc said | Repair |
+|---|---|---|---|
+| `docs/design/rsi-proposal-queue-and-sim.md:4` | content changed 2026-12-01 | `updated_at: 2026-11-29` | bump (§4.3) |
+| same `:14`, `:72` | SIM returns `positiveTrials` | "SIM negative-result lookup", "passing negative memory" | widened to positive/negative recall |
+| `docs/design/rsi-cross-project-compounding-and-gepa.md:5,48` | GEPA prompt carries ≤5 promoted hypotheses + deltas (`gepa-skill-optimizer.ts:130,147`) | "SIM negative trials" only | evidence line updated, date bumped |
+| `docs/help/cmd_workflow.md:25,527-535` | `--json` keys `positiveTrials, negativeTrials, cooldowns, cooldownActive, cooldownUntil` (source CLI probe) | negative-only row/fields/prose | fixed (this was the DEFER'd P3) |
+| `docs/help2/workflow.md:305-309` | same | negative-only prose | fixed |
+
+No edits to `00_ADR.md` (additive read over existing tables — fails §6.1), `03_ARCHITECTURE.md` (§8.2 already says "SIM memory"), or `04_DESIGN.md` (pointer/title unchanged; §4.5, and the absent superseded-satellite row stays absent).
+
+Verification: `help-docs-parity` + `command-flag-parity` 107 pass / 0 fail; `bun run test-pre-check` 48 rules pass; diff = 4 files, all `docs/`. `bun run test-post-check` fails on a pre-existing stale coverage-certification artifact ("run 4c4bc66d superseded…") unrelated to a docs diff. Gotcha found: the linked `spur` binary predates 1509 (`--json` lacks `positiveTrials`), while `bun run apps/cli/src/index.ts workflow memory --json` matches the docs — `bun link` + `build:bundle` are pending.
+
+Learnings written to `/Users/robin/xprojects/spur-new/.spur/run/cb0b84b0-50fe-4439-995a-6cecba5141cb-wrapup-learnings.md`:
+
+# Working learnings — wrap of 1509 (2026-12-01)
+
+Batch: 1 task, WBS 1509 (feature I625). Doc-drift repair landed in 4 files, all under docs/.
+
+## 2026-12-01 — 1509 · Extend SIM lookupMemory with positive promoted-trial recall
+
+### Conventions that paid off
+
+- Additive read over the existing seam beats a new artifact. `evolution_trials` already persisted
+  `outcome` and `measured_delta_json`, so positive recall shipped as one DAO read
+  (`EvolutionTrialDao.listPositive`) with zero migrations, zero new files, zero new CLI nouns. The
+  same reasoning rejected a separate `EXPERIENCE.md` experience file.
+- Give the new query verb a shared predicate with its twin instead of refactoring both. One
+  `outcome IN (…)` helper (`packages/domain/src/dao/evolution-trial-dao.ts:227-242`) keeps
+  `listNegative` SQL byte-identical while `listPositive` mirrors it; existing negative tests stay
+  valid as regression evidence.
+- Recall must not become suppression. `positiveTrials` is returned beside `negativeTrials` but
+  `suppressionReason` reads only negatives and cooldowns
+  (`packages/app/src/services/evolution-service.ts:296-315`). Assert that in the service test, not
+  just in prose.
+- Rename a public type with a compat alias, not a break: `GepaNegativeMemory` → `GepaSkillMemory`
+  kept as a type alias so callers and tests stay green
+  (`packages/app/src/evolution/gepa-skill-optimizer.ts:61-68`).
+- A `--json` verb that envelopes the whole service result gains new fields for free. `positiveTrials`
+  needed only human-output lines (`apps/cli/src/commands/workflow/evolution.ts:194-222`); check the
+  envelope before adding output plumbing.
+
+### Errors fixed and gotchas
+
+- DAO reads over optional ledger tables must tolerate their absence (`isMissingTable`), mirroring
+  `listNegative`; otherwise `spur workflow memory` throws on a fresh project.
+- Prompt injection needs a hard cap and an empty case: positives capped at 5
+  (`gepa-skill-optimizer.ts:130`), measured delta rendered as `(measured delta: …)` while an empty
+  delta is dropped, and an empty list renders `(none)` rather than a dangling heading.
+- Class sweep, not single-surface sweep: the task named three doc surfaces, but a contract field
+  also appears in the help trees. `docs/help/cmd_workflow.md` (subcommand row, `--json` field list,
+  prose) and `docs/help2/workflow.md` still described SIM as negative-only until this wrap. When a
+  payload gains a field, grep `docs/help/` and `docs/help2/` too.
+- The linked CLI can lag source. `spur workflow memory --json` returned no `positiveTrials`
+  (stale linked binary) while `bun run apps/cli/src/index.ts workflow memory --json` returned
+  `[cooldownActive, cooldownUntil, cooldowns, negativeTrials, positiveTrials]`. Probe via source,
+  and after CLI changes rerun `bun link` and `bun run --filter @gobing-ai/spur build:bundle`.
+
+### Doc-evolve patterns (constitution §4.3, §4.5, §6.1, §7.2)
+
+- `updated_at` is part of the repair. Both RSI satellites still said 2026-11-29 after a 2026-12-01
+  content edit; §4.3 requires the refresh, it is not bookkeeping.
+- A prompt-contract change ripples into every satellite whose owned fact changed: the GEPA evidence
+  line in `docs/design/rsi-cross-project-compounding-and-gepa.md` §2 said "SIM negative trials"
+  and needed the positive clause, not only `docs/design/rsi-proposal-queue-and-sim.md`.
+- No `04` edit was required: the satellite row and pointer were unchanged (§4.5 — update an index
+  only when its pointer, title, or indexed state changes), and an absent row for a superseded
+  satellite stays absent.
+- No ADR entry: an additive read over existing tables touches no boundary, trust model or
+  dependency direction (§6.1). A PASS review and green tests are receipts, not architecture.
+- No constitution edit (§6.8): fixing stale projections is §7.2 work, not governance.
+
+### Verification used this wrap
+
+- `(cd plugins/sp && bun test tests/help-docs-parity.test.ts tests/command-flag-parity.test.ts)` →
+  107 pass / 0 fail (help trees still match the live noun/verb/flag surface).
+- `bun run test-pre-check` → all 48 rules passed.
+- `bun run test-post-check` → blocked by an unrelated stale coverage-certification artifact
+  ("run 4c4bc66d superseded earlier certification"); needs `bun run test:full`, pre-existing and not
+  caused by a docs-only diff.
+- `git status --short` → 4 modified files, all under `docs/`; no task/feature corpus writes.
+
+### Still open
+
+- The "≥3–5 real promoted rows" trigger is unproven against live output: `spur workflow memory --json`
+  on this checkout answers `positiveTrials: []`, so production GEPA scoping has only met fixtures.
+- Deferred P3 from the 1509 review: the AC2 anti-leak assertion re-proposes the promoted hypothesis
+  on a different `findingKey`/target than the promoted row, so a same-target leak into suppression
+  would still pass. The shipped path is clean; the test-rigor gap remains.
+
+Skipped: full `spur-check` / `test:full` (docs-only diff; post-check is blocked by the pre-existing coverage artifact). Risk: the linked `spur` binary is stale, so a manual `spur workflow memory --json` on this machine still shows the old payload until you relink.

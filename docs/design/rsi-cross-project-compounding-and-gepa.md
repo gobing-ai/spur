@@ -2,7 +2,7 @@
 kind: design
 title: "RSI Phase 4: Cross-Project Compounding and GEPA Skill Tuning (feature I624)"
 created_at: 2026-11-28
-updated_at: 2026-11-29
+updated_at: 2026-12-01
 related: [I6, I62, I621, I622, I623, I624]
 tags: [system, rsi, gepa, gateway, projects, skills, I624]
 ---
@@ -45,7 +45,7 @@ tags: [system, rsi, gepa, gateway, projects, skills, I624]
 
 `optimizeSkill` is the **mutation strategy** I623's `runRatchetTrial` uses for `targetSurface === 'skill'`. It is not a separate loop: caps, lanes, receipts and SIM recording stay in I623.
 
-1. **Evidence:** the hypothesis, the redacted 1497 excerpts and SIM negative trials for the target. Raw cross-project trace text never enters a prompt.
+1. **Evidence:** the hypothesis, the redacted 1497 excerpts, and SIM trials for the target — the negative ones as dead ends plus up to five newest promoted/pr-opened hypotheses with their measured deltas as prior-success guidance (task 1509). Raw cross-project trace text never enters a prompt.
 2. **Proposal:** at most `k = 2` candidates, generated sequentially through `spur agent run --agent coder --cwd <lane>`, each from a clean lane reset to the base commit.
 3. **Overfit guard (no LLM tokens):** added lines must not contain registry names, the home path or absolute paths, and net added lines must be ≤ 40.
 4. **Structural pre-gate (no LLM tokens):** `plugins/sp/tests/skill-structure.test.ts` and `bun run plugin-smoke` inside the lane. `plugin-smoke` needs `superskill`; if it is missing, the result is `pre-gate-unavailable`, not a pass.

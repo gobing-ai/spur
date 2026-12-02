@@ -302,8 +302,11 @@ spur workflow memory [--finding-key <key>] [--target <path>] [--limit <n>] [--js
 | `--limit <n>` | Max rows per list (default 200) |
 | `--json` | Output machine-readable JSON |
 
-Self-Improvement Memory: prior `rejected` / `reverted` / `error` trials with their root causes, plus
-every active cooldown. `cooldownActive` is meaningful only when both keys are given.
+Self-Improvement Memory: prior `promoted` / `pr-opened` trials with their hypothesis and measured
+delta as prior-success guidance, prior `rejected` / `reverted` / `error` trials with their root
+causes, plus every active cooldown. Only the negative trials and cooldowns suppress; a promoted
+hypothesis never blocks a follow-up proposal. `cooldownActive` is meaningful only when both keys
+are given.
 
 ## spur workflow trial-record
 

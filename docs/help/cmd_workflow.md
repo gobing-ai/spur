@@ -22,7 +22,7 @@
 | `cost` | Per-workflow wall-clock/cost from real (terminal, non-dry) runs; with `--budget`, the pipeline budget gate |
 | `proposals` | List RSI evolution proposals from the typed queue (`evolution_proposals`) |
 | `proposal-ingest` | Validate, SIM-check, dedupe and persist proposals from a JSON file |
-| `memory` | Query Self-Improvement Memory: negative trials and active cooldowns |
+| `memory` | Query Self-Improvement Memory: promoted and negative trials plus active cooldowns |
 | `trial-record` | Record an evaluation trial and move its proposal status/cooldown |
 | `cancel <run-id>` | Cancel a single non-terminal run by id (mark as failed; SIGTERM async worker when live) |
 | `clean` | Housekeeping: finalize stale non-terminal runs **and** reclaim retained run logs |
@@ -524,12 +524,15 @@ spur workflow memory [--finding-key <key>] [--target <path>] [--limit <n>] [--js
 | `--finding-key <key>` | Dedupe key to look up |
 | `--target <path>` | `target_path` to look up |
 | `--limit <n>` | Max rows per list (default 200) |
-| `--json` | Output machine-readable JSON (`negativeTrials`, `cooldowns`, `cooldownActive`, `cooldownUntil`) |
+| `--json` | Output machine-readable JSON (`positiveTrials`, `negativeTrials`, `cooldowns`, `cooldownActive`, `cooldownUntil`) |
 
-The Self-Improvement Memory read: prior `rejected` / `reverted` / `error` trials with their
-hypothesis and root cause, plus every active cooldown. `cooldownActive` / `cooldownUntil` are
-meaningful only when both keys are given; with no filters the command lists every active cooldown
-and the newest negative trials (an empty ledger returns empty lists, not an error).
+The Self-Improvement Memory read: prior `promoted` / `pr-opened` trials with their hypothesis and
+measured delta as prior-success guidance, prior `rejected` / `reverted` / `error` trials with their
+hypothesis and root cause, plus every active cooldown. Only the negative trials and cooldowns
+drive suppression; a promoted hypothesis never blocks a follow-up proposal. `cooldownActive` /
+`cooldownUntil` are meaningful only when both keys are given; with no filters the command lists
+every active cooldown, the newest positive trials and the newest negative trials (an empty ledger
+returns empty lists, not an error).
 
 ## spur workflow trial-record
 
