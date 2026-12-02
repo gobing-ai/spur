@@ -8,6 +8,69 @@
 - ship the module-kit declaration mirror behind the CLI package's `./board/ui` export
   <!-- src: packages/app/src/builder/emit-board-types.ts:76 · confidence: HIGH -->
 
+## [0.4.54] - 2026-12-01
+
+### Added
+- recall promoted and `pr-opened` trials from SIM: `EvolutionTrialDao.listPositive` joins each winner to its proposal, `lookupMemory` returns `positiveTrials[]`, and the GEPA prompt injects up to five prior winning hypotheses (73e7b82ab)
+  <!-- src: packages/domain/src/dao/evolution-trial-dao.ts:204, packages/app/src/evolution/gepa-skill-optimizer.ts:130 · confidence: HIGH -->
+- fold feature verification into `spur feature check <id> --verify`, keep `spur feature verify` as a one-release deprecated alias, and reuse PASS stages from a same-tree full-tier check receipt (ce40334b1)
+  <!-- src: apps/cli/src/commands/feature/verify.ts:52, packages/app/src/workflow/feature-verification-run.ts:448 · confidence: HIGH -->
+
+### Fixed
+- fall back to a bounded test temp root when the ambient `TMPDIR` index is bloated, and stop leaking one gate-lock directory per test load (df75ec1fd)
+  <!-- src: scripts/commands/run-tests.ts:87, tests/setup.ts:102 · confidence: HIGH -->
+- emit the JSON envelope from `feature check <id> --verify` instead of human text (a8a6871f9)
+  <!-- src: apps/cli/src/commands/feature/verify.ts:35 · confidence: HIGH -->
+- scope duplicate-path registry findings by effective host so a local and a remote project may share a directory path (0fb8f7b9e)
+  <!-- src: packages/config/src/projects.ts:213 · confidence: HIGH -->
+- resolve the history-anatomy skill directory inside the workflow and record `failureDetail` for non-zero pipeline eval fixtures (bdec71fc7)
+  <!-- src: config/workflows/history-anatomy.yaml:149, packages/app/src/workflow/pipeline-eval.ts:736 · confidence: HIGH -->
+- guard `json_valid(payload_json)` before every `json_extract`, surface `jobId` on recent errors, and drop duplicate `queue.job.failed` entries (dfbb5a55d)
+  <!-- src: packages/domain/src/dao/system-event-dao.ts:1051, apps/server/src/modules/observability/index.ts:402 · confidence: HIGH -->
+- reclaim an abandoned empty `projects.json.lock` after a 1s grace window, return structured errors from `/api/projects/remove`, and omit ports 0 and 80 from remote URLs and endpoint labels (431a0417f)
+  <!-- src: packages/app/src/services/project-registry.ts:228, apps/web/src/components/ProjectSwitcher.tsx:68 · confidence: HIGH -->
+- fail closed before opening a ratchet lane when the HEAD baseline eval is missing, gate that baseline on coder capability attestation, and charge spend only once mutation starts (fee7fc769)
+  <!-- src: packages/app/src/evolution/ratchet-runner.ts:274, packages/app/src/evolution/production-deps.ts:234 · confidence: HIGH -->
+- keep dry-run workflow probes out of `system_events`, run logs, escalation packets and history refresh (b4b9cc13f)
+  <!-- src: apps/cli/src/commands/workflow/run.ts:724, packages/app/src/services/workflow-run-recording.ts:135 · confidence: HIGH -->
+- enqueue the installed `/sp:dev-*` commands for Board brainstorm and plan actions, and pass registered task folders, run dir and severity policy into the feature check endpoint (d98619686)
+  <!-- src: packages/app/src/services/feature-service.ts:153, apps/server/src/modules/feature/handlers.ts:88 · confidence: HIGH -->
+- bound the best-effort `git diff --stat` in partial-work artifacts at 5s so it cannot outlive a test timeout (3ed379fef)
+  <!-- src: packages/app/src/workflow/actions/agent-run.ts:2231 · confidence: HIGH -->
+
+### Changed
+- widen the artifact-evolution SIM section to positive recall: only negative trials and cooldowns suppress a proposal (4c0a49721)
+  <!-- src: docs/design/spur-artifact-evolution.md:133 · confidence: HIGH -->
+- sync the RSI design and `docs/help` surfaces with `positiveTrials` and the GEPA recall contract (5ec0de56c)
+  <!-- src: docs/help/cmd_workflow.md:527 · confidence: HIGH -->
+- register `apps/cli/tests/commands/feature/verify.test.ts` in the subprocess test lane (c642c8816)
+  <!-- src: config/test-lanes.json:90 · confidence: HIGH -->
+- rewrite the project README around core capabilities, install and CLI surface (123d0ce3c)
+  <!-- src: README.md:17 · confidence: HIGH -->
+- add feature I625 and task 1509 for SIM positive-trial recall (6a8853b67)
+  <!-- src: docs/features/I625_rsi-follow-up-positive-promoted-trial-recall-in-sim.md:16 · confidence: HIGH -->
+- retire the noisy audit scanners — surface-drift inventory, scope delineation, section order and requirements-checkbox — while keeping integrity checks (54146fce6, af6d804b0)
+  <!-- src: packages/app/src/services/structural-repair.ts:137, packages/app/src/services/feature-check.ts:161 · confidence: HIGH -->
+- merge the audit scanner retirement branch (20e33d128)
+- cover the workflow cost branches and pin `FeatureCheckService.projectRoot` at construction (cd405ef9b)
+  <!-- src: apps/cli/tests/commands/workflow/cost.test.ts:44, packages/app/src/services/feature-check.ts:161 · confidence: HIGH -->
+- sync I14 and I62 to `done` and refresh the job-await daemon test (4c4527298)
+  <!-- src: docs/features/I14_grok-bot-interop-for-spur-and-the-sp-plugin.md:5 · confidence: HIGH -->
+- honor `HOME`/`USERPROFILE` when resolving the global config and projects paths (c88d5588a)
+  <!-- src: packages/config/src/config-layers.ts:22 · confidence: HIGH -->
+- memoize rule-engine `readDir`/`stat`, prune `.spur/` and `vendors/` from the walk, and drop duplicated gate checks (c81eddb2b)
+  <!-- src: packages/app/src/services/rule-service.ts:52 · confidence: HIGH -->
+- record I62 as an umbrella group over its four phased child features (50f5c5da9)
+  <!-- src: docs/features/I62_automatic-recursive-self-improvement-rsi.md:32 · confidence: HIGH -->
+- regenerate the raw JSON baseline with `executionCapabilities` (03ae4ebd8)
+  <!-- src: packages/app/tests/fixtures/json-raw-baseline.json:3 · confidence: HIGH -->
+- cover the pre-existing `--run-id` refusal in `workflow run` (6872feb49)
+  <!-- src: apps/cli/tests/commands/workflow/run.test.ts:1294 · confidence: HIGH -->
+- sync the completed task rosters for the verified features (bb3a0311e)
+  <!-- src: docs/features/A822_cross-project-a2a-sequence-stitching.md:67 · confidence: HIGH -->
+- document `server.mcp.allowUnauthenticated` and correct the CLI command map (c0fce63f3)
+  <!-- src: docs/design/embedded-mcp-server.md:36 · confidence: HIGH -->
+
 ## [0.4.53] - 2026-12-01
 
 ### Added
