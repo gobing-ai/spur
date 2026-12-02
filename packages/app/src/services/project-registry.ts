@@ -335,25 +335,26 @@ export class ProjectRegistry {
         return this.readRaw().projects;
     }
 
-    /** Get a project entry by name or normalized path. */
+    /** Get a project entry by name or normalized path, preferring local entries when both exist. */
     async getByPath(pathInput: string): Promise<ProjectEntry | undefined> {
         const normalized = normalizeProjectPath(pathInput);
         const projects = await this.list();
-        return projects.find((p) => {
-            if (isLocalHost(p.host)) {
-                return normalizeProjectPath(p.path) === normalized;
-            }
-            return p.path === pathInput || p.path === normalized;
-        });
+        return (
+            projects.find((p) => isLocalHost(p.host) && normalizeProjectPath(p.path) === normalized) ??
+            projects.find((p) => !isLocalHost(p.host) && (p.path === pathInput || p.path === normalized))
+        );
     }
 
-    /** Get a project entry by exact or case-insensitive display name. */
+    /** Get a project entry by exact or case-insensitive display name, preferring local entries when both exist. */
     async getByName(nameInput: string): Promise<ProjectEntry | undefined> {
         const trimmed = nameInput.trim();
+        const lower = trimmed.toLowerCase();
         const projects = await this.list();
         return (
+            projects.find((p) => isLocalHost(p.host) && p.name === trimmed) ??
+            projects.find((p) => isLocalHost(p.host) && p.name.toLowerCase() === lower) ??
             projects.find((p) => p.name === trimmed) ??
-            projects.find((p) => p.name.toLowerCase() === trimmed.toLowerCase())
+            projects.find((p) => p.name.toLowerCase() === lower)
         );
     }
 

@@ -148,6 +148,36 @@ describe('ProjectRegistry', () => {
         expect(entries[0]?.port).toBe(3003);
     });
 
+    it('should prefer the local entry over a preceding remote entry in getByName and getByPath', async () => {
+        setPortProbeForTests(async (port) => (port === 3002 ? 'in-use' : 'available'));
+        await registry.upsert({ name: 'KnowledgeKit', path: tempDir, port: 0, host: 'spur.example.net' });
+        await registry.upsert({ name: 'KnowledgeKit', path: tempDir, port: 3002, host: 'localhost' });
+
+        const byNameExact = await registry.getByName('KnowledgeKit');
+        expect(byNameExact?.host).toBe('localhost');
+        expect(byNameExact?.port).toBe(3002);
+
+        const byNameLower = await registry.getByName('knowledgekit');
+        expect(byNameLower?.host).toBe('localhost');
+        expect(byNameLower?.port).toBe(3002);
+
+        const byPath = await registry.getByPath(tempDir);
+        expect(byPath?.host).toBe('localhost');
+        expect(byPath?.port).toBe(3002);
+    });
+
+    it('should still return a remote entry from getByName and getByPath when no local entry matches', async () => {
+        await registry.upsert({ name: 'RemoteOnly', path: '/var/remote/only', port: 3456, host: 'spur.example.net' });
+
+        const byName = await registry.getByName('remoteonly');
+        expect(byName?.host).toBe('spur.example.net');
+        expect(byName?.port).toBe(3456);
+
+        const byPath = await registry.getByPath('/var/remote/only');
+        expect(byPath?.host).toBe('spur.example.net');
+        expect(byPath?.port).toBe(3456);
+    });
+
     it('should remove a project entry by name or path', async () => {
         await registry.upsert({ name: 'Project A', path: tempDir });
         const removed = await registry.remove('Project A');

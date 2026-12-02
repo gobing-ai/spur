@@ -864,6 +864,40 @@ describe('spur projects CLI command', () => {
         );
     });
 
+    it('should stop the local entry when a remote entry precedes it with the same name and path', async () => {
+        const registry = new ProjectRegistry(projectsFile);
+        const localPort = 3504;
+        let localLive = true;
+        setPortProbeForTests(async (port, host) => {
+            if (host === '192.168.87.27' && port === 3456) return 'in-use';
+            if ((host === undefined || host === 'localhost') && port === localPort && localLive) return 'in-use';
+            return 'available';
+        });
+        const signalsReceived: Array<{ pid: number; signal: string }> = [];
+        setProcessHelpersForTests({
+            pidFinder: (p) => (p === localPort ? 97532 : undefined),
+            processKiller: (pid, signal) => {
+                signalsReceived.push({ pid, signal });
+                if (signal === 'SIGTERM') localLive = false;
+                return true;
+            },
+        });
+        setProjectStopFetchForTests(ownedFetchFor(projectPath));
+
+        await registry.upsert({ name: 'SharedKk', path: projectPath, port: 3456, host: '192.168.87.27' });
+        await registry.upsert({ name: 'SharedKk', path: projectPath, port: localPort, host: 'localhost' });
+
+        const mock = createMockOutput();
+        const exit = await main(['projects', 'stop', 'SharedKk', '--json'], { cwd: tempDir, output: mock.output });
+        expect(exit).toBe(0);
+        expect(mock.getText()).toContain('"stopped": "SharedKk"');
+        expect(signalsReceived).toEqual([{ pid: 97532, signal: 'SIGTERM' }]);
+
+        const entries = new ProjectRegistry(projectsFile).readRaw().projects;
+        expect(entries.find((p) => p.host === '192.168.87.27')?.port).toBe(3456);
+        expect(entries.find((p) => p.host === 'localhost')?.port).toBe(0);
+    });
+
     it('should remove only the entry matching --host', async () => {
         const registry = new ProjectRegistry(projectsFile);
         await registry.upsert({ name: 'Dup', path: projectPath, port: 3003, host: '192.168.87.27' });
