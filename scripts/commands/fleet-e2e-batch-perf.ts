@@ -13,12 +13,8 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { FleetIntegrationQueue, type IntegrationCandidate, WorktreeLaneService } from '@gobing-ai/spur-app';
 import { createMigratedDb } from '@gobing-ai/spur-domain';
-import {
-    FleetIntegrationQueue,
-    type IntegrationCandidate,
-} from '../../packages/app/src/services/fleet-integration-queue';
-import { WorktreeLaneService } from '../../packages/app/src/services/worktree-lane-service';
 
 /** One task's measured window inside a batch run. */
 export interface BatchTaskWindow {
