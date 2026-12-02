@@ -145,7 +145,8 @@ export function getProjectsFilePath(): string {
     if (override) {
         return override;
     }
-    return join(homedir(), '.config', 'spur', 'projects.json');
+    const home = getEnvVar('HOME') || getEnvVar('USERPROFILE') || homedir();
+    return join(home, '.config', 'spur', 'projects.json');
 }
 
 /** One actionable registry finding, formatted by the CLI and rendered by the Board. */

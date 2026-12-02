@@ -32,7 +32,7 @@ export function resolveDaemonDeps(
     return {
         platform: process.platform,
         uid: typeof process.getuid === 'function' ? process.getuid() : 0,
-        home: homedir(),
+        home: getEnvVar('HOME') || getEnvVar('USERPROFILE') || homedir(),
         path: getEnvVar('PATH') ?? '/usr/local/bin:/usr/bin:/bin',
         spurArgv: resolveSpurArgv(),
         port: port ?? config.server.gateway.port,

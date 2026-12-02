@@ -1,7 +1,7 @@
 import { expect, setDefaultTimeout, test } from 'bun:test';
 import { copyFile, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { createTempProject, runCli } from '../helpers';
+import { createTempProject, runCli, runMain } from '../helpers';
 
 /**
  * Task 1435 R1–R5 — E2E proof: an idea run files follow-ups and discovery findings and leaves a
@@ -165,13 +165,13 @@ const TASK_BATCH = [
 
 async function createFeature(dir: string, name: string, parent?: string): Promise<string> {
     const args = parent === undefined ? ['feature', 'create', name] : ['feature', 'create', name, '--parent', parent];
-    const res = await runCli([...args, '--json'], dir);
+    const res = await runMain([...args, '--json'], dir);
     expect(res.code, res.stderr).toBe(0);
     return asFeatureId(res.json);
 }
 
 async function updateSection(dir: string, id: string, section: string, file: string): Promise<void> {
-    const res = await runCli(['feature', 'update', id, '--section', section, '--from-file', file], dir);
+    const res = await runMain(['feature', 'update', id, '--section', section, '--from-file', file], dir);
     expect(res.code, res.stderr).toBe(0);
 }
 

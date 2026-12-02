@@ -15,8 +15,14 @@ import type { SpurConfig } from './index';
 export const SPUR_CONFIG_DIR = '.spur';
 /** Project config file name. */
 export const SPUR_CONFIG_FILE = 'config.yaml';
-/** Global user config file path (relative to home). */
+/** Global user config file path captured at load time (compatibility constant). */
 export const GLOBAL_CONFIG_FILE = join(homedir(), '.config', 'spur', 'config.yaml');
+
+/** Resolve the global user config file path dynamically, honoring `HOME`/`USERPROFILE` overrides. */
+export function resolveGlobalConfigFile(): string {
+    const home = getEnvVar('HOME') || getEnvVar('USERPROFILE') || homedir();
+    return join(home, '.config', 'spur', 'config.yaml');
+}
 
 /** Loader cache: cache key → in-flight/settled merged config load. */
 export const spurConfigCache = new Map<string, Promise<SpurConfig>>();
@@ -60,8 +66,9 @@ export function resolveConfigLayers(cwd?: string): ResolvedConfigLayers {
         const projectConfig = join(cwd ?? process.cwd(), SPUR_CONFIG_DIR, SPUR_CONFIG_FILE);
         if (existsSync(projectConfig)) layers.project = projectConfig;
     }
-    if (getEnvVar('SPUR_SKIP_GLOBAL_CONFIG') !== 'true' && existsSync(GLOBAL_CONFIG_FILE)) {
-        layers.global = GLOBAL_CONFIG_FILE;
+    const globalFile = resolveGlobalConfigFile();
+    if (getEnvVar('SPUR_SKIP_GLOBAL_CONFIG') !== 'true' && existsSync(globalFile)) {
+        layers.global = globalFile;
     }
     return layers;
 }

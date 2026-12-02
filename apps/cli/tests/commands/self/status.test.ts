@@ -3,7 +3,7 @@ import { existsSync } from 'node:fs';
 import { mkdir, mkdtemp, readdir, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { runCli } from '../../helpers';
+import { runMain as runCli } from '../../helpers';
 
 /**
  * `spur self status` consolidated readiness (feature A93, task 1352 R1-R4).
@@ -42,7 +42,7 @@ interface Fixture {
 }
 
 async function fixture(config?: string): Promise<Fixture> {
-    const root = await mkdtemp(join(tmpdir(), 'spur-self-status-'));
+    const root = await realpath(await mkdtemp(join(tmpdir(), 'spur-self-status-')));
     const cwd = join(root, 'project');
     const home = join(root, 'home');
     await mkdir(cwd, { recursive: true });

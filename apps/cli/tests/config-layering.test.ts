@@ -5,7 +5,7 @@ import { delimiter, dirname, join } from 'node:path';
 import { getEnvVar } from '@gobing-ai/spur-config';
 import { main } from '../src';
 import type { CommandOutput } from '../src/output';
-import { runCli } from './helpers';
+import { runMain as runCli } from './helpers';
 
 /**
  * CLI-spawning / fingerprint tests: `agent doctor` measures ~1.5s on a quiet host and 7-8s while

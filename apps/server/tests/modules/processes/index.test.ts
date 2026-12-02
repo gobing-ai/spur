@@ -373,13 +373,17 @@ describe('processes module', () => {
             expect(res.status).toBe(200);
             // Drain the body so the controller teardown path runs end-to-end.
             const reader = res.body?.getReader();
+            let drained = false;
             if (reader) {
                 while (true) {
                     const { done } = await reader.read();
-                    if (done) break;
+                    if (done) {
+                        drained = true;
+                        break;
+                    }
                 }
             }
-            expect(true).toBe(true);
+            expect(drained).toBe(true);
         });
 
         test('tears the stream down when the consumer cancels via reader.cancel()', async () => {
@@ -397,8 +401,9 @@ describe('processes module', () => {
 
             const res = await app.fetch(new Request('http://localhost/api/processes/planner/stream'));
             expect(res.status).toBe(200);
+            expect(res.body).not.toBeNull();
             await res.body?.cancel();
-            expect(true).toBe(true);
+            expect(res.body?.locked).toBe(false);
         });
 
         test('polls the ring buffer for new frames while the stream is open', async () => {
@@ -458,7 +463,6 @@ describe('processes module', () => {
                 expect(liveTailReached).toBe(true);
                 await reader.cancel();
             }
-            expect(true).toBe(true);
         });
 
         test('live tail survives ring-buffer overflow (seq watermark, not array index)', async () => {
@@ -561,8 +565,7 @@ describe('processes module', () => {
             // Give the 500ms poll a chance to fire and hit the failure path.
             await new Promise((r) => setTimeout(r, 700));
             // Stream should still be readable / cancellable (no hang, no unhandled throw).
-            await reader.cancel();
-            expect(true).toBe(true);
+            await expect(reader.cancel()).resolves.toBeUndefined();
         });
 
         test('abort after live-tail starts clears the poll interval via closeController', async () => {
@@ -604,15 +607,20 @@ describe('processes module', () => {
             await new Promise((r) => setTimeout(r, 550));
             ac.abort();
             // Drain until the stream ends after abort teardown.
+            let ended = false;
             try {
                 while (true) {
                     const { done } = await reader.read();
-                    if (done) break;
+                    if (done) {
+                        ended = true;
+                        break;
+                    }
                 }
             } catch {
                 // AbortError while reading is acceptable.
+                ended = true;
             }
-            expect(true).toBe(true);
+            expect(ended).toBe(true);
         });
     });
 

@@ -3,7 +3,7 @@ import { existsSync } from 'node:fs';
 import { chmod, mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { runCli } from '../../helpers';
+import { runMain as runCli } from '../../helpers';
 
 /**
  * `spur self install` — convergent machine setup (A93 1353 R1-R4).

@@ -48,17 +48,15 @@ export interface SeedOutcome {
  */
 export function resolveGlobalConfigDir(ctx: SeedContext): string {
     const override = ctx.env.SPUR_GLOBAL_RULES_DIR;
-    return override !== undefined && override.length > 0
-        ? resolve(ctx.cwd, override)
-        : join(homedir(), GLOBAL_CONFIG_DIR);
+    const home = ctx.env.HOME || ctx.env.USERPROFILE || homedir();
+    return override !== undefined && override.length > 0 ? resolve(ctx.cwd, override) : join(home, GLOBAL_CONFIG_DIR);
 }
 
 /** Resolve the global rules directory inside the global config root. */
 export function globalRulesRoot(ctx: SeedContext): string {
     const override = ctx.env.SPUR_GLOBAL_RULES_DIR;
-    return override !== undefined && override.length > 0
-        ? resolve(ctx.cwd, override)
-        : join(homedir(), GLOBAL_RULES_DIR);
+    const home = ctx.env.HOME || ctx.env.USERPROFILE || homedir();
+    return override !== undefined && override.length > 0 ? resolve(ctx.cwd, override) : join(home, GLOBAL_RULES_DIR);
 }
 
 /**

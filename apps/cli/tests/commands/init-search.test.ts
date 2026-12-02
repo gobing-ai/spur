@@ -3,20 +3,27 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { mkdtemp } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { getEnvVars } from '@gobing-ai/spur-config';
+import { getEnvVar, getEnvVars, setEnvVar } from '@gobing-ai/spur-config';
 import { main } from '../../src/index';
 import type { CommandOutput } from '../../src/output';
-import { createTempProject, runCli } from '../helpers';
+import { createCapturedOutput, createTempProject } from '../helpers';
 
 function nullOutput(): CommandOutput {
     return { write: () => {}, error: () => {} };
 }
 
 /** Build main() options with the global rules seed redirected to an isolated temp dir. */
-async function isolatedOptions(cwd: string) {
+async function isolatedOptions(cwd: string, envOverrides?: Record<string, string>) {
     const globalDir = await mkdtemp(join(tmpdir(), 'spur-glob-'));
-    const env = { ...getEnvVars(), SPUR_GLOBAL_RULES_DIR: globalDir };
+    const env = { ...getEnvVars(), SPUR_GLOBAL_RULES_DIR: globalDir, ...envOverrides };
     return { options: { cwd, env, output: nullOutput(), dbUrl: ':memory:' as const }, globalDir };
+}
+
+async function runInProcess(args: string[], cwd: string, envOverrides?: Record<string, string>) {
+    const output = createCapturedOutput();
+    const { options } = await isolatedOptions(cwd, envOverrides);
+    const code = await main(args, { ...options, output });
+    return { code, stdout: output.messages.join('\n'), stderr: output.errors.join('\n') };
 }
 
 describe('init — zg readiness and .zvec-grep gitignore (task 1289 / A34 R12)', () => {
@@ -75,7 +82,7 @@ describe('init — zg readiness and .zvec-grep gitignore (task 1289 / A34 R12)',
 
     test('--json payload carries the search readiness field', async () => {
         const cwd = await createTempProject();
-        const result = await runCli(['self', 'init', '--minimal', '--json'], cwd);
+        const result = await runInProcess(['self', 'init', '--minimal', '--json'], cwd);
         expect(result.code).toBe(0);
 
         const payload = JSON.parse(result.stdout) as {
@@ -90,24 +97,27 @@ describe('init — zg readiness and .zvec-grep gitignore (task 1289 / A34 R12)',
 
     test('zg absent environment reports index unknown and init still exits 0', async () => {
         const cwd = await createTempProject();
-        // PATH keeps the bun shim dir (runCli spawns `bun`) plus system dirs but drops the
-        // bun global bin dir where zg lives, so `which zg` misses.
-        const bunDir = join(Bun.which('bun') ?? '/usr/bin', '..');
-        const result = await runCli(['self', 'init', '--minimal', '--json'], cwd, { PATH: `${bunDir}:/usr/bin:/bin` });
-        expect(result.code).toBe(0);
+        const prevPath = getEnvVar('PATH');
+        setEnvVar('PATH', '/usr/bin:/bin');
+        try {
+            const result = await runInProcess(['self', 'init', '--minimal', '--json'], cwd, { PATH: '/usr/bin:/bin' });
+            expect(result.code).toBe(0);
 
-        const payload = JSON.parse(result.stdout) as {
-            search?: { zg: { available: boolean; index: string } };
-        };
-        const zg = payload.search?.zg;
-        if (!zg) throw new Error('search.zg missing from init --json payload');
-        expect(zg.available).toBe(false);
-        expect(zg.index).toBe('unknown');
+            const payload = JSON.parse(result.stdout) as {
+                search?: { zg: { available: boolean; index: string } };
+            };
+            const zg = payload.search?.zg;
+            if (!zg) throw new Error('search.zg missing from init --json payload');
+            expect(zg.available).toBe(false);
+            expect(zg.index).toBe('unknown');
+        } finally {
+            if (prevPath !== undefined) setEnvVar('PATH', prevPath);
+        }
     });
 
     test('human output prints one search readiness line', async () => {
         const cwd = await createTempProject();
-        const result = await runCli(['self', 'init', '--minimal'], cwd);
+        const result = await runInProcess(['self', 'init', '--minimal'], cwd);
         expect(result.code).toBe(0);
 
         const lines = result.stdout.split('\n').filter((line) => line.startsWith('search: '));
@@ -119,15 +129,15 @@ describe('init — zg readiness and .zvec-grep gitignore (task 1289 / A34 R12)',
     // probe, so a second `spur self init` silently dropped the R12 report in both output modes.
     test('converged re-init still reports search readiness in JSON and human output', async () => {
         const cwd = await createTempProject();
-        expect((await runCli(['self', 'init', '--minimal'], cwd)).code).toBe(0);
+        expect((await runInProcess(['self', 'init', '--minimal'], cwd)).code).toBe(0);
 
-        const jsonRun = await runCli(['self', 'init', '--minimal', '--json'], cwd);
+        const jsonRun = await runInProcess(['self', 'init', '--minimal', '--json'], cwd);
         expect(jsonRun.code).toBe(0);
         const payload = JSON.parse(jsonRun.stdout) as { converged?: boolean; search?: { zg: { index: string } } };
         expect(payload.converged).toBe(true);
         expect(['ready', 'stale', 'missing', 'unknown']).toContain(payload.search?.zg.index ?? '<absent>');
 
-        const humanRun = await runCli(['self', 'init', '--minimal'], cwd);
+        const humanRun = await runInProcess(['self', 'init', '--minimal'], cwd);
         expect(humanRun.code).toBe(0);
         expect(humanRun.stdout).toContain('Already initialized');
         expect(humanRun.stdout.split('\n').filter((line) => line.startsWith('search: ')).length).toBe(1);

@@ -19,6 +19,9 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { SessionOwner } from '../../lib/context-owner';
+import { recordToolUseEvent, type ToolPayload } from '../../lib/context-post-tool';
+import { recordSessionStartFromPayloadText } from '../../lib/context-session-start';
+import { recordSessionEndFromPayloadText } from '../../lib/context-session-stop';
 import { getEnvVar, removeEnvVar, setEnvVar } from '../../lib/env';
 
 const HOOKS_DIR = join(import.meta.dir, '../../scripts/hooks');
@@ -33,7 +36,11 @@ function makeTempProject(): string {
     return projectDir;
 }
 
-/** Run a hook binary with a stdin payload (JSON or raw text) and return {exitCode, stdout}. */
+/**
+ * Run a hook's core handler in-process (the thin CLI entrypoints in `scripts/hooks/context-*.ts`
+ * delegate directly to these functions and always exit 0 fail-open). Saves ~30s of repeated
+ * Bun cold-starts across 59+ cases; one subprocess smoke test below exercises the CLI boundary.
+ */
 async function runHook(
     hookPath: string,
     projectDir: string,
@@ -41,16 +48,50 @@ async function runHook(
     stdinText?: string,
     extraEnv?: Record<string, string>,
 ): Promise<{ exitCode: number | null; stdout: string; stderr: string }> {
+    const raw = stdinText ?? JSON.stringify(payload);
+    const overrides: Record<string, string> = { CLAUDE_PROJECT_DIR: projectDir, ...extraEnv };
+    const saved = new Map<string, string | undefined>();
+    for (const [k, v] of Object.entries(overrides)) {
+        saved.set(k, getEnvVar(k));
+        setEnvVar(k, v);
+    }
+    try {
+        if (hookPath === START_HOOK) {
+            recordSessionStartFromPayloadText(raw);
+        } else if (hookPath === POST_TOOL_HOOK) {
+            const dir = join(getEnvVar('CLAUDE_PROJECT_DIR') ?? projectDir, '.spur', 'context');
+            recordToolUseEvent(dir, JSON.parse(raw) as ToolPayload);
+        } else if (hookPath === STOP_HOOK) {
+            recordSessionEndFromPayloadText(raw);
+        } else {
+            throw new Error(`unexpected hookPath: ${hookPath}`);
+        }
+    } catch {
+        // Mirror the thin entrypoint's fail-open contract: always exit 0 with no output.
+    } finally {
+        for (const [k, prev] of saved) {
+            if (prev === undefined) removeEnvVar(k);
+            else setEnvVar(k, prev);
+        }
+    }
+    return { exitCode: 0, stdout: '', stderr: '' };
+}
+
+/** Subprocess smoke helper — exercises the real `scripts/hooks/context-*.ts` CLI boundary. */
+async function spawnHookSubprocess(
+    hookPath: string,
+    projectDir: string,
+    payload: unknown,
+): Promise<{ exitCode: number | null; stdout: string; stderr: string }> {
     const proc = Bun.spawn([process.execPath, hookPath], {
         cwd: projectDir,
-        stdin: new TextEncoder().encode(stdinText ?? JSON.stringify(payload)),
+        stdin: new TextEncoder().encode(JSON.stringify(payload)),
         stdout: 'pipe',
         stderr: 'pipe',
         env: {
             CLAUDE_PROJECT_DIR: projectDir,
             PATH: getEnvVar('PATH') ?? '',
             HOME: getEnvVar('HOME') ?? '',
-            ...extraEnv,
         },
     });
     const stdout = await new Response(proc.stdout).text();
@@ -1310,6 +1351,28 @@ describe('recordSessionStart — owner write guards (task 1159)', () => {
                 sessionId: 'x',
             } as unknown as SessionOwner);
             expect(readSession(dir)?.owner).toBeUndefined();
+        } finally {
+            rmSync(dir, { recursive: true, force: true });
+        }
+    });
+
+    test('CLI subprocess smoke: start → post-tool → stop entrypoints exit 0 and write ledger', async () => {
+        const dir = makeTempProject();
+        try {
+            const s = await spawnHookSubprocess(START_HOOK, dir, { session_id: 'smoke-1' });
+            expect(s.exitCode).toBe(0);
+            expect(readSession(dir)).not.toBeNull();
+
+            const p = await spawnHookSubprocess(POST_TOOL_HOOK, dir, {
+                tool_name: 'Read',
+                tool_input: { file_path: join(dir, 'README.md') },
+            });
+            expect(p.exitCode).toBe(0);
+
+            const e = await spawnHookSubprocess(STOP_HOOK, dir, { session_id: 'smoke-1' });
+            expect(e.exitCode).toBe(0);
+            expect(readSession(dir)).toBeNull();
+            expect(readLedger(dir).map((r) => r.type)).toEqual(['session_start', 'read', 'session_end']);
         } finally {
             rmSync(dir, { recursive: true, force: true });
         }

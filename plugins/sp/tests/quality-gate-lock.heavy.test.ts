@@ -1,6 +1,7 @@
 import { afterAll, describe, expect, test } from 'bun:test';
 import { spawn, spawnSync } from 'node:child_process';
 import {
+    cpSync,
     existsSync,
     mkdirSync,
     mkdtempSync,
@@ -30,7 +31,7 @@ import { getEnvVar, getEnvVars } from '../lib/env';
 const CLI = join(import.meta.dir, '..', '..', '..', 'apps', 'cli', 'src', 'index.ts');
 const CHILD_TIMEOUT_MS = 120_000;
 /** Both runs stamp their own start/end so the test can prove the intervals are disjoint. */
-const TIMED_GATE_CMD = 'echo start $(date +%s); sleep 3; echo end $(date +%s)';
+const TIMED_GATE_CMD = 'echo start $(date +%s); sleep 1; echo end $(date +%s)';
 
 const dirs: string[] = [];
 afterAll(() => {
@@ -49,14 +50,28 @@ function git(cwd: string, args: string[]): void {
     if (result.status !== 0) throw new Error(`git ${args.join(' ')} failed: ${String(result.stderr)}`);
 }
 
-/** A scratch git repo (so the gate can bind its tree receipt) with `.spur` kept out of the tree. */
+let templateRepo: string | undefined;
+
+/** A scratch git repo (copied from one per-file template) with `.spur` kept out of the tree. */
 function taskRepo(prefix: string): string {
+    if (templateRepo === undefined) {
+        templateRepo = scratch('spur-lock-tpl-');
+        mkdirSync(join(templateRepo, '.spur', 'run'), { recursive: true });
+        git(templateRepo, ['init', '-q', '.']);
+        writeFileSync(join(templateRepo, '.gitignore'), '.spur/\n');
+        git(templateRepo, ['add', '.gitignore']);
+        git(templateRepo, [
+            '-c',
+            'user.name=gate-lock',
+            '-c',
+            'user.email=gate-lock@example.invalid',
+            'commit',
+            '-qm',
+            'init',
+        ]);
+    }
     const dir = scratch(prefix);
-    mkdirSync(join(dir, '.spur', 'run'), { recursive: true });
-    git(dir, ['init', '-q', '.']);
-    writeFileSync(join(dir, '.gitignore'), '.spur/\n');
-    git(dir, ['add', '.gitignore']);
-    git(dir, ['-c', 'user.name=gate-lock', '-c', 'user.email=gate-lock@example.invalid', 'commit', '-qm', 'init']);
+    cpSync(templateRepo, dir, { recursive: true });
     return dir;
 }
 
@@ -92,7 +107,7 @@ function spawnGate(task: string, lockDir: string, spec: GateSpec): GateChild {
             ...getEnvVars(),
             HOME: HOME_DIR,
             SPUR_GATE_LOCK_DIR: lockDir,
-            SPUR_GATE_LOCK_POLL_MS: spec.pollMs ?? '300',
+            SPUR_GATE_LOCK_POLL_MS: spec.pollMs ?? '80',
             ...spec.extra,
         },
     });
@@ -146,7 +161,7 @@ function claim(lockDir: string, marker: string, pid: number, wbs = 'ghost'): voi
 
 describe('quality-gate host-wide lock (task 1127, restored by D65 1235)', () => {
     test(
-        'AC1: concurrent full-gate runs serialize — disjoint intervals, exactly one holder line',
+        'AC1 + AC3: concurrent full-gate runs serialize — disjoint intervals, one holder line, separated queue/runtime receipts',
         async () => {
             const lockDir = lockDirFor('ac1');
             const a = taskRepo('spur-lock-ac1-a-');
@@ -172,10 +187,22 @@ describe('quality-gate host-wide lock (task 1127, restored by D65 1235)', () => 
             expect(holderLine?.[1]).toContain(`cwd ${realpathSync(first)}`);
             // The queued run observed a positive queue wait.
             expect(queueWaitMs(gateLog(first === a ? b : a, first === a ? '1127b' : '1127a'))).toBeGreaterThanOrEqual(
-                2000,
+                700,
             );
             // Release removed the claim, so a later gate finds no wreckage.
             expect(existsSync(lockDir)).toBe(false);
+
+            // AC3: receipts separate queue wait from gate runtime for first and queued runs.
+            const receipts = [receipt(a, '1127a'), receipt(b, '1127b')];
+            const queued = receipts.filter((r) => (r.queueWaitMs ?? 0) >= 700);
+            const firsts = receipts.filter((r) => (r.queueWaitMs ?? 0) < 500);
+            expect(queued.length).toBe(1);
+            expect(firsts.length).toBe(1);
+            for (const row of receipts) {
+                expect(row.gateRuntimeMs).toBeLessThan(3500);
+                expect(row.queueWaitMs).toBeNumber();
+            }
+            expect(queued[0]?.gateRuntimeMs).toBeGreaterThanOrEqual(700);
         },
         CHILD_TIMEOUT_MS,
     );
@@ -193,7 +220,7 @@ describe('quality-gate host-wide lock (task 1127, restored by D65 1235)', () => 
         const child = spawnGate(task, lockDir, {
             wbs: '1127p',
             cmd: 'echo p21-ran',
-            extra: { SPUR_GATE_LOCK_TEST_MKDIR_HOLD_MS: '1500' },
+            extra: { SPUR_GATE_LOCK_TEST_MKDIR_HOLD_MS: '600' },
         });
         const deadline = Date.now() + 10_000;
         while (!existsSync(lockDir) && Date.now() < deadline) {
@@ -218,7 +245,7 @@ describe('quality-gate host-wide lock (task 1127, restored by D65 1235)', () => 
 
         const finished = await Promise.race([
             child.code.then(() => true),
-            new Promise<boolean>((resolve) => setTimeout(() => resolve(false), 6500)),
+            new Promise<boolean>((resolve) => setTimeout(() => resolve(false), 1500)),
         ]);
         expect(finished, 'the creator held the lock from inside a foreign live claim — P2-1 regressed').toBe(false);
         expect(existsSync(join(task, '.spur', 'run', '1127p-check-receipt.json'))).toBe(false);
@@ -268,32 +295,6 @@ describe('quality-gate host-wide lock (task 1127, restored by D65 1235)', () => 
     }, 30_000);
 
     test(
-        'AC3: receipts separate queue wait from gate runtime for first and queued runs',
-        async () => {
-            const lockDir = lockDirFor('ac3');
-            const a = taskRepo('spur-lock-ac3-a-');
-            const b = taskRepo('spur-lock-ac3-b-');
-            const childA = spawnGate(a, lockDir, { wbs: '1127a', cmd: TIMED_GATE_CMD });
-            const childB = spawnGate(b, lockDir, { wbs: '1127b', cmd: TIMED_GATE_CMD });
-            const [codeA, codeB] = await Promise.all([childA.code, childB.code]);
-            expect(codeA).toBe(0);
-            expect(codeB).toBe(0);
-            const receipts = [receipt(a, '1127a'), receipt(b, '1127b')];
-            const queued = receipts.filter((r) => (r.queueWaitMs ?? 0) >= 2500);
-            const firsts = receipts.filter((r) => (r.queueWaitMs ?? 0) < 1000);
-            expect(queued.length).toBe(1);
-            expect(firsts.length).toBe(1);
-            for (const row of receipts) {
-                // The gate command sleeps 3s: runtime is the sleep, not the queue wait (1127 R3).
-                expect(row.gateRuntimeMs).toBeLessThan(5000);
-                expect(row.queueWaitMs).toBeNumber();
-            }
-            expect(queued[0]?.gateRuntimeMs).toBeGreaterThanOrEqual(2500);
-        },
-        CHILD_TIMEOUT_MS,
-    );
-
-    test(
         'AC6: light and status paths stay lock-free while a full-gate holder is live',
         async () => {
             const lockDir = lockDirFor('ac6l');
@@ -301,24 +302,37 @@ describe('quality-gate host-wide lock (task 1127, restored by D65 1235)', () => 
             const lightTask = taskRepo('spur-lock-ac6l-l-');
             const statusTask = taskRepo('spur-lock-ac6l-s-');
             // A long holder makes the proof an ordering, not a wall-clock budget: a tier that waited on
-            // the claim could only finish after the holder exits. A fixed <2s budget also counted two
-            // process spawns and failed on a loaded host (2082ms at load 28 on 10 cores).
+            // the claim could only finish after the holder exits. Once both lock-free tiers finish while
+            // the holder is still alive, terminate the holder so the test doesn't idle for 15s.
             const holderChild = spawnGate(holder, lockDir, { wbs: '1127h', cmd: 'sleep 15' });
             let holderExited = false;
             void holderChild.code.then(() => {
                 holderExited = true;
             });
-            await new Promise((resolve) => setTimeout(resolve, 1000)); // let the holder take the lock
+            const deadline = Date.now() + 10_000;
+            while (!existsSync(lockDir) && Date.now() < deadline) {
+                await new Promise((resolve) => setTimeout(resolve, 25));
+            }
+            expect(existsSync(lockDir), 'the holder never took the lock').toBe(true);
 
-            const light = await spawnGate(lightTask, lockDir, { wbs: '1127l', mode: 'light' }).code;
-            const status = await spawnGate(statusTask, lockDir, { wbs: '1127x', mode: 'status' }).code;
+            const [light, status] = await Promise.all([
+                spawnGate(lightTask, lockDir, { wbs: '1127l', mode: 'light' }).code,
+                spawnGate(statusTask, lockDir, { wbs: '1127x', mode: 'status' }).code,
+            ]);
             expect(light).toBe(0);
             expect(status).toBe(0);
             // Both tiers finished while the holder still held the claim (R4/probe scope).
             expect(holderExited).toBe(false);
             expect(gateLog(lightTask, '1127l')).not.toContain('waiting for holder');
             expect(gateLog(statusTask, '1127x')).not.toContain('waiting for holder');
-            expect(await holderChild.code).toBe(0);
+            if (holderChild.pid > 0) {
+                try {
+                    process.kill(holderChild.pid, 'SIGTERM');
+                } catch {
+                    // Already gone.
+                }
+            }
+            await holderChild.code;
         },
         CHILD_TIMEOUT_MS,
     );

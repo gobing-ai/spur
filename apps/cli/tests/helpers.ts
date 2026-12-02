@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { disposeDecisionServices, type InboxClaim, InboxService } from '@gobing-ai/spur-app';
 import { getEnvVars, removeEnvVar, setEnvVar } from '@gobing-ai/spur-config';
+import { invalidateSpurConfig } from '@gobing-ai/spur-config/loader';
 import { setDefaultOutputTargets } from '@gobing-ai/ts-utils';
 import type { CommandOutput } from '../src/output';
 
@@ -159,11 +160,13 @@ export async function runMain(
     });
     let code: number;
     try {
+        invalidateSpurConfig();
         // Loaded under the case env, not the test process's: a few modules read the env at import
         // time (the decision catalog does), and a child would have seen this env already.
         const { main } = await import('../src/index');
         code = await main(args, { cwd: resolvedCwd, env: mergedEnv, output });
     } finally {
+        invalidateSpurConfig();
         // The process entry releases the decision-service singletons after `main()`; in process the same
         // instances would otherwise carry one case's catalog state into the next.
         await disposeDecisionServices();

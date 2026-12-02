@@ -488,8 +488,8 @@ describe('spur message watch', () => {
                 { agent: 'planner', intervalMs: 1, json: false },
                 { signal: controller.signal, sleep },
             );
-            // Loop returned without error.
-            expect(true).toBe(true);
+            // Loop returned cleanly once signal aborted.
+            expect(controller.signal.aborted).toBe(true);
         } finally {
             await cleanup();
         }

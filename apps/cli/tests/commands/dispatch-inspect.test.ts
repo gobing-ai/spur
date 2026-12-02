@@ -246,7 +246,11 @@ describe('startup banner policy (A31/0719)', () => {
     test('runCli renders the banner once by default; exact --no-logo suppresses it with output and exit status unchanged (R2/R4)', async () => {
         const dir = await createTempProject();
         try {
-            await runCliSubprocess(['self', 'init', '--name', 'fixture'], dir);
+            await main(['self', 'init', '--name', 'fixture'], {
+                cwd: dir,
+                output: createCapturedOutput(),
+                dbUrl: ':memory:',
+            });
             // Human mode: the logo renders exactly once before command output.
             const human = await runCliSubprocess(['self', 'status'], dir);
             expect(human.code).toBe(0);
@@ -258,7 +262,7 @@ describe('startup banner policy (A31/0719)', () => {
             expect(suppressed.stdout).not.toContain(bannerFirstLine);
             expect(suppressed.stdout.length).toBeGreaterThan(0);
         } finally {
-            await Bun.spawn(['rm', '-rf', dir]).exited;
+            await rm(dir, { recursive: true, force: true });
         }
     }, 30_000);
 
@@ -266,13 +270,17 @@ describe('startup banner policy (A31/0719)', () => {
         // Automatic suppression on a healthy project: stdout begins with the JSON document.
         const dir = await createTempProject();
         try {
-            await runCliSubprocess(['self', 'init', '--name', 'fixture'], dir);
+            await main(['self', 'init', '--name', 'fixture'], {
+                cwd: dir,
+                output: createCapturedOutput(),
+                dbUrl: ':memory:',
+            });
             const ok = await runCliSubprocess(['self', 'status', '--json'], dir);
             expect(ok.code).toBe(0);
             expect(ok.stdout.startsWith('{')).toBe(true);
             expect(ok.stdout).not.toContain(bannerFirstLine);
         } finally {
-            await Bun.spawn(['rm', '-rf', dir]).exited;
+            await rm(dir, { recursive: true, force: true });
         }
 
         // Early config failure: the JSON error envelope is the first stdout byte — no banner.
@@ -286,7 +294,7 @@ describe('startup banner policy (A31/0719)', () => {
             const envelope = JSON.parse(failing.stdout) as { error?: { code?: string } };
             expect(envelope.error?.code).toBe('config');
         } finally {
-            await Bun.spawn(['rm', '-rf', broken]).exited;
+            await rm(broken, { recursive: true, force: true });
         }
     }, 30_000);
 });

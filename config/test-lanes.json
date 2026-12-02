@@ -40,7 +40,7 @@
             },
             {
                 "path": "apps/cli/tests/commands/dispatch-inspect.test.ts",
-                "reason": "direct"
+                "reason": "helper:apps/cli/tests/helpers.ts#runCli"
             },
             {
                 "path": "apps/cli/tests/commands/feature-inventory-sync.test.ts",
@@ -87,10 +87,6 @@
                 "reason": "direct"
             },
             {
-                "path": "apps/cli/tests/commands/init-search.test.ts",
-                "reason": "helper:apps/cli/tests/helpers.ts#runCli"
-            },
-            {
                 "path": "apps/cli/tests/commands/mcp-gateway.test.ts",
                 "reason": "direct"
             },
@@ -119,15 +115,7 @@
                 "reason": "direct"
             },
             {
-                "path": "apps/cli/tests/commands/self/install.e2e.test.ts",
-                "reason": "helper:apps/cli/tests/helpers.ts#runCli"
-            },
-            {
                 "path": "apps/cli/tests/commands/self/search.test.ts",
-                "reason": "helper:apps/cli/tests/helpers.ts#runCli"
-            },
-            {
-                "path": "apps/cli/tests/commands/self/status.test.ts",
                 "reason": "helper:apps/cli/tests/helpers.ts#runCli"
             },
             {
@@ -177,10 +165,6 @@
             {
                 "path": "apps/cli/tests/commands/workflow/trace.test.ts",
                 "reason": "direct"
-            },
-            {
-                "path": "apps/cli/tests/config-layering.test.ts",
-                "reason": "helper:apps/cli/tests/helpers.ts#runCli"
             },
             {
                 "path": "apps/cli/tests/helpers.test.ts",
