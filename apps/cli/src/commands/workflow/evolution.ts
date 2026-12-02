@@ -171,11 +171,12 @@ export function registerWorkflowEvolutionCommand(workflow: Command, context: Cli
 
     workflow
         .command('memory')
-        .summary('Query Self-Improvement Memory: negative trials and active cooldowns')
+        .summary('Query Self-Improvement Memory: negative and promoted trials plus active cooldowns')
         .description(
             [
                 'Read the SIM ledger before proposing again: prior rejected/reverted/error trials with their',
-                'root causes, plus every active cooldown. With no filters it lists all of them.',
+                'root causes, prior promoted/pr-opened trials with their measured deltas, plus every active',
+                'cooldown. With no filters it lists all of them.',
             ].join('\n'),
         )
         .option('--finding-key <key>', 'dedupe key to look up')
@@ -211,6 +212,14 @@ export function registerWorkflowEvolutionCommand(workflow: Command, context: Cli
                 for (const trial of memory.negativeTrials) {
                     context.output.write(
                         `${trial.created_at}  ${trial.outcome.padEnd(9)} ${trial.finding_key} → ${trial.target_path}: ${trial.negative_root_cause ?? '(no root cause)'}`,
+                    );
+                }
+                if (memory.positiveTrials.length > 0) {
+                    context.output.write(`promoted (${memory.positiveTrials.length})`);
+                }
+                for (const trial of memory.positiveTrials) {
+                    context.output.write(
+                        `${trial.created_at}  ${trial.outcome.padEnd(9)} ${trial.finding_key} → ${trial.target_path}: ${trial.hypothesis} ${trial.measured_delta_json}`,
                     );
                 }
             } catch (error) {

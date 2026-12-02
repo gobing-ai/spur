@@ -58,12 +58,15 @@ export {
 export {
     type EvolutionNegativeTrial,
     type EvolutionNegativeTrialQuery,
+    type EvolutionPositiveTrial,
+    type EvolutionPositiveTrialQuery,
     EvolutionTrialDao,
     type EvolutionTrialOutcome,
     type EvolutionTrialRecord,
     type EvolutionTrialRow,
     NEGATIVE_TRIAL_OUTCOMES,
     type NewEvolutionTrial,
+    POSITIVE_TRIAL_OUTCOMES,
 } from './evolution-trial-dao';
 export {
     type InboxClaim,

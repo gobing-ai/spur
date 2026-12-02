@@ -55,11 +55,14 @@ tags: [system, rsi, sim, sqlite, workflow, history, I622]
 - Zod schema `evolutionProposalInputSchema` validates every incoming proposal (`findingKey`, `targetSurface`, `targetPath`, `autonomyTier` in `0..3`, non-empty `hypothesis`, structured `expectedDelta`). Invalid payloads throw a typed `ValidationError` and write zero rows.
 - Deduplication: on `ingestProposals(items)`, if an active (`queued` | `evaluating`) proposal already exists for `(findingKey, targetPath)`, update its `evidenceRef` / `updatedAt` in place rather than inserting a duplicate.
 
-### 2.2 Self-Improvement Memory (SIM) Negative-Result Lookup
-- `lookupMemory({ findingKey, targetPath, now })` returns:
+### 2.2 Self-Improvement Memory (SIM) Lookup
+- `lookupMemory({ findingKey, targetPath, now, limit })` returns:
+  - `positiveTrials[]`: prior `promoted` / `pr-opened` trials for the same `(findingKey, targetPath)` or `targetPath` with their `hypothesis`, `measuredDeltaJson`, and `targetPath` (task 1509). Prior-success recall, never suppression.
   - `negativeTrials[]`: prior `rejected` / `reverted` / `error` trials for the same `(findingKey, targetPath)` or `targetPath` with their `hypothesis`, `measuredDelta`, and `negativeRootCause`.
   - `cooldownActive: boolean` and `cooldownUntil: string | null`.
-- During `ingestProposals`, if `cooldownActive` is true OR an identical `(findingKey, targetPath, hypothesis)` was previously `rejected`/`reverted`, the proposal is rejected/suppressed with reason `'sim-cooldown'` or `'sim-repeat-negative'` unless `overrideHypothesis: true` is explicitly supplied with a distinct hypothesis.
+- `EvolutionTrialDao.listPositive(query)` is the read behind `positiveTrials[]`: `POSITIVE_TRIAL_OUTCOMES = ('promoted', 'pr-opened')`, newest first, optional `findingKey` / `targetPath` / `targetSurface` / `limit`, tolerant of a database without the evolution tables (mirroring `listNegative`).
+- Consumers: `sp:spur-doctor` reads `positiveTrials[]` to build on what already won, and the GEPA skill optimizer injects up to five newest promoted hypotheses (with measured deltas) into its reflective prompt via `GepaSkillMemory.positiveTrials`.
+- During `ingestProposals`, if `cooldownActive` is true OR an identical `(findingKey, targetPath, hypothesis)` was previously `rejected`/`reverted`, the proposal is rejected/suppressed with reason `'sim-cooldown'` or `'sim-repeat-negative'` unless `overrideHypothesis: true` is explicitly supplied with a distinct hypothesis. A promoted hypothesis never suppresses a follow-up proposal.
 
 ---
 
@@ -75,7 +78,7 @@ tags: [system, rsi, sim, sqlite, workflow, history, I622]
 Expose flat two-level verbs under existing `spur workflow` (or `spur history`) — recommended under **`spur workflow`** because proposals govern workflow/rule/decision/skill evolution and pair directly with `spur workflow eval` and `spur workflow promote-*`:
 - `spur workflow proposals [--status <s...>] [--target <path>] [--json]` — list/inspect queued and historical proposals.
 - `spur workflow proposal-ingest --file <json> [--json]` — validate, SIM-check, dedupe, and persist proposals from `history-anatomy` or `spur-doctor`.
-- `spur workflow memory [--finding-key <k>] [--target <path>] [--json]` — query SIM negative trials and active cooldowns (used by `spur-doctor`, `spur-composer`, and future `rsi-loop.yaml`).
+- `spur workflow memory [--finding-key <k>] [--target <path>] [--json]` — query SIM `positiveTrials[]` (promoted/PR-opened) and `negativeTrials[]` plus active cooldowns (used by `spur-doctor`, `spur-composer`, the GEPA skill optimizer, and future `rsi-loop.yaml`).
 - `spur workflow trial-record --proposal <id> --outcome <o> --delta-file <json> [--root-cause <text>] [--cooldown-hours <n>] [--json]` — record an evaluation/canary trial and update proposal status + cooldown.
 
 All four verbs follow A35 two-level `spur <noun> <verb>` conformance, emit `--json` (and `--json-envelope`), and add zero new top-level CLI nouns.

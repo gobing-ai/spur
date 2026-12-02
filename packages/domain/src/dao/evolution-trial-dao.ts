@@ -7,6 +7,9 @@ export type EvolutionTrialOutcome = 'promoted' | 'pr-opened' | 'rejected' | 'rev
 /** Outcomes that make a trial a negative result worth remembering (SIM). */
 export const NEGATIVE_TRIAL_OUTCOMES: readonly EvolutionTrialOutcome[] = ['rejected', 'reverted', 'error'];
 
+/** Outcomes that make a trial a prior success worth recalling (SIM positive memory, task 1509). */
+export const POSITIVE_TRIAL_OUTCOMES: readonly EvolutionTrialOutcome[] = ['promoted', 'pr-opened'];
+
 /** Raw `evolution_trials` row (column names match the 0059 schema). */
 export interface EvolutionTrialRow {
     id: string;
@@ -53,6 +56,32 @@ export interface EvolutionNegativeTrialQuery {
     /** Proposal dedupe key (narrows to one target). */
     findingKey?: string;
     targetPath?: string;
+    /** Max rows (newest first). Default 100. */
+    limit?: number;
+}
+
+/** A positive trial joined to the proposal it promoted — the prior-success read shape. */
+export interface EvolutionPositiveTrial {
+    id: string;
+    proposal_id: string;
+    source: string;
+    finding_key: string;
+    target_surface: string;
+    target_path: string;
+    /** The hypothesis that won, so a new proposal can build on it. */
+    hypothesis: string;
+    measured_delta_json: string;
+    outcome: string;
+    created_at: string;
+}
+
+/** Filter for {@link EvolutionTrialDao.listPositive}. */
+export interface EvolutionPositiveTrialQuery {
+    /** Proposal dedupe key (narrows to one target). */
+    findingKey?: string;
+    targetPath?: string;
+    /** Proposal target surface — e.g. `skill` scopes the GEPA optimizer's recall. */
+    targetSurface?: string;
     /** Max rows (newest first). Default 100. */
     limit?: number;
 }
@@ -147,23 +176,14 @@ export class EvolutionTrialDao extends BaseDao {
 
     /** Negative trials (optionally narrowed by dedupe key), newest first, with their proposal rows. */
     async listNegative(query: EvolutionNegativeTrialQuery = {}): Promise<EvolutionNegativeTrial[]> {
-        const clauses = [`t.outcome IN (${NEGATIVE_TRIAL_OUTCOMES.map(() => '?').join(', ')})`];
-        const params: unknown[] = [...NEGATIVE_TRIAL_OUTCOMES];
-        if (query.findingKey !== undefined) {
-            clauses.push('p.finding_key = ?');
-            params.push(query.findingKey);
-        }
-        if (query.targetPath !== undefined) {
-            clauses.push('p.target_path = ?');
-            params.push(query.targetPath);
-        }
+        const { clause, params } = this.outcomeFilter(NEGATIVE_TRIAL_OUTCOMES, query);
         return this.adapter
             .queryAll<EvolutionNegativeTrial>(
                 `SELECT t.id, t.proposal_id, p.source, p.finding_key, p.target_surface, p.target_path,
                         p.hypothesis, t.measured_delta_json, t.outcome, t.negative_root_cause, t.created_at
                  FROM evolution_trials t
                  JOIN evolution_proposals p ON p.id = t.proposal_id
-                 WHERE ${clauses.join(' AND ')}
+                 WHERE ${clause}
                  ORDER BY t.created_at DESC, t.id DESC
                  LIMIT ?`,
                 ...params,
@@ -173,5 +193,51 @@ export class EvolutionTrialDao extends BaseDao {
                 if (isMissingTable(error)) return [];
                 throw error;
             });
+    }
+
+    /**
+     * Promoted / PR-opened trials, newest first, with their proposal rows (task 1509).
+     *
+     * The prior-success half of SIM: a caller about to propose again reads what already won for a
+     * `(finding_key, target_path)` and its measured delta, instead of only what already failed.
+     */
+    async listPositive(query: EvolutionPositiveTrialQuery = {}): Promise<EvolutionPositiveTrial[]> {
+        const { clause, params } = this.outcomeFilter(POSITIVE_TRIAL_OUTCOMES, query);
+        const surfaceClause = query.targetSurface === undefined ? '' : ' AND p.target_surface = ?';
+        if (query.targetSurface !== undefined) params.push(query.targetSurface);
+        return this.adapter
+            .queryAll<EvolutionPositiveTrial>(
+                `SELECT t.id, t.proposal_id, p.source, p.finding_key, p.target_surface, p.target_path,
+                        p.hypothesis, t.measured_delta_json, t.outcome, t.created_at
+                 FROM evolution_trials t
+                 JOIN evolution_proposals p ON p.id = t.proposal_id
+                 WHERE ${clause}${surfaceClause}
+                 ORDER BY t.created_at DESC, t.id DESC
+                 LIMIT ?`,
+                ...params,
+                query.limit ?? 100,
+            )
+            .catch((error: unknown) => {
+                if (isMissingTable(error)) return [];
+                throw error;
+            });
+    }
+
+    /** Shared `outcome IN (…)` predicate plus the optional proposal-key filters. */
+    private outcomeFilter(
+        outcomes: readonly EvolutionTrialOutcome[],
+        query: { findingKey?: string; targetPath?: string },
+    ): { clause: string; params: unknown[] } {
+        const clauses = [`t.outcome IN (${outcomes.map(() => '?').join(', ')})`];
+        const params: unknown[] = [...outcomes];
+        if (query.findingKey !== undefined) {
+            clauses.push('p.finding_key = ?');
+            params.push(query.findingKey);
+        }
+        if (query.targetPath !== undefined) {
+            clauses.push('p.target_path = ?');
+            params.push(query.targetPath);
+        }
+        return { clause: clauses.join(' AND '), params };
     }
 }

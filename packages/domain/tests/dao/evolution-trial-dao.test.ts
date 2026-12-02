@@ -7,6 +7,7 @@ import {
     EvolutionProposalDao,
     EvolutionTrialDao,
     NEGATIVE_TRIAL_OUTCOMES,
+    POSITIVE_TRIAL_OUTCOMES,
 } from '../../src/index';
 
 const NOW = '2026-11-29T00:00:00.000Z';
@@ -145,12 +146,61 @@ describe('EvolutionTrialDao (I622 R6, task 1490)', () => {
         adapter.close();
     });
 
+    test('AC1 (1509): listPositive returns only promoted/pr-opened trials, newest first, with proposal context', async () => {
+        const adapter = await freshDb();
+        const owner = await seedProposal(adapter);
+        const other = await seedProposal(adapter, {
+            finding_key: 'k-other',
+            target_surface: 'skill',
+            target_path: 'plugins/sp/skills/spur-doctor/SKILL.md',
+        });
+        const dao = new EvolutionTrialDao(adapter);
+
+        await dao.insert(trial(owner.id, { outcome: 'promoted', created_at: '2026-11-29T00:00:00.000Z' }));
+        await dao.insert(
+            trial(owner.id, {
+                outcome: 'pr-opened',
+                measured_delta_json: '{"gateFailureRate":-0.1}',
+                created_at: '2026-11-29T01:00:00.000Z',
+            }),
+        );
+        await dao.insert(
+            trial(owner.id, {
+                outcome: 'rejected',
+                negative_root_cause: 'no measurable delta',
+                created_at: '2026-11-29T02:00:00.000Z',
+            }),
+        );
+        await dao.insert(trial(other.id, { outcome: 'promoted', created_at: '2026-11-29T00:30:00.000Z' }));
+
+        const positive = await dao.listPositive({ findingKey: owner.finding_key });
+        expect(positive.map((row) => row.outcome)).toEqual(['pr-opened', 'promoted']);
+        expect(positive[0]?.measured_delta_json).toBe('{"gateFailureRate":-0.1}');
+        expect(positive[0]?.hypothesis).toBe(owner.hypothesis);
+        expect(positive[0]?.target_path).toBe(owner.target_path);
+        expect('negative_root_cause' in (positive[0] ?? {})).toBe(false);
+
+        expect((await dao.listPositive()).map((row) => row.outcome)).toEqual(['pr-opened', 'promoted', 'promoted']);
+        expect(
+            (await dao.listPositive({ targetPath: 'plugins/sp/skills/spur-doctor/SKILL.md' })).map(
+                (row) => row.finding_key,
+            ),
+        ).toEqual(['k-other']);
+        expect((await dao.listPositive({ targetSurface: 'skill' })).map((row) => row.finding_key)).toEqual(['k-other']);
+        expect((await dao.listPositive({ findingKey: owner.finding_key, limit: 1 })).map((row) => row.outcome)).toEqual(
+            ['pr-opened'],
+        );
+        expect(new Set(POSITIVE_TRIAL_OUTCOMES)).toEqual(new Set(['promoted', 'pr-opened']));
+        adapter.close();
+    });
+
     test('reads tolerate a database without the evolution tables', async () => {
         const adapter = await createDbAdapter({ driver: 'bun-sqlite', url: ':memory:' });
         const dao = new EvolutionTrialDao(adapter);
 
         expect(await dao.listForProposal('evp_absent')).toEqual([]);
         expect(await dao.listNegative()).toEqual([]);
+        expect(await dao.listPositive()).toEqual([]);
         adapter.close();
     });
 

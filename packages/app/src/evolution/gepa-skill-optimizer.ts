@@ -49,10 +49,23 @@ export interface GepaSignalEvidence {
     excerpts: readonly string[];
 }
 
-/** Prior SIM negative memory for the target skill (1498 R1/AC5). */
-export interface GepaNegativeMemory {
-    negativeHypotheses: readonly string[];
+/** One prior promoted hypothesis recalled from SIM (task 1509 R4). */
+export interface GepaPositiveMemory {
+    hypothesis: string;
+    /** Recorded `measured_delta_json` when the trial carried one. */
+    measuredDeltaJson?: string;
+    targetPath?: string;
 }
+
+/** Prior SIM memory for the target skill: what failed (1498 R1) and what already won (1509 R4). */
+export interface GepaSkillMemory {
+    negativeHypotheses: readonly string[];
+    /** Newest promoted/PR-opened hypotheses; bounded at render time. */
+    positiveTrials?: readonly GepaPositiveMemory[];
+}
+
+/** Former name of {@link GepaSkillMemory}, kept so existing callers compile. */
+export type GepaNegativeMemory = GepaSkillMemory;
 
 /** Command execution result used by injected lane runners. */
 export interface GepaCmdResult {
@@ -96,7 +109,7 @@ export interface OptimizeSkillInput {
     proposal: RatchetProposal;
     lane: RatchetLane;
     signal: GepaSignalEvidence;
-    memory: GepaNegativeMemory;
+    memory: GepaSkillMemory;
     executor: SkillEvalExecutorCapability;
     baseline: {
         tuning: RatchetEvalReport | null;
@@ -113,13 +126,15 @@ export interface OptimizeSkillInput {
 
 const DEFAULT_MAX_CANDIDATES = 2;
 const DEFAULT_MAX_NET_LINES = 40;
+/** Prompt-bloat cap on recalled successes: a few patterns, never the whole ledger. */
+const MAX_POSITIVE_MEMORY = 5;
 const ABS_PATH_RE = /(?:^|[\s'"`(])(?:\/(?:Users|home|tmp|var|opt|etc|srv)\/[^\s'"]+)/;
 
-/** Build the reflective GEPA prompt from hypothesis, redacted excerpts, and SIM negative memory. */
+/** Build the reflective GEPA prompt from hypothesis, redacted excerpts, and SIM memory. */
 export function buildGepaSkillPrompt(
     proposal: RatchetProposal,
     signal: GepaSignalEvidence,
-    memory: GepaNegativeMemory,
+    memory: GepaSkillMemory,
 ): string {
     const excerptBlock =
         signal.excerpts.length > 0
@@ -129,6 +144,9 @@ export function buildGepaSkillPrompt(
         memory.negativeHypotheses.length > 0
             ? memory.negativeHypotheses.map((h, i) => `${i + 1}. ${h}`).join('\n')
             : '(none)';
+    const positives = (memory.positiveTrials ?? []).slice(0, MAX_POSITIVE_MEMORY);
+    const positiveBlock =
+        positives.length > 0 ? positives.map((entry, i) => `${i + 1}. ${renderPositive(entry)}`).join('\n') : '(none)';
 
     return [
         `Target skill: ${proposal.targetPath}`,
@@ -140,11 +158,26 @@ export function buildGepaSkillPrompt(
         'Prior rejected hypotheses (do NOT repeat these edits):',
         negativeBlock,
         '',
+        'Prior promoted patterns for this target (measured wins — prefer resembling these):',
+        positiveBlock,
+        '',
         'Constraints:',
         '- Make a minimal, task-agnostic edit to the target skill only.',
         '- Net added lines must be <= 40.',
         '- Never include repository names, home paths, or absolute paths.',
     ].join('\n');
+}
+
+/** One recalled success as a single prompt line: hypothesis first, evidence appended when present. */
+function renderPositive(entry: GepaPositiveMemory): string {
+    const parts = [entry.hypothesis];
+    if (entry.measuredDeltaJson !== undefined && entry.measuredDeltaJson.trim() !== '') {
+        parts.push(`(measured delta: ${entry.measuredDeltaJson.trim()})`);
+    }
+    if (entry.targetPath !== undefined && entry.targetPath.trim() !== '') {
+        parts.push(`[${entry.targetPath}]`);
+    }
+    return parts.join(' ');
 }
 
 /** Inspect unified diff text for overfit-guard violations (registry names, paths, >40 net lines). */

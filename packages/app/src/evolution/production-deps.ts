@@ -468,7 +468,15 @@ export function createEvolutionActionsDeps(options: EvolutionProductionOptions):
                     proposal: candidate,
                     lane,
                     signal: { excerpts },
-                    memory: { negativeHypotheses: memory.negativeTrials.map((trial) => trial.hypothesis) },
+                    memory: {
+                        negativeHypotheses: memory.negativeTrials.map((trial) => trial.hypothesis),
+                        // 1509 R4: prior successes for the same skill, newest first, prompt-bounded there.
+                        positiveTrials: memory.positiveTrials.map((trial) => ({
+                            hypothesis: trial.hypothesis,
+                            measuredDeltaJson: trial.measured_delta_json,
+                            targetPath: trial.target_path,
+                        })),
+                    },
                     executor: {
                         agent: resolved.ok ? resolved.agent : 'unknown',
                         canLoadPluginDir: resolved.ok && resolved.agent === 'claude',

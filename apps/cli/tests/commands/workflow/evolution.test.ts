@@ -59,6 +59,7 @@ describe('spur workflow proposal-ingest / proposals / memory / trial-record', ()
         const memory = await run(['workflow', 'memory', '--json']);
         expect(memory.exitCode).toBe(0);
         expect(JSON.parse(memory.stdout)).toEqual({
+            positiveTrials: [],
             negativeTrials: [],
             cooldowns: [],
             cooldownActive: false,
@@ -257,6 +258,55 @@ describe('spur workflow proposal-ingest / proposals / memory / trial-record', ()
         const memory = await run(['workflow', 'memory']);
         expect(memory.exitCode).toBe(0);
         expect(readFileSync(writeJson('noop.json', {}), 'utf8')).toBe('{}');
+    });
+
+    test('AC3 (1509): promoted trials surface through memory JSON and human output', async () => {
+        const file = writeJson('ingest-promoted.json', [
+            proposal({
+                findingKey: 'promoted-key',
+                targetSurface: 'skill',
+                targetPath: 'plugins/sp/skills/code-implementation/SKILL.md',
+                hypothesis: 'trim the redundant checklist',
+            }),
+        ]);
+        const ingest = await run(['workflow', 'proposal-ingest', '--file', file, '--json']);
+        expect(ingest.exitCode).toBe(0);
+        const created = (JSON.parse(ingest.stdout) as { inserted: { id: string }[] }).inserted[0] as { id: string };
+        const delta = writeJson('delta-promoted.json', { verifiedWithoutCorrectionRate: 0.2 });
+
+        const recorded = await run([
+            'workflow',
+            'trial-record',
+            '--proposal',
+            created.id,
+            '--outcome',
+            'promoted',
+            '--delta-file',
+            delta,
+            '--json',
+        ]);
+        expect(recorded.exitCode).toBe(0);
+
+        const keyed = ['--finding-key', 'promoted-key', '--target', 'plugins/sp/skills/code-implementation/SKILL.md'];
+        const json = await run(['workflow', 'memory', ...keyed, '--json']);
+        expect(json.exitCode).toBe(0);
+        const payload = JSON.parse(json.stdout) as {
+            positiveTrials: { outcome: string; hypothesis: string; measured_delta_json: string }[];
+            negativeTrials: unknown[];
+            cooldownActive: boolean;
+        };
+        expect(payload.cooldownActive).toBe(false);
+        expect(payload.negativeTrials).toEqual([]);
+        expect(payload.positiveTrials).toHaveLength(1);
+        expect(payload.positiveTrials[0]?.outcome).toBe('promoted');
+        expect(payload.positiveTrials[0]?.hypothesis).toBe('trim the redundant checklist');
+        expect(payload.positiveTrials[0]?.measured_delta_json).toBe('{"verifiedWithoutCorrectionRate":0.2}');
+
+        const human = await run(['workflow', 'memory', ...keyed]);
+        expect(human.exitCode).toBe(0);
+        expect(human.stdout).toContain('promoted (1)');
+        expect(human.stdout).toContain('trim the redundant checklist');
+        expect(human.stdout).toContain('{"verifiedWithoutCorrectionRate":0.2}');
     });
 });
 

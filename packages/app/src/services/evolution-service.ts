@@ -17,6 +17,7 @@
 import {
     createId,
     type EvolutionNegativeTrial,
+    type EvolutionPositiveTrial,
     type EvolutionProposalDao,
     type EvolutionProposalRow,
     type EvolutionProposalStatus,
@@ -95,8 +96,10 @@ export interface EvolutionCooldown {
     cooldownUntil: string;
 }
 
-/** Result of {@link EvolutionService.lookupMemory} (1491 R4). */
+/** Result of {@link EvolutionService.lookupMemory} (1491 R4, positive recall in task 1509). */
 export interface EvolutionMemoryResult {
+    /** Prior promoted / PR-opened trials — what already worked for this target. */
+    positiveTrials: EvolutionPositiveTrial[];
     negativeTrials: EvolutionNegativeTrial[];
     cooldowns: EvolutionCooldown[];
     /** Meaningful only when both `findingKey` and `targetPath` were supplied. */
@@ -173,8 +176,9 @@ export class EvolutionService {
     }
 
     /**
-     * SIM read (1491 R4). With no keys it lists every active cooldown and the newest negative
-     * trials; `cooldownActive` / `cooldownUntil` are only meaningful for a keyed lookup.
+     * SIM read (1491 R4, positive recall in task 1509). With no keys it lists every active cooldown
+     * and the newest positive and negative trials; `cooldownActive` / `cooldownUntil` are only
+     * meaningful for a keyed lookup. Positive trials are recall only — they never suppress.
      */
     async lookupMemory(query: {
         findingKey?: string;
@@ -184,11 +188,15 @@ export class EvolutionService {
     }): Promise<EvolutionMemoryResult> {
         const nowIso = iso(query.now ?? new Date());
         const limit = query.limit ?? 200;
-        const negativeTrials = await this.deps.trials.listNegative({
+        const filters = {
             ...(query.findingKey !== undefined ? { findingKey: query.findingKey } : {}),
             ...(query.targetPath !== undefined ? { targetPath: query.targetPath } : {}),
             limit,
-        });
+        };
+        const [positiveTrials, negativeTrials] = await Promise.all([
+            this.deps.trials.listPositive(filters),
+            this.deps.trials.listNegative(filters),
+        ]);
         const proposals = await this.deps.proposals.list({
             ...(query.targetPath !== undefined ? { targetPath: query.targetPath } : {}),
             limit: 1000,
@@ -207,6 +215,7 @@ export class EvolutionService {
             ? cooldowns.find((entry) => entry.findingKey === query.findingKey && entry.targetPath === query.targetPath)
             : undefined;
         return {
+            positiveTrials,
             negativeTrials,
             cooldowns,
             cooldownActive: match !== undefined,

@@ -212,9 +212,12 @@ spur workflow memory --json
 ```
 
 `negativeTrials[]` carries the hypotheses and root causes already rejected, reverted or errored;
-`cooldowns[]` the targets inside an active cooldown window. Drop a candidate row whose
-`(findingKey, targetPath)` is cooling down or whose hypothesis already failed there, unless the row
-states a distinctly new hypothesis worth an `overrideHypothesis`.
+`positiveTrials[]` the promoted / PR-opened ones with their measured deltas — prior successes to
+resemble, not dead ends to avoid; `cooldowns[]` the targets inside an active cooldown window. Drop a
+candidate row whose `(findingKey, targetPath)` is cooling down or whose hypothesis already failed
+there, unless the row states a distinctly new hypothesis worth an `overrideHypothesis`. Treat a
+`positiveTrials[]` row as evidence that direction already paid off: propose the next step from it
+rather than re-deriving the same improvement.
 
 Alongside the six-column table, return a JSON array of proposals matching
 `evolutionProposalInputSchema` — `source: "spur-doctor"`, `findingKey` (the row `key`),

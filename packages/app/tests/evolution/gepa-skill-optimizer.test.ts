@@ -260,4 +260,32 @@ describe('gepa-skill-optimizer (1498)', () => {
         });
         expect(res.winner?.commit).toBe('1112223');
     });
+
+    test('AC4 (1509): prior promoted patterns render bounded, with measured deltas, and empty stays valid', () => {
+        const positives = Array.from({ length: 7 }, (_, i) => ({
+            hypothesis: `promoted hypothesis ${i + 1}`,
+            measuredDeltaJson: `{"verifiedWithoutCorrectionRate":0.0${i + 1}}`,
+            targetPath: 'plugins/sp/skills/code-implementation/SKILL.md',
+        }));
+        const prompt = buildGepaSkillPrompt(
+            SKILL_PROPOSAL,
+            { excerpts: ['redacted trace'] },
+            { negativeHypotheses: ['Add 100-line checklist to SKILL.md'], positiveTrials: positives },
+        );
+
+        expect(prompt).toContain('Prior promoted patterns for this target (measured wins');
+        expect(prompt).toContain('1. promoted hypothesis 1 (measured delta: {"verifiedWithoutCorrectionRate":0.01})');
+        // Bounded at 5: the last two recalled rows never reach the prompt.
+        expect(prompt).toContain('promoted hypothesis 5');
+        expect(prompt).not.toContain('promoted hypothesis 6');
+        expect(prompt).not.toContain('promoted hypothesis 7');
+        // The negative-memory contract does not move when positives are present.
+        expect(prompt).toContain('Prior rejected hypotheses (do NOT repeat these edits):');
+        expect(prompt).toContain('Add 100-line checklist to SKILL.md');
+
+        const bare = buildGepaSkillPrompt(SKILL_PROPOSAL, { excerpts: [] }, { negativeHypotheses: [] });
+        expect(bare).toContain('Prior promoted patterns for this target (measured wins');
+        expect(bare).toContain('(none)');
+        expect(bare).toContain('- Net added lines must be <= 40.');
+    });
 });

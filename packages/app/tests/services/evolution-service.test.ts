@@ -57,6 +57,29 @@ async function seedNegative(service: EvolutionService, hypothesis = 'the failing
     return row;
 }
 
+/** Ingest one proposal on a second target and promote it, so the ledger carries positive memory. */
+async function seedPositive(service: EvolutionService, hypothesis = 'the winning hypothesis') {
+    const ingested = await service.ingestProposals(
+        [
+            proposal({
+                findingKey: 'gate-red:0099',
+                targetSurface: 'skill',
+                targetPath: 'plugins/sp/skills/code-implementation/SKILL.md',
+                hypothesis,
+            }),
+        ],
+        { now: NOW },
+    );
+    const row = ingested.inserted[0] as EvolutionProposalRow;
+    await service.recordTrial({
+        proposalId: row.id,
+        outcome: 'promoted',
+        measuredDelta: { verifiedWithoutCorrectionRate: 0.2 },
+        now: NOW,
+    });
+    return row;
+}
+
 describe('evolutionProposalInputSchema (1491 R1/R8)', () => {
     test('accepts every source, including I624’s aggregator', () => {
         for (const source of [
@@ -199,6 +222,7 @@ describe('EvolutionService.lookupMemory (1491 R4/R7)', () => {
     test('AC5: an empty ledger returns empty lists and no cooldown', async () => {
         const { service, close } = await setup();
         expect(await service.lookupMemory({ now: NOW })).toEqual({
+            positiveTrials: [],
             negativeTrials: [],
             cooldowns: [],
             cooldownActive: false,
@@ -256,6 +280,37 @@ describe('EvolutionService.lookupMemory (1491 R4/R7)', () => {
         expect(memory.cooldownActive).toBe(false);
         expect(memory.cooldownUntil).toBeNull();
         expect(memory.negativeTrials.length).toBeGreaterThan(0);
+        close();
+    });
+
+    test('AC2 (1509): positiveTrials ride beside negativeTrials and never change suppression', async () => {
+        const { service, close } = await setup();
+        const won = await seedPositive(service, 'trim the redundant checklist');
+        await seedNegative(service, 'the failing hypothesis');
+
+        const memory = await service.lookupMemory({ now: NOW });
+        expect(memory.positiveTrials).toHaveLength(1);
+        expect(memory.positiveTrials[0]?.outcome).toBe('promoted');
+        expect(memory.positiveTrials[0]?.hypothesis).toBe('trim the redundant checklist');
+        expect(memory.positiveTrials[0]?.measured_delta_json).toBe('{"verifiedWithoutCorrectionRate":0.2}');
+        expect(memory.negativeTrials).toHaveLength(1);
+        expect(memory.cooldowns).toEqual([]);
+        expect(memory.cooldownActive).toBe(false);
+
+        const keyed = await service.lookupMemory({
+            findingKey: won.finding_key,
+            targetPath: won.target_path,
+            now: NOW,
+        });
+        expect(keyed.positiveTrials.map((trial) => trial.id)).toEqual(memory.positiveTrials.map((trial) => trial.id));
+        expect(keyed.negativeTrials).toHaveLength(0);
+
+        // A promoted hypothesis is prior success, not prior failure: it must not suppress a re-proposal.
+        const retried = await service.ingestProposals([proposal({ hypothesis: 'trim the redundant checklist' })], {
+            now: NOW,
+        });
+        expect(retried.suppressed).toHaveLength(0);
+        expect(retried.inserted).toHaveLength(1);
         close();
     });
 
