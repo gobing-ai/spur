@@ -1,13 +1,14 @@
 /**
- * Thin-wrapper tests for `spur workflow cost` (script-absorption PR-9). Output parity with the
- * retired dev-scripts is pinned by script-absorption-pr9-parity.test.ts; this pins the
- * remaining adapter branches.
+ * Unit tests for `spur workflow cost` (script-absorption PR-9).
+ * Covers text, `--by-state`, `--json`, `--since`, `--include-bookkeeping`, `--budget`, and
+ * `--measured-file` branches.
  */
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
-import { cpSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { getEnvVars } from '@gobing-ai/spur-config';
+import { createMigratedDb } from '@gobing-ai/spur-domain';
 import { main } from '../../../src/index';
 import { createCapturedOutput } from '../../helpers';
 
@@ -20,13 +21,22 @@ async function run(argv: string[]) {
     return { exitCode, stdout: output.messages.join('\n'), stderr: output.errors.join('\n') };
 }
 
-beforeAll(() => {
+beforeAll(async () => {
     scratch = mkdtempSync(join(tmpdir(), 'cli-cost-'));
     mkdirSync(join(scratch, 'config'), { recursive: true });
     // The command reads the project workflow layer (.spur/workflows).
     mkdirSync(join(scratch, '.spur', 'workflows'), { recursive: true });
     cpSync(join(FIX, 'workflows'), join(scratch, '.spur', 'workflows'), { recursive: true });
     cpSync(join(FIX, 'pipeline-budgets.json'), join(scratch, 'config/pipeline-budgets.json'));
+    const db = await createMigratedDb({ url: join(scratch, '.spur/spur.db') });
+    try {
+        for (const stmt of readFileSync(join(FIX, 'seed.sql'), 'utf-8').split(';')) {
+            const trimmed = stmt.trim();
+            if (trimmed.length > 0) await db.exec(trimmed);
+        }
+    } finally {
+        await db.close();
+    }
 });
 
 afterAll(() => rmSync(scratch, { recursive: true, force: true }));
@@ -64,6 +74,38 @@ describe('spur workflow cost', () => {
         ]);
         // zz-unbudgeted still fails coverage; the point here is the absolute budget path is accepted.
         expect(r.stdout).toContain('workflow cost --budget: FAIL (1 failure(s))');
+    });
+
+    test('default human output renders workflow and stalled-run lines', async () => {
+        const r = await run(['workflow', 'cost', '--include-bookkeeping']);
+        expect(r.exitCode).toBe(0);
+        expect(r.stdout).toContain('wrapup-pipeline: wall=n=2');
+    });
+
+    test('--by-state with --since and --include-bookkeeping renders state rows', async () => {
+        const r = await run(['workflow', 'cost', '--by-state', '--since', '2025-08-01', '--include-bookkeeping']);
+        expect(r.exitCode).toBe(0);
+        expect(r.stdout).toContain('doc-sync');
+    });
+
+    test('--budget with --measured-file and repeated --workflow flags evaluates budgets', async () => {
+        const r = await run([
+            'workflow',
+            'cost',
+            '--budget',
+            join(FIX, 'pipeline-budgets.json'),
+            '--measured-file',
+            join(FIX, 'measured-over.json'),
+            '--workflow',
+            'wrapup-pipeline',
+            '--workflow',
+            'pr-review',
+            '--json',
+        ]);
+        expect(r.exitCode).toBe(1);
+        const parsed = JSON.parse(r.stdout) as { ok: boolean; errors: string[] };
+        expect(parsed.ok).toBe(false);
+        expect(parsed.errors.some((e) => e.includes('wrapup-pipeline'))).toBe(true);
     });
 });
 

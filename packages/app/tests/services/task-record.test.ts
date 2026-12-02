@@ -789,10 +789,19 @@ Feature: Disposal
 `;
             const featurePath = join(features, 'T1_disposal.md');
             await fs.writeFile(featurePath, feature);
-            const definition = await resolveWorkflowDefinition(process.cwd(), 'feature-lifecycle');
-            const learningsPath = join(process.cwd(), '.spur/context/learnings.md');
-            const learnings = (await fs.exists(learningsPath)) ? await fs.readFile(learningsPath) : undefined;
-            const digest = await captureFeatureReceiptDigest(process.cwd(), feature, learnings);
+            const git = (args: string[]) => {
+                const res = Bun.spawnSync(['git', ...args], { cwd: root, stdout: 'ignore', stderr: 'pipe' });
+                if (res.exitCode !== 0) {
+                    throw new Error(`git ${args.join(' ')} failed: ${res.stderr.toString()}`);
+                }
+            };
+            await fs.writeFile(join(root, '.gitignore'), '.spur/\n');
+            git(['init', '-q', '.']);
+            git(['add', '.gitignore', 'features/T1_disposal.md']);
+            git(['-c', 'user.name=test', '-c', 'user.email=test@example.invalid', 'commit', '-qm', 'init']);
+
+            const definition = await resolveWorkflowDefinition(root, 'feature-lifecycle');
+            const digest = await captureFeatureReceiptDigest(root, feature);
             const running = await startFeatureVerificationReceipt(fs, runDir, {
                 featureId: 'T1',
                 runId: 'receipt-disposal',
@@ -810,7 +819,7 @@ Feature: Disposal
                 status: 'PASS',
                 inputDigest: digest,
             });
-            const checker = new FeatureCheckService(fs);
+            const checker = new FeatureCheckService(fs, undefined, root);
             const check = () =>
                 checker.check(featurePath, 'T1', { tasksDir: tasks, featuresDir: features, runDir, asStatus: 'done' });
             const before = await check();

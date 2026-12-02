@@ -156,9 +156,9 @@ export class FeatureCheckService extends PlanningCheckService {
     // Pinned at construction: the L4 receipt capture must not re-read process.cwd()
     // mid-flight — a concurrent chdir (parallel test suite) fails the capture with a
     // foreign root (git exit 128 → L4.feature-receipt-stale).
-    private readonly projectRoot: string = process.cwd();
+    private readonly projectRoot: string;
 
-    constructor(fs: FileSystem, matrix?: FeatureSectionMatrix) {
+    constructor(fs: FileSystem, matrix?: FeatureSectionMatrix, projectRoot?: string) {
         super({
             fs,
             matrix: matrix ?? DEFAULT_FEATURE_MATRIX,
@@ -166,6 +166,7 @@ export class FeatureCheckService extends PlanningCheckService {
             frontmatterSchema: featureFrontmatterSchema,
             parse: (raw, kind) => MarkdownDocument.parse(raw, kind),
         });
+        this.projectRoot = projectRoot ?? process.cwd();
     }
 
     /** Run the four-layer validation against a feature file. */
