@@ -260,8 +260,9 @@ ALTER TABLE coordination_runs ADD COLUMN remote_context_id TEXT;
 
 /**
  * The model a backend actually served, per decision row (feature P12 R1, task 1467). Nullable and
- * additive: a pre-0057 row, a non-typesafe maker, a fallback and a rejection all read NULL, because
- * none of them served a model answer. Mirrored in `drizzle/0057_spur_cli_decision_logs_served_model.sql`.
+ * additive: a pre-0057 row, a maker that reports no model, a fallback and a rejection all read NULL.
+ * Since ts-libs 0.9.0 laya-local reports a model too, so the SQL mirror's "non-typesafe" wording is
+ * stale; the applied migration file stays unchanged. Mirror: `drizzle/0057_spur_cli_decision_logs_served_model.sql`.
  */
 export const DECISION_LOGS_SERVED_MODEL_SCHEMA_SQL = `
 ALTER TABLE decision_logs ADD COLUMN served_model TEXT;

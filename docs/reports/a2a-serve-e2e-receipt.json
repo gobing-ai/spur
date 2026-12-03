@@ -1,14 +1,14 @@
 {
     "artifact": "a2a-serve-e2e",
-    "generatedAt": "2026-12-03T16:53:38.615Z",
+    "generatedAt": "2026-12-03T16:56:01.258Z",
     "a2aCliVersion": "a2a version 0.4.0",
     "scratch": "(removed)",
-    "port": 63600,
+    "port": 63901,
     "steps": [
         {
             "step": "serve-ready",
             "requirement": "R1",
-            "command": "spur self serve --port 63600",
+            "command": "spur self serve --port 63901",
             "exitCode": 0,
             "status": "passed",
             "evidence": "health ok"
@@ -16,10 +16,10 @@
         {
             "step": "card-get",
             "requirement": "R2 / AC1",
-            "command": "a2a -a http://127.0.0.1:63600/a2a/members/spur-a2a-e2e-fKn1Va-coder/.well-known/agent-card.json card get",
+            "command": "a2a -a http://127.0.0.1:63901/a2a/members/spur-a2a-e2e-ofSQjS-coder/.well-known/agent-card.json card get",
             "exitCode": 0,
             "status": "passed",
-            "evidence": "{\n  \"supportedInterfaces\": [\n    {\n      \"url\": \"http://localhost:3070/spur-a2a-e2e-fkn1va/a2a/members/spur-a2a-e2e-fKn1Va-coder\",\n      \"protocolBinding\": \"HTTP+JSON\",\n      \"protocolVersion\": \"1.0\"\n    }\n  ],\n  \"capabilities\": {\n    \"extensions\": [\n      {\n        \"description\": \"The member fences its own working tree\",\n        \"uri\": \"urn:spur:write-fencing:v1\"\n      }\n    ],\n    \"pushNotifications\": false,\n    \"streaming\": false\n  },\n  \"defaultInputModes\": [\n    \"text/plain\"\n  ],\n  \"defaultOutputModes\": [\n    \"text/plain\"\n  ],\n  \"description\": \"Spur fleet member spur-a2a-e2e-fKn1Va-coder (claude)\",\n  \"name\": \"spur-a2a-e2e-fKn1Va-coder\",\n  \"skills\": [\n    {\n      \"description\": \"Spur fleet member spur-a2a-e2e-fKn1Va-coder (claude)\",\n      \"id\": \"general\",\n      \"name\": \"general\",\n      \"tags\": [\n        \"general\"\n      ]\n    }\n  ],\n  \"version\": \"1.0.0\"\n}"
+            "evidence": "{\n  \"supportedInterfaces\": [\n    {\n      \"url\": \"http://localhost:3070/spur-a2a-e2e-ofsqjs/a2a/members/spur-a2a-e2e-ofSQjS-coder\",\n      \"protocolBinding\": \"HTTP+JSON\",\n      \"protocolVersion\": \"1.0\"\n    }\n  ],\n  \"capabilities\": {\n    \"extensions\": [\n      {\n        \"description\": \"The member fences its own working tree\",\n        \"uri\": \"urn:spur:write-fencing:v1\"\n      }\n    ],\n    \"pushNotifications\": false,\n    \"streaming\": false\n  },\n  \"defaultInputModes\": [\n    \"text/plain\"\n  ],\n  \"defaultOutputModes\": [\n    \"text/plain\"\n  ],\n  \"description\": \"Spur fleet member spur-a2a-e2e-ofSQjS-coder (claude)\",\n  \"name\": \"spur-a2a-e2e-ofSQjS-coder\",\n  \"skills\": [\n    {\n      \"description\": \"Spur fleet member spur-a2a-e2e-ofSQjS-coder (claude)\",\n      \"id\": \"general\",\n      \"name\": \"general\",\n      \"tags\": [\n        \"general\"\n      ]\n    }\n  ],\n  \"version\": \"1.0.0\"\n}"
         },
         {
             "step": "send-async",

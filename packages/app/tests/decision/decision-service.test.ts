@@ -562,3 +562,58 @@ describe('DecisionService — executor caller attribution (task 1264 R5)', () =>
         expect(written).toMatchObject({ caller: 'executor', run_id: 'run-1264', decision_id: 'pick-lane' });
     });
 });
+
+describe('DecisionService — served model reaches the decision_logs row (P12 1467 R2/R4)', () => {
+    // The builder and DAO are unit-tested alone; this pins the seam between them: the hub result's
+    // `servedModel` must survive `decide` → `invocation.end` → `buildDecisionLogRow`, and only for an
+    // accepted answer — a fallback that still names a model must store NULL.
+    const decideWith = async (result: Record<string, unknown>): Promise<CreateDecisionLogInput | undefined> => {
+        const root = await newRoot();
+        roots.push(root);
+        await writeCatalog(root, 'served.yaml', CATALOG);
+        const service = await getDecisionService(null as never, root, join(root, 'shared'));
+        const spy = spyOn(DecisionHub.prototype, 'decide').mockResolvedValue(result as never);
+        let written: CreateDecisionLogInput | undefined;
+        const sink = {
+            dao: {
+                insert: async (row: CreateDecisionLogInput) => {
+                    written = row;
+                },
+            },
+            secrets: [],
+            mode: 'full' as const,
+        };
+        try {
+            await service.decide('pick-lane', {}, { decisionLog: { sink: sink as never }, context: { caller: 'cli' } });
+        } finally {
+            spy.mockRestore();
+        }
+        await Promise.resolve();
+        return written;
+    };
+    const base = { id: 'pick-lane', type: 'choice', maker: 'typesafe', durationMs: 2 };
+
+    test('an accepted typesafe result stores its served model', async () => {
+        const row = await decideWith({
+            ...base,
+            value: 'fast',
+            confidence: 0.95,
+            source: 'model',
+            reason: 'accepted',
+            servedModel: 'jev-1.14.0',
+        });
+        expect(row?.served_model).toBe('jev-1.14.0');
+    });
+
+    test('a fallback stores NULL even when the result names a model', async () => {
+        const row = await decideWith({
+            ...base,
+            value: 'slow',
+            confidence: 0.4,
+            source: 'default',
+            reason: 'low-confidence',
+            servedModel: 'jev-1.14.0',
+        });
+        expect(row?.served_model).toBeNull();
+    });
+});

@@ -4,7 +4,7 @@ name: Expose the TypeSafe served model as optional answer metadata in ts-ai-deci
 status: done
 template: feature-impl
 created_at: 2026-11-27T07:35:45.741Z
-updated_at: "2026-11-27T23:34:28.864Z"
+updated_at: "2026-12-03T20:04:49.233Z"
 feature_id: P12
 
 estimate_hours: 4
@@ -41,7 +41,7 @@ Precedent from cross-repo task 1456: do the work in ts-libs and run its gates, t
 - [x] R2. `createDecisionMaker` implements `askWithMeta` by delegating to `driver.askWithMeta` when the driver has it, and otherwise to `driver.ask` with no `servedModel`. Answer validation is identical on both paths.
 - [x] R3. The `typesafe` driver (ts-ai-decision) implements `askWithMeta` and sets `servedModel` from `SystemOneResult.model`. The R8 comment is updated to say `model` is surfaced only through `askWithMeta`; `usage` stays unsurfaced.
 - [x] R4. `DecisionResultBase` gains optional `servedModel?: string`. The hub calls `maker.askWithMeta` when present, falls back to `maker.ask`, runs `validateAnswers` on the answers from either path (as `hub.ts:518-520` does today), and sets `servedModel` only on `source: 'model'` results.
-- [x] R5. The fm-local, laya-local and llm-agent makers leave `servedModel` absent.
+- [x] R5. The fm-local and llm-agent makers leave `servedModel` absent. laya-local reports the model its agent names (ts-libs ≥0.9.0, commit `717b9fdb`) and leaves it absent otherwise; amended 2026-12-03 after verify found this drift, matching P12's served-model intent.
 - [x] R6. The ts-libs gate (`bun run spur-check`) passes. Bump and publish wait for Robin's explicit authorization.
 
 Out of scope: surfacing `usage`; Spur persistence (task 1467).
@@ -49,7 +49,7 @@ Out of scope: surfacing `usage`; Spur persistence (task 1467).
 ### Acceptance Criteria
 
 - [x] AC1 — the decision library exposes the served model without breaking existing callers (req: R1; R2; R3; R4; R6) — unit (ts-libs): `packages/ai-runner/tests` proves a driver without `askWithMeta` keeps `ask` unchanged; `packages/ai-decision/tests` proves the typesafe driver with a stubbed `systemOne` (`model: 'm-x'`) yields `servedModel: 'm-x'` on an accepted hub result, validated answers on the `askWithMeta` path, and no `servedModel` on a fallback.
-- [x] AC2 — non-typesafe makers leave the served model empty (req: R5) — unit (ts-libs): `packages/ai-decision/tests` proves fm-local, laya-local (stubbed driver) and llm-agent hub results carry no `servedModel`.
+- [x] AC2 — fm-local and llm-agent leave the served model empty; laya-local reports only a model its agent names (req: R5) — unit (ts-libs): `packages/ai-decision/tests` proves fm-local and llm-agent hub results carry no `servedModel`, and the laya-local provider reports the agent-named model.
 
 ### Q&A
 
@@ -126,17 +126,17 @@ probe: not-applicable (no public CLI/HTTP surface changed — library seam only)
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | @gobing-ai/ts-ai-runner `packages/ai-runner/tests/decision/ask-with-meta.test.ts` line 51 proves ask retains its original shape while the new metadata method is additive. |
-| R2 | MET | @gobing-ai/ts-ai-runner `packages/ai-runner/tests/decision/ask-with-meta.test.ts` line 36 exercises a driver without metadata, line 44 exercises one with metadata and line 58 validates either path. |
-| R3 | MET | @gobing-ai/ts-ai-decision `packages/ai-decision/tests/served-model.test.ts` line 107 proves the type-safe driver returns the actual model through the metadata method. |
-| R4 | MET | @gobing-ai/ts-ai-decision `packages/ai-decision/tests/served-model.test.ts` lines 128, 135 and 143 cover accepted metadata, no fallback metadata, and shared validation. |
-| R5 | MET | @gobing-ai/ts-ai-decision `packages/ai-decision/tests/served-model.test.ts` line 175 covers fm-local, laya-local and llm-agent with absent metadata. |
-| R6 | MET | The current ts-libs source passed the full spur-check, including 3,306 tests, 69 pre-check rules and 7 post-check rules. |
+| R1 | MET | @gobing-ai/ts-ai-decision `packages/ai-decision/src/contract/types.ts` line 125 (optional `DecisionProvider.askWithMeta`) and `packages/ai-decision/src/contract/decision-maker.ts` line 36; `ask` unchanged — `packages/ai-decision/tests/contract/ask-with-meta.test.ts` line 51 passed this run (0.9.1 moved the contract from ai-runner into ai-decision). |
+| R2 | MET | @gobing-ai/ts-ai-decision `packages/ai-decision/src/contract/decision-maker.ts` line 111 prefers `provider.askWithMeta`, else `ask`, one shared validation; `packages/ai-decision/tests/contract/ask-with-meta.test.ts` lines 36, 44, 58 passed this run. |
+| R3 | MET | @gobing-ai/ts-ai-decision `packages/ai-decision/src/providers/typesafe.ts` line 148 sets `servedModel` from `result.model`; R8 comment at line 136; `packages/ai-decision/tests/served-model.test.ts` line 105 passed this run. |
+| R4 | MET | @gobing-ai/ts-ai-decision `packages/ai-decision/src/hub.ts` line 520 prefers `askWithMeta`, line 567 sets `servedModel` only when reported; `packages/ai-decision/tests/served-model.test.ts` lines 126, 133, 141 passed this run. |
+| R5 | MET | Amended R5 (2026-12-03): fm-local and llm-agent carry no `servedModel` — @gobing-ai/ts-ai-decision `packages/ai-decision/tests/served-model.test.ts` lines 158, 173 passed this run; laya-local reports the agent-named model and nothing otherwise — @gobing-ai/ts-ai-decision `packages/ai-decision/src/providers/laya.ts` line 343, pinned by `packages/ai-decision/tests/providers/laya.test.ts` line 132 (ts-libs 717b9fdb). |
+| R6 | MET | Released: ts-libs 26bce3f0 bumps all packages to 0.9.1 (supersedes the expected 0.8.6); registry https://registry.npmjs.org/@gobing-ai%2fts-ai-decision dist-tags.latest = 0.9.1. Focused ts-libs suites this run: 39 pass, 0 fail (served-model, contract/ask-with-meta, contract/decision-maker, providers/laya). |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 — the decision library exposes the served model without breaking existing callers | MET | test | @gobing-ai/ts-ai-runner `packages/ai-runner/tests/decision/ask-with-meta.test.ts` line 36 and @gobing-ai/ts-ai-decision `packages/ai-decision/tests/served-model.test.ts` lines 107–143 passed. The same source passed the full ts-libs spur-check. |
-| AC2 — non-typesafe makers leave the served model empty | MET | test | @gobing-ai/ts-ai-decision `packages/ai-decision/tests/served-model.test.ts` line 175 passed. |
+| AC1 — the decision library exposes the served model without breaking existing callers | MET | test | @gobing-ai/ts-ai-decision `packages/ai-decision/tests/contract/ask-with-meta.test.ts` line 36 and `packages/ai-decision/tests/served-model.test.ts` lines 105-141 passed this run (39 pass, 0 fail). |
+| AC2 — fm-local and llm-agent leave the served model empty; laya-local reports only a model its agent names | MET | test | @gobing-ai/ts-ai-decision `packages/ai-decision/tests/served-model.test.ts` line 173 (fm-local, model-less laya stub, llm-agent → no `servedModel`) and `packages/ai-decision/tests/providers/laya.test.ts` line 132 (agent-named model reported) passed this run. |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review

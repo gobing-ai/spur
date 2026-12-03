@@ -1,16 +1,18 @@
 ---
 schema_version: 1
 name: Release ts-libs 0.9.0 and deprecate the five retired decision packages
-status: todo
+status: done
 template: feature-impl
 created_at: 2026-12-03T03:58:01.452Z
-updated_at: "2026-12-03T08:03:37.969Z"
+updated_at: "2026-12-03T20:12:51.178Z"
 
 tags: ["release", "npm", "ts-libs"]
 priority: P2
 estimate_hours: 1
 feature_id: P12
 ac_altitude: task-local
+done_forced: "false"
+done_reason: unforced close
 ---
 
 ## 1528. Release ts-libs 0.9.0 and deprecate the five retired decision packages
@@ -55,18 +57,18 @@ Discovery 2026-12-02 (`ts-libs` `main` @ `900fb4bb`):
 
 ### Requirements
 
-- [ ] R1. Record the release evidence: ts-libs commits `18ef019d` (0.9.0) and `26bce3f0` (0.9.1), the per-package `v0.9.0` and `v0.9.1` tags, and `npm view @gobing-ai/ts-ai-decision@0.9.0 version` printing `0.9.0`. The ts-libs pre-release gate already ran before the bump; no re-run is needed now that the release is published.
-- [ ] R2. The operator records the green `publish.yml` run id for the 0.9.0 tags. The agent neither pushes tags nor publishes (`docs/PACKAGE_RELEASE.md:7`).
-- [ ] R3. Re-run the three retirement preconditions verbatim (`docs/PACKAGE_RELEASE.md:198-211`): (a) the replacement version exists, (b) the retired directories are gone, (c) every retired name's latest is `0.8.9`. If (c) prints anything at or above `0.9.0` for a retired name, stop and widen the range by hand.
-- [ ] R4. The operator logs in with 2FA and runs the five `npm deprecate @gobing-ai/<pkg>@"<=0.8.9" "<message>"` commands (`docs/PACKAGE_RELEASE.md:238-247`). The message is `Retired in 0.9.0 — use @gobing-ai/ts-ai-decision (<factory>). See CHANGELOG 0.9.0.`, with one factory per retired package: `createFmProvider`, `createLayaProvider`, `createClefProvider`, `createGeminiProvider`, `createOpenAIProvider`.
-- [ ] R5. Verify (`docs/PACKAGE_RELEASE.md:255-266`): `npm view … deprecated` prints the message for all five packages, and for the `0.0.0-stage` pre-releases of `ts-decision-clef`, `ts-decision-gemini` and `ts-decision-openai`.
-- [ ] R6. Record the verification output and the publish run id in ts-libs task 0130 § Solution, close 0130 through `spur task update`, and keep the same evidence here. The agent runs no `npm login`, `npm deprecate` or `npm unpublish` (0130 R3). The undo is the same spec with an empty `""` message (`docs/PACKAGE_RELEASE.md:271-277`).
+- [x] R1. Record the release evidence: ts-libs commits `18ef019d` (0.9.0) and `26bce3f0` (0.9.1), the per-package `v0.9.0` and `v0.9.1` tags, and `npm view @gobing-ai/ts-ai-decision@0.9.0 version` printing `0.9.0`. The ts-libs pre-release gate already ran before the bump; no re-run is needed now that the release is published.
+- [x] R2. The operator records the green `publish.yml` run id for the 0.9.0 tags. The agent neither pushes tags nor publishes (`docs/PACKAGE_RELEASE.md:7`).
+- [x] R3. Re-run the three retirement preconditions verbatim (`docs/PACKAGE_RELEASE.md:198-211`): (a) the replacement version exists, (b) the retired directories are gone, (c) every retired name's latest is `0.8.9`. If (c) prints anything at or above `0.9.0` for a retired name, stop and widen the range by hand.
+- [x] R4. The operator logs in with 2FA and runs the five `npm deprecate @gobing-ai/<pkg>@"<=0.8.9" "<message>"` commands (`docs/PACKAGE_RELEASE.md:238-247`). The message is `Retired in 0.9.0 — use @gobing-ai/ts-ai-decision (<factory>). See CHANGELOG 0.9.0.`, with one factory per retired package: `createFmProvider`, `createLayaProvider`, `createClefProvider`, `createGeminiProvider`, `createOpenAIProvider`.
+- [x] R5. Verify (`docs/PACKAGE_RELEASE.md:255-266`): `npm view … deprecated` prints the message for all five packages, and for the `0.0.0-stage` pre-releases of `ts-decision-clef`, `ts-decision-gemini` and `ts-decision-openai`.
+- [x] R6. Record the verification output and the publish run id in ts-libs task 0130 § Solution, close 0130 through `spur task update`, and keep the same evidence here. The agent runs no `npm login`, `npm deprecate` or `npm unpublish` (0130 R3). The undo is the same spec with an empty `""` message (`docs/PACKAGE_RELEASE.md:271-277`).
 
 ### Acceptance Criteria
 
-- [ ] AC1 — The 0.9.0 lockstep release is published: the `publish.yml` run is green and `@gobing-ai/ts-ai-decision@0.9.0` resolves on npm.
-- [ ] AC2 — All five retired packages report the deprecation message, including the `0.0.0-stage` pre-releases of clef, gemini and openai.
-- [ ] AC3 — ts-libs task 0130 is `done` with the verification output recorded in its Solution section, and this task carries the same evidence.
+- [x] AC1 — The 0.9.0 lockstep release is published: the `publish.yml` run is green and `@gobing-ai/ts-ai-decision@0.9.0` resolves on npm.
+- [x] AC2 — All five retired packages report the deprecation message, including the `0.0.0-stage` pre-releases of clef, gemini and openai.
+- [x] AC3 — ts-libs task 0130 is `done` with the verification output recorded in its Solution section, and this task carries the same evidence.
 
 ### Q&A
 
@@ -110,15 +112,60 @@ Invariants:
 
 ### Solution
 
-<!-- Filled during implementation: file:line change map and concise rationale. -->
+Agent-side evidence (2026-12-03, updated after the operator npm steps):
+
+- R1: ts-libs `18ef019d` "chore(release): bump all packages to 0.9.0" and `26bce3f0` "… to 0.9.1"; tags `@gobing-ai/ts-ai-decision-v0.9.0` / `-v0.9.1` (and siblings) point at them; registry `@gobing-ai/ts-ai-decision@0.9.0` → `0.9.0`, latest `0.9.1`. (`npm view` replaced by `curl registry.npmjs.org | jq` — local `~/.npm` ownership fault.)
+- R2: `publish.yml` run `47032886511` (`@gobing-ai/ts-libs-v0.9.0`, success) and `47060579329` (`-v0.9.1`, success), read via the public GitHub API.
+- R3: (a) `0.9.0` resolves; (b) `ls packages | grep …retired…` prints nothing; (c) ts-decision-fm, ts-laya-mlx, ts-decision-clef, ts-decision-gemini, ts-decision-openai all latest `0.8.9`, highest stable `0.8.9`, none deprecated → the `<=0.8.9` range is correct.
+- R4: operator-run `npm login` (2FA) and the five `npm deprecate` commands from ts-libs `docs/PACKAGE_RELEASE.md` §3; the runbook laya message (`>=0.9.1`, CHANGELOG 0.9.1) supersedes the R4 paraphrase, per the Design invariant.
+- R5/R6: verification below; ts-libs 0130 recorded the same evidence (`docs/tasks/0130_…md` line 140) and is `done` (wip → testing → done after a PASS verdict).
+
+**Operator execution recorded 2026-12-03 (R3 / AC2).** The operator published 0.9.0 and 0.9.1 and ran `npm login` (2FA) and the five `npm deprecate` commands from `docs/PACKAGE_RELEASE.md` §3. The agent ran no npm write; it ran the read-only checks via `curl https://registry.npmjs.org/... | jq`, because `npm view` hits a local `~/.npm` ownership fault.
+
+| Check | Result |
+| --- | --- |
+| `publish.yml` 0.9.0 / 0.9.1 | run `47032886511` (`@gobing-ai/ts-libs-v0.9.0`, success, 2026-12-03T04:07:40Z); run `47060579329` (`-v0.9.1`, success, 2026-12-03T07:45:34Z) |
+| (a) `@gobing-ai/ts-ai-decision@0.9.0` | `0.9.0` |
+| (b) retired directories | none |
+| (c) retired latest before deprecation | `0.8.9` for all five |
+| ts-decision-fm deprecated | `Retired in 0.9.0 — use @gobing-ai/ts-ai-decision (createFmProvider). See CHANGELOG 0.9.0.` |
+| ts-laya-mlx deprecated | `Retired in 0.9.0 — use @gobing-ai/ts-ai-decision >=0.9.1 (createLayaProvider loads its own ONNX model). See CHANGELOG 0.9.1.` |
+| ts-decision-clef deprecated (latest and `0.0.0-stage`) | `Retired in 0.9.0 — use @gobing-ai/ts-ai-decision (createClefProvider). See CHANGELOG 0.9.0.` |
+| ts-decision-gemini deprecated (latest and `0.0.0-stage`) | `Retired in 0.9.0 — use @gobing-ai/ts-ai-decision (createGeminiProvider). See CHANGELOG 0.9.0.` |
+| ts-decision-openai deprecated (latest and `0.0.0-stage`) | `Retired in 0.9.0 — use @gobing-ai/ts-ai-decision (createOpenAIProvider). See CHANGELOG 0.9.0.` |
+| versions left undeprecated | `[]` for all five packages |
 
 ### Testing
 
-<!-- Filled during verification: commands run, outcomes, coverage claim or N/A. -->
+**Pipeline verify results**
+
+- Verdict: PASS (from verdict artifact)
+
+| Requirement | Status | Evidence |
+|-------------|--------|----------|
+| R1 | MET | `docs/tasks5/1528_release-ts-libs-0-9-0-and-deprecate-the-five-retired-decisio.md:115` — ts-libs 18ef019d / 26bce3f0, tags `@gobing-ai/ts-ai-decision-v0.9.0`/`-v0.9.1` (git tag --points-at, this run), https://registry.npmjs.org/@gobing-ai/ts-ai-decision/0.9.0 → `0.9.0`. |
+| R2 | MET | `docs/tasks5/1528_release-ts-libs-0-9-0-and-deprecate-the-five-retired-decisio.md:116` — https://api.github.com/repos/gobing-ai/ts-libs/actions/workflows/publish.yml/runs → run 47032886511 `@gobing-ai/ts-libs-v0.9.0` success; agent pushed no tag and published nothing. |
+| R3 | MET | `docs/tasks5/1528_release-ts-libs-0-9-0-and-deprecate-the-five-retired-decisio.md:117` — (a) 0.9.0 resolves, (b) no retired directory in ts-libs `packages/`, (c) all five latest 0.8.9 and highest stable 0.8.9, so `<=0.8.9` covers every version. |
+| R4 | MET | `docs/tasks5/1528_release-ts-libs-0-9-0-and-deprecate-the-five-retired-decisio.md:118` — operator ran the five commands from @gobing-ai/ts-libs `docs/PACKAGE_RELEASE.md` line 238; the agent ran no npm write. |
+| R5 | MET | `docs/tasks5/1528_release-ts-libs-0-9-0-and-deprecate-the-five-retired-decisio.md:121` — registry read this run: every version of all five packages carries its message (undeprecated list empty), including clef/gemini/openai `0.0.0-stage`. |
+| R6 | MET | @gobing-ai/ts-libs `docs/tasks/0130_document-and-run-npm-deprecation-of-the-five-retired-decisio.md` line 140 holds the same evidence; 0130 transitioned wip → testing → done after verdict PASS; undo documented at @gobing-ai/ts-libs `docs/PACKAGE_RELEASE.md` line 271. |
+
+| Acceptance Criteria | Status | Evidence Type | Evidence |
+|---------------------|--------|---------------|----------|
+| AC1 — The 0.9.0 lockstep release is published: the `publish.yml` run is green and `@gobing-ai/ts-ai-decision@0.9.0` resolves on npm | MET | command | GitHub API run 47032886511 conclusion `success`; registry `@gobing-ai/ts-ai-decision@0.9.0` → `0.9.0` (this run). |
+| AC2 — All five retired packages report the deprecation message, including the `0.0.0-stage` pre-releases of clef, gemini and openai | MET | command | `curl https://registry.npmjs.org/@gobing-ai/ts-<pkg> \| jq` this run: latest deprecated with the pointer for all five; `0.0.0-stage` deprecated for clef, gemini, openai; no undeprecated version remains (`docs/tasks5/1528_release-ts-libs-0-9-0-and-deprecate-the-five-retired-decisio.md:121`). |
+| AC3 — ts-libs task 0130 is `done` with the verification output recorded in its Solution section, and this task carries the same evidence | MET | command | `spur task update 0130 done` → `task.transitioned testing → done`; @gobing-ai/ts-libs `docs/tasks/0130_document-and-run-npm-deprecation-of-the-five-retired-decisio.md` line 140; `docs/tasks5/1528_release-ts-libs-0-9-0-and-deprecate-the-five-retired-decisio.md:121`. |
+- Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
 
-<!-- Filled during review: P1-P4 findings, residual risk, and final disposition. -->
+<!-- spur:record-review -->
+
+**SECU findings** (pipeline verify step — verdict: PASS)
+
+| Priority | Dimension | Location | Finding |
+|----------|-----------|----------|----------|
+| P4 | — | — | No findings (verify verdict PASS) |
 
 ### References
 
@@ -127,4 +174,7 @@ Invariants:
 ### History
 
 - 2026-12-03T04:43:24.128Z backlog → todo (system)
+- 2026-12-03T20:12:36.732Z todo → wip (system)
+- 2026-12-03T20:12:37.776Z wip → testing (system)
+- 2026-12-03T20:12:51.068Z testing → done (system)
 

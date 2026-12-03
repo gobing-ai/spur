@@ -4,7 +4,7 @@ name: Log and show the served model on decision_logs rows
 status: done
 template: feature-impl
 created_at: 2026-11-27T07:35:46.245Z
-updated_at: "2026-11-27T22:28:33.972Z"
+updated_at: "2026-12-03T20:04:49.959Z"
 feature_id: P12
 
 dependencies: ["1466"]
@@ -44,7 +44,7 @@ Depends on task 1466 and its published ts-libs release.
 - [x] R1. Migration `drizzle/0057_spur_cli_decision_logs_served_model.sql` (`ALTER TABLE decision_logs ADD COLUMN served_model TEXT`) plus its `migrations.ts` mirror — a `*_SCHEMA_SQL` constant and an array entry with `addColumnIfMissing: { table: 'decision_logs', column: 'served_model' }` — add the nullable column.
 - [x] R2. `DecisionLogRow`, the DAO insert, the `SUMMARY_COLUMNS` projection (`decision-log-dao.ts:114`), `DecisionLogRecord` and `buildDecisionLogRow` carry `served_model` / `servedModel` from `DecisionResult.servedModel`.
 - [x] R3. `decisionLogRowSchema` gains `servedModel: z.string().nullable()`, `toSummaryEntry` (`decision-log-query.ts:117`) maps it, and the drawer shows "Served model" only when the value is non-null.
-- [x] R4. Rows from non-typesafe makers, fallbacks and rejected decisions store `NULL`.
+- [x] R4. Rows from makers that report no served model (fm-local, llm-agent), fallbacks and rejected decisions store `NULL`; an accepted laya-local row stores the model its agent names (ts-libs ≥0.9.0). Amended 2026-12-03 after verify found this drift.
 - [x] R5. The root catalog bumps `@gobing-ai/ts-ai-runner` and `@gobing-ai/ts-ai-decision` to the release from task 1466.
 
 Out of scope: a CLI log-row viewer; backfilling old rows.
@@ -52,7 +52,7 @@ Out of scope: a CLI log-row viewer; backfilling old rows.
 ### Acceptance Criteria
 
 - [x] AC1 — the served model is logged per decision (req: R1; R2; R3; R5) — unit: in-memory DAO test in `packages/domain/tests` round-trips `served_model` through insert and the summary select; builder/query tests in `packages/app/tests/decision` map an accepted typesafe result to `servedModel`; web test in `apps/web/tests` renders "Served model" in `DecisionDetailDrawer` only when non-null. Real proof: one `spur decision run <id>` with the typesafe maker records a non-null `served_model`.
-- [x] AC2 — non-typesafe makers leave the served model empty (req: R4) — unit: `packages/app/tests/decision` builder tests prove fm-local/agent, fallback and rejected rows store `NULL`, and a pre-0057 row reads `NULL` after migration.
+- [x] AC2 — makers without a reported model, fallbacks and rejections leave the served model empty (req: R4) — unit: `packages/app/tests/decision` builder tests prove fm-local/agent, fallback and rejected rows store `NULL`, and a pre-0057 row reads `NULL` after migration.
 
 ### Q&A
 
@@ -132,16 +132,16 @@ probe: golden path above — `spur decision run` end-to-end against the real bac
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | `drizzle/0057_spur_cli_decision_logs_served_model.sql:1` adds the nullable column. The migration test at `packages/domain/tests/dao/migrations.test.ts:298` checks the upgrade and an old row. |
-| R2 | MET | DAO round-trip at `packages/domain/tests/dao/decision-log-dao.test.ts:65` and accepted row construction at `packages/app/tests/decision/decision-log.test.ts:71` passed. |
-| R3 | MET | Query output at `packages/app/tests/decision/decision-log-query.test.ts:82` and conditional rendering in `apps/web/tests/components/decision-detail-drawer.test.tsx:52` passed. |
-| R4 | MET | `packages/app/tests/decision/decision-log.test.ts:74` asserts NULL for model-free, fallback and rejected cases. |
-| R5 | MET | `package.json:36` and bun.lock resolve both decision packages to the published lockstep family (now 0.8.7, after the original 0.8.6 update). |
+| R1 | MET | `drizzle/0057_spur_cli_decision_logs_served_model.sql:3`; mirror `packages/domain/src/migrations.ts:267` and registry entry `packages/domain/src/migrations.ts:1734-1736` (`addColumnIfMissing`); `packages/domain/tests/dao/migrations.test.ts:300` passed this run. |
+| R2 | MET | `packages/domain/src/dao/decision-log-dao.ts:42,140,197,224`; `packages/app/src/decision/decision-log.ts:175`; `packages/app/src/decision/decision-service.ts:519`; `packages/domain/tests/dao/decision-log-dao.test.ts:61` and new seam test `packages/app/tests/decision/decision-service.test.ts:596` passed this run. |
+| R3 | MET | `packages/contracts/src/observability.ts:340`; `packages/app/src/decision/decision-log-query.ts:144`; `apps/web/src/modules/observability/DecisionDetailDrawer.tsx:139`; `packages/app/tests/decision/decision-log-query.test.ts:77` and `apps/web/tests/components/decision-detail-drawer.test.tsx:67,73` passed this run. |
+| R4 | MET | Amended R4 (2026-12-03): the row writer stores `servedModel` only for accepted outcomes, maker-agnostic — `packages/app/src/decision/decision-log.ts:175`; fallback/rejected NULL — `packages/app/tests/decision/decision-log.test.ts:70`; accepted stores the model, fallback with a named model stores NULL — `packages/app/tests/decision/decision-service.test.ts:596`, `packages/app/tests/decision/decision-service.test.ts:608` passed this run. laya-local reports a model only when its agent names one (@gobing-ai/ts-ai-decision `packages/ai-decision/src/providers/laya.ts` line 343), so its accepted rows store it via the same line 175 path. |
+| R5 | MET | `package.json:32-33` pins `@gobing-ai/ts-ai-runner` / `@gobing-ai/ts-ai-decision` at 0.9.1, a release containing 1466 (ts-libs 26bce3f0). |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 — the served model is logged per decision | MET | test | The DAO, builder, query and drawer tests passed. A fresh source CLI TypeSafe maker-liveness run wrote an accepted model row, served_model=jev-1.14.0, to isolated SQLite. |
-| AC2 — non-typesafe makers leave the served model empty | MET | test | `packages/app/tests/decision/decision-log.test.ts:74` and `packages/domain/tests/dao/migrations.test.ts:298` passed. |
+| AC1 — the served model is logged per decision | MET | test | `packages/domain/tests/dao/decision-log-dao.test.ts:61`, `packages/app/tests/decision/decision-log-query.test.ts:77`, `packages/app/tests/decision/decision-service.test.ts:596`, `apps/web/tests/components/decision-detail-drawer.test.tsx:67` passed this run (domain 81, app 20+24, web 2 pass, 0 fail). Live-proof row from the original run is not in the current `.spur/spur.db` (0 rows with served_model); the hub→row seam is now pinned by the new test instead. |
+| AC2 — makers without a reported model, fallbacks and rejections leave the served model empty | MET | test | `packages/app/tests/decision/decision-log.test.ts:70` (fm-local/agent, fallback, rejected → NULL), `packages/app/tests/decision/decision-service.test.ts:608` (fallback naming a model → NULL), `packages/domain/tests/dao/migrations.test.ts:300` (pre-0057 row → NULL) passed this run. |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
