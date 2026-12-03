@@ -4,7 +4,7 @@ name: Card-based member routing with an ephemeral one-task member loop
 status: todo
 template: feature-impl
 created_at: 2026-12-02T23:57:40.790Z
-updated_at: "2026-12-03T04:28:58.101Z"
+updated_at: "2026-12-03T20:01:42.870Z"
 feature_id: G81
 priority: P1
 tags:
@@ -61,6 +61,16 @@ Implements G81 scenarios R3, R4 and R5. Member routing currently resolves a decl
 - CLOSED: reuse the existing loop and executor behind a targeted claim, rather than create a second loop or auto-start self serve. One iteration alone cannot enforce target ownership.
 - CLOSED: subprocess adapter is a build-time fallback within the common task contract; it cannot execute after an unknown outcome as a retry.
 - DEFERRED, owner Robin: A2A-1/C2 execution consent and its conditional ≤10% acceptance evidence are required before switching the route; recommendations in the convergence plan are not approval.
+
+#### Q&A entry — 2026-12-03 (operator)
+
+**C2 — execution consent (granted).** Operator directive, batch session 2026-12-03, answering this
+task's suspend gate for `/sp-dev-run --all --feature G81`: "Grant C2, run 1511 fully". Source:
+operator answer in this session. It authorizes the card-derived route and the ephemeral one-task
+member loop this task introduces, **including** the conditional ≤10% acceptance evidence (AC3) —
+which remains a hard condition, not a formality: if the paired trials exceed 1.10 the ephemeral
+route must run the subprocess executor inside the same contract and be remeasured. A2A-1 was granted
+in task 1510's Q&A; A2A-2 (guest retirement) remains unrecorded and still gates 1512.
 
 ### Design
 
