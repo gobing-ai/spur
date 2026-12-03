@@ -8635,3 +8635,117 @@ Residual doc drift repaired in one file, all under `docs/`. Learnings are groupe
 - Deferred P3 from the 1509 review: the AC2 anti-leak assertion re-proposes the promoted hypothesis
   on a different `findingKey`/target than the promoted row, so a same-target leak into suppression
   would still pass. The shipped path is clean; the test-rigor gap remains.
+Drift repaired, docs-only. Evidence:
+
+| Check | Result |
+|---|---|
+| `bun test repo-wide-tests/adr-supersession.test.ts` | 10 pass / 0 fail |
+| `(cd apps/cli && bun test tests/consistency.test.ts)` | 3 pass / 0 fail |
+| `(cd plugins/sp && bun test tests/help-docs-parity.test.ts)` | 3 pass / 0 fail |
+| `(cd apps/server && bun test tests/modules/designs.test.ts)` | 4 pass / 0 fail |
+| `rg -n -i "laya\|mlx\|ts-decision\|bundle-laya-worker" docs/00_ADR.md docs/03_ARCHITECTURE.md docs/04_DESIGN.md docs/design/*.md` | only intentional history + corrected current-state text |
+
+Changed paths (all under `docs/`): `docs/00_ADR.md`, `docs/03_ARCHITECTURE.md`, `docs/design/{configuration-contracts,decision-catalog,decision-observability-and-adoption,workflow-catalogue-refactor}.md`, `docs/help/environment_variables.md`. `docs/04_DESIGN.md` needed no edit — its index points at satellites, and the absent row for a superseded satellite stayed absent. Artifact written to `.spur/run/4d3778f0-6406-44c6-824a-ba48e84598e2-wrapup-learnings.md`.
+
+Two things I did not touch: `apps/cli/worker/laya_worker.py` (stale untracked build artifact that 1529's `.gitignore` removal exposed — deleting it is your call), and I ran no full `spur-check`/`build` because no code changed.
+
+# Working learnings — 2026-12-03
+
+## 1529 — Adopt the ts-libs 0.9.1 decision plane in packages/app
+
+### Conventions
+
+- Every decision name (`DecisionMaker`, `DecisionProvider`, `createDecisionMaker`, the error
+  taxonomy) comes from `@gobing-ai/ts-ai-decision`; `@gobing-ai/ts-ai-runner` keeps only the
+  coding-agent seam (`loadAgentSpecs`, `AgentSpec`, `AiRunner`, the turn driver). Rename
+  `*DriverOptions` → `*ProviderOptions`; prefer `DecisionProvider` over the retained
+  `DecisionDriver` alias.
+- Registry readiness is an explicit allow-list, not a predicate: one `buildRegistry` helper builds
+  both the serving and the probe registry — always `typesafe`, `llm-agent`, `fm-local`;
+  `configured()`-gated `laya-local`, `clef`, `gemini`, `openai`; never `kev-local`.
+  `only: 'configured'` was rejected because it would register `kev-local` and drop the always-on
+  `typesafe`.
+- Provider readiness belongs to ts-libs; Spur consumes ready providers and owns policy plus config
+  mapping. Upstream built-ins replace Spur-side hosted factories (`registerHostedMakers`,
+  `clefCredentials` deleted) — do not re-register what the library already ships.
+- Keep Spur's documented credential variable and block the upstream fallback by passing a
+  non-nullish falsy value: `clef.apiToken: CLOUDFLARE_AUTH_TOKEN ?? ''` stops the
+  `CLOUDFLARE_API_TOKEN` fallback without changing the user-facing config contract.
+- Optional native dependency wiring: one root `workspaces.catalog` entry (exact version, per
+  `bunfig.toml`), referenced as `"catalog:"` from `optionalDependencies` in both the published
+  bundle workspace (`apps/cli`) and the workspace that satisfies the peer under the isolated
+  linker (`packages/app`). Never add it to `trustedDependencies`: its postinstall only fetches GPU
+  execution providers, so skipping it keeps installs clean.
+
+### Errors fixed (root cause)
+
+- Module resolution is not evidence: four stale 0.8.9 symlinks in `packages/app/node_modules`
+  survived `bun install` and kept the retired imports typechecking. Unlink only the links
+  (non-recursive `rm`) before claiming the migration, then confirm `bun.lock` carries no retired
+  package.
+- The degrade *reason* is a behaviour contract: a throw from `defaultDecisionMaker` would turn
+  `decide()`'s `error` into `no-backend` (`decide.ts:121`). Defer construction errors to ask time by
+  returning `{ name: 'typesafe', ask: () => Promise.reject(error) }`.
+- A blank credential is not inert: on 0.9.0 the TypeSafe provider constructed and made a real
+  network round trip before rejecting 403, shipping the redacted evidence payload off-box. 0.9.1
+  validates the key at construction, but the regression proof is the zero-fetch assertion, not the
+  local throw.
+- Probe budgets moved off `makerOptions.timeoutMs` (which no longer exists) into per-provider
+  options: `typesafe: { timeoutMs }`, `fm-local: { requestTimeoutMs }`.
+- Release path is the upstream seam: `DecisionService.dispose()` delegates to
+  `DecisionMakerRegistry.dispose()` (plus the probe registry), so a maker owning a loaded ONNX
+  agent is released at the process boundary and a one-shot command exits.
+
+### Patterns
+
+- Read the library migration table plus the installed `dist/*.d.ts` before designing, then probe the
+  uncertain behaviour instead of assuming it: a `bun build --target=bun` proved `#laya-ts` is
+  inlined and `onnxruntime-node` stays a computed runtime import, so `build:bundle` needs no new
+  `--external`.
+- Collapse duplicated construction into one helper when two call sites must agree (service registry
+  and probe registry); readiness and registration cannot drift apart that way.
+- Test seams: inject `env` and `fetch` through provider options so no test reaches the network, and
+  assert machine-independent outcomes (any `DecisionConfigError` when the optional peer may or may
+  not be importable in the test process).
+- Retiring a public verb needs consent plus a full consumer sweep: verb registration, doc-comment
+  entry, `build:bundle` fragments, `scripts/spur-dev.ts` route, `.gitignore` lines, rule
+  allow-entries, envelope inventories, help pages with the matrix counts, and the `spur-cli`
+  references.
+- `docs/help/**` and `docs/help2/**` are hand-maintained and gated by
+  `plugins/sp/tests/help-docs-parity.test.ts`: edit pages and matrix counts by hand, then run the
+  parity test as the check.
+
+### Gotchas
+
+- Deleting `.gitignore` entries makes old local artifacts visible again: a stale
+  `apps/cli/worker/laya_worker.py` now shows up as an untracked directory. Verify absence of the
+  artifact separately from absence of the gitignore rule.
+- A mechanical adoption must not smuggle in the next design: `kev-local`, the C3 switch semantics
+  and the `error` → `no-backend` reason change all stay deferred.
+- Historical records stay as written (ADR-2384 body, `concrete-spur-self.md`,
+  `downstream-tooling-absorption.md`, A93/A94); current-state satellites must follow the code.
+- Version drift hides in prose pins and helper names: `package.json:33 — 0.8.4` inside a risk
+  paragraph, "installed backends: typesafe / laya-local", and a `--external @johnhenry/backend-webgpu`
+  workaround all went stale with one dependency bump.
+
+### Wrap drift repaired (doc-evolve, 2026-12-03)
+
+- `docs/03_ARCHITECTURE.md`: the layer table and the runtime diagram had no `ts-ai-decision` node →
+  added the dependency row and `APP --> DEC` edge (§6.4 in-place mechanism update).
+- `docs/00_ADR.md`: ADR-123 named `ts-ai-runner` as the decision-plane owner, and ADR-134's
+  2026-10-11 amendment described a registry `client` option Spur no longer uses → editorial in-place
+  wording (package identity, past tense) plus a dated `Current reading (2026-12-03, task 1529)`;
+  no decision reversed, no number or date touched.
+- `docs/design/decision-observability-and-adoption.md`: the probe-deadline and `laya-local`
+  lifetime bullets described the retired MLX Python worker → mechanism corrected, history kept, and
+  a dated current-state bullet added.
+- `docs/design/configuration-contracts.md`: the bundle section still documented the
+  `--external @johnhenry/backend-webgpu` workaround → replaced with the computed-runtime-import
+  fact and the documented `laya-local` degrade.
+- `docs/design/workflow-catalogue-refactor.md`: the `decide` bullet attributed the DecisionMaker to
+  `ts-ai-runner` → `@gobing-ai/ts-ai-decision` with the 0.9.1 built-ins.
+- `docs/design/decision-catalog.md`: a stale pin in §5 (`0.8.4`) → `0.9.1`.
+- `docs/help/environment_variables.md`: `TYPESAFE_API_KEY` reader named the `ts-ai-runner` typesafe
+  driver → the `ts-ai-decision` built-in.
+- `docs/04_DESIGN.md`: no delta needed. The index points at satellites, and a row absent for a
+  superseded satellite is intentional — do not re-add it.

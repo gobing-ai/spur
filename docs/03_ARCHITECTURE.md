@@ -2,10 +2,10 @@
 doc: 03_ARCHITECTURE
 owns: HOW — module boundaries, data flow, runtime model, invariants
 authority: derived
-version: 1.88.1
+version: 1.88.2
 derived_from: [01_PRD, 00_ADR]
 owner: Robin Min
-updated_at: 2026-12-01
+updated_at: 2026-12-03
 read_before: cross-module, seam, or schema work
 edit_rules: 99 §6.4
 sync: [T1]
@@ -71,6 +71,7 @@ packages/domain ► @gobing-ai/ts-db (persistence owner — §8.1)
 | `ts-runtime` | runtime context, FileSystem, ProcessExecutor; Spur config loading is owned by `packages/config` |
 | `ts-db` | DbAdapter, BaseDao, migrations, QueueJobDao |
 | `ts-ai-runner` | `AgentDetector`, `DoctorRunner`, `AiRunner` |
+| `ts-ai-decision` | decision catalogs, `DecisionHub`, `DecisionMakerRegistry` with the built-in makers, and the provider/maker contracts (`DecisionMaker`, `DecisionProvider`, error taxonomy) |
 | `ts-rule-engine` | `RuleEngine`, evaluators, presets, formatters, rule types |
 | `ts-dual-workflow-engine` | FSM + transition-flow drivers, persistence, schema SQL |
 | `ts-llm-jsonl-importer` | `runJsonlImport`, `SourceDefinition`, schema SQL |
@@ -142,6 +143,7 @@ flowchart TD
         CLI[commander dispatch] --> Ctx[CliContext<br/>config · fs · injected migrated DB]
         CLI --> APP[packages/app services<br/>Agent · History · Rule · Coordination · Workflow]
         APP --> AR[ts-ai-runner]
+        APP --> DEC[ts-ai-decision]
         APP --> RE[ts-rule-engine]
         APP --> WF[ts-dual-workflow-engine]
         APP --> HI[ts-llm-jsonl-importer]

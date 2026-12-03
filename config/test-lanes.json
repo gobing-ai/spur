@@ -590,6 +590,12 @@
     },
     "heavy": [
         {
+            "path": "packages/app/tests/workflow/decide.heavy.test.ts",
+            "lane": "serial",
+            "shares": ["timing-sensitive", "operator-env"],
+            "reason": "The test IS a wall-clock proof: it waits out the shipped 15 s TypeSafe request budget and asserts the classification that budget produces (packages/app/tests/workflow/decide.heavy.test.ts:27-33); a shared worker count or a machine already running other timers moves the measurement. It also stubs the process-global fetch, so it must not share the worker with a file that reads it."
+        },
+        {
             "path": "apps/cli/tests/commands/rule-busy.heavy.test.ts",
             "lane": "serial",
             "shares": ["sqlite", "cli-spawn", "timing-sensitive"],

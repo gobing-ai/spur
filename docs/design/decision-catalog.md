@@ -3,7 +3,7 @@ kind: design
 title: Decision catalogs and the `spur decision` noun
 status: implemented
 created_at: 2026-10-06
-updated_at: 2026-11-21
+updated_at: 2026-12-03
 related: [ADR-134, ADR-125, ADR-113, feature P, feature P1, workflow-catalogue-refactor.md]
 tags: [decision, workflow, cli, config]
 ---
@@ -326,7 +326,7 @@ serving registry and the probe registry, so registration and readiness cannot dr
   `error`, so `maker-liveness`, `needs-design` and `idea-recommendation` silently fell back on the
   **shipped default maker** (`config/config.global.yaml: decisions.maker: typesafe`). Fixed in
   `ts-libs` (`typesafe-driver`: the same null→`''` mapping the laya and fm drivers already apply) and
-  released well before the current catalog pin (`package.json:33` — `0.8.4`, past the `^0.5.23`
+  released well before the current catalog pin (`package.json:33` — `0.9.1`, past the `^0.5.23`
   release that carried it), so this repository no longer carries the behaviour. HITL gates were
   unaffected: they always pass a non-null state (`{actions,node}`, the evidence payload, or
   `gate-evidence`'s prompt+evidence+node). Re-check with

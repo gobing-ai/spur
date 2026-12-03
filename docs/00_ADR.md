@@ -2,9 +2,9 @@
 doc: 00_ADR
 owns: WHY — lasting architectural choices, context and tradeoffs
 authority: authoritative
-version: 1.80.1
+version: 1.80.2
 owner: Robin Min
-updated_at: 2026-12-01
+updated_at: 2026-12-03
 read_before: any structural change; before diverging from a decision
 edit_rules: 99 §6.1
 sync: [T1, T2]
@@ -2074,7 +2074,7 @@ boundary is now a green gate receipt for the tree plus one reviewer verdict.
 ## ADR-123: Optional DecisionMaker Policy Decorates Spur's Existing HITL Responder
 
 - **Status:** Accepted · **Date:** 2026-09-20
-- **Decision:** Upstream `ts-ai-runner` owns provider-neutral decision validation and drivers; upstream `ts-dual-workflow-engine` owns execution and persistence correctness. Spur owns question policy, evidence selection and activation in a separate application module at the existing `HitlResponder` seam. `workflow.hitlDecisionMaker: true` opts executed confirm/select actions into this module; absence or false preserves the original responder. No duplicate `hitl.*` runners are registered. Missing evidence, uncertainty and provider unavailability delegate to the original responder.
+- **Decision:** Upstream `@gobing-ai/ts-ai-decision` (the decision plane `@gobing-ai/ts-ai-runner` carried before ts-libs 0.9.0) owns provider-neutral decision validation and drivers; upstream `ts-dual-workflow-engine` owns execution and persistence correctness. Spur owns question policy, evidence selection and activation in a separate application module at the existing `HitlResponder` seam. `workflow.hitlDecisionMaker: true` opts executed confirm/select actions into this module; absence or false preserves the original responder. No duplicate `hitl.*` runners are registered. Missing evidence, uncertainty and provider unavailability delegate to the original responder.
 - **Why:** Policy and task evidence are application concerns. Replacing action registrations duplicates events and variable semantics; decorating the responder preserves a single implementation and lets operators disable provider use without changing workflow definitions.
 - **Consequence:** This does not change workflow routing or replace explicit CLI resume answers. Stock `profile=auto` still skips its approval state. Provider probabilities are not an empirical quality guarantee; conservative confidence policy and fallback remain application-owned.
 - **Retains:** ADR-021 (application logic), ADR-027 (one config loader), ADR-122 (engine-owned recovery and explicit resume boundary).
@@ -2381,16 +2381,21 @@ owner split this entry established.
   pipeline's only catalog decision. Rejected: turning the maker on by default (a model call per
   task for a question the changed paths already answer).
 - **Amendment (2026-10-11 · task 1171 follow-up):** Owning the maker includes owning its process
-  lifetime. A maker backend that holds resources outside the JS heap (today only `laya-local`,
-  whose Python worker stays warm for the client's lifetime) MUST be released at the boundary of the
-  Spur process that resolved it: `DecisionService` builds that client itself through the registry's
-  typed `client` driver option and closes it in `dispose()`, called once from `runCli`; consumers
-  that do not build the client use the upstream seam (`DecisionMaker.dispose()` /
-  `DecisionMakerRegistry.dispose(name?)`). Why: the worker's open pipes keep the event loop alive,
-  so a one-shot command printed its result and then never exited. Rejected: forcing `process.exit`
-  at the CLI entry (discards pending cleanup, e.g. the DB close) and releasing per decision (a local
-  model would reload its weights on every gate). Detail: [decision catalog](design/decision-catalog.md)
-  §3.3, §3.7 and [decision observability](design/decision-observability-and-adoption.md) §6.
+  lifetime. A maker backend that holds resources outside the JS heap (then `laya-local`, whose
+  Python worker stayed warm for the client's lifetime) MUST be released at the boundary of the
+  Spur process that resolved it: `DecisionService` built and closed that client in `dispose()`,
+  called once from `runCli`; consumers that do not build the client use the upstream seam
+  (`DecisionMaker.dispose()` / `DecisionMakerRegistry.dispose(name?)`). Why: the worker's open
+  pipes keep the event loop alive, so a one-shot command printed its result and then never exited.
+  Rejected: forcing `process.exit` at the CLI entry (discards pending cleanup, e.g. the DB close)
+  and releasing per decision (a local model would reload its weights on every gate). Detail:
+  [decision catalog](design/decision-catalog.md) §3.3, §3.7 and
+  [decision observability](design/decision-observability-and-adoption.md) §6.
+- **Current reading (2026-12-03, task 1529):** the disposition above is unchanged, its mechanism is
+  not. Since ts-libs 0.9.1 the makers are registry built-ins that Spur selects through
+  `builtins.only`; the MLX `laya-local` Python worker is retired (the provider loads its own ONNX
+  agent from `LAYA_MODEL_DIR`), Spur builds no client, and `DecisionService.dispose()` delegates to
+  `DecisionMakerRegistry.dispose()` ([decision catalog](design/decision-catalog.md) §3.3, §3.7).
 
 ## ADR-135: A Lifecycle Status Write Is Validated by the Graph or Refused
 

@@ -3,7 +3,7 @@ kind: design
 title: "Workflow catalogue refactor — measured, decision-explicit, check-deduplicated, fleet-optional"
 status: implemented
 created_at: 2026-09-23
-updated_at: 2026-11-14
+updated_at: 2026-12-03
 related: [D64, "0937", "0938", "0939", "0940", "0941", "0942", "0943", "0944", "0945", "0946", "0976", "1111"]
 tags: [system, D64, workflow]
 ---
@@ -155,8 +155,9 @@ A first-class, **non-pausing** workflow action for fuzzy classification:
     resultFile: .spur/run/${vars.wbs}-triage.decision
 ```
 
-- Wraps `ts-ai-runner` DecisionMaker (installed backends: typesafe / laya-local), reusing the ADR-123
-  plumbing (`DecisionProvenance`, `redactAndBound`, lazy default maker). Opt-in via
+- Wraps the `@gobing-ai/ts-ai-decision` DecisionMaker (0.9.1 built-in backends include `typesafe`
+  and `laya-local`), reusing the ADR-123 plumbing (`DecisionProvenance`, `redactAndBound`, lazy
+  default maker). Opt-in via
   `workflows.decideDecisionMaker` (default false, sibling of `workflows.hitlDecisionMaker`); when off,
   every `decide` returns its declared default with `degraded: true`.
 - Writes `{value, method, backend, confidence, degraded, reason, source, evidenceDigest, durationMs}`

@@ -3,7 +3,7 @@ kind: design
 title: "Configuration and asset contracts"
 status: implemented
 created_at: 2026-09-09
-updated_at: 2026-12-01
+updated_at: 2026-12-03
 related: ["0857", "0858", "0861", "0890"]
 tags: [contract, config]
 ---
@@ -199,11 +199,12 @@ plugin for installation. Script absorption retired the generated plugin librarie
 `bundle-plugin-lib.ts` generator: plugin prompts invoke the installed owning-noun CLI commands,
 while hook entries and their plugin-local cores are staged with the plugin.
 
-Every Spur bundle inlines `packages/app`, which reaches `@johnhenry/laya` through
-`ts-laya-mlx` 0.5.22+. Laya imports its optional GPU peer from `io-node.js`, so bundlers fail on
-the uninstalled package; Spur never selects that backend, so the CLI/compiled builds (`apps/cli` `build:bundle`, `build-cli`, `build-binaries`, and
-`build-server` through `buildCompiledBinary`) pass `--external @johnhenry/backend-webgpu` —
-`--compile` accepts no Bun.build plugins.
+Every Spur bundle inlines `packages/app`. The decision providers reach their optional native peer
+(`onnxruntime-node`) through a computed runtime `import()`, so `apps/cli` `build:bundle`,
+`build-cli`, `build-binaries` and `build-server` (`buildCompiledBinary`) pass no `--external` for
+it: an install without the optional dependency, and a compiled binary that cannot load it, degrade
+`laya-local` to the documented configuration error ([decision catalog](decision-catalog.md) §3.7,
+§4).
 
 | Stage                      | Action                                                                                                                                                                                                                                                                                                                                                |
 | -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

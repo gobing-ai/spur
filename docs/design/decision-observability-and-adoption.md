@@ -3,7 +3,7 @@ kind: design
 title: Decision observability and staged workflow adoption
 status: accepted
 created_at: 2026-10-06
-updated_at: 2026-10-15
+updated_at: 2026-12-03
 related: [ADR-134, ADR-125, feature P, feature P1, decision-catalog.md]
 tags: [decision, events, workflow, observability]
 ---
@@ -365,19 +365,21 @@ decision fallback reproduces today's behavior.
   their own `decisionId` (`maker-liveness` already isolates them) if an audit trail is ever needed.
 - **Probe deadline (feature P11).** The per-driver budget is authoritative and the wall-clock
   backstop only covers drivers without one. A local-model probe can therefore take its full load
-  budget, and a timed-out call is abandoned rather than cancelled — the in-process `mlx-native`
-  core exposes no cancellation, so a wedged weight load can hold the process open after the report
-  is printed. This is an upstream driver gap; the probe's own side effects are nil, so nothing is
+  budget, and a timed-out call is abandoned rather than cancelled — the in-process ONNX runtime
+  exposes no cancellation, so a wedged weight load can hold the process open after the report
+  is printed. This is an upstream provider gap; the probe's own side effects are nil, so nothing is
   written after the deadline.
 - **`laya-local` process lifetime (corrected 2026-10-12).** The ~1 h block observed while
   implementing P11 was not a missing driver budget — `startupTimeoutMs` (120 s) and
   `requestTimeoutMs` (30 s) already bounded the call, and the answer came back in ~1.5 s. The cause
-  was lifecycle: `createLayaDriver` keeps a warm Python worker for the client's lifetime and exposes
-  no disposal, and the worker's open pipes kept the calling process alive indefinitely (reproduced:
-  result printed at 1.4 s, process still running at 150 s, and it exited the instant the worker was
-  killed). `DecisionService` now owns the client and releases it at the process boundary, so a
-  one-shot command exits normally; the per-driver probe budget stays as the deadline for a call that
-  does not answer. The upstream driver had no disposal seam at the time, so the process-backed worker
-  is Spur's to close until the `ts-libs` release that adds `DecisionDriver.dispose()` /
-  `DecisionMakerRegistry.dispose(name?)` reaches this repository (see
-  [decision catalog](decision-catalog.md) §3.3).
+  was lifecycle: the then-current `createLayaDriver` kept a warm Python worker for the client's
+  lifetime and exposed no disposal, and the worker's open pipes kept the calling process alive
+  indefinitely (reproduced: result printed at 1.4 s, process still running at 150 s, and it exited
+  the instant the worker was killed). `DecisionService` owned and released that client at the
+  process boundary, so a one-shot command exits normally; the per-driver probe budget stays as the
+  deadline for a call that does not answer.
+- **Current state (2026-12-03, task 1529).** ts-libs 0.9.1 retires that worker: `laya-local` is an
+  upstream built-in provider that loads its own ONNX agent from `LAYA_MODEL_DIR` through the
+  optional `onnxruntime-node` peer, Spur builds no client, and the release path is the upstream
+  seam — `DecisionService.dispose()` delegates to `DecisionMakerRegistry.dispose()`
+  ([decision catalog](decision-catalog.md) §3.3).
