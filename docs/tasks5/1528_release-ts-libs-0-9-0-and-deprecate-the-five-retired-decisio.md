@@ -4,7 +4,7 @@ name: Release ts-libs 0.9.0 and deprecate the five retired decision packages
 status: todo
 template: feature-impl
 created_at: 2026-12-03T03:58:01.452Z
-updated_at: "2026-12-03T04:53:04.384Z"
+updated_at: "2026-12-03T08:03:37.969Z"
 
 tags: ["release", "npm", "ts-libs"]
 priority: P2
@@ -41,13 +41,21 @@ Discovery 2026-12-02 (`ts-libs` `main` @ `900fb4bb`):
 - Precondition (c) holds today. `ts-decision-fm`, `ts-laya-mlx`, `ts-decision-clef`, `ts-decision-gemini` and `ts-decision-openai` all report `latest` = `0.8.9`, with no `0.9.0` version and no deprecation message yet. ts-libs task 0130 is still `wip`.
 - The Q&A rationale for `backlog` ("every step is blocked on an operator publish") no longer holds, so the task is promoted to `todo`. The remaining work is R4–R6: operator `npm deprecate`, verify, close 0130.
 - Estimate re-set from 2h to 1h, because the release half is done. The title still names "Release ts-libs 0.9.0", which is now done scope; the CLI cannot rename a task.
-- Out of scope, recorded for routing: Spur's working tree carries an uncommitted adoption of 0.9.0 (`package.json` catalog, `bun.lock`, `packages/app/package.json` drop the five retired packages). It does not build: `packages/app/src/workflow/decide.ts:1` and `packages/app/tests/workflow/decide.test.ts:2` import `DecisionTimeoutError` from `@gobing-ai/ts-ai-runner`, which 0.9.0 no longer exports. This task is an external coordination record and does not own that adoption, which needs its own Spur task.
+- *(Superseded 2026-12-02, see below.)* Out of scope, recorded for routing: Spur's working tree carries an uncommitted adoption of 0.9.0 (`package.json` catalog, `bun.lock`, `packages/app/package.json` drop the five retired packages). It does not build: `packages/app/src/workflow/decide.ts:1` and `packages/app/tests/workflow/decide.test.ts:2` import `DecisionTimeoutError` from `@gobing-ai/ts-ai-runner`, which 0.9.0 no longer exports. This task is an external coordination record and does not own that adoption, which needs its own Spur task.
 
 **Feature link (2026-12-02, operator directive):** linked to P12 (decision library served-model line) with `ac_altitude: task-local`. P12 R3 requires that callers of `@gobing-ai/ts-ai-decision` "compile and behave unchanged". The 0.9.0 release (1528) ships that library consolidated, and the Spur adoption (1529) is what keeps P12's logged-model path (`askWithMeta`, tasks 1466/1467) compiling on 0.9.0. No open feature owns ts-libs adoption itself.
 
+**Refine corrections (2026-12-02, 0.9.1)**
+
+- **ts-libs shipped 0.9.1.** `main` is at `26bce3f0 chore(release): bump all packages to 0.9.1`, with tag `@gobing-ai/ts-ai-decision-v0.9.1`, and the npm registry reports `latest` = `0.9.1`. R1 records the 0.9.1 evidence as well as the 0.9.0 evidence. 0.9.1 adds no package and retires no package, so the deprecation set and the `<=0.8.9` range are unchanged.
+- **Precondition (c) re-checked 2026-12-02 against the npm registry JSON:** all five retired packages still report `latest` = `0.8.9`, publish no 0.9.x version, and carry no deprecation. ts-libs 0130 is still `wip`.
+- **The stale out-of-scope note is corrected.** The Spur adoption is no longer uncommitted: the operator committed `48107b686` (0.9.0 catalog) and `92183e02f` (0.9.1 catalog), and task 1529 owns the code adoption.
+- **Deprecation message for ts-laya-mlx (routed to ts-libs).** The runbook message (`docs/PACKAGE_RELEASE.md` §3) points ts-laya-mlx users at `createLayaProvider` and cites CHANGELOG 0.9.0. From 0.9.1 that provider loads its own ONNX model from `modelDir`/`LAYA_MODEL_DIR`. In 0.9.0 it needed a caller-loaded agent. Done 2026-12-02 (operator-directed): the ts-libs `docs/PACKAGE_RELEASE.md` §3 table and the ts-laya-mlx `npm deprecate` message now name `>=0.9.1` and CHANGELOG 0.9.1. The change is uncommitted in ts-libs and must be committed there before R4. R4 runs the runbook's text as written.
+- The remaining work is still R4–R6, all run by the operator. The estimate stays at 1h.
+
 ### Requirements
 
-- [ ] R1. Record the release evidence: ts-libs commit `18ef019d`, the per-package `v0.9.0` tags, and `npm view @gobing-ai/ts-ai-decision@0.9.0 version` printing `0.9.0`. The ts-libs pre-release gate already ran before the bump; no re-run is needed now that the release is published.
+- [ ] R1. Record the release evidence: ts-libs commits `18ef019d` (0.9.0) and `26bce3f0` (0.9.1), the per-package `v0.9.0` and `v0.9.1` tags, and `npm view @gobing-ai/ts-ai-decision@0.9.0 version` printing `0.9.0`. The ts-libs pre-release gate already ran before the bump; no re-run is needed now that the release is published.
 - [ ] R2. The operator records the green `publish.yml` run id for the 0.9.0 tags. The agent neither pushes tags nor publishes (`docs/PACKAGE_RELEASE.md:7`).
 - [ ] R3. Re-run the three retirement preconditions verbatim (`docs/PACKAGE_RELEASE.md:198-211`): (a) the replacement version exists, (b) the retired directories are gone, (c) every retired name's latest is `0.8.9`. If (c) prints anything at or above `0.9.0` for a retired name, stop and widen the range by hand.
 - [ ] R4. The operator logs in with 2FA and runs the five `npm deprecate @gobing-ai/<pkg>@"<=0.8.9" "<message>"` commands (`docs/PACKAGE_RELEASE.md:238-247`). The message is `Retired in 0.9.0 — use @gobing-ai/ts-ai-decision (<factory>). See CHANGELOG 0.9.0.`, with one factory per retired package: `createFmProvider`, `createLayaProvider`, `createClefProvider`, `createGeminiProvider`, `createOpenAIProvider`.
@@ -94,7 +102,7 @@ Invariants:
 
 ### Plan
 
-1. Record the R1 evidence (`git -C /Users/robin/xprojects/ts-libs log -1 18ef019d`, tags, `npm view`); the operator adds the `publish.yml` run id (R2).
+1. Record the R1 evidence (`git -C /Users/robin/xprojects/ts-libs log -1 18ef019d` and `26bce3f0`, tags, `npm view`), and confirm that the ts-libs runbook's laya message reflects 0.9.1; the operator adds the `publish.yml` run id (R2).
 2. Operator: R3 preconditions. Stop and widen the range if any retired name is at or above `0.9.0`.
 3. Operator: R4's five `npm deprecate` commands, prefixing `NPM_CONFIG_OTP=<code>` when the shell is non-interactive.
 4. Run the R5 verification queries; paste the output into ts-libs 0130 § Solution and into this task's Solution.
