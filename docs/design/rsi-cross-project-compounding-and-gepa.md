@@ -2,8 +2,8 @@
 kind: design
 title: "RSI Phase 4: Cross-Project Compounding and GEPA Skill Tuning (feature I624)"
 created_at: 2026-11-28
-updated_at: 2026-12-01
-related: [I6, I62, I621, I622, I623, I624]
+updated_at: 2026-12-02
+related: [I6, I62, I621, I622, I623, I624, I626]
 tags: [system, rsi, gepa, gateway, projects, skills, I624]
 ---
 
@@ -64,3 +64,38 @@ tags: [system, rsi, gepa, gateway, projects, skills, I624]
 - **Receipt:** signature key, category, `projectCount`, first/last seen, redacted excerpts, the SIM check, and the tuning and holdout comparison table.
 - **Hard invariant:** the `gh` runner allowlists only `pr create`, with no `merge` and no `--auto`, so the operator keeps merge authority.
 - **Wiring:** `production-deps.ts` supplies both `crossProjectEnabled` and `ingestCrossProject`. Ingest writes `.spur/evolution/signals/<signatureKey>.json` before calling `EvolutionService.ingestProposals`. When a GEPA winner carries that sidecar, `runRatchetTrial` routes through `publishCrossProjectTier2` and the allowlisted `rsi/gepa-<signatureKey[0:12]>` opener; ordinary local skill mutations still use the generic Tier-2 dispatch.
+
+## Freeze to live callers (feature I626, proposed)
+
+Status: **proposed, pending consent EV** (plan `docs/plans/2026-12-02-capability-convergence-simplification.md`,
+option (b)). rsi-loop has 7 runs since inception; the GEPA/ratchet cycle described above becomes
+opt-in history, not a maintained default.
+
+**Caller audit (2026-12-02, symbol-level, excluding tests and the `packages/app/src/index.ts` re-exports).**
+
+| Module | Production caller outside rsi-loop | Disposition |
+| --- | --- | --- |
+| canary-watch, canary-cohort, snapshot | `apps/server/src/serve.ts:11,29,543` (history.refresh settlement) | keep |
+| cross-project-aggregator | `apps/cli/src/commands/projects.ts` (`projects signals`) | keep |
+| production-deps | `packages/app/src/services/workflow-engine-factory.ts` | keep; drop cycle wiring |
+| rsi-loop-service | only `evolution.cycle` | delete |
+| ratchet-runner, gepa-skill-optimizer, autonomy-policy | only each other and production-deps | delete |
+| tier-promotion | ratchet-runner; `isSpurSourceRepo` used by the ingest action (`workflow/actions/evolution.ts:9`) | delete after moving `isSpurSourceRepo` into cross-project-aggregator |
+
+Outside the module: `evolution-service.ts`, the evolution DAOs and `workflow proposals|proposal-ingest|memory|trial-record`
+are used by `config/workflows/history-anatomy.yaml` and stay; `workflow promote-*` is used by
+`scripts/spur-dev.ts` and stays.
+
+**Decision.**
+
+1. Delete the five cycle-only modules, their tests and index exports. `evolution.cycle` keeps its existing
+   `evolution-not-configured` skip (`workflow/actions/evolution.ts:127-133`) because `loopService` is no longer wired.
+2. Move `rsi-loop.yaml` from `config/workflows/` (bundled shared layer) to `config/workflows-optional/`,
+   which `build:bundle` does not copy into the shared layer. Operators opt in by adding that folder to
+   `workflows.paths` (ADR-113 registered layer). `/sp:dev-rsi` and `config/pipeline-budgets.json` name the
+   new location; the `rsi-loop` budget entry stays.
+3. No data, verb or `projects signals` change.
+
+**Rejected.** (a) Keep: ~1.7k lines plus seven test files maintained for 7 runs. (c) Extract to a plugin package: more
+work than deletion, and no consumer asks for it.
+

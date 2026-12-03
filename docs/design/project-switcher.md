@@ -2,8 +2,8 @@
 kind: design
 title: "Project switcher — system design (feature K1)"
 created_at: 2026-07-29
-updated_at: 2026-11-29
-related: [K1]
+updated_at: 2026-12-02
+related: [K1, K46]
 tags: [system, K1, web, server]
 doc: design/project-switcher
 owns: SURFACE + mechanism for multi-project Spur Board switching and the project fleet
@@ -460,3 +460,46 @@ Launchd remains a future feature; no task in this batch.
 - Persist `pid` in `ProjectEntry` for more reliable stop (optional enhancement).
 - Port band config key in spur config vs hard-coded 3000–3999.
 - Whether `projects add` auto-runs on first `spur self serve` without prior add (recommended: yes).
+
+## 15. One process supervisor (feature K46, proposed)
+
+Status: **proposed**. §9's "hub death does not kill children" is superseded only for orphan
+*detection*, not for lifetime. `projects start --gateway` waits on consent C5-b.
+
+**Matrix (current tree, 2026-12-02).**
+
+| Kind | Spawn | Identity | Orphan cleanup | Logs |
+| --- | --- | --- | --- | --- |
+| Project server | `nohup … &` through ProcessExecutor (`packages/app/src/services/project-start.ts:21`) | `lsof` listener on the port (`project-process.ts:27`) plus a `/api/health` probe (`project-stop.ts:93`) | `projects clean`, only for ports of removed entries (`project-registry.ts:110`) | `.spur/run/serve-spawn.log` |
+| Gateway | launchd LaunchAgent (`gateway-daemon.ts:240`) | `launchctl print` (`gateway-daemon.ts:158`) | launchd KeepAlive | `~/Library/Logs/spur/gateway.*.log` |
+| Agent spec / fleet member | `SupervisorService` in-process handle (`supervisor-service.ts:191`; built at `apps/server/src/context.ts:770`) | in-memory only | none: lost when serve dies | supervisor events |
+| Fleet guest | external occupant | (pid, lstart) `ProcessFingerprint` (`process-identity.ts:94`) | lease renewer (deleted by G81 task 1512) | n/a |
+
+**Decision.** Extend `SupervisorService`; add no new supervisor module.
+
+1. **Identity.** Every supervised entry records the `ProcessFingerprint` (pid, startedAt) read through
+   the existing `createPsProcessIdentityReader`. `sameProcess()` is the only liveness test, so a
+   reused pid never matches. This keeps `process-identity.ts` alive after 1512 removes its only
+   consumer, so 1512 must not delete it.
+2. **Ledger.** Supervised entries are persisted to `<project>/.spur/run/supervised.json`:
+   `{ kind: 'project-server' | 'member', id, pid, startedAt, ownerPid, ownerStartedAt, startedBy }`.
+   Writes are atomic (temp file plus rename), the same pattern as the registry write. An entry is
+   removed on clean exit, so a remaining entry whose owner fingerprint is dead marks an orphan.
+3. **Registration.** `projects start` and fleet member spawn both go through
+   `SupervisorService.register*`. The existing spawn mechanics, `nohup` for detached serves and
+   ProcessExecutor handles for members, stay unchanged; only the bookkeeping is unified.
+4. **Gateway.** Attached read-only: the supervisor's listing calls the existing launchd status
+   function. It never respawns the gateway, and the label, plist path and log paths are unchanged.
+5. **Sweep.** `projects clean` reads every registered project's ledger and SIGTERM→SIGKILLs entries
+   whose own fingerprint is live and whose owner fingerprint is dead, reusing the
+   `supervisor-service.ts:333-351` ladder. It reports each terminated entry and leaves
+   fingerprint mismatches alone.
+6. **Surface (C5-b).** `projects start --gateway` routes to the gateway entry through the same path.
+   `self serve --gateway` stays the foreground primitive. Without consent, no verb moves.
+
+**Rejected.** (B) Adding fingerprints to each existing path: four lifecycles remain and member orphans
+stay invisible. (C) A new `ProcessSupervisor` package: a second supervisor beside the existing one.
+
+**Proof.** A kill -9 fixture per kind (project server, member) asserts that `projects clean` reports
+zero survivors, plus a pid-reuse negative case. The K3/K4 E2E lanes stay green.
+

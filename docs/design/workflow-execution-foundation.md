@@ -3,8 +3,8 @@ kind: design
 title: "Workflow execution foundation — one interpreter and executor-agnostic agent.run dispatch"
 status: implemented
 created_at: 2026-10-17
-updated_at: 2026-10-19
-related: [D65, A92, "1231", "1232", "1233", "1234", "1235", "1236", "1237", "1238", "1239", "1240", "1241", "1242"]
+updated_at: 2026-12-02
+related: [D65, A92, E73, "1231", "1232", "1233", "1234", "1235", "1236", "1237", "1238", "1239", "1240", "1241", "1242"]
 tags: [contract, workflow, execution, design, D65]
 ---
 
@@ -377,3 +377,30 @@ the closed list (D65 R15).
 - **Risk:** the host pause makes a run long-lived; a crashed host leaves a `paused` run whose
   staleness classification (`spur workflow continue` staleness threshold) must not be mistaken for
   an abandoned run.
+
+## 6. Coordination row identity for workflow agent.run (feature E73, proposed)
+
+**Defect.** `agent.run` passes the workflow run id as the agent's `run-id` (`packages/app/src/workflow/actions/agent-run.ts:1050`)
+so that session mapping, cost attribution and the circuit breaker join on it. The executor also uses that id as the
+`coordination_runs` primary key (`packages/app/src/services/agent-run-executor.ts:480,523`). The row is keyed by the
+workflow but records a step: a recovered step failure leaves a `done` run recorded `errored` (run 8ede79ea). A second
+`agent.run` step collides on the plain INSERT, the collision is swallowed, and its `updateExit` overwrites the first.
+
+**Decision.** Split row identity from correlation identity inside the executor.
+
+| Identity | Workflow-dispatched `agent.run` | Direct `spur agent run` |
+| --- | --- | --- |
+| Correlation `runId` (sessions, cost, breaker, run log file) | workflow run id (unchanged) | own id (unchanged) |
+| `coordination_runs.run_id` | `<workflowRunId>:<state>` | own id (unchanged) |
+| `coordination_runs.parent_run_id` | workflow run id | env/flag rule (unchanged) |
+
+The action passes the state id it already knows. The executor derives the row id only when the dispatch is a workflow
+step, and every `updateExit` and receipt uses that row id. `agent trace` already builds trees from `parent_run_id`, so
+steps appear as children of the workflow run. A workflow's terminal state stays owned by the workflow run record; no
+status or outcome value is added.
+
+**Rejected.** Overwriting the row with the workflow terminal state (mixes two subjects, loses per-step exits). Upsert
+on conflict (hides the collision, still one row per run).
+
+**Out.** Historical rows stay as recorded.
+

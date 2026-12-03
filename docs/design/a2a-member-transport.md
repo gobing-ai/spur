@@ -3,13 +3,14 @@ kind: design
 title: Named-agent dispatch with A2A as a hidden member transport
 status: accepted
 created_at: 2026-11-14
-updated_at: 2026-11-23
+updated_at: 2026-12-02
 related:
   - docs/features/G8_a2a-outbound-executor-edge-for-workflow-agent-run.md
   - docs/features/G9_cross-machine-fleet-spur-serve-speaks-a2a.md
   - docs/plans/2026-11-14-a2a-agent-orchestration-brainstorm.md
   - docs/design/inter-agent-control-plane.md
   - docs/design/fleet-task-turn-execution.md
+  - docs/features/G81_a2a-task-as-the-single-agent-dispatch-contract-over-the-inbox.md
   - docs/design/fleet-config-declaration.md
 tags: [a2a, agent, fleet, dispatch]
 ---
@@ -216,6 +217,38 @@ read-only dispatch with durable A/B records, the fencing card, an extension-free
 refusal, fenced mutation with `metadata.remoteBranch`, a real workflow `requireDiff` stage, B down,
 and B restart → re-attach with one send, plus a no-fetch/no-merge assertion. Receipt:
 `docs/reports/a2a-two-install-e2e-receipt.json` (9/9).
+
+### 3.6 Feature G81: the A2A Task as the single contract (proposed)
+
+The A2A Task model becomes the contract for every dispatch. The A2A **wire** is still used only across
+process trees (§5). One contract replaces the four member-facing ones: warm inbox turn, A2A turn, cold
+subprocess and guest occupant.
+
+```text
+caller (StrategyRuntime · agent.run · spur agent run · sp_message)
+  └─ A2aTaskService.send(card, message)          packages/app — idempotent on messageId
+       ├─ local card  → InboxService keyed request → live member loop   (warm, ADR-145)
+       │                                           → ephemeral one-task loop if none live
+       └─ remote card → a2a CLI → remote Spur's A2aTaskService (its own inbox)
+  get/cancel → coordination_runs receipt → A2A TaskState (+ runId, outcome-unknown|not-started, remoteBranch)
+```
+
+| Concern | Rule |
+| --- | --- |
+| Service | `A2aTaskService` in `packages/app` owns send/get/cancel/card and the receiver projection that lives in `apps/server/src/modules/a2a/projection.ts` today. The server module becomes HTTP binding only |
+| Result | One mapping module produces A2A `TaskState` plus metadata. `outcome-unknown` never re-dispatches; `not-started` is the only state that may step to another member. It replaces `MemberDispatchResult`, `FleetReceiptStatus`, `A2aTurnResult` and `ReceiptExecutor` |
+| Ephemeral member | `agent-loop-service` in one-task mode: claim, run the member executor, settle, exit. A non-zero exit becomes `FAILED` with the exit code, a timeout becomes `FAILED` with reason timeout, and partial work is kept. A crash mid-turn becomes `outcome-unknown` after the lease expires |
+| Cost gate | Ephemeral p50 ≤ 1.10× cold p50 on `fleet-e2e-turn-perf`. Above that bound, the ephemeral loop runs the subprocess executor as an adapter behind the same contract |
+| Removed | `fleet-guest-service`, the guest paths of `occupant-wait`, the hidden `agent join\|leave\|wait\|report` verbs, `agent-coordination-service` (folded into `InboxService`/`FleetService`), and the worktree batch prose |
+| Kept | Inbox keyed requests and leases (ADR-143), warm turns (ADR-145), StrategyRuntime, lanes, the integration queue, write fencing (`urn:spur:write-fencing:v1`), and the public card / bearer-only routes |
+| Interactive sessions | Take inbox work through `sp_message_inbox` / `sp_message_reply` instead of joining as guests |
+| Proof | The existing stub E2Es, plus one real-agent round trip (send, get, cancel, replay) with its receipt in `docs/reports/` |
+
+Failure modes:
+- A duplicate `messageId` returns the same task.
+- If a loop is killed after enqueue but before claim, the next live or ephemeral loop claims the task.
+- A write-shaped task sent to a card without fencing is refused before enqueue.
+- An unreachable remote card gives `not-started`, and nothing is persisted.
 
 ## 4. Contract and compatibility
 

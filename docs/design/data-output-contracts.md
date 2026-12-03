@@ -3,8 +3,8 @@ kind: design
 title: "Data and output contracts"
 status: implemented
 created_at: 2026-09-09
-updated_at: 2026-11-15
-related: []
+updated_at: 2026-12-02
+related: [F95, F951]
 tags: [contract, cli]
 ---
 
@@ -291,3 +291,25 @@ does not invalidate it.
   per-code diagnosis lived in the corpus-baseline `note` field, retired by task 0775). The
   drift *detection* side is task 0692's report; enforcement is deliberately deferred — this is a
   documentation convention, not a gate.
+
+### 4.2 Closing the envelope window (feature F951, proposed)
+
+Status: **proposed, pending consent JE** (plan `docs/plans/2026-12-02-capability-convergence-simplification.md`).
+
+ADR-091 left default flipping open "after a documented migration window". That open window keeps every new
+verb on the dual path: the count of verbs declaring `SHARED_OPTIONS.jsonEnvelope` grew from 66 to 98
+(`apps/cli/tests/json-envelope-inventory.test.ts`).
+
+**Decision.**
+
+1. A dated ADR-091 amendment closes the window. Raw `--json` is the permanent default. `--json-envelope` and
+   `SPUR_JSON_ENVELOPE=1` keep working on every verb that declares them today. MCP `sp_*` tools are the typed agent
+   interface.
+2. A new verb does not declare `--json-envelope`. The inventory test replaces its growing count with a frozen
+   `ENVELOPE_VERBS` set. A verb outside the set that declares the option fails with its noun, verb and the amendment.
+   Removing a verb from the CLI shrinks the set.
+3. §4.1 stops describing itself as a migration ledger. Its tables stay as the shape inventory.
+4. Raw byte-identity stays pinned by `packages/app/tests/fixtures/json-raw-baseline.json`.
+
+**Rejected.** Flipping the default (a breaking change for every raw consumer). Removing the flag from existing verbs
+(breaks opt-in consumers for no gain).

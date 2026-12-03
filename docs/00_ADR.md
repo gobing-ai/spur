@@ -2876,6 +2876,15 @@ re-import pressure this entry already records).
   of public cards belongs to the deployment edge (Cloudflare Zero Trust), not to Spur.
   CancelTask stops only the run behind that task: the member loop keeps running and claims its
   next request. `metadata.remoteBranch` is read from the member's lane tree when lane mode is on.
+- **Amendment (2026-12-02 · feature G81 · Proposed, pending consent A2A-1/C2/A2A-2):** the A2A v1.0
+  Task becomes the **single dispatch contract** for every member, local or remote; the inbox and
+  `coordination_runs` remain the store. One `packages/app` task service owns send/get/cancel/card and
+  local callers reach it without HTTP; `apps/server` only binds routes. The ladder becomes card
+  resolution: a local card is served by a live member loop or an ephemeral one-task loop that
+  replaces the cold-subprocess rung; a remote card goes through the `a2a` CLI. Results use A2A
+  TaskState plus Spur metadata carrying the ADR-126 A4 meanings. Guests/attached occupants and the
+  hidden `join|leave|wait|report` verbs are removed. Same-machine members still never talk over the
+  A2A wire, so ADR-057's narrowing and ADR-145 warm turns stand; A2A as the store stays rejected.
 - **Detail:** [A2A member transport](design/a2a-member-transport.md).
 
 ## ADR-149: The Fleet Runtime Is the One Orchestration Kernel; Write Dispatch Is Worktree-Isolated and Lands Through a Gated Queue
