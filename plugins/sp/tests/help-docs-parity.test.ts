@@ -25,7 +25,7 @@
 import { describe, expect, test } from 'bun:test';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { type CliSurfaceCapture, captureCliSurface } from './helpers/cli-surface';
+import { type CliSurfaceCapture, captureCliSurface, captureCommandSurface } from './helpers/cli-surface';
 
 const REPO_ROOT = resolve(import.meta.dir, '..', '..', '..'); // plugins/sp/tests → repo root
 const HELP_DIR = join(REPO_ROOT, 'docs', 'help');
@@ -35,10 +35,14 @@ const HELP2_DIR = join(REPO_ROOT, 'docs', 'help2');
 const HELP_NOUN = 'help';
 /** Former standalone nouns, now hidden top-level aliases over `spur self <verb>`. */
 const HIDDEN_ALIASES = ['init', 'maintain', 'migrate', 'serve', 'status'] as const;
-/** Verbs registered but hidden from `<noun> --help`. */
-const HIDDEN_VERBS: Record<string, readonly string[]> = { agent: ['loop', 'join', 'leave', 'wait', 'report'] };
 /** Help plumbing flags exempt from R2 documentation coverage. */
 const FLAG_EXEMPT = new Set(['--help', '-h', '--json-envelope']);
+/** Hidden verbs and their registered flags from the command-surface snapshot (task 1516 R3). */
+const hiddenSnapshot = new Map<string, string[]>(
+    captureCommandSurface()
+        .filter((row) => row.hidden && row.verb !== '')
+        .map((row) => [`${row.noun}:${row.verb}`, row.flags]),
+);
 
 // ---------------------------------------------------------------------------
 // Live surface capture (0512 helper), one capture per command path, cached.
@@ -299,11 +303,12 @@ describe('help-docs parity', () => {
                 documentedNotOnCli.push(`${inv.file}: unknown noun \`spur ${inv.noun}\``);
                 continue;
             }
-            if (inv.verb && !surface.get(inv.noun)?.has(inv.verb) && !HIDDEN_VERBS[inv.noun]?.includes(inv.verb)) {
+            const hiddenFlags = inv.verb ? hiddenSnapshot.get(`${inv.noun}:${inv.verb}`) : undefined;
+            if (inv.verb && !surface.get(inv.noun)?.has(inv.verb) && hiddenFlags === undefined) {
                 documentedNotOnCli.push(`${inv.file}: unknown verb \`spur ${inv.noun} ${inv.verb}\``);
                 continue;
             }
-            const liveFlags = inv.verb ? verbFlags(inv.noun, inv.verb) : undefined;
+            const liveFlags = inv.verb ? (hiddenFlags ?? verbFlags(inv.noun, inv.verb)) : undefined;
             for (const flag of inv.flags) {
                 if (liveFlags && !liveFlags.includes(flag) && !FLAG_EXEMPT.has(flag)) {
                     documentedNotOnCli.push(

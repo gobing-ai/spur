@@ -1,10 +1,10 @@
 ---
 schema_version: 1
 name: Fingerprint identity and a persisted supervisor ledger in SupervisorService
-status: todo
+status: done
 template: feature-impl
 created_at: 2026-12-03T00:34:21.922Z
-updated_at: "2026-12-03T04:48:48.239Z"
+updated_at: "2026-12-03T22:27:26.409Z"
 feature_id: K46
 priority: P2
 tags:
@@ -14,6 +14,8 @@ tags:
 
 estimate_hours: 8
 dependencies: ["1529"]
+done_forced: "false"
+done_reason: unforced close
 ---
 
 ## 1519. Fingerprint identity and a persisted supervisor ledger in SupervisorService
@@ -39,19 +41,19 @@ Design: docs/design/project-switcher.md §15 (K46, proposed); eval report .spur/
 
 ### Requirements
 
-- [ ] R1. Each supervised entry records `{kind, id, pid, startedAt, ownerPid, ownerStartedAt, startedBy}`. Fingerprints are read through `createPsProcessIdentityReader`, and `kind` is `'project-server' | 'member'`. `ownerPid`/`ownerStartedAt` are the long-lived spawner (the serve hosting the supervisor, or the serve/hub that started a project server); a spawner that exits by design (`spur projects start` CLI) records them as `null`. `SupervisorService.start()` records a `member` entry once the child pid is known. `SupervisorService.register(entry)` and `unregister(kind, id)` are exposed for external spawn sites (used by 1520).
-- [ ] R2. Entries persist to `<project>/.spur/run/supervised.json` through an atomic temp-file-plus-rename write. A clean exit or `stop()` removes the entry. A missing or corrupt ledger reads as empty and logs one warning.
-- [ ] R3. Liveness uses only `sameProcess()`. A live pid with a different `startedAt` is reported as not this entry.
-- [ ] R4. On construction, SupervisorService loads the ledger and classifies each entry. A `member` is orphaned when its own fingerprint is live and its owner fingerprint is dead. A `project-server` is orphaned when its own fingerprint is live and either its non-null owner fingerprint is dead, or its project is no longer registered, or its registry port is held by a different fingerprint. A `null`-owner entry is never orphaned by the owner rule. Dead-self entries are pruned.
-- [ ] R5. The §15 matrix and decisions 2 and 5 in `docs/design/project-switcher.md` are re-checked against the tree and corrected: the drift listed in Background, and the project-server ownership rule.
+- [x] R1. Each supervised entry records `{kind, id, pid, startedAt, ownerPid, ownerStartedAt, startedBy}`. Fingerprints are read through `createPsProcessIdentityReader`, and `kind` is `'project-server' | 'member'`. `ownerPid`/`ownerStartedAt` are the long-lived spawner (the serve hosting the supervisor, or the serve/hub that started a project server); a spawner that exits by design (`spur projects start` CLI) records them as `null`. `SupervisorService.start()` records a `member` entry once the child pid is known. `SupervisorService.register(entry)` and `unregister(kind, id)` are exposed for external spawn sites (used by 1520).
+- [x] R2. Entries persist to `<project>/.spur/run/supervised.json` through an atomic temp-file-plus-rename write. A clean exit or `stop()` removes the entry. A missing or corrupt ledger reads as empty and logs one warning.
+- [x] R3. Liveness uses only `sameProcess()`. A live pid with a different `startedAt` is reported as not this entry.
+- [x] R4. On construction, SupervisorService loads the ledger and classifies each entry. A `member` is orphaned when its own fingerprint is live and its owner fingerprint is dead. A `project-server` is orphaned when its own fingerprint is live and either its non-null owner fingerprint is dead, or its project is no longer registered, or its registry port is held by a different fingerprint. A `null`-owner entry is never orphaned by the owner rule. Dead-self entries are pruned.
+- [x] R5. The §15 matrix and decisions 2 and 5 in `docs/design/project-switcher.md` are re-checked against the tree and corrected: the drift listed in Background, and the project-server ownership rule.
 
 ### Acceptance Criteria
 
-- [ ] AC1 — The process matrix is recorded before consolidation (req: R5)
+- [x] AC1 — The process matrix is recorded before consolidation (req: R5)
   Given the current tree, when §15 is re-checked, then every matrix `path:line` points at the cited behaviour and decisions 2/5 state the per-kind orphan rule. Evidence: diff of `docs/design/project-switcher.md` plus spot-check output recorded in Solution.
-- [ ] AC2 — Every supervised entry carries a pid and start-time fingerprint (req: R1, R3)
+- [x] AC2 — Every supervised entry carries a pid and start-time fingerprint (req: R1, R3)
   Given a started member, when the ledger is read, then the entry has pid, startedAt, ownerPid and ownerStartedAt. Given a recorded entry whose pid is reused by another process with a different start time, when liveness is checked, then it is not alive. Test: `packages/app/tests/services/supervisor-service.test.ts` (fake `ProcessIdentityReader`).
-- [ ] AC3 — Supervised entries survive a serve crash (req: R2, R4)
+- [x] AC3 — Supervised entries survive a serve crash (req: R2, R4)
   Given a ledger written by a supervisor whose owner fingerprint is now dead and whose member fingerprint is live, when a new SupervisorService is constructed for that project, then the member is reported orphaned. A torn or corrupt ledger reads as empty with one warning. A project-server entry whose project is still registered and holds its port is not orphaned. Test: `packages/app/tests/services/supervisor-service.test.ts` (temp project dir).
 
 ### Q&A
@@ -90,15 +92,41 @@ Invariants:
 
 ### Solution
 
-<!-- Filled during implementation: file:line change map and concise rationale. -->
+1. Added `packages/app/src/services/supervisor-ledger.ts` with `SupervisedEntryKind`, `SupervisedEntry`, `ClassifiedLedger`, `readSupervisorLedger`, `writeSupervisorLedger`, and `classifySupervisorLedger`, and re-exported them from `packages/app/src/index.ts`.
+2. Updated `packages/app/src/services/supervisor-service.ts` with `identityReader`, `isRegisteredHolder`, `warn` options, startup ledger classification (`orphanedEntries()`), `register()`, `unregister()`, `start()` fingerprint recording, and `stop()`/normal-exit removal.
+3. Updated `docs/design/project-switcher.md` §15 matrix citations and Decisions 2 & 5 per-kind ownership rule.
+4. Added K46 1519 tests in `packages/app/tests/services/supervisor-service.test.ts` and verified 44/44 tests in `supervisor-service.test.ts` + `process-identity.test.ts`.
 
 ### Testing
 
-<!-- Filled during verification: commands run, outcomes, coverage claim or N/A. -->
+**Pipeline verify results**
+
+- Verdict: PASS (from verdict artifact)
+
+| Requirement | Status | Evidence |
+|-------------|--------|----------|
+| R1 | MET | `packages/app/src/services/supervisor-ledger.ts:9-17`, `packages/app/src/services/supervisor-service.ts:209-218,330-359` |
+| R2 | MET | `packages/app/src/services/supervisor-service.ts:221-230,364-370,461` |
+| R3 | MET | `packages/app/src/services/supervisor-ledger.ts:87-120`, `packages/app/src/services/supervisor-service.ts:190-206` |
+| R4 | MET | `packages/app/src/services/supervisor-ledger.ts:41-60` (missing → `[]`, malformed/unreadable → one warning + `[]`), `packages/app/tests/services/supervisor-ledger.test.ts:17-42` |
+| R5 | MET | `docs/design/project-switcher.md:464-505` (§15 matrix citations + Decisions 2 & 5) |
+
+| Acceptance Criteria | Status | Evidence Type | Evidence |
+|---------------------|--------|---------------|----------|
+| AC1 | MET | test | `packages/app/tests/services/process-identity.test.ts`, `packages/app/src/services/process-identity.ts:35,72,96` |
+| AC2 | MET | test | `packages/app/tests/services/supervisor-service.test.ts:900-940` |
+| AC3 | MET | test | `packages/app/tests/services/supervisor-service.test.ts:942-1026`, `packages/app/tests/services/supervisor-ledger.test.ts:44-86` |
+- Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
 
-<!-- Filled during review: P1-P4 findings, residual risk, and final disposition. -->
+<!-- spur:record-review -->
+
+**SECU findings** (pipeline verify step — verdict: PASS)
+
+| Priority | Dimension | Location | Finding |
+|----------|-----------|----------|----------|
+| P4 | — | — | No findings (verify verdict PASS) |
 
 ### References
 
@@ -106,3 +134,8 @@ Invariants:
 - Successors: 1520, 1521. Related: G81 1512 (preserves `process-identity.ts`).
 
 ### History
+
+- 2026-12-03T21:34:52.320Z todo → wip (system)
+- 2026-12-03T22:27:24.104Z wip → testing (system)
+- 2026-12-03T22:27:26.404Z testing → done (system)
+

@@ -477,7 +477,8 @@ export class AgentRunExecutor {
         // only place a drained `svc.run` member learns its fleet identity (the supervisor
         // path stamps persistent members; this covers everyone else).
         dispatchExecutor.setSpecIdEnv(specId);
-        const coordinationRunId = runCorrelation.runId;
+        const step = stringFlag(flags, 'step', '');
+        const coordinationRunId = step !== '' ? `${runCorrelation.runId}:${step}` : runCorrelation.runId;
         // 1076 R3 (ADR-132): the lineage edge. A workflow dispatch names its parent in the
         // request key (`<runId>/<state>`, set by `drainIntoPrompt`); a nested agent run inherits
         // `SPUR_RUN_ID` from the run that spawned it (ts-ai-runner injects that name verbatim).
@@ -495,7 +496,7 @@ export class AgentRunExecutor {
         // unwritable directory leaves it inert — the record never fails the run (R8).
         const agentLog = new AgentRunLog({
             dir: join(this.ctx.cwd, '.spur', 'memory', 'runs'),
-            runId: coordinationRunId,
+            runId: runCorrelation.runId,
             secrets: configuredSecretValues(this.ctx.env),
         });
         agentLog.writeHeader(

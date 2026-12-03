@@ -123,7 +123,10 @@ describe('evolution builtins (I623 R4)', () => {
                 },
             });
             const definition = parseYaml(
-                readFileSync(join(import.meta.dir, '../../../../../', 'config', 'workflows', 'rsi-loop.yaml'), 'utf-8'),
+                readFileSync(
+                    join(import.meta.dir, '../../../../../', 'config', 'workflows-optional', 'rsi-loop.yaml'),
+                    'utf-8',
+                ),
             ) as StateMachineWorkflowDef;
             const result = await new StateMachineDriver({
                 host,

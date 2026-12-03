@@ -466,7 +466,7 @@ function handleObservabilitySummary(ctx: ServerContext) {
  * - GET /api/observability/decisions/:id — one decision-log row incl. redacted input and phases (1100)
  */
 /** Run ids in this store are UUIDs; anything else cannot name one, so it is refused before a read. */
-const RUN_ID_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const RUN_ID_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(?::[A-Za-z0-9._-]+)?$/i;
 
 /**
  * The exact-run lineage the Board's Trace tab renders (1440 R3): identity and shape only. Log paths,

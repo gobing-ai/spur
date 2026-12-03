@@ -95,6 +95,7 @@ and headings when revising them; `sp:spur-doctor` can propose safe upgrades.
 | `AGENTS.md` | ENTRY: orientation, commands, constraints, owner links | Essential repo facts or routing change |
 | `DESIGN.md` | UI/UX: tokens, components, layout, interaction, accessibility | Shared UI design changes |
 | `docs/00_ADR.md` | WHY: lasting architectural choices and tradeoffs | A meaningful cross-module boundary or invariant changes |
+| `docs/00_ADR-history.md` | WHY (archive): verbatim superseded/retired ADR bodies | Forwarding stubs added from `00_ADR.md` |
 | `docs/01_PRD.md` | WHAT: vision, users, capability scope | Scope changes |
 | `docs/02_ROADMAP.md` | WHEN: phases, dependencies, exits | Phase commitments or sequencing change |
 | `docs/03_ARCHITECTURE.md` | HOW: current topology, data flow, runtime, invariants | Mechanisms or boundaries change |

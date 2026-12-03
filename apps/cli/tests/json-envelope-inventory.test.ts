@@ -271,39 +271,142 @@ describe('0699 R1 — no flag-declaring verb exits non-zero without JSON', () =>
         return sites;
     }
 
-    test('the census reaches every flag-declaring verb, not a sample', () => {
+    const ENVELOPE_VERBS = new Set([
+        'agent doctor',
+        'agent doctor-hosts',
+        'agent join',
+        'agent leave',
+        'agent list',
+        'agent report',
+        'agent run',
+        'agent start',
+        'agent status',
+        'agent stop',
+        'agent usage',
+        'agent wait',
+        'builder build-binaries',
+        'builder bump-ver',
+        'builder bundle-config',
+        'builder bundle-plugins',
+        'builder bundle-web',
+        'builder check-deps',
+        'builder drop-tags',
+        'builder emit-board-types',
+        'builder emit-migration-sql',
+        'builder verify-pack',
+        'decision list',
+        'decision outcome',
+        'decision run',
+        'decision show',
+        'decision status',
+        'feature advance',
+        'feature check',
+        'feature create',
+        'feature list',
+        'feature move',
+        'feature refresh',
+        'feature show',
+        'feature sync',
+        'feature update',
+        'history analyze',
+        'history daily',
+        'history import',
+        'history report',
+        'history reset',
+        'message inbox',
+        'message read',
+        'message reply',
+        'message send',
+        'message show',
+        'message watch',
+        'projects add',
+        'projects clean',
+        'projects list',
+        'projects remove',
+        'projects signals',
+        'projects start',
+        'projects stop',
+        'rule certify-coverage',
+        'rule check-coverage-cert',
+        'rule check-shims',
+        'rule list',
+        'rule run',
+        'rule trace',
+        'rule validate',
+        'self init',
+        'self install',
+        'self maintain',
+        'self migrate',
+        'self search',
+        'self serve',
+        'self status',
+        'self uninstall',
+        'task batch-create',
+        'task check',
+        'task create',
+        'task deps',
+        'task list',
+        'task migrate',
+        'task path',
+        'task record',
+        'task refresh',
+        'task refresh-roster',
+        'task resolve',
+        'task run-link',
+        'task scaffold-tests',
+        'task sections',
+        'task show',
+        'task update',
+        'task verdict',
+        'task verifyall-aggregate',
+        'workflow cancel',
+        'workflow clean',
+        'workflow continue',
+        'workflow eval',
+        'workflow list',
+        'workflow memory',
+        'workflow progress',
+        'workflow promote-check',
+        'workflow promote-evaluate',
+        'workflow promote-resolve',
+        'workflow proposal-ingest',
+        'workflow proposals',
+        'workflow run',
+        'workflow trace',
+        'workflow trial-record',
+        'workflow validate',
+    ]);
+
+    function checkFrozenEnvelopeVerbs(verbs: readonly { noun: string; verb: string }[]): void {
+        const declared = new Set(verbs.map((b) => `${b.noun} ${b.verb}`));
+        expect(declared.size).toBe(verbs.length);
+        const unexpected = verbs.filter((b) => !ENVELOPE_VERBS.has(`${b.noun} ${b.verb}`));
+        if (unexpected.length > 0) {
+            const list = unexpected.map((b) => `${b.noun} ${b.verb}`).join(', ');
+            throw new Error(
+                `New verb(s) declare SHARED_OPTIONS.jsonEnvelope after the ADR-091 amendment closed the window: ${list}`,
+            );
+        }
+        const stale = [...ENVELOPE_VERBS].filter((key) => !declared.has(key));
+        if (stale.length > 0) {
+            throw new Error(`Stale ENVELOPE_VERBS entry/entries with no declaring verb: ${stale.join(', ')}`);
+        }
+    }
+
+    test('the census reaches every flag-declaring verb, not a sample, and freezes ENVELOPE_VERBS (F951 / ADR-091 amendment)', () => {
         const advertising = collectVerbBlocks().filter((b) => b.body.includes('SHARED_OPTIONS.jsonEnvelope'));
-        // Verb-count history: 70 → 71 (0847, projects-noun conversion verb), 71 → 73 for
-        // `agent start` / `agent stop` (0848), 73 → 67 (G64 cutover: `spur team` noun +
-        // `agent create`), 67 → 66 (G65 0856: one retired projects-noun verb),
-        // 66 → 67 (0867: `workflow progress` declares `--json-envelope`),
-        // 67 → 68 (0892: `agent usage` declares `--json-envelope`),
-        // 68 → 69 (0897: `agent status` declares `--json-envelope`),
-        // 69 → 70 (feature K3: `projects clean` declares `--json-envelope`),
-        // 71 → 70 (D63 0915 remediation: `feature verify` verb removed),
-        // 70 → 71 (G73 1080: `agent report` declares `--json-envelope`),
-        // 71 → 73 (G73 1081: `agent join` and `agent leave` declare `--json-envelope`),
-        // 73 → 77 (P 1093: `decision list/show/run/status` declare `--json-envelope`),
-        // 77 → 78 (P1 1263: `decision outcome` declares it too).
-        // 78 → 80 (G11 1268: `message show` and `message read` declare `--json-envelope`).
-        // 80 → 81 (A34 1286: `self search` declares `--json-envelope`).
-        // 81 → 80 (slim-harness: `task migrate-anchors` removed).
-        // 80 → 84 (A93: `self install` plus `builder build-cli`, `build-server`, `build-binaries`;
-        //          `builder bundle-config`/`bundle-web` declare it too and emit it through the seam).
-        // 84 → 85 (2026-11-17: `self uninstall` removed `self daemon`'s positional action and
-        //          declares `--json-envelope` for its own refusal path).
-        // 85 → 89 (A94 1410: `builder bundle-plugins`, `bundle-laya-worker`, `emit-board-types` and
-        //          `emit-migration-sql` declare it on the shared `runVerb` body).
-        // 89 → 88 (P12 1529: `builder bundle-laya-worker` removed; its source package is retired).
-        // 89 → 90 (A94 1411: `builder check-deps` declares and emits it).
-        // 90 → 94 (A94 1412: `rule check-shims`, `check-coverage-cert` and `certify-coverage`; the
-        //          count had already drifted to 91 with `self uninstall`'s second flag pair).
-        // 94 → 98 (A94 1413: `workflow eval`, `promote-check`, `promote-evaluate`, `promote-resolve`).
-        // 99 → 103 (I622 1491: `workflow proposals`, `proposal-ingest`, `memory`, `trial-record`).
-        // 103 → 104 (I624 1497: `projects signals`).
-        // 104 → 103 (P12 1529: `builder bundle-laya-worker` removed).
-        expect(advertising.length).toBe(103);
-        expect(new Set(advertising.map((b) => `${b.noun} ${b.verb}`)).size).toBe(advertising.length);
+        checkFrozenEnvelopeVerbs(advertising);
+    });
+
+    test('F951 AC3: rejects a new verb declaring --json-envelope with noun, verb, and ADR-091 amendment pointer, and rejects stale entries', () => {
+        const baseline = [...ENVELOPE_VERBS].map((key) => {
+            const [noun = '', verb = ''] = key.split(' ');
+            return { noun, verb };
+        });
+        expect(() => checkFrozenEnvelopeVerbs([...baseline, { noun: 'task', verb: 'example-new' }])).toThrow(
+            /task example-new.*ADR-091 amendment|ADR-091 amendment.*task example-new/,
+        );
+        expect(() => checkFrozenEnvelopeVerbs(baseline.slice(1))).toThrow(/Stale ENVELOPE_VERBS/);
     });
 
     test('no failure path under a flag-declaring verb writes bare stderr instead of JSON', () => {

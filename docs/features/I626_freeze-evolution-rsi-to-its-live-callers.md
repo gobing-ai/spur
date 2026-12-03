@@ -2,11 +2,11 @@
 schema_version: 1
 id: "I626"
 name: "Freeze evolution/RSI to its live callers"
-status: backlog
+status: active
 priority: P2
 tags: []
 created_at: "2026-12-02T23:51:38.670Z"
-updated_at: "2026-12-03T00:37:52.876Z"
+updated_at: "2026-12-03T22:38:09.939Z"
 ---
 
 # I626: Freeze evolution/RSI to its live callers
@@ -67,7 +67,7 @@ Feature: Freeze evolution/RSI to its live callers
 | WBS | Task | Status |
 | --- | ---- | ------ |
 | 1524 | Delete the cycle-only evolution modules and keep data, canary and aggregator callers | todo |
-| 1523 | Move rsi-loop to an opt-in registered workflow layer | todo |
+| 1523 | Move rsi-loop to an opt-in registered workflow layer | testing |
 <!-- END AUTO-GENERATED -->
 
 ## Notes
@@ -75,4 +75,5 @@ Feature: Freeze evolution/RSI to its live callers
 ## History
 
 - 2026-12-03T00:03:47.622Z moved L3 → I626 (system)
+- 2026-12-03T22:38:09.939Z backlog → active (system)
 

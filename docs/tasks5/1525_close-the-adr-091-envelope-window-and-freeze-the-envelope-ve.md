@@ -1,10 +1,10 @@
 ---
 schema_version: 1
 name: Close the ADR-091 envelope window and freeze the envelope verb set
-status: todo
+status: done
 template: feature-impl
 created_at: 2026-12-03T00:42:58.292Z
-updated_at: "2026-12-03T04:53:03.017Z"
+updated_at: "2026-12-03T22:48:36.013Z"
 feature_id: F951
 priority: P3
 tags:
@@ -15,6 +15,8 @@ tags:
 
 estimate_hours: 3
 dependencies: ["1529"]
+done_forced: "false"
+done_reason: unforced close
 ---
 
 ## 1525. Close the ADR-091 envelope window and freeze the envelope verb set
@@ -43,30 +45,30 @@ Design: docs/design/data-output-contracts.md §4.2 (F951, proposed); eval report
 
 ### Requirements
 
-- [ ] R1. Record consent JE before editing ADR-091.
-- [ ] R2. Append a dated amendment to ADR-091 stating:
+- [x] R1. Record consent JE before editing ADR-091.
+- [x] R2. Append a dated amendment to ADR-091 stating:
   - raw `--json` is the permanent default;
   - `--json-envelope` and `SPUR_JSON_ENVELOPE=1` keep working where declared today;
   - MCP `sp_*` tools are the typed agent interface;
   - new verbs do not declare the flag.
-- [ ] R3. In `apps/cli/tests/json-envelope-inventory.test.ts`, replace `expect(advertising.length).toBe(104)` and its count-history comment with a frozen `ENVELOPE_VERBS` set equality check:
+- [x] R3. In `apps/cli/tests/json-envelope-inventory.test.ts`, replace `expect(advertising.length).toBe(104)` and its count-history comment with a frozen `ENVELOPE_VERBS` set equality check:
   - A declaring verb outside the set fails, naming the noun, the verb and "ADR-091 amendment".
   - A set entry with no declaring verb fails as stale, so the set can only shrink by edit.
-- [ ] R4. In `docs/design/data-output-contracts.md`:
+- [x] R4. In `docs/design/data-output-contracts.md`:
   - §4.1 drops the migration-ledger paragraph; its heading stays unchanged.
   - The F951 section becomes `### 4.3`, with status implemented and the count corrected.
-- [ ] R5. Behaviour is unchanged:
+- [x] R5. Behaviour is unchanged:
   - `packages/app/tests/services/json-envelope-adoption.test.ts` and the raw baseline stay green, unchanged.
   - No verb loses `--json-envelope`.
   - `spur decision` verbs are untouched.
 
 ### Acceptance Criteria
 
-- [ ] AC1 — ADR-091's migration window is closed by a dated amendment (req: R1, R2, R4)
+- [x] AC1 — ADR-091's migration window is closed by a dated amendment (req: R1, R2, R4)
   Given consent JE is recorded, when the amendment lands, then ADR-091 carries a dated amendment naming the raw default, opt-in envelope and MCP interface, and §4.1 no longer calls itself a migration ledger. Evidence: the `docs/00_ADR.md` and `docs/design/data-output-contracts.md` diff; `bun run spur-check-feature` drift checks.
-- [ ] AC2 — Raw JSON output is unchanged (req: R5)
+- [x] AC2 — Raw JSON output is unchanged (req: R5)
   Given the raw baseline fixture, when the change lands, then every pinned verb's raw output is byte-identical and envelope verbs still emit the envelope. Tests: `packages/app/tests/services/json-envelope-adoption.test.ts`.
-- [ ] AC3 — A new verb that declares --json-envelope fails the inventory guard (req: R3)
+- [x] AC3 — A new verb that declares --json-envelope fails the inventory guard (req: R3)
   Given `ENVELOPE_VERBS`, when a fixture verb block outside the set includes `SHARED_OPTIONS.jsonEnvelope`, then the test fails with the noun, the verb and the amendment pointer; a stale set entry also fails. Tests: `apps/cli/tests/json-envelope-inventory.test.ts`.
 
 ### Q&A
@@ -104,15 +106,41 @@ Invariants:
 
 ### Solution
 
-<!-- Filled during implementation: file:line change map and concise rationale. -->
+1. Appended the dated 2026-12-03 amendment to `docs/00_ADR.md:1438-1441` (ADR-091) closing the migration window: raw `--json` is the permanent default, `--json-envelope` / `SPUR_JSON_ENVELOPE=1` remain supported where declared, MCP `sp_*` tools are the typed agent interface, and new verbs do not declare `--json-envelope`.
+2. Updated `docs/design/data-output-contracts.md:93-95` (§4.1 drops the migration-ledger sentence while preserving the heading anchor) and `docs/design/data-output-contracts.md:293-300` (renumbered F951 section to `### 4.3`, status `implemented`, corrected count history).
+3. Replaced the growing count assertion in `apps/cli/tests/json-envelope-inventory.test.ts:274-409` with the frozen 103-verb `ENVELOPE_VERBS` set and `checkFrozenEnvelopeVerbs` guard (plus AC3 negative/stale tests).
+4. Verified `apps/cli/tests/json-envelope-inventory.test.ts` (7/7) and `packages/app/tests/services/json-envelope-adoption.test.ts` (25/25).
 
 ### Testing
 
-<!-- Filled during verification: commands run, outcomes, coverage claim or N/A. -->
+**Pipeline verify results**
+
+- Verdict: PASS (from verdict artifact)
+
+| Requirement | Status | Evidence |
+|-------------|--------|----------|
+| R1 | MET | `docs/tasks5/1525_close-the-adr-091-envelope-window-and-freeze-the-envelope-ve.md:62-64` (consent JE recorded) |
+| R2 | MET | `docs/00_ADR.md:1438-1441` (dated 2026-12-03 amendment closing window, raw default, opt-in preserved, MCP interface, no new envelope verbs) |
+| R3 | MET | `apps/cli/tests/json-envelope-inventory.test.ts:274-409` (`ENVELOPE_VERBS` frozen set + `checkFrozenEnvelopeVerbs` guard + AC3 tests) |
+| R4 | MET | `docs/design/data-output-contracts.md:93-95,293-300` (§4.1 migration-ledger sentence removed, §4.3 implemented) |
+| R5 | MET | `packages/app/tests/services/json-envelope-adoption.test.ts` (25/25 pass, unchanged) |
+
+| Acceptance Criteria | Status | Evidence Type | Evidence |
+|---------------------|--------|---------------|----------|
+| AC1 | MET | command | `bun run apps/cli/src/index.ts rule run --json` (0 findings), `docs/00_ADR.md:1438-1441`, `docs/design/data-output-contracts.md:93-95,293-300` |
+| AC2 | MET | test | `packages/app/tests/services/json-envelope-adoption.test.ts` (25/25 pass) |
+| AC3 | MET | test | `apps/cli/tests/json-envelope-inventory.test.ts:274-409` (7/7 pass) |
+- Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
 
-<!-- Filled during review: P1-P4 findings, residual risk, and final disposition. -->
+<!-- spur:record-review -->
+
+**SECU findings** (pipeline verify step — verdict: PASS)
+
+| Priority | Dimension | Location | Finding |
+|----------|-----------|----------|----------|
+| P4 | — | — | No findings (verify verdict PASS) |
 
 ### References
 
@@ -120,3 +148,8 @@ Invariants:
 - Related: G81 1512/1517 (shrink the set).
 
 ### History
+
+- 2026-12-03T22:40:45.135Z todo → wip (system)
+- 2026-12-03T22:48:33.890Z wip → testing (system)
+- 2026-12-03T22:48:36.008Z testing → done (system)
+

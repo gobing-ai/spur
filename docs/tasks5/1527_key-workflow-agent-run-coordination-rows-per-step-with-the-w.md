@@ -1,10 +1,10 @@
 ---
 schema_version: 1
 name: Key workflow agent.run coordination rows per step with the workflow run as parent
-status: todo
+status: done
 template: feature-impl
 created_at: 2026-12-03T00:46:07.389Z
-updated_at: "2026-12-03T04:48:49.519Z"
+updated_at: "2026-12-03T23:04:16.948Z"
 feature_id: E73
 priority: P1
 tags:
@@ -16,6 +16,8 @@ tags:
 
 estimate_hours: 6
 dependencies: ["1529"]
+done_forced: "false"
+done_reason: unforced close
 ---
 
 ## 1527. Key workflow agent.run coordination rows per step with the workflow run as parent
@@ -44,22 +46,22 @@ Design: docs/design/workflow-execution-foundation.md §6 (E73, proposed); eval r
 
 ### Requirements
 
-- [ ] R1. `agent.run` (`agent-run.ts:1035-1060`) passes its state id to the executor as a new `step` flag, and sets `parent-run-id` to `context.runId`.
-- [ ] R2. When `step` is present, the executor's coordination row id becomes `<workflowRunId>:<state>`, with `parent_run_id` = the workflow run id. `insertStart`, `updateExit` and the receipt use that row id.
-- [ ] R3. The correlation runId (run-session mapping, cost rows, breaker key, `AgentRunLog` file `.spur/memory/runs/<workflowRunId>.md`) stays the workflow run id.
-- [ ] R4. Direct `spur agent run` and fleet/a2a dispatch rows are unchanged, because neither passes `step`.
-- [ ] R5. Audit every reader that looks up `coordination_runs` by a workflow run id, and repoint any that assumed one row per workflow run. Known: `agent-trace-service.ts`, `apps/server/src/modules/observability/index.ts` (UUID guard), `fleet-dispatcher.ts`, `delivery-reconciler.ts`, `fleet-work-item.ts`, `a2a-member-transport.ts`. Record each verdict in Solution.
-- [ ] R6. No new status or outcome value, no schema change, and historical rows untouched.
+- [x] R1. `agent.run` (`agent-run.ts:1035-1060`) passes its state id to the executor as a new `step` flag, and sets `parent-run-id` to `context.runId`.
+- [x] R2. When `step` is present, the executor's coordination row id becomes `<workflowRunId>:<state>`, with `parent_run_id` = the workflow run id. `insertStart`, `updateExit` and the receipt use that row id.
+- [x] R3. The correlation runId (run-session mapping, cost rows, breaker key, `AgentRunLog` file `.spur/memory/runs/<workflowRunId>.md`) stays the workflow run id.
+- [x] R4. Direct `spur agent run` and fleet/a2a dispatch rows are unchanged, because neither passes `step`.
+- [x] R5. Audit every reader that looks up `coordination_runs` by a workflow run id, and repoint any that assumed one row per workflow run. Known: `agent-trace-service.ts`, `apps/server/src/modules/observability/index.ts` (UUID guard), `fleet-dispatcher.ts`, `delivery-reconciler.ts`, `fleet-work-item.ts`, `a2a-member-transport.ts`. Record each verdict in Solution.
+- [x] R6. No new status or outcome value, no schema change, and historical rows untouched.
 
 ### Acceptance Criteria
 
-- [ ] AC1 — A recovered step failure no longer marks the workflow run errored (req: R1, R2)
+- [x] AC1 — A recovered step failure no longer marks the workflow run errored (req: R1, R2)
   Given a workflow whose `agent.run` step exits 3 and whose run then reaches done (fake runner), when the run finishes, then no `coordination_runs` row keyed by the workflow run id exists, and the `<runId>:<state>` row is errored with `parent_run_id` = the run id. Tests: `packages/app/tests/workflow/actions/agent-run.test.ts`, `packages/app/tests/services/agent-run-executor.test.ts`.
-- [ ] AC2 — Two agent.run steps in one workflow run each keep their own row (req: R2, R4)
+- [x] AC2 — Two agent.run steps in one workflow run each keep their own row (req: R2, R4)
   Given two `agent.run` states, the first exiting 0 and the second exiting 3, when the run finishes, then two rows exist (one exited, one errored), each with its own start and exit times, and no "occupant persist failed" warning is emitted. Direct and fleet runs still key by their own id. Tests: `packages/app/tests/services/agent-run-executor.test.ts`.
-- [ ] AC3 — Session, cost and breaker attribution still join on the workflow run id (req: R3)
+- [x] AC3 — Session, cost and breaker attribution still join on the workflow run id (req: R3)
   Given a step with a session directory, when it finishes, then the run-session mapping, cost rows and `AgentRunLog` path carry the workflow run id. Tests: `packages/app/tests/services/agent-run-executor.test.ts`, `packages/app/tests/workflow/actions/agent-run-completion.test.ts`.
-- [ ] AC4 — Trace shows workflow steps as children and the outcome vocabulary is unchanged (req: R5, R6)
+- [x] AC4 — Trace shows workflow steps as children and the outcome vocabulary is unchanged (req: R5, R6)
   Given a finished run with two steps, when `trace(<workflowRunId>)` runs, then the root is a `workflow` node carrying the session ids and log, and both step rows are `agent` children. The server trace route accepts `<uuid>:<state>`, and every status is one already in use. Tests: `packages/app/tests/services/agent-trace-service.test.ts`, `apps/server/tests/modules/observability/index.test.ts`.
 
 ### Q&A
@@ -96,15 +98,50 @@ Invariants:
 
 ### Solution
 
-<!-- Filled during implementation: file:line change map and concise rationale. -->
+1. `packages/app/src/workflow/actions/agent-run.ts:1048-1056`: passed `flags.step = context.stateOrNodeId` and `flags['parent-run-id'] = context.runId` alongside `flags['run-id'] = context.runId` when `context.stateOrNodeId` is non-empty.
+2. `packages/app/src/services/agent-run-executor.ts:480-481,499`: keyed `coordinationRunId` as `${runCorrelation.runId}:${step}` when `step` is non-empty (direct `spur agent run` and fleet/a2a dispatches do not pass `step` and remain unchanged), while keeping `AgentRunLog` (`:499`), `run_sessions`, cost rows, and breaker attribution on `runCorrelation.runId`.
+3. `apps/server/src/modules/observability/index.ts:469`: widened `RUN_ID_UUID` to accept optional `:<state>` suffix (`(?::[A-Za-z0-9._-]+)?`) on `/api/observability/agent-trace/:runId`.
+4. R5 reader audit verdicts:
+   - `packages/app/src/services/agent-trace-service.ts:80-135`: safe — walks `parent_run_id` up to workflow root, falls back to `RunDao.findById`, lists children via `listByParentRunId`, and reads `sessionIds`/`logPath` on workflow root.
+   - `apps/server/src/modules/observability/index.ts:469,544`: widened `RUN_ID_UUID` for `<uuid>:<state>`.
+   - `packages/app/src/services/fleet-dispatcher.ts:12`: safe — reads `coordination_runs` by fleet child `runId`.
+   - `packages/app/src/services/delivery-reconciler.ts`: safe — no `coordination_runs` lookup.
+   - `packages/app/src/workflow/fleet-work-item.ts:251-262`: safe — keys drained fleet member rows by member's own `runId` with `parentRunId` from request key.
+   - `packages/app/src/services/a2a-member-transport.ts:408,476`: safe — reads remote A2A child `runId`.
+5. Added regression tests in `packages/app/tests/workflow/actions/agent-run.test.ts:3580-3591`, `packages/app/tests/services/agent-run-executor.test.ts:256-320`, `packages/app/tests/services/agent-trace-service.test.ts:357-409`, and `apps/server/tests/modules/observability/index.test.ts:1262-1280` (190/190 + 39/39 pass).
 
 ### Testing
 
-<!-- Filled during verification: commands run, outcomes, coverage claim or N/A. -->
+**Pipeline verify results**
+
+- Verdict: PASS (from verdict artifact)
+
+| Requirement | Status | Evidence |
+|-------------|--------|----------|
+| R1 | MET | `packages/app/src/workflow/actions/agent-run.ts:1048-1056`, `packages/app/tests/workflow/actions/agent-run.test.ts:3580-3591` |
+| R2 | MET | `packages/app/src/services/agent-run-executor.ts:480-481,511-533,1145-1151`, `packages/app/tests/services/agent-run-executor.test.ts:256-320` |
+| R3 | MET | `packages/app/src/services/agent-run-executor.ts:499`, `packages/app/tests/services/agent-run-executor.test.ts:314-319` |
+| R4 | MET | `packages/app/src/services/agent-run-executor.ts:480-481` (unchanged when `step` is absent), `packages/app/tests/services/agent-run-executor.test.ts:20-255` |
+| R5 | MET | `apps/server/src/modules/observability/index.ts:469`, `packages/app/src/services/agent-trace-service.ts:80-135`, `packages/app/src/services/fleet-dispatcher.ts:12`, `packages/app/src/workflow/fleet-work-item.ts:251-262`, `packages/app/src/services/a2a-member-transport.ts:408,476` |
+| R6 | MET | No schema/migration change; status vocabulary unchanged (`exited`, `errored`) |
+
+| Acceptance Criteria | Status | Evidence Type | Evidence |
+|---------------------|--------|---------------|----------|
+| AC1 | MET | test | `packages/app/tests/workflow/actions/agent-run.test.ts:3580-3591`, `packages/app/tests/services/agent-run-executor.test.ts:256-320`, `packages/app/src/workflow/actions/agent-run.ts:1048-1056` |
+| AC2 | MET | test | `packages/app/tests/services/agent-run-executor.test.ts:256-320` |
+| AC3 | MET | test | `packages/app/tests/services/agent-run-executor.test.ts:314-319` |
+| AC4 | MET | test | `packages/app/tests/services/agent-trace-service.test.ts:304-358`, `apps/server/tests/modules/observability/index.test.ts:1262-1280` |
+- Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
 
-<!-- Filled during review: P1-P4 findings, residual risk, and final disposition. -->
+<!-- spur:record-review -->
+
+**SECU findings** (pipeline verify step — verdict: PASS)
+
+| Priority | Dimension | Location | Finding |
+|----------|-----------|----------|----------|
+| P4 | — | — | No findings (verify verdict PASS) |
 
 ### References
 
@@ -112,3 +149,8 @@ Invariants:
 - Repro: `.spur/memory/runs/8ede79ea-0b10-439e-84c8-71cf76d58226.md`.
 
 ### History
+
+- 2026-12-03T22:59:38.206Z todo → wip (system)
+- 2026-12-03T23:04:15.092Z wip → testing (system)
+- 2026-12-03T23:04:16.942Z testing → done (system)
+

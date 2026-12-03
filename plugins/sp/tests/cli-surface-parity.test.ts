@@ -25,7 +25,9 @@ import { join } from 'node:path';
 import { FEATURE_CANONICAL_SECTIONS, UNIVERSAL_SECTIONS } from '@gobing-ai/spur-domain';
 import {
     type CliSurfaceCapture,
+    type CommandSurfaceRow,
     captureCliSurface,
+    captureCommandSurface,
     parseCommanderHelp,
     parseOwnershipMarkers,
     parseSpineRoutes,
@@ -292,7 +294,12 @@ function verbTable(markdown: string, heading: string): VerbRow[] {
 }
 
 /** Parse a `## Command surface` fenced block of `spur <noun> <verb> [flags]` lines. */
-function commandSurfaceVerbs(markdown: string, heading: string): VerbRow[] {
+function commandSurfaceVerbs(
+    markdown: string,
+    heading: string,
+    noun: string,
+    snapshot: ReadonlyMap<string, CommandSurfaceRow>,
+): VerbRow[] {
     const lines = markdown.split(/\r?\n/);
     const start = lines.findIndex((line) => line.trim() === heading);
     if (start === -1) {
@@ -310,10 +317,42 @@ function commandSurfaceVerbs(markdown: string, heading: string): VerbRow[] {
         if (line.startsWith('#')) break;
         if (inFence) {
             const m = line.match(/^spur\s+(\S+)\s+(\S+)/);
-            if (m) out.push({ verb: m[2] ?? '', flags: flagTokens(line), hidden: false });
+            if (m) {
+                const verb = m[2] ?? '';
+                const snap = snapshot.get(`${noun}:${verb}`);
+                out.push({ verb, flags: flagTokens(line), hidden: snap?.hidden ?? false });
+            }
         }
     }
     return out;
+}
+
+/** Check table-row `*Plumbing (hidden).*` claims against the snapshot in both directions (1516 R2/R4). */
+function hiddenClaimMismatches(
+    noun: string,
+    file: string,
+    rows: readonly VerbRow[],
+    snapshot: ReadonlyMap<string, CommandSurfaceRow>,
+): string[] {
+    const errors: string[] = [];
+    for (const row of rows) {
+        const snap = snapshot.get(`${noun}:${row.verb}`);
+        if (snap === undefined) continue;
+        if (row.hidden !== snap.hidden) {
+            errors.push(
+                `${file}: ${noun} ${row.verb} claims hidden=${row.hidden} but command-surface snapshot has hidden=${snap.hidden}`,
+            );
+        }
+    }
+    return errors;
+}
+
+let cachedSnapshot: Map<string, CommandSurfaceRow> | undefined;
+function liveSnapshot(): Map<string, CommandSurfaceRow> {
+    if (cachedSnapshot === undefined) {
+        cachedSnapshot = new Map(captureCommandSurface().map((row) => [`${row.noun}:${row.verb}`, row]));
+    }
+    return cachedSnapshot;
 }
 
 /** The documented verb/flag rows a Tier A/B noun's reference owns. */
@@ -323,7 +362,14 @@ function documentedVerbs(noun: string): VerbRow[] {
         throw new Error(`documentedVerbs: no reference layout for noun "${noun}"`);
     }
     const md = readFileSync(join(REFERENCES_DIR, layout.file), 'utf8');
-    return layout.format === 'table' ? verbTable(md, layout.heading) : commandSurfaceVerbs(md, layout.heading);
+    const snapshot = liveSnapshot();
+    if (layout.format === 'table') {
+        const rows = verbTable(md, layout.heading);
+        const mismatches = hiddenClaimMismatches(noun, layout.file, rows, snapshot);
+        expect(mismatches).toEqual([]);
+        return rows;
+    }
+    return commandSurfaceVerbs(md, layout.heading, noun, snapshot);
 }
 
 // ---------------------------------------------------------------------------
@@ -504,6 +550,39 @@ describe('cli-surface-parity — R1: per-noun verb/flag inventories vs live', ()
             PER_NOUN_TIMEOUT_MS,
         );
     }
+
+    test('1516 R2/R4 AC2: table hidden-claim mismatches and fence hidden rows use the snapshot', () => {
+        const snapshot = liveSnapshot();
+        const fakeTable = [
+            '### Verbs',
+            '',
+            '| Verb | Purpose | Key flags |',
+            '| --- | --- | --- |',
+            '| `join` | Public claim on hidden verb | `--json` |',
+            `| \`run\` | ${PLUMBING_MARKER} Hidden claim on public verb | \`--json\` |`,
+        ].join('\n');
+        const rows = verbTable(fakeTable, '### Verbs');
+        const mismatches = hiddenClaimMismatches('agent', 'agent.md', rows, snapshot);
+        expect(mismatches).toHaveLength(2);
+        expect(mismatches[0]).toContain('agent');
+        expect(mismatches[0]).toContain('join');
+        expect(mismatches[0]).toContain('agent.md');
+        expect(mismatches[1]).toContain('run');
+        expect(mismatches[1]).toContain('agent.md');
+
+        const fakeFence = [
+            '## Command surface',
+            '',
+            '```bash',
+            'spur agent join',
+            'spur agent nonexistent',
+            '```',
+        ].join('\n');
+        const fenceRows = commandSurfaceVerbs(fakeFence, '## Command surface', 'agent', snapshot);
+        expect(fenceRows.find((r) => r.verb === 'join')?.hidden).toBe(true);
+        expect(snapshot.has('agent:join')).toBe(true);
+        expect(snapshot.has('agent:nonexistent')).toBe(false);
+    });
 });
 
 describe('cli-surface-parity — R2: spine Step-routing CLI rows vs live', () => {

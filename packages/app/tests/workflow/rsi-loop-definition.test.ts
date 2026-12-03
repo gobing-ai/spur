@@ -11,7 +11,7 @@ import { parse as parseYaml } from 'yaml';
  * that is not the registered builtin. A dry run proves the engine accepts it; these pins prove the
  * shape a future edit must preserve.
  */
-const WORKFLOWS_DIR = ['config', 'workflows'].join('/');
+const WORKFLOWS_DIR = ['config', 'workflows-optional'].join('/');
 
 interface Def {
     name: string;

@@ -64,7 +64,10 @@ test('the engine factory emits evolution.promoted through the canonical event bu
         } as unknown as WorkflowAppServiceContext;
         const engine = await new WorkflowEngineFactory(ctx).createEngineService();
         const definition = parseYaml(
-            readFileSync(join(import.meta.dir, '../../../..', 'config', 'workflows', 'rsi-loop.yaml'), 'utf-8'),
+            readFileSync(
+                join(import.meta.dir, '../../../..', 'config', 'workflows-optional', 'rsi-loop.yaml'),
+                'utf-8',
+            ),
         ) as StateMachineWorkflowDef;
         const result = await engine.run(definition, {
             runId: 'factory-canary',

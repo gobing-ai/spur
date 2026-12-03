@@ -19,6 +19,9 @@
  */
 import { readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import type { CommandSurfaceRow } from '../../../../apps/cli/src/command-surface';
+
+export type { CommandSurfaceRow };
 
 const REPO_ROOT = resolve(import.meta.dir, '..', '..', '..', '..');
 const CLI_ENTRY = join(REPO_ROOT, 'apps', 'cli', 'src', 'index.ts');
@@ -33,6 +36,7 @@ const CAPTURE_ENTRY = join(import.meta.dir, 'cli-surface-capture.ts');
  * A capture the batch could not answer still falls back to a single spawn below.
  */
 let batchHelpTexts: Map<string, string> | undefined;
+let batchSurfaceRows: CommandSurfaceRow[] | undefined;
 
 export interface CliSurfaceProvenance {
     /** Absolute path to the source-local CLI entry that was captured. */
@@ -103,6 +107,7 @@ export function parseCommanderHelp(text: string): { commands: string[]; flags: s
  */
 export function resetCliSurfaceCapture(): void {
     batchHelpTexts = undefined;
+    batchSurfaceRows = undefined;
 }
 
 /**
@@ -120,8 +125,21 @@ function loadBatchHelpTexts(): Map<string, string> {
             `captureCliSurface: command failed (exit ${result.exitCode}): ${JSON.stringify(argv)}${stderr ? `\nstderr: ${stderr}` : ''}`,
         );
     }
-    batchHelpTexts = new Map(Object.entries(JSON.parse((result.stdout ?? '').toString()) as Record<string, string>));
+    const parsed = JSON.parse((result.stdout ?? '').toString()) as Record<string, unknown>;
+    const surface = Array.isArray(parsed.__surface__) ? (parsed.__surface__ as CommandSurfaceRow[]) : [];
+    batchSurfaceRows = surface;
+    const entries: Array<[string, string]> = [];
+    for (const [k, v] of Object.entries(parsed)) {
+        if (k !== '__surface__' && typeof v === 'string') entries.push([k, v]);
+    }
+    batchHelpTexts = new Map(entries);
     return batchHelpTexts;
+}
+
+/** Command-surface snapshot from the same single-boot child process (task 1516 R1). */
+export function captureCommandSurface(): CommandSurfaceRow[] {
+    loadBatchHelpTexts();
+    return batchSurfaceRows ?? [];
 }
 
 /**

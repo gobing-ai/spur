@@ -57,7 +57,7 @@
             "modelQueries": 0,
             "wallClockMs": null,
             "tokenCostUsd": null,
-            "source": "1496: the loop's YAML declares no model query of its own \u2014 the trials it dispatches run their own workflows, whose cost is charged to the `evolution.rsi` cycle caps \u2014 so the static query count is 0. wallClockMs and tokenCostUsd stay unmeasured (null, never 0) until a real cycle is recorded; the loop's own bound is `evolution.rsi.maxWallClockMsPerCycle`.",
+            "source": "1496/1523 (config/workflows-optional/rsi-loop.yaml): the loop's YAML declares no model query of its own \u2014 the trials it dispatches run their own workflows, whose cost is charged to the `evolution.rsi` cycle caps \u2014 so the static query count is 0. wallClockMs and tokenCostUsd stay unmeasured (null, never 0) until a real cycle is recorded; the loop's own bound is `evolution.rsi.maxWallClockMsPerCycle`.",
             "decision": null
         }
     }

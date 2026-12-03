@@ -3575,4 +3575,18 @@ describe('AgentRunActionRunner pin invalidation + trace columns (0895)', () => {
         expect(data.sessionId).toBe('sess-456');
         expect(data.session).toBe('reused');
     });
+
+    test('E73 1527 R1: passes step and parent-run-id alongside run-id', async () => {
+        let capturedFlags: Record<string, string | boolean> = {};
+        const svc = svcCapturingFlags((f) => {
+            capturedFlags = f;
+        });
+        const runner = new AgentRunActionRunner(svc);
+        const ctx = makeCtx({ runId: 'wf-run-1527', stateOrNodeId: 'doc-sync' });
+        const result = await runner.execute({ role: 'coder', input: 'sync docs' }, ctx);
+        expect(result.ok).toBe(true);
+        expect(capturedFlags['run-id']).toBe('wf-run-1527');
+        expect(capturedFlags.step).toBe('doc-sync');
+        expect(capturedFlags['parent-run-id']).toBe('wf-run-1527');
+    });
 });

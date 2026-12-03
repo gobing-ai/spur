@@ -6,7 +6,7 @@ import { describe, expect, test } from 'bun:test';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { CoordinationRunDao, createMigratedDb, RunSessionDao } from '@gobing-ai/spur-domain';
+import { CoordinationRunDao, createMigratedDb, RunDao, RunSessionDao } from '@gobing-ai/spur-domain';
 import { AgentTraceService } from '../../src/services/agent-trace-service';
 
 const tempDirs: string[] = [];
@@ -292,6 +292,75 @@ describe('AgentTraceService delegated receipts (1396 R2/R3)', () => {
         try {
             await service.follow('turn-a2a', { timeoutMs: 0 });
             expect(calls.length).toBeGreaterThanOrEqual(1);
+        } finally {
+            cleanup();
+            await db.close();
+        }
+    });
+
+    test('E73 1527 AC4: traces workflow root (with sessions + log) and per-step agent children', async () => {
+        const db = await createMigratedDb({ url: ':memory:' });
+        const dir = tempDir();
+        try {
+            const wfRunId = '22222222-2222-4222-8222-222222221527';
+            await new RunDao(db).create({
+                id: wfRunId,
+                workflowName: 'task-pipeline',
+                mode: 'state-machine',
+                status: 'done',
+                startedAt: 1796292000000,
+            });
+            await new RunSessionDao(db).insert({
+                runId: wfRunId,
+                source: 'claude',
+                sessionId: 'sess-wf-root',
+                exactness: 'exact',
+                mechanism: 'observed',
+                resolvedAt: '2026-12-03T10:00:00.000Z',
+            });
+            const runsDir = join(dir, '.spur', 'memory', 'runs');
+            const { mkdirSync } = await import('node:fs');
+            mkdirSync(runsDir, { recursive: true });
+            writeFileSync(join(runsDir, `${wfRunId}.md`), 'workflow stream\n', 'utf8');
+
+            const coord = new CoordinationRunDao(db);
+            await coord.insertStart({
+                specId: '',
+                agentKind: 'claude',
+                processId: null,
+                runId: `${wfRunId}:implement`,
+                generation: 1,
+                startedAt: '2026-12-03T10:00:00.000Z',
+                parentRunId: wfRunId,
+            });
+            await coord.updateExit(`${wfRunId}:implement`, 'exited', '2026-12-03T10:01:00.000Z', '[]', {
+                messageIds: [],
+                outcome: 'run-exit-only',
+            });
+            await coord.insertStart({
+                specId: '',
+                agentKind: 'claude',
+                processId: null,
+                runId: `${wfRunId}:doc-sync`,
+                generation: 2,
+                startedAt: '2026-12-03T10:02:00.000Z',
+                parentRunId: wfRunId,
+            });
+            await coord.updateExit(`${wfRunId}:doc-sync`, 'errored', '2026-12-03T10:03:00.000Z', '[]', {
+                messageIds: [],
+                outcome: 'errored',
+            });
+
+            const svc = new AgentTraceService({ projectPath: dir, openDb: async () => db });
+            const tree = await svc.trace(wfRunId);
+            expect(tree.rootRunId).toBe(wfRunId);
+            expect(tree.nodes.map((n) => [n.runId, n.kind, n.status])).toEqual([
+                [wfRunId, 'workflow', 'done'],
+                [`${wfRunId}:implement`, 'agent', 'exited'],
+                [`${wfRunId}:doc-sync`, 'agent', 'errored'],
+            ]);
+            expect(tree.nodes[0]?.sessionIds).toEqual(['sess-wf-root']);
+            expect(tree.nodes[0]?.logPath).toContain(`${wfRunId}.md`);
         } finally {
             cleanup();
             await db.close();

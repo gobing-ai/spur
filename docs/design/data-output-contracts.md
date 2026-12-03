@@ -92,8 +92,7 @@ Per-noun inventory of every `--json`-bearing verb across the 14 noun modules und
 `apps/cli/src/commands/`, from a full `toJson(` / `JSON.stringify(` sweep (104 emit sites,
 counts per module in parentheses). Target shape = the ADR-091 envelope
 (`{ok: true, data}` / `{ok: false, error: {code, message, details?}}`; paginated list verbs
-`{ok, data, meta}`). This table doubles as the migration ledger: rows gain a **Post-adoption**
-note as nouns adopt behind `--json-envelope` (plan step 8).
+`{ok, data, meta}`).
 
 **Post-adoption (task 0693 R4, 2026-08-27; re-swept 2026-08-28):** all 104 sites are accounted for — 99 adopted
 behind the opt-in (`toJson(payload)` → `toEnvelopeJson(payload, { enveloped: options.jsonEnvelope })`;
@@ -291,13 +290,14 @@ does not invalidate it.
   drift *detection* side is task 0692's report; enforcement is deliberately deferred — this is a
   documentation convention, not a gate.
 
-### 4.2 Closing the envelope window (feature F951, proposed)
+### 4.3 Closing the envelope window (feature F951, implemented)
 
-Status: **proposed, pending consent JE** (plan `docs/plans/2026-12-02-capability-convergence-simplification.md`).
+Status: **implemented** (consent JE granted 2026-12-02; task 1525; plan
+`docs/plans/2026-12-02-capability-convergence-simplification.md`).
 
-ADR-091 left default flipping open "after a documented migration window". That open window keeps every new
-verb on the dual path: the count of verbs declaring `SHARED_OPTIONS.jsonEnvelope` grew from 66 to 98
-(`apps/cli/tests/json-envelope-inventory.test.ts`).
+ADR-091 left default flipping open "after a documented migration window". That open window kept every new
+verb on the dual path: the count of verbs declaring `SHARED_OPTIONS.jsonEnvelope` grew from 66 to 104
+(103 after P12 1529 retired `builder bundle-laya-worker`; `apps/cli/tests/json-envelope-inventory.test.ts`).
 
 **Decision.**
 

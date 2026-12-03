@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, mock, test } from 'bun:test';
-import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { CoordinationRunDao, createMigratedDb, RunSessionDao } from '@gobing-ai/spur-domain';
 import type { TurnOutcome } from '@gobing-ai/ts-ai-runner';
 import { NodeProcessExecutor, type ProcessOptions, type ProcessResult } from '@gobing-ai/ts-runtime';
 import { type AgentExecutionEvent, type AgentRunDeps, AgentService } from '../../src/index';
@@ -249,5 +250,76 @@ describe('AgentRunExecutor dispatch wiring', () => {
         expect(seen).toHaveLength(0);
         expect(traced.exitCode).toBe(3);
         expect(traced.signal).toBe(TURN_OUTCOME_UNKNOWN_SIGNAL);
+    });
+});
+
+describe('E73 1527 — per-step coordination rows with workflow parent', () => {
+    test('AC1/AC2/AC3: keys coordination_runs as <runId>:<step>, keeps correlation + AgentRunLog on <runId>, and avoids collision', async () => {
+        const db = await createMigratedDb({ url: ':memory:' });
+        const workDir = mkdtempSync(join(tmpdir(), 'e73-1527-'));
+        const errors: string[] = [];
+        try {
+            let nextExit = 0;
+            stubSpawn(async (options) =>
+                nextExit === 0
+                    ? ok(options, 'step ok')
+                    : { ...ok(options, ''), exitCode: nextExit, stderr: 'step failed' },
+            );
+            const svc = new AgentService({
+                cwd: workDir,
+                env: {},
+                getDb: async () => db,
+                output: { write: () => {}, error: (msg) => errors.push(msg) },
+            });
+            const workflowRunId = '11111111-1111-4111-8111-111111111527';
+
+            nextExit = 0;
+            const r1 = await svc.runTraced(
+                'step one',
+                {
+                    agent: 'pi',
+                    'run-id': workflowRunId,
+                    step: 'implement',
+                    'parent-run-id': workflowRunId,
+                },
+                resolutionDeps(),
+            );
+            expect(r1.exitCode).toBe(0);
+
+            nextExit = 3;
+            const r2 = await svc.runTraced(
+                'step two',
+                {
+                    agent: 'pi',
+                    'run-id': workflowRunId,
+                    step: 'doc-sync',
+                    'parent-run-id': workflowRunId,
+                },
+                resolutionDeps(),
+            );
+            expect(r2.exitCode).toBe(3);
+
+            expect(errors).toEqual([]);
+
+            const dao = new CoordinationRunDao(db);
+            expect(await dao.getByRunId(workflowRunId)).toBeNull();
+
+            const row1 = await dao.getByRunId(`${workflowRunId}:implement`);
+            const row2 = await dao.getByRunId(`${workflowRunId}:doc-sync`);
+            expect(row1).not.toBeNull();
+            expect(row1?.status).toBe('exited');
+            expect(row1?.parent_run_id).toBe(workflowRunId);
+            expect(row2).not.toBeNull();
+            expect(row2?.status).toBe('errored');
+            expect(row2?.parent_run_id).toBe(workflowRunId);
+
+            // R3: AgentRunLog and run_sessions stay on the workflow runId.
+            expect(existsSync(join(workDir, '.spur', 'memory', 'runs', `${workflowRunId}.md`))).toBe(true);
+            expect(await new RunSessionDao(db).getByRunId(workflowRunId)).toHaveLength(2);
+            expect(await new RunSessionDao(db).getByRunId(`${workflowRunId}:implement`)).toHaveLength(0);
+        } finally {
+            await db.close();
+            rmSync(workDir, { recursive: true, force: true });
+        }
     });
 });

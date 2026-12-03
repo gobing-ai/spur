@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test } from 'bun:test';
 import { InvalidWorkflowRunIdError } from '@gobing-ai/spur-app';
-import { applyCliMigrations, DecisionLogDao, RunSessionDao } from '@gobing-ai/spur-domain';
+import { applyCliMigrations, CoordinationRunDao, DecisionLogDao, RunSessionDao } from '@gobing-ai/spur-domain';
 import { createDbAdapter } from '@gobing-ai/ts-db';
 import { Hono } from 'hono';
 import type { ServerContext } from '../../../src/context';
@@ -1256,6 +1256,26 @@ describe('1440 — GET /api/observability/agent-trace/:runId', () => {
         const invalid = await app.request('/api/observability/agent-trace/run-1');
         expect(invalid.status).toBe(400);
         expect(((await invalid.json()) as { code: string }).code).toBe('invalid-run-id');
+        db.close();
+    });
+
+    test('E73 1527 AC4: accepts <uuid>:<state> step runIds on /api/observability/agent-trace/:runId', async () => {
+        const { app, db } = await mountWithRuns();
+        const stepRunId = `${ROOT_RUN}:implement`;
+        await new CoordinationRunDao(db).insertStart({
+            specId: 'coder-1',
+            agentKind: 'claude',
+            processId: null,
+            runId: stepRunId,
+            generation: 2,
+            startedAt: '2026-12-03T10:05:00.000Z',
+            parentRunId: ROOT_RUN,
+        });
+        const res = await app.request(`/api/observability/agent-trace/${stepRunId}`);
+        expect(res.status).toBe(200);
+        const body = (await res.json()) as { rootRunId: string; requestedRunId: string };
+        expect(body.rootRunId).toBe(ROOT_RUN);
+        expect(body.requestedRunId).toBe(stepRunId);
         db.close();
     });
 });

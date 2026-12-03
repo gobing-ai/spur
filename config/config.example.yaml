@@ -70,7 +70,7 @@ bootstrap:
       # - name: rsi-loop
       #   cron: "30 5 * * *"
       #   timeoutMs: 1800000
-      #   command: spur --no-logo workflow run config/workflows/rsi-loop.yaml --quiet
+      #   command: spur --no-logo workflow run config/workflows-optional/rsi-loop.yaml --quiet
 
 # ── Spur app section (validated by spurConfigSchema in
 # @gobing-ai/spur-config) ──

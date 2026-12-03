@@ -1047,7 +1047,13 @@ export class AgentRunActionRunner implements ActionRunner {
         if (cwd !== '') flags.cwd = cwd as string;
         // B7 R7 (0895): the E6 run→session mapping and per-step cost attribution
         // join on this id — the workflow run id, not a freshly minted one.
+        // E73 (1527 R1): pass `step` and `parent-run-id` so coordination_runs keys
+        // per step (`<runId>:<state>`) with the workflow run as parent.
         flags['run-id'] = context.runId;
+        if (context.stateOrNodeId !== '') {
+            flags.step = context.stateOrNodeId;
+            flags['parent-run-id'] = context.runId;
+        }
 
         if (sessionDir) {
             flags.sessionDir = sessionDir;

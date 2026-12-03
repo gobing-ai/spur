@@ -13,6 +13,6 @@ describe('workflow transport composition root', () => {
         expect(names).toContain('persist-check');
         expect(names).not.toContain('commit-guard');
         expect(names).not.toContain('inline');
-        expect(workflow?.helpInformation()).toContain('commit-guard-start');
+        expect(workflow?.commands.some((c) => c.name() === 'commit-guard-start')).toBe(true);
     });
 });

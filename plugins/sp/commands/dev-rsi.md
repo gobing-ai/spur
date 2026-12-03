@@ -51,6 +51,7 @@ spur workflow memory --json
 ```
 
 Readiness checks before any live cycle:
+- `rsi-loop.yaml` is opt-in and ships in the `workflows-optional` directory (outside the default shared `workflows/` layer). Register that `workflows-optional` directory under `workflows.paths` in `~/.config/spur/config.yaml` (or `.spur/config.yaml`) before running `spur workflow validate rsi-loop.yaml --json` or `spur workflow run rsi-loop.yaml --json` by bare name.
 - Confirm `spur agent doctor --json` reports a usable elected `coder` executor. If the elected
   coder lacks attested `executionCapabilities` (`fsWrite: available`, `processSpawn: available` in
   `~/.config/spur/config.yaml`), stop before starting a live cycle and report the exact remediation

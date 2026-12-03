@@ -1,4 +1,4 @@
-import { dirname } from 'node:path';
+import { dirname, join } from 'node:path';
 import { getEnvVar, getEnvVars } from '@gobing-ai/spur-config';
 import type { AgentSpec } from '@gobing-ai/ts-ai-runner';
 import type { EventBus } from '@gobing-ai/ts-infra';
@@ -9,6 +9,14 @@ import {
     type ProcessExecutor,
 } from '@gobing-ai/ts-runtime';
 import { FleetService, mergeAgentSpecs } from './fleet-service';
+import { createPsProcessIdentityReader, type ProcessFingerprint, type ProcessIdentityReader } from './process-identity';
+import {
+    classifySupervisorLedger,
+    readSupervisorLedger,
+    type SupervisedEntry,
+    type SupervisedEntryKind,
+    writeSupervisorLedger,
+} from './supervisor-ledger';
 
 // ── Types ──
 
@@ -93,6 +101,12 @@ export interface SupervisorOptions {
      * processes (ADR-057 wave 1 R3). Omit when not launched by `spur self serve`.
      */
     serveUrl?: string;
+    /** Optional process identity reader for PID-reuse-safe ledger tracking (1519). */
+    identityReader?: ProcessIdentityReader;
+    /** Optional registry check for `project-server` entries (1519 R4). */
+    isRegisteredHolder?: (id: string, fingerprint: ProcessFingerprint) => Promise<boolean>;
+    /** Warning sink for corrupt ledger recovery (1519 R2). */
+    warn?: (message: string) => void;
 }
 
 // ── Constants ──
@@ -151,6 +165,13 @@ export class SupervisorService {
     private frameSeq = 0;
     private readonly restartAttempts = new Map<string, number>();
     private readonly restartTimers = new Map<string, ReturnType<typeof setTimeout>>();
+    private readonly ledgerPath: string;
+    private readonly identityReader: ProcessIdentityReader;
+    private readonly isRegisteredHolder?: (id: string, fingerprint: ProcessFingerprint) => Promise<boolean>;
+    private readonly warn?: (message: string) => void;
+    private orphaned: SupervisedEntry[] = [];
+    private ledgerQueue: Promise<void> = Promise.resolve();
+    private readonly startupReady: Promise<void>;
 
     constructor(options: SupervisorOptions) {
         this.processExecutor = options.processExecutor;
@@ -158,9 +179,60 @@ export class SupervisorService {
         this.configDir = options.configDir;
         this.ringBufferSize = options.ringBufferSize ?? DEFAULT_RING_BUFFER_SIZE;
         this.serveUrl = options.serveUrl;
+        const projectRoot = dirname(dirname(options.configDir));
+        this.ledgerPath = projectRoot === '/' ? '' : join(projectRoot, '.spur', 'run', 'supervised.json');
+        this.identityReader = options.identityReader ?? createPsProcessIdentityReader();
+        this.isRegisteredHolder = options.isRegisteredHolder;
+        this.warn = options.warn;
         if (options.agentSpecs) {
             this.specsPromise = Promise.resolve(options.agentSpecs);
         }
+        this.startupReady = this.enqueueLedger(async () => {
+            if (this.ledgerPath === '') return;
+            const entries = await readSupervisorLedger(this.ledgerPath, this.warn);
+            if (entries.length === 0) return;
+            const classified = await classifySupervisorLedger(entries, this.identityReader, this.isRegisteredHolder);
+            this.orphaned = classified.orphaned;
+            if (classified.prunedCount > 0) {
+                await writeSupervisorLedger(this.ledgerPath, [...classified.alive, ...classified.orphaned]);
+            }
+        });
+    }
+
+    /** Wait for initial ledger classification and return entries classified as orphaned. */
+    async orphanedEntries(): Promise<SupervisedEntry[]> {
+        await this.startupReady;
+        return [...this.orphaned];
+    }
+
+    /** Register or update a supervised entry in `<project>/.spur/run/supervised.json` (1519 R1). */
+    async register(entry: SupervisedEntry): Promise<void> {
+        if (this.ledgerPath === '') return;
+        await this.enqueueLedger(async () => {
+            const current = (await readSupervisorLedger(this.ledgerPath, this.warn)).filter(
+                (item) => !(item.kind === entry.kind && item.id === entry.id),
+            );
+            current.push(entry);
+            await writeSupervisorLedger(this.ledgerPath, current);
+        });
+    }
+
+    /** Remove a supervised entry from `<project>/.spur/run/supervised.json` (1519 R2). */
+    async unregister(kind: SupervisedEntryKind, id: string): Promise<void> {
+        if (this.ledgerPath === '') return;
+        await this.enqueueLedger(async () => {
+            const current = await readSupervisorLedger(this.ledgerPath, this.warn);
+            const next = current.filter((item) => !(item.kind === kind && item.id === id));
+            if (next.length !== current.length) {
+                await writeSupervisorLedger(this.ledgerPath, next);
+            }
+        });
+    }
+
+    private enqueueLedger(fn: () => Promise<void>): Promise<void> {
+        const next = this.ledgerQueue.then(fn, fn);
+        this.ledgerQueue = next.catch(() => undefined);
+        return next;
     }
 
     /** List all supervised processes (alive + exited-but-not-yet-removed). */
@@ -268,6 +340,22 @@ export class SupervisorService {
             ...(spec.type.length > 0 ? { agentType: spec.type } : {}),
         });
 
+        if (pid !== null) {
+            const [childIdentity, ownerIdentity] = await Promise.all([
+                this.identityReader.read(pid),
+                this.identityReader.read(process.pid),
+            ]);
+            await this.register({
+                kind: 'member',
+                id: agentId,
+                pid,
+                startedAt: childIdentity?.startedAt ?? entry.startedAt,
+                ownerPid: process.pid,
+                ownerStartedAt: ownerIdentity?.startedAt ?? null,
+                startedBy: 'supervisor',
+            });
+        }
+
         // Watch for exit — restart on abnormal exit (0253 R3)
         void handle.exited.then(async (code) => {
             entry.exitCode = code;
@@ -292,6 +380,7 @@ export class SupervisorService {
             // Normal exit (code 0) or stop-initiated: record and clean up.
             if (code === 0 || entry.status === 'stopped') {
                 entry.status = 'exited';
+                void this.unregister('member', agentId);
                 this.scheduleCleanup(agentId, entry);
                 return;
             }
@@ -369,6 +458,7 @@ export class SupervisorService {
             pid: proc.entry.pid,
             ...(proc.entry.agentType ? { agentType: proc.entry.agentType } : {}),
         });
+        await this.unregister('member', agentId);
     }
 
     /**

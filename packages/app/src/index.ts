@@ -1182,6 +1182,14 @@ export {
     StrategyRuntime,
     type StrategyRuntimeContext,
 } from './services/strategy-runtime';
+export {
+    type ClassifiedLedger,
+    classifySupervisorLedger,
+    readSupervisorLedger,
+    type SupervisedEntry,
+    type SupervisedEntryKind,
+    writeSupervisorLedger,
+} from './services/supervisor-ledger';
 export type {
     AgentLifecycleEventPayload,
     ProcessEntry,

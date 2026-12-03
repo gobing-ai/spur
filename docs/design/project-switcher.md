@@ -470,10 +470,10 @@ Status: **proposed**. §9's "hub death does not kill children" is superseded onl
 
 | Kind | Spawn | Identity | Orphan cleanup | Logs |
 | --- | --- | --- | --- | --- |
-| Project server | `nohup … &` through ProcessExecutor (`packages/app/src/services/project-start.ts:21`) | `lsof` listener on the port (`project-process.ts:27`) plus a `/api/health` probe (`project-stop.ts:93`) | `projects clean`, only for ports of removed entries (`project-registry.ts:110`) | `.spur/run/serve-spawn.log` |
+| Project server | `nohup … &` through ProcessExecutor (`packages/app/src/services/project-start.ts:21`) | `lsof` listener on the port (`project-process.ts:86`) plus a `/api/health` probe (`project-stop.ts:93`) | `projects clean`, only for ports of removed entries (`project-registry.ts:559-623`) | `.spur/run/serve-spawn.log` |
 | Gateway | launchd LaunchAgent (`gateway-daemon.ts:240`) | `launchctl print` (`gateway-daemon.ts:158`) | launchd KeepAlive | `~/Library/Logs/spur/gateway.*.log` |
-| Agent spec / fleet member | `SupervisorService` in-process handle (`supervisor-service.ts:191`; built at `apps/server/src/context.ts:770`) | in-memory only | none: lost when serve dies | supervisor events |
-| Fleet guest | external occupant | (pid, lstart) `ProcessFingerprint` (`process-identity.ts:94`) | lease renewer (deleted by G81 task 1512) | n/a |
+| Agent spec / fleet member | `SupervisorService` in-process handle (`supervisor-service.ts:194`; built at `apps/server/src/context.ts:770`) | in-memory only | none: lost when serve dies | supervisor events |
+| Fleet guest | external occupant | (pid, lstart) `ProcessFingerprint` (`process-identity.ts:35,96`) | lease renewer (deleted by G81 task 1512) | n/a |
 
 **Decision.** Extend `SupervisorService`; add no new supervisor module.
 
@@ -483,17 +483,21 @@ Status: **proposed**. §9's "hub death does not kill children" is superseded onl
    consumer, so 1512 must not delete it.
 2. **Ledger.** Supervised entries are persisted to `<project>/.spur/run/supervised.json`:
    `{ kind: 'project-server' | 'member', id, pid, startedAt, ownerPid, ownerStartedAt, startedBy }`.
-   Writes are atomic (temp file plus rename), the same pattern as the registry write. An entry is
-   removed on clean exit, so a remaining entry whose owner fingerprint is dead marks an orphan.
+   `ownerPid`/`ownerStartedAt` record the long-lived spawner (the serve hosting the supervisor or
+   the serve/hub starting a project server); short-lived CLI spawners (`spur projects start` at
+   `apps/cli/src/commands/projects.ts:483`) record `null` so detached servers are not misclassified
+   as orphans. Writes are atomic (temp file plus rename), and an entry is removed on clean exit.
 3. **Registration.** `projects start` and fleet member spawn both go through
    `SupervisorService.register*`. The existing spawn mechanics, `nohup` for detached serves and
    ProcessExecutor handles for members, stay unchanged; only the bookkeeping is unified.
 4. **Gateway.** Attached read-only: the supervisor's listing calls the existing launchd status
    function. It never respawns the gateway, and the label, plist path and log paths are unchanged.
 5. **Sweep.** `projects clean` reads every registered project's ledger and SIGTERM→SIGKILLs entries
-   whose own fingerprint is live and whose owner fingerprint is dead, reusing the
-   `supervisor-service.ts:333-351` ladder. It reports each terminated entry and leaves
-   fingerprint mismatches alone.
+   whose own fingerprint is live and that are classified orphaned: a `member` whose owner
+   fingerprint is dead, or a `project-server` whose non-null owner fingerprint is dead, whose
+   project is unregistered, or whose registry port is held by a different fingerprint (`null`-owner
+   entries are never orphaned by the owner rule). It reuses the `supervisor-service.ts:333-351`
+   ladder, reports each terminated entry, and leaves fingerprint mismatches alone.
 6. **Surface (C5-b).** `projects start --gateway` routes to the gateway entry through the same path.
    `self serve --gateway` stays the foreground primitive. Without consent, no verb moves.
 

@@ -53,9 +53,6 @@ const MATRIX: Record<string, StateMatrixRow> = {
     // 1397: delegation workflows send one agent.run each; no state declares a resume re-run or pause.
     'delegate-upstream-fix': { resumeRerunStates: [], pauseGates: [], entryClass: 'repeatable' },
     'delegate-install-sync': { resumeRerunStates: [], pauseGates: [], entryClass: 'repeatable' },
-    // 1496: the RSI loop is lease-gated, not pause-gated — `evolution.lease` either admits the run
-    // or ends it terminally, so there is no operator boundary to declare here.
-    'rsi-loop': { resumeRerunStates: [], pauseGates: [], entryClass: 'repeatable' },
 };
 
 interface CanonicalDoc {

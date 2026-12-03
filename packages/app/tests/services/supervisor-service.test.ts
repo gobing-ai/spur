@@ -1,7 +1,16 @@
 import { describe, expect, test, vi } from 'bun:test';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { getEnvVar, removeEnvVar, setEnvVar } from '@gobing-ai/spur-config';
 import type { AgentSpec } from '@gobing-ai/ts-ai-runner';
 import type { PipeProcess, PipeProcessOptions, ProcessExecutor } from '@gobing-ai/ts-runtime';
+import type { ProcessIdentity, ProcessIdentityReader } from '../../src/services/process-identity';
+import {
+    readSupervisorLedger,
+    type SupervisedEntry,
+    writeSupervisorLedger,
+} from '../../src/services/supervisor-ledger';
 import {
     type ProcessEventBus,
     type ProcessEventPayload,
@@ -881,4 +890,138 @@ test('a valid managed fleet spec always starts the fenced loop wrapper', async (
     expect(calls[0]?.args).toContain('loop');
     expect(calls[0]?.args).not.toContain('unfenced');
     await service.stopAll();
+});
+
+describe('K46 1519 — fingerprint identity and persisted supervisor ledger', () => {
+    function fakeReader(map: Record<number, ProcessIdentity | null>): ProcessIdentityReader {
+        return { read: async (pid) => map[pid] ?? null };
+    }
+
+    test('AC2: start() records member fingerprint + owner and stop() removes it', async () => {
+        const projectDir = mkdtempSync(join(tmpdir(), 'sup-ledger-'));
+        try {
+            const { executor } = createMockExecutor();
+            const { bus } = createMockBus();
+            const reader = fakeReader({
+                10000: { pid: 10000, startedAt: 'Wed Dec  3 10:00:00 2026', executable: 'bun', parentPid: process.pid },
+                [process.pid]: {
+                    pid: process.pid,
+                    startedAt: 'Wed Dec  3 09:59:00 2026',
+                    executable: 'bun',
+                    parentPid: 1,
+                },
+            });
+            const service = new SupervisorService({
+                processExecutor: executor,
+                eventBus: bus,
+                configDir: join(projectDir, '.spur', 'agents'),
+                agentSpecs: [makeSpec({ workspace: projectDir })],
+                identityReader: reader,
+            });
+            await service.start('test-agent');
+            const ledgerPath = join(projectDir, '.spur', 'run', 'supervised.json');
+            const entries = await readSupervisorLedger(ledgerPath);
+            expect(entries).toHaveLength(1);
+            expect(entries[0]).toMatchObject({
+                kind: 'member',
+                id: 'test-agent',
+                pid: 10000,
+                startedAt: 'Wed Dec  3 10:00:00 2026',
+                ownerPid: process.pid,
+                ownerStartedAt: 'Wed Dec  3 09:59:00 2026',
+                startedBy: 'supervisor',
+            });
+            await service.stop('test-agent');
+            await service.orphanedEntries();
+            expect(await readSupervisorLedger(ledgerPath)).toHaveLength(0);
+        } finally {
+            rmSync(projectDir, { recursive: true, force: true });
+        }
+    });
+
+    test('AC3: classifies live-self + dead-owner member as orphaned, prunes PID-reused/dead entries, and handles corrupt ledger', async () => {
+        const projectDir = mkdtempSync(join(tmpdir(), 'sup-orphan-'));
+        const ledgerPath = join(projectDir, '.spur', 'run', 'supervised.json');
+        try {
+            const seed: SupervisedEntry[] = [
+                {
+                    kind: 'member',
+                    id: 'orphan-member',
+                    pid: 2001,
+                    startedAt: 'Wed Dec  3 10:00:00 2026',
+                    ownerPid: 9999,
+                    ownerStartedAt: 'Wed Dec  3 09:00:00 2026',
+                    startedBy: 'supervisor',
+                },
+                {
+                    kind: 'member',
+                    id: 'reused-pid',
+                    pid: 2002,
+                    startedAt: 'Wed Dec  3 08:00:00 2026',
+                    ownerPid: 9999,
+                    ownerStartedAt: 'Wed Dec  3 09:00:00 2026',
+                    startedBy: 'supervisor',
+                },
+                {
+                    kind: 'project-server',
+                    id: 'cli-server',
+                    pid: 2003,
+                    startedAt: 'Wed Dec  3 10:05:00 2026',
+                    ownerPid: null,
+                    ownerStartedAt: null,
+                    startedBy: 'projects-start',
+                },
+                {
+                    kind: 'project-server',
+                    id: 'serve-server',
+                    pid: 2004,
+                    startedAt: 'Wed Dec  3 10:06:00 2026',
+                    ownerPid: 9999,
+                    ownerStartedAt: 'Wed Dec  3 09:00:00 2026',
+                    startedBy: 'serve',
+                },
+            ];
+            await writeSupervisorLedger(ledgerPath, seed);
+            const { executor } = createMockExecutor();
+            const { bus } = createMockBus();
+            const reader = fakeReader({
+                2001: { pid: 2001, startedAt: 'Wed Dec  3 10:00:00 2026', executable: 'bun', parentPid: 1 },
+                2002: { pid: 2002, startedAt: 'Wed Dec  3 11:00:00 2026', executable: 'other', parentPid: 1 },
+                2003: { pid: 2003, startedAt: 'Wed Dec  3 10:05:00 2026', executable: 'bun', parentPid: 1 },
+                2004: { pid: 2004, startedAt: 'Wed Dec  3 10:06:00 2026', executable: 'bun', parentPid: 1 },
+                9999: null,
+            });
+            const svc = new SupervisorService({
+                processExecutor: executor,
+                eventBus: bus,
+                configDir: join(projectDir, '.spur', 'agents'),
+                identityReader: reader,
+                isRegisteredHolder: async (id) => id === 'cli-server',
+            });
+            const orphans = await svc.orphanedEntries();
+            expect(orphans.map((o) => o.id).sort()).toEqual(['orphan-member', 'serve-server']);
+            // Dead/reused-pid entry (2002) was pruned from disk; cli-server (null owner, registered) survived.
+            expect((await readSupervisorLedger(ledgerPath)).map((e) => e.id).sort()).toEqual([
+                'cli-server',
+                'orphan-member',
+                'serve-server',
+            ]);
+
+            // Corrupt ledger reads as empty with one warning.
+            mkdirSync(join(projectDir, '.spur', 'run'), { recursive: true });
+            writeFileSync(ledgerPath, '{corrupt-json', 'utf8');
+            const warnings: string[] = [];
+            const svc2 = new SupervisorService({
+                processExecutor: executor,
+                eventBus: bus,
+                configDir: join(projectDir, '.spur', 'agents'),
+                identityReader: reader,
+                warn: (m) => warnings.push(m),
+            });
+            expect(await svc2.orphanedEntries()).toEqual([]);
+            expect(warnings).toHaveLength(1);
+        } finally {
+            rmSync(projectDir, { recursive: true, force: true });
+        }
+    });
 });
