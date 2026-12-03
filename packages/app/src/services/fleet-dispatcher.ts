@@ -1,4 +1,5 @@
 import type { CoordinationRunDao } from '@gobing-ai/spur-domain';
+import type { LegacyReceiptStatus } from './a2a-task-mapping';
 import type { AgentCoordinationService } from './agent-coordination-service';
 
 /**
@@ -16,8 +17,6 @@ import type { AgentCoordinationService } from './agent-coordination-service';
  * may still be running; only a definite `failed`/`not-started` receipt authorizes
  * a retry or a fallback.
  */
-export type FleetReceiptStatus = 'completed' | 'failed' | 'not-started' | 'outcome-unknown';
-
 /** A dispatch request. `member` is the concrete instance id (the occupant pin), never a role. */
 export interface FleetDispatchRequest {
     /** Concrete instance id = the occupant the wait is pinned to. */
@@ -44,7 +43,8 @@ export interface FleetDispatchRequest {
 
 /** A resolved receipt. `runId` is present whenever a run row exists. */
 export interface FleetReceipt {
-    status: FleetReceiptStatus;
+    /** The pre-G81 receipt word, projected from the one A2A task vocabulary. */
+    status: LegacyReceiptStatus;
     messageId: string;
     runId?: string;
 }

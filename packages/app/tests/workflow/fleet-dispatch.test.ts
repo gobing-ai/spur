@@ -322,9 +322,11 @@ describe('1334: A2A member dispatch under the fleet surface', () => {
     const a2aDeps = (
         project: string,
         turn: {
-            status: 'completed' | 'failed' | 'not-started' | 'outcome-unknown';
+            state: 'TASK_STATE_COMPLETED' | 'TASK_STATE_FAILED' | 'TASK_STATE_REJECTED' | 'TASK_STATE_UNSPECIFIED';
             reason?: string;
             remoteBranch?: string;
+            /** Set for the two uncertainty markers; a terminal state carries none. */
+            outcome?: 'not-started' | 'outcome-unknown';
         },
         withService = true,
         writeFenced = false,
@@ -335,9 +337,14 @@ describe('1334: A2A member dispatch under the fleet surface', () => {
                   a2a: {
                       supportsWriteFencing: async () => writeFenced,
                       runMessage: async (_member: unknown, messageId: string) => ({
-                          ...turn,
+                          state: turn.state,
+                          metadata: {
+                              runId: 'run-a2a',
+                              ...(turn.reason === undefined ? {} : { reason: turn.reason }),
+                              ...(turn.remoteBranch === undefined ? {} : { remoteBranch: turn.remoteBranch }),
+                              ...(turn.outcome === undefined ? {} : { outcome: turn.outcome }),
+                          },
                           messageId,
-                          runId: 'run-a2a',
                           remoteTaskId: 'remote-task-1',
                       }),
                   } as unknown as A2aMemberTransport,
@@ -356,7 +363,7 @@ describe('1334: A2A member dispatch under the fleet surface', () => {
                 runId: 'run-1',
                 state: 'review',
             },
-            a2aDeps(project, { status: 'completed' }),
+            a2aDeps(project, { state: 'TASK_STATE_COMPLETED' }),
         );
         expect(result).toMatchObject({
             status: 'completed',
@@ -380,14 +387,14 @@ describe('1334: A2A member dispatch under the fleet surface', () => {
                 runId: 'run-remote-branch',
                 state: 'implement',
             },
-            a2aDeps(project, { status: 'completed', remoteBranch: 'sp/remote-e2e' }, true, true),
+            a2aDeps(project, { state: 'TASK_STATE_COMPLETED', remoteBranch: 'sp/remote-e2e' }, true, true),
         );
         expect(result).toMatchObject({ status: 'completed', remoteBranch: 'sp/remote-e2e' });
     });
 
     test('1337: a pre-enqueue card failure is an unavailable result, not an exception', async () => {
         const project = tempProject();
-        const deps = a2aDeps(project, { status: 'completed' });
+        const deps = a2aDeps(project, { state: 'TASK_STATE_COMPLETED' });
         if (deps.a2a === undefined) throw new Error('test requires an A2A transport');
         deps.a2a.supportsWriteFencing = async () => {
             throw new Error('card unavailable');
@@ -419,7 +426,7 @@ describe('1334: A2A member dispatch under the fleet surface', () => {
                 runId: 'run-2',
                 state: 'implement',
             },
-            a2aDeps(project, { status: 'completed' }, false),
+            a2aDeps(project, { state: 'TASK_STATE_COMPLETED' }, false),
         );
         expect(result).toMatchObject({ status: 'unavailable', member: { a2a: './card.json' } });
         expect(result.status === 'unavailable' && result.reason).toContain('read-only');
@@ -437,7 +444,7 @@ describe('1334: A2A member dispatch under the fleet surface', () => {
                     runId: 'run-3',
                     state: 'review',
                 },
-                a2aDeps(project, { status: 'completed' }, false),
+                a2aDeps(project, { state: 'TASK_STATE_COMPLETED' }, false),
             ),
         ).toMatchObject({ status: 'unavailable', reason: 'A2A turn service is not wired' });
         expect(
@@ -450,7 +457,7 @@ describe('1334: A2A member dispatch under the fleet surface', () => {
                     runId: 'run-4',
                     state: 'review',
                 },
-                a2aDeps(project, { status: 'not-started', reason: 'card unreachable' }),
+                a2aDeps(project, { state: 'TASK_STATE_REJECTED', outcome: 'not-started', reason: 'card unreachable' }),
             ),
         ).toMatchObject({ status: 'not-started', member: { a2a: './card.json' } });
         expect(
@@ -463,7 +470,7 @@ describe('1334: A2A member dispatch under the fleet surface', () => {
                     runId: 'run-5',
                     state: 'review',
                 },
-                a2aDeps(project, { status: 'outcome-unknown' }),
+                a2aDeps(project, { state: 'TASK_STATE_UNSPECIFIED', outcome: 'outcome-unknown' }),
             ),
         ).toMatchObject({ status: 'outcome-unknown', memberId: 'proj-remote' });
     });
@@ -480,7 +487,7 @@ describe('1334: A2A member dispatch under the fleet surface', () => {
                     runId: 'run-6',
                     state: 'review',
                 },
-                a2aDeps(project, { status: 'failed', reason: 'needs-input' }),
+                a2aDeps(project, { state: 'TASK_STATE_FAILED', reason: 'needs-input' }),
             ),
         ).toMatchObject({ status: 'failed', reason: 'needs-input', runId: 'run-a2a', member: { a2a: './card.json' } });
     });

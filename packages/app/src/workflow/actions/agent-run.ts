@@ -45,9 +45,9 @@ import type { WorkflowAgentBudgetEvent, WorkflowObservabilityBus, WorkflowTripwi
 import {
     declaredInputs,
     declaredStrings,
-    type ReceiptExecutor,
     type ReceiptOutcome,
     type WorkItem,
+    type WorkItemExecutor,
     type WorkItemReceipt,
     writeReceipt,
     writeWorkItem,
@@ -729,7 +729,7 @@ export class AgentRunActionRunner implements ActionRunner {
         // subprocess one — its not-started evidence is the result's `fallbackReason`, and
         // ADR-126 A4 permits that re-dispatch.
         if (surface === 'host') return result;
-        const executor: ReceiptExecutor = surface === 'fleet' ? 'fleet' : 'subprocess';
+        const executor: WorkItemExecutor = surface === 'fleet' ? 'fleet' : 'subprocess';
         const cwd = asOptionalString(options.cwd) ?? context.workdir ?? '.';
         const fs = createNodeFileSystem(cwd);
         const outcome = receiptOutcomeOf(result);

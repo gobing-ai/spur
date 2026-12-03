@@ -2,11 +2,11 @@
 schema_version: 1
 id: "G81"
 name: "A2A Task as the single agent dispatch contract over the inbox"
-status: backlog
+status: active
 priority: P2
 tags: []
 created_at: "2026-12-02T23:51:31.372Z"
-updated_at: "2026-12-03T00:05:13.216Z"
+updated_at: "2026-12-03T18:52:50.286Z"
 ---
 
 # G81: A2A Task as the single agent dispatch contract over the inbox
@@ -151,7 +151,7 @@ Feature: A2A Task as the single agent dispatch contract over the inbox
 | --- | ---- | ------ |
 | 1511 | Card-based member routing with an ephemeral one-task member loop | todo |
 | 1513 | Fold AgentCoordinationService into InboxService and FleetService | todo |
-| 1510 | A2aTaskService in packages/app with one task-state vocabulary | todo |
+| 1510 | A2aTaskService in packages/app with one task-state vocabulary | testing |
 | 1514 | Sequential batch on the foreground loop and delete worktree batch prose | todo |
 | 1515 | Real-agent A2A round trip and accept the ADR-148 amendment | todo |
 | 1512 | Retire guests, attached occupants and the hidden agent join/leave/wait/report verbs | todo |
@@ -162,4 +162,5 @@ Feature: A2A Task as the single agent dispatch contract over the inbox
 ## History
 
 - 2026-12-03T00:03:49.476Z moved L → G81 (system)
+- 2026-12-03T18:52:50.286Z backlog → active (system)
 

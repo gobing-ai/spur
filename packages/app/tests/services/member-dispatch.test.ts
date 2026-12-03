@@ -253,7 +253,12 @@ describe('1334: A2A member delivery rung', () => {
             },
             a2a: async (member, prompt, opts) => {
                 calls.push([member.instanceId, prompt, opts.fromId]);
-                return { status: 'completed', messageId: 'a2a-1', output: 'remote answer' };
+                return {
+                    state: 'TASK_STATE_COMPLETED',
+                    metadata: {},
+                    messageId: 'a2a-1',
+                    output: 'remote answer',
+                };
             },
         });
         expect(result).toMatchObject({
@@ -275,7 +280,11 @@ describe('1334: A2A member delivery rung', () => {
                     throw new Error('unused');
                 },
             },
-            a2a: async () => ({ status: 'not-started', messageId: 'a2a-2', reason: 'card unreachable' }),
+            a2a: async () => ({
+                state: 'TASK_STATE_REJECTED',
+                metadata: { outcome: 'not-started', reason: 'card unreachable' },
+                messageId: 'a2a-2',
+            }),
         });
         expect(result).toMatchObject({ delivery: 'a2a', status: 'not-started', reason: 'card unreachable' });
     });

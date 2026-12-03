@@ -3,10 +3,11 @@ import { CoordinationRunDao, createMigratedDb, type DbAdapter } from '@gobing-ai
 import {
     type A2aCard,
     type A2aCli,
+    type A2aCliTask,
     A2aMemberTransport,
-    type A2aTask,
-    a2aTaskToReceipt,
+    terminalOf,
 } from '../../src/services/a2a-member-transport';
+import { legacyReceiptStatus } from '../../src/services/a2a-task-mapping';
 import type { FleetDispatchRequest } from '../../src/services/fleet-dispatcher';
 import type { ResolvedFleetMember } from '../../src/services/fleet-service';
 import { InboxService } from '../../src/services/inbox-service';
@@ -22,7 +23,7 @@ const MEMBER: ResolvedFleetMember = {
     authEnv: 'REMOTE_TOKEN',
 };
 
-function task(state: string, text = 'answer'): A2aTask {
+function task(state: string, text = 'answer'): A2aCliTask {
     return {
         id: 'task-1',
         contextId: 'ctx-1',
@@ -38,7 +39,7 @@ class FakeCli implements A2aCli {
     cardError: Error | undefined;
     extensions: string[] = [];
     remoteBranch: string | undefined;
-    states: A2aTask[] = [task('TASK_STATE_COMPLETED')];
+    states: A2aCliTask[] = [task('TASK_STATE_COMPLETED')];
 
     async version(): Promise<string> {
         return 'a2a 0.4.0';
@@ -60,11 +61,14 @@ class FakeCli implements A2aCli {
         this.sendCount++;
         return { taskId: 'task-1', contextId: 'ctx-1' };
     }
-    async get(): Promise<A2aTask> {
+    async get(): Promise<A2aCliTask> {
         this.calls.push('get');
         const next = this.states.length > 1 ? this.states.shift() : this.states[0];
         if (next === undefined) throw new Error('no fake task state');
-        return { ...next, ...(this.remoteBranch === undefined ? {} : { remoteBranch: this.remoteBranch }) } as A2aTask;
+        return {
+            ...next,
+            ...(this.remoteBranch === undefined ? {} : { remoteBranch: this.remoteBranch }),
+        } as A2aCliTask;
     }
     async cancel(): Promise<void> {
         this.calls.push('cancel');
@@ -107,22 +111,24 @@ async function harness(
 
 describe('1334 design §4.2: A2A task states map to the existing receipt vocabulary', () => {
     test('completed carries joined artifact text', () => {
-        expect(a2aTaskToReceipt(task('TASK_STATE_COMPLETED', 'one\ntwo'))).toMatchObject({
-            status: 'completed',
+        expect(terminalOf(task('TASK_STATE_COMPLETED', 'one\ntwo'))).toMatchObject({
+            state: 'TASK_STATE_COMPLETED',
             output: 'one\ntwo',
         });
     });
     test.each([
-        ['TASK_STATE_FAILED', 'failed', 'remote TASK_STATE_FAILED'],
-        ['TASK_STATE_REJECTED', 'failed', 'remote TASK_STATE_REJECTED'],
-        ['TASK_STATE_CANCELED', 'failed', 'canceled'],
-        ['TASK_STATE_INPUT_REQUIRED', 'failed', 'needs-input'],
-        ['TASK_STATE_AUTH_REQUIRED', 'failed', 'needs-auth'],
-    ])('%s is a definite terminal outcome', (state, status, reason) => {
-        expect(a2aTaskToReceipt(task(state))).toMatchObject({ status, reason });
+        ['TASK_STATE_FAILED', 'TASK_STATE_FAILED', 'remote TASK_STATE_FAILED'],
+        // A canceled or rejected task is terminal and not a success; the sender's retry rule reads it
+        // through `legacyReceiptStatus`, which is why the state, not the word, is the contract.
+        ['TASK_STATE_REJECTED', 'TASK_STATE_FAILED', 'remote TASK_STATE_REJECTED'],
+        ['TASK_STATE_CANCELED', 'TASK_STATE_CANCELED', 'canceled'],
+        ['TASK_STATE_INPUT_REQUIRED', 'TASK_STATE_FAILED', 'needs-input'],
+        ['TASK_STATE_AUTH_REQUIRED', 'TASK_STATE_FAILED', 'needs-auth'],
+    ])('%s is a definite terminal outcome', (state, expectedState, reason) => {
+        expect(terminalOf(task(state))).toMatchObject({ state: expectedState, reason });
     });
     test('a nonterminal state has no receipt yet', () => {
-        expect(a2aTaskToReceipt(task('TASK_STATE_WORKING'))).toBeNull();
+        expect(terminalOf(task('TASK_STATE_WORKING'))).toBeNull();
     });
 });
 
@@ -134,7 +140,11 @@ describe('1334: one keyed inbox request becomes one A2A turn', () => {
             fromId: 'operator',
             requestKey: 'run-1/review',
         });
-        expect(result).toMatchObject({ status: 'completed', remoteTaskId: 'task-1', output: 'answer' });
+        expect(result).toMatchObject({
+            state: 'TASK_STATE_COMPLETED',
+            remoteTaskId: 'task-1',
+            output: 'answer',
+        });
         expect(h.cli.calls[0]).toBe('card');
         expect(h.cli.sendCount).toBe(1);
         const rows = await new CoordinationRunDao(await h.getDb()).listByMessageId(result.messageId);
@@ -158,13 +168,15 @@ describe('1334: one keyed inbox request becomes one A2A turn', () => {
             requestKey: 'run-2/review',
             timeoutMs: 15,
         });
-        expect(first.status).toBe('outcome-unknown');
-        const running = await new CoordinationRunDao(await h.getDb()).getByRunId(first.runId ?? '');
+        expect(legacyReceiptStatus(first)).toBe('outcome-unknown');
+        const running = await new CoordinationRunDao(await h.getDb()).getByRunId(first.metadata.runId ?? '');
         expect(running).toMatchObject({ status: 'running', remote_task_id: 'task-1' });
         const second = await h.transport.runMessage(MEMBER, first.messageId, { timeoutMs: 100 });
-        expect(second.status).toBe('completed');
+        expect(legacyReceiptStatus(second)).toBe('completed');
         expect(cli.sendCount).toBe(1);
-        expect((await new CoordinationRunDao(await h.getDb()).getByRunId(first.runId ?? ''))?.status).toBe('exited');
+        expect((await new CoordinationRunDao(await h.getDb()).getByRunId(first.metadata.runId ?? ''))?.status).toBe(
+            'exited',
+        );
     });
 
     test('AC4: a transport error after a task id exists is outcome-unknown, never a re-send', async () => {
@@ -178,9 +190,9 @@ describe('1334: one keyed inbox request becomes one A2A turn', () => {
             fromId: 'operator',
             requestKey: 'run-3/review',
         });
-        expect(first.status).toBe('outcome-unknown');
+        expect(legacyReceiptStatus(first)).toBe('outcome-unknown');
         const second = await h.transport.runMessage(MEMBER, first.messageId);
-        expect(second.status).toBe('outcome-unknown');
+        expect(legacyReceiptStatus(second)).toBe('outcome-unknown');
         expect(cli.sendCount).toBe(1);
     });
 
@@ -196,7 +208,7 @@ describe('1334: one keyed inbox request becomes one A2A turn', () => {
                 dispatcher: h.dispatcher,
                 fromId: 'operator',
             });
-            expect(result).toMatchObject({ status: 'failed', reason });
+            expect(result).toMatchObject({ state: 'TASK_STATE_FAILED', metadata: { reason } });
             expect(cli.calls).toContain('cancel');
         }
     });
@@ -209,9 +221,9 @@ describe('1334: one keyed inbox request becomes one A2A turn', () => {
             dispatcher: h.dispatcher,
             fromId: 'operator',
         });
-        expect(result.status).toBe('not-started');
-        expect(result.reason).toContain(MEMBER.instanceId);
-        expect(result.reason).not.toContain('secret-value');
+        expect(legacyReceiptStatus(result)).toBe('not-started');
+        expect(result.metadata.reason).toContain(MEMBER.instanceId);
+        expect(result.metadata.reason).not.toContain('secret-value');
         expect(cli.sendCount).toBe(0);
         expect(await new CoordinationRunDao(await h.getDb()).listByMessageId(result.messageId)).toEqual([]);
         expect((await h.inbox.get(result.messageId))?.status).toBe('failed');
@@ -225,8 +237,8 @@ describe('1334: one keyed inbox request becomes one A2A turn', () => {
             dispatcher: h.dispatcher,
             fromId: 'operator',
         });
-        expect(result.reason).not.toContain('secret-value');
-        expect(result.reason).toContain('[redacted]');
+        expect(result.metadata.reason).not.toContain('secret-value');
+        expect(result.metadata.reason).toContain('[redacted]');
     });
 
     test('AC5: worktree-mutating work is refused before card resolution or send', async () => {
@@ -236,8 +248,8 @@ describe('1334: one keyed inbox request becomes one A2A turn', () => {
             fromId: 'operator',
             work: { expectFiles: ['answer.txt'], requireDiff: true, ownedSections: ['Solution'] },
         });
-        expect(result.status).toBe('not-started');
-        expect(result.reason).toContain('read-only');
+        expect(legacyReceiptStatus(result)).toBe('not-started');
+        expect(result.metadata.reason).toContain('read-only');
         expect(h.cli.calls).toEqual(['card']);
         expect(h.cli.sendCount).toBe(0);
     });
@@ -252,8 +264,8 @@ describe('1334: one keyed inbox request becomes one A2A turn', () => {
             fromId: 'operator',
             work: { requireDiff: true, expectFiles: ['answer.txt'] },
         });
-        expect(result.status).toBe('completed');
-        expect((result as unknown as { remoteBranch?: string }).remoteBranch).toBe('sp/remote-e2e');
+        expect(legacyReceiptStatus(result)).toBe('completed');
+        expect(result.metadata.remoteBranch).toBe('sp/remote-e2e');
         expect(cli.sendCount).toBe(1);
     });
 
@@ -277,8 +289,8 @@ describe('1334: one keyed inbox request becomes one A2A turn', () => {
         });
         const calls = [...h.cli.calls];
         expect(await h.transport.runMessage(MEMBER, completed.messageId)).toMatchObject({
-            status: 'completed',
-            runId: completed.runId,
+            state: 'TASK_STATE_COMPLETED',
+            metadata: { runId: completed.metadata.runId },
         });
         expect(h.cli.calls).toEqual(calls);
         const failed = await h.transport.dispatch(MEMBER, 'read only', {
@@ -289,15 +301,15 @@ describe('1334: one keyed inbox request becomes one A2A turn', () => {
             },
             fromId: 'operator',
         });
-        expect(failed).toMatchObject({ status: 'not-started', messageId: '' });
-        expect(failed.reason).toContain('inbox offline');
+        expect(failed).toMatchObject({ state: 'TASK_STATE_REJECTED', messageId: '' });
+        expect(failed.metadata.reason).toContain('inbox offline');
         expect(await h.transport.runMessage(MEMBER, 'missing-message')).toMatchObject({
-            status: 'failed',
-            reason: 'inbox request not found',
+            state: 'TASK_STATE_FAILED',
+            metadata: { reason: 'inbox request not found' },
         });
         expect(await h.transport.runMessage({ ...MEMBER, a2a: undefined }, 'x')).toMatchObject({
-            status: 'failed',
-            reason: 'member "proj-remote" has no a2a declaration',
+            state: 'TASK_STATE_FAILED',
+            metadata: { reason: 'member "proj-remote" has no a2a declaration' },
         });
     });
 
@@ -311,8 +323,8 @@ describe('1334: one keyed inbox request becomes one A2A turn', () => {
         });
         const calls = [...cli.calls];
         expect(await h.transport.runMessage(MEMBER, completed.messageId)).toMatchObject({
-            status: 'completed',
-            remoteBranch: 'sp/remote-e2e',
+            state: 'TASK_STATE_COMPLETED',
+            metadata: { remoteBranch: 'sp/remote-e2e' },
         });
         expect(h.cli.calls).toEqual(calls);
     });
@@ -323,15 +335,15 @@ describe('1334: one keyed inbox request becomes one A2A turn', () => {
         const second = await h.inbox.send({ from: 'operator', to: MEMBER.instanceId, body: 'two', kind: 'request' });
         const claims = [first.message.id, second.message.id].map((id) => ({ id, attempts: 1 }));
         const results = await h.transport.runClaimed(MEMBER, claims);
-        expect(results.map((result) => result.status)).toEqual(['completed', 'completed']);
+        expect(results.map((result) => legacyReceiptStatus(result))).toEqual(['completed', 'completed']);
         expect(h.cli.sendCount).toBe(2);
         const failed = await h.inbox.send({ from: 'operator', to: MEMBER.instanceId, body: 'failed', kind: 'request' });
         const failedClaim = await h.inbox.claimById(failed.message.id);
         expect(failedClaim).not.toBeNull();
         if (failedClaim !== null) await h.inbox.settle([failedClaim], 'not-started', 'definite refusal');
         expect(await h.transport.runMessage(MEMBER, failed.message.id)).toMatchObject({
-            status: 'not-started',
-            reason: 'definite refusal',
+            state: 'TASK_STATE_REJECTED',
+            metadata: { outcome: 'not-started', reason: 'definite refusal' },
         });
         const delivered = await h.inbox.send({
             from: 'operator',
@@ -342,7 +354,7 @@ describe('1334: one keyed inbox request becomes one A2A turn', () => {
         const deliveredClaim = await h.inbox.claimById(delivered.message.id);
         expect(deliveredClaim).not.toBeNull();
         if (deliveredClaim !== null) await h.inbox.settle([deliveredClaim], 'accepted');
-        expect((await h.transport.runMessage(MEMBER, delivered.message.id)).status).toBe('outcome-unknown');
+        expect(legacyReceiptStatus(await h.transport.runMessage(MEMBER, delivered.message.id))).toBe('outcome-unknown');
     });
 
     test("another worker's claimed row is never sent twice; only its owner may drive it", async () => {
@@ -356,11 +368,11 @@ describe('1334: one keyed inbox request becomes one A2A turn', () => {
         const ownerClaim = await h.inbox.claimById(sent.message.id);
         expect(ownerClaim).not.toBeNull();
         const direct = await h.transport.runMessage(MEMBER, sent.message.id);
-        expect(direct.status).toBe('outcome-unknown');
+        expect(legacyReceiptStatus(direct)).toBe('outcome-unknown');
         expect(h.cli.sendCount).toBe(0);
         if (ownerClaim !== null) {
             const [driven] = await h.transport.runClaimed(MEMBER, [ownerClaim]);
-            expect(driven?.status).toBe('completed');
+            expect(driven === undefined ? undefined : legacyReceiptStatus(driven)).toBe('completed');
             expect(h.cli.sendCount).toBe(1);
         }
     });
@@ -380,7 +392,7 @@ describe('1334: one keyed inbox request becomes one A2A turn', () => {
         const secondClaim = await h.inbox.claimById(second.message.id);
         if (firstClaim === null || secondClaim === null) throw new Error('fixture claim failed');
         const receipts = await h.transport.runClaimed(member, [firstClaim, secondClaim]);
-        expect(receipts.map((receipt) => receipt.status)).toEqual(['not-started', 'completed']);
+        expect(receipts.map((receipt) => legacyReceiptStatus(receipt))).toEqual(['not-started', 'completed']);
         expect((await h.inbox.get(first.message.id))?.status).toBe('failed');
         expect(h.cli.sendCount).toBe(1);
     });
@@ -395,7 +407,7 @@ describe('1334: one keyed inbox request becomes one A2A turn', () => {
             fromId: 'operator',
             requestKey: 'post-enqueue/error',
         });
-        expect(result.status).toBe('outcome-unknown');
+        expect(legacyReceiptStatus(result)).toBe('outcome-unknown');
         expect(result.messageId).not.toBe('');
     });
 
@@ -460,7 +472,7 @@ describe('1395 R2: project-addressed member resolves its card per dispatch', () 
         const card = await cli.card();
         expect(card.protocolVersion).toBe('1.0');
         const result = await transport.dispatch(PROJECT_MEMBER, 'ping', { dispatcher, fromId: 'operator' });
-        expect(result).toMatchObject({ status: 'completed' });
+        expect(result).toMatchObject({ state: 'TASK_STATE_COMPLETED' });
         // The fake CLI records the member it was handed; the resolver ran once per invocation.
         expect(seen).toEqual(['proj-tslibs']);
     });

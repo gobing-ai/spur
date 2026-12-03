@@ -2,6 +2,7 @@ import type { AgentFleet } from '@gobing-ai/spur-config';
 import { createNodeFileSystem } from '@gobing-ai/ts-runtime';
 import type { A2aMemberTransport } from '../services/a2a-member-transport';
 import { a2aMutationReason } from '../services/a2a-member-transport';
+import { legacyReceiptStatus } from '../services/a2a-task-mapping';
 import type { FleetDispatcher, FleetReceipt } from '../services/fleet-dispatcher';
 import type { FleetService, ResolvedFleet, ResolvedFleetMember } from '../services/fleet-service';
 import { resolveMemberAddress } from '../services/member-dispatch';
@@ -305,7 +306,10 @@ export async function dispatchToFleet(
             work: input,
         });
         if (turn === undefined) return { status: 'outcome-unknown', memberId: member.instanceId, messageId };
-        if (turn.status === 'completed') {
+        // One vocabulary: the turn's A2A state projects onto this adapter's receipt words, so the
+        // workflow result shape is unchanged while nothing keeps a second status union alive.
+        const status = legacyReceiptStatus(turn);
+        if (status === 'completed') {
             return {
                 status: 'completed',
                 memberId: member.instanceId,
@@ -313,21 +317,21 @@ export async function dispatchToFleet(
                 durationMs,
                 promptPath,
                 member,
-                ...(turn.runId !== undefined ? { runId: turn.runId } : {}),
-                ...(turn.remoteBranch !== undefined ? { remoteBranch: turn.remoteBranch } : {}),
+                ...(turn.metadata.runId !== undefined ? { runId: turn.metadata.runId } : {}),
+                ...(turn.metadata.remoteBranch !== undefined ? { remoteBranch: turn.metadata.remoteBranch } : {}),
             };
         }
-        if (turn.status === 'failed') {
+        if (status === 'failed') {
             return {
                 status: 'failed',
                 memberId: member.instanceId,
                 messageId,
-                reason: turn.reason ?? 'a2a-failed',
+                reason: turn.metadata.reason ?? 'a2a-failed',
                 member,
-                ...(turn.runId !== undefined ? { runId: turn.runId } : {}),
+                ...(turn.metadata.runId !== undefined ? { runId: turn.metadata.runId } : {}),
             };
         }
-        if (turn.status === 'not-started') {
+        if (status === 'not-started') {
             return {
                 status: 'not-started',
                 memberId: member.instanceId,

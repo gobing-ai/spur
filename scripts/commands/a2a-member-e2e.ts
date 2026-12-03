@@ -13,8 +13,14 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync }
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import type { A2aCli, A2aMemberRef, A2aTask } from '@gobing-ai/spur-app';
-import { A2aCliService, A2aMemberTransport, AgentCoordinationService, FleetDispatcher } from '@gobing-ai/spur-app';
+import type { A2aCli, A2aCliTask, A2aMemberRef } from '@gobing-ai/spur-app';
+import {
+    A2aCliService,
+    A2aMemberTransport,
+    AgentCoordinationService,
+    FleetDispatcher,
+    legacyReceiptStatus,
+} from '@gobing-ai/spur-app';
 import { getEnvVars } from '@gobing-ai/spur-config';
 import { loadSpurConfig } from '@gobing-ai/spur-config/loader';
 import { CoordinationRunDao, createMigratedDb } from '@gobing-ai/spur-domain';
@@ -118,7 +124,7 @@ class CountingCli implements A2aCli {
         this.sends++;
         return this.inner.send(member, text, messageId);
     }
-    async get(member: A2aMemberRef, taskId: string): Promise<A2aTask> {
+    async get(member: A2aMemberRef, taskId: string): Promise<A2aCliTask> {
         this.gets++;
         return this.inner.get(member, taskId);
     }
@@ -378,12 +384,12 @@ export async function runA2aMemberE2e(args: string[]): Promise<number> {
             'timeout-reattach',
             'R4/R5/AC3/AC4',
             'A2aMemberTransport.dispatch(timeout=50ms) → orphan sweep + fresh transport runMessage',
-            first.status === 'outcome-unknown' &&
-                resumed.status === 'completed' &&
+            legacyReceiptStatus(first) === 'outcome-unknown' &&
+                legacyReceiptStatus(resumed) === 'completed' &&
                 counting.sends === 1 &&
                 reaped.length === 0 &&
-                resumed.runId === first.runId,
-            `first=${first.status} (${first.reason ?? ''}); resumed=${resumed.status} (${resumed.reason ?? ''}); sends=${counting.sends}; gets=${counting.gets}; runId=${first.runId}`,
+                resumed.metadata.runId === first.metadata.runId,
+            `first=${legacyReceiptStatus(first)} (${first.metadata.reason ?? ''}); resumed=${legacyReceiptStatus(resumed)} (${resumed.metadata.reason ?? ''}); sends=${counting.sends}; gets=${counting.gets}; runId=${first.metadata.runId}`,
         );
 
         writeFileSync(workflowPath, workflowYaml(true));

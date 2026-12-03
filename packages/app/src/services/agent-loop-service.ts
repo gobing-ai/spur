@@ -15,7 +15,8 @@ import type { WorkflowAgentService } from '../workflow/actions/agent-run';
 import { FRESH_SESSION_ROLES } from '../workflow/fleet-dispatch';
 import type { FleetPhaseEmit } from '../workflow/fleet-work-item';
 import { runFleetWorkItem } from '../workflow/fleet-work-item';
-import type { A2aTurnResult, A2aWorkShape } from './a2a-member-transport';
+import type { A2aTurnOutcome, A2aWorkShape } from './a2a-member-transport';
+import { legacyReceiptStatus } from './a2a-task-mapping';
 import type { AgentRunDeps, AgentService } from './agent-service';
 import type { DeliveryReconciler } from './delivery-reconciler';
 import type { FleetService } from './fleet-service';
@@ -178,7 +179,7 @@ export interface AgentLoopDeps {
      */
     setSupervisorRun?(agentId: string, runId: string | undefined): void;
     /** A2A member turn driver; used only for a spec materialized with type `a2a`. */
-    a2aTurn?(claimed: InboxClaim[], options: { timeoutMs?: number; work?: A2aWorkShape }): Promise<A2aTurnResult[]>;
+    a2aTurn?(claimed: InboxClaim[], options: { timeoutMs?: number; work?: A2aWorkShape }): Promise<A2aTurnOutcome[]>;
     memberSession: MemberSessionDeps;
 }
 
@@ -584,10 +585,13 @@ export async function runAgentLoopCore(deps: AgentLoopDeps, input: AgentLoopRunI
                                     : {}),
                             },
                         });
-                        invocationStarted = results.some((result) => result.status !== 'not-started');
-                        drainFailed = results.some(
-                            (result) => result.status === 'failed' || result.status === 'not-started',
-                        );
+                        // A not-started turn wrote nothing, so it never counts as an invocation; a
+                        // failed or canceled one is the drain's failure (ADR-126 A4 vocabulary).
+                        invocationStarted = results.some((result) => legacyReceiptStatus(result) !== 'not-started');
+                        drainFailed = results.some((result) => {
+                            const legacy = legacyReceiptStatus(result);
+                            return legacy === 'failed' || legacy === 'not-started';
+                        });
                         for (const result of results) {
                             if (result.output !== undefined && result.output !== '') deps.write(result.output);
                         }

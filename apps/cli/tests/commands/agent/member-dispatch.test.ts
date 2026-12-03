@@ -329,9 +329,9 @@ describe('agent run --agent <a2a member> (1334)', () => {
         setAgentServerFetchForTesting(stubFetch(async () => new Response('{}', { status: 500 })));
         const original = A2aMemberTransport.prototype.dispatch;
         A2aMemberTransport.prototype.dispatch = async () => ({
-            status: 'completed',
+            state: 'TASK_STATE_COMPLETED',
+            metadata: { runId: 'run-a2a' },
             messageId: 'a2a-1',
-            runId: 'run-a2a',
             output: 'remote answer',
         });
         try {
@@ -364,9 +364,9 @@ describe('agent run --agent <a2a member> (1334)', () => {
         setAgentServerFetchForTesting(stubFetch(async () => new Response('{}', { status: 500 })));
         const original = A2aMemberTransport.prototype.dispatch;
         A2aMemberTransport.prototype.dispatch = async () => ({
-            status: 'not-started',
+            state: 'TASK_STATE_REJECTED',
+            metadata: { outcome: 'not-started', reason: 'card unreachable' },
             messageId: 'a2a-2',
-            reason: 'card unreachable',
         });
         try {
             const ctx = createCliContext({ cwd, output, db, spurConfig: a2aConfig() });

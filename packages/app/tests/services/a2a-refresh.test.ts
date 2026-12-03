@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { CoordinationRunDao, createMigratedDb, type DbAdapter } from '@gobing-ai/spur-domain';
-import { type A2aCli, A2aMemberTransport, type A2aTask } from '../../src/services/a2a-member-transport';
+import { type A2aCli, type A2aCliTask, A2aMemberTransport } from '../../src/services/a2a-member-transport';
 import type { ResolvedFleetMember } from '../../src/services/fleet-service';
 
 const MEMBER: ResolvedFleetMember = {
@@ -14,7 +14,7 @@ const MEMBER: ResolvedFleetMember = {
     authEnv: 'REMOTE_TOKEN',
 };
 
-function task(state: string, extra: Partial<A2aTask> = {}): A2aTask {
+function task(state: string, extra: Partial<A2aCliTask> = {}): A2aCliTask {
     return { id: 'task-1', contextId: 'ctx-1', state, statusMessage: `remote ${state}`, artifactText: '', ...extra };
 }
 
@@ -38,7 +38,7 @@ class CountingCli implements A2aCli {
         this.calls.push('send');
         return { taskId: 'task-1', contextId: 'ctx-1' };
     }
-    async get(): Promise<A2aTask> {
+    async get(): Promise<A2aCliTask> {
         this.calls.push('get');
         if (this.getError !== undefined) throw this.getError;
         return { ...task(this.state), ...(this.remoteBranch === undefined ? {} : { remoteBranch: this.remoteBranch }) };

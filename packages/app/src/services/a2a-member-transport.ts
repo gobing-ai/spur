@@ -8,7 +8,18 @@ import {
     type ProcessExecutor,
     type ProcessResult,
 } from '@gobing-ai/ts-runtime';
-import type { FleetDispatchRequest, FleetReceiptStatus } from './fleet-dispatcher';
+import {
+    type A2ATaskState,
+    type A2aTaskOutcome,
+    legacyReceiptStatus,
+    notStarted,
+    outcomeUnknown,
+} from './a2a-task-mapping';
+import { A2A_WRITE_FENCING_EXTENSION, type A2aWorkShape, a2aMutationReason } from './a2a-task-service';
+
+export { A2A_WRITE_FENCING_EXTENSION, type A2aWorkShape, a2aMutationReason } from './a2a-task-service';
+
+import type { FleetDispatchRequest } from './fleet-dispatcher';
 import type { ResolvedFleetMember } from './fleet-service';
 import { InboxService } from './inbox-service';
 
@@ -23,8 +34,12 @@ export interface A2aMemberRef {
     authEnv?: string;
 }
 
-/** One parsed A2A task projection; unknown CLI shapes fail in the CLI adapter, not here. */
-export interface A2aTask {
+/**
+ * One parsed `a2a` CLI task (the binary's JSON), a transport detail. The protocol task the service
+ * and the wire speak is `A2ATask` in `a2a-task-mapping.ts`; this shape only exists to parse the
+ * child's output inside this adapter.
+ */
+export interface A2aCliTask {
     id: string;
     contextId: string;
     state: string;
@@ -44,54 +59,32 @@ export interface A2aCli {
     version(): Promise<string>;
     card(member: A2aMemberRef): Promise<A2aCard>;
     send(member: A2aMemberRef, text: string, messageId: string): Promise<{ taskId: string; contextId: string }>;
-    get(member: A2aMemberRef, taskId: string): Promise<A2aTask>;
+    get(member: A2aMemberRef, taskId: string): Promise<A2aCliTask>;
     cancel(member: A2aMemberRef, taskId: string): Promise<void>;
 }
-
-/** A Spur member that fences its own working tree may accept write-shaped work (1337 R3). */
-export const A2A_WRITE_FENCING_EXTENSION = 'urn:spur:write-fencing:v1';
 
 /** Return whether the card declares Spur's write-fencing extension. */
 export function a2aWriteFencingSupported(card: A2aCard | undefined): boolean {
     return card?.capabilities?.extensions?.some((extension) => extension.uri === A2A_WRITE_FENCING_EXTENSION) ?? false;
 }
 
-/** Work declarations that would require a write-fenced tree and are therefore refused for A2A (R7). */
-export interface A2aWorkShape {
-    expectFile?: string;
-    expectFiles?: readonly string[];
-    requireDiff?: boolean;
-    ownedSections?: readonly string[];
-}
-
-/** Return the read-only admission failure, or null for work an A2A member may take. */
-export function a2aMutationReason(work: A2aWorkShape | undefined, writeFenced = false): string | null {
-    if (work === undefined || writeFenced) return null;
-    const mutating =
-        (work.expectFile !== undefined && work.expectFile !== '') ||
-        (work.expectFiles?.length ?? 0) > 0 ||
-        work.requireDiff === true ||
-        (work.ownedSections?.length ?? 0) > 0;
-    return mutating
-        ? 'A2A members accept read-only work only: expectFile(s), requireDiff and owned sections are refused before any send'
-        : null;
-}
-
-/** Result of one inbox request's A2A turn. */
-export interface A2aTurnResult {
-    status: FleetReceiptStatus;
+/**
+ * Result of one inbox request's A2A turn: the shared `A2aTaskOutcome` vocabulary plus the delivery
+ * facts a sender reports (its message, the answer text, the remote ids). The state is the protocol's
+ * `TaskState`; an uncertainty marker, when present, lives in `metadata.outcome` (ADR-126 A4).
+ */
+export interface A2aTurnOutcome extends A2aTaskOutcome {
     messageId: string;
-    reason?: string;
-    runId?: string;
-    remoteTaskId?: string;
     output?: string;
-    remoteBranch?: string;
+    remoteTaskId?: string;
+    remoteContextId?: string;
 }
 
 /** One refreshed delegated receipt (1396). `refreshError` is set when the remote could not be read. */
 export interface A2aRefreshResult {
     runId: string;
-    status: FleetReceiptStatus;
+    /** Legacy receipt word for the fleet JSON contract, derived from the shared vocabulary. */
+    status: ReturnType<typeof legacyReceiptStatus>;
     member?: string;
     remoteTaskId?: string;
     remoteContextId?: string;
@@ -102,19 +95,34 @@ export interface A2aRefreshResult {
     refreshError?: string;
 }
 
-/** Terminal-state mapping shared by polling and tests (design §4.2). */
-export function a2aTaskToReceipt(
-    task: A2aTask,
-): { status: 'completed' | 'failed'; output?: string; reason?: string; cancel: boolean; remoteBranch?: string } | null {
-    if (task.state === 'TASK_STATE_COMPLETED')
-        return { status: 'completed', output: task.artifactText ?? '', cancel: false, remoteBranch: task.remoteBranch };
-    if (task.state === 'TASK_STATE_FAILED' || task.state === 'TASK_STATE_REJECTED') {
-        return { status: 'failed', reason: task.statusMessage ?? task.state, cancel: false };
+/**
+ * The sender's read of one remote task (design §4.2): terminal state, or `null` while it is still
+ * being worked. The state is the shared vocabulary; `cancel` marks the two protocol states that ask
+ * the caller to cancel the remote task before reporting a failure.
+ */
+export function terminalOf(
+    task: A2aCliTask,
+): { state: A2ATaskState; output?: string; reason?: string; cancel: boolean; remoteBranch?: string } | null {
+    switch (task.state) {
+        case 'TASK_STATE_COMPLETED':
+            return {
+                state: 'TASK_STATE_COMPLETED',
+                output: task.artifactText ?? '',
+                cancel: false,
+                ...(task.remoteBranch === undefined ? {} : { remoteBranch: task.remoteBranch }),
+            };
+        case 'TASK_STATE_FAILED':
+        case 'TASK_STATE_REJECTED':
+            return { state: 'TASK_STATE_FAILED', reason: task.statusMessage ?? task.state, cancel: false };
+        case 'TASK_STATE_CANCELED':
+            return { state: 'TASK_STATE_CANCELED', reason: 'canceled', cancel: false };
+        case 'TASK_STATE_INPUT_REQUIRED':
+            return { state: 'TASK_STATE_FAILED', reason: 'needs-input', cancel: true };
+        case 'TASK_STATE_AUTH_REQUIRED':
+            return { state: 'TASK_STATE_FAILED', reason: 'needs-auth', cancel: true };
+        default:
+            return null;
     }
-    if (task.state === 'TASK_STATE_CANCELED') return { status: 'failed', reason: 'canceled', cancel: false };
-    if (task.state === 'TASK_STATE_INPUT_REQUIRED') return { status: 'failed', reason: 'needs-input', cancel: true };
-    if (task.state === 'TASK_STATE_AUTH_REQUIRED') return { status: 'failed', reason: 'needs-auth', cancel: true };
-    return null;
 }
 
 function textParts(value: unknown): string[] {
@@ -129,6 +137,30 @@ function textParts(value: unknown): string[] {
 function errorText(error: unknown, secret?: string): string {
     const raw = error instanceof Error ? error.message : String(error);
     return secret !== undefined && secret !== '' ? raw.split(secret).join('[redacted]') : raw;
+}
+
+/**
+ * One dispatch outcome for a not-started send: nothing reached the member, so another member may be
+ * chosen (ADR-126 A4). No task is attached — there is nothing durable to read.
+ */
+function notStartedTurn(messageId: string, reason: string): A2aTurnOutcome {
+    return { ...notStarted(reason), messageId };
+}
+
+/** One dispatch outcome for a wait that ended without terminal evidence. */
+function unknownTurn(
+    messageId: string,
+    metadata: { runId?: string; remoteTaskId?: string; reason?: string },
+): A2aTurnOutcome {
+    const base = outcomeUnknown('TASK_STATE_UNSPECIFIED', {
+        ...(metadata.runId === undefined ? {} : { runId: metadata.runId }),
+        ...(metadata.reason === undefined ? {} : { reason: metadata.reason }),
+    });
+    return {
+        ...base,
+        messageId,
+        ...(metadata.remoteTaskId === undefined ? {} : { remoteTaskId: metadata.remoteTaskId }),
+    };
 }
 
 /** Production adapter for the operator-installed `a2a` binary (R2/R8). */
@@ -264,7 +296,7 @@ export class A2aCliService implements A2aCli {
         return { taskId: raw.task.id, contextId: raw.task.contextId };
     }
 
-    async get(member: A2aMemberRef, taskId: string): Promise<A2aTask> {
+    async get(member: A2aMemberRef, taskId: string): Promise<A2aCliTask> {
         const raw = JSON.parse(await this.run(member, ['task', 'get', taskId, '-o', 'json'])) as {
             task?: {
                 id?: unknown;
@@ -405,7 +437,7 @@ export class A2aMemberTransport {
         try {
             const target = await this.withCardRef(member);
             const task = await this.cli.get(target, remoteTaskId);
-            const mapped = a2aTaskToReceipt(task);
+            const mapped = terminalOf(task);
             if (mapped === null) return { ...base, remoteState: task.state };
             const refs = JSON.stringify([
                 {
@@ -418,17 +450,18 @@ export class A2aMemberTransport {
             await this.fs.writeFile(this.fs.resolve('.spur/run', runId, 'a2a-result.md'), mapped.output ?? '');
             await runs.updateExit(
                 runId,
-                mapped.status === 'completed' ? 'exited' : 'errored',
+                mapped.state === 'TASK_STATE_COMPLETED' ? 'exited' : 'errored',
                 new Date(this.now()).toISOString(),
                 refs,
                 {
                     messageIds: messageIdsOf(row.message_ids_json),
-                    outcome: mapped.status === 'completed' ? 'run-exit-only' : 'errored',
+                    outcome: mapped.state === 'TASK_STATE_COMPLETED' ? 'run-exit-only' : 'errored',
                 },
             );
+            const legacy = legacyReceiptStatus({ state: mapped.state, metadata: {} });
             return {
                 ...base,
-                status: mapped.status,
+                status: legacy,
                 remoteState: task.state,
                 ...(mapped.remoteBranch !== undefined ? { remoteBranch: mapped.remoteBranch } : {}),
                 ...(mapped.reason !== undefined ? { reason: mapped.reason } : {}),
@@ -480,7 +513,7 @@ export class A2aMemberTransport {
     }
 
     /** Enqueue one keyed request, then complete it in this process (the no-serve path, R3). */
-    async dispatch(member: ResolvedFleetMember, prompt: string, options: A2aDispatchOptions): Promise<A2aTurnResult> {
+    async dispatch(member: ResolvedFleetMember, prompt: string, options: A2aDispatchOptions): Promise<A2aTurnOutcome> {
         const request: FleetDispatchRequest = {
             member: member.instanceId,
             fromId: options.fromId,
@@ -497,19 +530,16 @@ export class A2aMemberTransport {
                 // The request is durable already; an unexpected post-enqueue error is never proof
                 // that no remote work started, so it cannot become a not-started retry (AC3).
                 const secret = member.authEnv === undefined ? undefined : this.env[member.authEnv];
-                return {
-                    status: 'outcome-unknown',
-                    messageId,
+                return unknownTurn(messageId, {
                     reason: `member "${member.instanceId}" A2A turn could not be read after enqueue: ${errorText(error, secret)}`,
-                };
+                });
             }
         } catch (error) {
             const secret = member.authEnv === undefined ? undefined : this.env[member.authEnv];
-            return {
-                status: 'not-started',
-                messageId: options.requestKey ?? '',
-                reason: `member "${member.instanceId}" A2A dispatch could not enqueue: ${errorText(error, secret)}`,
-            };
+            return notStartedTurn(
+                options.requestKey ?? '',
+                `member "${member.instanceId}" A2A dispatch could not enqueue: ${errorText(error, secret)}`,
+            );
         }
     }
 
@@ -518,8 +548,8 @@ export class A2aMemberTransport {
         member: ResolvedFleetMember,
         claimed: readonly InboxClaim[],
         options: { timeoutMs?: number; work?: A2aWorkShape } = {},
-    ): Promise<A2aTurnResult[]> {
-        const results: A2aTurnResult[] = [];
+    ): Promise<A2aTurnOutcome[]> {
+        const results: A2aTurnOutcome[] = [];
         for (const claim of claimed)
             results.push(await this.runMessage(member, claim.id, { ...options, claimed: true }));
         return results;
@@ -530,10 +560,14 @@ export class A2aMemberTransport {
         member: ResolvedFleetMember,
         messageId: string,
         options: { timeoutMs?: number; work?: A2aWorkShape; claimed?: boolean } = {},
-    ): Promise<A2aTurnResult> {
+    ): Promise<A2aTurnOutcome> {
         // A project-addressed member (1395) has no literal declaration: the resolver supplies its card.
         if (member.a2a === undefined && !(member.project !== undefined && this.deps.cardRefs !== undefined)) {
-            return { status: 'failed', messageId, reason: `member "${member.instanceId}" has no a2a declaration` };
+            return {
+                state: 'TASK_STATE_FAILED',
+                messageId,
+                metadata: { reason: `member "${member.instanceId}" has no a2a declaration` },
+            };
         }
         const inbox = new InboxService({ getDb: this.deps.getDb });
         const runs = new CoordinationRunDao(await this.deps.getDb());
@@ -549,17 +583,28 @@ export class A2aMemberTransport {
                 remoteBranch = undefined;
             }
             return {
-                status: 'completed',
+                state: 'TASK_STATE_COMPLETED',
                 messageId,
-                runId: existing.run_id,
-                ...(remoteBranch !== undefined ? { remoteBranch } : {}),
+                metadata: {
+                    runId: existing.run_id,
+                    ...(remoteBranch === undefined ? {} : { remoteBranch }),
+                },
             };
         }
         if (existing?.status === 'errored') {
-            return { status: 'failed', messageId, runId: existing.run_id, reason: existing.outcome };
+            return {
+                state: 'TASK_STATE_FAILED',
+                messageId,
+                metadata: {
+                    runId: existing.run_id,
+                    ...(existing.outcome === null ? {} : { reason: existing.outcome }),
+                },
+            };
         }
         const message = await inbox.get(messageId);
-        if (message === null) return { status: 'failed', messageId, reason: 'inbox request not found' };
+        if (message === null) {
+            return { state: 'TASK_STATE_FAILED', messageId, metadata: { reason: 'inbox request not found' } };
+        }
         const claim: InboxClaim | null =
             options.claimed === true && message.status === 'claimed'
                 ? { id: message.id, attempts: message.attempts }
@@ -576,15 +621,14 @@ export class A2aMemberTransport {
             const mutation = a2aMutationReason(options.work, a2aWriteFencingSupported(card));
             if (mutation !== null) {
                 if (claim !== null) await inbox.settle([claim], 'not-started', mutation);
-                return { status: 'not-started', messageId, reason: `member "${member.instanceId}": ${mutation}` };
+                return notStartedTurn(messageId, `member "${member.instanceId}": ${mutation}`);
             }
             if (remoteTaskId === undefined || runId === undefined) {
                 if (claim === null) {
-                    return {
-                        status: message.status === 'failed' ? 'not-started' : 'outcome-unknown',
-                        messageId,
-                        ...(message.error !== null ? { reason: message.error } : {}),
-                    };
+                    const reason = message.error ?? 'the request could not be claimed';
+                    return message.status === 'failed'
+                        ? notStartedTurn(messageId, reason)
+                        : unknownTurn(messageId, { reason });
                 }
                 const sent = await this.cli.send(target, message.body, message.requestKey ?? message.id);
                 remoteTaskId = sent.taskId;
@@ -610,7 +654,7 @@ export class A2aMemberTransport {
             const deadline = this.now() + (options.timeoutMs ?? 600_000);
             for (;;) {
                 const task = await this.cli.get(target, remoteTaskId);
-                const mapped = a2aTaskToReceipt(task);
+                const mapped = terminalOf(task);
                 if (mapped !== null) {
                     let reason = mapped.reason;
                     if (mapped.cancel) {
@@ -621,7 +665,7 @@ export class A2aMemberTransport {
                         }
                     }
                     let artifactRefs = '[]';
-                    if (mapped.status === 'completed') {
+                    if (mapped.state === 'TASK_STATE_COMPLETED') {
                         const outputPath = this.fs.resolve('.spur/run', runId, 'a2a-result.md');
                         await this.fs.writeFile(outputPath, mapped.output ?? '');
                         artifactRefs = JSON.stringify([
@@ -635,31 +679,33 @@ export class A2aMemberTransport {
                     }
                     await runs.updateExit(
                         runId,
-                        mapped.status === 'completed' ? 'exited' : 'errored',
+                        mapped.state === 'TASK_STATE_COMPLETED' ? 'exited' : 'errored',
                         new Date(this.now()).toISOString(),
                         artifactRefs,
                         {
                             messageIds: [messageId],
                             ...(message.taskId !== null ? { taskId: message.taskId } : {}),
-                            outcome: mapped.status === 'completed' ? 'run-exit-only' : 'errored',
+                            outcome: mapped.state === 'TASK_STATE_COMPLETED' ? 'run-exit-only' : 'errored',
                         },
                     );
                     if (claim !== null) await inbox.settle([claim], 'accepted');
-                    if (mapped.status === 'completed')
+                    if (mapped.state === 'TASK_STATE_COMPLETED')
                         await inbox.reply(messageId, member.instanceId, mapped.output ?? '');
                     return {
-                        status: mapped.status,
+                        state: mapped.state,
                         messageId,
-                        runId,
                         remoteTaskId,
+                        metadata: {
+                            runId,
+                            ...(mapped.remoteBranch === undefined ? {} : { remoteBranch: mapped.remoteBranch }),
+                            ...(reason === undefined ? {} : { reason }),
+                        },
                         ...(mapped.output !== undefined ? { output: mapped.output } : {}),
-                        ...(mapped.remoteBranch !== undefined ? { remoteBranch: mapped.remoteBranch } : {}),
-                        ...(reason !== undefined ? { reason } : {}),
                     };
                 }
                 if (this.now() >= deadline) {
                     if (claim !== null) await inbox.settle([claim], 'accepted');
-                    return { status: 'outcome-unknown', messageId, runId, remoteTaskId };
+                    return unknownTurn(messageId, { runId, remoteTaskId });
                 }
                 await this.sleep(this.pollIntervalMs);
             }
@@ -669,10 +715,10 @@ export class A2aMemberTransport {
                 // A task id exists: the remote may still be working. Keep the run row running and
                 // never turn this into a definite failure or a second send (R5/AC3).
                 if (claim !== null) await inbox.settle([claim], 'accepted');
-                return { status: 'outcome-unknown', messageId, runId, remoteTaskId, reason };
+                return unknownTurn(messageId, { runId, remoteTaskId, reason });
             }
             if (claim !== null) await inbox.settle([claim], 'not-started', reason);
-            return { status: 'not-started', messageId, reason };
+            return notStartedTurn(messageId, reason);
         }
     }
 }

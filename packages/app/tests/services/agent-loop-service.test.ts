@@ -203,7 +203,14 @@ describe('0968 runAgentLoopCore', () => {
             ],
             a2aTurn: async (claimed, options) => {
                 calls.push([claimed, options]);
-                return [{ status: 'completed', messageId: 'm1', output: 'remote answer' }];
+                return [
+                    {
+                        state: 'TASK_STATE_COMPLETED',
+                        metadata: {},
+                        messageId: 'm1',
+                        output: 'remote answer',
+                    },
+                ];
             },
         });
         const code = await runAgentLoopCore(deps, {
@@ -239,7 +246,13 @@ describe('0968 runAgentLoopCore', () => {
             }),
             a2aTurn: async (_claimed, options) => {
                 seen = options.work;
-                return [{ status: 'not-started', messageId: 'm1', reason: 'read-only' }];
+                return [
+                    {
+                        state: 'TASK_STATE_REJECTED',
+                        metadata: { outcome: 'not-started', reason: 'read-only' },
+                        messageId: 'm1',
+                    },
+                ];
             },
         });
         const code = await runAgentLoopCore(deps, {

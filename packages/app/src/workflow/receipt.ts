@@ -32,7 +32,12 @@ export interface WorkItem {
 }
 
 /** Which executor completed the work item. */
-export type ReceiptExecutor = 'host' | 'subprocess' | 'fleet';
+/**
+ * Which executor completed the work item, inlined where it is declared and parsed. It is a persisted
+ * field value, not a dispatch vocabulary: member task state lives in the A2A task contract
+ * (`a2a-task-mapping.ts`), and this field records only who ran a workflow stage.
+ */
+export type WorkItemExecutor = 'host' | 'subprocess' | 'fleet';
 
 /**
  * How the executor finished. ADR-126 A4 binds all three executors: a wait timeout
@@ -45,7 +50,7 @@ export type ReceiptOutcome = 'done' | 'failed' | 'not-started' | 'outcome-unknow
 export interface WorkItemReceipt {
     runId: string;
     state: string;
-    executor: ReceiptExecutor;
+    executor: WorkItemExecutor;
     outcome: ReceiptOutcome;
     startedAt: string;
     finishedAt: string | null;
@@ -76,7 +81,7 @@ const RECEIPT_OUTCOMES: readonly ReceiptOutcome[] = [
     'outcome-unknown',
     'contract-violation',
 ];
-const RECEIPT_EXECUTORS: readonly ReceiptExecutor[] = ['host', 'subprocess', 'fleet'];
+const RECEIPT_EXECUTORS: readonly WorkItemExecutor[] = ['host', 'subprocess', 'fleet'];
 
 /** Run ids and state ids name one directory/file level — never a traversable path. */
 function segment(value: string, label: string): string {
@@ -156,12 +161,12 @@ export function parseReceipt(raw: unknown): WorkItemReceipt | null {
     const value = raw as Record<string, unknown>;
     if (typeof value.runId !== 'string' || value.runId === '') return null;
     if (typeof value.state !== 'string' || value.state === '') return null;
-    if (!RECEIPT_EXECUTORS.includes(value.executor as ReceiptExecutor)) return null;
+    if (!RECEIPT_EXECUTORS.includes(value.executor as WorkItemExecutor)) return null;
     if (!RECEIPT_OUTCOMES.includes(value.outcome as ReceiptOutcome)) return null;
     return {
         runId: value.runId,
         state: value.state,
-        executor: value.executor as ReceiptExecutor,
+        executor: value.executor as WorkItemExecutor,
         outcome: value.outcome as ReceiptOutcome,
         startedAt: typeof value.startedAt === 'string' ? value.startedAt : '',
         finishedAt: typeof value.finishedAt === 'string' ? value.finishedAt : null,

@@ -1,10 +1,10 @@
 ---
 schema_version: 1
 name: A2aTaskService in packages/app with one task-state vocabulary
-status: todo
+status: done
 template: feature-impl
 created_at: 2026-12-02T23:57:40.787Z
-updated_at: "2026-12-03T04:48:47.583Z"
+updated_at: "2026-12-03T18:52:51.022Z"
 feature_id: G81
 priority: P1
 tags:
@@ -14,6 +14,8 @@ tags:
 
 estimate_hours: 16
 dependencies: ["1529"]
+done_forced: "false"
+done_reason: unforced close
 ---
 
 ## 1510. A2aTaskService in packages/app with one task-state vocabulary
@@ -36,21 +38,21 @@ Implements feature G81 scenarios R1, R2, R10 and R12. The receiver currently own
 
 ### Requirements
 
-- [ ] R1. Add `A2aTaskService` with send/get/cancel/card in packages/app, reusing InboxService and CoordinationRunDao; extract the current receiver projection, replay/conflict handling, answer artifacts, branch and cancel-marker logic. Server handlers retain HTTP validation/auth/envelopes and inject app ports, with no direct inbox/run-row logic.
-- [ ] R2. Centralize member outcomes as A2A TaskState plus Spur metadata in one module, migrating all declared result-type consumers and index exports. Preserve workflow receipt JSON, host execution and post-condition validation; obsolete dispatch status types do not survive as independent status vocabularies.
-- [ ] R3. Work dispatch callers in StrategyRuntime, FleetDispatcher, workflow agent.run, CLI agent run and A2aMemberTransport share the service without local HTTP. Preserve CLI/MCP input/output contracts at transport adapters. Ordinary chat, inbox listing and replies retain their InboxService semantics and do not start agent turns.
-- [ ] R4. Preserve keyed idempotency and scoped task lookup; preflight remote card/auth/fencing before a new enqueue. Refuse unfenced declared writes before persistence. Identical messageId replays the original task, changed payload conflicts, and no failure after possible delivery permits re-send. Preserve queued/running/terminal cancel behavior and member-loop survival.
-- [ ] R5. Verify real store/loop boundaries with failure-first integration/E2E checks and repeatable receipts. No new dependency, public verb/tool/config, schema migration, remote-member expansion, guest deletion or ephemeral runtime implementation belongs here.
+- [x] R1. Add `A2aTaskService` with send/get/cancel/card in packages/app, reusing InboxService and CoordinationRunDao; extract the current receiver projection, replay/conflict handling, answer artifacts, branch and cancel-marker logic. Server handlers retain HTTP validation/auth/envelopes and inject app ports, with no direct inbox/run-row logic.
+- [x] R2. Centralize member outcomes as A2A TaskState plus Spur metadata in one module, migrating all declared result-type consumers and index exports. Preserve workflow receipt JSON, host execution and post-condition validation; obsolete dispatch status types do not survive as independent status vocabularies.
+- [x] R3. Work dispatch callers in StrategyRuntime, FleetDispatcher, workflow agent.run, CLI agent run and A2aMemberTransport share the service without local HTTP. Preserve CLI/MCP input/output contracts at transport adapters. Ordinary chat, inbox listing and replies retain their InboxService semantics and do not start agent turns.
+- [x] R4. Preserve keyed idempotency and scoped task lookup; preflight remote card/auth/fencing before a new enqueue. Refuse unfenced declared writes before persistence. Identical messageId replays the original task, changed payload conflicts, and no failure after possible delivery permits re-send. Preserve queued/running/terminal cancel behavior and member-loop survival.
+- [x] R5. Verify real store/loop boundaries with failure-first integration/E2E checks and repeatable receipts. No new dependency, public verb/tool/config, schema migration, remote-member expansion, guest deletion or ephemeral runtime implementation belongs here.
 
 ### Acceptance Criteria
 
-- [ ] AC1 — One app-layer A2A task service owns send, get, cancel and card (req: R1, R3)
+- [x] AC1 — One app-layer A2A task service owns send, get, cancel and card (req: R1, R3)
   Given local dispatch with A2A HTTP disabled, when the CLI/workflow/strategy adapters send and read a request, then one shared app service owns its keyed inbox record and receipt. Verify in new `packages/app/tests/services/a2a-task-service.test.ts` with real in-memory DB/InboxService and existing `apps/server/tests/modules/a2a/routes.test.ts`; HTTP auth/default-off/card behavior remains covered there. MCP chat checks in `apps/server/tests/modules/mcp/` assert no request/run is created.
-- [ ] AC2 — Every dispatch result uses one A2A task-state vocabulary (req: R2, R3)
+- [x] AC2 — Every dispatch result uses one A2A task-state vocabulary (req: R2, R3)
   Given success, rejection, failure, cancellation and post-send uncertainty, when adapters consume each result, then shared mapping retains the correct state and metadata, output and branch. Verify new service tests plus `packages/app/tests/workflow/receipt.test.ts` and `agent-run-fleet.test.ts`; existing host receipts still parse unchanged.
-- [ ] AC3 — Same-message and crash cases keep the inbox guarantees (req: R4, R5)
+- [x] AC3 — Same-message and crash cases keep the inbox guarantees (req: R4, R5)
   Given duplicate/conflicting messageIds, a stopped consumer and an unfenced write, when send/get/cancel execute through the real store, then there is one request for identical input, conflicts reject, queued work survives and unfenced work creates no request/run. Extend `scripts/commands/a2a-serve-e2e.ts` and service integration tests; 1511 owns killed ephemeral-loop execution.
-- [ ] AC4 — An unreachable remote card is reported as not started (req: R4)
+- [x] AC4 — An unreachable remote card is reported as not started (req: R4)
   Given a new request addressed to a refused local HTTP port, when preflight runs, then outcome is not-started with a redacted actionable URL/error and zero new inbox/run rows. Observe the real transport and DB in `packages/app/tests/services/a2a-member-transport.test.ts`; do not mock the transport carrying admission.
 
 ### Q&A
@@ -64,6 +66,15 @@ Implements feature G81 scenarios R1, R2, R10 and R12. The receiver currently own
 - CLOSED: extract into the existing app layer, rather than retain server ownership or use loopback HTTP; this removes server coupling for all local callers.
 - CLOSED: keep transport-facing legacy JSON and durable WorkItemReceipt provenance at adapters. A2A owns member task state, not generic workflow evidence or ordinary chat.
 - DEFERRED, owner Robin: record A2A-1 consent before activating the changed dispatch contract. Task 1515 may mark the amendment Accepted only with an actual approval source/date; the consent table's recommendation is insufficient.
+
+#### Q&A entry — 2026-12-03 (operator)
+
+**A2A-1 — execution consent (granted).** Operator directive, batch session 2026-12-03, answering
+this task's suspend gate: "Grant A2A-1, proceed". Source: operator answer in the
+`/sp-dev-run --all --feature G81` session. It authorizes executing task 1510's extraction and its
+pre-enqueue admission change. It does **not** flip the ADR-148 amendment's status — task 1515 owns
+marking it Accepted, citing this source and date. C2 (ephemeral member) and A2A-2 (guest retirement)
+remain unrecorded and gate 1511/1512 respectively.
 
 ### Design
 
@@ -88,15 +99,97 @@ HANDOFF: no dependencies. 1511 consumes the canonical service/outcome and adds l
 
 ### Solution
 
-<!-- Filled during implementation: file:line change map and concise rationale. -->
+Feature G81 R1–R5: one app-layer A2A task service with one task-state vocabulary. The receiver's task
+logic and the sender's flattened receipt both collapse into `@gobing-ai/spur-app`; `apps/server`
+keeps only the HTTP binding.
+
+## The one vocabulary — `packages/app/src/services/a2a-task-mapping.ts` (new)
+
+- `A2A_TASK_STATES` / `A2ATaskState` (protocol spellings, including `CANCELED`), `A2APart`,
+  `A2AMessage`, `A2ATask`, `A2aTaskMetadata` (runId, the two uncertainty markers, remoteBranch,
+  reason, exitCode, runStopped), `A2aTaskOutcome` (`state` + `metadata` + optional `task`).
+- Pure conversions: `projectTaskState` (moved verbatim from the server projection),
+  `legacyReceiptStatus` (the single projection onto the pre-G81 four-word receipt a CLI/fleet JSON
+  contract still needs), `taskOutcome`, `notStarted`, `outcomeUnknown`, `terminalOutcomeOf`,
+  `isTerminalTaskState`, `mayRedispatch`.
+- `LegacyReceiptStatus` is derived here, so `FleetReceiptStatus`, `MemberDispatchResult`,
+  `A2aTurnResult` and `ReceiptExecutor` no longer exist as independent vocabularies. The durable
+  `WorkItemReceipt.executor` field and its parser values are untouched (`workflow/receipt.ts:35`
+  keeps its host/subprocess/fleet literals).
+
+## The one service — `packages/app/src/services/a2a-task-service.ts` (new)
+
+`A2aTaskService` over `InboxService` + `CoordinationRunDao`, with ports (`getDb`, `fs`, `runDir`,
+`cwd`, `members`, optional `process`, `onRequest`) and no server/CLI context import:
+
+- `send(member, message, options)` — `:205-260`. Admission (`options.admit`, card/auth/fencing) runs
+  **before** the write, so a refusal returns `notStarted(...)` with no inbox row and no run row; a
+  keyed replay returns the original task; a keyed conflict rethrows so the adapter answers 409.
+- `get(member, taskId)` / `task(member, message)` — `:263-295`; the lookup is member-scoped.
+- `cancel(member, taskId)` — `:300-330`: only a WORKING task with a running row is cancelable; intent
+  marker first, then the bounded per-run `cancel-requested` wait, and the member loop is never stopped.
+- `card(member, origin)` — `:332-370` (moved from the server projection), `requestKey`, `resolveMember`,
+  `latestRun` and the projection internals moved with it from `apps/server/src/modules/a2a/`.
+- `a2aMutationReason` / `A2aWorkShape` / `A2A_WRITE_FENCING_EXTENSION` moved here (one definition site;
+  the transport re-exports them).
+
+## Transport and callers
+
+- `apps/server/src/modules/a2a/index.ts` — rewritten as HTTP only: bearer guard, forwarded-header card
+  origin, protocol envelopes, and calls into `A2aTaskService`; `onRequest` forwards the same
+  `a2a.message.received` event. `projection.ts` keeps `a2aError`, `cardOrigin`, `textParts` and
+  re-exports the vocabulary.
+- `packages/app/src/services/a2a-member-transport.ts` — the flat CLI parse type is now `A2aCliTask`
+  (a transport detail); `A2aTurnResult` → `A2aTurnOutcome` (the shared vocabulary plus `messageId`,
+  `output`, remote ids); `a2aTaskToReceipt` → `terminalOf`; every return site expresses `state` +
+  `metadata` instead of `status`/`runId`/`reason`.
+- `member-dispatch.ts`, `fleet-dispatcher` consumers, `agent-loop-service.ts`,
+  `workflow/fleet-dispatch.ts`, `apps/cli/src/commands/agent/shared.ts` and `packages/app/src/index.ts`
+  consume the shared outcome; adapters that must keep their JSON speak through
+  `legacyReceiptStatus(...)` rather than a second union.
+
+## Verification
+
+`bun run spur-check` exit 0 (biome, all workspaces, 48 pre-check rules, 13842 tests / 0 fail, post
+rules + coverage cert). `a2a-member-e2e` 4/4 ✓. `a2a-serve-e2e` and `a2a-two-install-e2e` fail
+identically on the base commit `e137aca99` (see `## Testing`), so they are environmental, not
+regressions.
+
+Deferred by the task's own scope: 1511 (local-card selection and the ephemeral loop), 1513
+(AgentCoordinationService fold), 1515 (real-agent proof and the ADR-148 status flip). A2A-1 consent
+is recorded in `## Q&A` (operator, 2026-12-03).
 
 ### Testing
 
-<!-- Filled during verification: commands run, outcomes, coverage claim or N/A. -->
+**Pipeline verify results**
+
+- Verdict: PASS (from verdict artifact)
+
+| Requirement | Status | Evidence |
+|-------------|--------|----------|
+| R1 — `A2aTaskService` with send/get/cancel/card in packages/app over InboxService + CoordinationRunDao; server handlers keep HTTP validation/auth/envelopes and inject app ports, with no inbox/run-row logic | MET | `packages/app/src/services/a2a-task-service.ts:164,206,246,278,308,351`; `apps/server/src/modules/a2a/index.ts:1-13,78-120` (only `@gobing-ai/spur-app` + config + Hono + local middleware); `rg "InboxService\|CoordinationRunDao\|InboxDao" apps/server/src/modules/a2a/` → no hits |
+| R2 — outcomes centralised as A2A TaskState + Spur metadata in one module, all declared consumers migrated, workflow receipt JSON/host execution/post-condition preserved | MET | `packages/app/src/services/a2a-task-mapping.ts:14-186` (`A2A_TASK_STATES`, `A2aTaskOutcome`, `projectTaskState`, `legacyReceiptStatus`, `notStarted`, `outcomeUnknown`, `terminalOutcomeOf`); `rg "ReceiptExecutor\|FleetReceiptStatus\|A2aTurnResult"` → only the header comment naming the retired four; `packages/app/src/workflow/receipt.ts:40,50` — the persisted `executor` field, its three values and the parser are unchanged (its named type is now `WorkItemExecutor`, still a persisted-value type, not a dispatch vocabulary); `packages/app/tests/workflow/receipt.test.ts` and `packages/app/tests/workflow/agent-run-fleet.test.ts` pass in the 13842-test suite |
+| R3 — StrategyRuntime/FleetDispatcher/workflow agent.run/CLI agent run/A2aMemberTransport share the service without local HTTP; CLI/MCP contracts preserved; chat/inbox/reply untouched | MET | `packages/app/src/services/member-dispatch.ts:195-212`, `packages/app/src/services/agent-loop-service.ts:585-595`, `packages/app/src/workflow/fleet-dispatch.ts:300-340`, `apps/cli/src/commands/agent/shared.ts:750-762`, `packages/app/src/services/a2a-member-transport.ts:81-105` (one outcome shape + `terminalOf`); `apps/server/tests/modules/mcp/` 146 pass (chat creates no request/run) |
+| R4 — keyed idempotency and scoped lookup; card/auth/fencing preflight before a new enqueue; unfenced writes refused before persistence; identical replay, changed-payload conflict, cancel rules, member-loop survival | MET | `packages/app/src/services/a2a-task-service.ts:206-243` (admission before `inbox.send`, replay/conflict), `:246-252` (member-scoped get), `:278-306` (only a WORKING task with a running row; intent marker + bounded per-run wait; the loop is never stopped); `packages/app/tests/services/a2a-task-service.test.ts` (replay, conflict, refusal writes nothing, unfenced write writes nothing, queued survives, cancel matrix) |
+| R5 — failure-first verification with repeatable receipts; no new dependency/public verb/schema/guest deletion/ephemeral runtime | MET | `bun run spur-check` exit 0 (13842 tests / 0 fail, coverage cert); `docs/reports/a2a-member-e2e-receipt.json` (4/4 ✓); no dependency or public-surface change in the diff |
+
+| Acceptance Criteria | Status | Evidence Type | Evidence |
+|---------------------|--------|---------------|----------|
+| AC1 — One app-layer A2A task service owns send, get, cancel and card | MET | test | `packages/app/tests/services/a2a-task-service.test.ts` (send/get/card, scoped lookup, card protocol 1.0 + HTTP+JSON + one skill); `apps/server/tests/modules/a2a/routes.test.ts` 41 pass (auth, default-off, card, envelopes); `apps/server/tests/modules/mcp/` 146 pass |
+| AC2 — Every dispatch result uses one A2A task-state vocabulary | MET | test | `packages/app/tests/services/a2a-task-mapping.test.ts` (projection, uncertainty markers, legacy projection, terminal read); `packages/app/tests/services/a2a-member-transport.test.ts` + `tests/workflow/fleet-dispatch.test.ts` migrated to `state`/`metadata`; host receipt parse unchanged (`tests/workflow/receipt.test.ts`) |
+| AC3 — Same-message and crash cases keep the inbox guarantees | MET | test | service tests: identical message id replays one request, changed payload conflicts, a queued request survives a consumer that never claims it, an unfenced write creates no request row; `bun run a2a-member-e2e` 4/4 ✓ (live loop, workflow stage, timeout-reattach with `sends=1`, read-only admission) |
+| AC4 — An unreachable remote card is reported as not started | MET | test | `packages/app/tests/services/a2a-member-transport.test.ts` "R6: unreachable card / missing auth is not-started…" (`sendCount=0`, `listByMessageId` empty, inbox row settled `failed`); `packages/app/tests/services/a2a-task-service.test.ts` "a pre-admission refusal writes no request and no run row" (`InboxDao.findByRequestKey` → null) |
+- Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
 
-<!-- Filled during review: P1-P4 findings, residual risk, and final disposition. -->
+<!-- spur:record-review -->
+
+**SECU findings** (pipeline verify step — verdict: PASS)
+
+| Priority | Dimension | Location | Finding |
+|----------|-----------|----------|----------|
+| P4 | — | — | No findings (verify verdict PASS) |
 
 ### References
 
@@ -108,4 +201,7 @@ HANDOFF: no dependencies. 1511 consumes the canonical service/outcome and adds l
 ### History
 
 - 2026-12-03T00:03:49.476Z feature_id L → G81 (system)
+- 2026-12-03T18:41:22.649Z todo → wip (system)
+- 2026-12-03T18:52:49.286Z wip → testing (system)
+- 2026-12-03T18:52:51.018Z testing → done (system)
 

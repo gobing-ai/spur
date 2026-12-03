@@ -1,0 +1,481 @@
+import { join } from 'node:path';
+import {
+    CoordinationRunDao,
+    type CoordinationRunRow,
+    type DbAdapter,
+    type InboxMessage,
+    type InboxMessageKind,
+} from '@gobing-ai/spur-domain';
+import { type FileSystem, NodeProcessExecutor, type ProcessExecutor } from '@gobing-ai/ts-runtime';
+import {
+    type A2ATask,
+    type A2ATaskState,
+    type A2aTaskMetadata,
+    type A2aTaskOutcome,
+    notStarted,
+    projectTaskState,
+    taskOutcome,
+} from './a2a-task-mapping';
+import { InboxService } from './inbox-service';
+
+/**
+ * The one A2A task service (feature G81 R1/R2, task 1510).
+ *
+ * Every member dispatch — a workflow `agent.run`, a strategy tick, a CLI `spur agent run`, or the
+ * remote transport — sends, reads and cancels work through this service, and local callers reach it
+ * without an HTTP request. `apps/server` keeps only the HTTP binding: route shape, bearer auth,
+ * header interpretation and error envelopes. The inbox and `coordination_runs` are still the store
+ * (ADR-148, ADR-143): this service writes no second table and owns no state between calls, so a
+ * restart changes nothing.
+ *
+ * Nothing here imports a server or CLI context. Ports carry the environment: the database, the
+ * filesystem and run directory, member resolution, and an optional pre-enqueue admission check.
+ */
+
+/** The sender identity an A2A-originated request carries; callers read state, never replies. */
+export const A2A_SENDER = 'a2a';
+
+/** Work declarations that require a write-fenced tree; refused before any send (1337 R3/R7). */
+export interface A2aWorkShape {
+    expectFile?: string;
+    expectFiles?: readonly string[];
+    requireDiff?: boolean;
+    ownedSections?: readonly string[];
+}
+
+/**
+ * The read-only admission failure, or null for work an A2A member may take. A card that declares
+ * Spur's write-fencing extension has fenced its own tree and may take write-shaped work.
+ */
+export function a2aMutationReason(work: A2aWorkShape | undefined, writeFenced = false): string | null {
+    if (work === undefined || writeFenced) return null;
+    const mutating =
+        (work.expectFile !== undefined && work.expectFile !== '') ||
+        (work.expectFiles?.length ?? 0) > 0 ||
+        work.requireDiff === true ||
+        (work.ownedSections?.length ?? 0) > 0;
+    return mutating
+        ? 'A2A members accept read-only work only: expectFile(s), requireDiff and owned sections are refused before any send'
+        : null;
+}
+
+/** The member slice this service needs. Only the credential variable NAME is ever involved. */
+export interface A2aMember {
+    instanceId: string;
+    /** The member's declared card URL, when it is remote (a local member serves its own card). */
+    a2a?: string;
+    /** The local project and its member id, when the target is project-addressed (1395). */
+    project?: string;
+    member?: string;
+    /** Name of the environment variable holding the bearer token; never the token. */
+    authEnv?: string;
+    executor?: string;
+    role?: string;
+    purpose?: string;
+}
+
+/** One send. `messageId` is the client's identity for the request, not a Spur id. */
+export interface A2aSendMessage {
+    messageId: string;
+    from: string;
+    body: string;
+    kind?: InboxMessageKind;
+}
+
+/** Per-send options. `admit` is the only hook that may refuse a request before it is written. */
+export interface A2aSendOptions {
+    /** Existing work declarations, so a write-shaped request is refused before enqueue. */
+    work?: A2aWorkShape;
+    /** Request key; defaults to `a2a:<member>:<messageId>`. Never regenerated on replay. */
+    requestKey?: string;
+    /** The task this request delivers (G11 R9). */
+    taskId?: string;
+    /** The dispatching run (ADR-132 lineage). */
+    parentRunId?: string;
+    /**
+     * Card/auth/fencing preflight, run BEFORE the request is written. A non-null string is the
+     * refusal reason and produces a `not-started` outcome with no task and no request row.
+     */
+    admit?: (member: A2aMember, message: A2aSendMessage, work: A2aWorkShape | undefined) => Promise<string | null>;
+}
+
+/** One request-recording observation, so an adapter can emit its surface event unchanged. */
+export interface A2aRequestEvent {
+    member: string;
+    messageId: string;
+    requestKey: string;
+    outcome: 'accepted' | 'replayed' | 'conflict';
+    /** The inbox row the request landed on; absent for a conflict, which recorded nothing new. */
+    inboxMessageId?: string;
+}
+
+/** Injected seams. Nothing here resolves a config layer or opens its own database. */
+export interface A2aTaskServiceDeps {
+    /** The project database (inbox + coordination runs). */
+    getDb: () => Promise<DbAdapter>;
+    fs: FileSystem;
+    /** The project run directory (`.spur/run`); cancel markers and branch files live under it. */
+    runDir: string;
+    cwd: string;
+    /** The declared members that can be addressed. Absent means "no member can be resolved". */
+    members?: () => Promise<A2aMember[]>;
+    now?: () => number;
+    sleep?: (ms: number) => Promise<void>;
+    /** Read the member's current branch when no run branch file exists (runner injectable). */
+    process?: ProcessExecutor;
+    /** Observation hook: one call per send attempt, naming the recording outcome. */
+    onRequest?: (event: A2aRequestEvent) => void;
+}
+
+/** How long a cancel waits for the run row to leave `running` (1422 R3). */
+const CANCEL_WAIT_MS = 10_000;
+
+/** How often that wait re-reads the coordination row (1422 R3; the member polls at 1s). */
+const CANCEL_POLL_MS = 250;
+
+/** Why a cancel was refused: only a WORKING task with a running row can be stopped (1422 R1). */
+export interface A2aCancelRefusal {
+    taskId: string;
+    state: A2ATaskState;
+}
+
+/** Result of a cancel attempt: the refreshed task, or the refusal it answered. */
+export type A2aCancelResult = { ok: true; outcome: A2aTaskOutcome } | { ok: false; refusal: A2aCancelRefusal };
+
+/** One Agent Card input, as the HTTP adapter resolved it (origin and header work stay there). */
+export interface A2aCardInput {
+    instanceId: string;
+    executor: string;
+    origin: string;
+    role?: string;
+    purpose?: string;
+}
+
+/** The protocol surfaces this repository speaks (R2 of feature G9). */
+export const A2A_PROTOCOL_VERSION = '1.0';
+
+/** The only binding this surface speaks — streaming, push and gRPC are declared absent. */
+export const A2A_PROTOCOL_BINDING = 'HTTP+JSON';
+
+/** A Spur member that fences its own working tree may accept write-shaped work (1337 R3). */
+export const A2A_WRITE_FENCING_EXTENSION = 'urn:spur:write-fencing:v1';
+
+/** The one A2A task service over the inbox and `coordination_runs` (design: WHAT/WHERE). */
+export class A2aTaskService {
+    private readonly now: () => number;
+    private readonly sleep: (ms: number) => Promise<void>;
+    private readonly process: ProcessExecutor;
+
+    constructor(private readonly deps: A2aTaskServiceDeps) {
+        this.now = deps.now ?? (() => Date.now());
+        this.sleep = deps.sleep ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms)));
+        this.process = deps.process ?? new NodeProcessExecutor();
+    }
+
+    /**
+     * Resolve a path segment to a declared member — by inbox address, or by its local id suffix.
+     * A server route and a local caller address a member the same way, so the rule lives here.
+     */
+    async resolveMember(segment: string | undefined): Promise<A2aMember | null> {
+        if (segment === undefined || segment === '') return null;
+        const members = (await this.deps.members?.()) ?? [];
+        const decode = (value: string) => {
+            try {
+                return decodeURIComponent(value);
+            } catch {
+                return value;
+            }
+        };
+        const wanted = decode(segment);
+        return (
+            members.find((member) => member.instanceId === wanted) ??
+            members.find((member) => member.instanceId.endsWith(`-${wanted}`)) ??
+            null
+        );
+    }
+
+    /** The declared members that can be addressed by name. */
+    async members(): Promise<A2aMember[]> {
+        return (await this.deps.members?.()) ?? [];
+    }
+
+    /**
+     * Send one request and project the resulting task. Admission runs BEFORE the write, so a refused
+     * card, a missing credential or an unfenced write leaves no inbox request and no run row.
+     */
+    async send(member: A2aMember, message: A2aSendMessage, options: A2aSendOptions = {}): Promise<A2aTaskOutcome> {
+        const refusal = await options.admit?.(member, message, options.work);
+        if (refusal != null && refusal !== '') return notStarted(refusal);
+        const requestKey = options.requestKey ?? this.requestKey(member, message.messageId);
+        const inbox = new InboxService({ getDb: this.deps.getDb });
+        try {
+            const sent = await inbox.send({
+                from: message.from,
+                to: member.instanceId,
+                body: message.body,
+                kind: message.kind ?? 'request',
+                requestKey,
+                ...(options.taskId === undefined ? {} : { taskId: options.taskId }),
+                ...(options.parentRunId === undefined ? {} : { parentRunId: options.parentRunId }),
+            });
+            this.deps.onRequest?.({
+                member: member.instanceId,
+                messageId: message.messageId,
+                requestKey,
+                outcome: sent.replayed ? 'replayed' : 'accepted',
+                inboxMessageId: sent.message.id,
+            });
+            return await this.task(member, sent.message);
+        } catch (error) {
+            // A keyed conflict is a caller bug, not a delivery outcome: it is rethrown so the
+            // adapter can answer 409 instead of inventing a task state (AC3).
+            if (isRequestKeyConflict(error)) {
+                this.deps.onRequest?.({
+                    member: member.instanceId,
+                    messageId: message.messageId,
+                    requestKey,
+                    outcome: 'conflict',
+                });
+                throw error;
+            }
+            return notStarted(`member "${member.instanceId}" request could not be recorded: ${text(error)}`);
+        }
+    }
+
+    /** Read one member's task. A task addressed to another member is not found (scoped lookup). */
+    async get(member: A2aMember, taskId: string): Promise<A2aTaskOutcome | null> {
+        const message = await this.message(taskId);
+        if (message === null || message.toId !== member.instanceId) return null;
+        return await this.task(member, message);
+    }
+
+    /**
+     * Project one stored message onto a task. Exposed because a member loop and an HTTP route both
+     * need it and must agree byte for byte.
+     */
+    async task(_member: A2aMember, message: InboxMessage): Promise<A2aTaskOutcome> {
+        const inbox = new InboxService({ getDb: this.deps.getDb });
+        const run = await this.latestRun(message.id);
+        const state = projectTaskState({
+            canceled: await this.readCanceled(message.id),
+            runStatus: (run?.status as 'running' | 'exited' | 'errored' | undefined) ?? null,
+            messageStatus: message.status,
+        });
+        const task = await this.projectTask(inbox, message, run, state);
+        const metadata: A2aTaskMetadata = {
+            ...(run === null ? {} : { runId: run.run_id }),
+            ...(task.metadata?.remoteBranch === undefined ? {} : { remoteBranch: task.metadata.remoteBranch }),
+        };
+        return taskOutcome(state, metadata, task);
+    }
+
+    /**
+     * Cancel one task. Only a WORKING task with a running row can be stopped (1422 R1): a queued
+     * request has no child to signal, and recording an intent would promise a stop we cannot
+     * deliver. Intent first (durable, survives a restart), then the per-run request; the member
+     * loop is never stopped.
+     */
+    async cancel(member: A2aMember, taskId: string): Promise<A2aCancelResult> {
+        const message = await this.message(taskId);
+        if (message === null || message.toId !== member.instanceId) {
+            return { ok: false, refusal: { taskId, state: 'TASK_STATE_UNSPECIFIED' } };
+        }
+        const current = await this.task(member, message);
+        const run = await this.latestRun(taskId);
+        if (current.state !== 'TASK_STATE_WORKING' || run === null || run.status !== 'running') {
+            return { ok: false, refusal: { taskId, state: current.state } };
+        }
+        await this.deps.fs.ensureDir(this.deps.runDir);
+        await this.deps.fs.writeFile(
+            this.cancelMarkerPath(taskId),
+            `${new Date(this.now()).toISOString()} ${member.instanceId}\n`,
+        );
+        const runStopped = await this.requestRunCancel(run.run_id, taskId);
+        const after = await this.task(member, (await this.message(taskId)) ?? message);
+        const task: A2ATask | undefined =
+            after.task === undefined ? undefined : { ...after.task, metadata: { ...after.task.metadata, runStopped } };
+        return {
+            ok: true,
+            outcome: {
+                state: after.state,
+                metadata: { ...after.metadata, runId: run.run_id, runStopped },
+                ...(task === undefined ? {} : { task }),
+            },
+        };
+    }
+
+    /** Build one member's Agent Card. Protocol 1.0, HTTP+JSON only, streaming/push absent. */
+    card(member: A2aMember, origin: string): Record<string, unknown> {
+        const executor = member.executor ?? '';
+        const description = `Spur fleet member ${member.instanceId}${executor === '' ? '' : ` (${executor})`}`;
+        // An A2A caller selects work by skill, so the card advertises the member's declared role —
+        // and a member with no role still offers one skill rather than an empty array.
+        const skill = member.role ?? 'general';
+        return {
+            name: member.instanceId,
+            description,
+            version: '1.0.0',
+            supportedInterfaces: [
+                {
+                    url: `${origin}/a2a/members/${encodeURIComponent(member.instanceId)}`,
+                    protocolBinding: A2A_PROTOCOL_BINDING,
+                    protocolVersion: A2A_PROTOCOL_VERSION,
+                },
+            ],
+            capabilities: {
+                streaming: false,
+                pushNotifications: false,
+                extensions: [
+                    { uri: A2A_WRITE_FENCING_EXTENSION, description: 'The member fences its own working tree' },
+                ],
+            },
+            defaultInputModes: ['text/plain'],
+            defaultOutputModes: ['text/plain'],
+            skills: [
+                {
+                    id: skill,
+                    name: skill,
+                    description: member.purpose ?? description,
+                    tags: [skill],
+                },
+            ],
+        };
+    }
+
+    /** The keyed request identity for one message id. Never regenerated on replay. */
+    requestKey(member: A2aMember, messageId: string): string {
+        return `a2a:${member.instanceId}:${messageId}`;
+    }
+
+    /** Newest run row for one message id: the receipt the task state is read from (R4). */
+    async latestRun(messageId: string): Promise<CoordinationRunRow | null> {
+        const rows = await new CoordinationRunDao(await this.deps.getDb()).listByMessageId(messageId);
+        const sorted = [...rows].sort((a, b) =>
+            a.started_at === b.started_at ? b.generation - a.generation : a.started_at < b.started_at ? 1 : -1,
+        );
+        return sorted[0] ?? null;
+    }
+
+    private async message(id: string): Promise<InboxMessage | null> {
+        return await new InboxService({ getDb: this.deps.getDb }).get(id);
+    }
+
+    /** The member's answer: its newest reply on this thread (cancellation is a separate marker). */
+    private async answerText(inbox: InboxService, messageId: string): Promise<string | null> {
+        const thread = await inbox.thread(messageId);
+        const reply = thread.filter((row) => row.inReplyTo === messageId && row.fromId !== A2A_SENDER).at(-1);
+        return reply === undefined ? null : reply.body;
+    }
+
+    /** A cancel intent, written before the request so a restart still reads `canceled` (R4/R5). */
+    private cancelMarkerPath(messageId: string): string {
+        return join(this.deps.runDir, `a2a-canceled-${messageId}`);
+    }
+
+    private async readCanceled(messageId: string): Promise<boolean> {
+        try {
+            return (await this.deps.fs.exists(this.cancelMarkerPath(messageId))) === true;
+        } catch {
+            return false;
+        }
+    }
+
+    /** The per-run marker a live drain polls; the run id makes it impossible to abort a later run. */
+    private cancelRequestPath(runId: string): string {
+        return join(this.deps.runDir, runId, 'cancel-requested');
+    }
+
+    /**
+     * Ask ONE run to stop (1422 R2/R3): write its `cancel-requested` marker, then wait — bounded —
+     * for its coordination row to leave `running`. Nothing here touches the member process, so the
+     * loop keeps running and claims its next request; `false` means the row did not clear in time.
+     */
+    private async requestRunCancel(runId: string, messageId: string): Promise<boolean> {
+        try {
+            await this.deps.fs.ensureDir(join(this.deps.runDir, runId));
+            await this.deps.fs.writeFile(this.cancelRequestPath(runId), `${new Date(this.now()).toISOString()}\n`);
+        } catch {
+            return false;
+        }
+        const deadline = this.now() + CANCEL_WAIT_MS;
+        while (this.now() < deadline) {
+            await this.sleep(CANCEL_POLL_MS);
+            const row = await this.latestRun(messageId);
+            if (row === null || row.run_id !== runId || row.status !== 'running') return true;
+        }
+        return false;
+    }
+
+    /** The member's current working branch, exposed only on completed tasks (1337 R4, 1421 R5). */
+    private async remoteBranch(runId: string | undefined): Promise<string | null> {
+        try {
+            if (runId !== undefined) {
+                const path = join(this.deps.runDir, runId, 'a2a-branch');
+                if (await this.deps.fs.exists(path)) {
+                    const branch = (await this.deps.fs.readFile(path)).trim();
+                    if (branch !== '') return branch;
+                }
+            }
+            const result = await this.process.run({
+                command: 'git',
+                args: ['branch', '--show-current'],
+                cwd: this.deps.cwd,
+                timeout: 5_000,
+                rejectOnError: false,
+            });
+            if (result.exitCode !== 0) return null;
+            const branch = result.stdout.trim();
+            return branch === '' ? null : branch;
+        } catch {
+            return null;
+        }
+    }
+
+    /** Project one inbox request onto the A2A `Task` object. */
+    private async projectTask(
+        inbox: InboxService,
+        message: InboxMessage,
+        run: CoordinationRunRow | null,
+        state: A2ATaskState,
+    ): Promise<A2ATask> {
+        const history = [
+            {
+                messageId: message.requestKey ?? message.id,
+                role: 'ROLE_USER' as const,
+                parts: [{ text: message.body }],
+            },
+        ];
+        const status: A2ATask['status'] = { state };
+        if (state === 'TASK_STATE_FAILED') {
+            const reason =
+                message.error ??
+                (run?.status === 'errored' ? 'the member run failed' : 'the member run did not complete');
+            status.message = { messageId: message.id, role: 'ROLE_AGENT', parts: [{ text: reason }] };
+        }
+        if (state === 'TASK_STATE_COMPLETED' || state === 'TASK_STATE_CANCELED') {
+            const timestamp = run?.completed_at;
+            if (typeof timestamp === 'string') status.timestamp = timestamp;
+        }
+        const answer = state === 'TASK_STATE_COMPLETED' ? await this.answerText(inbox, message.id) : null;
+        const branch = state === 'TASK_STATE_COMPLETED' ? await this.remoteBranch(run?.run_id) : null;
+        return {
+            id: message.id,
+            contextId: message.threadId,
+            status,
+            ...(answer === null
+                ? {}
+                : { artifacts: [{ artifactId: `${message.id}-answer`, parts: [{ text: answer }] }] }),
+            ...(branch === null ? {} : { metadata: { remoteBranch: branch } }),
+            history,
+        };
+    }
+}
+
+/** True for the inbox's keyed-request conflict, which an adapter answers 409 (never a task state). */
+function isRequestKeyConflict(error: unknown): boolean {
+    return error instanceof Error && error.name === 'RequestKeyConflictError';
+}
+
+function text(error: unknown): string {
+    return error instanceof Error ? error.message : String(error);
+}

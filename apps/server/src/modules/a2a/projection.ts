@@ -1,67 +1,23 @@
 /**
- * A2A wire projection (feature G9 task 1336).
+ * A2A HTTP+JSON binding helpers (feature G9 task 1336; app-owned vocabulary since G81 1510).
  *
  * The HTTP+JSON binding of A2A v1.0 (specification/a2a.proto `google.api.http` annotations) uses
- * lowerCamelCase JSON with proto3 enum names (`ROLE_USER`, `TASK_STATE_*`). Everything here is a
- * pure projection: the durable truth stays in the inbox and `coordination_runs`, and a restart
- * changes nothing because no state is held in this process.
+ * lowerCamelCase JSON with proto3 enum names. What lives here is what is genuinely HTTP: the error
+ * envelope, the text-part reader, and the card-origin header interpretation. The task vocabulary and
+ * the card body live in `@gobing-ai/spur-app` (`a2a-task-mapping.ts`, `a2a-task-service.ts`), so a
+ * local caller and a remote one share one contract instead of two projections of it.
  */
 
-import { A2A_WRITE_FENCING_EXTENSION } from '@gobing-ai/spur-app';
-
-/** The one protocol version this surface speaks (R2). */
-export const A2A_PROTOCOL_VERSION = '1.0';
-
-/** The only binding this surface speaks — streaming, push and gRPC are declared absent (R2). */
-export const A2A_PROTOCOL_BINDING = 'HTTP+JSON';
-
-/** A Spur member that fences its own working tree may accept write-shaped work (1337 R3). */
-export { A2A_WRITE_FENCING_EXTENSION };
-
-/** A2A task states (`TaskState` enum) this surface can report. */
-export type A2ATaskState =
-    | 'TASK_STATE_SUBMITTED'
-    | 'TASK_STATE_WORKING'
-    | 'TASK_STATE_COMPLETED'
-    | 'TASK_STATE_FAILED'
-    | 'TASK_STATE_CANCELED';
-
-/** A message part. v1 carries text only, so a non-text part never reaches the wire. */
-export interface A2APart {
-    text: string;
-}
-
-/** The `Message` object echoed in a task's history/status. */
-export interface A2AMessage {
-    messageId: string;
-    role: 'ROLE_USER' | 'ROLE_AGENT';
-    parts: A2APart[];
-}
-
-/** The `Task` object `SendMessage` and `GetTask` answer with. */
-export interface A2ATask {
-    id: string;
-    contextId: string;
-    status: { state: A2ATaskState; message?: A2AMessage; timestamp?: string };
-    artifacts?: { artifactId: string; parts: A2APart[] }[];
-    history?: A2AMessage[];
-    /** Spur-specific task metadata; A2A permits custom key/value metadata. */
-    metadata?: { remoteBranch?: string; runStopped?: boolean };
-}
-
-/** One Agent Card for one live member (R2). */
-export interface AgentCardInput {
-    /** The member's inbox address (`<projectSlug>-<memberLocalId>`). */
-    instanceId: string;
-    /** Resolved executor name, for the human-readable description. */
-    executor: string;
-    /** Absolute origin the caller reached, so the advertised interface URL matches it. */
-    origin: string;
-    /** Layer-1 role id from the member declaration; absent yields the default `general` skill (1421 R4). */
-    role?: string;
-    /** The member's human description (`purpose` in the fleet declaration), used as the skill text. */
-    purpose?: string;
-}
+export {
+    A2A_PROTOCOL_BINDING,
+    A2A_PROTOCOL_VERSION,
+    A2A_TASK_STATES,
+    A2A_WRITE_FENCING_EXTENSION,
+    type A2AMessage,
+    type A2APart,
+    type A2ATask,
+    type A2ATaskState,
+} from '@gobing-ai/spur-app';
 
 /**
  * The origin a card advertises (1395 R4).
@@ -80,41 +36,6 @@ export function cardOrigin(
     if (host === '' || prefix === '') return fallback;
     const proto = forwarded.proto?.split(',')[0]?.trim().toLowerCase() === 'https' ? 'https' : 'http';
     return `${proto}://${host}${prefix.replace(/\/+$/, '')}`;
-}
-
-/** Build the card: protocol 1.0, HTTP+JSON only, streaming and push declared false. */
-export function agentCard(input: AgentCardInput): Record<string, unknown> {
-    const description = `Spur fleet member ${input.instanceId}${input.executor === '' ? '' : ` (${input.executor})`}`;
-    // 1421 R4: an A2A caller selects work by skill, so the card advertises the member's declared
-    // role — and a member with no role still offers one skill rather than an empty array.
-    const skill = input.role ?? 'general';
-    return {
-        name: input.instanceId,
-        description,
-        version: '1.0.0',
-        supportedInterfaces: [
-            {
-                url: `${input.origin}/a2a/members/${encodeURIComponent(input.instanceId)}`,
-                protocolBinding: A2A_PROTOCOL_BINDING,
-                protocolVersion: A2A_PROTOCOL_VERSION,
-            },
-        ],
-        capabilities: {
-            streaming: false,
-            pushNotifications: false,
-            extensions: [{ uri: A2A_WRITE_FENCING_EXTENSION, description: 'The member fences its own working tree' }],
-        },
-        defaultInputModes: ['text/plain'],
-        defaultOutputModes: ['text/plain'],
-        skills: [
-            {
-                id: skill,
-                name: skill,
-                description: input.purpose ?? description,
-                tags: [skill],
-            },
-        ],
-    };
 }
 
 /** The A2A error envelope (proto3 JSON `google.rpc.Status` with `ErrorInfo` details). */
@@ -156,23 +77,4 @@ export function textParts(parts: unknown): string {
         )
         .join('\n')
         .trim();
-}
-
-/**
- * Map the durable record onto an A2A task state (R4) — the inverse of design §4.2's sender-side
- * table. A cancel intent outranks the receipt: the run exits `errored` when stopped, and the
- * caller must still read `canceled` (R5/AC4).
- */
-export function projectState(input: {
-    canceled: boolean;
-    runStatus: 'running' | 'exited' | 'errored' | null;
-    messageStatus: string;
-}): A2ATaskState {
-    if (input.canceled) return 'TASK_STATE_CANCELED';
-    if (input.runStatus === 'exited') return 'TASK_STATE_COMPLETED';
-    if (input.runStatus === 'errored') return 'TASK_STATE_FAILED';
-    if (input.runStatus === 'running') return 'TASK_STATE_WORKING';
-    if (input.messageStatus === 'failed') return 'TASK_STATE_FAILED';
-    if (input.messageStatus === 'claimed') return 'TASK_STATE_WORKING';
-    return 'TASK_STATE_SUBMITTED';
 }

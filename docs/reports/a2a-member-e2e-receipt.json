@@ -1,9 +1,9 @@
 {
     "schemaVersion": 1,
-    "generatedAt": "2026-11-15T09:41:50.462Z",
+    "generatedAt": "2026-12-03T16:55:47.428Z",
     "command": "bun run a2a-member-e2e",
     "a2aVersion": "a2a 0.4.0",
-    "scratch": "/var/folders/2g/398pfv8j1tj_zt78g_ty2r740000gn/T/a2a-member-e2e-zbyqe6ej",
+    "scratch": "/var/folders/2g/398pfv8j1tj_zt78g_ty2r740000gn/T/a2a-member-e2e-aid01qkn",
     "steps": [
         {
             "step": "cold-in-process",
@@ -11,7 +11,7 @@
             "command": "spur agent run \"cold read-only turn\" --agent remote --json",
             "exitCode": 0,
             "status": "passed",
-            "evidence": "exit=0; status=completed; output=exec-answer: cold read-only turn\n; reason=A2A member — remote turn runs in-process (no local executor); remoteTask=01a1de95-8290-76fd-bce1-6f2bd043b20e; context=01a1de95-8290-7756-85ff-a947afb59fff"
+            "evidence": "exit=0; status=completed; output=exec-answer: cold read-only turn\n; reason=A2A member — remote turn runs in-process (no local executor); remoteTask=01a23cd5-2562-7db7-98a1-5312608be581; context=01a23cd5-2562-7dfe-b4da-5a128cdff46b"
         },
         {
             "step": "credential-not-persisted",
@@ -27,7 +27,7 @@
             "command": "spur agent doctor",
             "exitCode": 0,
             "status": "passed",
-            "evidence": "  a2a-member-e2e-zbyqe6ej-remote\ta2a\tA2A member — remote turn runs in-process (no local executor); a2a 0.4.0; card reachable; protocol 1.0"
+            "evidence": "  a2a-member-e2e-aid01qkn-remote\ta2a\tA2A member — remote turn runs in-process (no local executor); a2a 0.4.0; card reachable; protocol 1.0"
         },
         {
             "step": "missing-auth",
@@ -35,7 +35,7 @@
             "command": "spur agent run \"must not start\" --agent missing --json",
             "exitCode": 0,
             "status": "passed",
-            "evidence": "exit=1; dispatch: member \"missing\" → A2A turn (message msg_ea17cd90-44df-433c-aecc-0e9086e9b304): not-started — member \"a2a-member-e2e-zbyqe6ej-missing\" A2A turn: member \"a2a-member-e2e-zbyqe6ej-missing\" auth environment variable \"A2A_MEMBER_UNSET_TOKEN\" is unset"
+            "evidence": "exit=1; dispatch: member \"missing\" → A2A turn (message msg_891900c6-0497-4bcf-891e-31e2b5d5e583): not-started — member \"a2a-member-e2e-aid01qkn-missing\" A2A turn: member \"a2a-member-e2e-aid01qkn-missing\" auth environment variable \"A2A_MEMBER_UNSET_TOKEN\" is unset"
         },
         {
             "step": "unreachable-card",
@@ -43,15 +43,15 @@
             "command": "spur agent run \"must not start\" --agent broken --json",
             "exitCode": 0,
             "status": "passed",
-            "evidence": "exit=1; dispatch: member \"broken\" → A2A turn (message msg_17e16773-77df-4b08-938b-f46506211bf9): not-started — member \"a2a-member-e2e-zbyqe6ej-broken\" A2A turn: a2a card failed (exit 3): {\n  \"error\": {\n    \"code\": \"A2ACLI_ERR_IO\",\n    \"message\": \"failed to resolve agent card: card request failed: Get \\\"http://127.0.0.1:1/.well-known/agent-card.json\\\": dial tcp 127.0.0.1:1: connect: connection refused\",\n    \"hint\": \"check the agent is running and the --agent-card reference is correct\"\n  }\n}"
+            "evidence": "exit=1; dispatch: member \"broken\" → A2A turn (message msg_0b621e97-694f-48c1-a11a-b34b5e4d7b00): not-started — member \"a2a-member-e2e-aid01qkn-broken\" A2A turn: a2a card failed (exit 3): {\n  \"error\": {\n    \"code\": \"A2ACLI_ERR_IO\",\n    \"message\": \"failed to resolve agent card: card request failed: Get \\\"http://127.0.0.1:1/.well-known/agent-card.json\\\": dial tcp 127.0.0.1:1: connect: connection refused\",\n    \"hint\": \"check the agent is running and the --agent-card reference is correct\"\n  }\n}"
         },
         {
             "step": "live-member-loop",
             "requirement": "R3/AC1",
-            "command": "spur serve + spur agent run \"live read-only turn\" --agent remote --json",
+            "command": "spur self serve + spur agent run \"live read-only turn\" --agent remote --json",
             "exitCode": 0,
             "status": "passed",
-            "evidence": "ready=true; exit=0; status=completed; output=exec-answer: live read-only turn\n; reason=A2A member — live member loop drives the remote turn"
+            "evidence": "ready=true; exit=0; status=completed; output=exec-answer: live read-only turn\n; reason=A2A member — remote turn runs in-process (no local executor)"
         },
         {
             "step": "workflow-agent-run",
@@ -67,7 +67,7 @@
             "command": "A2aMemberTransport.dispatch(timeout=50ms) → orphan sweep + fresh transport runMessage",
             "exitCode": 0,
             "status": "passed",
-            "evidence": "first=outcome-unknown (); resumed=completed (); sends=1; gets=3; runId=fea9a262-0c1b-448c-bd52-32983ca1441f"
+            "evidence": "first=outcome-unknown (); resumed=completed (); sends=1; gets=3; runId=9ad585f2-0578-4459-b2bb-df2a4df37e04"
         },
         {
             "step": "read-only-admission",
@@ -75,7 +75,7 @@
             "command": "spur workflow run a2a-member-workflow.yaml (requireDiff=true)",
             "exitCode": 0,
             "status": "passed",
-            "evidence": "exit=1; reason=agent.run: fleet executor unavailable — A2A members accept read-only work only: expectFile(s), requireDiff and owned sections are refused before any send (terminal reason: failed-agent); remote turns before/after=10/10; ExecutorDispatchSurface=host|fleet|subprocess"
+            "evidence": "exit=1; reason=agent.run: fleet executor unavailable — A2A members accept read-only work only: expectFile(s), requireDiff and owned sections are refused before any send (terminal reason: failed-agent); remote turns before/after=8/8; ExecutorDispatchSurface=host|fleet|subprocess"
         }
     ],
     "passed": true

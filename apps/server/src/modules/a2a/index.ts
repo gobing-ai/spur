@@ -1,37 +1,30 @@
-import { join } from 'node:path';
 import {
+    type A2aMember,
+    A2aTaskService,
     FleetService,
-    type InboxMessage,
-    type InboxService,
     normalizeProjectPath,
     ProjectRegistry,
-    RequestKeyConflictError,
 } from '@gobing-ai/spur-app';
 import { buildConfigFromEnv } from '@gobing-ai/spur-config';
 import { isLocalHost, resolveProjectGatewayUrl } from '@gobing-ai/spur-config/loader';
-import { CoordinationRunDao, type CoordinationRunRow } from '@gobing-ai/spur-domain';
-import { NodeProcessExecutor } from '@gobing-ai/ts-runtime';
 import type { Hono } from 'hono';
 import type { ServerContext } from '../../context';
 import { bearerEnv, bearerGuard } from '../../middleware/bearer-guard';
 import type { ServerModule } from '../types';
-import { type A2ATask, a2aError, agentCard, cardOrigin, projectState, textParts } from './projection';
+import { a2aError, cardOrigin, textParts } from './projection';
 
 /**
- * `spur self serve` speaks A2A (feature G9, task 1336; ADR-148, design `a2a-member-transport` §3.5).
+ * `spur self serve` binds A2A over HTTP (feature G9 task 1336; G81 1510 moved the task logic out).
  *
- * A thin facade over the existing services — no new table and no second inbox writer (ADR-143):
- * each enabled fleet member is published as an Agent Card, `SendMessage` becomes ONE keyed inbox
- * request (`messageId` → request key), `GetTask` reads the `coordination_runs` receipt, and
- * `CancelTask` stops the member's run through the supervisor's existing stop path. The inbox and
- * the run rows are the task store, which is what makes a task survive a `spur self serve` restart.
+ * This module is the transport only: route shape, bearer auth, forwarded-header interpretation and
+ * the protocol error envelopes. Every task operation — send, get, cancel, card — belongs to
+ * `A2aTaskService` in `@gobing-ai/spur-app`, so a local caller (`spur agent run`, a workflow
+ * `agent.run`, a strategy tick) reaches the same code without an HTTP request and there is exactly
+ * one projection of the inbox and `coordination_runs`.
  *
  * Off by default (R1): with `server.a2a.enabled` false no route is mounted at all, so the four
  * paths below answer 404 like any other unknown path.
  */
-
-/** The sender identity an A2A-originated request carries; callers read state, never replies. */
-const A2A_SENDER = 'a2a';
 
 /** Paths, as the HTTP+JSON binding defines them (`google.api.http` annotations of a2a.proto). */
 const CARD_SUFFIX = '.well-known/agent-card.json';
@@ -53,10 +46,15 @@ function localCardOrigin(ctx: ServerContext): string | undefined {
 
 /** The fleet seam the inbox module uses: an injected `fleetService()` wins, else resolve locally. */
 interface FleetSeams {
-    memberAddresses(
-        projectPath: string,
-    ): Promise<
-        { instanceId: string; localId?: string; executor: string; enabled: boolean; role?: string; purpose?: string }[]
+    memberAddresses(projectPath: string): Promise<
+        {
+            instanceId: string;
+            localId?: string;
+            executor?: string;
+            enabled: boolean;
+            role?: string;
+            purpose?: string;
+        }[]
     >;
 }
 
@@ -85,144 +83,30 @@ function a2aSettings(ctx: ServerContext): {
     };
 }
 
-/** The live member a path segment addresses — by inbox address, or by its local id suffix. */
-async function resolveMember(ctx: ServerContext, segment: string | undefined) {
-    if (segment === undefined || segment === '') return null;
-    const members = await fleetOver(ctx).memberAddresses(ctx.cwd);
-    const decode = (value: string) => {
-        try {
-            return decodeURIComponent(value);
-        } catch {
-            return value;
-        }
-    };
-    const wanted = decode(segment);
-    return (
-        members.find((member) => member.enabled && member.instanceId === wanted) ??
-        members.find((member) => member.enabled && member.instanceId.endsWith(`-${wanted}`)) ??
-        null
-    );
-}
-
-/** Newest run row for one message id: the receipt the A2A task state is read from (R4). */
-async function latestRun(ctx: ServerContext, messageId: string): Promise<CoordinationRunRow | null> {
-    const rows = await new CoordinationRunDao(await ctx.getDb()).listByMessageId(messageId);
-    const sorted = [...rows].sort((a, b) =>
-        a.started_at === b.started_at ? b.generation - a.generation : a.started_at < b.started_at ? 1 : -1,
-    );
-    return sorted[0] ?? null;
-}
-
-/** The member's answer: its newest reply on this thread (cancellation is a separate marker). */
-async function answerText(inbox: InboxService, messageId: string): Promise<string | null> {
-    const thread = await inbox.thread(messageId);
-    const reply = thread.filter((row) => row.inReplyTo === messageId && row.fromId !== A2A_SENDER).at(-1);
-    return reply === undefined ? null : reply.body;
-}
-
-/** A cancel intent, written before the request so a restart still reads `canceled` (R4/R5). */
-function cancelMarkerPath(ctx: ServerContext, messageId: string): string {
-    return join(ctx.runDir, `a2a-canceled-${messageId}`);
-}
-
-/** How long the cancel response waits for the run row to leave `running` (1422 R3). */
-const CANCEL_WAIT_MS = 10_000;
-
-/** How often that wait re-reads the coordination row (1422 R3; the member polls at 1s). */
-const CANCEL_POLL_MS = 250;
-
-/** The per-run marker a live drain polls; the run id makes it impossible to abort a later run. */
-function cancelRequestPath(ctx: ServerContext, runId: string): string {
-    return join(ctx.runDir, runId, 'cancel-requested');
-}
-
 /**
- * Ask ONE run to stop (1422 R2/R3): write its `cancel-requested` marker, then wait — bounded — for
- * its coordination row to leave `running`. Nothing here touches the member process, so the loop
- * keeps running and claims its next request; `false` means the row did not clear in time.
+ * The task service over this server's ports. Member resolution reads the fleet declaration and
+ * keeps only enabled members, so a disabled member is not addressable over the wire.
  */
-async function requestRunCancel(ctx: ServerContext, runId: string, messageId: string): Promise<boolean> {
-    try {
-        const marker = cancelRequestPath(ctx, runId);
-        await ctx.fs.ensureDir(join(ctx.runDir, runId));
-        await ctx.fs.writeFile(marker, `${new Date().toISOString()}\n`);
-    } catch (error) {
-        ctx.logger.warn('a2a cancel: cannot write the per-run cancel marker', { runId, error: String(error) });
-        return false;
-    }
-    const deadline = Date.now() + CANCEL_WAIT_MS;
-    while (Date.now() < deadline) {
-        await new Promise((resolve) => setTimeout(resolve, CANCEL_POLL_MS));
-        const row = await latestRun(ctx, messageId);
-        if (row === null || row.run_id !== runId || row.status !== 'running') return true;
-    }
-    return false;
-}
-
-async function readCanceled(ctx: ServerContext, messageId: string): Promise<boolean> {
-    try {
-        return (await ctx.fs.exists(cancelMarkerPath(ctx, messageId))) === true;
-    } catch {
-        return false;
-    }
-}
-
-/** The member's current working branch, exposed only on completed tasks (1337 R4, 1421 R5). */
-async function remoteBranch(ctx: ServerContext, runId: string | undefined): Promise<string | null> {
-    try {
-        if (runId !== undefined) {
-            const path = join(ctx.runDir, runId, 'a2a-branch');
-            if (await ctx.fs.exists(path)) {
-                const branch = (await ctx.fs.readFile(path)).trim();
-                if (branch !== '') return branch;
-            }
-        }
-        const result = await new NodeProcessExecutor().run({
-            command: 'git',
-            args: ['branch', '--show-current'],
-            cwd: ctx.cwd,
-            timeout: 5_000,
-            rejectOnError: false,
-        });
-        if (result.exitCode !== 0) return null;
-        const branch = result.stdout.trim();
-        return branch === '' ? null : branch;
-    } catch {
-        return null;
-    }
-}
-
-/** Project one inbox request onto the A2A `Task` object. */
-async function projectTask(ctx: ServerContext, inbox: InboxService, message: InboxMessage): Promise<A2ATask> {
-    const run = await latestRun(ctx, message.id);
-    const state = projectState({
-        canceled: await readCanceled(ctx, message.id),
-        runStatus: (run?.status as 'running' | 'exited' | 'errored' | undefined) ?? null,
-        messageStatus: message.status,
+function taskService(ctx: ServerContext): A2aTaskService {
+    return new A2aTaskService({
+        getDb: () => ctx.getDb(),
+        fs: ctx.fs,
+        runDir: ctx.runDir,
+        cwd: ctx.cwd,
+        members: async () =>
+            (await fleetOver(ctx).memberAddresses(ctx.cwd))
+                .filter((member) => member.enabled)
+                .map(
+                    (member): A2aMember => ({
+                        instanceId: member.instanceId,
+                        ...(member.executor === undefined ? {} : { executor: member.executor }),
+                        ...(member.role === undefined ? {} : { role: member.role }),
+                        ...(member.purpose === undefined ? {} : { purpose: member.purpose }),
+                    }),
+                ),
+        // One shared refusal/accept/replay/conflict event across the CLI and the wire (1376 R4).
+        onRequest: (event) => ctx.eventBus().emit('a2a.message.received', event),
     });
-    const history = [
-        { messageId: message.requestKey ?? message.id, role: 'ROLE_USER' as const, parts: [{ text: message.body }] },
-    ];
-    const status: A2ATask['status'] = { state };
-    if (state === 'TASK_STATE_FAILED') {
-        const reason =
-            message.error ?? (run?.status === 'errored' ? 'the member run failed' : 'the member run did not complete');
-        status.message = { messageId: message.id, role: 'ROLE_AGENT', parts: [{ text: reason }] };
-    }
-    if (state === 'TASK_STATE_COMPLETED' || state === 'TASK_STATE_CANCELED') {
-        const timestamp = run?.completed_at;
-        if (typeof timestamp === 'string') status.timestamp = timestamp;
-    }
-    const answer = state === 'TASK_STATE_COMPLETED' ? await answerText(inbox, message.id) : null;
-    const branch = state === 'TASK_STATE_COMPLETED' ? await remoteBranch(ctx, run?.run_id) : null;
-    return {
-        id: message.id,
-        contextId: message.threadId,
-        status,
-        ...(answer === null ? {} : { artifacts: [{ artifactId: `${message.id}-answer`, parts: [{ text: answer }] }] }),
-        ...(branch === null ? {} : { metadata: { remoteBranch: branch } }),
-        history,
-    };
 }
 
 /** Read the JSON body, mapping a malformed one to `null` (the caller answers INVALID_ARGUMENT). */
@@ -263,7 +147,6 @@ export const a2aModule: ServerModule = {
                     'INTERNAL',
                     'the A2A listener has no token configured; set the variable named by server.a2a.authEnv',
                 ),
-            // 1376 R4: one shared refusal event across both surfaces — no token material.
             onDenied: ({ reason, path }) => {
                 // A partial context (test slice, older embedding) may carry no bus; observability
                 // must never turn a 401 into a 500.
@@ -278,36 +161,31 @@ export const a2aModule: ServerModule = {
             });
         }
         const authorize = guard.authorize;
-        const inbox = ctx.inbox();
+        const tasks = taskService(ctx);
 
         app.get(`/a2a/members/:member/${CARD_SUFFIX}`, async (c) => {
             // 1421 R3: public by design (the one route with no `authorize`). It exposes only
             // declared identity — never a token value, a run state or a message body.
-            const member = await resolveMember(ctx, c.req.param('member'));
-            if (member === null) return notFoundMember(c.req.param('member'));
-            return c.json(
-                agentCard({
-                    instanceId: member.instanceId,
-                    executor: member.executor ?? '',
-                    origin: cardOrigin(
-                        {
-                            host: c.req.header('x-forwarded-host'),
-                            prefix: c.req.header('x-forwarded-prefix'),
-                            proto: c.req.header('x-forwarded-proto'),
-                        },
-                        localCardOrigin(ctx) ?? new URL(c.req.url).origin,
-                    ),
-                    ...(member.role === undefined ? {} : { role: member.role }),
-                    ...(member.purpose === undefined ? {} : { purpose: member.purpose }),
-                }),
+            const segment = c.req.param('member');
+            const member = await tasks.resolveMember(segment);
+            if (member === null) return notFoundMember(segment);
+            const origin = cardOrigin(
+                {
+                    host: c.req.header('x-forwarded-host'),
+                    prefix: c.req.header('x-forwarded-prefix'),
+                    proto: c.req.header('x-forwarded-proto'),
+                },
+                localCardOrigin(ctx) ?? new URL(c.req.url).origin,
             );
+            return c.json(tasks.card(member, origin));
         });
 
         app.post(`/a2a/members/:member/${SEND_PATH}`, async (c) => {
             const denied = authorize(c);
             if (denied !== null) return denied;
-            const member = await resolveMember(ctx, c.req.param('member'));
-            if (member === null) return notFoundMember(c.req.param('member'));
+            const segment = c.req.param('member');
+            const member = await tasks.resolveMember(segment);
+            if (member === null) return notFoundMember(segment);
             const body = await readJson(c);
             const message = body?.message as Record<string, unknown> | undefined;
             const messageId = typeof message?.messageId === 'string' ? message.messageId.trim() : '';
@@ -319,31 +197,16 @@ export const a2aModule: ServerModule = {
                 );
             }
             try {
-                const sent = await inbox.send({
-                    from: A2A_SENDER,
-                    to: member.instanceId,
-                    body: text,
-                    kind: 'request',
-                    requestKey: `a2a:${member.instanceId}:${messageId}`,
-                });
+                const outcome = await tasks.send(
+                    member,
+                    { messageId, from: 'a2a', body: text },
+                    { requestKey: tasks.requestKey(member, messageId) },
+                );
                 // 1377 R2/R4: ids and the inbox's own dedup truth only — never the body text.
-                ctx.eventBus().emit('a2a.message.received', {
-                    member: member.instanceId,
-                    messageId,
-                    requestKey: `a2a:${member.instanceId}:${messageId}`,
-                    outcome: sent.replayed ? 'replayed' : 'accepted',
-                    inboxMessageId: sent.message.id,
-                });
-                return c.json({ task: await projectTask(ctx, inbox, sent.message) });
+                return c.json({ task: outcome.task ?? null });
             } catch (error) {
-                if (error instanceof RequestKeyConflictError) {
+                if (error instanceof Error && error.name === 'RequestKeyConflictError') {
                     // A replay is a benign client retry; a conflict is a client bug — distinct signals.
-                    ctx.eventBus().emit('a2a.message.received', {
-                        member: member.instanceId,
-                        messageId,
-                        requestKey: `a2a:${member.instanceId}:${messageId}`,
-                        outcome: 'conflict',
-                    });
                     return c.json(
                         a2aError(409, 'ALREADY_EXISTS', error.message, {
                             reason: 'REQUEST_KEY_CONFLICT',
@@ -359,11 +222,12 @@ export const a2aModule: ServerModule = {
         app.get('/a2a/members/:member/tasks/:id', async (c) => {
             const denied = authorize(c);
             if (denied !== null) return denied;
-            const member = await resolveMember(ctx, c.req.param('member'));
-            if (member === null) return notFoundMember(c.req.param('member'));
-            const message = await inbox.get(c.req.param('id'));
-            if (message === null || message.toId !== member.instanceId) return notFoundTask(c.req.param('id'));
-            return c.json(await projectTask(ctx, inbox, message));
+            const segment = c.req.param('member');
+            const member = await tasks.resolveMember(segment);
+            if (member === null) return notFoundMember(segment);
+            const outcome = await tasks.get(member, c.req.param('id'));
+            if (outcome?.task === undefined) return notFoundTask(c.req.param('id'));
+            return c.json(outcome.task);
         });
 
         // `POST /tasks/{id}:cancel` — the trailing `:cancel` is a literal of the A2A binding, so
@@ -371,52 +235,45 @@ export const a2aModule: ServerModule = {
         app.post('/a2a/members/:member/tasks/:target', async (c) => {
             const denied = authorize(c);
             if (denied !== null) return denied;
-            const member = await resolveMember(ctx, c.req.param('member'));
-            if (member === null) return notFoundMember(c.req.param('member'));
+            const segment = c.req.param('member');
+            const member = await tasks.resolveMember(segment);
+            if (member === null) return notFoundMember(segment);
             const target = c.req.param('target');
             if (!target.endsWith(CANCEL_SUFFIX)) return notFoundTask(target);
             const taskId = target.slice(0, -CANCEL_SUFFIX.length);
-            const message = await inbox.get(taskId);
-            if (message === null || message.toId !== member.instanceId) return notFoundTask(taskId);
-            const before = await projectTask(ctx, inbox, message);
-            const run = await latestRun(ctx, taskId);
-            // Only a RUNNING run can be stopped (1422 R1). A queued request has no child to signal,
-            // and the member loop owns claiming it — recording a cancel intent would promise a stop
-            // we cannot deliver, so it is refused instead of faked.
-            if (before.status.state !== 'TASK_STATE_WORKING' || run === null || run.status !== 'running') {
+            const canceled = await tasks.cancel(member, taskId);
+            if (!canceled.ok) {
+                // Only a RUNNING run can be stopped (1422 R1). A queued request has no child to
+                // signal, and the member loop owns claiming it — recording a cancel intent would
+                // promise a stop we cannot deliver, so it is refused instead of faked.
+                if (canceled.refusal.state === 'TASK_STATE_UNSPECIFIED') return notFoundTask(taskId);
                 return c.json(
                     a2aError(
                         400,
                         'FAILED_PRECONDITION',
-                        `task ${taskId} has no run in progress (${before.status.state})`,
+                        `task ${taskId} has no run in progress (${canceled.refusal.state})`,
                         {
                             reason: 'TASK_NOT_CANCELABLE',
-                            metadata: { taskId, state: before.status.state },
+                            metadata: { taskId, state: canceled.refusal.state },
                         },
                     ),
                     400,
                 );
             }
-            // Intent first (durable, survives a restart), then the per-run request (R2).
-            const marker = cancelMarkerPath(ctx, taskId);
-            try {
-                await ctx.fs.ensureDir(ctx.runDir);
-                await ctx.fs.writeFile(marker, `${new Date().toISOString()} ${member.instanceId}\n`);
-            } catch (error) {
-                return c.json(a2aError(500, 'INTERNAL', `cannot record the cancel: ${String(error)}`), 500);
-            }
-            // 1422 R2/R3: only this run's child is aborted; the member loop is never stopped.
-            const runStopped = await requestRunCancel(ctx, run.run_id, taskId);
             // 1377 R3 / 1422 R4: `runStopped` separates "intent recorded" from "child actually
             // stopped", and `runId` names the run the Board has to look up.
             ctx.eventBus().emit('a2a.task.cancelled', {
                 member: member.instanceId,
                 taskId,
-                runId: run.run_id,
-                runStopped,
+                runId: canceled.outcome.metadata.runId ?? null,
+                runStopped: canceled.outcome.metadata.runStopped === true,
             });
-            const task = await projectTask(ctx, inbox, (await inbox.get(taskId)) ?? message);
-            return c.json({ ...task, metadata: { ...task.metadata, runStopped } });
+            const task = canceled.outcome.task;
+            if (task === undefined) return notFoundTask(taskId);
+            return c.json({
+                ...task,
+                metadata: { ...task.metadata, runStopped: canceled.outcome.metadata.runStopped },
+            });
         });
     },
 };

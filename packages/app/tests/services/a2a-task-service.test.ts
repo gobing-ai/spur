@@ -1,0 +1,210 @@
+import { describe, expect, test } from 'bun:test';
+import { CoordinationRunDao, createMigratedDb, type DbAdapter, InboxDao } from '@gobing-ai/spur-domain';
+import { createNodeFileSystem, type FileSystem } from '@gobing-ai/ts-runtime';
+import { type A2aMember, A2aTaskService } from '../../src/services/a2a-task-service';
+import { InboxService } from '../../src/services/inbox-service';
+
+/**
+ * The one app-layer A2A task service (feature G81 R1–R4, task 1510).
+ *
+ * Failure modes first, because each one is a way a dispatch loses or duplicates work:
+ *   - two requests for one message id (a retry must replay, a changed payload must conflict)
+ *   - a claimed request that a stopped consumer never finishes (it must survive for the next loop)
+ *   - a refusal that still writes a request or a run row (nothing may be left behind)
+ *   - a cancel that reports success without a rateable child (only a running run can be stopped)
+ * Everything runs against the real in-memory store and the real InboxService — no mocks on the
+ * path that carries the guarantees.
+ */
+
+const MEMBER: A2aMember = { instanceId: 'proj-coder', executor: 'claude', role: 'coder' };
+
+async function harness(
+    fsOverrides: Partial<FileSystem> = {},
+    clock: { now?: () => number; sleep?: (ms: number) => Promise<void> } = {},
+) {
+    let db: DbAdapter | undefined;
+    const getDb = async () => (db ??= await createMigratedDb({ url: ':memory:' }));
+    const fs = { ...createNodeFileSystem(), ...fsOverrides } as FileSystem;
+    const service = new A2aTaskService({
+        getDb,
+        fs,
+        runDir: '/tmp/a2a-task-service-run',
+        cwd: '/tmp/a2a-task-service',
+        members: async () => [MEMBER],
+        ...(clock.now === undefined ? {} : { now: clock.now }),
+        sleep: clock.sleep ?? (async () => undefined),
+    });
+    return { service, getDb, inbox: new InboxService({ getDb }) };
+}
+
+describe('A2aTaskService — send/get/card (AC1)', () => {
+    test('send writes exactly one keyed request and reads it back as a task', async () => {
+        const { service, inbox } = await harness();
+        const outcome = await service.send(MEMBER, { messageId: 'm-1', from: 'a2a', body: 'read only question' });
+        expect(outcome.state).toBe('TASK_STATE_SUBMITTED');
+        expect(outcome.task?.id).toBeTruthy();
+        expect(outcome.task?.contextId).toBe(outcome.task?.id);
+        const stored = await inbox.get(outcome.task?.id ?? '');
+        expect(stored?.requestKey).toBe('a2a:proj-coder:m-1');
+        expect(stored?.toId).toBe('proj-coder');
+
+        const read = await service.get(MEMBER, outcome.task?.id ?? '');
+        expect(read?.state).toBe('TASK_STATE_SUBMITTED');
+        expect(read?.task?.status.state).toBe('TASK_STATE_SUBMITTED');
+    });
+
+    test('a task addressed to another member is not found (scoped lookup)', async () => {
+        const { service } = await harness();
+        const outcome = await service.send(MEMBER, { messageId: 'm-2', from: 'a2a', body: 'hi' });
+        expect(await service.get({ instanceId: 'other-member' }, outcome.task?.id ?? '')).toBeNull();
+    });
+
+    test('the card advertises protocol 1.0 over HTTP+JSON and nothing it cannot do', async () => {
+        const { service } = await harness();
+        const card = service.card(MEMBER, 'http://localhost:3000') as {
+            name: string;
+            supportedInterfaces: { url: string; protocolBinding: string; protocolVersion: string }[];
+            capabilities: {
+                streaming: boolean;
+                pushNotifications: boolean;
+                extensions: { uri: string; description?: string }[];
+            };
+            skills: { id: string }[];
+        };
+        expect(card.name).toBe('proj-coder');
+        expect(card.supportedInterfaces).toEqual([
+            {
+                url: 'http://localhost:3000/a2a/members/proj-coder',
+                protocolBinding: 'HTTP+JSON',
+                protocolVersion: '1.0',
+            },
+        ]);
+        expect(card.capabilities).toEqual({
+            streaming: false,
+            pushNotifications: false,
+            extensions: [{ uri: 'urn:spur:write-fencing:v1', description: 'The member fences its own working tree' }],
+        });
+        expect(card.skills[0]?.id).toBe('coder');
+    });
+
+    test('a member with no role still offers one general skill and no executor parens', async () => {
+        const { service } = await harness();
+        const card = service.card({ instanceId: 'proj-dev' }, 'http://x') as {
+            description: string;
+            skills: { id: string; tags: string[] }[];
+        };
+        expect(card.description).toBe('Spur fleet member proj-dev');
+        expect(card.skills[0]).toMatchObject({ id: 'general', tags: ['general'] });
+    });
+});
+
+describe('A2aTaskService — idempotency, conflicts and admissions (AC3/AC4)', () => {
+    test('an identical message id replays the original task and writes one request', async () => {
+        const { service, getDb } = await harness();
+        const first = await service.send(MEMBER, { messageId: 'm-3', from: 'a2a', body: 'same' });
+        const second = await service.send(MEMBER, { messageId: 'm-3', from: 'a2a', body: 'same' });
+        expect(second.task?.id).toBe(first.task?.id);
+        const rows = await new CoordinationRunDao(await getDb()).listByMessageId(first.task?.id ?? '');
+        expect(rows).toEqual([]);
+    });
+
+    test('a reused message id with a different payload conflicts instead of silently dropping work', async () => {
+        const { service } = await harness();
+        await service.send(MEMBER, { messageId: 'm-4', from: 'a2a', body: 'first' });
+        await expect(service.send(MEMBER, { messageId: 'm-4', from: 'a2a', body: 'changed' })).rejects.toThrow();
+    });
+
+    test('a pre-admission refusal writes no request and no run row', async () => {
+        const { service, getDb } = await harness();
+        const outcome = await service.send(
+            MEMBER,
+            { messageId: 'm-5', from: 'a2a', body: 'write a file' },
+            { admit: async () => 'card unreachable' },
+        );
+        expect(outcome).toMatchObject({ state: 'TASK_STATE_REJECTED', metadata: { outcome: 'not-started' } });
+        expect(outcome.task).toBeUndefined();
+        const keyed = await new InboxDao(await getDb()).findByRequestKey('a2a:proj-coder:m-5');
+        expect(keyed).toBeNull();
+    });
+
+    test('an unfenced write-shaped declaration is refused before any write', async () => {
+        const { service, getDb } = await harness();
+        const { a2aMutationReason } = await import('../../src/services/a2a-task-service');
+        const outcome = await service.send(
+            MEMBER,
+            { messageId: 'm-6', from: 'a2a', body: 'write a file' },
+            {
+                work: { expectFiles: ['answer.txt'], requireDiff: true },
+                admit: async (_member, _message, work) => a2aMutationReason(work, false),
+            },
+        );
+        expect(outcome.state).toBe('TASK_STATE_REJECTED');
+        const row = await new InboxDao(await getDb()).findByRequestKey('a2a:proj-coder:m-6');
+        expect(row).toBeNull();
+    });
+
+    test('a queued request survives a consumer that never claims it', async () => {
+        const { service, inbox } = await harness();
+        const outcome = await service.send(MEMBER, { messageId: 'm-7', from: 'a2a', body: 'survive' });
+        // No claim, no settle: the row is still queued and reads back as submitted.
+        const stored = await inbox.get(outcome.task?.id ?? '');
+        expect(stored?.status).toBe('queued');
+        expect((await service.get(MEMBER, outcome.task?.id ?? ''))?.state).toBe('TASK_STATE_SUBMITTED');
+    });
+});
+
+describe('A2aTaskService — cancel', () => {
+    test('a queued task is not cancelable and nothing is written', async () => {
+        const { service } = await harness();
+        const outcome = await service.send(MEMBER, { messageId: 'm-8', from: 'a2a', body: 'queued' });
+        const canceled = await service.cancel(MEMBER, outcome.task?.id ?? '');
+        expect(canceled.ok).toBe(false);
+        if (!canceled.ok) expect(canceled.refusal.state).toBe('TASK_STATE_SUBMITTED');
+    });
+
+    test('a running task records intent, asks its run to stop and reports the marker', async () => {
+        const written: string[] = [];
+        // The bounded wait is real time; a clock that steps past the deadline keeps the test fast
+        // without weakening the assertion (the row never leaves `running`, so it must report false).
+        let clock = 0;
+        const { service, getDb } = await harness(
+            {
+                ensureDir: async () => undefined,
+                writeFile: async (path: string) => {
+                    written.push(path);
+                },
+                exists: async (path: string) => written.some((entry) => entry.endsWith(path) || path.endsWith(entry)),
+            } as Partial<FileSystem>,
+            { now: () => (clock += 5_000), sleep: async () => undefined },
+        );
+        const outcome = await service.send(MEMBER, { messageId: 'm-9', from: 'a2a', body: 'running' });
+        const taskId = outcome.task?.id ?? '';
+        const claim = await new InboxService({ getDb }).claimById(taskId);
+        if (claim !== null) await new InboxService({ getDb }).settle([claim], 'accepted');
+        await new CoordinationRunDao(await getDb()).insertStart({
+            specId: MEMBER.instanceId,
+            agentKind: 'a2a',
+            processId: null,
+            runId: 'run-9',
+            generation: 1,
+            startedAt: new Date(0).toISOString(),
+            messageIds: [taskId],
+        });
+        const canceled = await service.cancel(MEMBER, taskId);
+        expect(canceled.ok).toBe(true);
+        if (canceled.ok) {
+            // The run row never left `running`, so the bounded wait reports the truth.
+            expect(canceled.outcome.metadata.runStopped).toBe(false);
+            expect(canceled.outcome.metadata.runId).toBe('run-9');
+        }
+        expect(written.some((path) => path.endsWith(`a2a-canceled-${taskId}`))).toBe(true);
+        expect(written.some((path) => path.endsWith('cancel-requested'))).toBe(true);
+    });
+
+    test('an unknown task reports no state, so the adapter can answer 404', async () => {
+        const { service } = await harness();
+        const canceled = await service.cancel(MEMBER, 'does-not-exist');
+        expect(canceled.ok).toBe(false);
+        if (!canceled.ok) expect(canceled.refusal.state).toBe('TASK_STATE_UNSPECIFIED');
+    });
+});

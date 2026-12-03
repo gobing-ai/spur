@@ -1,5 +1,6 @@
-import type { A2aTurnResult, A2aWorkShape } from './a2a-member-transport';
-import type { FleetDispatcher, FleetReceiptStatus } from './fleet-dispatcher';
+import type { A2aTurnOutcome, A2aWorkShape } from './a2a-member-transport';
+import { type LegacyReceiptStatus, legacyReceiptStatus } from './a2a-task-mapping';
+import type { FleetDispatcher } from './fleet-dispatcher';
 import type { ResolvedFleetMember } from './fleet-service';
 import { OPERATOR_INBOX_ID } from './inbox-service';
 
@@ -22,7 +23,7 @@ export type MemberDispatchResult =
     | {
           delivery: 'a2a';
           member: ResolvedFleetMember;
-          status: FleetReceiptStatus;
+          status: LegacyReceiptStatus;
           messageId: string;
           reason: string;
           output?: string;
@@ -31,7 +32,7 @@ export type MemberDispatchResult =
     | {
           delivery: 'warm';
           member: ResolvedFleetMember;
-          status: FleetReceiptStatus;
+          status: LegacyReceiptStatus;
           messageId: string;
           reason: string;
       }
@@ -69,7 +70,7 @@ export interface MemberDispatchDeps {
             timeoutMs?: number;
             work?: A2aWorkShape;
         },
-    ) => Promise<A2aTurnResult>;
+    ) => Promise<A2aTurnOutcome>;
     /** Artifact text for a completed warm A2A run. */
     a2aOutput?: (runId: string) => Promise<string | undefined>;
 }
@@ -197,11 +198,11 @@ export async function dispatchToNamedMember(
         return {
             delivery: 'a2a',
             member,
-            status: result.status,
+            status: legacyReceiptStatus(result),
             messageId: result.messageId,
-            reason: result.reason ?? chosen.reason,
+            reason: result.metadata.reason ?? chosen.reason,
             ...(result.output !== undefined ? { output: result.output } : {}),
-            ...(result.remoteBranch !== undefined ? { remoteBranch: result.remoteBranch } : {}),
+            ...(result.metadata.remoteBranch !== undefined ? { remoteBranch: result.metadata.remoteBranch } : {}),
         };
     }
     if (dispatcher === undefined) {

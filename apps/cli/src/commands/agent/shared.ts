@@ -753,9 +753,9 @@ export async function runAgentLoop(
             );
             if (member?.a2a === undefined && member?.project === undefined) {
                 return claimed.map((claim) => ({
-                    status: 'failed' as const,
+                    state: 'TASK_STATE_FAILED' as const,
                     messageId: claim.id,
-                    reason: `member "${recipient}" has no A2A declaration`,
+                    metadata: { reason: `member "${recipient}" has no A2A declaration` },
                 }));
             }
             return new A2aMemberTransport({

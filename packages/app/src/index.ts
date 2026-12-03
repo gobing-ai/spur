@@ -324,26 +324,59 @@ export {
     resolveProjectGatewayBase,
 } from './services/a2a-member-address';
 export {
-    A2A_WRITE_FENCING_EXTENSION,
     type A2aCard,
     type A2aCli,
     A2aCliService,
+    type A2aCliTask,
     type A2aDispatchOptions,
     type A2aMemberRef,
     A2aMemberTransport,
     type A2aMemberTransportDeps,
-    type A2aTask,
-    type A2aTurnResult,
-    type A2aWorkShape,
-    a2aMutationReason,
-    a2aTaskToReceipt,
+    type A2aTurnOutcome,
     a2aWriteFencingSupported,
+    terminalOf,
 } from './services/a2a-member-transport';
 export {
     type ReadRemoteDialogInput,
     type RemoteDialogResult,
     readRemoteDialog,
 } from './services/a2a-remote-dialog';
+export {
+    A2A_TASK_STATES,
+    type A2AMessage,
+    type A2APart,
+    type A2ATask,
+    type A2ATaskState,
+    type A2aOutcomeUncertainty,
+    type A2aTaskMetadata,
+    type A2aTaskOutcome,
+    isTerminalTaskState,
+    type LegacyReceiptStatus,
+    legacyReceiptStatus,
+    mayRedispatch,
+    notStarted,
+    outcomeUnknown,
+    projectTaskState,
+    taskOutcome,
+    terminalOutcomeOf,
+} from './services/a2a-task-mapping';
+export {
+    A2A_PROTOCOL_BINDING,
+    A2A_PROTOCOL_VERSION,
+    A2A_SENDER,
+    A2A_WRITE_FENCING_EXTENSION,
+    type A2aCancelRefusal,
+    type A2aCancelResult,
+    type A2aCardInput,
+    type A2aMember,
+    type A2aRequestEvent,
+    type A2aSendMessage,
+    type A2aSendOptions,
+    A2aTaskService,
+    type A2aTaskServiceDeps,
+    type A2aWorkShape,
+    a2aMutationReason,
+} from './services/a2a-task-service';
 export type {
     AgentCoordinationServiceContext,
     AgentCoordinationServiceOutput,
@@ -575,7 +608,6 @@ export {
     type FleetDispatcherDeps,
     type FleetDispatchRequest,
     type FleetReceipt,
-    type FleetReceiptStatus,
     RECEIPT_POLL_INTERVAL_MS,
 } from './services/fleet-dispatcher';
 // Fleet foreground loop (G76 1343): the parallel batch client plus its refusal and report seams

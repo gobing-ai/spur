@@ -159,7 +159,7 @@
         ├── [done] **G75**: Verified live-session fleet participation ([G75_verified-live-session-fleet-participation.md](./G75_verified-live-session-fleet-participation.md))
         └── [done] **G76**: Parallel fleet orchestration: worktree lanes and a gated merge queue ([G76_parallel-fleet-orchestration-worktree-lanes-and-a-gated-merge-queue.md](./G76_parallel-fleet-orchestration-worktree-lanes-and-a-gated-merge-queue.md))
     ├── [blocked] **G8**: Named-agent dispatch with A2A as a hidden transport ([G8_a2a-outbound-executor-edge-for-workflow-agent-run.md](./G8_a2a-outbound-executor-edge-for-workflow-agent-run.md))
-        └── [backlog] **G81**: A2A Task as the single agent dispatch contract over the inbox ([G81_a2a-task-as-the-single-agent-dispatch-contract-over-the-inbox.md](./G81_a2a-task-as-the-single-agent-dispatch-contract-over-the-inbox.md))
+        └── [active] **G81**: A2A Task as the single agent dispatch contract over the inbox ([G81_a2a-task-as-the-single-agent-dispatch-contract-over-the-inbox.md](./G81_a2a-task-as-the-single-agent-dispatch-contract-over-the-inbox.md))
     └── [done] **G9**: Cross-machine fleet: spur serve speaks A2A ([G9_cross-machine-fleet-spur-serve-speaks-a2a.md](./G9_cross-machine-fleet-spur-serve-speaks-a2a.md))
         └── [done] **G91**: Cross-project A2A delegation through the gateway ([G91_cross-project-a2a-delegation-through-the-gateway.md](./G91_cross-project-a2a-delegation-through-the-gateway.md))
 [done] **H**: Agent integration ([H_agent-integration.md](./H_agent-integration.md))
