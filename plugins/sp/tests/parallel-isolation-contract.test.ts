@@ -13,7 +13,7 @@ const PLUGIN_SP = join(ROOT, 'plugins', 'sp');
  * The section now records the contract and names its owners; the git mechanics are pinned by
  * `packages/app/tests/services/fleet-integration-queue.test.ts` and `fleet-lanes-e2e.test.ts`.
  */
-const WORKTREE_REFERENCE = referencePath('execution-worktree.md');
+const WORKTREE_REFERENCE = referencePath('execution-batch.md');
 const SECTION_HEADING = '## `--schedule parallel` — engine-owned (G76 1341/1342/1343)';
 const SECTION_LINK = '#-schedule-parallel--engine-owned-g76-134113421343';
 const NEW_REJECTION_REASON = 'parallel mode already isolates each task in its own worktree';
@@ -32,7 +32,7 @@ function flat(raw: string): string {
 function parallelSection(): string {
     const raw = readFileSync(WORKTREE_REFERENCE, 'utf8');
     const start = raw.indexOf(SECTION_HEADING);
-    if (start < 0) throw new Error(`missing "${SECTION_HEADING}" in execution-worktree.md`);
+    if (start < 0) throw new Error(`missing "${SECTION_HEADING}" in execution-batch.md`);
     const next = raw.indexOf('\n## ', start + 1);
     return raw.slice(start, next < 0 ? undefined : next);
 }
@@ -99,7 +99,7 @@ describe('task 1343 — parallel mode is engine-owned', () => {
 
     test('R4 — execution-batch keeps the driver loop and points at the reference', () => {
         expect(executionBatch).toContain(SECTION_LINK);
-        expect(executionBatch).toContain('Nothing in this file runs `git worktree` or a landing merge.');
+        expect(executionBatch).toContain('Nothing in this file runs manual isolation or');
         expect(executionBatch).not.toContain('subagent/worktree-safe context');
         expect(executionBatch).not.toContain('## Parallel Execution');
         // The retired per-task isolation loop is gone from the driver file.

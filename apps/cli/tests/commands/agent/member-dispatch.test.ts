@@ -2,7 +2,12 @@ import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
-import { _resetAgentServiceShimsForTest, A2aMemberTransport, FleetDispatcher } from '@gobing-ai/spur-app';
+import {
+    _resetAgentServiceShimsForTest,
+    A2aMemberTransport,
+    A2aTaskService,
+    FleetDispatcher,
+} from '@gobing-ai/spur-app';
 import type { SpurConfig } from '@gobing-ai/spur-config';
 import { createMigratedDb } from '@gobing-ai/spur-domain';
 import { runAgentRun } from '../../../src/commands/agent';
@@ -54,13 +59,17 @@ afterEach(() => {
     resetAgentServerFetchForTesting();
 });
 
-describe('agent run --agent <member> (1333 R1/R3)', () => {
-    test('AC1: with no daemon running the member runs cold on its executor', async () => {
+describe('agent run --agent <member> (G81 1511, ADR-148)', () => {
+    test('AC1: with no daemon running the member routes local through A2aTaskService + ephemeral loop', async () => {
         const output = captureOutput();
         const db = await createMigratedDb({ url: ':memory:' });
-        const cwd = mkdtempSync(join(tmpdir(), 'spur-member-cold-'));
-        // No `spur self serve` process answers the liveness probe.
+        const cwd = mkdtempSync(join(tmpdir(), 'spur-member-ephemeral-'));
         setAgentServerFetchForTesting(stubFetch(async () => new Response('{}', { status: 500 })));
+        const awaitOutcome = A2aTaskService.prototype.awaitOutcome;
+        A2aTaskService.prototype.awaitOutcome = async () => ({
+            state: 'TASK_STATE_COMPLETED',
+            metadata: { runId: 'run-ephemeral-1' },
+        });
         try {
             const ctx = createCliContext({ cwd, output, db, spurConfig: fleetConfig() });
             let seen: Record<string, string | boolean> = {};
@@ -68,23 +77,33 @@ describe('agent run --agent <member> (1333 R1/R3)', () => {
                 seen = flags;
                 return 0;
             };
-            const code = await runAgentRun('do the thing', { ...ctx, agentService: () => ({ run }) } as never, {
-                agent: 'coder',
-            });
+            const code = await runAgentRun(
+                'do the thing',
+                {
+                    ...ctx,
+                    agentService: (opts?: { events?: { emit: (n: string, p: unknown) => void } }) => ({
+                        run: async (p: string | undefined, f: Record<string, string | boolean>) => {
+                            opts?.events?.emit('agent.invoke.start', { operation: 'prompt' });
+                            return run(p, f);
+                        },
+                    }),
+                } as never,
+                { agent: 'coder' },
+            );
             expect(code).toBe(0);
-            // The member's executor is what actually spawns; the cold rung is named.
             expect(seen.agent).toBe('codex-fast');
-            expect(String(seen.dispatchDelivery)).toContain('cold subprocess executor');
-            expect(output.stderr.join('\n')).toContain('member "coder"');
+            expect(seen.requestMessage).toBeTruthy();
+            expect(output.stderr.join('\n')).toContain('local route');
         } finally {
+            A2aTaskService.prototype.awaitOutcome = awaitOutcome;
             rmSync(cwd, { recursive: true, force: true });
         }
     });
 
-    test('AC2: a live member takes one keyed inbox request instead of the subprocess', async () => {
+    test('AC2: a live member takes one keyed inbox request without spawning an ephemeral loop', async () => {
         const output = captureOutput();
         const db = await createMigratedDb({ url: ':memory:' });
-        const cwd = mkdtempSync(join(tmpdir(), 'spur-member-warm-'));
+        const cwd = mkdtempSync(join(tmpdir(), 'spur-member-live-'));
         const liveId = `${basename(cwd)}-coder`;
         setAgentServerFetchForTesting(
             stubFetch(
@@ -94,34 +113,29 @@ describe('agent run --agent <member> (1333 R1/R3)', () => {
                     }),
             ),
         );
-        const dispatch = FleetDispatcher.prototype.dispatch;
+        const awaitOutcome = A2aTaskService.prototype.awaitOutcome;
         const calls: unknown[][] = [];
-        FleetDispatcher.prototype.dispatch = async (...args: unknown[]) => {
-            calls.push(args);
-            return { status: 'completed', messageId: 'msg-warm-1', runId: 'run-warm-1' };
+        A2aTaskService.prototype.awaitOutcome = async (_member, taskId, opts) => {
+            calls.push([taskId, opts]);
+            return { state: 'TASK_STATE_COMPLETED', metadata: { runId: 'run-live-1' } };
         };
         try {
             const ctx = createCliContext({ cwd, output, db, spurConfig: fleetConfig() });
             const run = async () => {
-                throw new Error('the subprocess must not run when the member is live');
+                throw new Error('the ephemeral loop must not run when the member is live');
             };
             const code = await runAgentRun('do the thing', { ...ctx, agentService: () => ({ run }) } as never, {
                 agent: 'coder',
             });
             expect(code).toBe(0);
             expect(calls).toHaveLength(1);
-            // P3: the sender is the operator's real inbox id, not the `spur` system address.
-            expect(calls[0]?.[0]).toMatchObject({ member: liveId, fromId: 'operator', body: 'do the thing' });
-            // P3: the warm wait is BOUNDED (the CLI's own 10-min wait budget) and abortable —
-            // an infinite wait blocks `spur agent run` forever on a live-but-stuck member.
             const dispatchOpts = calls[0]?.[1] as { timeoutMs?: number; signal?: unknown } | undefined;
             expect(dispatchOpts?.timeoutMs).toBe(600_000);
             expect(dispatchOpts?.signal).toBeInstanceOf(AbortSignal);
-            // P2: the warm delivery line goes to STDERR — stdout stays JSON-parseable.
-            expect(output.stderr.join('\n')).toContain('warm inbox turn');
+            expect(output.stderr.join('\n')).toContain('local route');
             expect(output.stdout).toHaveLength(0);
         } finally {
-            FleetDispatcher.prototype.dispatch = dispatch;
+            A2aTaskService.prototype.awaitOutcome = awaitOutcome;
             rmSync(cwd, { recursive: true, force: true });
         }
     });
@@ -129,7 +143,7 @@ describe('agent run --agent <member> (1333 R1/R3)', () => {
     test('P2: a live member under --json keeps stdout free of prose', async () => {
         const output = captureOutput();
         const db = await createMigratedDb({ url: ':memory:' });
-        const cwd = mkdtempSync(join(tmpdir(), 'spur-member-warm-json-'));
+        const cwd = mkdtempSync(join(tmpdir(), 'spur-member-live-json-'));
         const liveId = `${basename(cwd)}-coder`;
         setAgentServerFetchForTesting(
             stubFetch(
@@ -139,8 +153,11 @@ describe('agent run --agent <member> (1333 R1/R3)', () => {
                     }),
             ),
         );
-        const dispatch = FleetDispatcher.prototype.dispatch;
-        FleetDispatcher.prototype.dispatch = async () => ({ status: 'completed', messageId: 'msg-json-1' });
+        const awaitOutcome = A2aTaskService.prototype.awaitOutcome;
+        A2aTaskService.prototype.awaitOutcome = async () => ({
+            state: 'TASK_STATE_COMPLETED',
+            metadata: { runId: 'run-json-1' },
+        });
         try {
             const ctx = createCliContext({ cwd, output, db, spurConfig: fleetConfig() });
             const code = await runAgentRun(
@@ -149,56 +166,16 @@ describe('agent run --agent <member> (1333 R1/R3)', () => {
                 { agent: 'coder', json: true },
             );
             expect(code).toBe(0);
-            // Every stdout line must be JSON (here: none at all) — a prose line would break
-            // any script consuming `spur agent run --json`.
             for (const line of output.stdout) expect(() => JSON.parse(line)).not.toThrow();
-            expect(output.stderr.join('\n')).toContain('warm inbox turn');
+            expect(JSON.parse(output.stdout.join('\n'))).toMatchObject({ route: 'local', status: 'completed' });
+            expect(output.stderr.join('\n')).toContain('local route');
         } finally {
-            FleetDispatcher.prototype.dispatch = dispatch;
+            A2aTaskService.prototype.awaitOutcome = awaitOutcome;
             rmSync(cwd, { recursive: true, force: true });
         }
     });
 
-    test('R3/R5: a DEFINITE not-started warm dispatch steps down to the cold rung on the member executor', async () => {
-        const output = captureOutput();
-        const db = await createMigratedDb({ url: ':memory:' });
-        const cwd = mkdtempSync(join(tmpdir(), 'spur-member-nostart-'));
-        const liveId = `${basename(cwd)}-coder`;
-        setAgentServerFetchForTesting(
-            stubFetch(
-                async () =>
-                    new Response(JSON.stringify({ processes: [{ agentId: liveId, pid: 42, status: 'idle' }] }), {
-                        status: 200,
-                    }),
-            ),
-        );
-        const dispatch = FleetDispatcher.prototype.dispatch;
-        FleetDispatcher.prototype.dispatch = async () => ({
-            status: 'not-started',
-            messageId: 'msg-nostart-1',
-            reason: 'the member never claimed the request',
-        });
-        try {
-            const ctx = createCliContext({ cwd, output, db, spurConfig: fleetConfig() });
-            const seen: string[] = [];
-            const run = async (_prompt: string, runFlags: Record<string, string | boolean>) => {
-                seen.push(String(runFlags.agent));
-                return 0;
-            };
-            const code = await runAgentRun('do the thing', { ...ctx, agentService: () => ({ run }) } as never, {
-                agent: 'coder',
-            });
-            // The ladder steps down (design §3.2): nothing ran, so the member's executor takes it.
-            expect(code).toBe(0);
-            expect(seen).toEqual(['codex-fast']);
-            expect(output.stderr.join('\n')).toContain("cold subprocess executor 'codex-fast'");
-        } finally {
-            FleetDispatcher.prototype.dispatch = dispatch;
-            rmSync(cwd, { recursive: true, force: true });
-        }
-    });
-
-    test('R4: an outcome-unknown warm dispatch is reported and NEVER re-run on the cold rung', async () => {
+    test('R3: an outcome-unknown local dispatch is reported and NEVER re-run', async () => {
         const output = captureOutput();
         const db = await createMigratedDb({ url: ':memory:' });
         const cwd = mkdtempSync(join(tmpdir(), 'spur-member-unknown-'));
@@ -211,8 +188,11 @@ describe('agent run --agent <member> (1333 R1/R3)', () => {
                     }),
             ),
         );
-        const dispatch = FleetDispatcher.prototype.dispatch;
-        FleetDispatcher.prototype.dispatch = async () => ({ status: 'outcome-unknown', messageId: 'msg-unknown-1' });
+        const awaitOutcome = A2aTaskService.prototype.awaitOutcome;
+        A2aTaskService.prototype.awaitOutcome = async () => ({
+            state: 'TASK_STATE_WORKING',
+            metadata: { outcome: 'outcome-unknown', reason: 'wait-expired' },
+        });
         try {
             const ctx = createCliContext({ cwd, output, db, spurConfig: fleetConfig() });
             let ran = false;
@@ -225,9 +205,9 @@ describe('agent run --agent <member> (1333 R1/R3)', () => {
             });
             expect(code).toBe(1);
             expect(ran).toBe(false);
-            expect(output.stderr.join('\n')).toContain('never re-run on another delivery');
+            expect(output.stderr.join('\n')).toContain('never re-sent');
         } finally {
-            FleetDispatcher.prototype.dispatch = dispatch;
+            A2aTaskService.prototype.awaitOutcome = awaitOutcome;
             rmSync(cwd, { recursive: true, force: true });
         }
     });
@@ -299,6 +279,11 @@ describe('agent run --agent <member> (1333 R1/R3)', () => {
                 fleet: { enabled: false, strategy: 'rest', members: [{ id: 'claude', executor: 'codex-fast' }] },
             },
         } as unknown as SpurConfig;
+        const awaitOutcome = A2aTaskService.prototype.awaitOutcome;
+        A2aTaskService.prototype.awaitOutcome = async () => ({
+            state: 'TASK_STATE_COMPLETED',
+            metadata: {},
+        });
         try {
             const ctx = createCliContext({ cwd, output, db, spurConfig: config });
             const code = await runAgentRun(
@@ -309,6 +294,7 @@ describe('agent run --agent <member> (1333 R1/R3)', () => {
             expect(code).toBe(2);
             expect(output.stderr.join('\n')).toContain('names both the fleet member');
         } finally {
+            A2aTaskService.prototype.awaitOutcome = awaitOutcome;
             rmSync(cwd, { recursive: true, force: true });
         }
     });
@@ -346,7 +332,7 @@ describe('agent run --agent <a2a member> (1334)', () => {
             expect(code).toBe(0);
             const body = JSON.parse(output.stdout.join('\n')) as Record<string, unknown>;
             expect(body).toMatchObject({
-                delivery: 'a2a',
+                route: 'remote',
                 status: 'completed',
                 messageId: 'a2a-1',
                 output: 'remote answer',
@@ -480,8 +466,8 @@ describe('agent doctor — member delivery block (1333 R6/AC4)', () => {
             });
             const text = output.stdout.join('\n');
             expect(text).toContain('fleet members (delivery each takes now):');
-            expect(text).toMatch(/proj-coder\tcold\tnot live under spur self serve/);
-            expect(text).toMatch(/proj-verifier\twarm\tlive under spur self serve/);
+            expect(text).toMatch(/proj-coder\tlocal\tlocal card — ephemeral member loop on executor 'codex-fast'/);
+            expect(text).toMatch(/proj-verifier\tlocal\tlocal card — live member loop/);
             // P3: ONE liveness probe serves every member — not one per member.
             expect(probes).toBe(1);
             expect(typeof code).toBe('number');

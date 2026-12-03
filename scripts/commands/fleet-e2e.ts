@@ -1547,7 +1547,7 @@ export interface PerfPhaseMark {
  */
 export interface PerfTrial {
     agent: string;
-    mode: 'cold' | 'resume' | 'warm' | 'attached-ready';
+    mode: 'cold' | 'resume' | 'warm' | 'attached-ready' | 'ephemeral';
     model: string;
     provider: string;
     reasoning: string;

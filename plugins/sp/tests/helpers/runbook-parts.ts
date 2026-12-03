@@ -13,13 +13,7 @@ const REFERENCES = join(import.meta.dir, '..', '..', 'skills', 'spur-dev', 'refe
  * (`indexOf(a) < indexOf(b)`) keep meaning.
  */
 const PARTS = {
-    'execution-batch': [
-        'execution-batch.md',
-        'execution-batch-report.md',
-        'execution-worktree.md',
-        'execution-worktree-landing.md',
-        'execution-batch-continuation.md',
-    ],
+    'execution-batch': ['execution-batch.md', 'execution-batch-report.md', 'execution-batch-continuation.md'],
 } as const satisfies Record<string, readonly string[]>;
 
 export type RunbookName = keyof typeof PARTS;

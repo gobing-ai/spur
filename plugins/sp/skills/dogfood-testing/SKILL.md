@@ -437,7 +437,7 @@ baseline is drift.
 ### Worktree advisory (mutating dogfoods)
 
 For fix-mode dogfoods of **pipeline-driving** or **mutating-`--fix`** testees (the two refuse-gate
-cases above), run in an **isolated `git worktree`** — **advisory, not a hard gate**. Phase 1 must
+cases above), run in an **isolated `--worktree` session** — **advisory, not a hard gate**. Phase 1 must
 print this advisory whenever the driver or testee may mutate and the tree is dirty, **or** the
 testee drives a pipeline (incl. observe-only over a mutating testee). Rationale, trigger matrix
 and wording: `references/monitor-ledger.md`.

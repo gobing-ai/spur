@@ -1,6 +1,7 @@
 import { dirname, join, resolve } from 'node:path';
 import {
     A2aMemberTransport,
+    A2aTaskService,
     AgentCoordinationService,
     type AgentLoopDeps,
     type AgentLoopRuntime,
@@ -587,6 +588,22 @@ export async function memberDispatchDeps(context: CliContext): Promise<MemberDis
                     new CoordinationRunDao(await context.getDb()).listByMessageId(messageId),
             },
         }),
+        tasks: new A2aTaskService({
+            getDb: () => context.getDb(),
+            fs: context.fs,
+            runDir: join(context.cwd, '.spur', 'run'),
+            cwd: context.cwd,
+            members: () => coordination.listFleetMembers(),
+        }),
+        runEphemeral: async (member, messageId, opts) => {
+            await runAgentLoop(
+                context,
+                { spec: member.instanceId, agent: member.executor },
+                { signal: opts.signal },
+                undefined,
+                messageId,
+            );
+        },
         a2a: async (member, prompt, opts) =>
             a2aTransport.dispatch(member, prompt, {
                 dispatcher: opts.dispatcher,
@@ -635,12 +652,12 @@ export async function memberDeliveryRows(context: CliContext): Promise<MemberDel
                 : `card unreachable (${readiness.reason ?? 'unknown'})`;
             rows.push({
                 instanceId: member.instanceId,
-                delivery: chosen.delivery,
+                delivery: chosen.route,
                 reason: `${chosen.reason}; ${resolved}${readiness.binaryVersion}; ${card}`,
             });
             continue;
         }
-        rows.push({ instanceId: member.instanceId, delivery: chosen.delivery, reason: chosen.reason });
+        rows.push({ instanceId: member.instanceId, delivery: chosen.route, reason: chosen.reason });
     }
     return rows;
 }
@@ -719,6 +736,7 @@ export async function runAgentLoop(
     flags: Record<string, string | boolean>,
     runtime: AgentLoopRuntime = {},
     deps?: AgentRunDeps,
+    messageId?: string,
 ): Promise<number> {
     const recipient = typeof flags.spec === 'string' ? flags.spec : '';
     if (recipient === '' || recipient === 'auto') {
@@ -772,5 +790,12 @@ export async function runAgentLoop(
             warn: (message) => context.output.error(message),
         },
     };
-    return runAgentLoopCore(loopDeps, { recipient, pollMs, flags, runtime, runDeps: deps });
+    return runAgentLoopCore(loopDeps, {
+        recipient,
+        pollMs,
+        flags,
+        ...(messageId !== undefined ? { messageId } : {}),
+        runtime,
+        runDeps: deps,
+    });
 }

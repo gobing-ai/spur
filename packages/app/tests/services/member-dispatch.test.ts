@@ -1,10 +1,18 @@
 import { describe, expect, test } from 'bun:test';
-import type { FleetDispatchRequest, FleetReceipt } from '../../src/services/fleet-dispatcher';
-import { FleetDispatcher } from '../../src/services/fleet-dispatcher';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { createMigratedDb } from '@gobing-ai/spur-domain';
+import { createNodeFileSystem } from '@gobing-ai/ts-runtime';
+import { taskOutcome } from '../../src/services/a2a-task-mapping';
+import { A2aTaskService } from '../../src/services/a2a-task-service';
+import type { FleetDispatchRequest } from '../../src/services/fleet-dispatcher';
 import type { ResolvedFleetMember } from '../../src/services/fleet-service';
+import { InboxService } from '../../src/services/inbox-service';
 import {
     DEFAULT_MEMBER_WAIT_MS,
     dispatchToNamedMember,
+    type MemberDispatchDeps,
     memberDelivery,
     resolveMemberAddress,
 } from '../../src/services/member-dispatch';
@@ -22,33 +30,53 @@ function member(overrides: Partial<ResolvedFleetMember> = {}): ResolvedFleetMemb
     };
 }
 
-function deps(opts: {
+function remote(): ResolvedFleetMember {
+    return member({ instanceId: 'proj-remote', localId: 'remote', executor: '', a2a: './card.json' });
+}
+
+function localDeps(opts: {
     members?: ResolvedFleetMember[];
     live?: boolean;
-    receipt?: FleetReceipt;
-    withDispatcher?: boolean;
+    outcome?: ReturnType<typeof taskOutcome>;
+    withTasks?: boolean;
 }) {
-    const sent: FleetDispatchRequest[] = [];
+    const sent: Array<{ member: string; from: string; body: string }> = [];
+    const ephemeralCalls: Array<{ member: string; messageId: string }> = [];
+    const defaultOutcome = opts.outcome ?? taskOutcome('TASK_STATE_COMPLETED', { runId: 'run-1' });
     return {
         sent,
+        ephemeralCalls,
         dispatchDeps: {
             members: async () => opts.members ?? [member()],
             live: async () => opts.live === true,
-            ...(opts.withDispatcher === false
+            ...(opts.withTasks === false
                 ? {}
                 : {
-                      dispatcher: {
-                          dispatch: async (req: FleetDispatchRequest) => {
-                              sent.push(req);
-                              return opts.receipt ?? { status: 'completed', messageId: 'msg-1', runId: 'run-1' };
+                      tasks: {
+                          send: async (m, msg) => {
+                              sent.push({ member: m.instanceId, from: msg.from, body: msg.body });
+                              return taskOutcome(
+                                  'TASK_STATE_SUBMITTED',
+                                  {},
+                                  {
+                                      id: msg.messageId,
+                                      contextId: 'ctx-1',
+                                      status: { state: 'TASK_STATE_SUBMITTED' },
+                                  },
+                              );
                           },
+                          get: async () => defaultOutcome,
+                          awaitOutcome: async () => defaultOutcome,
                       },
                   }),
-        },
+            runEphemeral: async (m, messageId) => {
+                ephemeralCalls.push({ member: m.instanceId, messageId });
+            },
+        } satisfies MemberDispatchDeps,
     };
 }
 
-describe('named-member delivery ladder (1333, ADR-148 §3.2)', () => {
+describe('named-member card routing (G81 1511, ADR-148 §3.2)', () => {
     test('R1: the local id and the full instance id both address the member', () => {
         expect(resolveMemberAddress([member()], 'coder')).toEqual({ member: member() });
         expect(resolveMemberAddress([member()], 'proj-coder')).toEqual({ member: member() });
@@ -86,161 +114,157 @@ describe('named-member delivery ladder (1333, ADR-148 §3.2)', () => {
         const disabled = await dispatchToNamedMember(
             'coder',
             'x',
-            deps({ members: [member({ enabled: false })] }).dispatchDeps,
+            localDeps({ members: [member({ enabled: false })] }).dispatchDeps,
         );
-        expect(disabled).toMatchObject({ delivery: 'unavailable', addressMatched: true });
+        expect(disabled).toMatchObject({ route: 'unavailable', addressMatched: true });
         const executorless = await dispatchToNamedMember(
             'coder',
             'x',
-            deps({ members: [member({ executor: '' })] }).dispatchDeps,
+            localDeps({ members: [member({ executor: '' })] }).dispatchDeps,
         );
-        expect(executorless).toMatchObject({ delivery: 'unavailable', addressMatched: true });
-        expect(executorless.delivery === 'unavailable' && executorless.reason).toContain('no resolved executor');
-        const unknown = await dispatchToNamedMember('nope', 'x', deps({}).dispatchDeps);
-        expect(unknown).toMatchObject({ delivery: 'unavailable', addressMatched: false });
+        expect(executorless).toMatchObject({ route: 'unavailable', addressMatched: true });
+        expect(executorless.route === 'unavailable' && executorless.reason).toContain('no resolved executor');
+        const unknown = await dispatchToNamedMember('nope', 'x', localDeps({}).dispatchDeps);
+        expect(unknown).toMatchObject({ route: 'unavailable', addressMatched: false });
     });
 
-    test('R6/AC4: delivery and reason for live, cold, disabled and executor-less members', () => {
-        expect(memberDelivery(member(), true).delivery).toBe('warm');
-        const cold = memberDelivery(member(), false);
-        expect(cold.delivery).toBe('cold');
-        expect(cold.reason).toContain("executor 'codex'");
-        expect(memberDelivery(member({ enabled: false }), true).delivery).toBe('unavailable');
+    test('memberDelivery derives local vs remote vs unavailable from the card', () => {
+        expect(memberDelivery(member(), true)).toMatchObject({
+            route: 'local',
+            reason: 'local card — live member loop',
+        });
+        const ephemeral = memberDelivery(member(), false);
+        expect(ephemeral.route).toBe('local');
+        expect(ephemeral.reason).toContain("executor 'codex'");
+        expect(memberDelivery(member({ enabled: false }), true).route).toBe('unavailable');
         expect(memberDelivery(member({ executor: '' }), false).reason).toContain('no resolved executor');
+        expect(memberDelivery(remote(), false).route).toBe('remote');
+        expect(memberDelivery(remote(), true).route).toBe('remote');
     });
 
-    test('AC1: no daemon running → cold rung on the member executor, nothing dispatched', async () => {
-        const { dispatchDeps, sent } = deps({ live: false });
+    test('AC1: no daemon running → local route sends via A2aTaskService and runs ephemeral loop once', async () => {
+        const { dispatchDeps, sent, ephemeralCalls } = localDeps({ live: false });
         const result = await dispatchToNamedMember('coder', 'do the thing', dispatchDeps);
-        expect(result.delivery).toBe('cold');
-        expect(result.delivery === 'cold' && result.member.executor).toBe('codex');
-        expect(sent).toHaveLength(0);
-    });
-
-    test('AC2: a live member takes one keyed inbox request with the prompt as the body', async () => {
-        const { dispatchDeps, sent } = deps({ live: true });
-        const result = await dispatchToNamedMember('coder', 'do the thing', dispatchDeps);
-        expect(result.delivery).toBe('warm');
-        expect(result.delivery === 'warm' && result.status).toBe('completed');
+        expect(result.route).toBe('local');
+        expect(result.route === 'local' && result.outcome.state).toBe('TASK_STATE_COMPLETED');
         expect(sent).toHaveLength(1);
-        // P3: the sender is the human operator's real inbox id, never the `spur` system address.
-        expect(sent[0]).toMatchObject({ member: 'proj-coder', fromId: 'operator', body: 'do the thing' });
+        expect(sent[0]).toMatchObject({ member: 'proj-coder', from: 'operator', body: 'do the thing' });
+        expect(ephemeralCalls).toHaveLength(1);
     });
 
-    test('R4: an outcome-unknown warm dispatch is reported, never re-run cold', async () => {
-        const { dispatchDeps, sent } = deps({
+    test('AC2: a live local member sends via A2aTaskService and does not spawn an ephemeral loop', async () => {
+        const { dispatchDeps, sent, ephemeralCalls } = localDeps({ live: true });
+        const result = await dispatchToNamedMember('coder', 'do the thing', dispatchDeps);
+        expect(result.route).toBe('local');
+        expect(result.route === 'local' && result.outcome.state).toBe('TASK_STATE_COMPLETED');
+        expect(sent).toHaveLength(1);
+        expect(ephemeralCalls).toHaveLength(0);
+    });
+
+    test('R3: an outcome-unknown local dispatch is reported, never re-run', async () => {
+        const { dispatchDeps, sent } = localDeps({
             live: true,
-            receipt: { status: 'outcome-unknown', messageId: 'msg-1' },
+            outcome: taskOutcome('TASK_STATE_WORKING', { outcome: 'outcome-unknown', reason: 'wait-expired' }),
         });
         const result = await dispatchToNamedMember('coder', 'do the thing', dispatchDeps);
-        expect(result.delivery).toBe('warm');
-        expect(result.delivery === 'warm' && result.status).toBe('outcome-unknown');
+        expect(result.route).toBe('local');
+        expect(result.route === 'local' && result.outcome.metadata.outcome).toBe('outcome-unknown');
         expect(sent).toHaveLength(1);
     });
 
-    test('a live member with no dispatcher wired still runs cold, and the reason says why', async () => {
-        const { dispatchDeps } = deps({ live: true, withDispatcher: false });
-        const result = await dispatchToNamedMember('coder', 'do the thing', dispatchDeps);
-        expect(result.delivery).toBe('cold');
-    });
-
-    test('P3: the warm wait is bounded — a stuck member ends as outcome-unknown, never re-run cold', async () => {
-        let clock = 0;
-        const dispatcher = new FleetDispatcher({
-            coordination: {
-                sendMessage: async () => ({ msgId: 'msg-1', toId: 'proj-coder', status: 'queued', injected: false }),
-                getMessage: async () => null,
-            },
-            runs: { listByMessageId: async () => [] },
-            now: () => clock,
-            sleep: async (ms) => {
-                clock += ms;
-            },
-        });
-        const result = await dispatchToNamedMember('coder', 'do the thing', {
-            members: async () => [member()],
-            live: async () => true,
-            dispatcher,
-        });
-        expect(result.delivery).toBe('warm');
-        expect(result.delivery === 'warm' && result.status).toBe('outcome-unknown');
-        // The deadline is the exported default, not an infinite wait.
-        expect(clock).toBe(DEFAULT_MEMBER_WAIT_MS);
-    });
-
-    test('P3: an aborted signal ends a REAL receipt wait at once — never a re-dispatch', async () => {
-        let clock = 0;
-        let sleeps = 0;
-        const abort = new AbortController();
-        abort.abort();
-        const dispatcher = new FleetDispatcher({
-            coordination: {
-                sendMessage: async () => ({ msgId: 'msg-1', toId: 'proj-coder', status: 'queued', injected: false }),
-                getMessage: async () => null,
-            },
-            runs: { listByMessageId: async () => [] },
-            now: () => clock,
-            sleep: async (ms) => {
-                sleeps += 1;
-                clock += ms;
-            },
-        });
-        const result = await dispatchToNamedMember(
-            'coder',
-            'do the thing',
-            { members: async () => [member()], live: async () => true, dispatcher },
-            { signal: abort.signal },
-        );
-        expect(result.delivery === 'warm' && result.status).toBe('outcome-unknown');
-        // The aborted wait never slept a full poll interval: it stops before the first poll.
-        expect(sleeps).toBe(0);
-    });
-
-    test('P3: an abort signal stops the warm wait as outcome-unknown', async () => {
-        const abort = new AbortController();
-        const sent: FleetDispatchRequest[] = [];
-        const result = await dispatchToNamedMember(
-            'coder',
-            'do the thing',
-            {
+    test('R3: real A2aTaskService.awaitOutcome bounds wait and ends as outcome-unknown when claimed', async () => {
+        const db = await createMigratedDb({ url: ':memory:' });
+        const cwd = mkdtempSync(join(tmpdir(), 'spur-a2a-wait-'));
+        try {
+            let clock = 0;
+            const tasks = new A2aTaskService({
+                getDb: async () => db,
+                fs: createNodeFileSystem(cwd),
+                runDir: join(cwd, '.spur/run'),
+                cwd,
+                members: async () => [member()],
+                now: () => clock,
+                sleep: async (ms) => {
+                    clock += ms;
+                },
+            });
+            const inbox = new InboxService({ getDb: async () => db });
+            const result = await dispatchToNamedMember('coder', 'do the thing', {
                 members: async () => [member()],
                 live: async () => true,
-                dispatcher: {
-                    dispatch: async (req: FleetDispatchRequest) => {
-                        sent.push(req);
-                        abort.abort();
-                        return { status: 'outcome-unknown', messageId: 'msg-1' };
+                tasks: {
+                    send: async (m, msg, o) => {
+                        const res = await tasks.send(m, msg, o);
+                        if (res.task !== undefined) await inbox.claimById(res.task.id);
+                        return res;
+                    },
+                    get: (m, id) => tasks.get(m, id),
+                    awaitOutcome: (m, id, o) => tasks.awaitOutcome(m, id, o),
+                },
+            });
+            expect(result.route).toBe('local');
+            expect(result.route === 'local' && result.outcome.metadata.outcome).toBe('outcome-unknown');
+            expect(clock).toBe(DEFAULT_MEMBER_WAIT_MS);
+        } finally {
+            await db.close();
+            rmSync(cwd, { recursive: true, force: true });
+        }
+    });
+
+    test('R3: an already-aborted signal ends awaitOutcome immediately without sleeping', async () => {
+        const db = await createMigratedDb({ url: ':memory:' });
+        const cwd = mkdtempSync(join(tmpdir(), 'spur-a2a-abort-'));
+        try {
+            let sleeps = 0;
+            const abort = new AbortController();
+            abort.abort();
+            const tasks = new A2aTaskService({
+                getDb: async () => db,
+                fs: createNodeFileSystem(cwd),
+                runDir: join(cwd, '.spur/run'),
+                cwd,
+                members: async () => [member()],
+                sleep: async () => {
+                    sleeps += 1;
+                },
+            });
+            const inbox = new InboxService({ getDb: async () => db });
+            const result = await dispatchToNamedMember(
+                'coder',
+                'do the thing',
+                {
+                    members: async () => [member()],
+                    live: async () => true,
+                    tasks: {
+                        send: async (m, msg, o) => {
+                            const res = await tasks.send(m, msg, o);
+                            if (res.task !== undefined) await inbox.claimById(res.task.id);
+                            return res;
+                        },
+                        get: (m, id) => tasks.get(m, id),
+                        awaitOutcome: (m, id, o) => tasks.awaitOutcome(m, id, o),
                     },
                 },
-            },
-            { timeoutMs: 50, signal: abort.signal },
-        );
-        expect(result.delivery === 'warm' && result.status).toBe('outcome-unknown');
-        expect(sent).toHaveLength(1);
+                { signal: abort.signal },
+            );
+            expect(result.route).toBe('local');
+            expect(result.route === 'local' && result.outcome.metadata.outcome).toBe('outcome-unknown');
+            expect(sleeps).toBe(0);
+        } finally {
+            await db.close();
+            rmSync(cwd, { recursive: true, force: true });
+        }
     });
 
     test('an undeclared address is unavailable with the fix named', async () => {
-        const { dispatchDeps } = deps({});
+        const { dispatchDeps } = localDeps({});
         const result = await dispatchToNamedMember('ghost', 'do the thing', dispatchDeps);
-        expect(result.delivery).toBe('unavailable');
+        expect(result.route).toBe('unavailable');
     });
 });
 
-describe('1334: A2A member delivery rung', () => {
-    const remote = () => member({ instanceId: 'proj-remote', localId: 'remote', executor: '', a2a: './card.json' });
-
-    test('memberDelivery names the A2A driver, never an empty local executor', () => {
-        expect(memberDelivery(remote(), false)).toMatchObject({
-            delivery: 'a2a',
-            reason: 'A2A member — remote turn runs in-process (no local executor)',
-        });
-        expect(memberDelivery(remote(), true)).toMatchObject({
-            delivery: 'a2a',
-            reason: 'A2A member — live member loop drives the remote turn',
-        });
-    });
-
-    test('no serve takes the in-process transport and returns artifact text without a warm dispatch', async () => {
+describe('1334/1511: remote A2A member route', () => {
+    test('no serve takes the in-process transport and returns remote route + outcome', async () => {
         const calls: unknown[][] = [];
         const result = await dispatchToNamedMember('remote', 'read only', {
             members: async () => [remote()],
@@ -248,11 +272,11 @@ describe('1334: A2A member delivery rung', () => {
             dispatcher: {
                 enqueue: async () => ({ messageId: 'a2a-1', replayed: false }),
                 dispatch: async () => {
-                    throw new Error('the warm dispatcher must not run');
+                    throw new Error('the live dispatcher must not run');
                 },
             },
-            a2a: async (member, prompt, opts) => {
-                calls.push([member.instanceId, prompt, opts.fromId]);
+            a2a: async (m, prompt, opts) => {
+                calls.push([m.instanceId, prompt, opts.fromId]);
                 return {
                     state: 'TASK_STATE_COMPLETED',
                     metadata: {},
@@ -262,15 +286,15 @@ describe('1334: A2A member delivery rung', () => {
             },
         });
         expect(result).toMatchObject({
-            delivery: 'a2a',
-            status: 'completed',
+            route: 'remote',
             messageId: 'a2a-1',
             output: 'remote answer',
+            outcome: { state: 'TASK_STATE_COMPLETED' },
         });
         expect(calls).toEqual([['proj-remote', 'read only', 'operator']]);
     });
 
-    test('an A2A not-started is terminal for the rung, never a cold fallback', async () => {
+    test('an A2A not-started is terminal for the remote route', async () => {
         const result = await dispatchToNamedMember('remote', 'read only', {
             members: async () => [remote()],
             live: async () => false,
@@ -286,17 +310,20 @@ describe('1334: A2A member delivery rung', () => {
                 messageId: 'a2a-2',
             }),
         });
-        expect(result).toMatchObject({ delivery: 'a2a', status: 'not-started', reason: 'card unreachable' });
+        expect(result).toMatchObject({
+            route: 'remote',
+            reason: 'card unreachable',
+            outcome: { state: 'TASK_STATE_REJECTED', metadata: { outcome: 'not-started' } },
+        });
     });
 
     test('a live A2A member takes one keyed request and reads its result artifact', async () => {
-        const sent: FleetDispatchRequest[] = [];
         const result = await dispatchToNamedMember('remote', 'read only', {
             members: async () => [remote()],
             live: async () => true,
             dispatcher: {
                 dispatch: async (req: FleetDispatchRequest) => {
-                    sent.push(req);
+                    expect(req).toMatchObject({ member: 'proj-remote', fromId: 'operator', body: 'read only' });
                     return { status: 'completed', messageId: 'a2a-live', runId: 'run-a2a' };
                 },
             },
@@ -305,11 +332,14 @@ describe('1334: A2A member delivery rung', () => {
             },
             a2aOutput: async (runId) => (runId === 'run-a2a' ? 'warm remote answer' : undefined),
         });
-        expect(result).toMatchObject({ delivery: 'a2a', status: 'completed', output: 'warm remote answer' });
-        expect(sent).toHaveLength(1);
+        expect(result).toMatchObject({
+            route: 'remote',
+            output: 'warm remote answer',
+            outcome: { state: 'TASK_STATE_COMPLETED', metadata: { runId: 'run-a2a' } },
+        });
     });
 
-    test('an unwired A2A turn service is an explicit unavailable, not a cold subprocess', async () => {
+    test('an unwired A2A turn service is an explicit unavailable', async () => {
         const result = await dispatchToNamedMember('remote', 'read only', {
             members: async () => [remote()],
             live: async () => false,
@@ -320,7 +350,6 @@ describe('1334: A2A member delivery rung', () => {
                 },
             },
         });
-        expect(result).toMatchObject({ delivery: 'unavailable', addressMatched: true });
-        expect(result.delivery === 'unavailable' && result.reason).toContain('no A2A turn service');
+        expect(result).toMatchObject({ route: 'unavailable', addressMatched: true });
     });
 });

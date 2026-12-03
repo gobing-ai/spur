@@ -1,0 +1,94 @@
+{
+    "schemaVersion": 1,
+    "generatedAt": "2026-12-03T21:06:07.607Z",
+    "lane": "deterministic-fixture",
+    "note": "Deterministic fixture lane; proves inbox/claim/settlement overhead only, not paid-model latency.",
+    "workloadDigest": "sha256:87078e4ffaa722790c1fe1782ba1a2697b823c74e239a33b1c64ee1dbdd41f4d",
+    "settings": {
+        "model": "fixture-v1",
+        "provider": "local-fixture",
+        "reasoning": "none"
+    },
+    "pairs": 5,
+    "warmupPerRoute": 1,
+    "trials": [
+        {
+            "agent": "claude",
+            "mode": "cold",
+            "status": "validated",
+            "durationMs": 162.06445899999744
+        },
+        {
+            "agent": "claude",
+            "mode": "ephemeral",
+            "status": "validated",
+            "durationMs": 166.40400000000227
+        },
+        {
+            "agent": "claude",
+            "mode": "ephemeral",
+            "status": "validated",
+            "durationMs": 166.2280839999985
+        },
+        {
+            "agent": "claude",
+            "mode": "cold",
+            "status": "validated",
+            "durationMs": 161.11074999999983
+        },
+        {
+            "agent": "claude",
+            "mode": "cold",
+            "status": "validated",
+            "durationMs": 161.13795799999934
+        },
+        {
+            "agent": "claude",
+            "mode": "ephemeral",
+            "status": "validated",
+            "durationMs": 166.60699999999997
+        },
+        {
+            "agent": "claude",
+            "mode": "ephemeral",
+            "status": "validated",
+            "durationMs": 169.49966700000004
+        },
+        {
+            "agent": "claude",
+            "mode": "cold",
+            "status": "validated",
+            "durationMs": 161.1809579999972
+        },
+        {
+            "agent": "claude",
+            "mode": "cold",
+            "status": "validated",
+            "durationMs": 162.42087500000343
+        },
+        {
+            "agent": "claude",
+            "mode": "ephemeral",
+            "status": "validated",
+            "durationMs": 167.55091600000014
+        }
+    ],
+    "summary": {
+        "claude": {
+            "cold": {
+                "p50Ms": 161.1809579999972,
+                "p95Ms": 162.42087500000343,
+                "completionRate": 1,
+                "validatedPerHour": 22279.571
+            },
+            "ephemeral": {
+                "p50Ms": 166.60699999999997,
+                "p95Ms": 169.49966700000004,
+                "completionRate": 1,
+                "validatedPerHour": 21523.643
+            },
+            "ratio": 1.0337,
+            "failures": 0
+        }
+    }
+}

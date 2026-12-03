@@ -547,4 +547,22 @@ describe('dispatchToFleet — A2A members receive the prompt text (1397 R2)', ()
         expect(body).toContain('prompt artifact:');
         if (result.status === 'completed') expect(body).toContain(result.promptPath);
     });
+
+    test('1511: local non-live member runs through runEphemeral before awaiting receipt', async () => {
+        const project = tempProject();
+        const { dispatcher: dispatch } = dispatcher(completed);
+        const ephemeralCalls: Array<{ member: string; messageId: string }> = [];
+        const result = await dispatchToFleet(
+            { role: 'coder', prompt: 'implement', projectPath: project, runId: 'run-2', state: 'impl' },
+            {
+                ...deps(fleetSvc(declaration(), [member({ instanceId: 'p-coder' })]), dispatch),
+                live: async () => false,
+                runEphemeral: async (m, messageId) => {
+                    ephemeralCalls.push({ member: m.instanceId, messageId });
+                },
+            },
+        );
+        expect(result.status).toBe('completed');
+        expect(ephemeralCalls).toEqual([{ member: 'p-coder', messageId: 'msg-1' }]);
+    });
 });

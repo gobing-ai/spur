@@ -613,13 +613,19 @@ export {
 // Fleet foreground loop (G76 1343): the parallel batch client plus its refusal and report seams
 export {
     type FleetReportRow,
+    type ForegroundBatchContext,
+    type ForegroundBatchDeps,
+    type ForegroundBatchOutcome,
+    type ForegroundBatchResult,
     type ForegroundIteration,
     type ForegroundLoopEnd,
     type ForegroundLoopOptions,
+    type ForegroundTaskRow,
     type ForegroundTick,
     fleetReportRows,
     parallelRefusal,
     renderFleetBatchReport,
+    runForegroundBatch,
     runForegroundTicks,
 } from './services/fleet-foreground-loop';
 export {

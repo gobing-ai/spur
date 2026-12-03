@@ -4,6 +4,7 @@ import {
     type AgentRunDeps,
     dispatchToNamedMember,
     type InboxClaim,
+    legacyReceiptStatus,
     type SystemEventBus,
 } from '@gobing-ai/spur-app';
 import { isAgentName } from '@gobing-ai/ts-ai-runner';
@@ -111,7 +112,7 @@ async function dispatchToMemberSelector(
     } finally {
         process.off('SIGINT', onSigint);
     }
-    if (result.delivery === 'unavailable') {
+    if (result.route === 'unavailable') {
         // Not a member at all: every other selector keeps today's path (role, executor, binary).
         if (!result.addressMatched) return null;
         // 1333 R1/R3: a member that RESOLVED but cannot take the work is a refusal naming
@@ -135,57 +136,41 @@ async function dispatchToMemberSelector(
         );
         return { exitCode: 2 };
     }
-    if (result.delivery === 'a2a') {
-        if (jsonFlags(flags).json === true) {
-            context.output.write(
-                toEnvelopeJson(
-                    {
-                        member: result.member.instanceId,
-                        delivery: 'a2a',
-                        status: result.status,
-                        messageId: result.messageId,
-                        ...(result.output !== undefined ? { output: result.output } : {}),
-                        ...(result.remoteBranch !== undefined ? { remoteBranch: result.remoteBranch } : {}),
-                        reason: result.reason,
-                    },
-                    { enveloped: jsonFlags(flags).jsonEnvelope },
-                ),
-            );
-        } else if (result.output !== undefined && result.output !== '') {
-            context.output.write(result.output);
-        }
-        const line = `dispatch: member "${raw}" → A2A turn (message ${result.messageId}): ${result.status} — ${result.reason}`;
-        context.output.error(
-            result.status === 'outcome-unknown'
-                ? `${line}; the remote task is never re-sent — resume by reading the recorded request`
-                : line,
+    const status = legacyReceiptStatus(result.outcome);
+    if (jsonFlags(flags).json === true) {
+        context.output.write(
+            toEnvelopeJson(
+                {
+                    member: result.member.instanceId,
+                    route: result.route,
+                    status,
+                    state: result.outcome.state,
+                    messageId: result.messageId,
+                    ...(result.outcome.metadata.runId !== undefined ? { runId: result.outcome.metadata.runId } : {}),
+                    ...(result.output !== undefined ? { output: result.output } : {}),
+                    ...(result.outcome.metadata.remoteBranch !== undefined
+                        ? { remoteBranch: result.outcome.metadata.remoteBranch }
+                        : {}),
+                    ...(result.outcome.metadata.exitCode !== undefined
+                        ? { exitCode: result.outcome.metadata.exitCode }
+                        : {}),
+                    reason: result.reason,
+                },
+                { enveloped: jsonFlags(flags).jsonEnvelope },
+            ),
         );
-        return { exitCode: result.status === 'completed' ? 0 : 1 };
+    } else if (result.output !== undefined && result.output !== '') {
+        context.output.write(result.output);
     }
-    if (result.delivery === 'cold') {
-        // The cold rung, recorded where the run's durable record is written (ADR-057).
-        const delivery = `cold subprocess executor '${result.member.executor}' — ${result.reason}`;
-        context.output.error(`dispatch: member "${raw}" → ${delivery}`);
-        return { agent: result.member.executor, delivery };
-    }
-    if (result.status === 'not-started') {
-        // 1333 R3/R5: the ladder steps DOWN on a definite `not-started` — the member never
-        // started the work, so the subprocess runs the member's executor, exactly as the
-        // workflow path does (review r2 finding 1). `outcome-unknown` is NOT this case: it
-        // is reported and never re-run on another delivery.
-        const delivery = `cold subprocess executor '${result.member.executor}' — warm dispatch did not start: ${result.reason}`;
-        context.output.error(`dispatch: member "${raw}" → ${delivery}`);
-        return { agent: result.member.executor, delivery };
-    }
-    const line = `dispatch: member "${raw}" → warm inbox turn (message ${result.messageId}): ${result.status}`;
-    // stderr, never stdout: under `--json`/`--json-envelope` stdout carries the envelope
-    // only (the cold rung already does this).
+    const line = `dispatch: member "${raw}" → ${result.route} route (message ${result.messageId}): ${status} — ${result.reason}`;
     context.output.error(
-        result.status === 'outcome-unknown'
-            ? `${line} — the member may still be working; the request is never re-run on another delivery (resume by reading that message)`
-            : `${line}`,
+        status === 'outcome-unknown'
+            ? `${line}; the task is never re-sent — resume by reading the recorded request`
+            : line,
     );
-    return { exitCode: result.status === 'completed' ? 0 : 1 };
+    return {
+        exitCode: result.outcome.state === 'TASK_STATE_COMPLETED' ? 0 : (result.outcome.metadata.exitCode ?? 1),
+    };
 }
 
 /**

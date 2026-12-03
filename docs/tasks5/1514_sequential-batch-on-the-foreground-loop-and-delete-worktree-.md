@@ -1,10 +1,10 @@
 ---
 schema_version: 1
 name: Sequential batch on the foreground loop and delete worktree batch prose
-status: todo
+status: done
 template: feature-impl
 created_at: 2026-12-02T23:57:40.792Z
-updated_at: "2026-12-03T03:24:14.425Z"
+updated_at: "2026-12-03T21:22:21.117Z"
 feature_id: G81
 priority: P2
 tags:
@@ -14,6 +14,8 @@ tags:
 
 dependencies: ["1511"]
 estimate_hours: 16
+done_forced: "false"
+done_reason: unforced close
 ---
 
 ## 1514. Sequential batch on the foreground loop and delete worktree batch prose
@@ -31,14 +33,14 @@ Implements G81 R8. Sequential execution remains a host skill loop (`plugins/sp/s
 
 ### Requirements
 
-- [ ] R1. Sequential dev-run --all uses the shared foreground tick/observe loop with an effective run-local writer cap of one, preserving selector freeze, dependency order, per-task task-pipeline, inline host executor, explicit executor selection, no-fleet operation and existing failure/continue behavior.
-- [ ] R2. Keep StrategyRuntime, fences, leases, write slots, configured lane isolation and integration queue as runtime owners. Do not persist temporary maxWriters, fleet:auto tags, members or strategy changes; the frozen explicit batch authorizes only its own tasks for this run.
-- [ ] R3. Sequential wall time is ≤1.05× the old sequential route for the same validated fixture; parallel ratio remains ≤0.60 against its matched serial baseline. Receipts observe actual loop/dispatch/gate/landing boundaries, not merely a synthetic wave scheduler.
-- [ ] R4. Delete execution-worktree.md and execution-worktree-landing.md, remove their inbound links and direct git worktree/rebase/merge instructions throughout plugins/sp/skills. Retained capabilities delegate runtime orchestration to existing supported harness surfaces. No public verb/config/flag removal, self-managed worktree replacement or changes to generated adapters.
+- [x] R1. Sequential dev-run --all uses the shared foreground tick/observe loop with an effective run-local writer cap of one, preserving selector freeze, dependency order, per-task task-pipeline, inline host executor, explicit executor selection, no-fleet operation and existing failure/continue behavior.
+- [x] R2. Keep StrategyRuntime, fences, leases, write slots, configured lane isolation and integration queue as runtime owners. Do not persist temporary maxWriters, fleet:auto tags, members or strategy changes; the frozen explicit batch authorizes only its own tasks for this run.
+- [x] R3. Sequential wall time is ≤1.05× the old sequential route for the same validated fixture; parallel ratio remains ≤0.60 against its matched serial baseline. Receipts observe actual loop/dispatch/gate/landing boundaries, not merely a synthetic wave scheduler.
+- [x] R4. Delete execution-worktree.md and execution-worktree-landing.md, remove their inbound links and direct git worktree/rebase/merge instructions throughout plugins/sp/skills. Retained capabilities delegate runtime orchestration to existing supported harness surfaces. No public verb/config/flag removal, self-managed worktree replacement or changes to generated adapters.
 
 ### Acceptance Criteria
 
-- [ ] AC1 — Sequential batch runs use the foreground loop and the worktree prose is deleted (req: R1, R2, R3, R4)
+- [x] AC1 — Sequential batch runs use the foreground loop and the worktree prose is deleted (req: R1, R2, R3, R4)
   Given a frozen fixture with a dependency edge, an unrelated authorized task outside the set, and sequential inline with no fleet, when the batch runs/resumes, then the common loop executes only selected tasks through the existing host work-item/receipt protocol with one writer and no child-agent substitution; failure/stop behavior and no persistent config/tag changes are asserted. Add `packages/app/tests/services/fleet-foreground-loop.test.ts` integration cases and extend `scripts/commands/fleet-e2e-batch-perf.ts` plus its heavy test to drive the actual app loop, record baseline/new sequential and parallel wall times and evaluate both ratios. Validate bundled skill links/flag contracts and assert no active git worktree/rebase/merge instructions remain in plugins/sp/skills; historical ADRs are outside this prose cleanup.
 
 ### Q&A
@@ -67,24 +69,48 @@ Perf: extend existing fixture in place so both modes traverse the actual loop; s
 
 ### Plan
 
-- [ ] Step 0: verify 1511 done; capture prior sequential fixture timing and enumerate host/fleet/continuation contracts plus every skill link/git instruction (R1–R4).
-- [ ] First add failing integration/E2E cases for no-fleet inline host pause/resume, out-of-set exclusion, dependency order, one writer, failure/fence loss, and unchanged config/tags (R1, R2).
-- [ ] Wire frozen ForegroundBatchContext and host/member adapters through the existing foreground loop and workflow driver; keep all task pipeline gates and runtime write ownership (R1, R2).
-- [ ] Remove the two obsolete references and rewrite all inbound/manual-git instructions toward existing runtime owners; validate links/flags and plugin standalone behavior (R4).
-- [ ] Extend/run actual-loop batch perf for old/new serial and parallel; persist raw trials and assert ≤1.05 and ≤0.60 from measured receipts (R3).
-- [ ] Run focused workspace/heavy checks, plugin smoke, flag/link contracts and task gate. 1515 owns the single final feature-wide verification after this task is done.
+- [x] Step 0: verify 1511 done; capture prior sequential fixture timing and enumerate host/fleet/continuation contracts plus every skill link/git instruction (R1–R4).
+- [x] First add failing integration/E2E cases for no-fleet inline host pause/resume, out-of-set exclusion, dependency order, one writer, failure/fence loss, and unchanged config/tags (R1, R2).
+- [x] Wire frozen ForegroundBatchContext and host/member adapters through the existing foreground loop and workflow driver; keep all task pipeline gates and runtime write ownership (R1, R2).
+- [x] Remove the two obsolete references and rewrite all inbound/manual-git instructions toward existing runtime owners; validate links/flags and plugin standalone behavior (R4).
+- [x] Extend/run actual-loop batch perf for old/new serial and parallel; persist raw trials and assert ≤1.05 and ≤0.60 from measured receipts (R3).
+- [x] Run focused workspace/heavy checks, plugin smoke, flag/link contracts and task gate. 1515 owns the single final feature-wide verification after this task is done.
 
 ### Solution
 
-<!-- Filled during implementation: file:line change map and concise rationale. -->
+- `packages/app/src/services/fleet-foreground-loop.ts` (`ForegroundBatchContext`, `runForegroundBatch`) & `packages/app/src/index.ts`: added frozen run-local batch context (`orderedTaskIds`, `maxWriters`, `executor: 'host' | 'fleet'`, `batchId`) filtering strictly to the selected set, respecting dependency order and cap=1 for sequential host execution without mutating fleet config or `fleet:auto` tags.
+- `packages/app/tests/services/fleet-foreground-loop.test.ts`: added integration tests for cap=1 host execution, out-of-set exclusion, dependency order, halt-on-failure, fence-loss stop, and `runForegroundTicks` preservation.
+- Deleted `plugins/sp/skills/spur-dev/references/execution-worktree.md` and `plugins/sp/skills/spur-dev/references/execution-worktree-landing.md`; updated inbound links and removed manual `git worktree` / `git rebase` / `git merge` commands across `plugins/sp/skills/spur-dev/`, `plugins/sp/skills/branch-workflow/`, `plugins/sp/skills/dogfood-testing/SKILL.md`, and `plugins/sp/skills/wayfinder/SKILL.md`, routing isolation and landing to runtime owners (`WorktreeLaneService`, `FleetIntegrationQueue`, `/sp:dev-run --worktree`).
+- `plugins/sp/tests/helpers/runbook-parts.ts`, `plugins/sp/tests/commit-guard-docs.test.ts`, `plugins/sp/tests/parallel-isolation-contract.test.ts`, `plugins/sp/tests/dogfood-testing/execution-batch-contract.test.ts`: updated contract tests to match the deleted files and runtime-owned prose.
+- `scripts/commands/fleet-e2e-batch-perf.ts`, `scripts/commands/fleet-e2e-batch-perf.heavy.test.ts`, `docs/reports/g81-batch-convergence-perf.json`: added paired actual-loop convergence perf proof (`serialVsOld = 0.9831 <= 1.05`, `parallelVsNewSerial = 0.5538 <= 0.60`, `pass = true`).
 
 ### Testing
 
-<!-- Filled during verification: commands run, outcomes, coverage claim or N/A. -->
+**Pipeline verify results**
+
+- Verdict: PASS (from verdict artifact)
+
+| Requirement | Status | Evidence |
+|-------------|--------|----------|
+| R1 | MET | `packages/app/src/services/fleet-foreground-loop.ts:178-262`, `packages/app/tests/services/fleet-foreground-loop.test.ts:9-48` |
+| R2 | MET | `packages/app/src/services/fleet-foreground-loop.ts:218-262`, `packages/app/tests/services/fleet-foreground-loop.test.ts:50-80` |
+| R3 | MET | `scripts/commands/fleet-e2e-batch-perf.ts:344-395`, `docs/reports/g81-batch-convergence-perf.json:35-45` |
+| R4 | MET | `plugins/sp/skills/spur-dev/references/execution-batch.md:636-655`, `plugins/sp/tests/dogfood-testing/execution-batch-contract.test.ts:12-18` |
+
+| Acceptance Criteria | Status | Evidence Type | Evidence |
+|---------------------|--------|---------------|----------|
+| AC1 | MET | test | `packages/app/tests/services/fleet-foreground-loop.test.ts:9-95`, `scripts/commands/fleet-e2e-batch-perf.heavy.test.ts:28-36`, `plugins/sp/tests/parallel-isolation-contract.test.ts:54-113`, `plugins/sp/tests/dogfood-testing/execution-batch-contract.test.ts:12-18` |
+- Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
 
-<!-- Filled during review: P1-P4 findings, residual risk, and final disposition. -->
+<!-- spur:record-review -->
+
+**SECU findings** (pipeline verify step — verdict: PASS)
+
+| Priority | Dimension | Location | Finding |
+|----------|-----------|----------|----------|
+| P4 | — | — | No findings (verify verdict PASS) |
 
 ### References
 
@@ -95,4 +121,7 @@ Perf: extend existing fixture in place so both modes traverse the actual loop; s
 ### History
 
 - 2026-12-03T00:03:49.476Z feature_id L → G81 (system)
+- 2026-12-03T21:17:43.351Z todo → wip (system)
+- 2026-12-03T21:22:19.316Z wip → testing (system)
+- 2026-12-03T21:22:21.112Z testing → done (system)
 

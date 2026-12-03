@@ -1285,6 +1285,96 @@ describe('1422 cancel-a-run', () => {
         expect(code).toBe(0);
         expect(signal?.aborted).toBe(false);
     });
+
+    describe('1511 ephemeral messageId-bound loop', () => {
+        test('claims only the target messageId, runs once, and leaves older queued messages untouched', async () => {
+            const db = await memDb();
+            const cwd = mkdtempSync(join(tmpdir(), 'loop-ephemeral-'));
+            try {
+                const inbox = new InboxService({ getDb: async () => db });
+                const older = await inbox.send({ from: 'operator', to: 'member-1', body: 'older task' });
+                const target = await inbox.send({
+                    from: 'operator',
+                    to: 'member-1',
+                    body: 'target task',
+                    requestKey: 'a2a:member-1:req-1',
+                });
+                const prompts: string[] = [];
+                const deps = keyedDeps(db, cwd, {
+                    agentService: (bus: { emit: (name: string, payload: unknown) => void }) => ({
+                        run: async (body: string) => {
+                            prompts.push(body);
+                            bus.emit('agent.invoke.start', { operation: 'prompt' });
+                            return 0;
+                        },
+                        runTraced: async () => ({}),
+                    }),
+                    memberSession: memberSessionStub(db),
+                    settle: async (claims: InboxClaim[], outcome: 'accepted' | 'not-started') => {
+                        await inbox.settle(claims, outcome);
+                    },
+                });
+                const code = await runAgentLoopCore(deps, {
+                    recipient: 'member-1',
+                    pollMs: 10,
+                    flags: {},
+                    messageId: target.message.id,
+                });
+                expect(code).toBe(0);
+                expect(prompts).toHaveLength(1);
+                expect(prompts[0]).toContain('target task');
+                expect(prompts[0]).not.toContain('older task');
+                expect((await inbox.get(target.message.id))?.status).toBe('delivered');
+                expect((await inbox.get(older.message.id))?.status).toBe('queued');
+            } finally {
+                await db.close();
+                rmSync(cwd, { recursive: true, force: true });
+            }
+        });
+
+        test('refuses wrong-target messageId and concurrent already-claimed messageId without starting a turn', async () => {
+            const db = await memDb();
+            const cwd = mkdtempSync(join(tmpdir(), 'loop-ephemeral-race-'));
+            try {
+                const inbox = new InboxService({ getDb: async () => db });
+                const other = await inbox.send({ from: 'operator', to: 'member-2', body: 'wrong member' });
+                const mine = await inbox.send({ from: 'operator', to: 'member-1', body: 'already claimed' });
+                await inbox.claimById(mine.message.id);
+                let runs = 0;
+                const deps = keyedDeps(db, cwd, {
+                    agentService: () => ({
+                        run: async () => {
+                            runs += 1;
+                            return 0;
+                        },
+                        runTraced: async () => ({}),
+                    }),
+                    memberSession: memberSessionStub(db),
+                });
+                expect(
+                    await runAgentLoopCore(deps, {
+                        recipient: 'member-1',
+                        pollMs: 10,
+                        flags: {},
+                        messageId: other.message.id,
+                    }),
+                ).toBe(0);
+                expect(
+                    await runAgentLoopCore(deps, {
+                        recipient: 'member-1',
+                        pollMs: 10,
+                        flags: {},
+                        messageId: mine.message.id,
+                    }),
+                ).toBe(0);
+                expect(runs).toBe(0);
+                expect((await inbox.get(other.message.id))?.status).toBe('queued');
+            } finally {
+                await db.close();
+                rmSync(cwd, { recursive: true, force: true });
+            }
+        });
+    });
 });
 
 // Keep the EventBus import meaningful for the type-level contract check above.

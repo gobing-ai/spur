@@ -556,11 +556,11 @@ features ([dev-operations.md § 2. review](dev-operations.md#2-review)); `dev-re
 the stricter direct-fix bar (pure docs / one-to-two-line fixes), and there `--triage` is an alias
 of `--fix auto` ([`--fix`](#flag-fix)).
 
-### `--worktree [<name>]` — run the batch in an isolated git worktree (create or reuse)
+### `--worktree [<name>]` — run the batch in an isolated worktree (create or reuse)
 
 **Anchor:** `#flag-worktree`.
 
-Batch commands plus single-task `dev-run`, review triage and wayfinding (`dev-find`, `dev-refine`, `dev-review`, `dev-run`, `dev-verify`): run the entire driver loop inside an isolated git
+Batch commands plus single-task `dev-run`, review triage and wayfinding (`dev-find`, `dev-refine`, `dev-review`, `dev-run`, `dev-verify`): run the entire driver loop inside an isolated
 worktree instead of the operator's working directory. On `dev-review` the flag requires `--triage`
 and wraps the review-plus-triage pass
 ([dev-operations.md § 2. review](dev-operations.md#2-review)). On `dev-find --lens way` isolation is
@@ -573,9 +573,8 @@ mandatory: omitting the flag means create mode
   branch deleted; on any failure, halt, or non-fast-forward base, the worktree is **retained intact**
   — never auto-deleted, never auto-merged.
 - **Reuse mode** — `--worktree <name>` / `--worktree=<name>`. Attach the batch to a worktree that
-  already exists. `<name>` resolves against `git worktree list --porcelain` (exact path → basename →
-  checked-out branch); exactly one match must survive or the batch aborts **before any task work**
-  (see [execution-worktree.md § Name resolution](execution-worktree.md#name-resolution---worktree-name)).
+  already exists. `<name>` resolves by exact path, basename, or checked-out branch; exactly one
+  match must survive or the batch aborts **before any task work**.
   Reuse mode **never creates a worktree** — an unresolvable name is an error, not a create. The batch
   adopts the worktree's checked-out branch (a detached HEAD aborts), adopts or synthesizes the
   `.spur/run/` state marker, and runs. On a fully successful batch the branch is fast-forward-merged
@@ -596,9 +595,7 @@ in its own worktree — [execution-batch.md § Parallel isolation](execution-bat
 and `--worktree --mode implement` is rejected on `dev-run` (that mode _is_ the pipeline's
 implement stage and runs in the driver's tree). The full lifecycle — name resolution, dirty-tree
 precheck, creation or adoption, crash-safe marker, merge-or-retain, and `--continue` re-entry — is
-specified in [execution-batch.md § Worktree isolation](execution-batch.md#worktree-isolation---worktree-name).
-Portable `git worktree` commands only; the git mechanics are reused from
-[worktree-patterns.md](../../branch-workflow/references/worktree-patterns.md).
+specified by the runtime (`WorktreeLaneService` / `FleetIntegrationQueue`), not manual git commands.
 
 ---
 

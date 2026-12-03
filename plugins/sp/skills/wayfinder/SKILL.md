@@ -111,7 +111,7 @@ Two modes. Either way, **never resolve more than one ticket per session.**
 
 Invoked when the operator has a loose idea and the destination itself is foggy. Charting IS one session's work — do not also resolve tickets.
 
-0. **Worktree first.** Run in an isolated git worktree on its own branch — `/sp:dev-find --lens way` does this (`sp/wayfind-<slug>-<short-id>`, FF-merged on success). Never `git checkout -b` in a shared tree: it switches the checkout under every other agent using it. The `corpus.ungraduated-fog` gate measures `merge-base(origin/main, HEAD)..(working tree)`, so it **cannot fire at all** on the default branch — how the 2026-08-07 incident shipped.
+0. **Worktree first.** Run `/sp:dev-find --lens way` so the runtime isolates the investigation on its own branch (`sp/wayfind-<slug>-<short-id>`). Never `git checkout -b` in a shared tree: it switches the checkout under every other agent using it. The `corpus.ungraduated-fog` gate measures `merge-base(origin/main, HEAD)..(working tree)`, so it **cannot fire at all** on the default branch — how the 2026-08-07 incident shipped.
 1. **Name the destination.** Run a discovery interview (one question at a time, always with a recommendation) to pin down what this map is finding its way to — the spec, decision, or change. The destination fixes the scope, so it's settled first.
 2. **Map the frontier breadth-first.** Fan out across the whole space rather than deep on any one thread, surfacing open decisions and the first steps takeable now. Use the decision-brief format for each HITL choice (see `../spur-dev/references/decision-brief.md`).
 3. **Create the map as a spur feature.** `spur feature create "<destination>"`. The feature description carries:

@@ -1,8 +1,8 @@
 import { describe, expect, test } from 'bun:test';
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { batchFixtureDigest, runBatchPerf } from './fleet-e2e-batch-perf';
+import { join, resolve } from 'node:path';
+import { batchFixtureDigest, runBatchPerf, runForegroundConvergencePerf } from './fleet-e2e-batch-perf';
 
 // A wall-clock ratio is only meaningful on an uncontended machine, so the real measurement lives in
 // the serial heavy lane, not the --parallel=2 suite where sibling tests skew it past the 0.6 target.
@@ -23,5 +23,14 @@ describe('G76 1346 — batch perf lane (real run)', () => {
         expect(receipt.gateShare).toBeGreaterThan(0);
         expect(receipt.maxWriters).toBe(2);
         expect(batchFixtureDigest(['0601'], 1, 1)).toStartWith('sha256:');
+    }, 120_000);
+
+    test('G81 1514 R3: foreground loop serial <= 1.05x old serial and parallel <= 0.60x new serial', async () => {
+        const outPath = resolve(import.meta.dir, '../../docs/reports/g81-batch-convergence-perf.json');
+        const report = await runForegroundConvergencePerf({ outPath });
+        expect(report.trials).toHaveLength(3);
+        expect(report.ratios.serialVsOld).toBeLessThanOrEqual(1.05);
+        expect(report.ratios.parallelVsNewSerial).toBeLessThanOrEqual(0.6);
+        expect(report.pass).toBe(true);
     }, 120_000);
 });

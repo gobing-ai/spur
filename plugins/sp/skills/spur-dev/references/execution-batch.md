@@ -16,11 +16,10 @@ see_also:
 - **Markers under `.spur/run/`** — `worktree-<marker-id>.json` (identity + status),
   `worktree-<marker-id>-batch-report.md` (frozen plan + outcomes), `<wbs>-verdict.json` (verdict),
   `<wbs>-question.md` (paused on an operator question).
-- **Re-read per state** — this file (Steps 1–5, WT-6/WT-7), [execution-batch-report.md](execution-batch-report.md)
-  at Step 5, [execution-worktree.md](execution-worktree.md) for a worktree start,
-  [execution-worktree-landing.md](execution-worktree-landing.md) at batch end,
-  [execution-worktree.md](execution-worktree.md) for `--schedule parallel`,
-  [execution-batch-continuation.md](execution-batch-continuation.md) for `--continue`.
+- **Re-read per state** — this file (Steps 1–5), [execution-batch-report.md](execution-batch-report.md)
+  at Step 5, [execution-batch-continuation.md](execution-batch-continuation.md) for `--continue`. Worktree
+  isolation and landing (`--worktree`, `--schedule parallel`) are owned by the runtime
+  (`WorktreeLaneService`, `FleetIntegrationQueue`, `StrategyRuntime`), not manual git commands in prose.
 - **Never re-derive the plan** — the frozen plan is the persisted report; a new selector match is
   `not-admitted`, not a plan change.
 - **Fresh session per segment** — when host context nears its limit, stop after a task terminal and
@@ -38,13 +37,11 @@ Single-task execution is documented in **[execution-workflow.md](execution-workf
 extends that procedure to the batch case. Read that file first for the single-task pipeline contract;
 everything here assumes a task runs through `task-pipeline.yaml` unchanged.
 
-**Zero engine code, zero schema changes (ADR-022).** The batch is orchestration over existing seams —
-the status vocabulary (`packages/domain/src/planning/schema.ts`), the `dependencies[]` frontmatter
-field, and the per-task task-pipeline driver. Per ADR-022 ("orchestration is configuration / loops in
-the skill"), the batch driver is a loop in the host session for interactive sequential omit/inline,
-or in `sp:super-planner` for explicit/parallel subprocess execution — never a new meta-workflow FSM.
-HITL surfacing, per-task verdict inspection, and continue/halt decisions need judgment between runs
-that a flat FSM cannot express.
+**Foreground batch loop (`runForegroundBatch` / `runForegroundTicks`).** Sequential `dev-run --all`
+runs on the shared foreground loop (`packages/app/src/services/fleet-foreground-loop.ts`) with a
+run-local writer cap of 1 (`maxWriters: 1`) and `executor: 'host'` (no declared fleet required).
+HITL surfacing, per-task verdict inspection, and continue/halt decisions stay in the host session
+between runs.
 
 ```
 /sp:dev-run --all ─┬─ interactive sequential omit/inline → host batch loop → inline YAML driver (task N)
@@ -583,12 +580,9 @@ template, the worktree evidence-persistence rules and Step 6 Batch wrap (`--wrap
 
 ## Worktree isolation (`--worktree [<name>]`)
 
-Read [execution-worktree.md](execution-worktree.md) when `--worktree` is passed at batch start
-(WT-1…WT-3b, plus WT-6 `--continue` re-entry and WT-7 exclusions) and
-[execution-worktree-landing.md](execution-worktree-landing.md) at batch end (WT-4/WT-PR/WT-4r/WT-5,
-the retained-worktree report and the conflict-merge recipe). While the batch runs, corpus writes
-land in the worktree copy, so the operator’s main tree shows pre-run statuses until the landing
-merge or a manual integration — expected, not a bug.
+Worktree isolation and landing (`--worktree`) are owned by the runtime (`WorktreeLaneService`,
+`FleetIntegrationQueue`). While the batch runs, corpus writes land in the isolated tree copy, so
+the operator’s main tree shows pre-run statuses until the landing merge — expected, not a bug.
 
 ## Gate preflight
 
@@ -641,10 +635,22 @@ Before launching a full `spur-check:full`:
 
 ## Parallel isolation (`--schedule parallel`)
 
-Parallel mode is engine-owned (G76 1341/1342/1343): the fleet tick opens one lane per write
-dispatch, the integration queue rebases, gates and fast-forwards each finished lane, and this
-driver only ticks — see [execution-worktree.md](execution-worktree.md) § `--schedule parallel`.
-Nothing in this file runs `git worktree` or a landing merge.
+See [§ `--schedule parallel` — engine-owned](#-schedule-parallel--engine-owned-g76-134113421343).
+
+## `--schedule parallel` — engine-owned (G76 1341/1342/1343)
+
+Parallel mode is engine-owned (`packages/app/src/services/worktree-lane-service.ts`,
+`packages/app/src/services/fleet-integration-queue.ts`, `packages/app/src/services/fleet-foreground-loop.ts`):
+The frozen set is tagged `fleet:auto`, the fleet tick opens one **lane** per write dispatch, and the
+integration queue rebases, gates and fast-forwards each finished lane. Reports are projected from
+`fleet.lane.*` / `fleet.task.integrated` events via `fleetReportRows`. A batch without an enabled fleet, a
+coder member or `agent.fleet.maxWriters` refuses parallel mode with the fix named rather than
+falling back to serial (`parallelRefusal`). Surviving contracts: a dependent starts only when its in-set
+dependencies are **integrated**, not merely pipeline-terminal (admission reads `fleet.task.integrated`,
+never corpus status); `--worktree` is rejected under `--schedule parallel`; `--defer-gate` runs the
+one full gate on the integrated base ref; a rebase conflict aborts, retains lane and branch, and
+records `integration-conflict` (never auto-resolved). Nothing in this file runs manual isolation or
+landing commands.
 
 ## Subagent execution disciplines
 

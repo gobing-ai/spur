@@ -53,6 +53,10 @@ export interface FleetDispatchDeps {
     dispatcher: Pick<FleetDispatcher, 'enqueue' | 'awaitReceipt'>;
     /** A2A turn driver; absence is a pre-enqueue refusal for an A2A member, never a local fallback. */
     a2a?: A2aMemberTransport;
+    /** Optional liveness check for local members; when false, `runEphemeral` drives the turn. */
+    live?: (instanceId: string) => Promise<boolean>;
+    /** Ephemeral one-task loop runner for local members when no live loop is running. */
+    runEphemeral?: (member: ResolvedFleetMember, messageId: string, opts: { timeoutMs?: number }) => Promise<void>;
     now(): number;
 }
 
@@ -340,6 +344,11 @@ export async function dispatchToFleet(
             };
         }
         return { status: 'outcome-unknown', memberId: member.instanceId, messageId };
+    }
+    if (deps.runEphemeral !== undefined && !(await deps.live?.(member.instanceId))) {
+        await deps.runEphemeral(member, messageId, {
+            ...(input.timeoutMs !== undefined ? { timeoutMs: input.timeoutMs } : {}),
+        });
     }
     let receipt: FleetReceipt;
     try {

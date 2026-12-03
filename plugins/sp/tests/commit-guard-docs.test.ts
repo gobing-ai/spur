@@ -12,19 +12,9 @@ import { join } from 'node:path';
 const ROOT = join(import.meta.dir, '..', '..', '..');
 const REFERENCES = join(ROOT, 'plugins', 'sp', 'skills', 'spur-dev', 'references');
 const ref = (name: string): string => join(REFERENCES, name);
-const DRIVER_DOCS = [
-    'execution-batch.md',
-    'execution-batch-report.md',
-    'execution-worktree.md',
-    'execution-worktree-landing.md',
-    'execution-batch-continuation.md',
-] as const;
+const DRIVER_DOCS = ['execution-batch.md', 'execution-batch-report.md', 'execution-batch-continuation.md'] as const;
 /** Files that MUST define at least one commit step — losing one is a contract loss, not a move. */
-const COMMIT_STEP_DOCS = [
-    'execution-batch-report.md',
-    'execution-worktree.md',
-    'execution-worktree-landing.md',
-] as const;
+const COMMIT_STEP_DOCS = ['execution-batch-report.md'] as const;
 
 /**
  * AC4 (R5) — the runbooks route every driver commit through the guard. The contract is mechanical:

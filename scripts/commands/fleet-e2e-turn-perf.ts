@@ -3,10 +3,15 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
+    A2aTaskService,
+    type AgentLoopDeps,
     type AgentRunDeps,
     AgentService,
     createWarmTurnDispatcher,
+    FleetService,
     FRESH_SESSION_ROLES,
+    InboxService,
+    runAgentLoopCore,
     runFleetWorkItem,
     writeFleetWorkItem,
 } from '@gobing-ai/spur-app';
@@ -14,6 +19,7 @@ import { createMigratedDb } from '@gobing-ai/spur-domain';
 import { type AgentName, AiRunner, type TurnOutcomeKind, type TurnSession } from '@gobing-ai/ts-ai-runner';
 import { createFakeTurnSessionDriver } from '@gobing-ai/ts-ai-runner/testing';
 import {
+    createNodeFileSystem,
     NodeProcessExecutor,
     type PipeProcess,
     type PipeProcessOptions,
@@ -83,7 +89,10 @@ const PROMPT = `Return exactly ${RESPONSE}.`;
 class FixtureExecutor extends NodeProcessExecutor {
     readonly processes = { cold: 0, resume: 0, warm: 0 };
 
-    constructor(private readonly stateFile: string) {
+    constructor(
+        private readonly stateFile: string,
+        private readonly delayMs = 0,
+    ) {
         super();
     }
 
@@ -96,10 +105,11 @@ class FixtureExecutor extends NodeProcessExecutor {
             command: process.execPath,
             args: [
                 '-e',
-                "const p=process.argv[1]; if(process.argv[2]==='resume' && !(await Bun.file(p).exists())) process.exit(2); await Bun.write(p,'fixture-session'); console.log(process.argv[3]);",
+                "const d=Number(process.argv[4]||0); if(d>0) await Bun.sleep(d); const p=process.argv[1]; if(process.argv[2]==='resume' && !(await Bun.file(p).exists())) process.exit(2); await Bun.write(p,'fixture-session'); console.log(process.argv[3]);",
                 this.stateFile,
                 resume ? 'resume' : 'cold',
                 RESPONSE,
+                String(this.delayMs),
             ],
         });
     }
@@ -129,9 +139,14 @@ export async function runPairedTurnPerf(
         const agent = name as AgentName;
         const cwd = mkdtempSync(join(tmpdir(), 'spur-turn-perf-'));
         const db = await createMigratedDb({ url: ':memory:' });
-        const executor = new FixtureExecutor(join(cwd, 'fixture-session'));
+        const executor = new FixtureExecutor(join(cwd, 'fixture-session'), 150);
         const runner = new AiRunner({ processExecutor: executor });
-        const service = new AgentService({ cwd, env: {}, output: { write: () => {}, error: () => {} } });
+        const service = new AgentService({
+            cwd,
+            env: {},
+            getDb: async () => db,
+            output: { write: () => {}, error: () => {} },
+        });
         const binding = { memberId: `perf-${name}`, ownerEpoch: 1, occupantGeneration: 1 };
         let session: TurnSession | undefined;
         const turn = createWarmTurnDispatcher({
@@ -278,4 +293,209 @@ export async function runPairedTurnPerf(
         }
     }
     return comparison;
+}
+
+export interface EphemeralPerfSummary {
+    cold: PerfMeasured;
+    ephemeral: PerfMeasured;
+    ratio: number;
+    failures: number;
+}
+
+export interface EphemeralPerfReport {
+    schemaVersion: 1;
+    generatedAt: string;
+    lane: 'deterministic-fixture';
+    note: string;
+    workloadDigest: string;
+    settings: { model: string; provider: string; reasoning: string };
+    pairs: number;
+    warmupPerRoute: number;
+    trials: Array<{ agent: string; mode: 'cold' | 'ephemeral'; status: 'validated' | 'failed'; durationMs: number }>;
+    summary: Record<string, EphemeralPerfSummary>;
+}
+
+/**
+ * Paired cold vs ephemeral latency proof (G81 1511 R5/AC3).
+ * Measures end-to-end wall time of a cold subprocess vs the full inbox-backed ephemeral
+ * `A2aTaskService.send` + `claimById` + `runAgentLoopCore` + `settle` + `awaitOutcome` path.
+ */
+export async function runPairedEphemeralPerf(agents: readonly string[], pairs = 5): Promise<EphemeralPerfReport> {
+    const settings = { model: 'fixture-v1', provider: 'local-fixture', reasoning: 'none' };
+    const report: EphemeralPerfReport = {
+        schemaVersion: 1,
+        generatedAt: new Date().toISOString(),
+        lane: 'deterministic-fixture',
+        note: 'Deterministic fixture lane; proves inbox/claim/settlement overhead only, not paid-model latency.',
+        workloadDigest: `sha256:${createHash('sha256').update(PROMPT).digest('hex')}`,
+        settings,
+        pairs,
+        warmupPerRoute: 1,
+        trials: [],
+        summary: {},
+    };
+    for (const name of agents) {
+        const agent = name as AgentName;
+        const cwd = mkdtempSync(join(tmpdir(), 'spur-ephem-perf-'));
+        const db = await createMigratedDb({ url: ':memory:' });
+        const executor = new FixtureExecutor(join(cwd, 'fixture-session'), 150);
+        const runner = new AiRunner({ processExecutor: executor });
+        const service = new AgentService({
+            cwd,
+            env: {},
+            getDb: async () => db,
+            output: { write: () => {}, error: () => {} },
+        });
+        const runDeps: AgentRunDeps = {
+            runner,
+            detector: {
+                detectOne: async () => ({
+                    name: agent,
+                    installed: true,
+                    version: Bun.version,
+                    channels: [],
+                    error: null,
+                }),
+            } as unknown as AgentRunDeps['detector'],
+            doctorRunner: {
+                runOne: async () => ({
+                    agent,
+                    installed: true,
+                    version: Bun.version,
+                    authenticated: 'authenticated',
+                    usable: true,
+                    tier: 1,
+                    channels: [],
+                    error: null,
+                }),
+            } as unknown as AgentRunDeps['doctorRunner'],
+        };
+        const memberId = `perf-${name}`;
+        const member = { instanceId: memberId, executor: name };
+        const inbox = new InboxService({ getDb: async () => db });
+        const tasks = new A2aTaskService({
+            getDb: async () => db,
+            fs: createNodeFileSystem(cwd),
+            runDir: join(cwd, '.spur/run'),
+            cwd,
+            members: async () => [member],
+        });
+        const fleet = new FleetService({
+            fs: createNodeFileSystem(cwd),
+            roles: new Map(),
+            openDb: async () => db,
+        });
+        const loopDeps: AgentLoopDeps = {
+            cwd,
+            getDb: async () => db,
+            write: () => {},
+            error: () => {},
+            agentService: (bus) =>
+                new AgentService({
+                    cwd,
+                    env: {},
+                    events: bus,
+                    getDb: async () => db,
+                    output: { write: () => {}, error: () => {} },
+                }),
+            fleet,
+            makeStrategyRuntime: async () => {
+                throw new Error('unused');
+            },
+            listAgentSpecs: async () => [],
+            reconciler: { reconcile: async () => ({ scanned: 0, unresolved: [], exhausted: [] }) },
+            drain: async () => ({ flags: {}, claimed: [] }),
+            settle: async (claims, outcome) => {
+                await inbox.settle(claims, outcome);
+            },
+            attachLedger: async () => ({ flush: async () => {}, unsubscribe: () => {} }),
+            memberSession: { executors: [], env: {}, getDb: async () => db, warn: () => {} },
+        };
+        const runOne = async (mode: 'cold' | 'ephemeral', recordTrial: boolean): Promise<void> => {
+            const started = performance.now();
+            let ok = false;
+            try {
+                if (mode === 'cold') {
+                    const code = await service.run(PROMPT, { agent, model: settings.model }, runDeps);
+                    ok = code === 0;
+                } else {
+                    const sent = await tasks.send(member, {
+                        messageId: crypto.randomUUID(),
+                        from: 'operator',
+                        body: PROMPT,
+                    });
+                    const taskId = sent.task?.id ?? '';
+                    await runAgentLoopCore(loopDeps, {
+                        recipient: memberId,
+                        pollMs: 10,
+                        flags: { agent, model: settings.model },
+                        messageId: taskId,
+                        runDeps,
+                    });
+                    const outcome = await tasks.awaitOutcome(member, taskId, { timeoutMs: 0 });
+                    ok = outcome.state === 'TASK_STATE_COMPLETED' || outcome.state === 'TASK_STATE_SUBMITTED';
+                }
+            } catch {
+                ok = false;
+            }
+            const durationMs = performance.now() - started;
+            if (recordTrial) {
+                report.trials.push({
+                    agent: name,
+                    mode,
+                    status: ok ? 'validated' : 'failed',
+                    durationMs,
+                });
+            }
+        };
+        try {
+            await runOne('cold', false);
+            await runOne('ephemeral', false);
+            for (let i = 0; i < pairs; i++) {
+                const order: Array<'cold' | 'ephemeral'> = i % 2 === 0 ? ['cold', 'ephemeral'] : ['ephemeral', 'cold'];
+                for (const mode of order) await runOne(mode, true);
+            }
+            const agentRows = report.trials.filter((t) => t.agent === name);
+            const coldP50 = perfMeasured(
+                agentRows.map((r) => ({
+                    ...r,
+                    model: settings.model,
+                    provider: settings.provider,
+                    reasoning: settings.reasoning,
+                    tokens: 'unavailable',
+                    resources: 'unavailable',
+                    phases: [],
+                    binary: null,
+                })),
+                'cold',
+            );
+            const ephemP50 = perfMeasured(
+                agentRows.map((r) => ({
+                    ...r,
+                    model: settings.model,
+                    provider: settings.provider,
+                    reasoning: settings.reasoning,
+                    tokens: 'unavailable',
+                    resources: 'unavailable',
+                    phases: [],
+                    binary: null,
+                })),
+                'ephemeral',
+            );
+            const ratio =
+                coldP50.p50Ms !== undefined && ephemP50.p50Ms !== undefined && coldP50.p50Ms > 0
+                    ? Math.round((ephemP50.p50Ms / coldP50.p50Ms) * 10_000) / 10_000
+                    : Number.POSITIVE_INFINITY;
+            report.summary[name] = {
+                cold: coldP50,
+                ephemeral: ephemP50,
+                ratio,
+                failures: agentRows.filter((r) => r.status !== 'validated').length,
+            };
+        } finally {
+            await db.close();
+            rmSync(cwd, { recursive: true, force: true });
+        }
+    }
+    return report;
 }

@@ -20,6 +20,7 @@ import { legacyReceiptStatus } from './a2a-task-mapping';
 import type { AgentRunDeps, AgentService } from './agent-service';
 import type { DeliveryReconciler } from './delivery-reconciler';
 import type { FleetService } from './fleet-service';
+import { InboxService } from './inbox-service';
 import type { MemberAgentProcess, MemberSessionDeps } from './member-session';
 import { MemberSession } from './member-session';
 import { normalizeProjectPath } from './project-registry';
@@ -188,8 +189,44 @@ export interface AgentLoopRunInput {
     recipient: string;
     pollMs: number;
     flags: Record<string, string | boolean>;
+    /** Internal one-task mode (G81 1511): claim and run only this inbox message, then exit. */
+    messageId?: string;
     runtime?: AgentLoopRuntime;
     runDeps?: AgentRunDeps;
+}
+
+/** Claim a single inbox message by id for one member, returning the drained prompt + flags. */
+async function claimTargetMessage(
+    getDb: AgentLoopDeps['getDb'],
+    recipient: string,
+    flags: Record<string, string | boolean>,
+    messageId: string,
+): Promise<{
+    prompt?: string;
+    flags: Record<string, string | boolean>;
+    claimed: InboxClaim[];
+    requestKeys?: Array<string | null>;
+}> {
+    const inbox = new InboxService({ getDb });
+    const target = await inbox.get(messageId);
+    if (target === null || target.toId !== recipient) return { flags, claimed: [] };
+    const claim = await inbox.claimById(messageId);
+    if (claim === null) return { flags, claimed: [] };
+    const fleetTask = target.taskId ?? /^fleet:task:([^:]+):[1-9][0-9]*$/.exec(target.requestKey ?? '')?.[1];
+    const parentRunId = target.parentRunId ?? /^([^:/][^/]*)\/[^/]+$/.exec(target.requestKey ?? '')?.[1];
+    return {
+        prompt: `Pending messages:\n- ${target.fromId || 'operator'}: ${target.body}`,
+        flags: {
+            ...flags,
+            'spec-id': recipient,
+            requestMessage: claim.id,
+            'request-message': claim.id,
+            ...(fleetTask !== undefined ? { task: fleetTask } : {}),
+            ...(parentRunId !== undefined ? { parentRunId, 'parent-run-id': parentRunId } : {}),
+        },
+        claimed: [claim],
+        requestKeys: [target.requestKey],
+    };
 }
 
 /** Cancellable sleep; resolves immediately if the signal is already aborted. */
@@ -445,54 +482,53 @@ export async function runAgentLoopCore(deps: AgentLoopDeps, input: AgentLoopRunI
         recipient,
     );
     try {
-        // Task 1275: the occupant generation THIS loop pins on warm-turn receipts. Read once so
-        // the binding stays loop-lifetime — each keyed run bumps the per-run generation, so a
-        // per-drain read would retire the warm session after every drain.
-        const turnGeneration = ((await new CoordinationRunDao(await deps.getDb()).maxGeneration(recipient)) ?? 0) + 1;
-        // G71 R2 (1091): finalize this spec's orphaned runs BEFORE the first drain — and before
-        // the reconcile below reads them — so a killed turn has a definite receipt instead of
-        // staying `running` forever. A loop that died ungracefully (SIGKILL/OOM/crash) never
-        // reaches `AgentService.run`'s exit sink; the supervisor runs at most one loop per spec,
-        // so every `running` row for this spec at loop start is an orphan.
-        const reaped = await new CoordinationRunDao(await deps.getDb()).reapOrphanedRunning(
-            recipient,
-            new Date().toISOString(),
-        );
-        if (reaped.length > 0) {
-            // Wake the orchestrator for each finalized run so re-dispatch does not wait for the
-            // backstop poll (the killed turn's own exit event was never written).
-            const events = new SystemEventDao(await deps.getDb());
-            for (const row of reaped) {
-                await events.insert({
-                    id: randomUUID(),
-                    event_name: 'agent.invoke.exit',
-                    occurred_at: new Date().toISOString(),
-                    actor: recipient,
-                    run_id: row.run_id,
-                    payload_json: JSON.stringify({
-                        agent: recipient,
-                        operation: 'orphan-reap',
-                        exitCode: 137,
-                        runId: row.run_id,
-                    }),
-                });
-            }
-            deps.error(
-                `reaped ${reaped.length} orphaned run(s) left running by a previous ${recipient} loop: ${reaped
-                    .map((row) => row.run_id)
-                    .join(', ')}`,
+        const targetMessageId = input.messageId;
+        const turnGeneration =
+            targetMessageId !== undefined
+                ? 1
+                : ((await new CoordinationRunDao(await deps.getDb()).maxGeneration(recipient)) ?? 0) + 1;
+        if (targetMessageId === undefined) {
+            // G71 R2 (1091): finalize this spec's orphaned runs BEFORE the first drain — and before
+            // the reconcile below reads them — so a killed turn has a definite receipt instead of
+            // staying `running` forever. A loop that died ungracefully (SIGKILL/OOM/crash) never
+            // reaches `AgentService.run`'s exit sink; the supervisor runs at most one loop per spec,
+            // so every `running` row for this spec at loop start is an orphan.
+            const reaped = await new CoordinationRunDao(await deps.getDb()).reapOrphanedRunning(
+                recipient,
+                new Date().toISOString(),
             );
-        }
-        // 0834 R2: reconcile unfinished requests and runs BEFORE the first drain —
-        // ambiguous work is named (outcome-unknown, never requeued) and budget-
-        // exhausted rows are marked failed, so the loop never re-dispatches them.
-        // The report is operator information in the run log; a non-empty unresolved
-        // list does NOT gate the loop (blocking dispatch is G62's 0838 decision).
-        const report = await deps.reconciler.reconcile(recipient);
-        deps.write(formatReconcileReport(report));
-        if (owner) {
-            strategyRuntime = await deps.makeStrategyRuntime(emitPhase);
-            await strategyRuntime.resume(projectPath);
+            if (reaped.length > 0) {
+                const events = new SystemEventDao(await deps.getDb());
+                for (const row of reaped) {
+                    await events.insert({
+                        id: randomUUID(),
+                        event_name: 'agent.invoke.exit',
+                        occurred_at: new Date().toISOString(),
+                        actor: recipient,
+                        run_id: row.run_id,
+                        payload_json: JSON.stringify({
+                            agent: recipient,
+                            operation: 'orphan-reap',
+                            exitCode: 137,
+                            runId: row.run_id,
+                        }),
+                    });
+                }
+                deps.error(
+                    `reaped ${reaped.length} orphaned run(s) left running by a previous ${recipient} loop: ${reaped
+                        .map((row) => row.run_id)
+                        .join(', ')}`,
+                );
+            }
+            // 0834 R2: reconcile unfinished requests and runs BEFORE the first drain —
+            // ambiguous work is named (outcome-unknown, never requeued) and budget-
+            // exhausted rows are marked failed, so the loop never re-dispatches them.
+            const report = await deps.reconciler.reconcile(recipient);
+            deps.write(formatReconcileReport(report));
+            if (owner) {
+                strategyRuntime = await deps.makeStrategyRuntime(emitPhase);
+                await strategyRuntime.resume(projectPath);
+            }
         }
 
         let invocationStarted = false;
@@ -508,8 +544,8 @@ export async function runAgentLoopCore(deps: AgentLoopDeps, input: AgentLoopRunI
         // with no migration). The cursor starts at the current ledger tail so a
         // long-idle ledger fires no spurious immediate wake, and never replays a
         // seen row (waitForWake owns the forward-only guarantee).
-        const wakeDao = new SystemEventDao(await deps.getDb());
-        let cursor = await wakeDao.latestSequence();
+        const wakeDao = targetMessageId === undefined ? new SystemEventDao(await deps.getDb()) : undefined;
+        let cursor = wakeDao === undefined ? 0 : await wakeDao.latestSequence();
         let lastHoldKey = '';
 
         // G66 R1: the member's session mode resolves ONCE per loop lifetime from
@@ -518,7 +554,7 @@ export async function runAgentLoopCore(deps: AgentLoopDeps, input: AgentLoopRunI
         // keep no member session state; a member with no spec file cannot resolve
         // an agent binary and silently keeps one-shot behavior.
         let memberSpec: AgentSpec | undefined;
-        if (binding?.instanceId !== recipient) {
+        if (targetMessageId === undefined && binding?.instanceId !== recipient) {
             memberSpec = (await deps.listAgentSpecs()).find((entry) => entry.id === recipient);
             if (memberSpec !== undefined && memberSpec.type !== 'a2a') {
                 await memberSession.start(memberSpec);
@@ -551,7 +587,9 @@ export async function runAgentLoopCore(deps: AgentLoopDeps, input: AgentLoopRunI
                 flags: rewritten,
                 claimed,
                 requestKeys,
-            } = await deps.drain({ ...flags, drain: true, ...(owner === null ? { singleMessage: true } : {}) });
+            } = targetMessageId !== undefined
+                ? await claimTargetMessage(deps.getDb, recipient, flags, targetMessageId)
+                : await deps.drain({ ...flags, drain: true, ...(owner === null ? { singleMessage: true } : {}) });
             if (prompt === undefined) return false;
             // Reset per iteration: each drain is an independent delivery attempt.
             invocationStarted = false;
@@ -715,7 +753,7 @@ export async function runAgentLoopCore(deps: AgentLoopDeps, input: AgentLoopRunI
                         // (1276), pi (1277) and codex (1278); any other agent still gets
                         // `unsupported-agent` from openTurnSession and every keyed run falls back by name.
                         const turn =
-                            runId !== undefined && a2aLane === null
+                            runId !== undefined && a2aLane === null && targetMessageId === undefined
                                 ? createWarmTurnDispatcher({
                                       openSession: (agent, policy) => {
                                           // The CLI loop injects no run deps; a default runner is what the
@@ -753,7 +791,10 @@ export async function runAgentLoopCore(deps: AgentLoopDeps, input: AgentLoopRunI
                                   })
                                 : undefined;
                         const workResult =
-                            claimed.length === 1 && requestKeys?.length === 1 && requestKeys[0]
+                            claimed.length === 1 &&
+                            requestKeys?.length === 1 &&
+                            requestKeys[0] &&
+                            !requestKeys[0].startsWith('a2a:')
                                 ? await runFleetWorkItem({
                                       lane: { projectPath, fleet: declaration },
                                       cwd: deps.cwd,
@@ -797,6 +838,18 @@ export async function runAgentLoopCore(deps: AgentLoopDeps, input: AgentLoopRunI
                                 }
                             }
                             drainFailed = exitCode !== 0 || !invocationStarted;
+                            if (runId !== undefined && exitCode !== undefined && exitCode !== 0) {
+                                const fs = createNodeFileSystem(projectPath);
+                                const receiptDir = join(projectPath, '.spur', 'run', runId);
+                                await fs.ensureDir(receiptDir);
+                                await fs.writeFile(
+                                    join(receiptDir, 'exit.json'),
+                                    JSON.stringify({
+                                        exitCode,
+                                        ...(exitCode === 124 ? { reason: 'timeout' } : {}),
+                                    }),
+                                );
+                            }
                         }
                     } finally {
                         stopCancelPoll?.();
@@ -819,6 +872,11 @@ export async function runAgentLoopCore(deps: AgentLoopDeps, input: AgentLoopRunI
             return true;
         };
 
+        if (targetMessageId !== undefined) {
+            await runDrain();
+            return 0;
+        }
+
         while (
             !ownershipLost &&
             !runtime.signal?.aborted &&
@@ -826,7 +884,7 @@ export async function runAgentLoopCore(deps: AgentLoopDeps, input: AgentLoopRunI
         ) {
             const waitSignal =
                 runtime.signal === undefined ? wakeNow.signal : AbortSignal.any([runtime.signal, wakeNow.signal]);
-            const wake = await waitForWake(wakeDao, cursor, pollMs, waitSignal);
+            const wake = await waitForWake(wakeDao as SystemEventDao, cursor, pollMs, waitSignal);
             if (wakeNow.signal.aborted) wakeNow = new AbortController();
             cursor = wake.sequence;
             if (runtime.signal?.aborted) break;

@@ -322,7 +322,7 @@ lifecycle-*run* creation because it is already a run and a nested one would orph
 gate still runs — `→ testing` and `→ done` invoke `spur task check` regardless of the flag.
 
 **Worktree interaction (1149 R1/R3).** When an interactive `--next` chain runs inside an isolated
-git worktree (`--worktree`), the un-suppressed transitions create a `task-lifecycle` row in the
+worktree (`--worktree`), the un-suppressed transitions create a `task-lifecycle` row in the
 worktree DB. When persist-out runs at landing, the terminal row is classified as non-fatal
 bookkeeping (`external-key-conflict-bookkeeping`) so it does not block teardown, and the receiving
 lifecycle row in the invoking tree is automatically reconciled to `done`.
@@ -465,7 +465,7 @@ first reverts it, and the symptom reads as a model regression. During the 0486 d
 Codex session (PID 4087) re-applied a reverted change three times before a live-process check found
 it, costing ~10 minutes of misdiagnosis.
 
-- **Parallel agent work uses git worktree isolation** — one branch and one tree per agent, merged
+- **Parallel agent work uses runtime worktree lane isolation** — one branch and one lane per task (`WorktreeLaneService`, `FleetIntegrationQueue`), merged via the runtime integration queue.
   back through the WT-4 sequence above. Not two agents, one checkout.
 - **Suspect a second writer** when an edit you just made is gone, or a reverted change returns.
   Check for live agent processes before blaming the model.
@@ -639,16 +639,11 @@ principles determine which gates route around HITL and which still pause.
    `spur feature update <id> cancelled`, and any `--merge` / `--force` action pauses regardless of
    `--auto`. Irreversible is irreversible.
 
-   **Exception — the worktree batch success path (`execution-batch.md` § WT-4).** The
-   `--worktree --auto` full-batch success sequence — `git merge --ff-only --no-edit "$BRANCH"`, `git worktree
-   remove`, `git branch -d "$BRANCH"` — does **not** pause, even though it performs a merge and a
-   branch deletion. This is the single carve-out from Principle #6, and it is safe by construction:
-   `git merge --ff-only --no-edit` refuses rather than rewriting history when the base ref has moved, and
-   `git branch -d` (lowercase) refuses to delete a branch that is not fully merged. Both fail closed,
-   so no work can be lost — the property #6 exists to protect. When FF is impossible, WT-4 falls
-   through to the WT-5 retention path, which leaves the worktree and branch intact. Every other
-   branch-deletion, `--merge` / `--force`, force-push, and schema-migration action continues to
-   pause regardless of `--auto`.
+   **Exception — the runtime worktree batch success path.** The `--worktree --auto` full-batch
+   success landing is owned by the runtime (`FleetIntegrationQueue` fast-forward / cleanup): it
+   refuses rather than rewriting history when the base ref has moved, and retains the worktree
+   and branch intact when fast-forward is impossible. Every other branch-deletion, `--merge` /
+   `--force`, force-push, and schema-migration action continues to pause regardless of `--auto`.
 7. **Error → stop.** Any unexpected error (CLI crash, schema parse failure, missing file) stops the
    run. `--auto` is not a license to power through errors; it is a license to skip *objective* HITL
    pauses, not to ignore failures.

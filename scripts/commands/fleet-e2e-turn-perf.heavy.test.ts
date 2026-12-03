@@ -1,5 +1,7 @@
 import { expect, test } from 'bun:test';
-import { runPairedTurnPerf } from './fleet-e2e-turn-perf';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { runPairedEphemeralPerf, runPairedTurnPerf } from './fleet-e2e-turn-perf';
 
 // Failure-first: a qualification row is not a measured warm turn; changing workloads between
 // modes, accepting a missing artifact, or opening a child per warm turn would invalidate the comparison.
@@ -38,4 +40,17 @@ test('G74 R1: paired cold, resume and warm work validates one workload and retai
     const warmRows = result.trials.filter((row) => row.agent === 'claude' && row.mode === 'warm');
     const occupiedMs = warmRows.reduce((sum, row) => sum + (row.durationMs ?? 0), 0);
     expect(result.measured.claude?.warm?.validatedPerHour).toBeCloseTo((2 * 3_600_000) / occupiedMs, 2);
+}, 120_000);
+
+test('G81 AC3: paired cold vs ephemeral latency proof has p50 ratio <= 1.10 and writes receipt', async () => {
+    const report = await runPairedEphemeralPerf(['claude'], 5);
+    const summary = report.summary.claude;
+    expect(summary).toBeDefined();
+    expect(summary?.failures).toBe(0);
+    expect(summary?.cold.p50Ms).toBeGreaterThan(0);
+    expect(summary?.ephemeral.p50Ms).toBeGreaterThan(0);
+    expect(summary?.ratio).toBeLessThanOrEqual(1.1);
+    const receiptPath = resolve(import.meta.dir, '../../docs/reports/g81-ephemeral-turn-perf.json');
+    mkdirSync(join(receiptPath, '..'), { recursive: true });
+    writeFileSync(receiptPath, `${JSON.stringify(report, null, 2)}\n`);
 }, 120_000);

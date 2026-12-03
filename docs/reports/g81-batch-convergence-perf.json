@@ -1,0 +1,45 @@
+{
+    "schemaVersion": 1,
+    "generatedAt": "2026-12-03T21:17:01.560Z",
+    "lane": "deterministic-fixture",
+    "workloadDigest": "sha256:541d94066f9a268ff1f24040d807618e4a37c1a7be7cf333cc7887970cc60453",
+    "memberWorkMs": 1500,
+    "gateMs": 80,
+    "pairs": 3,
+    "trials": [
+        {
+            "pair": 0,
+            "oldSerialMs": 7046,
+            "newSerialMs": 6997,
+            "parallelMs": 3927,
+            "gates": 8,
+            "landings": 8
+        },
+        {
+            "pair": 1,
+            "oldSerialMs": 7065,
+            "newSerialMs": 6927,
+            "parallelMs": 3836,
+            "gates": 8,
+            "landings": 8
+        },
+        {
+            "pair": 2,
+            "oldSerialMs": 6877,
+            "newSerialMs": 6886,
+            "parallelMs": 3765,
+            "gates": 8,
+            "landings": 8
+        }
+    ],
+    "medians": {
+        "oldSerialP50Ms": 7046,
+        "newSerialP50Ms": 6927,
+        "parallelP50Ms": 3836
+    },
+    "ratios": {
+        "serialVsOld": 0.9831,
+        "parallelVsNewSerial": 0.5538
+    },
+    "pass": true
+}

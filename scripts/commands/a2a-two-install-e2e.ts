@@ -13,9 +13,14 @@ import type { A2aCli, A2aCliTask, A2aMemberRef } from '@gobing-ai/spur-app';
 import {
     A2aCliService,
     A2aMemberTransport,
+    A2aTaskService,
     AgentCoordinationService,
+    type AgentLoopDeps,
     FleetDispatcher,
+    FleetService,
+    InboxService,
     legacyReceiptStatus,
+    runAgentLoopCore,
 } from '@gobing-ai/spur-app';
 import { getEnvVars } from '@gobing-ai/spur-config';
 import { loadSpurConfig } from '@gobing-ai/spur-config/loader';
@@ -438,6 +443,118 @@ export async function runA2aTwoInstallE2e(args: string[] = []): Promise<number> 
             'inspect A .git/FETCH_HEAD and current branch',
             !fetchHead && branches.stdout === 'sp/sender-e2e',
             `FETCH_HEAD=${fetchHead}; branch=${branches.stdout}`,
+        );
+
+        // 1511 AC2: local ephemeral messageId-bound loop with killable deterministic executor
+        const inbox = new InboxService({ getDb: async () => aDb });
+        const localMember = { instanceId: `${basename(aHome)}-local`, executor: 'codex' };
+        const taskSvc = new A2aTaskService({
+            getDb: async () => aDb,
+            fs: createNodeFileSystem(aHome),
+            runDir: join(aHome, '.spur/run'),
+            cwd: aHome,
+            members: async () => [localMember],
+        });
+        const olderMsg = await inbox.send({ from: 'operator', to: localMember.instanceId, body: 'older queued' });
+        const failMsg = await taskSvc.send(localMember, {
+            messageId: 'ephem-fail-1',
+            from: 'operator',
+            body: 'exit 3',
+        });
+        const failId = failMsg.task?.id ?? '';
+        const aConfig = await loadSpurConfig(aHome);
+        const makeEphemeralDeps = (exitCode: number, keepRunning = false): AgentLoopDeps => ({
+            cwd: aHome,
+            getDb: async () => aDb,
+            write: () => {},
+            error: () => {},
+            agentService: ((bus) => ({
+                run: async (_body, runFlags) => {
+                    bus.emit('agent.invoke.start', { operation: 'prompt' });
+                    const runId = String(runFlags['run-id'] ?? '');
+                    if (runId !== '') {
+                        await new CoordinationRunDao(aDb).insertStart({
+                            specId: localMember.instanceId,
+                            agentKind: 'codex',
+                            processId: '1234',
+                            runId,
+                            generation: 1,
+                            startedAt: new Date().toISOString(),
+                            messageIds: [String(runFlags.requestMessage ?? '')],
+                        });
+                        if (!keepRunning) {
+                            await new CoordinationRunDao(aDb).updateExit(
+                                runId,
+                                exitCode === 0 ? 'exited' : 'errored',
+                                new Date().toISOString(),
+                                '[]',
+                                {
+                                    messageIds: [String(runFlags.requestMessage ?? '')],
+                                    outcome: exitCode === 0 ? 'run-exit-only' : 'errored',
+                                },
+                            );
+                        }
+                    }
+                    return exitCode;
+                },
+                runTraced: async () => ({ exitCode: 0, stdout: '' }),
+            })) as AgentLoopDeps['agentService'],
+            fleet: new FleetService({
+                fs: createNodeFileSystem(aHome),
+                spurConfig: aConfig,
+                roles: new Map(),
+                openDb: async () => aDb,
+            }),
+            makeStrategyRuntime: async () => {
+                throw new Error('unused');
+            },
+            listAgentSpecs: async () => [],
+            reconciler: {
+                reconcile: async () => ({ scanned: 0, unresolved: [], exhausted: [] }),
+            },
+            drain: async () => ({ flags: {}, claimed: [] }),
+            settle: async (claims, outcome) => {
+                await inbox.settle(claims, outcome);
+            },
+            attachLedger: async () => ({ flush: async () => {}, unsubscribe: () => {} }),
+            memberSession: {
+                executors: [],
+                env: {},
+                getDb: async () => aDb,
+                warn: () => {},
+            },
+        });
+        await runAgentLoopCore(makeEphemeralDeps(3), {
+            recipient: localMember.instanceId,
+            pollMs: 10,
+            flags: {},
+            messageId: failId,
+        });
+        const failOutcome = await taskSvc.get(localMember, failId);
+        const olderAfter = await inbox.get(olderMsg.message.id);
+        const killMsg = await taskSvc.send(localMember, {
+            messageId: 'ephem-kill-1',
+            from: 'operator',
+            body: 'mid-turn kill',
+        });
+        const killId = killMsg.task?.id ?? '';
+        await runAgentLoopCore(makeEphemeralDeps(0, true), {
+            recipient: localMember.instanceId,
+            pollMs: 10,
+            flags: {},
+            messageId: killId,
+        });
+        const killOutcome = await taskSvc.awaitOutcome(localMember, killId, { timeoutMs: 0 });
+        record(
+            'killable-local-ephemeral',
+            '1511 AC2',
+            'runAgentLoopCore(messageId) nonzero exit + mid-turn orphan + older queued untouched',
+            failOutcome?.state === 'TASK_STATE_FAILED' &&
+                failOutcome.metadata.exitCode === 3 &&
+                olderAfter?.status === 'queued' &&
+                killOutcome.metadata.outcome === 'outcome-unknown' &&
+                typeof killOutcome.metadata.runId === 'string',
+            `failState=${String(failOutcome?.state)}; exitCode=${String(failOutcome?.metadata.exitCode)}; older=${String(olderAfter?.status)}; killOutcome=${String(killOutcome.metadata.outcome)}; runId=${String(killOutcome.metadata.runId)}`,
         );
 
         const receipt = {

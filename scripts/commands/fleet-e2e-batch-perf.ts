@@ -13,7 +13,12 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { FleetIntegrationQueue, type IntegrationCandidate, WorktreeLaneService } from '@gobing-ai/spur-app';
+import {
+    FleetIntegrationQueue,
+    type IntegrationCandidate,
+    runForegroundBatch,
+    WorktreeLaneService,
+} from '@gobing-ai/spur-app';
 import { createMigratedDb } from '@gobing-ai/spur-domain';
 
 /** One task's measured window inside a batch run. */
@@ -143,6 +148,14 @@ async function runFixture(tasks: string[], maxWriters: number, memberWorkMs: num
     // Landings are serialized by design (one `integrate` claim) but they OVERLAP the remaining
     // members' work, exactly as the tick does in production: one chained promise per landing.
     let landing = Promise.resolve();
+    let opening = Promise.resolve<Awaited<ReturnType<WorktreeLaneService['open']>>>(
+        undefined as unknown as Awaited<ReturnType<WorktreeLaneService['open']>>,
+    );
+    const openLane = (wbs: string, attempt: number) => {
+        const next = opening.then(() => lanes.open(wbs, attempt));
+        opening = next;
+        return next;
+    };
     const landWhenFinished = (wbs: string): Promise<void> => {
         landing = landing.then(async () => {
             const outcome = await queue.drainOne(repo, { ownerEpoch: 1 });
@@ -162,7 +175,7 @@ async function runFixture(tasks: string[], maxWriters: number, memberWorkMs: num
             await Promise.all(
                 wave.map(async (wbs) => {
                     const attempt = 1;
-                    const lane = await lanes.open(wbs, attempt);
+                    const lane = await openLane(wbs, attempt);
                     const dispatchedAt = new Date().toISOString();
                     await sleep(memberWorkMs);
                     await mkdir(join(lane.path, 'src'), { recursive: true });
@@ -229,6 +242,164 @@ export async function runBatchPerf(options: { memberWorkMs?: number; gateMs?: nu
     // A failing ratio is reported, not asserted away: the lane exits 0 when it MEASURED, and the
     // receipt carries the verdict.
     return { receipt, receiptPath, exitCode: linear ? 0 : 1 };
+}
+
+export interface ConvergencePerfReport {
+    schemaVersion: 1;
+    generatedAt: string;
+    lane: 'deterministic-fixture';
+    workloadDigest: string;
+    memberWorkMs: number;
+    gateMs: number;
+    pairs: number;
+    trials: Array<{
+        pair: number;
+        oldSerialMs: number;
+        newSerialMs: number;
+        parallelMs: number;
+        gates: number;
+        landings: number;
+    }>;
+    medians: {
+        oldSerialP50Ms: number;
+        newSerialP50Ms: number;
+        parallelP50Ms: number;
+    };
+    ratios: {
+        serialVsOld: number;
+        parallelVsNewSerial: number;
+    };
+    pass: boolean;
+}
+
+async function runForegroundFixture(
+    tasks: readonly string[],
+    maxWriters: number,
+    memberWorkMs: number,
+    gateMs: number,
+): Promise<{ wallMs: number; gates: number; landings: number }> {
+    const base = await mkdtemp(join(tmpdir(), 'spur-fg-perf-'));
+    const repo = join(base, 'repo');
+    await mkdir(repo, { recursive: true });
+    await git(repo, 'init', '-b', 'main');
+    await writeFile(join(repo, 'README.md'), 'seed\n');
+    await git(repo, 'config', 'user.email', 't@example.com');
+    await git(repo, 'config', 'user.name', 't');
+    await git(repo, 'add', '-A');
+    await git(repo, 'commit', '-qm', 'init');
+    const db = await createMigratedDb({ url: ':memory:' });
+    const lanes = new WorktreeLaneService({ projectPath: repo, laneRoot: join(base, 'lanes'), getDb: async () => db });
+    const candidates: IntegrationCandidate[] = [];
+    let gates = 0;
+    let landings = 0;
+    const queue = new FleetIntegrationQueue({
+        baseBranch: 'main',
+        lanes,
+        getDb: async () => db,
+        candidates: async () => candidates,
+        runGate: async () => {
+            gates += 1;
+            await sleep(gateMs);
+            return 'PASS';
+        },
+        featureOf: async () => 'G81',
+        syncFeature: async () => undefined,
+    });
+    let landing = Promise.resolve();
+    let opening = Promise.resolve<Awaited<ReturnType<WorktreeLaneService['open']>>>(
+        undefined as unknown as Awaited<ReturnType<WorktreeLaneService['open']>>,
+    );
+    const openLane = (wbs: string, attempt: number) => {
+        const next = opening.then(() => lanes.open(wbs, attempt));
+        opening = next;
+        return next;
+    };
+    const land = (wbs: string) => {
+        landing = landing.then(async () => {
+            const outcome = await queue.drainOne(repo, { ownerEpoch: 1 });
+            if (outcome !== null && outcome.kind === 'landed') landings += 1;
+            else if (outcome !== null) throw new Error(`foreground perf: ${wbs} did not land (${outcome.kind})`);
+        });
+        return landing;
+    };
+    const started = Date.now();
+    try {
+        const res = await runForegroundBatch(
+            { orderedTaskIds: tasks, maxWriters, executor: 'host', batchId: `fg-perf-${maxWriters}` },
+            {
+                listTasks: async () => tasks.map((wbs) => ({ wbs, status: 'todo', dependencies: [] })),
+                dispatchTask: async (wbs) => {
+                    const attempt = 1;
+                    const lane = await openLane(wbs, attempt);
+                    await sleep(memberWorkMs);
+                    await mkdir(join(lane.path, 'src'), { recursive: true });
+                    await writeFile(join(lane.path, 'src', `${wbs}.ts`), `export const t${wbs} = ${wbs};\n`);
+                    await git(lane.path, 'add', '-A');
+                    await git(lane.path, 'commit', '-qm', `${wbs} work`);
+                    candidates.push({ wbs, attempt });
+                    await land(wbs);
+                    return { wbs, status: 'done' };
+                },
+            },
+        );
+        if (res.end !== 'completed') throw new Error(`foreground perf ended ${res.end}`);
+        await landing;
+        return { wallMs: Date.now() - started, gates, landings };
+    } finally {
+        await db.close();
+        await rm(base, { recursive: true, force: true });
+    }
+}
+
+function median(values: readonly number[]): number {
+    const sorted = [...values].sort((a, b) => a - b);
+    return sorted[Math.ceil(sorted.length * 0.5) - 1] ?? 0;
+}
+
+/** Paired actual-loop convergence perf proof (G81 1514 R3/AC1). */
+export async function runForegroundConvergencePerf(
+    options: { memberWorkMs?: number; gateMs?: number; pairs?: number; outPath?: string } = {},
+): Promise<ConvergencePerfReport> {
+    const memberWorkMs = options.memberWorkMs ?? 1_500;
+    const gateMs = options.gateMs ?? 80;
+    const pairs = options.pairs ?? 3;
+    const tasks = ['0601', '0602', '0603', '0604'];
+    const trials: ConvergencePerfReport['trials'] = [];
+    for (let pair = 0; pair < pairs; pair++) {
+        const oldS = await runFixture(tasks, 1, memberWorkMs, gateMs);
+        const newS = await runForegroundFixture(tasks, 1, memberWorkMs, gateMs);
+        const par = await runForegroundFixture(tasks, 2, memberWorkMs, gateMs);
+        trials.push({
+            pair,
+            oldSerialMs: oldS.wallMs,
+            newSerialMs: newS.wallMs,
+            parallelMs: par.wallMs,
+            gates: newS.gates + par.gates,
+            landings: newS.landings + par.landings,
+        });
+    }
+    const oldSerialP50Ms = median(trials.map((t) => t.oldSerialMs));
+    const newSerialP50Ms = median(trials.map((t) => t.newSerialMs));
+    const parallelP50Ms = median(trials.map((t) => t.parallelMs));
+    const serialVsOld = oldSerialP50Ms > 0 ? Math.round((newSerialP50Ms / oldSerialP50Ms) * 10_000) / 10_000 : 1;
+    const parallelVsNewSerial = newSerialP50Ms > 0 ? Math.round((parallelP50Ms / newSerialP50Ms) * 10_000) / 10_000 : 1;
+    const report: ConvergencePerfReport = {
+        schemaVersion: 1,
+        generatedAt: new Date().toISOString(),
+        lane: 'deterministic-fixture',
+        workloadDigest: batchFixtureDigest(tasks, memberWorkMs, gateMs),
+        memberWorkMs,
+        gateMs,
+        pairs,
+        trials,
+        medians: { oldSerialP50Ms, newSerialP50Ms, parallelP50Ms },
+        ratios: { serialVsOld, parallelVsNewSerial },
+        pass: serialVsOld <= 1.05 && parallelVsNewSerial <= 0.6,
+    };
+    const outPath = options.outPath ?? join(process.cwd(), 'docs', 'reports', 'g81-batch-convergence-perf.json');
+    mkdirSync(join(outPath, '..'), { recursive: true });
+    writeFileSync(outPath, `${JSON.stringify(report, null, 4)}\n`);
+    return report;
 }
 
 /** A stable digest of the fixture definition, so two receipts can be compared meaningfully. */

@@ -12,6 +12,7 @@ import {
     type A2ATaskState,
     type A2aTaskMetadata,
     type A2aTaskOutcome,
+    isTerminalTaskState,
     notStarted,
     projectTaskState,
     taskOutcome,
@@ -262,11 +263,56 @@ export class A2aTaskService {
             messageStatus: message.status,
         });
         const task = await this.projectTask(inbox, message, run, state);
+        const exitMeta = run === null ? null : await this.readExitMeta(run.run_id);
         const metadata: A2aTaskMetadata = {
             ...(run === null ? {} : { runId: run.run_id }),
             ...(task.metadata?.remoteBranch === undefined ? {} : { remoteBranch: task.metadata.remoteBranch }),
+            ...(exitMeta?.exitCode === undefined ? {} : { exitCode: exitMeta.exitCode }),
+            ...(exitMeta?.reason === undefined ? {} : { reason: exitMeta.reason }),
         };
         return taskOutcome(state, metadata, task);
+    }
+
+    /**
+     * Wait boundedly for a local task to reach a terminal state (G81 1511 R3).
+     * Never resends: wait expiry after claim or running receipt returns `outcome-unknown`
+     * with `runId` and partial artifacts intact; pre-claim expiry returns `not-started`
+     * so durable queued work remains claimable.
+     */
+    async awaitOutcome(
+        member: A2aMember,
+        taskId: string,
+        options: { timeoutMs?: number; pollMs?: number; signal?: AbortSignal } = {},
+    ): Promise<A2aTaskOutcome> {
+        const pollMs = options.pollMs ?? 50;
+        const deadline =
+            options.timeoutMs === undefined || !Number.isFinite(options.timeoutMs)
+                ? Number.POSITIVE_INFINITY
+                : this.now() + options.timeoutMs;
+        for (;;) {
+            const current = await this.get(member, taskId);
+            if (current !== null && isTerminalTaskState(current.state)) return current;
+            if (options.signal?.aborted === true || this.now() >= deadline) {
+                const message = await this.message(taskId);
+                if (message === null) return notStarted(`task "${taskId}" was not found`);
+                const latest = await this.get(member, taskId);
+                if (latest !== null && isTerminalTaskState(latest.state)) return latest;
+                if (message.status === 'queued' && latest?.metadata.runId === undefined) {
+                    return notStarted(`member "${member.instanceId}" did not claim request ${taskId}`);
+                }
+                return {
+                    state: latest?.state ?? 'TASK_STATE_WORKING',
+                    metadata: {
+                        ...(latest?.metadata ?? {}),
+                        outcome: 'outcome-unknown',
+                        reason: options.signal?.aborted === true ? 'aborted' : 'wait-expired',
+                    },
+                    ...(latest?.task === undefined ? {} : { task: latest.task }),
+                };
+            }
+            const remaining = deadline === Number.POSITIVE_INFINITY ? pollMs : Math.max(0, deadline - this.now());
+            await this.sleep(Math.min(pollMs, remaining));
+        }
     }
 
     /**
@@ -426,6 +472,20 @@ export class A2aTaskService {
             if (result.exitCode !== 0) return null;
             const branch = result.stdout.trim();
             return branch === '' ? null : branch;
+        } catch {
+            return null;
+        }
+    }
+
+    private async readExitMeta(runId: string): Promise<{ exitCode?: number; reason?: string } | null> {
+        try {
+            const path = join(this.deps.runDir, runId, 'exit.json');
+            if (!(await this.deps.fs.exists(path))) return null;
+            const parsed = JSON.parse(await this.deps.fs.readFile(path)) as { exitCode?: unknown; reason?: unknown };
+            return {
+                ...(typeof parsed.exitCode === 'number' ? { exitCode: parsed.exitCode } : {}),
+                ...(typeof parsed.reason === 'string' ? { reason: parsed.reason } : {}),
+            };
         } catch {
             return null;
         }

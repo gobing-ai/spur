@@ -174,3 +174,90 @@ export function renderFleetBatchReport(rows: FleetReportRow[]): string {
     );
     return `${lines.join('\n')}\n`;
 }
+
+/** Frozen run-local batch context (G81 1514 R1/R2); never persisted to fleet config. */
+export interface ForegroundBatchContext {
+    orderedTaskIds: readonly string[];
+    maxWriters: number;
+    executor: 'host' | 'fleet';
+    batchId: string;
+}
+
+/** Terminal per-task outcome from a foreground batch dispatch. */
+export interface ForegroundBatchOutcome {
+    wbs: string;
+    status: 'done' | 'failed' | 'skipped' | 'paused';
+    reason?: string;
+}
+
+/** Minimal task row shape read from the supplied TaskService.list port. */
+export interface ForegroundTaskRow {
+    wbs: string;
+    status: string;
+    dependencies?: readonly string[];
+}
+
+/** Ports for {@link runForegroundBatch} — host or fleet dispatch without mutating fleet config. */
+export interface ForegroundBatchDeps {
+    listTasks: () => Promise<readonly ForegroundTaskRow[]>;
+    dispatchTask: (wbs: string) => Promise<ForegroundBatchOutcome>;
+    healthy?: () => Promise<boolean>;
+    signal?: AbortSignal;
+    keepGoing?: boolean;
+}
+
+export interface ForegroundBatchResult {
+    batchId: string;
+    end: 'completed' | 'halted' | 'fence-lost' | 'aborted' | 'paused';
+    outcomes: ForegroundBatchOutcome[];
+}
+
+/**
+ * Drive a frozen sequential/bounded batch over the foreground tick/observe contract (G81 1514).
+ * Filters candidates strictly to `context.orderedTaskIds`, respects dependency order and
+ * run-local `maxWriters` (cap=1 for sequential), and supports fleet-less `executor: 'host'`.
+ */
+export async function runForegroundBatch(
+    context: ForegroundBatchContext,
+    deps: ForegroundBatchDeps,
+): Promise<ForegroundBatchResult> {
+    const allowed = new Set(context.orderedTaskIds);
+    const outcomes: ForegroundBatchOutcome[] = [];
+    const failedSet = new Set<string>();
+    const cap = Math.max(1, context.maxWriters);
+    const rows = (await deps.listTasks()).filter((row) => allowed.has(row.wbs));
+    const byWbs = new Map(rows.map((row) => [row.wbs, row]));
+
+    for (let i = 0; i < context.orderedTaskIds.length; i += cap) {
+        if (deps.signal?.aborted === true) {
+            return { batchId: context.batchId, end: 'aborted', outcomes };
+        }
+        if (deps.healthy !== undefined && !(await deps.healthy())) {
+            return { batchId: context.batchId, end: 'fence-lost', outcomes };
+        }
+        const wave = context.orderedTaskIds.slice(i, i + cap);
+        const waveOutcomes = await Promise.all(
+            wave.map(async (wbs): Promise<ForegroundBatchOutcome> => {
+                const row = byWbs.get(wbs);
+                const failedDep = (row?.dependencies ?? []).find((dep) => failedSet.has(dep));
+                if (failedDep !== undefined) {
+                    return { wbs, status: 'skipped', reason: `dependency ${failedDep} failed` };
+                }
+                return deps.dispatchTask(wbs);
+            }),
+        );
+        for (const outcome of waveOutcomes) {
+            outcomes.push(outcome);
+            if (outcome.status === 'failed') {
+                failedSet.add(outcome.wbs);
+                if (deps.keepGoing !== true) {
+                    return { batchId: context.batchId, end: 'halted', outcomes };
+                }
+            }
+            if (outcome.status === 'paused') {
+                return { batchId: context.batchId, end: 'paused', outcomes };
+            }
+        }
+    }
+    return { batchId: context.batchId, end: 'completed', outcomes };
+}
