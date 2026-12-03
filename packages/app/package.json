@@ -57,5 +57,8 @@
         "@gobing-ai/ts-db": "catalog:",
         "@types/bun": "catalog:",
         "typescript": "catalog:"
+    },
+    "optionalDependencies": {
+        "onnxruntime-node": "catalog:"
     }
 }

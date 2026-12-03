@@ -101,17 +101,6 @@ spur builder bundle-plugins [options]
 | `--source-root <dir>` | Spur source checkout (default: the current directory) |
 | `--json` | Machine-readable report |
 
-## spur builder bundle-laya-worker
-
-```
-spur builder bundle-laya-worker [options] [out-dir]
-```
-
-| Option | Description |
-|---|---|
-| `--source-root <dir>` | Spur source checkout (default: the current directory) |
-| `--json` | Machine-readable report |
-
 ## spur builder emit-board-types
 
 ```

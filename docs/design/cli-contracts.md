@@ -21,7 +21,7 @@ All commands accept `--json` for machine-readable output and return a meaningful
 binary is `spur` (`apps/cli/src/index.ts`, run under Bun).
 
 **A94 (2026-11-20) command additions.** Thirteen leaf verbs joined existing nouns, each exactly
-`spur <noun> <verb>`: `builder bundle-plugins|bundle-laya-worker|emit-board-types|emit-migration-sql|check-deps`,
+`spur <noun> <verb>`: `builder bundle-plugins|emit-board-types|emit-migration-sql|check-deps`,
 `rule check-shims|certify-coverage|check-coverage-cert`, `workflow eval|promote-check|promote-evaluate|promote-resolve`,
 `agent doctor-hosts`. Their flags are the wave-consented set plus the shared `--json`, `--json-envelope`
 and `--source-root`; `repo-wide-tests/a94-surface-shape.test.ts` pins both the leaf shape and the flag
@@ -56,7 +56,7 @@ spur <noun> [<verb>] [positionals] [--flags]
   `pr-check`, `pr-open`, `pr-review` (ADR-051 / feature A951; the former `pr <op>` pass-through
   was removed in task 1290), joined by the A93/A94 build/bundle/packaging verbs `build-cli`,
   `build-server`, `build-binaries`, `bundle-config`, `bundle-web`, `bundle-plugins`,
-  `bundle-laya-worker`, `emit-board-types`, `emit-migration-sql`, `verify-pack`, and `check-deps`
+  `emit-board-types`, `emit-migration-sql`, `verify-pack`, and `check-deps`
   (19 verbs total; see `docs/design/harness-surface-governance.md` §3, `concrete-spur-self.md`, and
   `downstream-tooling-absorption.md`).
 - **`self`** is the noun hosting the 9 self-management verbs —
@@ -216,7 +216,7 @@ read-only pre-publish drift guard), **`show-branches`** (read-only branch topolo
 four flat PR verbs (**`pr-status`**, **`pr-check`**, **`pr-open`**, **`pr-review`**; the former
 hidden `pr` alias was removed in task 1290), and the A93/A94 build/bundle/packaging verbs
 (`build-cli`, `build-server`, `build-binaries`, `bundle-config`, `bundle-web`, `bundle-plugins`,
-`bundle-laya-worker`, `emit-board-types`, `emit-migration-sql`, `verify-pack`, `check-deps`). Any
+`emit-board-types`, `emit-migration-sql`, `verify-pack`, `check-deps`). Any
 further `spur-dev` → public-noun promotion requires its own consent-gate entry
 (`docs/design/harness-surface-governance.md` §3).
 
@@ -1232,7 +1232,7 @@ The default provider uses `TYPESAFE_API_KEY` from the process environment (never
 a 15-second request timeout and zero retries. The served model comes from the SDK's own
 `TYPESAFE_DEFAULT_MODEL` environment variable (absent, it falls back to `jev-latest`), also never
 project config: the hub forwards a catalog `model:` field to whichever maker runs, and
-`ts-decision-clef` would treat a per-call `model` as its own selector, so the model stays an
+the provider treats a per-call `model` as its own selector, so the model stays an
 environment decision (task 1436 R6). Deploy with an upstream `ts-ai-runner` release that
 contains A2: the previously installed 0.5.0 artifact predates these exports, despite the local
 upstream source version also being 0.5.0. An unavailable API/export/key, missing evidence, malformed

@@ -1,5 +1,6 @@
+import { getEnvVars } from '@gobing-ai/spur-config';
 import type { ActionRunRow } from '@gobing-ai/spur-domain';
-import type { DecisionMaker } from '@gobing-ai/ts-ai-runner';
+import type { DecisionMaker, DecisionProvider } from '@gobing-ai/ts-ai-decision';
 import type {
     ActionResult,
     ActionRunContext,
@@ -320,10 +321,26 @@ function baseProvenance(
  * The lazy upstream factory default — created only on an eligible request (D4). Shared with the
  * non-pausing decide action (0941): this extraction is the one allowed reuse move, so both
  * surfaces construct the same 15s-timeout, zero-retry backend from existing config.
+ *
+ * ts-ai-decision 0.9.1 rejects a blank or unsafe `apiKey` at construction. The error is deferred to
+ * ask time instead of propagating, because a throw here would turn `decide()`'s `error` into
+ * `no-backend` (decide.ts:121) — a reason change that belongs to the C3 re-plan. The outcomes match
+ * 0.8.9: `decide()` reports `error`, the responder reports `provider-unavailable`, and no request is
+ * ever sent.
  */
 export async function defaultDecisionMaker(): Promise<DecisionMaker> {
-    const mod = await import('@gobing-ai/ts-ai-runner');
-    return mod.createDecisionMaker({ timeoutMs: 15000, maxRetries: 0 });
+    const mod = await import('@gobing-ai/ts-ai-decision');
+    let provider: DecisionProvider;
+    try {
+        provider = mod.createTypesafeProvider({
+            apiKey: getEnvVars().TYPESAFE_API_KEY ?? '',
+            timeoutMs: 15000,
+            maxRetries: 0,
+        });
+    } catch (error) {
+        provider = { name: 'typesafe', ask: () => Promise.reject(error) };
+    }
+    return mod.createDecisionMaker({ provider });
 }
 
 /** Accept only original declared choices through synthetic labels, plus explicit defer (D4). */

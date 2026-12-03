@@ -1,6 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { createDecisionMaker, type DecisionMaker } from '@gobing-ai/ts-ai-runner';
-import { createClefDriver } from '@gobing-ai/ts-decision-clef';
+import { createClefProvider, createDecisionMaker, type DecisionMaker } from '@gobing-ai/ts-ai-decision';
 import type { ActionRunContext } from '@gobing-ai/ts-dual-workflow-engine';
 import type { FileSystem } from '@gobing-ai/ts-runtime';
 import { CONFIDENCE_HIGH_THRESHOLD, CONFIDENCE_MEDIUM_THRESHOLD } from '../../../src/decision/confidence-level';
@@ -87,7 +86,7 @@ function clefRunner(fs: FileSystem, confidence: number): DecideActionRunner {
         enabled: true,
         decisionMaker: async () =>
             createDecisionMaker({
-                driver: createClefDriver({
+                provider: createClefProvider({
                     accountId: '0123456789abcdef0123456789abcdef',
                     apiToken: 'secret_token_abc123',
                     fetch: clefFetchAnswering(confidence),
@@ -280,11 +279,11 @@ describe('DecideActionRunner', () => {
         expect(degradedRow.confidenceLevel).toBe('LOW');
     });
 
-    // 1195 AC4/R5: a clef-served answer flows through the REAL driver → maker → runDecide →
-    // `confidenceLevel()` chain — only the network is stubbed. Before `ts-decision-clef` 0.5.26 a
-    // parameterless clef decision died on Cloudflare's 422 (`"state": null`) and degraded, so no
-    // clef answer ever reached this derivation; a mock would pass either way, the shipped driver
-    // does not.
+    // 1195 AC4/R5: a clef-served answer flows through the REAL provider → maker → runDecide →
+    // `confidenceLevel()` chain — only the network is stubbed. Before the upstream clef provider
+    // mapped a null state to `''`, a parameterless clef decision died on Cloudflare's 422
+    // (`"state": null`) and degraded, so no clef answer ever reached this derivation; a mock would
+    // pass either way, the shipped provider does not.
     test('AC4: a clef answer derives its HIGH/MEDIUM/LOW level with degraded:false', async () => {
         for (const [observed, level] of [
             [0.91, 'HIGH'],

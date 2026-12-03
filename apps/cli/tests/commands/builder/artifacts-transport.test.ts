@@ -1,5 +1,5 @@
 /**
- * `spur builder bundle-plugins|bundle-laya-worker|emit-board-types|emit-migration-sql` transport
+ * `spur builder bundle-plugins|emit-board-types|emit-migration-sql` transport
  * (A94 1410): the four verbs that moved out of `scripts/commands/` onto the shared `runVerb`
  * contract — `--source-root` validation, the JSON envelope, and a nonzero exit on failure.
  *
@@ -49,7 +49,7 @@ function checkout(root: string): string {
     return repo;
 }
 
-const VERBS = ['bundle-plugins', 'bundle-laya-worker', 'emit-board-types', 'emit-migration-sql'] as const;
+const VERBS = ['bundle-plugins', 'emit-board-types', 'emit-migration-sql'] as const;
 
 describe('the four staging/generator verbs share one transport grammar', () => {
     test('each exposes --source-root and the shared JSON flags', async () => {
@@ -160,29 +160,6 @@ describe('the generator verbs against this checkout', () => {
             const payload = result.json as { artifacts: { kind: string }[] };
             expect(payload.artifacts).toHaveLength(2);
             for (const artifact of payload.artifacts) expect(artifact.kind).toEndWith(':unchanged');
-        } finally {
-            await rm(dir, { recursive: true, force: true });
-        }
-    });
-
-    // The worker package is darwin-only (ADR-041); Linux CI cannot resolve it.
-    const hasLayaMlx = (() => {
-        try {
-            Bun.resolveSync('@gobing-ai/ts-laya-mlx', join(REPO_ROOT, 'packages', 'app'));
-            return true;
-        } catch {
-            return false;
-        }
-    })();
-
-    test.skipIf(!hasLayaMlx)('bundle-laya-worker stages the worker into an explicit out-dir', async () => {
-        const dir = mkdtempSync(join(tmpdir(), 'spur-worker-transport-'));
-        try {
-            const out = join(dir, 'worker');
-            const result = await run(['builder', 'bundle-laya-worker', out, '--source-root', REPO_ROOT, '--json'], dir);
-            expect(result.code, result.messages.join('\n')).toBe(0);
-            const payload = result.json as { artifacts: { path: string; kind: string }[] };
-            expect(payload.artifacts[0]).toEqual({ path: join(out, 'laya_worker.py'), kind: 'worker' });
         } finally {
             await rm(dir, { recursive: true, force: true });
         }

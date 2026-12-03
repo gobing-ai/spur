@@ -9,7 +9,6 @@ Release plumbing: compiled artifacts, version bumps, release tags, npm publish, 
 | `bundle-config <out-dir> [flags]` | Stage the checkout's `config/` tree with `$schema` injection |
 | `bundle-web [out-dir] [flags]` | Stage the built Board assets into the CLI package tree |
 | `bundle-plugins [flags]` | Stage `plugins/` + `.claude-plugin/` into the CLI package tree (tests/evals pruned) |
-| `bundle-laya-worker [out-dir] [flags]` | Stage the installed laya-local Python worker beside the bundled config |
 | `emit-board-types [flags]` | Emit the board declaration and the module-kit declaration mirror |
 | `emit-migration-sql [flags]` | Emit the embedded migration SQL module from its released `.sql` |
 | `verify-pack <tgz> [flags]` | Inspect a packed tarball (member safety, archive-owned version, required members) |
@@ -89,17 +88,6 @@ spur builder bundle-web [options] [out-dir]
 
 ```
 spur builder bundle-plugins [options]
-```
-
-| Option | Description |
-|---|---|
-| `--source-root <dir>` | Spur source checkout (default: the current directory) |
-| `--json` | Machine-readable report |
-
-## spur builder bundle-laya-worker
-
-```
-spur builder bundle-laya-worker [options] [out-dir]
 ```
 
 | Option | Description |

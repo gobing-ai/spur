@@ -31,7 +31,7 @@ afterEach(() => {
 });
 
 describe('spur builder command wiring', () => {
-    test('registers the noun with exactly its nineteen verbs (A93 artifacts + A94 staging/generators + check-deps)', () => {
+    test('registers the noun with exactly its eighteen verbs (A93 artifacts + A94 staging/generators + check-deps)', () => {
         const program = new Command();
         const { context } = makeContext(process.cwd());
         registerBuilderCommand(program, context);
@@ -44,7 +44,6 @@ describe('spur builder command wiring', () => {
             'bundle-config',
             'bundle-web',
             'bundle-plugins',
-            'bundle-laya-worker',
             'emit-board-types',
             'emit-migration-sql',
             'verify-pack',

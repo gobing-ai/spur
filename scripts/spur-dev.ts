@@ -12,7 +12,7 @@
  *   plugin-install-smoke                       prove the plugin surface is standalone and installs clean
  *
  *   Retired into the CLI by A94 1410/1411 (each name now prints its replacement and exits 2):
- *   build-cli, build-server, bundle-config, bundle-web, bundle-plugins, bundle-laya-worker,
+ *   build-cli, build-server, bundle-config, bundle-web, bundle-plugins,
  *   emit-board-types, emit-migration-sql, verify-pack, build-binaries — all `spur builder <verb>`;
  *   link-check and dependency-drift-check — both `spur builder check-deps`;
  *   promotion — `spur workflow promote-check`; eval-pipeline — `spur workflow eval`.
@@ -102,7 +102,6 @@ export const RETIRED: Record<string, string> = {
     'bundle-config': 'spur builder bundle-config',
     'bundle-web': 'spur builder bundle-web',
     'bundle-plugins': 'spur builder bundle-plugins',
-    'bundle-laya-worker': 'spur builder bundle-laya-worker',
     'emit-board-types': 'spur builder emit-board-types',
     'emit-migration-sql': 'spur builder emit-migration-sql',
     'verify-pack': 'spur builder verify-pack',

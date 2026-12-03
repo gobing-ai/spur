@@ -51,7 +51,10 @@ decision point (§3.5).
 
 - **Upstream:** `@gobing-ai/ts-ai-decision`, pinned in the root catalog, supplies the API:
   - `createDecisionHub` and `DecisionHub`, with `list`, `describe`, `decide` and `loadFile`.
-  - `DecisionMakerRegistry`, with built-in makers `typesafe`, `fm-local` and `laya-local`.
+  - `DecisionMakerRegistry`, whose 0.9.1 built-ins are `typesafe`, `kev-local`, `llm-agent`,
+    `fm-local`, `laya-local`, `clef`, `gemini` and `openai`, narrowed by `builtins.only`. Every
+    decision name (`DecisionMaker`, `DecisionProvider`, `createDecisionMaker`, the error taxonomy)
+    comes from this package; `@gobing-ai/ts-ai-runner` keeps only the coding-agent seam.
   - `loadDecisionCatalog` and `renderQuestion`.
 
   A catalog loads all-or-nothing, and duplicate ids across catalogs throw. Every result has the
@@ -134,14 +137,11 @@ decision point (§3.5).
 - It never reads `workflows.decideDecisionMaker`. That switch governs only the workflow `decide`
   action. `spur decision run` is an explicit operator call whose purpose is measuring reliability.
 - It constructs makers lazily, so `list`, `show` and `status` never build one.
-- It **owns the `laya-local` client**. That backend's driver holds a warm Python worker "for the
-  client's lifetime" and exposes no disposal seam, so the worker's piped stdio keeps the event loop
-  alive: without an owner, a one-shot command prints its decision result and then never exits.
-  `DecisionService` builds the client itself through the registry's typed `client` driver option
-  (built on first ask, so `list`/`status` still work on a host that cannot serve the backend) and
-  releases it in `dispose()`. `disposeDecisionServices()` releases every cached service and is
-  called once at the Spur process boundary (`runCli`). A disposed service stays usable — the client
-  is rebuilt on the next ask.
+- It **releases what its resolved makers own** in `dispose()`, which delegates to
+  `registry.dispose()` (a `laya-local` maker owns a loaded ONNX agent; an unresolved factory is
+  never run just to be disposed). `disposeDecisionServices()` releases every cached service and is
+  called once at the Spur process boundary (`runCli`). A disposed service stays usable — the next
+  ask rebuilds the maker.
 
 Today the CLI is the only consumer. In P1 the workflow action calls the same service, so neither
 builds its own hub.
@@ -234,7 +234,8 @@ The effective maker is resolved per call. The first source that is set wins:
 | 5 | catalog `defaults.maker` | `catalog-default` |
 
 - **Why operator config outranks the catalog:** the catalog ships with the package and cannot know
-  which backends a machine has. For example, `laya-local` needs Apple Silicon.
+  which backends a machine has. For example, `laya-local` needs `LAYA_MODEL_DIR` pointing at an
+  exported ONNX model plus the optional `onnxruntime-node` peer.
 - **Unregistered maker names:** a name not in the `DecisionMakerRegistry` is a config error.
   `status` reports it, and `run` exits 1 before any backend call. It never falls back silently.
 - **Merge order:** a project `.spur/config.yaml` may override these keys through the normal A4
@@ -244,19 +245,22 @@ The effective maker is resolved per call. The first source that is set wins:
 
 ### 3.7 Registered makers
 
-The registry holds the three upstream built-ins plus Spur's own `clef` maker: the hosted
-Cloudflare Workers AI backend from `@gobing-ai/ts-decision-clef`, wrapped as
-`createDecisionMaker({ driver: createClefDriver(creds) })`.
+Spur registers a subset of the `@gobing-ai/ts-ai-decision` 0.9.1 built-ins through
+`builtins.providerOptions` + `builtins.env` + `builtins.only`; Spur owns no factory of its own.
+One helper (`buildRegistry` in `packages/app/src/decision/decision-service.ts`) builds both the
+serving registry and the probe registry, so registration and readiness cannot drift apart.
 
-- **Credentials are environment-only:** `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_AUTH_TOKEN`. The
-  driver itself never reads the environment; `DecisionService` passes the values explicitly.
-- **Registration is gated on both variables being set** (non-empty). Unlike `laya-local`, which
-  registers unconditionally because the registry cannot detect Apple Silicon, the environment can
-  answer whether this backend exists on the machine. An ungated maker would report itself in
-  `status.registeredMakers` while failing every call, so a `decisions.maker: clef` typo on a
-  machine without credentials would degrade every decision to a silent `no-backend` fallback that
-  `status` reads as healthy. Gated, it is a loud config error: `status` exits 1, and `run --maker
-  clef` exits 1 before any backend call (§3.6).
+- **Always on:** `typesafe`, `llm-agent` and `fm-local`. `typesafe` is the ADR-123 implicit
+  default, so a missing `TYPESAFE_API_KEY` must read as `no-backend` (the hub reports the factory's
+  `DecisionConfigError` that way) rather than as an unknown-maker config error.
+- **Registered only when statically ready** — `configured()` decides, and it is a pure query (no
+  factory run, no network, no filesystem): `laya-local` (`LAYA_MODEL_DIR` or a `laya-local`
+  `modelDir`), `clef` (`CLOUDFLARE_ACCOUNT_ID` + `CLOUDFLARE_AUTH_TOKEN`), `gemini`
+  (`GEMINI_API_KEY`) and `openai` (`OPENAI_API_KEY`).
+- **Never registered:** `kev-local` (plan C3).
+- **Credentials are environment-only**, read by the upstream built-ins from the injected `env`.
+  Spur passes `clef.apiToken: CLOUDFLARE_AUTH_TOKEN ?? ''` so the upstream `CLOUDFLARE_API_TOKEN`
+  fallback cannot silently enable `clef`: `''` is not nullish, so it reads as missing.
 - **Model:** the driver defaults to `clef-flash`; a catalog `model` (or an `ask({ model })` call)
   selects `clef` instead. Per-decision model selection in config stays out of scope (§1).
 - **`typesafe`** (built-in, the shipped default) reads its key from `TYPESAFE_API_KEY` and the model
@@ -271,10 +275,13 @@ Cloudflare Workers AI backend from `@gobing-ai/ts-decision-clef`, wrapped as
   `GEMINI_API_KEY` / `OPENAI_API_KEY` — and the value is passed explicitly as the driver's `apiKey`.
   Models are fixed by the drivers (`gemini-decision-1`, `gpt-6-luna`); request timeout is the
   driver default (30 s), also under the probe.
-- **Credential-free host checks stay lazy.** `laya-local` and `fm-local` are registered
-  unconditionally because registration cannot detect Apple Silicon; their host checks run at first
-  resolve, and a construction failure is the hub's `no-backend`. `DecisionService` builds the
-  `laya-local` client on first ask for the same reason (§3.3).
+- **`laya-local` is self-loading.** 0.9.1's `createLayaProvider({ modelDir })` loads its own agent
+  from an exported ONNX directory over a vendored `laya-ts`, through the optional
+  `onnxruntime-node` peer. Spur declares that peer in `optionalDependencies` (root catalog,
+  `apps/cli` for the published bundle, `packages/app` for the isolated-linker peer) and leaves it
+  out of `trustedDependencies`. An incomplete model dir, or an install without the peer
+  (`--no-optional`), or the compiled binary — where nothing sits beside the executable — makes the
+  factory throw, which the hub reports as `no-backend`.
 - **Failure taxonomy:** a malformed account id or an unreachable host is a driver error, so the
   hub maps it to the declared fallback with `reason: no-backend` (construction) or per the error
   taxonomy (transport). It never throws and never escapes the fallback contract.
@@ -289,9 +296,12 @@ Cloudflare Workers AI backend from `@gobing-ai/ts-decision-clef`, wrapped as
 - **Config:** the whole `decisions` section is optional and additive, and an absent section is
   valid. The shipped `config/config.global.yaml` documents it.
   Operators may delete the absolute `workflows.paths` entry, since the shared layer covers it.
-- **Dependency:** `@gobing-ai/ts-ai-decision` and `@gobing-ai/ts-decision-clef` are added to
-  `packages/app` through `catalog:`. `ts-ai-decision` transitively brings `ts-decision-fm` and
-  `ts-laya-mlx`.
+- **Dependency:** `@gobing-ai/ts-ai-decision` is added to `packages/app` through `catalog:`.
+  `ts-decision-clef`, `ts-decision-gemini`, `ts-decision-openai`, `ts-decision-fm` and
+  `ts-laya-mlx` are retired and gone: their makers are built into `ts-ai-decision` 0.9.1.
+  `onnxruntime-node` is an optional dependency through one root catalog entry, referenced from
+  `optionalDependencies` in both `apps/cli` and `packages/app` (about 307 MB unpacked; skip it with
+  `--no-optional` / `--omit optional`).
 - **Plugin standalone rule:** `plugins/sp` scripts must not value-import the package. The inline
   driver reaches it through the app service only, as `--decide` does today.
 
@@ -322,9 +332,9 @@ Cloudflare Workers AI backend from `@gobing-ai/ts-decision-clef`, wrapped as
   `gate-evidence`'s prompt+evidence+node). Re-check with
   `spur decision run needs-design --maker typesafe --json` → `source: model`.
 
-- **Bundle size:** `ts-laya-mlx` and `ts-decision-fm` may pull native or large dependencies into
-  the compiled binary. The first implementation task measures `build:bundle` size before and
-  after. If the growth is material, load makers lazily behind the switch.
+- **Bundle size:** `onnxruntime-node` cannot be bundled — its import is computed at runtime, so a
+  compiled binary simply degrades `laya-local` to `no-backend`. `bun build --target=bun` inlines the
+  vendored `laya-ts`, so `build:bundle` needs no `--external` for it.
 - **Evidence mapping:** passing evidence as one `params.evidence` string matches today's prompt
   shape. Per-file params are deferred until a decision needs them.
 - **Outcome history** for drift and calibration analytics is deferred to a follow-up feature.

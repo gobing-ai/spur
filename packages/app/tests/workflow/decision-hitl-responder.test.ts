@@ -1,10 +1,15 @@
-import { expect, mock, test } from 'bun:test';
+import { expect, mock, spyOn, test } from 'bun:test';
+import { getEnvVar, removeEnvVar, setEnvVar } from '@gobing-ai/spur-config';
 import type { ActionRunRow } from '@gobing-ai/spur-domain';
-import { createDecisionMaker, type DecisionDriver, type DecisionMaker } from '@gobing-ai/ts-ai-runner';
+import { createDecisionMaker, type DecisionMaker, type DecisionProvider } from '@gobing-ai/ts-ai-decision';
 import type { ActionRunContext, HitlRequest } from '@gobing-ai/ts-dual-workflow-engine';
 import { HitlConfirmActionRunner } from '../../src/workflow/actions/hitl-confirm';
 import { HitlSelectActionRunner } from '../../src/workflow/actions/hitl-select';
-import { createDecisionHitlResponder, type DecisionHitlOptions } from '../../src/workflow/decision-hitl-responder';
+import {
+    createDecisionHitlResponder,
+    type DecisionHitlOptions,
+    defaultDecisionMaker,
+} from '../../src/workflow/decision-hitl-responder';
 
 const request: HitlRequest = { kind: 'confirm', prompt: 'Tests passed?', runId: 'run1', node: 'review' };
 const row: ActionRunRow = {
@@ -100,12 +105,36 @@ test('unavailable provider and missing API key delegate without exposing error d
         async () => {
             throw new Error('secret provider error');
         },
-        async () => createDecisionMaker({ env: {} }),
+        // No provider key: the maker's first ask rejects, exactly as a missing TYPESAFE_API_KEY does.
+        async () =>
+            createDecisionMaker({
+                provider: { name: 'unavailable', ask: () => Promise.reject(new Error('no provider')) },
+            }),
     ]) {
         const warn = mock(() => {});
         const s = setup({ decisionMaker: factory, warn });
         expect(await s.responder.respond(request)).toEqual({ value: 'legacy' });
         expect(warn).toHaveBeenCalledWith('DecisionMaker unavailable; using the existing HITL responder.');
+    }
+});
+
+test('the real default maker with no TYPESAFE_API_KEY reports provider-unavailable and sends nothing (AC2)', async () => {
+    const previousKey = getEnvVar('TYPESAFE_API_KEY');
+    removeEnvVar('TYPESAFE_API_KEY');
+    const calls: unknown[] = [];
+    const fetchSpy = spyOn(globalThis, 'fetch').mockImplementation((async (...args: unknown[]) => {
+        calls.push(args);
+        throw new Error('network access is not allowed in this test');
+    }) as unknown as typeof fetch);
+    try {
+        const warn = mock(() => {});
+        const s = setup({ decisionMaker: () => defaultDecisionMaker(), warn });
+        expect(await s.responder.respond(request)).toEqual({ value: 'legacy' });
+        expect(warn).toHaveBeenCalledWith('DecisionMaker unavailable; using the existing HITL responder.');
+        expect(calls).toHaveLength(0);
+    } finally {
+        fetchSpy.mockRestore();
+        if (previousKey !== undefined) setEnvVar('TYPESAFE_API_KEY', previousKey);
     }
 });
 
@@ -115,7 +144,7 @@ test('uncertainty, defer and invalid labels delegate', async () => {
         ['defer', 0.95, { option_0: 0.03, option_1: 0.02, defer: 0.95 }],
         ['option_99', 0.95, { option_99: 0.95 }],
     ] as [string, number, Record<string, number>][]) {
-        const driver: DecisionDriver = {
+        const driver: DecisionProvider = {
             name: 'fake',
             ask: async () => ({ question: { kind: 'choice', label, confidence, probabilities } }),
         };
@@ -145,7 +174,9 @@ test('injected facades cannot bypass select bounds or inconsistent probabilities
         const s = setup({
             decisionMaker: async () =>
                 ({
-                    ...createDecisionMaker({ env: {} }),
+                    ...createDecisionMaker({
+                        provider: { name: 'unavailable', ask: () => Promise.reject(new Error('no provider')) },
+                    }),
                     choice: async () => ({ kind: 'choice', confidence: 0.95, ...malformed }),
                 }) as unknown as DecisionMaker,
         });

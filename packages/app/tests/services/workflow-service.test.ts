@@ -14,7 +14,7 @@ import {
 } from '@gobing-ai/spur-config';
 import * as loaderModule from '@gobing-ai/spur-config/loader';
 import { ActionRunDao, createMigratedDb, RunDao, TaskRunLinkDao } from '@gobing-ai/spur-domain';
-import { createDecisionMaker } from '@gobing-ai/ts-ai-runner';
+import { createDecisionMaker } from '@gobing-ai/ts-ai-decision';
 import { EventBus } from '@gobing-ai/ts-infra';
 import { ValidationError } from '@gobing-ai/ts-utils';
 import { parse as yamlParse } from 'yaml';

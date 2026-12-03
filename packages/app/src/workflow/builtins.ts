@@ -1,6 +1,6 @@
 import type { ArtifactDao, DbAdapter } from '@gobing-ai/spur-domain';
 import { ResourceLeaseDao } from '@gobing-ai/spur-domain';
-import type { DecisionMaker } from '@gobing-ai/ts-ai-runner';
+import type { DecisionMaker } from '@gobing-ai/ts-ai-decision';
 import type { HitlResponder, WorkflowEngineHost } from '@gobing-ai/ts-dual-workflow-engine';
 import {
     createNodeFileSystem,

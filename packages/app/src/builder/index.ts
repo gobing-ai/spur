@@ -15,7 +15,6 @@ export {
     writeSha256Sums,
 } from './binaries';
 export { bundleConfig } from './bundle-config';
-export { type BundleLayaWorkerOptions, bundleLayaWorker } from './bundle-laya-worker';
 export { type BundlePluginsOptions, bundlePlugins } from './bundle-plugins';
 export {
     BOARD_RUNTIME_MANIFEST_FILE,
@@ -47,12 +46,8 @@ export {
     buildOutputPath,
     buildServer,
     type CompileRequest,
-    LAYA_MLX_PACKAGE,
-    layaMlxInstalled,
-    patchLayaMlxSourceImport,
     patchTsRuntimeImport,
     resolveSourceRoot,
-    UNUSED_LAYA_PEER,
 } from './compile';
 export {
     BOARD_DECLARATION_REQUIRED_LINES,

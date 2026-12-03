@@ -10,23 +10,20 @@ import {
     buildCompiledBinary,
     buildOutputPath,
     buildServer,
-    layaMlxInstalled,
-    patchLayaMlxSourceImport,
     patchTsRuntimeImport,
     resolveSourceRoot,
 } from '../../src/builder/compile';
 
 /**
  * Compile service internals (A93 1354 R2/R3). The decision rules under test are the ones a failed
- * build depends on: refuse a non-checkout, one lock, both patches restored even when the second
- * acquisition throws, and reviews resolved from the *given* checkout.
+ * build depends on: refuse a non-checkout, one lock, and the ts-runtime patch restored even when the
+ * build throws.
  */
-const DIST =
-    "const moduleSpecifier = '@gobing-ai/ts-db';\nexport async function load() { return await import(moduleSpecifier); }\n";
-const DECISION =
-    "const spec = '@gobing-ai/ts-laya-mlx';\nexport async function load() { return await import(spec); }\n";
+const DIST = `const moduleSpecifier = '@gobing-ai/ts-db';
+export async function load() { return await import(moduleSpecifier); }
+`;
 
-function checkout(options: { laya?: boolean; decision?: string } = {}): string {
+function checkout(): string {
     const root = mkdtempSync(join(tmpdir(), 'spur-compile-unit-'));
     const dist = join(root, 'node_modules', '@gobing-ai', 'ts-runtime', 'dist');
     mkdirSync(dist, { recursive: true });
@@ -34,19 +31,11 @@ function checkout(options: { laya?: boolean; decision?: string } = {}): string {
     writeFileSync(join(dist, 'runtime-node-bun.js'), DIST);
     mkdirSync(join(root, 'apps', 'cli', 'src'), { recursive: true });
     mkdirSync(join(root, 'apps', 'server', 'src'), { recursive: true });
-    mkdirSync(join(root, 'packages', 'app', 'src', 'decision'), { recursive: true });
+    mkdirSync(join(root, 'packages', 'app'), { recursive: true });
     writeFileSync(join(root, 'apps', 'cli', 'package.json'), '{}');
     writeFileSync(join(root, 'packages', 'app', 'package.json'), '{}');
     writeFileSync(join(root, 'apps', 'cli', 'src', 'index.ts'), 'console.log(1);\n');
     writeFileSync(join(root, 'apps', 'server', 'src', 'index.ts'), 'console.log(2);\n');
-    writeFileSync(
-        join(root, 'packages', 'app', 'src', 'decision', 'decision-service.ts'),
-        options.decision ?? DECISION,
-    );
-    if (options.laya === true) {
-        mkdirSync(join(root, 'node_modules', '@gobing-ai', 'ts-laya-mlx'), { recursive: true });
-        writeFileSync(join(root, 'node_modules', '@gobing-ai', 'ts-laya-mlx', 'package.json'), '{"name":"laya"}');
-    }
     return root;
 }
 
@@ -81,21 +70,11 @@ describe('patches', () => {
         expect(existsSync(lock)).toBe(false);
         expect(readFileSync(distPath(root), 'utf-8')).toBe(DIST);
     });
-
-    test('the laya patch throws when the shape is gone instead of silently compiling', () => {
-        const root = checkout({ decision: 'export const nothing = 1;\n' });
-        expect(() => patchLayaMlxSourceImport(root)).toThrow('no variable-specifier');
-    });
-
-    test('layaMlxInstalled reflects the given checkout, not the running package', () => {
-        expect(layaMlxInstalled(checkout())).toBe(false);
-        expect(layaMlxInstalled(checkout({ laya: true }))).toBe(true);
-    });
 });
 
 describe('buildCompiledBinary', () => {
-    test('restores both patches after a successful build and reports artifacts', async () => {
-        const root = checkout({ laya: true });
+    test('restores the patch after a successful build and reports artifacts', async () => {
+        const root = checkout();
         const seen: string[][] = [];
         const result = await buildCompiledBinary({
             entry: join(root, 'apps', 'cli', 'src', 'index.ts'),
@@ -107,23 +86,6 @@ describe('buildCompiledBinary', () => {
         expect(result.artifacts).toEqual([{ path: join(root, 'dist', 'cli', 'spur'), kind: 'binary' }]);
         expect(seen[0]?.slice(0, 3)).toEqual(['bun', 'build', join(root, 'apps', 'cli', 'src', 'index.ts')]);
         expect(readFileSync(distPath(root), 'utf-8')).toBe(DIST);
-        expect(readFileSync(join(root, 'packages', 'app', 'src', 'decision', 'decision-service.ts'), 'utf-8')).toBe(
-            DECISION,
-        );
-    });
-
-    test('a second-acquisition failure still restores the first patch and the lock', async () => {
-        const root = checkout({ laya: true, decision: 'export const nothing = 1;\n' });
-        await expect(
-            buildCompiledBinary({
-                entry: join(root, 'apps', 'cli', 'src', 'index.ts'),
-                outfile: join(root, 'dist', 'cli', 'spur'),
-                sourceRoot: root,
-                run: okRunner(),
-            }),
-        ).rejects.toThrow('no variable-specifier');
-        expect(readFileSync(distPath(root), 'utf-8')).toBe(DIST);
-        expect(existsSync(`${distPath(root)}.spur-compile.lock`)).toBe(false);
     });
 
     test('a nonzero compiler exit is a BuildError and the checkout is restored', async () => {

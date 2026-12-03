@@ -1,15 +1,17 @@
 ---
 schema_version: 1
 name: Adopt the ts-libs 0.9.0 decision plane in packages/app
-status: todo
+status: done
 template: standard
 created_at: 2026-12-03T04:48:15.549Z
-updated_at: "2026-12-03T08:03:37.630Z"
+updated_at: "2026-12-03T08:51:07.879Z"
 
 priority: P1
 estimate_hours: 8
 feature_id: P12
 ac_altitude: task-local
+done_forced: "false"
+done_reason: unforced close
 ---
 
 ## 1529. Adopt the ts-libs 0.9.0 decision plane in packages/app
@@ -101,50 +103,50 @@ Both shipped in ts-libs 0.9.1 (see the 0.9.1 corrections below), so the planned 
 
 ### Requirements
 
-- [ ] R1. Every decision name (`DecisionMaker`, `DecisionProvider`, `createDecisionMaker`, `DecisionTimeoutError`, `DecisionConfigError`, other errors and validators) is imported from `@gobing-ai/ts-ai-decision`. This covers 6 source files (including the type imports at `decision-hitl-responder.ts:2` and `decision-service.ts:11`) and 6 test files. `rg "from '@gobing-ai/ts-ai-runner'" packages apps` keeps only the coding-agent seam (`loadAgentSpecs`, `AgentSpec`, `AiRunner` and the turn driver).
-- [ ] R2. With the four stale 0.8.9 links unlinked, no source, test, script or config imports or resolves `@gobing-ai/ts-decision-clef`, `ts-decision-gemini`, `ts-decision-openai`, `ts-decision-fm` or `ts-laya-mlx`.
-- [ ] R3. `defaultDecisionMaker()` keeps its 0.8.9 outcomes and makes no network call without a valid key:
+- [x] R1. Every decision name (`DecisionMaker`, `DecisionProvider`, `createDecisionMaker`, `DecisionTimeoutError`, `DecisionConfigError`, other errors and validators) is imported from `@gobing-ai/ts-ai-decision`. This covers 6 source files (including the type imports at `decision-hitl-responder.ts:2` and `decision-service.ts:11`) and 6 test files. `rg "from '@gobing-ai/ts-ai-runner'" packages apps` keeps only the coding-agent seam (`loadAgentSpecs`, `AgentSpec`, `AiRunner` and the turn driver).
+- [x] R2. With the four stale 0.8.9 links unlinked, no source, test, script or config imports or resolves `@gobing-ai/ts-decision-clef`, `ts-decision-gemini`, `ts-decision-openai`, `ts-decision-fm` or `ts-laya-mlx`.
+- [x] R3. `defaultDecisionMaker()` keeps its 0.8.9 outcomes and makes no network call without a valid key:
   - It builds `createTypesafeProvider({ apiKey: getEnvVars().TYPESAFE_API_KEY ?? '', timeoutMs: 15000, maxRetries: 0 })`. A hang rejects with `DecisionTimeoutError`, which `decide.ts:189-198` classifies as `timeout`.
   - If construction throws, which 0.9.1 does for a blank or unsafe key, it returns a maker over `{ name: 'typesafe', ask: () => Promise.reject(error) }`. `decide()` then reports `degraded: error`, and the HITL responder's catches report `provider-unavailable`.
-- [ ] R4. Registry readiness follows `decision-catalog.md` §3.6 over the 0.9.1 built-ins. One helper builds both the service registry and the probe registry:
+- [x] R4. Registry readiness follows `decision-catalog.md` §3.6 over the 0.9.1 built-ins. One helper builds both the service registry and the probe registry:
   - `typesafe`, `llm-agent` and `fm-local` are always registered. A missing key still makes the typesafe factory throw `DecisionConfigError`, which the hub reports as `no-backend` (ADR-123 implicit default).
   - `laya-local`, `clef`, `gemini` and `openai` are registered only when a static readiness check (`configured()`) reports them ready. `clef` reads only `CLOUDFLARE_ACCOUNT_ID` + `CLOUDFLARE_AUTH_TOKEN`; the upstream `CLOUDFLARE_API_TOKEN` fallback is blocked.
   - `kev-local` is never registered (C3).
   - The probe passes `typesafe: { timeoutMs: PROBE_DRIVER_BUDGET_MS }` and `fm-local: { requestTimeoutMs: PROBE_DRIVER_BUDGET_MS }`.
   - `registerHostedMakers` and `clefCredentials` are deleted.
-- [ ] R5. Remove the MLX laya path and the public `spur builder bundle-laya-worker` verb (consent granted, Q&A L1):
+- [x] R5. Remove the MLX laya path and the public `spur builder bundle-laya-worker` verb (consent granted, Q&A L1):
   - `decision-service.ts:153-230`, plus the `ownLayaClient`, `ownedLayaClients` and `layaWorkerScript` members.
   - `packages/app/src/builder/bundle-laya-worker.ts` and its test, and the compile-time MLX handling in `compile.ts` (`LAYA_MLX_PACKAGE`, `layaMlxInstalled`, `patchLayaMlxSourceImport`, `UNUSED_LAYA_PEER` and their externals) with its `builder/index.ts` exports.
   - The verb registration (`apps/cli/src/commands/builder/build.ts:42,108-123`) and the `build:bundle` fragments (`bundle-laya-worker` and `--external @johnhenry/backend-webgpu`).
   - The `scripts/spur-dev.ts:15,105` entry, the `.gitignore:81-82` worker lines and the `runtime-boundaries.yaml:93` allow-entry.
   - The verb's tests and envelope-inventory rows, and the MLX cases in `compile.test.ts`, `compile.e2e.test.ts` and `decision-service.test.ts`.
   - `disposeDecisionServices` and `registry.dispose()` stay as the generic release path; a `modelDir` laya maker owns its loaded ONNX agent. Only the MLX wording of the `apps/cli/src/index.ts:315` comment changes.
-- [ ] R6. Current-state docs follow the code:
+- [x] R6. Current-state docs follow the code:
   - `decision-catalog.md`: the built-in list, plus §3.3 and §3.6 rewritten for `LAYA_MODEL_DIR` and the bundled optional `onnxruntime-node` dependency. Cover its install cost, `--no-optional` / `--omit optional` to skip it, and the compiled binary, which cannot load it.
   - Also the hosted-maker section (registration now through the upstream built-ins), the dependency section `:248-325`, `cli-contracts.md:24,59,219,1235`, `data-output-contracts.md:236`, `harness-surface-governance.md:95,232,250`, and the `config.global.yaml:180,183` comments.
   - `README.md:168`, `docs/help/{cmd_builder,spur-cli-matrix}.md` and `docs/help2/builder.md` (hand-edited; the parity test gates them).
   - The `spur-cli` `builder.md`, `decision.md` (`:164` laya now needs `LAYA_MODEL_DIR` and the peer, not Apple Silicon; `:212-214`) and `decision/lifecycle.md:117` references.
   - Historical records stay as written.
-- [ ] R7. `bun run spur-check` and `bun run build` pass on the 0.9.1 catalog. The committed `package.json` and `bun.lock` are the operator's bump, kept as they are; `onnxruntime-node` is added as an optional dependency (Q&A L5): one root `workspaces.catalog` entry `"onnxruntime-node": "1.31.1"`, referenced as `"catalog:"` in the `optionalDependencies` of both `apps/cli/package.json` and `packages/app/package.json`. It is not added to `trustedDependencies`.
+- [x] R7. `bun run spur-check` and `bun run build` pass on the 0.9.1 catalog. The committed `package.json` and `bun.lock` are the operator's bump, kept as they are; `onnxruntime-node` is added as an optional dependency (Q&A L5): one root `workspaces.catalog` entry `"onnxruntime-node": "1.31.1"`, referenced as `"catalog:"` in the `optionalDependencies` of both `apps/cli/package.json` and `packages/app/package.json`. It is not added to `trustedDependencies`.
 
 ### Acceptance Criteria
 
-- [ ] AC1 — Decision names resolve from ts-ai-decision (req: R1, R2)
+- [x] AC1 — Decision names resolve from ts-ai-decision (req: R1, R2)
   Given the 0.9.1 catalog with the four stale links unlinked, When `bun run typecheck` runs and `rg -n "ts-decision-|ts-laya-mlx" packages apps scripts config --glob '!**/node_modules/**' --glob '!**/dependency-drift-check.test.ts'` runs, Then typecheck passes, the search prints nothing, and every remaining `from '@gobing-ai/ts-ai-runner'` hit in `packages apps` imports only coding-agent seam names.
-- [ ] AC2 — Default maker keeps its timeout and missing-key outcomes without egress (req: R3)
+- [x] AC2 — Default maker keeps its timeout and missing-key outcomes without egress (req: R3)
   Given a TypeSafe provider whose fetch never resolves, When `decide()` runs through `defaultDecisionMaker`, Then the result is `degraded` with reason `timeout`. And given no `TYPESAFE_API_KEY` and a counting fetch stub, When `decide()` and the HITL responder run through `defaultDecisionMaker`, Then `decide()` reports `degraded: error`, the responder reports `provider-unavailable`, and the fetch stub records zero calls (`packages/app/tests/workflow/decide.test.ts`, `packages/app/tests/workflow/decision-hitl-responder.test.ts`).
-- [ ] AC3 — Registry readiness matches §3.6 (req: R4)
+- [x] AC3 — Registry readiness matches §3.6 (req: R4)
   Given an injected env with no maker credentials, When `DecisionService` reports `registeredMakers`, Then:
   - it lists `typesafe`, `llm-agent` and `fm-local`, and none of `laya-local`, `clef`, `gemini`, `openai` or `kev-local`;
   - a `typesafe` decision degrades with `no-backend`, and `--maker gemini` is the existing unknown-maker config error.
 
   Given `GEMINI_API_KEY`, or `LAYA_MODEL_DIR`, or `CLOUDFLARE_ACCOUNT_ID` + `CLOUDFLARE_AUTH_TOKEN`, Then the matching maker is listed. Given `CLOUDFLARE_ACCOUNT_ID` + `CLOUDFLARE_API_TOKEN` only, `clef` is not listed (`packages/app/tests/decision/decision-service.test.ts`).
-- [ ] AC4 — The bundle builds without the MLX worker and laya-local degrades cleanly (req: R5, R7)
+- [x] AC4 — The bundle builds without the MLX worker and laya-local degrades cleanly (req: R5, R7)
   Given the verb removal, When `bun run --filter @gobing-ai/spur build:bundle` and the builder e2e tests run, Then:
   - the bundle builds and no `apps/cli/worker/laya_worker.py` is produced;
   - `spur builder --help` lists no `bundle-laya-worker`;
   - `bun -e "await import('onnxruntime-node')"` succeeds from `apps/cli` and from `packages/app` without its postinstall having run; and with `LAYA_MODEL_DIR` pointing at a fixture directory that lacks `encoder.onnx`, a `laya-local` decision through the built `spur.js` degrades with `no-backend`, and its recorded error names the missing file, not an unresolved module (`apps/cli/tests/commands/builder/artifacts.e2e.test.ts`, `apps/cli/tests/commands/builder/compile.e2e.test.ts`).
-- [ ] AC5 — Gates pass on the adopted tree (req: R6, R7)
+- [x] AC5 — Gates pass on the adopted tree (req: R6, R7)
   Given the adoption, When `bun run spur-check` and `bun run build` run, Then both pass, including `plugins/sp/tests/help-docs-parity.test.ts` and the envelope-inventory tests.
 
 ### Q&A
@@ -279,15 +281,112 @@ Both shipped in ts-libs 0.9.1 (see the 0.9.1 corrections below), so the planned 
 
 ### Solution
 
-<!-- Filled during implementation: file:line change map and concise rationale. -->
+Adopted the `@gobing-ai/ts-ai-decision` 0.9.1 decision plane and removed the retired MLX laya path.
+`packages/app` typechecks again (18 errors at `e3f069c` → 0).
+
+## R1 — every decision name comes from `ts-ai-decision`
+
+- `packages/app/src/workflow/decide.ts:1`, `decision-hitl-responder.ts:2`, `builtins.ts:3`,
+  `actions/decide.ts:3`, `services/workflow-service.ts:3` — import specifier swapped; names
+  unchanged except `DecisionDriver` → `DecisionProvider` where the new name was already exported.
+- `packages/app/src/decision/decision-service.ts:1-14` — one import block from
+  `@gobing-ai/ts-ai-decision`; `LayaLocalDriverOptions` dropped and the three
+  `@gobing-ai/ts-decision-{clef,gemini,openai}` imports deleted.
+- Six test files moved with them. `from '@gobing-ai/ts-ai-runner'` now keeps only the coding-agent
+  seam (`loadAgentSpecs`, `AgentSpec`, `AiRunner`, the turn driver, `validateAgentId`,
+  `AgentDetector`, `DoctorRunner`, `AgentRunResult`, `getAgentSessionCapability`,
+  `resolveAgentName`, `isAgentName`, `TurnOutcome`, `TurnSession`, `DoctorResult`,
+  `AgentProcessOptions`, `saveAgentSpec`).
+- AC1's `rg "ts-decision-|ts-laya-mlx" packages apps scripts config` prints nothing.
+
+## R2 — retired packages are gone
+
+No source, test, script or config imports or resolves `ts-decision-clef`, `ts-decision-gemini`,
+`ts-decision-openai`, `ts-decision-fm` or `ts-laya-mlx`. `packages/app/node_modules/@gobing-ai/`
+after a fresh `bun install --frozen-lockfile` holds no `ts-decision-*` link, so the masking that
+correction 2 recorded does not apply to this tree.
+
+## R3 — `defaultDecisionMaker` keeps its 0.8.9 outcomes
+
+`packages/app/src/workflow/decision-hitl-responder.ts:317-341`:
+
+- builds `createTypesafeProvider({ apiKey: getEnvVars().TYPESAFE_API_KEY ?? '', timeoutMs: 15000,
+  maxRetries: 0 })`, so a hang rejects with `DecisionTimeoutError` and `decide.ts:189-198` reports
+  `timeout`;
+- catches the construction throw (0.9.1 rejects a blank/unsafe key) and returns a maker over
+  `{ name: 'typesafe', ask: () => Promise.reject(error) }`, so `decide()` reports `error` and the
+  responder reports `provider-unavailable` — never `no-backend`, and no request leaves the process.
+
+## R4 — one registry helper, explicit `only` list
+
+`decision-service.ts:757-786` (`buildRegistry`) replaces the duplicated constructor and probe
+constructions plus `registerHostedMakers` and `clefCredentials` (both deleted):
+
+- always: `typesafe`, `llm-agent`, `fm-local`; `typesafe`'s missing key stays a `no-backend`
+  factory throw (ADR-123 implicit default), not an unknown-maker error;
+- when `configured()` reports ready: `laya-local`, `clef`, `gemini`, `openai`; `kev-local` never;
+- `clef.apiToken: CLOUDFLARE_AUTH_TOKEN ?? ''` blocks the upstream `CLOUDFLARE_API_TOKEN` fallback
+  (`''` is not nullish and is falsy, so it reads as missing);
+- the probe passes `typesafe: { timeoutMs: PROBE_DRIVER_BUDGET_MS }` and
+  `fm-local: { requestTimeoutMs: PROBE_DRIVER_BUDGET_MS }`;
+- `DecisionService.dispose()` now delegates to `registry.dispose()` (plus the probe registry), the
+  generic release path for a maker that owns an ONNX agent or a child server.
+
+## R5 — the MLX laya path and the verb are gone
+
+Deleted: `bundledLayaWorkerScript`, `OwnedLayaClient`, `LayaClientLike`, `LAYA_MLX_PACKAGE`,
+`createLayaClientLazy` (`decision-service.ts`), `packages/app/src/builder/bundle-laya-worker.ts`
+and its test, `packages/app/tests/decision/laya-worker-script.test.ts`, the compile-time MLX
+handling (`LAYA_MLX_PACKAGE`, `layaMlxInstalled`, `patchLayaMlxSourceImport`, `UNUSED_LAYA_PEER`
+and both `--external` flags) with its `builder/index.ts` exports, the
+`apps/cli/src/commands/builder/build.ts` verb, both `build:bundle` fragments, the
+`scripts/spur-dev.ts` route, the `.gitignore` worker lines and the `runtime-boundaries.yaml`
+allow-entry. `onnxruntime-node@1.31.1` is declared once in the root catalog and referenced as
+`catalog:` from `optionalDependencies` in `apps/cli` and `packages/app`, not in
+`trustedDependencies`.
+
+## R6 — current-state docs
+
+`docs/design/decision-catalog.md` (§2 upstream, §3.3 release path, §3.6 laya requirement, §3.7
+rewritten for the 0.9.1 built-ins, §4 dependency, §5 bundle-size risk), `cli-contracts.md`,
+`data-output-contracts.md`, `harness-surface-governance.md`, `config/config.global.yaml`, `README.md`,
+`docs/help/{cmd_builder,spur-cli-matrix}.md`, `docs/help2/builder.md`, and the `spur-cli`
+references `builder.md`, `decision.md`, `decision/lifecycle.md`. Historical records untouched.
 
 ### Testing
 
-<!-- Filled during verification: commands run, outcomes, coverage claim or N/A. -->
+**Pipeline verify results**
+
+- Verdict: PASS (from verdict artifact)
+
+| Requirement | Status | Evidence |
+|-------------|--------|----------|
+| R1 — every decision name imported from `@gobing-ai/ts-ai-decision` (6 src + 6 test files); `ts-ai-runner` keeps only the coding-agent seam | MET | `packages/app/src/decision/decision-service.ts:3-13`, `packages/app/src/workflow/decide.ts:1`, `packages/app/src/workflow/decision-hitl-responder.ts:2`, `packages/app/src/workflow/builtins.ts:3`, `packages/app/src/workflow/actions/decide.ts:3`, `packages/app/src/services/workflow-service.ts:3`; `rg "ts-decision-\|ts-laya-mlx" packages apps scripts config` → empty; `bun run typecheck` green |
+| R2 — no source/test/script/config imports or resolves a retired package, with the 0.8.9 links unlinked | MET | empty AC1 search; `packages/app/node_modules/@gobing-ai/` after `bun install --frozen-lockfile` holds no `ts-decision-*`/`ts-laya-mlx`; `bun.lock` diff adds only `onnxruntime-node` |
+| R3 — `defaultDecisionMaker` keeps the 0.8.9 outcomes (15 s timeout → `timeout`; missing key → `error` / `provider-unavailable`, zero egress) | MET | `packages/app/src/workflow/decision-hitl-responder.ts:331-344`; `packages/app/tests/workflow/decide.heavy.test.ts` (15003 ms, `reason: timeout`); `packages/app/tests/workflow/decide.test.ts` AC2 block; `packages/app/tests/workflow/decision-hitl-responder.test.ts` "the real default maker with no TYPESAFE_API_KEY…" |
+| R4 — one helper builds both registries; always-on trio, `configured()`-gated quartet, `kev-local` never, clef `CLOUDFLARE_API_TOKEN` fallback blocked, probe budgets, `registerHostedMakers`/`clefCredentials` deleted | MET | `packages/app/src/decision/decision-service.ts:639-667` (`ALWAYS_ON`, `WHEN_CONFIGURED`, `buildRegistry`), `:198-208` (probe overrides), `:210-216` (`registry.dispose()`); grep for `registerHostedMakers\|clefCredentials` → none; `packages/app/tests/decision/decision-service.test.ts` "built-in registry readiness (R4)" |
+| R5 — MLX laya path and `spur builder bundle-laya-worker` removed, `onnxruntime-node` added as an optional dependency | MET | `git rm` of `packages/app/src/builder/bundle-laya-worker.ts`, its test, `packages/app/tests/decision/laya-worker-script.test.ts`; `packages/app/src/builder/compile.ts` (no `LAYA_MLX_PACKAGE`/`layaMlxInstalled`/`patchLayaMlxSourceImport`/`UNUSED_LAYA_PEER`, single patch scope at `:197`); `apps/cli/src/commands/builder/build.ts` verb removed; `apps/cli/package.json:56` `build:bundle` without the two fragments; `package.json:42` + `apps/cli/package.json:89` + `packages/app/package.json:62`; `.gitignore` and `config/rules/strict/runtime-boundaries.yaml` entries gone; `bun run --filter @gobing-ai/spur build:bundle` produces no `apps/cli/worker/laya_worker.py` |
+| R6 — current-state docs follow the code, historical records untouched | MET | `docs/design/decision-catalog.md` (§2, §3.3, §3.6, §3.7, §4, §5), `docs/design/cli-contracts.md`, `docs/design/data-output-contracts.md`, `docs/design/harness-surface-governance.md`, `config/config.global.yaml`, `README.md`, `docs/help/{cmd_builder,spur-cli-matrix}.md`, `docs/help2/builder.md`, `plugins/sp/skills/spur-cli/references/{builder,decision}.md`, `.../decision/lifecycle.md`; `plugins/sp/tests/help-docs-parity.test.ts` green; `concrete-spur-self.md`, `downstream-tooling-absorption.md`, A93/A94 records unchanged |
+| R7 — `bun run spur-check` and `bun run build` pass on the 0.9.1 catalog; operator's bump kept; `onnxruntime-node` optional, untrusted | MET | `bun run spur-check` (biome + every workspace typecheck + 48 pre-check rules + 13825 tests / 0 fail + post-check rules + coverage cert); `bun run build`; `package.json` has no `trustedDependencies` entry for it |
+
+| Acceptance Criteria | Status | Evidence Type | Evidence |
+|---------------------|--------|---------------|----------|
+| AC1 — decision names resolve from ts-ai-decision | MET | command | `rg -n "ts-decision-\|ts-laya-mlx" packages apps scripts config --glob '!**/node_modules/**' --glob '!**/dependency-drift-check.test.ts'` → no output; `bun run typecheck` exit 0; remaining `ts-ai-runner` hits import only the agent seam |
+| AC2 — default maker keeps timeout and missing-key outcomes without egress | MET | test | `packages/app/tests/workflow/decide.heavy.test.ts:27` (real 15 s provider budget → `degraded: timeout`); `packages/app/tests/workflow/decide.test.ts` AC2 block (`error`, fetch calls 0); `packages/app/tests/workflow/decision-hitl-responder.test.ts` AC2 block (`provider-unavailable`, fetch calls 0) |
+| AC3 — registry readiness matches §3.6 | MET | test | `packages/app/tests/decision/decision-service.test.ts` "built-in registry readiness (R4)": no-credential list = `typesafe`/`llm-agent`/`fm-local` only, `typesafe` decides to `no-backend`, `--maker gemini` rejects; `GEMINI_API_KEY`, `LAYA_MODEL_DIR`, account-id+AUTH_TOKEN each register their maker; `CLOUDFLARE_API_TOKEN` alone does not |
+| AC4 — bundle builds without the MLX worker and laya-local degrades cleanly | MET | command | `bun run --filter @gobing-ai/spur build:bundle` exit 0, `apps/cli/spur.js` written, `apps/cli/worker` absent; `apps/cli/tests/commands/builder/index.test.ts` asserts no `bundle-laya-worker` verb; `bun -e "await import('onnxruntime-node')"` loads from `apps/cli` and `packages/app`; `LAYA_MODEL_DIR=/tmp/empty-laya-model bun apps/cli/spur.js decision run needs-design --maker laya-local --json` → `reason: no-backend`, error `DecisionConfigError: laya-local: 'rl_agent_config.json' is missing from /tmp/empty-laya-model` |
+| AC5 — gates pass on the adopted tree | MET | command | `bun run spur-check` exit 0 including `plugins/sp/tests/help-docs-parity.test.ts` and the envelope-inventory tests; `bun run build` exit 0 |
+- Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
 
-<!-- Filled during review: P1-P4 findings, residual risk, and final disposition. -->
+<!-- spur:record-review -->
+
+**SECU findings** (pipeline verify step — verdict: PASS)
+
+| Priority | Dimension | Location | Finding |
+|----------|-----------|----------|----------|
+| P4 | — | — | No findings (verify verdict PASS) |
 
 ### References
 
@@ -301,4 +400,7 @@ Both shipped in ts-libs 0.9.1 (see the 0.9.1 corrections below), so the planned 
 ### History
 
 - 2026-12-03T06:52:33.543Z backlog → todo (system)
+- 2026-12-03T08:48:19.805Z todo → wip (system)
+- 2026-12-03T08:51:06.475Z wip → testing (system)
+- 2026-12-03T08:51:07.875Z testing → done (system)
 

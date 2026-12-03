@@ -161,8 +161,8 @@ agent printed, so a hosted maker (`clef`) sees it. Two consequences:
 - Prefer a **probability-native** maker for this id (`decisions.makers.executor-failure-class`):
   sampled makers accept only on unanimity (ts-libs `docs/design/llm-agent-decision-backend.md`
   § Confidence granularity), so the 0.85 floor does not grade them.
-- `laya-local` keeps the evidence on-box (it needs Apple Silicon, and since task 1262 R1 the bundled
-  CLI ships its worker, so `workerScript` resolves without a source checkout).
+- `laya-local` keeps the evidence on-box: it loads an exported ONNX model from `LAYA_MODEL_DIR`
+  through its own agent (ts-libs 0.9.1), so nothing leaves the machine.
 
 Every rescue is attributed `caller: executor` with the failing run's id, so it shows up in
 `decision.*` events, `decision_logs` and `spur decision status --reliability` with no extra work.
@@ -209,9 +209,9 @@ that needs `TYPESAFE_API_KEY`. Without a reachable backend `run` still exits 0 w
 fallback (`source: default`, reason `no-backend`), which is why it is usable in tests and scripts
 with no model access — the outcome is deterministic, not model-judged.
 
-**Available makers:** the four upstream built-ins (`typesafe`, `fm-local`, `laya-local`,
-`llm-agent`) plus Spur's hosted `clef` (Cloudflare Workers AI via `@gobing-ai/ts-decision-clef`),
-`gemini` (`@gobing-ai/ts-decision-gemini`) and `openai` (`@gobing-ai/ts-decision-openai`).
+**Available makers:** the `@gobing-ai/ts-ai-decision` 0.9.1 built-ins — `typesafe`, `llm-agent`,
+`fm-local`, `laya-local`, `clef` (Cloudflare Workers AI), `gemini` and `openai`. `kev-local` is
+deliberately never registered (plan C3).
 
 - `llm-agent` samples an installed coding agent: by default the first installed tier-1 agent, 3
   one-shot samples, accepted only when every sample agrees. Spur passes it no driver options, so
@@ -223,6 +223,11 @@ with no model access — the outcome is deterministic, not model-judged.
   catalog `model` selects `clef`).
 - `gemini` registers only when `GEMINI_API_KEY` is set, `openai` only when `OPENAI_API_KEY` is set
   (non-empty); otherwise naming either is the same config error as an absent `clef`.
+- `laya-local` registers only when `LAYA_MODEL_DIR` (or a `laya-local` `modelDir`) is set, and needs
+  the optional `onnxruntime-node` peer. The compiled binary cannot load it, so `laya-local` there
+  degrades with `no-backend`.
+- `typesafe`, `llm-agent` and `fm-local` are always registered; a missing `TYPESAFE_API_KEY` makes
+  the `typesafe` factory throw, which `status` reports as `no-backend` rather than an unknown maker.
 
 ## Workflow consumption
 

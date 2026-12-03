@@ -16,11 +16,12 @@ the unscoped short names (`@gobing-ai/spur` → `spur`); the released set and th
 discovered from the repo's own workspace manifests, so the same code serves any git+semver
 monorepo.
 
-This noun is **frozen at exactly fourteen verbs** (`bump-ver`, `drop-tags`, `publish` from the 2026-10-15
+This noun is **frozen at exactly thirteen verbs** (`bump-ver`, `drop-tags`, `publish` from the 2026-10-15
 script-absorption entries; `show-branches` and the four flat PR verbs `pr-status`, `pr-check`,
 `pr-open`, `pr-review` from the 2026-10-16 feature-A951 entries; `build-cli`, `build-server`,
 `build-binaries`, `bundle-config`, `bundle-web`, `verify-pack` from the A93 2026-11-16 entry; plus, since A94 1410, `bundle-plugins`,
-`bundle-laya-worker`, `emit-board-types`, `emit-migration-sql`; and since A94 1411, `check-deps`,
+`emit-board-types`, `emit-migration-sql` (`bundle-laya-worker` was removed by P12 1529 with its
+source package `ts-laya-mlx`); and since A94 1411, `check-deps`,
 which absorbed `link-check` and `dependency-drift-check`) by operator consent
 (`docs/design/harness-surface-governance.md` §3 and the A93 row in §4) — do not invent additional
 `builder` subcommands.
@@ -36,7 +37,6 @@ The former `pr <op>` pass-through was removed by task 1290 (two-level `spur <nou
 | `bundle-config` | Stage `config/` with `$schema` injection | `--source-root` `--json` |
 | `bundle-web` | Stage built Board assets into the CLI package | `--source-root` `--json` |
 | `bundle-plugins` | Stage `plugins/` + `.claude-plugin/` into the CLI package (tests/evals pruned) | `--source-root` `--json` |
-| `bundle-laya-worker` | Stage the installed laya-local Python worker beside the bundled config | `--source-root` `--json` |
 | `emit-board-types` | Emit the board declaration and the module-kit declaration mirror | `--source-root` `--json` |
 | `emit-migration-sql` | Emit the embedded migration SQL module from its released `.sql` | `--source-root` `--json` |
 | `verify-pack` | Inspect a packed tarball (member safety, archive version, required members) | `--require` `--json` |
@@ -77,10 +77,10 @@ on every exit path, a second patch-acquisition failure still restores the first,
 
 A94 1410/1411 retire the matching `scripts/spur-dev.ts` routes (`link-check` and
 `dependency-drift-check` both point at `spur builder check-deps`). Specifically: the retired `bundle-plugins` dispatcher route
-(and `bundle-laya-worker`, `emit-board-types`, `emit-migration-sql`) now prints the replacement and
+(and `emit-board-types`, `emit-migration-sql`) now prints the replacement and
 exits 2, and the package build chains call `spur builder <verb>` instead.
 
-## `bundle-config` / `bundle-web` / `bundle-plugins` / `bundle-laya-worker` / `emit-board-types` / `emit-migration-sql` / `verify-pack` - staging, generation and inspection
+## `bundle-config` / `bundle-web` / `bundle-plugins` / `emit-board-types` / `emit-migration-sql` / `verify-pack` - staging, generation and inspection
 
 ```bash
 spur builder bundle-config apps/cli/config
@@ -89,7 +89,6 @@ spur builder verify-pack apps/cli/spur-0.4.36.tgz --json
 spur builder bundle-plugins --source-root ../checkout --json
 spur builder emit-board-types --source-root ../checkout
 spur builder emit-migration-sql --source-root ../checkout
-spur builder bundle-laya-worker apps/cli/worker --source-root ../checkout
 ```
 
 `bundle-config` prunes authoring fixtures, injects `$schema` directives and refuses a target that

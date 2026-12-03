@@ -8,7 +8,7 @@ import { describe, expect, mock, test } from 'bun:test';
 import { join } from 'node:path';
 import { getEnvVar, setEnvVar } from '@gobing-ai/spur-config';
 import type { ActionRunRow } from '@gobing-ai/spur-domain';
-import { createDecisionMaker } from '@gobing-ai/ts-ai-runner';
+import { createDecisionMaker } from '@gobing-ai/ts-ai-decision';
 import type { HitlRequest } from '@gobing-ai/ts-dual-workflow-engine';
 import { DecisionService, type ServedDecision } from '../../src/decision/decision-service';
 import type { SystemEventBus } from '../../src/services/system-event-tap';

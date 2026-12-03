@@ -18,7 +18,6 @@ const SHARED = ['json', 'jsonEnvelope', 'sourceRoot', 'help', 'noLogo', 'cliVerb
 /** One verb, its noun, and the flags its wave consented to. */
 const SURFACES: Array<{ noun: string; verb: string; flags: string[] }> = [
     { noun: 'builder', verb: 'bundle-plugins', flags: [] },
-    { noun: 'builder', verb: 'bundle-laya-worker', flags: [] },
     { noun: 'builder', verb: 'emit-board-types', flags: [] },
     { noun: 'builder', verb: 'emit-migration-sql', flags: [] },
     { noun: 'builder', verb: 'check-deps', flags: ['scope'] },

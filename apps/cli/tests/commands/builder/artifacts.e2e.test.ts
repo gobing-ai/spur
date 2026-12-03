@@ -6,7 +6,7 @@ import { dirname, join } from 'node:path';
 import { verifySpurPack } from '@gobing-ai/spur-app/builder';
 import { resolveBundledConfigRoot } from '@gobing-ai/spur-config/bundled-config';
 import { BOARD_FACADE_SPECIFIERS } from '@gobing-ai/spur-contracts';
-import { runCli, runMain } from '../../helpers';
+import { runMain } from '../../helpers';
 
 /**
  * `spur builder bundle-config|bundle-web|verify-pack` (A93 1355 R1-R4).
@@ -269,13 +269,13 @@ describe('spur builder verify-pack', () => {
         try {
             const tarball = await archive(fx.root, entries('1.0.0'));
             const missing = await runArtifacts(
-                ['builder', 'verify-pack', tarball, '--require', 'worker/laya_worker.py', '--json'],
+                ['builder', 'verify-pack', tarball, '--require', 'dist/missing-member.js', '--json'],
                 fx.cwd,
                 fx.env,
             );
             expect(missing.code).toBe(1);
             expect((missing.json as { error: { message: string } }).error.message).toBe(
-                'required member missing: worker/laya_worker.py',
+                'required member missing: dist/missing-member.js',
             );
         } finally {
             await fx.cleanup();
@@ -348,43 +348,6 @@ describe('spur builder bundle-plugins', () => {
     });
 });
 
-describe('spur builder bundle-laya-worker', () => {
-    // The worker package is a darwin-only optional dependency (ADR-041): absent on Linux/Windows CI.
-    const hasLayaMlx = (() => {
-        try {
-            Bun.resolveSync('@gobing-ai/ts-laya-mlx', join(import.meta.dir, '../../../../../packages/app'));
-            return true;
-        } catch {
-            return false;
-        }
-    })();
-
-    test.skipIf(!hasLayaMlx)('stages the installed worker into the CLI package tree', async () => {
-        const fx = await fixture();
-        try {
-            const repo = await checkout(fx.root);
-            // Spawned (1475 R2 keep): the verb resolves `@gobing-ai/ts-laya-mlx` with `Bun.resolveSync`
-            // against `resolvePackageRoot`, whose answer is the running process's module graph — an empty
-            // fixture checkout cannot stand in for it, so this case is about the child's resolution.
-            const result = await runCli(
-                ['builder', 'bundle-laya-worker', '--source-root', repo, '--json'],
-                fx.cwd,
-                fx.env,
-            );
-            expect(result.code, result.stderr).toBe(0);
-            const payload = result.json as { ok: boolean; artifacts: { path: string; kind: string }[] };
-            expect(payload.artifacts[0]).toEqual({
-                path: join(repo, 'apps', 'cli', 'worker', 'laya_worker.py'),
-                kind: 'worker',
-            });
-            const workerPath = join(repo, 'apps', 'cli', 'worker', 'laya_worker.py');
-            expect(await readFile(workerPath, 'utf-8')).toContain('laya_mlx');
-        } finally {
-            await fx.cleanup();
-        }
-    });
-});
-
 describe('spur builder emit-board-types and emit-migration-sql', () => {
     test('regenerating this checkout reproduces the committed artifacts byte for byte', async () => {
         // The real checkout is the subject: these generators read its authoring sources and must
@@ -421,7 +384,7 @@ describe('spur builder artifact verbs outside a checkout', () => {
     test('each refuses a non-Spur source root with exit 1 before writing', async () => {
         const fx = await fixture();
         try {
-            for (const verb of ['bundle-plugins', 'bundle-laya-worker', 'emit-board-types', 'emit-migration-sql']) {
+            for (const verb of ['bundle-plugins', 'emit-board-types', 'emit-migration-sql']) {
                 const result = await runArtifacts(['builder', verb, '--source-root', fx.cwd, '--json'], fx.cwd, fx.env);
                 expect([verb, result.code]).toEqual([verb, 1]);
                 expect(JSON.stringify(result.json)).toContain('not a Spur source checkout');

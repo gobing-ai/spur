@@ -1,4 +1,4 @@
-import { type DecisionMaker, DecisionTimeoutError } from '@gobing-ai/ts-ai-runner';
+import { type DecisionMaker, DecisionTimeoutError } from '@gobing-ai/ts-ai-decision';
 import { type ConfidenceLevel, confidenceLevel } from '../decision/confidence-level';
 import { redactAndBound } from '../observability/agent-execution';
 import { evidencePayloadDigest } from './decision-evidence';

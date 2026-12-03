@@ -1,24 +1,18 @@
 import { createHash } from 'node:crypto';
 import { getEnvVars, type SpurConfig } from '@gobing-ai/spur-config';
-import { bundledConfigRoot } from '@gobing-ai/spur-config/loader';
 import {
+    type BuiltinProviderOptions,
     DecisionCatalogError,
     type DecisionDescriptor,
     DecisionHub,
     DecisionMakerRegistry,
     type DecisionResult,
     type DecisionSummary,
-    type LayaLocalDriverOptions,
     type MakerRef,
     resolveDecisionInput,
     UnknownDecisionError,
     UnknownDecisionMakerError,
 } from '@gobing-ai/ts-ai-decision';
-import { createDecisionMaker } from '@gobing-ai/ts-ai-runner';
-import { type ClefDriverOptions, createClefDriver } from '@gobing-ai/ts-decision-clef';
-import { createGeminiDecisionDriver } from '@gobing-ai/ts-decision-gemini';
-import { createOpenAIDecisionDriver } from '@gobing-ai/ts-decision-openai';
-import { dirnamePath, joinPath, nodeBunFactory } from '@gobing-ai/ts-runtime';
 import { configuredSecretValues, redactAndBound } from '../observability/agent-execution';
 import type { SystemEventBus } from '../services/system-event-tap';
 import {
@@ -150,81 +144,6 @@ export interface DecisionProbeOutcome {
 }
 
 /**
- * Structural mirror of `LayaClient` from `@gobing-ai/ts-laya-mlx` (ADR-041). That package is a
- * darwin-only optional dependency, so a static import breaks typecheck on Linux and module
- * loading on Windows (CI runs 39693894312/39693894232): its specifier must never appear
- * statically in this file. The worker wire shapes (`WorkerQuestion`, `LayaWorkerResult`) pass
- * through opaquely to the driver, which already types this client as `unknown`.
- */
-interface LayaClientLike {
-    ask(state: string, questions: Record<string, unknown>): Promise<unknown>;
-    dispose(): void;
-}
-
-/** Variable specifier: an inline literal would re-introduce the static reference TS resolves. */
-const LAYA_MLX_PACKAGE = '@gobing-ai/ts-laya-mlx';
-
-/** Load the darwin-only client factory on first ask; rejects on hosts without the optional package. */
-async function createLayaClientLazy(options: LayaLocalDriverOptions): Promise<LayaClientLike> {
-    const mod = (await import(LAYA_MLX_PACKAGE)) as {
-        createLayaClient(options?: LayaLocalDriverOptions): LayaClientLike;
-    };
-    return mod.createLayaClient(options);
-}
-
-/**
- * A `laya-local` client Spur owns so it can be released again. The driver the registry builds
- * keeps its worker "warm for the client's lifetime" and exposes no disposal seam, so the piped
- * stdio of its Python worker holds the event loop open: without this, a one-shot Spur process
- * prints its decision result and then never exits (measured: still alive after 150 s, and a
- * ~1 h block in a real session). The real client is built on FIRST ASK rather than here — its
- * constructor runs the Apple-Silicon host check, and `list`/`status` must keep working on a host
- * that cannot serve this backend at all (a construction throw is mapped to `no-backend` by the
- * hub, exactly as the lazy registry factory did before). Rebuilt on demand after {@link dispose}.
- */
-class OwnedLayaClient implements LayaClientLike {
-    private client: LayaClientLike | undefined;
-
-    constructor(private readonly options: LayaLocalDriverOptions) {}
-
-    async ask(state: string, questions: Record<string, unknown>): Promise<unknown> {
-        this.client ??= await createLayaClientLazy(this.options);
-        return await this.client.ask(state, questions);
-    }
-
-    dispose(): void {
-        this.client?.dispose();
-        this.client = undefined;
-    }
-}
-
-/**
- * The shipped `laya-local` worker script, or `undefined` when this process is not a bundled
- * install (task 1262 R1).
- *
- * `@gobing-ai/ts-laya-mlx` resolves its worker relative to its own module directory, which a
- * bundle relocates to `node_modules/@gobing-ai/worker/laya_worker.py` — a path that does not
- * exist, so every `laya-local` ask failed in ~100 ms with `reason: error`. `build:bundle` copies
- * the script to `worker/laya_worker.py` beside the bundled config root; this resolves that
- * sibling. A source checkout has no such sibling (the repo's `config/` has no `worker/`), so it
- * keeps passing nothing and the package default applies. `LAYA_WORKER_SCRIPT` always wins: the
- * upstream client already reads it, so an operator override must reach it undiminished.
- */
-export function bundledLayaWorkerScript(
-    configRoot: string | null = bundledConfigRoot(),
-    env: Record<string, string | undefined> = getEnvVars(),
-): string | undefined {
-    const override = env.LAYA_WORKER_SCRIPT;
-    if (override !== undefined && override !== '') return undefined;
-    if (configRoot === null) return undefined;
-    const script = joinPath(dirnamePath(configRoot), 'worker', 'laya_worker.py');
-    // The node/bun backend answers synchronously; a promise-returning stub has no real fs to
-    // ship a worker on, so it reads as absent.
-    const exists = nodeBunFactory.createFileSystem().exists(script);
-    return exists === true ? script : undefined;
-}
-
-/**
  * Per-driver budget for a probe call. A cold local model legitimately needs its load budget
  * (the `laya-local` startup handshake defaults to 120 s), so the probe sets a bounded but
  * generous ceiling per driver rather than racing every call on a short timer — a healthy but
@@ -272,55 +191,27 @@ export class DecisionService {
     private readonly catalogErrors: string[] = [];
     /** Probe-only hub (feature P11 R5): bounded drivers, built on first probe, never by `status`. */
     private probeOnlyHub: DecisionHub | undefined;
-    /**
-     * Process-backed local driver clients this service owns (today only `laya-local`). Held for
-     * {@link dispose}; each entry builds its real client on first ask.
-     */
-    private readonly ownedLayaClients: OwnedLayaClient[] = [];
-    /** Bundled worker script resolved once per service (task 1262 R1), never per ask. */
-    private readonly layaWorkerScript: string | undefined;
+    /** The probe's own registry, held only so {@link dispose} can release the makers it resolved. */
+    private probeRegistry: DecisionMakerRegistry | undefined;
 
     private constructor(resolution: DecisionResolution) {
         this.resolution = resolution;
         this.duplicateIds = new Map(resolution.duplicateIds.map((d) => [d.id, d.sources]));
-        const env = getEnvVars();
-        this.layaWorkerScript = bundledLayaWorkerScript(undefined, env);
-        const layaDriverOptions = (): LayaLocalDriverOptions => ({
-            env,
-            ...(this.layaWorkerScript !== undefined ? { workerScript: this.layaWorkerScript } : {}),
-        });
-        this.registry = new DecisionMakerRegistry({
-            builtins: {
-                makerOptions: { env },
-                driverOptions: {
-                    'laya-local': { ...layaDriverOptions(), client: this.ownLayaClient(layaDriverOptions()) },
-                },
-            },
-        });
-        registerHostedMakers(this.registry, env);
+        this.registry = buildRegistry(getEnvVars());
         this.hub = new DecisionHub({ registry: this.registry });
         this.catalogErrors.push(...this.loadCatalogs(this.hub));
     }
 
     /**
-     * Take ownership of one `laya-local` client so {@link dispose} can release its worker.
+     * Release every resource a resolved maker owns — a `laya-local` maker holds a loaded ONNX agent,
+     * a `kev-local` one a child server. An unresolved factory is never run just to be disposed, and
+     * every entry returns to its unresolved state so a later decision rebuilds a working maker.
      */
-    private ownLayaClient(options: LayaLocalDriverOptions): LayaClientLike {
-        const owned = new OwnedLayaClient(options);
-        this.ownedLayaClients.push(owned);
-        return owned;
-    }
-
-    /**
-     * Release the process-backed local driver clients this service created. A `laya-local` maker
-     * holds a warm Python worker whose piped stdio keeps the event loop alive, so a one-shot Spur
-     * process prints its result and then hangs forever unless the worker is closed; disposing ends
-     * its stdin, the worker exits on EOF and the handles are released. Idempotent, and a later
-     * decision simply rebuilds a client — the service stays usable after disposal.
-     */
-    dispose(): void {
-        for (const client of this.ownedLayaClients) client.dispose();
-        this.ownedLayaClients.length = 0;
+    async dispose(): Promise<void> {
+        await this.registry.dispose();
+        await this.probeRegistry?.dispose();
+        this.probeRegistry = undefined;
+        this.probeOnlyHub = undefined;
     }
 
     /**
@@ -406,31 +297,16 @@ export class DecisionService {
         };
     }
 
-    /** Probe-only hub over the same catalogs, with the probe budget on every driver. */
+    /** Probe-only hub over the same catalogs, with the probe budget on every provider. */
     private probeHub(): DecisionHub {
         if (this.probeOnlyHub !== undefined) return this.probeOnlyHub;
-        const env = getEnvVars();
-        const registry = new DecisionMakerRegistry({
-            builtins: {
-                makerOptions: { env, timeoutMs: PROBE_DRIVER_BUDGET_MS },
-                driverOptions: {
-                    'laya-local': {
-                        env,
-                        ...(this.layaWorkerScript !== undefined ? { workerScript: this.layaWorkerScript } : {}),
-                        client: this.ownLayaClient({
-                            env,
-                            ...(this.layaWorkerScript !== undefined ? { workerScript: this.layaWorkerScript } : {}),
-                            startupTimeoutMs: PROBE_DRIVER_BUDGET_MS,
-                            requestTimeoutMs: PROBE_DRIVER_BUDGET_MS,
-                        }),
-                    },
-                    'fm-local': { requestTimeoutMs: PROBE_DRIVER_BUDGET_MS },
-                },
-            },
+        const registry = buildRegistry(getEnvVars(), {
+            typesafe: { timeoutMs: PROBE_DRIVER_BUDGET_MS },
+            'fm-local': { requestTimeoutMs: PROBE_DRIVER_BUDGET_MS },
         });
-        registerHostedMakers(registry, env);
         const hub = new DecisionHub({ registry });
         this.loadCatalogs(hub);
+        this.probeRegistry = registry;
         this.probeOnlyHub = hub;
         return hub;
     }
@@ -756,40 +632,37 @@ export class DecisionService {
 const serviceCache = new Map<string, Promise<DecisionService>>();
 
 /**
- * Cloudflare credentials for the hosted `clef` maker (design §3.6), read from
- * the environment only. `undefined` — an absent or empty variable — means the
- * maker is not registered at all: a machine without creds must report `clef` as
- * unregistered (a loud config error), never serve a silent per-call
- * `no-backend` fallback that `status` reads as healthy.
+ * The built-ins Spur always registers. `typesafe` is the ADR-123 implicit default, so it is never
+ * credential-gated at registration: a missing key makes its factory throw `DecisionConfigError`,
+ * which the hub reports as `no-backend` — the 0.8.9 behaviour, kept.
  */
-function clefCredentials(env: Record<string, string | undefined>): ClefDriverOptions | undefined {
-    const { CLOUDFLARE_ACCOUNT_ID: accountId, CLOUDFLARE_AUTH_TOKEN: apiToken } = env;
-    if (accountId === undefined || accountId === '' || apiToken === undefined || apiToken === '') return undefined;
-    return { accountId, apiToken };
-}
+const ALWAYS_ON = ['typesafe', 'llm-agent', 'fm-local'] as const;
+
+/** Built-ins registered only when `configured()` reports their static requirements met (design §3.6). */
+const WHEN_CONFIGURED = ['laya-local', 'clef', 'gemini', 'openai'] as const;
 
 /**
- * Register the hosted makers whose credentials are present (design §3.6). Each is environment-gated:
- * with no credential the maker stays unregistered, so a catalog or `--maker` naming it is a config
- * error rather than a maker that silently degrades on every call. Hosted drivers keep their own
- * request timeout; the probe's long budget exists for cold local models only.
+ * Build the maker registry (design §3.6) — once for the service, once for the probe, so registration
+ * and readiness cannot drift apart. `typesafe`, `llm-agent` and `fm-local` always register;
+ * `laya-local`, `clef`, `gemini` and `openai` only when their configuration is present; `kev-local`
+ * never (plan C3). `configured()` is a pure static query, so the throwaway registry it runs on
+ * touches no network, filesystem or process.
  */
-function registerHostedMakers(registry: DecisionMakerRegistry, env: Record<string, string | undefined>): void {
-    const clef = clefCredentials(env);
-    if (clef !== undefined) {
-        registry.register('clef', () => createDecisionMaker({ driver: createClefDriver(clef) }));
-    }
-    const { GEMINI_API_KEY: geminiKey, OPENAI_API_KEY: openaiKey } = env;
-    if (geminiKey !== undefined && geminiKey !== '') {
-        registry.register('gemini', () =>
-            createDecisionMaker({ driver: createGeminiDecisionDriver({ apiKey: geminiKey }) }),
-        );
-    }
-    if (openaiKey !== undefined && openaiKey !== '') {
-        registry.register('openai', () =>
-            createDecisionMaker({ driver: createOpenAIDecisionDriver({ apiKey: openaiKey }) }),
-        );
-    }
+function buildRegistry(
+    env: Record<string, string | undefined>,
+    overrides: BuiltinProviderOptions = {},
+): DecisionMakerRegistry {
+    const providerOptions: BuiltinProviderOptions = {
+        ...overrides,
+        // `?? ''` blocks the upstream CLOUDFLARE_API_TOKEN fallback: Spur documents only AUTH_TOKEN,
+        // and a blank token must read as missing rather than silently enabling clef.
+        clef: { accountId: env.CLOUDFLARE_ACCOUNT_ID, apiToken: env.CLOUDFLARE_AUTH_TOKEN ?? '' },
+    };
+    const builtins = { providerOptions, env };
+    const ready = new Set(new DecisionMakerRegistry({ builtins }).configured());
+    return new DecisionMakerRegistry({
+        builtins: { ...builtins, only: [...ALWAYS_ON, ...WHEN_CONFIGURED.filter((name) => ready.has(name))] },
+    });
 }
 
 /**

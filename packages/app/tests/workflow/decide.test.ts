@@ -1,5 +1,6 @@
-import { describe, expect, test } from 'bun:test';
-import { type DecisionMaker, DecisionTimeoutError } from '@gobing-ai/ts-ai-runner';
+import { describe, expect, spyOn, test } from 'bun:test';
+import { getEnvVar, removeEnvVar, setEnvVar } from '@gobing-ai/spur-config';
+import { type DecisionMaker, DecisionTimeoutError } from '@gobing-ai/ts-ai-decision';
 import {
     DECIDE_EVIDENCE_MAX_CHARS,
     DEFAULT_MIN_CONFIDENCE,
@@ -82,6 +83,32 @@ const baseOptions: DecideOptions = {
     default: 'stop',
     resultFile: '.spur/run/x.decision.json',
 };
+
+/**
+ * AC2 (P12 1529 R3): the real `defaultDecisionMaker()` path, not a fake. A missing key must degrade
+ * with `error` — the 0.8.9 outcome — and it must not reach the network while doing it.
+ */
+describe('runDecide through the real default maker (AC2)', () => {
+    test('no TYPESAFE_API_KEY degrades with reason error and sends nothing', async () => {
+        const previousKey = getEnvVar('TYPESAFE_API_KEY');
+        removeEnvVar('TYPESAFE_API_KEY');
+        const calls: unknown[] = [];
+        const fetchSpy = spyOn(globalThis, 'fetch').mockImplementation((async (...args: unknown[]) => {
+            calls.push(args);
+            throw new Error('network access is not allowed in this test');
+        }) as unknown as typeof fetch);
+        try {
+            const result = await runDecide(baseOptions, makeDeps());
+            expect(result.degraded).toBe(true);
+            expect(result.reason).toBe('error');
+            expect(result.value).toBe('stop');
+            expect(calls).toHaveLength(0);
+        } finally {
+            fetchSpy.mockRestore();
+            if (previousKey !== undefined) setEnvVar('TYPESAFE_API_KEY', previousKey);
+        }
+    });
+});
 
 describe('runDecide acceptance', () => {
     test('choice accepts an in-set label with sufficient confidence (0941 R2/R3)', async () => {

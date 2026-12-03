@@ -166,9 +166,9 @@ async function screenshot(name: string): Promise<string> {
 
 beforeAll(async () => {
     // Gated as a whole, build proof included: the fixture packs the CLI, and its `prepack` bundle
-    // fails on Linux because `@gobing-ai/ts-laya-mlx` is a darwin-only optional dependency
-    // (ADR-041). So the whole chain is runnable where this file is runnable — a host with an
-    // engine — and every test states that precondition instead of crashing on an undefined path.
+    // needs a full checkout. So the whole chain is runnable where this file is runnable — a host
+    // with an engine — and every test states that precondition instead of crashing on an undefined
+    // path.
     if (!browserReady) return;
     const prepared = await prepareFixture();
     fixtureDir = prepared.dir;

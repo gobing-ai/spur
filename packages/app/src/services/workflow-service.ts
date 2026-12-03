@@ -1,6 +1,6 @@
 import type { SpurConfig } from '@gobing-ai/spur-config';
 import type { ActionCostAttribution, DbAdapter } from '@gobing-ai/spur-domain';
-import type { DecisionMaker } from '@gobing-ai/ts-ai-runner';
+import type { DecisionMaker } from '@gobing-ai/ts-ai-decision';
 
 import type {
     ActionRedactor,

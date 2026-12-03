@@ -294,13 +294,15 @@ describe('0699 R1 — no flag-declaring verb exits non-zero without JSON', () =>
         //          declares `--json-envelope` for its own refusal path).
         // 85 → 89 (A94 1410: `builder bundle-plugins`, `bundle-laya-worker`, `emit-board-types` and
         //          `emit-migration-sql` declare it on the shared `runVerb` body).
+        // 89 → 88 (P12 1529: `builder bundle-laya-worker` removed; its source package is retired).
         // 89 → 90 (A94 1411: `builder check-deps` declares and emits it).
         // 90 → 94 (A94 1412: `rule check-shims`, `check-coverage-cert` and `certify-coverage`; the
         //          count had already drifted to 91 with `self uninstall`'s second flag pair).
         // 94 → 98 (A94 1413: `workflow eval`, `promote-check`, `promote-evaluate`, `promote-resolve`).
         // 99 → 103 (I622 1491: `workflow proposals`, `proposal-ingest`, `memory`, `trial-record`).
         // 103 → 104 (I624 1497: `projects signals`).
-        expect(advertising.length).toBe(104);
+        // 104 → 103 (P12 1529: `builder bundle-laya-worker` removed).
+        expect(advertising.length).toBe(103);
         expect(new Set(advertising.map((b) => `${b.noun} ${b.verb}`)).size).toBe(advertising.length);
     });
 

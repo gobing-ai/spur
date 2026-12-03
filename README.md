@@ -165,7 +165,7 @@ Consumed from [`gobing-ai/ts-libs`](https://github.com/gobing-ai/ts-libs) via th
 | [`@gobing-ai/ts-rule-engine`][rule]        | `RuleEngine`, evaluators, presets, formatters (`spur rule`)          |
 | [`@gobing-ai/ts-dual-workflow-engine`][wf] | FSM + transition-flow engine (`spur workflow`)                       |
 | [`@gobing-ai/ts-llm-jsonl-importer`][hist] | JSONL source importers and schema (`spur history`)                   |
-| `@gobing-ai/ts-ai-decision` + makers       | Decision hub (`clef`, `gemini`, `openai`, `fm`, `laya-mlx`)          |
+| `@gobing-ai/ts-ai-decision`                | Decision hub + its built-in makers (`typesafe`, `clef`, `gemini`, `openai`, `fm-local`, `llm-agent`, `laya-local`) |
 
 ---
 

@@ -25,12 +25,6 @@ import { bundleConfig } from './bundle-config';
  *  2. every restore is attempted in `finally`, even when an earlier restore throws.
  */
 
-/** Left external because it is an optional GPU peer of `@johnhenry/laya` that Spur never executes. */
-export const UNUSED_LAYA_PEER = '@johnhenry/backend-webgpu';
-
-/** The darwin-only optional decision backend (ADR-041); absent from non-macOS installs. */
-export const LAYA_MLX_PACKAGE = '@gobing-ai/ts-laya-mlx';
-
 /** One artifact a build produced. */
 export interface BuildArtifact {
     path: string;
@@ -87,44 +81,6 @@ function resolveTsRuntimeDist(sourceRoot: string): string {
     const req = createRequire(join(sourceRoot, 'apps', 'cli', 'package.json'));
     const pkgPath = req.resolve('@gobing-ai/ts-runtime/package.json');
     return resolve(dirname(pkgPath), 'dist', 'runtime-node-bun.js');
-}
-
-/**
- * True when the darwin-only laya package is installed for the source checkout. `bun install` skips
- * it off macOS (ADR-041), so Linux CI must externalize it instead of resolving it.
- */
-export function layaMlxInstalled(sourceRoot: string): boolean {
-    try {
-        const req = createRequire(join(sourceRoot, 'packages', 'app', 'package.json'));
-        req.resolve(`${LAYA_MLX_PACKAGE}/package.json`);
-        return true;
-    } catch {
-        return false;
-    }
-}
-
-/**
- * Patch the decision service's variable-specifier laya import to a string literal. Throws when
- * nothing matched: a silent no-op would compile fine and ship a binary whose laya-local is dead.
- */
-export function patchLayaMlxSourceImport(sourceRoot: string): () => void {
-    const file = join(sourceRoot, 'packages', 'app', 'src', 'decision', 'decision-service.ts');
-    const original = readFileSync(file, 'utf-8');
-    const declMatch = original.match(/const\s+(\w+)\s*=\s*'@gobing-ai\/ts-laya-mlx'/);
-    let patched = original;
-    if (declMatch) {
-        patched = original.replace(
-            new RegExp(`await import\\(${declMatch[1]}\\)`, 'g'),
-            `await import('${LAYA_MLX_PACKAGE}')`,
-        );
-    }
-    if (patched === original) {
-        throw new Error(
-            `build: no variable-specifier ts-laya-mlx import found in ${file} — the decision-service shape changed; update patchLayaMlxSourceImport before compiling`,
-        );
-    }
-    writeFileSync(file, patched, 'utf-8');
-    return () => writeFileSync(file, original, 'utf-8');
 }
 
 /**
@@ -206,20 +162,20 @@ export interface CompileRequest {
     targets?: readonly string[];
     run?: BuildRunner;
     /**
-     * Apply the ts-runtime / laya-locl source patches before compiling (default true).
+     * Apply the ts-runtime source patch before compiling (default true).
      *
-     * A94 1411: a downstream project compiled through `builder build-binaries --entry` has neither
-     * of those sources, so the generic path turns the patches off instead of failing on them.
+     * A94 1411: a downstream project compiled through `builder build-binaries --entry` has no such
+     * source, so the generic path turns the patch off instead of failing on it.
      */
     patchRuntime?: boolean;
 }
 
 /**
- * Compile one or more Bun executables with both patches applied under one restoration scope.
+ * Compile one or more Bun executables with the ts-runtime patch applied under one restoration scope.
  *
- * `tryAcquire()` is awaited inside the scope on purpose: when the laya acquisition throws, the
- * ts-runtime patch is still restored and its lock released. Every restore in `finally` is attempted
- * even if a previous one throws, so one broken restore cannot strand the other patch.
+ * `tryAcquire()` is awaited inside the scope on purpose: when the acquisition throws, the patch is
+ * still restored and its lock released. Every restore in `finally` is attempted even if one throws,
+ * so a broken restore cannot strand the patch.
  */
 export async function buildCompiledBinary(request: CompileRequest): Promise<BuildResult> {
     const { entry, outfile, sourceRoot } = request;
@@ -239,19 +195,12 @@ export async function buildCompiledBinary(request: CompileRequest): Promise<Buil
         }
         const patchRuntime = request.patchRuntime ?? true;
         if (patchRuntime) restores.push(patchTsRuntimeImport(sourceRoot));
-        const restoreLaya =
-            patchRuntime && layaMlxInstalled(sourceRoot) ? patchLayaMlxSourceImport(sourceRoot) : undefined;
-        if (restoreLaya !== undefined) restores.push(restoreLaya);
 
         for (const target of request.targets ?? [null]) {
             const args = ['build', entry, '--compile'];
             // The first install must find its seeds inside the single-file release binary.
             if (assetRoot !== undefined) args.push('--asset', join(assetRoot, 'config'));
             if (target !== null) args.push(`--target=${target}`);
-            args.push('--external', UNUSED_LAYA_PEER);
-            // Homebrew-less hosts without the darwin-only package (Linux CI) must externalize it:
-            // the compile cannot resolve it and the target could not run MLX anyway.
-            if (restoreLaya === undefined) args.push('--external', LAYA_MLX_PACKAGE);
             args.push('--outfile', outfile);
             const diagnostic = await run('bun', args, sourceRoot);
             diagnostics.push(diagnostic);

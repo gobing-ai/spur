@@ -5,7 +5,7 @@
  */
 import { describe, expect, mock, test } from 'bun:test';
 import type { ActionRunRow } from '@gobing-ai/spur-domain';
-import { createDecisionMaker } from '@gobing-ai/ts-ai-runner';
+import { createDecisionMaker } from '@gobing-ai/ts-ai-decision';
 import type { HitlRequest, WorkflowDef } from '@gobing-ai/ts-dual-workflow-engine';
 import { validateEvidenceChoices } from '../../src/workflow/actions/hitl-select';
 import { collectHitlDecisionViolations } from '../../src/workflow/composition-lint';

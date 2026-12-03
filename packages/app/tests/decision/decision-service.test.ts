@@ -9,23 +9,6 @@ import { EventBus } from '@gobing-ai/ts-infra';
 
 import { DecisionService, disposeDecisionServices, getDecisionService } from '../../src/decision/decision-service';
 
-/** `laya-local` is Apple-Silicon macOS only; the client's own host check enforces it. */
-const NON_LAY_HOST = process.platform !== 'darwin' || process.arch !== 'arm64';
-
-interface LayaWorkerClientLike {
-    ask(state: string, questions: Record<string, unknown>): Promise<unknown>;
-    dispose(): void;
-}
-
-/** Variable specifier: `@gobing-ai/ts-laya-mlx` is a darwin-only optional dependency (ADR-041),
- * so a static import breaks typecheck on Linux and module loading on Windows. The class is only
- * reachable inside `skipIf(NON_LAY_HOST)` tests, where the package is guaranteed installed. */
-const LAYA_MLX_PACKAGE = '@gobing-ai/ts-laya-mlx';
-async function layaWorkerClientPrototype(): Promise<LayaWorkerClientLike> {
-    const mod = (await import(LAYA_MLX_PACKAGE)) as { LayaWorkerClient: new () => LayaWorkerClientLike };
-    return mod.LayaWorkerClient.prototype;
-}
-
 const newRoot = async (): Promise<string> => mkdtemp(join(tmpdir(), 'spur-decision-service-'));
 
 // One catalog file per scenario, written on demand into a private shared root.
@@ -211,90 +194,12 @@ decisions:
     });
 });
 
-/** The serving hub and the probe hub each own a laya client, so this catalog serves both. */
-const LAYA_CATALOG = `
-version: 1
-decisions:
-    pick-lane:
-        type: choice
-        criteria:
-            fast: go fast
-            slow: go slow
-        fallback: slow
-    maker-liveness:
-        type: choice
-        criteria:
-            ok: answered
-            unclear: could not answer
-        fallback: unclear
-`;
-
-/** The worker's own answer shape, so the driver's mapping runs without spawning Python. */
-const LAYA_WORKER_RESULT = {
-    model: 'stub',
-    answers: {
-        'pick-lane': { choice: 'fast', confidence: 0.9, probabilities: { fast: 0.9, slow: 0.1 } },
-        'maker-liveness': { choice: 'ok', confidence: 0.9, probabilities: { ok: 0.9, unclear: 0.1 } },
-    },
-};
-
 /**
- * `spur decision run` against `laya-local` used to print its result and then hang forever: the
- * driver holds a warm Python worker "for the client's lifetime", exposes no disposal seam, and the
- * worker's open pipes keep the event loop alive (~1 h observed in a real session). These tests pin
- * the fix — Spur builds the client itself (through the registry's typed `client` option) and owns
- * it — without spawning the real worker.
+ * Disposing the process-wide cache releases every service's resolved makers, which is what lets a
+ * one-shot Spur process exit. Keyed here rather than per maker: the contract is "release once,
+ * idempotent, service stays usable".
  */
-describe('DecisionService — laya-local worker lifecycle', () => {
-    test.skipIf(NON_LAY_HOST)('dispose releases the laya client the serving hub used', async () => {
-        const root = await newRoot();
-        roots.push(root);
-        await writeCatalog(root, 'laya.yaml', LAYA_CATALOG);
-        const service = await getDecisionService(null, root, join(root, 'shared'));
-        const proto = await layaWorkerClientPrototype();
-        const ask = spyOn(proto, 'ask').mockResolvedValue(LAYA_WORKER_RESULT);
-        const dispose = spyOn(proto, 'dispose');
-        try {
-            await expect(service.decide('pick-lane', {}, { maker: 'laya-local' })).resolves.toMatchObject({
-                value: 'fast',
-                source: 'model',
-                reason: 'accepted',
-                maker: 'laya-local',
-            });
-            expect(ask).toHaveBeenCalledTimes(1);
-            // The worker is held while the decision is served…
-            expect(dispose).not.toHaveBeenCalled();
-            // …and released by the service, which is what lets a one-shot process exit.
-            service.dispose();
-            expect(dispose).toHaveBeenCalledTimes(1);
-        } finally {
-            ask.mockRestore();
-            dispose.mockRestore();
-        }
-    });
-
-    test.skipIf(NON_LAY_HOST)('the probe hub owns its own bounded laya client', async () => {
-        const root = await newRoot();
-        roots.push(root);
-        await writeCatalog(root, 'laya.yaml', LAYA_CATALOG);
-        const service = await getDecisionService(null, root, join(root, 'shared'));
-        const proto = await layaWorkerClientPrototype();
-        const ask = spyOn(proto, 'ask').mockResolvedValue(LAYA_WORKER_RESULT);
-        const dispose = spyOn(proto, 'dispose');
-        try {
-            await expect(service.probeMaker('maker-liveness', 'laya-local', {}, 1_000)).resolves.toMatchObject({
-                maker: 'laya-local',
-                ok: true,
-                value: 'ok',
-            });
-            service.dispose();
-            expect(dispose).toHaveBeenCalledTimes(1);
-        } finally {
-            ask.mockRestore();
-            dispose.mockRestore();
-        }
-    });
-
+describe('DecisionService — release on process exit', () => {
     test('disposeDecisionServices releases every cached service once and is idempotent', async () => {
         const root = await newRoot();
         roots.push(root);
@@ -309,7 +214,7 @@ describe('DecisionService — laya-local worker lifecycle', () => {
             // The cache is cleared, so a second call has nothing left to release.
             await disposeDecisionServices();
             expect(dispose.mock.calls.length).toBe(released);
-            // A disposed service is still usable: the client is rebuilt on the next ask.
+            // A disposed service is still usable: a resolved maker is rebuilt on the next ask.
             expect(service.status().ok).toBe(true);
         } finally {
             dispose.mockRestore();
@@ -429,6 +334,119 @@ describe.each([
                 reason: 'no-backend',
                 maker,
             });
+        });
+    });
+});
+
+/**
+ * AC3 (P12 1529 R4): registry readiness follows `decision-catalog.md` §3.6 over the 0.9.1 built-ins.
+ * Pinned because a wrong `only` list either hides a working backend or registers one that silently
+ * degrades to a fallback on every call.
+ */
+describe('DecisionService — built-in registry readiness (R4)', () => {
+    const MAKER_ENV = [
+        'TYPESAFE_API_KEY',
+        'GEMINI_API_KEY',
+        'OPENAI_API_KEY',
+        'CLOUDFLARE_ACCOUNT_ID',
+        'CLOUDFLARE_AUTH_TOKEN',
+        'CLOUDFLARE_API_TOKEN',
+        'LAYA_MODEL_DIR',
+    ];
+
+    const clearMakerEnv = (): void => {
+        for (const key of MAKER_ENV) removeEnvVar(key);
+    };
+
+    test('with no credentials: typesafe, llm-agent and fm-local only', async () => {
+        clearMakerEnv();
+        const root = await newRoot();
+        roots.push(root);
+        await writeCatalog(root, 'base.yaml', CATALOG);
+        const service = await getDecisionService(null as never, root, join(root, 'shared'));
+        const registered = service.status().registeredMakers;
+        expect(registered).toEqual(expect.arrayContaining(['typesafe', 'llm-agent', 'fm-local']));
+        for (const absent of ['laya-local', 'clef', 'gemini', 'openai', 'kev-local']) {
+            expect(registered).not.toContain(absent);
+        }
+        // typesafe stays the ADR-123 implicit default: a missing key degrades, it does not turn into
+        // an unknown-maker config error.
+        await expect(service.decide('pick-lane', {})).resolves.toMatchObject({
+            value: 'slow',
+            source: 'default',
+            reason: 'no-backend',
+            maker: 'typesafe',
+        });
+        // A maker that is genuinely not registered still fails closed when named explicitly.
+        await expect(service.decide('pick-lane', {}, { maker: 'gemini' })).rejects.toThrow(/gemini/);
+    });
+
+    test('GEMINI_API_KEY registers gemini', async () => {
+        clearMakerEnv();
+        await withEnv({ GEMINI_API_KEY: 'gemini-key' }, async () => {
+            const root = await newRoot();
+            roots.push(root);
+            await writeCatalog(root, 'base.yaml', CATALOG);
+            const service = await getDecisionService(null as never, root, join(root, 'shared'));
+            expect(service.status().registeredMakers).toContain('gemini');
+        });
+    });
+
+    test('LAYA_MODEL_DIR registers laya-local', async () => {
+        clearMakerEnv();
+        // The readiness query is static: it never touches the model directory it names.
+        await withEnv({ LAYA_MODEL_DIR: '/nonexistent/laya-model' }, async () => {
+            const root = await newRoot();
+            roots.push(root);
+            await writeCatalog(root, 'base.yaml', CATALOG);
+            const service = await getDecisionService(null as never, root, join(root, 'shared'));
+            expect(service.status().registeredMakers).toContain('laya-local');
+        });
+    });
+
+    test('account id + CLOUDFLARE_AUTH_TOKEN registers clef', async () => {
+        clearMakerEnv();
+        await withEnv({ CLOUDFLARE_ACCOUNT_ID: 'account', CLOUDFLARE_AUTH_TOKEN: 'cf-token' }, async () => {
+            const root = await newRoot();
+            roots.push(root);
+            await writeCatalog(root, 'base.yaml', CATALOG);
+            const service = await getDecisionService(null as never, root, join(root, 'shared'));
+            expect(service.status().registeredMakers).toContain('clef');
+        });
+    });
+
+    test('CLOUDFLARE_API_TOKEN alone does not register clef', async () => {
+        clearMakerEnv();
+        // Spur documents only CLOUDFLARE_AUTH_TOKEN; the upstream fallback must stay blocked, or the
+        // user-facing credential contract would silently widen.
+        await withEnv({ CLOUDFLARE_ACCOUNT_ID: 'account', CLOUDFLARE_API_TOKEN: 'upstream-token' }, async () => {
+            const root = await newRoot();
+            roots.push(root);
+            await writeCatalog(root, 'base.yaml', CATALOG);
+            const service = await getDecisionService(null as never, root, join(root, 'shared'));
+            expect(service.status().registeredMakers).not.toContain('clef');
+        });
+    });
+    test('an unusable LAYA_MODEL_DIR degrades laya-local with no-backend, naming the missing file (AC4)', async () => {
+        clearMakerEnv();
+        const modelDir = await newRoot();
+        roots.push(modelDir);
+        await withEnv({ LAYA_MODEL_DIR: modelDir }, async () => {
+            const root = await newRoot();
+            roots.push(root);
+            await writeCatalog(root, 'base.yaml', CATALOG);
+            const service = await getDecisionService(null as never, root, join(root, 'shared'));
+            expect(service.status().registeredMakers).toContain('laya-local');
+            const served = await service.decide('pick-lane', {}, { maker: 'laya-local' });
+            expect(served).toMatchObject({
+                value: 'slow',
+                source: 'default',
+                reason: 'no-backend',
+                maker: 'laya-local',
+            });
+            // A missing model file, not an unresolved module: the ONNX peer is optional, so on an
+            // install without it (`--no-optional`) the same slot names the peer instead.
+            expect(served.error?.message ?? '').toMatch(/rl_agent_config\.json|onnxruntime-node/);
         });
     });
 });

@@ -92,7 +92,7 @@ routes moved behind existing nouns and one new config form appeared:
 
 | Noun | Verbs |
 | --- | --- |
-| `builder` | `bundle-plugins`, `bundle-laya-worker`, `emit-board-types`, `emit-migration-sql`, `check-deps` (scoped by the new `builder.dependencyScope` key), plus the generalized `build-binaries --entry` / `verify-pack --require` |
+| `builder` | `bundle-plugins`, `emit-board-types`, `emit-migration-sql`, `check-deps` (scoped by the new `builder.dependencyScope` key), plus the generalized `build-binaries --entry` / `verify-pack --require` |
 | `rule` | `check-shims`, `certify-coverage`, `check-coverage-cert` |
 | `workflow` | `eval`, `promote-check`, `promote-evaluate`, `promote-resolve` |
 | `agent` | `doctor-hosts` |
@@ -229,7 +229,7 @@ registered but **hidden** for one release; task 1290 removed it. `builder` was f
 `drop-tags`, `publish`, `show-branches`, `pr-status`, `pr-check`, `pr-open`, `pr-review`; A93
 (2026-11-16, row below) extended the set with `build-cli`, `build-server`, `build-binaries`,
 `bundle-config`, `bundle-web` and `verify-pack`; A94 (2026-11-20, §2 block) then moved
-`bundle-plugins`, `bundle-laya-worker`, `emit-board-types`, `emit-migration-sql` and `check-deps`
+`bundle-plugins`, `emit-board-types`, `emit-migration-sql` and `check-deps`
 behind the same noun, so the registered set is the table below — the prose above is history, the
 table is the key set.
 
@@ -247,7 +247,6 @@ builder verb means adding its row in the same change.
 | `bundle-config` | A93 (2026-11-16, §4 row) |
 | `bundle-web` | A93 (2026-11-16, §4 row) |
 | `bundle-plugins` | A94 (2026-11-20, §2 block) |
-| `bundle-laya-worker` | A94 (2026-11-20, §2 block) |
 | `emit-board-types` | A94 (2026-11-20, §2 block) |
 | `emit-migration-sql` | A94 (2026-11-20, §2 block) |
 | `verify-pack` | A93 (2026-11-16, §4 row) |
