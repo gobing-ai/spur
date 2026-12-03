@@ -51,11 +51,7 @@
         "@gobing-ai/ts-runtime": "catalog:",
         "@gobing-ai/ts-utils": "catalog:",
         "yaml": "catalog:",
-        "@gobing-ai/ts-ai-decision": "catalog:",
-        "@gobing-ai/ts-decision-clef": "catalog:",
-        "@gobing-ai/ts-decision-gemini": "catalog:",
-        "@gobing-ai/ts-decision-openai": "catalog:",
-        "@gobing-ai/ts-laya-mlx": "catalog:"
+        "@gobing-ai/ts-ai-decision": "catalog:"
     },
     "devDependencies": {
         "@gobing-ai/ts-db": "catalog:",
