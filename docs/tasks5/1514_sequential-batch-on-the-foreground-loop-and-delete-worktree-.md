@@ -4,7 +4,7 @@ name: Sequential batch on the foreground loop and delete worktree batch prose
 status: todo
 template: feature-impl
 created_at: 2026-12-02T23:57:40.792Z
-updated_at: "2026-12-03T00:03:49.476Z"
+updated_at: "2026-12-03T03:24:14.425Z"
 feature_id: G81
 priority: P2
 tags:
@@ -12,29 +12,34 @@ tags:
   - fleet
   - simplification
 
+dependencies: ["1511"]
+estimate_hours: 16
 ---
 
 ## 1514. Sequential batch on the foreground loop and delete worktree batch prose
 
 ### Background
 
-Implements: R8 — Sequential batch runs use the foreground loop and the worktree prose is deleted
+Implements G81 R8. Sequential execution remains a host skill loop (`plugins/sp/skills/spur-dev/references/execution-batch.md:44`), while the app exports runForegroundTicks over StrategyRuntime tick/observe (`packages/app/src/services/fleet-foreground-loop.ts:61`). Worktree/rebase/landing instructions remain in multiple skills, not only the two execution-worktree references.
 
-Sequential `dev-run --all` still has a separate path; plugins/sp/skills/spur-dev/references/execution-worktree.md and execution-worktree-landing.md describe git worktree/rebase/merge steps the integration queue now owns.
-
-Design: docs/design/a2a-member-transport.md §3.6; ADR-148 amendment 2026-12-02 (docs/00_ADR.md).
+**Refine corrections (2026-12-02)**
+- Passing maxWriters=1 to the foreground loop is enough → ForegroundLoopOptions has no such option; StrategyRuntime reads declared fleet.maxWriters and absent means the base-tree single writer → use a run-scoped host adapter and effective cap, never persist a fleet config or silently enable lanes.
+- Sequential can use the existing parallel entry unchanged → parallelRefusal requires enabled fleet/coder/maxWriters (`fleet-foreground-loop.ts:107`); sequential inline currently needs none → preserve inline/fleet-less operation and workflow host pauses, without spawning a replacement agent.
+- Delete two files and fix references → git instructions also occur in branch-workflow, wayfinder, sys-debugging, dogfood-testing, brainstorm examples and cross-cutting → inventory the whole bundled skills surface and route orchestration to existing runtime owners; preserve user-facing safety/preconditions.
+- Serial/parallel perf fixture proves the foreground path → current batch fixture manually dispatches waves (`fleet-e2e-batch-perf.ts:159`) → extend proof to exercise the actual shared loop/entry and preserve a pre-change baseline.
+- Add dependency 1511 because the unified member task contract is needed by the batch adapter; 1515 must depend on this task before final feature verification. No valid feature issue dropped; P2 retained and estimate previously unset.
 
 ### Requirements
 
-- [ ] R1. schedule=sequential runs fleet-foreground-loop.ts with maxWriters=1.
-- [ ] R2. Sequential wall time ≤ 1.05× the previous path on the fixture batch; parallel keeps its 0.6 ratio target.
-- [ ] R3. Delete execution-worktree.md and execution-worktree-landing.md; no git worktree/rebase/merge instruction remains in plugins/sp/skills.
+- [ ] R1. Sequential dev-run --all uses the shared foreground tick/observe loop with an effective run-local writer cap of one, preserving selector freeze, dependency order, per-task task-pipeline, inline host executor, explicit executor selection, no-fleet operation and existing failure/continue behavior.
+- [ ] R2. Keep StrategyRuntime, fences, leases, write slots, configured lane isolation and integration queue as runtime owners. Do not persist temporary maxWriters, fleet:auto tags, members or strategy changes; the frozen explicit batch authorizes only its own tasks for this run.
+- [ ] R3. Sequential wall time is ≤1.05× the old sequential route for the same validated fixture; parallel ratio remains ≤0.60 against its matched serial baseline. Receipts observe actual loop/dispatch/gate/landing boundaries, not merely a synthetic wave scheduler.
+- [ ] R4. Delete execution-worktree.md and execution-worktree-landing.md, remove their inbound links and direct git worktree/rebase/merge instructions throughout plugins/sp/skills. Retained capabilities delegate runtime orchestration to existing supported harness surfaces. No public verb/config/flag removal, self-managed worktree replacement or changes to generated adapters.
 
 ### Acceptance Criteria
 
-- [ ] AC1 — Sequential batch runs use the foreground loop and the worktree prose is deleted
-
-Task-local checks: timing receipt under docs/reports; `rg -n "git worktree|rebase|git merge" plugins/sp/skills` empty.
+- [ ] AC1 — Sequential batch runs use the foreground loop and the worktree prose is deleted (req: R1, R2, R3, R4)
+  Given a frozen fixture with a dependency edge, an unrelated authorized task outside the set, and sequential inline with no fleet, when the batch runs/resumes, then the common loop executes only selected tasks through the existing host work-item/receipt protocol with one writer and no child-agent substitution; failure/stop behavior and no persistent config/tag changes are asserted. Add `packages/app/tests/services/fleet-foreground-loop.test.ts` integration cases and extend `scripts/commands/fleet-e2e-batch-perf.ts` plus its heavy test to drive the actual app loop, record baseline/new sequential and parallel wall times and evaluate both ratios. Validate bundled skill links/flag contracts and assert no active git worktree/rebase/merge instructions remain in plugins/sp/skills; historical ADRs are outside this prose cleanup.
 
 ### Q&A
 
@@ -42,16 +47,32 @@ Task-local checks: timing receipt under docs/reports; `rg -n "git worktree|rebas
      condition. Not a parking lot for open questions — an unanswered question here means the task
      is not ready to hand off. Keep empty if none. -->
 
+#### Q&A entry — 2026-12-03T03:23:05.212Z
+
+- CLOSED: preserve current inline and fleet-less behavior, using a host adapter rather than forcing a fleet or substituting a subprocess. G81 excludes public contract changes; no breaking change is authorized by this refine.
+- CLOSED: effective writer count is run-local admission, not persistent lane-mode configuration. Existing maxWriters absence continues to mean one base-tree writer.
+- CLOSED: delete duplicated manual orchestration instructions, with retained branch/cleanup capabilities routing to their supported owners; no new verb is authorized. If a capability lacks an existing supported owner, report that gap rather than fabricate a command.
+
 ### Design
 
-Chosen: one loop, writer count as the only knob. Rejected: keep a bespoke sequential driver. Invariant: absent maxWriters the single-writer path is unchanged (ADR-149).
+Dependency 1511 supplies the app task contract; 1510 is transitive. Extend existing `runForegroundTicks` and StrategyRuntime composition, not a new scheduler/FSM. Freeze an internal `ForegroundBatchContext` in fleet-foreground-loop.ts containing ordered selected task IDs, effective maxWriters and executor selection; persist its identity/order/continuation in the existing batch report, not a new task schema. Filter candidates through the supplied TaskService.list port before selection; never let the current project's unrelated fleet:auto tasks enter a selected batch. Reuse dependencyBlocked/ready and current failure-policy owners rather than reimplement their checks.
+
+Host adapter: compose the same tick/observe contract around the existing workflow host driver. A selected dispatch starts/continues that task's unchanged task-pipeline with executor=host, yields its real work item to the current session, and blocks further admission until the corresponding durable receipt settles. Host work and its ownership stay in the current tree, using the existing write-slot fence; it does not join as a guest or materialize a member file. Host mode exposes only one run-local execution slot and no declared-fleet requirement. Explicit member executors use 1511's service and real member receipts. tick controls admission; observe reads real pipeline/task evidence and releases only the matching slot. Stop, failed, paused, fence-lost and bounded outcomes remain explicit; do not count paused host work as idle or done. Resume reads the frozen report and existing engine run identity, never starts a duplicate workflow. Keep host pause capability at the composition boundary; no background subprocess may pretend to run inline.
+
+The run's cap=1 constrains the existing strategy context; it must not set agent.fleet.maxWriters merely to serialize work, because that activates lanes. Existing configured member lanes/integration still belong to StrategyRuntime/WorktreeLaneService/integration queue; the plugin never runs git mechanics itself. Preserve maxWriters-absent single-writer path and guard refusal for genuinely unsupported parallel configurations. Bind explicit batch authorization to the frozen run/session; no persisted fleet:auto or strategy mutation, and autonomous serve ticks remain unchanged.
+
+Targets: fleet-foreground-loop.ts, strategy-runtime.ts composition ports only where required, workflow-engine-factory/host execution integration, app index, plugins/sp/commands/dev-run.md and spur-dev SKILL/references (execution-batch, report, continuation, cross-cutting, flag glossary, dev-operations). Search all skill inbound links and git instructions, including branch-workflow references, wayfinder, sys-debugging, dogfood-testing and brainstorm example. Preserve documented public flags by describing their runtime-owned behavior. Installed adapters are regenerated only through Superskill.
+
+Perf: extend existing fixture in place so both modes traverse the actual loop; same task graph/workload digest, member work and gates on one machine. Capture old sequential measurements before edits, then at least five paired trials and retain every failure. Store medians, raw timings, gate/landing counts, source commits and ratios in `docs/reports/g81-batch-convergence-perf.json`; a measurement command exiting zero alone is not a passing bound. No wip tasks or extra worktrees at audit. Avoid adding dependencies or changing project branch policy.
 
 ### Plan
 
-1. Time the fixture batch on the current path.
-2. Route sequential through the foreground loop.
-3. Delete prose and fix references.
-4. Re-time both schedules.
+- [ ] Step 0: verify 1511 done; capture prior sequential fixture timing and enumerate host/fleet/continuation contracts plus every skill link/git instruction (R1–R4).
+- [ ] First add failing integration/E2E cases for no-fleet inline host pause/resume, out-of-set exclusion, dependency order, one writer, failure/fence loss, and unchanged config/tags (R1, R2).
+- [ ] Wire frozen ForegroundBatchContext and host/member adapters through the existing foreground loop and workflow driver; keep all task pipeline gates and runtime write ownership (R1, R2).
+- [ ] Remove the two obsolete references and rewrite all inbound/manual-git instructions toward existing runtime owners; validate links/flags and plugin standalone behavior (R4).
+- [ ] Extend/run actual-loop batch perf for old/new serial and parallel; persist raw trials and assert ≤1.05 and ≤0.60 from measured receipts (R3).
+- [ ] Run focused workspace/heavy checks, plugin smoke, flag/link contracts and task gate. 1515 owns the single final feature-wide verification after this task is done.
 
 ### Solution
 
@@ -67,7 +88,9 @@ Chosen: one loop, writer count as the only knob. Rejected: keep a bespoke sequen
 
 ### References
 
-<!-- Links to the parent feature, design docs, related tasks, or external references. -->
+- G81 R8; dependency 1511; dependent 1515. ADR-149; `docs/design/fleet-orchestration-lanes.md:73`.
+- `packages/app/src/services/fleet-foreground-loop.ts:61`, `:107`; `strategy-runtime.ts:409`, `:603`; `workflow/receipt.ts:24`.
+- `plugins/sp/skills/spur-dev/references/execution-batch.md:44`; `scripts/commands/fleet-e2e-batch-perf.ts:159`, `:200`.
 
 ### History
 

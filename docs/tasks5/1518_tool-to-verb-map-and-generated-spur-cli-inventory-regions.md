@@ -4,7 +4,7 @@ name: Tool-to-verb map and generated spur-cli inventory regions
 status: todo
 template: feature-impl
 created_at: 2026-12-03T00:29:30.302Z
-updated_at: "2026-12-03T00:29:59.460Z"
+updated_at: "2026-12-03T04:31:50.456Z"
 feature_id: A37
 priority: P3
 tags:
@@ -14,6 +14,7 @@ tags:
   - a37
 
 dependencies: ["1516"]
+estimate_hours: 8
 ---
 
 ## 1518. Tool-to-verb map and generated spur-cli inventory regions
@@ -26,19 +27,33 @@ plugins/sp/mcp-tools.yaml:1-11 holds one extension tool; the 41 builtin sp_* nam
 
 Design: docs/design/harness-surface-governance.md §4 (A37 row, proposed, pending consent C1); eval report .spur/run/d08b4955-f1ac-44eb-a96b-53aea806a9fb-idea-eval-report.md.
 
+**Refine corrections (2026-12-02)**
+
+- Confirmed:
+  - `plugins/sp/mcp-tools.yaml` is 11 lines with one extension tool (`plugin_smoke`).
+  - `packages/app/src/services/mcp-builtin-tools.ts:9-56` holds 41 `sp_*` names.
+  - `mcp-tools.md` has 41 tool rows.
+  - The spur-cli skill tree totals 6,449 lines.
+  - No `generated:inventory` markers exist yet.
+- R1 corrected. `mcp-builtin-tools.ts` has no descriptors: it exports `MCP_BUILTIN_TOOL_NAMES: readonly string[]`. The server descriptors are `TOOL_DESCRIPTORS` in `apps/server/src/modules/mcp/index.ts:86`.
+  - Changing the array's element type would break its consumers: `mcp-workflow-tools.ts:263,295`, `mcp-manifest-tools.ts:280`, `packages/app/src/index.ts:784` and three server tests.
+  - The map is therefore a sibling `MCP_BUILTIN_TOOL_VERBS` record in the same file, keyed by tool name.
+- R5 corrected. The repo-wide pass is `spur-check-feature` → `self exec check-feature`, whose step list is the `check-feature` action in `.spur/config.yaml:179-191`. Wiring means a package.json script plus one step in that list. Both files are tracked, and `package.json` is currently dirty from the concurrent 1528 bump, so wiring happens at implementation time on a clean tree.
+- Generator placement: a `scripts/commands/<name>.ts` module registered in the `scripts/spur-dev.ts` dispatcher. This is the existing pattern (`script-contract-check`, `validate-commands`) and fits the ADR-130 source-generator class.
+- Depends on 1516's `commandSurface()` export for the snapshot.
+
 ### Requirements
 
-- [ ] R1. Add an optional cliVerb to each builtin tool descriptor in mcp-builtin-tools.ts; a test asserts every cliVerb resolves in the command-surface snapshot.
-- [ ] R2. Add a scripts/commands source generator (ADR-130 repository-generator placement) that rewrites only <!-- generated:inventory --> regions of spur-cli references from the snapshot plus the map.
-- [ ] R3. --check mode fails on drift or on a hand edit inside a generated region; a second write run produces no diff.
-- [ ] R4. Convert mcp-tools.md and the per-noun inventory tables to generated regions; hand-owned semantics prose stays byte-identical outside them.
-- [ ] R5. Wire --check into the existing repo-wide check in package.json.
+- [ ] R1. Add `MCP_BUILTIN_TOOL_VERBS: Readonly<Record<string, string | null>>` to `packages/app/src/services/mcp-builtin-tools.ts`. It maps each builtin tool name to its CLI verb (`'<noun> <verb>'`), or to `null` when the tool has no verb equivalent. A test asserts that its keys equal `MCP_BUILTIN_TOOL_NAMES` and that every non-null verb resolves in the 1516 command-surface snapshot. `MCP_BUILTIN_TOOL_NAMES` keeps its type.
+- [ ] R2. Add `scripts/commands/reference-inventory.ts`, registered in `scripts/spur-dev.ts`. It rewrites only the regions between `<!-- generated:inventory:<id> -->` and `<!-- /generated:inventory:<id> -->` in spur-cli references, using the snapshot plus the map.
+- [ ] R3. `--check` exits nonzero on drift or on a hand edit inside a generated region, naming the file and region. A second write run produces no diff.
+- [ ] R4. Convert the `mcp-tools.md` tool table and the per-noun verb inventory tables into generated regions. Hand-owned prose outside the regions stays byte-identical.
+- [ ] R5. Add a `reference-inventory-check` script to `package.json` and a matching step to the `check-feature` action in `.spur/config.yaml`.
 
 ### Acceptance Criteria
 
-- [ ] AC1 — Reference inventories are generated from the snapshot and a tool-to-verb map
-
-Task-local checks: generator --check clean; git diff outside generated regions of references is empty.
+- [ ] AC1 — Reference inventories are generated from the snapshot and a tool-to-verb map (req: R1, R2, R3, R4, R5)
+  Given the converted references, when `bun scripts/spur-dev.ts reference-inventory` runs twice, then the second run leaves `git diff` empty and `git diff` outside generated regions is empty. When a row inside a region is hand-edited, or a map verb names an unregistered verb, then `--check` exits nonzero naming the file/region or the tool. `bun run spur-check-feature` includes the check. Test: `scripts/commands/reference-inventory.test.ts` (drift, hand edit, missing end marker, idempotence) and `packages/app/tests/services/mcp-builtin-tools.test.ts` (map keys and verb resolution).
 
 ### Q&A
 
@@ -46,17 +61,33 @@ Task-local checks: generator --check clean; git diff outside generated regions o
      condition. Not a parking lot for open questions — an unanswered question here means the task
      is not ready to hand off. Keep empty if none. -->
 
+#### Q&A entry — 2026-12-03T04:31:49.150Z
+
+- **Where does the tool→verb map live?** In a sibling record in `mcp-builtin-tools.ts`. The name list stays a `string[]`, so none of its consumers change. Rejected: retyping it into descriptors, and moving it into `plugins/sp/mcp-tools.yaml`, which is the plugin extension manifest and does not hold builtins.
+- **Full-file generation?** Rejected. Lifecycle rules and exit semantics carry no metadata.
+- **package.json / .spur/config.yaml edits:** in scope at implementation time on a clean tree. They were not touched during refine because `package.json` carries 1528's concurrent changes.
+
 ### Design
 
-Chosen: descriptors carry cliVerb (one machine-readable source beside the tool names). Rejected: promoting the map into plugins/sp/mcp-tools.yaml (that file is the plugin extension manifest, not builtins), and full-file generation (drops lifecycle rules and exit semantics no metadata carries).
+Chosen: one machine-readable map beside the tool names, plus a region-scoped generator.
+
+- Inputs: `commandSurface(buildProgram(...))` (from 1516, which excludes nothing and carries `hidden`) and `MCP_BUILTIN_TOOL_VERBS`.
+- Output: only the marked regions change. Each region id selects a renderer (`mcp-tools`, `noun:<name>`). Hidden verbs render with the `*Plumbing (hidden).*` marker, which keeps them in step with 1516's parity gate.
+- The generator imports the CLI program the same way `plugins/sp/tests/helpers/cli-surface-capture.ts` does, so there is one boot.
+
+Rejected:
+- Retyping `MCP_BUILTIN_TOOL_NAMES`: five-plus consumers churn for no gain.
+- Adding `cliVerb` to the server `TOOL_DESCRIPTORS`: scripts would then depend on `apps/server` internals.
+- Full-file generation.
 
 ### Plan
 
-1. Failure cases first: unknown cliVerb, hand edit in region, missing markers, idempotence.
-2. Add cliVerb to descriptors.
-3. Write the generator and --check.
-4. Insert markers and regenerate.
-5. Run generator twice; run --check; bun run spur-check.
+1. Step 0: confirm 1516 is done, the tree is clean and the CLI boots. Write the failure cases as tests first: unknown verb in the map, hand edit in a region, missing end marker, idempotence.
+2. Add `MCP_BUILTIN_TOOL_VERBS` and extend `mcp-builtin-tools.test.ts` (R1).
+3. Write `scripts/commands/reference-inventory.ts` with `--check`; register it in `scripts/spur-dev.ts` (R2, R3).
+4. Insert the markers into `mcp-tools.md` and the per-noun inventory tables, then regenerate; confirm the diff outside regions is empty (R4).
+5. Wire the `package.json` script and the `.spur/config.yaml` check-feature step (R5).
+6. Run the generator twice, run `--check`, `(cd scripts && bun test commands/reference-inventory.test.ts)`, `(cd packages/app && bun test tests/services/mcp-builtin-tools.test.ts)`, then `bun run spur-check`.
 
 ### Solution
 
@@ -72,6 +103,8 @@ Chosen: descriptors carry cliVerb (one machine-readable source beside the tool n
 
 ### References
 
-<!-- Links to the parent feature, design docs, related tasks, or external references. -->
+- Feature A37 (R4); `docs/design/harness-surface-governance.md` §4; ADR-130 (script placement).
+- Depends on 1516.
+- Code: `packages/app/src/services/mcp-builtin-tools.ts`, `apps/server/src/modules/mcp/index.ts:86`, `plugins/sp/skills/spur-cli/references/mcp-tools.md`, `scripts/spur-dev.ts`, `.spur/config.yaml:179-191`.
 
 ### History

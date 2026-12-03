@@ -4,7 +4,7 @@ name: Register project servers and fleet members through the supervisor and list
 status: todo
 template: feature-impl
 created_at: 2026-12-03T00:34:21.931Z
-updated_at: "2026-12-03T00:34:51.420Z"
+updated_at: "2026-12-03T04:48:49.839Z"
 feature_id: K46
 priority: P2
 tags:
@@ -12,7 +12,8 @@ tags:
   - process
   - k46
 
-dependencies: ["1519"]
+dependencies: ["1519", "1511"]
+estimate_hours: 6
 ---
 
 ## 1520. Register project servers and fleet members through the supervisor and list the gateway read-only
@@ -25,16 +26,28 @@ Project servers are spawned by startRegisteredProject (packages/app/src/services
 
 Design: docs/design/project-switcher.md §15 (K46, proposed); eval report .spur/run/5a5ebee3-d663-4d63-93c6-43a468a80e5b-idea-eval-report.md.
 
+**Refine corrections (2026-12-02)**
+
+- Citations corrected:
+  - lsof identity is at `project-process.ts:86` (`:27` is blank).
+  - `startRegisteredProject` is at `project-start.ts:376`, with nohup at `:152-166`.
+  - It has three spawn sites, not one: `apps/cli/src/commands/projects.ts:483`, `apps/server/src/modules/health/index.ts:532` and `apps/cli/src/commands/self/serve.ts:145`. Each one records its own owner (1519 Q&A).
+- R2 was a duplicate. Supervisor-started fleet members are already recorded by 1519 R1 (`start()` records a `member` entry). The only member spawn path outside `SupervisorService.start` is G81 task 1511's ephemeral one-task loop; the plan's wave 6 has C5 depending on 3b. R2 is narrowed to that path (Q&A; ordering proposal 1520 ← 1511).
+- The listing surface is frozen. `GET /api/processes` (`apps/server/src/modules/processes/index.ts:56`) serves a contract DTO. Adding rows there would change the transport contract, so this task adds an app-layer `SupervisorService.supervised()` and leaves the HTTP wire unchanged (Q&A).
+- `gatewayDaemonStatus` (`gateway-daemon.ts:283`), `gatewayPlistPath` (`:65`) and `gatewayLogPaths` (`:70`) are confirmed.
+- Environment: the working tree carries an uncommitted ts-libs 0.9.0 bump (task 1528) that does not boot (`packages/app/src/workflow/decide.ts:1`). Start from a tree clean of other tasks' changes, with the CLI booting.
+
 ### Requirements
 
-- [ ] R1. startRegisteredProject records a project-server ledger entry in the target project after the serve is verified listening.
-- [ ] R2. Fleet member spawns record member entries through the same ledger.
-- [ ] R3. The supervisor listing includes the gateway from gatewayDaemonStatus with pid and state; it never bootstraps, boots out or respawns it.
-- [ ] R4. LaunchAgent label, plist path (gatewayPlistPath) and log paths (gatewayLogPaths) are byte-unchanged.
+- [ ] R1. `startRegisteredProject` takes an optional `supervisorLedger`/owner parameter. Once the serve is verified listening, it records a `project-server` entry (via 1519 `register`) in the target project's ledger. All three call sites pass their owner: serve/hub sites pass their own fingerprint, and the CLI passes `null`. A serve that fails to bind writes no entry.
+- [ ] R2. If G81 task 1511 has landed, its ephemeral one-task member loop calls `register`/`unregister` around its child process, so the loop appears as a `member` entry. If 1511 has not landed at step 0, record R2 as N/A in Solution with the status evidence, and leave it to 1511's owner.
+- [ ] R3. `SupervisorService.supervised(deps)` returns the ledger entries plus one `gateway` row from `gatewayDaemonStatus` (pid and state). If launchctl is absent or the platform is not darwin, the row is omitted without error. The listing never bootstraps, boots out or respawns the gateway.
+- [ ] R4. The LaunchAgent label, `gatewayPlistPath` and `gatewayLogPaths` are byte-unchanged, and `GET /api/processes` output is unchanged.
 
 ### Acceptance Criteria
 
-- [ ] AC1 — The gateway is inspected through the supervisor but stays owned by launchd
+- [ ] AC1 — The gateway is inspected through the supervisor but stays owned by launchd (req: R1, R2, R3, R4)
+  Given a stubbed `launchctl print` reporting the gateway running with pid N, when `supervised()` is called, then a `gateway` row with pid N and state appears, and no bootstrap/bootout call is recorded. With launchctl absent, the row is omitted. Given `startRegisteredProject` with a fake executor that binds, then a `project-server` entry with the caller's owner is written; with a fake that fails to bind, none is. Tests: `packages/app/tests/services/supervisor-service.test.ts`, `packages/app/tests/services/project-start.test.ts`; `packages/app/tests/services/gateway-daemon.test.ts` stays green unchanged.
 
 ### Q&A
 
@@ -42,17 +55,31 @@ Design: docs/design/project-switcher.md §15 (K46, proposed); eval report .spur/
      condition. Not a parking lot for open questions — an unanswered question here means the task
      is not ready to hand off. Keep empty if none. -->
 
+#### Q&A entry — 2026-12-03T04:36:50.248Z
+
+- **Expose rows on `GET /api/processes`?** No. That is a `packages/contracts` DTO change outside K46's scope. `supervised()` is app-layer; 1521's `projects clean` and 1522 consume it directly.
+- **Member registration:** supervisor-started members are covered by 1519. This task only adds the 1511 ephemeral-loop path, gated on 1511's status.
+- **Move project-server spawn into SupervisorService?** Rejected: it would change §9's detached lifetime.
+
 ### Design
 
-Chosen: bookkeeping-only registration at the two existing spawn sites; gateway attached read-only. Rejected: moving project-server spawn into SupervisorService (would change detached lifetime semantics in §9). Invariant: K3/K4 E2E behaviour unchanged.
+Chosen: bookkeeping-only registration at the existing spawn sites, plus a read-only gateway row. `startRegisteredProject` gains an `owner?: ProcessFingerprint | null` option. It opens the target project's ledger through 1519's `supervisor-ledger.ts`; it does not need a live SupervisorService, because the CLI has none. The gateway row reuses `gatewayDaemonStatus(deps)` with the same `GatewayDaemonDeps` seam that `gateway-daemon.test.ts` already stubs.
+
+Rejected:
+- Moving project-server spawn into SupervisorService (§9).
+- Widening the `/api/processes` contract.
+
+Invariants:
+- K3/K4 E2E behaviour is unchanged.
+- Gateway label, paths and lifecycle are unchanged.
 
 ### Plan
 
-1. Failure cases first: serve fails to bind (no entry written), launchctl absent (gateway row omitted, not an error), entry written for wrong project root.
-2. Wire project-start.
-3. Wire member spawn.
-4. Add the gateway row to the listing.
-5. (cd packages/app && bun test tests/services/project-start.test.ts tests/services/supervisor-service.test.ts).
+1. Step 0: confirm 1519 is done, the tree is clean and the CLI boots; record 1511's status for R2. Write the failure cases as tests first: serve fails to bind (no entry), launchctl absent (row omitted), entry written to the wrong project root, owner `null` from the CLI.
+2. Wire `startRegisteredProject` and its three call sites (R1).
+3. If 1511 has landed, wire the ephemeral loop; otherwise record N/A (R2).
+4. Add `supervised()` with the gateway row (R3).
+5. Run `(cd packages/app && bun test tests/services/project-start.test.ts tests/services/supervisor-service.test.ts tests/services/gateway-daemon.test.ts)`, then `bun run spur-check`.
 
 ### Solution
 
@@ -68,6 +95,7 @@ Chosen: bookkeeping-only registration at the two existing spawn sites; gateway a
 
 ### References
 
-<!-- Links to the parent feature, design docs, related tasks, or external references. -->
+- Feature K46 (R5); `docs/design/project-switcher.md` §9, §15.
+- Depends on 1519. Related: G81 1511 (ephemeral member loop); successors 1521, 1522.
 
 ### History

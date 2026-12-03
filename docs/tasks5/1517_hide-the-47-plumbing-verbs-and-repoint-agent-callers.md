@@ -4,7 +4,7 @@ name: Hide the 47 plumbing verbs and repoint agent callers
 status: todo
 template: feature-impl
 created_at: 2026-12-03T00:29:30.301Z
-updated_at: "2026-12-03T00:29:59.134Z"
+updated_at: "2026-12-03T04:31:03.222Z"
 feature_id: A37
 priority: P2
 tags:
@@ -13,6 +13,7 @@ tags:
   - a37
 
 dependencies: ["1516"]
+estimate_hours: 8
 ---
 
 ## 1517. Hide the 47 plumbing verbs and repoint agent callers
@@ -25,21 +26,36 @@ The 47: task verdict, verifyall-aggregate, wrapup, record, run-link, diffstat, b
 
 Design: docs/design/harness-surface-governance.md §4 (A37 row, proposed, pending consent C1); eval report .spur/run/d08b4955-f1ac-44eb-a96b-53aea806a9fb-idea-eval-report.md.
 
+**Refine corrections (2026-12-02)**
+
+- The 47 were verified to exist (10+12+8+3+3+1+10). The history OPS map is at `apps/cli/src/commands/history/anatomy.ts:18-27`, not 22-30.
+- Several registration sites are loops or dynamic, so `{ hidden: true }` goes inside them for the named verbs only:
+  - history: the OPS loop.
+  - builder: the build loop at `build.ts:335` plus `:196`. `builder check-deps` (`build.ts:237`) stays visible, which the original kept-visible list omitted.
+  - workflow: commit-guard (`workflow/commit-guard.ts`), persist (`persist.ts`), promote (`promote.ts:118/131/152`) and evolution (`evolution.ts:72/126/173/231`).
+  - task: `batch-plan-children` is registered in `batch-plan.ts:52`, next to the visible `batch-plan`.
+- R3 scope corrected: rows live in `tasks.md`, `workflows.md`, `history.md`, `agent.md`, `rules.md`, `features.md` and `builder.md`, plus `tasks/verbs.md` for verdict/record/run-link. There are no `task.md`/`workflow.md` files.
+- R3 depends on 1516's semantics. Table rows must carry `*Plumbing (hidden).*` or the gate fails. Fence rows need no edit.
+- Deletion counts confirmed (`task verdict` 41, `task record` 48 references under `plugins/`). Follow-up feature A371 exists ("Delete zero-caller hidden plumbing verbs after one release").
+- Overlap: G81 task 1512 deletes agent join/leave/wait/report. 1517 adds `dogfood-gate`, `dogfood-validate-report` and `doctor-hosts` to the same `help-visibility.test.ts`. Rebase on whichever lands first.
+- Environment: the working tree carries an uncommitted ts-libs 0.9.0 bump (task 1528) that does not boot. Start from a clean tree.
+
 ### Requirements
 
-- [ ] R1. Add { hidden: true } at the registration site of each of the 47 verbs; no argument, JSON, exit-code or docs/help page change.
-- [ ] R2. Extend apps/cli/tests/commands/agent/help-visibility.test.ts (or a sibling) to assert all 47 are absent from noun help and each runs --help by name.
-- [ ] R3. Update reference rows in plugins/sp/skills/spur-cli/references to mark the 47 hidden (gates from the snapshot task must pass).
-- [ ] R4. Repoint workflow/skill prose: name an sp_* tool only where one exists for that verb, else the hidden CLI spelling; add no MCP tool.
-- [ ] R5. Move the A37 row in docs/design/harness-surface-governance.md §4 from proposed to granted once consent C1 is recorded; spur decision help and verbs byte-identical.
+- [ ] R1. Add `{ hidden: true }` to each of the 47 verbs at its registration site, including inside the loop and dynamic sites, scoped to the named verbs only. Arguments, JSON, exit codes and `docs/help` pages do not change. These stay visible: task gate/preflight/batch-plan; workflow progress/summary/cost/profile/eval; builder check-deps.
+- [ ] R2. Add `apps/cli/tests/commands/surface-visibility.test.ts`, which iterates the 47 and the kept-visible set. Each of the 47 must be absent from `new Help().visibleCommands(noun)` and must still exit 0 on `<noun> <verb> --help`. Each kept verb must stay visible.
+- [ ] R3. Mark each of the 47 `*Plumbing (hidden).*` in the table-format reference rows (the files listed in Background). The 1516 parity gates pass.
+- [ ] R4. Repoint workflow and skill prose that tells an agent to run one of the 47. Name an `sp_*` tool only where one exists for that verb; otherwise keep the hidden CLI spelling. No MCP tool is added.
+- [ ] R5. Once consent C1 is recorded, move the A37 row in `docs/design/harness-surface-governance.md` §4 from proposed to granted. `spur decision` help and verbs stay byte-identical (`git diff apps/cli/src/commands/decision` is empty).
 
 ### Acceptance Criteria
 
-- [ ] AC1 — The 47 plumbing verbs are hidden from default help and stay callable
-- [ ] AC2 — Agent callers point at a real MCP tool or at the hidden CLI verb
-- [ ] AC3 — The surface change is recorded under ADR-051 and decision verbs are untouched
-
-Task-local checks: spur <noun> --help lists none of the 47; git diff apps/cli/src/commands/decision is empty.
+- [ ] AC1 — The 47 plumbing verbs are hidden from default help and stay callable (req: R1, R2, R3)
+  Given the source-local CLI, when `spur <noun> --help` runs for task, workflow, history, agent, rule, feature and builder, then none of the 47 is listed and every kept-visible verb is. When `spur <noun> <verb> --help` runs for each of the 47, it exits 0. The parity suites pass. Test: `apps/cli/tests/commands/surface-visibility.test.ts`, `plugins/sp/tests/cli-surface-parity.test.ts`, `plugins/sp/tests/help-docs-parity.test.ts`.
+- [ ] AC2 — Agent callers point at a real MCP tool or at the hidden CLI verb (req: R4)
+  Given the repointed prose under `plugins/sp` and `config/workflows`, when every `sp_*` name it cites is checked against `MCP_BUILTIN_TOOL_NAMES` and `plugins/sp/mcp-tools.yaml`, then each resolves. Every remaining CLI spelling resolves to a registered verb through the 1516 snapshot. Test: covered by 1518's tool-to-verb map check once it lands; until then, an `rg` audit recorded in Solution.
+- [ ] AC3 — The surface change is recorded under ADR-051 and decision verbs are untouched (req: R5)
+  Given consent C1 is recorded, when the governance row is updated, then it reads granted with the consent reference, and `git diff apps/cli/src/commands/decision` is empty. Test: the diff check in Solution.
 
 ### Q&A
 
@@ -47,18 +63,32 @@ Task-local checks: spur <noun> --help lists none of the 47; git diff apps/cli/sr
      condition. Not a parking lot for open questions — an unanswered question here means the task
      is not ready to hand off. Keep empty if none. -->
 
+#### Q&A entry — 2026-12-03T04:31:01.859Z
+
+- **Consent C1 (ADR-051 public-surface change):** pending, owner Robin. R1–R4 can be implemented and reviewed. The task cannot be marked done, and R5 cannot be written, until C1 is recorded.
+- **Hide or delete?** Hide. Deletion is deferred to A371 after one release, because `task verdict` has 41 references and `task record` 48.
+- **`feature verify`:** hidden but callable. `AGENTS.md` still names `spur feature verify <id>` as the receipt source. A hidden verb is still invocable, so the prose stays.
+
 ### Design
 
-Chosen: commander hidden attribute (prior art agent join/loop and the hidden mcp noun). Rejected: deletion now (task verdict has 41 plugin references, task record 48 — follow-up A371), a plumbing noun (ADR-051 depth rule). Reversible by removing the attribute.
+Chosen: the commander `{ hidden: true }` attribute. Prior art: agent `join/leave/loop/report/wait` (e.g. `apps/cli/src/commands/agent/join.ts:217`) and the hidden `mcp` noun (`mcp.ts:250`).
+
+At loop and dynamic sites, the attribute is driven by a per-name `Set` local to the registering module. That is three modules (history anatomy, builder build, workflow commit-guard), so no shared helper is added.
+
+Rejected:
+- Deleting the verbs now (A371).
+- A dedicated `plumbing` noun (ADR-051 depth rule).
+
+Reversible by removing the attribute. Depends on 1516: hidden-ness is then data in the snapshot, not a gate edit.
 
 ### Plan
 
-1. Write the visibility test listing all 47 and the kept-visible set first.
-2. Add hidden attributes noun by noun.
-3. Update reference rows; run parity gates.
-4. Repoint prose pointers.
-5. Record consent C1 in the governance row.
-6. bun run spur-check.
+1. Step 0: confirm 1516 is done and the tree is clean with a booting CLI. Write `surface-visibility.test.ts` listing the 47 and the kept-visible set; it fails first (R2).
+2. Add the hidden attributes noun by noun, including the loop/dynamic sites listed in Background (R1).
+3. Mark the table-format reference rows `*Plumbing (hidden).*` and run `(cd plugins/sp && bun test tests/cli-surface-parity.test.ts tests/help-docs-parity.test.ts)` (R3).
+4. Repoint prose pointers and record the `rg` audit (R4).
+5. Once C1 is recorded, update the governance row; confirm the decision diff is empty (R5).
+6. Run `(cd apps/cli && bun test tests/commands/surface-visibility.test.ts)`, then `bun run spur-check`. After the CLI change, run `bun link` and `build:bundle`.
 
 ### Solution
 
@@ -74,6 +104,7 @@ Chosen: commander hidden attribute (prior art agent join/loop and the hidden mcp
 
 ### References
 
-<!-- Links to the parent feature, design docs, related tasks, or external references. -->
+- Feature A37 (R1, R5, R6); `docs/design/harness-surface-governance.md` §4; ADR-051 (`docs/00_ADR.md:499`).
+- Depends on 1516. Follow-up: A371. Overlap: G81 task 1512.
 
 ### History

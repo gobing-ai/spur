@@ -4,7 +4,7 @@ name: Command-surface snapshot as the single source of hidden-ness for the surfa
 status: todo
 template: feature-impl
 created_at: 2026-12-03T00:29:30.295Z
-updated_at: "2026-12-03T00:29:30.369Z"
+updated_at: "2026-12-03T04:48:47.911Z"
 feature_id: A37
 priority: P2
 tags:
@@ -12,6 +12,8 @@ tags:
   - surface
   - a37
 
+estimate_hours: 6
+dependencies: ["1529"]
 ---
 
 ## 1516. Command-surface snapshot as the single source of hidden-ness for the surfacing gates
@@ -24,20 +26,30 @@ Today hidden-ness is encoded twice and inconsistently: PLUMBING_MARKER is parsed
 
 Design: docs/design/harness-surface-governance.md §4 (A37 row, proposed, pending consent C1); eval report .spur/run/d08b4955-f1ac-44eb-a96b-53aea806a9fb-idea-eval-report.md.
 
+**Refine corrections (2026-12-02)**
+
+- Plan step 3 said "demote PLUMBING_MARKER to optional prose", which contradicts R4 and feature A37 R3. The marker is the reference's claim and has to be checked against the snapshot, not dropped. R2 and the Plan now say this.
+- R1's placement is frozen. The snapshot is emitted by the existing one-boot child `plugins/sp/tests/helpers/cli-surface-capture.ts`, which already imports `main` from `apps/cli/src/index`. This avoids a second CLI boot.
+- Detecting hidden commands uses the public commander API, as `apps/cli/tests/commands/agent/help-visibility.test.ts` already does: `cmd.commands` minus `new Help().visibleCommands(cmd)`. It does not read commander's private `_hidden`.
+- `HIDDEN_ALIASES` (`plugins/sp/tests/help-docs-parity.test.ts:37`) maps the legacy docs pages `cmd_init/maintain/migrate/serve/status.md` to the `self` noun. That is a page→noun mapping, not verb hidden-ness, so it is out of scope (Q&A).
+- Overlap: G81 task 1512 deletes the hidden agent verbs listed in `HIDDEN_VERBS`. If 1516 lands first, the snapshot absorbs that deletion with no gate edit.
+- Environment: the working tree carries an uncommitted ts-libs 0.9.0 bump (task 1528) that does not boot (`packages/app/src/workflow/decide.ts:1`). Start from a clean tree.
+- All citations confirmed: `cli-surface-parity.test.ts:46,289,313`, `help-docs-parity.test.ts:39`, `helpers/cli-surface.ts`, `workflow-transport.test.ts:16`, `help-doc-parity.test.ts:33-46`.
+
 ### Requirements
 
-- [ ] R1. Export commandSurface(program) from apps/cli returning {noun, verb, summary, description, flags, hidden}[] from buildProgram() with a stub output sink and no project DB.
-- [ ] R2. cli-surface-parity reads hidden-ness from the snapshot for table and fence references; PLUMBING_MARKER is no longer the source of truth.
-- [ ] R3. help-docs-parity deletes HIDDEN_VERBS and reads hidden-ness from the snapshot; a hidden verb stays asserted registered and flag-checked.
-- [ ] R4. A reference row that claims a hidden verb is public fails naming noun, verb and file.
-- [ ] R5. workflow-transport.test.ts asserts registration of the plumbing verb instead of help-text membership.
+- [ ] R1. Add `apps/cli/src/command-surface.ts` exporting `commandSurface(program: Command): CommandSurfaceRow[]`. Each row is `{noun, verb, summary, flags, hidden}` and covers every registered noun and verb, hidden ones included. A command is hidden when it is in `cmd.commands` but not in `new Help().visibleCommands(parent)`. `cli-surface-capture.ts` emits the snapshot alongside its help map from the same `buildProgram` boot, with a stub output sink and no project DB.
+- [ ] R2. `cli-surface-parity` reads hidden-ness from the snapshot for both table and fence references. A table row's `*Plumbing (hidden).*` marker stays as the reference's claim and must equal `snapshot.hidden`. Fence rows have no claim; they take hidden-ness from the snapshot, replacing the hard-coded `hidden: false` at `:313`.
+- [ ] R3. `help-docs-parity` deletes `HIDDEN_VERBS` and reads hidden-ness from the snapshot. A hidden verb is still asserted registered and flag-checked against the snapshot's flags, which the help capture cannot see. `HIDDEN_ALIASES` is unchanged.
+- [ ] R4. When a reference row's marker disagrees with the snapshot in either direction (public claim for a hidden verb, or hidden claim for a public one), the gate fails with a message naming noun, verb and reference file.
+- [ ] R5. `apps/cli/tests/workflow-transport.test.ts:16` asserts that `commit-guard-start` is registered (in `workflow.commands`) instead of checking help-text membership.
 
 ### Acceptance Criteria
 
-- [ ] AC1 — One command-surface snapshot is the single source of hidden-ness
-- [ ] AC2 — A verb hidden in code but absent from the snapshot-driven gates fails the gate
-
-Task-local checks: rg HIDDEN_VERBS plugins/sp/tests returns nothing; both parity gates green with no reference edits.
+- [ ] AC1 — One command-surface snapshot is the single source of hidden-ness (req: R1, R2, R3, R5)
+  Given the current tree with `mcp` and agent `join/leave/wait/report/loop` registered hidden, when `commandSurface(buildProgram(...))` runs, then those rows have `hidden: true` and every visible noun/verb has `hidden: false`. When both parity suites run, they pass with no reference edits, and `rg HIDDEN_VERBS plugins/sp/tests` returns nothing. Test: `apps/cli/tests/command-surface.test.ts`, plus the existing `plugins/sp/tests/cli-surface-parity.test.ts`, `plugins/sp/tests/help-docs-parity.test.ts` and `apps/cli/tests/workflow-transport.test.ts`.
+- [ ] AC2 — A verb hidden in code but absent from the snapshot-driven gates fails the gate (req: R2, R4)
+  Given a fixture reference whose table row claims a hidden verb is public, or marks a public verb `*Plumbing (hidden).*`, when the parity check runs on the fixture, then it fails naming noun, verb and file. Given a fence row for a hidden verb, the check passes only when the verb is registered. Test: a negative fixture case in `plugins/sp/tests/cli-surface-parity.test.ts`.
 
 ### Q&A
 
@@ -45,17 +57,40 @@ Task-local checks: rg HIDDEN_VERBS plugins/sp/tests returns nothing; both parity
      condition. Not a parking lot for open questions — an unanswered question here means the task
      is not ready to hand off. Keep empty if none. -->
 
+#### Q&A entry — 2026-12-03T04:30:09.014Z
+
+- **Is PLUMBING_MARKER removed?** No. It is the reference's claim and is checked against the snapshot (R2/R4). Removing it would leave nothing for feature A37 R3 to fail on.
+- **Does a second CLI boot emit the snapshot?** No. It comes from the existing `cli-surface-capture.ts` child, which keeps one boot per suite (task 1475 R2 cost constraint).
+- **Is HIDDEN_ALIASES in scope?** No. It maps docs pages to the `self` noun and does not encode verb hidden-ness. A follow-up may derive it from the snapshot if the self verbs become uniformly hidden.
+- **Overlap with G81 task 1512:** whichever task lands second edits a known set (`HIDDEN_VERBS`, the `help-visibility` PLUMBING list and the `agent.md` rows). This is recorded in both tasks; no merge.
+
 ### Design
 
-Chosen: one tree-derived snapshot reused by both gates (the help-doc-parity test already builds the tree offline, apps/cli/tests/help-doc-parity.test.ts:33-46). Rejected: growing PLUMBING_MARKER and HIDDEN_VERBS to 47 entries each (two lists, fence references cannot express hidden). Invariant: no CLI behaviour or help output changes in this task; the existing hidden agent verbs and mcp noun come out of the snapshot unchanged.
+Chosen: one tree-derived snapshot, reused by both gates. The approach follows the precedent of `apps/cli/tests/help-doc-parity.test.ts:33-46`, which already walks `buildProgram` offline.
+
+- `apps/cli/src/command-surface.ts` is pure: it takes a `Command` and returns rows.
+- `cli-surface-capture.ts` calls it once on the program it already builds and adds `"__surface__": rows` to its JSON output.
+- `helpers/cli-surface.ts` exposes the rows to both suites.
+- Hidden detection uses the public `Help.visibleCommands`, not commander's private fields.
+
+Rejected: growing PLUMBING_MARKER and HIDDEN_VERBS to 47 entries each. That keeps two lists, and fence references cannot express hidden-ness at all.
+
+Invariants:
+- No CLI behaviour or help output changes in this task.
+- The existing hidden agent verbs and the `mcp` noun come out of the snapshot unchanged.
+- The capture stays one boot.
+
+Callers: `cli-surface-parity.test.ts`, `help-docs-parity.test.ts`, and later 1518's inventory generator, which consumes the same rows.
 
 ### Plan
 
-1. List failure cases first: fence-format hidden row, hidden verb missing from help capture, public claim for a hidden verb, deleted verb still in a reference.
-2. Add commandSurface() next to buildProgram.
-3. Switch both gates to it; delete HIDDEN_VERBS; demote PLUMBING_MARKER to optional prose.
-4. Fix workflow-transport.test.ts.
-5. (cd plugins/sp && bun test tests/cli-surface-parity.test.ts tests/help-docs-parity.test.ts); (cd apps/cli && bun test tests/workflow-transport.test.ts).
+1. Step 0: start from a tree clean of other tasks' changes; `bun run apps/cli/src/index.ts --help` exits 0. List the failure cases first: fence-format hidden row; hidden verb missing from the help capture; public claim for a hidden verb; hidden claim for a public verb; deleted verb still in a reference.
+2. Add `apps/cli/src/command-surface.ts` and `apps/cli/tests/command-surface.test.ts` (R1).
+3. Emit the rows from `cli-surface-capture.ts` and expose them through `helpers/cli-surface.ts` (R1).
+4. Switch `cli-surface-parity` to the snapshot: the table marker is compared to `snapshot.hidden`, fence rows read from the snapshot. Add the negative fixture (R2, R4).
+5. Delete `HIDDEN_VERBS` from `help-docs-parity`; flag-check hidden verbs from the snapshot (R3).
+6. Fix `workflow-transport.test.ts:16` (R5).
+7. Run `(cd apps/cli && bun test tests/command-surface.test.ts tests/workflow-transport.test.ts)` and `(cd plugins/sp && bun test tests/cli-surface-parity.test.ts tests/help-docs-parity.test.ts)`, then `bun run spur-check`.
 
 ### Solution
 
@@ -71,6 +106,9 @@ Chosen: one tree-derived snapshot reused by both gates (the help-doc-parity test
 
 ### References
 
-<!-- Links to the parent feature, design docs, related tasks, or external references. -->
+- Feature A37 (R2, R3); design `docs/design/harness-surface-governance.md` §4 (A37 row, proposed, pending consent C1).
+- Successors: 1517 (hide the 47 verbs), 1518 (generated inventory regions).
+- Overlap: G81 task 1512 (`HIDDEN_VERBS.agent`).
+- Code: `plugins/sp/tests/cli-surface-parity.test.ts:46,289,313`, `plugins/sp/tests/help-docs-parity.test.ts:37,39`, `plugins/sp/tests/helpers/cli-surface-capture.ts`, `apps/cli/tests/help-doc-parity.test.ts:33-46`, `apps/cli/tests/commands/agent/help-visibility.test.ts`.
 
 ### History

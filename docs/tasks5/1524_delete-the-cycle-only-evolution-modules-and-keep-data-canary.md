@@ -4,7 +4,7 @@ name: Delete the cycle-only evolution modules and keep data, canary and aggregat
 status: todo
 template: feature-impl
 created_at: 2026-12-03T00:38:51.194Z
-updated_at: "2026-12-03T00:39:03.636Z"
+updated_at: "2026-12-03T04:53:02.697Z"
 feature_id: I626
 priority: P2
 tags:
@@ -13,6 +13,7 @@ tags:
   - i626
 
 dependencies: ["1523"]
+estimate_hours: 6
 ---
 
 ## 1524. Delete the cycle-only evolution modules and keep data, canary and aggregator callers
@@ -25,20 +26,39 @@ Blocked on consent EV. The audit in the satellite shows rsi-loop-service, ratche
 
 Design: docs/design/rsi-cross-project-compounding-and-gepa.md § Freeze to live callers (I626, proposed); eval report .spur/run/fbfe2f9c-a783-424f-b535-38ec4aa1919a-idea-eval-report.md.
 
+**Refine corrections (2026-12-02)**
+
+- The audit holds: the five modules total 1,737 lines (172/540/404/245/376).
+- Defect: the satellite audit and R3 missed that `rsi-loop-service.ts` also owns the single-flight lease.
+  - `acquireRsiLoopLease`/`releaseRsiLoopLease` (`:156-172`, with `RSI_LOOP_RESOURCE` and `RSI_LEASE_GRACE_MS`) back the `evolution.lease`/`evolution.release` actions (`workflow/actions/evolution.ts:4-7,58,168`).
+  - `rsi-loop.yaml` keeps running those actions as an opt-in workflow (1523).
+  - Deleting the file whole would break the kept workflow. The lease, about 20 lines over `ResourceLeaseDao`, moves into `workflow/actions/evolution.ts` (its only production caller) before deletion.
+- Other dependents the task did not name:
+  - `EvolutionActionsDeps.caps` types against `ratchet-runner` (`actions/evolution.ts:32`).
+  - `packages/app/tests/evolution/cross-project-tier2.test.ts:10` imports `tier-promotion`.
+  - `packages/app/tests/workflow/actions/evolution.test.ts:17` imports `RsiLoopService`.
+  - `production-deps.test.ts`/`production-deps-branches.test.ts` cover the `loopService` wiring (`production-deps.ts:165,505-567`).
+  - `plugins/sp/tests/skill-structure.test.ts:2688` asserts the `AUTONOMY_TIER_RULES` line in `dev-rsi.md`.
+- `isSpurSourceRepo` (`tier-promotion.ts:169`) has two production callers: `actions/evolution.ts:111` and the re-export at `packages/app/src/index.ts:227`. No coverage threshold names the deleted files.
+- Environment: the working tree carries an uncommitted ts-libs 0.9.0 bump (task 1528) that does not boot (`packages/app/src/workflow/decide.ts:1`). Start from a tree clean of other tasks' changes, with the CLI booting.
+
 ### Requirements
 
-- [ ] R1. Re-run the satellite caller audit against the tree and correct it if drifted; record consent EV.
-- [ ] R2. Move isSpurSourceRepo into packages/app/src/evolution/cross-project-aggregator.ts and repoint actions/evolution.ts.
-- [ ] R3. Delete rsi-loop-service.ts, ratchet-runner.ts, gepa-skill-optimizer.ts, autonomy-policy.ts, tier-promotion.ts, their packages/app/tests/evolution tests and their packages/app/src/index.ts exports; drop loopService/caps wiring from production-deps.ts.
-- [ ] R4. evolution.cycle returns { skipped: evolution-not-configured } (packages/app/tests/workflow/actions/evolution.test.ts).
-- [ ] R5. workflow proposals/proposal-ingest/memory/trial-record, serve canary settlement and projects signals keep output and exit codes; no evolution rows are deleted.
-- [ ] R6. plugins/sp/commands/dev-rsi.md no longer cites AUTONOMY_TIER_RULES; spur decision is untouched.
+- [ ] R1. Re-run the satellite caller audit against the tree. Record the lease dependency (the correction above) in `docs/design/rsi-cross-project-compounding-and-gepa.md` § Freeze to live callers, and record consent EV.
+- [ ] R2. Move `isSpurSourceRepo` into `packages/app/src/evolution/cross-project-aggregator.ts`. Move `acquireRsiLoopLease`, `releaseRsiLoopLease`, `RSI_LOOP_RESOURCE` and `RSI_LEASE_GRACE_MS` into `packages/app/src/workflow/actions/evolution.ts`. Repoint the importers and the index export.
+- [ ] R3. Delete `rsi-loop-service.ts`, `ratchet-runner.ts`, `gepa-skill-optimizer.ts`, `autonomy-policy.ts` and `tier-promotion.ts`. Delete their tests (`rsi-loop-service`, `ratchet-runner`, `ratchet-runner-cross`, `gepa-skill-optimizer`, `gepa-skill-branches`, `autonomy-policy`, `tier-promotion`) and their `packages/app/src/index.ts` exports. Drop `loopService`/`caps` from `production-deps.ts` and `EvolutionActionsDeps`. Trim `production-deps*.test.ts` and `cross-project-tier2.test.ts` to the kept behaviour, and move the lease tests to the actions test.
+- [ ] R4. `evolution.cycle` returns `{ skipped: 'evolution-not-configured' }` with `__rsiStopReason=not-configured`. `evolution.lease`/`evolution.release` still admit, refuse and release exactly as before.
+- [ ] R5. `workflow proposals|proposal-ingest|memory|trial-record`, serve canary settlement and `projects signals` keep their output and exit codes. No evolution rows are deleted, and there is no schema or migration change.
+- [ ] R6. `plugins/sp/commands/dev-rsi.md` no longer cites `AUTONOMY_TIER_RULES`, and `skill-structure.test.ts:2688` changes with it. `spur decision` is untouched.
 
 ### Acceptance Criteria
 
-- [ ] AC1 — The evolution caller audit is recorded before any deletion
-- [ ] AC2 — Cycle-only evolution modules are deleted and the cycle degrades to not-configured
-- [ ] AC3 — Evolution data, canary settlement and projects signals keep working
+- [ ] AC1 — The evolution caller audit is recorded before any deletion (req: R1)
+  Given the tree before deletion, when the audit is re-run with `rg` for each module's exported symbols, then the satellite table lists every production caller, including the lease consumers in `workflow/actions/evolution.ts`, and consent EV is recorded. Evidence: the satellite diff; `rg` output in Solution.
+- [ ] AC2 — Cycle-only evolution modules are deleted and the cycle degrades to not-configured (req: R2, R3, R4, R6)
+  Given the five files are deleted, when `rg -n "rsi-loop-service|ratchet-runner|gepa-skill-optimizer|autonomy-policy|tier-promotion" packages apps plugins` runs, then it matches only doc history. When `evolution.cycle` runs with production deps, it returns `evolution-not-configured`, while lease admit/refuse/release still pass. Tests: `packages/app/tests/workflow/actions/evolution.test.ts`, `plugins/sp/tests/skill-structure.test.ts`.
+- [ ] AC3 — Evolution data, canary settlement and projects signals keep working (req: R5)
+  Given an evolution DB with proposals and trials, when the proposal verbs, canary settlement and `projects signals` run, then output and exit codes match the pre-deletion baseline and row counts are unchanged. Tests: `packages/app/tests/evolution/canary-watch.test.ts`, `packages/app/tests/evolution/cross-project-aggregator.test.ts`, `packages/app/tests/evolution/production-deps.test.ts`, `apps/cli/tests/commands/projects-signals.test.ts`.
 
 ### Q&A
 
@@ -46,17 +66,34 @@ Design: docs/design/rsi-cross-project-compounding-and-gepa.md § Freeze to live 
      condition. Not a parking lot for open questions — an unanswered question here means the task
      is not ready to hand off. Keep empty if none. -->
 
+#### Q&A entry — 2026-12-03T04:39:07.399Z
+
+- **Where does the lease go?** Into `workflow/actions/evolution.ts`, its only production caller. A new module for about 20 lines is not warranted.
+- **Ordering with 1523:** independent files; land 1523 first so `rsi-loop.yaml`'s new location is settled before its cycle step goes inert.
+
+#### Q&A entry — 2026-12-03T04:53:02.697Z
+
+**Operator consent (2026-12-02): EV (freeze, option b) granted.** Delete the cycle-only evolution modules after the lease move (plan §5). The block on EV is lifted.
+
 ### Design
 
-Chosen: delete the cycle engine, keep the existing not-configured skip as the degraded path. Rejected: stubbing the modules (dead code kept under coverage) and extracting a plugin package (more work, no consumer). Invariant: no schema or migration change; evolution tables keep their data.
+Chosen: delete the cycle engine and keep the existing not-configured skip as the degraded path. The lease and `isSpurSourceRepo` move to their surviving callers first.
+
+Rejected:
+- Stubbing the modules (dead code kept under coverage).
+- Extracting a plugin package (more work, no consumer).
+
+Invariants:
+- No schema or migration change; the evolution tables keep their data.
+- The opt-in `rsi-loop` workflow still validates and runs lease → settle → skip → release.
 
 ### Plan
 
-1. Failure cases first: a remaining import of a deleted module, coverage threshold entries for deleted files in bunfig.toml, serve canary path importing via index, projects signals importing tier-promotion transitively.
-2. Move isSpurSourceRepo.
-3. Delete modules, tests and exports; trim production-deps.
-4. rg -n "rsi-loop-service|ratchet-runner|gepa-skill-optimizer|autonomy-policy|tier-promotion" packages apps plugins returns only docs history.
-5. (cd packages/app && bun test tests/evolution tests/workflow/actions/evolution.test.ts); (cd apps/cli && bun test tests/commands/projects-signals.test.ts); bun run spur-check.
+1. Step 0: confirm consent EV, a clean tree and a booting CLI; re-run the audit (R1). Failure cases: a remaining import of a deleted module, lease behaviour lost, `isSpurSourceRepo` export broken, `production-deps` tests asserting `loopService`, the dev-rsi assertion.
+2. Move the lease and `isSpurSourceRepo`; move the lease tests (R2).
+3. Delete the modules, tests and exports; trim `production-deps`, `EvolutionActionsDeps` and the dependent tests (R3, R4).
+4. Update `dev-rsi.md` and its assertion (R6).
+5. Run `rg` (AC2), then `(cd packages/app && bun test tests/evolution tests/workflow/actions/evolution.test.ts)`, `(cd apps/cli && bun test tests/commands/projects-signals.test.ts)`, `(cd plugins/sp && bun test tests/skill-structure.test.ts)` and `spur workflow validate rsi-loop.yaml --json` (registered), then `bun run spur-check`.
 
 ### Solution
 
@@ -72,6 +109,7 @@ Chosen: delete the cycle engine, keep the existing not-configured skip as the de
 
 ### References
 
-<!-- Links to the parent feature, design docs, related tasks, or external references. -->
+- Feature I626 (R1–R3); `docs/design/rsi-cross-project-compounding-and-gepa.md` § Freeze to live callers.
+- Depends on 1523.
 
 ### History

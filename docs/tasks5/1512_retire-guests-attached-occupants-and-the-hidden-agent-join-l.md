@@ -4,7 +4,7 @@ name: Retire guests, attached occupants and the hidden agent join/leave/wait/rep
 status: todo
 template: feature-impl
 created_at: 2026-12-02T23:57:40.791Z
-updated_at: "2026-12-03T00:35:14.750Z"
+updated_at: "2026-12-03T04:48:50.162Z"
 feature_id: G81
 priority: P2
 tags:
@@ -12,35 +12,42 @@ tags:
   - fleet
   - simplification
 
-dependencies: ["1511"]
+dependencies: ["1511", "1516"]
+estimate_hours: 6
 ---
 
 ## 1512. Retire guests, attached occupants and the hidden agent join/leave/wait/report verbs
 
 ### Background
 
-Implements: R6 — Guests, attached occupants and the hidden guest verbs are removed
+Implements G81 R6. Guest service/lease renewal and hidden CLI join/leave/wait/report are still present. Runtime references include strategy attachment/expiry ports in addition to the four command files. The local `.spur/run/guests` directory is absent at audit; this is local evidence, not proof of fleet-wide or 30-day non-use. Dependency 1511 provides the replacement inbox task route.
 
-Entry gate: operator consent A2A-2. Discovery found no .spur/run/guests directory (0 guest records).
-- packages/app/src/services/fleet-guest-service.ts (737 lines) plus guest-lease-renewer.ts.
-- occupant-wait.ts (276 lines), consumed only by apps/cli/src/commands/agent/wait.ts.
-- The hidden verbs apps/cli/src/commands/agent/{join,leave,wait,report}.ts.
-- The plugin skill sp:fleet-join.
+**Refine corrections (2026-12-02)**
+- “Zero recorded usage” justifies deletion → only this checkout lacks guest records → require recorded A2A-2 consent and usage scope; never delete live user state as cleanup.
+- Delete verbs/services/tests only → guest seams also occur in strategy/runtime wiring, exports, lane config and plugin consumers → remove the whole guest-only graph and migrate surviving contract checks first.
+- Delete identity helper with renewal → `process-identity.ts` is needed by K46 task 1519 → preserve its file, exports and tests; no ordering dependency on 1519 is needed.
+- Broad text search must be empty everywhere → historical docs and test assertions may legitimately name removed behavior → scan production imports/reads and assert removed commands are uncallable; do not erase history to pass grep.
+- AC lacked requirement bindings and executable removal/error-path proof → add them below. No valid feature issue dropped; P2 retained, estimate previously unset.
 
-Design: docs/design/a2a-member-transport.md §3.6; ADR-148 amendment 2026-12-02 (docs/00_ADR.md).
+**Refine corrections (2026-12-02, batch pass 2)**
+
+- Cross-feature overlap added. Retiring the hidden `agent join/leave/wait/report` verbs also touches the A37 surfacing fixtures:
+  - `HIDDEN_VERBS` at `plugins/sp/tests/help-docs-parity.test.ts:39`.
+  - The `PLUMBING` list in `apps/cli/tests/commands/agent/help-visibility.test.ts`.
+  - The `agent.md` `*Plumbing (hidden).*` rows.
+- A37 task 1516 replaces the hardcoded lists with a command-surface snapshot. The Plan step now names these files, so whichever task lands second edits a known set.
 
 ### Requirements
 
-- [ ] R1. Delete fleet-guest-service.ts and guest-lease-renewer.ts, and their packages/app index exports. Keep process-identity.ts and its exports: K46 task 1519 makes SupervisorService its consumer (docs/design/project-switcher.md §15).
-- [ ] R2. Remove `spur agent join|leave|wait|report` (apps/cli/src/commands/agent/{join,leave,wait,report}.ts) and their tests; delete occupant-wait.ts, whose only consumer is the `wait` verb, once no other caller remains.
-- [ ] R3. Retire or rewrite sp:fleet-join so an interactive session takes inbox work via sp_message_inbox / sp_message_reply; update the spur-cli references.
-- [ ] R4. No code reads .spur/run/guests.
+- [ ] R1. Remove fleet-guest-service and guest-lease-renewer, their app exports and guest-only attachment/expiry/runtime plumbing. Preserve process-identity.ts and SupervisorService for K46/1519.
+- [ ] R2. Unregister and delete agent join/leave/wait/report implementations and re-exports. Delete occupant-wait only after its production callers are gone; preserve shared send/wait-independent helpers used elsewhere. Retire guest-only tests after replacing assertions needed by retained features.
+- [ ] R3. Retire bundled fleet-join capability and route its consumers to existing sp_message_inbox/sp_message_reply instructions, with no new tool/verb or claimed occupant registration. Update owning CLI references, plugin inventory/parity fixtures and affected test-lane entries.
+- [ ] R4. No production path reads or writes .spur/run/guests. Preserve existing guest files untouched and ordinary inbox, warm members, identity fencing and message JSON contracts. Removal activates only with A2A-2 consent; no deprecation alias or public API expansion.
 
 ### Acceptance Criteria
 
-- [ ] AC1 — Guests, attached occupants and the hidden guest verbs are removed
-
-Task-local checks: `spur agent --help` lists no join/leave/wait/report; `rg "fleet-guest|guests/" packages apps plugins` empty.
+- [ ] AC1 — Guests, attached occupants and the hidden guest verbs are removed (req: R1, R2, R3, R4)
+  Given a scratch project with a sentinel guest file and a normal declared member, when source-local CLI help and each removed verb are invoked, then help omits them, each verb is unknown/nonzero, no guest file is read/changed and message inbox/reply plus member task dispatch still work. Add negative-command coverage to existing `apps/cli/tests/commands/agent/` and exercise retained message flow through `scripts/commands/a2a-two-install-e2e.ts`. Verify production import/read absence and plugin manifest/reference parity; `bun run plugin-smoke` must pass. Preserve generic lifecycle/warm-turn checks from removed suites in their surviving owners.
 
 ### Q&A
 
@@ -48,16 +55,28 @@ Task-local checks: `spur agent --help` lists no join/leave/wait/report; `rg "fle
      condition. Not a parking lot for open questions — an unanswered question here means the task
      is not ready to hand off. Keep empty if none. -->
 
+#### Q&A entry — 2026-12-03T03:21:07.016Z
+
+- CLOSED: remove the hidden guest surface completely rather than maintain aliases; leave historical corpus and user guest files as records, not live runtime state.
+- CLOSED: retain process-identity for K46/1519; that task need not run first because this task does not modify its contract.
+- DEFERRED, owner Robin: A2A-2 is the execution gate. Current refine authorization covers corpus preparation, not removal of commands or alteration of user guest records.
+
 ### Design
 
-Chosen: delete outright — zero recorded usage and the verbs are already hidden (ADR-148). Rejected: keep as deprecated aliases (carries 1k+ lines for no caller). Invariants: spur message verbs and sp_message tools unchanged.
+Dependency 1511 must be done and expose local inbox task execution. Delete guest code, not the non-guest occupant/run identity model: normal warm loops, write-slot leases, member lifecycle records, board views and supervisor stop behavior remain. First search all symbols exported by guest/occupant-wait modules, not just filenames, including app index, CLI agent index/join/leave/wait/report, agent shared wiring, strategy-runtime memberAttachments/guestExpiry, workflow-engine-factory, server context, config/test-lanes and plugin references/tests. Remove guest-only ports and selection branches while preserving plain-member selection and authorization checks.
+
+Use existing InboxService and MCP tools for interactive sessions. inbox/reply does not manufacture an occupant or start a task. Delete bundled `plugins/sp/skills/fleet-join` and remove references/inventory entries rather than invent another joining surface; generated installed adapters belong to Superskill and are regenerated through it, never hand edited. Document retired verbs in the owning CLI/coordination satellites while preserving ADR history. Production-code scans may allow historical names only in explanatory prose or negative tests, not in imports or fs reads.
+
+No schema migration or recursive cleanup. If a user has active guests, report the condition before execution; the absence of records here must not be generalized. No other worktrees/wip tasks at audit. K46/1519 is a future todo consumer, so preserve the identity helper despite current single-use appearance.
 
 ### Plan
 
-1. rg every caller of fleet-guest-service / occupant guest paths.
-2. Delete services, verbs, tests.
-3. Update plugin skill and spur-cli reference.
-4. `bun run plugin-smoke`; focused CLI tests.
+- [ ] Step 0: verify 1511 done, explicit A2A-2 consent and current guest record/consumer inventory; record usage evidence and preserve user data (R1, R4).
+- [ ] First add failing CLI removal/sentinel tests and retain observable non-guest lifecycle/message assertions before deleting suites (R2, R4).
+- [ ] Remove guest services, attachment/expiry ports, command registration/re-exports and now-unreferenced occupant-wait; preserve process-identity (R1, R2).
+- [ ] Retire fleet-join and update caller instructions, inventories, design satellites and lane/parity fixtures — including the hidden-verb parity fixtures `plugins/sp/tests/help-docs-parity.test.ts:39` (`HIDDEN_VERBS.agent`), the `PLUMBING` list in `apps/cli/tests/commands/agent/help-visibility.test.ts` and the `*Plumbing (hidden).*` rows at `plugins/sp/skills/spur-cli/references/agent.md:30-35`. If A37 task 1516 has landed, its snapshot derives hidden-ness and only the agent.md rows remain using owning tools where required (R3).
+- [ ] Run focused CLI/app tests inside their workspaces, retained A2A E2E, negative command probes, source scans and `bun run plugin-smoke`; inspect sentinel data (R1–R4).
+- [ ] Run task gates and CLI link/build:bundle after source changes; leave feature-wide verification to 1515.
 
 ### Solution
 
@@ -73,7 +92,9 @@ Chosen: delete outright — zero recorded usage and the verbs are already hidden
 
 ### References
 
-<!-- Links to the parent feature, design docs, related tasks, or external references. -->
+- G81 R6; dependencies 1511 → 1512 → 1513. K46 task 1519 explicitly owns the future process-identity consumer.
+- `packages/app/src/services/strategy-runtime.ts:433`; `agent-loop-service.ts:550`; `apps/cli/src/commands/agent/index.ts:7`.
+- `docs/00_ADR.md:2879`; `docs/design/a2a-member-transport.md:221`; convergence plan §5 consent A2A-2.
 
 ### History
 

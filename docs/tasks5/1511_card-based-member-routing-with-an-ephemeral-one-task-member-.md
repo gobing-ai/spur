@@ -4,7 +4,7 @@ name: Card-based member routing with an ephemeral one-task member loop
 status: todo
 template: feature-impl
 created_at: 2026-12-02T23:57:40.790Z
-updated_at: "2026-12-03T00:03:49.476Z"
+updated_at: "2026-12-03T04:28:58.101Z"
 feature_id: G81
 priority: P1
 tags:
@@ -13,33 +13,42 @@ tags:
   - simplification
 
 dependencies: ["1510"]
+estimate_hours: 16
 ---
 
 ## 1511. Card-based member routing with an ephemeral one-task member loop
 
 ### Background
 
-Implements: R3 — A member name resolves to a card and the card decides the route; R4 — A local task with no live member runs on an ephemeral member loop; R5 — The ephemeral member costs at most ten percent over the cold subprocess
+Implements G81 scenarios R3, R4 and R5. Member routing currently resolves a declaration and selects live/A2A/cold delivery in `packages/app/src/services/member-dispatch.ts:164`. `runAgentLoopCore` owns draining, execution, settlement and loop teardown; `AgentLoopRuntime.maxIterations` bounds iterations, not a target-specific one-task claim. 1510 supplies the common task service/result before this task changes delivery.
 
-Entry gate: operator consent C2 (cold subprocess → ephemeral member) and A2A-1 recorded on the ADR-148 amendment before merge. Today agent-run-executor.ts and member-dispatch.ts branch warm / a2a / cold.
+**Refine corrections (2026-12-02)**
+- “One-task mode” already reusable as a flag → only iteration and single-message drain controls exist (`agent-loop-service.ts:123`, `:550`) → add an internal messageId-bound mode; never claim an arbitrary older message or run a second request.
+- A killed loop naturally becomes outcome-unknown after lease expiry → `InboxService.sweep` skips a running receipt (`inbox-service.ts:330`) → add bounded receipt/liveness observation without releasing/redelivering an execution that may have started.
+- Any timeout is FAILED → distinguish stopped execution timeout from an expired observer wait → only the former is terminal failed.
+- The current turn-perf lane measures cold versus ephemeral → it currently compares cold/resume/warm with deterministic model fixtures (`scripts/commands/fleet-e2e-turn-perf.ts:76`) → extend it with a real inbox/one-task route and paired baseline; do not label fixture results paid-model performance.
+- Unreachable card pre-admission is shared contract work → 1510 owns it; this task verifies routing through that contract. No feature issue dropped; priority P1 retained, estimate previously unset.
 
-Design: docs/design/a2a-member-transport.md §3.6; ADR-148 amendment 2026-12-02 (docs/00_ADR.md).
+**Refine corrections (2026-12-02, batch pass 2)**
+
+- Environment premise corrected in Design: the "ts-runtime/ts-db 0.8.9 pinned" line is true only of the committed tree. The working tree has an uncommitted ts-libs 0.9.0 catalog/`bun.lock` bump owned by task 1528. It does not boot: `packages/app/src/workflow/decide.ts:1` imports `DecisionTimeoutError`, which 0.9.0 removed. Step 0 now requires a tree clean of other tasks' changes and a booting CLI.
 
 ### Requirements
 
-- [ ] R1. `spur agent run --agent <name>` resolves the name to a card: local → A2aTaskService; remote card URL → existing `a2a` client; unknown → today's non-member --agent meaning.
-- [ ] R2. When no live loop holds the member, agent-loop-service runs in one-task mode: claim, run the member executor, settle the receipt, exit.
-- [ ] R3. Exit ≠0 → FAILED with exit code; timeout → FAILED reason timeout; partial work kept at its path; crash mid-turn → outcome-unknown after lease expiry, never re-sent.
-- [ ] R4. Remove the warm/a2a/cold branching; the result records only which route served it.
-- [ ] R5. Run scripts/commands/fleet-e2e-turn-perf.ts for cold and ephemeral; ephemeral p50 ≤ 1.10× cold, receipt under docs/reports; above the bound, run the subprocess executor as an adapter behind the same contract.
+- [ ] R1. Resolve enabled exact instance/local member names using existing ambiguity/disabled-member refusal semantics; derive local versus remote card from the existing executor/a2a/project declaration. Local calls use 1510's service, remote calls use its existing A2aMemberTransport adapter. Unknown names preserve non-member --agent resolution; a matched disabled or ambiguous member never silently falls through.
+- [ ] R2. Reuse a live member loop when present; otherwise run one ephemeral messageId-bound loop through the same inbox claim, executor, run receipt and settlement path. Atomic claim arbitration prevents a live-loop race or duplicate send from starting two turns. The ephemeral loop ends after this task, even with an older queued message present.
+- [ ] R3. Proven nonzero exit gives TASK_STATE_FAILED with exitCode; stopped execution timeout gives failed/reason timeout. Wait expiry or death after possible execution gives outcome-unknown and never resends; retain partial artifacts, runId and known remote IDs/branch. Pre-claim death leaves durable queued work claimable later.
+- [ ] R4. Remove warm/a2a/cold result branching at CLI/workflow consumers; keep only local/remote route provenance and the shared task outcome. Preserve live warm turns, session teardown, leases/write slots, abort/cancel and no hidden daemon startup.
+- [ ] R5. Produce paired cold/ephemeral latency proof with identical workload, agent/settings, machine and success validation; p50 ratio must be ≤1.10, otherwise use the existing subprocess executor inside the same inbox-backed ephemeral contract and remeasure. Do not retain a direct cold bypass or switch routes at runtime based on timing.
 
 ### Acceptance Criteria
 
-- [ ] AC1 — A member name resolves to a card and the card decides the route
-- [ ] AC2 — A local task with no live member runs on an ephemeral member loop
-- [ ] AC3 — The ephemeral member costs at most ten percent over the cold subprocess
-
-Task-local checks: perf receipt committed under docs/reports with both p50s and machine/agent.
+- [ ] AC1 — A member name resolves to a card and the card decides the route (req: R1, R4)
+  Given live/cold local, literal a2a, project-addressed, unknown, disabled and ambiguous names, when CLI/workflow dispatch runs, then each follows its declared route with no local HTTP and unchanged fallback semantics. Extend `apps/cli/tests/commands/agent/member-dispatch.test.ts`, `packages/app/tests/services/member-dispatch.test.ts` and `tests/workflow/agent-run-fleet.test.ts`; remote preflight uses the real stub HTTP endpoint.
+- [ ] AC2 — A local task with no live member runs on an ephemeral member loop (req: R2, R3)
+  Given two queued tasks and competing live/ephemeral claimers, when the chosen request runs or the process dies before/after invocation, then only that request executes once, its terminal/unknown outcome is accurate and partial artifacts survive. Extend `scripts/commands/a2a-two-install-e2e.ts` with a killable deterministic executor and `packages/app/tests/services/agent-loop-service.test.ts` integration cases using real InboxService/DB, not a mocked claimant.
+- [ ] AC3 — The ephemeral member costs at most ten percent over the cold subprocess (req: R5)
+  Given matched paired trials, when the existing perf harness exercises the complete ephemeral path including persistence/claim/settlement, then a JSON receipt records p50s, ratio, failures, workload digest and provenance; ≤1.10 is required, not inferred from exit 0. Extend `fleet-e2e-turn-perf.ts` and its heavy test; write `docs/reports/g81-ephemeral-turn-perf.json`.
 
 ### Q&A
 
@@ -47,17 +56,30 @@ Task-local checks: perf receipt committed under docs/reports with both p50s and 
      condition. Not a parking lot for open questions — an unanswered question here means the task
      is not ready to hand off. Keep empty if none. -->
 
+#### Q&A entry — 2026-12-03T03:20:55.905Z
+
+- CLOSED: reuse the existing loop and executor behind a targeted claim, rather than create a second loop or auto-start self serve. One iteration alone cannot enforce target ownership.
+- CLOSED: subprocess adapter is a build-time fallback within the common task contract; it cannot execute after an unknown outcome as a retry.
+- DEFERRED, owner Robin: A2A-1/C2 execution consent and its conditional ≤10% acceptance evidence are required before switching the route; recommendations in the convergence plan are not approval.
+
 ### Design
 
-Chosen: reuse agent-loop-service in one-task mode so local work always flows through the inbox and one receipt path. Rejected: keep the cold subprocess rung (a fourth contract) or auto-start spur self serve (hidden daemon). Invariants: outcome-unknown never re-dispatches; not-started is the only state that may step members; ADR-145 warm turns unchanged when a loop is live.
+Dependencies: 1510 must supply A2aTaskService, canonical task mapping and pre-admission. Do not re-own that service or introduce another result union. Add internal `messageId?: string` to `AgentLoopRunInput` and use `InboxService.claimById` for this mode; this is not a public flag/config. Verify the claimed message's recipient is this member. Reuse the current CLI shared-loop wiring as ports, moving reusable construction to app where needed; app must never import CLI. Add the service's internal `runEphemeral(member, messageId, options)` port at the composition root, called only for local cards with no live loop. Target mode skips idle polling and stops after this claim; a lost claim reads the existing task, never sends or drains a different request. Warm loops retain their existing behavior.
+
+Use canonical task/message IDs throughout liveness checks and receipt observation. When a heartbeat/lease expires after a running receipt exists, annotate outcome-unknown while retaining the receipt/artifact paths; do not change InboxService.sweep to requeue running work. Prove child death/stop before recording execution timeout; an observer deadline is not proof. Before-invoke failure may release only the exact claim under existing delivery-budget rules. Run/session cleanup and heartbeat release stay in finally blocks. 1513 later migrates the loop's remaining direct InboxDao read; use InboxService for any new reads now.
+
+Targets/callers: FleetService card resolution, member-dispatch, agent-loop-service, agent-run-executor, CLI agent/shared and run paths, workflow fleet-dispatch/actions/agent-run, strategy composition and app index. Keep a2a/project/authEnv/executor declaration precedence and write fencing unchanged; no cross-machine expansion (A822) or supervisor replacement (K46).
+
+Perf method: capture baseline before deleting the cold path, at least five paired measured trials after one warmup per route, interleaved on one machine with identical prompt/settings; count all failures and require validated completion. Record end-to-end time, not only child spawn. Fixtures prove transport overhead only; real-agent proof belongs to 1515. No active wip tasks/additional worktrees at audit; committed catalog pins ts-libs 0.8.9, but the working tree carries an uncommitted 0.9.0 catalog/bun.lock bump owned by 1528 that does not boot (`packages/app/src/workflow/decide.ts:1` imports the removed `DecisionTimeoutError`); start from a tree clean of other tasks' changes and confirm `bun run apps/cli/src/index.ts --help` exits 0 at step 0. Recheck versions and upstream exports at step 0.
 
 ### Plan
 
-1. Failure list first: exit≠0, timeout, kill mid-turn, unknown name, remote card.
-2. Card resolution in FleetService.
-3. One-task mode in agent-loop-service.
-4. Delete delivery branching in agent-run-executor/member-dispatch.
-5. Perf lane receipt; adapter fallback only if the gate fails.
+- [ ] Step 0: verify 1510 done, consent source and current caller set; record paired cold baseline before mutation (R1, R5).
+- [ ] First list and implement failing integration/E2E cases for wrong-target claim, concurrent claimant, duplicate send, exit/timeout/abort, kill before claim and kill mid-turn; assert no resend and artifact survival (R2, R3).
+- [ ] Add card resolution and messageId-bound ephemeral mode using the existing loop, claim service and executor; migrate all delivery consumers to the shared outcome (R1, R2, R4).
+- [ ] Run targeted workspace checks and both A2A E2Es; inspect DB receipts and process cleanup (R2–R4).
+- [ ] Extend/run paired perf proof, select the adapter only if measured overhead requires it, rerun the same proof and persist the receipt (R5).
+- [ ] Run task pipeline gates; CLI source changes require link/build:bundle. Leave feature-wide verification and real-agent receipt to 1515.
 
 ### Solution
 
@@ -73,7 +95,9 @@ Chosen: reuse agent-loop-service in one-task mode so local work always flows thr
 
 ### References
 
-<!-- Links to the parent feature, design docs, related tasks, or external references. -->
+- G81; dependency 1510; dependents 1512 and 1515; K46/1519 owns supervisor identity.
+- `docs/design/a2a-member-transport.md:221`; `docs/00_ADR.md:2879`; ADR-126 A4/145/149.
+- `packages/app/src/services/agent-loop-service.ts:123`, `:550`; `inbox-service.ts:291`, `:330`; `scripts/commands/fleet-e2e-turn-perf.ts:76`.
 
 ### History
 
