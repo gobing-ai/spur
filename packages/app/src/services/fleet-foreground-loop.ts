@@ -206,6 +206,7 @@ export interface ForegroundBatchDeps {
     keepGoing?: boolean;
 }
 
+/** Terminal outcome and per-task results returned by {@link runForegroundBatch}. */
 export interface ForegroundBatchResult {
     batchId: string;
     end: 'completed' | 'halted' | 'fence-lost' | 'aborted' | 'paused';

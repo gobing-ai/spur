@@ -45,7 +45,7 @@ async function assignTaskWithLedger(
         ...context,
         eventBus: bus as unknown as CoordinationEventBus,
         roles: context.agentRoles,
-        reloadAgentConfig: () => context.loadAgentConfig(context.cwd),
+        reloadAgentConfig: context.loadAgentConfig.bind(context, context.cwd),
         // 1078 R2: the frontmatter write goes through TaskService, so the task file keeps exactly
         // one writer.
         tasks,
@@ -184,7 +184,7 @@ export function registerTaskUpdateCommand(task: Command, context: CliContext): v
                     }
                     const specs = await new FleetService({
                         ...context,
-                        openDb: () => context.getDb(),
+                        openDb: context.getDb,
                     }).listAgentSpecs();
                     if (!specs.some((spec) => spec.id === options.assignee)) {
                         writeJsonError(
