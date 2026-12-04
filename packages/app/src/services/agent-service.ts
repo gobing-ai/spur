@@ -584,7 +584,16 @@ export class AgentService {
         flags: Record<string, string | boolean>,
         deps?: AgentRunDeps,
     ): Promise<AgentRunCaptureResult> {
-        const outcome = await this.runExecutor.executeRun(prompt, flags, deps, { silent: true });
+        // Same execution seam as run(): an A2A drain captures through here, so its cancel signal
+        // and warm dispatcher must reach the executor too (1422 R2).
+        const outcome = await this.runExecutor.executeRun(prompt, flags, deps, {
+            silent: true,
+            execution: {
+                ...this.defaultExecutionOptions(flags),
+                ...(deps?.dispatchTurn !== undefined ? { dispatchTurn: deps.dispatchTurn } : {}),
+                ...(deps?.signal !== undefined ? { signal: deps.signal } : {}),
+            },
+        });
         if (!outcome.ok) {
             return { exitCode: outcome.exitCode, answer: '' };
         }

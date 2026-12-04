@@ -4,7 +4,7 @@ name: Command-surface snapshot as the single source of hidden-ness for the surfa
 status: done
 template: feature-impl
 created_at: 2026-12-03T00:29:30.295Z
-updated_at: "2026-12-03T21:32:11.088Z"
+updated_at: "2026-12-04T06:34:37.928Z"
 feature_id: A37
 priority: P2
 tags:
@@ -111,16 +111,16 @@ Callers: `cli-surface-parity.test.ts`, `help-docs-parity.test.ts`, and later 151
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | `apps/cli/src/command-surface.ts:24-62`, `plugins/sp/tests/helpers/cli-surface-capture.ts:43-46`, `plugins/sp/tests/helpers/cli-surface.ts:137-140` |
-| R2 | MET | `plugins/sp/tests/cli-surface-parity.test.ts:310-367` |
-| R3 | MET | `plugins/sp/tests/help-docs-parity.test.ts:38-44`, `plugins/sp/tests/help-docs-parity.test.ts:302-310` |
-| R4 | MET | `plugins/sp/tests/cli-surface-parity.test.ts:335-351`, `plugins/sp/tests/cli-surface-parity.test.ts:555-575` |
+| R1 | MET | `apps/cli/src/command-surface.ts:26-48` (Help.visibleCommands hidden detection), `plugins/sp/tests/helpers/cli-surface-capture.ts:51-53` (`__surface__` from the same boot, stub output), `plugins/sp/tests/helpers/cli-surface.ts:140` |
+| R2 | MET | `plugins/sp/tests/cli-surface-parity.test.ts:322-323` (fence rows read snapshot hidden), `plugins/sp/tests/cli-surface-parity.test.ts:331-343` (table claim vs snapshot) |
+| R3 | MET | `plugins/sp/tests/help-docs-parity.test.ts:40-44` (hiddenSnapshot replaces HIDDEN_VERBS), `plugins/sp/tests/help-docs-parity.test.ts:306-311` (hidden verb registered + flag-checked); `rg HIDDEN_VERBS plugins/sp/tests` exit 1 (no match); HIDDEN_ALIASES unchanged at `plugins/sp/tests/help-docs-parity.test.ts:37` |
+| R4 | MET | `plugins/sp/tests/cli-surface-parity.test.ts:343` (message names file, noun, verb, both directions) |
 | R5 | MET | `apps/cli/tests/workflow-transport.test.ts:16` |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 | MET | test | `apps/cli/tests/command-surface.test.ts:5-29`, `plugins/sp/tests/cli-surface-parity.test.ts:400-510`, `plugins/sp/tests/help-docs-parity.test.ts:293-325`, `apps/cli/tests/workflow-transport.test.ts:5-17` |
-| AC2 | MET | test | `plugins/sp/tests/cli-surface-parity.test.ts:555-580` |
+| AC1 | MET | test | `apps/cli/tests/command-surface.test.ts:7`, `plugins/sp/tests/cli-surface-parity.test.ts:440`, `plugins/sp/tests/help-docs-parity.test.ts:306`, `apps/cli/tests/workflow-transport.test.ts:16` — 7/7 apps/cli + 41/41 plugins/sp pass (2026-12-03 rerun) |
+| AC2 | MET | test | `plugins/sp/tests/cli-surface-parity.test.ts:554-584` (both mismatch directions name noun/verb/file; fence hidden row from snapshot) |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review

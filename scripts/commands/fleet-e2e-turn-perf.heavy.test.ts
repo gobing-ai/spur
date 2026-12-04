@@ -50,7 +50,9 @@ test('G81 AC3: paired cold vs ephemeral latency proof has p50 ratio <= 1.10 and 
     expect(summary?.cold.p50Ms).toBeGreaterThan(0);
     expect(summary?.ephemeral.p50Ms).toBeGreaterThan(0);
     expect(summary?.ratio).toBeLessThanOrEqual(1.1);
-    const receiptPath = resolve(import.meta.dir, '../../docs/reports/g81-ephemeral-turn-perf.json');
+    // Gitignored run dir, not tracked docs/reports: a tracked write mid-gate changes the proof fingerprint
+    // and refuses the feature-verify receipt (afterDigest != beforeDigest). docs/reports holds the frozen copy.
+    const receiptPath = resolve(import.meta.dir, '../../.spur/run/g81-ephemeral-turn-perf.json');
     mkdirSync(join(receiptPath, '..'), { recursive: true });
-    writeFileSync(receiptPath, `${JSON.stringify(report, null, 2)}\n`);
+    writeFileSync(receiptPath, `${JSON.stringify(report, null, 4)}\n`);
 }, 120_000);

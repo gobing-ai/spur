@@ -4,7 +4,7 @@ name: Tool-to-verb map and generated spur-cli inventory regions
 status: done
 template: feature-impl
 created_at: 2026-12-03T00:29:30.302Z
-updated_at: "2026-12-04T00:37:10.816Z"
+updated_at: "2026-12-04T06:34:39.694Z"
 feature_id: A37
 priority: P3
 tags:
@@ -106,15 +106,15 @@ Rejected:
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | `packages/app/src/services/mcp-builtin-tools.ts:58`, `packages/app/src/index.ts:796`, `packages/app/tests/services/mcp-builtin-tools.test.ts:15` |
-| R2 | MET | `scripts/commands/reference-inventory.ts:1`, `scripts/spur-dev.ts:1` |
-| R3 | MET | `scripts/commands/reference-inventory.ts:1`, `scripts/commands/reference-inventory.test.ts:1` |
-| R4 | MET | `plugins/sp/skills/spur-cli/references/mcp-tools.md:1`, `plugins/sp/tests/mcp-tool-map-parity.test.ts:56`, `plugins/sp/tests/cli-surface-parity.test.ts:106` |
-| R5 | MET | `package.json:96`, `.spur/config.yaml:176` |
+| R1 | MET | `packages/app/src/services/mcp-builtin-tools.ts:62`, `packages/app/src/index.ts:736`, `packages/app/tests/services/mcp-builtin-tools.test.ts:14-16`, `scripts/commands/reference-inventory.test.ts:22` (non-null verbs resolve in commandSurface) |
+| R2 | MET | `scripts/commands/reference-inventory.ts:108` (region-scoped rewrite), `scripts/spur-dev.ts:74` |
+| R3 | MET | `scripts/commands/reference-inventory.ts:141` (verify fix: key-set, not count), `scripts/commands/reference-inventory.ts:56` (unknown map verb names tool), `scripts/commands/reference-inventory.test.ts:33` (new negative test; fails without fix), `scripts/commands/reference-inventory.test.ts:56` (drift, hand edit, missing end marker, idempotence) |
+| R4 | MET | `plugins/sp/skills/spur-cli/references/mcp-tools.md:13-57`, `plugins/sp/skills/spur-cli/references/tasks.md:82-109`; 10 regions/14 files `--check` PASS; second write run left `git status` clean |
+| R5 | MET | `package.json:96`, `.spur/config.yaml:176`, `.spur/config.yaml:188` |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 | MET | test | `scripts/commands/reference-inventory.test.ts:1`, `packages/app/tests/services/mcp-builtin-tools.test.ts:1`, `plugins/sp/tests/mcp-tool-map-parity.test.ts:1` |
+| AC1 | MET | test | `scripts/commands/reference-inventory.test.ts:33`, `scripts/commands/reference-inventory.test.ts:56`, `packages/app/tests/services/mcp-builtin-tools.test.ts:14` — 3/3 + 2/2 pass; `bun scripts/spur-dev.ts reference-inventory --check` exit 0 |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review

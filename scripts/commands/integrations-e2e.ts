@@ -442,9 +442,18 @@ export async function runIntegrationsE2e(
                 headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${A2A_TOKEN}` },
                 body: '{}',
             });
-        // Cancel is accepted only while the task's run row is live (1422 R1), and the task can
-        // already project WORKING from `claimed` alone — so the accepted cancel IS the barrier:
-        // poll `:cancel` until it stops answering FAILED_PRECONDITION, within the drain's budget.
+        // A still-queued task is now cancelable too (1515 R2: settled not-started, runStopped=false),
+        // so cancelling before the member claims it proves nothing about stopping a run. Wait for
+        // WORKING first; WORKING can project from `claimed` before the run row is live (1422 R1),
+        // so the accepted cancel stays the final barrier: retry FAILED_PRECONDITION within budget.
+        await pollUntil(async () => {
+            const res = await fetch(`${root}/a2a/members/${member}/tasks/${taskId}`, {
+                headers: { Authorization: `Bearer ${A2A_TOKEN}` },
+            });
+            if (!res.ok) return undefined;
+            const task = (await res.json()) as { status?: { state?: string } };
+            return task.status?.state === 'TASK_STATE_WORKING' ? 'working' : undefined;
+        }, 60_000);
         const cancelUntilAccepted = async (): Promise<Response> => {
             const deadline = Date.now() + 60_000;
             let last = await sendCancel();

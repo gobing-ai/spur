@@ -135,8 +135,10 @@ export function runReferenceInventory(options: {
     const surface = options.surface ?? captureLiveSurface();
     const toolVerbs = options.toolVerbs ?? MCP_BUILTIN_TOOL_VERBS;
 
-    if (Object.keys(toolVerbs).length !== MCP_BUILTIN_TOOL_NAMES.length) {
-        throw new Error('MCP_BUILTIN_TOOL_VERBS key count does not match MCP_BUILTIN_TOOL_NAMES');
+    // Compare names, not counts: a renamed key keeps the count and would slip past a length check.
+    const mapKeys = Object.keys(toolVerbs).sort().join(',');
+    if (mapKeys !== [...MCP_BUILTIN_TOOL_NAMES].sort().join(',')) {
+        throw new Error('MCP_BUILTIN_TOOL_VERBS keys do not match MCP_BUILTIN_TOOL_NAMES');
     }
 
     const files = readdirSync(dir)

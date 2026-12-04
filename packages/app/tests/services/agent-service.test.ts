@@ -1596,6 +1596,18 @@ describe('AgentService.runCapture', () => {
         expect(result.answer).toBe('');
     });
 
+    // An A2A drain runs through runCapture (1515); its cancel signal must reach the child exactly
+    // as run() forwards it (1422 R2), or `:cancel` waits out a child that never dies.
+    test('forwards the cancel signal to the dispatched child', async () => {
+        const svc = makeService();
+        const { deps, runner } = mockDeps(makeRunResult({ stdout: '' }));
+        const cancel = new AbortController();
+        cancel.abort();
+        await svc.runCapture('hello', { agent: 'pi' }, { ...deps, signal: cancel.signal });
+        const opts = (runner.runPromptCommand.mock.calls[0] as unknown[])[2] as { signal?: AbortSignal };
+        expect(opts.signal?.aborted).toBe(true);
+    });
+
     test('returns exitCode 2 on validation error (missing prompt)', async () => {
         const svc = makeService();
         const result = await svc.runCapture(undefined, {});

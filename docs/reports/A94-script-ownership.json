@@ -30,9 +30,20 @@
             "downstreamReason": "Retained: isolated multi-install A2A fixture, not runtime behavior"
         },
         {
+            "path": "scripts/commands/a2a-serve-e2e.test.ts",
+            "responsibility": "Unit tests for the A2A serving E2E proof's prerequisite, artifact and replay-count assertions",
+            "tests": [],
+            "callers": [],
+            "downstream": "retain",
+            "disposition": "retained",
+            "downstreamReason": "Retained: isolated multi-install A2A fixture, not runtime behavior",
+            "noRuntimeCaller": true,
+            "subject": "scripts/commands/a2a-serve-e2e.ts"
+        },
+        {
             "path": "scripts/commands/a2a-serve-e2e.ts",
             "responsibility": "A2A serving E2E proof that `spur serve` speaks A2A, writing its receipt",
-            "tests": [],
+            "tests": ["scripts/commands/a2a-serve-e2e.test.ts"],
             "callers": [
                 {
                     "path": "package.json",
@@ -360,6 +371,35 @@
             "downstream": "retain",
             "disposition": "retained",
             "downstreamReason": "Retained: enforces sp-plugin contracts; the generic form belongs to Superskill"
+        },
+        {
+            "path": "scripts/commands/reference-inventory.test.ts",
+            "responsibility": "Tests for the spur-cli reference inventory generator and its MCP tool-to-verb map",
+            "tests": [],
+            "callers": [],
+            "downstream": "retain",
+            "disposition": "retained",
+            "downstreamReason": "Retained: repository-only proof or policy with no downstream consumer",
+            "noRuntimeCaller": true,
+            "subject": "scripts/commands/reference-inventory.ts"
+        },
+        {
+            "path": "scripts/commands/reference-inventory.ts",
+            "responsibility": "Regenerates and checks the generated inventory regions in the spur-cli reference files from the live command surface (A37 1518)",
+            "tests": ["scripts/commands/reference-inventory.test.ts"],
+            "callers": [
+                {
+                    "path": "package.json",
+                    "line": 96
+                },
+                {
+                    "path": "scripts/spur-dev.ts",
+                    "line": 74
+                }
+            ],
+            "downstream": "retain",
+            "disposition": "retained",
+            "downstreamReason": "Retained: repository-only proof or policy with no downstream consumer"
         },
         {
             "path": "scripts/commands/release-alias.test.ts",

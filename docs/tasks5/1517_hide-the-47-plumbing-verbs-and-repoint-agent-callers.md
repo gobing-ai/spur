@@ -4,7 +4,7 @@ name: Hide the 47 plumbing verbs and repoint agent callers
 status: done
 template: feature-impl
 created_at: 2026-12-03T00:29:30.301Z
-updated_at: "2026-12-04T00:33:38.670Z"
+updated_at: "2026-12-04T06:34:38.855Z"
 feature_id: A37
 priority: P2
 tags:
@@ -107,17 +107,17 @@ Reversible by removing the attribute. Depends on 1516: hidden-ness is then data 
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | `apps/cli/src/commands/task/verdict.ts:47`, `apps/cli/src/commands/workflow/commit-guard.ts:40`, `apps/cli/src/commands/history/anatomy.ts:48`, `apps/cli/src/commands/agent/doctor-hosts.ts:15`, `apps/cli/src/commands/rule/check-shims.ts:16`, `apps/cli/src/commands/feature/verify.ts:62`, `apps/cli/src/commands/builder/build.ts:196` |
-| R2 | MET | `apps/cli/tests/commands/surface-visibility.test.ts:1` |
-| R3 | MET | `plugins/sp/skills/spur-cli/references/tasks.md:1`, `docs/help/spur-cli-matrix.md:1`, `plugins/sp/tests/cli-surface-parity.test.ts:696` |
-| R4 | MET | `plugins/sp/skills/spur-cli/references/mcp-tools.md:1` |
-| R5 | MET | `docs/design/harness-surface-governance.md:284`, `apps/cli/src/commands/decision.ts:1` |
+| R1 | MET | `apps/cli/src/commands/task/verdict.ts:10`, `apps/cli/src/commands/task/batch-plan.ts:52`, `apps/cli/src/commands/workflow/commit-guard.ts:45`, `apps/cli/src/commands/workflow/promote.ts:118`, `apps/cli/src/commands/history/anatomy.ts:49` (OPS loop), `apps/cli/src/commands/agent/doctor-hosts.ts:32`, `apps/cli/src/commands/rule/check-shims.ts:16`, `apps/cli/src/commands/feature/verify.ts:51`, `apps/cli/src/commands/builder/build.ts:315` (build loop). CHANGED: 46 not 47 — `builder bundle-laya-worker` retired by P12 1529, documented in Solution §1. |
+| R2 | MET | `apps/cli/tests/commands/surface-visibility.test.ts:7` (PLUMBING_BY_NOUN), `apps/cli/tests/commands/surface-visibility.test.ts:78` (hidden + kept-visible assertions) — pass 2026-12-03 rerun |
+| R3 | MET | `plugins/sp/skills/spur-cli/references/tasks.md:87` (`*Plumbing (hidden).*` rows), parity suites 41/41 pass |
+| R4 | MET | `rg` audit 2026-12-03: 41 distinct `sp_*` names under plugins/sp + config/workflows, 0 unknown vs `packages/app/src/services/mcp-builtin-tools.ts` + `plugins/sp/mcp-tools.yaml`; no MCP tool added |
+| R5 | MET | `docs/design/harness-surface-governance.md:284` (Granted, consent C1); `git diff 054384df1..HEAD -- apps/cli/src/commands/decision*` empty |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 | MET | test | `apps/cli/tests/commands/surface-visibility.test.ts:1`, `plugins/sp/tests/cli-surface-parity.test.ts:1` |
-| AC2 | MET | test | `plugins/sp/tests/mcp-tool-map-parity.test.ts:1` |
-| AC3 | MET | test | `apps/cli/tests/command-surface.test.ts:1`, `docs/design/harness-surface-governance.md:284` |
+| AC1 | MET | test | `apps/cli/tests/commands/surface-visibility.test.ts:78`, `plugins/sp/tests/cli-surface-parity.test.ts:440`, `plugins/sp/tests/help-docs-parity.test.ts:306` |
+| AC2 | MET | test | `plugins/sp/tests/mcp-tool-map-parity.test.ts:44`, `plugins/sp/tests/mcp-tool-map-parity.test.ts:50`, `scripts/commands/reference-inventory.test.ts:22` |
+| AC3 | MET | command | `docs/design/harness-surface-governance.md:284`; decision diff empty |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
