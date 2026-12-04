@@ -2,7 +2,7 @@
 doc: 04_DESIGN
 owns: SURFACE — index of non-UI CLI, API, config, schema and boundary contracts
 authority: derived
-version: 1.107.0
+version: 1.108.0
 derived_from: [03_ARCHITECTURE, codebase]
 owner: Robin Min
 updated_at: 2026-12-04
@@ -42,6 +42,7 @@ Root [DESIGN.md](../DESIGN.md) owns visual and interaction design;
 | Proposed goal-first improvement, profiles and evaluator preparation (I64) | [goal-first measured improvement](design/goal-first-measured-improvement.md) |
 | Proposed qualified process-memory and loaded-skill profiles (I65) | [measured-improvement evaluator catalog](design/measured-improvement-evaluator-catalog.md) |
 | Proposed experiment proposal/SIM lineage and guarded outcome recording (I66) | [measured-improvement lineage](design/measured-improvement-lineage.md) |
+| Proposed opt-in bounded improvement campaigns (I67) | [measured-improvement campaigns](design/measured-improvement-campaigns.md) |
 | Feature `deprecated` status — frozen lifecycle state and affected surfaces (F42) | [feature-deprecated-status](design/feature-deprecated-status.md) |
 | Task `deprecated` status — frozen task lifecycle state, guards and exempt write set (F43) | [task-deprecated-status](design/task-deprecated-status.md) |
 | Local-first hybrid search — exact (rg) + semantic (zg) over docs and code (feature A34) | [hybrid-search.md](design/hybrid-search.md) |

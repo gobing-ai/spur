@@ -2,10 +2,10 @@
 doc: 03_ARCHITECTURE
 owns: HOW — module boundaries, data flow, runtime model, invariants
 authority: derived
-version: 1.89.0
+version: 1.90.0
 derived_from: [01_PRD, 00_ADR]
 owner: Robin Min
-updated_at: 2026-12-03
+updated_at: 2026-12-04
 read_before: cross-module, seam, or schema work
 edit_rules: 99 §6.4
 sync: [T1]
@@ -244,6 +244,11 @@ formatters are host-registered. Runs persist through the engine's `RulePersisten
 configuration — adding one edits YAML, not code. Flags and surface: `04 §1.1`.
 
 ## 6. Workflows (`ts-dual-workflow-engine`, `spur workflow`)
+
+**Planned campaigns (I67 / ADR-158; not implemented).** Explicit finite activations will reserve
+aggregate credits, proposal claims and child run identity in the existing project DB before native
+workflow dispatch. Existing scheduler/queue owners supply opt-in ticks; lease expiry cannot reset
+admission state. Contract: [measured-improvement campaigns](design/measured-improvement-campaigns.md).
 
 **D61 implementation (ADR-108):** shared planning-check services own state-aware essential errors;
 corpus audits are explicit and unsuppressed; workflow identity/progress reuse the existing resolver

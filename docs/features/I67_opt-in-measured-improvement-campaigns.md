@@ -6,29 +6,99 @@ status: backlog
 priority: P2
 tags: []
 created_at: "2026-12-04T18:40:03.614Z"
-updated_at: "2026-12-04T18:50:09.620Z"
+updated_at: "2026-12-04T20:50:41.123Z"
 ---
 
 # I67: Opt-in measured improvement campaigns
 
 ## Goal
 
-Coordinate bounded recurring discovery, experiments and monitoring through existing owners with explicit activation.
+Coordinate explicitly activated, bounded recurring proposal discovery, experiments and monitoring through existing lifecycle owners.
 
 ## Scope
 
-- In: after I64 and I66, opt-in campaign orchestration, bounded admission, proposal selection, durable interruption and monitoring through existing owners.
-- Out: scheduler activation during planning, default background mutation, automatic adoption, duplicated engines and the retired RSI cycle.
-
-Future-planning exit criteria (not yet decomposed):
-- Planned outcome: R1 — Require explicit bounded activation Given a campaign definition and no operator activation When normal task execution runs Then no campaign or model and evaluator spending starts
-- Planned outcome: R2 — Resume without repeated adoption or unbounded work Given an activated campaign with proposal cooldowns and aggregate limits When an experiment finishes or monitoring resumes after interruption Then existing owners preserve lineage, enforce admission limits and separate adoption authorization without recursively starting the campaign
+- In: after I64 and I66, inert campaign definitions, explicit finite-lifetime activation, durable aggregate admission/claims, bounded retained-proposal discovery, stable experiment dispatch and interruption recovery.
+- In: opt-in recurrence through existing configured scheduler jobs, monitoring through workflow/I66/canary owners, and installed-package/concurrency evidence.
+- Out: live scheduler activation during planning or automatic configuration, fresh model-based discovery in v1, default background mutation, automatic adoption/outcome writes, recursively starting campaigns, duplicated scheduler/experiment/memory engines and the retired RSI cycle.
 
 ## Acceptance Criteria
+
+```gherkin
+Feature: Opt-in bounded measured improvement campaigns
+
+  @core
+  Scenario: R1 — Keep campaigns inert until explicitly activated
+    # covers: I1, I6
+    Given a campaign definition with no explicit persisted activation
+    When ordinary tasks, configuration loading, preview or a scheduler tick encounters it
+    Then no campaign experiment, edit agent or evaluator starts
+    And explicit activation freezes finite limits and identity without enabling a scheduler
+
+  @core
+  Scenario: R2 — Enforce aggregate admission across repeated ticks
+    # covers: I2, I4
+    Given an active finite campaign with durable experiment, candidate-attempt and wall reservations
+    When concurrent or retried ticks compete to admit work
+    Then one atomic reservation enforces remaining aggregate limits and exclusive proposal ownership
+    And restarts, expired leases and repeated ticks cannot reset credits or extend activation expiry
+
+  @core
+  Scenario: R3 — Select only qualified proposals within declared scope
+    # covers: I3, I5
+    Given a bounded retained proposal set, explicit target and profile bindings, and SIM cooldown evidence
+    When a campaign selects a proposal
+    Then only eligible unclaimed proposals with qualified I64 and I66 preparation are admitted
+    And suppressed, incompatible, already attempted or incompletely bound proposals start no experiment
+
+  @core
+  Scenario: R4 — Recover the same child experiment after interruption
+    # covers: I2, I4, I6
+    Given an admitted proposal with a persisted child run id and immutable launch specification
+    When interruption occurs before launch, after launch or before the parent receipt
+    Then recovery reconciles or dispatches only that child identity through the existing workflow owner
+    And uncertain or identity-conflicting child state blocks further admission without launching a replacement
+
+  @core
+  Scenario: R5 — Monitor through owners without adopting or recursively activating
+    # covers: I4, I5
+    Given child experiment results and separately authorized adoption or rejection evidence
+    When campaign monitoring reconciles workflow, I66 and existing canary evidence
+    Then it distinguishes candidate success, pending decision, no improvement and adopted outcomes
+    And it performs no source adoption, automatic SIM outcome write, campaign activation or automatic gate answer
+
+  @core
+  Scenario: R6 — Pause stop and expire without losing active child ownership
+    # covers: I1, I2, I4, I5
+    Given an activation with an in-flight or paused child
+    When admission is paused, stopped or reaches expiry
+    Then new spending is refused and existing child ownership remains durably visible
+    And stopping reconciles native child cancellation or reports unresolved cleanup without treating lease expiry as process termination
+
+  @core
+  Scenario: R7 — Recur only through explicitly configured scheduler jobs
+    # covers: I1, I2, I6
+    Given an explicitly activated campaign and an operator-configured scheduler tick job
+    When duplicate daemon ticks or a restart invokes that activation again
+    Then the existing scheduler and queue invoke bounded campaign reconciliation against the same lifetime credits
+    And missing or inactive activation performs no spending and scheduling is never installed or enabled implicitly
+
+  @core
+  Scenario: R8 — Preserve standalone improvement and prove installed campaign operation
+    # covers: I1, I4, I6
+    Given an installed CLI outside the checkout and existing standalone improvement flows
+    When campaign activation, dispatch, recovery and monitoring are exercised in a temporary project
+    Then repeatable artifacts prove real database admission and stable child workflow identity
+    And standalone JSON or YAML experiments and existing scheduler jobs retain their behavior without invoking a retired RSI cycle
+```
 
 ## Tasks
 
 <!-- AUTO-GENERATED by spur feature refresh -->
+| WBS | Task | Status |
+| --- | ---- | ------ |
+| 1540 | Dispatch and recover reserved campaign experiments | todo |
+| 1541 | Reconcile campaign monitoring and opt-in scheduler ticks | todo |
+| 1539 | Activate campaigns with atomic lifetime admission | todo |
 <!-- END AUTO-GENERATED -->
 
 ## Notes

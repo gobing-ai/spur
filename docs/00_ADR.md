@@ -2,9 +2,9 @@
 doc: 00_ADR
 owns: WHY — lasting architectural choices, context and tradeoffs
 authority: authoritative
-version: 1.80.2
+version: 1.81.0
 owner: Robin Min
-updated_at: 2026-12-03
+updated_at: 2026-12-04
 read_before: any structural change; before diverging from a decision
 edit_rules: 99 §6.1
 sync: [T1, T2]
@@ -3091,4 +3091,23 @@ Full text moved to [docs/00_ADR-history.md#adr-141-answer-confidence-is-derived-
   project); single-project signatures stay local by construction, so the upstream Tier-2 path cannot
   fire on one project.
 - **Detail:** `03 §8.2`; [RSI cross-project compounding](design/rsi-cross-project-compounding-and-gepa.md) §1.
+
+## ADR-158: Improvement Campaigns Reserve Lifetime Credits and Child Identity Before Dispatch
+
+- **Date:** 2026-12-04
+- **Status:** Accepted design; implementation pending.
+- **Context:** Scheduler job-name deduplication and expiring execution leases cannot protect a
+  recurring controller's aggregate budget or bridge the gap between child launch and its receipt.
+- **Decision:** A recurring improvement activation owns immutable finite lifetime limits and
+  atomic admission/claim records in the existing project database. Reserve credits and a stable
+  child workflow id before dispatch. Scheduler ticks, retries and lease expiry never reset credits
+  or authorize a replacement child. Application services own policy, domain DAOs own transactional
+  arbitration, and existing workflow/scheduler owners retain execution and cancellation.
+- **Alternatives:** per-tick budgets allow unbounded aggregate work; file-only bookkeeping and
+  queue-name dedupe cannot arbitrate independent daemons; a second scheduler or optimizer duplicates
+  established owners.
+- **Consequence:** conservative reservations may leave credits unused and uncertain child cleanup
+  blocks further dispatch. An activation and a successful experiment grant no source-adoption or
+  SIM-recording authority. Additional local tables are required; no new database or runtime is added.
+- **Detail:** [Measured improvement campaigns](design/measured-improvement-campaigns.md) §§3–6.
 
