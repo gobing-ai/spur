@@ -1,0 +1,81 @@
+---
+schema_version: 1
+name: Qualify loaded candidate-skill behavior through the profile catalog
+status: todo
+template: feature-impl
+created_at: 2026-12-04T19:27:23.575Z
+updated_at: "2026-12-04T19:27:42.969Z"
+feature_id: I65
+priority: P2
+tags:
+  - measured-improvement
+  - skill-evaluation
+estimate_hours: 8
+
+dependencies: ["1534"]
+---
+
+## 1536. Qualify loaded candidate-skill behavior through the profile catalog
+
+### Background
+
+I65 requires actual candidate instruction execution rather than transcript keywords or installed-name fallback. Implements: R2 — Evaluate the actual candidate skill instructions; R3 — Qualify skill loading with sensitive controls; R4 — Report unsupported and failed evaluation honestly; R5 — Freeze profile fixtures and execution identity; R6 — Deliver both profiles through the existing improvement entry.
+
+Depends on I64 task 1534 and its transitive preparation/structured-prompt prerequisites. scripts/commands/skill-eval.ts:7 only documents fixture replay and transcript judging; reuse cases where useful, not its loading claim. A real configured host is required for qualification; absent access remains an implementation blocker.
+
+Rubric: parent E16 D2 L3 C1 R1 = 23, split by resource versus instruction-execution evidence. This child E8 D1 L3 C1 R1 = 14; keep profile, bridge contract, controls and real-host proof cohesive. Shared schema/doc call sites require serial edits, not a fabricated product dependency on the resource task.
+
+### Requirements
+
+- [ ] R1. Deliver loaded-skill-behavior v1 through I64’s profile preparation and goal-first entry, including strict candidate/support-file manifests, bindings and needs-input with no execution.
+- [ ] R2. Apply actual frozen candidate instruction bytes in a fresh context via the explicitly configured bridge; validate consumed manifests and executor/model/version/settings identity without installed-skill substitution.
+- [ ] R3. Score exact structured case outcomes with mandatory correctness/final gates and good/broken instruction controls, separating unsupported capability from execution/receipt failure without fabricated scores.
+- [ ] R4. Freeze cases/controls/bridge/identities for drift-safe resume, show the complete call bound including controls, and propagate unknown cost honestly.
+- [ ] R5. Deliver installed-package evidence including one inspected real-host loading run, sensitive controls, negative cases, compatibility and authoring guidance; fixture replay alone is insufficient.
+
+### Acceptance Criteria
+
+- [ ] AC1 — Evaluate the actual candidate skill instructions (req: R1;R2)
+- [ ] AC2 — Qualify skill loading with sensitive controls (req: R2;R3)
+- [ ] AC3 — Report unsupported and failed evaluation honestly (req: R3)
+- [ ] AC4 — Freeze profile fixtures and execution identity (req: R4)
+- [ ] AC5 — Deliver both profiles through the existing improvement entry (req: R1;R5)
+
+### Q&A
+
+<!-- CLOSED decisions from refinement: what was chosen and why, what was deferred and on what
+     condition. Not a parking lot for open questions — an unanswered question here means the task
+     is not ready to hand off. Keep empty if none. -->
+
+### Design
+
+Extend I64 structured-prompt request/response and strict bindings as docs/design/measured-improvement-evaluator-catalog.md §§3–4.2 and 5 specifies. The frozen trusted bridge applies entry/support contents as instructions, reports consumed hashes and actual execution identity, and uses a fresh conversation for every case. Compare full manifests, not names. Run identical good/broken controls per evaluator invocation; only valid behavioral assertion differences qualify loading. Exact scalar expected-field comparisons measure response behavior only; no tool-effect or native-discovery claim. Include controls in bounded call/cost accounting and raw receipts.
+
+Decisions: reuse the existing stdio bridge and loop, not repo-only keyword judges or new provider adapters. Model-agnostic means an explicit qualifying bridge; unsupported hosts remain unsupported. No global skill installation, new dependency, universal quality score or automatic adoption.
+
+### Plan
+
+1. Inspect delivered I64 task 1534 and structured-prompt bridge/case implementation; validate a configured host can consume explicit skill instructions without installing or falling back to a baseline.
+2. Write E2E failure cases before implementation: missing/wrong manifest, installed substitution, unchanged good/broken behavior, wrong execution identity, unavailable loader, malformed output, timeout, input drift, unknown cost and final-only mandatory failure.
+3. Extend strict profile/bindings and adapter assets; pass actual candidate/support bytes, validate loading receipts, run protected controls and score only declared structured outcomes.
+4. Wire frozen provenance, call-bound/readiness summaries and installed package assets. Keep existing JSON/YAML contracts and structured-prompt behavior intact.
+5. Execute an installed-package flow with one real configured host/model; inspect actual instruction loading and preserve invocation, hashes, positive/broken controls and final receipts with secrets redacted. Record a blocker if unavailable; mocks only test refusal logic.
+6. Update scenario-selection/contract examples and run focused workspace and task gates. Run one repo-wide I65 feature verification when both tasks and I64 prerequisites finish.
+
+### Solution
+
+<!-- Filled during implementation: file:line change map and concise rationale. -->
+
+### Testing
+
+<!-- Filled during verification: commands run, outcomes, coverage claim or N/A. -->
+
+### Review
+
+<!-- Filled during review: P1-P4 findings, residual risk, and final disposition. -->
+
+### References
+
+<!-- Links to the parent feature, design docs, related tasks, or external references. -->
+
+### History

@@ -6,29 +6,83 @@ status: backlog
 priority: P2
 tags: []
 created_at: "2026-12-04T18:40:02.658Z"
-updated_at: "2026-12-04T18:50:07.687Z"
+updated_at: "2026-12-04T19:24:52.195Z"
 ---
 
 # I65: Measured improvement evaluator catalog expansion
 
 ## Goal
 
-Extend measured improvement with qualified code-resource and actually loaded skill-behavior scenarios.
+Extend measured improvement with qualified process-memory and actually loaded skill-behavior scenarios through I64’s profile catalog.
 
 ## Scope
 
-- In: after I64, resource measurement and loaded candidate-skill adapters with fixed fixtures, controls, final cases and versioned identity.
-- Out: wording heuristics as quality, universal scores, revived GEPA/RSI engine and new dependencies without approval.
-
-Future-planning exit criteria (not yet decomposed):
-- Planned outcome: R1 — Measure resource gains with correctness Given a repeatable workload and a code-resource adapter When an I64 experiment compares baseline and candidate Then a gain is accepted only with declared units, repeatable environment and passing hard correctness and final cases
-- Planned outcome: R2 — Evaluate actual loaded skill behavior Given fixed behavioral cases and a configured executor When a candidate skill is evaluated Then the executor loads that candidate and measures actual behavior or reports unsupported without scoring an installed baseline
+- In: after I64, versioned code-peak-rss and loaded-skill-behavior profiles, fixed tuning/final fixtures, positive and negative controls, environment and candidate identities, fail-closed unavailable outcomes, installed-package E2E evidence and authoring guidance.
+- In: process-local peak resident memory in bytes for bounded single-process JSON workloads; skill instruction execution judged by declared structured behavioral outcomes.
+- Out: process-tree/heap claims, artifact-size collectors, native skill-discovery conformance, universal quality scores, wording heuristics, new provider SDKs/dependencies, revived RSI mutation engines, automatic adoption, campaigns and proposal lineage.
 
 ## Acceptance Criteria
+
+```gherkin
+Feature: Qualified measured improvement evaluator catalog
+
+  @core
+  Scenario: R1 — Measure process memory with fixed correctness gates
+    # covers: I1, I2, I5
+    Given fixed tuning and separate final JSON workloads with declared expected results and a qualified code-peak-rss profile
+    When the experiment compares fresh baseline and candidate worker processes in the same recorded environment
+    Then scores measure process-local peak RSS in bytes with the declared repetition aggregation
+    And incorrect outputs, excessive variability or failed final cases prevent acceptance even when memory decreases
+
+  @core
+  Scenario: R2 — Evaluate the actual candidate skill instructions
+    # covers: I3, I5
+    Given frozen candidate skill files, fixed behavioral cases and a bridge configured to load explicit instructions
+    When the loaded-skill-behavior profile evaluates baseline and candidate
+    Then each response binds the consumed candidate file manifest and execution identity
+    And only declared structured behavioral outcomes contribute to the score with mandatory cases as hard gates
+
+  @core
+  Scenario: R3 — Qualify skill loading with sensitive controls
+    # covers: I3, I4
+    Given identical cases and executor settings with distinct known-good and deliberately broken skill instructions
+    When calibration tests both candidates and a bridge that substitutes an installed baseline
+    Then the good candidate passes and the broken candidate fails the intended behavioral assertions
+    And substituted or missing candidate identity refuses qualification without accepting a score
+
+  @core
+  Scenario: R4 — Report unsupported and failed evaluation honestly
+    # covers: I1, I2, I4
+    Given unavailable resource measurement or candidate-loading capability
+    When evaluation runs or a configured process instead times out or emits malformed output
+    Then unavailable capability reports unsupported without a numeric measurement
+    And timeout, process failure and malformed output report evaluation failure without a fabricated score
+
+  @core
+  Scenario: R5 — Freeze profile fixtures and execution identity
+    # covers: I1, I3, I5
+    Given a prepared profile with versioned adapter, cases, controls and execution bindings
+    When a run resumes with changed consumed files or changed relevant runtime identity
+    Then resume refuses the identity drift
+    And unchanged frozen artifacts preserve tuning and final-case separation without consulting unused live settings
+
+  @core
+  Scenario: R6 — Deliver both profiles through the existing improvement entry
+    # covers: I4, I5
+    Given a clean installed package with I64 preparation and goal-first entry
+    When each new profile is selected with qualified bindings or required bindings are missing
+    Then the existing readiness summary prepares the bounded experiment or requests the missing inputs without execution
+    And explicit JSON and YAML contracts retain their existing behavior
+    And repeatable installed-package evidence covers both profile flows and one real executor skill-loading run
+```
 
 ## Tasks
 
 <!-- AUTO-GENERATED by spur feature refresh -->
+| WBS | Task | Status |
+| --- | ---- | ------ |
+| 1536 | Qualify loaded candidate-skill behavior through the profile catalog | todo |
+| 1535 | Qualify process-memory improvement through the profile catalog | todo |
 <!-- END AUTO-GENERATED -->
 
 ## Notes
