@@ -793,7 +793,7 @@ describe('startRegisteredProject — supervisor ledger (task 1520)', () => {
                 pollIntervalMs: 1,
                 resolveServedPid: () => 5501,
                 identityReader,
-                owner: { pid: 9901, startedAt: 'started-9901', executable: 'bun', parentPid: 1 },
+                owner: { pid: 9901, startedAt: 'started-9901' },
                 startedBy: 'gateway',
             });
 

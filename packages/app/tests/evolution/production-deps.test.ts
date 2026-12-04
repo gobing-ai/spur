@@ -58,7 +58,6 @@ describe('RSI production composition (I626)', () => {
                 promotedAt: '2026-11-28T00:00:00.000Z',
                 windowExpiresAt: '2026-11-28T01:00:00.000Z',
                 windowRuns: 0,
-                windowHours: 1,
                 baselineMetrics: {
                     verifiedRate: 0.8,
                     tripwireRate: 0,

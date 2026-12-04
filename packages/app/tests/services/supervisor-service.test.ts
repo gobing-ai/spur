@@ -1085,7 +1085,10 @@ describe('K46 1519 — fingerprint identity and persisted supervisor ledger', ()
                     deleteFile: async () => {},
                 } as unknown as GatewayDaemonDeps['fs'],
                 probeGateway: async () => 'gateway',
-                fetchHealth: async () => new Response(JSON.stringify({ ok: true }), { status: 200 }),
+                fetchHealth: (() =>
+                    Promise.resolve(
+                        new Response(JSON.stringify({ ok: true }), { status: 200 }),
+                    )) as unknown as typeof fetch,
             });
 
             const darwinRows = await svc.supervised(makeGatewayDeps('darwin'));
