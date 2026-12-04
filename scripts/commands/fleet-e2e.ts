@@ -2171,7 +2171,7 @@ async function runAttachedTrials(
     // The single enqueue path (R5): the attached dispatcher's keyed send rides FleetDispatcher,
     // adapted onto the scratch project's inbox service (the deps are structural picks).
     const fleetDispatcher = new FleetDispatcher({
-        coordination: {
+        inbox: {
             // Forward the keyed columns: the fixture occupant finds its request BY requestKey,
             // and dropping the extra bag would strand the dispatch as an unkeyed chat message.
             sendMessage: async (

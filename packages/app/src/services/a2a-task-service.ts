@@ -316,10 +316,13 @@ export class A2aTaskService {
     }
 
     /**
-     * Cancel one task. Only a WORKING task with a running row can be stopped (1422 R1): a queued
-     * request has no child to signal, and recording an intent would promise a stop we cannot
-     * deliver. Intent first (durable, survives a restart), then the per-run request; the member
-     * loop is never stopped.
+     * Cancel one task.
+     * - Queued (`TASK_STATE_SUBMITTED`, no run): atomically claim + settle `not-started` before any
+     *   member loop claims it, write the cancel intent marker, and return `TASK_STATE_CANCELED`
+     *   with `runStopped: false` and 0 `coordination_runs` rows (G81 R9 / 1515 R2).
+     * - Working (`TASK_STATE_WORKING`, live `running` row): write the cancel intent + per-run
+     *   `cancel-requested` marker and wait boundedly for the run row to clear (1422 R2/R3).
+     * - Terminal or claimed-without-run: refused (`TASK_NOT_CANCELABLE`).
      */
     async cancel(member: A2aMember, taskId: string): Promise<A2aCancelResult> {
         const message = await this.message(taskId);
@@ -328,15 +331,42 @@ export class A2aTaskService {
         }
         const current = await this.task(member, message);
         const run = await this.latestRun(taskId);
-        if (current.state !== 'TASK_STATE_WORKING' || run === null || run.status !== 'running') {
-            return { ok: false, refusal: { taskId, state: current.state } };
+        if (current.state === 'TASK_STATE_SUBMITTED' && run === null) {
+            const inbox = new InboxService({ getDb: this.deps.getDb });
+            const claim = await inbox.claimById(taskId);
+            if (claim !== null) {
+                await this.deps.fs.ensureDir(this.deps.runDir);
+                await this.deps.fs.writeFile(
+                    this.cancelMarkerPath(taskId),
+                    `${new Date(this.now()).toISOString()} ${member.instanceId}\n`,
+                );
+                await inbox.settle([claim], 'not-started', 'canceled before claim');
+                const after = await this.task(member, (await this.message(taskId)) ?? message);
+                const task: A2ATask | undefined =
+                    after.task === undefined
+                        ? undefined
+                        : { ...after.task, metadata: { ...after.task.metadata, runStopped: false } };
+                return {
+                    ok: true,
+                    outcome: {
+                        state: after.state,
+                        metadata: { ...after.metadata, runStopped: false },
+                        ...(task === undefined ? {} : { task }),
+                    },
+                };
+            }
+        }
+        const latest = await this.task(member, (await this.message(taskId)) ?? message);
+        const latestRun = await this.latestRun(taskId);
+        if (latest.state !== 'TASK_STATE_WORKING' || latestRun === null || latestRun.status !== 'running') {
+            return { ok: false, refusal: { taskId, state: latest.state } };
         }
         await this.deps.fs.ensureDir(this.deps.runDir);
         await this.deps.fs.writeFile(
             this.cancelMarkerPath(taskId),
             `${new Date(this.now()).toISOString()} ${member.instanceId}\n`,
         );
-        const runStopped = await this.requestRunCancel(run.run_id, taskId);
+        const runStopped = await this.requestRunCancel(latestRun.run_id, taskId);
         const after = await this.task(member, (await this.message(taskId)) ?? message);
         const task: A2ATask | undefined =
             after.task === undefined ? undefined : { ...after.task, metadata: { ...after.task.metadata, runStopped } };
@@ -344,7 +374,7 @@ export class A2aTaskService {
             ok: true,
             outcome: {
                 state: after.state,
-                metadata: { ...after.metadata, runId: run.run_id, runStopped },
+                metadata: { ...after.metadata, runId: latestRun.run_id, runStopped },
                 ...(task === undefined ? {} : { task }),
             },
         };

@@ -663,11 +663,11 @@ export async function runAgentLoopCore(deps: AgentLoopDeps, input: AgentLoopRunI
                     // request key — the write claim is keyed by the lane realpath.
                     const firstKey = requestKeys?.[0];
                     const firstClaim = claimed[0];
-                    const isA2a =
-                        declaration?.maxWriters !== undefined &&
+                    const isA2aRequest =
                         firstKey?.startsWith(`a2a:${recipient}:`) === true &&
                         firstClaim !== undefined &&
                         (await new InboxService({ getDb: deps.getDb }).get(firstClaim.id))?.fromId === 'a2a';
+                    const isA2a = declaration?.maxWriters !== undefined && isA2aRequest;
                     const taskLane = keyed && firstKey ? laneForRequestKey(projectPath, declaration, firstKey) : null;
                     const a2aLane =
                         isA2a && declaration?.maxWriters !== undefined
@@ -813,12 +813,24 @@ export async function runAgentLoopCore(deps: AgentLoopDeps, input: AgentLoopRunI
                             drainFailed = !workResult.ok;
                         } else {
                             let exitCode: number | undefined;
+                            let capturedAnswer = '';
                             try {
-                                exitCode = await svc.run(body, drainFlags, {
-                                    ...runDeps,
-                                    ...(turn !== undefined ? { dispatchTurn: turn.dispatchTurn } : {}),
-                                    ...(cancelController !== undefined ? { signal: cancelController.signal } : {}),
-                                });
+                                const svcWithCapture = svc as typeof svc & Partial<Pick<AgentService, 'runCapture'>>;
+                                if (isA2aRequest && typeof svcWithCapture.runCapture === 'function') {
+                                    const captured = await svcWithCapture.runCapture(body, drainFlags, {
+                                        ...runDeps,
+                                        ...(turn !== undefined ? { dispatchTurn: turn.dispatchTurn } : {}),
+                                        ...(cancelController !== undefined ? { signal: cancelController.signal } : {}),
+                                    });
+                                    exitCode = captured.exitCode;
+                                    capturedAnswer = captured.answer;
+                                } else {
+                                    exitCode = await svc.run(body, drainFlags, {
+                                        ...runDeps,
+                                        ...(turn !== undefined ? { dispatchTurn: turn.dispatchTurn } : {}),
+                                        ...(cancelController !== undefined ? { signal: cancelController.signal } : {}),
+                                    });
+                                }
                             } finally {
                                 // Same turn receipt a work-item drain records (fleet-work-item.ts), so a
                                 // plain keyed task turn is provably warm or names its fallback.
@@ -837,6 +849,18 @@ export async function runAgentLoopCore(deps: AgentLoopDeps, input: AgentLoopRunI
                                 }
                             }
                             drainFailed = exitCode !== 0 || !invocationStarted;
+                            if (
+                                isA2aRequest &&
+                                firstClaim !== undefined &&
+                                !drainFailed &&
+                                capturedAnswer.trim() !== ''
+                            ) {
+                                await new InboxService({ getDb: deps.getDb }).reply(
+                                    firstClaim.id,
+                                    recipient,
+                                    capturedAnswer.trim(),
+                                );
+                            }
                             if (runId !== undefined && exitCode !== undefined && exitCode !== 0) {
                                 const fs = createNodeFileSystem(projectPath);
                                 const receiptDir = join(projectPath, '.spur', 'run', runId);

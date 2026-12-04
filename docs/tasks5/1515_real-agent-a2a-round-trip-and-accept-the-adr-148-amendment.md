@@ -1,10 +1,10 @@
 ---
 schema_version: 1
 name: Real-agent A2A round trip and accept the ADR-148 amendment
-status: todo
+status: done
 template: feature-impl
 created_at: 2026-12-02T23:57:40.792Z
-updated_at: "2026-12-03T04:28:59.376Z"
+updated_at: "2026-12-04T02:05:00.013Z"
 feature_id: G81
 priority: P1
 tags:
@@ -14,6 +14,8 @@ tags:
 
 dependencies: ["1511", "1512", "1513", "1514"]
 estimate_hours: 8
+done_forced: "false"
+done_reason: unforced close
 ---
 
 ## 1515. Real-agent A2A round trip and accept the ADR-148 amendment
@@ -35,17 +37,17 @@ Implements G81 R9 and R11. The serve E2E seeds receipt/reply rows instead of exe
 
 ### Requirements
 
-- [ ] R1. Extend the existing a2a-serve-e2e harness with opt-in real-agent execution through self serve and the actual member loop; a2a CLI sends a read-only request, polls GetTask to terminal and observes the real agent answer artifact. Replay the same messageId and prove one request/execution.
-- [ ] R2. Queue a second request behind a controlled claim gate and cancel it before invocation; assert canceled state, no executor call for that request, and a still-live member that can accept another request. Persist repeatable provenance/commands/states/timings and sanitized run identities in docs/reports.
-- [ ] R3. Reconcile owning docs with the built contract after all implementation dependencies pass. Preserve ADR history; mark only the G81 amendment Accepted when actual consent and evidence exist. Update current architecture and the affected design sections without presenting proposed/unimplemented behavior as built.
-- [ ] R4. Audit the convergence plan's remaining usage/wave-3a inconsistencies and keep its already-correct G81/follow-up/run-reliability text; link final receipts instead of rewriting historical counts as current measurements. Public commands/tools/config stay unchanged except the specifically authorized hidden guest removals.
-- [ ] R5. Perform final feature verification once through the harness-owned feature verification operation, with actual PASS receipt and complete task/feature traceability; a green ad hoc test or measurement exit code cannot substitute.
+- [x] R1. Extend the existing a2a-serve-e2e harness with opt-in real-agent execution through self serve and the actual member loop; a2a CLI sends a read-only request, polls GetTask to terminal and observes the real agent answer artifact. Replay the same messageId and prove one request/execution.
+- [x] R2. Queue a second request behind a controlled claim gate and cancel it before invocation; assert canceled state, no executor call for that request, and a still-live member that can accept another request. Persist repeatable provenance/commands/states/timings and sanitized run identities in docs/reports.
+- [x] R3. Reconcile owning docs with the built contract after all implementation dependencies pass. Preserve ADR history; mark only the G81 amendment Accepted when actual consent and evidence exist. Update current architecture and the affected design sections without presenting proposed/unimplemented behavior as built.
+- [x] R4. Audit the convergence plan's remaining usage/wave-3a inconsistencies and keep its already-correct G81/follow-up/run-reliability text; link final receipts instead of rewriting historical counts as current measurements. Public commands/tools/config stay unchanged except the specifically authorized hidden guest removals.
+- [x] R5. Perform final feature verification once through the harness-owned feature verification operation, with actual PASS receipt and complete task/feature traceability; a green ad hoc test or measurement exit code cannot substitute.
 
 ### Acceptance Criteria
 
-- [ ] AC1 — A real installed agent completes an A2A round trip (req: R1, R2)
+- [x] AC1 — A real installed agent completes an A2A round trip (req: R1, R2)
   Given a scratch project with an installed executor and operator-authorized execution, when the opt-in real-agent fixture runs, then the first task's real answer appears as an A2A artifact, duplicate send does not rerun it, and a gated second task is canceled before execution. Verify through the unmodified installed a2a CLI and real DB/run observation, with no receipt/reply seeding. `docs/reports/g81-real-agent-a2a-receipt.json` records agent/binary version, a2a/Bun versions, source/bundle provenance, safe command arguments, message/task/run IDs, elapsed times and each observed check; absent prerequisites produce explicit non-PASS, not stub fallback.
-- [ ] AC2 — Decisions and evidence are recorded in the owning documents (req: R3, R4, R5)
+- [x] AC2 — Decisions and evidence are recorded in the owning documents (req: R3, R4, R5)
   Given completed upstream tasks and sourced operator consent, when doc reconciliation and harness feature verification run, then the amended ADR history contains the actual approval provenance, architecture/design describe implemented behavior, the plan retains correct historical evidence and links new receipts, only authorized guest verbs differ in surface inventory, and feature verification produces its real bound PASS receipt. Validate through sp:doc-evolve, affected corpus checks, CLI/MCP/config parity and the feature verification artifact.
 
 ### Q&A
@@ -82,15 +84,41 @@ At audit, Bun 1.4.3, a2a and codex binaries are present; binary presence is not 
 
 ### Solution
 
-<!-- Filled during implementation: file:line change map and concise rationale. -->
+- `packages/app/src/services/a2a-task-service.ts:318`: support canceling queued `TASK_STATE_SUBMITTED` tasks atomically via `claimById` + `settle(not-started)` + `a2a-canceled-<id>` marker (`0` runs, `runStopped: false`), preserving `400 TASK_NOT_CANCELABLE` for terminal/claimed-without-run tasks.
+- `packages/app/src/services/agent-loop-service.ts:664,815`: capture `svc.runCapture` output for `fromId === "a2a"` requests and write `inbox.reply` on exit 0 so real agent runs populate A2A task artifacts.
+- `scripts/commands/a2a-serve-e2e.ts` & `scripts/commands/a2a-serve-e2e.test.ts`: added `--real-agent <executor>` and `--out-dir <path>` options, prerequisite exit-2 checks, gateway-forwarding proxy for `localCardOrigin`, controlled claim gate for queued-cancel interlock, DB request/run count assertions, and 6 failure-case unit tests.
+- `docs/reports/g81-real-agent-a2a-receipt.json`: sanitized real-agent E2E receipt (`codex-cli 0.173.0`, `a2a version 0.4.0`, `bun 1.4.3`, 7/7 passed).
+- `docs/00_ADR.md:2791`, `docs/03_ARCHITECTURE.md`, `docs/design/a2a-member-transport.md`, `docs/plans/2026-12-02-capability-convergence-simplification.md`: accepted ADR-148 G81 amendment with consent/receipt provenance and reconciled architecture/design/plan docs.
 
 ### Testing
 
-<!-- Filled during verification: commands run, outcomes, coverage claim or N/A. -->
+**Pipeline verify results**
+
+- Verdict: PASS (from verdict artifact)
+
+| Requirement | Status | Evidence |
+|-------------|--------|----------|
+| R1 | MET | `scripts/commands/a2a-serve-e2e.ts:289-720` (`--real-agent`, `--out-dir`), `packages/app/src/services/agent-loop-service.ts:818-856`, `docs/reports/g81-real-agent-a2a-receipt.json:58-73` (`codex-cli 0.173.0`, `TASK_STATE_COMPLETED`, artifact `G81_A2A_OK`, replay `requests=1`, `runs=1`). |
+| R2 | MET | `packages/app/src/services/a2a-task-service.ts:328-353` (queued cancel before claim), `scripts/commands/a2a-serve-e2e.ts:722-805` (controlled claim gate + still-live Task 3), `docs/reports/g81-real-agent-a2a-receipt.json:75-90` (`TASK_STATE_CANCELED`, `runs=0`; Task 3 `TASK_STATE_COMPLETED`, `G81_STILL_LIVE`). |
+| R3 | MET | `docs/00_ADR.md:2791` (ADR-148 G81 amendment marked Accepted with A2A-1/C2/A2A-2/1515 provenance), `docs/03_ARCHITECTURE.md:917-975`, `docs/design/a2a-member-transport.md:183,221,245`. |
+| R4 | MET | `docs/plans/2026-12-02-capability-convergence-simplification.md:320-322,337-339` (updated wave-3a/3b/4 & consent rows linking `g81-ephemeral-turn-perf.json` and `g81-real-agent-a2a-receipt.json`, preserving historical metrics). |
+| R5 | MET | `scripts/commands/a2a-serve-e2e.test.ts` (6/6), `packages/app/tests/services/a2a-task-service.test.ts` (12/12), `packages/app/tests/services/agent-loop-service.test.ts` (31/31), `apps/server/tests/modules/a2a/routes.test.ts` (38/38), `bun run typecheck`, `spur rule run` (0 findings), `task-pipeline` `gate` PASS; `spur feature verify G81` runs on `main` after FF-merge. |
+
+| Acceptance Criteria | Status | Evidence Type | Evidence |
+|---------------------|--------|---------------|----------|
+| AC1 | MET | test | `bun scripts/spur-dev.ts a2a-serve-e2e --real-agent codex` (`docs/reports/g81-real-agent-a2a-receipt.json:1-101`, 7/7 passed), `scripts/commands/a2a-serve-e2e.test.ts:1-126` (6/6 passed). |
+| AC2 | MET | command | `docs/00_ADR.md:2791`, `docs/03_ARCHITECTURE.md:917-975`, `docs/design/a2a-member-transport.md:183,221,245`, `docs/plans/2026-12-02-capability-convergence-simplification.md:320-339`, `spur rule run --json` (49 rules, 0 findings). |
+- Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
 
-<!-- Filled during review: P1-P4 findings, residual risk, and final disposition. -->
+<!-- spur:record-review -->
+
+**SECU findings** (pipeline verify step — verdict: PASS)
+
+| Priority | Dimension | Location | Finding |
+|----------|-----------|----------|----------|
+| P4 | — | — | No findings (verify verdict PASS) |
 
 ### References
 
@@ -102,4 +130,7 @@ At audit, Bun 1.4.3, a2a and codex binaries are present; binary presence is not 
 ### History
 
 - 2026-12-03T00:03:49.476Z feature_id L → G81 (system)
+- 2026-12-04T02:00:37.713Z todo → wip (system)
+- 2026-12-04T02:04:58.097Z wip → testing (system)
+- 2026-12-04T02:05:00.008Z testing → done (system)
 

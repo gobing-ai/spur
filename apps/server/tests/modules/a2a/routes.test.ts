@@ -571,18 +571,24 @@ describe('a2a module — CancelTask stops the run (R5)', () => {
         expect(cancelled.data.runId).toBe(runId);
     }, 30_000);
 
-    test('canceling a task with no run in progress is refused, never faked', async () => {
+    test('canceling a queued task cancels it before claim with zero stops (G81 R9 / 1515 R2)', async () => {
         const sent = (await (await sendMessage('m-queued')).json()) as { task: { id: string } };
         const res = await harness.app.request(
             memberUrl(`tasks/${sent.task.id}:cancel`),
             authed({ method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' }),
         );
-        expect(res.status).toBe(400);
+        expect(res.status).toBe(200);
         expect(harness.stops).toHaveLength(0);
+        const canceledBody = (await res.json()) as {
+            status: { state: string };
+            metadata?: { runStopped?: boolean };
+        };
+        expect(canceledBody.status.state).toBe('TASK_STATE_CANCELED');
+        expect(canceledBody.metadata?.runStopped).toBe(false);
         const task = (await (await harness.app.request(memberUrl(`tasks/${sent.task.id}`), authed())).json()) as {
             status: { state: string };
         };
-        expect(task.status.state).toBe('TASK_STATE_SUBMITTED');
+        expect(task.status.state).toBe('TASK_STATE_CANCELED');
     });
 
     test('canceling a finished task is refused and leaves the state alone', async () => {

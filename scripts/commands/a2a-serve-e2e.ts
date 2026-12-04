@@ -20,6 +20,7 @@
  * passed, 1 = at least one failed, 2 = a precondition (the `a2a` binary) is missing.
  */
 
+import { randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -58,9 +59,94 @@ async function freePort(): Promise<number> {
     });
 }
 
+const SUPPORTED_REAL_EXECUTORS = new Set(['codex', 'claude']);
+
+export interface RealAgentPrereqResult {
+    ok: boolean;
+    reason?: string;
+    a2aCliVersion?: string;
+    executorVersion?: string;
+    bunVersion?: string;
+}
+
+export interface MemberLoopHandle {
+    stop(): Promise<void>;
+    waitForDrainPass(timeoutMs?: number): Promise<void>;
+    pauseClaimGate(): void;
+    releaseClaimGate(): void;
+}
+
+export interface A2aServeE2eDeps {
+    runCmd: (cmd: string[], cwd?: string) => Promise<{ code: number; out: string }>;
+    startServeFn: (
+        dir: string,
+        port: number,
+        enabled: boolean,
+        gatewayPort?: number,
+    ) => Subprocess<'ignore', 'pipe', 'pipe'>;
+    waitForHealthFn: (port: number, budgetMs?: number) => Promise<boolean>;
+    startMemberLoopFn: (opts: { scratchDir: string; member: string; executor: string }) => Promise<MemberLoopHandle>;
+}
+
+/** Validate installed prerequisites for `--real-agent <executor>`; never falls back to stub. */
+export async function validateRealAgentPrereqs(
+    executor: string,
+    runCmd: (cmd: string[], cwd?: string) => Promise<{ code: number; out: string }> = run,
+): Promise<RealAgentPrereqResult> {
+    if (!SUPPORTED_REAL_EXECUTORS.has(executor)) {
+        return { ok: false, reason: `unsupported --real-agent executor "${executor}" (expected codex or claude)` };
+    }
+    const a2aProbe = await runCmd(['a2a', '--version']);
+    if (a2aProbe.code !== 0) {
+        return { ok: false, reason: 'the `a2a` CLI is not on PATH (a2a-cli >= 0.4.0 is a prerequisite)' };
+    }
+    const execProbe = await runCmd([executor, '--version']);
+    if (execProbe.code !== 0) {
+        return { ok: false, reason: `the \`${executor}\` CLI is not on PATH or failed --version` };
+    }
+    const bunProbe = await runCmd(['bun', '--version']);
+    if (bunProbe.code !== 0) {
+        return { ok: false, reason: 'the `bun` runtime is not on PATH' };
+    }
+    return {
+        ok: true,
+        a2aCliVersion: a2aProbe.out.split('\n')[0] ?? '',
+        executorVersion: execProbe.out.split('\n')[0] ?? '',
+        bunVersion: bunProbe.out.split('\n')[0] ?? '',
+    };
+}
+
+/** Assert duplicate replay returned the same task ID with exactly 1 DB request and 1 run row. */
+export function assertReplayCounts(input: {
+    requestCount: number;
+    runCount: number;
+    taskId: string;
+    replayId: string;
+}): void {
+    if (input.replayId !== input.taskId) {
+        throw new Error(`replayId=${input.replayId} did not match original taskId=${input.taskId}`);
+    }
+    if (input.requestCount !== 1) {
+        throw new Error(`expected requestCount=1 after replay, got requestCount=${input.requestCount}`);
+    }
+    if (input.runCount !== 1) {
+        throw new Error(`expected runCount=1 after replay, got runCount=${input.runCount}`);
+    }
+}
+
+/** Extract non-empty artifact text from a completed task payload, or return null if missing. */
+export function assertArtifactPresent(payload: unknown): string | null {
+    const task = taskOf(payload);
+    const artifacts = Array.isArray(task?.artifacts) ? task.artifacts : [];
+    const parts = asRecord(artifacts[0])?.parts;
+    const text = asRecord(Array.isArray(parts) ? parts[0] : null)?.text;
+    if (typeof text !== 'string' || text.trim() === '') return null;
+    return text.trim();
+}
+
 /** Run one command, capturing stdout+stderr; never throws (a failure is a row). */
-async function run(cmd: string[]): Promise<{ code: number; out: string }> {
-    const proc = Bun.spawn(cmd, { stdout: 'pipe', stderr: 'pipe', env: getEnvVars() });
+async function run(cmd: string[], cwd?: string): Promise<{ code: number; out: string }> {
+    const proc = Bun.spawn(cmd, { stdout: 'pipe', stderr: 'pipe', env: getEnvVars(), ...(cwd ? { cwd } : {}) });
     const [out, err] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text()]);
     const code = await proc.exited;
     return { code, out: `${out}${err}`.trim() };
@@ -110,7 +196,7 @@ async function waitForHealth(port: number, budgetMs = 30_000): Promise<boolean> 
 }
 
 /** Scaffold the scratch project: a declared member, planning folders, nothing autostarted. */
-function scaffold(dir: string): void {
+function scaffold(dir: string, executor = 'claude'): void {
     mkdirSync(join(dir, '.spur'), { recursive: true });
     mkdirSync(join(dir, 'docs/tasks'), { recursive: true });
     mkdirSync(join(dir, 'docs/features'), { recursive: true });
@@ -124,14 +210,19 @@ function scaffold(dir: string): void {
             '    strategy: rest',
             '    members:',
             `      - id: ${MEMBER_LOCAL}`,
-            '        executor: claude',
+            `        executor: ${executor}`,
             '',
         ].join('\n'),
     );
 }
 
 /** Start `spur self serve` for the scratch project with the A2A listener on (or off). */
-function startServe(dir: string, port: number, enabled: boolean): Subprocess<'ignore', 'pipe', 'pipe'> {
+function startServe(
+    dir: string,
+    port: number,
+    enabled: boolean,
+    gatewayPort?: number,
+): Subprocess<'ignore', 'pipe', 'pipe'> {
     return spawn({
         cmd: ['bun', CLI, 'self', 'serve', '--port', String(port), '--host', '127.0.0.1', '--no-open'],
         cwd: dir,
@@ -142,9 +233,39 @@ function startServe(dir: string, port: number, enabled: boolean): Subprocess<'ig
             // Keep throwaway e2e serve roots out of the operator's real ~/.config/spur/projects.json.
             SPUR_PROJECTS_FILE: join(dir, 'projects.json'),
             SPUR_SLASH_COMMANDS_FILE: join(dir, 'slash_commands.json'),
+            ...(gatewayPort !== undefined ? { SPUR_GATEWAY_PORT: String(gatewayPort) } : {}),
             ...(enabled
                 ? { SPUR_A2A_ENABLED: '1', SPUR_A2A_AUTH_ENV: AUTH_ENV, [AUTH_ENV]: TOKEN }
                 : { SPUR_A2A_ENABLED: '0' }),
+        },
+    });
+}
+
+function startGatewayProxy(gatewayPort: number, targetPort: number, slug: string): ReturnType<typeof Bun.serve> {
+    const prefix = `/${slug.toLowerCase()}`;
+    return Bun.serve({
+        port: gatewayPort,
+        hostname: '127.0.0.1',
+        async fetch(req) {
+            const url = new URL(req.url);
+            const path = url.pathname.startsWith(prefix) ? url.pathname.slice(prefix.length) || '/' : url.pathname;
+            const upstream = new URL(`${path}${url.search}`, `http://127.0.0.1:${targetPort}`);
+            const headers = new Headers(req.headers);
+            headers.set('x-forwarded-host', `127.0.0.1:${gatewayPort}`);
+            headers.set('x-forwarded-prefix', prefix);
+            const upstreamRes = await fetch(upstream.toString(), {
+                method: req.method,
+                headers,
+                body: req.method === 'GET' || req.method === 'HEAD' ? undefined : req.body,
+            });
+            const resHeaders = new Headers(upstreamRes.headers);
+            resHeaders.delete('content-encoding');
+            resHeaders.delete('content-length');
+            return new Response(upstreamRes.body, {
+                status: upstreamRes.status,
+                statusText: upstreamRes.statusText,
+                headers: resHeaders,
+            });
         },
     });
 }
@@ -195,10 +316,592 @@ function record(
     });
 }
 
+function parseCliOption(args: string[], flag: string): string | undefined {
+    const idx = args.indexOf(flag);
+    if (idx === -1 || idx + 1 >= args.length) return undefined;
+    return args[idx + 1];
+}
+
+async function startRealMemberLoop(opts: {
+    scratchDir: string;
+    member: string;
+    executor: string;
+}): Promise<MemberLoopHandle> {
+    const { A2aMemberTransport, DeliveryReconciler, FleetService, runAgentLoopCore } = await import(
+        '@gobing-ai/spur-app'
+    );
+    const { loadSpurConfig } = await import('@gobing-ai/spur-config/loader');
+    const { createCliContext } = await import('../../apps/cli/src/context');
+    const { drainIntoPrompt, makeFleetRuntime, projectCardRefs, settleClaimedMessages } = await import(
+        '../../apps/cli/src/commands/agent/shared'
+    );
+    const { attachSystemEventLedger } = await import('../../apps/cli/src/system-event-ledger');
+
+    const loaded = await loadSpurConfig(opts.scratchDir);
+    const context = await createCliContext({
+        cwd: opts.scratchDir,
+        ...(loaded !== null ? { spurConfig: loaded, agentConfig: loaded.agent } : {}),
+        output: {
+            write: () => undefined,
+            error: (msg: string) => console.error(`[cli-ctx] ${msg}`),
+        },
+    });
+    const fleet = new FleetService({
+        cwd: context.cwd,
+        fs: context.fs,
+        spurConfig: await context.loadAgentConfig(context.cwd),
+        roles: context.agentRoles,
+        openDb: () => context.getDb(),
+    });
+
+    let gatePaused = false;
+    let releaseGateFn: (() => void) | null = null;
+    let inDrain = false;
+    const idleWaiters: Array<() => void> = [];
+    let drainPasses = 0;
+    const passWaiters: Array<() => void> = [];
+
+    const controller = new AbortController();
+
+    const loopPromise = runAgentLoopCore(
+        {
+            cwd: context.cwd,
+            getDb: () => context.getDb(),
+            write: () => undefined,
+            error: (msg: string) => console.error(`[member-loop] ${msg}`),
+            agentService: (bus) => context.agentService({ events: bus }),
+            fleet,
+            makeStrategyRuntime: (emitPhase) => makeFleetRuntime(context, emitPhase),
+            listAgentSpecs: () => fleet.listAgentSpecs(),
+            reconciler: new DeliveryReconciler(context),
+            drain: async (drainFlags) => {
+                if (gatePaused) {
+                    inDrain = false;
+                    for (const fn of idleWaiters.splice(0)) fn();
+                    await new Promise<void>((res) => {
+                        releaseGateFn = res;
+                    });
+                }
+                inDrain = true;
+                try {
+                    return await drainIntoPrompt(undefined, context, { ...drainFlags, drain: true });
+                } finally {
+                    inDrain = false;
+                    drainPasses++;
+                    for (const fn of passWaiters.splice(0)) fn();
+                    for (const fn of idleWaiters.splice(0)) fn();
+                }
+            },
+            settle: (claimed, outcome) => settleClaimedMessages(context, claimed, outcome),
+            attachLedger: (bus) => attachSystemEventLedger(bus, context),
+            a2aTurn: async (claimed, options) => {
+                const declared = (await fleet.listFleetMembers()).find((c) => c.instanceId === opts.member);
+                if (declared?.a2a === undefined && declared?.project === undefined) {
+                    return claimed.map((claim) => ({
+                        state: 'TASK_STATE_FAILED' as const,
+                        messageId: claim.id,
+                        metadata: { reason: `member "${opts.member}" has no A2A declaration` },
+                    }));
+                }
+                return new A2aMemberTransport({
+                    cwd: context.cwd,
+                    getDb: () => context.getDb(),
+                    env: context.env,
+                    cardRefs: projectCardRefs(context),
+                }).runClaimed(declared, claimed, options);
+            },
+            memberSession: {
+                executors: context.agentConfig?.executors ?? [],
+                env: context.env,
+                getDb: () => context.getDb(),
+                warn: (msg: string) => console.error(`[member-session] ${msg}`),
+            },
+        },
+        {
+            recipient: opts.member,
+            pollMs: 200,
+            flags: { spec: opts.member, poll: '200', agent: opts.executor },
+            runtime: { signal: controller.signal },
+        },
+    );
+
+    return {
+        pauseClaimGate: () => {
+            gatePaused = true;
+        },
+        releaseClaimGate: () => {
+            gatePaused = false;
+            releaseGateFn?.();
+            releaseGateFn = null;
+        },
+        waitForDrainPass: async (timeoutMs = 5_000) => {
+            const target = drainPasses + 1;
+            if (drainPasses >= target) return;
+            await new Promise<void>((res) => {
+                const timer = setTimeout(res, timeoutMs);
+                const check = () => {
+                    if (drainPasses >= target) {
+                        clearTimeout(timer);
+                        res();
+                    } else {
+                        passWaiters.push(check);
+                    }
+                };
+                passWaiters.push(check);
+            });
+        },
+        stop: async () => {
+            gatePaused = false;
+            releaseGateFn?.();
+            releaseGateFn = null;
+            controller.abort();
+            await loopPromise.catch(() => 0);
+            if (inDrain) {
+                await new Promise<void>((res) => {
+                    const timer = setTimeout(res, 2_000);
+                    idleWaiters.push(() => {
+                        clearTimeout(timer);
+                        res();
+                    });
+                });
+            }
+        },
+    };
+}
+
+async function queryDbCounts(
+    dir: string,
+    requestKey: string,
+    taskId: string,
+): Promise<{ requestCount: number; runCount: number; runIds: string[]; agentKinds: string[] }> {
+    const { createMigratedDb, CoordinationRunDao, InboxDao } = await import('@gobing-ai/spur-domain');
+    const db = await createMigratedDb({ url: join(dir, '.spur', 'spur.db') });
+    try {
+        const msg = await new InboxDao(db).findByRequestKey(requestKey);
+        const runs = await new CoordinationRunDao(db).listByMessageId(taskId);
+        return {
+            requestCount: msg === null ? 0 : 1,
+            runCount: runs.length,
+            runIds: runs.map((r) => r.run_id),
+            agentKinds: runs.map((r) => r.agent_kind),
+        };
+    } finally {
+        await db.close?.();
+    }
+}
+
+async function pollTaskTerminal(
+    runCmd: A2aServeE2eDeps['runCmd'],
+    cardPath: string,
+    taskId: string,
+    budgetMs = 600_000,
+): Promise<{ code: number; out: string; state: string; payload: unknown }> {
+    const deadline = Date.now() + budgetMs;
+    let last = { code: 1, out: '', state: '', payload: null as unknown };
+    while (Date.now() < deadline) {
+        const res = await runCmd([
+            'a2a',
+            '-a',
+            cardPath,
+            '--auth',
+            `Bearer ${TOKEN}`,
+            'task',
+            'get',
+            taskId,
+            '-o',
+            'json',
+        ]);
+        const payload = jsonOf(res.out);
+        const state = stateOf(payload);
+        last = { code: res.code, out: res.out, state, payload };
+        if (
+            state === 'TASK_STATE_COMPLETED' ||
+            state === 'TASK_STATE_FAILED' ||
+            state === 'TASK_STATE_CANCELED' ||
+            state === 'TASK_STATE_REJECTED'
+        ) {
+            return last;
+        }
+        await Bun.sleep(400);
+    }
+    return last;
+}
+
+async function runRealAgentServeE2e(
+    executor: string,
+    outDir: string,
+    keep: boolean,
+    deps: A2aServeE2eDeps,
+): Promise<number> {
+    const prereq = await validateRealAgentPrereqs(executor, deps.runCmd);
+    if (!prereq.ok) {
+        console.error(`a2a-serve-e2e --real-agent ${executor}: ${prereq.reason}`);
+        return 2;
+    }
+
+    const gitHead = await deps.runCmd(['git', 'rev-parse', 'HEAD'], REPO_ROOT);
+    const scratch = mkdtempSync(join(tmpdir(), 'spur-a2a-real-e2e-'));
+    scaffold(scratch, executor);
+    writeFileSync(join(scratch, 'README.md'), '# G81 Real-Agent A2A Scratch\n');
+    await deps.runCmd(['git', 'init'], scratch);
+    await deps.runCmd(['git', 'config', 'user.email', 'e2e@example.com'], scratch);
+    await deps.runCmd(['git', 'config', 'user.name', 'Spur E2E'], scratch);
+    await deps.runCmd(['git', 'add', '.'], scratch);
+    await deps.runCmd(['git', 'commit', '-m', 'chore: init scratch'], scratch);
+
+    const port = await freePort();
+    const gatewayPort = await freePort();
+    const slug = basename(scratch);
+    const member = `${slug}-${MEMBER_LOCAL}`;
+    const root = `http://127.0.0.1:${port}`;
+    const cardPath = `${root}/a2a/members/${member}/.well-known/agent-card.json`;
+    const rows: StepRow[] = [];
+    const timingsMs: Record<string, number> = {};
+    const ids: Record<string, string | string[]> = {};
+    const dbCounts: Record<string, number> = {};
+
+    let serve: Subprocess<'ignore', 'pipe', 'pipe'> | undefined;
+    let gatewayProxy: ReturnType<typeof Bun.serve> | undefined;
+    let loop: MemberLoopHandle | undefined;
+    let failed = false;
+
+    try {
+        gatewayProxy = startGatewayProxy(gatewayPort, port, slug);
+        serve = deps.startServeFn(scratch, port, true, gatewayPort);
+        const healthy = await deps.waitForHealthFn(port);
+        record(
+            rows,
+            'serve-ready',
+            'R1',
+            `spur self serve --port ${port} (SPUR_A2A_ENABLED=1)`,
+            healthy ? 0 : 1,
+            healthy,
+            healthy ? 'health ok' : 'server did not answer /api/health',
+        );
+        if (!healthy) throw new Error('spur self serve never became healthy');
+
+        loop = await deps.startMemberLoopFn({ scratchDir: scratch, member, executor });
+
+        // Step 1: Agent Card
+        const cardRes = await deps.runCmd([
+            'a2a',
+            '-a',
+            cardPath,
+            '--auth',
+            `Bearer ${TOKEN}`,
+            'card',
+            'get',
+            '-o',
+            'json',
+        ]);
+        const cardBody = asRecord(jsonOf(cardRes.out));
+        const interfaces = Array.isArray(cardBody?.supportedInterfaces) ? cardBody.supportedInterfaces : [];
+        const first = asRecord(interfaces[0]);
+        const cardOk =
+            cardRes.code === 0 &&
+            cardBody?.name === member &&
+            first?.protocolVersion === '1.0' &&
+            first?.protocolBinding === 'HTTP+JSON';
+        record(rows, 'card-get', 'R1', `a2a -a ${cardPath} card get -o json`, cardRes.code, cardOk, cardRes.out);
+        if (!cardOk) throw new Error('card get failed');
+
+        // Step 2: Real-agent Task 1 send + poll to completion + artifact + DB counts
+        const runTag = randomUUID().slice(0, 8);
+        const msg1Id = `g81-real-1-${runTag}`;
+        ids.msg1Id = msg1Id;
+        const payload1 = JSON.stringify({
+            message: {
+                messageId: msg1Id,
+                role: 'ROLE_USER',
+                parts: [{ text: 'Reply with only the exact token G81_A2A_OK and do not edit any files.' }],
+            },
+            configuration: { returnImmediately: true },
+        });
+        const t1Start = Date.now();
+        const send1 = await deps.runCmd([
+            'a2a',
+            '-a',
+            cardPath,
+            '--auth',
+            `Bearer ${TOKEN}`,
+            'send',
+            '-o',
+            'json',
+            '--request-payload',
+            payload1,
+        ]);
+        const task1Id =
+            typeof taskOf(jsonOf(send1.out))?.id === 'string' ? (taskOf(jsonOf(send1.out))?.id as string) : '';
+        ids.task1Id = task1Id;
+        if (send1.code !== 0 || task1Id === '') {
+            record(rows, 'task1-send', 'R1', 'a2a send --request-payload <msg1>', send1.code, false, send1.out);
+            throw new Error('task1 send failed');
+        }
+        const term1 = await pollTaskTerminal(deps.runCmd, cardPath, task1Id);
+        timingsMs.task1ElapsedMs = Date.now() - t1Start;
+        const artifact1 = assertArtifactPresent(term1.payload);
+        const db1 = await queryDbCounts(scratch, `a2a:${member}:${msg1Id}`, task1Id);
+        ids.run1Ids = db1.runIds;
+        dbCounts.task1Requests = db1.requestCount;
+        dbCounts.task1Runs = db1.runCount;
+        const task1Ok =
+            term1.code === 0 &&
+            term1.state === 'TASK_STATE_COMPLETED' &&
+            artifact1 !== null &&
+            db1.requestCount === 1 &&
+            db1.runCount === 1 &&
+            db1.agentKinds.includes(executor);
+        record(
+            rows,
+            'task1-real-complete',
+            'R1',
+            `a2a send --request-payload <msg1> && a2a task get ${task1Id}`,
+            term1.code,
+            task1Ok,
+            `state=${term1.state} agent=${db1.agentKinds.join(',')} artifact=${String(artifact1)} requests=${db1.requestCount} runs=${db1.runCount}`,
+        );
+        if (!task1Ok) throw new Error(`task1 failed: state=${term1.state}`);
+
+        // Step 3: Replay same messageId -> same taskId, DB counts still 1
+        const replay1 = await deps.runCmd([
+            'a2a',
+            '-a',
+            cardPath,
+            '--auth',
+            `Bearer ${TOKEN}`,
+            'send',
+            '-o',
+            'json',
+            '--request-payload',
+            payload1,
+        ]);
+        const replayId =
+            typeof taskOf(jsonOf(replay1.out))?.id === 'string' ? (taskOf(jsonOf(replay1.out))?.id as string) : '';
+        const dbAfterReplay = await queryDbCounts(scratch, `a2a:${member}:${msg1Id}`, task1Id);
+        dbCounts.replayRequests = dbAfterReplay.requestCount;
+        dbCounts.replayRuns = dbAfterReplay.runCount;
+        assertReplayCounts({
+            requestCount: dbAfterReplay.requestCount,
+            runCount: dbAfterReplay.runCount,
+            taskId: task1Id,
+            replayId,
+        });
+        record(
+            rows,
+            'task1-replay-idempotent',
+            'R1',
+            `a2a send --request-payload <msg1-replay>`,
+            replay1.code,
+            replay1.code === 0 && replayId === task1Id,
+            `replayId=${replayId} requests=${dbAfterReplay.requestCount} runs=${dbAfterReplay.runCount}`,
+        );
+
+        // Step 4: Queued-cancel interlock behind controlled claim gate
+        loop.pauseClaimGate();
+        const msg2Id = `g81-real-2-${runTag}`;
+        ids.msg2Id = msg2Id;
+        const payload2 = JSON.stringify({
+            message: {
+                messageId: msg2Id,
+                role: 'ROLE_USER',
+                parts: [{ text: 'This queued request should be canceled before claim.' }],
+            },
+            configuration: { returnImmediately: true },
+        });
+        const send2 = await deps.runCmd([
+            'a2a',
+            '-a',
+            cardPath,
+            '--auth',
+            `Bearer ${TOKEN}`,
+            'send',
+            '-o',
+            'json',
+            '--request-payload',
+            payload2,
+        ]);
+        const task2Id =
+            typeof taskOf(jsonOf(send2.out))?.id === 'string' ? (taskOf(jsonOf(send2.out))?.id as string) : '';
+        ids.task2Id = task2Id;
+        const cancel2 = await deps.runCmd([
+            'a2a',
+            '-a',
+            cardPath,
+            '--auth',
+            `Bearer ${TOKEN}`,
+            'task',
+            'cancel',
+            task2Id,
+            '-o',
+            'json',
+        ]);
+        loop.releaseClaimGate();
+        await loop.waitForDrainPass(5_000);
+        const get2 = await deps.runCmd([
+            'a2a',
+            '-a',
+            cardPath,
+            '--auth',
+            `Bearer ${TOKEN}`,
+            'task',
+            'get',
+            task2Id,
+            '-o',
+            'json',
+        ]);
+        const db2 = await queryDbCounts(scratch, `a2a:${member}:${msg2Id}`, task2Id);
+        dbCounts.task2Runs = db2.runCount;
+        const cancel2Ok =
+            send2.code === 0 &&
+            cancel2.code === 0 &&
+            get2.code === 0 &&
+            stateOf(jsonOf(get2.out)) === 'TASK_STATE_CANCELED' &&
+            db2.runCount === 0;
+        record(
+            rows,
+            'task2-queued-cancel',
+            'R2',
+            `a2a send <msg2> (gated) && a2a task cancel ${task2Id}`,
+            cancel2.code,
+            cancel2Ok,
+            `state=${stateOf(jsonOf(get2.out))} runs=${db2.runCount}`,
+        );
+        if (!cancel2Ok)
+            throw new Error(`task2 queued cancel failed: state=${stateOf(jsonOf(get2.out))} runs=${db2.runCount}`);
+
+        // Step 5: Member loop is still live and accepts Task 3
+        const msg3Id = `g81-real-3-${runTag}`;
+        ids.msg3Id = msg3Id;
+        const payload3 = JSON.stringify({
+            message: {
+                messageId: msg3Id,
+                role: 'ROLE_USER',
+                parts: [{ text: 'Reply with only the exact token G81_STILL_LIVE and do not edit any files.' }],
+            },
+            configuration: { returnImmediately: true },
+        });
+        const t3Start = Date.now();
+        const send3 = await deps.runCmd([
+            'a2a',
+            '-a',
+            cardPath,
+            '--auth',
+            `Bearer ${TOKEN}`,
+            'send',
+            '-o',
+            'json',
+            '--request-payload',
+            payload3,
+        ]);
+        const task3Id =
+            typeof taskOf(jsonOf(send3.out))?.id === 'string' ? (taskOf(jsonOf(send3.out))?.id as string) : '';
+        ids.task3Id = task3Id;
+        const term3 = await pollTaskTerminal(deps.runCmd, cardPath, task3Id);
+        timingsMs.task3ElapsedMs = Date.now() - t3Start;
+        const artifact3 = assertArtifactPresent(term3.payload);
+        const db3 = await queryDbCounts(scratch, `a2a:${member}:${msg3Id}`, task3Id);
+        ids.run3Ids = db3.runIds;
+        dbCounts.task3Runs = db3.runCount;
+        const task3Ok =
+            send3.code === 0 &&
+            term3.code === 0 &&
+            term3.state === 'TASK_STATE_COMPLETED' &&
+            artifact3 !== null &&
+            db3.runCount === 1 &&
+            db3.agentKinds.includes(executor);
+        record(
+            rows,
+            'task3-member-still-live',
+            'R2',
+            `a2a send --request-payload <msg3> && a2a task get ${task3Id}`,
+            term3.code,
+            task3Ok,
+            `state=${term3.state} agent=${db3.agentKinds.join(',')} artifact=${String(artifact3)} runs=${db3.runCount}`,
+        );
+        if (!task3Ok) throw new Error(`task3 failed: state=${term3.state}`);
+
+        const tokenLeak = rows.some((row) => row.evidence.includes(TOKEN) || row.command.includes(TOKEN));
+        record(
+            rows,
+            'token-not-echoed',
+            'AC1',
+            'receipt scan',
+            0,
+            !tokenLeak,
+            tokenLeak ? 'token appears in receipt' : 'no token in any captured output or command',
+        );
+    } catch (error) {
+        failed = true;
+        record(
+            rows,
+            'harness',
+            '—',
+            'a2a-serve-e2e --real-agent',
+            1,
+            false,
+            error instanceof Error ? error.message : String(error),
+        );
+    } finally {
+        await loop?.stop().catch(() => undefined);
+        serve?.kill();
+        await serve?.exited.catch(() => undefined);
+        gatewayProxy?.stop(true);
+        if (!keep && !failed) {
+            rmSync(scratch, { recursive: true, force: true });
+        }
+    }
+
+    const receiptPath = join(outDir, 'g81-real-agent-a2a-receipt.json');
+    const receipt = {
+        artifact: 'g81-real-agent-a2a-receipt',
+        generatedAt: new Date().toISOString(),
+        executor,
+        executorVersion: prereq.executorVersion ?? '',
+        a2aCliVersion: prereq.a2aCliVersion ?? '',
+        bunVersion: prereq.bunVersion ?? '',
+        sourceProvenance: {
+            gitCommit: gitHead.code === 0 ? gitHead.out.trim() : '',
+            cliEntrypoint: 'apps/cli/src/index.ts',
+            bundlePath: 'apps/cli/dist/index.js',
+        },
+        scratch: keep || failed ? scratch : '(removed)',
+        port,
+        ids,
+        timingsMs,
+        dbCounts,
+        steps: rows,
+        passed: rows.filter((r) => r.status === 'passed').length,
+        failed: rows.filter((r) => r.status === 'failed').length,
+    };
+    mkdirSync(outDir, { recursive: true });
+    writeFileSync(receiptPath, `${JSON.stringify(receipt, null, 4)}\n`);
+    console.log(`g81-real-agent-a2a receipt: ${relative(REPO_ROOT, receiptPath)}`);
+    for (const row of rows) {
+        console.log(
+            `  ${row.status === 'passed' ? 'ok  ' : 'FAIL'} ${row.step} [${row.requirement}]: ${row.evidence.slice(0, 160)}`,
+        );
+    }
+    return receipt.failed > 0 ? 1 : 0;
+}
+
 /** Drive the whole E2E and write the receipt. Returns the process exit code. */
-export async function runA2aServeE2e(args: string[] = []): Promise<number> {
+export async function runA2aServeE2e(args: string[] = [], customDeps?: Partial<A2aServeE2eDeps>): Promise<number> {
     const keep = args.includes('--keep');
-    const probe = await run(['a2a', '--version']);
+    const realAgent = parseCliOption(args, '--real-agent');
+    const outDirArg = parseCliOption(args, '--out-dir');
+    const outDir = outDirArg ? resolve(outDirArg) : join(REPO_ROOT, 'docs/reports');
+    const deps: A2aServeE2eDeps = {
+        runCmd: customDeps?.runCmd ?? run,
+        startServeFn: customDeps?.startServeFn ?? startServe,
+        waitForHealthFn: customDeps?.waitForHealthFn ?? waitForHealth,
+        startMemberLoopFn: customDeps?.startMemberLoopFn ?? startRealMemberLoop,
+    };
+
+    if (realAgent !== undefined) {
+        return runRealAgentServeE2e(realAgent, outDir, keep, deps);
+    }
+
+    const probe = await deps.runCmd(['a2a', '--version']);
     if (probe.code !== 0) {
         console.error('a2a-serve-e2e: the `a2a` CLI is not on PATH (a2a-cli >= 0.4.0 is a prerequisite)');
         return 2;

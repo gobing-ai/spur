@@ -154,12 +154,26 @@ describe('A2aTaskService — idempotency, conflicts and admissions (AC3/AC4)', (
 });
 
 describe('A2aTaskService — cancel', () => {
-    test('a queued task is not cancelable and nothing is written', async () => {
-        const { service } = await harness();
+    test('a queued task cancels before claim with zero runs (G81 R9 / 1515 R2)', async () => {
+        const written: string[] = [];
+        const { service, getDb } = await harness({
+            ensureDir: async () => undefined,
+            writeFile: async (path: string) => {
+                written.push(path);
+            },
+            exists: async (path: string) => written.some((entry) => entry.endsWith(path) || path.endsWith(entry)),
+        } as Partial<FileSystem>);
         const outcome = await service.send(MEMBER, { messageId: 'm-8', from: 'a2a', body: 'queued' });
-        const canceled = await service.cancel(MEMBER, outcome.task?.id ?? '');
-        expect(canceled.ok).toBe(false);
-        if (!canceled.ok) expect(canceled.refusal.state).toBe('TASK_STATE_SUBMITTED');
+        const taskId = outcome.task?.id ?? '';
+        const canceled = await service.cancel(MEMBER, taskId);
+        expect(canceled.ok).toBe(true);
+        if (canceled.ok) {
+            expect(canceled.outcome.state).toBe('TASK_STATE_CANCELED');
+            expect(canceled.outcome.metadata.runStopped).toBe(false);
+        }
+        expect(written.some((path) => path.endsWith(`a2a-canceled-${taskId}`))).toBe(true);
+        const claimed = await new InboxService({ getDb }).claimById(taskId);
+        expect(claimed).toBeNull();
     });
 
     test('a running task records intent, asks its run to stop and reports the marker', async () => {

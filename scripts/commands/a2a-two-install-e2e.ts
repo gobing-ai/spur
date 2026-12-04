@@ -467,8 +467,8 @@ export async function runA2aTwoInstallE2e(args: string[] = []): Promise<number> 
             getDb: async () => aDb,
             write: () => {},
             error: () => {},
-            agentService: ((bus) => ({
-                run: async (_body, runFlags) => {
+            agentService: ((bus: { emit(name: string, data: Record<string, unknown>): void }) => ({
+                run: async (_body: string | undefined, runFlags: Record<string, string | boolean>) => {
                     bus.emit('agent.invoke.start', { operation: 'prompt' });
                     const runId = String(runFlags['run-id'] ?? '');
                     if (runId !== '') {
@@ -497,7 +497,7 @@ export async function runA2aTwoInstallE2e(args: string[] = []): Promise<number> 
                     return exitCode;
                 },
                 runTraced: async () => ({ exitCode: 0, stdout: '' }),
-            })) as AgentLoopDeps['agentService'],
+            })) as unknown as AgentLoopDeps['agentService'],
             fleet: new FleetService({
                 fs: createNodeFileSystem(aHome),
                 spurConfig: aConfig,

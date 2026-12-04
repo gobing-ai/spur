@@ -1,0 +1,97 @@
+{
+    "artifact": "g81-real-agent-a2a-receipt",
+    "generatedAt": "2026-12-04T01:58:30.382Z",
+    "executor": "codex",
+    "executorVersion": "codex-cli 0.173.0",
+    "a2aCliVersion": "a2a version 0.4.0",
+    "bunVersion": "1.4.3",
+    "sourceProvenance": {
+        "gitCommit": "adb3d7f40476a097e12a3dd558b4e80f5903bc9a",
+        "cliEntrypoint": "apps/cli/src/index.ts",
+        "bundlePath": "apps/cli/dist/index.js"
+    },
+    "scratch": "(removed)",
+    "port": 56163,
+    "ids": {
+        "msg1Id": "g81-real-1-d9ee2d69",
+        "task1Id": "msg_7fc8878e-3b0b-4bf9-8999-500cb618a822",
+        "run1Ids": ["55f2cc1f-d800-4060-9d89-0f001871917d"],
+        "msg2Id": "g81-real-2-d9ee2d69",
+        "task2Id": "msg_163be580-f707-4410-bb8b-e2ad7e0c0085",
+        "msg3Id": "g81-real-3-d9ee2d69",
+        "task3Id": "msg_5c51c337-3e05-4f03-98be-e3f68c991062",
+        "run3Ids": ["00a72609-4bc3-4125-9de8-f4fe749ae4af"]
+    },
+    "timingsMs": {
+        "task1ElapsedMs": 5896,
+        "task3ElapsedMs": 4664
+    },
+    "dbCounts": {
+        "task1Requests": 1,
+        "task1Runs": 1,
+        "replayRequests": 1,
+        "replayRuns": 1,
+        "task2Runs": 0,
+        "task3Runs": 1
+    },
+    "steps": [
+        {
+            "step": "serve-ready",
+            "requirement": "R1",
+            "command": "spur self serve --port 56163 (SPUR_A2A_ENABLED=1)",
+            "exitCode": 0,
+            "status": "passed",
+            "evidence": "health ok"
+        },
+        {
+            "step": "card-get",
+            "requirement": "R1",
+            "command": "a2a -a http://127.0.0.1:56163/a2a/members/spur-a2a-real-e2e-3jkK3W-coder/.well-known/agent-card.json card get -o json",
+            "exitCode": 0,
+            "status": "passed",
+            "evidence": "{\n  \"supportedInterfaces\": [\n    {\n      \"url\": \"http://localhost:56164/spur-a2a-real-e2e-3jkk3w/a2a/members/spur-a2a-real-e2e-3jkK3W-coder\",\n      \"protocolBinding\": \"HTTP+JSON\",\n      \"protocolVersion\": \"1.0\"\n    }\n  ],\n  \"capabilities\": {\n    \"extensions\": [\n      {\n        \"description\": \"The member fences its own working tree\",\n        \"uri\": \"urn:spur:write-fencing:v1\"\n      }\n    ],\n    \"pushNotifications\": false,\n    \"streaming\": false\n  },\n  \"defaultInputModes\": [\n    \"text/plain\"\n  ],\n  \"defaultOutputModes\": [\n    \"text/plain\"\n  ],\n  \"description\": \"Spur fleet member spur-a2a-real-e2e-3jkK3W-coder (codex)\",\n  \"name\": \"spur-a2a-real-e2e-3jkK3W-coder\",\n  \"skills\": [\n    {\n      \"description\": \"Spur fleet member spur-a2a-real-e2e-3jkK3W-coder (codex)\",\n      \"id\": \"general\",\n      \"name\": \"general\",\n      \"tags\": [\n        \"general\"\n      ]\n    }\n  ],\n  \"version\": \"1.0.0\"\n}"
+        },
+        {
+            "step": "task1-real-complete",
+            "requirement": "R1",
+            "command": "a2a send --request-payload <msg1> && a2a task get msg_7fc8878e-3b0b-4bf9-8999-500cb618a822",
+            "exitCode": 0,
+            "status": "passed",
+            "evidence": "state=TASK_STATE_COMPLETED agent=codex artifact=G81_A2A_OK requests=1 runs=1"
+        },
+        {
+            "step": "task1-replay-idempotent",
+            "requirement": "R1",
+            "command": "a2a send --request-payload <msg1-replay>",
+            "exitCode": 0,
+            "status": "passed",
+            "evidence": "replayId=msg_7fc8878e-3b0b-4bf9-8999-500cb618a822 requests=1 runs=1"
+        },
+        {
+            "step": "task2-queued-cancel",
+            "requirement": "R2",
+            "command": "a2a send <msg2> (gated) && a2a task cancel msg_163be580-f707-4410-bb8b-e2ad7e0c0085",
+            "exitCode": 0,
+            "status": "passed",
+            "evidence": "state=TASK_STATE_CANCELED runs=0"
+        },
+        {
+            "step": "task3-member-still-live",
+            "requirement": "R2",
+            "command": "a2a send --request-payload <msg3> && a2a task get msg_5c51c337-3e05-4f03-98be-e3f68c991062",
+            "exitCode": 0,
+            "status": "passed",
+            "evidence": "state=TASK_STATE_COMPLETED agent=codex artifact=G81_STILL_LIVE runs=1"
+        },
+        {
+            "step": "token-not-echoed",
+            "requirement": "AC1",
+            "command": "receipt scan",
+            "exitCode": 0,
+            "status": "passed",
+            "evidence": "no token in any captured output or command"
+        }
+    ],
+    "passed": 7,
+    "failed": 0
+}

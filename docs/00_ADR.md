@@ -2788,7 +2788,7 @@ Full text moved to [docs/00_ADR-history.md#adr-141-answer-confidence-is-derived-
   of public cards belongs to the deployment edge (Cloudflare Zero Trust), not to Spur.
   CancelTask stops only the run behind that task: the member loop keeps running and claims its
   next request. `metadata.remoteBranch` is read from the member's lane tree when lane mode is on.
-- **Amendment (2026-12-02 · feature G81 · Proposed, pending consent A2A-1/C2/A2A-2):** the A2A v1.0
+- **Amendment (2026-12-03 · feature G81 · Accepted — consents A2A-1 [1510 Q&A], C2 [1511 Q&A; `g81-ephemeral-turn-perf.json` p50 ratio 1.0337 ≤ 1.10], A2A-2 [1512]; real-agent proof `g81-real-agent-a2a-receipt.json` [1515]):** the A2A v1.0
   Task becomes the **single dispatch contract** for every member, local or remote; the inbox and
   `coordination_runs` remain the store. One `packages/app` task service owns send/get/cancel/card and
   local callers reach it without HTTP; `apps/server` only binds routes. The ladder becomes card

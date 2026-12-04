@@ -914,34 +914,10 @@ The retired Board Inbox `mergeTimeline` no longer exists (0849 removed it with t
 durable messages and process frames are presented in their own Projects panes, so there is no
 display merge left to un-merge.
 
-Guest occupancy (task 1081, ADR-121 A2) rides the same plane without a new table: `spur agent join`
-registers a live session as a guest occupant (a `coordination_runs` row plus a
-`.spur/run/guests/<id>.json` record) and holds a `ProjectClaimDao` lease on `guest:<id>` that only
-that guest's heartbeat renews. Work is pulled through `spur agent wait --inbox <id>` and a
-session-matched Stop hook — never written to the guest's terminal. Guests stay outside the
-declaration: role resolution counts declared members only and a guest is refused as a stage target;
-`spur agent leave` or lease expiry releases the claim and returns claimed messages to `queued`.
-Shapes: [inter-agent control plane](design/inter-agent-control-plane.md) §12.
-
-Renewal and binding (tasks 1279/1281, feature G75). The lease no longer depends on a pull: `join`
-records the **agent** process (pid + `ps lstart` birth time + executable, from a bounded ancestor
-walk) rather than the joining CLI, and spawns one detached copy of itself under
-`SPUR_GUEST_RENEWER=<guest-id>` that heartbeats at `TTL / 3` and stops on a missing record, a dead or
-reused pid, a lost fence or a 12-hour cap — no daemon, no new verb. `join --member <id>` binds one
-**declared** member instead of registering a guest: the roster validates role and executor, a
-capability proof gates the binding, and it takes the member's occupancy generation (`max + 1`) plus
-the `guest:<member-id>` claim, so the strategy's existing `hasRunning` check sees the member busy and
-the record id is the member's inbox address. Every fenced operation (renew, claim, release) refuses a
-superseded generation, so a stale binder cannot renew, claim or release the current owner's lease.
-
-Attached stage execution (task 1282) reuses that binding. `StrategyRuntime`'s `memberAttachments`
-seam holds a bound occupant out of role selection with the `member-busy` hold reason while it reports
-`working`, before its handshake, while draining, or on a `pull-only` host, and a failed read fails
-closed (every occupant treated as un-handshook). A selectable occupant runs its keyed stage through
-`createAttachedTurnDispatcher` (`packages/app/src/services/attached-turn-dispatch.ts`) on the
-ADR-145 turn contract over the member's inbox, certifying only the reply that links the request and
-matches the binding pin. `agent leave` on a bound member drains within `ATTACHED_DRAIN_GRACE_MS` and
-never signals the human-owned process; an unsettled turn stays `outcome-unknown`.
+Guest occupancy and attached occupants (tasks 1081, 1279, 1281, 1282; feature G75) were **retired by
+feature G81 (task 1512)**: `fleet-guest-service`, `.spur/run/guests/`, `attached-turn-dispatch.ts`,
+and the hidden `spur agent join|leave|wait|report` verbs are removed. Interactive sessions take
+inbox work directly through `sp_message_inbox` / `sp_message_reply`.
 
 **Project-owned supervision (task 1088, feature G67).** A project's loops are reached through the
 serve that owns the project, and a loop never outlives that serve. *Discovery:* the
@@ -956,15 +932,15 @@ SIGKILLed or crashed serve sends its children no signal at all, so the loop re-r
 (reparented to init), running the normal shutdown (claim release, member-session reset). No daemon,
 marker file, or extra transport. Surfaces: [CLI contracts](design/cli-contracts.md#spur-agent-status---server-url---json).
 
-**Cross-process-tree delivery (ADR-148).** A2A is the turn driver where Spur crosses a process
-tree it does not own — another install, another machine — and not a third channel: the durable
-record stays the inbox at both ends, with `coordination_runs` as the receipt. `spur self serve` answers
-the A2A card/send/task endpoints on demand (`server.a2a.enabled`, off by default) as a facade over
-`InboxService` and `coordination_runs` — one inbox writer, no new table. A remote card declares
-whether it fences its own tree through the `urn:spur:write-fencing:v1` extension, and the sender
-consults the card before it enqueues and before it sends: write-shaped work is admitted only for a
-member that fences itself and refused for every other card. A completed task returns its answer and
-the remote branch; the sender records the branch and never fetches or merges it. Contract:
+**A2A task contract & cross-process-tree delivery (ADR-148, G81).** `A2aTaskService` in `packages/app`
+owns the single A2A v1.0 Task dispatch contract (`send`/`get`/`cancel`/`card`) over `InboxService`
+and `coordination_runs` for both local and remote dispatches; local callers invoke it directly
+without HTTP, and local non-live members run via an ephemeral one-task member loop. `spur self serve`
+binds HTTP routes (`server.a2a.enabled`, off by default) as a thin facade over `A2aTaskService`.
+A remote card declares whether it fences its own tree through `urn:spur:write-fencing:v1`, and the
+sender consults the card before enqueue and before send: write-shaped work is admitted only for a
+member that fences itself. A completed task returns its answer and the remote branch; the sender
+records the branch and never fetches or merges it. Contract:
 [A2A member transport](design/a2a-member-transport.md).
 
 ### 17.1 Target topology
@@ -995,7 +971,7 @@ The process pipe stays the operator attach path. It is not the agent-to-agent co
    stays `drainPending` → prepend until a later accepted design replaces it.
 5. Wait and send-wait pin `specId` + `runId` + `generation`. A replacement occupant cannot
    satisfy an in-flight wait.
-6. `AgentCoordinationService` / `AgentService` mutation methods return without blocking on wait. Waits live
+6. `InboxService` / `FleetService` / `AgentService` mutation methods return without blocking on wait. Waits live
    on the CLI or connection side and follow `system_events` / EventBus after a snapshot sequence.
 7. New coordination verbs land on `agent` or `message` only (ADR-051). A new noun is a new ADR.
 8. Semantic wait targets (`idle`, `working`, `blocked`) are derived only from cataloged events

@@ -317,9 +317,9 @@ Each wave ships independently, one writer per tree; tasks go through `spur task`
 | 0 | ADR amendments (148 A2A-as-contract, 140/149 subprocess→ephemeral member, 143 facade removal) + consent answers; baseline receipts (§2 command, verb count, fixture timings) | — | 1d | none |
 | 1 | C1 steps 1, 3, 4 (hide, MCP pointers, generated references); C6 hide | 0 | 2–3d | help output only |
 | 2 | C2 step 7 prose (sequential = foreground loop; delete worktree prose) | 0 | 3–4d | internal |
-| 3a | C2 spike: member-loop error root cause, real A2A E2E, guest usage, ephemeral cost | 0 | 2–3d | none (evidence) |
-| 3b | C2 steps 1–3, 5 (`A2aTaskService` in app, one result type, card ladder + ephemeral member, fold coordination facade) | 3a | 6–8d | internal, parity-gated |
-| 4 | C2 step 4 (retire guests) ‖ step 6 (gateway cards, third-party members) | 3b + A2A-2 / A2A-3 | 2d ‖ 3–4d | hidden verbs removed; new reach |
+| 3a | C2 spike: member-loop error root cause, real A2A E2E (`g81-real-agent-a2a-receipt.json`), guest usage (0 records), ephemeral cost (`g81-ephemeral-turn-perf.json`, ratio 1.0337 ≤ 1.10) | 0 | 2–3d | done (G81) |
+| 3b | C2 steps 1–3, 5 (`A2aTaskService` in app, one result type, card ladder + ephemeral member, fold coordination facade) | 3a | 6–8d | done (G81 1510–1513) |
+| 4 | C2 step 4 (retire guests) ‖ step 6 (gateway cards, third-party members: A822) | 3b + A2A-2 / A2A-3 | 2d ‖ 3–4d | guests removed (1512); A822 pending |
 | 5 | C4 residual DAO reads ‖ C5 investigation | 0 | 1d ‖ 1d | internal |
 | 6 | C5 consolidation (supervisor also hosts ephemeral member loops) | 3b, 5 | 4–6d | possible verb move (C5-b) |
 | 7 | C1 step 2 (YAML → builtins), anatomy fold, EV per decision | 1 | 3–5d | internal |
@@ -334,9 +334,9 @@ Waves 1, 2, 3a and 5 are independent after wave 0 (separate worktrees if run in 
 | --- | --- | --- |
 | C1 | Hide 47 plumbing verbs from help (still callable)? | Yes |
 | C1-b | Delete zero-caller hidden verbs one release later? | Yes, per verb with caller proof |
-| A2A-1 | Amend ADR-148: the A2A Task is the single internal and external dispatch contract; the inbox stays the store | Yes, after spike 3a |
-| C2 | Cold subprocess becomes an ephemeral member behind that contract? (already "retire after parity" in 11-15 Q3) | Yes, ≤10% overhead |
-| A2A-2 | Retire guests/attached occupants (G75) and hidden `agent join\|leave\|wait\|report`? | Yes, if usage is near zero |
+| A2A-1 | Amend ADR-148: the A2A Task is the single internal and external dispatch contract; the inbox stays the store | Yes, after spike 3a — **Accepted** (1510 Q&A; `g81-real-agent-a2a-receipt.json`) |
+| C2 | Cold subprocess becomes an ephemeral member behind that contract? (already "retire after parity" in 11-15 Q3) | Yes, ≤10% overhead — **Accepted** (1511 Q&A; `g81-ephemeral-turn-perf.json` 1.0337 ≤ 1.10) |
+| A2A-2 | Retire guests/attached occupants (G75) and hidden `agent join\|leave\|wait\|report`? | Yes, if usage is near zero — **Accepted** (0 guest records; built in 1512) |
 | A2A-3 | Allow Spur→Spur dispatch through gateway cards and third-party A2A agents as read-only members (extends ADR-057/148)? | Yes |
 | C5-b | `projects start --gateway` as the gateway entry; `self serve --gateway` hidden alias? | Yes, after investigation |
 | C6-b | `builder exec` canonical, `self exec` hidden alias? | Yes |
