@@ -26,7 +26,8 @@ describe('G76 1346 — batch perf lane (real run)', () => {
     }, 120_000);
 
     test('G81 1514 R3: foreground loop serial <= 1.05x old serial and parallel <= 0.60x new serial', async () => {
-        const outPath = resolve(import.meta.dir, '../../docs/reports/g81-batch-convergence-perf.json');
+        // Gitignored run dir: see fleet-e2e-turn-perf.heavy.test.ts (tracked writes break the verify fingerprint).
+        const outPath = resolve(import.meta.dir, '../../.spur/run/g81-batch-convergence-perf.json');
         const report = await runForegroundConvergencePerf({ outPath });
         expect(report.trials).toHaveLength(3);
         expect(report.ratios.serialVsOld).toBeLessThanOrEqual(1.05);
