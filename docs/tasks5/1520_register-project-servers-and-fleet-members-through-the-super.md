@@ -1,10 +1,10 @@
 ---
 schema_version: 1
 name: Register project servers and fleet members through the supervisor and list the gateway read-only
-status: wip
+status: done
 template: feature-impl
 created_at: 2026-12-03T00:34:21.931Z
-updated_at: "2026-12-03T23:57:06.750Z"
+updated_at: "2026-12-04T00:40:16.657Z"
 feature_id: K46
 priority: P2
 tags:
@@ -14,6 +14,8 @@ tags:
 
 dependencies: ["1519", "1511"]
 estimate_hours: 6
+done_forced: "false"
+done_reason: unforced close
 ---
 
 ## 1520. Register project servers and fleet members through the supervisor and list the gateway read-only
@@ -39,14 +41,14 @@ Design: docs/design/project-switcher.md §15 (K46, proposed); eval report .spur/
 
 ### Requirements
 
-- [ ] R1. `startRegisteredProject` takes an optional `supervisorLedger`/owner parameter. Once the serve is verified listening, it records a `project-server` entry (via 1519 `register`) in the target project's ledger. All three call sites pass their owner: serve/hub sites pass their own fingerprint, and the CLI passes `null`. A serve that fails to bind writes no entry.
-- [ ] R2. If G81 task 1511 has landed, its ephemeral one-task member loop calls `register`/`unregister` around its child process, so the loop appears as a `member` entry. If 1511 has not landed at step 0, record R2 as N/A in Solution with the status evidence, and leave it to 1511's owner.
-- [ ] R3. `SupervisorService.supervised(deps)` returns the ledger entries plus one `gateway` row from `gatewayDaemonStatus` (pid and state). If launchctl is absent or the platform is not darwin, the row is omitted without error. The listing never bootstraps, boots out or respawns the gateway.
-- [ ] R4. The LaunchAgent label, `gatewayPlistPath` and `gatewayLogPaths` are byte-unchanged, and `GET /api/processes` output is unchanged.
+- [x] R1. `startRegisteredProject` takes an optional `supervisorLedger`/owner parameter. Once the serve is verified listening, it records a `project-server` entry (via 1519 `register`) in the target project's ledger. All three call sites pass their owner: serve/hub sites pass their own fingerprint, and the CLI passes `null`. A serve that fails to bind writes no entry.
+- [x] R2. If G81 task 1511 has landed, its ephemeral one-task member loop calls `register`/`unregister` around its child process, so the loop appears as a `member` entry. If 1511 has not landed at step 0, record R2 as N/A in Solution with the status evidence, and leave it to 1511's owner.
+- [x] R3. `SupervisorService.supervised(deps)` returns the ledger entries plus one `gateway` row from `gatewayDaemonStatus` (pid and state). If launchctl is absent or the platform is not darwin, the row is omitted without error. The listing never bootstraps, boots out or respawns the gateway.
+- [x] R4. The LaunchAgent label, `gatewayPlistPath` and `gatewayLogPaths` are byte-unchanged, and `GET /api/processes` output is unchanged.
 
 ### Acceptance Criteria
 
-- [ ] AC1 — The gateway is inspected through the supervisor but stays owned by launchd (req: R1, R2, R3, R4)
+- [x] AC1 — The gateway is inspected through the supervisor but stays owned by launchd (req: R1, R2, R3, R4)
   Given a stubbed `launchctl print` reporting the gateway running with pid N, when `supervised()` is called, then a `gateway` row with pid N and state appears, and no bootstrap/bootout call is recorded. With launchctl absent, the row is omitted. Given `startRegisteredProject` with a fake executor that binds, then a `project-server` entry with the caller's owner is written; with a fake that fails to bind, none is. Tests: `packages/app/tests/services/supervisor-service.test.ts`, `packages/app/tests/services/project-start.test.ts`; `packages/app/tests/services/gateway-daemon.test.ts` stays green unchanged.
 
 ### Q&A
@@ -91,11 +93,31 @@ Invariants:
 
 ### Testing
 
-<!-- Filled during verification: commands run, outcomes, coverage claim or N/A. -->
+**Pipeline verify results**
+
+- Verdict: PASS (from verdict artifact)
+
+| Requirement | Status | Evidence |
+|-------------|--------|----------|
+| R1 | MET | `packages/app/src/services/project-start.ts:380`, `apps/cli/src/commands/projects.ts:483`, `apps/server/src/modules/health/index.ts:532`, `apps/cli/src/commands/self/serve.ts:127` |
+| R2 | MET | `apps/cli/src/commands/agent/shared.ts:513` |
+| R3 | MET | `packages/app/src/services/supervisor-service.ts:253` |
+| R4 | MET | `packages/app/src/services/gateway-daemon.ts:14`, `apps/server/src/modules/processes/index.ts:56` |
+
+| Acceptance Criteria | Status | Evidence Type | Evidence |
+|---------------------|--------|---------------|----------|
+| AC1 | MET | test | `packages/app/tests/services/project-start.test.ts:768`, `packages/app/tests/services/supervisor-service.test.ts:1028`, `packages/app/tests/services/gateway-daemon.test.ts:1` |
+- Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
 
-<!-- Filled during review: P1-P4 findings, residual risk, and final disposition. -->
+<!-- spur:record-review -->
+
+**SECU findings** (pipeline verify step — verdict: PASS)
+
+| Priority | Dimension | Location | Finding |
+|----------|-----------|----------|----------|
+| P4 | — | — | No findings (verify verdict PASS) |
 
 ### References
 
@@ -105,4 +127,6 @@ Invariants:
 ### History
 
 - 2026-12-03T23:57:06.750Z todo → wip (system)
+- 2026-12-04T00:40:14.943Z wip → testing (system)
+- 2026-12-04T00:40:16.651Z testing → done (system)
 

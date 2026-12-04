@@ -1,10 +1,10 @@
 ---
 schema_version: 1
 name: Delete the cycle-only evolution modules and keep data, canary and aggregator callers
-status: wip
+status: done
 template: feature-impl
 created_at: 2026-12-03T00:38:51.194Z
-updated_at: "2026-12-04T00:08:50.427Z"
+updated_at: "2026-12-04T00:43:34.850Z"
 feature_id: I626
 priority: P2
 tags:
@@ -14,6 +14,8 @@ tags:
 
 dependencies: ["1523"]
 estimate_hours: 6
+done_forced: "false"
+done_reason: unforced close
 ---
 
 ## 1524. Delete the cycle-only evolution modules and keep data, canary and aggregator callers
@@ -44,20 +46,20 @@ Design: docs/design/rsi-cross-project-compounding-and-gepa.md § Freeze to live 
 
 ### Requirements
 
-- [ ] R1. Re-run the satellite caller audit against the tree. Record the lease dependency (the correction above) in `docs/design/rsi-cross-project-compounding-and-gepa.md` § Freeze to live callers, and record consent EV.
-- [ ] R2. Move `isSpurSourceRepo` into `packages/app/src/evolution/cross-project-aggregator.ts`. Move `acquireRsiLoopLease`, `releaseRsiLoopLease`, `RSI_LOOP_RESOURCE` and `RSI_LEASE_GRACE_MS` into `packages/app/src/workflow/actions/evolution.ts`. Repoint the importers and the index export.
-- [ ] R3. Delete `rsi-loop-service.ts`, `ratchet-runner.ts`, `gepa-skill-optimizer.ts`, `autonomy-policy.ts` and `tier-promotion.ts`. Delete their tests (`rsi-loop-service`, `ratchet-runner`, `ratchet-runner-cross`, `gepa-skill-optimizer`, `gepa-skill-branches`, `autonomy-policy`, `tier-promotion`) and their `packages/app/src/index.ts` exports. Drop `loopService`/`caps` from `production-deps.ts` and `EvolutionActionsDeps`. Trim `production-deps*.test.ts` and `cross-project-tier2.test.ts` to the kept behaviour, and move the lease tests to the actions test.
-- [ ] R4. `evolution.cycle` returns `{ skipped: 'evolution-not-configured' }` with `__rsiStopReason=not-configured`. `evolution.lease`/`evolution.release` still admit, refuse and release exactly as before.
-- [ ] R5. `workflow proposals|proposal-ingest|memory|trial-record`, serve canary settlement and `projects signals` keep their output and exit codes. No evolution rows are deleted, and there is no schema or migration change.
-- [ ] R6. `plugins/sp/commands/dev-rsi.md` no longer cites `AUTONOMY_TIER_RULES`, and `skill-structure.test.ts:2688` changes with it. `spur decision` is untouched.
+- [x] R1. Re-run the satellite caller audit against the tree. Record the lease dependency (the correction above) in `docs/design/rsi-cross-project-compounding-and-gepa.md` § Freeze to live callers, and record consent EV.
+- [x] R2. Move `isSpurSourceRepo` into `packages/app/src/evolution/cross-project-aggregator.ts`. Move `acquireRsiLoopLease`, `releaseRsiLoopLease`, `RSI_LOOP_RESOURCE` and `RSI_LEASE_GRACE_MS` into `packages/app/src/workflow/actions/evolution.ts`. Repoint the importers and the index export.
+- [x] R3. Delete `rsi-loop-service.ts`, `ratchet-runner.ts`, `gepa-skill-optimizer.ts`, `autonomy-policy.ts` and `tier-promotion.ts`. Delete their tests (`rsi-loop-service`, `ratchet-runner`, `ratchet-runner-cross`, `gepa-skill-optimizer`, `gepa-skill-branches`, `autonomy-policy`, `tier-promotion`) and their `packages/app/src/index.ts` exports. Drop `loopService`/`caps` from `production-deps.ts` and `EvolutionActionsDeps`. Trim `production-deps*.test.ts` and `cross-project-tier2.test.ts` to the kept behaviour, and move the lease tests to the actions test.
+- [x] R4. `evolution.cycle` returns `{ skipped: 'evolution-not-configured' }` with `__rsiStopReason=not-configured`. `evolution.lease`/`evolution.release` still admit, refuse and release exactly as before.
+- [x] R5. `workflow proposals|proposal-ingest|memory|trial-record`, serve canary settlement and `projects signals` keep their output and exit codes. No evolution rows are deleted, and there is no schema or migration change.
+- [x] R6. `plugins/sp/commands/dev-rsi.md` no longer cites `AUTONOMY_TIER_RULES`, and `skill-structure.test.ts:2688` changes with it. `spur decision` is untouched.
 
 ### Acceptance Criteria
 
-- [ ] AC1 — The evolution caller audit is recorded before any deletion (req: R1)
+- [x] AC1 — The evolution caller audit is recorded before any deletion (req: R1)
   Given the tree before deletion, when the audit is re-run with `rg` for each module's exported symbols, then the satellite table lists every production caller, including the lease consumers in `workflow/actions/evolution.ts`, and consent EV is recorded. Evidence: the satellite diff; `rg` output in Solution.
-- [ ] AC2 — Cycle-only evolution modules are deleted and the cycle degrades to not-configured (req: R2, R3, R4, R6)
+- [x] AC2 — Cycle-only evolution modules are deleted and the cycle degrades to not-configured (req: R2, R3, R4, R6)
   Given the five files are deleted, when `rg -n "rsi-loop-service|ratchet-runner|gepa-skill-optimizer|autonomy-policy|tier-promotion" packages apps plugins` runs, then it matches only doc history. When `evolution.cycle` runs with production deps, it returns `evolution-not-configured`, while lease admit/refuse/release still pass. Tests: `packages/app/tests/workflow/actions/evolution.test.ts`, `plugins/sp/tests/skill-structure.test.ts`.
-- [ ] AC3 — Evolution data, canary settlement and projects signals keep working (req: R5)
+- [x] AC3 — Evolution data, canary settlement and projects signals keep working (req: R5)
   Given an evolution DB with proposals and trials, when the proposal verbs, canary settlement and `projects signals` run, then output and exit codes match the pre-deletion baseline and row counts are unchanged. Tests: `packages/app/tests/evolution/canary-watch.test.ts`, `packages/app/tests/evolution/cross-project-aggregator.test.ts`, `packages/app/tests/evolution/production-deps.test.ts`, `apps/cli/tests/commands/projects-signals.test.ts`.
 
 ### Q&A
@@ -105,11 +107,35 @@ Invariants:
 
 ### Testing
 
-<!-- Filled during verification: commands run, outcomes, coverage claim or N/A. -->
+**Pipeline verify results**
+
+- Verdict: PASS (from verdict artifact)
+
+| Requirement | Status | Evidence |
+|-------------|--------|----------|
+| R1 | MET | `docs/design/rsi-cross-project-compounding-and-gepa.md:68` |
+| R2 | MET | `packages/app/src/evolution/cross-project-aggregator.ts:22`, `packages/app/src/workflow/actions/evolution.ts:7`, `packages/app/src/index.ts:154` |
+| R3 | MET | `packages/app/src/evolution/production-deps.ts:36`, `packages/app/tests/evolution/production-deps.test.ts:1`, `packages/app/tests/evolution/cross-project-tier2.test.ts:1`, `packages/app/tests/workflow/actions/evolution.test.ts:1` |
+| R4 | MET | `packages/app/src/workflow/actions/evolution.ts:140` |
+| R5 | MET | `packages/app/src/evolution/canary-watch.ts:1`, `apps/cli/tests/commands/projects-signals.test.ts:1` |
+| R6 | MET | `plugins/sp/commands/dev-rsi.md:108`, `plugins/sp/tests/skill-structure.test.ts:2688` |
+
+| Acceptance Criteria | Status | Evidence Type | Evidence |
+|---------------------|--------|---------------|----------|
+| AC1 | MET | test | `packages/app/tests/workflow/actions/evolution.test.ts:1`, `docs/design/rsi-cross-project-compounding-and-gepa.md:68` |
+| AC2 | MET | test | `packages/app/tests/workflow/actions/evolution.test.ts:1`, `plugins/sp/tests/skill-structure.test.ts:2688` |
+| AC3 | MET | test | `packages/app/tests/evolution/canary-watch.test.ts:1`, `packages/app/tests/evolution/cross-project-aggregator.test.ts:1`, `packages/app/tests/evolution/production-deps.test.ts:1`, `apps/cli/tests/commands/projects-signals.test.ts:1` |
+- Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
 
-<!-- Filled during review: P1-P4 findings, residual risk, and final disposition. -->
+<!-- spur:record-review -->
+
+**SECU findings** (pipeline verify step — verdict: PASS)
+
+| Priority | Dimension | Location | Finding |
+|----------|-----------|----------|----------|
+| P4 | — | — | No findings (verify verdict PASS) |
 
 ### References
 
@@ -119,4 +145,6 @@ Invariants:
 ### History
 
 - 2026-12-04T00:08:50.427Z todo → wip (system)
+- 2026-12-04T00:43:33.199Z wip → testing (system)
+- 2026-12-04T00:43:34.844Z testing → done (system)
 

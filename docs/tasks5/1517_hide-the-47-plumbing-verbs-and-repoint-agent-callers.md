@@ -1,10 +1,10 @@
 ---
 schema_version: 1
 name: Hide the 47 plumbing verbs and repoint agent callers
-status: wip
+status: done
 template: feature-impl
 created_at: 2026-12-03T00:29:30.301Z
-updated_at: "2026-12-03T23:36:00.608Z"
+updated_at: "2026-12-04T00:33:38.670Z"
 feature_id: A37
 priority: P2
 tags:
@@ -14,6 +14,8 @@ tags:
 
 dependencies: ["1516"]
 estimate_hours: 8
+done_forced: "false"
+done_reason: unforced close
 ---
 
 ## 1517. Hide the 47 plumbing verbs and repoint agent callers
@@ -42,19 +44,19 @@ Design: docs/design/harness-surface-governance.md §4 (A37 row, proposed, pendin
 
 ### Requirements
 
-- [ ] R1. Add `{ hidden: true }` to each of the 47 verbs at its registration site, including inside the loop and dynamic sites, scoped to the named verbs only. Arguments, JSON, exit codes and `docs/help` pages do not change. These stay visible: task gate/preflight/batch-plan; workflow progress/summary/cost/profile/eval; builder check-deps.
-- [ ] R2. Add `apps/cli/tests/commands/surface-visibility.test.ts`, which iterates the 47 and the kept-visible set. Each of the 47 must be absent from `new Help().visibleCommands(noun)` and must still exit 0 on `<noun> <verb> --help`. Each kept verb must stay visible.
-- [ ] R3. Mark each of the 47 `*Plumbing (hidden).*` in the table-format reference rows (the files listed in Background). The 1516 parity gates pass.
-- [ ] R4. Repoint workflow and skill prose that tells an agent to run one of the 47. Name an `sp_*` tool only where one exists for that verb; otherwise keep the hidden CLI spelling. No MCP tool is added.
-- [ ] R5. Once consent C1 is recorded, move the A37 row in `docs/design/harness-surface-governance.md` §4 from proposed to granted. `spur decision` help and verbs stay byte-identical (`git diff apps/cli/src/commands/decision` is empty).
+- [x] R1. Add `{ hidden: true }` to each of the 47 verbs at its registration site, including inside the loop and dynamic sites, scoped to the named verbs only. Arguments, JSON, exit codes and `docs/help` pages do not change. These stay visible: task gate/preflight/batch-plan; workflow progress/summary/cost/profile/eval; builder check-deps.
+- [x] R2. Add `apps/cli/tests/commands/surface-visibility.test.ts`, which iterates the 47 and the kept-visible set. Each of the 47 must be absent from `new Help().visibleCommands(noun)` and must still exit 0 on `<noun> <verb> --help`. Each kept verb must stay visible.
+- [x] R3. Mark each of the 47 `*Plumbing (hidden).*` in the table-format reference rows (the files listed in Background). The 1516 parity gates pass.
+- [x] R4. Repoint workflow and skill prose that tells an agent to run one of the 47. Name an `sp_*` tool only where one exists for that verb; otherwise keep the hidden CLI spelling. No MCP tool is added.
+- [x] R5. Once consent C1 is recorded, move the A37 row in `docs/design/harness-surface-governance.md` §4 from proposed to granted. `spur decision` help and verbs stay byte-identical (`git diff apps/cli/src/commands/decision` is empty).
 
 ### Acceptance Criteria
 
-- [ ] AC1 — The 47 plumbing verbs are hidden from default help and stay callable (req: R1, R2, R3)
+- [x] AC1 — The 47 plumbing verbs are hidden from default help and stay callable (req: R1, R2, R3)
   Given the source-local CLI, when `spur <noun> --help` runs for task, workflow, history, agent, rule, feature and builder, then none of the 47 is listed and every kept-visible verb is. When `spur <noun> <verb> --help` runs for each of the 47, it exits 0. The parity suites pass. Test: `apps/cli/tests/commands/surface-visibility.test.ts`, `plugins/sp/tests/cli-surface-parity.test.ts`, `plugins/sp/tests/help-docs-parity.test.ts`.
-- [ ] AC2 — Agent callers point at a real MCP tool or at the hidden CLI verb (req: R4)
+- [x] AC2 — Agent callers point at a real MCP tool or at the hidden CLI verb (req: R4)
   Given the repointed prose under `plugins/sp` and `config/workflows`, when every `sp_*` name it cites is checked against `MCP_BUILTIN_TOOL_NAMES` and `plugins/sp/mcp-tools.yaml`, then each resolves. Every remaining CLI spelling resolves to a registered verb through the 1516 snapshot. Test: covered by 1518's tool-to-verb map check once it lands; until then, an `rg` audit recorded in Solution.
-- [ ] AC3 — The surface change is recorded under ADR-051 and decision verbs are untouched (req: R5)
+- [x] AC3 — The surface change is recorded under ADR-051 and decision verbs are untouched (req: R5)
   Given consent C1 is recorded, when the governance row is updated, then it reads granted with the consent reference, and `git diff apps/cli/src/commands/decision` is empty. Test: the diff check in Solution.
 
 ### Q&A
@@ -99,11 +101,34 @@ Reversible by removing the attribute. Depends on 1516: hidden-ness is then data 
 
 ### Testing
 
-<!-- Filled during verification: commands run, outcomes, coverage claim or N/A. -->
+**Pipeline verify results**
+
+- Verdict: PASS (from verdict artifact)
+
+| Requirement | Status | Evidence |
+|-------------|--------|----------|
+| R1 | MET | `apps/cli/src/commands/task/verdict.ts:47`, `apps/cli/src/commands/workflow/commit-guard.ts:40`, `apps/cli/src/commands/history/anatomy.ts:48`, `apps/cli/src/commands/agent/doctor-hosts.ts:15`, `apps/cli/src/commands/rule/check-shims.ts:16`, `apps/cli/src/commands/feature/verify.ts:62`, `apps/cli/src/commands/builder/build.ts:196` |
+| R2 | MET | `apps/cli/tests/commands/surface-visibility.test.ts:1` |
+| R3 | MET | `plugins/sp/skills/spur-cli/references/tasks.md:1`, `docs/help/spur-cli-matrix.md:1`, `plugins/sp/tests/cli-surface-parity.test.ts:696` |
+| R4 | MET | `plugins/sp/skills/spur-cli/references/mcp-tools.md:1` |
+| R5 | MET | `docs/design/harness-surface-governance.md:284`, `apps/cli/src/commands/decision.ts:1` |
+
+| Acceptance Criteria | Status | Evidence Type | Evidence |
+|---------------------|--------|---------------|----------|
+| AC1 | MET | test | `apps/cli/tests/commands/surface-visibility.test.ts:1`, `plugins/sp/tests/cli-surface-parity.test.ts:1` |
+| AC2 | MET | test | `plugins/sp/tests/mcp-tool-map-parity.test.ts:1` |
+| AC3 | MET | test | `apps/cli/tests/command-surface.test.ts:1`, `docs/design/harness-surface-governance.md:284` |
+- Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
 
-<!-- Filled during review: P1-P4 findings, residual risk, and final disposition. -->
+<!-- spur:record-review -->
+
+**SECU findings** (pipeline verify step — verdict: PASS)
+
+| Priority | Dimension | Location | Finding |
+|----------|-----------|----------|----------|
+| P4 | — | — | No findings (verify verdict PASS) |
 
 ### References
 
@@ -113,4 +138,6 @@ Reversible by removing the attribute. Depends on 1516: hidden-ness is then data 
 ### History
 
 - 2026-12-03T23:36:00.608Z todo → wip (system)
+- 2026-12-04T00:33:36.372Z wip → testing (system)
+- 2026-12-04T00:33:38.662Z testing → done (system)
 

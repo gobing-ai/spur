@@ -1,10 +1,10 @@
 ---
 schema_version: 1
 name: Tool-to-verb map and generated spur-cli inventory regions
-status: wip
+status: done
 template: feature-impl
 created_at: 2026-12-03T00:29:30.302Z
-updated_at: "2026-12-03T23:46:39.298Z"
+updated_at: "2026-12-04T00:37:10.816Z"
 feature_id: A37
 priority: P3
 tags:
@@ -15,6 +15,8 @@ tags:
 
 dependencies: ["1516"]
 estimate_hours: 8
+done_forced: "false"
+done_reason: unforced close
 ---
 
 ## 1518. Tool-to-verb map and generated spur-cli inventory regions
@@ -44,15 +46,15 @@ Design: docs/design/harness-surface-governance.md §4 (A37 row, proposed, pendin
 
 ### Requirements
 
-- [ ] R1. Add `MCP_BUILTIN_TOOL_VERBS: Readonly<Record<string, string | null>>` to `packages/app/src/services/mcp-builtin-tools.ts`. It maps each builtin tool name to its CLI verb (`'<noun> <verb>'`), or to `null` when the tool has no verb equivalent. A test asserts that its keys equal `MCP_BUILTIN_TOOL_NAMES` and that every non-null verb resolves in the 1516 command-surface snapshot. `MCP_BUILTIN_TOOL_NAMES` keeps its type.
-- [ ] R2. Add `scripts/commands/reference-inventory.ts`, registered in `scripts/spur-dev.ts`. It rewrites only the regions between `<!-- generated:inventory:<id> -->` and `<!-- /generated:inventory:<id> -->` in spur-cli references, using the snapshot plus the map.
-- [ ] R3. `--check` exits nonzero on drift or on a hand edit inside a generated region, naming the file and region. A second write run produces no diff.
-- [ ] R4. Convert the `mcp-tools.md` tool table and the per-noun verb inventory tables into generated regions. Hand-owned prose outside the regions stays byte-identical.
-- [ ] R5. Add a `reference-inventory-check` script to `package.json` and a matching step to the `check-feature` action in `.spur/config.yaml`.
+- [x] R1. Add `MCP_BUILTIN_TOOL_VERBS: Readonly<Record<string, string | null>>` to `packages/app/src/services/mcp-builtin-tools.ts`. It maps each builtin tool name to its CLI verb (`'<noun> <verb>'`), or to `null` when the tool has no verb equivalent. A test asserts that its keys equal `MCP_BUILTIN_TOOL_NAMES` and that every non-null verb resolves in the 1516 command-surface snapshot. `MCP_BUILTIN_TOOL_NAMES` keeps its type.
+- [x] R2. Add `scripts/commands/reference-inventory.ts`, registered in `scripts/spur-dev.ts`. It rewrites only the regions between `<!-- generated:inventory:<id> -->` and `<!-- /generated:inventory:<id> -->` in spur-cli references, using the snapshot plus the map.
+- [x] R3. `--check` exits nonzero on drift or on a hand edit inside a generated region, naming the file and region. A second write run produces no diff.
+- [x] R4. Convert the `mcp-tools.md` tool table and the per-noun verb inventory tables into generated regions. Hand-owned prose outside the regions stays byte-identical.
+- [x] R5. Add a `reference-inventory-check` script to `package.json` and a matching step to the `check-feature` action in `.spur/config.yaml`.
 
 ### Acceptance Criteria
 
-- [ ] AC1 — Reference inventories are generated from the snapshot and a tool-to-verb map (req: R1, R2, R3, R4, R5)
+- [x] AC1 — Reference inventories are generated from the snapshot and a tool-to-verb map (req: R1, R2, R3, R4, R5)
   Given the converted references, when `bun scripts/spur-dev.ts reference-inventory` runs twice, then the second run leaves `git diff` empty and `git diff` outside generated regions is empty. When a row inside a region is hand-edited, or a map verb names an unregistered verb, then `--check` exits nonzero naming the file/region or the tool. `bun run spur-check-feature` includes the check. Test: `scripts/commands/reference-inventory.test.ts` (drift, hand edit, missing end marker, idempotence) and `packages/app/tests/services/mcp-builtin-tools.test.ts` (map keys and verb resolution).
 
 ### Q&A
@@ -98,11 +100,32 @@ Rejected:
 
 ### Testing
 
-<!-- Filled during verification: commands run, outcomes, coverage claim or N/A. -->
+**Pipeline verify results**
+
+- Verdict: PASS (from verdict artifact)
+
+| Requirement | Status | Evidence |
+|-------------|--------|----------|
+| R1 | MET | `packages/app/src/services/mcp-builtin-tools.ts:58`, `packages/app/src/index.ts:796`, `packages/app/tests/services/mcp-builtin-tools.test.ts:15` |
+| R2 | MET | `scripts/commands/reference-inventory.ts:1`, `scripts/spur-dev.ts:1` |
+| R3 | MET | `scripts/commands/reference-inventory.ts:1`, `scripts/commands/reference-inventory.test.ts:1` |
+| R4 | MET | `plugins/sp/skills/spur-cli/references/mcp-tools.md:1`, `plugins/sp/tests/mcp-tool-map-parity.test.ts:56`, `plugins/sp/tests/cli-surface-parity.test.ts:106` |
+| R5 | MET | `package.json:96`, `.spur/config.yaml:176` |
+
+| Acceptance Criteria | Status | Evidence Type | Evidence |
+|---------------------|--------|---------------|----------|
+| AC1 | MET | test | `scripts/commands/reference-inventory.test.ts:1`, `packages/app/tests/services/mcp-builtin-tools.test.ts:1`, `plugins/sp/tests/mcp-tool-map-parity.test.ts:1` |
+- Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
 
-<!-- Filled during review: P1-P4 findings, residual risk, and final disposition. -->
+<!-- spur:record-review -->
+
+**SECU findings** (pipeline verify step — verdict: PASS)
+
+| Priority | Dimension | Location | Finding |
+|----------|-----------|----------|----------|
+| P4 | — | — | No findings (verify verdict PASS) |
 
 ### References
 
@@ -113,4 +136,6 @@ Rejected:
 ### History
 
 - 2026-12-03T23:46:39.298Z todo → wip (system)
+- 2026-12-04T00:37:09.145Z wip → testing (system)
+- 2026-12-04T00:37:10.810Z testing → done (system)
 
