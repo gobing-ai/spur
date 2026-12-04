@@ -81,9 +81,11 @@ const FIXTURE_LCOV = 'SF:case/tiny.ts\nDA:1,1\nLF:1\nLH:1\nend_of_record\n';
 
 /** Spawn the canonical producer via execPath (bypasses any PATH shim for the producer itself). */
 function runProducer(fixture: string, extraEnv: Record<string, string> = {}): { exitCode: number; stderr: string } {
+    // Drop an operator's SPUR_FORCE_CANONICAL_RUN so it cannot defeat the guard under test.
+    const { SPUR_FORCE_CANONICAL_RUN: _inheritedForce, ...inherited } = getEnvVars();
     const proc = Bun.spawnSync([process.execPath, PRODUCER, '--publish-coverage', 'test', join(fixture, 'case')], {
         cwd: fixture,
-        env: { ...getEnvVars(), ...extraEnv },
+        env: { ...inherited, ...extraEnv },
         stdout: 'pipe',
         stderr: 'pipe',
     });

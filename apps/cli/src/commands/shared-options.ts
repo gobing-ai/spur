@@ -30,7 +30,7 @@ export const SHARED_OPTIONS = {
     json: ['--json', 'Output machine-readable JSON'] as const,
     jsonEnvelope: [
         '--json-envelope',
-        'With --json, wrap output in the standard {ok, data|error} envelope (ADR-091; default stays raw during the deprecation window)',
+        'With --json, wrap output in the standard {ok, data|error} envelope (ADR-091; raw --json is the permanent default)',
     ] as const,
     jsonSupported: ['--json', 'Output machine-readable JSON where supported'] as const,
     section: ['--section <name>', 'Section name to write'] as const,

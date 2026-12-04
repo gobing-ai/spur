@@ -1201,5 +1201,43 @@ describe('ProjectRegistry', () => {
                 rmSync(projectDir, { recursive: true, force: true });
             }
         });
+
+        it('orphans a null-owner project-server whose registry port is held by a different process (K46 R4)', async () => {
+            const { writeSupervisorLedger } = await import('../../src/services/supervisor-ledger');
+            const heldDir = mkdtempSync(join(tmpdir(), 'spur-sweep-held-'));
+            const ownDir = mkdtempSync(join(tmpdir(), 'spur-sweep-own-'));
+            try {
+                await registry.upsert({ name: 'HeldByOther', path: heldDir, port: 4711 });
+                await registry.upsert({ name: 'HeldBySelf', path: ownDir, port: 4712 });
+                setPortProbeForTests(async (port) => (port === 4711 || port === 4712 ? 'in-use' : 'available'));
+                // 4711 is held by an unrelated pid; 4712 by the recorded server itself.
+                setProcessHelpersForTests({
+                    pidFinder: (port) => (port === 4711 ? 5555 : port === 4712 ? 4102 : undefined),
+                });
+                const entry = (dir: string, pid: number) => ({
+                    kind: 'project-server' as const,
+                    id: dir,
+                    pid,
+                    startedAt: `t-${pid}`,
+                    ownerPid: null,
+                    ownerStartedAt: null,
+                    startedBy: 'cli',
+                });
+                await writeSupervisorLedger(join(heldDir, '.spur', 'run', 'supervised.json'), [entry(heldDir, 4101)]);
+                await writeSupervisorLedger(join(ownDir, '.spur', 'run', 'supervised.json'), [entry(ownDir, 4102)]);
+                const reader = {
+                    read: async (pid: number) =>
+                        pid === 4101 || pid === 4102
+                            ? { pid, startedAt: `t-${pid}`, executable: 'bun', parentPid: 1 }
+                            : null,
+                };
+
+                const result = await registry.refreshProjects({ terminateProcesses: false, identityReader: reader });
+                expect(result.orphaned?.map((o) => o.id)).toEqual([heldDir]);
+            } finally {
+                rmSync(heldDir, { recursive: true, force: true });
+                rmSync(ownDir, { recursive: true, force: true });
+            }
+        });
     });
 });

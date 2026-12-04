@@ -24,6 +24,7 @@ import {
 import { NodeProcessExecutor, type ProcessExecutor } from '@gobing-ai/ts-runtime';
 import { createPsProcessIdentityReader, type ProcessIdentityReader } from './process-identity';
 import {
+    findListeningPid,
     isPidAlive,
     isPortAvailable,
     isPortLive,
@@ -641,11 +642,22 @@ export class ProjectRegistry {
 
         // Ledger sweep (1521): classify supervised.json across local registered + removed projects.
         const reader = options?.identityReader ?? createPsProcessIdentityReader();
-        const activeLocalPaths = new Set(
+        // path → registry port; read after healStale so a closed port is already 0.
+        const activeLocalPorts = new Map(
             this.readRaw()
                 .projects.filter((p) => isLocalHost(p.host))
-                .map((p) => normalizeProjectPath(p.path)),
+                .map((p) => [normalizeProjectPath(p.path), p.port] as const),
         );
+        const activeLocalPaths = new Set(activeLocalPorts.keys());
+        // K46 R4 holder rule: registered, and its registry port (when held) is held by this fingerprint.
+        // No listener found proves nothing, so it never orphans by itself.
+        const isRegisteredHolder = async (id: string, fingerprint: { pid: number }): Promise<boolean> => {
+            const port = activeLocalPorts.get(normalizeProjectPath(id));
+            if (port === undefined) return false;
+            if (port <= 0) return true;
+            const holder = await findListeningPid(port, executor);
+            return holder === undefined || holder === fingerprint.pid;
+        };
         const sweepRoots = new Set<string>(activeLocalPaths);
         for (const p of removed) {
             if (isLocalHost(p.host)) sweepRoots.add(normalizeProjectPath(p.path));
@@ -658,9 +670,7 @@ export class ProjectRegistry {
             const entries = await readSupervisorLedger(ledgerPath, options?.warn);
             if (entries.length === 0) continue;
 
-            const classified = await classifySupervisorLedger(entries, reader, async (id) =>
-                activeLocalPaths.has(normalizeProjectPath(id)),
-            );
+            const classified = await classifySupervisorLedger(entries, reader, isRegisteredHolder);
             orphaned.push(...classified.orphaned);
 
             if (!terminate) {
