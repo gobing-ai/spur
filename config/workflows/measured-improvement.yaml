@@ -1,0 +1,108 @@
+# Explicit, model-neutral measured improvement. This is a bundled opt-in workflow: no scheduler
+# or ordinary task invokes it. The builtin owns snapshots/evaluation; agent.run edits candidates.
+"$schema": "@gobing-ai/spur/schemas/state-machine-workflow.schema.json"
+kind: state-machine
+name: measured-improvement
+version: "1"
+description: "Explicit bounded measured improvement with calibration, incumbent ratchet and final validation"
+iterationBound: 64
+initialState: start
+terminalStates: [done, failed]
+failureStates: [failed]
+vars:
+  contractPath: ""
+  executor: host
+  agent: auto
+  editTimeoutMs: "900000"
+  __runId: ""
+  __candidateDir: ""
+  __negativeDir: ""
+  __negativeWorkdir: ""
+  __candidateWorkdir: ""
+  __negativeEditReceipt: ""
+  __candidateEditReceipt: ""
+  __improvementCalibration: ""
+  __improvementDecision: ""
+states:
+  - id: start
+    description: "Freeze the contract and source file set and measure the baseline."
+    onEnter:
+      - kind: measured-improvement
+        options: {operation: initialize, contractPath: "${vars.contractPath}"}
+  - id: negative-control
+    description: "Edit only the run-local negative-control snapshot."
+    onEnter:
+      - kind: agent.run
+        onError: continue
+        options:
+          agent: "${vars.agent}"
+          role: coder
+          cwd: "${vars.__negativeWorkdir}"
+          session: fresh
+          input: "/sp:dev-improve --edit --phase negative --run-id ${vars.__runId} --directory ${vars.__negativeDir} --receipt ${vars.__negativeEditReceipt}"
+          expectFile: "${vars.__negativeEditReceipt}"
+          timeoutMs: "${vars.editTimeoutMs}"
+  - id: calibrate
+    description: "Measure the bad control and stop if the evaluator cannot distinguish it."
+    onEnter:
+      - kind: measured-improvement
+        options: {operation: calibrate}
+  - id: restore
+    description: "Restore the confirmed incumbent and enforce attempt, plateau and elapsed limits."
+    onEnter:
+      - kind: measured-improvement
+        options: {operation: restore}
+  - id: candidate
+    description: "Propose one hypothesis in the candidate snapshot."
+    onEnter:
+      - kind: agent.run
+        onError: continue
+        options:
+          agent: "${vars.agent}"
+          role: coder
+          cwd: "${vars.__candidateWorkdir}"
+          session: fresh
+          input: "/sp:dev-improve --edit --phase candidate --run-id ${vars.__runId} --directory ${vars.__candidateDir} --receipt ${vars.__candidateEditReceipt}"
+          expectFile: "${vars.__candidateEditReceipt}"
+          timeoutMs: "${vars.editTimeoutMs}"
+  - id: evaluate
+    description: "Record repeated samples and accept only a valid minimum-gain improvement."
+    onEnter:
+      - kind: measured-improvement
+        options: {operation: evaluate}
+  - id: finalize
+    description: "Validate baseline and winner and write the final receipt."
+    onEnter:
+      - kind: measured-improvement
+        options: {operation: finalize}
+  - id: done
+    description: "Validated winner retained in the run-local snapshot; source is unchanged."
+  - id: failed
+    description: "No validated delivery; receipts preserve the incumbent and reason."
+transitions:
+  - {from: start, to: negative-control, guard: {kind: always}}
+  - {from: negative-control, to: calibrate, guard: {kind: action-ok}}
+  - {from: negative-control, to: failed, terminalReason: failed-agent, guard: {kind: always}}
+  - from: calibrate
+    to: restore
+    guard: {kind: shell, options: {command: 'test "$__improvementCalibration" = "pass"'}}
+  - from: calibrate
+    to: failed
+    terminalReason: failed-guard
+    guard: {kind: always}
+  - from: restore
+    to: candidate
+    guard: {kind: shell, options: {command: 'test "$__improvementDecision" = "continue"'}}
+  - from: restore
+    to: finalize
+    guard: {kind: shell, options: {command: 'test "$__improvementDecision" = "final"'}}
+  - {from: candidate, to: evaluate, guard: {kind: action-ok}}
+  - {from: candidate, to: restore, guard: {kind: always}}
+  - {from: evaluate, to: restore, guard: {kind: always}}
+  - from: finalize
+    to: done
+    guard: {kind: shell, options: {command: 'test "$__improvementDecision" = "done"'}}
+  - from: finalize
+    to: failed
+    terminalReason: failed-check
+    guard: {kind: always}

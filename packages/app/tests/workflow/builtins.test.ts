@@ -46,6 +46,7 @@ describe('registerSpurBuiltins', () => {
         expect(actions).toContain('file.read.into-var');
         expect(actions).toContain('http.request');
         expect(actions).toContain('decide');
+        expect(actions).toContain('measured-improvement');
     });
 
     test('job.await registers when the composition root wires a database (1478)', () => {
@@ -99,6 +100,7 @@ describe('registerSpurBuiltins', () => {
         expect(host.actionOrigin('file.read')).toBe('builtin');
         expect(host.actionOrigin('file.read.into-var')).toBe('builtin');
         expect(host.actionOrigin('http.request')).toBe('builtin');
+        expect(host.actionOrigin('measured-improvement')).toBe('builtin');
     });
 
     test('registers the contract-violation guard with origin builtin (0871)', async () => {

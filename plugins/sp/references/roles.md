@@ -54,7 +54,7 @@ roles:
     stages: [changelog]
   - id: coder
     tier: standard
-    commands: [dev-run, dev-unit, dev-debug, dev-simplify, dev-fixall, dev-fixgha, dev-reverse, dev-wrap, dev-gtd]
+    commands: [dev-run, dev-unit, dev-debug, dev-simplify, dev-fixall, dev-fixgha, dev-reverse, dev-wrap, dev-gtd, dev-improve]
     stages: [implement, test, wrap]
   - id: reviewer
     tier: capable-1

@@ -32,7 +32,7 @@ interface StateMatrixRow {
      * - repeatable: entry actions are read-only/idempotent (FSM guards re-evaluate, mkdir, clean-tree checks).
      * - identity-deduplicated: the mutating entry step dedupes on its own identity (none today;
      *   1251 retired pr-review, the per-HEAD dedupe case — the verbs keep the dedupe themselves).
-     * - reconciliation-required: entry must not auto-replay (none today — refusal is the engine default).
+     * - reconciliation-required: entry must not auto-replay; recover the confirmed snapshot first.
      */
     entryClass: 'repeatable' | 'identity-deduplicated' | 'reconciliation-required';
 }
@@ -53,6 +53,8 @@ const MATRIX: Record<string, StateMatrixRow> = {
     // 1397: delegation workflows send one agent.run each; no state declares a resume re-run or pause.
     'delegate-upstream-fix': { resumeRerunStates: [], pauseGates: [], entryClass: 'repeatable' },
     'delegate-install-sync': { resumeRerunStates: [], pauseGates: [], entryClass: 'repeatable' },
+    // Initializes snapshots and measures a baseline; unsafe entry replay must not replace the experiment.
+    'measured-improvement': { resumeRerunStates: [], pauseGates: [], entryClass: 'reconciliation-required' },
 };
 
 interface CanonicalDoc {

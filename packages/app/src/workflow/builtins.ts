@@ -32,6 +32,7 @@ import { HitlInputActionRunner } from './actions/hitl-input';
 import { HitlSelectActionRunner } from './actions/hitl-select';
 import { type HostAllowlist, HttpRequestActionRunner, type HttpRequester } from './actions/http-request';
 import { JobAwaitActionRunner } from './actions/job-await';
+import { MeasuredImprovementActionRunner } from './actions/measured-improvement';
 import { ProofFingerprintActionRunner } from './actions/proof-fingerprint';
 import { RuleCheckActionRunner } from './actions/rule-check';
 import { RunArtifactActionRunner } from './actions/run-artifact';
@@ -130,6 +131,13 @@ export function registerSpurBuiltins(host: WorkflowEngineHost, options: SpurWork
         host.registerAction(new EvolutionCycleActionRunner(options.evolution), 'builtin');
         host.registerAction(new EvolutionReleaseActionRunner(options.evolution), 'builtin');
     }
+    // Explicit, run-local measured improvement (I63). The action is always available, but no
+    // workflow invokes it unless the operator selects the optional workflow; the retired RSI cycle
+    // remains untouched.
+    host.registerAction(
+        new MeasuredImprovementActionRunner(options.processExecutor ?? new NodeProcessExecutor(), fileSystem),
+        'builtin',
+    );
     host.registerAction(new RuleCheckActionRunner(options.ruleService), 'builtin');
     host.registerAction(new FileExistsActionRunner(fileSystem), 'builtin');
     host.registerAction(new FileReadActionRunner(fileSystem), 'builtin');

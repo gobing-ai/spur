@@ -345,15 +345,15 @@ describe('(b) frontmatter schema — description, argument-hint, allowed-tools',
         }
     });
 
-    test('38 command files exist with unique basenames', () => {
+    test('39 command files exist with unique basenames', () => {
         const files = listCommandFiles();
         // 1041: dev-job-dump and dev-job-resume added; dev-find-way split out of dev-brainstorm.
         // 1391: dev-find merges the four find lenses into one routing command.
         // 1476: the eight H84 one-release redirects (dev-find-*, dev-*all) are removed.
         // dev-job-continue: recover a job stranded by an agent usage limit.
-        expect(files.length).toBe(38);
+        expect(files.length).toBe(39);
         const names = new Set(files.map((f) => f.replace(/\.md$/, '')));
-        expect(names.size).toBe(38);
+        expect(names.size).toBe(39);
     });
 });
 
@@ -441,7 +441,7 @@ describe('(d) allowed-tools coherence — Skill <-> Skill() call', () => {
 // ─── (e) validator integration — no violations on the real corpus ───────────
 
 describe('(e) validator integration — corpus is clean after the 28-file migration (task 0412)', () => {
-    test('validate() reports zero violations across all 44 commands', () => {
+    test('validate() reports zero violations across all 39 commands', () => {
         const result = validate(ROOT);
         expect(result.violations).toEqual([]);
     });

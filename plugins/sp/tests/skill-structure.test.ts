@@ -2668,26 +2668,29 @@ describe('task 1492 — proposal emission contracts keep the doctor read-only', 
 describe('dev-rsi — RSI operator command contract', () => {
     const command = readFileSync(join(PLUGIN_ROOT, 'commands', 'dev-rsi.md'), 'utf8');
 
-    test('declares modes, --dry-run, --auto, and --fix <none|auto|all> in argument-hint', () => {
-        expect(command).toContain('argument-hint: "[list|run|triage] [--dry-run] [--auto] [--fix <none|auto|all>]"');
+    test('declares read-only modes and discloses the retired mutation cycle', () => {
+        expect(command).toContain('argument-hint: "[list|triage]"');
+        expect(command).toContain('evolution-not-configured');
+        expect(command).toContain('does not start automatic mutation');
+        expect(command).not.toContain('--fix <none|auto|all>');
     });
 
-    test('uses --json CLI verbs for preflight, inventory, and cycle execution', () => {
+    test('uses --json inventory reads without starting a mutation cycle', () => {
         for (const cmd of [
             'spur agent doctor --json',
             'spur workflow validate rsi-loop.yaml --json',
             'spur workflow proposals --status queued --json',
             'spur workflow memory --json',
-            'spur workflow run rsi-loop.yaml --json',
         ]) {
             expect(command, `dev-rsi.md must invoke ${cmd}`).toContain(cmd);
         }
+        expect(command).not.toContain('spur workflow run rsi-loop.yaml --json');
     });
 
     test('preserves Tier-3 protection, Tier-2 review-only delivery, and CLI-gated corpus writes', () => {
-        expect(command).toContain('Never auto-widen protected evolution targets');
-        expect(command).toContain('Never auto-merge or push retained Tier-2 lanes');
-        expect(command).toContain('Never raw-write task/feature files');
-        expect(command).toContain('executionCapabilities');
+        expect(command).toContain('Never edit Tier-3 files');
+        expect(command).toContain('auto-promote a lane');
+        expect(command).toContain('raw-write task/feature corpus files');
+        expect(command).toContain('Normal task gates and review');
     });
 });

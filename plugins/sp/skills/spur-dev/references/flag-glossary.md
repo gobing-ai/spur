@@ -398,10 +398,10 @@ tasks by `updated_at >= date`).
 
 **Anchor:** `#flag-fix`.
 
-Remediation policy on verify-family commands (`dev-verify`), the RSI loop (`dev-rsi`), the refactor
+Remediation policy on verify-family commands (`dev-verify`), the refactor
 coordinator (`dev-refactor`) and the session review (`dev-review-session`):
 `none|blockers-first|all`. `none` reports findings without fixing; `blockers-first` fixes only P1/P2;
-`all` fixes everything found. On `dev-review-session` and `dev-rsi` the vocabulary is `none|auto|all`: `none`
+`all` fixes everything found. On `dev-review-session` the vocabulary is `none|auto|all`: `none`
 report-only, `auto` the `--triage` behavior (inline direct fixes, the rest filed as tasks), `all`
 fixes every actionable finding inline and files no task. Deprecated on `dev-review` (routes to
 `dev-verify --fix`).

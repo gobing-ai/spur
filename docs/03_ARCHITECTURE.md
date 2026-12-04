@@ -2,7 +2,7 @@
 doc: 03_ARCHITECTURE
 owns: HOW — module boundaries, data flow, runtime model, invariants
 authority: derived
-version: 1.88.2
+version: 1.89.0
 derived_from: [01_PRD, 00_ADR]
 owner: Robin Min
 updated_at: 2026-12-03
@@ -459,34 +459,23 @@ model, so table/DDL/Zod drift is structurally impossible. Five rules, enforced b
    `build:bundle`, task 1312 / absorbed in A94 task 1410). That is not a `.sql` text
    import, so the offline bundle still reads no files.
 
-### 8.2 Cross-project read boundary (evolution signals)
+### 8.2 Evolution signals and explicit measured improvement
 
-The RSI evolution services live in `packages/app/src/evolution/` and are exported through
-`@gobing-ai/spur-app`; the CLI only transports them (ADR-021). `cross-project-aggregator.ts`
-(ADR-157) is the one reader of *another* project's database, so it holds three invariants: remote
-registry entries never open a file; a missing `.spur/spur.db` is reported and never created, because
-`openExistingDb` opens read-write — the existence check precedes it, only `SELECT`s run, and the
-handle closes in `finally`; and every skip becomes a `skippedProjects[]` reason (`remote` ·
-`missing` · `locked` · `unmigrated` · `error`) instead of a failure. Project identity is `realpath`,
-collapsed by git root commit, so clones and template copies count once. Signals are keyed by
-`sha256(category, artifactId)` over identifiers only and carry redacted excerpts as evidence; no
-aggregated text leaves the machine, and the read path writes nothing. Ledger ingestion is the
-`evolution.cross-project-ingest` step: it runs only when `evolution.rsi.crossProject: true` and the
-checkout is `@gobing-ai/spur`, so a downstream project never files against itself. Two fail-closed
-invariants protect the ratchet's evidence: a `skill` target is measured with
-`SPUR_EVAL_PLUGIN_DIR=<lane>/plugins/sp`, because agents load the *installed* plugin — an executor
-that cannot load a plugin directory makes the candidate `skill-eval-unsupported` instead of scoring
-the unpatched skill — and a Tier-2 upstream delivery re-reads the signal sidecar, the holdout
-receipt and SIM memory at publish time rather than trusting earlier steps. Shapes, source tables and
-upstream eligibility:
-[RSI cross-project compounding](design/rsi-cross-project-compounding-and-gepa.md) §1–§3.
+The surviving evolution services in `packages/app/src/evolution/` retain proposal inventory,
+settlement and cross-project read-only signals through the application boundary (ADR-021). The
+historical automatic RSI/GEPA mutation cycle is retired: `evolution.cycle` deliberately returns
+`evolution-not-configured` (I626). The CLI and `dev-rsi` documentation must describe that skip and
+must not promise a live mutation loop.
 
-Two more invariants protect the ratchet's cost and coverage evidence. A trial receipt carries
-`measuredCost` beside the cap charge, and the charge is taken from that measurement only when it is
-complete — a partial measurement is evidence, never a discount — while one queued-proposal snapshot
-per cycle both selects the candidates and names the Tier-3 proposals it refused, so a dropped
-proposal is recorded instead of silent. Shapes:
-[RSI worktree ratchet](design/rsi-worktree-ratchet-and-canary-rollback.md) §2, §4.
+Explicit experiments use the `measured-improvement` builtin and explicitly invoked bundled workflow. The
+workflow is entered only by `/sp:dev-improve`; it freezes relative target, input and evaluator file
+sets, copies a run-local candidate workspace, calibrates a deliberately bad control, and records
+raw repeated evaluator samples. A confirmed incumbent is an immutable snapshot selected by an
+atomic state pointer; an interrupted or rejected candidate cannot replace it. Final baseline/winner
+validation blocks a regression, while absent independent cases, complete LLM cost accounting or
+security sandboxing are recorded as limitations rather than inferred guarantees. Source paths are
+never adopted automatically; normal task gates and review own delivery. The detailed contract is
+the [measured improvement satellite](design/measured-improvement.md).
 
 ## 9. Observability & Security
 

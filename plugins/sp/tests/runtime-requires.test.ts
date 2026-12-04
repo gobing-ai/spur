@@ -180,9 +180,9 @@ function checkRequires(list: Entity[]): string[] {
 }
 
 describe('runtime-requires (task 1291 / feature I14 R1, R2)', () => {
-    test('83 sp entities are collected (41 skills, 38 commands, 4 agents)', () => {
-        expect(entities.length).toBe(83);
-        expect(byPath.size).toBe(83);
+    test('85 sp entities are collected (42 skills, 39 commands, 4 agents)', () => {
+        expect(entities.length).toBe(85);
+        expect(byPath.size).toBe(85);
     });
 
     test('R2a/AC1: every entity declares a valid, sorted, deduped requires list containing local-fs', () => {
@@ -221,7 +221,7 @@ describe('runtime-requires (task 1291 / feature I14 R1, R2)', () => {
         // dev-find-issue was local-fs only.
         // dev-job-continue and dev-rsi each add one cli:spur,local-fs command.
         expect(groups).toEqual({
-            'cli:spur,local-fs': 64,
+            'cli:spur,local-fs': 66,
             'cli:gh,local-fs': 2,
             'cli:gh,cli:spur,local-fs': 3,
             'local-fs': 14,
