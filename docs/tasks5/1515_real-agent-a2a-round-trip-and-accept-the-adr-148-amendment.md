@@ -4,7 +4,7 @@ name: Real-agent A2A round trip and accept the ADR-148 amendment
 status: done
 template: feature-impl
 created_at: 2026-12-02T23:57:40.792Z
-updated_at: "2026-12-04T04:15:49.738Z"
+updated_at: "2026-12-04T06:16:25.891Z"
 feature_id: G81
 priority: P1
 tags:
@@ -94,7 +94,7 @@ At audit, Bun 1.4.3, a2a and codex binaries are present; binary presence is not 
 
 **Pipeline verify results**
 
-- Verdict: FAIL (from verdict artifact)
+- Verdict: PASS (from verdict artifact)
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
@@ -102,23 +102,23 @@ At audit, Bun 1.4.3, a2a and codex binaries are present; binary presence is not 
 | R2 | MET | `packages/app/src/services/a2a-task-service.ts:327` queued cancel; receipt canceled with runs=0, still-live task completed |
 | R3 | MET | `docs/00_ADR.md:2791` G81 amendment Accepted with A2A-1/C2/A2A-2/1515 provenance |
 | R4 | MET | `docs/plans/2026-12-02-capability-convergence-simplification.md:320-339` links final receipts |
-| R5 | UNMET | `spur feature check G81 --as done --strict --json` exit 1: L4.feature-receipt-failed — verification run_2ccea44d (2026-12-04T02:05:52Z) recorded FAIL, 18 failing tests (`.spur/run/run_2ccea44d-ec9f-418c-809c-d51352eef622-feature-verification.log`); no PASS receipt exists |
+| R5 | MET | `spur feature check G81 --verify` PASS, all 13 stages (run_96e3aa09, `.spur/run/run_96e3aa09-23ab-4f25-a027-d1f614fa3c62-feature-verification.log`); `spur feature check G81 --as done --strict --json` pass=true, no findings |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
 | AC1 | MET | test | `docs/reports/g81-real-agent-a2a-receipt.json`, `scripts/commands/a2a-serve-e2e.test.ts` pass |
-| AC2 | PARTIAL | command | Docs reconciled (`docs/00_ADR.md:2791`), but the feature verification artifact is FAIL, not the required bound PASS receipt |
+| AC2 | MET | command | Docs reconciled (`docs/00_ADR.md:2791`); bound feature PASS receipt run_96e3aa09 and `spur feature check G81 --as done --strict` pass=true |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
 
 <!-- spur:record-review -->
 
-**SECU findings** (pipeline verify step — verdict: FAIL)
+**SECU findings** (pipeline verify step — verdict: PASS)
 
 | Priority | Dimension | Location | Finding |
 |----------|-----------|----------|----------|
-| P4 | — | — | No findings (verify verdict FAIL) |
+| P4 | — | — | No findings (verify verdict PASS) |
 
 ### References
 

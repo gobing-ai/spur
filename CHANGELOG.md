@@ -12,7 +12,7 @@
 
 ### Added
 - recall promoted and `pr-opened` trials from SIM: `EvolutionTrialDao.listPositive` joins each winner to its proposal, `lookupMemory` returns `positiveTrials[]`, and the GEPA prompt injects up to five prior winning hypotheses (73e7b82ab)
-  <!-- src: packages/domain/src/dao/evolution-trial-dao.ts:204, packages/app/src/evolution/gepa-skill-optimizer.ts:130 · confidence: HIGH -->
+  <!-- src: packages/domain/src/dao/evolution-trial-dao.ts:204, packages/app/src/evolution/gepa-skill-optimizer.ts:130 · confidence: LOW -->
 - fold feature verification into `spur feature check <id> --verify`, keep `spur feature verify` as a one-release deprecated alias, and reuse PASS stages from a same-tree full-tier check receipt (ce40334b1)
   <!-- src: apps/cli/src/commands/feature/verify.ts:52, packages/app/src/workflow/feature-verification-run.ts:448 · confidence: HIGH -->
 
@@ -30,7 +30,7 @@
 - reclaim an abandoned empty `projects.json.lock` after a 1s grace window, return structured errors from `/api/projects/remove`, and omit ports 0 and 80 from remote URLs and endpoint labels (431a0417f)
   <!-- src: packages/app/src/services/project-registry.ts:228, apps/web/src/components/ProjectSwitcher.tsx:68 · confidence: HIGH -->
 - fail closed before opening a ratchet lane when the HEAD baseline eval is missing, gate that baseline on coder capability attestation, and charge spend only once mutation starts (fee7fc769)
-  <!-- src: packages/app/src/evolution/ratchet-runner.ts:274, packages/app/src/evolution/production-deps.ts:234 · confidence: HIGH -->
+  <!-- src: packages/app/src/evolution/ratchet-runner.ts:274, packages/app/src/evolution/production-deps.ts:234 · confidence: LOW -->
 - keep dry-run workflow probes out of `system_events`, run logs, escalation packets and history refresh (b4b9cc13f)
   <!-- src: apps/cli/src/commands/workflow/run.ts:724, packages/app/src/services/workflow-run-recording.ts:135 · confidence: HIGH -->
 - enqueue the installed `/sp:dev-*` commands for Board brainstorm and plan actions, and pass registered task folders, run dir and severity policy into the feature check endpoint (d98619686)
@@ -87,7 +87,7 @@
 - align `dev-rsi` with the command contract, workflow reference, planner role, and `--fix none|auto|all` vocabulary (5e48966bd)
   <!-- src: plugins/sp/commands/dev-rsi.md:23 · confidence: HIGH -->
 - harden RSI trial lanes against all-error eval runs and untrusted repo hooks in ephemeral lanes (2400df8ab)
-  <!-- src: packages/app/src/evolution/production-deps.ts:327 · confidence: HIGH -->
+  <!-- src: packages/app/src/evolution/production-deps.ts:327 · confidence: LOW -->
 
 ### Changed
 - extend `core-portability.test.ts` to match dynamic `import()` specifiers in the Workers-safe core guard (20f2de788)
@@ -124,7 +124,7 @@
 
 ### Fixed
 - a stored negative hypothesis is normalized before the SIM repeat gate, so a rejected edit can no longer re-enter the ratchet (60dc2f9b3)
-  <!-- src: packages/app/src/evolution/ratchet-runner.ts:294 · confidence: HIGH -->
+  <!-- src: packages/app/src/evolution/ratchet-runner.ts:294 · confidence: LOW -->
 
 ### Other
 - the RSI acceptance criteria are rechecked against the loop, promotion, ratchet and canary suites, with 1489 AC1 and 1493 AC2 recorded as superseded (9e80beed2)
@@ -140,17 +140,17 @@
 - decision outcomes settle catalog-wide and the accuracy map reads from them (feb9ad4e6)
   <!-- src: packages/app/src/decision/decision-log.ts:45 · confidence: HIGH -->
 - autonomy classifies every candidate path into tiers 0–3 and fails closed on `unclassified`, with the loop's caps resolved from `evolution.rsi` (82da4227b)
-  <!-- src: packages/app/src/evolution/autonomy-policy.ts:63 · confidence: HIGH -->
+  <!-- src: packages/app/src/evolution/autonomy-policy.ts:63 · confidence: LOW -->
 - ratchet trials run inside an isolated worktree lane and promote only on a measured Pareto comparison (40ddfa848)
-  <!-- src: packages/app/src/evolution/ratchet-runner.ts:166 · confidence: HIGH -->
+  <!-- src: packages/app/src/evolution/ratchet-runner.ts:166 · confidence: LOW -->
 - Canary Watch settles its open windows and restores the snapshot when a regression is measured (b83818876)
   <!-- src: packages/app/src/evolution/canary-watch.ts:158 · confidence: HIGH -->
 - the RSI loop runs under a durable single-flight lease, and its four `evolution.*` builtins are composed in production instead of injected only by tests (b6785a8a4, 422a951e2, 54fa438eb)
-  <!-- src: packages/app/src/evolution/rsi-loop-service.ts:147, packages/app/src/evolution/production-deps.ts:136 · confidence: HIGH -->
+  <!-- src: packages/app/src/evolution/rsi-loop-service.ts:147, packages/app/src/evolution/production-deps.ts:136 · confidence: LOW -->
 - a cross-project failure-signature aggregator reads registered projects without healing them, behind the new `spur projects signals` verb (3cd8db603)
   <!-- src: packages/app/src/evolution/cross-project-aggregator.ts:336, apps/cli/src/commands/projects.ts:541 · confidence: HIGH -->
 - the GEPA skill optimizer and the cross-project Tier-2 PR factory land, with the eval subprocess receiving the lane's plugin dir (24b1becd4)
-  <!-- src: packages/app/src/evolution/gepa-skill-optimizer.ts:212 · confidence: HIGH -->
+  <!-- src: packages/app/src/evolution/gepa-skill-optimizer.ts:212 · confidence: LOW -->
 - `job.await` ships over the `spur.job/v1` contract, so a step waits on an external job instead of a polling loop (115b00029)
   <!-- src: packages/app/src/workflow/actions/job-await.ts:79 · confidence: HIGH -->
 - external jobs can be cancelled, and the waiting state projects onto every operator surface (2bcfec8e8)
@@ -208,7 +208,7 @@
 - the eight H84 one-release command redirects are removed, so the retired spellings no longer resolve (c1ee648e0)
   <!-- src: docs/help/spur-cli-matrix.md · confidence: MEDIUM -->
 - the autonomy glob helper is relocated and the tree is formatted after the I623 rebase (f0ab009c5, 95da30dbb)
-  <!-- src: packages/app/src/evolution/autonomy-policy.ts:52 · confidence: HIGH -->
+  <!-- src: packages/app/src/evolution/autonomy-policy.ts:52 · confidence: LOW -->
 
 ### Other
 - the RSI feature tree, its phase 2–4 scenarios and its eval satellite are authored and aligned with the code they land on, alongside the design note that lets a transport act as composition root (0453e4c8a, 494bf6fc6, e2231cc7d, 3431aef2b, e3c58c688)
@@ -887,7 +887,7 @@ BREAKING CHANGE: `spur task migrate-anchors` and `spur task residual` are remove
 
 ### Other
 - remove retired and duplicate app test coverage, and shorten the injected guest-lease TTL proof (11e8badcf)
-  <!-- src: packages/app/tests/services/guest-lease-renewer.test.ts:30 · confidence: HIGH -->
+  <!-- src: packages/app/tests/services/guest-lease-renewer.test.ts:30 · confidence: LOW -->
 - drop retired CLI anchor scaffolding and the duplicate release-ops smoke-failure case (55fed292e)
   <!-- src: apps/cli/tests/release-ops.test.ts:84 · confidence: HIGH -->
 - remove the duplicate status-icon assertion from the domain barrel suite (01d58e519)
@@ -987,9 +987,9 @@ BREAKING CHANGE: `spur task migrate-anchors` and `spur task residual` are remove
 
 ### Other
 - require `--no-edit` on the worktree landing merge and a `proto trust` step — an agent host refuses a bare `git merge` even for a fast-forward, and `proto` records trust per absolute path so a fresh worktree needs `proto trust .prototools` before its first commit (1320) (f9b8ad6df)
-  <!-- src: plugins/sp/skills/spur-dev/references/execution-worktree-landing.md:82, plugins/sp/skills/spur-dev/references/execution-worktree.md:207 · confidence: HIGH -->
+  <!-- src: plugins/sp/skills/spur-dev/references/execution-worktree-landing.md:82, plugins/sp/skills/spur-dev/references/execution-worktree.md:207 · confidence: LOW -->
 - add `--no-edit` to the WT-5 landing hint so the documented resume command runs unattended (b1683b990)
-  <!-- src: plugins/sp/skills/spur-dev/references/execution-worktree-landing.md:419 · confidence: HIGH -->
+  <!-- src: plugins/sp/skills/spur-dev/references/execution-worktree-landing.md:419 · confidence: LOW -->
 - record 1320's root cause: both landing gaps were missing runbook steps, not code defects (9df3f1bd4)
 - file 1320 — worktree landing needs `--no-edit` and a proto trust step (f4e3e081e)
 - file 1319 — bound hung shell gate actions, time host pauses, replay verdict evidence (b41d3fd8e)
@@ -1233,7 +1233,7 @@ filings) and assert no code, API or version fact._
 - probe installed host wake channels and prove the portable loop with hooks absent, ranking a connection-based wake over one that merely names hooks (1280) (5e08fef78)
   <!-- src: scripts/commands/fleet-e2e.ts:820, scripts/commands/fleet-e2e.ts:1562 · confidence: HIGH -->
 - renew guest leases from a dedicated agent-owned process and bind declared members on `agent join --member`, so a rejoin spawns one renewer, not two (1279, 1281) (2588e2474)
-  <!-- src: apps/cli/src/commands/agent/join.ts:85, packages/app/src/services/fleet-guest-service.ts:59 · confidence: HIGH -->
+  <!-- src: apps/cli/src/commands/agent/join.ts:85, packages/app/src/services/fleet-guest-service.ts:59 · confidence: LOW -->
 - qualify the Codex App Server warm task-turn adapter against a replay fixture (1278) (4df3065c6)
   <!-- src: packages/app/tests/fixtures/codex-warm/replay.ts · confidence: MEDIUM -->
 - qualify the Pi RPC warm task-turn adapter against a replay fixture (1277) (dea28048f)
@@ -1334,7 +1334,7 @@ filings) and assert no code, API or version fact._
 - reject a replayed request key whose task or parent-run metadata conflicts with the stored row, instead of serving that row as the idempotent answer (69c2d9d61)
   <!-- src: packages/app/src/services/inbox-service.ts:116, packages/app/src/services/inbox-service.ts:118 · confidence: HIGH -->
 - read the current inbox JSON in the guest Stop hook so answered work is claimed and settled on handoff, keeping inbox reads side-effect free (69c2d9d61)
-  <!-- src: plugins/sp/scripts/hooks/fleet-guest-stop.ts:107, apps/cli/src/commands/agent/wait.ts:21 · confidence: HIGH -->
+  <!-- src: plugins/sp/scripts/hooks/fleet-guest-stop.ts:107, apps/cli/src/commands/agent/wait.ts:21 · confidence: LOW -->
 - derive the global composer receipt from the durable `inbox.requests` row for any message kind and exact recipient, and poll only while the receipt or its run is still active (69c2d9d61)
   <!-- src: apps/web/src/components/GlobalAgentBar.tsx:187, apps/web/src/components/GlobalAgentBar.tsx:337, apps/server/src/modules/inbox/handlers.ts:269 · confidence: HIGH -->
 - fence Inbox pagination to the selected member and project through a selection generation, and list declared fleet members before their first message (69c2d9d61)
