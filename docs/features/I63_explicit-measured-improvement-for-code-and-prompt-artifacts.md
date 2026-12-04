@@ -2,11 +2,11 @@
 schema_version: 1
 id: "I63"
 name: "Explicit measured improvement for code and prompt artifacts"
-status: active
+status: done
 priority: P2
 tags: []
 created_at: "2026-12-04T05:52:16.671Z"
-updated_at: "2026-12-04T06:37:27.241Z"
+updated_at: "2026-12-04T07:28:01.378Z"
 ---
 
 # I63: Explicit measured improvement for code and prompt artifacts
@@ -102,4 +102,6 @@ Feature: Explicit measured improvement
 ## History
 
 - 2026-12-04T06:37:27.241Z backlog → active (system)
+- 2026-12-04T07:28:00.017Z active → verifying (system)
+- 2026-12-04T07:28:01.378Z verifying → done (system)
 

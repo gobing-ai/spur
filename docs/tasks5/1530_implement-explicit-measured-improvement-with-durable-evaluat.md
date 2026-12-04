@@ -4,7 +4,7 @@ name: Implement explicit measured improvement with durable evaluation and portab
 status: done
 template: feature-impl
 created_at: 2026-12-04T05:55:01.645Z
-updated_at: "2026-12-04T07:01:14.994Z"
+updated_at: "2026-12-04T07:28:13.445Z"
 feature_id: I63
 priority: P1
 tags:
@@ -176,6 +176,8 @@ Feature-wide closure remains blocked by pre-existing repository checks, reproduc
 Task pipeline c4087874-4cd8-4caa-a713-deb1bc7b4c79 remains DONE with real requirement/AC PASS; feature I63 is not marked done. Live model quality/cost benchmarks were not run. Snapshot workspaces are not sandboxes; independent holdout access and complete monetary accounting remain unproven and explicitly disclosed.
 
 Final-tree feature verification run `run_10e81cb1-c3c4-475a-ab03-0dd1e539fb26`: all 13,670 repository tests and stages 1–11 PASS, including post-check rules. Stage 12 fails only the three repository-wide baseline issues reproduced at clean commit `c178fe4d46f6905106a38e463de5ab1d964e869c`; stage 13 is not run. The separate heavy command is blocked before tests by the baseline lane-manifest omission. Strict feature completion check correctly refuses PASS; I63 remains open. Durable logs: `.spur/run/1530-baseline-repo-wide.log`, `.spur/run/1530-repo-wide.log`, `.spur/run/1530-heavy-blocked.log`; build and Cloudflare PASS logs: `.spur/run/1530-build.log`, `.spur/run/1530-cf.log`. Feature receipt: `.spur/memory/evidence/run_10e81cb1-c3c4-475a-ab03-0dd1e539fb26-feature-verification.json`.
+
+Landing verification after integrating main `09a4e769361c900bfb9185c68a238ff3f2e5a716` supersedes the earlier baseline blockers: feature run `run_fc1a82e5-177f-414d-b1fc-75500396394d` records PASS for all 13 gates. Main suite: 13,673 pass/0 fail; repository-wide: 64 pass/0 fail; heavy: 119 pass/1 skip/0 fail. Build and Cloudflare test also PASS. Feature I63 advanced through verifying to done via `feature sync`, and strict completion check passed with no findings. No unrelated source changes were needed. The local worktree evidence and a consistent SQLite backup are retained under the main checkout's `.spur/run/1530-merge-evidence/` before cleanup; no live database is overwritten.
 
 ### Review
 
