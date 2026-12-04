@@ -3,7 +3,7 @@ kind: design
 title: Explicit measured improvement
 status: implemented
 created_at: 2026-12-03
-updated_at: 2026-12-03
+updated_at: 2026-12-04
 related: [I63, docs/design/rsi-cross-project-compounding-and-gepa.md]
 tags: [contract, I63, workflow, plugin]
 ---
@@ -35,6 +35,13 @@ route back to bounded admission and preserve the incumbent; a host reports a fai
 edit marker and completes the work item so the deterministic evaluator can reject that attempt.
 
 ## 3. Experiment contract
+
+File contracts accept JSON, or YAML with a `.yaml`/`.yml` extension (case-insensitive). Both feed
+the same runtime normalization and semantic checks. JSON parsing remains strict for other
+extensions. The supplied file's bytes are frozen, so formatting/comment edits after initialization
+are drift too. The portable skill bundles an editor schema, authoring guidance, best practices and
+paired code/prompt examples. The schema is an authoring aid; runtime scope, cross-field and
+calibration checks remain authoritative. Schema references are not fetched during contract loading.
 
 Before mutation declare editable target paths, read-only context and evaluator files, evaluator
 argv, metric direction, minimum meaningful gain, repetitions, attempts, elapsed and evaluation

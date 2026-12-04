@@ -14,10 +14,16 @@ executor capable of the target work; no provider or model name is embedded in th
 
 ## Prepare the experiment
 
+When preparing a contract, read the [contract guide](references/contract-guide.md) and
+[best practices](references/best-practices.md). Use the [authoring schema](references/contract.schema.json)
+for editor assistance and the guide's paired JSON/YAML examples for the target type. The runtime
+checks file identity, calibration and limits; schema validity alone does not qualify an evaluator.
+
 Read the artifact, its callers, existing tests/evaluators and the operator's objective. Reuse a
 repeatable evaluator where available. Otherwise establish a focused evaluator before mutation.
 State what its score proves and what it does not. Ask only for missing objective or constraints
-that change correctness. Save a JSON contract in the project root:
+that change correctness. Save a JSON (`.json`) or YAML (`.yaml`/`.yml`) contract in the project root.
+Both formats use the same runtime validation; keep numeric fields numeric. For example:
 
 ```json
 {
@@ -40,6 +46,8 @@ copies declared regular text files, not the entire repository. Paths cannot trav
 Evaluator argv runs in the candidate directory, with `{candidateDir}` substitution and
 `SPUR_IMPROVEMENT_CANDIDATE_DIR`. It prints one strict JSON object:
 `{"score": <finite number>, "passed": <boolean>, "costUsd": <optional nonnegative number>}`.
+Confirm baseline correctness, a detectable bad control and measurement noise before mutation;
+use the guide's readiness check. `--dry-run` checks routing, not these properties.
 
 `minGain` is an absolute score difference. Ties never win, even at zero minimum gain. Every
 repetition must pass correctness; scores are averaged. Choose repetitions and gain appropriate to

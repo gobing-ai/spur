@@ -1,0 +1,81 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "title": "Spur measured-improvement authoring contract",
+    "description": "Editor assistance for JSON or parsed YAML contracts. Runtime validation additionally checks file identity, scope, cross-field limits and calibration. Unknown fields are rejected here to catch authoring mistakes; the runtime ignores them.",
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+        "targetPaths",
+        "evaluatorPaths",
+        "evaluator",
+        "metric",
+        "minGain",
+        "repetitions",
+        "maxAttempts",
+        "maxWallClockMs",
+        "evaluationTimeoutMs",
+        "maxConsecutiveMisses"
+    ],
+    "properties": {
+        "$schema": {
+            "type": "string",
+            "description": "Optional local editor schema association; not fetched by the experiment loader."
+        },
+        "targetPaths": {
+            "$ref": "#/$defs/paths",
+            "minItems": 1,
+            "description": "Editable regular text files, relative to the project root."
+        },
+        "inputPaths": {
+            "$ref": "#/$defs/paths",
+            "default": [],
+            "description": "Protected context and fixture files, including final cases."
+        },
+        "evaluatorPaths": {
+            "$ref": "#/$defs/paths",
+            "minItems": 1,
+            "description": "Protected evaluator implementation files."
+        },
+        "evaluator": { "$ref": "#/$defs/command" },
+        "finalEvaluator": {
+            "$ref": "#/$defs/command",
+            "description": "Optional separate final evaluation of baseline and finalist; independence remains unproven."
+        },
+        "metric": { "type": "string", "enum": ["maximize", "minimize"] },
+        "minGain": {
+            "type": "number",
+            "minimum": 0,
+            "description": "Absolute score difference; ties never win even at zero."
+        },
+        "repetitions": { "type": "integer", "minimum": 1, "maximum": 20 },
+        "maxAttempts": { "type": "integer", "minimum": 1, "maximum": 15 },
+        "maxWallClockMs": { "type": "integer", "minimum": 1, "maximum": 86400000 },
+        "evaluationTimeoutMs": { "type": "integer", "minimum": 1, "maximum": 600000 },
+        "maxConsecutiveMisses": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 15,
+            "description": "Must also be no greater than maxAttempts; runtime enforces this relationship."
+        },
+        "maxCostUsd": {
+            "not": {},
+            "description": "Unsupported: any total monetary cap is refused until complete mutation and evaluation spend is observable. Omit this field."
+        }
+    },
+    "$defs": {
+        "paths": {
+            "type": "array",
+            "uniqueItems": true,
+            "items": { "type": "string", "minLength": 1, "pattern": "\\S" }
+        },
+        "command": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["command"],
+            "properties": {
+                "command": { "type": "string", "minLength": 1, "pattern": "\\S" },
+                "args": { "type": "array", "items": { "type": "string" }, "default": [] }
+            }
+        }
+    }
+}

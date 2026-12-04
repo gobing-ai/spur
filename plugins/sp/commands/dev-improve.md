@@ -14,7 +14,7 @@ Explicitly improve code or prompt/skill artifacts using a frozen experiment cont
 
 | Flag | Description | Default |
 | --- | --- | --- |
-| `--contract <path>` | Prepared JSON experiment contract; omit when framing a new objective. | none |
+| `--contract <path>` | Prepared JSON or YAML experiment contract; omit when framing a new objective. | none |
 | `--executor <host\|auto\|name>` | Current session or configured executor. | host |
 | `--resume <run-id>` | Inspect and resume an existing safe host work item instead of starting a run. | none |
 | `--dry-run` | Validate routing without invoking mutation or evaluation. | off |

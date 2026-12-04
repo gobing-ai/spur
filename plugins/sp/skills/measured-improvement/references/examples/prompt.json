@@ -1,0 +1,20 @@
+{
+    "targetPaths": ["prompts/extract.md"],
+    "inputPaths": ["grader/tuning.json", "grader/final.json", "grader/model-settings.json"],
+    "evaluatorPaths": ["grader/evaluate-prompt.mjs"],
+    "evaluator": {
+        "command": "bun",
+        "args": ["grader/evaluate-prompt.mjs", "{candidateDir}", "grader/tuning.json", "grader/model-settings.json"]
+    },
+    "finalEvaluator": {
+        "command": "bun",
+        "args": ["grader/evaluate-prompt.mjs", "{candidateDir}", "grader/final.json", "grader/model-settings.json"]
+    },
+    "metric": "maximize",
+    "minGain": 0.02,
+    "repetitions": 3,
+    "maxAttempts": 5,
+    "maxWallClockMs": 1200000,
+    "evaluationTimeoutMs": 120000,
+    "maxConsecutiveMisses": 3
+}

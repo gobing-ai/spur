@@ -1,0 +1,14 @@
+{
+    "targetPaths": ["src/normalize.ts"],
+    "inputPaths": ["grader/tuning.json", "grader/final.json"],
+    "evaluatorPaths": ["grader/evaluate-code.mjs"],
+    "evaluator": { "command": "bun", "args": ["grader/evaluate-code.mjs", "{candidateDir}", "grader/tuning.json"] },
+    "finalEvaluator": { "command": "bun", "args": ["grader/evaluate-code.mjs", "{candidateDir}", "grader/final.json"] },
+    "metric": "minimize",
+    "minGain": 2,
+    "repetitions": 3,
+    "maxAttempts": 5,
+    "maxWallClockMs": 600000,
+    "evaluationTimeoutMs": 30000,
+    "maxConsecutiveMisses": 3
+}

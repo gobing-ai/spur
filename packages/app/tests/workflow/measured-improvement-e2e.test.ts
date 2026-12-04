@@ -10,7 +10,7 @@ import {
     type StateMachineWorkflowDef,
 } from '@gobing-ai/ts-dual-workflow-engine';
 import { NodeProcessExecutor } from '@gobing-ai/ts-runtime';
-import { parse } from 'yaml';
+import { parse, stringify } from 'yaml';
 import type { AgentService } from '../../src/services/agent-service';
 import { AgentRunActionRunner } from '../../src/workflow/actions/agent-run';
 import { MeasuredImprovementActionRunner } from '../../src/workflow/actions/measured-improvement';
@@ -51,12 +51,16 @@ console.log(JSON.stringify({score,passed:score>0}));`,
 
 test('bundled workflow improves code and prompt artifacts and preserves rejected trials', async () => {
     const evidence = [];
-    for (const [target, original, winner] of [
-        ['module.ts', 'export default 1;', 'export default 2;'],
-        ['prompt.md', 'Return 1 required field.', 'Return 2 required fields.'],
+    for (const [target, original, winner, format] of [
+        ['module.ts', 'export default 1;', 'export default 2;', 'json'],
+        ['prompt.md', 'Return 1 required field.', 'Return 2 required fields.', 'json'],
+        ['module.ts', 'export default 1;', 'export default 2;', 'yaml'],
+        ['prompt.md', 'Return 1 required field.', 'Return 2 required fields.', 'yml'],
     ] as const) {
-        const { root } = fixture(target, original);
+        const { root, contract } = fixture(target, original);
         try {
+            const contractPath = `contract.${format}`;
+            if (format !== 'json') writeFileSync(join(root, contractPath), stringify(contract));
             const host = createDefaultWorkflowEngineHost();
             const executor = new NodeProcessExecutor();
             host.registerAction(new MeasuredImprovementActionRunner(executor), 'builtin');
@@ -78,11 +82,11 @@ test('bundled workflow improves code and prompt artifacts and preserves rejected
                 },
                 'builtin',
             );
-            const runId = target === 'module.ts' ? 'code-proof' : 'prompt-proof';
+            const runId = `${target === 'module.ts' ? 'code-proof' : 'prompt-proof'}-${format}`;
             const result = await new StateMachineDriver({
                 host,
                 persistence: new MemoryWorkflowPersistenceAdapter(),
-            }).run(definition, { runId, workdir: root, vars: { __runId: runId, contractPath: 'contract.json' } });
+            }).run(definition, { runId, workdir: root, vars: { __runId: runId, contractPath } });
             expect(result.status).toBe('done');
             expect(result.finalState).toBe('done');
             const state = JSON.parse(
@@ -110,7 +114,7 @@ test('bundled workflow improves code and prompt artifacts and preserves rejected
     if (evidencePath) {
         writeFileSync(evidencePath, JSON.stringify({ schemaVersion: 1, evidence }, null, 2));
     }
-}, 30_000);
+}, 60_000);
 
 test('refuses calibration bypass, source parent symlinks, expired edits and changed contract', async () => {
     for (const failure of [

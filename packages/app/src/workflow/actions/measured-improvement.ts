@@ -8,6 +8,7 @@ import {
     type FileSystem,
     NodeProcessExecutor,
     type ProcessExecutor,
+    parseYamlObject,
 } from '@gobing-ai/ts-runtime';
 import { configuredSecretValues, redactAndBound } from '../../observability/agent-execution';
 import { childProcessEnv } from './child-env';
@@ -677,7 +678,8 @@ export class MeasuredImprovementActionRunner implements ActionRunner {
             contractPath = relativeContractPath(workdir, options.contractPath, 'contractPath');
             const absolute = join(workdir, contractPath);
             await assertRegularFile(this.fileSystem, absolute, 'contractPath', workdir);
-            rawContract = JSON.parse(await this.fileSystem.readFile(absolute)) as unknown;
+            const text = await this.fileSystem.readFile(absolute);
+            rawContract = /\.ya?ml$/i.test(contractPath) ? parseYamlObject(text) : (JSON.parse(text) as unknown);
         }
         const normalizedContract = normalizeContract(rawContract);
         for (const evaluator of [normalizedContract.evaluator, normalizedContract.finalEvaluator]) {
