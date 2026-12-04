@@ -22,6 +22,7 @@ import {
     validatePrefix,
 } from '@gobing-ai/spur-config/loader';
 import { NodeProcessExecutor, type ProcessExecutor } from '@gobing-ai/ts-runtime';
+import { createPsProcessIdentityReader, type ProcessIdentityReader } from './process-identity';
 import {
     isPidAlive,
     isPortAvailable,
@@ -30,6 +31,14 @@ import {
     probePort,
     type TerminatedProcessInfo,
 } from './project-process';
+import {
+    classifySupervisorLedger,
+    readSupervisorLedger,
+    type SupervisedEntry,
+    type SupervisedEntryKind,
+    stopPidWithLadder,
+    writeSupervisorLedger,
+} from './supervisor-ledger';
 
 export * from './project-process';
 
@@ -103,6 +112,10 @@ export interface RefreshProjectsResult {
     terminatedProcesses: TerminatedProcessInfo[];
     /** Project entries whose closed ports were reset to 0 during sweeping. */
     resetPorts: ProjectEntry[];
+    /** Orphaned supervised entries discovered (populated even when `--no-terminate-processes` skips signalling). */
+    orphaned?: SupervisedEntry[];
+    /** Non-fatal errors signalling orphaned supervised processes (e.g. EPERM). */
+    orphanErrors?: Array<{ id: string; kind: SupervisedEntryKind; pid: number; error: string }>;
 }
 
 /** Options for refreshing project entries. */
@@ -117,6 +130,16 @@ export interface RefreshProjectsOptions {
     fetchImpl?: typeof fetch;
     /** Per-request timeout in milliseconds for the ownership probes (default: 1000, 1156). */
     requestTimeoutMs?: number;
+    /** Optional process identity reader for ledger orphan classification (1521). */
+    identityReader?: ProcessIdentityReader;
+    /** Injectable signal sender for ledger orphan sweep tests (1521). */
+    signalProcess?: (pid: number, sig: NodeJS.Signals) => void;
+    /** Injectable liveness probe for ledger orphan sweep tests (1521). */
+    isAlive?: (pid: number) => boolean;
+    /** Injectable sleep for ledger orphan sweep tests (1521). */
+    sleep?: (ms: number) => Promise<void>;
+    /** Optional warning sink for corrupt ledger recovery (1521). */
+    warn?: (message: string) => void;
 }
 
 /**
@@ -616,12 +639,69 @@ export class ProjectRegistry {
         // Port sweep: reset closed local ports to 0 (remote ports are hints, never healed — see healStale)
         const resetPorts = await this.healStale();
 
+        // Ledger sweep (1521): classify supervised.json across local registered + removed projects.
+        const reader = options?.identityReader ?? createPsProcessIdentityReader();
+        const activeLocalPaths = new Set(
+            this.readRaw()
+                .projects.filter((p) => isLocalHost(p.host))
+                .map((p) => normalizeProjectPath(p.path)),
+        );
+        const sweepRoots = new Set<string>(activeLocalPaths);
+        for (const p of removed) {
+            if (isLocalHost(p.host)) sweepRoots.add(normalizeProjectPath(p.path));
+        }
+
+        const orphaned: SupervisedEntry[] = [];
+        const orphanErrors: Array<{ id: string; kind: SupervisedEntryKind; pid: number; error: string }> = [];
+        for (const root of sweepRoots) {
+            const ledgerPath = join(root, '.spur', 'run', 'supervised.json');
+            const entries = await readSupervisorLedger(ledgerPath, options?.warn);
+            if (entries.length === 0) continue;
+
+            const classified = await classifySupervisorLedger(entries, reader, async (id) =>
+                activeLocalPaths.has(normalizeProjectPath(id)),
+            );
+            orphaned.push(...classified.orphaned);
+
+            if (!terminate) {
+                continue;
+            }
+
+            const survivors = [...classified.alive];
+            let changed = classified.prunedCount > 0;
+            for (const entry of classified.orphaned) {
+                const stop = await stopPidWithLadder(entry.pid, {
+                    timeoutMs: killTimeoutMs,
+                    kill: options?.signalProcess,
+                    isAlive: options?.isAlive,
+                    sleep: options?.sleep,
+                });
+                if (stop.stopped) {
+                    terminated.push({ pid: entry.pid, port: 0, signal: stop.signal ?? 'SIGTERM' });
+                    changed = true;
+                } else {
+                    survivors.push(entry);
+                    orphanErrors.push({
+                        id: entry.id,
+                        kind: entry.kind,
+                        pid: entry.pid,
+                        error: stop.error ?? 'signal failed',
+                    });
+                }
+            }
+            if (changed) {
+                await writeSupervisorLedger(ledgerPath, survivors);
+            }
+        }
+
         return {
             removed,
             terminated,
             purgedProjects: removed,
             terminatedProcesses: terminated,
             resetPorts,
+            ...(orphaned.length > 0 ? { orphaned } : {}),
+            ...(orphanErrors.length > 0 ? { orphanErrors } : {}),
         };
     }
 }

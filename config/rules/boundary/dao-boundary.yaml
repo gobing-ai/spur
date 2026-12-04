@@ -125,3 +125,18 @@ rules:
     include:
       - "apps/**/src/**/*.ts"
       - "packages/**/src/**/*.ts"
+
+  - id: sp-inbox-dao-owner
+    description: >
+      InboxDao may only be referenced inside packages/app/src/services/inbox-service.ts.
+      All other app and transport code must route inbox reads/writes through InboxService.
+    severity: error
+    evaluator:
+      type: rg
+      config:
+        pattern: '\bInboxDao\b'
+    include:
+      - "packages/app/src/**/*.ts"
+      - "apps/**/src/**/*.ts"
+    exclude:
+      - "packages/app/src/services/inbox-service.ts"

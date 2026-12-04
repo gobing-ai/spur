@@ -1,15 +1,11 @@
 import { describe, expect, test } from 'bun:test';
 import type { CoordinationRunRow } from '@gobing-ai/spur-domain';
-import type {
-    AgentCoordinationService,
-    InboxMessageView,
-    SendResult,
-} from '../../src/services/agent-coordination-service';
 import {
     FleetDispatcher,
     type FleetDispatcherDeps,
     RECEIPT_POLL_INTERVAL_MS,
 } from '../../src/services/fleet-dispatcher';
+import type { InboxMessageView, InboxService, SendResult } from '../../src/services/inbox-service';
 
 /** One dispatch attempt's request fixture. */
 const REQUEST = {
@@ -81,14 +77,14 @@ function harness(opts: { replayed?: boolean; onSend?: () => void } = {}): Harnes
             };
         },
         getMessage: async (): Promise<InboxMessageView | null> => message,
-    } as unknown as AgentCoordinationService;
+    } as unknown as InboxService;
 
     const runs = {
         listByMessageId: async (): Promise<CoordinationRunRow[]> => rows,
     };
 
     const deps: FleetDispatcherDeps = {
-        coordination,
+        inbox: coordination,
         runs,
         now: () => clock,
         // Advance the injected clock so a bounded wait terminates without real time.
@@ -228,7 +224,7 @@ describe('FleetDispatcher.awaitReceipt', () => {
         // poll cadence is the one under test rather than a test double.
         let reads = 0;
         const dispatcher = new FleetDispatcher({
-            coordination: {
+            inbox: {
                 sendMessage: async (): Promise<SendResult> => ({
                     msgId: 'msg-1',
                     toId: REQUEST.member,
@@ -236,7 +232,7 @@ describe('FleetDispatcher.awaitReceipt', () => {
                     injected: false,
                 }),
                 getMessage: async () => null,
-            } as unknown as AgentCoordinationService,
+            } as unknown as InboxService,
             runs: {
                 listByMessageId: async () => {
                     reads++;

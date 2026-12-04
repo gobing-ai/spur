@@ -7,11 +7,13 @@ import {
     type InboxMemberCounts,
     type InboxMessage,
     type InboxMessageKind,
+    type InboxMessageStatus,
     type InboxTaskAttempts,
     type InboxTimelineFilter,
     SystemEventDao,
 } from '@gobing-ai/spur-domain';
-import { MessageNotFoundError } from './agent-coordination-service';
+import { validateAgentId } from '@gobing-ai/ts-ai-runner';
+import type { EventBus } from '@gobing-ai/ts-infra';
 import { ensureRetentionQuotaForPrefix } from './system-event-catch-all';
 import { DEFAULT_SYSTEM_EVENT_RETENTION_QUOTA, resolveRetentionQuotas } from './system-event-retention';
 
@@ -152,6 +154,81 @@ function decodeCursor(cursor: string): { createdAt: number; id: string } {
     } catch {
         throw new Error('malformed list cursor');
     }
+}
+
+/** No message with that id is addressed to the reader (unknown id and wrong reader look alike). */
+export class MessageNotFoundError extends Error {}
+
+/** Metadata-only payload for `message.sent|replied|read` events. */
+export interface MessageEventPayload {
+    msgId: string;
+    fromId: string | null;
+    toId: string;
+    threadId: string | null;
+    createdAt: string;
+    severity?: 'info' | 'warning' | 'error';
+}
+
+/** Bus shape for message lifecycle events. */
+export type MessageEventBus = EventBus<
+    Record<'message.sent' | 'message.replied' | 'message.read', (event: MessageEventPayload) => void>
+>;
+
+/** Result of enqueuing or threading a message. */
+export interface SendResult {
+    msgId: string;
+    toId: string;
+    status: InboxMessageStatus;
+    injected: boolean;
+    replayed?: boolean;
+    requestKey?: string;
+}
+
+/** A single inbox row in display form. */
+export interface InboxEntry {
+    id: string;
+    fromId: string | null;
+    body: string;
+    status: string;
+    createdAt: string;
+    inReplyTo: string | null;
+    injectAttempts?: number;
+    injectError?: string | null;
+    requestKey?: string | null;
+}
+
+/** Inbox row as read for dispatch-receipt work — the fields {@link FleetDispatcher} needs. */
+export interface InboxMessageView {
+    id: string;
+    toId: string;
+    status: string;
+    requestKey: string | null;
+}
+
+/** Result of listing an agent's inbox. */
+export interface InboxResult {
+    messages: InboxEntry[];
+    count: number;
+}
+
+/** Internal query filter for {@link InboxService.requests}. */
+export interface InboxRequestQuery {
+    members?: readonly string[];
+    since?: number;
+}
+
+function toInboxEntry(row: InboxMessage): InboxEntry {
+    return {
+        id: row.id,
+        fromId: row.fromId,
+        body: row.body,
+        status: row.status,
+        createdAt: new Date(row.createdAt).toISOString(),
+        inReplyTo: row.inReplyTo,
+        injectAttempts: row.attempts,
+        injectError: row.error,
+        requestKey: row.requestKey,
+    };
 }
 
 /** How much of a message body the timeline page carries; the full body stays in `thread` (A821 R3). */
@@ -429,8 +506,120 @@ export class InboxService {
     }
 
     /** Request feed by default; an exact message id also exposes chat delivery and its newest run receipt. */
-    async requests(member?: string, messageId?: string) {
-        return new InboxDao(await this.deps.getDb()).requests(member === undefined ? undefined : [member], messageId);
+    async requests(member?: string, messageId?: string, query?: InboxRequestQuery) {
+        if (member !== undefined && query?.members !== undefined) {
+            throw new Error('requests: cannot specify both member and query.members');
+        }
+        const targets = query?.members !== undefined ? [...query.members] : member === undefined ? undefined : [member];
+        return new InboxDao(await this.deps.getDb()).requests(targets, messageId, query?.since);
+    }
+
+    /** Enqueue a message with ID validation and legacy SendResult shaping. */
+    async sendMessage(
+        fromId: string | null,
+        toId: string,
+        body: string,
+        replyTo?: string,
+        requestKey?: string,
+        extra?: { kind?: InboxMessageKind; taskId?: string; parentRunId?: string },
+    ): Promise<SendResult> {
+        validateAgentId(toId);
+        if (fromId !== null) validateAgentId(fromId);
+        if (requestKey !== undefined && requestKey.trim() === '') {
+            throw new Error('requestKey must be a non-empty string');
+        }
+        const sender = fromId ?? OPERATOR_INBOX_ID;
+        if (replyTo !== undefined) {
+            const reply = await this.reply(replyTo, sender, body);
+            return { msgId: reply.id, toId: reply.toId, status: reply.status, injected: false };
+        }
+        const { message, replayed } = await this.send({
+            from: sender,
+            to: toId,
+            body,
+            kind: extra?.kind ?? 'chat',
+            ...(requestKey !== undefined ? { requestKey } : {}),
+            ...(extra?.taskId !== undefined ? { taskId: extra.taskId } : {}),
+            ...(extra?.parentRunId !== undefined ? { parentRunId: extra.parentRunId } : {}),
+        });
+        return requestKey === undefined
+            ? { msgId: message.id, toId: message.toId, status: message.status, injected: false }
+            : {
+                  msgId: message.id,
+                  toId: message.toId,
+                  status: message.status,
+                  injected: false,
+                  replayed,
+                  requestKey,
+              };
+    }
+
+    /** Mark a message read by its recipient, throwing {@link MessageNotFoundError} when absent. */
+    async markMessageRead(msgId: string, readerId: string): Promise<{ readAt: string; transitioned: boolean }> {
+        validateAgentId(readerId);
+        const receipt = await this.markRead(msgId, readerId).catch(() => null);
+        if (receipt === null) throw new MessageNotFoundError(`message ${msgId} not found for ${readerId}`);
+        return { readAt: new Date(receipt.readAt).toISOString(), transitioned: receipt.transitioned };
+    }
+
+    /** List the pending + delivered messages addressed to an agent in display form. */
+    async getInbox(agentId: string, limit?: number, offset?: number): Promise<InboxResult> {
+        validateAgentId(agentId);
+        const { messages: rows } = await this.list(agentId, 'in', {
+            ...(limit !== undefined ? { limit } : {}),
+        });
+        void offset;
+        return { messages: rows.map(toInboxEntry), count: rows.length };
+    }
+
+    /** One inbox row projection by id, or null when absent. */
+    async getMessage(msgId: string): Promise<InboxMessageView | null> {
+        const row = await this.get(msgId);
+        if (row === null) return null;
+        return { id: row.id, toId: row.toId, status: row.status, requestKey: row.requestKey };
+    }
+
+    /** Drain pending (queued→claimed) messages for an agent, charging the delivery budget. */
+    async drainPending(agentId: string, options?: { limit?: number }): Promise<InboxResult & { claims: InboxClaim[] }> {
+        validateAgentId(agentId);
+        const rows = await this.claim(agentId, options?.limit ?? 100);
+        return {
+            messages: rows.map(toInboxEntry),
+            count: rows.length,
+            claims: rows.map(({ id, attempts }) => ({ id, attempts })),
+        };
+    }
+
+    /** Release claimed messages back to queued for redelivery. */
+    async releasePending(claims: readonly InboxClaim[]): Promise<number> {
+        if (claims.length === 0) return 0;
+        return (await this.release(claims)).length;
+    }
+
+    /** Settle claimed messages as delivered — the invocation was ACCEPTED. */
+    async settleDelivered(claims: readonly InboxClaim[]): Promise<void> {
+        if (claims.length === 0) return;
+        await this.settle(claims, 'accepted');
+    }
+
+    /** Settle claimed messages as failed — delivery cannot be completed. */
+    async settleFailed(claims: readonly InboxClaim[], error: string): Promise<void> {
+        if (claims.length === 0) return;
+        await this.settle(claims, 'not-started', error);
+    }
+
+    /** Count pending (queued) messages for an agent. */
+    async countPending(agentId: string): Promise<number> {
+        validateAgentId(agentId);
+        return this.countQueued(agentId);
+    }
+
+    /** Thread a reply to an existing message as its original recipient. */
+    async replyToMessage(msgId: string, body: string): Promise<SendResult> {
+        const original = await this.get(msgId);
+        if (original === null) throw new Error(`No message found with id "${msgId}"`);
+        const reply = await this.reply(msgId, original.toId, body);
+        return { msgId: reply.id, toId: reply.toId, status: reply.status, injected: false };
     }
 
     /** Queued (undelivered) message count for one address. */

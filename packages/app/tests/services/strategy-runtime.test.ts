@@ -233,7 +233,7 @@ async function makeRig(opts?: { strategy?: string; noFleet?: boolean }): Promise
     });
     // G71 R1: the REAL dispatcher over the rig's db, wrapped only to record requests.
     const enqueued: FleetDispatchRequest[] = [];
-    const inner = new FleetDispatcher({ coordination: coordinationOver(db), runs: new CoordinationRunDao(db) });
+    const inner = new FleetDispatcher({ inbox: coordinationOver(db), runs: new CoordinationRunDao(db) });
     const dispatcher = {
         enqueue: async (req: FleetDispatchRequest) => {
             enqueued.push(req);

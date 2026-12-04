@@ -67,8 +67,8 @@ export const descriptors: McpToolDescriptor[] = [
 export const dispatch: Record<string, ToolHandler> = {
     sp_agent_status: async (ctx, _args) => {
         return {
-            agents: await ctx.coordination().listAgentSpecs(),
-            members: await ctx.coordination().listFleetMembers(),
+            agents: await ctx.fleet().listAgentSpecs(),
+            members: await ctx.fleet().listFleetMembers(),
         };
     },
     sp_message_send: async (ctx, args) => {

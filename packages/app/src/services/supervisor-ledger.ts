@@ -1,9 +1,16 @@
-import { dirname } from 'node:path';
+import { homedir } from 'node:os';
+import { dirname, join } from 'node:path';
 import { createNodeFileSystem, type FileSystem } from '@gobing-ai/ts-runtime';
 import { type ProcessFingerprint, type ProcessIdentityReader, sameProcess } from './process-identity';
+import { isPidAlive } from './project-process';
 
-/** Kind of supervised process tracked in `<project>/.spur/run/supervised.json` (K46 task 1519). */
-export type SupervisedEntryKind = 'project-server' | 'member';
+/** Kind of supervised process tracked in `<project>/.spur/run/supervised.json` or `~/.config/spur/run/supervised.json` (K46 1519/1522). */
+export type SupervisedEntryKind = 'project-server' | 'member' | 'gateway';
+
+/** User-level supervisor ledger path for non-project processes such as the gateway (1522 R2). */
+export function userGatewayLedgerPath(home: string = homedir()): string {
+    return join(home, '.config', 'spur', 'run', 'supervised.json');
+}
 
 /** One persisted supervised process entry with spawn + owner fingerprints. */
 export interface SupervisedEntry {
@@ -27,7 +34,7 @@ function isSupervisedEntry(value: unknown): value is SupervisedEntry {
     if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
     const rec = value as Record<string, unknown>;
     return (
-        (rec.kind === 'project-server' || rec.kind === 'member') &&
+        (rec.kind === 'project-server' || rec.kind === 'member' || rec.kind === 'gateway') &&
         typeof rec.id === 'string' &&
         typeof rec.pid === 'number' &&
         typeof rec.startedAt === 'string' &&
@@ -122,4 +129,80 @@ export async function classifySupervisorLedger(
     }
 
     return { alive, orphaned, prunedCount };
+}
+
+/** Target interface for {@link runStopLadder}. */
+export interface StopLadderTarget {
+    signal(sig: 'SIGTERM' | 'SIGKILL'): void;
+    waitExited(timeoutMs: number): Promise<boolean>;
+}
+
+/** Result of running the shared SIGTERM → bounded-wait → SIGKILL stop ladder. */
+export interface StopLadderResult {
+    stopped: boolean;
+    signal: 'SIGTERM' | 'SIGKILL' | null;
+    error?: string;
+}
+
+function isEsrch(error: unknown): boolean {
+    return (
+        error !== null && typeof error === 'object' && 'code' in error && (error as { code?: unknown }).code === 'ESRCH'
+    );
+}
+
+/**
+ * Shared SIGTERM → bounded-wait → SIGKILL ladder (1521 R1).
+ * Used by both `SupervisorService.stop` and `projects clean` orphan sweep.
+ */
+export async function runStopLadder(target: StopLadderTarget, timeoutMs = 3000): Promise<StopLadderResult> {
+    try {
+        target.signal('SIGTERM');
+    } catch (error) {
+        if (isEsrch(error)) return { stopped: true, signal: 'SIGTERM' };
+        return { stopped: false, signal: null, error: error instanceof Error ? error.message : String(error) };
+    }
+
+    if (await target.waitExited(timeoutMs)) {
+        return { stopped: true, signal: 'SIGTERM' };
+    }
+
+    try {
+        target.signal('SIGKILL');
+    } catch (error) {
+        if (isEsrch(error)) return { stopped: true, signal: 'SIGKILL' };
+        return { stopped: false, signal: null, error: error instanceof Error ? error.message : String(error) };
+    }
+
+    await target.waitExited(Math.min(500, timeoutMs));
+    return { stopped: true, signal: 'SIGKILL' };
+}
+
+/** Run {@link runStopLadder} against an OS PID using injectable signal/liveness seams. */
+export async function stopPidWithLadder(
+    pid: number,
+    options: {
+        timeoutMs?: number;
+        kill?: (pid: number, sig: NodeJS.Signals) => void;
+        isAlive?: (pid: number) => boolean;
+        sleep?: (ms: number) => Promise<void>;
+    } = {},
+): Promise<StopLadderResult> {
+    const kill = options.kill ?? ((targetPid: number, sig: NodeJS.Signals) => process.kill(targetPid, sig));
+    const isAlive = options.isAlive ?? isPidAlive;
+    const sleep = options.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
+
+    return runStopLadder(
+        {
+            signal: (sig) => kill(pid, sig),
+            waitExited: async (waitMs) => {
+                const deadline = Date.now() + waitMs;
+                while (isAlive(pid)) {
+                    if (Date.now() >= deadline) return false;
+                    await sleep(Math.min(50, Math.max(1, deadline - Date.now())));
+                }
+                return true;
+            },
+        },
+        options.timeoutMs ?? 3000,
+    );
 }

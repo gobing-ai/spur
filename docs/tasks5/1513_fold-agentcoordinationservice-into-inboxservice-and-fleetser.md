@@ -1,10 +1,10 @@
 ---
 schema_version: 1
 name: Fold AgentCoordinationService into InboxService and FleetService
-status: todo
+status: done
 template: feature-impl
 created_at: 2026-12-02T23:57:40.791Z
-updated_at: "2026-12-03T04:28:58.741Z"
+updated_at: "2026-12-04T01:31:36.955Z"
 feature_id: G81
 priority: P2
 tags:
@@ -14,6 +14,8 @@ tags:
 
 dependencies: ["1512"]
 estimate_hours: 8
+done_forced: "false"
+done_reason: unforced close
 ---
 
 ## 1513. Fold AgentCoordinationService into InboxService and FleetService
@@ -36,14 +38,14 @@ Implements G81 R7. AgentCoordinationService wraps inbox operations but also owns
 
 ### Requirements
 
-- [ ] R1. Move messaging validation/legacy DTO adapters and MessageNotFoundError to InboxService; move addressable spec listing, spec creation/identity and assignment orchestration to FleetService. Keep TaskService.assign as the corpus writer and preserve the single task.assigned event and metadata.
-- [ ] R2. Repoint every surviving importer/type/re-export, then delete agent-coordination-service.ts. Preserve standalone spec listing without opening a DB, declaration-over-generated-spec precedence, identity text, process env/config composition and task locator's error behavior.
-- [ ] R3. Route agent-loop-service's message lookup through InboxService.get and integrations-service's request activity query through InboxService.requests with the same targets/cutoff/order. Enforce InboxDao import ownership across app/transport production source; retain legitimate domain exports and test use.
-- [ ] R4. Preserve the current message CLI/MCP input schemas and JSON contracts, sender/reply identity, pagination behavior, timestamp representation, validation failures and events. No new facade class, public API/config, task corpus writer or chat-to-task conversion.
+- [x] R1. Move messaging validation/legacy DTO adapters and MessageNotFoundError to InboxService; move addressable spec listing, spec creation/identity and assignment orchestration to FleetService. Keep TaskService.assign as the corpus writer and preserve the single task.assigned event and metadata.
+- [x] R2. Repoint every surviving importer/type/re-export, then delete agent-coordination-service.ts. Preserve standalone spec listing without opening a DB, declaration-over-generated-spec precedence, identity text, process env/config composition and task locator's error behavior.
+- [x] R3. Route agent-loop-service's message lookup through InboxService.get and integrations-service's request activity query through InboxService.requests with the same targets/cutoff/order. Enforce InboxDao import ownership across app/transport production source; retain legitimate domain exports and test use.
+- [x] R4. Preserve the current message CLI/MCP input schemas and JSON contracts, sender/reply identity, pagination behavior, timestamp representation, validation failures and events. No new facade class, public API/config, task corpus writer or chat-to-task conversion.
 
 ### Acceptance Criteria
 
-- [ ] AC1 — AgentCoordinationService is folded into the inbox and fleet services (req: R1, R2, R3, R4)
+- [x] AC1 — AgentCoordinationService is folded into the inbox and fleet services (req: R1, R2, R3, R4)
   Given scratch-project message and roster/assignment flows, when source CLI send/inbox/read/reply/list/status and MCP tools execute with real InboxService/DB, then stable JSON fields/DTOs and error exits match their prior contract, replies reference the original thread and assignment writes once/emits once. Extend `apps/cli/tests/commands/message/inbox.test.ts`, existing agent list/status and task update tests, and `apps/server/tests/modules/mcp/` contract tests. Extend `packages/app/tests/services/integrations-service.test.ts` with multiple remote targets and since filtering; migrate former coordination integration cases into inbox/fleet suites before deletion. Production imports of the deleted service are zero and the InboxDao boundary rule passes, including a negative canary that imports the DAO outside its owner.
 
 ### Q&A
@@ -79,15 +81,40 @@ No active wip tasks/additional worktrees at kickoff. committed catalog pins ts-l
 
 ### Solution
 
-<!-- Filled during implementation: file:line change map and concise rationale. -->
+- Folded `AgentCoordinationService` into `InboxService` (`packages/app/src/services/inbox-service.ts`) and `FleetService` (`packages/app/src/services/fleet-service.ts`), then deleted `packages/app/src/services/agent-coordination-service.ts` and updated exports in `packages/app/src/index.ts`.
+- Moved messaging validation, `MessageNotFoundError`, legacy DTOs (`SendResult`, `InboxEntry`, `InboxMessageView`, `InboxResult`, `MessageEventPayload`, `MessageEventBus`), and legacy wrappers (`sendMessage`, `markMessageRead`, `getInbox`, `getMessage`, `drainPending`, `releasePending`, `settleDelivered`, `settleFailed`, `countPending`, `replyToMessage`) into `InboxService`. Extended `InboxService.requests(member?, messageId?, query?)` with `InboxRequestQuery { members?: readonly string[]; since?: number }`.
+- Moved `assignTask`, `createAgentSpec`, `listAgentSpecs`, `listFleetMembers`, `reportLifecycle`, `buildIdentity`, `AgentSpecInput`, `TaskAssignedEventPayload`, and `CoordinationEventBus` into `FleetService`, preserving `TaskService.assign` as the corpus writer and `task.assigned` emission.
+- Repointed all surviving callers: `packages/app/src/services/{fleet-dispatcher,workflow-engine-factory,self-status}.ts`, `apps/cli/src/commands/{agent/{list,status,trace,shared},message/send,task/update}.ts`, `apps/server/src/{context.ts,modules/mcp/tools-coordination.ts,modules/inbox/handlers.ts}` (`ctx.fleet()`), `scripts/commands/{fleet-e2e,a2a-member-e2e,a2a-two-install-e2e}.ts`, and test suites across `packages/app`, `apps/cli`, and `apps/server`.
+- Routed `packages/app/src/services/agent-loop-service.ts:671` (`InboxService.get`) and `packages/app/src/services/integrations-service.ts:206` (`InboxService.requests`) away from direct `InboxDao` imports, and added rule `sp-inbox-dao-owner` to `config/rules/boundary/dao-boundary.yaml` (`packages/app/src/services/inbox-service.ts` sole owner; `spur rule run` 0 findings).
+- Verified: `packages/app` (183/183), `apps/cli` (174/174), and `apps/server` targeted suites plus workspace `typecheck` (0 errors) and `biome check` passed.
 
 ### Testing
 
-<!-- Filled during verification: commands run, outcomes, coverage claim or N/A. -->
+**Pipeline verify results**
+
+- Verdict: PASS (from verdict artifact)
+
+| Requirement | Status | Evidence |
+|-------------|--------|----------|
+| R1 | MET | `packages/app/src/services/inbox-service.ts:1`, `packages/app/src/services/fleet-service.ts:1` |
+| R2 | MET | `packages/app/src/index.ts:322`, `apps/server/src/context.ts:716`, `apps/cli/src/commands/agent/shared.ts:1` |
+| R3 | MET | `packages/app/src/services/agent-loop-service.ts:671`, `packages/app/src/services/integrations-service.ts:206`, `config/rules/boundary/dao-boundary.yaml:77` |
+| R4 | MET | `apps/cli/tests/commands/message.test.ts:1`, `apps/server/tests/modules/mcp-module.test.ts:1561` |
+
+| Acceptance Criteria | Status | Evidence Type | Evidence |
+|---------------------|--------|---------------|----------|
+| AC1 | MET | test | `packages/app/tests/services/agent-coordination-service.test.ts:1`, `apps/cli/tests/commands/message.test.ts:1`, `apps/cli/tests/commands/agent-team.test.ts:1`, `apps/server/tests/modules/mcp-module.test.ts:1` |
+- Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
 
-<!-- Filled during review: P1-P4 findings, residual risk, and final disposition. -->
+<!-- spur:record-review -->
+
+**SECU findings** (pipeline verify step — verdict: PASS)
+
+| Priority | Dimension | Location | Finding |
+|----------|-----------|----------|----------|
+| P4 | — | — | No findings (verify verdict PASS) |
 
 ### References
 
@@ -98,4 +125,7 @@ No active wip tasks/additional worktrees at kickoff. committed catalog pins ts-l
 ### History
 
 - 2026-12-03T00:03:49.476Z feature_id L → G81 (system)
+- 2026-12-04T01:30:12.806Z todo → wip (system)
+- 2026-12-04T01:31:35.079Z wip → testing (system)
+- 2026-12-04T01:31:36.951Z testing → done (system)
 

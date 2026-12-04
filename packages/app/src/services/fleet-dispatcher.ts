@@ -1,6 +1,6 @@
 import type { CoordinationRunDao } from '@gobing-ai/spur-domain';
 import type { LegacyReceiptStatus } from './a2a-task-mapping';
-import type { AgentCoordinationService } from './agent-coordination-service';
+import type { InboxService } from './inbox-service';
 
 /**
  * One fleet dispatch primitive (G71 R1/R2, ADR-126 amendment A4).
@@ -54,7 +54,7 @@ export const RECEIPT_POLL_INTERVAL_MS = 250;
 
 /** Injected seams — the receipt owners (0833) and the inbox, never reimplemented here. */
 export interface FleetDispatcherDeps {
-    coordination: Pick<AgentCoordinationService, 'sendMessage' | 'getMessage'>;
+    inbox: Pick<InboxService, 'sendMessage' | 'getMessage'>;
     runs: Pick<CoordinationRunDao, 'listByMessageId'>;
     now?: () => number;
     sleep?: (ms: number) => Promise<void>;
@@ -80,19 +80,12 @@ export class FleetDispatcher {
      * a crashed tick that re-enqueues the same attempt cannot double-dispatch.
      */
     async enqueue(req: FleetDispatchRequest): Promise<{ messageId: string; replayed: boolean }> {
-        const sent = await this.deps.coordination.sendMessage(
-            req.fromId,
-            req.member,
-            req.body,
-            undefined,
-            req.requestKey,
-            {
-                // G11 R7/R9: a dispatch is a request, and its task/run linkage rides the columns.
-                kind: 'request',
-                ...(req.taskId !== undefined ? { taskId: req.taskId } : {}),
-                ...(req.parentRunId !== undefined ? { parentRunId: req.parentRunId } : {}),
-            },
-        );
+        const sent = await this.deps.inbox.sendMessage(req.fromId, req.member, req.body, undefined, req.requestKey, {
+            // G11 R7/R9: a dispatch is a request, and its task/run linkage rides the columns.
+            kind: 'request',
+            ...(req.taskId !== undefined ? { taskId: req.taskId } : {}),
+            ...(req.parentRunId !== undefined ? { parentRunId: req.parentRunId } : {}),
+        });
         return { messageId: sent.msgId, replayed: sent.replayed === true };
     }
 
@@ -113,7 +106,7 @@ export class FleetDispatcher {
         }
         // No run row at all: a settled-failed inbox row is the one definite
         // not-started signal (the delivery never reached an invoke).
-        const message = await this.deps.coordination.getMessage(messageId);
+        const message = await this.deps.inbox.getMessage(messageId);
         if (message !== null && message.status === 'failed') return { status: 'not-started', messageId };
         return null;
     }

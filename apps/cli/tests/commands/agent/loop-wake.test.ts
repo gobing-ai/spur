@@ -12,7 +12,7 @@ import { beforeEach, describe, expect, mock, test } from 'bun:test';
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { _resetAgentServiceShimsForTest, AgentCoordinationService, type SystemEventBus } from '@gobing-ai/spur-app';
+import { _resetAgentServiceShimsForTest, FleetService, InboxService, type SystemEventBus } from '@gobing-ai/spur-app';
 import { spurConfigSchema } from '@gobing-ai/spur-config';
 import { loadSpurConfig } from '@gobing-ai/spur-config/loader';
 import {
@@ -73,7 +73,7 @@ async function makeRig(opts?: { corpus?: boolean }): Promise<WakeRig> {
         // The spec's executor binding: a runner-unknown agent keeps the loop on one-shot drains.
         spurConfig: spurConfigSchema.parse({ agent: { executors: [{ name: 'claude-code', agent: 'claude-code' }] } }),
     });
-    const team = new AgentCoordinationService(ctx);
+    const team = new FleetService({ ...ctx, openDb: () => ctx.getDb() });
     await team.createAgentSpec({ id: 'wake-worker', type: 'claude-code', executor: 'claude-code' });
     if (opts?.corpus === true) {
         // Minimal planning corpus so `recordIdleHold` can produce REAL holds
@@ -170,7 +170,7 @@ describe('agent loop wake sources (0839 R1)', () => {
         try {
             const bus = new EventBus() as SystemEventBus;
             await attachSystemEventLedger(bus, rig.ctx);
-            const team = new AgentCoordinationService({ ...rig.ctx, eventBus: bus } as unknown as CliContext);
+            const team = new InboxService({ getDb: () => rig.ctx.getDb() });
 
             const elapsed = await runOneWokenIteration(rig, async () => {
                 await team.sendMessage('operator', 'wake-worker', 'wake up and process task #7');
@@ -212,7 +212,7 @@ describe('agent loop wake sources (0839 R1)', () => {
     test('a plain CLI sender persists the wake without an injected event bus', async () => {
         const rig = await makeRig();
         try {
-            const team = new AgentCoordinationService(rig.ctx);
+            const team = new InboxService({ getDb: () => rig.ctx.getDb() });
             expect(
                 await runOneWokenIteration(rig, async () => {
                     await team.sendMessage('operator', 'wake-worker', 'CLI request');
@@ -417,7 +417,7 @@ test('G71 production loop claims ownership, dispatches gated tasks through the i
     try {
         process.chdir(project);
         const path = realpathSync(project);
-        const team = new AgentCoordinationService(ctx);
+        const team = new FleetService({ ...ctx, openDb: () => ctx.getDb() });
         await team.createAgentSpec({ id: 'proj-lead', type: 'pi', executor: 'pi' });
         await team.createAgentSpec({ id: 'proj-coder', type: 'pi', executor: 'pi' });
         for (const [wbs, tags, body, dependencies] of [
@@ -535,7 +535,7 @@ test('G71 a member failure is read from the receipt: definite failed retries und
     try {
         process.chdir(project);
         const path = realpathSync(project);
-        const team = new AgentCoordinationService(ctx);
+        const team = new FleetService({ ...ctx, openDb: () => ctx.getDb() });
         await team.createAgentSpec({ id: 'proj-lead', type: 'pi', executor: 'pi' });
         await team.createAgentSpec({ id: 'proj-coder', type: 'pi', executor: 'pi' });
         writeFileSync(

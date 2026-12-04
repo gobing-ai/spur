@@ -9,10 +9,10 @@ import { type AgentEvents, type AgentSpec, loadAgentSpecs, saveAgentSpec } from 
 import { EventBus } from '@gobing-ai/ts-infra';
 import { createNodeFileSystem } from '@gobing-ai/ts-runtime';
 import {
-    AgentCoordinationService,
-    type AgentCoordinationServiceContext,
     type AgentRoleDefinition,
     type CoordinationEventBus,
+    FleetService,
+    InboxService,
     type MessageEventBus,
     type MessageEventPayload,
     MessageNotFoundError,
@@ -29,14 +29,14 @@ function nullOutput() {
     return { write: () => {}, error: () => {} };
 }
 
-/** Build a AgentCoordinationService over a temp project dir + a shared in-memory database. */
+/** Build combined InboxService + FleetService handle over a temp project dir + in-memory database. */
 async function makeService(
     bus?: MessageEventBus | CoordinationEventBus,
-    events?: EventBus<AgentEvents>,
+    _events?: EventBus<AgentEvents>,
     roles?: ReadonlyMap<string, AgentRoleDefinition>,
     spurConfig?: SpurConfig | null,
     tasks?: Pick<TaskService, 'assign'>,
-): Promise<{ svc: AgentCoordinationService; cwd: string; db: DbAdapter; cleanup: () => Promise<void> }> {
+) {
     // mkdtemp's random suffix is mixed-case and agent ids are lowercase-only, so the
     // project is a fixed lowercase dir inside the temp parent (the fleet slug falls
     // back to the directory basename).
@@ -44,20 +44,37 @@ async function makeService(
     const cwd = join(root, 'alpha');
     await mkdir(cwd, { recursive: true });
     const db = await createMigratedDb({ url: ':memory:' });
-    const ctx: AgentCoordinationServiceContext = {
+    const inbox = new InboxService({ getDb: async () => db });
+    const fleet = new FleetService({
         ...(tasks !== undefined ? { tasks } : {}),
         cwd,
-        env: {},
         output: nullOutput(),
         getDb: async () => db,
         fs: createNodeFileSystem(cwd),
-        ...(bus ? { eventBus: bus } : {}),
-        ...(events ? { events } : {}),
+        ...(bus ? { eventBus: bus as CoordinationEventBus } : {}),
         ...(roles ? { roles } : {}),
         ...(spurConfig !== undefined ? { spurConfig } : {}),
+    });
+    const svc = {
+        sendMessage: inbox.sendMessage.bind(inbox),
+        markMessageRead: inbox.markMessageRead.bind(inbox),
+        getInbox: inbox.getInbox.bind(inbox),
+        getMessage: inbox.getMessage.bind(inbox),
+        drainPending: inbox.drainPending.bind(inbox),
+        releasePending: inbox.releasePending.bind(inbox),
+        settleDelivered: inbox.settleDelivered.bind(inbox),
+        settleFailed: inbox.settleFailed.bind(inbox),
+        countPending: inbox.countPending.bind(inbox),
+        replyToMessage: inbox.replyToMessage.bind(inbox),
+        assignTask: fleet.assignTask.bind(fleet),
+        createAgentSpec: fleet.createAgentSpec.bind(fleet),
+        listAgentSpecs: fleet.listAgentSpecs.bind(fleet),
+        listFleetMembers: fleet.listFleetMembers.bind(fleet),
+        reportLifecycle: fleet.reportLifecycle.bind(fleet),
+        buildIdentity: fleet.buildIdentity.bind(fleet),
     };
     return {
-        svc: new AgentCoordinationService(ctx),
+        svc,
         cwd,
         db,
         cleanup: async () => {

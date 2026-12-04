@@ -1,5 +1,5 @@
 import type { Command } from '@commander-js/extra-typings';
-import { A2aMemberTransport, AgentCoordinationService, AgentTraceService, type TraceTree } from '@gobing-ai/spur-app';
+import { A2aMemberTransport, AgentTraceService, FleetService, type TraceTree } from '@gobing-ai/spur-app';
 import type { CliContext } from '../../context';
 import { toEnvelopeJson } from '../../output';
 import { SHARED_OPTIONS } from '../shared-options';
@@ -30,7 +30,8 @@ export function registerAgentTraceCommand(agent: Command, context: CliContext): 
                         getDb: () => context.getDb(),
                         env: context.env,
                         cardRefs: projectCardRefs(context),
-                        members: () => new AgentCoordinationService(context).listFleetMembers(),
+                        members: () =>
+                            new FleetService({ ...context, openDb: () => context.getDb() }).listFleetMembers(),
                     }).refresh(runId),
             });
             const render = (tree: TraceTree): void => {

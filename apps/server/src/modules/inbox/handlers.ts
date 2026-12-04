@@ -105,7 +105,7 @@ function fleetOver(ctx: ServerContext): FleetSeams {
 async function addressableRecipients(ctx: ServerContext): Promise<Set<string>> {
     const addresses = new Set<string>([OPERATOR_INBOX_ID, SPUR_INBOX_ID]);
     try {
-        for (const spec of await ctx.coordination().listAgentSpecs()) addresses.add(spec.id);
+        for (const spec of await ctx.fleet().listAgentSpecs()) addresses.add(spec.id);
     } catch {
         // A project with no readable specs still has its inbox addresses below.
     }

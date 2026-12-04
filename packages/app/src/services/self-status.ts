@@ -296,7 +296,7 @@ async function collectAgents(
     signal: AbortSignal,
     specs: readonly string[],
 ): Promise<SelfStatusSection> {
-    const source = 'services/agent-coordination-service.ts';
+    const source = 'services/fleet-service.ts';
     const base = { specs: [...specs], live: false };
     const registry = new ProjectRegistry(ctx.env.SPUR_PROJECTS_FILE ?? getProjectsFilePath());
     const entry = registry
@@ -357,7 +357,7 @@ export async function collectSelfStatus(ctx: SelfStatusContext): Promise<SelfSta
         const dbExists = await fs.exists(dbPath);
 
         // The legacy field stays tolerant (file stems), exactly as `spur self status` always reported it.
-        // The richer `AgentCoordinationService` read merges fleet members through the project database,
+        // The richer `FleetService` read merges fleet members through the project database,
         // which status must not open, so the aggregate reports the specs it can read and names that limit.
         const agentSpecs = await listAgentSpecIdsFromDisk(fs, ctx.cwd);
         const fleetConfigured = ctx.config?.agent?.fleet !== undefined;
@@ -445,11 +445,7 @@ export async function collectSelfStatus(ctx: SelfStatusContext): Promise<SelfSta
               );
 
         const agents: SelfStatusSection = !agentsProbe.ok
-            ? unavailable(
-                  'project',
-                  'services/agent-coordination-service.ts',
-                  'agent readiness exceeded the collection deadline',
-              )
+            ? unavailable('project', 'services/fleet-service.ts', 'agent readiness exceeded the collection deadline')
             : fleetConfigured
               ? {
                     ...agentsProbe.value,

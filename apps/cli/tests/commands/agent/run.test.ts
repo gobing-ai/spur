@@ -8,8 +8,9 @@ import { join } from 'node:path';
 import {
     _resetAgentServiceShimsForTest,
     type AgentConfig,
-    AgentCoordinationService,
     type AgentRunDeps,
+    FleetService,
+    InboxService,
 } from '@gobing-ai/spur-app';
 import { createMigratedDb } from '@gobing-ai/spur-domain';
 import { AgentDetector, saveAgentSpec } from '@gobing-ai/ts-ai-runner';
@@ -22,6 +23,15 @@ import type { CommandOutput } from '../../../src/output';
  * CLI-spawning / fingerprint tests: `agent doctor` measures ~1.5s on a quiet host and 7-8s while
  * the agent fleet runs, against bun's 5000ms default — the calibration is recorded here once.
  */
+function makeTeam(ctx: CliContext) {
+    const fleet = new FleetService({ ...ctx, openDb: () => ctx.getDb() });
+    const inbox = new InboxService({ getDb: () => ctx.getDb() });
+    return {
+        createAgentSpec: fleet.createAgentSpec.bind(fleet),
+        sendMessage: inbox.sendMessage.bind(inbox),
+    };
+}
+
 const slowTest = (name: string, fn: () => Promise<void> | void): void => void test(name, fn, 30_000);
 
 function captureOutput(): CommandOutput & { stdout: string[]; stderr: string[] } {
@@ -159,7 +169,7 @@ describe('runAgentRun service wiring (0126 / 0370)', () => {
                 db,
             });
 
-            const team = new AgentCoordinationService(ctx);
+            const team = makeTeam(ctx);
             await team.createAgentSpec({ id: 'worker-1', type: 'pi', executor: 'pi' });
             await team.sendMessage(null, 'worker-1', 'Do step 1');
 
@@ -197,7 +207,7 @@ describe('runAgentRun service wiring (0126 / 0370)', () => {
                 db,
             });
 
-            const team = new AgentCoordinationService(ctx);
+            const team = makeTeam(ctx);
             await team.createAgentSpec({ id: 'worker-2', type: 'pi', executor: 'pi' });
             await team.sendMessage('operator', 'worker-2', 'Solo message');
 
@@ -246,7 +256,7 @@ describe('runAgentRun service wiring (0126 / 0370)', () => {
                 },
                 join(tempDir, '.spur', 'agents'),
             );
-            await new AgentCoordinationService(ctx).sendMessage(null, 'demo-codex-sol', 'Do step 1');
+            await makeTeam(ctx).sendMessage(null, 'demo-codex-sol', 'Do step 1');
 
             const run = mock((_prompt: string | undefined, flags: Record<string, unknown>) => {
                 // Regression: the selector is the executor name — resolveExecutor's

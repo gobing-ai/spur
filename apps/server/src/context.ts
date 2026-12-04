@@ -1,8 +1,8 @@
 import { dirname, join, resolve } from 'node:path';
 import type {
-    AgentCoordinationService,
     AgentService,
     FeatureService,
+    FleetService,
     HistoryBoardService,
     InboxService,
     PlanningEvent as PlanningEventType,
@@ -21,7 +21,6 @@ import {
     AgentService as AgentServiceImpl,
     BusPlanningEventEmitter,
     bridgeEventBus,
-    AgentCoordinationService as CoordinationServiceImpl,
     configuredSecretValues,
     createFeatureReceiptRunPort,
     createPsProcessInspector,
@@ -29,6 +28,7 @@ import {
     enqueueHistoryRefresh,
     FeatureCheckService,
     FeatureService as FeatureServiceImpl,
+    FleetService as FleetServiceImpl,
     type GuardedFeatureTransitionInput,
     type GuardedTransitionInput,
     type GuardedTransitionResult,
@@ -235,8 +235,8 @@ export interface ServerContext {
     /** Lazy, cached HistoryBoardService (history analytics layer). */
     historyBoardService(): HistoryBoardService;
 
-    /** Lazy, cached AgentCoordinationService (messaging + task assignment). */
-    coordination(): AgentCoordinationService;
+    /** Lazy, cached FleetService (addressable specs, fleet roster, task assignment). */
+    fleet(): FleetService;
 
     /**
      * Lazy, cached `InboxService` (G11 R9). Bun-only and deliberately bus-less: the ledger
@@ -470,7 +470,7 @@ export function createServerContext(appRt: ApplicationRuntime, options: CreateSe
     let featureCheckSvc: FeatureCheckService | undefined;
     let featureSvc: FeatureService | undefined;
     let historyBoardSvc: HistoryBoardService | undefined;
-    let coordinationSvc: AgentCoordinationService | undefined;
+    let fleetSvc: FleetService | undefined;
     let inboxSvc: InboxService | undefined;
     let supervisorSvc: SupervisorService | undefined;
     let processInventorySvc: ProcessInventoryService | undefined;
@@ -713,22 +713,18 @@ export function createServerContext(appRt: ApplicationRuntime, options: CreateSe
             return historyBoardSvc;
         },
 
-        coordination(): AgentCoordinationService {
-            if (!coordinationSvc) {
-                coordinationSvc = new CoordinationServiceImpl({
+        fleet(): FleetService {
+            if (!fleetSvc) {
+                fleetSvc = new FleetServiceImpl({
                     cwd,
-                    env: options.env ?? {},
                     fs,
                     getDb: this.getDb.bind(this),
-                    // Wire the server bus so message lifecycle events flow to the
-                    // system_events tap + SSE stream (task 0193/0204 / 0237).
                     eventBus: bridgeEventBus(eventsBus),
-                    events: bridgeEventBus(eventsBus),
                     ...(options.spurConfig !== undefined ? { spurConfig: options.spurConfig } : {}),
                     // 0799 R3: launch boundaries reload the merged config so a quota
                     // event applied by the updater gates the next materialization
                     // without a server restart. Reload failure degrades to the boot
-                    // snapshot rather than failing the coordination operation.
+                    // snapshot rather than failing the fleet operation.
                     reloadAgentConfig: async () => {
                         try {
                             return await loadSpurConfig(cwd);
@@ -738,7 +734,7 @@ export function createServerContext(appRt: ApplicationRuntime, options: CreateSe
                     },
                 });
             }
-            return coordinationSvc;
+            return fleetSvc;
         },
 
         inbox(): InboxService {

@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, mock, spyOn, test } from 'bun:
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { _resetAgentServiceShimsForTest, AgentCoordinationService, MAX_DELIVERY_ATTEMPTS } from '@gobing-ai/spur-app';
+import { _resetAgentServiceShimsForTest, FleetService, InboxService, MAX_DELIVERY_ATTEMPTS } from '@gobing-ai/spur-app';
 import { spurConfigSchema } from '@gobing-ai/spur-config';
 import { createMigratedDb, type DbAdapter } from '@gobing-ai/spur-domain';
 import { AgentDetector } from '@gobing-ai/ts-ai-runner';
@@ -19,6 +19,17 @@ import { inboxFixture } from '../../helpers';
  * CLI-spawning / fingerprint tests: `agent doctor` measures ~1.5s on a quiet host and 7-8s while
  * the agent fleet runs, against bun's 5000ms default — the calibration is recorded here once.
  */
+function makeTeam(ctx: CliContext) {
+    const fleet = new FleetService({ ...ctx, openDb: () => ctx.getDb() });
+    const inbox = new InboxService({ getDb: () => ctx.getDb() });
+    return {
+        createAgentSpec: fleet.createAgentSpec.bind(fleet),
+        sendMessage: inbox.sendMessage.bind(inbox),
+        getInbox: inbox.getInbox.bind(inbox),
+        countPending: inbox.countPending.bind(inbox),
+    };
+}
+
 const slowTest = (name: string, fn: () => Promise<void> | void): void => void test(name, fn, 30_000);
 
 function captureOutput(): CommandOutput & { stdout: string[]; stderr: string[] } {
@@ -71,7 +82,7 @@ describe('agent command (main)', () => {
         try {
             const output = captureOutput();
             const ctx = createCliContext({ cwd: tempDir, output, db });
-            const team = new AgentCoordinationService(ctx);
+            const team = makeTeam(ctx);
             await team.createAgentSpec({ id: 'worker-1', type: 'claude-code', executor: 'claude' });
 
             const program = new (await import('@commander-js/extra-typings')).Command();
@@ -152,7 +163,7 @@ describe('runAgentLoop', () => {
     test('drain refuses a spec without an executor field, naming the fix (shim removed)', async () => {
         const output = captureOutput();
         const ctx = createCliContext({ cwd: tempDir, output, db });
-        const team = new AgentCoordinationService(ctx);
+        const team = makeTeam(ctx);
         await team.createAgentSpec({ id: 'legacy-worker', type: 'claude-code' });
         await team.sendMessage('operator', 'legacy-worker', 'Process task #101');
         const run = mock(() => Promise.resolve(0));
@@ -182,7 +193,7 @@ describe('runAgentLoop', () => {
                 agent: { executors: [{ name: 'claude-code', agent: 'claude-code' }] },
             }),
         });
-        const team = new AgentCoordinationService(ctx);
+        const team = makeTeam(ctx);
         await team.createAgentSpec({ id: 'loop-worker', type: 'claude-code', executor: 'claude-code' });
         await team.sendMessage('operator', 'loop-worker', 'Process task #100');
 
@@ -210,7 +221,7 @@ describe('runAgentLoop', () => {
     test('0834: loop startup reconciles in-flight work before its first drain', async () => {
         const output = captureOutput();
         const ctx = createCliContext({ cwd: tempDir, output, db });
-        const team = new AgentCoordinationService(ctx);
+        const team = makeTeam(ctx);
         await team.createAgentSpec({ id: 'reconcile-worker', type: 'claude-code', executor: 'claude' });
         const inbox = inboxFixture(db);
         // G11 R8: reconciliation reads `kind: 'request'` rows, so both seeds are dispatches.
@@ -254,7 +265,7 @@ describe('runAgentLoop', () => {
     test('0839: idle backstop wake drains nothing and never runs the agent', async () => {
         const output = captureOutput();
         const ctx = createCliContext({ cwd: tempDir, output, db });
-        const team = new AgentCoordinationService(ctx);
+        const team = makeTeam(ctx);
         await team.createAgentSpec({ id: 'idle-worker-default-sleep', type: 'claude-code', executor: 'claude' });
 
         const run = mock(() => Promise.resolve(0));
@@ -275,7 +286,7 @@ describe('runAgentLoop', () => {
     test('runAgentLoop loopSleep abort listener clears timer', async () => {
         const output = captureOutput();
         const ctx = createCliContext({ cwd: tempDir, output, db });
-        const team = new AgentCoordinationService(ctx);
+        const team = makeTeam(ctx);
         await team.createAgentSpec({ id: 'abort-worker', type: 'claude-code', executor: 'claude' });
 
         const run = mock(() => Promise.resolve(0));

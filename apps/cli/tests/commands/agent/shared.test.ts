@@ -9,7 +9,7 @@ import { describe, expect, test } from 'bun:test';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { AgentCoordinationService, type PortProbeResult, setPortProbeForTests } from '@gobing-ai/spur-app';
+import { FleetService, type PortProbeResult, setPortProbeForTests } from '@gobing-ai/spur-app';
 import { removeEnvVar, setEnvVar } from '@gobing-ai/spur-config';
 import { main } from '../../../src';
 import {
@@ -61,7 +61,7 @@ async function makeProject(
 
 /** Seed one agent spec so the status/list paths reach the server lookup. */
 async function seedSpec(cwd: string, specId: string): Promise<void> {
-    await new AgentCoordinationService(createCliContext({ cwd, output: createCapturedOutput() })).createAgentSpec({
+    await new FleetService({ ...createCliContext({ cwd, output: createCapturedOutput() }) }).createAgentSpec({
         id: specId,
         type: 'claude-code',
         executor: 'claude',

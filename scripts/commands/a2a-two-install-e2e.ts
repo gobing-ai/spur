@@ -14,7 +14,6 @@ import {
     A2aCliService,
     A2aMemberTransport,
     A2aTaskService,
-    AgentCoordinationService,
     type AgentLoopDeps,
     FleetDispatcher,
     FleetService,
@@ -162,15 +161,15 @@ class CountingCli implements A2aCli {
 }
 async function transportFor(root: string, env: Record<string, string | undefined> = {}, counting?: CountingCli) {
     const db = await createMigratedDb({ url: join(root, '.spur/spur.db') });
-    const coordination = new AgentCoordinationService({
+    const fleet = new FleetService({
         cwd: root,
-        env: getEnvVars(),
         spurConfig: await loadSpurConfig(root),
         getDb: async () => db,
         fs: createNodeFileSystem(root),
     });
+    const inbox = new InboxService({ getDb: async () => db });
     const dispatcher = new FleetDispatcher({
-        coordination,
+        inbox,
         runs: { listByMessageId: async (id) => await new CoordinationRunDao(db).listByMessageId(id) },
     });
     const transport = new A2aMemberTransport({
@@ -180,10 +179,10 @@ async function transportFor(root: string, env: Record<string, string | undefined
         ...(counting === undefined ? {} : { cli: counting }),
         pollIntervalMs: 25,
     });
-    return { db, coordination, dispatcher, transport };
+    return { db, coordination: fleet, dispatcher, transport };
 }
-async function memberFor(coordination: AgentCoordinationService, localId: string) {
-    const roster = await coordination.listFleetMembers();
+async function memberFor(fleet: FleetService, localId: string) {
+    const roster = await fleet.listFleetMembers();
     const member = roster.find(
         (candidate) => candidate.localId === localId || candidate.instanceId.endsWith(`-${localId}`),
     );

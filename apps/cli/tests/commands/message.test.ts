@@ -2,9 +2,8 @@ import { describe, expect, test } from 'bun:test';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { AgentCoordinationService, CLAIM_LEASE_MS, InboxService, MAX_DELIVERY_ATTEMPTS } from '@gobing-ai/spur-app';
+import { CLAIM_LEASE_MS, InboxService, MAX_DELIVERY_ATTEMPTS } from '@gobing-ai/spur-app';
 import { CoordinationRunDao, createMigratedDb, SystemEventDao } from '@gobing-ai/spur-domain';
-import { createNodeFileSystem } from '@gobing-ai/ts-runtime';
 import { defaultSleep, parseInterval, runMessageWatch } from '../../src/commands/message';
 import { main } from '../../src/index';
 import { createCapturedOutput, inboxFixture } from '../helpers';
@@ -357,24 +356,19 @@ describe('spur message dispatch', () => {
 // Tests exercise the runMessageWatch core directly with an injected sleep (no real waits)
 // and a maxIterations cap so the loop terminates deterministically.
 
-/** Build a AgentCoordinationService over a temp project dir + in-memory DB for watch tests. */
+/** Build an InboxService over a temp project dir + in-memory DB for watch tests. */
 async function makeWatchService(): Promise<{
-    svc: AgentCoordinationService;
+    svc: InboxService;
     service: InboxService;
     cleanup: () => Promise<void>;
 }> {
     const cwd = await mkdtemp(join(tmpdir(), 'spur-watch-'));
     const db = await createMigratedDb({ url: ':memory:' });
-    const svc = new AgentCoordinationService({
-        cwd,
-        env: {},
-        getDb: async () => db,
-        fs: createNodeFileSystem(cwd),
-    });
+    const svc = new InboxService({ getDb: async () => db });
     return {
         svc,
         // The watch loop talks to the inbox plane directly (G11 R5).
-        service: new InboxService({ getDb: async () => db }),
+        service: svc,
         cleanup: async () => {
             db.close();
             await rm(cwd, { recursive: true, force: true });

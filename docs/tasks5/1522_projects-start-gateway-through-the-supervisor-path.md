@@ -1,10 +1,10 @@
 ---
 schema_version: 1
 name: projects start --gateway through the supervisor path
-status: todo
+status: done
 template: feature-impl
 created_at: 2026-12-03T00:34:21.932Z
-updated_at: "2026-12-03T04:53:02.087Z"
+updated_at: "2026-12-04T01:43:46.074Z"
 feature_id: K46
 priority: P3
 tags:
@@ -15,6 +15,8 @@ tags:
 
 dependencies: ["1520"]
 estimate_hours: 4
+done_forced: "false"
+done_reason: unforced close
 ---
 
 ## 1522. projects start --gateway through the supervisor path
@@ -36,14 +38,14 @@ Design: docs/design/project-switcher.md §15 (K46, proposed); eval report .spur/
 
 ### Requirements
 
-- [ ] R1. Do not start until C5-b is recorded. Record it as an ADR-051 row in `docs/design/harness-surface-governance.md` §4.
-- [ ] R2. `spur projects start --gateway` spawns a detached `spur self serve --gateway` through `project-start.ts`'s nohup path, records a `gateway` entry (owner `null`) in `~/.config/spur/run/supervised.json`, and the entry appears in `supervised()`. It refuses with the daemon status when the LaunchAgent gateway is loaded, or when a recorded gateway entry is live.
-- [ ] R3. `spur self serve --gateway` behaviour and output are unchanged.
-- [ ] R4. The spur-cli `projects` reference (`plugins/sp/skills/spur-cli/references/projects.md`) and `docs/help` are updated for the flag, and the help-docs parity passes.
+- [x] R1. Do not start until C5-b is recorded. Record it as an ADR-051 row in `docs/design/harness-surface-governance.md` §4.
+- [x] R2. `spur projects start --gateway` spawns a detached `spur self serve --gateway` through `project-start.ts`'s nohup path, records a `gateway` entry (owner `null`) in `~/.config/spur/run/supervised.json`, and the entry appears in `supervised()`. It refuses with the daemon status when the LaunchAgent gateway is loaded, or when a recorded gateway entry is live.
+- [x] R3. `spur self serve --gateway` behaviour and output are unchanged.
+- [x] R4. The spur-cli `projects` reference (`plugins/sp/skills/spur-cli/references/projects.md`) and `docs/help` are updated for the flag, and the help-docs parity passes.
 
 ### Acceptance Criteria
 
-- [ ] AC1 — projects start --gateway starts the gateway only after consent C5-b (req: R1, R2, R3, R4)
+- [x] AC1 — projects start --gateway starts the gateway only after consent C5-b (req: R1, R2, R3, R4)
   Given C5-b is recorded and no LaunchAgent is loaded, when `spur projects start --gateway` runs with a fake executor, then a detached `self serve --gateway` is spawned and a `gateway` ledger entry is listed. With the LaunchAgent loaded, or a live gateway entry, the command exits nonzero with the daemon status and spawns nothing. Tests: `apps/cli/tests/commands/projects.test.ts`, `plugins/sp/tests/help-docs-parity.test.ts`, `plugins/sp/tests/cli-surface-parity.test.ts`.
 
 ### Q&A
@@ -83,15 +85,41 @@ Invariant: the LaunchAgent install path is untouched.
 
 ### Solution
 
-<!-- Filled during implementation: file:line change map and concise rationale. -->
+- `docs/design/harness-surface-governance.md:285`: recorded consent C5-b (ADR-051) for `spur projects start [target] --gateway`.
+- `packages/app/src/services/supervisor-ledger.ts` (`SupervisedEntryKind`, `userGatewayLedgerPath`): added `'gateway'` entry kind and `~/.config/spur/run/supervised.json` ledger path helper.
+- `packages/app/src/services/project-start.ts` (`startGatewayViaSupervisor`, `StartGatewaySupervisorOptions`, `StartGatewaySupervisorResult`): spawns detached `spur self serve --gateway --port <port> --no-open` through the shared nohup path, refuses when the macOS LaunchAgent is loaded (`gatewayDaemonStatus`) or when a recorded `gateway` entry is live, and records the `gateway` entry (`ownerPid: null`, `startedBy: 'cli'`) in `userGatewayLedgerPath` after listen.
+- `packages/app/src/services/supervisor-service.ts` (`SupervisorService.supervised`) & `packages/app/src/index.ts`: merges recorded `gateway` entries from `userGatewayLedgerPath` into `supervised()`.
+- `apps/cli/src/commands/projects.ts:492` (`projects start [target] --gateway`): added `--gateway` flag and optional `[target]` (still required when `--gateway` is omitted); `spur self serve --gateway` stays unchanged.
+- `docs/help/cmd_projects.md` & `plugins/sp/skills/spur-cli/references/projects.md`: documented `--gateway` and regenerated the `noun:projects` inventory region (`reference-inventory --check` PASS).
+- `apps/cli/tests/commands/projects.test.ts` & `plugins/sp/tests/{help-docs-parity,cli-surface-parity}.test.ts`: verified gateway launch, ledger persistence, `supervised()` listing, loaded-LaunchAgent / live-gateway refusals, and help/surface parity.
 
 ### Testing
 
-<!-- Filled during verification: commands run, outcomes, coverage claim or N/A. -->
+**Pipeline verify results**
+
+- Verdict: PASS (from verdict artifact)
+
+| Requirement | Status | Evidence |
+|-------------|--------|----------|
+| R1 | MET | `docs/design/harness-surface-governance.md:285` |
+| R2 | MET | `packages/app/src/services/supervisor-ledger.ts:10`, `packages/app/src/services/project-start.ts:555`, `packages/app/src/services/supervisor-service.ts:290`, `apps/cli/src/commands/projects.ts:496` |
+| R3 | MET | `apps/cli/src/commands/self/serve.ts:127` |
+| R4 | MET | `plugins/sp/skills/spur-cli/references/projects.md:18`, `docs/help/cmd_projects.md:62`, `docs/help2/projects.md:54` |
+
+| Acceptance Criteria | Status | Evidence Type | Evidence |
+|---------------------|--------|---------------|----------|
+| AC1 | MET | test | `apps/cli/tests/commands/projects.test.ts:986`, `plugins/sp/tests/help-docs-parity.test.ts:1`, `plugins/sp/tests/cli-surface-parity.test.ts:1` |
+- Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
 
-<!-- Filled during review: P1-P4 findings, residual risk, and final disposition. -->
+<!-- spur:record-review -->
+
+**SECU findings** (pipeline verify step — verdict: PASS)
+
+| Priority | Dimension | Location | Finding |
+|----------|-----------|----------|----------|
+| P4 | — | — | No findings (verify verdict PASS) |
 
 ### References
 
@@ -99,3 +127,8 @@ Invariant: the LaunchAgent install path is untouched.
 - Depends on 1520.
 
 ### History
+
+- 2026-12-04T01:41:18.010Z todo → wip (system)
+- 2026-12-04T01:43:44.358Z wip → testing (system)
+- 2026-12-04T01:43:46.070Z testing → done (system)
+

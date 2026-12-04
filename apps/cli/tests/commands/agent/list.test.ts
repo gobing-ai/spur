@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { _resetAgentServiceShimsForTest, AgentCoordinationService } from '@gobing-ai/spur-app';
+import { _resetAgentServiceShimsForTest, FleetService, InboxService } from '@gobing-ai/spur-app';
 import { removeEnvVar, setEnvVar } from '@gobing-ai/spur-config';
 import { createMigratedDb, type DbAdapter } from '@gobing-ai/spur-domain';
 import { resetAgentServerFetchForTesting, setAgentServerFetchForTesting } from '../../../src/commands/agent';
@@ -17,6 +17,16 @@ import type { CommandOutput } from '../../../src/output';
  * CLI-spawning / fingerprint tests: `agent doctor` measures ~1.5s on a quiet host and 7-8s while
  * the agent fleet runs, against bun's 5000ms default — the calibration is recorded here once.
  */
+function makeTeam(ctx: ReturnType<typeof createCliContext>) {
+    const fleet = new FleetService({ ...ctx, openDb: () => ctx.getDb() });
+    const inbox = new InboxService({ getDb: () => ctx.getDb() });
+    return {
+        createAgentSpec: fleet.createAgentSpec.bind(fleet),
+        listAgentSpecs: fleet.listAgentSpecs.bind(fleet),
+        sendMessage: inbox.sendMessage.bind(inbox),
+    };
+}
+
 const slowTest = (name: string, fn: () => Promise<void> | void): void => void test(name, fn, 30_000);
 
 function captureOutput(): CommandOutput & { stdout: string[]; stderr: string[] } {
@@ -89,7 +99,7 @@ describe('agent list --specs', () => {
             db,
         });
 
-        const team = new AgentCoordinationService(ctx);
+        const team = makeTeam(ctx);
         await team.createAgentSpec({ id: 'test-agent-1', type: 'coder', executor: 'coder', purpose: 'test purpose' });
 
         const exitCode = await main(['agent', 'list', '--specs', '--json'], {
@@ -112,7 +122,7 @@ describe('agent list --specs', () => {
             db,
         });
 
-        const team = new AgentCoordinationService(ctx);
+        const team = makeTeam(ctx);
         await team.createAgentSpec({ id: 'agent-a', type: 'coder', purpose: 'coding purpose' });
 
         const exitCode = await main(['agent', 'list', '--specs'], {
@@ -174,7 +184,7 @@ describe('member session rendering (0897)', () => {
     async function seedSpecs(): Promise<void> {
         const output = captureOutput();
         const ctx = createCliContext({ cwd: tempDir, output, db });
-        const team = new AgentCoordinationService(ctx);
+        const team = makeTeam(ctx);
         await team.createAgentSpec({ id: 'planner', type: 'claude-code', executor: 'claude', purpose: 'plans' });
         await team.createAgentSpec({ id: 'worker', type: 'coder', executor: 'coder', purpose: 'codes' });
     }

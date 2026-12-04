@@ -11,6 +11,7 @@ import {
     isPortLive,
     type OrchestratorBinding,
     ProjectRegistry,
+    startGatewayViaSupervisor,
     startRegisteredProject,
     stopRegisteredProject,
 } from '@gobing-ai/spur-app';
@@ -26,6 +27,7 @@ import { createMigratedDb, type DbAdapter, type ProjectStrategy, ProjectStrategy
 import { NodeProcessExecutor } from '@gobing-ai/ts-runtime';
 import type { CliContext } from '../context';
 import { toEnvelopeJson } from '../output';
+import { resolveDaemonDeps } from './self/shared';
 import { SHARED_OPTIONS } from './shared-options';
 
 /**
@@ -171,6 +173,10 @@ export function registerProjectsCommand(program: Command, context: CliContext): 
                                 suspects,
                                 ...(options.removeSuspects === true ? { removedSuspects } : {}),
                                 terminatedProcesses: result.terminatedProcesses,
+                                ...(result.orphaned && result.orphaned.length > 0 ? { orphaned: result.orphaned } : {}),
+                                ...(result.orphanErrors && result.orphanErrors.length > 0
+                                    ? { orphanErrors: result.orphanErrors }
+                                    : {}),
                                 ...(result.resetPorts && result.resetPorts.length > 0
                                     ? { resetPorts: result.resetPorts }
                                     : {}),
@@ -180,6 +186,9 @@ export function registerProjectsCommand(program: Command, context: CliContext): 
                     );
                 } else if (
                     result.purgedProjects.length === 0 &&
+                    result.terminatedProcesses.length === 0 &&
+                    (!result.orphaned || result.orphaned.length === 0) &&
+                    (!result.orphanErrors || result.orphanErrors.length === 0) &&
                     (!result.resetPorts || result.resetPorts.length === 0) &&
                     suspects.length === 0
                 ) {
@@ -208,6 +217,18 @@ export function registerProjectsCommand(program: Command, context: CliContext): 
                         context.output.write(`Terminated ${result.terminatedProcesses.length} lingering process(es):`);
                         for (const proc of result.terminatedProcesses) {
                             context.output.write(`- PID ${proc.pid} on port ${proc.port} (${proc.signal})`);
+                        }
+                    }
+                    if (options.terminateProcesses === false && result.orphaned && result.orphaned.length > 0) {
+                        context.output.write(`Found ${result.orphaned.length} orphaned supervised process(es):`);
+                        for (const orphan of result.orphaned) {
+                            context.output.write(`- ${orphan.kind} ${orphan.id} (PID ${orphan.pid})`);
+                        }
+                    }
+                    if (result.orphanErrors && result.orphanErrors.length > 0) {
+                        context.output.write(`Failed to signal ${result.orphanErrors.length} orphaned process(es):`);
+                        for (const err of result.orphanErrors) {
+                            context.output.write(`- ${err.kind} ${err.id} (PID ${err.pid}): ${err.error}`);
                         }
                     }
                     if (result.resetPorts && result.resetPorts.length > 0) {
@@ -472,12 +493,43 @@ export function registerProjectsCommand(program: Command, context: CliContext): 
 
     projectsCmd
         .command('start')
-        .argument('<target>', 'Project display name or path')
+        .argument('[target]', 'Project display name or path (optional with --gateway)')
         .option(...SHARED_OPTIONS.portProjects, parseInt)
+        .option('--gateway', 'Start the one-port project gateway detached through the supervisor path')
         .option(...SHARED_OPTIONS.jsonProjectsResponse)
         .option(...SHARED_OPTIONS.jsonEnvelope)
         .action(async (target, options) => {
             try {
+                if (options.gateway === true) {
+                    const port =
+                        typeof options.port === 'number' && !Number.isNaN(options.port) ? options.port : undefined;
+                    const gatewayResult = await startGatewayViaSupervisor({
+                        port,
+                        gatewayDeps: resolveDaemonDeps(port),
+                    });
+                    if (options.json) {
+                        context.output.write(
+                            toEnvelopeJson(
+                                {
+                                    ok: true,
+                                    gateway: {
+                                        port: gatewayResult.port,
+                                        pid: gatewayResult.pid,
+                                    },
+                                    running: true,
+                                    url: gatewayResult.url,
+                                },
+                                { enveloped: options.jsonEnvelope },
+                            ),
+                        );
+                    } else {
+                        context.output.write(`Gateway started at ${gatewayResult.url}`);
+                    }
+                    return;
+                }
+                if (!target) {
+                    throw new Error('missing required argument <target> (or pass --gateway)');
+                }
                 const registry = new ProjectRegistry();
                 const selectedEntry = (await registry.getByName(target)) ?? (await registry.getByPath(target));
                 const result = await startRegisteredProject(registry, target, {

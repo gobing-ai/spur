@@ -33,7 +33,7 @@ interface Recorded {
     workflowService(): unknown;
     checkService(): unknown;
     planningFolders(): unknown;
-    coordination(): unknown;
+    fleet(): unknown;
     inbox(): unknown;
     systemEventDao(): Promise<unknown>;
 }
@@ -223,13 +223,13 @@ function makeRecorder(pausedRun: { runId: string } | null = { runId: 'r-paused' 
                     : { runId, finalized: true, status: 'failed', killed: false };
             },
         }),
-        coordination: () => ({
+        fleet: () => ({
             listAgentSpecs: async () => {
-                calls.push('coordination.listAgentSpecs');
+                calls.push('fleet.listAgentSpecs');
                 return [{ id: 'proj-worker', name: 'worker', type: 'claude', executor: 'claude' }];
             },
             listFleetMembers: async () => {
-                calls.push('coordination.listFleetMembers');
+                calls.push('fleet.listFleetMembers');
                 return [{ instanceId: 'proj-worker', localId: 'worker', executor: 'claude', enabled: true }];
             },
         }),
@@ -324,7 +324,7 @@ function makeHarness(
         workflowService: recorder.workflowService,
         checkService: recorder.checkService,
         planningFolders: recorder.planningFolders,
-        coordination: recorder.coordination,
+        fleet: recorder.fleet,
         inbox: recorder.inbox,
         systemEventDao: recorder.systemEventDao,
         ...overrides,
@@ -1563,7 +1563,7 @@ describe('1445 R5 — agent, message and builder tools', () => {
             agents: Array<{ id: string; name: string; type: string; executor: string }>;
             members: Array<{ instanceId: string; localId: string; executor: string; enabled: boolean }>;
         }>('sp_agent_status', {});
-        expect(recorder.calls).toEqual(['coordination.listAgentSpecs', 'coordination.listFleetMembers']);
+        expect(recorder.calls).toEqual(['fleet.listAgentSpecs', 'fleet.listFleetMembers']);
         expect(result.agents).toEqual([{ id: 'proj-worker', name: 'worker', type: 'claude', executor: 'claude' }]);
         expect(result.members).toEqual([
             { instanceId: 'proj-worker', localId: 'worker', executor: 'claude', enabled: true },

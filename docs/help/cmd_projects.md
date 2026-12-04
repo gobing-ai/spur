@@ -62,16 +62,17 @@ spur projects list [options]
 ## spur projects start
 
 ```
-spur projects start [options] <target>
+spur projects start [options] [target]
 ```
 
 | Argument | Description |
 |---|---|
-| `target` | Display name or path of the project whose server to start |
+| `target` | Display name or path of the project whose server to start (optional with `--gateway`) |
 
 | Flag | Description |
 |---|---|
 | `--port <n>` | Explicit port to bind |
+| `--gateway` | Start the one-port project gateway detached through the supervisor path |
 | `--json` | Output JSON response |
 
 ## spur projects stop

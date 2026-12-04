@@ -11,8 +11,9 @@ import type {
     IntegrationsStatus,
     IntegrationsUsage,
 } from '@gobing-ai/spur-contracts';
-import { type DbAdapter, InboxDao, protocolUsageSummary } from '@gobing-ai/spur-domain';
+import { type DbAdapter, protocolUsageSummary } from '@gobing-ai/spur-domain';
 import type { FleetService } from './fleet-service';
+import { InboxService } from './inbox-service';
 
 /**
  * The Integrations module's read-only assembly (feature A82, task 1423; design
@@ -203,7 +204,10 @@ export class IntegrationsService {
             return member?.a2a !== undefined || member?.project !== undefined ? [instanceId] : [];
         });
         const cutoff = Date.parse(since ?? '');
-        const rows = await new InboxDao(db).requests(targets, undefined, Number.isFinite(cutoff) ? cutoff : undefined);
+        const rows = await new InboxService({ getDb: async () => db }).requests(undefined, undefined, {
+            members: targets,
+            since: Number.isFinite(cutoff) ? cutoff : undefined,
+        });
         let lastCall = 0;
         for (const row of rows) {
             if (row.attempts === 0) continue;

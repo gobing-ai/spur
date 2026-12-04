@@ -17,8 +17,9 @@ import type { A2aCli, A2aCliTask, A2aMemberRef } from '@gobing-ai/spur-app';
 import {
     A2aCliService,
     A2aMemberTransport,
-    AgentCoordinationService,
     FleetDispatcher,
+    FleetService,
+    InboxService,
     legacyReceiptStatus,
 } from '@gobing-ai/spur-app';
 import { getEnvVars } from '@gobing-ai/spur-config';
@@ -344,18 +345,18 @@ export async function runA2aMemberE2e(args: string[]): Promise<number> {
             cli: counting,
             pollIntervalMs: 25,
         });
-        const coordination = new AgentCoordinationService({
+        const fleet = new FleetService({
             cwd: scratch,
-            env: getEnvVars(),
             spurConfig: await loadSpurConfig(scratch),
             getDb: async () => db,
             fs: createNodeFileSystem(scratch),
         });
+        const inbox = new InboxService({ getDb: async () => db });
         const dispatcher = new FleetDispatcher({
-            coordination,
+            inbox,
             runs: { listByMessageId: async (id) => await new CoordinationRunDao(db).listByMessageId(id) },
         });
-        const roster = await coordination.listFleetMembers();
+        const roster = await fleet.listFleetMembers();
         const member = roster.find(
             (candidate) => candidate.localId === 'remote' || candidate.instanceId.endsWith('-remote'),
         );

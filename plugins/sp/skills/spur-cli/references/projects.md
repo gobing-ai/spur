@@ -23,7 +23,7 @@ shapes live in `apps/cli/src/commands/projects.ts`.
 | `list` | — | `--fleet` `--json` `--json-envelope` |
 | `remove` | — | `--host` `--json` `--json-envelope` |
 | `signals` | — | `--json` `--json-envelope` `--min-projects` `--window-days` |
-| `start` | — | `--json` `--json-envelope` `--port` |
+| `start` | — | `--gateway` `--json` `--json-envelope` `--port` |
 | `stop` | — | `--json` `--json-envelope` |
 <!-- /generated:inventory:noun:projects -->
 

@@ -86,7 +86,7 @@ async function makeHarness(
                 stops.push(agentId);
             },
         }),
-        coordination: () => ({ listAgentSpecs: async () => memberIds.map((id) => ({ id, name: id })) }),
+        fleet: () => ({ listAgentSpecs: async () => memberIds.map((id) => ({ id, name: id })) }),
         fleetService: () => ({
             memberAddresses: async () =>
                 memberIds.map((instanceId) => ({
@@ -504,7 +504,7 @@ describe('a2a module — GetTask reads the receipt (R4)', () => {
             inbox: () => harness.inbox,
             supervisor: () => ({ stop: async () => {} }),
             logger: { debug: () => {}, info: () => {}, warn: () => {}, error: () => {} },
-            coordination: () => ({ listAgentSpecs: async () => [] }),
+            fleet: () => ({ listAgentSpecs: async () => [] }),
             fleetService: () => ({
                 memberAddresses: async () => [{ instanceId: MEMBER, executor: 'claude', enabled: true }],
             }),

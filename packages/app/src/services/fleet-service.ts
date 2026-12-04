@@ -16,25 +16,77 @@ import {
     type DbAdapter,
     isTierEligible,
     type MemberLifecycleObservation,
+    type MemberLifecycleState,
     type MemberSessionObservation,
     type ProjectClaim,
     ProjectClaimDao,
+    type RecordLifecycleResult,
     readLifecycle,
     readMemberSessions,
+    recordLifecycle,
 } from '@gobing-ai/spur-domain';
-import { type AgentSpec, validateAgentId } from '@gobing-ai/ts-ai-runner';
+import {
+    type AgentSpec,
+    buildIdentityPreamble,
+    loadAgentSpecs,
+    saveAgentSpec,
+    validateAgentId,
+} from '@gobing-ai/ts-ai-runner';
+import type { EventBus } from '@gobing-ai/ts-infra';
 import type { FileSystem } from '@gobing-ai/ts-runtime';
 import { resolveAgentRoles } from './agent-roles';
 import type { AgentRoleDefinition } from './agent-service';
 import { cheapestEligibleExecutors, getExecutorTier } from './executor-tier';
+import { isReservedInboxId, type MessageEventPayload } from './inbox-service';
 import { normalizeProjectPath, ProjectRegistry } from './project-registry';
+import type { TaskService } from './task-service';
 
 // ---------------------------------------------------------------------------
 // Public types (0835)
 // ---------------------------------------------------------------------------
 
+/** Metadata-only payload for the `task.assigned` event. */
+export interface TaskAssignedEventPayload {
+    memberId: string | null;
+    agentType: string | null;
+    outcome: string;
+    taskId?: string | null;
+    severity?: 'info' | 'warning' | 'error';
+}
+
+/** Bus shape consumed by FleetService / InboxService — message + assignment event names. */
+export type CoordinationEventBus = EventBus<{
+    'message.sent': (event: MessageEventPayload) => void;
+    'message.replied': (event: MessageEventPayload) => void;
+    'message.read': (event: MessageEventPayload) => void;
+    'task.assigned': (event: TaskAssignedEventPayload) => void;
+}>;
+
+/** Input shape for creating an agent spec. */
+export interface AgentSpecInput {
+    id: string;
+    name?: string;
+    type: string;
+    executor?: string;
+    workspace?: string;
+    purpose?: string;
+    tags?: string[];
+    config?: Record<string, unknown>;
+    autoStart?: boolean;
+}
+
 /** Context injected into FleetService — the config/role slice of the coordination service context. */
 export interface FleetServiceContext {
+    /** Optional default project root for spec/assignment helpers when callers omit `projectPath`. */
+    cwd?: string;
+    /** Optional output sink for shadowed/reserved spec warnings. */
+    output?: { write(message: string): void; error(message: string): void };
+    /** Task-corpus writer for `assignTask` (1078 R2). */
+    tasks?: Pick<TaskService, 'assign'>;
+    /** Optional EventBus for `task.assigned` events. */
+    eventBus?: CoordinationEventBus;
+    /** Optional single-project DB opener (alias for `openDb`). */
+    getDb?: () => Promise<DbAdapter>;
     /**
      * Merged global+project config threaded from the composition root (A5 /
      * ADR-082). `null`/absent = load failed/absent; role-only members then fail
@@ -768,6 +820,130 @@ export class FleetService {
     }
 
     /**
+     * Assign a task to an agent via {@link TaskService.assign} and emit `task.assigned`.
+     */
+    async assignTask(taskId: string, agentId: string, projectPath?: string): Promise<void> {
+        validateAgentId(agentId);
+        const tasks = this.ctx.tasks;
+        if (tasks === undefined) {
+            throw new Error('assignTask requires the TaskService seam (1078 R2) — wire `tasks` on FleetServiceContext');
+        }
+        await tasks.assign(taskId, agentId);
+        const root = projectPath ?? this.ctx.cwd ?? process.cwd();
+        const agentType = await this.resolveAgentType(agentId, join(root, '.spur', 'agents'));
+        this.emitTaskAssignedEvent({
+            memberId: agentId,
+            agentType,
+            outcome: 'assigned',
+            taskId,
+        });
+    }
+
+    /**
+     * Create and persist an agent spec at `.spur/agents/<id>.yaml`.
+     */
+    async createAgentSpec(input: AgentSpecInput, projectPath?: string): Promise<AgentSpec> {
+        validateAgentId(input.id);
+        const root = projectPath ?? this.ctx.cwd ?? process.cwd();
+        const configDir = join(root, '.spur', 'agents');
+        if ((await this.load(root)) !== null || input.tags?.some((tag) => tag.startsWith('fleet:'))) {
+            await this.assertLaunchGroundTruth(input.workspace ?? root);
+        }
+        const existing = (await loadAgentSpecs(configDir)).find((spec) => spec.id === input.id);
+        if (existing !== undefined) {
+            throw new Error(`Agent spec already exists: ${input.id}`);
+        }
+        const spec: AgentSpec = {
+            id: input.id,
+            name: input.name ?? input.id,
+            type: input.type,
+            ...(input.executor !== undefined ? { executor: input.executor } : {}),
+            workspace: input.workspace ?? root,
+            purpose: input.purpose && input.purpose.length > 0 ? input.purpose : `${input.type} agent`,
+            tags: input.tags ?? [],
+            config: input.config ?? {},
+            ...(input.autoStart !== undefined ? { autoStart: input.autoStart } : {}),
+        };
+        await saveAgentSpec(spec, configDir);
+        return spec;
+    }
+
+    /**
+     * List addressable agent specs: `.spur/agents/` plus declared `agent.fleet` members.
+     */
+    async listAgentSpecs(projectPath?: string): Promise<AgentSpec[]> {
+        const root = projectPath ?? this.ctx.cwd ?? process.cwd();
+        const configDir = join(root, '.spur', 'agents');
+        const disk = await loadAgentSpecs(configDir);
+        const { specs, shadowed } = mergeAgentSpecs(disk, await this.specs(root));
+        for (const id of shadowed) {
+            this.ctx.output?.error(`agent spec "${id}" under .spur/agents/ is shadowed by the agent.fleet declaration`);
+        }
+        return specs.filter((spec) => {
+            if (!isReservedInboxId(spec.id)) return true;
+            this.ctx.output?.error(`agent spec "${spec.id}" uses a reserved inbox identity and is ignored`);
+            return false;
+        });
+    }
+
+    /** List the project's declared fleet members. */
+    async listFleetMembers(projectPath?: string): Promise<ResolvedFleetMember[]> {
+        const root = projectPath ?? this.ctx.cwd ?? process.cwd();
+        return (await this.resolve(root)).members;
+    }
+
+    /** Record a fleet member's reported lifecycle state (monotonic ledger write). */
+    async reportLifecycle(specId: string, state: MemberLifecycleState, seq: number): Promise<RecordLifecycleResult> {
+        const db = await this.requireDb(this.ctx.cwd ?? process.cwd());
+        return recordLifecycle(db, specId, { state, seq });
+    }
+
+    /** Build the identity preamble for an agent and its workspace peers. */
+    async buildIdentity(spec: AgentSpec, taskId?: string, taskTitle?: string, projectPath?: string): Promise<string> {
+        const root = projectPath ?? this.ctx.cwd ?? process.cwd();
+        const configDir = join(root, '.spur', 'agents');
+        const peers = (await loadAgentSpecs(configDir))
+            .filter((peer) => peer.workspace === spec.workspace && peer.id !== spec.id)
+            .map((peer) => ({ id: peer.id, type: peer.type, purpose: peer.purpose }));
+        return buildIdentityPreamble({
+            agentId: spec.id,
+            agentType: spec.type,
+            workspace: spec.workspace,
+            purpose: spec.purpose,
+            ...(taskId !== undefined ? { taskId } : {}),
+            ...(taskTitle !== undefined ? { taskTitle } : {}),
+            peers,
+        });
+    }
+
+    private async requireDb(projectPath: string): Promise<DbAdapter> {
+        if (this.ctx.getDb) return this.ctx.getDb();
+        if (this.ctx.openDb) return this.ctx.openDb(projectPath);
+        throw new Error('FleetService requires `getDb` or `openDb` for database operations');
+    }
+
+    private emitTaskAssignedEvent(payload: TaskAssignedEventPayload): void {
+        const bus = this.ctx.eventBus;
+        if (!bus) return;
+        try {
+            bus.emit('task.assigned', { ...payload, severity: 'info' });
+        } catch {
+            // Swallow — event is observable metadata only.
+        }
+    }
+
+    private async resolveAgentType(agentId: string, configDir: string): Promise<string | null> {
+        try {
+            const specs = await loadAgentSpecs(configDir);
+            const spec = specs.find((s) => s.id === agentId);
+            if (!spec) return null;
+            return typeof spec.type === 'string' && spec.type.length > 0 ? spec.type : null;
+        } catch {
+            return null;
+        }
+    }
+
+    /**
      * R6 ground truth: the process cwd AND the storage root (the `.spur/`
      * parent the process resolves) must both normalize to the project. A
      * mismatch is a loud error naming both paths; `SPUR_SPEC_ID` /
@@ -778,9 +954,8 @@ export class FleetService {
         const expectedStorageRoot = join(expected, '.spur');
         const cwd = normalizeProjectPath(process.cwd());
         const storageRoot = normalizeProjectPath(this.fs.resolve('.spur'));
-        const databasePath = this.ctx.openDb
-            ? await new ProjectClaimDao(await this.ctx.openDb(expected)).databasePath()
-            : '';
+        const db = this.ctx.openDb ? await this.ctx.openDb(expected) : this.ctx.getDb ? await this.ctx.getDb() : null;
+        const databasePath = db !== null ? await new ProjectClaimDao(db).databasePath() : '';
         const databaseRoot = databasePath === '' ? expectedStorageRoot : normalizeProjectPath(dirname(databasePath));
         if (cwd !== expected || storageRoot !== expectedStorageRoot || databaseRoot !== expectedStorageRoot) {
             throw new Error(

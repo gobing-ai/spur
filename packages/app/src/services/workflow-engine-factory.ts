@@ -30,10 +30,10 @@ import { loadRunCorrelation } from '../workflow/run-correlation';
 import type { WorkflowSteeringController } from '../workflow/steering';
 import { envProjectCardRefResolver } from './a2a-member-address';
 import { A2aMemberTransport } from './a2a-member-transport';
-import { AgentCoordinationService, type CoordinationEventBus } from './agent-coordination-service';
 import { withWorkflowIdentity } from './event-bridge';
 import { FleetDispatcher } from './fleet-dispatcher';
-import { FleetService } from './fleet-service';
+import { type CoordinationEventBus, FleetService } from './fleet-service';
+import { InboxService } from './inbox-service';
 import { withRunIdentityRecording, withSelfPidRecording, workflowVersionLiteral } from './workflow-run-recording';
 import type { WorkflowAppServiceContext } from './workflow-service';
 
@@ -206,15 +206,8 @@ export class WorkflowEngineFactory {
         // opens on first use); selecting the surface still requires the run var, so an
         // engine host that never opts in keeps today's dispatch behavior byte-for-byte.
         const fleetFs = createNodeFileSystem(this.ctx.cwd);
-        const fleetCoordination = new AgentCoordinationService({
-            cwd: this.ctx.cwd,
-            env: getEnvVars(),
-            ...(this.ctx.spurConfig !== undefined ? { spurConfig: this.ctx.spurConfig } : {}),
-            ...(this.ctx.reloadAgentConfig !== undefined ? { reloadAgentConfig: this.ctx.reloadAgentConfig } : {}),
-            getDb: () => this.ctx.getDb(),
-            fs: fleetFs,
-            ...(bus !== undefined ? { eventBus: bus as unknown as CoordinationEventBus } : {}),
-        });
+        const fleetInbox = new InboxService({ getDb: () => this.ctx.getDb() });
+        void (bus as unknown as CoordinationEventBus | undefined);
         return {
             fleet: new FleetService({
                 fs: fleetFs,
@@ -225,7 +218,7 @@ export class WorkflowEngineFactory {
             // G71 R1/R5: the one fleet dispatch primitive — the stage adapter resolves
             // the role + prompt and hands the enqueue and receipt wait to this.
             dispatcher: new FleetDispatcher({
-                coordination: fleetCoordination,
+                inbox: fleetInbox,
                 // Lazy: the workflow ctx opens its DB asynchronously, so resolve the
                 // adapter per receipt read rather than at composition time.
                 runs: {

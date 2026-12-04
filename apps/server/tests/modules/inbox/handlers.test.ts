@@ -52,7 +52,7 @@ async function makeHarness(options: { orchestrator?: string; specs?: string[] } 
         taskService: () => ({ list: async () => [] }),
         // The addressable specs this project declares. `send` refuses an address that is not one of
         // these (or a reserved identity, a guest, or an existing inbox) — R2's unknown-recipient rule.
-        coordination: () => ({
+        fleet: () => ({
             listAgentSpecs: async () =>
                 (options.specs ?? ['proj-coder', 'proj-orch']).map((id) => ({ id, name: id, type: 'claude-code' })),
         }),
@@ -296,7 +296,7 @@ describe('1267 R2 — an internal failure is a server error, not a client one', 
                     throw new Error('database is locked: /var/db/spur.sqlite');
                 },
             }),
-            coordination: () => ({ listAgentSpecs: async () => [{ id: 'proj-coder', name: 'c', type: 'claude' }] }),
+            fleet: () => ({ listAgentSpecs: async () => [{ id: 'proj-coder', name: 'c', type: 'claude' }] }),
         } as unknown as ServerContext);
 
         const invoke = async (key: 'send' | 'reply' | 'read' | 'list', input: unknown) => {

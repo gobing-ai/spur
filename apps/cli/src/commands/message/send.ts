@@ -1,6 +1,6 @@
 import type { Command } from '@commander-js/extra-typings';
 import {
-    AgentCoordinationService,
+    FleetService,
     followSystemEventsAfter,
     resolveAgentSelector,
     type SendWaitUntil,
@@ -56,7 +56,7 @@ export function registerMessageSendCommand(noun: Command, context: CliContext): 
         .option(...SHARED_OPTIONS.json)
         .option(...SHARED_OPTIONS.jsonEnvelope)
         .action(async (body, options) => {
-            const svc = new AgentCoordinationService(context);
+            const fleet = new FleetService({ ...context, openDb: () => context.getDb() });
             // 0685 R6: resolve --role to exactly one materialized instance spec id
             // before anything else; the rest of the flow stays identity-pinned.
             let toId = options.to;
@@ -80,7 +80,7 @@ export function registerMessageSendCommand(noun: Command, context: CliContext): 
             }
             if (options.role !== undefined) {
                 const resolution = await resolveAgentSelector(
-                    () => svc.listFleetMembers(),
+                    () => fleet.listFleetMembers(),
                     context.agentConfig,
                     options.role,
                 );

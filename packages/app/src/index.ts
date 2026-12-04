@@ -319,19 +319,6 @@ export {
     type A2aWorkShape,
     a2aMutationReason,
 } from './services/a2a-task-service';
-export type {
-    AgentCoordinationServiceContext,
-    AgentCoordinationServiceOutput,
-    AgentSpecInput,
-    CoordinationEventBus,
-    InboxEntry,
-    InboxResult,
-    MessageEventBus,
-    MessageEventPayload,
-    SendResult,
-    TaskAssignedEventPayload,
-} from './services/agent-coordination-service';
-export { AgentCoordinationService, MessageNotFoundError } from './services/agent-coordination-service';
 export {
     type AgentLoopDeps,
     type AgentLoopRunInput,
@@ -585,7 +572,9 @@ export {
     resolveRoleTarget,
 } from './services/fleet-selector';
 export type {
+    AgentSpecInput,
     AgentSpecMergeResult,
+    CoordinationEventBus,
     FleetServiceContext,
     MaterializeRosterParams,
     OrchestratorBinding,
@@ -595,6 +584,7 @@ export type {
     ResolveMemberExecutorParams,
     RosterMember,
     RosterProjection,
+    TaskAssignedEventPayload,
 } from './services/fleet-service';
 // Project fleet declaration (0835) + orchestrator binding (0836)
 export { FleetService, materializeRoster, mergeAgentSpecs, resolveMemberExecutor } from './services/fleet-service';
@@ -693,12 +683,16 @@ export {
     CLAIM_LEASE_MS,
     type InboxClaim,
     type InboxDirection,
+    type InboxEntry,
     type InboxMarkReadResult,
     type InboxMemberCounts,
     type InboxMessage,
     type InboxMessageKind,
     type InboxMessageStatus,
+    type InboxMessageView,
+    type InboxRequestQuery,
     type InboxRequestRow,
+    type InboxResult,
     type InboxSendInput,
     type InboxSendResult,
     InboxService,
@@ -707,10 +701,14 @@ export {
     type InboxSweepResult,
     isReservedInboxId,
     MAX_DELIVERY_ATTEMPTS,
+    type MessageEventBus,
     type MessageEventName,
+    type MessageEventPayload,
+    MessageNotFoundError,
     OPERATOR_INBOX_ID,
     RESERVED_INBOX_IDS,
     RequestKeyConflictError,
+    type SendResult,
     SPUR_INBOX_ID,
 } from './services/inbox-service';
 export { type InlineRunProjectDb, openInlineRunProjectDb } from './services/inline-run-attribution';
@@ -922,7 +920,10 @@ export {
     type ProjectStartOptions,
     type ProjectStartResult,
     resolveSpurServeCommand,
+    type StartGatewaySupervisorOptions,
+    type StartGatewaySupervisorResult,
     setDetachedServeSpawnForTests,
+    startGatewayViaSupervisor,
     startRegisteredProject,
 } from './services/project-start';
 export {
@@ -1101,8 +1102,13 @@ export {
     type ClassifiedLedger,
     classifySupervisorLedger,
     readSupervisorLedger,
+    runStopLadder,
+    type StopLadderResult,
+    type StopLadderTarget,
     type SupervisedEntry,
     type SupervisedEntryKind,
+    stopPidWithLadder,
+    userGatewayLedgerPath,
     writeSupervisorLedger,
 } from './services/supervisor-ledger';
 export type {
@@ -1113,7 +1119,12 @@ export type {
     ProcessFrame,
     SupervisorOptions,
 } from './services/supervisor-service';
-export { SUPERVISOR_RUN_MARKER, SupervisorService } from './services/supervisor-service';
+export {
+    type GatewaySupervisedRow,
+    SUPERVISOR_RUN_MARKER,
+    type SupervisedRow,
+    SupervisorService,
+} from './services/supervisor-service';
 export type {
     SystemEventCatchAll,
     SystemEventCatchAllSinkOptions,

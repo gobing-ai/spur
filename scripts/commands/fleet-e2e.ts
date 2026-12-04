@@ -52,7 +52,6 @@ import { tmpdir } from 'node:os';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
-    type AgentCoordinationService,
     createAttachedTurnDispatcher,
     FleetDispatcher,
     InboxService,
@@ -2196,7 +2195,7 @@ async function runAttachedTrials(
                 return { msgId: sent.message.id, toId, status: sent.message.status, injected: false };
             },
             getMessage: async (id: string) => await inbox.get(id),
-        } as unknown as Pick<AgentCoordinationService, 'sendMessage' | 'getMessage'>,
+        } as unknown as Pick<InboxService, 'sendMessage' | 'getMessage'>,
         // The attached dispatcher reads REPLIES, never coordination_runs rows.
         runs: { listByMessageId: async () => [] },
     });

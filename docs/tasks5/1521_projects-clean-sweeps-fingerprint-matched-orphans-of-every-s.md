@@ -1,10 +1,10 @@
 ---
 schema_version: 1
 name: projects clean sweeps fingerprint-matched orphans of every supervised kind
-status: todo
+status: done
 template: feature-impl
 created_at: 2026-12-03T00:34:21.932Z
-updated_at: "2026-12-03T04:36:54.400Z"
+updated_at: "2026-12-04T01:35:30.618Z"
 feature_id: K46
 priority: P2
 tags:
@@ -15,6 +15,8 @@ tags:
 
 dependencies: ["1519", "1520"]
 estimate_hours: 8
+done_forced: "false"
+done_reason: unforced close
 ---
 
 ## 1521. projects clean sweeps fingerprint-matched orphans of every supervised kind
@@ -39,15 +41,15 @@ Design: docs/design/project-switcher.md §15 (K46, proposed); eval report .spur/
 
 ### Requirements
 
-- [ ] R1. `projects clean` (`ProjectRegistry` refresh at `project-registry.ts:559`) reads every registered project's ledger, classifies entries with 1519's classifier, and terminates orphans with the `supervisor-service.ts:329-351` SIGTERM→bounded-wait→SIGKILL ladder. The ladder is extracted to one shared function, not copied.
-- [ ] R2. Terminated entries are appended to the existing `terminated`/`terminatedProcesses` result and removed from their ledger.
-- [ ] R3. An entry whose recorded fingerprint does not match the live pid (pid reused) is never signalled; it is pruned from the ledger. A signal that fails with EPERM is reported, not thrown.
-- [ ] R4. `--no-terminate-processes` reports orphans without signalling them or editing the ledger.
-- [ ] R5. A heavy fixture covers each kind (project server with a serve-like owner, member with a serve-like owner): SIGKILL the owner, run clean, and assert zero survivors plus one pid-reuse negative case. The existing K3/K4 lanes stay green.
+- [x] R1. `projects clean` (`ProjectRegistry` refresh at `project-registry.ts:559`) reads every registered project's ledger, classifies entries with 1519's classifier, and terminates orphans with the `supervisor-service.ts:329-351` SIGTERM→bounded-wait→SIGKILL ladder. The ladder is extracted to one shared function, not copied.
+- [x] R2. Terminated entries are appended to the existing `terminated`/`terminatedProcesses` result and removed from their ledger.
+- [x] R3. An entry whose recorded fingerprint does not match the live pid (pid reused) is never signalled; it is pruned from the ledger. A signal that fails with EPERM is reported, not thrown.
+- [x] R4. `--no-terminate-processes` reports orphans without signalling them or editing the ledger.
+- [x] R5. A heavy fixture covers each kind (project server with a serve-like owner, member with a serve-like owner): SIGKILL the owner, run clean, and assert zero survivors plus one pid-reuse negative case. The existing K3/K4 lanes stay green.
 
 ### Acceptance Criteria
 
-- [ ] AC1 — projects clean finds zero orphans after kill -9 of each process kind (req: R1, R2, R3, R4, R5)
+- [x] AC1 — projects clean finds zero orphans after kill -9 of each process kind (req: R1, R2, R3, R4, R5)
   Given a temp registry with one project whose ledger holds a project-server and a member, each spawned under a throwaway owner process, when each owner is SIGKILLed and `projects clean` runs, then both children are terminated and reported in `terminatedProcesses`, and their ledger entries are removed. A ledger entry whose pid now belongs to a different start time leaves that process running. With `--no-terminate-processes`, orphans are reported and nothing is signalled. Tests: `packages/app/tests/services/project-registry.test.ts` (unit, fake signals), `apps/cli/tests/commands/projects.test.ts`, and a new `packages/app/tests/services/supervisor-orphans.heavy.test.ts` (real processes, `bun run test:heavy`).
 
 ### Q&A
@@ -80,15 +82,40 @@ Invariants:
 
 ### Solution
 
-<!-- Filled during implementation: file:line change map and concise rationale. -->
+- `packages/app/src/services/supervisor-ledger.ts` (`runStopLadder`, `stopPidWithLadder`, `StopLadderTarget`, `StopLadderResult`): extracted the shared SIGTERM → bounded-wait → SIGKILL stop ladder, treating `ESRCH` as already stopped and returning structured errors (`EPERM`, etc.) without throwing.
+- `packages/app/src/services/supervisor-service.ts` (`SupervisorService.stop`): updated to delegate its stop sequence to `runStopLadder`.
+- `packages/app/src/services/project-registry.ts` (`ProjectRegistry.refreshProjects`, `RefreshProjectsOptions`, `RefreshProjectsResult`): added supervised-ledger orphan sweep across local registered + removed project roots using `classifySupervisorLedger`; terminates matched orphans via `stopPidWithLadder`, appends terminated PIDs to `terminated`/`terminatedProcesses`, removes swept entries from `supervised.json`, prunes PID-reused entries without signalling, reports signal errors (`orphanErrors`) without throwing, and respects `terminateProcesses: false` (`--no-terminate-processes`) by reporting `orphaned` without signalling or editing the ledger.
+- `apps/cli/src/commands/projects.ts`: surfaces `orphaned` (under `--no-terminate-processes`) and `orphanErrors` in `projects clean` JSON/human output.
+- `packages/app/tests/services/project-registry.test.ts`, `apps/cli/tests/commands/projects.test.ts`, and `packages/app/tests/services/supervisor-orphans.heavy.test.ts`: added unit, CLI, and heavy real-process fixtures (`project-server` + `member` with SIGKILLed throwaway owners + PID-reuse negative case).
 
 ### Testing
 
-<!-- Filled during verification: commands run, outcomes, coverage claim or N/A. -->
+**Pipeline verify results**
+
+- Verdict: PASS (from verdict artifact)
+
+| Requirement | Status | Evidence |
+|-------------|--------|----------|
+| R1 | MET | `packages/app/src/services/supervisor-ledger.ts:144`, `packages/app/src/services/supervisor-service.ts:482`, `packages/app/src/services/project-registry.ts:633` |
+| R2 | MET | `packages/app/src/services/project-registry.ts:654`, `apps/cli/src/commands/projects.ts:173` |
+| R3 | MET | `packages/app/src/services/project-registry.ts:648`, `packages/app/tests/services/project-registry.test.ts:1076` |
+| R4 | MET | `packages/app/src/services/project-registry.ts:643`, `apps/cli/src/commands/projects.ts:174` |
+| R5 | MET | `packages/app/tests/services/supervisor-orphans.heavy.test.ts:1` |
+
+| Acceptance Criteria | Status | Evidence Type | Evidence |
+|---------------------|--------|---------------|----------|
+| AC1 | MET | test | `packages/app/tests/services/project-registry.test.ts:1076`, `apps/cli/tests/commands/projects.test.ts:956`, `packages/app/tests/services/supervisor-orphans.heavy.test.ts:1` |
+- Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
 
-<!-- Filled during review: P1-P4 findings, residual risk, and final disposition. -->
+<!-- spur:record-review -->
+
+**SECU findings** (pipeline verify step — verdict: PASS)
+
+| Priority | Dimension | Location | Finding |
+|----------|-----------|----------|----------|
+| P4 | — | — | No findings (verify verdict PASS) |
 
 ### References
 
@@ -96,3 +123,8 @@ Invariants:
 - Depends on 1519, 1520.
 
 ### History
+
+- 2026-12-04T01:34:16.223Z todo → wip (system)
+- 2026-12-04T01:35:28.787Z wip → testing (system)
+- 2026-12-04T01:35:30.613Z testing → done (system)
+

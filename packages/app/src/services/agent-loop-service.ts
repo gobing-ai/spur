@@ -4,7 +4,6 @@ import {
     CLAIM_TTL_MS,
     CoordinationRunDao,
     type InboxClaim,
-    InboxDao,
     ProjectClaimDao,
     SystemEventDao,
 } from '@gobing-ai/spur-domain';
@@ -668,7 +667,7 @@ export async function runAgentLoopCore(deps: AgentLoopDeps, input: AgentLoopRunI
                         declaration?.maxWriters !== undefined &&
                         firstKey?.startsWith(`a2a:${recipient}:`) === true &&
                         firstClaim !== undefined &&
-                        (await new InboxDao(await deps.getDb()).get(firstClaim.id))?.fromId === 'a2a';
+                        (await new InboxService({ getDb: deps.getDb }).get(firstClaim.id))?.fromId === 'a2a';
                     const taskLane = keyed && firstKey ? laneForRequestKey(projectPath, declaration, firstKey) : null;
                     const a2aLane =
                         isA2a && declaration?.maxWriters !== undefined

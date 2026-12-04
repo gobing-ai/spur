@@ -97,20 +97,20 @@ describe('createServerContext', () => {
         expect(svc1).toBe(svc2);
     });
 
-    test('coordination() builds a AgentCoordinationService', () => {
+    test('fleet() builds a FleetService', () => {
         const appRt = makeAppRt();
         const ctx = createServerContext(appRt, { cwd: '/tmp/test', fs: testFs });
 
-        const svc = ctx.coordination();
+        const svc = ctx.fleet();
         expect(svc).toBeDefined();
     });
 
-    test('coordination() caches the instance', () => {
+    test('fleet() caches the instance', () => {
         const appRt = makeAppRt();
         const ctx = createServerContext(appRt, { cwd: '/tmp/test', fs: testFs });
 
-        const svc1 = ctx.coordination();
-        const svc2 = ctx.coordination();
+        const svc1 = ctx.fleet();
+        const svc2 = ctx.fleet();
         expect(svc1).toBe(svc2);
     });
 

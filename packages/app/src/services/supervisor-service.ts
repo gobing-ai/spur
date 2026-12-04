@@ -14,8 +14,10 @@ import { createPsProcessIdentityReader, type ProcessFingerprint, type ProcessIde
 import {
     classifySupervisorLedger,
     readSupervisorLedger,
+    runStopLadder,
     type SupervisedEntry,
     type SupervisedEntryKind,
+    userGatewayLedgerPath,
     writeSupervisorLedger,
 } from './supervisor-ledger';
 
@@ -286,6 +288,10 @@ export class SupervisorService {
                 // launchctl absent or unreachable — omit gateway row without error
             }
         }
+        const gatewayLedger = await readSupervisorLedger(userGatewayLedgerPath(gatewayDeps?.home), this.warn);
+        for (const item of gatewayLedger) {
+            if (item.kind === 'gateway') entries.push(item);
+        }
         return entries;
     }
 
@@ -472,23 +478,23 @@ export class SupervisorService {
         // double-emit when the process exits (task 0371). Status stays `running`
         // until after the wait so final status semantics match prior behavior.
         this.stopEmitted.add(agentId);
-        proc.handle.kill('SIGTERM');
-
-        // Bounded graceful wait (3 s)
-        let timedOut = false;
-        const exitPromise = proc.handle.exited;
-        const timeout = new Promise<void>((resolve) => {
-            setTimeout(() => {
-                timedOut = true;
-                resolve();
-            }, 3000);
-        });
-        await Promise.race([exitPromise, timeout]);
-
-        if (timedOut) {
-            proc.handle.kill('SIGKILL');
-            await proc.handle.exited.catch(() => {});
-        }
+        await runStopLadder(
+            {
+                signal: (sig) => proc.handle.kill(sig),
+                waitExited: async (timeoutMs) => {
+                    let exited = false;
+                    const exitPromise = proc.handle.exited.then(() => {
+                        exited = true;
+                    });
+                    const timeout = new Promise<void>((resolve) => {
+                        setTimeout(resolve, timeoutMs);
+                    });
+                    await Promise.race([exitPromise, timeout]);
+                    return exited;
+                },
+            },
+            3000,
+        );
 
         proc.entry.status = 'stopped';
         const timer = this.restartTimers.get(agentId);

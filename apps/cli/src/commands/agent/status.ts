@@ -1,5 +1,5 @@
 import type { Command } from '@commander-js/extra-typings';
-import { AgentCoordinationService } from '@gobing-ai/spur-app';
+import { FleetService } from '@gobing-ai/spur-app';
 import type { CliContext } from '../../context';
 import { toEnvelopeJson } from '../../output';
 import { SHARED_OPTIONS } from '../shared-options';
@@ -21,7 +21,7 @@ async function runAgentStatus(
     context: CliContext,
     opts: { json?: boolean; jsonEnvelope?: boolean; server?: string },
 ): Promise<number> {
-    const specs = await new AgentCoordinationService(context).listAgentSpecs();
+    const specs = await new FleetService({ ...context, openDb: () => context.getDb() }).listAgentSpecs();
     if (specs.length === 0) {
         if (opts.json) {
             context.output.write(toEnvelopeJson({ agents: [] }, { enveloped: opts.jsonEnvelope }));

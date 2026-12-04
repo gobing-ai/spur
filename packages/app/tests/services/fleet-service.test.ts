@@ -14,7 +14,6 @@ import { type AgentSpec, loadAgentSpecs, saveAgentSpec } from '@gobing-ai/ts-ai-
 import { createNodeFileSystem } from '@gobing-ai/ts-runtime';
 import { parse as yamlParse } from 'yaml';
 import {
-    AgentCoordinationService,
     type AgentRoleDefinition,
     FleetService,
     type FleetServiceContext,
@@ -886,10 +885,9 @@ describe('fleet registration and launch ground truth (G62)', () => {
         const db = await createMigratedDb({ url: ':memory:' });
         try {
             process.chdir(local.project);
-            const team = new AgentCoordinationService({
+            const team = new FleetService({
                 cwd: local.project,
                 fs: createNodeFileSystem(foreign.project),
-                env: { SPUR_SPEC_ID: 'proj-lead' },
                 getDb: async () => db,
             });
             await expect(

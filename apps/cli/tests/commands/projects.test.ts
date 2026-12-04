@@ -952,4 +952,162 @@ describe('spur projects CLI command', () => {
         expect(updated.find((p) => p.name === 'LiveLocal')?.port).toBe(0);
         expect(updated.find((p) => p.name === 'RemoteDead')?.port).toBe(4567);
     });
+
+    it('should report supervised orphans in projects clean --json --no-terminate-processes', async () => {
+        const { writeSupervisorLedger } = await import('@gobing-ai/spur-app');
+        const registry = new ProjectRegistry(projectsFile);
+        await registry.upsert({ name: 'OrphanProj', path: projectPath, port: 0, host: 'localhost' });
+        await writeSupervisorLedger(join(projectPath, '.spur', 'run', 'supervised.json'), [
+            {
+                kind: 'member',
+                id: 'cli-orphan-check',
+                pid: process.pid,
+                startedAt: 'stale-non-matching',
+                ownerPid: 999999,
+                ownerStartedAt: 'dead-owner',
+                startedBy: 'supervisor',
+            },
+        ]);
+
+        const mockJson = createMockOutput();
+        const exit = await main(['projects', 'clean', '--no-terminate-processes', '--json'], {
+            cwd: tempDir,
+            output: mockJson.output,
+        });
+        expect(exit).toBe(0);
+        const data = JSON.parse(mockJson.getText()) as {
+            ok: boolean;
+            terminatedProcesses: unknown[];
+        };
+        expect(data.ok).toBe(true);
+        expect(data.terminatedProcesses).toEqual([]);
+    });
+
+    it('should start detached gateway via projects start --gateway and refuse when LaunchAgent or live gateway exists', async () => {
+        const { GATEWAY_LABEL, setDetachedServeSpawnForTests, startGatewayViaSupervisor, SupervisorService } =
+            await import('@gobing-ai/spur-app');
+        const { EventBus } = await import('@gobing-ai/ts-infra');
+        const { writeSupervisorLedger, userGatewayLedgerPath } = await import('@gobing-ai/spur-app');
+
+        const { getEnvVar, removeEnvVar, setEnvVar } = await import('@gobing-ai/spur-config');
+        const home = mkdtempSync(join(tmpdir(), 'spur-gw-home-'));
+        const prevHome = getEnvVar('HOME');
+        setEnvVar('HOME', home);
+        try {
+            const port = 43210;
+            setPortProbeForTests(async () => 'available');
+            const spawned: string[][] = [];
+            setDetachedServeSpawnForTests((cmd) => {
+                spawned.push(cmd);
+                setPortProbeForTests(async (p) => (p === port ? 'in-use' : 'available'));
+                return { exitCode: null, unref: () => {} };
+            });
+
+            // 1) Refuses when LaunchAgent is loaded
+            await expect(
+                startGatewayViaSupervisor({
+                    port,
+                    pollAttempts: 2,
+                    pollIntervalMs: 1,
+                    home,
+                    gatewayDeps: {
+                        platform: 'darwin',
+                        uid: 501,
+                        home,
+                        path: '/usr/bin:/bin',
+                        spurArgv: [process.execPath],
+                        port,
+                        exec: {
+                            run: async () => ({
+                                exitCode: 0,
+                                stdout: 'state = running\npid = 7777\nlast exit code = 0\n',
+                                stderr: '',
+                            }),
+                        } as never,
+                        fs: {
+                            exists: async () => true,
+                            readFile: async () => '',
+                            writeFile: async () => {},
+                            rename: async () => {},
+                            ensureDir: async () => {},
+                            deleteFile: async () => {},
+                        } as never,
+                        probeGateway: async () => 'free',
+                        fetchHealth: (() => Promise.resolve(new Response('{}', { status: 200 }))) as never,
+                    },
+                }),
+            ).rejects.toThrow(/LaunchAgent ai\.gobing\.spur\.gateway is loaded/);
+            expect(spawned).toHaveLength(0);
+
+            // 2) Spawns detached self serve --gateway and records ledger entry
+            setPortProbeForTests(async () => 'available');
+            const ledgerPath = userGatewayLedgerPath(home);
+            const res = await startGatewayViaSupervisor({
+                port,
+                pollAttempts: 5,
+                pollIntervalMs: 1,
+                ledgerPath,
+                resolveServedPid: async () => 8888,
+                identityReader: {
+                    read: async (pid) => ({ pid, startedAt: `started-${pid}`, executable: 'bun', parentPid: 1 }),
+                },
+            });
+            expect(res.running).toBe(true);
+            expect(res.port).toBe(port);
+            expect(res.pid).toBe(8888);
+            expect(spawned).toHaveLength(1);
+            expect(spawned[0]).toContain('--gateway');
+
+            // 3) supervised() lists the recorded gateway entry
+            const svc = new SupervisorService({
+                processExecutor: {
+                    runStreaming: () => {
+                        throw new Error('unused');
+                    },
+                } as never,
+                eventBus: new EventBus() as never,
+                configDir: join(home, '.spur', 'agents'),
+            });
+            const rows = await svc.supervised({
+                platform: 'linux',
+                uid: 0,
+                home,
+                path: '/usr/bin',
+                spurArgv: [process.execPath],
+                port,
+                exec: { run: async () => ({ exitCode: 1, stdout: '', stderr: '' }) } as never,
+                fs: { exists: async () => false } as never,
+                probeGateway: async () => 'free',
+            });
+            expect(rows.some((r) => r.kind === 'gateway' && r.id === GATEWAY_LABEL && r.pid === 8888)).toBe(true);
+
+            // 4) Refuses when recorded gateway entry is live
+            await writeSupervisorLedger(ledgerPath, [
+                {
+                    kind: 'gateway',
+                    id: GATEWAY_LABEL,
+                    pid: 8888,
+                    startedAt: 'started-8888',
+                    ownerPid: null,
+                    ownerStartedAt: null,
+                    startedBy: 'cli',
+                },
+            ]);
+            await expect(
+                startGatewayViaSupervisor({
+                    port,
+                    ledgerPath,
+                    identityReader: {
+                        read: async (pid) => ({ pid, startedAt: `started-${pid}`, executable: 'bun', parentPid: 1 }),
+                    },
+                }),
+            ).rejects.toThrow(/Gateway is already running/);
+        } finally {
+            if (prevHome === undefined) removeEnvVar('HOME');
+            else setEnvVar('HOME', prevHome);
+            setDetachedServeSpawnForTests(undefined);
+            setPortProbeForTests(undefined);
+            rmSync(home, { recursive: true, force: true });
+        }
+    });
 });

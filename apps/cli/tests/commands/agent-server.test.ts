@@ -9,7 +9,7 @@ import { describe, expect, test } from 'bun:test';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { AgentCoordinationService } from '@gobing-ai/spur-app';
+import { FleetService } from '@gobing-ai/spur-app';
 import { SystemEventDao, type SystemEventRow } from '@gobing-ai/spur-domain';
 import { main } from '../../src';
 import { resetAgentServerFetchForTesting, setAgentServerFetchForTesting } from '../../src/commands/agent';
@@ -47,7 +47,7 @@ async function seedTaskAndSpec(cwd: string, taskId: string, specId: string): Pro
         taskPath,
         '---\nschema_version: 1\nname: "Demo"\nstatus: todo\ntemplate: feature-impl\ncreated_at: 2026-10-05T00:00:00.000Z\nupdated_at: 2026-10-05T00:00:00.000Z\n---\n\n## 0042. Demo\n\nbody\n',
     );
-    await new AgentCoordinationService(createCliContext({ cwd, output: createCapturedOutput() })).createAgentSpec({
+    await new FleetService({ ...createCliContext({ cwd, output: createCapturedOutput() }) }).createAgentSpec({
         id: specId,
         type: 'claude-code',
         executor: 'claude',

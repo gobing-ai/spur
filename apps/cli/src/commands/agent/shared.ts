@@ -2,7 +2,6 @@ import { dirname, join, resolve } from 'node:path';
 import {
     A2aMemberTransport,
     A2aTaskService,
-    AgentCoordinationService,
     type AgentLoopDeps,
     type AgentLoopRuntime,
     type AgentRunDeps,
@@ -342,8 +341,8 @@ export async function drainIntoPrompt(
         return { prompt, flags, claimed: [] };
     }
 
-    const coordination = new AgentCoordinationService(context);
-    const spec = (await coordination.listAgentSpecs()).find((entry) => entry.id === recipient);
+    const fleet = new FleetService({ ...context, openDb: () => context.getDb() });
+    const spec = (await fleet.listAgentSpecs()).find((entry) => entry.id === recipient);
     const flagsOut =
         spec === undefined ? flags : { ...flags, 'spec-id': spec.id, agent: drainAgentSelector(spec, context) };
 
@@ -475,7 +474,7 @@ export function projectCardRefs(
  * takes the cold rung. Nothing here starts a server.
  */
 export async function memberDispatchDeps(context: CliContext): Promise<MemberDispatchDeps> {
-    const coordination = new AgentCoordinationService(context);
+    const fleet = new FleetService({ ...context, openDb: () => context.getDb() });
     const a2aTransport = new A2aMemberTransport({
         cwd: context.cwd,
         getDb: () => context.getDb(),
@@ -494,10 +493,10 @@ export async function memberDispatchDeps(context: CliContext): Promise<MemberDis
             return await fetchServerProcesses(server);
         })());
     return {
-        members: () => coordination.listFleetMembers(),
+        members: () => fleet.listFleetMembers(),
         live: async (instanceId) => (await liveness())?.has(instanceId) === true,
         dispatcher: new FleetDispatcher({
-            coordination,
+            inbox: new InboxService({ getDb: () => context.getDb() }),
             runs: {
                 listByMessageId: async (messageId: string) =>
                     new CoordinationRunDao(await context.getDb()).listByMessageId(messageId),
@@ -508,7 +507,7 @@ export async function memberDispatchDeps(context: CliContext): Promise<MemberDis
             fs: context.fs,
             runDir: join(context.cwd, '.spur', 'run'),
             cwd: context.cwd,
-            members: () => coordination.listFleetMembers(),
+            members: () => fleet.listFleetMembers(),
         }),
         runEphemeral: async (member, messageId, opts) => {
             await runAgentLoop(
@@ -582,7 +581,7 @@ export async function makeFleetRuntime(
     context: CliContext,
     emitPhase?: import('@gobing-ai/spur-app').FleetPhaseEmit,
 ): Promise<StrategyRuntime> {
-    const coordination = new AgentCoordinationService(context);
+    const inbox = new InboxService({ getDb: () => context.getDb() });
     return new StrategyRuntime({
         openDb: () => context.getDb(),
         tasks: await makeService(context, undefined, true),
@@ -595,7 +594,7 @@ export async function makeFleetRuntime(
         // G71 R1: the one fleet dispatch primitive the strategy enqueues through —
         // without it a tick has decisions but no dispatch path, so it refuses loudly.
         dispatcher: new FleetDispatcher({
-            coordination,
+            inbox,
             runs: {
                 listByMessageId: async (messageId: string) =>
                     new CoordinationRunDao(await context.getDb()).listByMessageId(messageId),
@@ -637,6 +636,7 @@ export async function runAgentLoop(
     }
     const pollMs = parseLoopPoll(flags.poll);
     const fleet = new FleetService({
+        cwd: context.cwd,
         fs: context.fs,
         spurConfig: await context.loadAgentConfig(context.cwd),
         roles: context.agentRoles,
@@ -652,15 +652,13 @@ export async function runAgentLoop(
         // 1076 R2: a supervised loop is a child process, so the run tag crosses as a stdout control line.
         setSupervisorRun: (_agentId, runId) => context.output.write(`${SUPERVISOR_RUN_MARKER}${runId ?? ''}`),
         makeStrategyRuntime: (emitPhase) => makeFleetRuntime(context, emitPhase),
-        listAgentSpecs: () => new AgentCoordinationService(context).listAgentSpecs(),
+        listAgentSpecs: () => fleet.listAgentSpecs(),
         reconciler: new DeliveryReconciler(context),
         drain: (drainFlags) => drainIntoPrompt(undefined, context, { ...drainFlags, drain: true }),
         settle: (claimed, outcome) => settleClaimedMessages(context, claimed, outcome),
         attachLedger: (bus) => attachSystemEventLedger(bus, context),
         a2aTurn: async (claimed, options) => {
-            const member = (await new AgentCoordinationService(context).listFleetMembers()).find(
-                (candidate) => candidate.instanceId === recipient,
-            );
+            const member = (await fleet.listFleetMembers()).find((candidate) => candidate.instanceId === recipient);
             if (member?.a2a === undefined && member?.project === undefined) {
                 return claimed.map((claim) => ({
                     state: 'TASK_STATE_FAILED' as const,

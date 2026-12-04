@@ -3,9 +3,11 @@ import { basename, join, resolve } from 'node:path';
 import { getEnvVar, getEnvVars } from '@gobing-ai/spur-config';
 import type { ProjectEntry } from '@gobing-ai/spur-config/loader';
 import { NodeProcessExecutor } from '@gobing-ai/ts-runtime';
+import { GATEWAY_LABEL, type GatewayDaemonDeps, gatewayDaemonStatus } from './gateway-daemon';
 import { createPsProcessIdentityReader, type ProcessFingerprint, type ProcessIdentityReader } from './process-identity';
+import { findListeningPid } from './project-process';
 import { isLocalHost, isPidAlive, isPortLive, normalizeProjectPath, ProjectRegistry } from './project-registry';
-import { readSupervisorLedger, writeSupervisorLedger } from './supervisor-ledger';
+import { readSupervisorLedger, userGatewayLedgerPath, writeSupervisorLedger } from './supervisor-ledger';
 
 /** Result of starting (or attaching to) a registered project serve instance. */
 export interface ProjectStartResult {
@@ -555,5 +557,117 @@ export async function startRegisteredProject(
         running: true,
         url: `http://127.0.0.1:${allocatedPort}`,
         alreadyRunning: false,
+    };
+}
+
+/** Options for starting the detached one-port gateway through the supervisor path (1522 R2). */
+export interface StartGatewaySupervisorOptions {
+    port?: number;
+    pollAttempts?: number;
+    pollIntervalMs?: number;
+    spawn?: DetachedServeSpawn;
+    gatewayDeps?: GatewayDaemonDeps;
+    identityReader?: ProcessIdentityReader;
+    resolveServedPid?: (port: number) => Promise<number | null>;
+    ledgerPath?: string;
+    home?: string;
+}
+
+/** Result of starting the detached gateway through the supervisor path. */
+export interface StartGatewaySupervisorResult {
+    port: number;
+    url: string;
+    pid: number | null;
+    running: true;
+}
+
+/**
+ * Start `spur self serve --gateway` detached through the same nohup path as project servers,
+ * recording a `gateway` entry (`ownerPid: null`) in `~/.config/spur/run/supervised.json` (1522 R2).
+ * Refuses when the macOS LaunchAgent is loaded or a recorded `gateway` entry is already live.
+ */
+export async function startGatewayViaSupervisor(
+    options: StartGatewaySupervisorOptions = {},
+): Promise<StartGatewaySupervisorResult> {
+    const gatewayDeps = options.gatewayDeps;
+    if (gatewayDeps !== undefined && gatewayDeps.platform === 'darwin') {
+        const daemon = await gatewayDaemonStatus(gatewayDeps);
+        if (daemon.loaded) {
+            throw new Error(
+                `LaunchAgent ${GATEWAY_LABEL} is loaded (pid=${daemon.pid ?? 'none'}, lastExit=${daemon.lastExit ?? 'none'}); launchd owns its lifecycle. Use \`spur self status\` or \`spur self uninstall\`.`,
+            );
+        }
+    }
+
+    const ledgerPath = options.ledgerPath ?? userGatewayLedgerPath(options.home ?? gatewayDeps?.home);
+    const reader = options.identityReader ?? createPsProcessIdentityReader();
+    const existing = await readSupervisorLedger(ledgerPath);
+    for (const item of existing) {
+        if (item.kind !== 'gateway') continue;
+        const live = await reader.read(item.pid);
+        if (live !== null && live.startedAt === item.startedAt) {
+            throw new Error(`Gateway is already running (pid=${item.pid}, startedAt=${item.startedAt}).`);
+        }
+    }
+
+    const port = options.port ?? gatewayDeps?.port ?? 3000;
+    if (await isPortLive(port)) {
+        throw new Error(`Gateway port ${port} is already in use.`);
+    }
+
+    const invocation = resolveSpurServeCommand();
+    const spawn = options.spawn ?? testDetachedServeSpawn ?? defaultDetachedServeSpawn;
+    const child = await Promise.resolve(
+        spawn([...invocation, 'self', 'serve', '--gateway', '--port', String(port), '--no-open'], {
+            detached: true,
+            stdio: ['ignore', 'ignore', 'ignore'],
+            env: getEnvVars(),
+        }),
+    );
+
+    const pollAttempts = options.pollAttempts ?? 100;
+    const pollIntervalMs = options.pollIntervalMs ?? 100;
+    let live = false;
+    for (let i = 0; i < pollAttempts; i++) {
+        await new Promise((r) => setTimeout(r, pollIntervalMs));
+        if (await isPortLive(port)) {
+            live = true;
+            break;
+        }
+        if (child.exitCode !== null) {
+            child.unref();
+            throw new Error(`Gateway process exited with code ${child.exitCode} before port ${port} became ready.`);
+        }
+    }
+    child.unref();
+
+    if (!live) {
+        throw new Error(`Gateway failed to start on port ${port} within ${(pollAttempts * pollIntervalMs) / 1000}s.`);
+    }
+
+    const servedPid =
+        options.resolveServedPid !== undefined
+            ? await options.resolveServedPid(port)
+            : ((await findListeningPid(port)) ?? null);
+    if (servedPid !== null) {
+        const selfIdentity = await reader.read(servedPid);
+        const next = existing.filter((item) => item.kind !== 'gateway');
+        next.push({
+            kind: 'gateway',
+            id: GATEWAY_LABEL,
+            pid: servedPid,
+            startedAt: selfIdentity?.startedAt ?? new Date().toISOString(),
+            ownerPid: null,
+            ownerStartedAt: null,
+            startedBy: 'cli',
+        });
+        await writeSupervisorLedger(ledgerPath, next);
+    }
+
+    return {
+        port,
+        url: `http://127.0.0.1:${port}`,
+        pid: servedPid,
+        running: true,
     };
 }

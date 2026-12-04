@@ -2,15 +2,31 @@ import { describe, expect, test } from 'bun:test';
 import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { AgentCoordinationService, DeliveryReconciler } from '@gobing-ai/spur-app';
+import { DeliveryReconciler, FleetService, InboxService } from '@gobing-ai/spur-app';
 import { spurConfigSchema } from '@gobing-ai/spur-config';
 import type { AgentProcessOptions, DoctorResult } from '@gobing-ai/ts-ai-runner';
 import { EventBus } from '@gobing-ai/ts-infra';
-import { createNodeFileSystem } from '@gobing-ai/ts-runtime';
 import { main } from '../../src';
 import { type AgentRunDeps, type MemberAgentProcess, runAgentLoop, runAgentRun } from '../../src/commands/agent';
 import { type CliContext, createCliContext } from '../../src/context';
 import { createCapturedOutput, inboxFixture } from '../helpers';
+
+function makeTeam(ctx: Pick<CliContext, 'cwd' | 'fs' | 'getDb' | 'output'>) {
+    const fleet = new FleetService({ ...ctx, openDb: () => ctx.getDb() });
+    const inbox = new InboxService({ getDb: () => ctx.getDb() });
+    return {
+        createAgentSpec: fleet.createAgentSpec.bind(fleet),
+        listAgentSpecs: fleet.listAgentSpecs.bind(fleet),
+        sendMessage: inbox.sendMessage.bind(inbox),
+        getInbox: inbox.getInbox.bind(inbox),
+        drainPending: inbox.drainPending.bind(inbox),
+        releasePending: inbox.releasePending.bind(inbox),
+        settleDelivered: inbox.settleDelivered.bind(inbox),
+        settleFailed: inbox.settleFailed.bind(inbox),
+        countPending: inbox.countPending.bind(inbox),
+        replyToMessage: inbox.replyToMessage.bind(inbox),
+    };
+}
 
 async function makeCtx(
     env: Record<string, string | undefined> = {},
@@ -70,7 +86,7 @@ describe('spur agent list --specs', () => {
     test('lists created specs', async () => {
         const { ctx, cwd, out, cleanup } = await makeCtx();
         try {
-            await new AgentCoordinationService(ctx).createAgentSpec({
+            await makeTeam(ctx).createAgentSpec({
                 id: 'coder',
                 type: 'codex',
                 executor: 'codex',
@@ -87,7 +103,7 @@ describe('spur agent list --specs', () => {
     test('--json includes spec paths', async () => {
         const { ctx, cwd, out, cleanup } = await makeCtx();
         try {
-            await new AgentCoordinationService(ctx).createAgentSpec({ id: 'coder', type: 'codex', executor: 'codex' });
+            await makeTeam(ctx).createAgentSpec({ id: 'coder', type: 'codex', executor: 'codex' });
             const code = await main(['agent', 'list', '--specs', '--json'], { cwd, output: out, dbUrl: ':memory:' });
             expect(code).toBe(0);
             const payload = JSON.parse(out.messages.at(-1) ?? '{}');
@@ -136,7 +152,7 @@ describe('spur agent run --drain', () => {
             // the one cached :memory: DB that `--drain` reads (driving the flow via
             // main() opens a fresh DB per call, so drain would never see the message —
             // the whole point of team-mode is that the drained message reaches the runner).
-            const team = new AgentCoordinationService(ctx);
+            const team = makeTeam(ctx);
             await team.createAgentSpec({ id: 'planner', type: 'claude', executor: 'claude' });
             await team.sendMessage('operator', 'planner', 'remember to drain me');
 
@@ -172,7 +188,7 @@ describe('spur agent run --drain', () => {
     test('R1 (0529) — drain keeps spec-id, persisting an occupant pin', async () => {
         const { ctx, cleanup } = await makeCtx();
         try {
-            const team = new AgentCoordinationService(ctx);
+            const team = makeTeam(ctx);
             await team.createAgentSpec({ id: 'reviewer', type: 'claude', executor: 'claude' });
 
             const fakeRunner = {
@@ -226,7 +242,7 @@ describe('spur agent run --drain', () => {
         const { ctx, out, cleanup } = await makeCtx();
         const started = captureInvokeStart();
         try {
-            const team = new AgentCoordinationService(ctx);
+            const team = makeTeam(ctx);
             await team.createAgentSpec({ id: 'planner', type: 'claude', executor: 'claude' });
             await team.sendMessage('operator', 'planner', 'loop message');
 
@@ -283,7 +299,7 @@ describe('spur agent run --drain', () => {
     test('0839: idle backstop wakes never run the agent and honor maxIterations', async () => {
         const { ctx, cleanup } = await makeCtx();
         try {
-            const team = new AgentCoordinationService(ctx);
+            const team = makeTeam(ctx);
             await team.createAgentSpec({ id: 'planner', type: 'claude', executor: 'claude' });
 
             let runs = 0;
@@ -432,7 +448,7 @@ describe('G61 delivery settle regressions (0831)', () => {
         const { ctx, cleanup } = await makeCtx();
         const accepted = captureInvokeStart();
         try {
-            const team = new AgentCoordinationService(ctx);
+            const team = makeTeam(ctx);
             await team.createAgentSpec({ id: 'planner', type: 'claude', executor: 'claude' });
             const sent = await team.sendMessage('operator', 'planner', 'must reach the prompt');
             const deps = {
@@ -480,7 +496,7 @@ describe('G61 delivery settle regressions (0831)', () => {
         const { ctx, cleanup } = await makeCtx();
         const accepted = captureInvokeStart();
         try {
-            const team = new AgentCoordinationService(ctx);
+            const team = makeTeam(ctx);
             await team.createAgentSpec({ id: 'planner', type: 'claude', executor: 'claude' });
             await team.sendMessage('operator', 'planner', 'characterize me');
             const db = await ctx.getDb();
@@ -528,7 +544,7 @@ describe('G61 delivery settle regressions (0831)', () => {
             spurConfigSchema.parse({ agent: { executors: [{ name: 'bogus-exec', agent: 'bogus-exec' }] } }),
         );
         try {
-            const team = new AgentCoordinationService(ctx);
+            const team = makeTeam(ctx);
             await team.createAgentSpec({ id: 'planner', type: 'bogus-exec', executor: 'bogus-exec' });
             await team.sendMessage('operator', 'planner', 'release me');
             const db = await ctx.getDb();
@@ -567,7 +583,7 @@ describe('G61 delivery settle regressions (0831)', () => {
         // the message is not consumed-without-execution.
         const { ctx, out, cleanup } = await makeCtx();
         try {
-            const team = new AgentCoordinationService(ctx);
+            const team = makeTeam(ctx);
             // grok is resume-by-id with no persistent-stdin claim. Codex's released
             // row vouches for app-server persistent stdin and degrades loudly
             // (member-persistent-stdin-unwired) because the exec shim is one-shot.
@@ -622,7 +638,7 @@ describe('G61 delivery settle regressions (0831)', () => {
         const { ctx, cleanup } = await makeCtx();
         const captured = captureInvokeStart();
         try {
-            const team = new AgentCoordinationService(ctx);
+            const team = makeTeam(ctx);
             await team.createAgentSpec({ id: 'planner', type: 'claude', executor: 'claude' });
             await team.sendMessage('operator', 'planner', 'start then fail');
             const db = await ctx.getDb();
@@ -666,7 +682,7 @@ describe('G61 delivery settle regressions (0831)', () => {
         try {
             const db = await ctx.getDb();
             const dao = inboxFixture(db);
-            const team = new AgentCoordinationService(ctx);
+            const team = makeTeam(ctx);
             await team.createAgentSpec({ id: 'planner', type: 'claude', executor: 'claude' });
 
             const first = await team.sendMessage('operator', 'planner', 'same body', undefined, 'retry-key-1');
@@ -705,20 +721,8 @@ describe('G61 delivery settle regressions (0831)', () => {
             const dao = inboxFixture(db);
             await dao.enqueue('operator', 'planner', 'consumed once');
             await dao.enqueue('operator', 'planner', 'consumed twice');
-            const a = new AgentCoordinationService({
-                cwd: process.cwd(),
-                env: {},
-                output: { write: () => {}, error: () => {} },
-                getDb: async () => db,
-                fs: createNodeFileSystem(process.cwd()),
-            });
-            const b = new AgentCoordinationService({
-                cwd: process.cwd(),
-                env: {},
-                output: { write: () => {}, error: () => {} },
-                getDb: async () => db,
-                fs: createNodeFileSystem(process.cwd()),
-            });
+            const a = new InboxService({ getDb: async () => db });
+            const b = new InboxService({ getDb: async () => db });
 
             const [aRows, bRows] = await Promise.all([a.drainPending('planner'), b.drainPending('planner')]);
             const claimed = [...aRows.messages, ...bRows.messages];
@@ -789,7 +793,7 @@ describe('G61 completion receipt regressions (0833)', () => {
         const { ctx, cleanup } = await makeCtx();
         const accepted = captureInvokeStart();
         try {
-            const team = new AgentCoordinationService(ctx);
+            const team = makeTeam(ctx);
             await team.createAgentSpec({ id: 'planner', type: 'claude', executor: 'claude' });
             const sent = await team.sendMessage('operator', 'planner', 'complete and correlate me');
             const db = await ctx.getDb();
@@ -844,7 +848,7 @@ describe('G61 completion receipt regressions (0833)', () => {
         // invented association (the anti-pattern the spec forbids).
         const { ctx, cleanup } = await makeCtx();
         try {
-            const team = new AgentCoordinationService(ctx);
+            const team = makeTeam(ctx);
             await team.createAgentSpec({ id: 'planner', type: 'claude', executor: 'claude' });
             const db = await ctx.getDb();
             const dao = new CoordinationRunDao(db);
@@ -875,7 +879,7 @@ describe('G61 completion receipt regressions (0833)', () => {
     test('a run that exits nonzero records outcome errored, not run-exit-only (R4)', async () => {
         const { ctx, cleanup } = await makeCtx();
         try {
-            const team = new AgentCoordinationService(ctx);
+            const team = makeTeam(ctx);
             await team.createAgentSpec({ id: 'planner', type: 'claude', executor: 'claude' });
             const sent = await team.sendMessage('operator', 'planner', 'fail loudly');
             const db = await ctx.getDb();

@@ -52,6 +52,7 @@ registry or its flags cannot be read.
 
 ```bash
 spur projects start other-repo [--port <n>]
+spur projects start --gateway [--port <n>]
 spur projects stop other-repo
 ```
 

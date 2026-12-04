@@ -1072,4 +1072,134 @@ describe('ProjectRegistry', () => {
             expect(remoteEntry?.host).toBe('remote.cloud.internal');
         });
     });
+
+    describe('supervised ledger orphan sweep (1521)', () => {
+        it('sweeps orphaned member + project-server entries, prunes reused pids, and handles EPERM and --no-terminate-processes', async () => {
+            const { readSupervisorLedger, writeSupervisorLedger } = await import(
+                '../../src/services/supervisor-ledger'
+            );
+            const projectDir = mkdtempSync(join(tmpdir(), 'spur-sweep-proj-'));
+            const ledgerPath = join(projectDir, '.spur', 'run', 'supervised.json');
+            try {
+                await registry.upsert({ name: 'SweepProj', path: projectDir, port: 0 });
+                await writeSupervisorLedger(ledgerPath, [
+                    {
+                        kind: 'project-server',
+                        id: projectDir,
+                        pid: 4001,
+                        startedAt: 't-4001',
+                        ownerPid: 9001,
+                        ownerStartedAt: 't-9001',
+                        startedBy: 'gateway',
+                    },
+                    {
+                        kind: 'member',
+                        id: 'worker-orphan',
+                        pid: 4002,
+                        startedAt: 't-4002',
+                        ownerPid: 9001,
+                        ownerStartedAt: 't-9001',
+                        startedBy: 'supervisor',
+                    },
+                    {
+                        kind: 'member',
+                        id: 'worker-reused',
+                        pid: 4003,
+                        startedAt: 't-4003-old',
+                        ownerPid: 9001,
+                        ownerStartedAt: 't-9001',
+                        startedBy: 'supervisor',
+                    },
+                    {
+                        kind: 'member',
+                        id: 'worker-alive',
+                        pid: 4004,
+                        startedAt: 't-4004',
+                        ownerPid: 9002,
+                        ownerStartedAt: 't-9002',
+                        startedBy: 'supervisor',
+                    },
+                    {
+                        kind: 'member',
+                        id: 'worker-eperm',
+                        pid: 4005,
+                        startedAt: 't-4005',
+                        ownerPid: 9001,
+                        ownerStartedAt: 't-9001',
+                        startedBy: 'supervisor',
+                    },
+                ]);
+
+                const reader = {
+                    read: async (pid: number) => {
+                        if (pid === 9001) return null; // dead owner
+                        if (pid === 9002) {
+                            return { pid: 9002, startedAt: 't-9002', executable: 'bun', parentPid: 1 };
+                        }
+                        if (pid === 4003) {
+                            return { pid: 4003, startedAt: 't-4003-REUSED', executable: 'bun', parentPid: 1 };
+                        }
+                        if ([4001, 4002, 4004, 4005].includes(pid)) {
+                            return { pid, startedAt: `t-${pid}`, executable: 'bun', parentPid: 1 };
+                        }
+                        return null;
+                    },
+                };
+
+                const signals: Array<{ pid: number; sig: string }> = [];
+                // --no-terminate-processes: reports orphans without signalling or editing the ledger
+                const dryResult = await registry.refreshProjects({
+                    terminateProcesses: false,
+                    identityReader: reader,
+                    signalProcess: (pid, sig) => signals.push({ pid, sig }),
+                });
+                expect(signals).toHaveLength(0);
+                expect(dryResult.orphaned?.map((o) => o.id).sort()).toEqual([
+                    projectDir,
+                    'worker-eperm',
+                    'worker-orphan',
+                ]);
+                expect((await readSupervisorLedger(ledgerPath)).length).toBe(5);
+
+                // Live sweep: terminates 4001 (SIGTERM) and 4002 (SIGKILL after wait), skips 4003 (reused),
+                // reports EPERM on 4005 without throwing, and leaves alive 4004 + EPERM 4005 in ledger.
+                const aliveSet = new Set([4001, 4002, 4003, 4004, 4005]);
+                const sweepResult = await registry.refreshProjects({
+                    killTimeoutMs: 5,
+                    identityReader: reader,
+                    signalProcess: (pid, sig) => {
+                        signals.push({ pid, sig });
+                        if (pid === 4005) {
+                            const err = Object.assign(new Error('operation not permitted'), { code: 'EPERM' });
+                            throw err;
+                        }
+                        if (pid === 4001 && sig === 'SIGTERM') aliveSet.delete(pid);
+                        if (pid === 4002 && sig === 'SIGKILL') aliveSet.delete(pid);
+                    },
+                    isAlive: (pid) => aliveSet.has(pid),
+                    sleep: async () => {},
+                });
+
+                expect(signals.some((s) => s.pid === 4003)).toBe(false);
+                expect(sweepResult.terminatedProcesses).toEqual(
+                    expect.arrayContaining([
+                        { pid: 4001, port: 0, signal: 'SIGTERM' },
+                        { pid: 4002, port: 0, signal: 'SIGKILL' },
+                    ]),
+                );
+                expect(sweepResult.orphanErrors).toEqual([
+                    {
+                        id: 'worker-eperm',
+                        kind: 'member',
+                        pid: 4005,
+                        error: 'operation not permitted',
+                    },
+                ]);
+                const remaining = await readSupervisorLedger(ledgerPath);
+                expect(remaining.map((e) => e.id).sort()).toEqual(['worker-alive', 'worker-eperm']);
+            } finally {
+                rmSync(projectDir, { recursive: true, force: true });
+            }
+        });
+    });
 });

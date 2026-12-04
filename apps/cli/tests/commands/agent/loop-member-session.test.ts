@@ -15,7 +15,7 @@ import { describe, expect, test } from 'bun:test';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { AgentCoordinationService } from '@gobing-ai/spur-app';
+import { FleetService } from '@gobing-ai/spur-app';
 import { spurConfigSchema } from '@gobing-ai/spur-config';
 import {
     createMigratedDb,
@@ -140,7 +140,7 @@ export async function makeSessionRig(specType: string, opts: RigOptions = {}): P
             join(tempDir, '.spur', 'agents'),
         );
     } else {
-        await new AgentCoordinationService(ctx).createAgentSpec({
+        await new FleetService({ ...ctx, openDb: () => ctx.getDb() }).createAgentSpec({
             id: 'member',
             type: specType,
             executor: specType,

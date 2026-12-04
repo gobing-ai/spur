@@ -1,10 +1,10 @@
 import { join } from 'node:path';
 import type { Command } from '@commander-js/extra-typings';
 import {
-    AgentCoordinationService,
     type AgentQuotaEventBus,
     type CoordinationEventBus,
     canonicalStatusOrRaw,
+    FleetService,
     GuardDeniedError,
     type GuardedTransitionResult,
     loadSectionMatrix,
@@ -41,7 +41,7 @@ async function assignTaskWithLedger(
     const ledger = await attachSystemEventLedger(bus, context);
     // SAFETY: one structural ts-infra EventBus behind the nominal names (ADR-044).
     const quotaPersistence = attachAgentQuotaPersistence(bus as unknown as AgentQuotaEventBus, context);
-    const svc = new AgentCoordinationService({
+    const svc = new FleetService({
         ...context,
         eventBus: bus as unknown as CoordinationEventBus,
         roles: context.agentRoles,
@@ -182,7 +182,10 @@ export function registerTaskUpdateCommand(task: Command, context: CliContext): v
                         context.setExitCode(2);
                         return;
                     }
-                    const specs = await new AgentCoordinationService(context).listAgentSpecs();
+                    const specs = await new FleetService({
+                        ...context,
+                        openDb: () => context.getDb(),
+                    }).listAgentSpecs();
                     if (!specs.some((spec) => spec.id === options.assignee)) {
                         writeJsonError(
                             context.output,
