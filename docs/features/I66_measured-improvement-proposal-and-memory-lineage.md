@@ -6,30 +6,90 @@ status: backlog
 priority: P2
 tags: []
 created_at: "2026-12-04T18:40:03.173Z"
-updated_at: "2026-12-04T18:50:08.656Z"
+updated_at: "2026-12-04T20:18:55.577Z"
 ---
 
 # I66: Measured improvement proposal and memory lineage
 
 ## Goal
 
-Connect experiments to existing proposals and memory while distinguishing candidates from adopted improvements.
+Connect explicitly selected measured-improvement experiments to existing proposal and SIM evidence while distinguishing candidate success from verified adoption.
 
 ## Scope
 
-- In: after I64, proposal/run lineage, context-qualified prior positive/negative recall and idempotent outcome recording through EvolutionService.
-- Out: per-candidate SIM negative trials, raw database writes, automatic adoption and comparisons across incompatible metrics.
-
-Future-planning exit criteria (not yet decomposed):
-- Planned outcome: R1 — Bind proposal and memory context Given an existing proposal and relevant historical memory When an I64 experiment is prepared Then the run records proposal and measurement context and exposes applicable memory without overriding explicit scope or evaluator identity
-- Planned outcome: R2 — Record justified outcomes once Given an accepted candidate followed by separately verified adoption or a justified terminal failure When outcome recording is retried after interruption Then EvolutionService records one correctly mapped outcome with evidence and no candidate acceptance is relabeled as adoption
-- Reuse I622 proposal/SIM semantics and I625 positive recall; this feature owns experiment lineage and outcome mapping, not a second memory engine.
+- In: after I64 and I625 completion, explicit proposal/run lineage, context-qualified positive/negative recall, immutable experiment evidence and idempotent justified terminal outcome recording through EvolutionService.
+- In: optional lineage preparation for profile and explicit JSON/YAML contracts; explicit post-experiment adoption or justified rejection recording with atomic retry/conflict guards in the existing ledger.
+- Out: per-candidate SIM negative trials, raw DB callers, automatic adoption or outcome writes, metric mixing, a second memory store, new dependencies/public CLI nouns or verbs, campaigns, canary settlement re-ownership and revived mutation engines.
 
 ## Acceptance Criteria
+
+```gherkin
+Feature: Measured improvement proposal and memory lineage
+
+  @core
+  Scenario: R1 — Bind explicit proposal and measurement context
+    # covers: I1
+    Given an explicitly selected existing proposal and a prepared I64 experiment
+    When lineage preparation validates the proposal target and measurement context
+    Then the frozen run binds the proposal snapshot and context without changing target scope or evaluator identity
+    And unknown, conflicting or ineligible proposal bindings refuse preparation without ledger mutation
+
+  @core
+  Scenario: R2 — Recall only context-compatible measured outcomes
+    # covers: I2
+    Given prior positive and negative SIM trials with compatible, incompatible and missing measurement context
+    When lineage preparation reads memory through EvolutionService
+    Then compatible evidence is distinguished from advisory incompatible or legacy evidence
+    And recall never compares incompatible scores, overrides explicit bindings or bypasses existing suppression semantics
+
+  @core
+  Scenario: R3 — Keep experiment winners separate from verified adoption
+    # covers: I3
+    Given an accepted candidate or a finalized run with no meaningful improvement
+    When the experiment finishes without separately verified source adoption
+    Then lineage describes the experiment result without recording a positive SIM trial or promoting the proposal
+    And source files remain unchanged by experiment completion and outcome recording
+
+  @core
+  Scenario: R4 — Record separately verified adoption once
+    # covers: I3, I4, I5
+    Given a final-validated improved winner, frozen proposal lineage and separate matching adoption verification evidence
+    When explicit outcome recording is retried after interruption or concurrently
+    Then EvolutionService commits exactly one promoted trial and its guarded proposal transition atomically
+    And replay returns the same trial without extending cooldown or overwriting newer proposal state
+
+  @core
+  Scenario: R5 — Record only justified terminal rejection
+    # covers: I3, I4, I5
+    Given an explicit terminal rejection with bound conclusive evidence and a nonempty root cause
+    When explicit outcome recording validates that decision
+    Then EvolutionService records one rejected outcome with its declared cooldown
+    And per-candidate losses, cancellation, no gain, unavailable evaluators and infrastructure failures alone produce no negative SIM trial
+
+  @core
+  Scenario: R6 — Refuse conflicting or changed outcome evidence
+    # covers: I1, I4, I5
+    Given a prior terminal decision or changed proposal, context, run, target or verification evidence
+    When recording sees a conflicting payload or invalid evidence binding
+    Then it refuses without adding a trial or regressing proposal state
+    And interruption after database commit but before the local receipt recovers the same committed decision
+
+  @core
+  Scenario: R7 — Preserve optional lineage compatibility and installed operation
+    # covers: I1, I2, I4
+    Given an installed package with I64 preparation and existing EvolutionService callers
+    When lineage is omitted or used through profile and explicit JSON or YAML contract modes
+    Then unbound experiments and existing manual or canary recording keep their behavior
+    And installed lineage preparation and explicit outcome recording have repeatable evidence with no checkout-only import or automatic adoption
+```
 
 ## Tasks
 
 <!-- AUTO-GENERATED by spur feature refresh -->
+| WBS | Task | Status |
+| --- | ---- | ------ |
+| 1537 | Bind experiment proposals and qualified SIM recall | todo |
+| 1538 | Record evidence-qualified improvement outcomes idempotently | todo |
 <!-- END AUTO-GENERATED -->
 
 ## Notes
