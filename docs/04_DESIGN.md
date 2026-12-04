@@ -2,10 +2,10 @@
 doc: 04_DESIGN
 owns: SURFACE — index of non-UI CLI, API, config, schema and boundary contracts
 authority: derived
-version: 1.104.0
+version: 1.105.0
 derived_from: [03_ARCHITECTURE, codebase]
 owner: Robin Min
-updated_at: 2026-12-03
+updated_at: 2026-12-04
 read_before: changing a command, flag, env var, or schema
 edit_rules: 99 §6.5
 sync: [T3, T9]
@@ -39,6 +39,7 @@ Root [DESIGN.md](../DESIGN.md) owns visual and interaction design;
 | Planning records and lifecycle contracts | [planning-record-contracts](design/planning-record-contracts.md) |
 | Planning workflow and operation contracts | [planning-workflow-contracts](design/planning-workflow-contracts.md) |
 | Explicit bounded improvement of code and prompt artifacts (I63) | [measured-improvement](design/measured-improvement.md) |
+| Proposed goal-first improvement, profiles and evaluator preparation (I64) | [goal-first measured improvement](design/goal-first-measured-improvement.md) |
 | Feature `deprecated` status — frozen lifecycle state and affected surfaces (F42) | [feature-deprecated-status](design/feature-deprecated-status.md) |
 | Task `deprecated` status — frozen task lifecycle state, guards and exempt write set (F43) | [task-deprecated-status](design/task-deprecated-status.md) |
 | Local-first hybrid search — exact (rg) + semantic (zg) over docs and code (feature A34) | [hybrid-search.md](design/hybrid-search.md) |
