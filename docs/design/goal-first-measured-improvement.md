@@ -91,7 +91,9 @@ schemaVersion=1, mode, original intent/bindings, profile/evaluator ids and versi
 resolved profile data and fixtures, configuration-source provenance, effective-contract hash,
 relevant executor/environment identity, warnings and preparation outcome. Never persist secrets.
 Hash immutable identity data separately from timestamps and display text so equivalent input
-produces equivalent identities. Once frozen, config/profile/fixture drift refuses replay.
+produces equivalent semantic identities; materialized paths may differ between runs. Once frozen,
+changes to the consumed contract/profile snapshots and fixtures refuse replay. Live defaults are
+not reread to reconfigure an existing experiment.
 
 Explicit-contract mode keeps the original file/path hash binding and does not apply profile
 defaults. Its managed manifest records the original identity without rewriting the file. Custom
@@ -120,8 +122,9 @@ without claiming evaluator readiness. Unknown costs remain null and host timing 
 
 ## 6. Initial evaluator scenarios
 
-Code latency uses a compatible existing benchmark or a supplied fixture binding that executes the
-candidate callable on representative inputs with expected outputs. Its adapter checks every hard
+The initial code-latency adapter uses a supplied JSON-callable fixture binding that executes the
+candidate on representative inputs with expected outputs. Existing arbitrary benchmarks retain
+custom argv contract support. The bundled adapter checks every hard
 case, performs declared warmup/sampling, reports its stated aggregation in milliseconds, and uses
 the existing minimize/minGain rule. Fixture inputs, warmup/sampling policy, dependencies and final
 cases are protected and versioned. Report observed variation; a count of passing tests is not a
@@ -160,3 +163,196 @@ workflow and capability boundaries with an additive contract. A meaningful owner
 change discovered during implementation must return for architecture judgment, not hide in an adapter.
 The implementation updates current design/03/04 and installed capability docs only as facts change.
 This proposed satellite and the four backlog features retain the staged scope and rejected alternatives.
+
+## 8. Ready-depth contract freeze (2026-12-04)
+
+The following decisions refine the proposed design for tasks 1531–1534; none is implemented yet.
+They take precedence over less-specific wording above. Scenario titles and feature links stay fixed.
+
+### 8.1 Resolver, configuration and ownership
+
+Task 1531 owns `packages/config/src/improvement.ts` (schemas/types exported by the existing config
+facade) and `packages/app/src/workflow/improvement/{contract,prepare}.ts`. Extract the current
+normalizer into contract.ts, preserving the existing action module's type exports/import callers
+and behavior. The application module exports `resolveImprovement` (pure) and `prepareImprovement`
+(filesystem effects only); no new public CLI verb, transport DTO, store or plugin framework.
+`ImprovementPreparationRequest` is a discriminated union of `{mode:'profile', runId, profileId,
+profileVersion?, targetPaths, bindings?, overrides?}` and `{mode:'contract', runId, contractPath}`.
+Goal interpretation belongs to task 1534, which supplies a profile request plus diagnostic goal text.
+
+`ImprovementProfileDefinition` has `schemaVersion:1`, `id`, `version`, `kind` (`code-latency` or
+`structured-prompt`), `evaluatorAsset`, `metric`, `unit`, `aggregation`, `defaults`, `requiredBindings`.
+The descriptor is trusted bundled data, not an arbitrary module loader. Definitions live at
+`config/improvement/profiles/<id>.json`; adapter bytes live at
+`config/improvement/evaluators/<id>.mjs`. Task 1531 tests an injected fixture catalog; tasks 1532/1533
+own the two production descriptors/assets. Missing assets are unavailable, never successful stubs.
+
+The optional root `improvement.profiles` map contains `{version, defaults?, bindings?}` per known
+catalog id. `defaults` is a partial override of the existing contract's minGain/repetitions/
+maxAttempts/maxWallClockMs/evaluationTimeoutMs/maxConsecutiveMisses fields; no monetary-cap or metric
+override is added. Bindings are kind-specific records defined below. Reject unknown override keys,
+profile ids/versions, wrong kinds and conflicting target bindings. Merge defined object members
+recursively; arrays replace as whole values; null is invalid. Precedence remains bundled profile,
+merged config and explicit run overrides. Enforce engine caps after merging, never clamp silently.
+Missing semantic values, including an unqualified gain threshold, return needs-input.
+
+The existing ADR-027 loader remains the only global/project config merger. Composition roots pass
+the already-merged improvement slice and bundled asset root to the resolver; application services
+must not call loadSpurConfig again. Value provenance is `bundled`, `merged-config` or `run-override`;
+do not invent per-leaf global/project attribution from a merged object. Update the existing root
+schema, `apps/cli/schemas/spur-config.schema.json` and config.example.yaml projection, not an inert
+duplicate schema. Reuse bundledConfigRoot/bundle-config for installed assets. No whole live config
+or environment values are copied into candidates.
+
+`ImprovementPreparationResult` carries status (`ready|needs-input|unavailable|invalid`), reasonCode,
+missingBindings/warnings and, only when ready, contractPath/resolutionPath/resolutionIdentity.
+Ready means ready for baseline/calibration. Missing scope/evidence yields needs-input; missing
+runtime/asset/compatible execution yields unavailable; malformed/conflicting input yields invalid.
+No process, model, evaluator or live capability probe is run by either resolver function. Local
+file/schema/capability-declaration checks are allowed; actual execution stays in the bounded engine.
+
+### 8.2 Frozen evidence and hash semantics
+
+Profile mode writes effective-contract.json, bindings.json, the copied adapter and resolution.json
+under the existing proposed preparation directory. Both tuning and final case files are explicit
+bindings and protected inputPaths; the generated bindings and resolution files are protected too.
+The adapter path goes in evaluatorPaths. Evaluator argv is exactly `[adapterPath, bindingsPath,
+tuningCasesPath]`, final argv substitutes finalCasesPath, with a Bun runtime command. All paths
+stored in the executable contract are project-relative. No recursive directory copying or implicit
+dependency discovery occurs; explicit dependency files use protected inputPaths.
+
+`resolutionIdentity` hashes a canonical semantic projection: mode, selected descriptor and adapter
+content hashes, merged effective values, stable valueSources labels, original project-relative
+targets/evidence file hashes and declared execution identity. Sort object keys, preserve array order, and replace generated run-root
+prefixes with logical artifact names. Exclude timestamps, absolute checkout paths and run ids from
+this semantic identity. The ordinary engine contract/file hashes still bind actual materialized
+paths and bytes and may differ across run ids. A repeated identical request in the same run reuses
+validated artifacts; a different request or changed frozen file in that run returns artifact-drift.
+Tests must distinguish these identities instead of demanding identical path-bearing contract hashes
+across different run ids.
+
+The resolution record fields are schemaVersion=1, mode, profileSnapshot (when applicable),
+valueSources, semanticInput, resolutionIdentity, effectiveContractHash, outputFiles and createdAt.
+outputFiles binds generated adapter/bindings and project target/case identities; it excludes the
+resolution record itself. Store no own byte hash (avoid a self-reference cycle). The contract
+contains the resolution path, not its byte hash;
+the engine records that source hash at initialize. Write managed files atomically, with resolution
+published last, and refuse inconsistent or partial existing artifacts as artifact-drift; use a new
+run rather than silently repairing evidence in place. Resume uses these frozen files. Changes
+to frozen descriptor copies, bindings, cases, adapter, resolution or explicit original contract
+refuse evaluation; changing a live config not consumed after freeze does not silently reconfigure
+or invalidate a run. New runs resolve new config. Runtime policy bounds still apply.
+
+Explicit-contract mode keeps its original source path/hash and never injects a profile, adds
+protected files or rewrites caller fields. Its resolution record is diagnostic only; current engine
+integrity remains authoritative. Source files are never adopted automatically. Preserve current
+JSON/YAML normalization, monetary-cap refusal and unsafe-entry replay refusal.
+
+### 8.3 Code-latency adapter protocol (task 1532)
+
+Initial bindings are `{targetPath, exportName:'default', tuningCases, finalCases, inputPaths?,
+warmupIterations, iterationsPerSample, sampleCount, maxRelativeSpread}`. Cases are a nonempty JSON
+array of `{id,input,expected}` with unique ids. The target exports one JSON-input callable returning
+a JSON value synchronously or asynchronously. targetPath is an entry in the explicit targetPaths;
+additional editable module files remain explicit, and imported read-only dependencies are inputPaths.
+The adapter invokes actual candidate code with fresh
+cloned inputs; every result must deeply equal expected. Imported dependencies must be explicitly
+declared; stdout-emitting or filesystem-mutating modules are unsupported if they violate existing
+evaluation integrity. Arbitrary benchmark-output parsers are not added: existing benchmarks remain
+supported through explicit custom argv contracts.
+
+Defaults are warmupIterations=5, iterationsPerSample=10, sampleCount=5, maxRelativeSpread=0.25 and
+the existing starter budgets (3 repetitions, 5 attempts, 600000ms wall, 30000ms evaluator, 3 misses).
+No universal minGain is supplied; resolve it from qualified project/run evidence or request input.
+Validate warmup as integer 0–1000, iterations 1–10000, samples 3–21 and spread 0–1 before execution.
+Time only awaited callable execution, excluding cloning and correctness comparison. Each sample
+is mean milliseconds per call across all cases/iterations; report its median as score, unit ms/call,
+metric minimize. The outer engine still averages scores across repetitions. Include bounded sample
+and spread diagnostics in stdout metadata retained by existing raw receipts, not new candidate files.
+
+Relative spread is `(max(sample)-min(sample))/max(median, Number.EPSILON)`. Exceeding the configured
+threshold or unmeasurable timing is an unavailable measurement (nonzero exit, no scalar score), not
+a correctness failure or a fabricated zero. Wrong functional results produce passed=false. This is
+a declared noise heuristic, not statistical significance. The existing ProcessExecutor owns the
+finite deadline/group cleanup; do not add a competing watchdog. Final cases use the same protocol.
+
+### 8.4 Structured-prompt adapter protocol (task 1533)
+
+Initial bindings are `{targetPath,tuningCases,finalCases,inputPaths?,execution:{command,args,identity},settingsPath?,
+maxCases}`. This initial profile accepts one editable targetPath equal to the sole targetPaths entry;
+additional context is protected inputPaths. The configured execution is a one-shot stdio-JSON bridge, not assumed to be raw agent
+stdout or an installed skill loader. It receives one stdin object per case:
+`{schemaVersion:1,caseId,prompt:<actual candidate bytes>,input,settings}` and returns exactly one
+stdout object `{output:<JSON value>,costUsd?:<finite nonnegative evaluator cost>}`. Literal argv is
+never built from the candidate or case text. No shell expansion, stored credentials, daemonization
+or candidate-side session files are allowed. identity is a nonempty caller-declared bridge/model
+version string, not a verified secret or an implicit version probe. Project-local bridge scripts
+and their imported data/modules must be explicitly listed in inputPaths (settings/cases are added
+as protected inputs automatically). A script path hidden in bindings.json is not automatically
+frozen by the old outer argv validator. Validate declared local bridge-file arguments before
+execution; do not discover dependencies by executing or scanning arbitrary imports. A project may adapt its configured model through this
+binding; absence of a compatible bridge is unavailable, not a fallback to wording heuristics.
+
+Cases are a nonempty JSON array `{id,input,expected,mustPass?}` with unique ids; expected is a nonempty flat object of finite
+JSON scalar fields. Hard correctness requires matching key sets and value types for every output,
+plus exact expected values on mustPass cases. Score is the fraction of cases with exact expected
+values, metric maximize, unit fraction-correct. A wrong value on an ordinary case lowers the score;
+it does not silently become a hard invariant or make every baseline require perfect accuracy.
+Malformed bridge protocol/transport failure yields no measurement; an actual model output with
+wrong structure is a measured passed=false result. Unsupported output schemas require custom argv.
+
+Defaults are maxCases=10 per tuning/final split, 1 repetition, 5 attempts, 1200000ms wall, 120000ms
+evaluator and 3 misses. maxCases may be explicitly bound from 1–1000; larger datasets need an explicit
+bounded selection, never silent truncation. minGain must come from qualified config/run evidence.
+Freeze cases, settings, execution identity and scoring policy. The summary shows the maximum case
+call count `repetitions*((2+maxAttempts)*tuningCount+2*finalCount)`; it is an upper bound, not a cost
+estimate. Calls execute serially inside the admitted evaluator. The outer ProcessExecutor owns
+deadline/cancellation and Unix process-group cleanup; bridge children must not detach. Prove cleanup
+with a real hanging descendant, and disclose other-platform limitations rather than claiming them.
+Emit summed costUsd only if every call reports it; otherwise omit it so the engine retains null.
+Complete mutation/LLM spend remains unknown even when evaluator spend is known.
+
+### 8.5 Goal entry, workflow vars and qualification (task 1534)
+
+Freeze proposed user flags: positional goal, repeatable `--target <file>`, `--profile <id>` and
+`--overrides <json-object>` containing only `{defaults?,bindings?}`. Existing --contract/executor/
+resume/dry-run and private --edit flags retain behavior. Contract mode rejects goal/profile/target/
+overrides. Resume rejects new semantic inputs and consumes frozen evidence. Private --edit routes
+directly to the existing edit procedure and cannot recursively prepare/start a run.
+
+The skill frames a goal using current project evidence and submits a typed profile request; no
+deterministic natural-language parser or extra model-provider platform is invented. Multiple viable
+objectives/profiles, absent targets, minGain or necessary cases request only the missing consequential
+fact. No directory/glob silently expands the target set. The pure resolver never interprets prose.
+
+New workflow vars are `preparationRequest` (JSON string), `profileId` and existing contractPath;
+private outputs are `__improvementPreparationStatus` and `__improvementPreparationReason`. Empty
+preparationRequest preserves old contract-only routing. One preparation operation/action calls the
+1531 service with config/asset roots injected by workflow-engine-factory/registerSpurBuiltins.
+The transport omits runId; the action injects context.runId and refuses a conflicting supplied id.
+profileId is a derived projection of preparationRequest, not a second selection authority; reject
+a conflicting supplied value. JSON.parse the request once and validate nested numeric values
+strictly; do not coerce quoted numbers into valid contract fields.
+Do not overload approval-policy `profile` with scenario id. No duplicate experiment graph is added.
+Workflow iterationBound and cost-budget entries are checked if routing or model stages change.
+
+Qualification remains visible baseline then existing negative control, never a second hidden smoke
+pass. A hard-incorrect baseline reports repair-required; missing/invalid measurements report
+unavailable rather than repair-required. Preserve the old error text/receipt contract for explicit
+callers; profile/goal diagnostics use ActionResult.data.reasonCode for baseline-incorrect versus
+baseline-unavailable rather than parsing free-form errors. The existing ActionResult.data record
+supports additive diagnostics; explicit callers retain their old error text and receipt shape.
+Prepared status is never displayed as measured qualification. No mandatory confirmation is added
+for an authorized unambiguous goal with complete bindings; unknown spend/sandbox/holdout limitations
+remain explicit. No external publication, adoption, SIM writes or scheduler activation is implied.
+
+Acceptance proof includes real engine/process adapter execution and installed-bundle assets. Prompt
+stubs may prove protocol wiring but never live-model quality. Goal UX needs a recorded host dogfood
+pass (code and prompt cases, actual actions/questions/timestamps) in addition to deterministic
+framing-fixture tests; a mocked command is not evidence of live host interaction. New tests and
+failure cases are authored before implementation; do not retrofit unit tests after production code.
+
+Task 1532/1533 installed proofs do not depend on the future goal/profile front door in 1534: prepare
+through 1531's application API against the packaged asset root, then invoke the installed CLI's
+existing contract-only workflow route with that managed contract. Task 1534 alone certifies new
+user-entry grammar. This avoids circular prerequisites while testing real distribution behavior.
