@@ -37,11 +37,15 @@ reactivate this retired evolution cycle.
 ## Implementation
 
 Use the [workflow CLI reference](../skills/spur-cli/references/workflows.md) and parse JSON output.
+`rsi-loop` is opt-in: it ships in the `workflows-optional` folder beside the shared `workflows` layer. Register
+that folder under `workflows.paths` (`.spur/config.yaml` or `~/.config/spur/config.yaml`) first;
+only the bare name `rsi-loop` resolves from a registered layer — `rsi-loop.yaml` does not (ADR-113).
+
 Use the installed CLI, or the source-local CLI when operating in the Spur checkout:
 
 ```bash
 spur agent doctor --json
-spur workflow validate rsi-loop.yaml --json
+spur workflow validate rsi-loop --json
 spur workflow proposals --status queued --json
 spur workflow memory --json
 ```

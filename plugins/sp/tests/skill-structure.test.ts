@@ -2678,7 +2678,7 @@ describe('dev-rsi — RSI operator command contract', () => {
     test('uses --json inventory reads without starting a mutation cycle', () => {
         for (const cmd of [
             'spur agent doctor --json',
-            'spur workflow validate rsi-loop.yaml --json',
+            'spur workflow validate rsi-loop --json',
             'spur workflow proposals --status queued --json',
             'spur workflow memory --json',
         ]) {
