@@ -4,7 +4,7 @@ name: Retire guests, attached occupants and the hidden agent join/leave/wait/rep
 status: done
 template: feature-impl
 created_at: 2026-12-02T23:57:40.791Z
-updated_at: "2026-12-03T23:29:01.954Z"
+updated_at: "2026-12-04T04:15:48.652Z"
 feature_id: G81
 priority: P2
 tags:
@@ -96,14 +96,14 @@ No schema migration or recursive cleanup. If a user has active guests, report th
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | `packages/app/src/index.ts:631`, `packages/app/src/services/strategy-runtime.ts:118-145,250,430,970`, `packages/app/src/services/process-identity.ts` (preserved), `packages/app/src/services/supervisor-service.ts` (preserved) |
-| R2 | MET | `apps/cli/src/commands/agent/index.ts:1-62`, `apps/cli/src/commands/agent/shared.ts:1-35`, `apps/cli/src/commands/agent/run.ts:1-30`, `packages/app/src/services/occupant-wait.ts` (preserved for `message/send.ts`) |
-| R3 | MET | `plugins/sp/hooks/hooks.json:77-85`, `plugins/sp/skills/spur-cli/references/agent.md:20-30`, `plugins/sp/README.md:351-598`, `config/test-lanes.json:293-300`, `bun run plugin-smoke` |
-| R4 | MET | `apps/server/src/modules/inbox/handlers.ts:110-120`, `apps/cli/tests/commands/agent/help-visibility.test.ts:68-78`, negative CLI probes (`agent join/leave/wait/report` exit nonzero), `rg` zero production guest reads |
+| R1 | MET | fleet-guest-service.ts, guest-lease-renewer.ts absent; `rg FleetGuestService\|GuestLeaseRenewer` no production hits; `packages/app/src/services/process-identity.ts`, `supervisor-service.ts` preserved |
+| R2 | MET | agent/{join,leave,wait,report}.ts absent; `bun run apps/cli/src/index.ts agent join\|leave\|wait\|report` exit 1 each (this run); `apps/cli/tests/commands/agent/help-visibility.test.ts:69` pass |
+| R3 | MET | `plugins/sp/skills/fleet-join` and `plugins/sp/scripts/hooks/fleet-guest-stop.ts` absent; `plugins/sp/tests/help-docs-parity.test.ts`, `cli-surface-parity.test.ts` pass (71/71 plugin run) |
+| R4 | MET | `rg run/guests` no production read/write; `packages/app/src/services/workflow-clean-ops.ts:285` skips `guests` so user records are preserved |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 | MET | test | `apps/cli/tests/commands/agent/help-visibility.test.ts:68-78`, `apps/cli/tests/shared-option-parity.test.ts` (4/4 pass), `apps/cli/tests/command-surface.test.ts` (pass), `plugins/sp/tests/cli-surface-parity.test.ts` (pass), `plugins/sp/tests/help-docs-parity.test.ts` (pass), `bun run plugin-smoke` (pass) |
+| AC1 | MET | test | `apps/cli/tests/commands/agent/help-visibility.test.ts:69`, `apps/cli/tests/command-surface.test.ts:19` pass; negative CLI probes exit 1 |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review

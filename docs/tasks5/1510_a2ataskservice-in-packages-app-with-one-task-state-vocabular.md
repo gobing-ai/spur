@@ -4,7 +4,7 @@ name: A2aTaskService in packages/app with one task-state vocabulary
 status: done
 template: feature-impl
 created_at: 2026-12-02T23:57:40.787Z
-updated_at: "2026-12-03T18:52:51.022Z"
+updated_at: "2026-12-04T04:15:47.960Z"
 feature_id: G81
 priority: P1
 tags:
@@ -167,18 +167,18 @@ is recorded in `## Q&A` (operator, 2026-12-03).
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 — `A2aTaskService` with send/get/cancel/card in packages/app over InboxService + CoordinationRunDao; server handlers keep HTTP validation/auth/envelopes and inject app ports, with no inbox/run-row logic | MET | `packages/app/src/services/a2a-task-service.ts:164,206,246,278,308,351`; `apps/server/src/modules/a2a/index.ts:1-13,78-120` (only `@gobing-ai/spur-app` + config + Hono + local middleware); `rg "InboxService\|CoordinationRunDao\|InboxDao" apps/server/src/modules/a2a/` → no hits |
-| R2 — outcomes centralised as A2A TaskState + Spur metadata in one module, all declared consumers migrated, workflow receipt JSON/host execution/post-condition preserved | MET | `packages/app/src/services/a2a-task-mapping.ts:14-186` (`A2A_TASK_STATES`, `A2aTaskOutcome`, `projectTaskState`, `legacyReceiptStatus`, `notStarted`, `outcomeUnknown`, `terminalOutcomeOf`); `rg "ReceiptExecutor\|FleetReceiptStatus\|A2aTurnResult"` → only the header comment naming the retired four; `packages/app/src/workflow/receipt.ts:40,50` — the persisted `executor` field, its three values and the parser are unchanged (its named type is now `WorkItemExecutor`, still a persisted-value type, not a dispatch vocabulary); `packages/app/tests/workflow/receipt.test.ts` and `packages/app/tests/workflow/agent-run-fleet.test.ts` pass in the 13842-test suite |
-| R3 — StrategyRuntime/FleetDispatcher/workflow agent.run/CLI agent run/A2aMemberTransport share the service without local HTTP; CLI/MCP contracts preserved; chat/inbox/reply untouched | MET | `packages/app/src/services/member-dispatch.ts:195-212`, `packages/app/src/services/agent-loop-service.ts:585-595`, `packages/app/src/workflow/fleet-dispatch.ts:300-340`, `apps/cli/src/commands/agent/shared.ts:750-762`, `packages/app/src/services/a2a-member-transport.ts:81-105` (one outcome shape + `terminalOf`); `apps/server/tests/modules/mcp/` 146 pass (chat creates no request/run) |
-| R4 — keyed idempotency and scoped lookup; card/auth/fencing preflight before a new enqueue; unfenced writes refused before persistence; identical replay, changed-payload conflict, cancel rules, member-loop survival | MET | `packages/app/src/services/a2a-task-service.ts:206-243` (admission before `inbox.send`, replay/conflict), `:246-252` (member-scoped get), `:278-306` (only a WORKING task with a running row; intent marker + bounded per-run wait; the loop is never stopped); `packages/app/tests/services/a2a-task-service.test.ts` (replay, conflict, refusal writes nothing, unfenced write writes nothing, queued survives, cancel matrix) |
-| R5 — failure-first verification with repeatable receipts; no new dependency/public verb/schema/guest deletion/ephemeral runtime | MET | `bun run spur-check` exit 0 (13842 tests / 0 fail, coverage cert); `docs/reports/a2a-member-e2e-receipt.json` (4/4 ✓); no dependency or public-surface change in the diff |
+| R1 | MET | `packages/app/src/services/a2a-task-service.ts:165` (A2aTaskService send :207, get :247, cancel :327); `rg InboxService\|CoordinationRunDao\|InboxDao apps/server/src/modules/a2a/` no hits; `apps/server/tests/modules/a2a/` pass (187/187 server run 2026-12-03) |
+| R2 | MET | `packages/app/src/services/a2a-task-mapping.ts:17` (A2A_TASK_STATES), `:127` legacyReceiptStatus; retired vocab only in header comment `a2a-task-mapping.ts:5`; `tests/workflow/receipt.test.ts` pass |
+| R3 | MET | `packages/app/src/services/member-dispatch.ts:19` route envelope over shared A2aTaskOutcome; `tests/workflow/agent-run-fleet.test.ts`, `tests/workflow/fleet-dispatch.test.ts` pass; MCP suites pass (chat creates no request) |
+| R4 | MET | `packages/app/src/services/a2a-task-service.ts:207` admission before enqueue, replay/conflict; `packages/app/tests/services/a2a-task-service.test.ts` pass (214/214 app run) |
+| R5 | MET | `packages/app/tests/services/a2a-member-transport.test.ts` pass; no dependency/public-surface/schema change in 9a48e2e8d |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 — One app-layer A2A task service owns send, get, cancel and card | MET | test | `packages/app/tests/services/a2a-task-service.test.ts` (send/get/card, scoped lookup, card protocol 1.0 + HTTP+JSON + one skill); `apps/server/tests/modules/a2a/routes.test.ts` 41 pass (auth, default-off, card, envelopes); `apps/server/tests/modules/mcp/` 146 pass |
-| AC2 — Every dispatch result uses one A2A task-state vocabulary | MET | test | `packages/app/tests/services/a2a-task-mapping.test.ts` (projection, uncertainty markers, legacy projection, terminal read); `packages/app/tests/services/a2a-member-transport.test.ts` + `tests/workflow/fleet-dispatch.test.ts` migrated to `state`/`metadata`; host receipt parse unchanged (`tests/workflow/receipt.test.ts`) |
-| AC3 — Same-message and crash cases keep the inbox guarantees | MET | test | service tests: identical message id replays one request, changed payload conflicts, a queued request survives a consumer that never claims it, an unfenced write creates no request row; `bun run a2a-member-e2e` 4/4 ✓ (live loop, workflow stage, timeout-reattach with `sends=1`, read-only admission) |
-| AC4 — An unreachable remote card is reported as not started | MET | test | `packages/app/tests/services/a2a-member-transport.test.ts` "R6: unreachable card / missing auth is not-started…" (`sendCount=0`, `listByMessageId` empty, inbox row settled `failed`); `packages/app/tests/services/a2a-task-service.test.ts` "a pre-admission refusal writes no request and no run row" (`InboxDao.findByRequestKey` → null) |
+| AC1 | MET | test | `packages/app/tests/services/a2a-task-service.test.ts`, `apps/server/tests/modules/a2a/routes.test.ts`, `apps/server/tests/modules/mcp/` — all pass this run |
+| AC2 | MET | test | `packages/app/tests/services/a2a-task-mapping.test.ts`, `packages/app/tests/workflow/receipt.test.ts`, `packages/app/tests/workflow/agent-run-fleet.test.ts` pass |
+| AC3 | MET | test | `packages/app/tests/services/a2a-task-service.test.ts` replay/conflict/queued/unfenced cases pass |
+| AC4 | MET | test | `packages/app/tests/services/a2a-member-transport.test.ts` unreachable-card not-started case pass |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review

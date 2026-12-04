@@ -4,7 +4,7 @@ name: Fold AgentCoordinationService into InboxService and FleetService
 status: done
 template: feature-impl
 created_at: 2026-12-02T23:57:40.791Z
-updated_at: "2026-12-04T01:31:36.955Z"
+updated_at: "2026-12-04T04:15:48.994Z"
 feature_id: G81
 priority: P2
 tags:
@@ -96,14 +96,14 @@ No active wip tasks/additional worktrees at kickoff. committed catalog pins ts-l
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | `packages/app/src/services/inbox-service.ts:1`, `packages/app/src/services/fleet-service.ts:1` |
-| R2 | MET | `packages/app/src/index.ts:322`, `apps/server/src/context.ts:716`, `apps/cli/src/commands/agent/shared.ts:1` |
-| R3 | MET | `packages/app/src/services/agent-loop-service.ts:671`, `packages/app/src/services/integrations-service.ts:206`, `config/rules/boundary/dao-boundary.yaml:77` |
-| R4 | MET | `apps/cli/tests/commands/message.test.ts:1`, `apps/server/tests/modules/mcp-module.test.ts:1561` |
+| R1 | MET | `packages/app/src/services/inbox-service.ts:160` MessageNotFoundError; `packages/app/src/services/fleet-service.ts:825` assignTask via TaskService writer |
+| R2 | MET | agent-coordination-service.ts absent; `rg AgentCoordinationService` only in 3 stale comments (no imports) |
+| R3 | MET | `packages/app/src/services/inbox-service.ts:215` InboxRequestQuery, `:509` requests(member, messageId, query); `rg -w InboxDao packages/app/src apps/*/src` hits only inbox-service.ts; `config/rules/boundary/dao-boundary.yaml:129` sp-inbox-dao-owner; `spur rule run --json` 49 rules, 0 findings |
+| R4 | MET | `apps/cli/tests/commands/message.test.ts`, `apps/cli/tests/commands/message/`, `apps/server/tests/modules/mcp-module.test.ts` pass this run |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 | MET | test | `packages/app/tests/services/agent-coordination-service.test.ts:1`, `apps/cli/tests/commands/message.test.ts:1`, `apps/cli/tests/commands/agent-team.test.ts:1`, `apps/server/tests/modules/mcp-module.test.ts:1` |
+| AC1 | MET | test | `packages/app/tests/services/integrations-service.test.ts`, `packages/app/tests/services/agent-coordination-service.test.ts`, `apps/cli/tests/commands/agent-team.test.ts`, `apps/server/tests/modules/mcp-module.test.ts` pass; rule run 0 findings |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review

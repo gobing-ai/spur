@@ -129,73 +129,6 @@ Healthy providers whose windows are exhausted disable their executors (owner
 executor are listed as unmapped, never guessed. A missing or failing codexbar
 run is fail-closed: nothing is written and the command exits non-zero.
 
-## spur agent report
-
-```
-spur agent report [options]
-```
-
-Reports a fleet member's lifecycle state, so the dispatch strategy knows the member is
-unavailable while it waits on a human, and the Board can show `needs human` on it. The `sp`
-plugin's host hooks call it in the background whenever `SPUR_SPEC_ID` is set; outside a fleet
-they make no call at all.
-
-| Flag | Description |
-|---|---|
-| `--state <state>` | Lifecycle state: `working`, `idle`, or `blocked` (required) |
-| `--seq <ns>` | Monotonic report sequence in nanoseconds; a value not greater than the last accepted one is ignored (required) |
-| `--spec <id>` | Member spec id (defaults to `SPUR_SPEC_ID`) |
-| `--pin <epoch:generation>` | Host binding pin required for a **bound member**: `<ownerEpoch>:<occupancyGeneration>` from the binding record; a pinless or stale-pin report on a bound member exits 2, and the first matched report completes the binding handshake. Plain guests report without a pin |
-| `--json` | Output machine-readable JSON |
-
-Exit `2` when `--state`/`--seq` is missing or malformed, when no member id resolves (set
-`SPUR_SPEC_ID` or pass `--spec`), or when a bound member's report lacks `--pin` or carries a
-stale pin. An accepted report writes the `agent.lifecycle.changed`
-ledger row; a stale report is ignored and prints `ignored stale report`.
-
-## spur agent join
-
-```
-spur agent join --role <name> [--id <id>] [--member <id>] [--session-id <sid>] [--pid <n>] [--executor <name>]
-```
-
-A **guest occupant** is a live interactive session that joins the fleet to pull work instead of
-being driven by it: it is never supervised, never restarted, and never a stage target.
-
-| Flag | Description |
-|---|---|
-| `--role <name>` | Layer-1 role the guest occupies (`scribe` \| `coder` \| `reviewer` \| `planner`) |
-| `--id <id>` | Guest id (defaults to `<role>-g<n>`); a collision with a declared member or a joined guest exits 2, except that the same host session rejoining its own live guest renews the lease |
-| `--session-id <sid>` | Host session id (defaults to `CLAUDE_CODE_SESSION_ID`); the Stop hook matches on it |
-| `--pid <n>` | Agent process id to record (defaults to the matching agent ancestor) |
-| `--executor <name>` | Executor name to record (informational — a guest is never dispatched to) |
-| `--member <id>` | Bind a **declared member** instead of joining as a guest (G75 R3): fenced by occupancy generation + claim epoch, refuses an unknown/disabled member, a role mismatch, an unattested executor, a live occupant or a concurrent binder (exit 2 each). The record id becomes the member id, so `wait --inbox <member-id>` addresses the member's inbox |
-| `--json` | Output machine-readable JSON |
-| `--json-envelope` | Wrap the JSON in the standard output envelope |
-
-`join` writes an occupant row in `coordination_runs`, claims a `guest:<id>` lease, and writes
-`.spur/run/guests/<id>.json`.
-
-## spur agent leave
-
-```
-spur agent leave [id] [--session-id <sid>]
-```
-
-| Flag | Description |
-|---|---|
-| `[id]` | Guest id (defaults to the guest joined by this host session) |
-| `--session-id <sid>` | Host session id (defaults to `CLAUDE_CODE_SESSION_ID`) |
-| `--drain-timeout <ms>` | Bound member only: cap on the drain wait for an in-flight turn to settle before retiring (default `ATTACHED_DRAIN_GRACE_MS`, 30s). A turn that does not settle stays resumable — nothing is killed |
-| `--json` | Output machine-readable JSON |
-| `--json-envelope` | Wrap the JSON in the standard output envelope |
-
-`leave` (or lease expiry) releases the lease, marks the occupant exited, returns its claimed
-messages to `queued`, and removes the record. A **bound** member drains first: assignment stops,
-and the leave waits for the in-flight turn within `--drain-timeout` before retiring. Exit `2` on
-an unknown role, an id collision, or
-`leave` without an id when this host session never joined.
-
 ## spur agent status
 
 ```
@@ -295,49 +228,6 @@ spur agent trace [options] <runId>
 | `--follow` | Poll until every run in the lineage reaches a terminal status |
 | `--timeout <ms>` | `--follow` budget (default 600000); on expiry one checkpoint line is printed and the exit code is 1 |
 | `--json` | Print `{ rootRunId, nodes: [{ runId, kind, status, parentRunId, sessionIds, logPath }] }` |
-
-## spur agent wait
-
-```
-spur agent wait [options] <specId>
-```
-
-| Argument | Description |
-|---|---|
-| `specId` | Agent spec id whose occupant to wait on |
-
-| Flag | Description |
-|---|---|
-| `--run <runId>` | Pin a specific run id (default: the spec's latest run) |
-| `--inbox <id>` | Wait until queued inbox work exists for a **guest** id (heartbeating that guest's lease on every poll); exclusive with `specId`/`--role`. Exit `0` when work is pending, `1` on timeout or when the id is not a joined guest |
-| `--role <name>` | Address by Layer-1 role or executor name; must resolve to exactly one materialized instance |
-| `--until <state>` | Lifecycle state to wait for (repeatable OR): `idle` \| `working` \| `invoke-exit` \| `blocked`. Default `idle` |
-| `--timeout <ms>` | Caller deadline in milliseconds. Omit = no deadline (stall budget still applies) |
-| `--json` | `{ satisfied, pin }` on success; `{ error: { code, message } }` on failure |
-| `--json-envelope` | With `--json`, wrap output in the `{ok, data\|error}` envelope |
-
-Pins `specId` + `runId` + `generation` from the snapshot at wait start, then polls until the
-first satisfied `--until` (OR). Replacement, generation bump, or disappearance fails fast
-(`run_replaced` / `occupant_gone`). A non-working occupant that makes no progress inside
-`min(timeout, 5000)ms` fails `wait_stalled`. Sole `--until blocked` is usage (exit 2) — no
-first-class blocked signal in wave 2.
-
-### Exit codes
-
-| Code | Exit | Meaning |
-|---|---|---|
-| `occupant_gone` | 1 | No occupant for the specId, or it disappeared mid-wait |
-| `run_replaced` | 1 | The pinned run was replaced or its generation bumped |
-| `wait_stalled` | 1 | Non-working occupant, no progress within the stall budget |
-| `timeout` | 1 | Caller `--timeout` elapsed (or aborted via SIGINT) |
-| usage | 2 | Invalid flags, or `--until blocked` as the sole target |
-
-```bash
-spur agent wait reviewer
-spur agent wait reviewer --run R3 --until invoke-exit
-spur agent wait reviewer --until working --until invoke-exit --timeout 30000 --json
-spur agent wait --inbox coder-g1 --timeout 60000   # guest: block until queued work arrives
-```
 
 ## spur agent loop
 

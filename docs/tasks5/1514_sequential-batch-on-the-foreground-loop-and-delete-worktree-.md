@@ -4,7 +4,7 @@ name: Sequential batch on the foreground loop and delete worktree batch prose
 status: done
 template: feature-impl
 created_at: 2026-12-02T23:57:40.792Z
-updated_at: "2026-12-03T21:22:21.117Z"
+updated_at: "2026-12-04T04:15:49.341Z"
 feature_id: G81
 priority: P2
 tags:
@@ -92,14 +92,14 @@ Perf: extend existing fixture in place so both modes traverse the actual loop; s
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | `packages/app/src/services/fleet-foreground-loop.ts:178-262`, `packages/app/tests/services/fleet-foreground-loop.test.ts:9-48` |
-| R2 | MET | `packages/app/src/services/fleet-foreground-loop.ts:218-262`, `packages/app/tests/services/fleet-foreground-loop.test.ts:50-80` |
-| R3 | MET | `scripts/commands/fleet-e2e-batch-perf.ts:344-395`, `docs/reports/g81-batch-convergence-perf.json:35-45` |
-| R4 | MET | `plugins/sp/skills/spur-dev/references/execution-batch.md:636-655`, `plugins/sp/tests/dogfood-testing/execution-batch-contract.test.ts:12-18` |
+| R1 | MET | `packages/app/src/services/fleet-foreground-loop.ts:179` ForegroundBatchContext, `:221` runForegroundBatch; `packages/app/tests/services/fleet-foreground-loop.test.ts` pass |
+| R2 | MET | `packages/app/src/services/fleet-foreground-loop.ts:221` run-local context, no config/tag writes; foreground-loop tests pass |
+| R3 | MET | `docs/reports/g81-batch-convergence-perf.json` serialVsOld 0.9831 ≤ 1.05, parallelVsNewSerial 0.5538 ≤ 0.60, pass true |
+| R4 | MET | execution-worktree{,-landing}.md absent; `rg 'git (worktree\|rebase\|merge)' plugins/sp/skills` no hits; `plugins/sp/tests/parallel-isolation-contract.test.ts`, `dogfood-testing/execution-batch-contract.test.ts` pass |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 | MET | test | `packages/app/tests/services/fleet-foreground-loop.test.ts:9-95`, `scripts/commands/fleet-e2e-batch-perf.heavy.test.ts:28-36`, `plugins/sp/tests/parallel-isolation-contract.test.ts:54-113`, `plugins/sp/tests/dogfood-testing/execution-batch-contract.test.ts:12-18` |
+| AC1 | MET | test | `packages/app/tests/services/fleet-foreground-loop.test.ts`, `plugins/sp/tests/parallel-isolation-contract.test.ts`, `plugins/sp/tests/dogfood-testing/execution-batch-contract.test.ts` pass; perf receipt pass true |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review

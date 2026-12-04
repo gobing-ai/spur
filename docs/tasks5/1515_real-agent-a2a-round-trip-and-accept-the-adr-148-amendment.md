@@ -4,7 +4,7 @@ name: Real-agent A2A round trip and accept the ADR-148 amendment
 status: done
 template: feature-impl
 created_at: 2026-12-02T23:57:40.792Z
-updated_at: "2026-12-04T02:05:00.013Z"
+updated_at: "2026-12-04T04:15:49.738Z"
 feature_id: G81
 priority: P1
 tags:
@@ -94,31 +94,31 @@ At audit, Bun 1.4.3, a2a and codex binaries are present; binary presence is not 
 
 **Pipeline verify results**
 
-- Verdict: PASS (from verdict artifact)
+- Verdict: FAIL (from verdict artifact)
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | `scripts/commands/a2a-serve-e2e.ts:289-720` (`--real-agent`, `--out-dir`), `packages/app/src/services/agent-loop-service.ts:818-856`, `docs/reports/g81-real-agent-a2a-receipt.json:58-73` (`codex-cli 0.173.0`, `TASK_STATE_COMPLETED`, artifact `G81_A2A_OK`, replay `requests=1`, `runs=1`). |
-| R2 | MET | `packages/app/src/services/a2a-task-service.ts:328-353` (queued cancel before claim), `scripts/commands/a2a-serve-e2e.ts:722-805` (controlled claim gate + still-live Task 3), `docs/reports/g81-real-agent-a2a-receipt.json:75-90` (`TASK_STATE_CANCELED`, `runs=0`; Task 3 `TASK_STATE_COMPLETED`, `G81_STILL_LIVE`). |
-| R3 | MET | `docs/00_ADR.md:2791` (ADR-148 G81 amendment marked Accepted with A2A-1/C2/A2A-2/1515 provenance), `docs/03_ARCHITECTURE.md:917-975`, `docs/design/a2a-member-transport.md:183,221,245`. |
-| R4 | MET | `docs/plans/2026-12-02-capability-convergence-simplification.md:320-322,337-339` (updated wave-3a/3b/4 & consent rows linking `g81-ephemeral-turn-perf.json` and `g81-real-agent-a2a-receipt.json`, preserving historical metrics). |
-| R5 | MET | `scripts/commands/a2a-serve-e2e.test.ts` (6/6), `packages/app/tests/services/a2a-task-service.test.ts` (12/12), `packages/app/tests/services/agent-loop-service.test.ts` (31/31), `apps/server/tests/modules/a2a/routes.test.ts` (38/38), `bun run typecheck`, `spur rule run` (0 findings), `task-pipeline` `gate` PASS; `spur feature verify G81` runs on `main` after FF-merge. |
+| R1 | MET | `docs/reports/g81-real-agent-a2a-receipt.json` 7/7 passed; `scripts/commands/a2a-serve-e2e.test.ts` 6/6 pass this run |
+| R2 | MET | `packages/app/src/services/a2a-task-service.ts:327` queued cancel; receipt canceled with runs=0, still-live task completed |
+| R3 | MET | `docs/00_ADR.md:2791` G81 amendment Accepted with A2A-1/C2/A2A-2/1515 provenance |
+| R4 | MET | `docs/plans/2026-12-02-capability-convergence-simplification.md:320-339` links final receipts |
+| R5 | UNMET | `spur feature check G81 --as done --strict --json` exit 1: L4.feature-receipt-failed — verification run_2ccea44d (2026-12-04T02:05:52Z) recorded FAIL, 18 failing tests (`.spur/run/run_2ccea44d-ec9f-418c-809c-d51352eef622-feature-verification.log`); no PASS receipt exists |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 | MET | test | `bun scripts/spur-dev.ts a2a-serve-e2e --real-agent codex` (`docs/reports/g81-real-agent-a2a-receipt.json:1-101`, 7/7 passed), `scripts/commands/a2a-serve-e2e.test.ts:1-126` (6/6 passed). |
-| AC2 | MET | command | `docs/00_ADR.md:2791`, `docs/03_ARCHITECTURE.md:917-975`, `docs/design/a2a-member-transport.md:183,221,245`, `docs/plans/2026-12-02-capability-convergence-simplification.md:320-339`, `spur rule run --json` (49 rules, 0 findings). |
+| AC1 | MET | test | `docs/reports/g81-real-agent-a2a-receipt.json`, `scripts/commands/a2a-serve-e2e.test.ts` pass |
+| AC2 | PARTIAL | command | Docs reconciled (`docs/00_ADR.md:2791`), but the feature verification artifact is FAIL, not the required bound PASS receipt |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
 
 <!-- spur:record-review -->
 
-**SECU findings** (pipeline verify step — verdict: PASS)
+**SECU findings** (pipeline verify step — verdict: FAIL)
 
 | Priority | Dimension | Location | Finding |
 |----------|-----------|----------|----------|
-| P4 | — | — | No findings (verify verdict PASS) |
+| P4 | — | — | No findings (verify verdict FAIL) |
 
 ### References
 

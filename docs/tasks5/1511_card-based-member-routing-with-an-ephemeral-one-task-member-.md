@@ -4,7 +4,7 @@ name: Card-based member routing with an ephemeral one-task member loop
 status: done
 template: feature-impl
 created_at: 2026-12-02T23:57:40.790Z
-updated_at: "2026-12-03T21:08:54.965Z"
+updated_at: "2026-12-04T04:15:48.304Z"
 feature_id: G81
 priority: P1
 tags:
@@ -110,17 +110,17 @@ Perf method: capture baseline before deleting the cold path, at least five paire
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | `packages/app/src/services/member-dispatch.ts:119-289`, `apps/cli/src/commands/agent/shared.ts:561-650` |
-| R2 | MET | `packages/app/src/services/agent-loop-service.ts:190-240`, `packages/app/src/services/agent-loop-service.ts:409-595` |
-| R3 | MET | `packages/app/src/services/a2a-task-service.ts:282-320`, `packages/app/src/services/agent-loop-service.ts:840-855` |
-| R4 | MET | `packages/app/src/services/member-dispatch.ts:21-38`, `apps/cli/src/commands/agent/run.ts:114-180` |
-| R5 | MET | `scripts/commands/fleet-e2e-turn-perf.ts:310-465`, `docs/reports/g81-ephemeral-turn-perf.json:76-93` |
+| R1 | MET | `packages/app/src/services/member-dispatch.ts:19` (local/remote/unavailable with addressMatched); `packages/app/tests/services/member-dispatch.test.ts` pass |
+| R2 | MET | `packages/app/src/services/agent-loop-service.ts:192` messageId-bound mode, atomic `inbox.claimById` `:212`; `packages/app/tests/services/agent-loop-service.test.ts` pass |
+| R3 | MET | `packages/app/src/services/a2a-task-service.ts:282` awaitOutcome (outcome-unknown without resend, exitCode/reason); agent-loop-service tests pass |
+| R4 | MET | `packages/app/src/services/member-dispatch.ts:19` only route provenance + shared outcome; `apps/cli/tests/commands/agent/member-dispatch.test.ts` pass (244/244 CLI run) |
+| R5 | MET | `docs/reports/g81-ephemeral-turn-perf.json:77-95` p50 cold 161.18ms / ephemeral 166.61ms, ratio 1.0337 ≤ 1.10, failures 0 (deterministic-fixture lane, disclosed at :4-5) |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 | MET | test | `packages/app/tests/services/member-dispatch.test.ts:1-290`, `apps/cli/tests/commands/agent/member-dispatch.test.ts:57-490`, `packages/app/tests/workflow/fleet-dispatch.test.ts:550-568` |
-| AC2 | MET | test | `packages/app/tests/services/agent-loop-service.test.ts:1289-1375`, `scripts/commands/a2a-two-install-e2e.ts:442-560` |
-| AC3 | MET | test | `scripts/commands/fleet-e2e-turn-perf.heavy.test.ts:43-58`, `docs/reports/g81-ephemeral-turn-perf.json:76-93` |
+| AC1 | MET | test | `packages/app/tests/services/member-dispatch.test.ts`, `apps/cli/tests/commands/agent/member-dispatch.test.ts`, `packages/app/tests/workflow/fleet-dispatch.test.ts` pass |
+| AC2 | MET | test | `packages/app/tests/services/agent-loop-service.test.ts` pass; `scripts/commands/a2a-two-install-e2e.ts` killable step (receipt from implementation run) |
+| AC3 | MET | test | `bun test --config=bunfig.heavy.toml ./scripts/commands/fleet-e2e-turn-perf.heavy.test.ts -t "G81 AC3"` 1 pass (2026-12-04T04:15Z rerun: p50 cold 161.58ms / ephemeral 169.60ms, ratio 1.0496 ≤ 1.10, failures 0; rerun receipt kept at /private/tmp/claude-501/s/136394891177/scratchpad/g81-ephemeral-turn-perf.rerun.json, tracked receipt restored) |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
