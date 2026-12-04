@@ -6,29 +6,90 @@ status: backlog
 priority: P2
 tags: []
 created_at: "2026-12-04T18:40:04.081Z"
-updated_at: "2026-12-04T18:50:10.586Z"
+updated_at: "2026-12-04T21:13:50.566Z"
 ---
 
 # I68: Workflow evaluation as an improvement scenario
 
 ## Goal
 
-Compose existing workflow fixture comparison at a supported non-nested boundary for measured optimization.
+Compose existing workflow fixture comparison into measured improvement through a supported external request and receipt boundary.
 
 ## Scope
 
-- In: after I64, workflow-eval adapter/orchestration, fixture splits, correctness gates, repeated supported metrics and comparator provenance.
-- Out: bypassing eval nesting guards, recursive pipelines, fabricated zero cost and replacement comparator engines.
-
-Future-planning exit criteria (not yet decomposed):
-- Planned outcome: R1 — Respect the comparator boundary Given a workflow improvement request while a pipeline is active When fixture comparison is requested Then the existing workflow evaluator runs only at a supported top-level boundary or refuses without bypassing its nesting guard
-- Planned outcome: R2 — Accept supported gains with final evidence Given baseline and candidate fixture results with tuning and final splits When an improvement is assessed or resumed Then correctness and final gates pass before a gain is accepted and receipts bind pipeline, fixture and comparator identities while unknown cost remains unknown
+- In: after I64, qualified top-level comparator request servicing, frozen candidate/fixture/comparator provenance, separate tuning/final evidence and repeated fixture wall-time measurement.
+- In: opt-in pending-measurement pause/re-entry in the existing loop, strict correctness, installed operation and refusal/recovery evidence.
+- Out: nested comparator execution, guard-marker removal, recursive pipelines, fabricated zero cost, replacement comparator engines, automatic adoption and unattended campaign servicing in v1.
 
 ## Acceptance Criteria
+
+```gherkin
+Feature: Workflow evaluation as a measured improvement scenario
+
+  @core
+  Scenario: R1 — Service comparison only at a supported top-level boundary
+    # covers: I1
+    Given a workflow-eval measurement requested by a paused improvement run
+    When servicing is attempted from an eval descendant or known workflow-child context
+    Then it refuses before fixture or worktree spending without clearing any nesting marker
+    And a separately invoked clean top-level service may use the existing comparator
+
+  @core
+  Scenario: R2 — Execute the frozen candidate workflow and fixtures
+    # covers: I2, I3, I5
+    Given distinct frozen baseline and candidate workflow snapshots and declared comparator inputs
+    When the existing comparator executes a measurement request
+    Then each observation binds the actual executed workflow, fixture, repetition, source revision and installed comparator identity
+    And silent HEAD or installed-baseline substitution refuses qualification
+
+  @core
+  Scenario: R3 — Gate repeated timing gains on real correctness
+    # covers: I2, I3, I5
+    Given repeated tuning fixture observations with declared gain and variability thresholds
+    When the workflow-eval profile computes its wall-time score
+    Then complete expected observations, successful exits, PASS verdicts and required passing gates are hard requirements
+    And missing, malformed, incorrect or excessively variable results cannot become accepted gains
+
+  @core
+  Scenario: R4 — Keep final fixtures independent from tuning
+    # covers: I2, I3
+    Given nonempty distinct tuning and final fixture splits
+    When the existing loop validates baseline and incumbent on final fixtures
+    Then final correctness and non-regression gates must pass before delivery
+    And tuning-only success or a final-only regression cannot qualify delivery
+
+  @core
+  Scenario: R5 — Resume the exact pending measurement once
+    # covers: I1, I3
+    Given an immutable pending request and a matching completed external receipt
+    When native continuation resumes after a pause or interruption
+    Then it re-enters the pending operation and consumes that receipt once without rerunning prior samples or skipping validation
+    And an unresolved servicing crash remains blocked rather than launching duplicate fixture work
+
+  @core
+  Scenario: R6 — Refuse foreign or changed evidence and preserve unknown cost
+    # covers: I3, I4, I5
+    Given a missing, foreign, replay-conflicting or drifted measurement request or receipt
+    When validation or continuation checks its identity and deadline
+    Then no numeric success or scope change is fabricated
+    And incomplete comparator cost evidence remains unknown without enabling a cost score or total monetary guarantee
+
+  @core
+  Scenario: R7 — Preserve legacy evaluation and installed experiment operation
+    # covers: I1, I2, I4
+    Given an installed CLI outside the checkout and existing explicit JSON or YAML experiments
+    When the workflow-eval scenario and clean top-level request servicing are exercised
+    Then repeatable artifacts prove actual candidate execution, request-bound recovery and owned cleanup
+    And existing direct eval, process evaluators and ordinary task pipelines keep their behavior without recursive comparison or source adoption
+```
 
 ## Tasks
 
 <!-- AUTO-GENERATED by spur feature refresh -->
+| WBS | Task | Status |
+| --- | ---- | ------ |
+| 1542 | Service qualified workflow comparisons at a clean top-level boundary | todo |
+| 1543 | Integrate workflow-eval receipts with measured-loop pause and resume | todo |
 <!-- END AUTO-GENERATED -->
 
 ## Notes

@@ -2,7 +2,7 @@
 doc: 00_ADR
 owns: WHY — lasting architectural choices, context and tradeoffs
 authority: authoritative
-version: 1.81.0
+version: 1.82.0
 owner: Robin Min
 updated_at: 2026-12-04
 read_before: any structural change; before diverging from a decision
@@ -3110,4 +3110,23 @@ Full text moved to [docs/00_ADR-history.md#adr-141-answer-confidence-is-derived-
   blocks further dispatch. An activation and a successful experiment grant no source-adoption or
   SIM-recording authority. Additional local tables are required; no new database or runtime is added.
 - **Detail:** [Measured improvement campaigns](design/measured-improvement-campaigns.md) §§3–6.
+
+## ADR-159: Workflow Comparison Crosses an Explicit Measurement Request and Receipt Boundary
+
+- **Date:** 2026-12-04
+- **Status:** Accepted design; implementation pending.
+- **Context:** The fixture comparator owns full pipeline runs and refuses eval descendants. Calling
+  it as an ordinary evaluator inside a measured loop risks recursive execution; generic resume
+  also cannot safely skip a pending measurement action.
+- **Decision:** A workflow-eval measurement publishes an immutable identity-bound request and
+  pauses its parent. An explicitly invoked clean top-level comparator services it without clearing
+  guard markers. Native continuation validates the matching receipt and re-enters the pending
+  operation exactly once. Existing comparator, workflow and verdict owners retain their behavior.
+- **Alternatives:** inline comparison or marker scrubbing violates the supported boundary; manual
+  unbound reports cannot safely drive resumable acceptance; a new comparator or background broker
+  duplicates ownership.
+- **Consequence:** v1 requires explicit host servicing, preserves incomplete cost as unknown and
+  blocks ambiguous servicing crashes. Process evaluators and existing host/external-job pauses
+  remain compatible; request data is not authority to adopt source or bypass guards.
+- **Detail:** [Workflow-eval improvement](design/workflow-eval-improvement.md) §§3–7.
 

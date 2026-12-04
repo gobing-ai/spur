@@ -2,7 +2,7 @@
 doc: 03_ARCHITECTURE
 owns: HOW — module boundaries, data flow, runtime model, invariants
 authority: derived
-version: 1.90.0
+version: 1.91.0
 derived_from: [01_PRD, 00_ADR]
 owner: Robin Min
 updated_at: 2026-12-04
@@ -244,6 +244,11 @@ formatters are host-registered. Runs persist through the engine's `RulePersisten
 configuration — adding one edits YAML, not code. Flags and surface: `04 §1.1`.
 
 ## 6. Workflows (`ts-dual-workflow-engine`, `spur workflow`)
+
+**Planned external workflow measurements (I68 / ADR-159; not implemented).** The measured loop
+will pause on an immutable request; an explicit top-level comparator will publish a bound receipt.
+Typed native continuation will re-enter that measurement without nested eval or skipped validation.
+Contract: [workflow-eval improvement](design/workflow-eval-improvement.md).
 
 **Planned campaigns (I67 / ADR-158; not implemented).** Explicit finite activations will reserve
 aggregate credits, proposal claims and child run identity in the existing project DB before native
