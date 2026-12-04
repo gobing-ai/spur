@@ -99,6 +99,7 @@ describe('spur feature check --verify', () => {
             // Human mode + explicit --cmd override (opens its own run row)
             const human = await runMain(['feature', 'check', 'D9', '--verify', '--cmd', 'true'], repo, {
                 SPUR_SKIP_GLOBAL_CONFIG: 'true',
+                __runId: '',
             });
             expect(human.code, human.stderr).toBe(0);
             expect(human.stdout).toContain('feature verify: D9 verification PASS');
@@ -106,6 +107,7 @@ describe('spur feature check --verify', () => {
             // --json mode + composite check-feature (exercises onProgress + toEnvelopeJson)
             const json = await runMain(['feature', 'check', 'D9', '--verify', '--json'], repo, {
                 SPUR_SKIP_GLOBAL_CONFIG: 'true',
+                __runId: '',
             });
             expect(json.code, json.stderr).toBe(0);
             expect(JSON.parse(json.stdout)).toMatchObject({ status: 'PASS', featureId: 'D9' });
