@@ -1,9 +1,22 @@
-import { describe, expect, test } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, spyOn, test } from 'bun:test';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { MCP_BUILTIN_TOOL_NAMES, MCP_BUILTIN_TOOL_VERBS } from '@gobing-ai/spur-app';
 import { captureLiveSurface, processReferenceFile, runReferenceInventory } from './reference-inventory';
+
+let logSpy: ReturnType<typeof spyOn> | undefined;
+let errSpy: ReturnType<typeof spyOn> | undefined;
+
+beforeEach(() => {
+    logSpy = spyOn(console, 'log').mockImplementation(() => {});
+    errSpy = spyOn(console, 'error').mockImplementation(() => {});
+});
+
+afterEach(() => {
+    logSpy?.mockRestore();
+    errSpy?.mockRestore();
+});
 
 describe('A37 1518 — reference-inventory generator & tool-to-verb map', () => {
     test('R1: every non-null MCP_BUILTIN_TOOL_VERBS entry resolves in commandSurface()', () => {

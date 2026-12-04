@@ -122,7 +122,7 @@ describe('worktree step headings are defined once (task 1128 AC3)', () => {
         return ids;
     }
 
-    test('each WT-1…WT-7 heading appears in exactly one place', () => {
+    test('WT-1…WT-7 prose headings are retired (G81 R8) with zero duplicate definitions', () => {
         const owners = new Map<string, string[]>();
         for (const name of readdirSync(REFERENCES).filter((n) => n.endsWith('.md'))) {
             for (const id of wtHeadings(readFileSync(join(REFERENCES, name), 'utf8'))) {
@@ -130,9 +130,8 @@ describe('worktree step headings are defined once (task 1128 AC3)', () => {
             }
         }
         for (let n = 1; n <= 7; n++) {
-            expect([`WT-${n}`, owners.get(`WT-${n}`)?.length ?? 0]).toEqual([`WT-${n}`, 1]);
+            expect([`WT-${n}`, owners.get(`WT-${n}`)?.length ?? 0]).toEqual([`WT-${n}`, 0]);
         }
-        for (const [id, files] of owners) expect([id, files]).toEqual([id, [...new Set(files)]]);
     });
 
     test('a fenced `# WT-n` comment is not a heading', () => {

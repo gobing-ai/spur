@@ -91,6 +91,9 @@ describe('RSI production composition (I626)', () => {
 
             const events = await new SystemEventDao(db).query({ name: 'evolution.promoted', limit: 10 });
             expect(events.length).toBeGreaterThanOrEqual(1);
+
+            expect(deps.crossProjectEnabled?.()).toBe(false);
+            expect(await deps.ingestCrossProject?.()).toEqual({ ingested: 0 });
         } finally {
             await db.close();
             rmSync(root, { recursive: true, force: true });

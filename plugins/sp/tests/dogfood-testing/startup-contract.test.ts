@@ -82,17 +82,10 @@ describe('batch and command publish-first (task 1105 R3/R4) — spec pins', () =
     });
 });
 
-describe('worktree startup ordering (task 0814 R3) — spec pins', () => {
-    test('execution-batch.md puts command-aware quickReadiness before worktree creation/adoption', () => {
-        expect(BATCH).toContain(
-            'command-aware readiness (the `quickReadiness` contract behind `spur task preflight --operation`)',
-        );
-        expect(BATCH).toContain('**before** creating');
-    });
-
-    test('invalid/empty/unsupported targets create no worktree and no marker', () => {
-        expect(BATCH).toContain('quickReadiness marks `blocked`/`invalid` creates no tree and no marker');
-        expect(BATCH).toContain('**WT-2 is skipped entirely**: no worktree is cut and no WT-3 marker is');
+describe('worktree startup ordering (task 0814 R3 / G81 R8) — spec pins', () => {
+    test('execution-batch.md delegates worktree isolation and landing to runtime services', () => {
+        expect(BATCH).toContain('WorktreeLaneService');
+        expect(BATCH).toContain('FleetIntegrationQueue');
     });
 });
 

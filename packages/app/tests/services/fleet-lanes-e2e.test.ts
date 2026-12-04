@@ -118,7 +118,7 @@ async function makeRig(opts: { maxWriters: number; coders: number; tasks: Record
     const settled = new Map<string, FleetReceipt['status']>();
     const inbox = new InboxService({ getDb: async () => db });
     const inner = new FleetDispatcher({
-        coordination: {
+        inbox: {
             sendMessage: async (
                 fromId: string | null,
                 toId: string,

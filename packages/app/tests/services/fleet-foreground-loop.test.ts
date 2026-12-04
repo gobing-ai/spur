@@ -86,10 +86,114 @@ describe('G81 1514 — sequential foreground batch loop', () => {
                 tick: async () => ({ dispatched: [], holds: [] }),
                 observe: async () => ({}) as never,
             },
-            { ownerEpoch: 1, orchestratorId: 'orch', maxIdleTicks: 2, tickIntervalMs: 0 },
+            { ownerEpoch: 1, orchestratorId: 'orch', maxIdleTicks: 2, tickIntervalMs: 1 },
         )) {
             ticks.push(iter.tick);
         }
         expect(ticks).toEqual([1, 2]);
+    });
+
+    test('covers aborted/fence-lost ticks, parallelRefusal, fleetReportRows, and renderFleetBatchReport', async () => {
+        const { runForegroundTicks, parallelRefusal, fleetReportRows, renderFleetBatchReport } = await import(
+            '../../src/services/fleet-foreground-loop'
+        );
+        const controller = new AbortController();
+        controller.abort();
+        const abortedTicks: unknown[] = [];
+        for await (const tick of runForegroundTicks(
+            '/tmp',
+            {
+                tick: async () => ({ dispatched: [], holds: [] }),
+                observe: async () => ({}) as never,
+            },
+            { ownerEpoch: 1, orchestratorId: 'orch', signal: controller.signal },
+        )) {
+            abortedTicks.push(tick);
+        }
+        expect((abortedTicks[0] as { end?: string }).end).toBe('aborted');
+
+        const fenceTicks: unknown[] = [];
+        for await (const tick of runForegroundTicks(
+            '/tmp',
+            {
+                tick: async () => ({ dispatched: [], holds: [] }),
+                observe: async () => ({}) as never,
+            },
+            { ownerEpoch: 1, orchestratorId: 'orch', healthy: async () => false },
+        )) {
+            fenceTicks.push(tick);
+        }
+        expect((fenceTicks[0] as { end?: string }).end).toBe('fence-lost');
+
+        expect(parallelRefusal(null)).toContain('enabled fleet');
+        expect(parallelRefusal({ enabled: true, members: [{ role: 'reviewer' }] })).toContain('coder member');
+        expect(parallelRefusal({ enabled: true, members: [{ role: 'coder' }] })).toContain('maxWriters');
+        expect(parallelRefusal({ enabled: true, members: [{ role: 'coder' }], maxWriters: 2 })).toBeNull();
+
+        const rows = fleetReportRows([
+            {
+                id: 1,
+                sequence: 1,
+                occurred_at: '2026-12-03T00:00:00.000Z',
+                event_name: 'fleet.task.integrated',
+                actor: 'orch',
+                payload_json: JSON.stringify({ wbs: '1001', attempt: 1, baseAfter: 'abcdef123456' }),
+            },
+            {
+                id: 2,
+                sequence: 2,
+                occurred_at: '2026-12-03T00:00:01.000Z',
+                event_name: 'fleet.lane.held',
+                actor: 'orch',
+                payload_json: JSON.stringify({ wbs: '1002', reason: 'file-overlap' }),
+            },
+            {
+                id: 3,
+                sequence: 3,
+                occurred_at: '2026-12-03T00:00:02.000Z',
+                event_name: 'fleet.lane.opened',
+                actor: 'orch',
+                payload_json: JSON.stringify({ wbs: '1003', path: '/tmp/lane' }),
+            },
+        ] as unknown as Parameters<typeof fleetReportRows>[0]);
+        expect(rows).toHaveLength(3);
+        expect(renderFleetBatchReport([])).toContain('No fleet events');
+        expect(renderFleetBatchReport(rows)).toContain('landed at abcdef1');
+
+        const { runForegroundBatch } = await import('../../src/services/fleet-foreground-loop');
+        const abort2 = new AbortController();
+        abort2.abort();
+        const batchAbort = await runForegroundBatch(
+            { orderedTaskIds: ['1001'], batchId: 'b-abort', maxWriters: 1, executor: 'host' },
+            {
+                signal: abort2.signal,
+                listTasks: async () => [{ wbs: '1001', dependencies: [], status: 'todo' }],
+                dispatchTask: async (wbs) => ({ wbs, status: 'done' }),
+            },
+        );
+        expect(batchAbort.end).toBe('aborted');
+
+        const batchKeepGoing = await runForegroundBatch(
+            { orderedTaskIds: ['1001', '1002'], batchId: 'b-kg', maxWriters: 1, executor: 'host' },
+            {
+                keepGoing: true,
+                listTasks: async () => [
+                    { wbs: '1001', dependencies: [], status: 'todo' },
+                    { wbs: '1002', dependencies: ['1001'], status: 'todo' },
+                ],
+                dispatchTask: async (wbs) => ({ wbs, status: 'failed', reason: 'boom' }),
+            },
+        );
+        expect(batchKeepGoing.end).toBe('completed');
+        expect(batchKeepGoing.outcomes[1]?.status).toBe('skipped');
+
+        const batchPaused = await runForegroundBatch(
+            { orderedTaskIds: ['1001'], batchId: 'b-pause', maxWriters: 1, executor: 'host' },
+            {
+                listTasks: async () => [{ wbs: '1001', dependencies: [], status: 'todo' }],
+                dispatchTask: async (wbs) => ({ wbs, status: 'paused', runId: 'r-1' }),
+            },
+        );
+        expect(batchPaused.end).toBe('paused');
     });
 });

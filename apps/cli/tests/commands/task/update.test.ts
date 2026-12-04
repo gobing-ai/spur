@@ -829,4 +829,21 @@ describe('spur task CLI', () => {
         expect(exitCode).toBe(1);
         expect(await readStatus(wbs)).toBe('testing');
     });
+    test('done guard: same-status no-op --json and --add-tag --json', async () => {
+        const wbs = await seedTaskAtTesting('guard noop json');
+        await writeVerdict(wbs, { ...PASS_VERDICT, wbs });
+        await main(['task', 'update', wbs, 'done', '--no-lifecycle'], { cwd, output: nullOutput() });
+        const noopOut = createCapturedOutput();
+        expect(await main(['task', 'update', wbs, 'done', '--no-lifecycle', '--json'], { cwd, output: noopOut })).toBe(
+            0,
+        );
+        expect(noopOut.messages.join('\n')).toContain('"noop": true');
+
+        const tagOut = createCapturedOutput();
+        expect(await main(['task', 'update', wbs, '--add-tag', 'smoke', '--json'], { cwd, output: tagOut })).toBe(0);
+        expect(tagOut.messages.join('\n')).toContain('"smoke"');
+        expect(
+            await main(['task', 'update', wbs, '--remove-tag', 'smoke', '--json'], { cwd, output: nullOutput() }),
+        ).toBe(0);
+    });
 });

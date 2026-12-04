@@ -352,4 +352,45 @@ describe('1334/1511: remote A2A member route', () => {
         });
         expect(result).toMatchObject({ route: 'unavailable', addressMatched: true });
     });
+
+    test('covers unavailable dispatcher/tasks/ephemeral and failed/not-started/outcome-unknown live receipts', async () => {
+        const missingDispatcher = await dispatchToNamedMember('remote', 'read only', {
+            members: async () => [remote()],
+            live: async () => true,
+        });
+        expect(missingDispatcher.route).toBe('unavailable');
+
+        for (const status of ['failed', 'not-started', 'outcome-unknown'] as const) {
+            const res = await dispatchToNamedMember('remote', 'read only', {
+                members: async () => [remote()],
+                live: async () => true,
+                dispatcher: {
+                    enqueue: async () => ({ messageId: 'm-1', replayed: false }),
+                    dispatch: async () => ({ status, messageId: 'm-1', runId: 'r-1' }),
+                },
+            });
+            expect(res.route).toBe('remote');
+        }
+
+        const missingTasks = await dispatchToNamedMember('coder', 'do work', {
+            members: async () => [member()],
+            live: async () => true,
+        });
+        expect(missingTasks.route).toBe('unavailable');
+
+        const missingEphemeral = await dispatchToNamedMember('coder', 'do work', {
+            members: async () => [member()],
+            live: async () => false,
+            tasks: {
+                send: async () => ({
+                    state: 'TASK_STATE_SUBMITTED',
+                    metadata: {},
+                    task: { id: 't-1', contextId: 'c-1', status: { state: 'TASK_STATE_SUBMITTED' } },
+                }),
+                get: async () => null,
+                awaitOutcome: async () => ({ state: 'TASK_STATE_COMPLETED', metadata: {} }),
+            },
+        });
+        expect(missingEphemeral.route).toBe('unavailable');
+    });
 });

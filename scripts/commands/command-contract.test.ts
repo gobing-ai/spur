@@ -380,6 +380,7 @@ describe('(c) target resolution — Skill() calls resolve to skills/', () => {
 
     test('workflow targets resolve to the bundled tree (two-tier model, 0648/0650)', () => {
         const wfDir = join(ROOT, 'config', 'workflows');
+        const wfOptionalDir = join(ROOT, 'config', 'workflows-optional');
         for (const file of listCommandFiles()) {
             const raw = readFileSync(join(COMMANDS_DIR, file), 'utf8');
             const impl = implSection(raw);
@@ -388,7 +389,11 @@ describe('(c) target resolution — Skill() calls resolve to skills/', () => {
             expect(impl, `${file}: legacy .spur/workflows path`).not.toMatch(/\.spur\/workflows/);
             const refs = [...impl.matchAll(/spur workflow (?:run|validate) ([a-z0-9-]+\.yaml)/g)];
             for (const r of refs) {
-                expect(existsSync(join(wfDir, r[1] ?? '')), `${file}: unresolved workflow ${r[1]}`).toBe(true);
+                const name = r[1] ?? '';
+                expect(
+                    existsSync(join(wfDir, name)) || existsSync(join(wfOptionalDir, name)),
+                    `${file}: unresolved workflow ${r[1]}`,
+                ).toBe(true);
             }
         }
     });

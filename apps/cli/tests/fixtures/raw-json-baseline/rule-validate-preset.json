@@ -2,7 +2,7 @@
   "valid": true,
   "kind": "preset",
   "source": "recommended-pre-check",
-  "ruleCount": 51,
+  "ruleCount": 52,
   "rules": [
     "cli-json-output",
     "cli-register-pattern",
@@ -45,6 +45,7 @@
     "raw-sql-only-in-domain",
     "require-corresponding-test",
     "rule-yaml-files-valid-structure",
+    "sp-inbox-dao-owner",
     "sp-no-vendor-refs",
     "sp-plugin-standalone",
     "sp-runtime-path",

@@ -1,12 +1,21 @@
-import { afterEach, describe, expect, test } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, spyOn, test } from 'bun:test';
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { assertArtifactPresent, assertReplayCounts, runA2aServeE2e, validateRealAgentPrereqs } from './a2a-serve-e2e';
 
 const tempDirs: string[] = [];
+let logSpy: ReturnType<typeof spyOn> | undefined;
+let errSpy: ReturnType<typeof spyOn> | undefined;
+
+beforeEach(() => {
+    logSpy = spyOn(console, 'log').mockImplementation(() => {});
+    errSpy = spyOn(console, 'error').mockImplementation(() => {});
+});
 
 afterEach(() => {
+    logSpy?.mockRestore();
+    errSpy?.mockRestore();
     for (const dir of tempDirs.splice(0)) {
         rmSync(dir, { recursive: true, force: true });
     }

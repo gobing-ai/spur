@@ -86,4 +86,53 @@ describe('supervisor-ledger (K46 1519)', () => {
         expect(classified.orphaned.map((e) => e.id)).toEqual(['orphan-server']);
         expect(classified.prunedCount).toBe(1);
     });
+
+    test('writeSupervisorLedger cleans up temp file on rename failure and runStopLadder handles SIGKILL ESRCH', async () => {
+        const { writeSupervisorLedger, runStopLadder } = await import('../../src/services/supervisor-ledger');
+        let deleted = false;
+        await expect(
+            writeSupervisorLedger('/tmp/ledger.json', [], {
+                ensureDir: async () => undefined,
+                writeFile: async () => undefined,
+                rename: async () => {
+                    throw new Error('rename failed');
+                },
+                exists: async () => true,
+                deleteFile: async () => {
+                    deleted = true;
+                },
+            } as unknown as Parameters<typeof writeSupervisorLedger>[2]),
+        ).rejects.toThrow('rename failed');
+        expect(deleted).toBe(true);
+
+        const esrchResult = await runStopLadder(
+            {
+                signal: (sig) => {
+                    if (sig === 'SIGKILL') {
+                        const err = new Error('ESRCH') as Error & { code?: string };
+                        err.code = 'ESRCH';
+                        throw err;
+                    }
+                },
+                waitExited: async () => false,
+            },
+            10,
+        );
+        expect(esrchResult).toEqual({ stopped: true, signal: 'SIGKILL' });
+
+        const { stopPidWithLadder } = await import('../../src/services/supervisor-ledger');
+        const deadResult = await stopPidWithLadder(999_999_999, { timeoutMs: 20, isAlive: () => false });
+        expect(deadResult).toEqual({ stopped: true, signal: 'SIGTERM' });
+
+        let aliveCalls = 0;
+        const sleepResult = await stopPidWithLadder(999_999_999, {
+            timeoutMs: 10,
+            kill: () => undefined,
+            isAlive: () => {
+                aliveCalls += 1;
+                return aliveCalls <= 2;
+            },
+        });
+        expect(sleepResult.stopped).toBe(true);
+    });
 });

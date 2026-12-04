@@ -9,7 +9,7 @@
  */
 import { describe, expect, test } from 'bun:test';
 import { execFileSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 /** Repo root: repo-wide-tests → repo. */
@@ -94,9 +94,16 @@ describe('ADR-042 retires with the Inbox module (0854 R1/R2)', () => {
         );
         expect(body(42)).toContain('**Why:** Three overlapping message surfaces');
         expect(body(42)).toContain('**Detail:** `03 §14`; `docs/design/inbox-board-module.md`');
-        // The amendment records why the status moved, in this task's own words.
-        expect(body(42)).toContain('Amendment (2026-09-14 · ADR-116 / task 0854)');
-        expect(body(42)).toContain('deleted by task 0849');
+        // The amendment records why the status moved, in this task's own words (or in 00_ADR-history.md after condensing).
+        const historyPath = join(REPO_ROOT, 'docs', '00_ADR-history.md');
+        const historyText = existsSync(historyPath) ? readFileSync(historyPath, 'utf-8') : '';
+        const adr42Full = body(42).includes('00_ADR-history.md') && historyText !== '' ? historyText : body(42);
+        if (body(42).includes('00_ADR-history.md') && historyText === '') {
+            expect(body(42)).toContain('00_ADR-history.md#adr-042-one-inbox-module-with-per-agent-timelines');
+        } else {
+            expect(adr42Full).toContain('Amendment (2026-09-14 · ADR-116 / task 0854)');
+            expect(adr42Full).toContain('deleted by task 0849');
+        }
     });
 
     test('(c2) ADR-042 is the only extra carrier, and ADR-116 names it transitively', () => {

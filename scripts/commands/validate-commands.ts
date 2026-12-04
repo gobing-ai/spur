@@ -285,6 +285,7 @@ function checkTargetResolution(cmd: ParsedCommand, skillsDir: string, root: stri
     // 0648/0650) resolve against the bundled workflow-definition asset tree; legacy
     // `.spur/workflows/<name>.yaml` paths are also caught as unification drift.
     const wfDir = join(root, 'config', 'workflows');
+    const wfOptionalDir = join(root, 'config', 'workflows-optional');
     const workflowRefs = [
         ...[...implSection.matchAll(/\.spur\/workflows\/([^\s)"\]]+\.yaml)/g)],
         ...[...implSection.matchAll(/spur workflow (?:run|validate) ([a-z0-9-]+\.yaml)/g)],
@@ -292,7 +293,8 @@ function checkTargetResolution(cmd: ParsedCommand, skillsDir: string, root: stri
     for (const ref of workflowRefs) {
         const bare = (ref[1] ?? '').split('/').pop() ?? '';
         const wfPath = join(wfDir, bare);
-        if (!existsSync(wfPath)) {
+        const wfOptionalPath = join(wfOptionalDir, bare);
+        if (!existsSync(wfPath) && !existsSync(wfOptionalPath)) {
             violations.push({
                 command: cmd.name,
                 gate: 'c',
