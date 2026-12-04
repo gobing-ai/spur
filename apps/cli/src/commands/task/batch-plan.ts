@@ -49,7 +49,7 @@ export function registerTaskBatchPlanCommand(task: Command, context: CliContext)
             });
         });
 
-    task.command('batch-plan-children')
+    task.command('batch-plan-children', { hidden: true })
         .summary('Project one task row’s phase digits from the visible batch plan.')
         .description(
             [

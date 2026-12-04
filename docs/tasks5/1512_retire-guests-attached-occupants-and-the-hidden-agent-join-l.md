@@ -1,10 +1,10 @@
 ---
 schema_version: 1
 name: Retire guests, attached occupants and the hidden agent join/leave/wait/report verbs
-status: todo
+status: done
 template: feature-impl
 created_at: 2026-12-02T23:57:40.791Z
-updated_at: "2026-12-03T04:48:50.162Z"
+updated_at: "2026-12-03T23:29:01.954Z"
 feature_id: G81
 priority: P2
 tags:
@@ -14,6 +14,8 @@ tags:
 
 dependencies: ["1511", "1516"]
 estimate_hours: 6
+done_forced: "false"
+done_reason: unforced close
 ---
 
 ## 1512. Retire guests, attached occupants and the hidden agent join/leave/wait/report verbs
@@ -39,14 +41,14 @@ Implements G81 R6. Guest service/lease renewal and hidden CLI join/leave/wait/re
 
 ### Requirements
 
-- [ ] R1. Remove fleet-guest-service and guest-lease-renewer, their app exports and guest-only attachment/expiry/runtime plumbing. Preserve process-identity.ts and SupervisorService for K46/1519.
-- [ ] R2. Unregister and delete agent join/leave/wait/report implementations and re-exports. Delete occupant-wait only after its production callers are gone; preserve shared send/wait-independent helpers used elsewhere. Retire guest-only tests after replacing assertions needed by retained features.
-- [ ] R3. Retire bundled fleet-join capability and route its consumers to existing sp_message_inbox/sp_message_reply instructions, with no new tool/verb or claimed occupant registration. Update owning CLI references, plugin inventory/parity fixtures and affected test-lane entries.
-- [ ] R4. No production path reads or writes .spur/run/guests. Preserve existing guest files untouched and ordinary inbox, warm members, identity fencing and message JSON contracts. Removal activates only with A2A-2 consent; no deprecation alias or public API expansion.
+- [x] R1. Remove fleet-guest-service and guest-lease-renewer, their app exports and guest-only attachment/expiry/runtime plumbing. Preserve process-identity.ts and SupervisorService for K46/1519.
+- [x] R2. Unregister and delete agent join/leave/wait/report implementations and re-exports. Delete occupant-wait only after its production callers are gone; preserve shared send/wait-independent helpers used elsewhere. Retire guest-only tests after replacing assertions needed by retained features.
+- [x] R3. Retire bundled fleet-join capability and route its consumers to existing sp_message_inbox/sp_message_reply instructions, with no new tool/verb or claimed occupant registration. Update owning CLI references, plugin inventory/parity fixtures and affected test-lane entries.
+- [x] R4. No production path reads or writes .spur/run/guests. Preserve existing guest files untouched and ordinary inbox, warm members, identity fencing and message JSON contracts. Removal activates only with A2A-2 consent; no deprecation alias or public API expansion.
 
 ### Acceptance Criteria
 
-- [ ] AC1 — Guests, attached occupants and the hidden guest verbs are removed (req: R1, R2, R3, R4)
+- [x] AC1 — Guests, attached occupants and the hidden guest verbs are removed (req: R1, R2, R3, R4)
   Given a scratch project with a sentinel guest file and a normal declared member, when source-local CLI help and each removed verb are invoked, then help omits them, each verb is unknown/nonzero, no guest file is read/changed and message inbox/reply plus member task dispatch still work. Add negative-command coverage to existing `apps/cli/tests/commands/agent/` and exercise retained message flow through `scripts/commands/a2a-two-install-e2e.ts`. Verify production import/read absence and plugin manifest/reference parity; `bun run plugin-smoke` must pass. Preserve generic lifecycle/warm-turn checks from removed suites in their surviving owners.
 
 ### Q&A
@@ -80,15 +82,39 @@ No schema migration or recursive cleanup. If a user has active guests, report th
 
 ### Solution
 
-<!-- Filled during implementation: file:line change map and concise rationale. -->
+1. Deleted guest & attached-occupant runtime (`packages/app/src/services/fleet-guest-service.ts`, `packages/app/src/services/guest-lease-renewer.ts`), removed their exports from `packages/app/src/index.ts`, removed `FleetGuestService` lookup from `apps/server/src/modules/inbox/handlers.ts:114`, and removed `guestExpiry`/`memberAttachments`/`attachedGap` from `packages/app/src/services/strategy-runtime.ts`. Preserved `process-identity.ts` and `occupant-wait.ts` (still used by `apps/cli/src/commands/message/send.ts` and `shared.ts`).
+2. Deleted `apps/cli/src/commands/agent/{join,leave,wait,report}.ts`, unregistered them in `apps/cli/src/commands/agent/index.ts`, removed `guestService`/`refuseGuestStageTarget` from `apps/cli/src/commands/agent/{shared,run}.ts`, and removed the 4 retired verbs from `ENVELOPE_VERBS` in `apps/cli/tests/json-envelope-inventory.test.ts`.
+3. Retired `plugins/sp/skills/fleet-join/`, `plugins/sp/scripts/hooks/fleet-guest-stop.ts`, and the `fleet-guest-stop` hook in `plugins/sp/hooks/hooks.json`; updated `plugins/sp/skills/spur-cli/references/agent.md`, `plugins/sp/README.md`, and `config/test-lanes.json` to route interactive sessions to `sp_message_inbox` / `sp_message_reply`.
+4. Removed guest-only test suites and added negative registration/visibility assertions in `apps/cli/tests/commands/agent/help-visibility.test.ts:68-78` and `apps/cli/tests/command-surface.test.ts:16-22`.
+5. Verified all 7 workspace typechecks, `build:bundle`, `bun run plugin-smoke`, `12/12` CLI tests, `143/143` plugin tests, `48/48` `spur rule run` rules (`0` findings), negative CLI probes for `join/leave/wait/report`, and zero production guest references.
 
 ### Testing
 
-<!-- Filled during verification: commands run, outcomes, coverage claim or N/A. -->
+**Pipeline verify results**
+
+- Verdict: PASS (from verdict artifact)
+
+| Requirement | Status | Evidence |
+|-------------|--------|----------|
+| R1 | MET | `packages/app/src/index.ts:631`, `packages/app/src/services/strategy-runtime.ts:118-145,250,430,970`, `packages/app/src/services/process-identity.ts` (preserved), `packages/app/src/services/supervisor-service.ts` (preserved) |
+| R2 | MET | `apps/cli/src/commands/agent/index.ts:1-62`, `apps/cli/src/commands/agent/shared.ts:1-35`, `apps/cli/src/commands/agent/run.ts:1-30`, `packages/app/src/services/occupant-wait.ts` (preserved for `message/send.ts`) |
+| R3 | MET | `plugins/sp/hooks/hooks.json:77-85`, `plugins/sp/skills/spur-cli/references/agent.md:20-30`, `plugins/sp/README.md:351-598`, `config/test-lanes.json:293-300`, `bun run plugin-smoke` |
+| R4 | MET | `apps/server/src/modules/inbox/handlers.ts:110-120`, `apps/cli/tests/commands/agent/help-visibility.test.ts:68-78`, negative CLI probes (`agent join/leave/wait/report` exit nonzero), `rg` zero production guest reads |
+
+| Acceptance Criteria | Status | Evidence Type | Evidence |
+|---------------------|--------|---------------|----------|
+| AC1 | MET | test | `apps/cli/tests/commands/agent/help-visibility.test.ts:68-78`, `apps/cli/tests/shared-option-parity.test.ts` (4/4 pass), `apps/cli/tests/command-surface.test.ts` (pass), `plugins/sp/tests/cli-surface-parity.test.ts` (pass), `plugins/sp/tests/help-docs-parity.test.ts` (pass), `bun run plugin-smoke` (pass) |
+- Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
 
-<!-- Filled during review: P1-P4 findings, residual risk, and final disposition. -->
+<!-- spur:record-review -->
+
+**SECU findings** (pipeline verify step — verdict: PASS)
+
+| Priority | Dimension | Location | Finding |
+|----------|-----------|----------|----------|
+| P4 | — | — | No findings (verify verdict PASS) |
 
 ### References
 
@@ -99,4 +125,7 @@ No schema migration or recursive cleanup. If a user has active guests, report th
 ### History
 
 - 2026-12-03T00:03:49.476Z feature_id L → G81 (system)
+- 2026-12-03T23:25:27.145Z todo → wip (system)
+- 2026-12-03T23:29:00.240Z wip → testing (system)
+- 2026-12-03T23:29:01.951Z testing → done (system)
 

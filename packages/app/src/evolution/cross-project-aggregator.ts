@@ -18,6 +18,19 @@ import { type EvolutionProposalInput, evolutionProposalInputSchema } from '../se
 import { ProjectRegistry } from '../services/project-registry';
 import { deriveVerifiedOutcome } from '../services/verified-outcome';
 
+/** Check whether `repoRoot/package.json` identifies the `@gobing-ai/spur` source repo (1499 R4). */
+export async function isSpurSourceRepo(repoRoot: string): Promise<boolean> {
+    const fs = createNodeFileSystem();
+    const pkgPath = join(repoRoot, 'package.json');
+    if (!(await fs.exists(pkgPath))) return false;
+    try {
+        const parsed = JSON.parse(await fs.readFile(pkgPath)) as { name?: unknown };
+        return parsed.name === '@gobing-ai/spur';
+    } catch {
+        return false;
+    }
+}
+
 /** Categories of cross-project failure signatures extracted in v1. */
 export type CrossProjectSignalCategory = 'rule-error' | 'decision-unreliable' | 'proposal';
 

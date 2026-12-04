@@ -2,9 +2,8 @@
 # (feature I623 R4/R5, docs/design/rsi-worktree-ratchet-and-canary-rollback.md §4).
 #
 # Shape: start -> canary-settle -> cycle -> summary -> done, with `failed` as the only failure state.
-# The loop's CONTROL FLOW is here; its selection rules, cap projection and accounting live in
-# `RsiLoopService.runCycle` (packages/app/src/evolution/rsi-loop-service.ts), and Canary Watch
-# settlement in `settleCanaries` (1495). Expressing the cap chain as transitions would grow the
+# The loop's CONTROL FLOW is here; Canary Watch settlement lives in `settleCanaries` (1495), and
+# `evolution.cycle` is retired (`evolution-not-configured`, I626). Expressing the cap chain as
 # ADR-115 step budget and could not be unit-tested, which is why the cycle is one action.
 #
 # Single flight is a durable `resource_leases` row on `rsi-loop` (not the in-process exclusive key):

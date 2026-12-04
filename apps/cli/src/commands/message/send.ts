@@ -51,7 +51,7 @@ export function registerMessageSendCommand(noun: Command, context: CliContext): 
             'Caller-minted idempotency key: the same key + payload replays the original receipt instead of enqueuing twice (0832)',
         )
         .option('--wait', 'Block until the recipient occupant reaches --until (default: invoke-exit)')
-        .option(...SHARED_OPTIONS.untilMessage, collectSendUntil, [])
+        .option('--until <state>', 'Wait target for --wait: injected|invoke-exit', collectSendUntil, [])
         .option(...SHARED_OPTIONS.timeout, parseTimeout)
         .option(...SHARED_OPTIONS.json)
         .option(...SHARED_OPTIONS.jsonEnvelope)

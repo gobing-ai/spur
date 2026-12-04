@@ -18,40 +18,9 @@ import {
     commanderOptionsToFlags,
     DEFAULT_TRACE_FOLLOW_TIMEOUT_MS,
     drainIntoPrompt,
-    guestService,
     memberDispatchDeps,
     settleClaimedMessages,
 } from './shared';
-
-/**
- * Refuse a guest id as a stage target (G73 R3, task 1081). A guest carries no executor
- * attestation, so a `requiresCapabilities` stage could never be satisfied by one; the
- * refusal is explicit rather than a silent downgrade to "no attestation, allow anyway".
- * Returns the refusal code, or null when the spec id is not a guest.
- */
-export async function refuseGuestStageTarget(
-    context: CliContext,
-    specId: string,
-    options: { json?: boolean; jsonEnvelope?: boolean } = {},
-): Promise<number | null> {
-    const guest = await guestService(context).read(specId);
-    if (guest === null) return null;
-    const message = `"${specId}" is a guest occupant (joined ${guest.joinedAt}) — guests are addressed by message, never dispatched a stage: they carry no executor attestation for requiresCapabilities`;
-    if (options.json) {
-        context.output.write(
-            toEnvelopeJson(
-                { error: { code: 'guest-stage-refused', message } },
-                {
-                    enveloped: options.jsonEnvelope,
-                    error: { code: 'GUARD_DENIED', message, details: { specId } },
-                },
-            ),
-        );
-    } else {
-        context.output.error(message);
-    }
-    return 2;
-}
 
 /**
  * Validate an `--agent` value at the flag boundary, before any agent process
@@ -303,18 +272,6 @@ export function registerAgentRunCommand(agent: Command, context: CliContext): vo
         .argument('<prompt>', 'The prompt or slash command to execute')
         .action(async (prompt, options) => {
             const flags = commanderOptionsToFlags(options);
-            // G73 R3 (1081): a guest occupant is a message recipient, never a stage target —
-            // refuse it here, before any dispatch, with the reason.
-            if (typeof flags.spec === 'string' && flags.spec !== '') {
-                const refused = await refuseGuestStageTarget(context, flags.spec, {
-                    json: options.json === true,
-                    ...(options.jsonEnvelope !== undefined ? { jsonEnvelope: options.jsonEnvelope } : {}),
-                });
-                if (refused !== null) {
-                    context.setExitCode(refused);
-                    return;
-                }
-            }
             // ADR-091: `--json-envelope` is tri-state on the run path — thread the
             // explicit value under the camelCase key the service reads (the kebab-case
             // conversion above would drop it); absent stays undefined so the service

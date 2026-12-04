@@ -6,7 +6,7 @@ import { SHARED_OPTIONS } from '../shared-options';
 /** Register `spur task scaffold-tests`. */
 export function registerTaskScaffoldTestsCommand(task: Command, context: CliContext): void {
     // ── scaffold-tests ──
-    task.command('scaffold-tests')
+    task.command('scaffold-tests', { hidden: true })
         .summary('Generate BDD test stubs from task Acceptance Criteria.')
         .argument('<wbs>', 'Task WBS number')
         .option(...SHARED_OPTIONS.fileTaskTest)

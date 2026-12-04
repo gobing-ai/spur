@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { getEnvVar, removeEnvVar, setEnvVar } from '@gobing-ai/spur-config';
 import type { AgentSpec } from '@gobing-ai/ts-ai-runner';
 import type { PipeProcess, PipeProcessOptions, ProcessExecutor } from '@gobing-ai/ts-runtime';
+import { GATEWAY_LABEL, type GatewayDaemonDeps } from '../../src/services/gateway-daemon';
 import type { ProcessIdentity, ProcessIdentityReader } from '../../src/services/process-identity';
 import {
     readSupervisorLedger,
@@ -1020,6 +1021,97 @@ describe('K46 1519 — fingerprint identity and persisted supervisor ledger', ()
             });
             expect(await svc2.orphanedEntries()).toEqual([]);
             expect(warnings).toHaveLength(1);
+        } finally {
+            rmSync(projectDir, { recursive: true, force: true });
+        }
+    });
+
+    test('1520: supervised() includes gateway row on darwin and omits it cleanly when absent or non-darwin', async () => {
+        const projectDir = mkdtempSync(join(tmpdir(), 'spur-supervised-gateway-'));
+        try {
+            const ledgerPath = join(projectDir, '.spur', 'run', 'supervised.json');
+            await writeSupervisorLedger(ledgerPath, [
+                {
+                    kind: 'member',
+                    id: 'worker-1',
+                    pid: process.pid,
+                    startedAt: 'Wed Dec  3 10:00:00 2026',
+                    ownerPid: null,
+                    ownerStartedAt: null,
+                    startedBy: 'supervisor',
+                },
+            ]);
+
+            const { executor } = createMockExecutor();
+            const { bus } = createMockBus();
+            const selfIdentity = {
+                pid: process.pid,
+                startedAt: 'Wed Dec  3 10:00:00 2026',
+                executable: 'bun',
+                parentPid: 1,
+            };
+            const svc = new SupervisorService({
+                processExecutor: executor,
+                eventBus: bus,
+                configDir: join(projectDir, '.spur', 'agents'),
+                identityReader: { read: async (pid) => (pid === process.pid ? selfIdentity : null) },
+            });
+
+            const launchctlCalls: string[][] = [];
+            const makeGatewayDeps = (platform: NodeJS.Platform, throwExec = false): GatewayDaemonDeps => ({
+                platform,
+                uid: 501,
+                home: projectDir,
+                path: '/usr/bin:/bin',
+                spurArgv: [process.execPath],
+                port: 3000,
+                exec: {
+                    run: async ({ args }: { args: string[] }) => {
+                        launchctlCalls.push(args);
+                        if (throwExec) throw new Error('ENOENT: launchctl not found');
+                        return {
+                            exitCode: 0,
+                            stdout: 'state = running\npid = 4242\nlast exit code = 0\n',
+                            stderr: '',
+                        };
+                    },
+                } as unknown as ProcessExecutor,
+                fs: {
+                    exists: async () => true,
+                    readFile: async () => '',
+                    writeFile: async () => {},
+                    rename: async () => {},
+                    ensureDir: async () => {},
+                    deleteFile: async () => {},
+                } as unknown as GatewayDaemonDeps['fs'],
+                probeGateway: async () => 'gateway',
+                fetchHealth: async () => new Response(JSON.stringify({ ok: true }), { status: 200 }),
+            });
+
+            const darwinRows = await svc.supervised(makeGatewayDeps('darwin'));
+            expect(darwinRows).toHaveLength(2);
+            expect(darwinRows[0]).toMatchObject({ kind: 'member', id: 'worker-1' });
+            expect(darwinRows[1]).toEqual({
+                kind: 'gateway',
+                id: GATEWAY_LABEL,
+                pid: 4242,
+                state: 'running',
+                installed: true,
+                loaded: true,
+            });
+            // Read-only: only `launchctl print` was invoked, never bootstrap/bootout.
+            expect(launchctlCalls.every((args) => args[0] === 'print')).toBe(true);
+            // GET /api/processes surface (`list()`) remains unaffected.
+            expect(svc.list()).toEqual([]);
+
+            // Non-darwin omits gateway row without error
+            const linuxRows = await svc.supervised(makeGatewayDeps('linux'));
+            expect(linuxRows).toHaveLength(1);
+            expect(linuxRows[0]).toMatchObject({ kind: 'member', id: 'worker-1' });
+
+            // Missing launchctl binary omits gateway row without error
+            const missingLaunchctlRows = await svc.supervised(makeGatewayDeps('darwin', true));
+            expect(missingLaunchctlRows).toHaveLength(1);
         } finally {
             rmSync(projectDir, { recursive: true, force: true });
         }

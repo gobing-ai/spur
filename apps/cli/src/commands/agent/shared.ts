@@ -6,22 +6,17 @@ import {
     type AgentLoopDeps,
     type AgentLoopRuntime,
     type AgentRunDeps,
-    capabilityDiagnostic,
     DEFAULT_LOOP_POLL_MS,
     DeliveryReconciler,
     envProjectCardRefResolver,
-    evaluateCapabilities,
     FINDING_CODES,
     FleetDispatcher,
-    FleetGuestService,
     FleetService,
     fetchAgentProcesses,
     type InboxClaim,
     InboxService,
     isPortLive,
     MAX_DELIVERY_ATTEMPTS,
-    MEMBER_BINDING_CAPABILITIES,
-    type MemberAttachmentState,
     type MemberDispatchDeps,
     mapAgentProcessStatus,
     memberDelivery,
@@ -135,86 +130,6 @@ export interface AgentServerResolveDeps {
     registry?: { peek(): { projects: ProjectEntry[]; unreadable: boolean } };
     isLive?: (port: number) => Promise<boolean>;
     warn?: (message: string) => void;
-}
-
-/**
- * Build the guest service over this CLI context (G73, task 1081). Declared member ids come
- * from the same fleet listing `--role` resolves against, so a guest can never shadow a
- * declared member and role lookup never sees a guest.
- */
-export function guestService(context: CliContext): FleetGuestService {
-    return new FleetGuestService({
-        cwd: context.cwd,
-        fs: context.fs,
-        getDb: () => context.getDb(),
-        declaredMemberIds: async () =>
-            (await new AgentCoordinationService(context).listFleetMembers()).map((m) => m.instanceId),
-        resolveDeclaredMember: async (memberId) => {
-            const member = (await new AgentCoordinationService(context).listFleetMembers()).find(
-                (entry) => entry.instanceId === memberId,
-            );
-            if (member === undefined) return null;
-            return {
-                instanceId: member.instanceId,
-                ...(member.role !== undefined ? { role: member.role } : {}),
-                executor: member.executor,
-                enabled: member.enabled,
-            };
-        },
-        // R1 proof: the declared executor must attest the stage axes. Missing attestation is
-        // `unknown`, which never satisfies a requirement (0706 R5) — refuse, don't downgrade.
-        attestMemberCapabilities: async (member) => {
-            const config = await context.loadAgentConfig(context.cwd);
-            const profile = config?.agent?.executors?.find((entry) => entry.name === member.executor);
-            const evaluation = evaluateCapabilities(MEMBER_BINDING_CAPABILITIES, profile);
-            return evaluation.ok
-                ? { ok: true, detail: 'all stage axes attested' }
-                : { ok: false, detail: capabilityDiagnostic(member.executor, evaluation) };
-        },
-        // Stage eligibility comes from 1280's installed-host report: a `pull-only` host may bind
-        // for messages but can never be handed a stage.
-        hostWake: async (executor) => {
-            const report = join(context.cwd, 'docs', 'reports', 'fleet-host-capabilities.json');
-            try {
-                const parsed = JSON.parse(await context.fs.readFile(report)) as {
-                    hosts?: Array<{ agent?: string; mode?: string; wake?: string }>;
-                };
-                const row = parsed.hosts?.find((entry) => entry.agent === executor && entry.mode === 'interactive');
-                return row?.wake ?? null;
-            } catch {
-                return null;
-            }
-        },
-    });
-}
-
-/** Host session id this process belongs to, when the host exports one (Claude Code does). */
-export function hostSessionId(context: CliContext, explicit?: string): string | undefined {
-    if (explicit !== undefined && explicit !== '') return explicit;
-    const fromEnv = context.env.CLAUDE_CODE_SESSION_ID;
-    return fromEnv !== undefined && fromEnv !== '' ? fromEnv : undefined;
-}
-
-/** Shared guest usage-error shape: exit 2, JSON or plain. */
-export function guestUsageError(
-    context: CliContext,
-    options: { json?: boolean; jsonEnvelope?: boolean },
-    message: string,
-): number {
-    if (options.json) {
-        context.output.write(
-            toEnvelopeJson(
-                { error: { code: 'usage', message } },
-                {
-                    enveloped: options.jsonEnvelope,
-                    error: { code: 'VALIDATION_FAILED', message, details: { cliCode: 'usage' } },
-                },
-            ),
-        );
-    } else {
-        context.output.error(message);
-    }
-    return 2;
 }
 
 /** Map commander-style camelCase option keys to kebab-case flags internal handlers expect. */
@@ -698,29 +613,6 @@ export async function makeFleetRuntime(
             const { foldersConfig } = await resolvePlanningFolders(context.fs);
             const check = await makeCheckService(context);
             return await check.firstBlockingPrerequisite(context.fs.resolve(foldersConfig.active_folder), wbs);
-        },
-        // G11 R3: guest leases expire on the write side of the tick, beside the reconcile. The
-        // requests read no longer terminates a guest, so this is the one owner of that write.
-        guestExpiry: async () => await guestService(context).expire(),
-        // Task 1282 (design §5): attached-occupant binding facts ride every tick — a bound
-        // occupant mid-human-turn, never handshook, or draining is never dispatched to.
-        memberAttachments: async (instanceIds) => {
-            const guests = guestService(context);
-            const map = new Map<string, MemberAttachmentState | null>();
-            for (const id of instanceIds) {
-                const binding = (await guests.read(id))?.memberBinding;
-                map.set(
-                    id,
-                    binding === undefined
-                        ? null
-                        : {
-                              handshake: binding.handshakeAt !== undefined,
-                              draining: binding.draining === true,
-                              stageEligible: binding.stageEligible,
-                          },
-                );
-            }
-            return map;
         },
     });
 }

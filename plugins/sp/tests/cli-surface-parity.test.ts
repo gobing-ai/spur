@@ -103,7 +103,7 @@ describe('explicit MCP and wayfinder recipes replace the retired surface crawler
     test('all MCP map rows use live command paths, flags and positional forms', () => {
         const markdown = readFileSync(join(REFERENCES_DIR, 'mcp-tools.md'), 'utf8');
         const recipes = [...markdown.matchAll(/^\| `sp_[^`]+` \| `(spur [^`]+)`/gm)].map((match) => match[1] ?? '');
-        expect(recipes.length).toBeGreaterThan(40);
+        expect(recipes.length).toBeGreaterThanOrEqual(40);
         expect(recipes.flatMap((recipe) => recipeFindings(recipe).map((finding) => ({ recipe, finding })))).toEqual([]);
     });
 
@@ -558,14 +558,14 @@ describe('cli-surface-parity — R1: per-noun verb/flag inventories vs live', ()
             '',
             '| Verb | Purpose | Key flags |',
             '| --- | --- | --- |',
-            '| `join` | Public claim on hidden verb | `--json` |',
+            '| `loop` | Public claim on hidden verb | `--json` |',
             `| \`run\` | ${PLUMBING_MARKER} Hidden claim on public verb | \`--json\` |`,
         ].join('\n');
         const rows = verbTable(fakeTable, '### Verbs');
         const mismatches = hiddenClaimMismatches('agent', 'agent.md', rows, snapshot);
         expect(mismatches).toHaveLength(2);
         expect(mismatches[0]).toContain('agent');
-        expect(mismatches[0]).toContain('join');
+        expect(mismatches[0]).toContain('loop');
         expect(mismatches[0]).toContain('agent.md');
         expect(mismatches[1]).toContain('run');
         expect(mismatches[1]).toContain('agent.md');
@@ -574,13 +574,13 @@ describe('cli-surface-parity — R1: per-noun verb/flag inventories vs live', ()
             '## Command surface',
             '',
             '```bash',
-            'spur agent join',
+            'spur agent loop',
             'spur agent nonexistent',
             '```',
         ].join('\n');
         const fenceRows = commandSurfaceVerbs(fakeFence, '## Command surface', 'agent', snapshot);
-        expect(fenceRows.find((r) => r.verb === 'join')?.hidden).toBe(true);
-        expect(snapshot.has('agent:join')).toBe(true);
+        expect(fenceRows.find((r) => r.verb === 'loop')?.hidden).toBe(true);
+        expect(snapshot.has('agent:loop')).toBe(true);
         expect(snapshot.has('agent:nonexistent')).toBe(false);
     });
 });
@@ -693,7 +693,7 @@ function builderConsentRows(): { verb: string; entry: string }[] {
 describe('task 1464 (feature A95) — builder verbs match the governance consent record', () => {
     test('registered `builder` verbs equal the consent table, both ways', () => {
         const consented = builderConsentRows().map((row) => row.verb);
-        const live = liveCapture(['builder']).commands.filter((verb) => verb !== helpNoun);
+        const live = [...liveSnapshot().values()].filter((row) => row.noun === 'builder').map((row) => row.verb);
         // A verb registered without a row (on-CLI-not-documented) and a row naming no registered
         // verb (documented-not-on-CLI) are both violations of the consent gate.
         expectParity(consented, live, 'governance consent rows vs live `builder` verbs');

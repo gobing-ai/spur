@@ -2685,7 +2685,7 @@ describe('dev-rsi — RSI operator command contract', () => {
     });
 
     test('preserves Tier-3 protection, Tier-2 review-only delivery, and CLI-gated corpus writes', () => {
-        expect(command).toContain('Never auto-widen `AUTONOMY_TIER_RULES`');
+        expect(command).toContain('Never auto-widen protected evolution targets');
         expect(command).toContain('Never auto-merge or push retained Tier-2 lanes');
         expect(command).toContain('Never raw-write task/feature files');
         expect(command).toContain('executionCapabilities');

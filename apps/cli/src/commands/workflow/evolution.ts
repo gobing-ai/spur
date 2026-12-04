@@ -69,7 +69,7 @@ function fail(context: CliContext, options: { json?: boolean; jsonEnvelope?: boo
  */
 export function registerWorkflowEvolutionCommand(workflow: Command, context: CliContext): void {
     workflow
-        .command('proposals')
+        .command('proposals', { hidden: true })
         .summary('List RSI evolution proposals from the typed queue')
         .description(
             [
@@ -123,7 +123,7 @@ export function registerWorkflowEvolutionCommand(workflow: Command, context: Cli
         });
 
     workflow
-        .command('proposal-ingest')
+        .command('proposal-ingest', { hidden: true })
         .summary('Validate, SIM-check, dedupe and persist proposals from a JSON file')
         .description(
             [
@@ -170,7 +170,7 @@ export function registerWorkflowEvolutionCommand(workflow: Command, context: Cli
         });
 
     workflow
-        .command('memory')
+        .command('memory', { hidden: true })
         .summary('Query Self-Improvement Memory: negative and promoted trials plus active cooldowns')
         .description(
             [
@@ -228,7 +228,7 @@ export function registerWorkflowEvolutionCommand(workflow: Command, context: Cli
         });
 
     workflow
-        .command('trial-record')
+        .command('trial-record', { hidden: true })
         .summary('Record an evaluation trial and move its proposal status/cooldown')
         .description(
             [

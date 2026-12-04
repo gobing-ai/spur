@@ -14,7 +14,7 @@ import { makeService, makeTaskLocator } from './shared';
 /** Register `spur task record`. */
 export function registerTaskRecordCommand(task: Command, context: CliContext): void {
     // ── record ──
-    task.command('record')
+    task.command('record', { hidden: true })
         .summary('Record pipeline results into the task file — Testing, Review, and optional Solution backfill.')
         .argument('<wbs>', 'Task WBS number')
         .option('--verdict-file <path>', 'Path to verdict JSON (default: .spur/run/<wbs>-verdict.json)')

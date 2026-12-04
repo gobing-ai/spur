@@ -72,13 +72,7 @@ afterEach(async () => {
     for (const fn of cleanups.splice(0)) await fn();
 });
 
-async function makeRig(opts: {
-    maxWriters: number;
-    coders: number;
-    tasks: Record<string, string[]>;
-    /** Member ids bound as attached occupants (ADR-146), handshook and idle. */
-    attached?: string[];
-}): Promise<Rig> {
+async function makeRig(opts: { maxWriters: number; coders: number; tasks: Record<string, string[]> }): Promise<Rig> {
     const base = await mkdtemp(join(tmpdir(), 'spur-lanes-'));
     const repo = join(base, 'repo');
     await mkdir(join(repo, '.spur'), { recursive: true });
@@ -173,19 +167,6 @@ async function makeRig(opts: {
             fleet,
             dependencyBlocked: async () => null,
             dispatcher,
-            ...(opts.attached !== undefined
-                ? {
-                      memberAttachments: async (ids: string[]) =>
-                          new Map(
-                              ids.map((id) => [
-                                  id,
-                                  opts.attached?.some((a) => id.endsWith(a))
-                                      ? { handshake: true, draining: false, stageEligible: true }
-                                      : null,
-                              ]),
-                          ),
-                  }
-                : {}),
         });
     // The orchestrator claim is held under the binding's resolved instance id.
     const orch = await fleet.resolveOrchestrator(project);
@@ -259,16 +240,6 @@ describe('fleet lanes (G76 1341)', () => {
         const report = await rig.runtime.tick(rig.project, tickOpts);
         expect(report.dispatched.length).toBe(2);
         expect(report.holds).toContainEqual({ wbs: '0303', reason: 'writer-cap', detail: '2/2' });
-        rig.runtime.stop();
-    });
-
-    test('R5: an attached occupant takes no lane write dispatch', async () => {
-        const rig = await makeRig({ maxWriters: 2, coders: 1, tasks: { '0351': ['src/a.ts'] }, attached: ['coder1'] });
-        const report = await rig.runtime.tick(rig.project, tickOpts);
-        expect(report.dispatched).toEqual([]);
-        expect(report.holds[0]?.reason).toBe('member-busy');
-        expect(report.holds[0]?.detail).toContain('lane mode: attached occupants take read/review turns only');
-        expect(await rig.lanes.list()).toEqual([]);
         rig.runtime.stop();
     });
 

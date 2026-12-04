@@ -48,7 +48,7 @@ export async function executeFeatureVerify(
  */
 export function registerFeatureVerifyCommand(feature: Command, context: CliContext): void {
     feature
-        .command('verify')
+        .command('verify', { hidden: true })
         .summary('[deprecated] Alias for `spur feature check <id> --verify` (removed in next release).')
         .description(
             [

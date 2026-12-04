@@ -37,7 +37,7 @@ function renderMigrationReport(report: MigrationReport, dryRun: boolean, corpusD
 /** Register `spur task migrate`. */
 export function registerTaskMigrateCommand(task: Command, context: CliContext): void {
     // ── migrate ──
-    task.command('migrate')
+    task.command('migrate', { hidden: true })
         .summary('Run the one-time A17 task corpus normalization pass.')
         .option(...SHARED_OPTIONS.dryRunTaskReport)
         .option(...SHARED_OPTIONS.folderTasks)

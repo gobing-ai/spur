@@ -28,6 +28,7 @@
  *   script-contract-check [--placement-only]    ADR-130 script/hook placement contract
  *   validate-commands                          sp command files against the thin-wrapper contract
  *   flag-contract-check                        cross-surface flag parity gate for the sp contract surfaces
+ *   reference-inventory [--check]              regenerate/verify spur-cli reference inventory regions (A37 1518)
  *
  *   L4 dev / eval
  *   fleet-e2e [--inject-failure <step>]         prove the inbox-only fleet end to end, write the receipt
@@ -70,6 +71,7 @@ const DELEGATED: Record<string, string> = {
     'script-contract-check': 'script-contract-check.ts',
     'validate-commands': 'validate-commands.ts',
     'flag-contract-check': 'validate-flag-contracts.ts',
+    'reference-inventory': 'reference-inventory.ts',
     'coverage-precheck': 'coverage-precheck.ts',
     'gate-preflight': 'gate-preflight.ts',
     'skill-eval': 'skill-eval.ts',

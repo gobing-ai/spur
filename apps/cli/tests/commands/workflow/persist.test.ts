@@ -21,10 +21,12 @@ describe('workflow persist-out / persist-check (flat verbs, D65 1242)', () => {
         return { code, out: out.join(''), err: err.join('') };
     };
 
-    test('the workflow help lists both landing verbs', async () => {
+    test('both landing verbs are hidden from workflow --help and keep their own help (A37 1517)', async () => {
         const { out } = await capture(['workflow', '--help']);
-        expect(out).toContain('persist-out');
-        expect(out).toContain('persist-check');
+        expect(out).not.toContain('persist-out');
+        expect(out).not.toContain('persist-check');
+        expect((await capture(['workflow', 'persist-out', '--help'])).out).toContain('persist-out');
+        expect((await capture(['workflow', 'persist-check', '--help'])).out).toContain('persist-check');
     });
 
     test('the retired inline group is no longer a command', async () => {

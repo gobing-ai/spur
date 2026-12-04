@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { getEnvVar, removeEnvVar, setEnvVar } from '@gobing-ai/spur-config';
@@ -761,6 +761,107 @@ describe('startRegisteredProject — serve argv (task 1388)', () => {
             expect(serveIndex).toBeGreaterThan(0);
             expect(spawned[serveIndex - 1]).toBe('self');
         } finally {
+            rmSync(dir, { recursive: true, force: true });
+        }
+    });
+});
+
+describe('startRegisteredProject — supervisor ledger (task 1520)', () => {
+    it('records a project-server entry with owner fingerprint after listen, and null owner for CLI', async () => {
+        const dir = mkdtempSync(join(tmpdir(), 'spur-start-ledger-'));
+        try {
+            mkdirSync(join(dir, '.spur'), { recursive: true });
+            writeFileSync(join(dir, '.spur', 'config.yaml'), 'version: "1.2"\nname: ledger-probe\n');
+            const registry = new ProjectRegistry(join(dir, 'registry.json'));
+            await registry.upsert({ name: 'ledger-probe', path: dir, prefix: 'ledger-probe' });
+            const port = 43123;
+            setPortProbeForTests(async (p) => (p === port ? 'in-use' : 'available'));
+
+            const identityReader = {
+                read: async (pid: number) => ({
+                    pid,
+                    startedAt: `started-${pid}`,
+                    executable: 'bun',
+                    parentPid: 1,
+                }),
+            };
+
+            await startRegisteredProject(registry, 'ledger-probe', {
+                port,
+                spawn: fakeServeSpawn(null),
+                pollAttempts: 1,
+                pollIntervalMs: 1,
+                resolveServedPid: () => 5501,
+                identityReader,
+                owner: { pid: 9901, startedAt: 'started-9901', executable: 'bun', parentPid: 1 },
+                startedBy: 'gateway',
+            });
+
+            const realDir = realpathSync(dir);
+            const ledgerPath = join(realDir, '.spur', 'run', 'supervised.json');
+            expect(existsSync(ledgerPath)).toBe(true);
+            const entries = JSON.parse(readFileSync(ledgerPath, 'utf8')) as Array<Record<string, unknown>>;
+            expect(entries).toHaveLength(1);
+            expect(entries[0]).toMatchObject({
+                kind: 'project-server',
+                id: realDir,
+                pid: 5501,
+                startedAt: 'started-5501',
+                ownerPid: 9901,
+                ownerStartedAt: 'started-9901',
+                startedBy: 'gateway',
+            });
+
+            // Re-starting with owner: null (CLI) replaces the entry with null owner fields
+            await registry.setPort(realDir, 0);
+            await startRegisteredProject(registry, 'ledger-probe', {
+                port,
+                spawn: fakeServeSpawn(null),
+                pollAttempts: 1,
+                pollIntervalMs: 1,
+                resolveServedPid: () => 5502,
+                identityReader,
+                owner: null,
+                startedBy: 'cli',
+            });
+            const updated = JSON.parse(readFileSync(ledgerPath, 'utf8')) as Array<Record<string, unknown>>;
+            expect(updated).toHaveLength(1);
+            expect(updated[0]).toMatchObject({
+                kind: 'project-server',
+                pid: 5502,
+                ownerPid: null,
+                ownerStartedAt: null,
+                startedBy: 'cli',
+            });
+        } finally {
+            setPortProbeForTests(undefined);
+            rmSync(dir, { recursive: true, force: true });
+        }
+    });
+
+    it('writes no ledger entry when the serve fails to bind', async () => {
+        const dir = mkdtempSync(join(tmpdir(), 'spur-start-ledger-fail-'));
+        try {
+            mkdirSync(join(dir, '.spur'), { recursive: true });
+            writeFileSync(join(dir, '.spur', 'config.yaml'), 'version: "1.2"\nname: ledger-fail\n');
+            const registry = new ProjectRegistry(join(dir, 'registry.json'));
+            await registry.upsert({ name: 'ledger-fail', path: dir, prefix: 'ledger-fail' });
+            setPortProbeForTests(async () => 'available');
+
+            await expect(
+                startRegisteredProject(registry, 'ledger-fail', {
+                    port: 43124,
+                    spawn: fakeServeSpawn(1),
+                    pollAttempts: 1,
+                    pollIntervalMs: 1,
+                    resolveServedPid: () => 5503,
+                    owner: null,
+                }),
+            ).rejects.toThrow(/exited with code 1/);
+
+            expect(existsSync(join(dir, '.spur', 'run', 'supervised.json'))).toBe(false);
+        } finally {
+            setPortProbeForTests(undefined);
             rmSync(dir, { recursive: true, force: true });
         }
     });

@@ -1,6 +1,7 @@
 import { homedir, tmpdir } from 'node:os';
 import { basename, join, relative, resolve } from 'node:path';
 import {
+    createPsProcessIdentityReader,
     FleetService,
     isPortLive,
     normalizeProjectPath,
@@ -529,8 +530,11 @@ export const healthModule: ServerModule = {
                       })
                     : ((await registry.getByName(target)) ?? (await registry.getByPath(target)));
                 if (host && entry === undefined) throw new Error(`Project not found in registry: "${target}"`);
+                const owner = await createPsProcessIdentityReader().read(process.pid);
                 const result = await startRegisteredProject(registry, target, {
                     ...(entry === undefined ? {} : { entry }),
+                    owner,
+                    startedBy: 'server',
                 });
                 const serverConfig = buildConfigFromEnv(getEnvVars()).server;
                 const project = entry ?? { name: result.name };

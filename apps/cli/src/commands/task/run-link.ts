@@ -7,7 +7,7 @@ import { SHARED_OPTIONS } from '../shared-options';
 /** Register `spur task run-link`. */
 export function registerTaskRunLinkCommand(task: Command, context: CliContext): void {
     // ── run-link ──
-    task.command('run-link')
+    task.command('run-link', { hidden: true })
         .summary(
             'Record a pipeline provenance link for a task (used by --next auto chains to satisfy testing→done guard).',
         )

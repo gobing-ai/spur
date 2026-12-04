@@ -65,21 +65,21 @@ tags: [system, rsi, gepa, gateway, projects, skills, I624]
 - **Hard invariant:** the `gh` runner allowlists only `pr create`, with no `merge` and no `--auto`, so the operator keeps merge authority.
 - **Wiring:** `production-deps.ts` supplies both `crossProjectEnabled` and `ingestCrossProject`. Ingest writes `.spur/evolution/signals/<signatureKey>.json` before calling `EvolutionService.ingestProposals`. When a GEPA winner carries that sidecar, `runRatchetTrial` routes through `publishCrossProjectTier2` and the allowlisted `rsi/gepa-<signatureKey[0:12]>` opener; ordinary local skill mutations still use the generic Tier-2 dispatch.
 
-## Freeze to live callers (feature I626, proposed)
+## Freeze to live callers (feature I626, accepted)
 
-Status: **proposed, pending consent EV** (plan `docs/plans/2026-12-02-capability-convergence-simplification.md`,
+Status: **accepted, consent EV granted (2026-12-02)** (plan `docs/plans/2026-12-02-capability-convergence-simplification.md`,
 option (b)). rsi-loop has 7 runs since inception; the GEPA/ratchet cycle described above becomes
 opt-in history, not a maintained default.
 
-**Caller audit (2026-12-02, symbol-level, excluding tests and the `packages/app/src/index.ts` re-exports).**
+**Caller audit (2026-12-02, re-verified 2026-12-03, symbol-level, excluding tests and the `packages/app/src/index.ts` re-exports).**
 
 | Module | Production caller outside rsi-loop | Disposition |
 | --- | --- | --- |
 | canary-watch, canary-cohort, snapshot | `apps/server/src/serve.ts:11,29,543` (history.refresh settlement) | keep |
 | cross-project-aggregator | `apps/cli/src/commands/projects.ts` (`projects signals`) | keep |
 | production-deps | `packages/app/src/services/workflow-engine-factory.ts` | keep; drop cycle wiring |
-| rsi-loop-service | only `evolution.cycle` | delete |
-| ratchet-runner, gepa-skill-optimizer, autonomy-policy | only each other and production-deps | delete |
+| rsi-loop-service | `evolution.cycle` and single-flight lease (`acquireRsiLoopLease`, `releaseRsiLoopLease`, `RSI_LOOP_RESOURCE`, `RSI_LEASE_GRACE_MS` in `workflow/actions/evolution.ts`) | delete after moving lease into `workflow/actions/evolution.ts` |
+| ratchet-runner, gepa-skill-optimizer, autonomy-policy | only each other and production-deps (`RatchetCaps` type in `EvolutionActionsDeps.caps`) | delete; replace `caps` with `maxWallClockMsPerCycle` |
 | tier-promotion | ratchet-runner; `isSpurSourceRepo` used by the ingest action (`workflow/actions/evolution.ts:9`) | delete after moving `isSpurSourceRepo` into cross-project-aggregator |
 
 Outside the module: `evolution-service.ts`, the evolution DAOs and `workflow proposals|proposal-ingest|memory|trial-record`

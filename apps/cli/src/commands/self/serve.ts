@@ -2,7 +2,12 @@ import { statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import type { Command } from '@commander-js/extra-typings';
-import { createJsonlEventSink, ProjectRegistry, startRegisteredProject } from '@gobing-ai/spur-app';
+import {
+    createJsonlEventSink,
+    createPsProcessIdentityReader,
+    ProjectRegistry,
+    startRegisteredProject,
+} from '@gobing-ai/spur-app';
 import { buildConfigFromEnv, DEFAULT_DATABASE_URL, getEnvVars } from '@gobing-ai/spur-config';
 import { type StartGatewayOptions, startGateway, startServer } from '@gobing-ai/spur-server';
 import { createNodeFileSystem } from '@gobing-ai/ts-runtime';
@@ -124,6 +129,7 @@ export function registerServeCommand(
                         return;
                     }
                     const registry = new ProjectRegistry();
+                    const gatewayOwner = await createPsProcessIdentityReader().read(process.pid);
                     const handle = launchGateway({
                         port: gatewayPort,
                         host: gatewayHost,
@@ -145,6 +151,8 @@ export function registerServeCommand(
                                     await startRegisteredProject(registry, entry.path, {
                                         entry,
                                         reservedPorts: new Set([gatewayPort]),
+                                        owner: gatewayOwner,
+                                        startedBy: 'gateway',
                                     })
                                 ).port,
                             port: gatewayPort,

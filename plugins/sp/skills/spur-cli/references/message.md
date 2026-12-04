@@ -17,14 +17,16 @@ use it well*.
 
 ## Verb map
 
+<!-- generated:inventory:noun:message -->
 | Verb | Purpose | Key flags |
-| ---- | ------- | --------- |
-| `send <body>` | Send to a member inbox; `--to` defaults to the orchestrator | `--to <id>` `--role <name>` `--from <id>` `--request-key <key>` `--wait` `--until <state>` `--timeout <ms>` `--json` |
-| `inbox` | List messages addressed to an agent (writes nothing) | `--agent <id>` `--unresolved` `--json` |
-| `show <msg-id>` | Print one thread, root plus replies, oldest first, both directions | `--json` |
-| `read <msg-id>` | Mark a message read (`--reader`, default `operator`); idempotent | `--reader <id>` `--json` |
-| `reply <msg-id> <body>` | Thread a reply to a message | `--json` |
-| `watch` | Follow an agent inbox - surface new messages as they arrive | `--agent <id>` `--interval <ms>` `--json` |
+| --- | --- | --- |
+| `inbox` | List messages addressed to an agent. | `--agent` `--json` `--json-envelope` `--unresolved` |
+| `read` | Mark a message read by its recipient (the operator by default). | `--json` `--json-envelope` `--reader` |
+| `reply` | Thread a reply to a message. | `--json` `--json-envelope` |
+| `send` | Enqueue a message for an agent. Use --wait to block until the recipient reaches a state. | `--from` `--json` `--json-envelope` `--request-key` `--role` `--timeout` `--to` `--until` `--wait` |
+| `show` | Print one message thread: the root and every reply, oldest first, both directions. | `--json` `--json-envelope` |
+| `watch` | Follow an agent inbox — surface new messages as they arrive (Ctrl-C to exit). | `--agent` `--interval` `--json` `--json-envelope` |
+<!-- /generated:inventory:noun:message -->
 
 All verbs accept `--json` and `--json-envelope`. `watch` applies the envelope per emitted row.
 **Exit codes:** `0` success, `1` error, `2` invalid usage.

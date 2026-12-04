@@ -25,7 +25,7 @@ function writeResult(context: CliContext, result: { exitCode: number; stdout: st
 /** Register `spur agent dogfood-gate|dogfood-validate-report`. */
 export function registerAgentDogfoodCommand(agent: Command, context: CliContext): void {
     agent
-        .command('dogfood-gate')
+        .command('dogfood-gate', { hidden: true })
         .summary('Refuse a pipeline-driving testee without --max-retry (dogfood Phase 1.0 / W8)')
         .description(DOGFOOD_GATE_USAGE)
         .option('--testee <string>', 'the testee invocation under evaluation')
@@ -44,7 +44,7 @@ export function registerAgentDogfoodCommand(agent: Command, context: CliContext)
         });
 
     agent
-        .command('dogfood-validate-report')
+        .command('dogfood-validate-report', { hidden: true })
         .summary('Validate a dogfood report against the @1.2 contract')
         .description(DOGFOOD_VALIDATE_USAGE)
         .option('--file <path>', 'report markdown path')

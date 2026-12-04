@@ -9,6 +9,7 @@ import {
     type ProcessExecutor,
 } from '@gobing-ai/ts-runtime';
 import { FleetService, mergeAgentSpecs } from './fleet-service';
+import { GATEWAY_LABEL, type GatewayDaemonDeps, gatewayDaemonStatus } from './gateway-daemon';
 import { createPsProcessIdentityReader, type ProcessFingerprint, type ProcessIdentityReader } from './process-identity';
 import {
     classifySupervisorLedger,
@@ -38,6 +39,19 @@ export interface ProcessFrame {
      */
     seq: number;
 }
+
+/** Gateway LaunchAgent row returned by `SupervisorService.supervised` (1520 R3). */
+export interface GatewaySupervisedRow {
+    kind: 'gateway';
+    id: string;
+    pid: number | null;
+    state: 'running' | 'loaded' | 'installed' | 'uninstalled';
+    installed: boolean;
+    loaded: boolean;
+}
+
+/** Union of ledger-backed supervised entries and the macOS LaunchAgent gateway row. */
+export type SupervisedRow = SupervisedEntry | GatewaySupervisedRow;
 
 /** Registry entry for a supervised process. */
 export interface ProcessEntry {
@@ -238,6 +252,41 @@ export class SupervisorService {
     /** List all supervised processes (alive + exited-but-not-yet-removed). */
     list(): ProcessEntry[] {
         return Array.from(this.processes.values()).map((p) => p.entry);
+    }
+
+    /**
+     * Return ledger-backed supervised entries plus the macOS LaunchAgent gateway row when
+     * `gatewayDeps` is provided on `darwin` and `launchctl` succeeds (1520 R3).
+     * Never bootstraps, boots out, or respawns the gateway.
+     */
+    async supervised(gatewayDeps?: GatewayDaemonDeps): Promise<SupervisedRow[]> {
+        await this.startupReady;
+        const entries: SupervisedRow[] =
+            this.ledgerPath === '' ? [] : await readSupervisorLedger(this.ledgerPath, this.warn);
+        if (gatewayDeps !== undefined && gatewayDeps.platform === 'darwin') {
+            try {
+                const status = await gatewayDaemonStatus(gatewayDeps);
+                const state: GatewaySupervisedRow['state'] =
+                    status.pid !== null
+                        ? 'running'
+                        : status.loaded
+                          ? 'loaded'
+                          : status.installed
+                            ? 'installed'
+                            : 'uninstalled';
+                entries.push({
+                    kind: 'gateway',
+                    id: GATEWAY_LABEL,
+                    pid: status.pid,
+                    state,
+                    installed: status.installed,
+                    loaded: status.loaded,
+                });
+            } catch {
+                // launchctl absent or unreachable — omit gateway row without error
+            }
+        }
+        return entries;
     }
 
     /** Get a single process entry, or undefined. */

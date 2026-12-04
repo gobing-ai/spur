@@ -4,7 +4,7 @@ import type { CliContext } from '../../context';
 
 /** Register `spur task diffstat` — triage diff evidence (script-absorption PR-3). */
 export function registerTaskDiffstatCommand(task: Command, context: CliContext): void {
-    task.command('diffstat')
+    task.command('diffstat', { hidden: true })
         .summary('Write the triage diffstat for a task run.')
         .description(
             'Diff the working tree against the run base .spur/run/<wbs>-base.sha and write ' +

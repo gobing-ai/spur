@@ -19,19 +19,21 @@ what* or *how to write a scenario*, this skill.
 
 ## Verb map
 
+<!-- generated:inventory:noun:feature -->
 | Verb | Purpose | Key flags |
-| ---- | ------- | --------- |
-| `create <name>` | Allocate a feature; assigns a hierarchical ID under the create-lock | `--parent <id>` `--folder` `--json` |
-| `show <id>` | Print one feature's frontmatter + body | `--folder` `--json` |
-| `update <id> [status]` | Lifecycle transition, scalar field set, **or** section replace | `--field <k> --value <v>` `--section <n> --from-file <p>` `--folder` `--json` |
-| `advance <id>` | Walk forward along the legal lifecycle path to a target status | `--to <status>` (default `done`) `--folder` `--json` |
-| `list` | List features, filtered | `--status <s>` `--priority <p>` `--folder` `--json` |
-| `move <id>` | Re-parent a subtree (cascade-rename of descendants) | `--parent <id>` `--dry-run` `--folder` `--json` |
-| `refresh` | Rebuild INDEX + each feature `## Tasks` table from task edges (**docs only**; no status change) | `--feature <id>` `--all` `--folder` `--json` |
-| `check [id]` | Validate one feature / the tree; the 4-layer gate; `--fix` repairs structural findings in place | `--strict` `--fix` `--as <status>` `--folder` `--json` |
-| `sync [id]` | Align feature **lifecycle status** with linked task states (real transitions + guards) | `--all` `--dry-run` `--force` `--folder` `--json` |
-| `verify [id]` | The `feature-verification` pass: run the check set once and record the bound PASS/FAIL receipt — workflow-internal (`feature-lifecycle` runs it) | `--run-id <id>` `--cmd <command>` |
-| `handoff [id]` | The `idea-pipeline` finalization: task ordering, roster refresh, handoff report — workflow-internal | `--run-id <id>` `--spur-bin <cmd>` |
+| --- | --- | --- |
+| `advance` | — | `--folder` `--json` `--json-envelope` `--to` |
+| `check` | — | `--as` `--cmd` `--fix` `--folder` `--inventory` `--json` `--json-envelope` `--run-id` `--strict` `--verify` |
+| `create` | — | `--folder` `--json` `--json-envelope` `--parent` |
+| `handoff` | Reads .spur/run/<runId>-idea-{task-batch,batch-create-result,task-order}.json (and the optional -idea-ready.json), applies dependencies, refreshes the roster, checks each task and writes .spur/run/<runId>-idea-handoff.md with one recommended next command. Exit: 0 success; 1 failure (missing ids or inputs, a mapping or CLI error). Flags fall back to the workflow env names: featureId, __runId, spurBin. | `--run-id` `--spur-bin` |
+| `list` | — | `--folder` `--json` `--json-envelope` `--priority` `--status` |
+| `move` | — | `--dry-run` `--folder` `--json` `--json-envelope` `--parent` |
+| `refresh` | Regenerate derived views so feature markdown matches the task graph: • docs/features/INDEX.md (ID-encoded tree) • each feature ## Tasks auto-gen region (WBS / title / status from feature_id edges) Scope is explicit (task 0625 R5a, ADR-051 consent): pass --feature <id> to rewrite one feature, or --all to sweep every feature. A bare invocation refuses to sweep — the all-features rewrite silently touched unrelated features during the A3 run. Does NOT change feature frontmatter status. For lifecycle alignment use `spur feature sync`. Use after task create/link/done when the ## Tasks table is stale. | `--all` `--feature` `--folder` `--json` `--json-envelope` |
+| `show` | — | `--folder` `--json` `--json-envelope` |
+| `sync` | Derive a feature status proposal from linked task statuses and apply legal hops (e.g. all tasks done → advance toward done; reopened work → reopen the feature). Applies real lifecycle transitions — gates such as dogfood, one-active-goal, and L4 AC readiness may deny a hop. Preview with --dry-run first. Does NOT rewrite INDEX.md or ## Tasks tables. For stale rosters use `spur feature refresh --feature <id>`. | `--all` `--dry-run` `--folder` `--force` `--json` `--json-envelope` |
+| `update` | — | `--field` `--folder` `--from-file` `--json` `--json-envelope` `--section` `--value` |
+| `verify` | *Plumbing (hidden).* DEPRECATED: use `spur feature check <id> --verify` instead. Retained for one release as an alias. Runs the selected feature-verification definition’s command once (or --cmd) and writes the run-scoped + feature-latest receipts and .spur/run/<runId>-feature-verification.status. Exit: 0 after a completed pass (PASS or FAIL); 1 when the pass could not run. Without --run-id the pass opens and finalizes its own feature-lifecycle run row. Flags fall back to the workflow env names: featureId, __runId. | `--cmd` `--run-id` |
+<!-- /generated:inventory:noun:feature -->
 
 **`refresh` vs `sync` (do not conflate):**
 

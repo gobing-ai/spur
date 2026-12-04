@@ -42,7 +42,7 @@ export function registerWorkflowCommitGuardCommand(workflow: Command, context: G
         emit(guarded(run));
     };
 
-    bootFree(workflow.command(WORKFLOW_TRANSPORT.guardStart))
+    bootFree(workflow.command(WORKFLOW_TRANSPORT.guardStart, { hidden: true }))
         .description('Fingerprint HEAD and the dirty working files into .spur/run/<run>-tree-start.json')
         .option('--run <id>', 'Run id the snapshot belongs to')
         .allowExcessArguments(false)
@@ -50,7 +50,7 @@ export function registerWorkflowCommitGuardCommand(workflow: Command, context: G
             withRun(options.run, (run) => commitGuardStart(run, { cwd: context.cwd }));
         });
 
-    bootFree(workflow.command(WORKFLOW_TRANSPORT.guardStage))
+    bootFree(workflow.command(WORKFLOW_TRANSPORT.guardStage, { hidden: true }))
         .description('Stage only the listed paths this run wrote; print {staged, foreign}')
         .argument('[paths...]', 'Candidate paths (after `--`)')
         .option('--run <id>', 'Run id whose tree-start snapshot partitions the paths')
@@ -64,7 +64,7 @@ export function registerWorkflowCommitGuardCommand(workflow: Command, context: G
             );
         });
 
-    bootFree(workflow.command(WORKFLOW_TRANSPORT.guardCheck))
+    bootFree(workflow.command(WORKFLOW_TRANSPORT.guardCheck, { hidden: true }))
         .description('Report working-tree changes this run did not write; stage nothing')
         .option('--run <id>', 'Run id whose tree-start snapshot defines "written by this run"')
         .option('--base <sha>', 'Diff base (default: the snapshot HEAD)')

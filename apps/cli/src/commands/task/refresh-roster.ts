@@ -7,7 +7,7 @@ import { makeService } from './shared';
 /** Register `spur task refresh-roster`. */
 export function registerTaskRefreshRosterCommand(task: Command, context: CliContext): void {
     // ── refresh-roster ──
-    task.command('refresh-roster')
+    task.command('refresh-roster', { hidden: true })
         .summary("Regenerate a parent task's sub-task roster block in its ## Plan (0121 roll-up gate's generator).")
         .argument('<wbs>', 'Parent task WBS number')
         .option(...SHARED_OPTIONS.folderTasks)

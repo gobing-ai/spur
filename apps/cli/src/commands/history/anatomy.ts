@@ -46,7 +46,7 @@ export function registerHistoryAnatomyCommand(history: Command, context: CliCont
 
     for (const [op, synopsis] of Object.entries(OPS)) {
         history
-            .command(`anatomy-${op}`)
+            .command(`anatomy-${op}`, { hidden: true })
             .summary(`history-anatomy cache op: ${synopsis}`)
             .description(`history-anatomy cache op (ADR-079): ${op} ${synopsis}\nExit: 0 ok, 1 usage or op failure.`)
             .allowUnknownOption(true)

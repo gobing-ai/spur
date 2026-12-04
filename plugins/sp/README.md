@@ -351,7 +351,6 @@ surface or run one workflow. All skills target the same five core platforms: `cl
 | `reverse-engineering`       | 1.1   | Codebase analysis / HLD generation / audit — depth-driven reverse engineering with orthogonal mode, focus, and format controls; backs `/sp:dev-reverse`                                                                                    |
 | `issue-finding`             | 2.0   | Session-log forensics — multi-source discovery, bottleneck ranking, optional topic focus, CLI-gated fix task generation; **legacy path** — superseded by `history-anatomy` for indexed reporting; backs no current command; directly invocable as sp:issue-finding |
 | `conflict-finding`          | 1.0   | Authority-aware semantic audit — four-pillar (source/task/feature/authority) conflict discovery, claim-specific authority resolution, reproducible evidence, confirmed owner-routed remediation; backs `/sp:dev-find --lens conflict`             |
-| `fleet-join`                | 1.0   | Guest fleet occupancy — join as a live guest occupant, loop `spur agent wait --inbox` to pull work, reply through `spur message reply`, then leave; G73 (task 1081)                                                                          |
 | `next-feature`              | 1.0   | Prompt-first feature frontier prioritizer — sync-first precondition, B3 actionability gate (cited, never restated), tiered rubric over measured signals, D1–D4 defect proposals conforming to the restructure map schema; backs `/sp:dev-find --lens next` |
 | `pr-reviewing`              | 2.0.0 | Local-first PR review — status, local `/sp:dev-review` branch-diff review, and validated fixes; `--codex` opts into the GitHub Codex review spine via direct `spur builder pr-status`/`pr-check`/`pr-open`/`pr-review` verbs; backs `/sp:dev-pr-review` |
 | `indexed-context`           | 1.0   | Cross-agent project context — anatomy/learnings/pitfalls/buglog/memory in `.spur/context/`; hook-tracked token-ledger; graceful degradation on agents without hooks                                                                        |
@@ -508,7 +507,6 @@ seven handlers across seven events:
 | `SessionStart` | —                                     | `superskill hook run sp context-session-start` | 15s     |
 | `SessionStart`, `UserPromptSubmit`, `Stop` | —         | `superskill hook run sp agent-lifecycle`       | 5s      |
 | `Notification` | `permission_prompt`                   | `superskill hook run sp agent-lifecycle`       | 5s      |
-| `Stop`         | —                                     | `superskill hook run sp fleet-guest-stop`      | 10s     |
 | `SessionEnd`   | —                                     | `superskill hook run sp context-session-stop`  | 15s     |
 
 **Write guard.** The `PreToolUse` hook fires on every `Write`/`Edit` tool call and checks whether
@@ -522,10 +520,7 @@ estimates the token cost of each matched tool call and appends it to `.spur/cont
 (with redaction of sensitive argument fields), `context-session-start` seeds the indexed-context
 hint on first launch, and `context-session-stop` closes out the session record.
 
-**Fleet hooks (1080/1081).** `agent-lifecycle` reports member state in the background via
-`spur agent report --state working|idle|blocked` (a permission prompt is `blocked`) — only when
-`SPUR_SPEC_ID` is set, so outside a fleet it makes no call. `fleet-guest-stop` delivers pending
-inbox work to a session joined as a fleet guest at turn end; any other session passes through.
+**Fleet hooks (1080).** `agent-lifecycle` reports member state in the background when `SPUR_SPEC_ID` is set, so outside a fleet it makes no call. Interactive sessions read/reply to inbox work through `sp_message_inbox` / `sp_message_reply`.
 
 **Destructive-command guard.** `careful-guard` (task 0215 R3) fires on every `Bash` tool call and
 asks the operator to confirm destructive shell commands (`rm -rf`, `DROP TABLE`, `git push --force`,
@@ -537,10 +532,8 @@ unconfirmable `ask` with the reason. Malformed input and runner errors still fai
 
 **Runtime contract (superskill ADR-039).** `superskill hook run sp <id>` runs the plugin's own
 `scripts/hooks/<id>.ts` under Bun with the canonical payload on stdin. An allow prints **nothing**
-(a printed Claude `permissionDecision:"allow"` would bypass the user's permission rules). A
-block/ask prints one JSON object that superskill renders per host:
+(a printed Claude `permissionDecision:"allow"` would bypass the user's permission rules). A block/ask prints one JSON object that superskill renders per host:
 
-- `fleet-guest-stop` prints the host-neutral `{"decision":"block","reason"}`.
 - The two `PreToolUse` guards print Claude-native JSON with the reason in both
   `permissionDecisionReason` and `systemMessage`. On Codex/omp, `hook run` turns a deny into exit 2
   with that reason on stderr, and an unconfirmable ask becomes the same fail-closed denial. They stay Claude-native because the neutral form cannot carry
@@ -594,7 +587,7 @@ holds hook entries only (`scripts/hooks/`), with shared pure cores in `lib/` and
 | ---------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `scripts/hooks/task-write-guard.ts`                  | PreToolUse `Write\|Edit` guard: denies raw edits of task-corpus files (ownership from `spur task resolve --strict`), silent on allow, fail-open on every error path |
 | `scripts/hooks/context-*.ts`                                 | argv/stdin entries for the three registered context hooks; the capture, ledger and session logic is the `lib/context-*.ts` core (task 1174)                                                                                                                                                        |
-| `scripts/hooks/{agent-lifecycle,fleet-guest-stop}.ts` | Fleet hooks (1080/1081): member lifecycle reports via `spur agent report`; turn-end inbox delivery to joined guests |
+| `scripts/hooks/agent-lifecycle.ts`                   | Fleet hook (1080): member lifecycle reporting hook |
 | `scripts/hooks/careful-guard.ts`                     | PreToolUse `Bash` destructive-command confirm (see Hooks above); policy is `lib/destructive-policy.ts`                                                                                                                                                                                                |
 | `lib/context-{post-tool,session-start,session-stop}.ts` | Redaction-capped ledger append, session open/ownership and owner-gated teardown for `sp:indexed-context`                                                                                                                                                                                       |
 | `lib/{agent-hint,context-owner,destructive-policy,task-file-policy}.ts` | Shared hook cores — agent/model hint resolution, host-native session owner derivation, destructive-command classification, task-file matching                                                                                                                              |

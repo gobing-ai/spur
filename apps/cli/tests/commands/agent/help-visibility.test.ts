@@ -15,7 +15,8 @@ import type { CommandOutput } from '../../../src/output';
  *
  * `loop` is the existing precedent; these four join it.
  */
-const PLUMBING = ['join', 'leave', 'wait', 'report', 'loop'] as const;
+const PLUMBING = ['loop'] as const;
+const RETIRED_GUEST_VERBS = ['join', 'leave', 'wait', 'report'] as const;
 const DAILY = ['run', 'list', 'status', 'doctor', 'trace', 'start', 'stop', 'usage'] as const;
 
 interface CmdLike {
@@ -62,6 +63,17 @@ describe('spur agent — fleet plumbing verb visibility (1335)', () => {
             // Hiding is not removal: the help path and the description are unchanged.
             expect(sub?.helpInformation()).toContain('Usage:');
             expect((sub?.description() ?? '').length).toBeGreaterThan(0);
+        }
+    });
+
+    test('G81 1512 AC1: retired guest verbs (join/leave/wait/report) are completely unregistered and omitted from help', () => {
+        const agent = agentCommand();
+        const visible = visibleVerbNames(agent);
+        const help = agent.helpInformation();
+        for (const verb of RETIRED_GUEST_VERBS) {
+            expect(visible).not.toContain(verb);
+            expect(agent.commands.find((command) => command.name() === verb)).toBeUndefined();
+            expect(new RegExp(`^\\s{2}${verb}(\\s|\\[|$)`, 'm').test(help)).toBe(false);
         }
     });
 });

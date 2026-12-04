@@ -4,18 +4,14 @@ import type { CliContext } from '../../context';
 import { registerAgentDoctorCommand } from './doctor';
 import { registerAgentDoctorHostsCommand } from './doctor-hosts';
 import { registerAgentDogfoodCommand } from './dogfood';
-import { registerAgentJoinCommand } from './join';
-import { registerAgentLeaveCommand } from './leave';
 import { registerAgentListCommand } from './list';
 import { registerAgentLoopCommand } from './loop';
-import { registerAgentReportCommand } from './report';
 import { registerAgentRunCommand } from './run';
 import { registerAgentStartCommand } from './start';
 import { registerAgentStatusCommand } from './status';
 import { registerAgentStopCommand } from './stop';
 import { registerAgentTraceCommand } from './trace';
 import { registerAgentUsageCommand } from './usage';
-import { registerAgentWaitCommand } from './wait';
 
 export type { AgentLoopRuntime, AgentRunDeps };
 
@@ -43,22 +39,15 @@ export function registerAgentCommand(program: Command, context: CliContext): voi
     registerAgentDoctorCommand(agent, context);
     registerAgentDoctorHostsCommand(agent, context);
     registerAgentDogfoodCommand(agent, context);
-    registerAgentReportCommand(agent, context);
     registerAgentRunCommand(agent, context);
     registerAgentLoopCommand(agent, context);
-    registerAgentJoinCommand(agent, context);
-    registerAgentLeaveCommand(agent, context);
-    registerAgentWaitCommand(agent, context);
     registerAgentTraceCommand(agent, context);
     registerAgentStartCommand(agent, context);
     registerAgentStopCommand(agent, context);
 }
 
-export { runAgentJoin, setGuestRenewerArgvForTesting } from './join';
-export { runAgentLeave } from './leave';
 export { startParentWatch } from './loop';
-export { runAgentReport } from './report';
-export { refuseGuestStageTarget, runAgentRun, validateAgentSelector } from './run';
+export { runAgentRun, validateAgentSelector } from './run';
 export type { AgentServerResolveDeps, FleetProcessStatus } from './shared';
 export {
     ancestorDirs,
@@ -71,4 +60,3 @@ export {
 } from './shared';
 export type { AgentUsageDeps } from './usage';
 export { resetAgentUsageSourceForTesting, runAgentUsage, setAgentUsageSourceForTesting } from './usage';
-export { runAgentWaitInbox } from './wait';

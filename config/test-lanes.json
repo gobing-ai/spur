@@ -295,10 +295,6 @@
                 "reason": "direct"
             },
             {
-                "path": "packages/app/tests/services/guest-lease-renewer.test.ts",
-                "reason": "direct"
-            },
-            {
                 "path": "packages/app/tests/services/history-anatomy-cli.test.ts",
                 "reason": "direct"
             },

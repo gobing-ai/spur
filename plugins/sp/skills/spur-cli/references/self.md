@@ -14,17 +14,19 @@ hidden aliases (`init`, `maintain`, `migrate`, `serve`, `status`) were removed i
 
 ## Verb map
 
+<!-- generated:inventory:noun:self -->
 | Verb | Purpose | Key flags |
-| ---- | ------- | --------- |
-| `exec` | Run (or list) a project SDLC action bound in `builder.actions` / `builder.preset` | `--list` `--dry-run` `--json` |
-| `init` | Scaffold a new Spur project in the current directory | `--name <name>` `--force` `--minimal` `--adopt-global-config` `--json` |
-| `install` | Converge machine-wide setup: global rules/config seeds, optional tools, and the gateway LaunchAgent with `--daemon` | `--with <zg\|a2a\|sp-plugin>` (repeatable) `--daemon` `--port <n>` `--json` `--json-envelope` |
-| `maintain` | Run database maintenance: PRAGMA optimize, WAL truncation, optional VACUUM | `--vacuum` `--json` |
-| `migrate` | Apply CLI-owned schema migrations (or `--check` the importer schema) | `--check` `--json` |
-| `search` | Hybrid exact (`rg`) and semantic (`zg`) search over project docs and code | `--mode` `--scope` `--glob` `--limit` `--regex` `--status` `--json` |
-| `serve` | Start the Spur web server (local fallback), or the one-port project gateway with `--gateway` | `--port <n>` `--host <addr>` `--gateway` `--no-open` `--cwd <path>` `--json` |
-| `status [path]` | Show project, Git and machine readiness, plus the gateway LaunchAgent state | `--json` |
-| `uninstall` | Remove the machine-level artifacts Spur installed (the gateway LaunchAgent) | `--daemon` `--port <n>` `--json` `--json-envelope` |
+| --- | --- | --- |
+| `exec` | Run a reserved or declared SDLC action in the project root via sh -c, inheriting stdout/stderr (stdin is not forwarded by the shared process seam) and setting SPUR_ACTION for the child; spur exits with the child exit code. Resolution order: builder.actions.<action> → builder.preset → stack-neutral default. | `--dry-run` `--json` `--list` |
+| `init` | — | `--adopt-global-config` `--force` `--json` `--json-envelope` `--minimal` `--name` |
+| `install` | Copy the shipped global rules and config into the machine config root (never overwriting existing files) and report optional tool readiness. Repeat --with to also install an optional tool: zg, a2a, or the sp plugin adapters (delegated to superskill). | `--daemon` `--json` `--json-envelope` `--port` `--with` |
+| `maintain` | Run database maintenance: PRAGMA optimize, WAL checkpoint truncation; optionally VACUUM compaction. | `--json` `--json-envelope` `--vacuum` |
+| `migrate` | Apply CLI-owned schema migrations and repair the importer schema ledger (stale or shadowed version stamps). With --check, only report: exit 1 when the recorded importer schema version drifts from the installed importer (no writes; an absent database is OK and is not created). | `--check` `--json` `--json-envelope` |
+| `search` | Search docs and code through the hybrid backend: ripgrep for exact matches, zg for indexed semantic matches. A missing or unindexed backend degrades to the exact route with a printed hint (never an install or index run). | `--glob` `--json` `--json-envelope` `--limit` `--mode` `--regex` `--scope` `--status` |
+| `serve` | — | `--cwd` `--gateway` `--host` `--json` `--json-envelope` `--no-open` `--port` |
+| `status` | — | `--json` `--json-envelope` |
+| `uninstall` | Remove the macOS user LaunchAgent that keeps the project gateway on. The CLI binary itself is removed by your package manager, and project files are never touched. `--daemon` names the target explicitly. | `--daemon` `--json` `--json-envelope` `--port` |
+<!-- /generated:inventory:noun:self -->
 
 **Deep detail lives in the verb-owner references** — **[init.md](init.md)** owns the `init` and
 `status` verbs (scaffold semantics + the Phase 1.5 / 1.6 post-scaffold validation probes),

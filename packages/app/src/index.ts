@@ -134,18 +134,6 @@ export {
     hitlConfirmDefault,
     LockTimeoutError,
 } from './errors';
-// Blast-radius autonomy policy (feature I623 R1/R2/R4): one classifier for every autonomous mutation.
-export {
-    AUTONOMY_TIER_RULES,
-    type AutonomyClassification,
-    type AutonomyHandler,
-    type AutonomyMatch,
-    type AutonomyTier,
-    type ClassifyAutonomyTierInput,
-    classifyAutonomyTier,
-    defaultRealpath,
-    isMutationAllowed,
-} from './evolution/autonomy-policy';
 export { type CanaryCohortInput, measureCanaryCohort, TRIPWIRE_EVENT_NAME } from './evolution/canary-cohort';
 // Canary Watch settlement (feature I623 R4/R6): pull-based probation for a promoted override.
 export {
@@ -170,40 +158,11 @@ export type {
     CrossProjectSkipReason,
     CrossProjectSourceWarning,
 } from './evolution/cross-project-aggregator';
-export { aggregateCrossProjectSignals, toUpstreamProposals } from './evolution/cross-project-aggregator';
-export type {
-    GepaCmdResult,
-    GepaEvalRequest,
-    GepaNegativeMemory,
-    GepaPositiveMemory,
-    GepaRejectRootCause,
-    GepaSignalEvidence,
-    GepaSkillMemory,
-    GepaSkillRejection,
-    GepaSkillWinner,
-    OptimizeSkillInput,
-    OptimizeSkillResult,
-    SkillEvalExecutorCapability,
-} from './evolution/gepa-skill-optimizer';
 export {
-    buildGepaSkillPrompt,
-    checkOverfitGuard,
-    optimizeSkill,
-    resolveSkillEvalPluginArgs,
-} from './evolution/gepa-skill-optimizer';
-export {
-    fallbackCostUsd,
-    type RatchetCaps,
-    type RatchetDeps,
-    type RatchetEvalReport,
-    type RatchetLane,
-    type RatchetOutcome,
-    type RatchetProposal,
-    type RatchetTrialResult,
-    receiptPathFor,
-    runRatchetTrial,
-    trialIdFor,
-} from './evolution/ratchet-runner';
+    aggregateCrossProjectSignals,
+    isSpurSourceRepo,
+    toUpstreamProposals,
+} from './evolution/cross-project-aggregator';
 // The ratchet's Tier-1 snapshot and Canary Watch primitives (feature I623 R5).
 export {
     type CaptureResult,
@@ -219,23 +178,6 @@ export {
     type WatchRecord,
     writeAtomic,
 } from './evolution/snapshot';
-export {
-    type CrossProjectPublishRefusal,
-    type CrossProjectReceiptInput,
-    createAllowlistedGhPrOpener,
-    type GhPrCmdRunner,
-    isSpurSourceRepo,
-    type PromoteTier1Input,
-    type PromoteTier1Result,
-    type PromoteTier2Input,
-    type PromoteTier2Result,
-    type PublishCrossProjectTier2Input,
-    type PublishCrossProjectTier2Result,
-    promoteTier1,
-    promoteTier2,
-    publishCrossProjectTier2,
-    renderCrossProjectReceipt,
-} from './evolution/tier-promotion';
 export {
     type AgentExecutionEvent,
     AgentExecutionLifecycle,
@@ -628,26 +570,6 @@ export {
     runForegroundBatch,
     runForegroundTicks,
 } from './services/fleet-foreground-loop';
-export {
-    ATTACHED_DRAIN_GRACE_MS,
-    type DeclaredMemberView,
-    FleetGuestService,
-    GUEST_LEASE_TTL_MS,
-    GUEST_RECORD_DIR,
-    GUEST_ROLES,
-    type GuestBindFailureCode,
-    type GuestBindInput,
-    type GuestBindResult,
-    type GuestIdentityState,
-    type GuestJoinInput,
-    type GuestJoinResult,
-    type GuestRecord,
-    MEMBER_BINDING_CAPABILITIES,
-    type MemberBinding,
-    type MemberPin,
-    type MemberPinFailureCode,
-    type MemberPinResult,
-} from './services/fleet-guest-service';
 // Fleet integration queue (G76 1342): the serialized landing path for finished write lanes
 export {
     FleetIntegrationQueue,
@@ -707,12 +629,6 @@ export {
     seedGlobalConfig,
     seedGlobalRules,
 } from './services/global-seed';
-export {
-    DEFAULT_RENEWER_MAX_LIFETIME_MS,
-    GuestLeaseRenewer,
-    type GuestLeaseRenewerContext,
-    type GuestRenewalStopReason,
-} from './services/guest-lease-renewer';
 export {
     type HistoryRollupRefreshResult,
     refreshHistoryRollups,
@@ -819,7 +735,7 @@ export {
 export type { JobWorkerConsumer, JobWorkerServiceOptions } from './services/job-worker-service';
 export { JobHandlerRegistry, JobWorkerService } from './services/job-worker-service';
 // Workflow and manifest tools exposed over MCP (feature B91, tasks 1381 & 1447)
-export { MCP_BUILTIN_TOOL_NAMES } from './services/mcp-builtin-tools';
+export { MCP_BUILTIN_TOOL_NAMES, MCP_BUILTIN_TOOL_VERBS } from './services/mcp-builtin-tools';
 export {
     buildManifestArgv,
     MANIFEST_MAX_STDOUT_BYTES,
@@ -1171,7 +1087,6 @@ export {
     type DispatchHoldReason,
     FLEET_AUTO_TAG,
     gtdStrategy,
-    type MemberAttachmentState,
     type ResumeReport,
     restStrategy,
     STRATEGIES,

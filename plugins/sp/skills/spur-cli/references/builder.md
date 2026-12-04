@@ -29,26 +29,28 @@ The former `pr <op>` pass-through was removed by task 1290 (two-level `spur <nou
 
 ## Verb map
 
+<!-- generated:inventory:noun:builder -->
 | Verb | Purpose | Key flags |
-| ---- | ------- | --------- |
-| `build-cli` | Compile `<source-root>/dist/cli/spur` | `--source-root` `--json` |
-| `build-server` | Compile `<source-root>/dist/server/spur-server` | `--source-root` `--json` |
-| `build-binaries` | Six release assets + `SHA256SUMS`, or `--entry` to compile one project entry for `--targets` into `--out` | `--source-root` `--entry` `--name` `--targets` `--out` `--json` |
-| `bundle-config` | Stage `config/` with `$schema` injection | `--source-root` `--json` |
-| `bundle-web` | Stage built Board assets into the CLI package | `--source-root` `--json` |
-| `bundle-plugins` | Stage `plugins/` + `.claude-plugin/` into the CLI package (tests/evals pruned) | `--source-root` `--json` |
-| `emit-board-types` | Emit the board declaration and the module-kit declaration mirror | `--source-root` `--json` |
-| `emit-migration-sql` | Emit the embedded migration SQL module from its released `.sql` | `--source-root` `--json` |
-| `verify-pack` | Inspect a packed tarball (member safety, archive version, required members) | `--require` `--json` |
-| `check-deps` | Stale `bun link` dist + lockfile drift for `builder.dependencyScope` (or `--scope`) | `--scope` `--json` |
-| `bump-ver [package-id] [version]` | Bump one package (manifest + in-source `binaryVersion` + consumer `workspace:` pins), commit, tag, optionally push; `--check [package-id]` only verifies marketplace/plugin versions (exit 1 on drift) | `--all` `--push` `--check` `--json` |
-| `drop-tags [package-id] <version>` | Delete a package's release tag (local only by default) | `--all` `--remote` `--json` |
-| `publish <dir>` | CI npm publish: resolve `workspace:`/`catalog:` ranges, `build:bundle`, `npm publish --access public`, restore the manifest | `--otp` |
-| `pr-check [--base <branch>] [--scan-only]` | Submission gate for `/sp:dev-pr-review`: preflight then the `base...HEAD` hygiene scan; a preflight failure stops before hygiene (`PASS`/`WARN`/`BLOCK`/`FAIL`) | `--base` `--scan-only` `--json` `--status-file` |
-| `pr-open [--base <branch>]` | Publish the branch (never force) and reuse or create its PR (`FOUND`/`CREATED`/`FAIL`) | `--base` `--json` `--status-file` |
-| `pr-review [--force] [--focus <text>] [--no-wait]` | Post the `@codex review` request, wait, then collect (`CLEAN`/`FINDINGS`/`PENDING`/`FAIL`; exit 3 = pending) | `--force` `--focus` `--no-wait` `--timeout` `--interval` `--json` `--status-file` |
-| `pr-status [--since <iso>] [--head <sha>]` | Read-only PR/CI/Codex status with the current-HEAD review as `review` (no verdict) | `--since` `--head` `--json` `--status-file` |
-| `show-branches` | Read-only branch topology report against a base (default `markdown` with a condensed mermaid `gitGraph`) | `--format` `--json` `--base` `--local` `--remote` `--pr` `--limit` `--max-commits` `--hide-contained` `--theme` |
+| --- | --- | --- |
+| `build-binaries` | *Plumbing (hidden).* — | `--entry` `--json` `--json-envelope` `--name` `--out` `--source-root` `--targets` |
+| `build-cli` | *Plumbing (hidden).* — | `--json` `--json-envelope` `--source-root` |
+| `build-server` | *Plumbing (hidden).* — | `--json` `--json-envelope` `--source-root` |
+| `bump-ver` | Bump one workspace package (or every released package with --all), rewrite workspace pins, commit, and tag. A bare version bumps all: spur builder bump-ver 0.1.4 # every released package spur builder bump-ver spur 0.1.4 # one package by id spur builder bump-ver --check spur # pre-publish drift guard (read-only) --check fails (exit 1) when .claude-plugin/marketplace.json or a listed plugin.json drifted from the package version; target defaults to the aggregate package. | `--all` `--check` `--json` `--json-envelope` `--push` |
+| `bundle-config` | *Plumbing (hidden).* — | `--json` `--json-envelope` `--source-root` |
+| `bundle-plugins` | *Plumbing (hidden).* — | `--json` `--json-envelope` `--source-root` |
+| `bundle-web` | *Plumbing (hidden).* — | `--json` `--json-envelope` `--source-root` |
+| `check-deps` | — | `--json` `--json-envelope` `--scope` |
+| `drop-tags` | Delete one package release tag (or every released tag plus the aggregate with --all / a bare version). Use --remote to also delete on origin. | `--all` `--json` `--json-envelope` `--remote` |
+| `emit-board-types` | *Plumbing (hidden).* — | `--json` `--json-envelope` `--source-root` |
+| `emit-migration-sql` | *Plumbing (hidden).* — | `--json` `--json-envelope` `--source-root` |
+| `pr-check` | Preflight (git/gh/repo checks, clean tree, not the base branch) then the hygiene scan of base...HEAD for secrets/.env/conflict markers (BLOCK) and debug residue (WARN). A preflight FAIL stops before hygiene. `--scan-only` runs hygiene alone, for a local review on a dirty tree. Exit codes: 0 ok · 2 BLOCK/preflight FAIL/probe failure. | `--base` `--json` `--scan-only` `--status-file` |
+| `pr-open` | Push the branch (normal push only — never force; sets upstream when missing), then reuse the branch PR or create one with `gh pr create --fill`. A rejected push stops before any PR work. Exit codes: 0 ok · 2 push rejected or ensure failed. | `--base` `--json` `--status-file` |
+| `pr-review` | Post the `@codex review` request (per-HEAD dedupe unless --force), poll for the result, then collect it. An already-reviewed HEAD is collected without a new request; an in-flight request or --no-wait returns PENDING. Exit codes: 0 ok · 2 hard failure · 3 wait timeout (verdict PENDING — pending, never failure). | `--focus` `--force` `--interval` `--json` `--no-wait` `--status-file` `--timeout` |
+| `pr-status` | Read-only composition of the status and collect operations: repository, branch, PR/base, local changes, CI and Codex state, plus `review` — the current-HEAD Codex record when the branch has a PR, else null. Writes no verdict: a status probe is not a gate. Exit codes: 0 ok · 2 probe failure. | `--head` `--json` `--since` `--status-file` |
+| `publish` | CI publish for npm Trusted Publishing (OIDC): rewrite workspace:/catalog: ranges in <dir>/package.json, run `bun run build:bundle`, `npm publish --access public`, and restore the manifest on every exit path. | `--otp` |
+| `show-branches` | Report every branch against a base ref, read-only: fork point, commits ahead/behind, contained flag, last commit, worktree binding, and (with --pr) open pull-request state. Base resolution: --base, else the origin/HEAD target, else main. markdown (default) prints the summary table and one condensed mermaid gitGraph; json prints the raw BranchTopology object; text prints the aligned table only. Exit codes: 0 ok · 1 usage (bad --format/--limit/--max-commits, unknown base ref, --local with --remote) · 2 git failure (not a repository, git missing). | `--base` `--format` `--hide-contained` `--json` `--limit` `--local` `--max-commits` `--pr` `--remote` `--theme` |
+| `verify-pack` | *Plumbing (hidden).* — | `--json` `--json-envelope` `--require` |
+<!-- /generated:inventory:noun:builder -->
 
 A bare `bump-ver <version>` (single positional that parses as semver) or explicit `--all` bumps
 every package pinned via `workspace:` by another workspace package, then adds per-package trace

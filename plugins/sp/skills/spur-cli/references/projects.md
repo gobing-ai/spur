@@ -15,15 +15,17 @@ shapes live in `apps/cli/src/commands/projects.ts`.
 
 ## Verb map
 
+<!-- generated:inventory:noun:projects -->
 | Verb | Purpose | Key flags |
-| ---- | ------- | --------- |
-| `add <path>` | Upsert an existing path in the registry | `--name <name>` `--prefix <slug>` `--json` |
-| `remove <target>` | Remove an entry by display name or path | `--json` |
-| `clean` | Purge missing project folders and terminate lingering processes (alias: `refresh`) | `--no-terminate-processes` `--json` |
-| `list` | List entries with live running status, their resolved Board URL and any derived prefix collision | `--json` `--fleet` |
-| `start <target>` | Start or reuse a detached project server | `--port <n>` `--json` |
-| `stop <target>` | Ownership-verified stop of the listener and clear its recorded port | `--json` |
-| `signals` | Aggregate anonymized failure signatures across registered local projects (read-only) | `--window-days <n>` `--min-projects <n>` `--json` |
+| --- | --- | --- |
+| `add` | — | `--host` `--json` `--json-envelope` `--name` `--prefix` |
+| `clean` | purge missing project directories, report stale entries and terminate lingering processes | `--json` `--json-envelope` `--no-terminate-processes` `--remove-suspects` |
+| `list` | — | `--fleet` `--json` `--json-envelope` |
+| `remove` | — | `--host` `--json` `--json-envelope` |
+| `signals` | — | `--json` `--json-envelope` `--min-projects` `--window-days` |
+| `start` | — | `--json` `--json-envelope` `--port` |
+| `stop` | — | `--json` `--json-envelope` |
+<!-- /generated:inventory:noun:projects -->
 
 Every verb also advertises `--json-envelope`; use the facade's machine-output contract. Success is
 exit `0`; validation, registry, spawn, health, or lookup failure is exit `1`.

@@ -1,10 +1,10 @@
 ---
 schema_version: 1
 name: Register project servers and fleet members through the supervisor and list the gateway read-only
-status: todo
+status: wip
 template: feature-impl
 created_at: 2026-12-03T00:34:21.931Z
-updated_at: "2026-12-03T04:48:49.839Z"
+updated_at: "2026-12-03T23:57:06.750Z"
 feature_id: K46
 priority: P2
 tags:
@@ -83,7 +83,11 @@ Invariants:
 
 ### Solution
 
-<!-- Filled during implementation: file:line change map and concise rationale. -->
+- `packages/app/src/services/project-start.ts` (`ProjectStartOptions`, `startRegisteredProject`): added optional `owner?: ProcessFingerprint | null`, `startedBy`, `identityReader`, and `resolveServedPid`; after `startRegisteredProject` verifies the spawned serve is listening, writes a `project-server` entry to `<projectRoot>/.spur/run/supervised.json` via `readSupervisorLedger`/`writeSupervisorLedger` (and writes nothing if serve fails to bind).
+- `apps/cli/src/commands/projects.ts:483`, `apps/server/src/modules/health/index.ts:532`, `apps/cli/src/commands/self/serve.ts:127`: wired `owner: null` (`startedBy: 'cli'`) for `spur projects start`, and `createPsProcessIdentityReader().read(process.pid)` for `health` and `self serve --gateway` upstream starts.
+- 1511 ephemeral one-task loop (`apps/cli/src/commands/agent/shared.ts:513`): verified `runEphemeral` runs `runAgentLoop` in-process (delegating turn execution to `AgentService`) with no `SupervisorService`-spawned child process, so no `register`/`unregister` wiring is needed there.
+- `packages/app/src/services/supervisor-service.ts` (`SupervisorService.supervised`, `GatewaySupervisedRow`, `SupervisedRow`): returns ledger-backed supervised entries plus a read-only `gateway` row from `gatewayDaemonStatus(deps)` on `darwin`; omits the `gateway` row without error on non-`darwin` or when `launchctl` is unavailable, and leaves `SupervisorService.list()` / `GET /api/processes` and LaunchAgent paths unchanged.
+- `packages/app/tests/services/project-start.test.ts` and `packages/app/tests/services/supervisor-service.test.ts`: added tests covering ledger persistence with owner/null-owner, no-write on bind failure, and `supervised()` gateway reporting and omission.
 
 ### Testing
 
@@ -99,3 +103,6 @@ Invariants:
 - Depends on 1519. Related: G81 1511 (ephemeral member loop); successors 1521, 1522.
 
 ### History
+
+- 2026-12-03T23:57:06.750Z todo → wip (system)
+

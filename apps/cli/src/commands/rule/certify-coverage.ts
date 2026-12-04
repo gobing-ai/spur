@@ -18,7 +18,7 @@ import { SHARED_OPTIONS } from '../shared-options';
 
 /** Register `spur rule certify-coverage`. */
 export function registerRuleCertifyCoverageCommand(noun: Command, context: CliContext): void {
-    bootFree(noun.command('certify-coverage'))
+    bootFree(noun.command('certify-coverage', { hidden: true }))
         .summary('run a command against an isolated coverage dir, then certify and publish its LCOV')
         .option('--lcov <path>', 'publish the certified tracefile here (default: .coverage/lcov.info)')
         .option(...SHARED_OPTIONS.json)

@@ -13,7 +13,7 @@ import { SHARED_OPTIONS } from '../shared-options';
 
 /** Register `spur rule check-shims`. */
 export function registerRuleCheckShimsCommand(noun: Command, context: CliContext): void {
-    bootFree(noun.command('check-shims'))
+    bootFree(noun.command('check-shims', { hidden: true }))
         .summary('validate the two-sided transition-shim ledger (markers ↔ manifest)')
         .option('--manifest <path>', 'ledger manifest, relative to the project root', 'config/transition-shims.json')
         .option(...SHARED_OPTIONS.json)

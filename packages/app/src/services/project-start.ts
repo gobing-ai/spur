@@ -3,7 +3,9 @@ import { basename, join, resolve } from 'node:path';
 import { getEnvVar, getEnvVars } from '@gobing-ai/spur-config';
 import type { ProjectEntry } from '@gobing-ai/spur-config/loader';
 import { NodeProcessExecutor } from '@gobing-ai/ts-runtime';
+import { createPsProcessIdentityReader, type ProcessFingerprint, type ProcessIdentityReader } from './process-identity';
 import { isLocalHost, isPidAlive, isPortLive, normalizeProjectPath, ProjectRegistry } from './project-registry';
+import { readSupervisorLedger, writeSupervisorLedger } from './supervisor-ledger';
 
 /** Result of starting (or attaching to) a registered project serve instance. */
 export interface ProjectStartResult {
@@ -76,6 +78,17 @@ export interface ProjectStartOptions {
      * band probe would otherwise hand it to the first serve that starts after a gateway stop.
      */
     reservedPorts?: ReadonlySet<number>;
+    /**
+     * Fingerprint of the spawning owner process (1520 R1), or `null` when started detached
+     * on behalf of a user CLI (`ownerPid: null`).
+     */
+    owner?: ProcessFingerprint | null;
+    /** Label recorded in `SupervisedEntry.startedBy` (defaults to `'gateway'` when owned, else `'cli'`). */
+    startedBy?: string;
+    /** Injectable identity reader for tests (defaults to `createPsProcessIdentityReader()`). */
+    identityReader?: ProcessIdentityReader;
+    /** Injectable served-PID lookup for tests (defaults to `readOwnerClaimPid`). */
+    resolveServedPid?: (projectRoot: string) => number | null;
 }
 
 /** POSIX single-quote for embedding in `sh -c`. */
@@ -513,6 +526,28 @@ export async function startRegisteredProject(
     }
 
     await registry.setPort(projectPath, allocatedPort, entry.host);
+
+    const servedPid = (options.resolveServedPid ?? readOwnerClaimPid)(projectPath);
+    if (servedPid !== null) {
+        const reader = options.identityReader ?? createPsProcessIdentityReader();
+        const selfIdentity = await reader.read(servedPid);
+        const owner = options.owner ?? null;
+        const ledgerPath = join(projectPath, '.spur', 'run', 'supervised.json');
+        const current = (await readSupervisorLedger(ledgerPath)).filter(
+            (item) => !(item.kind === 'project-server' && item.id === projectPath),
+        );
+        current.push({
+            kind: 'project-server',
+            id: projectPath,
+            pid: servedPid,
+            startedAt: selfIdentity?.startedAt ?? new Date().toISOString(),
+            ownerPid: owner?.pid ?? null,
+            ownerStartedAt: owner?.startedAt ?? null,
+            startedBy: options.startedBy ?? (owner ? 'gateway' : 'cli'),
+        });
+        await writeSupervisorLedger(ledgerPath, current);
+    }
+
     return {
         name: entry.name,
         path: projectPath,

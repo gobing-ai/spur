@@ -81,11 +81,6 @@
                         "type": "command",
                         "command": "superskill hook run sp agent-lifecycle",
                         "timeout": 5
-                    },
-                    {
-                        "type": "command",
-                        "command": "superskill hook run sp fleet-guest-stop",
-                        "timeout": 10
                     }
                 ]
             }

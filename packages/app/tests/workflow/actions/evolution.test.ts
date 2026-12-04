@@ -13,11 +13,10 @@ import {
     WorkflowEngineHost,
 } from '@gobing-ai/ts-dual-workflow-engine';
 import { parse as parseYaml } from 'yaml';
-import type { RatchetCaps } from '../../../src/evolution/ratchet-runner';
-import { acquireRsiLoopLease, RsiLoopService } from '../../../src/evolution/rsi-loop-service';
 import type { AgentService } from '../../../src/services/agent-service';
 import type { RuleService } from '../../../src/services/rule-service';
 import {
+    acquireRsiLoopLease,
     EvolutionCanarySettleActionRunner,
     EvolutionCycleActionRunner,
     EvolutionLeaseActionRunner,
@@ -26,22 +25,11 @@ import {
 import { registerSpurBuiltins } from '../../../src/workflow/builtins';
 
 /**
- * RSI loop builtins (feature I623 R4/R5/AC3).
+ * RSI loop builtins (feature I623 R4/R5/AC3; cycle retired in I626).
  *
- * Each action is a thin adapter over a service, so the failure modes are about honesty: a host with
- * no evolution stack must report `skipped` rather than throw, a held lease must end the run, and the
- * release step must never fail the closing path.
+ * Each action is a thin adapter: an unconfigured host reports `skipped`, a held lease ends the
+ * run, `evolution.cycle` degrades to `evolution-not-configured`, and `release` never fails.
  */
-const CAPS: RatchetCaps = {
-    maxTrialsPerCycle: 2,
-    maxCostUsdPerCycle: 1,
-    maxWallClockMsPerCycle: 60_000,
-    cooldownHours: 72,
-    canaryWindowRuns: 5,
-    canaryWindowHours: 48,
-    tier2Pr: false,
-};
-
 const context = (runId: string): ActionRunContext =>
     ({
         runId,
@@ -50,7 +38,7 @@ const context = (runId: string): ActionRunContext =>
         env: {},
     }) as unknown as ActionRunContext;
 
-describe('evolution builtins (I623 R4)', () => {
+describe('evolution builtins (I623 R4 / I626)', () => {
     test('an unconfigured host reports skipped instead of failing any step', async () => {
         expect(await new EvolutionLeaseActionRunner({}).execute({}, context('r1'))).toMatchObject({
             ok: true,
@@ -59,6 +47,7 @@ describe('evolution builtins (I623 R4)', () => {
         expect(await new EvolutionCycleActionRunner({}).execute({}, context('r1'))).toMatchObject({
             ok: true,
             data: { skipped: 'evolution-not-configured' },
+            setVars: { __rsiStopReason: 'not-configured' },
         });
         expect(await new EvolutionCanarySettleActionRunner({}).execute()).toMatchObject({
             ok: true,
@@ -74,7 +63,7 @@ describe('evolution builtins (I623 R4)', () => {
         const adapter = await createDbAdapter({ driver: 'bun-sqlite', url: ':memory:' });
         await applyCliMigrations(adapter);
         try {
-            const deps = { getDb: async () => adapter, caps: () => CAPS };
+            const deps = { getDb: async () => adapter, maxWallClockMsPerCycle: () => 60_000 };
             expect(await new EvolutionLeaseActionRunner(deps).execute({}, context('run-a'))).toMatchObject({
                 ok: true,
                 data: { admitted: true },
@@ -109,17 +98,7 @@ describe('evolution builtins (I623 R4)', () => {
                 hitlResponder: { respond: async () => ({ value: 'yes' }) } as unknown as HitlResponder,
                 evolution: {
                     getDb: async () => adapter,
-                    caps: () => CAPS,
-                    loopService: () =>
-                        new RsiLoopService({
-                            projectRoot: dir,
-                            candidates: async () => [],
-                            isSuppressed: async () => false,
-                            runTrial: async () => {
-                                throw new Error('a held lease must not start a trial');
-                            },
-                            now: () => new Date('2026-11-29T05:30:00.000Z'),
-                        }),
+                    maxWallClockMsPerCycle: () => 60_000,
                 },
             });
             const definition = parseYaml(
@@ -142,29 +121,21 @@ describe('evolution builtins (I623 R4)', () => {
         }
     });
 
-    test('the cycle action reports the summary counters and sets the summary vars', async () => {
-        const dir = mkdtempSync(join(tmpdir(), 'rsi-builtin-'));
+    test('the cycle action skips as evolution-not-configured even when evolution deps are present', async () => {
+        const adapter = await createDbAdapter({ driver: 'bun-sqlite', url: ':memory:' });
+        await applyCliMigrations(adapter);
         try {
-            const service = new RsiLoopService({
-                projectRoot: dir,
-                candidates: async () => [],
-                isSuppressed: async () => false,
-                runTrial: async () => {
-                    throw new Error('no trial should run for an empty queue');
-                },
-                now: () => new Date('2026-11-29T05:30:00.000Z'),
-            });
             const result = await new EvolutionCycleActionRunner({
-                loopService: () => service,
-                caps: () => CAPS,
+                getDb: async () => adapter,
+                maxWallClockMsPerCycle: () => 60_000,
             }).execute({}, context('run-c'));
             expect(result).toMatchObject({
                 ok: true,
-                data: { trials: 0, stopReason: 'queue-empty', remaining: 0 },
-                setVars: { __rsiStopReason: 'queue-empty', __rsiTrials: '0' },
+                data: { skipped: 'evolution-not-configured' },
+                setVars: { __rsiStopReason: 'not-configured' },
             });
         } finally {
-            rmSync(dir, { recursive: true, force: true });
+            await adapter.close();
         }
     });
 

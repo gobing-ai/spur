@@ -105,7 +105,7 @@ Report a compact triage table covering:
 
 **Safety Boundaries (Non-Negotiable)**
 
-- Never auto-widen `AUTONOMY_TIER_RULES` (`packages/app/src/evolution/autonomy-policy.ts`) or edit
+- Never auto-widen protected evolution targets or edit
   Tier-3 protected files (the boundary rule pack, `packages/config/**`, `.github/workflows/**`,
   `docs/99_PROJECT_CONSTITUTION.md`, `.env*`) under `--fix auto` or `--fix all` — always surface
   those as operator decisions.

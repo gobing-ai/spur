@@ -13,10 +13,11 @@ describe('A37 1516 R1 — commandSurface snapshot', () => {
         expect(mcpRows.length).toBeGreaterThan(0);
         expect(mcpRows.every((row) => row.hidden)).toBe(true);
 
-        for (const verb of ['join', 'leave', 'wait', 'report', 'loop']) {
-            const row = rows.find((r) => r.noun === 'agent' && r.verb === verb);
-            expect(row).toBeDefined();
-            expect(row?.hidden).toBe(true);
+        const loopRow = rows.find((r) => r.noun === 'agent' && r.verb === 'loop');
+        expect(loopRow).toBeDefined();
+        expect(loopRow?.hidden).toBe(true);
+        for (const retired of ['join', 'leave', 'wait', 'report']) {
+            expect(rows.find((r) => r.noun === 'agent' && r.verb === retired)).toBeUndefined();
         }
 
         const taskCreate = rows.find((r) => r.noun === 'task' && r.verb === 'create');

@@ -14,7 +14,7 @@ import { SHARED_OPTIONS } from '../shared-options';
 
 /** Register `spur rule check-coverage-cert`. */
 export function registerRuleCheckCoverageCertCommand(noun: Command, context: CliContext): void {
-    bootFree(noun.command('check-coverage-cert'))
+    bootFree(noun.command('check-coverage-cert', { hidden: true }))
         .summary('refuse uncertified, stale or byte-mismatched coverage evidence before per-file rules')
         .option('--lcov <path>', 'tracefile the certification must bind (default: .coverage/lcov.info)')
         .option(...SHARED_OPTIONS.json)

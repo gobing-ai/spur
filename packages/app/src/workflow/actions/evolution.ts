@@ -1,35 +1,52 @@
+import { type DbAdapter, ResourceLeaseDao } from '@gobing-ai/spur-domain';
 import type { ActionResult, ActionRunContext, ActionRunner } from '@gobing-ai/ts-dual-workflow-engine';
 import type { CanarySettleOutcome } from '../../evolution/canary-watch';
-import {
-    acquireRsiLoopLease,
-    type RsiCycleSummary,
-    type RsiLoopService,
-    releaseRsiLoopLease,
-} from '../../evolution/rsi-loop-service';
-import { isSpurSourceRepo } from '../../evolution/tier-promotion';
+import { isSpurSourceRepo } from '../../evolution/cross-project-aggregator';
+
+/** Lease resource name for the loop (one run at a time, project-wide). */
+export const RSI_LOOP_RESOURCE = 'rsi-loop';
+
+/** Grace added to the wall-clock cap when sizing the lease TTL. */
+export const RSI_LEASE_GRACE_MS = 300_000;
+
+const DEFAULT_MAX_WALL_CLOCK_MS = 1_800_000;
+
+/** Take the loop's single-flight lease, or report who holds it. */
+export async function acquireRsiLoopLease(
+    db: DbAdapter,
+    input: { runId: string; wallClockMs: number },
+): Promise<{ admitted: true } | { admitted: false; holders: string[] }> {
+    const result = await new ResourceLeaseDao(db).tryAcquire({
+        resource: RSI_LOOP_RESOURCE,
+        max: 1,
+        holder: input.runId,
+        ttlMs: input.wallClockMs + RSI_LEASE_GRACE_MS,
+    });
+    return result.admitted ? { admitted: true } : { admitted: false, holders: result.holders };
+}
+
+/** Release the loop's lease (idempotent; called on every terminal path). */
+export async function releaseRsiLoopLease(db: DbAdapter, runId: string): Promise<boolean> {
+    return new ResourceLeaseDao(db).release(RSI_LOOP_RESOURCE, runId);
+}
 
 /**
- * RSI loop builtins (feature I623 R4/R5, AC1/AC3).
+ * RSI loop builtins (feature I623 R4/R5, AC1/AC3; cycle frozen in I626).
  *
  * Four actions keep `rsi-loop.yaml` thin: the loop's control flow (lease → settle → cycle →
- * release) is orchestration, while selection, caps and accounting live in `RsiLoopService` and
- * settlement in `settleCanaries`. None of these is a public verb.
- *
- * Every collaborator is optional: a host with no evolution stack registered by the composition root
- * reports `skipped` with a reason instead of failing the run, so a project that has not opted in
- * still validates and can dry-run the workflow.
+ * release) is orchestration, while settlement lives in `settleCanaries`. None of these is a
+ * public verb. `evolution.cycle` degrades to `evolution-not-configured` now that the cycle
+ * engine is retired.
  */
 
-/** Shared deps the composition root threads into all four actions. */
+/** Shared deps the composition root threads into the evolution actions. */
 export interface EvolutionActionsDeps {
     /** Opens the project database for the lease. */
-    getDb?: () => Promise<import('@gobing-ai/spur-domain').DbAdapter>;
-    /** Runs one cycle; absent → `skipped: evolution-not-configured`. */
-    loopService?: () => RsiLoopService;
+    getDb?: () => Promise<DbAdapter>;
     /** Settles Canary Watch windows (1495); absent → the step is a no-op note. */
     settleCanaries?: () => Promise<CanarySettleOutcome[]>;
-    /** Caps resolved from `evolution.rsi`. */
-    caps?: () => import('../../evolution/ratchet-runner').RatchetCaps;
+    /** Wall-clock cap used for lease TTL sizing (`evolution.rsi.maxWallClockMsPerCycle`). */
+    maxWallClockMsPerCycle?: () => number;
     /** Clock seam. */
     now?: () => Date;
     /** Opt-in flag from `evolution.rsi.crossProject` (default false). */
@@ -47,17 +64,17 @@ export class EvolutionLeaseActionRunner implements ActionRunner {
     constructor(private readonly deps: EvolutionActionsDeps) {}
 
     async execute(_options: Record<string, unknown>, context: ActionRunContext): Promise<ActionResult> {
-        if (this.deps.getDb === undefined || this.deps.caps === undefined) {
+        if (this.deps.getDb === undefined) {
             return {
                 ok: true,
                 data: { admitted: false, skipped: 'evolution-not-configured' },
                 setVars: { __evolutionLease: 'unconfigured' },
             };
         }
-        const caps = this.deps.caps();
+        const wallClockMs = this.deps.maxWallClockMsPerCycle?.() ?? DEFAULT_MAX_WALL_CLOCK_MS;
         const lease = await acquireRsiLoopLease(await this.deps.getDb(), {
             runId: context.runId,
-            wallClockMs: caps.maxWallClockMsPerCycle,
+            wallClockMs,
         });
         if (!lease.admitted) {
             return {
@@ -119,38 +136,17 @@ export class EvolutionCrossProjectIngestActionRunner implements ActionRunner {
     }
 }
 
-/** `evolution.cycle` — run one bounded cycle and record its summary. */
+/** `evolution.cycle` — retired in I626; always skips as `evolution-not-configured`. */
 export class EvolutionCycleActionRunner implements ActionRunner {
     readonly kind = 'evolution.cycle';
 
-    constructor(private readonly deps: EvolutionActionsDeps) {}
+    constructor(_deps: EvolutionActionsDeps = {}) {}
 
-    async execute(_options: Record<string, unknown>, context: ActionRunContext): Promise<ActionResult> {
-        if (this.deps.loopService === undefined || this.deps.caps === undefined) {
-            return {
-                ok: true,
-                data: { skipped: 'evolution-not-configured' },
-                setVars: { __rsiStopReason: 'not-configured' },
-            };
-        }
-        const summary: RsiCycleSummary = await this.deps.loopService().runCycle({
-            runId: context.runId,
-            caps: this.deps.caps(),
-        });
+    async execute(_options: Record<string, unknown>, _context: ActionRunContext): Promise<ActionResult> {
         return {
             ok: true,
-            data: {
-                trials: summary.trials.length,
-                spentUsd: summary.spentUsd,
-                elapsedMs: summary.elapsedMs,
-                stopReason: summary.stopReason,
-                remaining: summary.remaining.length,
-            },
-            setVars: {
-                __rsiStopReason: summary.stopReason,
-                __rsiTrials: String(summary.trials.length),
-                __rsiSpentUsd: String(summary.spentUsd),
-            },
+            data: { skipped: 'evolution-not-configured' },
+            setVars: { __rsiStopReason: 'not-configured' },
         };
     }
 }

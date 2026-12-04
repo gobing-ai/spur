@@ -63,8 +63,6 @@ export const SHARED_OPTIONS = {
     portServe: ['--port <n>', 'Server port (env: PORT, default: 3000)'] as const,
     priorityFilter: ['--priority <p>', 'Filter by priority'] as const,
     prioritySet: ['--priority <p>', 'Set the priority frontmatter field (P0–P3)'] as const,
-    runHistory: ['--run <runId>', 'Narrow to a single workflow run id'] as const,
-    runAgentPin: ['--run <runId>', 'Pin a specific run id (default: spec latest run)'] as const,
     runIdTask: ['--run-id <id>', 'Explicit run_id (auto-generated when omitted)'] as const,
     runIdWorkflow: ['--run-id <id>', 'Persisted run id for workflow run'] as const,
     sourceLink: ['--source <source>', 'Link source identifier (e.g. next-auto)'] as const,
@@ -74,8 +72,6 @@ export const SHARED_OPTIONS = {
     ] as const,
     statusDoneFailed: ['--status <status>', 'Filter by status: done, failed'] as const,
     statusWorkflowRun: ['--status <status>', 'Filter by status: done, failed, running, paused, interrupted'] as const,
-    untilAgent: ['--until <state>', 'Lifecycle state to wait for (repeatable OR)'] as const,
-    untilMessage: ['--until <state>', 'Wait target for --wait: injected|invoke-exit'] as const,
     verboseWorkflow: ['--verbose', 'Include transitions and correlation diagnostics in human progress'] as const,
     verboseRule: ['--verbose', 'Stream per-rule progress to stderr'] as const,
 

@@ -23,7 +23,7 @@ const WRAPUP_OPS = [
  * `@gobing-ai/spur-app/pipeline-steps`.
  */
 export function registerTaskWrapupCommand(task: Command, context: CliContext): void {
-    task.command('wrapup')
+    task.command('wrapup', { hidden: true })
         .summary('Run one deterministic wrapup-pipeline step (resolve, metrics, doc-sync guards, drift probe).')
         .description(
             [

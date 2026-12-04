@@ -29,7 +29,7 @@ function collectCsv(value: string, previous: string[]): string[] {
 
 /** Register `spur agent doctor-hosts`. */
 export function registerAgentDoctorHostsCommand(noun: Command, context: CliContext): void {
-    bootFree(noun.command('doctor-hosts'))
+    bootFree(noun.command('doctor-hosts', { hidden: true }))
         .summary('probe each installed coding host for its wake channel and version, then write the report')
         .option('--agents <csv>', 'agents to probe (repeatable; default codex,claude,pi)', collectCsv, [])
         .option(

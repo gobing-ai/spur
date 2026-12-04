@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, spyOn, test, vi } from 'bun:test';
+import { describe, expect, spyOn, test, vi } from 'bun:test';
 import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -745,64 +745,6 @@ describe('StrategyRuntime.reconcileStrategy (0859 R1)', () => {
         } finally {
             await rig.cleanup();
         }
-    });
-});
-
-describe('StrategyRuntime.resume — guest expiry ownership (G11 R3)', () => {
-    let expiryDb: DbAdapter;
-    beforeEach(async () => {
-        expiryDb = await createMigratedDb();
-    });
-    afterEach(() => {
-        expiryDb.close();
-    });
-
-    /** Build a runtime whose guest-expiry seam records its calls. */
-    function withGuestExpiry(calls: string[]): StrategyRuntime {
-        return new StrategyRuntime({
-            openDb: async () => expiryDb,
-            tasks: { list: async () => [] },
-            fleet: {
-                resolve: async () => ({ members: [], resolvedAt: '', projectPath: '/tmp/p' }) as never,
-                resolveOrchestrator: async () =>
-                    ({ state: 'bound-online', instanceId: 'proj-orch', holderId: 'proj-orch' }) as never,
-            },
-            dependencyBlocked: async () => null,
-            guestExpiry: async () => {
-                calls.push('expire');
-                return [];
-            },
-        });
-    }
-
-    test('a readOnly resume never expires a guest', async () => {
-        const calls: string[] = [];
-        await withGuestExpiry(calls).resume('/tmp/p', { readOnly: true });
-        expect(calls).toEqual([]);
-    });
-
-    test('a write resume expires guest leases exactly once, beside the reconcile', async () => {
-        const calls: string[] = [];
-        await withGuestExpiry(calls).resume('/tmp/p');
-        expect(calls).toEqual(['expire']);
-    });
-
-    test('an expiry failure is swallowed — housekeeping must not fail a tick', async () => {
-        const runtime = new StrategyRuntime({
-            openDb: async () => expiryDb,
-            tasks: { list: async () => [] },
-            fleet: {
-                resolve: async () => ({ members: [], resolvedAt: '', projectPath: '/tmp/p' }) as never,
-                resolveOrchestrator: async () =>
-                    ({ state: 'bound-online', instanceId: 'proj-orch', holderId: 'proj-orch' }) as never,
-            },
-            dependencyBlocked: async () => null,
-            guestExpiry: async () => {
-                throw new Error('lease store unavailable');
-            },
-        });
-        const report = await runtime.resume('/tmp/p');
-        expect(report.reconciled).toBe(true);
     });
 });
 

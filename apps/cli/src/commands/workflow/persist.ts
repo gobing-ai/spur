@@ -31,7 +31,7 @@ export function registerWorkflowPersistCommand(workflow: Command, context: Persi
         context.setExitCode(2);
     };
 
-    const persistOut = bootFree(workflow.command(WORKFLOW_TRANSPORT.persistOut))
+    const persistOut = bootFree(workflow.command(WORKFLOW_TRANSPORT.persistOut, { hidden: true }))
         .summary("copy a worktree's run provenance and owned evidence into this tree (fail closed)")
         .description(
             'Before worktree teardown: transfer run rows and copy the two-file run records plus cited/owned evidence into the invoking tree.',
@@ -58,7 +58,7 @@ export function registerWorkflowPersistCommand(workflow: Command, context: Persi
             }
         });
 
-    bootFree(workflow.command(WORKFLOW_TRANSPORT.persistCheck))
+    bootFree(workflow.command(WORKFLOW_TRANSPORT.persistCheck, { hidden: true }))
         .summary('assert a worktree owns no unpersisted durable evidence before removal (WT-4)')
         .option('--from <worktree>', 'Worktree about to be removed')
         .option('--task-file <path>', 'Task file whose <wbs>- evidence the worktree owns (repeatable)', collect, [])

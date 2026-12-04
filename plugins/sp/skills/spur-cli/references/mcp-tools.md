@@ -10,76 +10,51 @@ Which agents expose these tools: [mcp-agent-adoption](../../../../../docs/design
 
 ## Read and write map
 
-### Task (10)
-
-| Tool | CLI verb | Notes |
+<!-- generated:inventory:mcp-tools -->
+| Tool | CLI verb | Summary |
 | --- | --- | --- |
-| `sp_task_show` | `spur task show <wbs> --json` | identical payload |
-| `sp_task_list` | `spur task list [--status …] [--feature …] --json` | filters match the schema properties |
-| `sp_task_create` | `spur task create <title> --skip-ready [--feature …] [--parent …]` | the tool never runs model-backed ready-prep; refine afterwards with `/sp:dev-refine <wbs>` |
-| `sp_task_update` | `spur task update <wbs> [--section … --from-file …] [--priority …]` | writes inline content; `append` extends the named section instead of replacing it; `status` is refused — use `sp_task_transition` |
-| `sp_task_transition` | `spur task update <wbs> <status>` | same guarded seam, so a refusal carries the same `GUARD_DENIED` code and message |
-| `sp_task_check` | `spur task check <wbs> [--as …] --json` | the same one-entry result list |
-| `sp_task_sections` | `spur task sections <wbs> <op> [name]` | `op: list \| init \| add`, matrix-enforced |
-| `sp_task_deps` | `spur task deps <wbs> <op> [values…]` | `op: set \| add \| remove \| clear`; mutation codes survive |
-| `sp_task_preflight` | `spur task preflight [wbs] [--operation …] --json` | reads the corpus facts in-process, same TABLE A decision |
-| `sp_task_batch_plan` | `spur task batch-plan <mode>` | inline `tasks` JSON only; never a caller path |
-
-### Feature (8)
-
-| Tool | CLI verb | Notes |
-| --- | --- | --- |
-| `sp_feature_show` | `spur feature show <id> --json` | unknown id is an error, as on the CLI |
-| `sp_feature_list` | `spur feature list [--status …]` | `parentId` keeps direct children only (DD-14) |
-| `sp_feature_create` | `spur feature create <name> [--parent …]` | allocates the hierarchical id |
-| `sp_feature_update` | `spur feature update <id> --field priority --value …` | section+content or field+value; `status` is refused — use `sp_feature_transition` |
-| `sp_feature_transition` | `spur feature update <id> <status>` | same guard code as the CLI |
-| `sp_feature_sync` | `spur feature sync [id] [--dry-run] [--force]` | no `id` syncs every feature |
-| `sp_feature_refresh` | `spur feature refresh` | rebuilds INDEX.md and the `## Tasks` tables |
-| `sp_feature_check` | `spur feature check <id> [--as …] [--strict] --json` | identical report |
-
-### Workflow (7) and rule (3)
-
-| Tool | CLI verb | Notes |
-| --- | --- | --- |
-| `sp_workflow_status` | `spur workflow trace [<runId>] --json` | identical timeline |
-| `sp_workflow_run` | `spur workflow run <file> [--vars <json>] [--dry-run]` | the tool forwards `vars` strings only |
-| `sp_workflow_continue` | `spur workflow continue [<runId>] --answer …` | same paused-run resolution when `runId` is omitted |
-| `sp_workflow_list` | `spur workflow list --json` | same layer walk (project, registered, shared) |
-| `sp_workflow_show` | `spur workflow show <file>` | states, transitions, vars, `mcp` exposure, digest |
-| `sp_workflow_validate` | `spur workflow validate <file> --json` | identical findings |
-| `sp_workflow_cancel` | `spur workflow cancel <run-id>` | an unknown run id is a tool error, not a value |
-| `sp_rule_run` | `spur rule run --preset <name> [--rule <id>] [--fail-on …]` | returns findings/fixes/exitCode; never applies a fix |
-| `sp_rule_list` | `spur rule list [--preset <name>]` | files, or a preset's resolved rules |
-| `sp_rule_validate` | `spur rule validate [file-or-preset]` | project-confined: a `file` outside the root is refused |
-
-### Decision (4)
-
-| Tool | CLI verb | Notes |
-| --- | --- | --- |
-| `sp_decision_list` | `spur decision list [--layer …]` | `layer: project \| registered \| shared` filtered in the handler |
-| `sp_decision_show` | `spur decision show <id> --json` | contract plus effective maker and source |
-| `sp_decision_status` | `spur decision status --json` | recorded readiness only — no maker is probed |
-| `sp_decision_run` | `spur decision run <id> [--param <key=value>]` | tool params are an inline map; CLI uses repeatable key=value parameters; tool evidence is inline, CLI evidence is a file |
-
-### Coordination (4) and builder (2)
-
-| Tool | CLI verb | Notes |
-| --- | --- | --- |
-| `sp_agent_status` | `spur agent status --json` | roster, bindings and capacity from the same service |
-| `sp_message_send` | `spur message send --to <member> <body>` | `from` is caller-supplied, as on the CLI |
-| `sp_message_inbox` | `spur message inbox --agent <member>` | tool `mode: requests` selects pending dispatch requests; the CLI lists inbox messages |
-| `sp_message_reply` | `spur message reply <messageId> <body>` | replies as the original recipient |
-| `sp_builder_check_deps` | `spur builder check-deps --json` | read-only; the configured dependency scope |
-| `sp_builder_show_branches` | `spur builder show-branches --json` | read-only branch topology |
-
-### Self (3)
-
-| Tool | CLI verb | Notes |
-| --- | --- | --- |
-| `sp_self_status` | `spur self status --json` | no gateway-daemon section — that probe is CLI-local |
-| `sp_self_search` | `spur self search <query>` | `mode`, `scope`, `glob`, `limit`, `regex`, or `status: true` |
-| `sp_self_actions` | `spur self exec --help` | lists the SDLC actions or resolves one command — never runs it |
+| `sp_task_show` | `spur task show <wbs>` | — |
+| `sp_task_list` | `spur task list` | — |
+| `sp_workflow_status` | `spur workflow trace [run-id]` | Show persisted workflow run history. |
+| `sp_workflow_run` | `spur workflow run <file>` | Execute a workflow definition. |
+| `sp_workflow_continue` | `spur workflow continue [run-id]` | Resume a paused (HITL) workflow run. Omit run-id to resume the most recent paused run. |
+| `sp_task_create` | `spur task create <title>` | — |
+| `sp_task_update` | `spur task update <wbs> [status]` | — |
+| `sp_task_transition` | `spur task update <wbs> [status]` | — |
+| `sp_task_check` | `spur task check [wbs]` | — |
+| `sp_task_sections` | `spur task sections <wbs> <op> [name]` | CLI-safe mutation of canonical task sections. Operations: init — add every required section for the task's current status that is not already present (idempotent) add <name> — add a single canonical section (rejects unknown/forbidden; idempotent if already present) list — read-only: resolve the matrix entry for variant + status and return required/optional/forbidden, present, missing Section names are validated against TASK_CANONICAL_SECTIONS (closed-world) and against the variant/status matrix entry. Universal sections (History, References, Notes) are always allowed. All writes go through the existing planning-write-service.updateSection pipeline — phantom-section guards, atomic writes, history, and timestamps are inherited. Exit codes: 0 success, 1 generic error, 2 usage error, 3 validation error. |
+| `sp_task_deps` | `spur task deps <wbs> <op> [values…]` | Mutate the `dependencies[]` array on an existing task. Operations: set <wbs...> — replace the array with the given WBS values add <wbs...> — append the given values (deduped) remove <wbs...> — drop the given values clear — empty the array Validation: WBS format, existence, self-edge, duplicates, cycle detection, and the ADR-137 freeze (a new edge onto a `deprecated` task is refused) all run BEFORE any write (atomic — R2). Exit codes: 0 success, 1 generic error, 2 usage error, 3 validation error. |
+| `sp_task_preflight` | `spur task preflight [wbs]` | Read-only admission decision for one task (the batch driver runs it before a launch). Status and dependencies come from the task corpus unless --status / --deps / --dep-status are given. spur task preflight 0101 TABLE A STOP evaluation (run \| skip <code>) spur task preflight 0101 --operation verify quick command-aware readiness spur task preflight 0101 --recovery one-shot /sp:dev-* recovery hop spur task preflight --classify-feature '<json>' split feature findings into aborting / non-aborting Exit: 0 = run (or recovery hint printed); 2 = skip; 1 = usage or an aborting classification. |
+| `sp_task_batch_plan` | `spur task batch-plan <mode>` | Batch plan projection (JSON on stdout): waves --tasks <file> {wbs,name}[] → { waves } (A Prepare batch, B..Y tasks, Z report) order --tasks <file> [--concurrency n] {wbs,dependencies?,files?}[] → { order, waves, cycle, overlaps, mode, reason } Exit: 0 success, 1 unreadable/invalid input, 2 usage error. |
+| `sp_feature_check` | `spur feature check [id]` | — |
+| `sp_feature_show` | `spur feature show <id>` | — |
+| `sp_feature_list` | `spur feature list` | — |
+| `sp_feature_create` | `spur feature create <name>` | — |
+| `sp_feature_update` | `spur feature update <id> [status]` | — |
+| `sp_feature_transition` | `spur feature update <id> [status]` | — |
+| `sp_feature_sync` | `spur feature sync [id]` | Derive a feature status proposal from linked task statuses and apply legal hops (e.g. all tasks done → advance toward done; reopened work → reopen the feature). Applies real lifecycle transitions — gates such as dogfood, one-active-goal, and L4 AC readiness may deny a hop. Preview with --dry-run first. Does NOT rewrite INDEX.md or ## Tasks tables. For stale rosters use `spur feature refresh --feature <id>`. |
+| `sp_feature_refresh` | `spur feature refresh` | Regenerate derived views so feature markdown matches the task graph: • docs/features/INDEX.md (ID-encoded tree) • each feature ## Tasks auto-gen region (WBS / title / status from feature_id edges) Scope is explicit (task 0625 R5a, ADR-051 consent): pass --feature <id> to rewrite one feature, or --all to sweep every feature. A bare invocation refuses to sweep — the all-features rewrite silently touched unrelated features during the A3 run. Does NOT change feature frontmatter status. For lifecycle alignment use `spur feature sync`. Use after task create/link/done when the ## Tasks table is stale. |
+| `sp_workflow_list` | `spur workflow list` | List available workflow YAML files. |
+| `sp_workflow_show` | `spur workflow show <file>` | Render a workflow definition: mermaid FSM diagram (default) or declared-step todo checklist. |
+| `sp_workflow_validate` | `spur workflow validate <file>` | Validate a workflow definition. |
+| `sp_workflow_cancel` | `spur workflow cancel <run-id>` | Cancel a single non-terminal run by id (mark as failed). The bulk/stale variant is `spur workflow clean`. |
+| `sp_rule_list` | `spur rule list` | — |
+| `sp_rule_validate` | `spur rule validate [file-or-preset]` | — |
+| `sp_rule_run` | `spur rule run` | — |
+| `sp_decision_list` | `spur decision list` | One entry per decision: id, type, description, catalog file and layer. |
+| `sp_decision_show` | `spur decision show <id>` | Full entry for one decision id: type, choices/criteria, parameters, fallback, minConfidence, catalog and layer, plus the effective maker and the source that selected it (flag > config-decision > config-default > catalog-decision > catalog-default). Never constructs a maker. |
+| `sp_decision_status` | `spur decision status` | Readiness report in labelled sections: one status line, then errors, the makers with their registration, configuration source, served decisions and recorded evidence, the served decisions with their effective maker and evidence, and the catalog layer counts. Three marks stay separate per row: registered (the registry holds the maker), configured (a config key names it), and recorded (the ledger holds outcomes). A maker can be registered and configured and still have never succeeded: that is what the recorded/accepted counts show. With --probe, each distinct registered effective maker is asked one liveness decision (maker-liveness) through the real resolution, validation and fallback seam, and reports whether it answered. A failing probe never changes the exit code, writes no decision_logs row and emits no decision event, so recorded evidence stays uncontaminated. Without --probe no maker is constructed. With --reliability, reports recorded decision outcomes per decision and maker from the `decision.end` ledger instead (task 1096): samples, acceptedRate, fallbacks by reason, medianConfidence, p50/p95 durationMs and firstSeen/lastSeen. Catalog ids with no recorded rows report evidence: 'none'. Reads recorded rows only and never calls a maker. Exits 0 when clean; exits 1 on any catalog or maker-config error. |
+| `sp_decision_run` | `spur decision run <id>` | Validate params and evidence, resolve the effective maker and print the result. Exits 0 for every backend outcome (accepted, low-confidence, no-backend, timeout, error — all resolve to the declared fallback); exits 1 only for caller mistakes before any backend call: unknown id, missing/invalid parameter, unknown or unregistered maker, unreadable evidence file. Evidence is redacted and bounded before it leaves the process and rides the implicit instructions channel of the rendered question. Never writes a workflow resultFile. |
+| `sp_agent_status` | `spur agent status` | Show agent specs with live process status and member session (requires spur self serve). |
+| `sp_message_send` | `spur message send <body>` | Enqueue a message for an agent. Use --wait to block until the recipient reaches a state. |
+| `sp_message_inbox` | `spur message inbox` | List messages addressed to an agent. |
+| `sp_message_reply` | `spur message reply <msg-id> <body>` | Thread a reply to a message. |
+| `sp_builder_check_deps` | `spur builder check-deps` | — |
+| `sp_builder_show_branches` | `spur builder show-branches` | Report every branch against a base ref, read-only: fork point, commits ahead/behind, contained flag, last commit, worktree binding, and (with --pr) open pull-request state. Base resolution: --base, else the origin/HEAD target, else main. markdown (default) prints the summary table and one condensed mermaid gitGraph; json prints the raw BranchTopology object; text prints the aligned table only. Exit codes: 0 ok · 1 usage (bad --format/--limit/--max-commits, unknown base ref, --local with --remote) · 2 git failure (not a repository, git missing). |
+| `sp_self_status` | `spur self status [path]` | — |
+| `sp_self_search` | `spur self search [query]` | Search docs and code through the hybrid backend: ripgrep for exact matches, zg for indexed semantic matches. A missing or unindexed backend degrades to the exact route with a printed hint (never an install or index run). |
+| `sp_self_actions` | — | MCP-only (no CLI verb equivalent) |
+<!-- /generated:inventory:mcp-tools -->
 
 ## CLI-only
 

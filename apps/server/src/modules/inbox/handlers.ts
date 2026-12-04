@@ -1,6 +1,5 @@
 import {
     DeliveryReconciler,
-    FleetGuestService,
     FleetService,
     type InboxMessage,
     MessageNotFoundError,
@@ -109,17 +108,6 @@ async function addressableRecipients(ctx: ServerContext): Promise<Set<string>> {
         for (const spec of await ctx.coordination().listAgentSpecs()) addresses.add(spec.id);
     } catch {
         // A project with no readable specs still has its inbox addresses below.
-    }
-    try {
-        for (const member of await new FleetGuestService({
-            cwd: ctx.cwd,
-            fs: ctx.fs,
-            getDb: () => ctx.getDb(),
-        }).list()) {
-            addresses.add(member.id);
-        }
-    } catch {
-        // No guest store: nothing joined.
     }
     try {
         for (const member of await ctx.inbox().members()) addresses.add(member.id);

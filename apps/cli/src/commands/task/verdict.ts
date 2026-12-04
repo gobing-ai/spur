@@ -7,7 +7,7 @@ import { SHARED_OPTIONS } from '../shared-options';
 /** Register `spur task verdict`. */
 export function registerTaskVerdictCommand(task: Command, context: CliContext): void {
     // ── verdict ──
-    task.command('verdict')
+    task.command('verdict', { hidden: true })
         .summary('Derive PASS/PARTIAL/FAIL/UNKNOWN verdict from verify answer text (replaces pipeline grep/shell).')
         .argument('<wbs>', 'Task WBS number')
         .option('--from-answer <path>', 'Path to verify answer text file')

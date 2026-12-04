@@ -19,28 +19,26 @@ that before using `run` for fan-out dispatch.
 
 ## Verb map
 
-Fleet **plumbing** verbs — `join`, `leave`, `wait`, `report` (and the supervisor-internal `loop`) — are
-**hidden from default `spur agent --help`** (1335 / ADR-148): hooks, skills and guests call them, a
-user dispatching work does not. They are registered and documented unchanged; `spur agent <verb>
---help` still prints each one's help.
+The supervisor-internal `loop` plumbing verb is **hidden from default `spur agent --help`** (1335 /
+ADR-148): interactive sessions that want work read their inbox via MCP `sp_message_inbox` /
+`sp_message_reply` (the legacy guest verbs `join`, `leave`, `wait`, `report` were retired in G81 1512).
 
+<!-- generated:inventory:noun:agent -->
 | Verb | Purpose | Key flags |
-| ---- | ------- | --------- |
-| `run <prompt>` | Execute a prompt or slash command via a coding agent | `--agent <name>` `--spec <id>` `--model <name>` `--mode <mode>` `--continue` `--cwd <path>` `--drain` `--json` |
-| `wait [<specId>]` | *Plumbing (hidden).* Identity-pinned wait for an occupant run to reach a lifecycle state (G4 wave 2; `--role` selector per 0685) | `--role <name>` `--run <runId>` `--until <state>...` `--timeout <ms>` `--inbox <id>` `--json` |
-| `trace <runId>` | Print one execution record's lineage — the run, its dispatch parents, agent session ids and streams (1076 R4, ADR-132) | `--follow` `--timeout <ms>` `--json` |
-| `list` | List detected coding agents, or agent specs with `--specs` (live run status + member session merged from `spur self serve`) | `--specs` `--server <url>` `--json` |
-| `report` | *Plumbing (hidden).* Report a fleet member lifecycle state (`working`/`idle`/`blocked`) from a host hook (G73 R1/R2, task 1080) | `--state <state>` `--seq <ns>` `--spec <id>` `--json` |
-| `join` | *Plumbing (hidden).* Join the fleet as a guest occupant — a live session that pulls its own work (G73 R2, task 1081); `--member` binds a declared member instead (G75 R3, task 1281) | `--role <name>` `--id <id>` `--member <id>` `--session-id <sid>` `--pid <n>` `--executor <name>` `--json` |
-| `leave` | *Plumbing (hidden).* Leave the fleet: release the guest lease, retire the occupant, return claimed messages to `queued` | `[id]` `--session-id <sid>` `--json` |
-| `status` | Agent specs with live process status and member session (requires `spur self serve`) | `--server <url>` `--json` |
-| `doctor-hosts` | Probe each installed host's wake channel + version; writes `docs/reports/fleet-host-capabilities.json` | `--agents` `--out` `--json` |
-| `doctor [agent]` | Check agent readiness | `--json` `--probe-health` `--force-refresh` |
-| `dogfood-gate` | `sp:dogfood-testing` gate: pipeline-driving refusal (exit 2) | `--testee` `--max-retry-present` `--steps` `--json` |
-| `dogfood-validate-report` | `sp:dogfood-testing` report-contract validation (exit 2) | `--file` `--json` |
-| `usage` | Run-once provider usage capture (codexbar) → quota-owned availability refresh; scheduled externally | `--dry-run` `--source <name>` `--json` |
-| `start <spec-id>` | Start a supervised agent process (requires `spur self serve`) | `--server <url>` `--json` |
-| `stop <spec-id>` | Stop a supervised agent process (requires `spur self serve`) | `--server <url>` `--json` |
+| --- | --- | --- |
+| `doctor` | Check agent readiness. | `--force-refresh` `--json` `--json-envelope` `--probe-health` |
+| `doctor-hosts` | *Plumbing (hidden).* — | `--agents` `--json` `--json-envelope` `--out` |
+| `dogfood-gate` | *Plumbing (hidden).* Usage: spur agent dogfood-gate --testee "<testee string>" [--max-retry-present] [--steps "s1\|\|s2"] [--json] Exit codes: 0 proceed (stdout may carry implement-heavy advisory) 2 refuse — pipeline-driving OR mutating --fix mode without --max-retry 1 usage error Phase 1.0: run BEFORE deriving steps (omit --steps). Phase 1 W8: re-run AFTER step derivation with --steps "label1\|\|label2". | `--json` `--max-retry-present` `--steps` `--testee` |
+| `dogfood-validate-report` | *Plumbing (hidden).* Usage: spur agent dogfood-validate-report --file <report.md> [--json] Exit codes: 0 report validates clean (complete-report shape) 2 validation failed (errors on stdout / --json) 1 usage error Cost evidence (task 0913): a complete report must carry the Cost block (Ledger estimate / Method / Meter), percentages within 0..100, totals equal to the ledger sums of observable rows (fresh + cached), and 'n/a' (never a fabricated number) when no observable rows exist. Display-rounding tolerance for the cache share is ±1 percentage point. Phase 4 finalize MUST run this before status: complete (task 0278 R6). On exit 2: set status: aborted and list error codes under #### Unresolved. | `--file` `--json` |
+| `list` | List detected coding agents, or agent specs with --specs. | `--json` `--json-envelope` `--server` `--specs` |
+| `loop` | *Plumbing (hidden).* Run the persistent self-draining loop for a supervised agent spec. | `--poll` `--spec` |
+| `run` | Execute a prompt or slash command via a coding agent. | `--agent` `--continue` `--cwd` `--drain` `--json` `--json-envelope` `--mode` `--model` `--spec` |
+| `start` | Start a supervised agent process (requires spur self serve). | `--json` `--json-envelope` `--server` |
+| `status` | Show agent specs with live process status and member session (requires spur self serve). | `--json` `--json-envelope` `--server` |
+| `stop` | Stop a supervised agent process (requires spur self serve). | `--json` `--json-envelope` `--server` |
+| `trace` | Print one execution record: the run, its dispatch lineage, session ids and streams. | `--follow` `--json` `--timeout` |
+| `usage` | Run-once provider usage capture (codexbar) that refreshes quota-owned executor availability. Schedule it externally (cron/launchd); spur self serve never runs it. | `--dry-run` `--json` `--json-envelope` `--source` |
+<!-- /generated:inventory:noun:agent -->
 
 Every verb except `trace` accepts `--json` plus `--json-envelope`; `trace` is `--json` only. The hidden
 `loop` is a supervisor-internal process surface. **Exit codes:** `0` success, `1` failure, and `2`

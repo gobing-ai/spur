@@ -1,10 +1,10 @@
 ---
 schema_version: 1
 name: Tool-to-verb map and generated spur-cli inventory regions
-status: todo
+status: wip
 template: feature-impl
 created_at: 2026-12-03T00:29:30.302Z
-updated_at: "2026-12-03T04:31:50.456Z"
+updated_at: "2026-12-03T23:46:39.298Z"
 feature_id: A37
 priority: P3
 tags:
@@ -91,7 +91,10 @@ Rejected:
 
 ### Solution
 
-<!-- Filled during implementation: file:line change map and concise rationale. -->
+1. Added `MCP_BUILTIN_TOOL_VERBS` in `packages/app/src/services/mcp-builtin-tools.ts:58-100` mapping all 41 built-in `sp_*` tools to `<noun> <verb>` (`null` for `sp_self_actions`), re-exported from `packages/app/src/index.ts:796`, and extended `packages/app/tests/services/mcp-builtin-tools.test.ts:15-22` (`2/2` pass).
+2. Added `scripts/commands/reference-inventory.ts` and registered `reference-inventory` in `scripts/spur-dev.ts` (`--check` fails on missing end marker or drift/hand-edit inside `<!-- generated:inventory:<id> -->` regions; write mode is idempotent and leaves outer prose untouched), with `scripts/commands/reference-inventory.test.ts` (`2/2` pass).
+3. Wrapped `plugins/sp/skills/spur-cli/references/mcp-tools.md` (`mcp-tools`) and the 9 table-format noun references (`tasks.md`, `features.md`, `builder.md`, `agent.md`, `message.md`, `self.md`, `history.md`, `projects.md`, `decision.md`) in generated inventory markers and regenerated; updated `plugins/sp/tests/mcp-tool-map-parity.test.ts:56` and `cli-surface-parity.test.ts:106` for `sp_self_actions` (`143/143` pass).
+4. Wired `reference-inventory-check` into `package.json:96` and `.spur/config.yaml:176,188` (`check-feature`).
 
 ### Testing
 
@@ -108,3 +111,6 @@ Rejected:
 - Code: `packages/app/src/services/mcp-builtin-tools.ts`, `apps/server/src/modules/mcp/index.ts:86`, `plugins/sp/skills/spur-cli/references/mcp-tools.md`, `scripts/spur-dev.ts`, `.spur/config.yaml:179-191`.
 
 ### History
+
+- 2026-12-03T23:46:39.298Z todo → wip (system)
+

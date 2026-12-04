@@ -483,6 +483,8 @@ export function registerProjectsCommand(program: Command, context: CliContext): 
                 const result = await startRegisteredProject(registry, target, {
                     ...(selectedEntry === undefined ? {} : { entry: selectedEntry }),
                     port: typeof options.port === 'number' && !Number.isNaN(options.port) ? options.port : undefined,
+                    owner: null,
+                    startedBy: 'cli',
                 });
 
                 const server = buildConfigFromEnv(getEnvVars()).server;

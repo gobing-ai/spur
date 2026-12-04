@@ -1,10 +1,10 @@
 ---
 schema_version: 1
 name: Hide the 47 plumbing verbs and repoint agent callers
-status: todo
+status: wip
 template: feature-impl
 created_at: 2026-12-03T00:29:30.301Z
-updated_at: "2026-12-03T04:31:03.222Z"
+updated_at: "2026-12-03T23:36:00.608Z"
 feature_id: A37
 priority: P2
 tags:
@@ -92,7 +92,10 @@ Reversible by removing the attribute. Depends on 1516: hidden-ness is then data 
 
 ### Solution
 
-<!-- Filled during implementation: file:line change map and concise rationale. -->
+1. Added `{ hidden: true }` to all 46 remaining plumbing verbs (the 47 list minus `builder bundle-laya-worker` retired in P12 1529) across `apps/cli/src/commands/task/{verdict,verifyall-aggregate,wrapup,record,run-link,diffstat,batch-plan,refresh-roster,scaffold-tests,migrate}.ts`, `workflow/{commit-guard,persist,promote,evolution}.ts`, `history/anatomy.ts:48`, `agent/{doctor-hosts,dogfood}.ts`, `rule/{check-shims,certify-coverage,check-coverage-cert}.ts`, `feature/verify.ts`, and `builder/build.ts`, leaving kept-visible verbs (`task gate/preflight/batch-plan`, `workflow progress/summary/cost/profile/eval`, `builder check-deps`) visible.
+2. Added `apps/cli/tests/commands/surface-visibility.test.ts` verifying all 46 plumbing verbs are omitted from `Help.visibleCommands` while remaining registered and self-documenting, and all 9 kept-visible verbs remain visible (`1/1` pass, 154 assertions).
+3. Marked all table-format plumbing rows `*Plumbing (hidden).*` in `plugins/sp/skills/spur-cli/references/{rules,features,builder,workflows,tasks,history,agent}.md`, updated `docs/help/spur-cli-matrix.md` (66 unique visible verbs, 92 cells), and updated `plugins/sp/tests/cli-surface-parity.test.ts:696` to compare the builder consent table against `liveSnapshot()` registered verbs (`143/143` plugin tests pass).
+4. Updated `docs/design/harness-surface-governance.md:284` A37 row to **Granted** (consent C1, convergence plan §8); verified `git diff apps/cli/src/commands/decision.ts` is empty and `sp_*` audit across `plugins/sp` + `config/workflows` found 41 distinct names with 0 unknown (`unknown: []`).
 
 ### Testing
 
@@ -108,3 +111,6 @@ Reversible by removing the attribute. Depends on 1516: hidden-ness is then data 
 - Depends on 1516. Follow-up: A371. Overlap: G81 task 1512.
 
 ### History
+
+- 2026-12-03T23:36:00.608Z todo → wip (system)
+

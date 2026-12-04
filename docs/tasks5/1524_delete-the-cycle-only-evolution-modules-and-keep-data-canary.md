@@ -1,10 +1,10 @@
 ---
 schema_version: 1
 name: Delete the cycle-only evolution modules and keep data, canary and aggregator callers
-status: todo
+status: wip
 template: feature-impl
 created_at: 2026-12-03T00:38:51.194Z
-updated_at: "2026-12-03T04:53:02.697Z"
+updated_at: "2026-12-04T00:08:50.427Z"
 feature_id: I626
 priority: P2
 tags:
@@ -97,7 +97,11 @@ Invariants:
 
 ### Solution
 
-<!-- Filled during implementation: file:line change map and concise rationale. -->
+- Caller audit & design record (R1): re-ran `rg -n "rsi-loop-service|ratchet-runner|gepa-skill-optimizer|autonomy-policy|tier-promotion" packages apps plugins config` before deletion, confirming the only production callers outside the cycle engine were `acquireRsiLoopLease`/`releaseRsiLoopLease` (`rsi-loop-service.ts`), `RatchetCaps` (`EvolutionActionsDeps.caps`), and `isSpurSourceRepo` (`tier-promotion.ts`). Updated `docs/design/rsi-cross-project-compounding-and-gepa.md` § Freeze to live callers to `accepted, consent EV granted (2026-12-02)` and documented the lease dependency.
+- Relocated surviving callers (R2): moved `isSpurSourceRepo` into `packages/app/src/evolution/cross-project-aggregator.ts` and re-exported from `packages/app/src/index.ts`; moved `RSI_LOOP_RESOURCE`, `RSI_LEASE_GRACE_MS`, `acquireRsiLoopLease`, and `releaseRsiLoopLease` into `packages/app/src/workflow/actions/evolution.ts`; replaced `EvolutionActionsDeps.caps` with `maxWallClockMsPerCycle?: () => number` and removed `loopService`.
+- Deleted cycle-only modules & tests (R3, R4): deleted `packages/app/src/evolution/{rsi-loop-service,ratchet-runner,gepa-skill-optimizer,autonomy-policy,tier-promotion}.ts` and `packages/app/tests/evolution/{rsi-loop-service,ratchet-runner,ratchet-runner-cross,gepa-skill-optimizer,gepa-skill-branches,autonomy-policy,tier-promotion,production-deps-branches}.test.ts`; trimmed `packages/app/src/index.ts`, `packages/app/src/evolution/production-deps.ts` (preserving `getDb`, `maxWallClockMsPerCycle`, `settleCanaries`, `crossProjectEnabled`, `ingestCrossProject`), `config/rules/strict/runtime-boundaries.yaml`, `config/workflows-optional/rsi-loop.yaml`, and `packages/app/tests/evolution/{production-deps,cross-project-tier2}.test.ts` + `packages/app/tests/workflow/actions/evolution.test.ts`. `EvolutionCycleActionRunner` returns `{ skipped: 'evolution-not-configured' }` with `setVars: { __rsiStopReason: 'not-configured' }`.
+- Data & doc boundary (R5, R6): no schema or migration changes; `canary-watch`, `cross-project-aggregator`, `projects signals`, and `evolution-service` remain intact. Updated `plugins/sp/commands/dev-rsi.md` to drop `AUTONOMY_TIER_RULES` and updated `plugins/sp/tests/skill-structure.test.ts:2688`.
+- Post-deletion audit: `rg -n "rsi-loop-service|ratchet-runner|gepa-skill-optimizer|autonomy-policy|tier-promotion" packages apps plugins config` returned 0 matches.
 
 ### Testing
 
@@ -113,3 +117,6 @@ Invariants:
 - Depends on 1523.
 
 ### History
+
+- 2026-12-04T00:08:50.427Z todo → wip (system)
+

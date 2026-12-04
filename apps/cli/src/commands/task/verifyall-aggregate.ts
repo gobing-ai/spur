@@ -7,7 +7,7 @@ import { SHARED_OPTIONS } from '../shared-options';
 /** Register `spur task verifyall-aggregate`. */
 export function registerTaskVerifyallAggregateCommand(task: Command, context: CliContext): void {
     // ── verifyall-aggregate ──
-    task.command('verifyall-aggregate')
+    task.command('verifyall-aggregate', { hidden: true })
         .summary('Aggregate per-task verify outcomes into a deterministic batch verdict (verifyall).')
         .description(
             'Reads a JSON array of per-task outcomes ({wbs,outcome}) and emits the batch ' +

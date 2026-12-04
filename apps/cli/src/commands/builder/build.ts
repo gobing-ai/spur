@@ -40,7 +40,7 @@ export function registerBuilderBuildServerCommand(noun: Command, context: CliCon
 
 /** Register the artifact verbs: `bundle-config`, `bundle-web`, `bundle-plugins`, `emit-board-types`, `emit-migration-sql`, `verify-pack`. */
 export function registerBuilderArtifactCommands(noun: Command, context: CliContext): void {
-    bootFree(noun.command('bundle-config'))
+    bootFree(noun.command('bundle-config', { hidden: true }))
         .summary('stage the checkout config/ tree (with $schema injection) into an output directory')
         .option('--source-root <dir>', 'Spur source checkout (default: the current directory)')
         .option(...SHARED_OPTIONS.json)
@@ -66,7 +66,7 @@ export function registerBuilderArtifactCommands(noun: Command, context: CliConte
             );
         });
 
-    bootFree(noun.command('bundle-web'))
+    bootFree(noun.command('bundle-web', { hidden: true }))
         .summary('stage a checkout’s built Board assets into its CLI package tree')
         .option('--source-root <dir>', 'Spur source checkout (default: the current directory)')
         .option(...SHARED_OPTIONS.json)
@@ -95,7 +95,7 @@ export function registerBuilderArtifactCommands(noun: Command, context: CliConte
             );
         });
 
-    bootFree(noun.command('bundle-plugins'))
+    bootFree(noun.command('bundle-plugins', { hidden: true }))
         .summary('stage the checkout’s plugins/ and .claude-plugin/ trees into its CLI package tree')
         .option('--source-root <dir>', 'Spur source checkout (default: the current directory)')
         .option(...SHARED_OPTIONS.json)
@@ -104,7 +104,7 @@ export function registerBuilderArtifactCommands(noun: Command, context: CliConte
             await runVerb(context, options, async (sourceRoot) => bundlePlugins({ sourceRoot }), 'bundle-plugins');
         });
 
-    bootFree(noun.command('emit-board-types'))
+    bootFree(noun.command('emit-board-types', { hidden: true }))
         .summary('emit the board declaration and the module-kit declaration mirror for the CLI package')
         .option('--source-root <dir>', 'Spur source checkout (default: the current directory)')
         .option(...SHARED_OPTIONS.json)
@@ -122,7 +122,7 @@ export function registerBuilderArtifactCommands(noun: Command, context: CliConte
             );
         });
 
-    bootFree(noun.command('emit-migration-sql'))
+    bootFree(noun.command('emit-migration-sql', { hidden: true }))
         .summary('emit the embedded migration SQL module from its released .sql authoring source')
         .option('--source-root <dir>', 'Spur source checkout (default: the current directory)')
         .option(...SHARED_OPTIONS.json)
@@ -136,7 +136,7 @@ export function registerBuilderArtifactCommands(noun: Command, context: CliConte
             );
         });
 
-    bootFree(noun.command('verify-pack'))
+    bootFree(noun.command('verify-pack', { hidden: true }))
         .summary('inspect a packed tarball (member safety, archive-owned version, required members)')
         .option(...SHARED_OPTIONS.json)
         .option(...SHARED_OPTIONS.jsonEnvelope)
@@ -173,7 +173,7 @@ export function registerBuilderArtifactCommands(noun: Command, context: CliConte
  *    with no Spur source-root validation (A94 1411).
  */
 export function registerBuilderBuildBinariesCommand(noun: Command, context: CliContext): void {
-    bootFree(noun.command('build-binaries'))
+    bootFree(noun.command('build-binaries', { hidden: true }))
         .summary('cross-compile release binaries and write SHA256SUMS (or one entry for chosen targets)')
         .option('--source-root <dir>', 'Spur source checkout to build (default: the current directory)')
         .option('--entry <file>', 'compile this entry instead of the Spur release build')
@@ -312,7 +312,7 @@ function registerBuildVerb(
     summary: string,
     build: (options: { sourceRoot: string; cwd: string }) => Promise<BuildResult>,
 ): void {
-    bootFree(noun.command(verb))
+    bootFree(noun.command(verb, { hidden: true }))
         .summary(summary)
         .option('--source-root <dir>', 'Spur source checkout to build (default: the current directory)')
         .option(...SHARED_OPTIONS.json)

@@ -79,32 +79,34 @@ content up front — not to accumulate more into one oversized task.
 
 ## Verb map
 
+<!-- generated:inventory:noun:task -->
 | Verb | Purpose | Key flags |
-| ---- | ------- | --------- |
-| `create <title>` | Allocate a new task (race-safe WBS) | `--feature <id>` `--no-reopen` `--parent <wbs>` `--template <variant>` `--requirements <text>` `--plan <text>` `--dedupe-within <s>` `--allow-duplicate-name` `--skip-ready` `--agent <selector>` `--folder` `--json` |
-| `show <wbs>` | Print one task's frontmatter + body; section-filtered or summary mode (1325) | `--section <name>` `--sections <csv>` `--summary` `--folder` `--json` |
-| `update <wbs> [status]` | Lifecycle transition, section replace, **or** frontmatter set | `--section <name> --from-file <path>` `--assignee <spec-id>` (exclusive with `--section`) `--feature <id>` `--no-reopen` `--priority <p>` `--ac-numbering task-local` `--ac-altitude <a>` `--estimate-hours <n>` `--no-lifecycle` `--force-done` `--reason <text>` `--provenance-bypass` `--verdict-dir <path>` `--folder` `--json` |
-| `deps <wbs> <op> [values...]` | Mutate `dependencies[]` frontmatter array (ops: `set`, `add`, `remove`, `clear`) | `--folder` `--json` |
-| `sections <wbs> <op> [name]` | Initialize, add, or list canonical task sections (ops: `init`, `add`, `list`) | `--folder` `--json` |
-| `list` | List tasks, filtered | `--status <s>` `--phase <p>` `--parent <wbs>` `--feature <id>` `--folder` `--json` |
-| `refresh` | Re-scan the corpus and report counts (**`kanban.md` retired** — web Task Kanban is SSOT) | `--folder` `--json` |
-| `migrate` | One-time A17 corpus normalization pass | `--dry-run` `--folder` `--json` |
-| `refresh-roster <wbs>` | Regenerate a parent task's sub-task roster block in `## Plan` | `--folder` `--json` |
-| `batch-create` | Create many tasks from a validated JSON array | `--file <path>` `--skip-ready` `--agent <selector>` `--folder` `--json` |
-| `batch-plan <mode>` | Batch plan projection: `waves` / `order` (JSON on stdout; the batch driver's visible plan) | `--tasks <file>` `--concurrency <n>` |
-| `batch-plan-children` | One task row's phase digits from the visible plan (JSON on stdout) | `--letter <A-Z>` `--plan <file>` |
-| `preflight [wbs]` | Read-only batch admission: TABLE A STOP check, quick readiness (`--operation`), one-shot recovery hop; status/deps read from the corpus unless given | `--status <s>` `--deps <list>` `--dep-status <map>` `--operation <op>` `--filtered-count <n>` `--required-sections <list>` `--present-sections <list>` `--force` `--recovery` `--classify-feature <json>` `--folder` `--json` |
-| `wrapup <op>` | One deterministic `wrapup-pipeline` step (`resolve`, `route-reason`, `metrics`, `doc-sync-snapshot`, `doc-sync-scope`, `doc-supersession`, `drift-probe`) — workflow-internal | `--run-id <id>` `--tasks <json>` `--mode <m>` `--spur-bin <cmd>` |
-| `record <wbs>` | Write `Testing` from a verify verdict (deterministic); bare-`## Review` fallback only; optional Solution + transition | `--verdict-file <path>` `--solution-from-diff` `--transition <status>` `--folder` `--json` |
-| `verdict <wbs>` | Derive PASS/PARTIAL/FAIL/UNKNOWN from verify answer text → verdict JSON; see [answer-file shape](tasks/verbs.md#answer-file-shape-what---from-answer-parses) | `--from-answer <path>` `--folder` `--json` |
-| `check [wbs]` | Four-layer validation; `--fix` repairs structure; `--corpus` is the explicit unsuppressed audit; `--precheck` adds the pipeline precheck gate (size + evidence channel, WBS required) | `--strict` `--as <status>` `--strict-core` `--precheck` `--fix` `--folder` `--corpus` `--since <ref>` `--json` |
-| `resolve <file-path>` | Map a file path to its owning task WBS | `--strict` `--folder` `--json` |
-| `path <wbs>` | Map a WBS to its absolute task file path (inverse of `resolve`) | `--folder` `--json` |
-| `run-link <wbs>` | Record pipeline run provenance link for task | `--source <src>` `--run-id <id>` `--json` |
-| `verifyall-aggregate` | Aggregate per-task verify outcomes into a batch verdict (NOT-STARTED excluded) | `--from-file <path>` `--json` |
-| `scaffold-tests <wbs>` | Generate BDD test stubs from task Acceptance Criteria | `--file <path>` `--folder` `--json` |
-| `gate <wbs> <mode>` | Task-pipeline quality gate (`run`, `recheck`, `light`, `deferred`, `status`); mode-specific exits and git-tree-keyed receipts (see `sp:spur-check`) | `--cmd <c>` `--probe-cmd <c>` `--run-id <id>` |
-| `diffstat <wbs>` | Write the triage diffstat artifact against the run base (fails safe to `sensitive: true`) | — |
+| --- | --- | --- |
+| `batch-create` | — | `--agent` `--file` `--folder` `--json` `--json-envelope` `--skip-ready` |
+| `batch-plan` | Batch plan projection (JSON on stdout): waves --tasks <file> {wbs,name}[] → { waves } (A Prepare batch, B..Y tasks, Z report) order --tasks <file> [--concurrency n] {wbs,dependencies?,files?}[] → { order, waves, cycle, overlaps, mode, reason } Exit: 0 success, 1 unreadable/invalid input, 2 usage error. | `--concurrency` `--tasks` |
+| `batch-plan-children` | *Plumbing (hidden).* Task-row phase digits (JSON on stdout) from a `spur workflow show --format todo --json` payload or a bare plan array. Exit: 0 success, 1 unreadable/invalid input, 2 usage error. | `--letter` `--plan` |
+| `check` | — | `--as` `--corpus` `--fix` `--folder` `--json` `--json-envelope` `--precheck` `--since` `--strict` `--strict-core` |
+| `create` | — | `--agent` `--allow-duplicate-name` `--dedupe-within` `--feature` `--folder` `--json` `--json-envelope` `--no-reopen` `--parent` `--plan` `--requirements` `--skip-ready` `--template` |
+| `deps` | Mutate the `dependencies[]` array on an existing task. Operations: set <wbs...> — replace the array with the given WBS values add <wbs...> — append the given values (deduped) remove <wbs...> — drop the given values clear — empty the array Validation: WBS format, existence, self-edge, duplicates, cycle detection, and the ADR-137 freeze (a new edge onto a `deprecated` task is refused) all run BEFORE any write (atomic — R2). Exit codes: 0 success, 1 generic error, 2 usage error, 3 validation error. | `--folder` `--json` `--json-envelope` |
+| `diffstat` | *Plumbing (hidden).* Diff the working tree against the run base .spur/run/<wbs>-base.sha and write .spur/run/<wbs>-diffstat.json {files, insertions, deletions, paths, sensitive}. Fail safe: a missing or malformed base or a failing git call writes sensitive:true and exits 0. Exit codes: 0 written, 1 stdout redirected onto the artifact. | — |
+| `gate` | Run one quality-gate mode for <wbs>, writing .spur/run/<wbs>-test-gate.{log,findings,status,attempt}: run full tier: qualityGateCmd, retried and bounded; writes a check receipt keyed by the git tree it captures recheck full tier, skipping the receipt preconditions light changed-scope tier (lint-changed on changed files, typecheck-changed and test-changed per touched workspace) deferred light tier with a DEFERRED/FAIL status token (feature-level gate pending) status print the {reuse, reason} receipt verdict and exit 0 Inputs come from the env (qualityGateCmd, gateProbeCmd, runId); the flags override them. The receipt key is the gate's own git tree hash (corpus paths excluded) — it is computed, never supplied. Exit codes: 0 PASS/DEFERRED/status, 1 FAIL, 2 usage error. | `--cmd` `--probe-cmd` `--run-id` |
+| `list` | — | `--feature` `--folder` `--json` `--json-envelope` `--parent` `--phase` `--status` |
+| `migrate` | *Plumbing (hidden).* — | `--dry-run` `--folder` `--json` `--json-envelope` |
+| `path` | — | `--folder` `--json` `--json-envelope` |
+| `preflight` | Read-only admission decision for one task (the batch driver runs it before a launch). Status and dependencies come from the task corpus unless --status / --deps / --dep-status are given. spur task preflight 0101 TABLE A STOP evaluation (run \| skip <code>) spur task preflight 0101 --operation verify quick command-aware readiness spur task preflight 0101 --recovery one-shot /sp:dev-* recovery hop spur task preflight --classify-feature '<json>' split feature findings into aborting / non-aborting Exit: 0 = run (or recovery hint printed); 2 = skip; 1 = usage or an aborting classification. | `--classify-feature` `--dep-status` `--deps` `--filtered-count` `--folder` `--force` `--json` `--operation` `--present-sections` `--recovery` `--required-sections` `--status` |
+| `record` | *Plumbing (hidden).* — | `--folder` `--json` `--json-envelope` `--no-lifecycle` `--solution-from-diff` `--transition` `--verdict-file` |
+| `refresh` | — | `--folder` `--json` `--json-envelope` |
+| `refresh-roster` | *Plumbing (hidden).* — | `--folder` `--json` `--json-envelope` |
+| `resolve` | — | `--folder` `--json` `--json-envelope` `--strict` |
+| `run-link` | *Plumbing (hidden).* — | `--json` `--json-envelope` `--run-id` `--source` |
+| `scaffold-tests` | *Plumbing (hidden).* — | `--file` `--folder` `--json` `--json-envelope` |
+| `sections` | CLI-safe mutation of canonical task sections. Operations: init — add every required section for the task's current status that is not already present (idempotent) add <name> — add a single canonical section (rejects unknown/forbidden; idempotent if already present) list — read-only: resolve the matrix entry for variant + status and return required/optional/forbidden, present, missing Section names are validated against TASK_CANONICAL_SECTIONS (closed-world) and against the variant/status matrix entry. Universal sections (History, References, Notes) are always allowed. All writes go through the existing planning-write-service.updateSection pipeline — phantom-section guards, atomic writes, history, and timestamps are inherited. Exit codes: 0 success, 1 generic error, 2 usage error, 3 validation error. | `--folder` `--json` `--json-envelope` |
+| `show` | — | `--folder` `--json` `--json-envelope` `--section` `--sections` `--summary` |
+| `update` | — | `--ac-altitude` `--ac-numbering` `--add-tag` `--append` `--assignee` `--estimate-hours` `--feature` `--folder` `--force-done` `--from-file` `--json` `--json-envelope` `--no-lifecycle` `--no-reopen` `--priority` `--provenance-bypass` `--reason` `--remove-tag` `--section` `--verdict-dir` |
+| `verdict` | *Plumbing (hidden).* — | `--folder` `--from-answer` `--json` `--json-envelope` |
+| `verifyall-aggregate` | *Plumbing (hidden).* Reads a JSON array of per-task outcomes ({wbs,outcome}) and emits the batch verdict with NOT-STARTED tasks excluded from the rollup. Replaces agent-discretion rollup prose (dev-operations.md §3a) with deterministic code (task 0341). | `--from-file` `--json` `--json-envelope` |
+| `wrapup` | *Plumbing (hidden).* Deterministic wrapup-pipeline steps; each writes its .spur/run/<runId>-* artifact. Exit 1 = validation failure or mis-invocation (empty run id), 2 = unknown op. resolve validate + dedupe the task list and resolve each task route-reason write the route reason from the capture, mode and drift probe metrics append one .spur/memory/wrapup-metrics.jsonl row per task doc-sync-snapshot record the working listing at doc-sync entry doc-sync-scope fail on doc-sync writes outside docs/** (minus the corpus) doc-supersession re-run the supersession pin after doc-sync drift-probe classify doc-ownership drift and project mode=fast when clean Flags override the workflow env names: __runId, tasks, mode, spurBin. | `--mode` `--run-id` `--spur-bin` `--tasks` |
+<!-- /generated:inventory:noun:task -->
 
 Use only the flags listed for the selected verb. `batch-plan` emits JSON without `--json`;
 `wrapup`, `gate` and `diffstat` use their operation-specific stdout/artifact contracts.

@@ -16,23 +16,25 @@ live in `packages/app/src/services/history-service.ts` (`FanOutResult`, `DailyRe
 
 ## Verb map
 
+<!-- generated:inventory:noun:history -->
 | Verb | Purpose | Key flags |
-| ---- | ------- | --------- |
-| `import` | Import one source or fan out across all supported sources | `--source <source>` `--file <path>` `--root <path>` `--mode <mode>` `--dry-run` `--source-timeout <ms>` `--json` |
-| `analyze` | Aggregate imported rows and write a versioned forensic artifact | `--since <iso>` `--until <iso>` `--source <source>` `--session <id>` `--run <runId>` `--task <wbs>` `--top <n>` `--out <path>` `--json` |
-| `report [path]` | Purely render an existing artifact; default to `latest.json` | `--mode <name>` `--task <wbs>` `--top <n>` `--json` |
-| `daily` | Run import-all → analyze → artifact → 90-day report pruning once | `--since <iso>` `--until <iso>` `--root <path>` `--source-timeout <ms>` `--mode <name>` `--json` |
-| `reset` | Destructively wipe every `history_*` table for a clean re-import; refuses without `--yes` | `--yes` `--json` |
-| `anatomy-digest` | history-anatomy cache op `digest` behind the `history-anatomy` workflow | op argv (see `spur history anatomy-digest --help`) |
-| `anatomy-check` | history-anatomy cache op `check` behind the `history-anatomy` workflow | op argv (see `spur history anatomy-check --help`) |
-| `anatomy-paths` | history-anatomy cache op `paths` behind the `history-anatomy` workflow | op argv (see `spur history anatomy-paths --help`) |
-| `anatomy-assert-clean` | history-anatomy cache op `assert-clean` behind the `history-anatomy` workflow | op argv (see `spur history anatomy-assert-clean --help`) |
-| `anatomy-probe` | history-anatomy cache op `probe` behind the `history-anatomy` workflow | op argv (see `spur history anatomy-probe --help`) |
-| `anatomy-stamp` | history-anatomy cache op `stamp` behind the `history-anatomy` workflow | op argv (see `spur history anatomy-stamp --help`) |
-| `anatomy-refresh` | history-anatomy cache op `refresh` behind the `history-anatomy` workflow | op argv (see `spur history anatomy-refresh --help`) |
-| `anatomy-publish` | history-anatomy cache op `publish` behind the `history-anatomy` workflow | op argv (see `spur history anatomy-publish --help`) |
-| `timeline` | Per-prompt work/wait time and tokens from the host transcript (JSON), for `sp:session-review` | `--transcript <path>` `--group <spec>` |
-| `summary` | Daily summary report for `sp:daily-summary` (tokens, git, history health, annotations) | `--date <d>` `--dry-run` `--output <path>` `--no-git` `--no-ccusage` |
+| --- | --- | --- |
+| `analyze` | Aggregate imported history with SQL and write a versioned JSON artifact (Q1-Q10 forensic query set). | `--json` `--json-envelope` `--out` `--run` `--session` `--since` `--source` `--task` `--top` `--until` |
+| `anatomy-assert-clean` | *Plumbing (hidden).* history-anatomy cache op (ADR-079): assert-clean --baseline <porcelain> [--expect <path>]... — fail on undeclared writes Exit: 0 ok, 1 usage or op failure. | — |
+| `anatomy-check` | *Plumbing (hidden).* history-anatomy cache op (ADR-079): check <report.md> — report-contract structure gate (PASS/FAIL) Exit: 0 ok, 1 usage or op failure. | — |
+| `anatomy-digest` | *Plumbing (hidden).* history-anatomy cache op (ADR-079): digest <artifact.json> — semantic artifact digest Exit: 0 ok, 1 usage or op failure. | — |
+| `anatomy-paths` | *Plumbing (hidden).* history-anatomy cache op (ADR-079): paths --out <env> [--skill-dir d] ... — resolve the run paths into an env file Exit: 0 ok, 1 usage or op failure. | — |
+| `anatomy-probe` | *Plumbing (hidden).* history-anatomy cache op (ADR-079): probe --artifact a --target t ... — cache disposition + provenance Exit: 0 ok, 1 usage or op failure. | — |
+| `anatomy-publish` | *Plumbing (hidden).* history-anatomy cache op (ADR-079): publish <candidate.md> <target.md> — atomic publish Exit: 0 ok, 1 usage or op failure. | — |
+| `anatomy-refresh` | *Plumbing (hidden).* history-anatomy cache op (ADR-079): refresh --report r --out o — refresh a cache-hit report Exit: 0 ok, 1 usage or op failure. | — |
+| `anatomy-stamp` | *Plumbing (hidden).* history-anatomy cache op (ADR-079): stamp --candidate c --provenance p --out o — stamp provenance frontmatter Exit: 0 ok, 1 usage or op failure. | — |
+| `daily` | Run-once daily pipeline: import-all (fan-out, per-source isolation) → analyze → write artifact → prune reports older than 90 days (task 0470 R6). Import uses checkpoint resume, so a missed night self-heals on the next run with no gap and no double-count. | `--json` `--json-envelope` `--mode` `--root` `--since` `--source-timeout` `--until` |
+| `import` | Import agent conversation JSONL. `--source all` fans out across all sources with per-source failure isolation (task 0470). A single source is the n=1 case of the same contract — never two import paths. For one session's evidence, use `--file`; a full replay can exceed the per-source budget. | `--capability-origin` `--dry-run` `--file` `--json` `--json-envelope` `--mode` `--root` `--source` `--source-timeout` |
+| `report` | Render a previously-generated history artifact as a spend + forensic report. Never opens the database — pure renderer of the analyze JSON. --task / --top narrow the already-loaded artifact client-side (0564 R3). | `--json` `--json-envelope` `--mode` `--task` `--top` |
+| `reset` | Destructively wipe every history_* table: normalized rows, per-source ETL, board rollups, daily stats, and importer checkpoints/ledger. Requires --yes. Task corpus and run provenance (task_run_links) are untouched; a full `spur history import` rebuilds everything. | `--json` `--json-envelope` `--yes` |
+| `summary` | Generate the day’s Markdown summary and write it to docs/daily/summary_<YYYYMMDD>.md (or --output). Prompts for learnings / issues / pending unless SP_DAILY_SUMMARY_NO_PROMPT=1 (non-TTY stdin supplies the three answers as lines). Exit: 0 written, 1 generation failed. | `--all-projects` `--date` `--dry-run` `--no-ccusage` `--no-git` `--output` |
+| `timeline` | Read the active host transcript read-only (CLAUDE_CODE_SESSION_ID under ~/.claude/projects, PI_SESSION_FILE, or --transcript) and print one JSON timeline: a segment per operator prompt, optional --group stages, and totals. No transcript → {"available":false,...}, exit 0. Exit: 0 timeline (or unavailable), 2 invalid --group or unreadable transcript. | `--group` `--transcript` |
+<!-- /generated:inventory:noun:history -->
 
 Every JSON-capable verb also advertises `--json-envelope`; use the facade's machine-output contract.
 

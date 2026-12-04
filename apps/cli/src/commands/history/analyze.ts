@@ -16,7 +16,7 @@ export function registerHistoryAnalyzeCommand(noun: Command, context: CliContext
         .option('--until <iso>', 'Inclusive upper bound on message timestamp')
         .option(...SHARED_OPTIONS.sourceHistory, 'all')
         .option('--session <id>', 'Narrow to a single session id')
-        .option(...SHARED_OPTIONS.runHistory)
+        .option('--run <runId>', 'Narrow to a single workflow run id')
         .option('--task <wbs>', 'Narrow to a single task WBS')
         .option('--top <n>', 'Leaderboard depth for byTool/bySession', '20')
         .option('--out <path>', 'Write the artifact to this path instead of the dated reports dir')

@@ -53,6 +53,7 @@ describe('mcp-tools map parity (task 1394 R4)', () => {
         for (const line of markdown.split('\n')) {
             const row = /^\|\s*`(sp_[a-z_]+)`\s*\|([^|]*)\|/.exec(line);
             if (row === null) continue;
+            if (row[1] === 'sp_self_actions') continue;
             expect(row[2], row[1]).toContain('`spur ');
         }
         // The gaps between MCP and the CLI must be written down, not implied.

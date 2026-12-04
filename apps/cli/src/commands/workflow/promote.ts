@@ -115,7 +115,7 @@ function reportFailure(context: CliContext, lines: readonly string[]): void {
 
 /** Register the three `spur workflow promote-*` verbs. */
 export function registerWorkflowPromoteCommand(noun: Command, context: CliContext): void {
-    bootFree(noun.command('promote-check'))
+    bootFree(noun.command('promote-check', { hidden: true }))
         .summary('fail an overdue candidate, a parallel definition, or an unrecorded retirement')
         .option('--candidates <path>', 'candidate record (default: workflow-candidates.json)')
         .option('--workflows-dir <dir>', 'workflow definitions directory (default: the project config)')
@@ -128,7 +128,7 @@ export function registerWorkflowPromoteCommand(noun: Command, context: CliContex
             await runVerb(context, options, () => promoteCheck({ argv: promotionArgv(options) }));
         });
 
-    bootFree(noun.command('promote-evaluate'))
+    bootFree(noun.command('promote-evaluate', { hidden: true }))
         .summary('fill a candidate verdict from its recorded run history')
         .argument('<id>', 'candidate id')
         .option('--candidates <path>', 'candidate record (default: workflow-candidates.json)')
@@ -149,7 +149,7 @@ export function registerWorkflowPromoteCommand(noun: Command, context: CliContex
             );
         });
 
-    bootFree(noun.command('promote-resolve'))
+    bootFree(noun.command('promote-resolve', { hidden: true }))
         .summary('remove a candidate after recording its decision (refuses a contradicting verdict)')
         .argument('<id>', 'candidate id')
         .option('--decision <decision>', 'promote or delete (required)')
