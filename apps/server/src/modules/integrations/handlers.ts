@@ -9,7 +9,7 @@ import {
     probeAgentMcpReadiness,
     readRemoteDialog,
 } from '@gobing-ai/spur-app';
-import { buildConfigFromEnv, SPUR_ENV_VARS } from '@gobing-ai/spur-config';
+import { buildConfigFromEnv, getEnvVar, SPUR_ENV_VARS } from '@gobing-ai/spur-config';
 import { isLocalHost, resolveProjectGatewayUrl } from '@gobing-ai/spur-config/loader';
 import { contract, type IntegrationsAuth, integrationsGatewayHealthSchema } from '@gobing-ai/spur-contracts';
 import { protocolUsageSummary } from '@gobing-ai/spur-domain';
@@ -274,11 +274,15 @@ export function createIntegrationsHandlers(ctx: ServerContext) {
             const usage = await protocolUsageSummary(await ctx.getDb(), {});
             const reqCtx = requestContextOf(context);
             const base = visibleBase(reqCtx);
+            // Bun.which(bin) reads the process's initial PATH rather than post-startup mutations, so
+            // pass the caller/live PATH explicitly when available.
+            const pathEnv = env.PATH ?? getEnvVar('PATH');
             return probeAgentMcpReadiness({
                 cwd: ctx.cwd,
                 home: homedir(),
                 fs: ctx.fs,
-                resolveBinary: (binary) => Bun.which(binary),
+                resolveBinary: (binary) =>
+                    pathEnv === undefined ? Bun.which(binary) : Bun.which(binary, { PATH: pathEnv }),
                 usageActors: usage.byActor,
                 surface: {
                     mcpEnabled: settings.enabled,

@@ -890,4 +890,29 @@ describe('1449 — per-agent MCP readiness (R4)', () => {
             rmSync(root, { recursive: true, force: true });
         }
     });
+
+    test('honors runtime PATH overrides even when Bun.which startup PATH differs', async () => {
+        const root = mkdtempSync(join(tmpdir(), 'spur-readiness-path-'));
+        const baseFs = createNodeFileSystem(root);
+        const { ctx, close } = await makeCtx({
+            cwd: root,
+            mcp: { enabled: false, authEnv: null },
+            env: { PATH: join(root, 'empty-bin') },
+            fs: { ...baseFs, exists: async () => false },
+        });
+        try {
+            const res = (await appFor(ctx).fetch(
+                new Request('http://127.0.0.1:3007/api/integrations/agent-readiness'),
+            )) as Response;
+            expect(res.status).toBe(200);
+            const body = (await res.json()) as {
+                agents: Array<{ agent: string; state: string }>;
+            };
+            const claude = body.agents.find((entry) => entry.agent === 'claude');
+            expect(claude?.state).toBe('not-installed');
+        } finally {
+            await close();
+            rmSync(root, { recursive: true, force: true });
+        }
+    });
 });
