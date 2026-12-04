@@ -30,6 +30,29 @@ describe('A37 1518 — reference-inventory generator & tool-to-verb map', () => 
         }
     });
 
+    test('R1/AC1: a map verb naming an unregistered verb, or a renamed map key, fails --check naming the tool', () => {
+        const dir = mkdtempSync(join(tmpdir(), 'ref-inv-map-'));
+        try {
+            writeFileSync(
+                join(dir, 'mcp-tools.md'),
+                '<!-- generated:inventory:mcp-tools -->\n<!-- /generated:inventory:mcp-tools -->\n',
+                'utf8',
+            );
+            const surface = captureLiveSurface();
+            const [first, ...rest] = Object.keys(MCP_BUILTIN_TOOL_VERBS);
+            const bogus = { ...MCP_BUILTIN_TOOL_VERBS, [first as string]: 'task no-such-verb' };
+            expect(() => runReferenceInventory({ check: true, referencesDir: dir, surface, toolVerbs: bogus })).toThrow(
+                new RegExp(`${first}.*unknown CLI verb "task no-such-verb"`),
+            );
+            const renamed = Object.fromEntries([['sp_renamed_tool', null], ...rest.map((k) => [k, null])]);
+            expect(() =>
+                runReferenceInventory({ check: true, referencesDir: dir, surface, toolVerbs: renamed }),
+            ).toThrow(/keys do not match/);
+        } finally {
+            rmSync(dir, { recursive: true, force: true });
+        }
+    });
+
     test('R2/R3: idempotence, hand-edit detection, and missing end-marker failure', () => {
         const dir = mkdtempSync(join(tmpdir(), 'ref-inv-'));
         try {
