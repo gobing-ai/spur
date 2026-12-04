@@ -33,7 +33,7 @@
  */
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { readFile, writeFile } from 'node:fs/promises';
-import { basename, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { type DbAdapter, openExistingDb, readRealTerminalRunCounts } from '@gobing-ai/spur-domain';
 import { NodeSyncProcessExecutor } from '@gobing-ai/ts-runtime';
 import { parse } from 'yaml';
@@ -360,16 +360,19 @@ export async function checkRetirementGuard(
     everTracked: Set<string> = everTrackedDefinitionNames(roots().projectRoot),
 ): Promise<PromotionCheckFinding[]> {
     const findings: PromotionCheckFinding[] = [];
+    const yamlNames = (dir: string): string[] =>
+        readdirSync(dir)
+            .filter((e) => /\.ya?ml$/.test(e))
+            .map((e) => e.replace(/\.ya?ml$/, ''));
     let present: Set<string>;
     try {
-        present = new Set(
-            readdirSync(workflowsDir)
-                .filter((e) => /\.ya?ml$/.test(e))
-                .map((e) => e.replace(/\.ya?ml$/, '')),
-        );
+        present = new Set(yamlNames(workflowsDir));
     } catch {
         return findings; // no workflows dir — nothing is retired
     }
+    // A definition moved to the shipped opt-in layer (1523: rsi-loop) is relocated, not retired.
+    const optionalDir = join(dirname(workflowsDir), 'workflows-optional');
+    if (existsSync(optionalDir)) for (const n of yamlNames(optionalDir)) present.add(n);
     const recorded = new Set((config.retirements ?? []).map((r) => r.name));
     for (const [name, n] of await countRealTerminalRuns(db)) {
         if (!everTracked.has(name) || present.has(name) || recorded.has(name)) continue;

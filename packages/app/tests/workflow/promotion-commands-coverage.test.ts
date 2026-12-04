@@ -619,6 +619,29 @@ describe('checkRetirementGuard (0882 R8, 0866 review finding 6)', () => {
             await rm(dir, { recursive: true, force: true });
         }
     });
+
+    test('a definition relocated to the sibling workflows-optional layer is not retired (1523)', async () => {
+        const { db, close } = await seedRetirementDb();
+        const root = await mkdtemp(join(tmpdir(), 'retirement-layers-'));
+        const shared = join(root, 'workflows');
+        const optional = join(root, 'workflows-optional');
+        await mkdir(shared);
+        await mkdir(optional);
+        await writeFile(join(shared, 'still-present.yaml'), 'kind: state-machine\n');
+        await writeFile(join(optional, 'with-real.yaml'), 'kind: state-machine\n');
+        try {
+            const findings = await checkRetirementGuard(
+                db,
+                config([]),
+                shared,
+                new Set(['with-real', 'still-present']),
+            );
+            expect(findings).toHaveLength(0);
+        } finally {
+            await close();
+            await rm(root, { recursive: true, force: true });
+        }
+    });
 });
 
 /**
