@@ -2,11 +2,11 @@
 schema_version: 1
 id: "E73"
 name: "coordination_runs status disagrees with workflow terminal state"
-status: active
+status: done
 priority: P2
 tags: []
 created_at: "2026-12-02T23:51:39.307Z"
-updated_at: "2026-12-03T23:02:07.027Z"
+updated_at: "2026-12-04T16:10:35.819Z"
 ---
 
 # E73: coordination_runs status disagrees with workflow terminal state
@@ -71,4 +71,6 @@ Feature: Coordination run status agrees with the workflow terminal state
 
 - 2026-12-03T00:03:48.826Z moved L5 → E73 (system)
 - 2026-12-03T23:02:07.027Z backlog → active (system)
+- 2026-12-04T16:10:34.087Z active → verifying (system)
+- 2026-12-04T16:10:35.819Z verifying → done (system)
 

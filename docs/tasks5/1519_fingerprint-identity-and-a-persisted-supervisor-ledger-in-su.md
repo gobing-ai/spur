@@ -4,7 +4,7 @@ name: Fingerprint identity and a persisted supervisor ledger in SupervisorServic
 status: done
 template: feature-impl
 created_at: 2026-12-03T00:34:21.922Z
-updated_at: "2026-12-03T22:27:26.409Z"
+updated_at: "2026-12-04T07:23:26.461Z"
 feature_id: K46
 priority: P2
 tags:
@@ -105,17 +105,17 @@ Invariants:
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | `packages/app/src/services/supervisor-ledger.ts:9-17`, `packages/app/src/services/supervisor-service.ts:209-218,330-359` |
-| R2 | MET | `packages/app/src/services/supervisor-service.ts:221-230,364-370,461` |
-| R3 | MET | `packages/app/src/services/supervisor-ledger.ts:87-120`, `packages/app/src/services/supervisor-service.ts:190-206` |
-| R4 | MET | `packages/app/src/services/supervisor-ledger.ts:41-60` (missing → `[]`, malformed/unreadable → one warning + `[]`), `packages/app/tests/services/supervisor-ledger.test.ts:17-42` |
-| R5 | MET | `docs/design/project-switcher.md:464-505` (§15 matrix citations + Decisions 2 & 5) |
+| R1 | MET | `packages/app/src/services/supervisor-ledger.ts:16-24` (entry shape), `packages/app/src/services/supervisor-service.ts:225-235` (register), `packages/app/src/services/supervisor-service.ts:237-246` (unregister), `packages/app/src/services/supervisor-service.ts:398-410` (start() records member) |
+| R2 | MET | `packages/app/src/services/supervisor-ledger.ts:70-88` (temp+rename), `packages/app/src/services/supervisor-ledger.ts:48-67` (missing/corrupt → []+warn), `packages/app/src/services/supervisor-service.ts:436-439` (normal exit unregister), `packages/app/src/services/supervisor-service.ts:516` (stop unregister); test `packages/app/tests/services/supervisor-ledger.test.ts:18` |
+| R3 | MET | `packages/app/src/services/supervisor-ledger.ts:107-112` (sameProcess only; reused pid pruned) |
+| R4 | MET | `packages/app/src/services/supervisor-ledger.ts:97-132` (per-kind classify), `packages/app/src/services/supervisor-service.ts:206-215` (load+classify on construct); port-holder rule now applied by the registry callback `packages/app/src/services/project-registry.ts:654-660` (verify fix pass, test `packages/app/tests/services/project-registry.test.ts:1205`) |
+| R5 | MET | `docs/design/project-switcher.md:464-505` (§15 matrix, per-kind owner rule incl. null owner at 485-497) |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 | MET | test | `packages/app/tests/services/process-identity.test.ts`, `packages/app/src/services/process-identity.ts:35,72,96` |
-| AC2 | MET | test | `packages/app/tests/services/supervisor-service.test.ts:900-940` |
-| AC3 | MET | test | `packages/app/tests/services/supervisor-service.test.ts:942-1026`, `packages/app/tests/services/supervisor-ledger.test.ts:44-86` |
+| R1 — The process matrix is recorded before consolidation | MET | command | `rg -n "^## 15 |
+| R2 — Every supervised entry carries a pid and start-time fingerprint | MET | test | `packages/app/tests/services/supervisor-service.test.ts:901` (bun test supervisor-service.test.ts: pass) |
+| R3 — Supervised entries survive a serve crash | MET | test | `packages/app/tests/services/supervisor-service.test.ts:943`, `packages/app/tests/services/supervisor-ledger.test.ts:48` (pass) |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review

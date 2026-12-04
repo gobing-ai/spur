@@ -4,7 +4,7 @@ name: Move superseded ADR bodies to docs/00_ADR-history.md with forwarding stubs
 status: done
 template: feature-impl
 created_at: 2026-12-03T00:42:58.295Z
-updated_at: "2026-12-03T22:53:19.982Z"
+updated_at: "2026-12-04T08:12:36.254Z"
 feature_id: F951
 priority: P3
 tags:
@@ -103,16 +103,16 @@ Invariants:
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | `docs/tasks5/1526_move-superseded-adr-bodies-to-docs-00-adr-history-md-with-fo.md:62-64` (constitution §6.8 authorization recorded) |
-| R2 | MET | `docs/00_ADR-history.md:1-15` (verbatim bodies of ADR-013, 042, 046, 052, 061, 065, 071, 083, 141 verified byte-for-byte) |
-| R3 | MET | `docs/00_ADR.md:122-131` (forwarding stubs preserving heading, status lines including both for ADR-141, and anchor links) |
-| R4 | MET | `docs/99_PROJECT_CONSTITUTION.md:60`, `AGENTS.md:98`, `config/templates/AGENTS.md:110`, `apps/cli/tests/agents-md-portable-alignment.test.ts` (9/9 pass) |
-| R5 | MET | `git diff -U0 docs/00_ADR.md` (hunks limited to the 9 moved entries and task 1525 amendment; ADR-123/125 untouched) |
+| R1 | MET | `docs/tasks5/1526_move-superseded-adr-bodies-to-docs-00-adr-history-md-with-fo.md` Q&A 2026-12-03T04:53 (§6.8 authorization) |
+| R2 | MET | Script check vs `git show bf510710b~1:docs/00_ADR.md`: all nine bodies in `docs/00_ADR-history.md` byte-equal (013, 042, 046, 052, 061, 065, 071, 083, 141) |
+| R3 | MET | Stubs keep heading, status and forwarding link for all nine, e.g. `docs/00_ADR.md:1117-1121` (ADR-083); ADR-141 keeps both status lines |
+| R4 | MET | `docs/99_PROJECT_CONSTITUTION.md:60`, `AGENTS.md:98`, `config/templates/AGENTS.md:110`; `apps/cli/tests/agents-md-portable-alignment.test.ts` pass |
+| R5 | MET | ADR-123/125 blocks byte-identical before/after; anchor resolution check 9/9 after fix pass (ADR-083 link corrected to GitHub slug `…legacy-set--frozen…` at `docs/00_ADR.md:1121`) |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 | MET | test | `apps/cli/tests/agents-md-portable-alignment.test.ts` (9/9 pass), `bun run apps/cli/src/index.ts rule run --json` (0 findings), `docs/00_ADR-history.md:1`, `docs/99_PROJECT_CONSTITUTION.md:60`, `AGENTS.md:98` |
-| AC2 | MET | command | `git diff -U0 docs/00_ADR.md` (only moved entries + 1525 amendment; ADR-123/125 untouched) |
+| R4 — Superseded ADR bodies move to a history ledger with numbers and anchors preserved | MET | test | byte-equality script 9/9; anchor check 9/9; `apps/cli/tests/agents-md-portable-alignment.test.ts` pass |
+| R5 — Decision ADRs are untouched | MET | command | ADR-123/125 block compare unchanged: true |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review

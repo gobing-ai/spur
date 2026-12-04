@@ -4,7 +4,7 @@ name: projects clean sweeps fingerprint-matched orphans of every supervised kind
 status: done
 template: feature-impl
 created_at: 2026-12-03T00:34:21.932Z
-updated_at: "2026-12-04T01:35:30.618Z"
+updated_at: "2026-12-04T07:39:43.260Z"
 feature_id: K46
 priority: P2
 tags:
@@ -96,15 +96,15 @@ Invariants:
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | `packages/app/src/services/supervisor-ledger.ts:144`, `packages/app/src/services/supervisor-service.ts:482`, `packages/app/src/services/project-registry.ts:633` |
-| R2 | MET | `packages/app/src/services/project-registry.ts:654`, `apps/cli/src/commands/projects.ts:173` |
-| R3 | MET | `packages/app/src/services/project-registry.ts:648`, `packages/app/tests/services/project-registry.test.ts:1076` |
-| R4 | MET | `packages/app/src/services/project-registry.ts:643`, `apps/cli/src/commands/projects.ts:174` |
-| R5 | MET | `packages/app/tests/services/supervisor-orphans.heavy.test.ts:1` |
+| R1 | MET | `packages/app/src/services/project-registry.ts:640-673` (ledger sweep with classifier), `packages/app/src/services/supervisor-ledger.ts:157-178` (shared ladder), `packages/app/src/services/supervisor-service.ts:481` (stop reuses it); fix pass added port-holder rule `packages/app/src/services/project-registry.ts:654-660`, test `packages/app/tests/services/project-registry.test.ts:1205` |
+| R2 | MET | `packages/app/src/services/project-registry.ts:684-712` (terminated appended; ledger rewritten) |
+| R3 | MET | `packages/app/src/services/supervisor-ledger.ts:107-112` (reused pid pruned, never signalled), `packages/app/src/services/supervisor-ledger.ts:161-162` (EPERM reported); test `packages/app/tests/services/project-registry.test.ts:1077` |
+| R4 | MET | `packages/app/src/services/project-registry.ts:676-678`; test `packages/app/tests/services/project-registry.test.ts:1077` (dry run: no signals, ledger unchanged) |
+| R5 | MET | `packages/app/tests/services/supervisor-orphans.heavy.test.ts:29` (real-process lane run by operator outside sandbox 2026-12-03: 1 pass, 5 expect — project-server + member orphans swept, pid reuse spared) |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 | MET | test | `packages/app/tests/services/project-registry.test.ts:1076`, `apps/cli/tests/commands/projects.test.ts:956`, `packages/app/tests/services/supervisor-orphans.heavy.test.ts:1` |
+| R4 — projects clean finds zero orphans after kill -9 of each process kind | MET | test | `packages/app/tests/services/project-registry.test.ts:1077`, `packages/app/tests/services/project-registry.test.ts:1205`, `apps/cli/tests/commands/projects.test.ts:665`, `packages/app/tests/services/supervisor-orphans.heavy.test.ts:29` (all pass; heavy lane run outside sandbox) |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review

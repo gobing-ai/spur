@@ -1118,7 +1118,7 @@ error-envelope codes, regression-test matrix).
 
 **Status:** Superseded by ADR-090 (2026-08-27) · **Date:** 2026-08-25 · **Feature:** F61
 
-Full text moved to [docs/00_ADR-history.md#adr-083-the-anchor-citation-class-is-a-dated-legacy-set-frozen-pending-f91s-matcher-decision](00_ADR-history.md#adr-083-the-anchor-citation-class-is-a-dated-legacy-set-frozen-pending-f91s-matcher-decision).
+Full text moved to [docs/00_ADR-history.md#adr-083-the-anchor-citation-class-is-a-dated-legacy-set--frozen-pending-f91s-matcher-decision](00_ADR-history.md#adr-083-the-anchor-citation-class-is-a-dated-legacy-set--frozen-pending-f91s-matcher-decision).
 
 ## ADR-084: Environment-Improvement Lens Projects Into Existing Report Owners
 

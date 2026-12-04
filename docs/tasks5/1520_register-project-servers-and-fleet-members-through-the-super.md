@@ -4,7 +4,7 @@ name: Register project servers and fleet members through the supervisor and list
 status: done
 template: feature-impl
 created_at: 2026-12-03T00:34:21.931Z
-updated_at: "2026-12-04T00:40:16.657Z"
+updated_at: "2026-12-04T07:23:27.033Z"
 feature_id: K46
 priority: P2
 tags:
@@ -99,14 +99,14 @@ Invariants:
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | `packages/app/src/services/project-start.ts:380`, `apps/cli/src/commands/projects.ts:483`, `apps/server/src/modules/health/index.ts:532`, `apps/cli/src/commands/self/serve.ts:127` |
-| R2 | MET | `apps/cli/src/commands/agent/shared.ts:513` |
-| R3 | MET | `packages/app/src/services/supervisor-service.ts:253` |
-| R4 | MET | `packages/app/src/services/gateway-daemon.ts:14`, `apps/server/src/modules/processes/index.ts:56` |
+| R1 | MET | `packages/app/src/services/project-start.ts:532-551` (entry written only after listen; throw at 524-528 precedes it), `apps/cli/src/commands/projects.ts:483`, `apps/server/src/modules/health/index.ts:532`, `apps/cli/src/commands/self/serve.ts:127`; tests `packages/app/tests/services/project-start.test.ts:770`, `packages/app/tests/services/project-start.test.ts:842` |
+| R2 | MET | `apps/cli/src/commands/agent/shared.ts:513` (1511 loop runs in-process; no child to register — documented in Solution) |
+| R3 | MET | `packages/app/src/services/supervisor-service.ts:264-298` (read-only gateway row; darwin-only; catch omits on launchctl failure); test `packages/app/tests/services/supervisor-service.test.ts:1029` |
+| R4 | MET | `git diff HEAD~12 -- packages/app/src/services/gateway-daemon.ts apps/server/src/modules/processes/` empty this run; `gateway-daemon.test.ts` pass |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 | MET | test | `packages/app/tests/services/project-start.test.ts:768`, `packages/app/tests/services/supervisor-service.test.ts:1028`, `packages/app/tests/services/gateway-daemon.test.ts:1` |
+| R5 — The gateway is inspected through the supervisor but stays owned by launchd | MET | test | `packages/app/tests/services/supervisor-service.test.ts:1029`, `packages/app/tests/services/project-start.test.ts:770`, `packages/app/tests/services/project-start.test.ts:842`, `packages/app/tests/services/gateway-daemon.test.ts:1` (pass) |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review

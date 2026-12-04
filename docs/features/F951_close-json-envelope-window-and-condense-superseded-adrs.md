@@ -2,11 +2,11 @@
 schema_version: 1
 id: "F951"
 name: "Close JSON-envelope window and condense superseded ADRs"
-status: active
+status: done
 priority: P2
 tags: []
 created_at: "2026-12-02T23:51:38.986Z"
-updated_at: "2026-12-03T22:48:35.150Z"
+updated_at: "2026-12-04T16:10:31.544Z"
 ---
 
 # F951: Close JSON-envelope window and condense superseded ADRs
@@ -79,4 +79,6 @@ Feature: Close the JSON envelope window and condense superseded ADRs
 
 - 2026-12-03T00:03:48.218Z moved L4 → F951 (system)
 - 2026-12-03T22:48:35.150Z backlog → active (system)
+- 2026-12-04T16:10:29.912Z active → verifying (system)
+- 2026-12-04T16:10:31.544Z verifying → done (system)
 

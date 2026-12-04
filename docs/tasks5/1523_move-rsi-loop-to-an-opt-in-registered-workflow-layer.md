@@ -4,7 +4,7 @@ name: Move rsi-loop to an opt-in registered workflow layer
 status: done
 template: feature-impl
 created_at: 2026-12-03T00:38:51.189Z
-updated_at: "2026-12-03T22:38:10.762Z"
+updated_at: "2026-12-04T08:12:35.111Z"
 feature_id: I626
 priority: P3
 tags:
@@ -108,16 +108,16 @@ Invariants:
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | `docs/tasks5/1523_move-rsi-loop-to-an-opt-in-registered-workflow-layer.md:62-64` (consent EV recorded) |
-| R2 | MET | `config/workflows-optional/rsi-loop.yaml:1`, `apps/cli/config/workflows-optional/rsi-loop.yaml:1` (moved out of `config/workflows/`) |
-| R3 | MET | `bun run apps/cli/src/index.ts workflow validate config/workflows-optional/rsi-loop.yaml --json` (`ok: true, valid: true`) |
-| R4 | MET | `plugins/sp/commands/dev-rsi.md:54`, `config/pipeline-budgets.json:56-62`, `config/config.example.yaml:73`, `plugins/sp/tests/skill-structure.test.ts:2668-2693` (105/105 pass) |
-| R5 | MET | `packages/app/tests/workflow/replay-matrix.test.ts:55`, `packages/app/tests/workflow/rsi-loop-definition.test.ts:14`, `packages/app/tests/services/workflow-engine-evolution.test.ts:67`, `packages/app/tests/workflow/actions/evolution.test.ts:126-129` (13/13 pass) |
-| R6 | MET | `bun run --filter @gobing-ai/spur build:bundle` (`apps/cli/config/workflows/rsi-loop.yaml` absent, `apps/cli/config/workflows-optional/rsi-loop.yaml` present) |
+| R1 | MET | `docs/tasks5/1523_move-rsi-loop-to-an-opt-in-registered-workflow-layer.md:62-64` (consent EV recorded in Q&A) |
+| R2 | MET | `config/workflows-optional/rsi-loop.yaml:1`; `config/workflows/rsi-loop.yaml` absent; `spur workflow list --json` lists no rsi-loop (grep exit 1, re-run 2026-12-04) |
+| R3 | MET | Scratch project with `workflows.paths: [<repo>/config/workflows-optional/]`: `bun run apps/cli/src/index.ts workflow show rsi-loop --json` → `source.layer: "registered"`, path `config/workflows-optional/rsi-loop.yaml`. CHANGED: bare name, not `rsi-loop.yaml` — the `.yaml` form is a file probe that never scans registered layers (`packages/app/src/workflow/workflow-resolver.ts:282-291`, ADR-113) |
+| R4 | MET | `plugins/sp/commands/dev-rsi.md:40-42` (opt-in registration restored by this verify fix pass after 1530 dropped it; validate uses bare `rsi-loop`), `config/pipeline-budgets.json:63-67`, `config/config.example.yaml:73`; `plugins/sp/tests/skill-structure.test.ts:2681` 105/105 pass |
+| R5 | MET | `packages/app/tests/workflow/rsi-loop-definition.test.ts:14`, `packages/app/tests/services/workflow-engine-evolution.test.ts:68`, `packages/app/tests/workflow/actions/evolution.test.ts:106`; replay-matrix has no rsi-loop row; focused packages/app run 264/264 pass |
+| R6 | MET | `apps/cli/config/workflows/rsi-loop.yaml` absent; `apps/cli/config/workflows-optional/rsi-loop.yaml` present |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 | MET | test | `packages/app/tests/workflow/replay-matrix.test.ts:55`, `packages/app/tests/workflow/rsi-loop-definition.test.ts:14`, `packages/app/tests/services/workflow-engine-evolution.test.ts:67`, `packages/app/tests/workflow/actions/evolution.test.ts:126`, `plugins/sp/tests/skill-structure.test.ts:2668`, `bun run --filter @gobing-ai/spur build:bundle` |
+| R4 — rsi-loop is opt-in through a registered workflow layer | MET | test | `packages/app/tests/workflow/rsi-loop-definition.test.ts:14`, `plugins/sp/tests/skill-structure.test.ts:2681` (pass); `workflow show rsi-loop --json` → layer `registered` in scratch project; default `workflow list --json` has no rsi-loop |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review

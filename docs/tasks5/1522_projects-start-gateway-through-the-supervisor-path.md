@@ -4,7 +4,7 @@ name: projects start --gateway through the supervisor path
 status: done
 template: feature-impl
 created_at: 2026-12-03T00:34:21.932Z
-updated_at: "2026-12-04T01:43:46.074Z"
+updated_at: "2026-12-04T07:23:27.623Z"
 feature_id: K46
 priority: P3
 tags:
@@ -101,14 +101,14 @@ Invariant: the LaunchAgent install path is untouched.
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | `docs/design/harness-surface-governance.md:285` |
-| R2 | MET | `packages/app/src/services/supervisor-ledger.ts:10`, `packages/app/src/services/project-start.ts:555`, `packages/app/src/services/supervisor-service.ts:290`, `apps/cli/src/commands/projects.ts:496` |
-| R3 | MET | `apps/cli/src/commands/self/serve.ts:127` |
-| R4 | MET | `plugins/sp/skills/spur-cli/references/projects.md:18`, `docs/help/cmd_projects.md:62`, `docs/help2/projects.md:54` |
+| R1 | MET | `docs/design/harness-surface-governance.md:285` (C5-b row) |
+| R2 | MET | `packages/app/src/services/project-start.ts:587-640` (LaunchAgent/live-entry refusal, nohup spawn, null-owner gateway entry), `packages/app/src/services/supervisor-ledger.ts:11-13`, `packages/app/src/services/supervisor-service.ts:291-294` (listed in supervised()) |
+| R3 | MET | `apps/cli/src/commands/self/serve.ts:127` (only the 1520 owner arg added; flags/output untouched) |
+| R4 | MET | `plugins/sp/skills/spur-cli/references/projects.md:26`, `docs/help/cmd_projects.md:75`; parity tests pass |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 | MET | test | `apps/cli/tests/commands/projects.test.ts:986`, `plugins/sp/tests/help-docs-parity.test.ts:1`, `plugins/sp/tests/cli-surface-parity.test.ts:1` |
+| R6 — projects start --gateway starts the gateway only after consent C5-b | MET | test | `apps/cli/tests/commands/projects.test.ts:986`, `plugins/sp/tests/help-docs-parity.test.ts:1`, `plugins/sp/tests/cli-surface-parity.test.ts:1` (38 pass) |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review

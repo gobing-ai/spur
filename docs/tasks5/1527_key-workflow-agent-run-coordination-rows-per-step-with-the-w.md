@@ -4,7 +4,7 @@ name: Key workflow agent.run coordination rows per step with the workflow run as
 status: done
 template: feature-impl
 created_at: 2026-12-03T00:46:07.389Z
-updated_at: "2026-12-03T23:04:16.948Z"
+updated_at: "2026-12-04T08:12:36.630Z"
 feature_id: E73
 priority: P1
 tags:
@@ -118,19 +118,19 @@ Invariants:
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | `packages/app/src/workflow/actions/agent-run.ts:1048-1056`, `packages/app/tests/workflow/actions/agent-run.test.ts:3580-3591` |
-| R2 | MET | `packages/app/src/services/agent-run-executor.ts:480-481,511-533,1145-1151`, `packages/app/tests/services/agent-run-executor.test.ts:256-320` |
-| R3 | MET | `packages/app/src/services/agent-run-executor.ts:499`, `packages/app/tests/services/agent-run-executor.test.ts:314-319` |
-| R4 | MET | `packages/app/src/services/agent-run-executor.ts:480-481` (unchanged when `step` is absent), `packages/app/tests/services/agent-run-executor.test.ts:20-255` |
-| R5 | MET | `apps/server/src/modules/observability/index.ts:469`, `packages/app/src/services/agent-trace-service.ts:80-135`, `packages/app/src/services/fleet-dispatcher.ts:12`, `packages/app/src/workflow/fleet-work-item.ts:251-262`, `packages/app/src/services/a2a-member-transport.ts:408,476` |
-| R6 | MET | No schema/migration change; status vocabulary unchanged (`exited`, `errored`) |
+| R1 | MET | `packages/app/src/workflow/actions/agent-run.ts:1052-1056` (`step` + `parent-run-id` flags) |
+| R2 | MET | `packages/app/src/services/agent-run-executor.ts:480-481` (row id `<runId>:<step>`), `:512,521,528,1147` (receipt/insert/exit on row id); `packages/app/tests/services/agent-run-executor.test.ts:256-320` pass |
+| R3 | MET | `packages/app/src/services/agent-run-executor.ts:417` (breaker on run-id), `:499` (AgentRunLog on correlation id); test asserts run_sessions + log on workflow id `packages/app/tests/services/agent-run-executor.test.ts:316-318` |
+| R4 | MET | Row id falls back to correlation id when `step` absent (`packages/app/src/services/agent-run-executor.ts:481`) |
+| R5 | MET | Reader audit in Solution §4; `apps/server/src/modules/observability/index.ts:469` widened guard; `apps/server/tests/modules/observability/index.test.ts` 39/39 pass |
+| R6 | MET | Statuses asserted `exited`/`errored` (existing vocabulary); no migration in scope |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 | MET | test | `packages/app/tests/workflow/actions/agent-run.test.ts:3580-3591`, `packages/app/tests/services/agent-run-executor.test.ts:256-320`, `packages/app/src/workflow/actions/agent-run.ts:1048-1056` |
-| AC2 | MET | test | `packages/app/tests/services/agent-run-executor.test.ts:256-320` |
-| AC3 | MET | test | `packages/app/tests/services/agent-run-executor.test.ts:314-319` |
-| AC4 | MET | test | `packages/app/tests/services/agent-trace-service.test.ts:304-358`, `apps/server/tests/modules/observability/index.test.ts:1262-1280` |
+| R1 — A recovered step failure no longer marks the workflow run errored | MET | test | `packages/app/tests/services/agent-run-executor.test.ts:305-314` |
+| R2 — Two agent.run steps in one workflow run each keep their own row | MET | test | `packages/app/tests/services/agent-run-executor.test.ts:302-314` (no occupant error, two rows) |
+| R3 — Session, cost and breaker attribution still join on the workflow run id | MET | test | `packages/app/tests/services/agent-run-executor.test.ts:316-318`; `packages/app/src/services/agent-run-executor.ts:417,459` |
+| R4 — Trace shows workflow steps as children and the outcome vocabulary is unchanged | MET | test | `packages/app/tests/services/agent-trace-service.test.ts:357-409`, `apps/server/tests/modules/observability/index.test.ts:1262-1280` pass |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review

@@ -4,7 +4,7 @@ name: Close the ADR-091 envelope window and freeze the envelope verb set
 status: done
 template: feature-impl
 created_at: 2026-12-03T00:42:58.292Z
-updated_at: "2026-12-03T22:48:36.013Z"
+updated_at: "2026-12-04T08:12:35.868Z"
 feature_id: F951
 priority: P3
 tags:
@@ -119,17 +119,17 @@ Invariants:
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | `docs/tasks5/1525_close-the-adr-091-envelope-window-and-freeze-the-envelope-ve.md:62-64` (consent JE recorded) |
-| R2 | MET | `docs/00_ADR.md:1438-1441` (dated 2026-12-03 amendment closing window, raw default, opt-in preserved, MCP interface, no new envelope verbs) |
-| R3 | MET | `apps/cli/tests/json-envelope-inventory.test.ts:274-409` (`ENVELOPE_VERBS` frozen set + `checkFrozenEnvelopeVerbs` guard + AC3 tests) |
-| R4 | MET | `docs/design/data-output-contracts.md:93-95,293-300` (§4.1 migration-ledger sentence removed, §4.3 implemented) |
-| R5 | MET | `packages/app/tests/services/json-envelope-adoption.test.ts` (25/25 pass, unchanged) |
+| R1 | MET | `docs/tasks5/1525_close-the-adr-091-envelope-window-and-freeze-the-envelope-ve.md` Q&A 2026-12-03T04:53 (consent JE) |
+| R2 | MET | `docs/00_ADR.md:1371-1374` (Amendment 2026-12-03, ADR-091: raw default, opt-in envelope, MCP `sp_*`, no new verbs) |
+| R3 | MET | `apps/cli/tests/json-envelope-inventory.test.ts:274` (`ENVELOPE_VERBS`), `:376-390` (`checkFrozenEnvelopeVerbs` unexpected + stale), `:397` AC3 test; pass |
+| R4 | MET | `docs/design/data-output-contracts.md:89` (§4.1 heading unchanged, ledger paragraph gone), `:293` (`### 4.3`, implemented) |
+| R5 | MET | `packages/app/tests/services/json-envelope-adoption.test.ts` pass; baseline fixture untouched by bf510710b |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 | MET | command | `bun run apps/cli/src/index.ts rule run --json` (0 findings), `docs/00_ADR.md:1438-1441`, `docs/design/data-output-contracts.md:93-95,293-300` |
-| AC2 | MET | test | `packages/app/tests/services/json-envelope-adoption.test.ts` (25/25 pass) |
-| AC3 | MET | test | `apps/cli/tests/json-envelope-inventory.test.ts:274-409` (7/7 pass) |
+| R1 — ADR-091's migration window is closed by a dated amendment | MET | command | `docs/00_ADR.md:1371`; `spur rule run --json` 0 findings |
+| R2 — Raw JSON output is unchanged | MET | test | `packages/app/tests/services/json-envelope-adoption.test.ts` pass |
+| R3 — A new verb that declares --json-envelope fails the inventory guard | MET | test | `apps/cli/tests/json-envelope-inventory.test.ts:397` pass |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review

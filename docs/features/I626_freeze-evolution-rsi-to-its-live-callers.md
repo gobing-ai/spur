@@ -2,11 +2,11 @@
 schema_version: 1
 id: "I626"
 name: "Freeze evolution/RSI to its live callers"
-status: active
+status: done
 priority: P2
 tags: []
 created_at: "2026-12-02T23:51:38.670Z"
-updated_at: "2026-12-03T22:38:09.939Z"
+updated_at: "2026-12-04T16:10:27.240Z"
 ---
 
 # I626: Freeze evolution/RSI to its live callers
@@ -76,4 +76,6 @@ Feature: Freeze evolution/RSI to its live callers
 
 - 2026-12-03T00:03:47.622Z moved L3 → I626 (system)
 - 2026-12-03T22:38:09.939Z backlog → active (system)
+- 2026-12-04T16:10:25.515Z active → verifying (system)
+- 2026-12-04T16:10:27.240Z verifying → done (system)
 

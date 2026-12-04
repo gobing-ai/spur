@@ -4,7 +4,7 @@ name: Delete the cycle-only evolution modules and keep data, canary and aggregat
 status: done
 template: feature-impl
 created_at: 2026-12-03T00:38:51.194Z
-updated_at: "2026-12-04T00:43:34.850Z"
+updated_at: "2026-12-04T08:12:35.496Z"
 feature_id: I626
 priority: P2
 tags:
@@ -113,18 +113,18 @@ Invariants:
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | `docs/design/rsi-cross-project-compounding-and-gepa.md:68` |
-| R2 | MET | `packages/app/src/evolution/cross-project-aggregator.ts:22`, `packages/app/src/workflow/actions/evolution.ts:7`, `packages/app/src/index.ts:154` |
-| R3 | MET | `packages/app/src/evolution/production-deps.ts:36`, `packages/app/tests/evolution/production-deps.test.ts:1`, `packages/app/tests/evolution/cross-project-tier2.test.ts:1`, `packages/app/tests/workflow/actions/evolution.test.ts:1` |
-| R4 | MET | `packages/app/src/workflow/actions/evolution.ts:140` |
-| R5 | MET | `packages/app/src/evolution/canary-watch.ts:1`, `apps/cli/tests/commands/projects-signals.test.ts:1` |
-| R6 | MET | `plugins/sp/commands/dev-rsi.md:108`, `plugins/sp/tests/skill-structure.test.ts:2688` |
+| R1 | MET | `docs/design/rsi-cross-project-compounding-and-gepa.md:68-81` (accepted, consent EV; lease dependency row at :81) |
+| R2 | MET | `packages/app/src/evolution/cross-project-aggregator.ts:22` (`isSpurSourceRepo`), `packages/app/src/workflow/actions/evolution.ts:7-31` (lease constants and acquire/release), `packages/app/src/index.ts:163` |
+| R3 | MET | `ls packages/app/src/evolution/` → canary-cohort, canary-watch, cross-project-aggregator, production-deps, snapshot only; `rg -n "rsi-loop-service\|ratchet-runner\|gepa-skill-optimizer\|autonomy-policy\|tier-promotion" packages apps plugins config` → 0 source matches |
+| R4 | MET | `packages/app/src/workflow/actions/evolution.ts:141-152` (cycle → `evolution-not-configured`, `__rsiStopReason=not-configured`), lease admit/refuse at :66-93, release at :155-174; `packages/app/tests/workflow/actions/evolution.test.ts` pass |
+| R5 | MET | No migration/schema files in commit 734f12adb scope; `packages/app/tests/evolution` + `apps/cli/tests/commands/projects-signals.test.ts` pass |
+| R6 | MET | `rg AUTONOMY_TIER_RULES plugins` → 0; `plugins/sp/tests/skill-structure.test.ts:2671-2676` pass |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 | MET | test | `packages/app/tests/workflow/actions/evolution.test.ts:1`, `docs/design/rsi-cross-project-compounding-and-gepa.md:68` |
-| AC2 | MET | test | `packages/app/tests/workflow/actions/evolution.test.ts:1`, `plugins/sp/tests/skill-structure.test.ts:2688` |
-| AC3 | MET | test | `packages/app/tests/evolution/canary-watch.test.ts:1`, `packages/app/tests/evolution/cross-project-aggregator.test.ts:1`, `packages/app/tests/evolution/production-deps.test.ts:1`, `apps/cli/tests/commands/projects-signals.test.ts:1` |
+| R1 — The evolution caller audit is recorded before any deletion | MET | command | `rg -n "acquireRsiLoopLease\|isSpurSourceRepo\|consent EV" docs/design/rsi-cross-project-compounding-and-gepa.md` matches the audit table (`docs/design/rsi-cross-project-compounding-and-gepa.md:70-81`); post-deletion `rg` over packages/apps/plugins/config → 0 module matches |
+| R2 — Cycle-only evolution modules are deleted and the cycle degrades to not-configured | MET | test | `packages/app/tests/workflow/actions/evolution.test.ts` pass; `rg` audit 0 matches |
+| R3 — Evolution data, canary settlement and projects signals keep working | MET | test | `packages/app/tests/evolution/canary-watch.test.ts`, `packages/app/tests/evolution/cross-project-aggregator.test.ts`, `packages/app/tests/evolution/production-deps.test.ts`, `apps/cli/tests/commands/projects-signals.test.ts` pass |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
