@@ -407,19 +407,11 @@
                 "reason": "direct"
             },
             {
-                "path": "packages/app/tests/workflow/improvement-structured-prompt-e2e.test.ts",
-                "reason": "direct"
-            },
-            {
                 "path": "packages/app/tests/workflow/improvement-loaded-skill-e2e.test.ts",
                 "reason": "direct"
             },
             {
-                "path": "packages/app/tests/workflow/improvement/lineage.test.ts",
-                "reason": "direct"
-            },
-            {
-                "path": "packages/app/tests/workflow/measured-improvement-outcome-e2e.test.ts",
+                "path": "packages/app/tests/workflow/improvement-structured-prompt-e2e.test.ts",
                 "reason": "direct"
             },
             {
@@ -786,8 +778,10 @@
             "reason": "Spawns detached real Bun sleepers, SIGKILLs their owners and asserts refreshProjects() sweeps the orphans within a 1 s kill timeout (packages/app/tests/services/supervisor-orphans.heavy.test.ts:29-108); it also sets the process-global SPUR_PROJECTS_FILE (line 35), so it must not share a worker with another registry reader."
         },
         {
-            "path": "packages/app/tests/workflow/improvement-code-peak-rss-e2e.test.ts",
-            "reason": "isolated process/memory proof"
+            "path": "packages/app/tests/workflow/improvement-code-peak-rss-e2e.heavy.test.ts",
+            "lane": "serial",
+            "shares": ["timing-sensitive", "cli-spawn"],
+            "reason": "Spawns ~48 real Bun worker children and measures resourceUsage().maxRSS per sample; under coverage instrumentation in a loaded root lane it exceeded the per-test budget (observed 180 s vs ~7 s standalone), so it must not share a worker with another timing-sensitive suite."
         }
     ]
 }

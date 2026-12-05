@@ -477,7 +477,8 @@ historical automatic RSI/GEPA mutation cycle is retired: `evolution.cycle` delib
 `evolution-not-configured` (I626). The CLI and `dev-rsi` documentation must describe that skip and
 must not promise a live mutation loop.
 
-Explicit experiments use the `measured-improvement` builtin and explicitly invoked bundled workflow. The
+Explicit experiments use the `measured-improvement` builtin and explicitly invoked bundled workflow. The same workflow also serves RECORD-ONLY mode: a nonempty `outcomeEvidencePath` dispatches to outcome validation and one atomic, idempotent ledger write (`EvolutionService.recordMeasuredOutcome`, deterministic trial id from the canonical decision fingerprint) and terminates without entering initialization, candidate editing, calibration or finalization. Proposal/measurement-context lineage is read through the injected `EvolutionService` seam and sealed as protected inputs, so a candidate win is never an adoption. Contract: [measured-improvement lineage](design/measured-improvement-lineage.md).
+ The
 workflow is entered only by `/sp:dev-improve`; it freezes relative target, input and evaluator file
 sets, optionally resolves a typed goal/profile request through injected merged config and bundled assets,
 copies a run-local candidate workspace, calibrates a deliberately bad control, and records

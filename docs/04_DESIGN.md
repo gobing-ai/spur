@@ -40,8 +40,8 @@ Root [DESIGN.md](../DESIGN.md) owns visual and interaction design;
 | Planning workflow and operation contracts | [planning-workflow-contracts](design/planning-workflow-contracts.md) |
 | Explicit bounded improvement of code and prompt artifacts (I63) | [measured-improvement](design/measured-improvement.md) |
 | Goal-first improvement, profiles and evaluator preparation (I64) | [goal-first measured improvement](design/goal-first-measured-improvement.md) |
-| Proposed qualified process-memory and loaded-skill profiles (I65) | [measured-improvement evaluator catalog](design/measured-improvement-evaluator-catalog.md) |
-| Proposed experiment proposal/SIM lineage and guarded outcome recording (I66) | [measured-improvement lineage](design/measured-improvement-lineage.md) |
+| Qualified process-memory profile (delivered) and loaded-skill profile (awaiting a real-host loading run) (I65) | [measured-improvement evaluator catalog](design/measured-improvement-evaluator-catalog.md) |
+| Experiment proposal/SIM lineage and evidence-qualified outcome recording (I66) | [measured-improvement lineage](design/measured-improvement-lineage.md) |
 | Proposed opt-in bounded improvement campaigns (I67) | [measured-improvement campaigns](design/measured-improvement-campaigns.md) |
 | Proposed workflow evaluation through external measurement receipts (I68) | [workflow-eval improvement](design/workflow-eval-improvement.md) |
 | Feature `deprecated` status — frozen lifecycle state and affected surfaces (F42) | [feature-deprecated-status](design/feature-deprecated-status.md) |
