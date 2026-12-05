@@ -3,7 +3,7 @@ kind: design
 title: "Configuration and asset contracts"
 status: implemented
 created_at: 2026-09-09
-updated_at: 2026-12-03
+updated_at: 2026-12-05
 related: ["0857", "0858", "0861", "0890"]
 tags: [contract, config]
 ---
@@ -54,6 +54,10 @@ Two top-level concerns:
   the canonical default. `@gobing-ai/spur-config` is the SSOT; `apps/cli/schemas/spur-config.schema.json`
   mirrors it for editor completion, and the CLI validates the merged config against it at load.
   `apps/cli/tests/config/spur-config-schema-parity.test.ts` fails when a Zod key is missing from it.
+
+Optional root `improvement` is additive. Its `profiles` map is owned by
+[goal-first measured improvement](goal-first-measured-improvement.md) §8.1. An absent root keeps
+explicit-contract behavior.
 
 `version` is a **string** (YAML must quote it: `"1.1"`). Current recommended value is
 `"1.1"` (ADR-033 executor tiers + planning blocks). `"1"` remains accepted; there is no hard

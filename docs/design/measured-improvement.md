@@ -3,7 +3,7 @@ kind: design
 title: Explicit measured improvement
 status: implemented
 created_at: 2026-12-03
-updated_at: 2026-12-04
+updated_at: 2026-12-05
 related: [I63, docs/design/rsi-cross-project-compounding-and-gepa.md]
 tags: [contract, I63, workflow, plugin]
 ---
@@ -25,8 +25,9 @@ file snapshots, evaluation, incumbent selection, limits and receipts. Existing `
 the interactive host and configured subprocess executors; model/provider names are not embedded.
 No public CLI noun or verb, dependency, database, or independent RSI engine is introduced.
 
-I64 adds goal/profile preparation without changing that ownership: the host skill submits one typed
-`preparationRequest`, and the same builtin materializes 1531's managed contract before the existing
+I64 goal/profile preparation does not change that ownership: the host skill submits one typed
+`preparationRequest`, and the same builtin materializes the managed contract from
+[goal-first measured improvement](goal-first-measured-improvement.md) before the existing
 baseline/control graph. Empty preparation preserves explicit contracts and custom argv. Ready is not
 qualification; hard-incorrect profile baselines are repair-required while unavailable measurements
 stay unavailable. A compact target/metric/unit/correctness/cases/limits/call-bound/artifact summary

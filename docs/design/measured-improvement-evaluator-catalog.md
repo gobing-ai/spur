@@ -3,7 +3,7 @@ kind: design
 title: Qualified process-memory and loaded-skill evaluator profiles
 status: proposed
 created_at: 2026-12-04
-updated_at: 2026-12-04
+updated_at: 2026-12-05
 related: [I64, I65]
 tags: [measured-improvement, evaluator, qualification]
 ---
@@ -12,7 +12,7 @@ tags: [measured-improvement, evaluator, qualification]
 
 ## 1. Issue and scope
 
-I65 extends the [proposed I64 catalog and preparation contract](goal-first-measured-improvement.md#8-ready-depth-contract-freeze-2026-12-04)
+I65 extends the [I64 catalog and preparation contract](goal-first-measured-improvement.md#8-ready-depth-contract-freeze-2026-12-04)
 with `code-peak-rss` and `loaded-skill-behavior`. This is an implementation plan; neither profile
 exists yet. The scope is two qualified experiments through the existing bounded improvement loop.
 Profile readiness means ready for calibration, not a claim that a runtime or model has passed.
@@ -25,9 +25,9 @@ adoption is needed. Explicit JSON/YAML contracts retain their current path and s
 
 ## 2. Context and constraints
 
-The current engine parses finite numeric `score` and boolean `passed` at
-`packages/app/src/workflow/actions/measured-improvement.ts:462`; source-integrity checks start at
-`:382`. It already owns baseline, incumbent selection, tuning/final evaluation, repetition and
+The current engine parses finite numeric `score` and boolean `passed` in `parseMeasurement`
+(`packages/app/src/workflow/actions/measured-improvement.ts:310`); `sourceIntegrity` starts at
+`:230`. It already owns baseline, incumbent selection, tuning/final evaluation, repetition and
 bounded execution. These adapters must not introduce another selection loop or weaken final gates.
 
 The repository-only runner at `scripts/commands/skill-eval.ts:7` replays transcripts or judges live
@@ -46,7 +46,8 @@ to that group. Do not add a competing watchdog, daemonize or detach.
 
 Extend I64's `ImprovementProfileDefinition.kind` and strict kind-specific bindings in
 `packages/config/src/improvement.ts`. Reuse `resolveImprovement` and `prepareImprovement` under
-`packages/app/src/workflow/improvement/`; these paths are proposed by I64, not current runtime facts.
+`packages/app/src/workflow/improvement/`; those paths are the current I64 runtime. I65 adds kinds
+and does not replace that seam.
 Descriptors live in `config/improvement/profiles/<id>.json`; self-contained adapters and their
 declared worker assets live in `config/improvement/evaluators/`. Include every copied worker in
 `evaluatorPaths` and the frozen resolution manifest. Use the existing bundle-config asset route,
@@ -54,10 +55,11 @@ config facade, root config schema and generated JSON-schema projection. No secon
 
 Each vertical task owns its descriptor, adapter, kind-specific schema, goal-selection guidance,
 authoring example and installed-package proof. They touch small shared schema/catalog call sites;
-serialize implementation in one tree. Task dependencies on I64 prevent implementation against a
-hypothetical interface. Do not create a separate horizontal integration task.
+serialize implementation in one tree. Task dependencies on I64 keep implementation on the
+delivered preparation interface. Do not create a separate horizontal integration task.
 
-The current `measured-improvement` workflow and `/sp:dev-improve` consume both profiles through I64.
+The current `measured-improvement` workflow and `/sp:dev-improve` will consume both profiles through
+the I64 preparation seam. Neither profile exists yet.
 Missing bindings produce `needs-input`; unsupported declared capability produces `unavailable`;
 invalid shapes produce `invalid`. Preparation does file/schema checks only, with no child, model or
 live capability probes. Baseline evaluation performs calibration within the engine's deadline.

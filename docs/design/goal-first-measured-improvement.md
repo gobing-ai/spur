@@ -1,9 +1,9 @@
 ---
 kind: design
 title: Goal-first measured improvement and scenario resolution
-status: approved
+status: implemented
 created_at: 2026-12-04
-updated_at: 2026-12-04
+updated_at: 2026-12-05
 related: [I64, I63, I622, I625, I65, I66, I67, I68]
 tags: [contract, profiles, measured-improvement]
 ---
@@ -13,11 +13,12 @@ tags: [contract, profiles, measured-improvement]
 ## 1. Issue and scope
 
 I63 supplies bounded experiments, explicit JSON/YAML contracts and authoring references. It does
-not supply typed scenario resolution or deterministic goal preparation. I64 proposes those seams
+not supply typed scenario resolution or deterministic goal preparation. I64 adds those seams
 without replacing its state machine. The approved plan is
 [goal-first improvement brainstorm](../plans/2026-12-04-goal-first-improvement-brainstorm.md).
-This satellite describes future behavior; [measured improvement](measured-improvement.md) remains
-the current runtime contract. Implementation is not authorized by this planning run.
+This satellite is the current contract for code-latency and structured-prompt preparation and
+goal entry. [measured improvement](measured-improvement.md) remains the experiment state machine.
+I65–I68 stay proposed.
 
 First delivery supports code-latency and structured-prompt scenarios. I65 expands scenarios, I66
 connects proposal/SIM outcomes, I67 adds opt-in campaigns and I68 composes workflow evaluation.
@@ -37,7 +38,7 @@ connects proposal/SIM outcomes, I67 adds opt-in campaigns and I68 composes workf
 
 ## 3. Solution and owners
 
-Introduce an application-owned preparation/resolution module adjacent to existing workflow
+An application-owned preparation/resolution module sits adjacent to existing workflow
 actions. Its pure resolution path accepts an input mode, project settings, profile catalog and
 explicit bindings; its effectful preparation path writes managed artifacts and checks capability
 availability. Reuse or extract the existing contract normalizer rather than implementing another
@@ -56,9 +57,10 @@ the existing argv/JSON measurement protocol. Any generated adapter file is self-
 and hashed as protected evaluator input, and available from an installed CLI without source imports.
 Do not add plugin scripts that value-import application packages.
 
-## 4. Proposed inputs, defaults and artifacts
+## 4. Inputs, defaults and artifacts
 
-Three mutually exclusive semantic modes are exposed by the thin command/skill:
+These modes are the current command surface. Three mutually exclusive semantic modes are exposed
+by the thin command/skill:
 
 - Goal: positional goal text with optional `--target` file bindings; choose a compatible profile
   from the inspected project and existing benchmark/case evidence.
@@ -158,16 +160,16 @@ Dogfood fixed goal/profile/explicit-contract cases against manual authoring: una
 require zero hand-authored contract files and zero mandatory confirmations. Record actions/questions,
 resolved identities and outcomes in a repeatable artifact; do not claim broad quality/cost savings.
 
-No new ADR is required at planning: this extends ADR-021 application ownership and existing config,
-workflow and capability boundaries with an additive contract. A meaningful ownership/dependency
-change discovered during implementation must return for architecture judgment, not hide in an adapter.
-The implementation updates current design/03/04 and installed capability docs only as facts change.
-This proposed satellite and the four backlog features retain the staged scope and rejected alternatives.
+No new ADR is required: this extends ADR-021 application ownership and existing config,
+workflow and capability boundaries with an additive contract. A meaningful ownership or dependency
+change is an architecture judgment, not an adapter-local exception. I65–I68 retain their staged
+scope and rejected alternatives.
 
 ## 8. Ready-depth contract freeze (2026-12-04)
 
-The following decisions refine the proposed design for tasks 1531–1534; none is implemented yet.
-They take precedence over less-specific wording above. Scenario titles and feature links stay fixed.
+The following decisions are the current I64 contract for code-latency and structured-prompt
+preparation. They take precedence over less-specific wording above. Scenario titles and feature
+links stay fixed.
 
 ### 8.1 Resolver, configuration and ownership
 
@@ -214,7 +216,7 @@ file/schema/capability-declaration checks are allowed; actual execution stays in
 ### 8.2 Frozen evidence and hash semantics
 
 Profile mode writes effective-contract.json, bindings.json, the copied adapter and resolution.json
-under the existing proposed preparation directory. Both tuning and final case files are explicit
+under `.spur/run/<run-id>-improvement-preparation/`. Both tuning and final case files are explicit
 bindings and protected inputPaths; the generated bindings and resolution files are protected too.
 The adapter path goes in evaluatorPaths. Evaluator argv is exactly `[adapterPath, bindingsPath,
 tuningCasesPath]`, final argv substitutes finalCasesPath, with a Bun runtime command. All paths
@@ -339,7 +341,7 @@ Complete mutation/LLM spend remains unknown even when evaluator spend is known.
 
 ### 8.5 Goal entry, workflow vars and qualification (task 1534)
 
-Freeze proposed user flags: positional goal, repeatable `--target <file>`, `--profile <id>` and
+Command flags: positional goal, repeatable `--target <file>`, `--profile <id>` and
 `--overrides <json-object>` containing only `{defaults?,bindings?}`. Existing --contract/executor/
 resume/dry-run and private --edit flags retain behavior. Contract mode rejects goal/profile/target/
 overrides. Resume rejects new semantic inputs and consumes frozen evidence. Private --edit routes
@@ -377,7 +379,7 @@ pass (code and prompt cases, actual actions/questions/timestamps) in addition to
 framing-fixture tests; a mocked command is not evidence of live host interaction. New tests and
 failure cases are authored before implementation; do not retrofit unit tests after production code.
 
-Task 1532/1533 installed proofs do not depend on the future goal/profile front door in 1534: prepare
-through 1531's application API against the packaged asset root, then invoke the installed CLI's
-existing contract-only workflow route with that managed contract. Task 1534 alone certifies new
-user-entry grammar. This avoids circular prerequisites while testing real distribution behavior.
+Adapter proofs prepare through the application API against the packaged asset root, then invoke
+the installed CLI's contract-only workflow route with that managed contract. Goal-entry grammar is
+certified on the command and skill, separately from those adapter proofs. This avoids circular
+prerequisites while testing real distribution behavior.

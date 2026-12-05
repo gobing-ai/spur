@@ -3,7 +3,7 @@ kind: design
 title: Measured improvement proposal and memory lineage
 status: proposed
 created_at: 2026-12-04
-updated_at: 2026-12-04
+updated_at: 2026-12-05
 related: [I66, I64, I622, I625]
 tags: [contract, I66, workflow]
 ---
@@ -32,18 +32,18 @@ has no unique run/proposal constraint. The trial primary key can enforce a deter
 identity without a schema change. SQL remains solely in the domain DAO.
 
 Current finalization accepts nonnegative final gain
-(`packages/app/src/workflow/actions/measured-improvement.ts:1059`), including an unchanged
+(`packages/app/src/workflow/actions/measured-improvement.ts:1044`), including an unchanged
 incumbent. A `done` run, an accepted tuning candidate, or a `pr-opened` trial cannot prove adoption.
 Normal experiment source integrity deliberately requires unchanged source; post-adoption recording
 must validate the frozen experiment evidence and the adopted target separately.
 
-Execution requires I64 task 1534 and its transitive prerequisites, plus I625 task 1509 (done by
-direct task lookup; its feature roster is stale). An active I64 worktree contains preparation changes; this plan does not modify that lane.
+Execution requires the current I64 preparation seam, plus I625 task 1509 (done by
+direct task lookup; its feature roster is stale). This plan does not modify that lane.
 Resolve against its delivered interfaces before implementation. No I65-specific adapter is required.
 
 ## 3. Owners and flow
 
-Extend the proposed `packages/config/src/improvement.ts` request schemas and application
+Extend the current `packages/config/src/improvement.ts` request schemas and application
 preparation seam. New application helpers live in
 `packages/app/src/workflow/improvement/{lineage,outcome}.ts`. The existing builtin composition root
 injects lazy EvolutionService access; no database is opened when lineage is omitted. Pure profile

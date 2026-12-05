@@ -3,7 +3,7 @@ kind: design
 title: Opt-in bounded measured improvement campaigns
 status: proposed
 created_at: 2026-12-04
-updated_at: 2026-12-04
+updated_at: 2026-12-05
 related: [I67, I64, I66]
 tags: [contract, I67, workflow]
 ---
@@ -16,7 +16,8 @@ I67 adds explicitly activated recurring coordination over [I64 experiments](goal
 and [I66 lineage](measured-improvement-lineage.md). This is a proposed design; no campaign or
 scheduler is activated by planning. Campaigns own aggregate admission and recovery, not optimization,
 adoption, SIM recording, canary settlement or a second scheduler. ADR-158 establishes the durable
-admission boundary. Implementation waits for tasks 1534 and 1538 and their prerequisites.
+admission boundary. Implementation waits for task 1538 and its prerequisites. The I64 preparation
+seam it consumes is current.
 
 Discovery v1 is bounded selection from retained proposals. Fresh history analysis, a reflective
 model discovery loop, universal cost guarantees and the retired RSI cycle are outside this delivery.

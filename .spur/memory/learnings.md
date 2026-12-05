@@ -8803,3 +8803,64 @@ Two things I did not touch: `apps/cli/worker/laya_worker.py` (stale untracked bu
 - Real-process temp fixtures should avoid pathological per-user temp directories. On this host ~65k entries made even `bun -e 'process.exit(0)'` time out; moving fixtures to POSIX `/tmp` reduced the goal-entry suite from repeated 60 s timeouts to 10/10 in seconds without weakening assertions.
 - Cap review loops at concrete requirement failures. File advisories and declared limitations instead of repeatedly reopening the same hardening class.
 
+I'll start with the doc-evolve wrapup skill and the validated task list, then repair only the docs the constitution allows.
+
+The wrapup list is tasks 1531–1534. I'll read the constitution edit rules and those tasks, then repair only real drift inside `docs/`.
+
+I64's preparation seam is in the tree, but the design index and satellite still call it future work. I'll correct those current-contract labels and the citations this batch moved.
+
+Doc drift for tasks 1531–1534 is repaired inside `docs/` only. `docs/00_ADR.md` is unchanged: goal-first preparation stays inside ADR-021 and ADR-027, so no new ADR was added. I65–I68 stay proposed, and the delinked team-mode satellite was not put back on the design index.
+
+`docs/04_DESIGN.md` now indexes I64 as the current goal-first contract. `docs/03_ARCHITECTURE.md` points the preparation seam at that satellite. `docs/design/goal-first-measured-improvement.md` is the current code-latency and structured-prompt contract. Sibling design notes that still called those paths future, or cited old `measured-improvement.ts` lines, now match the tree.
+
+## 2026-12-05
+
+### 1531
+
+- `resolutionIdentity` must hash the normalized binding record that is written to `bindings.json`, including `execution.command`, `execution.args`, warmup, iterations, sample count, spread, `maxCases`, and `exportName`. A same-run request that changes only that policy otherwise returns `ready` and reuses the stale frozen bindings.
+- Keep semantic identity separate from the engine's path-bearing contract hash. Exclude run id, absolute checkout root, timestamps, and the host binary. The engine hash may differ across run ids.
+- `resolveImprovement` stays host-independent. The declared runtime label is `bun`; only the materializing caller injects `process.execPath`.
+- The config schema owns shape. The resolver enforces caps after the merge and returns `cap-exceeded`. It does not clamp. `null` is invalid, arrays replace, and objects merge recursively.
+- Precedence is bundled profile, then merged config, then run override. Provenance labels stay `bundled`, `merged-config`, and `run-override`. Do not invent per-leaf global or project attribution from an already merged object.
+- Pass the ADR-027 merged `improvement` slice and bundled asset root in. Do not call `loadSpurConfig` again from the application service.
+- Explicit contract mode keeps the original path and bytes. It does not inject a profile, protected files, or defaults.
+- Preparation does no model, evaluator, version-probe, or health-check subprocess.
+- The root `spurConfigSchema` is non-strict, so a typo such as `improvement.profile` is stripped by the loader and a later strict entry check never sees it.
+- `missingBindings` is not only unbound names. `missing-evidence` puts project file paths there.
+- Target-path order is outside the semantic identity. A same-run reorder reuses the first order.
+- `bindings.json` stores caller-supplied binding values with no credential redaction. Treat that artifact as sensitive.
+
+### 1532
+
+- The code-latency adapter imports the candidate into its own process. Capture clock, clone, key, array, math, JSON, and `Reflect.apply` primitives before that import, and do not iterate or aggregate through live prototypes.
+- A hooked `Array.prototype[Symbol.iterator]` or `push` on a correctness or score path can report `passed: true` for a wrong, slower candidate. Indexed loops and index assignment close that route. The same hook on `min`/`max` spreads can zero `relativeSpread` and hide a noise refusal while the median score stays honest.
+- Which clock guard fires depends on the launch path. `Bun.spawnSync` from a Bun parent refuses a patched `performance.now` as `global-mutation`. A shell `bun <asset>` launch can keep the captured `node:perf_hooks` identity and refuse as `clock-distorted` instead. Bun 1.3.14 cannot freeze that clock by binding. The behavioural probe is the fastest of five busy loops of about 5 ms, accepted only inside the ratio 0.55–2.2.
+- `writeSync(1)` plus an exit-handler brace can forge one JSON score with no counted stdout write. A non-configurable `toJSON` can rewrite a refusal envelope. Nonzero exit still means the engine records no measurement. Those routes are declared, not closed in process.
+- `global-mutation` is also a false positive for a good-faith shim of a watched global (`structuredClone`, `Math.max`, `Array.prototype.sort`). The descriptor does not yet tell authors not to assign those globals.
+- In-process hardening is not a sandbox. The candidate is the operator's own edit. A hostile candidate only falsifies its own result and still faces final validation, source integrity, and adoption. The named upgrade is a child realm or worker that owns every timestamp and result byte.
+- Relative spread above the threshold, or unmeasurable timing, is an unavailable measurement: nonzero exit and no scalar score. It is not `passed: false` and not a fabricated zero. Wrong functional results are `passed: false`.
+- Do not add a second watchdog. `ProcessExecutor` owns the deadline and Unix process-group cleanup.
+- Tuning and final case files are readable from the candidate snapshot, so a candidate can memoize `expected`. Hashes and final validation still run. A fixed corpus does not prove the candidate never saw the answers.
+
+### 1533
+
+- Publish `callBound` on `resolution.json` as `repetitions * ((2 + maxAttempts) * tuningCases + 2 * finalCases)`, with frozen budgets and case counts. It is an upper bound on serial case calls, not a cost estimate. Assert that observed calls stay inside it.
+- Prove hanging bridge children by recording both pids before the block and asserting both are gone. Do not add an adapter timer. On a loaded host the 15 s deadline needed startup headroom.
+- A bridge argv path check is spelling-sensitive defence in depth. The engine snapshot allow-list is what rejects undeclared files. Generated argv plus the raw engine receipt is what preserves the tuning versus final split.
+- The execution binding is a one-shot stdio JSON bridge. It is not raw agent stdout and not an installed skill loader. Never build argv from candidate or case text.
+- `execution.identity` is a caller-declared nonempty bridge or model version string. It is not a secret and not an automatic version probe.
+- Emit summed `costUsd` only when every call reports a finite nonnegative cost. Otherwise omit it so the engine keeps null. Known evaluator spend is not complete mutation or LLM spend.
+
+### 1534
+
+- One preparation operation. An empty `preparationRequest` keeps contract-only routing. Contract mode rejects goal, profile, target, and overrides. Resume rejects new semantic inputs and consumes frozen artifacts. Private `--edit` does not prepare or start a run.
+- Inject `context.runId`, the already merged config, and the bundled asset root from the workflow factory and builtin registration. Refuse a conflicting supplied run id or profile id. Do not reload config and do not overload approval `profile`.
+- `profileId` is a projection of `preparationRequest`, not a second selection authority. Parse the request once. Keep numbers numeric. Do not coerce quoted numbers into contract fields.
+- Ready means ready for visible baseline and negative control. It is not measured qualification. A hard-incorrect profile baseline is `repair-required`. A missing or invalid measurement is `baseline-unavailable`. Explicit-contract callers keep the old error text and receipt shape.
+- An authorized unambiguous goal with complete bindings gets a compact summary and no routine confirmation. Preparation adds no hidden smoke process, adoption, SIM write, or scheduler activation.
+- Put real-process fixtures on POSIX `/tmp`. This host's per-user temp directory had about 65k entries, and Bun startup itself timed out there.
+- Fanning the four improvement suites out together once let a tie or regression case accept its first candidate. The isolated suite then passed 28/28. Treat that as load-sensitive test evidence, not a goal-entry product regression.
+- Host dogfood is separate from framing-fixture tests. A fixture bridge proves protocol wiring. It does not prove live-model quality or live spend. Unknown cost stays unknown.
+- Qualified fixture flows needed zero hand-authored contracts and zero routine experiment confirmations.
+
+docs/design/goal-first-measured-improvement.md:294

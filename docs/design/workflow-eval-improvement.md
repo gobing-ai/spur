@@ -3,7 +3,7 @@ kind: design
 title: Workflow evaluation through an external measurement boundary
 status: proposed
 created_at: 2026-12-04
-updated_at: 2026-12-04
+updated_at: 2026-12-05
 related: [I68, I64, I621]
 tags: [contract, I68, workflow]
 ---
@@ -18,7 +18,7 @@ inside a running pipeline evaluator. The parent pauses with an immutable measure
 explicit clean top-level invocation services it and publishes a bound receipt. Native continuation
 consumes that receipt at the exact pending operation. ADR-159 owns this execution boundary.
 
-This is proposed behavior, dependent on I64 task 1534. I65/I66/I67 are not prerequisites. Unattended
+This is proposed behavior. It depends on the current I64 preparation seam. I65/I66/I67 are not prerequisites. Unattended
 campaign servicing, new comparator engines, guard-marker removal, recursive pipelines, cost-based
 optimization and automatic adoption are outside v1. No model provider SDK, daemon, migration or
 second job platform is added. No comparator/model run occurs during planning.
@@ -33,7 +33,7 @@ second job platform is added. No comparator/model run occurs during planning.
 - `apps/cli/src/commands/workflow/eval.ts:113` preflights capabilities before fixture/worktree
   creation. Preserve that property for the actual requested workflow.
 - The current engine parses immediate finite scores
-  (`packages/app/src/workflow/actions/measured-improvement.ts:462`). Pending measurement and
+  (`packages/app/src/workflow/actions/measured-improvement.ts:310`). Pending measurement and
   checkpointed partial samples do not exist yet.
 - `WorkflowResumeOps` handles typed external pauses at
   `packages/app/src/services/workflow-resume-ops.ts:163`. Generic continue defaults to skipping

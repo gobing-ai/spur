@@ -2,10 +2,10 @@
 doc: 03_ARCHITECTURE
 owns: HOW — module boundaries, data flow, runtime model, invariants
 authority: derived
-version: 1.91.0
+version: 1.92.0
 derived_from: [01_PRD, 00_ADR]
 owner: Robin Min
-updated_at: 2026-12-04
+updated_at: 2026-12-05
 read_before: cross-module, seam, or schema work
 edit_rules: 99 §6.4
 sync: [T1]
@@ -485,8 +485,9 @@ raw repeated evaluator samples. A confirmed incumbent is an immutable snapshot s
 atomic state pointer; an interrupted or rejected candidate cannot replace it. Final baseline/winner
 validation blocks a regression, while absent independent cases, complete LLM cost accounting or
 security sandboxing are recorded as limitations rather than inferred guarantees. Source paths are
-never adopted automatically; normal task gates and review own delivery. The detailed contract is
-the [measured improvement satellite](design/measured-improvement.md).
+never adopted automatically; normal task gates and review own delivery. The experiment contract is
+the [measured improvement satellite](design/measured-improvement.md). Goal and profile preparation
+is the [goal-first satellite](design/goal-first-measured-improvement.md).
 
 ## 9. Observability & Security
 
