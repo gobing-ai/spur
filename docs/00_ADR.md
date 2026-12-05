@@ -3094,8 +3094,7 @@ Full text moved to [docs/00_ADR-history.md#adr-141-answer-confidence-is-derived-
 
 ## ADR-158: Improvement Campaigns Reserve Lifetime Credits and Child Identity Before Dispatch
 
-- **Date:** 2026-12-04
-- **Status:** Accepted design; implementation pending.
+- **Status:** Accepted design; implementation pending · **Date:** 2026-12-04
 - **Context:** Scheduler job-name deduplication and expiring execution leases cannot protect a
   recurring controller's aggregate budget or bridge the gap between child launch and its receipt.
 - **Decision:** A recurring improvement activation owns immutable finite lifetime limits and
@@ -3113,8 +3112,7 @@ Full text moved to [docs/00_ADR-history.md#adr-141-answer-confidence-is-derived-
 
 ## ADR-159: Workflow Comparison Crosses an Explicit Measurement Request and Receipt Boundary
 
-- **Date:** 2026-12-04
-- **Status:** Accepted design; implementation pending.
+- **Status:** Accepted design; implementation pending · **Date:** 2026-12-04
 - **Context:** The fixture comparator owns full pipeline runs and refuses eval descendants. Calling
   it as an ordinary evaluator inside a measured loop risks recursive execution; generic resume
   also cannot safely skip a pending measurement action.
