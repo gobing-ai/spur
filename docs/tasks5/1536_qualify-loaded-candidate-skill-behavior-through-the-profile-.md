@@ -4,7 +4,7 @@ name: Qualify loaded candidate-skill behavior through the profile catalog
 status: wip
 template: feature-impl
 created_at: 2026-12-04T19:27:23.575Z
-updated_at: "2026-12-05T16:57:55.799Z"
+updated_at: "2026-12-05T18:24:16.083Z"
 feature_id: I65
 priority: P2
 tags:
@@ -106,11 +106,36 @@ proof.
 
 ### Testing
 
-<!-- Filled during verification: commands run, outcomes, coverage claim or N/A. -->
+**Pipeline verify results**
+
+- Verdict: FAIL (from verdict artifact)
+
+| Requirement | Status | Evidence |
+|-------------|--------|----------|
+| R1 | MET | `packages/config/src/improvement.ts:42` manifest, `:49-50` controls; `packages/app/src/workflow/improvement/contract.ts:197`, `:727-734`; `packages/app/src/workflow/improvement/prepare.ts:646-647`; tests `packages/app/tests/workflow/improvement-loaded-skill-e2e.test.ts:205`, `packages/app/tests/workflow/improvement-loaded-skill-e2e.test.ts:214` |
+| R2 | MET | `config/improvement/evaluators/loaded-skill-behavior.mjs:279` bridge call, `:368` assertConsumedSkill, `:411` assertExecutionIdentity; tests `packages/app/tests/workflow/improvement-loaded-skill-e2e.test.ts:264`, `packages/app/tests/workflow/improvement-loaded-skill-e2e.test.ts:286`, `packages/app/tests/workflow/improvement-loaded-skill-e2e.test.ts:307` (fixture bridge) |
+| R3 | MET | `config/improvement/evaluators/loaded-skill-behavior.mjs:311` unsupported-capability vs bridge-failed, `:318` bridge-protocol, `:460` scoreCases, `:484` runControls; tests `packages/app/tests/workflow/improvement-loaded-skill-e2e.test.ts:250`, `packages/app/tests/workflow/improvement-loaded-skill-e2e.test.ts:325`, `packages/app/tests/workflow/improvement-loaded-skill-e2e.test.ts:346`, `packages/app/tests/workflow/improvement-loaded-skill-e2e.test.ts:367`, `packages/app/tests/workflow/improvement-loaded-skill-e2e.test.ts:388` |
+| R4 | MET | `packages/app/src/workflow/improvement/prepare.ts:261` call bound incl. controls, `:426-434` controls frozen, `config/improvement/evaluators/loaded-skill-behavior.mjs:343` unknown cost; tests `packages/app/tests/workflow/improvement-loaded-skill-e2e.test.ts:228`, `packages/app/tests/workflow/improvement-loaded-skill-e2e.test.ts:404` |
+| R5 | UNMET | requires one inspected real-host loading run; task Solution declares it blocked (no real-host bridge available). Fixture replay is explicitly insufficient per R5; no installed-package skill run artifact exists under `.spur/run/`. |
+
+| Acceptance Criteria | Status | Evidence Type | Evidence |
+|---------------------|--------|---------------|----------|
+| Evaluate the actual candidate skill instructions | MET | test | `packages/app/tests/workflow/improvement-loaded-skill-e2e.test.ts:228`, `packages/app/tests/workflow/improvement-loaded-skill-e2e.test.ts:264`, `packages/app/tests/workflow/improvement-loaded-skill-e2e.test.ts:307` |
+| Qualify skill loading with sensitive controls | MET | test | `packages/app/tests/workflow/improvement-loaded-skill-e2e.test.ts:367`, `packages/app/tests/workflow/improvement-loaded-skill-e2e.test.ts:388`, `packages/app/tests/workflow/improvement-loaded-skill-e2e.test.ts:404` |
+| Report unsupported and failed evaluation honestly | MET | test | `packages/app/tests/workflow/improvement-loaded-skill-e2e.test.ts:325`, `packages/app/tests/workflow/improvement-loaded-skill-e2e.test.ts:346` |
+| Freeze profile fixtures and execution identity | MET | test | `packages/app/tests/workflow/improvement-loaded-skill-e2e.test.ts:228`, `packages/app/tests/workflow/improvement-loaded-skill-e2e.test.ts:286`, `packages/app/tests/workflow/improvement-loaded-skill-e2e.test.ts:404` |
+| Deliver both profiles through the existing improvement entry | PARTIAL | test | entry/profile wiring `packages/app/tests/workflow/improvement-loaded-skill-e2e.test.ts:205`; real-host loading run missing (R5) |
+- Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
 
-<!-- Filled during review: P1-P4 findings, residual risk, and final disposition. -->
+<!-- spur:record-review -->
+
+**SECU findings** (pipeline verify step — verdict: FAIL)
+
+| Priority | Dimension | Location | Finding |
+|----------|-----------|----------|----------|
+| P4 | — | — | No findings (verify verdict FAIL) |
 
 ### References
 

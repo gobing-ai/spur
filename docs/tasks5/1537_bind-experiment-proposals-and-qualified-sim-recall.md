@@ -4,7 +4,7 @@ name: Bind experiment proposals and qualified SIM recall
 status: done
 template: feature-impl
 created_at: 2026-12-04T20:21:36.944Z
-updated_at: "2026-12-05T17:21:03.961Z"
+updated_at: "2026-12-05T18:24:17.038Z"
 feature_id: I66
 priority: P2
 tags:
@@ -109,17 +109,17 @@ remains task 1538's separate transaction.
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | `packages/config/src/improvement.ts:78`; `prepare.ts:1163` (only when `request.lineage` is present); `plugins/sp/commands/dev-improve.md:22` |
-| R2 | MET | `lineage.ts:118` comparison key, `:143` context validation/conflict, `:299` binding rules, `:239` partition, `:456` bounded reader; `packages/app/tests/workflow/improvement/lineage.test.ts` (real EvolutionService + in-memory SQLite) |
-| R3 | MET | pure binder + read-only reader; no status transition or trial write on this path |
-| R4 | MET | identity folds `{proposalId, comparisonKey, snapshotHash}` (`prepare.ts:836`), sidecars sealed as protected inputs (`prepare.ts:596`), `artifact-drift` on a changed snapshot (suite), and the bundled-layout/entry case added in remediation |
+| R1 | MET | `packages/config/src/improvement.ts:127` lineage request, `:130` measurementContext; `packages/app/src/workflow/improvement/prepare.ts:1180-1197` bound only when requested; `plugins/sp/commands/dev-improve.md:25`; tests `packages/app/tests/workflow/improvement/lineage.test.ts:165`, `packages/app/tests/workflow/improvement/lineage.test.ts:173`, `packages/app/tests/workflow/improvement/lineage.test.ts:178` |
+| R2 | MET | `packages/app/src/workflow/improvement/lineage.ts:126` recall limit 200, `:139` context key, `:159` validation, `:278` partition, `:335` pr-opened advisory, `:474`/`:483` reader; tests `packages/app/tests/workflow/improvement/lineage.test.ts:185`, `packages/app/tests/workflow/improvement/lineage.test.ts:193`, `packages/app/tests/workflow/improvement/lineage.test.ts:200`, `packages/app/tests/workflow/improvement/lineage.test.ts:381`, `packages/app/tests/workflow/improvement/lineage.test.ts:394` |
+| R3 | MET | read-only reader `packages/app/src/workflow/improvement/lineage.ts:474`; test `packages/app/tests/workflow/improvement/lineage.test.ts:484` (all service write paths throw, binding still ready) |
+| R4 | MET | identity `packages/app/src/workflow/improvement/prepare.ts:932-944`, sealed sidecars `:302-303`, `:960-963`, missing reader fails closed `:1095-1109`; tests `packages/app/tests/workflow/improvement/lineage.test.ts:276`, `packages/app/tests/workflow/improvement/lineage.test.ts:305`, `packages/app/tests/workflow/improvement/lineage.test.ts:325`, installed layout `packages/app/tests/workflow/improvement/lineage.test.ts:428`; guidance `plugins/sp/skills/measured-improvement/references/profile-guide.md:64-75` |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 | MET | test | binding + refusal cases in `packages/app/tests/workflow/improvement/lineage.test.ts` |
-| AC2 | MET | test | three-way partition case (compatible/advisory/invalid-context), `pr-opened` never adopted proof |
-| AC3 | MET | test | read-only case: a service whose `ingestProposals`/`recordTrial`/`updateProposalStatus` throw still reaches `ready` with an empty write log |
-| AC4 | MET | test | bundled-layout `prepare` case through `MeasuredImprovementActionRunner`; drift refusal; guidance in `profile-guide.md:26` |
+| Bind explicit proposal and measurement context | MET | test | `packages/app/tests/workflow/improvement/lineage.test.ts:165`, `packages/app/tests/workflow/improvement/lineage.test.ts:185`, `packages/app/tests/workflow/improvement/lineage.test.ts:193` |
+| Recall only context-compatible measured outcomes | MET | test | `packages/app/tests/workflow/improvement/lineage.test.ts:200`, `packages/app/tests/workflow/improvement/lineage.test.ts:394` |
+| Keep experiment winners separate from verified adoption | MET | test | `packages/app/tests/workflow/improvement/lineage.test.ts:484` |
+| Preserve optional lineage compatibility and installed operation | MET | test | `packages/app/tests/workflow/improvement/lineage.test.ts:305`, `packages/app/tests/workflow/improvement/lineage.test.ts:428` |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
