@@ -8864,3 +8864,118 @@ Doc drift for tasks 1531–1534 is repaired inside `docs/` only. `docs/00_ADR.md
 - Qualified fixture flows needed zero hand-authored contracts and zero routine experiment confirmations.
 
 docs/design/goal-first-measured-improvement.md:294
+
+## 2026-12-05 — I65 / I66 batch (1535, 1536, 1537, 1538)
+
+### 1535 — code-peak-rss profile
+
+- **`resourceUsage().maxRSS` is bytes on Bun** (verified 1.3.14 / Darwin arm64: an untouched child
+  reports ~36 MB, a 160 MB allocation reports ~204 MB). The baseline footprint is large enough that a
+  profile's `minControlSeparationBytes` is environment-specific — a universal percentage would be a
+  lie.
+- **Convention:** a new evaluator kind belongs in `packages/config/src/improvement.ts` (the kind list
+  and the frozen control types) plus `contract.ts` (fields/required/defaults/normalize); the resolver
+  and the workflow stay untouched. Anything that reads host state belongs in the asset, not the
+  contract.
+- **Error fixed:** judging only the LAST output per case let a candidate be right only on its final
+  iteration. Compare every call in every sample — §4.1 says hard correctness per sample.
+- **Error fixed:** writing control bindings next to the candidate's case files mutates the protected
+  snapshot; write them under `mkdtemp` and remove them in a `finally`.
+- **Gotcha:** `require-corresponding-test` wants `tests/<dir>/<module>.test.ts`, so an E2E named
+  `improvement-x-e2e.test.ts` does NOT satisfy a new `improvement/x.ts`. Split the pure unit cases
+  into the mirror path and keep the SQLite/process cases in the E2E.
+- **Gotcha:** process-heavy suites (48 child spawns) time out when the gate runs them under coverage
+  alongside many other suites. Put them in the `heavy` lane instead of `direct`.
+
+### 1536 — loaded-skill-behavior profile
+
+- **Blocked, not faked:** the design requires one inspected REAL-HOST loading run. With no configured
+  bridge the honest outcome is `failed` with R5/AC5 UNMET — a fixture bridge proves protocol only.
+  Record the exact missing capability (`execution.command` + `executionIdentity`) in the report.
+- **Design detail worth keeping:** a control skill must not be the candidate entry, or the control
+  cannot detect installed-baseline substitution. Enforce it in the resolver (`requireSkillControls`),
+  not only in the adapter.
+- **Readiness/kind detail:** the candidate's skill files are TARGETS, not protected inputs; folding
+  them into `inputPaths` trips the "target overlaps protected path" refusal. Fold them into
+  `targetPaths` for that kind.
+
+### 1537 — proposal binding and qualified recall
+
+- **Pattern:** keep the binder PURE (`lineage.ts`) and inject one reader function; the reader factory
+  is the only effectful helper and it does exactly two reads. That makes "preparation writes nothing"
+  testable with a service whose write methods throw.
+- **Gotcha:** the verdict checker requires EXECUTABLE evidence for behaviour-bearing ACs — a
+  `static-ref` AC row is downgraded to PARTIAL by `evidence-rule-failed`, which blocks completion.
+  Declare `test` evidence and make it real.
+- **Gotcha:** a `.spur/run/<run>-*-answer.txt` file is consumed per state visit; each re-review needs
+  the file written again, or `continue` refuses with "expected file(s) missing".
+
+### 1538 — evidence-qualified outcome recording
+
+- **Pattern:** the deterministic trial id IS the idempotency guard — a replay is a primary-key hit, and
+  the proposal status/cooldown move in the same `recordWithStatus` batch as the trial insert.
+- **Gotcha:** `recordTrial({outcome:'error'})` requires a root cause even when it is only used to move
+  a proposal into `evaluating`; a fixture that forgets it fails before the test's subject runs.
+- **Gotcha:** the FSM halts at the current state when an `onEnter` action returns `ok:false`, so a
+  record-only refusal reported that way ends at `prepare`, not `failed`. Report the refusal as a
+  decision (`setVars` + `ok:true`) and let the guards route recorded/replayed → done, refused → failed.
+- **Composition:** `builtins.ts` already receives `evolution.getDb`; wiring the lineage reader and the
+  outcome recorder there is ~15 lazy lines and opens no database unless a request asks for one.
+
+## 2026-12-05 — I65 / I66 batch (1535, 1536, 1537, 1538)
+
+### 1535 — code-peak-rss profile
+
+- **`resourceUsage().maxRSS` is bytes on Bun** (verified 1.3.14 / Darwin arm64: an untouched child
+  reports ~36 MB, a 160 MB allocation reports ~204 MB). The baseline footprint is large enough that a
+  profile's `minControlSeparationBytes` is environment-specific — a universal percentage would be a
+  lie.
+- **Convention:** a new evaluator kind belongs in `packages/config/src/improvement.ts` (the kind list
+  and the frozen control types) plus `contract.ts` (fields/required/defaults/normalize); the resolver
+  and the workflow stay untouched. Anything that reads host state belongs in the asset, not the
+  contract.
+- **Error fixed:** judging only the LAST output per case let a candidate be right only on its final
+  iteration. Compare every call in every sample — §4.1 says hard correctness per sample.
+- **Error fixed:** writing control bindings next to the candidate's case files mutates the protected
+  snapshot; write them under `mkdtemp` and remove them in a `finally`.
+- **Gotcha:** `require-corresponding-test` wants `tests/<dir>/<module>.test.ts`, so an E2E named
+  `improvement-x-e2e.test.ts` does NOT satisfy a new `improvement/x.ts`. Split the pure unit cases
+  into the mirror path and keep the SQLite/process cases in the E2E.
+- **Gotcha:** process-heavy suites (48 child spawns) time out when the gate runs them under coverage
+  alongside many other suites. Put them in the `heavy` lane instead of `direct`.
+
+### 1536 — loaded-skill-behavior profile
+
+- **Blocked, not faked:** the design requires one inspected REAL-HOST loading run. With no configured
+  bridge the honest outcome is `failed` with R5/AC5 UNMET — a fixture bridge proves protocol only.
+  Record the exact missing capability (`execution.command` + `executionIdentity`) in the report.
+- **Design detail worth keeping:** a control skill must not be the candidate entry, or the control
+  cannot detect installed-baseline substitution. Enforce it in the resolver (`requireSkillControls`),
+  not only in the adapter.
+- **Readiness/kind detail:** the candidate's skill files are TARGETS, not protected inputs; folding
+  them into `inputPaths` trips the "target overlaps protected path" refusal. Fold them into
+  `targetPaths` for that kind.
+
+### 1537 — proposal binding and qualified recall
+
+- **Pattern:** keep the binder PURE (`lineage.ts`) and inject one reader function; the reader factory
+  is the only effectful helper and it does exactly two reads. That makes "preparation writes nothing"
+  testable with a service whose write methods throw.
+- **Gotcha:** the verdict checker requires EXECUTABLE evidence for behaviour-bearing ACs — a
+  `static-ref` AC row is downgraded to PARTIAL by `evidence-rule-failed`, which blocks completion.
+  Declare `test` evidence and make it real.
+- **Gotcha:** a `.spur/run/<run>-*-answer.txt` file is consumed per state visit; each re-review needs
+  the file written again, or `continue` refuses with "expected file(s) missing".
+
+### 1538 — evidence-qualified outcome recording
+
+- **Pattern:** the deterministic trial id IS the idempotency guard — a replay is a primary-key hit, and
+  the proposal status/cooldown move in the same `recordWithStatus` batch as the trial insert.
+- **Gotcha:** `recordTrial({outcome:'error'})` requires a root cause even when it is only used to move
+  a proposal into `evaluating`; a fixture that forgets it fails before the test's subject runs.
+- **Gotcha:** the FSM halts at the current state when an `onEnter` action returns `ok:false`, so a
+  record-only refusal reported that way ends at `prepare`, not `failed`. Report the refusal as a
+  decision (`setVars` + `ok:true`) and let the guards route recorded/replayed → done, refused → failed.
+- **Composition:** `builtins.ts` already receives `evolution.getDb`; wiring the lineage reader and the
+  outcome recorder there is ~15 lazy lines and opens no database unless a request asks for one.
+
