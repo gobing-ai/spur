@@ -976,6 +976,72 @@
                 }
             },
             "description": "Evolution / RSI caps for the nightly self-improvement loop (feature I623). An absent block resolves these defaults; a non-positive cap fails config load."
+        },
+        "improvement": {
+            "type": "object",
+            "properties": {
+                "profiles": {
+                    "type": "object",
+                    "default": {},
+                    "additionalProperties": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "properties": {
+                            "version": {
+                                "type": "integer",
+                                "minimum": 1,
+                                "description": "Pinned bundled catalog profile version; an unpinned entry would silently follow the next shipped catalog."
+                            },
+                            "defaults": {
+                                "type": "object",
+                                "additionalProperties": false,
+                                "properties": {
+                                    "minGain": {
+                                        "type": "number",
+                                        "minimum": 0,
+                                        "description": "Minimum measured gain that qualifies a winner."
+                                    },
+                                    "repetitions": {
+                                        "type": "integer",
+                                        "minimum": 1,
+                                        "description": "Repeated measurements per evaluation (engine cap 20)."
+                                    },
+                                    "maxAttempts": {
+                                        "type": "integer",
+                                        "minimum": 1,
+                                        "description": "Candidate attempts per experiment (engine cap 15)."
+                                    },
+                                    "maxWallClockMs": {
+                                        "type": "integer",
+                                        "minimum": 1,
+                                        "description": "Experiment wall-clock ceiling in milliseconds (engine cap 86400000)."
+                                    },
+                                    "evaluationTimeoutMs": {
+                                        "type": "integer",
+                                        "minimum": 1,
+                                        "description": "Single evaluator deadline in milliseconds (engine cap 600000)."
+                                    },
+                                    "maxConsecutiveMisses": {
+                                        "type": "integer",
+                                        "minimum": 1,
+                                        "description": "Consecutive rejected candidates that end the experiment; cannot exceed maxAttempts."
+                                    }
+                                },
+                                "description": "Partial override of the existing contract's tunables. Unknown keys fail config load; engine caps are enforced after merging, never clamped."
+                            },
+                            "bindings": {
+                                "type": "object",
+                                "additionalProperties": {},
+                                "description": "Kind-specific project bindings (targets, tuning/final cases, execution). Validated by the resolver, which knows the profile kind."
+                            }
+                        },
+                        "required": ["version"],
+                        "description": "One project selection of a bundled improvement profile."
+                    },
+                    "description": "Bundled improvement profile id -> pinned project selection."
+                }
+            },
+            "description": "Goal-first measured-improvement profile settings (feature I64). Additive: an absent block keeps today's behavior (explicit contracts only), and the merged slice is read by the application resolver only."
         }
     }
 }

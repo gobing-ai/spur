@@ -6,11 +6,13 @@ name: measured-improvement
 version: "1"
 description: "Explicit bounded measured improvement with calibration, incumbent ratchet and final validation"
 iterationBound: 64
-initialState: start
+initialState: prepare
 terminalStates: [done, failed]
 failureStates: [failed]
 vars:
   contractPath: ""
+  preparationRequest: ""
+  profileId: ""
   executor: host
   agent: auto
   editTimeoutMs: "900000"
@@ -23,12 +25,26 @@ vars:
   __candidateEditReceipt: ""
   __improvementCalibration: ""
   __improvementDecision: ""
+  __improvementPreparationStatus: ""
+  __improvementPreparationReason: ""
 states:
+  - id: prepare
+    description: "Resolve a typed profile request, or preserve the explicit contract-only route."
+    onEnter:
+      - kind: measured-improvement
+        options:
+          operation: prepare
+          preparationRequest: "${vars.preparationRequest}"
+          profileId: "${vars.profileId}"
+          contractPath: "${vars.contractPath}"
   - id: start
     description: "Freeze the contract and source file set and measure the baseline."
     onEnter:
       - kind: measured-improvement
-        options: {operation: initialize, contractPath: "${vars.contractPath}"}
+        options:
+          operation: initialize
+          contractPath: "${vars.contractPath}"
+          profileId: "${vars.profileId}"
   - id: negative-control
     description: "Edit only the run-local negative-control snapshot."
     onEnter:
@@ -80,6 +96,15 @@ states:
   - id: failed
     description: "No validated delivery; receipts preserve the incumbent and reason."
 transitions:
+  - from: prepare
+    to: start
+    guard:
+      kind: shell
+      options:
+        # Empty is the dry-run routing sentinel: actions do not execute in that mode. A real
+        # preparation always replaces it with ready/needs-input/unavailable/invalid.
+        command: 'test -z "$__improvementPreparationStatus" -o "$__improvementPreparationStatus" = "ready"'
+  - {from: prepare, to: failed, terminalReason: failed-check, guard: {kind: always}}
   - {from: start, to: negative-control, guard: {kind: always}}
   - {from: negative-control, to: calibrate, guard: {kind: action-ok}}
   - {from: negative-control, to: failed, terminalReason: failed-agent, guard: {kind: always}}

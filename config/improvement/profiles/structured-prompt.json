@@ -1,0 +1,18 @@
+{
+    "schemaVersion": 1,
+    "id": "structured-prompt",
+    "version": 1,
+    "kind": "structured-prompt",
+    "evaluatorAsset": "improvement/evaluators/structured-prompt.mjs",
+    "metric": "maximize",
+    "unit": "fraction-correct",
+    "aggregation": "mean",
+    "defaults": {
+        "repetitions": 1,
+        "maxAttempts": 5,
+        "maxWallClockMs": 1200000,
+        "evaluationTimeoutMs": 120000,
+        "maxConsecutiveMisses": 3
+    },
+    "requiredBindings": ["targetPath", "tuningCases", "finalCases", "execution"]
+}

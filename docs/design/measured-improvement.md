@@ -25,6 +25,14 @@ file snapshots, evaluation, incumbent selection, limits and receipts. Existing `
 the interactive host and configured subprocess executors; model/provider names are not embedded.
 No public CLI noun or verb, dependency, database, or independent RSI engine is introduced.
 
+I64 adds goal/profile preparation without changing that ownership: the host skill submits one typed
+`preparationRequest`, and the same builtin materializes 1531's managed contract before the existing
+baseline/control graph. Empty preparation preserves explicit contracts and custom argv. Ready is not
+qualification; hard-incorrect profile baselines are repair-required while unavailable measurements
+stay unavailable. A compact target/metric/unit/correctness/cases/limits/call-bound/artifact summary
+replaces routine confirmation only when intent and bindings are complete. No hidden smoke process,
+automatic adoption, SIM write or scheduler is added.
+
 A run-local workspace copies declared target files and read-only context. The agent changes this
 candidate only. Separate snapshots preserve baseline and confirmed incumbents. Source files are
 not adopted automatically; the final candidate passes normal task gates when integrated.

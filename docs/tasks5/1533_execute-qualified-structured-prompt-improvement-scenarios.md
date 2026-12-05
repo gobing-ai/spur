@@ -1,10 +1,10 @@
 ---
 schema_version: 1
 name: Execute qualified structured prompt improvement scenarios
-status: todo
+status: done
 template: feature-impl
 created_at: 2026-12-04T18:47:09.861Z
-updated_at: "2026-12-04T19:12:41.017Z"
+updated_at: "2026-12-05T05:29:28.957Z"
 feature_id: I64
 priority: P2
 tags:
@@ -14,6 +14,8 @@ estimate_hours: 8
 
 dependencies: ["1531"]
 ac_numbering: task-local
+done_forced: "false"
+done_reason: unforced close
 ---
 
 ## 1533. Execute qualified structured prompt improvement scenarios
@@ -37,13 +39,13 @@ Implements: R3 — Run structured prompt experiments from a reusable profile. De
 
 ### Requirements
 
-- [ ] R1. Execute actual candidate prompt bytes through the frozen one-shot JSON bridge; score exact expected-value accuracy separately from hard output-shape and mustPass correctness constraints.
-- [ ] R2. Enforce declared case limits, serial bounded execution and the maximum call-count summary, distinguish transport unavailability from wrong model outputs, preserve unknown total spend and leave no supported-platform hanging descendants.
-- [ ] R3. Ship the versioned standalone profile/adapter with installed-asset, frozen fixture/settings and final-validation proof; distinguish real bridge-process functional tests from live-model quality evidence and never substitute text heuristics or an installed baseline.
+- [x] R1. Execute actual candidate prompt bytes through the frozen one-shot JSON bridge; score exact expected-value accuracy separately from hard output-shape and mustPass correctness constraints.
+- [x] R2. Enforce declared case limits, serial bounded execution and the maximum call-count summary, distinguish transport unavailability from wrong model outputs, preserve unknown total spend and leave no supported-platform hanging descendants.
+- [x] R3. Ship the versioned standalone profile/adapter with installed-asset, frozen fixture/settings and final-validation proof; distinguish real bridge-process functional tests from live-model quality evidence and never substitute text heuristics or an installed baseline.
 
 ### Acceptance Criteria
 
-- [ ] AC1 — Run structured prompt experiments from a reusable profile (req: R1; R2; R3)
+- [x] AC1 — Run structured prompt experiments from a reusable profile (req: R1; R2; R3)
 
 ### Q&A
 
@@ -77,18 +79,81 @@ Installed proof without a circular dependency: prepare with 1531 application API
 
 ### Solution
 
-<!-- Filled during implementation: file:line change map and concise rationale. -->
+| File | Line(s) | What / why |
+| --- | --- | --- |
+| `config/improvement/profiles/structured-prompt.json` | 1-18 | The versioned bundled `structured-prompt` descriptor frozen by §8.4: `kind: structured-prompt`, `metric: maximize`, `unit: fraction-correct`, `aggregation: mean`, evaluator asset `improvement/evaluators/structured-prompt.mjs`, the four required bindings (`targetPath`, `tuningCases`, `finalCases`, `execution`) and the starter budgets (`repetitions: 1`, `maxAttempts: 5`, `maxWallClockMs: 1200000`, `evaluationTimeoutMs: 120000`, `maxConsecutiveMisses: 3`). It declares NO `minGain`: a qualifying gain stays project/run evidence (asserted at `packages/app/tests/workflow/improvement-structured-prompt-e2e.test.ts:378`). |
+| `config/improvement/evaluators/structured-prompt.mjs` | 1-66 (header: frozen protocol, scoring, bounds, declared protection boundary), 67-105 (`BOUNDS`, `SCORING_POLICY`, `PROTOCOL`, captured intrinsics), 107-157 (`UnavailableMeasurement`, bounded text, single-shot `emit`/`refuse` with `toJSON` neutralisation), 160-249 (`readBindings`: maxCases 1-1000, declared `execution.identity`, argv/inputPaths types), 251-323 (`readExpected`/`readCases`: unique ids, nonempty flat scalar `expected`, boolean `mustPass`), 325-390 (`readBridgeAssets`/`readPrompt`/`readSettings`: protected bridge scripts validated as existing project-relative files, undeclared local file arguments refused, candidate prompt bytes read verbatim + hashed), 392-518 (`callBridge` one serial `spawnSync` child per case with no shell and no timeout → `parseEnvelope` strict single-object protocol → `shapeMismatches`/`exactMatch`), 521-600 (`measure`: serial case loop, exact-match accuracy fraction, shape/mustPass hard correctness, summed-or-omitted `costUsd`, bounded per-case diagnostics, exact `bridgeCalls` and the per-invocation `callBudget`) | The self-contained bundled daemon-free adapter shipped as an installed asset (only `node:*` imports). The measured subject is the candidate prompt bytes; each case is one stdin `{schemaVersion:1,caseId,prompt,input,settings}` → one stdout `{output,costUsd?}` bridge call. Score is the exact-match accuracy fraction; a hard output-shape violation or a failed `mustPass` case sets `passed: false` while a wrong ordinary value only lowers the score, so an imperfect baseline stays measurable. A malformed envelope or transport failure is NO measurement (nonzero exit + machine-readable reason), never a fabricated zero and never a wording heuristic. `costUsd` is summed only when every call reports it, otherwise omitted so the engine keeps `null`. All calls are serial and the adapter installs no timer: the ProcessExecutor deadline/process-group cleanup is the only bound and no child is detached. Deployment hardening is stated rather than overclaimed: nothing from the bridge is imported into this process, the report path uses captured intrinsics with no prototype dispatch, and the envelope is emitted once through a captured writer. |
+| `packages/app/tests/workflow/improvement-structured-prompt-e2e.test.ts` | 1-376 (fixtures: real one-shot stdio-JSON bridge sources with a call log, malformed/extra-field/bad-cost/failing/hanging/metadata-writing variants, real tuning+final corpora, `driveRun` over the existing engine operations, `assertStandalone` incl. the no-timer assertion), 377-486 (descriptor contract, prepared binding/argv/hash proof, `minGain` needs-input), 488-721 (adapter protocol against real child processes), 723-915 (full engine runs: acceptance, cost, hard-incorrect, final drift, malformed protocol, metadata write, deadline + descendant cleanup), 917-969 (packaged-install asset discovery and execution) | Behaviour cases written BEFORE the assets. Protocol evidence: the exact frozen request shape, verbatim candidate prompt bytes (sha256 in diagnostics), literal argv, one serial call per case, accuracy-vs-shape-vs-mustPass separation, malformed/transport refusals, `maxCases` refused not truncated (zero calls made), undeclared/missing bridge inputs, blank `execution.identity`, invalid case documents, unknown-cost propagation. Engine evidence: an imperfect baseline (accuracy 0, `passed: true`) is improved to 1.0 and accepted only after calibration, source/case/bridge bytes stay unchanged, the winner snapshot carries the candidate prompt, evaluator cost is summed only when every call reports it, a hard-incorrect prompt is rejected without adoption, a tuning-only improvement fails final validation, a malformed protocol stays no measurement, a bridge that writes candidate metadata is refused by snapshot integrity, and the executor deadline ends a hanging bridge with a real descendant and no surviving process on this Unix host. The packaged proof bundles `config/` into an install layout outside the checkout, asserts identical adapter bytes and a valid catalog, prepares through task 1531's application API against the packaged root and executes that contract through the existing engine. Fixtures are protocol evidence only — no model quality or cost claim is made, and no live bridge is installed or fetched. |
+| `packages/app/src/workflow/improvement/contract.ts` | consumed unchanged | Task 1531's seam already freezes `maxCases`, the `execution` binding, protected `inputPaths` hashing and the `execution.identity` projection; no resolver or config semantics are re-owned. |
+| `packages/app/src/workflow/improvement/prepare.ts` | 232-240 (`ImprovementRunCallBound`), 697-725 (`structuredPromptCallBound`), 820 (published record) | The preparation manifest now exposes the exact §8.4 repeated-case ceiling (`repetitions*((2+maxAttempts)*tuningCases+2*finalCases)`) from the same frozen effective values and case documents the engine consumes. The adapter's per-invocation `callBudget` remains unchanged; malformed case documents still fail in the evaluator, not preparation. |
 
 ### Testing
 
-<!-- Filled during verification: commands run, outcomes, coverage claim or N/A. -->
+**Pipeline verify results**
+
+- Verdict: PASS (from verdict artifact)
+
+| Requirement | Status | Evidence |
+|-------------|--------|----------|
+| R1 | MET | Actual candidate prompt bytes are read verbatim and hashed (`config/improvement/evaluators/structured-prompt.mjs:369-376`) and sent through one literal-argv stdio-JSON call per case (`:392-404`). Exact-match accuracy is separate from hard shape/mustPass correctness (`:483-510`, `:552`, `:567-568`). Real bridge-process tests cover verbatim bytes, serial calls, wrong ordinary values, shape violations and mustPass failures (`packages/app/tests/workflow/improvement-structured-prompt-e2e.test.ts:491-591`). |
+| R2 | MET | `maxCases` refuses without truncation before any call; execution is serial with no internal timer; malformed transport is no measurement; unknown cost stays unknown. The exact repeated-case ceiling is now published by the frozen preparation manifest (`packages/app/src/workflow/improvement/prepare.ts:232-240`, `:697-725`, `:820`) and asserted numerically (`packages/app/tests/workflow/improvement-structured-prompt-e2e.test.ts:782-790`). The deadline case proves a real hanging bridge and its spawned descendant are both dead after the executor's group kill (`packages/app/tests/workflow/improvement-structured-prompt-e2e.test.ts:881-936`; 9 expects, PASS). |
+| R3 | MET | The versioned standalone descriptor and adapter ship under `config/improvement/**`; packaged bytes match the repository asset, preparation uses the packaged catalog, and the contract executes from an install layout outside the checkout (`packages/app/tests/workflow/improvement-structured-prompt-e2e.test.ts:938-995`). Frozen settings/cases/bridge identities and final-validation drift are covered. Fixtures are identified as protocol evidence only; no live bridge was available and no model-quality or cost claim is made. |
+
+| Acceptance Criteria | Status | Evidence Type | Evidence |
+|---------------------|--------|---------------|----------|
+| AC1 — Run structured prompt experiments from a reusable profile (req: R1; R2; R3) | MET | test | Real engine initialize→calibrate→evaluate→finalize accepts only a measured gain, rejects hard-incorrect candidates and tuning-only winners, and preserves source bytes. `(cd packages/app && bun test tests/workflow/improvement-structured-prompt-e2e.test.ts)` = 18 pass / 0 fail before the final targeted changes; the three affected cases were re-run individually and PASS. `--test-name-pattern "only watchdog"` = 1 pass / 9 expects. `bun apps/cli/src/index.ts task gate 1533 light` = PASS. |
+- Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
 
-<!-- Filled during review: P1-P4 findings, residual risk, and final disposition. -->
+Review answer — task 1533 (feature I64), final scoped confirmation after remediation
+Scope: config/improvement/profiles/structured-prompt.json, config/improvement/evaluators/structured-prompt.mjs, packages/app/src/workflow/improvement/prepare.ts, packages/app/tests/workflow/improvement-structured-prompt-e2e.test.ts. Authority: docs/design/goal-first-measured-improvement.md §8.4.
+
+## Requirements
+
+| Req | Status | Evidence |
+| --- | --- | --- |
+| R1 | MET | Actual candidate prompt bytes are read verbatim and hashed (`config/improvement/evaluators/structured-prompt.mjs:369-376`) and sent through one literal-argv stdio-JSON call per case (`:392-404`). Exact-match accuracy is separate from hard shape/mustPass correctness (`:483-510`, `:552`, `:567-568`). Real bridge-process tests cover verbatim bytes, serial calls, wrong ordinary values, shape violations and mustPass failures (`packages/app/tests/workflow/improvement-structured-prompt-e2e.test.ts:491-591`). |
+| R2 | MET | `maxCases` refuses without truncation before any call; execution is serial with no internal timer; malformed transport is no measurement; unknown cost stays unknown. The exact repeated-case ceiling is now published by the frozen preparation manifest (`packages/app/src/workflow/improvement/prepare.ts:232-240`, `:697-725`, `:820`) and asserted numerically (`packages/app/tests/workflow/improvement-structured-prompt-e2e.test.ts:782-790`). The deadline case proves a real hanging bridge and its spawned descendant are both dead after the executor's group kill (`packages/app/tests/workflow/improvement-structured-prompt-e2e.test.ts:881-936`; 9 expects, PASS). |
+| R3 | MET | The versioned standalone descriptor and adapter ship under `config/improvement/**`; packaged bytes match the repository asset, preparation uses the packaged catalog, and the contract executes from an install layout outside the checkout (`packages/app/tests/workflow/improvement-structured-prompt-e2e.test.ts:938-995`). Frozen settings/cases/bridge identities and final-validation drift are covered. Fixtures are identified as protocol evidence only; no live bridge was available and no model-quality or cost claim is made. |
+
+## Acceptance criteria
+
+| AC | Status | Evidence Type | Evidence |
+| --- | --- | --- | --- |
+| AC1 — Run structured prompt experiments from a reusable profile (req: R1; R2; R3) | MET | test + command | Real engine initialize→calibrate→evaluate→finalize accepts only a measured gain, rejects hard-incorrect candidates and tuning-only winners, and preserves source bytes. `(cd packages/app && bun test tests/workflow/improvement-structured-prompt-e2e.test.ts)` = 18 pass / 0 fail before the final targeted changes; the three affected cases were re-run individually and PASS. `--test-name-pattern "only watchdog"` = 1 pass / 9 expects. `bun apps/cli/src/index.ts task gate 1533 light` = PASS. |
+
+## Findings (ranked, disposition)
+
+| # | Priority | Finding | Disposition |
+| --- | --- | --- | --- |
+| 1 | P3 | Exact repeated-case call bound absent from product surface | RESOLVED — `resolution.json` now carries `callBound` with the formula, frozen budgets, case counts and `maximumCalls`; acceptance asserts the value and observed calls stay within it (`packages/app/src/workflow/improvement/prepare.ts:697-725`; `packages/app/tests/workflow/improvement-structured-prompt-e2e.test.ts:782-790`). |
+| 2 | P3 | Hanging-descendant cleanup proof absent while claimed | RESOLVED — the bridge records both pids before blocking and the watchdog case asserts both are gone; the 15 s deadline leaves enough startup headroom on this loaded host without adding an adapter timer (`packages/app/tests/workflow/improvement-structured-prompt-e2e.test.ts:881-936`). |
+| 3 | P4 | Bridge argv path heuristic is spelling-sensitive | ACCEPTED — declared defence-in-depth limitation; the engine snapshot allow-list still rejects undeclared files. |
+| 4 | P4 | Adapter does not cross-check argv case path against frozen tuning/final bindings | ACCEPTED — generated argv and raw engine receipts preserve the split. |
+
+## Verification performed
+
+- `bun apps/cli/src/index.ts task gate 1533 light` → PASS.
+- Full scenario suite → 18 pass / 0 fail before final scoped edits; `rejects a hard-incorrect candidate`, `fails final validation`, `packaged asset` each re-run individually → PASS.
+- `bun test tests/workflow/improvement-structured-prompt-e2e.test.ts --test-name-pattern "only watchdog"` → 1 pass / 0 fail / 9 expects.
+- Biome over the changed adapter/preparation/test files → clean.
+
+## Unverified / assumptions
+
+- No live model bridge is available on this host; fixture processes prove protocol behaviour only, not model quality or cost.
+- Non-Unix descendant cleanup is not claimed.
+- Bridge stdout above the 4 MiB cap and multi-byte capture splitting were not exercised.
+
+Verdict: PASS
 
 ### References
 
 <!-- Links to the parent feature, design docs, related tasks, or external references. -->
 
 ### History
+
+- 2026-12-05T04:40:58.742Z todo → wip (system)
+- 2026-12-05T05:29:25.731Z wip → testing (system)
+- 2026-12-05T05:29:28.952Z testing → done (system)
+

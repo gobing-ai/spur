@@ -122,7 +122,7 @@ const PROJECT_SEED_FILTER = /\.(ya?ml|json|md|gitkeep)$/i;
 export const BUNDLED_GLOBAL_CONFIG = 'config.global.yaml';
 
 /**
- * Paths the project seed deliberately skips (tasks 0646 and 0650).
+ * Paths the project seed deliberately skips (tasks 0646, 0650 and 1532).
  * Each either has no project reader or already resolves from the bundled tree,
  * so copying it into every project would create a stale shadow:
  *
@@ -131,6 +131,9 @@ export const BUNDLED_GLOBAL_CONFIG = 'config.global.yaml';
  *   and the remaining templates use the bundled tree.
  * - `workflows/**` — workflow commands resolve an explicit project path first,
  *   then fall back to the bundled workflow tree.
+ * - `improvement/**` — improvement profiles/evaluators are resolved from the
+ *   injected bundled asset root only (design §8.1); a `.spur/improvement/` copy
+ *   would be a dead natural-path duplicate that drifts from the shipped catalog.
  * - top-level `*.json` — the three monorepo dev baselines (pipeline-budgets,
  *   plugin-scripts, transition-shims). Their consumers are repo gates reading
  *   repo-root `config/`, never `.spur/` (0775: the corpus and composition
@@ -144,6 +147,7 @@ function isDroppedFromProjectSeed(rel: string): boolean {
     if (rel === BUNDLED_GLOBAL_CONFIG) return true;
     if (rel.startsWith('templates/')) return true;
     if (rel.startsWith('workflows/')) return true;
+    if (rel.startsWith('improvement/')) return true;
     if (rel.startsWith('plugins/')) return true;
     return !rel.includes('/') && rel.endsWith('.json');
 }

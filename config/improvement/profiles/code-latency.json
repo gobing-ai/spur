@@ -1,0 +1,18 @@
+{
+    "schemaVersion": 1,
+    "id": "code-latency",
+    "version": 1,
+    "kind": "code-latency",
+    "evaluatorAsset": "improvement/evaluators/code-latency.mjs",
+    "metric": "minimize",
+    "unit": "ms/call",
+    "aggregation": "median",
+    "defaults": {
+        "repetitions": 3,
+        "maxAttempts": 5,
+        "maxWallClockMs": 600000,
+        "evaluationTimeoutMs": 30000,
+        "maxConsecutiveMisses": 3
+    },
+    "requiredBindings": ["targetPath", "tuningCases", "finalCases"]
+}

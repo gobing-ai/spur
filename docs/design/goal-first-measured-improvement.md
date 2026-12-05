@@ -222,9 +222,11 @@ stored in the executable contract are project-relative. No recursive directory c
 dependency discovery occurs; explicit dependency files use protected inputPaths.
 
 `resolutionIdentity` hashes a canonical semantic projection: mode, selected descriptor and adapter
-content hashes, merged effective values, stable valueSources labels, original project-relative
+content hashes, merged effective values, the normalized binding policy (evaluator argv, tunables and
+case limits), stable valueSources labels, original project-relative
 targets/evidence file hashes and declared execution identity. Sort object keys, preserve array order, and replace generated run-root
-prefixes with logical artifact names. Exclude timestamps, absolute checkout paths and run ids from
+prefixes with logical artifact names. Exclude timestamps, absolute checkout paths, run ids and the
+host runtime binary (a materialization detail, not resolved semantics) from
 this semantic identity. The ordinary engine contract/file hashes still bind actual materialized
 paths and bytes and may differ across run ids. A repeated identical request in the same run reuses
 validated artifacts; a different request or changed frozen file in that run returns artifact-drift.
@@ -275,6 +277,29 @@ threshold or unmeasurable timing is an unavailable measurement (nonzero exit, no
 a correctness failure or a fabricated zero. Wrong functional results produce passed=false. This is
 a declared noise heuristic, not statistical significance. The existing ProcessExecutor owns the
 finite deadline/group cleanup; do not add a competing watchdog. Final cases use the same protocol.
+
+**Shared-process boundary (declared threat model, task 1532 review rounds 1-4).** The adapter imports
+the candidate into its own process and measures it there, so the candidate shares the clock,
+prototypes and process handles with the harness. The adapter hardens this class as far as in-process
+measures reach: measurement/comparison primitives are captured before the import (clock, clone,
+`Object.keys`/`entries`/`hasOwn`, `Array.isArray`, `Array.prototype.every`/`map`/`sort`,
+`Math.*`, `Number`, `JSON.stringify`, `Reflect.apply`), every call path avoids prototype dispatch,
+the result channel is sealed (`process.stdout.write` counted, `process.exit`/`reallyExit`/`abort`
+stubbed, any `Object.prototype.toJSON` hook deleted before the envelope is serialized), any identity
+drift on a watched global or a candidate stdout/process-control call refuses as `global-mutation`, and
+a behavioural clock probe (fixed busy loop sized to about 5 ms, timed before the import and after the
+samples; ratio of minimum-of-five runs within 0.55-2.2) refuses as `clock-distorted` — the case that a runtime whose
+clock cannot be frozen by binding (Bun 1.3.14) would otherwise slip past an identity check.
+
+The boundary is nevertheless a boundary: a candidate can write directly to file descriptor 1
+(`writeSync`) or register process-exit handlers, which no in-process guard can intercept, and a
+candidate that spends unbounded effort can distort its own measurement. That is accepted because the
+subject is the operator's OWN candidate — a proposed edit of a file the operator authored and asked
+to measure — not third-party untrusted code; a hostile candidate only falsifies its own result and
+still passes through the unchanged final validation, source-integrity and adoption gates. The
+smallest honest containment beyond this class is process/realm isolation of the candidate in its own
+runtime, which §8.3 does not require and the engine does not support; it is the named upgrade path
+if candidates ever come from an untrusted source.
 
 ### 8.4 Structured-prompt adapter protocol (task 1533)
 

@@ -26,7 +26,8 @@ function schema(): ContractSchema {
 }
 
 function fixture(contract: MeasuredImprovementContract) {
-    const root = mkdtempSync(join(tmpdir(), 'spur-contract-reference-'));
+    // POSIX /tmp avoids pathological per-user temp dirs where Bun startup alone can exceed the deadline.
+    const root = mkdtempSync(join(process.platform === 'win32' ? tmpdir() : '/tmp', 'spur-contract-reference-'));
     for (const path of [...contract.targetPaths, ...contract.inputPaths, ...contract.evaluatorPaths]) {
         mkdirSync(dirname(join(root, path)), { recursive: true });
         writeFileSync(

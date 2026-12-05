@@ -305,6 +305,34 @@ redaction:
 #     tier2Pr: false
 #     crossProject: false
 
+# ── Goal-first measured improvement (feature I64; schema packages/config/src/improvement.ts) ──
+# Optional. Names a bundled scenario profile and pins the version this project selects, plus only
+# the settings it overrides. An absent block keeps today's behavior: explicit JSON/YAML contracts
+# only, no profile resolution. The merged slice is read by the application resolver
+# (packages/app/src/workflow/improvement) — there is no second config loader.
+#   version    REQUIRED pinned bundled catalog version (an unpinned entry would silently follow
+#              whatever the next shipped catalog says).
+#   defaults   partial override of the EXISTING contract tunables: minGain, repetitions,
+#              maxAttempts, maxWallClockMs, evaluationTimeoutMs, maxConsecutiveMisses. Unknown keys
+#              fail config load. Engine caps (20 repetitions, 15 attempts, 24h wall clock, 10min
+#              evaluator, misses <= attempts) are enforced AFTER merging and refused, never clamped.
+#              No monetary-cap or metric override exists.
+#   bindings   kind-specific project bindings (targets, tuning/final cases, execution). Validated by
+#              the resolver, which knows the profile kind; a directory or glob never expands.
+# Precedence: bundled profile defaults -> this block -> explicit run overrides.
+# improvement:
+#   profiles:
+#     code-latency:
+#       version: 1
+#       defaults:
+#         minGain: 0.05           # no universal gain threshold ships; qualify it from project evidence
+#         repetitions: 3
+#       bindings:
+#         targetPath: src/bench/hot-path.ts
+#         tuningCases: cases/latency.tuning.json
+#         finalCases: cases/latency.final.json
+#         inputPaths: [src/bench/helpers.ts]
+
 # ── Planning (design §2.1 / §9) ──
 tasks:
   active: docs/tasks

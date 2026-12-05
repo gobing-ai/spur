@@ -1,6 +1,7 @@
 import { getEnvVars } from '@gobing-ai/ts-utils';
 import { z } from 'zod';
 import { boardModuleDeclarationsSchema } from './board-modules';
+import { improvementConfigSchema } from './improvement';
 import { isRfc3339Timestamp } from './rfc3339';
 
 // NOTE: this is the CF-safe CORE entry of @gobing-ai/spur-config.
@@ -1465,6 +1466,7 @@ export const spurConfigSchema = z.object({
     features: featuresConfigSchema.optional(),
     externalJobs: externalJobsConfigSchema.optional(),
     evolution: evolutionConfigSchema.optional(),
+    improvement: improvementConfigSchema.optional(),
 });
 
 /** Inferred type for the unified {@link spurConfigSchema}. */
@@ -1502,6 +1504,18 @@ export {
     parseBoardModuleDeclarations,
     validateBoardModuleDeclarations,
 } from './board-modules';
+export {
+    IMPROVEMENT_DEFAULT_KEYS,
+    IMPROVEMENT_PROFILE_KINDS,
+    type ImprovementConfig,
+    type ImprovementDefaultKey,
+    type ImprovementDefaults,
+    type ImprovementProfileEntry,
+    type ImprovementProfileKind,
+    improvementConfigSchema,
+    improvementDefaultsSchema,
+    improvementProfileEntrySchema,
+} from './improvement';
 
 /**
  * Top-level keys that belong at the project layer, never the global layer, per the
