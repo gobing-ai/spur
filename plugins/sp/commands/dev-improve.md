@@ -17,9 +17,12 @@ an unchanged experiment contract. Preparation never adopts a candidate or bypass
 | --- | --- | --- |
 | `goal` | Positional objective interpreted by the skill against real project evidence. | none |
 | `--target <file>` | Editable project file; repeatable, with no directory/glob expansion. | none |
-| `--profile <id>` | Bundled `code-latency` or `structured-prompt` profile; usable with or without a goal. | inferred for a goal only when unambiguous |
+| `--profile <id>` | Bundled `code-latency`, `code-peak-rss`, `loaded-skill-behavior` or `structured-prompt` profile; usable with or without a goal. | inferred for a goal only when unambiguous |
 | `--overrides <json-object>` | Typed `{defaults?,bindings?}` overrides; numeric values stay numeric. | none |
 | `--contract <path>` | Existing JSON/YAML contract; rejects goal, profile, target and overrides inputs. | none |
+| `--proposal <id>` | Bind an existing `queued`/`evaluating` proposal to this experiment; never a default, never an adoption. | none |
+| `--record-outcome <path>` | Record-only mode: validate one evidence file and record the decision atomically; refuses goal/profile/contract/edit inputs and never edits source. | none |
+| `--measurement-context <path>` | JSON/YAML measurement context v1 (metric/direction/unit/aggregation/evaluator/inputs); required with `--proposal`, refused when it conflicts with the resolved experiment. | none |
 | `--executor <host\|auto\|name>` | Current session or configured executor. | host |
 | `--resume <run-id>` | Resume frozen evidence; rejects new semantic goal/profile/target/contract/override inputs. | none |
 | `--dry-run` | Validate routing without preparing artifacts, mutation or evaluation. | off |

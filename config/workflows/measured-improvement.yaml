@@ -27,6 +27,12 @@ vars:
   __improvementDecision: ""
   __improvementPreparationStatus: ""
   __improvementPreparationReason: ""
+  # Record-only mode (I66 task 1538): nonempty dispatches to outcome validation/recording and
+  # terminates; the optimization states below are never entered.
+  outcomeEvidencePath: ""
+  __improvementOutcomeStatus: ""
+  __improvementOutcomeDetail: ""
+  __improvementOutcomeTrialId: ""
 states:
   - id: prepare
     description: "Resolve a typed profile request, or preserve the explicit contract-only route."
@@ -34,6 +40,7 @@ states:
       - kind: measured-improvement
         options:
           operation: prepare
+          outcomeEvidencePath: "${vars.outcomeEvidencePath}"
           preparationRequest: "${vars.preparationRequest}"
           profileId: "${vars.profileId}"
           contractPath: "${vars.contractPath}"
@@ -97,13 +104,28 @@ states:
     description: "No validated delivery; receipts preserve the incumbent and reason."
 transitions:
   - from: prepare
+    to: done
+    guard:
+      kind: shell
+      options:
+        # Record-only mode succeeded: the decision is in the ledger, nothing else ran.
+        command: 'test "$__improvementOutcomeStatus" = "recorded" -o "$__improvementOutcomeStatus" = "replayed"'
+  - from: prepare
+    to: failed
+    terminalReason: failed-check
+    guard:
+      kind: shell
+      options:
+        # Record-only mode was attempted and refused; the reason is in $__improvementOutcomeDetail.
+        command: 'test -n "$__improvementOutcomeStatus"'
+  - from: prepare
     to: start
     guard:
       kind: shell
       options:
         # Empty is the dry-run routing sentinel: actions do not execute in that mode. A real
         # preparation always replaces it with ready/needs-input/unavailable/invalid.
-        command: 'test -z "$__improvementPreparationStatus" -o "$__improvementPreparationStatus" = "ready"'
+        command: 'test -z "$__improvementOutcomeStatus" -a \( -z "$__improvementPreparationStatus" -o "$__improvementPreparationStatus" = "ready" \)'
   - {from: prepare, to: failed, terminalReason: failed-check, guard: {kind: always}}
   - {from: start, to: negative-control, guard: {kind: always}}
   - {from: negative-control, to: calibrate, guard: {kind: action-ok}}

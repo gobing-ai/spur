@@ -28,7 +28,7 @@ bootstrap:
     enabled: false # OFF by default for CLI (per-invocation latency)
     serviceName: spur
     environment: development
-    # endpoint: http://localhost:4318   # set => Node OTel exporter activates
+    # entry: http://localhost:4318   # set => Node OTel exporter activates
   database:
     enabled: true
     driver: bun-sqlite
@@ -332,6 +332,37 @@ redaction:
 #         tuningCases: cases/latency.tuning.json
 #         finalCases: cases/latency.final.json
 #         inputPaths: [src/bench/helpers.ts]
+#     code-peak-rss:
+#       version: 1
+#       defaults:
+#         minGain: 1000000         # absolute BYTE delta; no universal threshold ships
+#       bindings:
+#         targetPath: src/bench/pipeline.ts
+#         tuningCases: cases/rss.tuning.json
+#         finalCases: cases/rss.final.json
+#         controlPaths:           # frozen calibration evidence, three distinct files
+#           low: src/bench/control-low.ts
+#           high: src/bench/control-high.ts
+#           wrong: src/bench/control-wrong.ts
+#         minControlSeparationBytes: 40000000
+#     loaded-skill-behavior:
+#       version: 1
+#       bindings:
+#         targetPath: skills/candidate/SKILL.md     # candidate skill entry
+#         skillFiles: [skills/candidate/SKILL.md, skills/candidate/reference.md]
+#         tuningCases: cases/skill.tuning.json
+#         finalCases: cases/skill.final.json
+#         execution:                # frozen one-shot bridge (stdio JSON), never a shell string
+#           command: /opt/bridge/skill-host
+#           args: ["--fresh-conversation"]
+#           identity: skill-host-v3
+#         executionIdentity:        # every receipt must reproduce this
+#           executor: local-agent
+#           model: example-model
+#         controlSkills:            # frozen good/broken controls + tuning case subset
+#           good: {entry: skills/good/SKILL.md, files: [skills/good/SKILL.md]}
+#           broken: {entry: skills/broken/SKILL.md, files: [skills/broken/SKILL.md]}
+#           cases: [requires-verification]
 
 # ── Planning (design §2.1 / §9) ──
 tasks:

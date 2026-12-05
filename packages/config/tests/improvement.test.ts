@@ -42,8 +42,15 @@ describe('IMPROVEMENT_DEFAULT_KEYS', () => {
         ]);
     });
 
-    test('admits exactly the two frozen profile kinds', () => {
-        expect([...IMPROVEMENT_PROFILE_KINDS]).toEqual(['code-latency', 'structured-prompt']);
+    // Extended by I65 tasks 1535 (code-peak-rss) and 1536 (loaded-skill-behavior); the design admits
+    // a new kind per vertical profile.
+    test('admits the frozen profile kinds', () => {
+        expect([...IMPROVEMENT_PROFILE_KINDS]).toEqual([
+            'code-latency',
+            'structured-prompt',
+            'code-peak-rss',
+            'loaded-skill-behavior',
+        ]);
     });
 });
 

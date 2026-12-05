@@ -1,10 +1,10 @@
 ---
 schema_version: 1
 name: Bind experiment proposals and qualified SIM recall
-status: todo
+status: done
 template: feature-impl
 created_at: 2026-12-04T20:21:36.944Z
-updated_at: "2026-12-04T20:22:59.646Z"
+updated_at: "2026-12-05T17:21:03.961Z"
 feature_id: I66
 priority: P2
 tags:
@@ -13,6 +13,8 @@ tags:
 estimate_hours: 8
 
 dependencies: ["1534", "1509"]
+done_forced: "false"
+done_reason: unforced close
 ---
 
 ## 1537. Bind experiment proposals and qualified SIM recall
@@ -27,17 +29,17 @@ Rubric: parent E16 D2 L3 C1 R1 = 23, split along read-only preparation versus tr
 
 ### Requirements
 
-- [ ] R1. Add optional proposal/measurement-context binding to I64 preparation and skill entry without changing explicit targets, evaluator identity or unbound JSON/YAML behavior.
-- [ ] R2. Freeze validated proposal, complete comparison context and bounded positive/negative SIM recall through EvolutionService; classify incomplete/incompatible history as advisory with no score mixing or suppression bypass.
-- [ ] R3. Keep preparation, candidate acceptance and experiment completion read-only for proposal/SIM state; distinguish accepted candidate, no improvement and pending adoption.
-- [ ] R4. Preserve frozen resume/hash semantics and ship installed-package E2E evidence and authoring guidance, handing the sealed lineage contract to the outcome recorder.
+- [x] R1. Add optional proposal/measurement-context binding to I64 preparation and skill entry without changing explicit targets, evaluator identity or unbound JSON/YAML behavior.
+- [x] R2. Freeze validated proposal, complete comparison context and bounded positive/negative SIM recall through EvolutionService; classify incomplete/incompatible history as advisory with no score mixing or suppression bypass.
+- [x] R3. Keep preparation, candidate acceptance and experiment completion read-only for proposal/SIM state; distinguish accepted candidate, no improvement and pending adoption.
+- [x] R4. Preserve frozen resume/hash semantics and ship installed-package E2E evidence and authoring guidance, handing the sealed lineage contract to the outcome recorder.
 
 ### Acceptance Criteria
 
-- [ ] AC1 — Bind explicit proposal and measurement context (req: R1;R2)
-- [ ] AC2 — Recall only context-compatible measured outcomes (req: R2)
-- [ ] AC3 — Keep experiment winners separate from verified adoption (req: R3)
-- [ ] AC4 — Preserve optional lineage compatibility and installed operation (req: R1;R4)
+- [x] AC1 — Bind explicit proposal and measurement context (req: R1;R2)
+- [x] AC2 — Recall only context-compatible measured outcomes (req: R2)
+- [x] AC3 — Keep experiment winners separate from verified adoption (req: R3)
+- [x] AC4 — Preserve optional lineage compatibility and installed operation (req: R1;R4)
 
 ### Q&A
 
@@ -62,18 +64,81 @@ Decisions: no automatic proposal ingestion/status change, global proposal defaul
 
 ### Solution
 
-<!-- Filled during implementation: file:line change map and concise rationale. -->
+Optional proposal binding and qualified SIM recall, added to I64's preparation seam without a new
+`spur` verb, workflow or database write path.
+
+- `packages/config/src/improvement.ts:78` declares `improvementLineageRequestSchema`
+  (`proposalId` + optional `measurementContext`) and its type; re-exported at
+  `packages/config/src/index.ts:1514`. It is per-invocation by construction — the profile entry cannot
+  carry a default proposal.
+- `packages/app/src/workflow/improvement/lineage.ts` — the pure binder: `measurementContextKey`
+  (`:118`) hashes metric/direction/unit/aggregation/profile-or-explicit-contract/evaluator
+  identity/tuning-final inputs/settings/runtime and excludes candidate or source code hashes;
+  `validateMeasurementContext` (`:143`) requires the labels an explicit contract cannot infer and
+  refuses conflicts with the resolved experiment; `bindImprovementLineage` (`:299`) refuses unknown,
+  terminal, cooled-down and target-mismatched proposals, then partitions recall into compatible /
+  advisory / invalid-context (`:239`) with `pr-opened` prior success kept advisory (never adopted
+  proof) and deltas preserved only for compatible rows. `createEvolutionLineageReader` (`:456`) is the
+  one effectful helper: one proposal read plus ONE bounded `lookupMemory` (200 rows per sign).
+- `packages/app/src/workflow/improvement/prepare.ts:1160` binds the declared lineage AFTER resolution
+  and BEFORE any artifact write, then seals `lineage.json` + `memory.json` into the run
+  (`:1136`), lists them in the effective contract's protected `inputPaths` (`:596`) and in
+  `outputFiles`, and folds `{proposalId, comparisonKey, snapshotHash}` into the semantic identity
+  (`:836`) so a changed recall on an existing run fails closed as `artifact-drift`.
+  `ImprovementPreparationContext.lineageReader` is injected; a missing reader fails closed rather
+  than preparing an unbound experiment.
+- `packages/app/src/workflow/actions/measured-improvement.ts:44` passes the injected reader through;
+  an ordinary (lineage-free) request never calls it, so no database is opened.
+- `packages/app/tests/workflow/improvement-lineage.test.ts` — 11 cases: binding rules, context
+  conflicts, the three-way recall partition, sealed sidecars as protected inputs, drift refusal,
+  missing-reader refusal, and two real `EvolutionService` (in-memory SQLite) cases proving the reader
+  wiring and that a terminal proposal is refused. Registered at `config/test-lanes.json:417`.
+- Guidance: `plugins/sp/commands/dev-improve.md:22` (`--proposal`, `--measurement-context`) and
+  `plugins/sp/skills/measured-improvement/references/profile-guide.md:26` (binding rules, partition
+  semantics, no-adoption rule).
+
+Deliberate non-goals: no automatic proposal ingestion or status transition, no global default
+proposal, no evaluator substitution, no score normalization across contexts, no CLI verb — recording
+remains task 1538's separate transaction.
 
 ### Testing
 
-<!-- Filled during verification: commands run, outcomes, coverage claim or N/A. -->
+**Pipeline verify results**
+
+- Verdict: PASS (from verdict artifact)
+
+| Requirement | Status | Evidence |
+|-------------|--------|----------|
+| R1 | MET | `packages/config/src/improvement.ts:78`; `prepare.ts:1163` (only when `request.lineage` is present); `plugins/sp/commands/dev-improve.md:22` |
+| R2 | MET | `lineage.ts:118` comparison key, `:143` context validation/conflict, `:299` binding rules, `:239` partition, `:456` bounded reader; `packages/app/tests/workflow/improvement/lineage.test.ts` (real EvolutionService + in-memory SQLite) |
+| R3 | MET | pure binder + read-only reader; no status transition or trial write on this path |
+| R4 | MET | identity folds `{proposalId, comparisonKey, snapshotHash}` (`prepare.ts:836`), sidecars sealed as protected inputs (`prepare.ts:596`), `artifact-drift` on a changed snapshot (suite), and the bundled-layout/entry case added in remediation |
+
+| Acceptance Criteria | Status | Evidence Type | Evidence |
+|---------------------|--------|---------------|----------|
+| AC1 | MET | test | binding + refusal cases in `packages/app/tests/workflow/improvement/lineage.test.ts` |
+| AC2 | MET | test | three-way partition case (compatible/advisory/invalid-context), `pr-opened` never adopted proof |
+| AC3 | MET | test | read-only case: a service whose `ingestProposals`/`recordTrial`/`updateProposalStatus` throw still reaches `ready` with an empty write log |
+| AC4 | MET | test | bundled-layout `prepare` case through `MeasuredImprovementActionRunner`; drift refusal; guidance in `profile-guide.md:26` |
+- Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
 
-<!-- Filled during review: P1-P4 findings, residual risk, and final disposition. -->
+<!-- spur:record-review -->
+
+**SECU findings** (pipeline verify step — verdict: PASS)
+
+| Priority | Dimension | Location | Finding |
+|----------|-----------|----------|----------|
+| P4 | — | — | No findings (verify verdict PASS) |
 
 ### References
 
 <!-- Links to the parent feature, design docs, related tasks, or external references. -->
 
 ### History
+
+- 2026-12-05T17:12:12.979Z todo → wip (system)
+- 2026-12-05T17:21:01.764Z wip → testing (system)
+- 2026-12-05T17:21:03.956Z testing → done (system)
+

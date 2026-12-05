@@ -1,4 +1,4 @@
-import { dirname, join, normalize, relative, sep } from 'node:path';
+import { dirname, isAbsolute, join, normalize, relative, sep } from 'node:path';
 import { getEnvVars, type ImprovementConfig } from '@gobing-ai/spur-config';
 import type { ActionResult, ActionRunContext, ActionRunner } from '@gobing-ai/ts-dual-workflow-engine';
 import {
@@ -10,6 +10,7 @@ import {
     parseYamlObject,
 } from '@gobing-ai/ts-runtime';
 import { configuredSecretValues, redactAndBound } from '../../observability/agent-execution';
+import type { RecordMeasuredOutcomeInput, RecordMeasuredOutcomeResult } from '../../services/evolution-service';
 import {
     allPaths,
     assertRegularFile,
@@ -26,6 +27,8 @@ import {
     sha256,
     UNBOUNDED_COST_REFUSAL,
 } from '../improvement/contract';
+import type { ImprovementLineageInputs } from '../improvement/lineage';
+import { outcomeDeltaPayload, validateOutcomeEvidence } from '../improvement/outcome';
 import {
     type ImprovementPreparationRequest,
     type ImprovementPreparationResult,
@@ -41,6 +44,20 @@ export interface MeasuredImprovementPreparationOptions {
     improvement?: ImprovementConfig;
     /** Materialization-only host runtime command. */
     runtimeCommand?: string;
+    /**
+     * Read-only proposal/SIM access for lineage binding (task 1537).
+     *
+     * Injected lazily by the composition root: when a request carries no lineage the reader is never
+     * called, so no database is opened for an ordinary experiment.
+     */
+    lineageReader?: (proposalId: string) => Promise<ImprovementLineageInputs | null>;
+    /**
+     * Atomic, idempotent outcome recorder (task 1538).
+     *
+     * Injected by the composition root over `EvolutionService.recordMeasuredOutcome`; omitted means
+     * record-only mode is unavailable and the invocation fails closed instead of writing anything.
+     */
+    outcomeRecorder?: (input: RecordMeasuredOutcomeInput) => Promise<RecordMeasuredOutcomeResult>;
 }
 
 export type { EvaluatorCommand, ImprovementMetric, MeasuredImprovementContract };
@@ -480,7 +497,106 @@ export class MeasuredImprovementActionRunner implements ActionRunner {
         }
     }
 
+    /**
+     * Record-only mode (task 1538; design §5).
+     *
+     * Consumes one evidence file, validates it, and records through the injected atomic writer. It
+     * never enters initialization, candidate editing, calibration or finalization, edits no source,
+     * and records no per-candidate trial.
+     */
+    private async recordOutcome(rawPath: unknown, context: ActionRunContext): Promise<ActionResult> {
+        const setVars: Record<string, string> = { __improvementOutcomeStatus: 'refused' };
+        if (typeof rawPath !== 'string' || rawPath.trim() === '') {
+            return {
+                ok: true,
+                data: { operation: 'recordOutcome', status: 'refused', reasonCode: 'missing-evidence-path' },
+                setVars: { ...setVars, __improvementOutcomeDetail: 'missing-evidence-path' },
+            };
+        }
+        const workdir = context.workdir ?? process.cwd();
+        const absolute = isAbsolute(rawPath) ? rawPath : join(workdir, rawPath);
+        let raw: unknown;
+        try {
+            raw = JSON.parse(await this.fileSystem.readFile(absolute));
+        } catch (error) {
+            return {
+                ok: true,
+                data: {
+                    operation: 'recordOutcome',
+                    status: 'refused',
+                    reasonCode: 'unreadable-evidence',
+                    detail: error instanceof Error ? error.message : String(error),
+                },
+                setVars: { ...setVars, __improvementOutcomeDetail: 'unreadable-evidence' },
+            };
+        }
+        const validation = validateOutcomeEvidence(raw);
+        if (validation.status !== 'ready' || validation.evidence === undefined || validation.trialId === undefined) {
+            return {
+                ok: true,
+                data: {
+                    operation: 'recordOutcome',
+                    status: 'refused',
+                    reasonCode: validation.reasonCode,
+                    warnings: validation.warnings,
+                },
+                setVars: { ...setVars, __improvementOutcomeDetail: validation.reasonCode },
+            };
+        }
+        const recorder = this.preparation.outcomeRecorder;
+        if (recorder === undefined) {
+            return {
+                ok: true,
+                data: { operation: 'recordOutcome', status: 'refused', reasonCode: 'recorder-unavailable' },
+                setVars: { ...setVars, __improvementOutcomeDetail: 'recorder-unavailable' },
+            };
+        }
+        const evidence = validation.evidence;
+        try {
+            const result = await recorder({
+                proposalId: evidence.proposalId,
+                experimentRunId: evidence.experimentRunId,
+                trialId: validation.trialId,
+                decision: evidence.decision,
+                measuredDeltaJson: outcomeDeltaPayload(evidence, validation.decisionFingerprint as string),
+                expectedStatus: evidence.proposalSnapshot.status,
+                expectedUpdatedAt: evidence.proposalSnapshot.updatedAt,
+                ...(evidence.rejection === undefined ? {} : { rootCause: evidence.rejection.rootCause }),
+            });
+            return {
+                ok: true,
+                data: {
+                    operation: 'recordOutcome',
+                    status: result.replayed ? 'replayed' : 'recorded',
+                    trialId: result.trial.id,
+                    decision: evidence.decision,
+                    decisionFingerprint: validation.decisionFingerprint,
+                },
+                setVars: {
+                    __improvementOutcomeStatus: result.replayed ? 'replayed' : 'recorded',
+                    __improvementOutcomeDetail: evidence.decision,
+                    __improvementOutcomeTrialId: result.trial.id,
+                },
+            };
+        } catch (error) {
+            return {
+                ok: true,
+                data: {
+                    operation: 'recordOutcome',
+                    status: 'refused',
+                    reasonCode: 'refused-by-ledger',
+                    detail: error instanceof Error ? error.message : String(error),
+                },
+                setVars: { ...setVars, __improvementOutcomeDetail: 'refused-by-ledger' },
+            };
+        }
+    }
+
     private async prepare(options: Record<string, unknown>, context: ActionRunContext): Promise<ActionResult> {
+        const outcomeEvidencePath = options.outcomeEvidencePath;
+        if (outcomeEvidencePath !== undefined && outcomeEvidencePath !== '') {
+            return this.recordOutcome(outcomeEvidencePath, context);
+        }
         const profileProjection = options.profileId;
         if (profileProjection !== undefined && typeof profileProjection !== 'string') {
             return preparationOutcome(invalidPreparation('profileId projection must be a string'));
@@ -572,6 +688,7 @@ export class MeasuredImprovementActionRunner implements ActionRunner {
             ...(this.preparation.runtimeCommand !== undefined
                 ? { runtimeCommand: this.preparation.runtimeCommand }
                 : {}),
+            ...(this.preparation.lineageReader !== undefined ? { lineageReader: this.preparation.lineageReader } : {}),
             fileSystem: this.fileSystem,
         });
         return preparationOutcome(result, projectedProfileId);

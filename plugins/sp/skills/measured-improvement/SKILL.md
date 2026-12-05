@@ -20,8 +20,11 @@ Choose exactly one semantic mode before invoking the workflow:
   execution bindings. Select a compatible bundled profile only when the evidence supports one. The
   host performs this interpretation; no deterministic NLP parser or additional model platform is
   introduced. Submit the resulting typed profile request, not the prose, to the resolver.
-- **Profile:** use `--profile code-latency` or `--profile structured-prompt`, repeatable `--target`
-  files and evidence bindings. A goal is optional.
+- **Profile:** use `--profile code-latency`, `--profile code-peak-rss`, `--profile loaded-skill-behavior`
+  or `--profile structured-prompt`,
+  repeatable `--target` files and evidence bindings. A goal is optional. `code-peak-rss` measures the
+  peak RSS of fresh single-process workers in bytes and needs frozen `controlPaths` plus
+  `minControlSeparationBytes`; it never claims heap or process-tree memory.
 - **Contract:** preserve an explicit JSON/YAML file and custom argv exactly. Read the
   [contract guide](references/contract-guide.md), [best practices](references/best-practices.md) and
   [authoring schema](references/contract.schema.json) only when authoring or diagnosing that mode.

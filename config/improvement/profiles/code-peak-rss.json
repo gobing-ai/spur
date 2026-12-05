@@ -1,0 +1,18 @@
+{
+    "schemaVersion": 1,
+    "id": "code-peak-rss",
+    "version": 1,
+    "kind": "code-peak-rss",
+    "evaluatorAsset": "improvement/evaluators/code-peak-rss.mjs",
+    "metric": "minimize",
+    "unit": "bytes",
+    "aggregation": "median",
+    "defaults": {
+        "repetitions": 3,
+        "maxAttempts": 5,
+        "maxWallClockMs": 900000,
+        "evaluationTimeoutMs": 120000,
+        "maxConsecutiveMisses": 3
+    },
+    "requiredBindings": ["controlPaths", "minControlSeparationBytes"]
+}

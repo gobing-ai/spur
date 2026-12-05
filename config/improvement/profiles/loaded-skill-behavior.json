@@ -1,0 +1,18 @@
+{
+    "schemaVersion": 1,
+    "id": "loaded-skill-behavior",
+    "version": 1,
+    "kind": "loaded-skill-behavior",
+    "evaluatorAsset": "improvement/evaluators/loaded-skill-behavior.mjs",
+    "metric": "maximize",
+    "unit": "fraction",
+    "aggregation": "manifest",
+    "defaults": {
+        "repetitions": 2,
+        "maxAttempts": 3,
+        "maxWallClockMs": 1800000,
+        "evaluationTimeoutMs": 300000,
+        "maxConsecutiveMisses": 2
+    },
+    "requiredBindings": ["skillFiles", "controlSkills", "executionIdentity"]
+}

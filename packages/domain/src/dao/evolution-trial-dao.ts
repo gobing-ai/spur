@@ -162,6 +162,26 @@ export class EvolutionTrialDao extends BaseDao {
     }
 
     /** Every trial recorded against one proposal, newest first. */
+    /**
+     * Deterministic-id lookup (I66 task 1538).
+     *
+     * The trial primary key is derived from the decision fingerprint, so this read is the idempotency
+     * guard: an existing row means the decision was already recorded and must be replayed, not
+     * appended. Tolerates a missing table like the other reads.
+     */
+    async findById(id: string): Promise<EvolutionTrialRow | null> {
+        try {
+            const [row] = await this.adapter.queryAll<EvolutionTrialRow>(
+                `SELECT ${COLUMNS} FROM evolution_trials WHERE id = ?`,
+                id,
+            );
+            return row ?? null;
+        } catch (error) {
+            if (isMissingTable(error)) return null;
+            throw error;
+        }
+    }
+
     async listForProposal(proposalId: string): Promise<EvolutionTrialRow[]> {
         return this.adapter
             .queryAll<EvolutionTrialRow>(

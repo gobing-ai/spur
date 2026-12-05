@@ -1,10 +1,10 @@
 ---
 schema_version: 1
 name: Qualify loaded candidate-skill behavior through the profile catalog
-status: todo
+status: wip
 template: feature-impl
 created_at: 2026-12-04T19:27:23.575Z
-updated_at: "2026-12-04T19:27:42.969Z"
+updated_at: "2026-12-05T16:57:55.799Z"
 feature_id: I65
 priority: P2
 tags:
@@ -64,7 +64,45 @@ Decisions: reuse the existing stdio bridge and loop, not repo-only keyword judge
 
 ### Solution
 
-<!-- Filled during implementation: file:line change map and concise rationale. -->
+New `loaded-skill-behavior` profile kind (version 1), delivered through the I64 catalog with no new
+loader, verb, dependency or provider adapter; the runtime is the operator's configured stdio bridge.
+
+- `packages/config/src/improvement.ts:14` admits the kind; `:24` declares `ImprovementSkillManifest`,
+  `ImprovementSkillControls` and `ImprovementExecutionIdentity` (re-exported at
+  `packages/config/src/index.ts:1514`).
+- `packages/app/src/workflow/improvement/contract.ts:193` declares the kind's binding vocabulary
+  (`skillFiles`, `controlSkills`, `executionIdentity`, `execution`, `settingsPath`, `maxCases`);
+  `:212` the required set; `:225` the `maxCases` default; `:712` validates them, including the
+  "control must not be the candidate" rule (`:741`) and the manifest/identity shapes.
+- `packages/app/src/workflow/improvement/prepare.ts:564` normalizes skill/control paths;
+  `:795` folds the candidate's declared skill files into `targetPaths` (they are the bytes being
+  mutated) while both control manifests stay protected evidence (`:377`), so all consumed instruction
+  bytes are frozen in `outputFiles`; `:723` publishes the declared call bound
+  `r*((2+A)*(T+2C)+2*(F+2C))` with `controlCases`.
+- `config/improvement/profiles/loaded-skill-behavior.json` — descriptor: unit `fraction`, metric
+  `maximize`, aggregation `manifest`, required `skillFiles`/`controlSkills`/`executionIdentity`.
+- `config/improvement/evaluators/loaded-skill-behavior.mjs` — self-contained Bun/stdlib asset:
+  `readSkill` reads every declared file, hashes it and sends the actual bytes with a manifest hash;
+  `assertConsumedSkill` refuses a receipt whose entry/manifest/file hashes differ (`skill-not-loaded`);
+  `assertExecutionIdentity` refuses a different executor/model/version/settingsHash
+  (`identity-mismatch`); `runControls` runs the frozen good/broken skills on the tuning-drawn subset
+  and refuses `control-good-failed` / `control-not-discriminating` / `control-case-unavailable`;
+  `measure` scores exact structured outcomes (shape violations and failed `mustPass` are hard,
+  ordinary wrong values only lower the fraction), keeps cost unknown unless every call reports one,
+  and separates `unsupported-capability` from `bridge-failed`/`bridge-protocol`.
+- `packages/app/tests/workflow/improvement-loaded-skill-e2e.test.ts` — 12 cases: descriptor shape,
+  needs-input without executing, frozen evidence + call bound, a passing candidate, forged manifest,
+  wrong model, installed-baseline substitution, unsupported host, malformed envelope, unknown control
+  case, mandatory-case failure that keeps its score, and control-subset drift. Registered in
+  `config/test-lanes.json:413`.
+- Guidance: `plugins/sp/skills/measured-improvement/references/profile-guide.md:14` (selection,
+  required bindings, fresh-conversation bridge, trust limits, fixture-vs-live boundary),
+  `plugins/sp/skills/measured-improvement/SKILL.md:23`, `plugins/sp/commands/dev-improve.md:20`,
+  `config/config.example.yaml:345`.
+
+Open blocker: R5 needs one inspected REAL-HOST loading run. No owner-configured bridge/model exists
+in this environment, so the qualification is fixture-level only; no mock was substituted for the live
+proof.
 
 ### Testing
 
@@ -79,3 +117,6 @@ Decisions: reuse the existing stdio bridge and loop, not repo-only keyword judge
 <!-- Links to the parent feature, design docs, related tasks, or external references. -->
 
 ### History
+
+- 2026-12-05T16:57:55.799Z todo → wip (system)
+

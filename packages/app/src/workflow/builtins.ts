@@ -1,6 +1,6 @@
 import type { ImprovementConfig } from '@gobing-ai/spur-config';
 import type { ArtifactDao, DbAdapter } from '@gobing-ai/spur-domain';
-import { ResourceLeaseDao } from '@gobing-ai/spur-domain';
+import { EvolutionProposalDao, EvolutionTrialDao, ResourceLeaseDao } from '@gobing-ai/spur-domain';
 import type { DecisionMaker } from '@gobing-ai/ts-ai-decision';
 import type { HitlResponder, WorkflowEngineHost } from '@gobing-ai/ts-dual-workflow-engine';
 import {
@@ -12,6 +12,8 @@ import {
 import type { DecisionLogSink } from '../decision/decision-log';
 import type { DecisionService } from '../decision/decision-service';
 import type { AgentService } from '../services/agent-service';
+import type { RecordMeasuredOutcomeInput } from '../services/evolution-service';
+import { EvolutionService } from '../services/evolution-service';
 import type { RuleService } from '../services/rule-service';
 import { AgentRunActionRunner, type AgentRunAgentConfig } from './actions/agent-run';
 import { CommandGateActionRunner } from './actions/command-gate';
@@ -44,6 +46,7 @@ import { ExternalJobStore } from './external-job-store';
 import type { FleetDispatchDeps } from './fleet-dispatch';
 import { ContractViolationGuardRunner } from './guards/contract-violation';
 import { EnvShellGuardRunner } from './guards/shell';
+import { createEvolutionLineageReader } from './improvement/lineage';
 import type { WorkflowObservabilityBus } from './observability';
 import type { WorkflowSteeringController } from './steering';
 /** Dependencies injected into spur-specific built-in action runners. */
@@ -138,10 +141,36 @@ export function registerSpurBuiltins(host: WorkflowEngineHost, options: SpurWork
     // Explicit, run-local measured improvement (I63). The action is always available, but no
     // workflow invokes it unless the operator selects the optional workflow; the retired RSI cycle
     // remains untouched.
+    // Proposal/SIM access for lineage binding (I66 task 1537) and outcome recording (task 1538).
+    // Lazily built from the evolution seam: when no `getDb` is supplied — or a run carries no
+    // lineage/outcome request — no database is opened at all.
+    const openEvolutionService = async (): Promise<EvolutionService | null> => {
+        const getDb = options.evolution?.getDb;
+        if (getDb === undefined) return null;
+        const db = await getDb();
+        return new EvolutionService({
+            proposals: new EvolutionProposalDao(db),
+            trials: new EvolutionTrialDao(db),
+        });
+    };
     host.registerAction(
         new MeasuredImprovementActionRunner(options.processExecutor ?? new NodeProcessExecutor(), fileSystem, {
             ...(options.improvementAssetsRoot !== undefined ? { assetsRoot: options.improvementAssetsRoot } : {}),
             ...(options.improvement !== undefined ? { improvement: options.improvement } : {}),
+            ...(options.evolution?.getDb === undefined
+                ? {}
+                : {
+                      lineageReader: async (proposalId: string) => {
+                          const service = await openEvolutionService();
+                          return service === null ? null : createEvolutionLineageReader(service)(proposalId);
+                      },
+                      outcomeRecorder: async (input: RecordMeasuredOutcomeInput) => {
+                          const service = await openEvolutionService();
+                          if (service === null)
+                              throw new Error('evolution service is unavailable in this installation');
+                          return service.recordMeasuredOutcome(input);
+                      },
+                  }),
         }),
         'builtin',
     );

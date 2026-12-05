@@ -50,6 +50,12 @@ import {
     sha256,
     UNBOUNDED_COST_REFUSAL,
 } from './contract';
+import {
+    bindImprovementLineage,
+    type ImprovementLineageInputs,
+    type ImprovementLineageSnapshot,
+    lineageSnapshotHash,
+} from './lineage';
 
 /** Semantic mode of a preparation request; goal-text interpretation belongs to task 1534. */
 export type ImprovementPreparationMode = 'profile' | 'contract';
@@ -69,6 +75,13 @@ export interface ImprovementProfileRequest {
     targetPaths: string[];
     bindings?: Record<string, unknown>;
     overrides?: ImprovementOverrides;
+    /**
+     * Per-invocation proposal + measurement-context binding (task 1537).
+     *
+     * Preparation binds it against the RESOLVED experiment through the injected reader and seals the
+     * snapshot; the pure resolver never sees it, so resolution stays effect-free.
+     */
+    lineage?: { proposalId: string; measurementContext?: unknown };
 }
 
 /** Preserve an authored JSON/YAML contract exactly as written. */
@@ -76,6 +89,8 @@ export interface ImprovementContractRequest {
     mode: 'contract';
     runId: string;
     contractPath: string;
+    /** Per-invocation proposal binding; an explicit contract must declare its own context labels. */
+    lineage?: { proposalId: string; measurementContext?: unknown };
 }
 
 /** One preparation request, discriminated by semantic mode. */
@@ -99,7 +114,15 @@ export type ImprovementPreparationReasonCode =
     | 'unsafe-path'
     | 'cap-exceeded'
     | 'unbounded-cost-required'
-    | 'artifact-drift';
+    | 'artifact-drift'
+    | 'missing-proposal'
+    | 'missing-measurement-context'
+    | 'unknown-proposal'
+    | 'proposal-not-bindable'
+    | 'proposal-target-mismatch'
+    | 'proposal-cooled-down'
+    | 'invalid-measurement-context'
+    | 'measurement-context-conflict';
 
 /** Typed preparation outcome. Paths are project-relative and only present when ready. */
 export interface ImprovementPreparationResult {
@@ -121,6 +144,9 @@ export interface ImprovementArtifactFiles {
     bindings: string;
     adapter: string;
     resolution: string;
+    /** Present only for a lineage-bound run: the frozen proposal/context/recall sidecars. */
+    lineage?: string;
+    memory?: string;
 }
 
 /** A profile resolution ready to materialize. */
@@ -135,6 +161,8 @@ export interface ImprovementProfilePlan {
     bindings: NormalizedImprovementBindings;
     targetPaths: string[];
     files: ImprovementArtifactFiles;
+    /** Bound proposal + recall snapshot, already classified by the pure lineage binder. */
+    lineageSnapshot?: ImprovementLineageSnapshot;
     /** The contract that will be published; already accepted by the one runtime normalizer. */
     contract: NormalizedMeasuredImprovementContract;
 }
@@ -181,6 +209,13 @@ export interface ImprovementPreparationContext {
     fileSystem?: FileSystem;
     /** Host runtime binary for the materialized evaluator argv (defaults to the running runtime). */
     runtimeCommand?: string;
+    /**
+     * Read-only lineage access, injected by the composition root (task 1537).
+     *
+     * Omitted means "no lineage available": a request that asks for lineage then fails closed with
+     * `unavailable` instead of quietly preparing an unbound experiment.
+     */
+    lineageReader?: (proposalId: string) => Promise<ImprovementLineageInputs | null>;
 }
 
 /** One hashed project-relative input. */
@@ -206,6 +241,8 @@ export interface ImprovementSemanticInput {
      */
     bindings?: NormalizedImprovementBindings;
     contractPath?: string;
+    /** Bound lineage identity: proposal + comparison key + the sealed snapshot hash (task 1537). */
+    lineage?: { proposalId: string; comparisonKey: string; snapshotHash: string };
     files: ImprovementSemanticFileIdentity[];
     execution?: { runtime: 'bun'; identity: string | null };
 }
@@ -219,11 +256,15 @@ export interface ImprovementOutputFile {
 
 /** Exact engine-wide bridge-call ceiling for a structured-prompt experiment (design §8.4). */
 export interface ImprovementRunCallBound {
-    formula: 'repetitions*((2+maxAttempts)*tuningCases+2*finalCases)';
+    formula:
+        | 'repetitions*((2+maxAttempts)*tuningCases+2*finalCases)'
+        | 'repetitions*((2+maxAttempts)*(tuningCases+2*controlCases)+2*(finalCases+2*controlCases))';
     repetitions: number;
     maxAttempts: number;
     tuningCases: number;
     finalCases: number;
+    /** Present for loaded-skill-behavior: the tuning-drawn control case subset size. */
+    controlCases?: number;
     maximumCalls: number;
 }
 
@@ -258,6 +299,8 @@ const GENERATED_ARTIFACTS = {
     adapter: 'adapter.mjs',
     bindings: 'bindings.json',
     effectiveContract: 'effective-contract.json',
+    lineage: 'lineage.json',
+    memory: 'memory.json',
 } as const;
 
 /**
@@ -276,6 +319,8 @@ function messageOf(error: unknown): string {
 function statusFor(reasonCode: ImprovementPreparationReasonCode): ImprovementPreparationStatus {
     if (reasonCode === 'ready') return 'ready';
     if (reasonCode === 'missing-binding' || reasonCode === 'missing-evidence') return 'needs-input';
+    if (reasonCode === 'missing-proposal' || reasonCode === 'missing-measurement-context') return 'needs-input';
+    if (reasonCode === 'unknown-proposal') return 'unavailable';
     if (reasonCode === 'missing-evaluator-asset') return 'unavailable';
     return 'invalid';
 }
@@ -317,7 +362,7 @@ function readyResult(
     };
 }
 
-function artifactFiles(runId: string): ImprovementArtifactFiles {
+function artifactFiles(runId: string, withLineage = false): ImprovementArtifactFiles {
     const artifactRoot = `.spur/run/${runId}-improvement-preparation`;
     return {
         artifactRoot,
@@ -325,6 +370,12 @@ function artifactFiles(runId: string): ImprovementArtifactFiles {
         bindings: `${artifactRoot}/${GENERATED_ARTIFACTS.bindings}`,
         adapter: `${artifactRoot}/${GENERATED_ARTIFACTS.adapter}`,
         resolution: `${artifactRoot}/resolution.json`,
+        ...(withLineage
+            ? {
+                  lineage: `${artifactRoot}/${GENERATED_ARTIFACTS.lineage}`,
+                  memory: `${artifactRoot}/${GENERATED_ARTIFACTS.memory}`,
+              }
+            : {}),
     };
 }
 
@@ -370,6 +421,17 @@ function bindingEvidencePaths(bindings: NormalizedImprovementBindings): string[]
         bindings.finalCases,
         ...(bindings.settingsPath === undefined ? [] : [bindings.settingsPath]),
         ...bindings.inputPaths,
+        // code-peak-rss control modules are frozen evidence: calibration must be reproducible from
+        // the same bytes, so they are hashed into the resolution identity and protected inputs.
+        ...(bindings.controlPaths === undefined
+            ? []
+            : [bindings.controlPaths.low, bindings.controlPaths.high, bindings.controlPaths.wrong]),
+        // loaded-skill-behavior: both control manifests are protected evidence (they qualify loading).
+        // The candidate's own files are TARGETS — see resolveProfile, which folds them into the
+        // contract's targetPaths so an edit to the skill is the thing being measured.
+        ...(bindings.controlSkills === undefined
+            ? []
+            : [...bindings.controlSkills.good.files, ...bindings.controlSkills.broken.files]),
     ];
 }
 
@@ -537,6 +599,31 @@ function resolveProfile(
     if (bindings.settingsPath !== undefined) {
         bindings.settingsPath = safeRelativePath(context.projectRoot, bindings.settingsPath, 'bindings.settingsPath');
     }
+    if (bindings.controlPaths !== undefined) {
+        bindings.controlPaths = {
+            low: safeRelativePath(context.projectRoot, bindings.controlPaths.low, 'bindings.controlPaths.low'),
+            high: safeRelativePath(context.projectRoot, bindings.controlPaths.high, 'bindings.controlPaths.high'),
+            wrong: safeRelativePath(context.projectRoot, bindings.controlPaths.wrong, 'bindings.controlPaths.wrong'),
+        };
+    }
+    if (bindings.skillFiles !== undefined) {
+        bindings.skillFiles = bindings.skillFiles.map((path, index) =>
+            safeRelativePath(context.projectRoot, path, `bindings.skillFiles[${index}]`),
+        );
+    }
+    if (bindings.controlSkills !== undefined) {
+        const safeSkill = (manifest: { entry: string; files: string[] }, label: string) => ({
+            entry: safeRelativePath(context.projectRoot, manifest.entry, `${label}.entry`),
+            files: manifest.files.map((path, index) =>
+                safeRelativePath(context.projectRoot, path, `${label}.files[${index}]`),
+            ),
+        });
+        bindings.controlSkills = {
+            good: safeSkill(bindings.controlSkills.good, 'bindings.controlSkills.good'),
+            broken: safeSkill(bindings.controlSkills.broken, 'bindings.controlSkills.broken'),
+            cases: bindings.controlSkills.cases,
+        };
+    }
     bindings.inputPaths = bindings.inputPaths.map((path, index) =>
         safeRelativePath(context.projectRoot, path, `bindings.inputPaths[${index}]`),
     );
@@ -552,11 +639,23 @@ function resolveProfile(
         throw rejection('unsafe-path', `target path overlaps a protected or evidence path: ${overlap}`);
     }
 
-    const files = artifactFiles(runId);
+    const files = artifactFiles(runId, request.lineage !== undefined);
+    // A loaded-skill experiment measures the candidate's instruction bytes, so every declared skill
+    // file is a target (editable by the mutation loop) rather than a frozen input.
+    const effectiveTargets =
+        descriptor.kind === 'loaded-skill-behavior' && bindings.skillFiles !== undefined
+            ? uniqueSorted([...targetPaths, ...bindings.skillFiles])
+            : targetPaths;
     const runtimeCommand = context.runtimeCommand ?? IMPROVEMENT_RUNTIME_LABEL;
     const contract = normalizeContractOrReject({
-        targetPaths,
-        inputPaths: uniqueSorted([...bindingEvidencePaths(bindings), files.bindings, files.resolution]),
+        targetPaths: effectiveTargets,
+        inputPaths: uniqueSorted([
+            ...bindingEvidencePaths(bindings),
+            files.bindings,
+            files.resolution,
+            ...(files.lineage === undefined ? [] : [files.lineage]),
+            ...(files.memory === undefined ? [] : [files.memory]),
+        ]),
         evaluatorPaths: [files.adapter, files.bindings],
         evaluator: { command: runtimeCommand, args: [files.adapter, files.bindings, bindings.tuningCases] },
         finalEvaluator: { command: runtimeCommand, args: [files.adapter, files.bindings, bindings.finalCases] },
@@ -572,7 +671,7 @@ function resolveProfile(
         effectiveValues,
         valueSources,
         bindings,
-        targetPaths,
+        targetPaths: effectiveTargets,
         files,
         contract,
     };
@@ -699,6 +798,9 @@ async function structuredPromptCallBound(
     absolute: (relativePath: string) => string,
     fs: FileSystem,
 ): Promise<{ callBound?: ImprovementRunCallBound }> {
+    if (plan.descriptor.kind === 'loaded-skill-behavior') {
+        return await loadedSkillCallBound(plan, absolute, fs);
+    }
     if (plan.descriptor.kind !== 'structured-prompt') return {};
     try {
         const [tuning, final] = await Promise.all([
@@ -719,6 +821,47 @@ async function structuredPromptCallBound(
                 tuningCases,
                 finalCases,
                 maximumCalls: repetitions * ((2 + maxAttempts) * tuningCases + 2 * finalCases),
+            },
+        };
+    } catch {
+        return {};
+    }
+}
+
+/**
+ * Declared bridge-call ceiling for a loaded-skill-behavior experiment (design §4.2).
+ *
+ * Two control calls per control case precede each split call, and the final split runs twice, so the
+ * bound is `r * ((2+A)*(T+2C) + 2*(F+2C))`. A malformed case document is left to the adapter's strict
+ * validation rather than inventing a number here.
+ */
+async function loadedSkillCallBound(
+    plan: ImprovementProfilePlan,
+    absolute: (relativePath: string) => string,
+    fs: FileSystem,
+): Promise<{ callBound?: ImprovementRunCallBound }> {
+    try {
+        const [tuning, final] = await Promise.all([
+            fs.readFile(absolute(plan.bindings.tuningCases)),
+            fs.readFile(absolute(plan.bindings.finalCases)),
+        ]);
+        const tuningDocument = JSON.parse(tuning) as unknown;
+        const finalDocument = JSON.parse(final) as unknown;
+        const controls = plan.bindings.controlSkills?.cases.length;
+        if (!Array.isArray(tuningDocument) || !Array.isArray(finalDocument) || controls === undefined) return {};
+        const { repetitions, maxAttempts } = plan.effectiveValues;
+        const tuningCases = tuningDocument.length;
+        const finalCases = finalDocument.length;
+        return {
+            callBound: {
+                formula: 'repetitions*((2+maxAttempts)*(tuningCases+2*controlCases)+2*(finalCases+2*controlCases))',
+                repetitions,
+                maxAttempts,
+                tuningCases,
+                finalCases,
+                controlCases: controls,
+                maximumCalls:
+                    repetitions * ((2 + maxAttempts) * (tuningCases + 2 * controls) + 2 * (finalCases + 2 * controls)),
             },
         };
     } catch {
@@ -758,6 +901,21 @@ async function prepareProfile(
     for (const path of evidencePaths) {
         projectFiles.push({ path, hash: await fileHash(fs, join(projectRoot, path)) });
     }
+    // Design §4.1: the three control modules must be distinct files, or calibration compares a
+    // workload against itself and qualifies nothing.
+    if (plan.bindings.controlPaths !== undefined) {
+        const control = plan.bindings.controlPaths;
+        const hashes = [control.low, control.high, control.wrong].map(
+            (path) => projectFiles.find((file) => file.path === path)?.hash,
+        );
+        if (new Set(hashes).size !== hashes.length) {
+            return failure(
+                'invalid-bindings',
+                'controlPaths.low, .high and .wrong must name three files with different content',
+                ['controlPaths'],
+            );
+        }
+    }
     const semanticInput: ImprovementSemanticInput = {
         schemaVersion: 1,
         mode: 'profile',
@@ -771,6 +929,15 @@ async function prepareProfile(
         effectiveValues: plan.effectiveValues,
         valueSources: plan.valueSources,
         bindings: plan.bindings,
+        ...(plan.lineageSnapshot === undefined
+            ? {}
+            : {
+                  lineage: {
+                      proposalId: plan.lineageSnapshot.proposal.id,
+                      comparisonKey: plan.lineageSnapshot.comparisonKey,
+                      snapshotHash: lineageSnapshotHash(plan.lineageSnapshot),
+                  },
+              }),
         files: projectFiles,
         execution: { runtime: IMPROVEMENT_RUNTIME_LABEL, identity: plan.bindings.execution?.identity ?? null },
     };
@@ -790,6 +957,11 @@ async function prepareProfile(
     await atomicWriteJson(absolute(plan.files.bindings), plan.bindings, fs);
     await atomicWriteFile(absolute(plan.files.adapter), adapterBytes, fs);
     await atomicWriteJson(absolute(plan.files.effectiveContract), plan.contract, fs);
+    if (plan.lineageSnapshot !== undefined && plan.files.lineage !== undefined && plan.files.memory !== undefined) {
+        await atomicWriteJson(absolute(plan.files.lineage), plan.lineageSnapshot, fs);
+        // The recall sidecar holds only the bounded partition, so reading it never implies a live read.
+        await atomicWriteJson(absolute(plan.files.memory), plan.lineageSnapshot.recall, fs);
+    }
     const outputFiles: ImprovementOutputFile[] = [
         {
             kind: 'generated',
@@ -806,6 +978,20 @@ async function prepareProfile(
             name: GENERATED_ARTIFACTS.effectiveContract,
             hash: await fileHash(fs, absolute(plan.files.effectiveContract)),
         },
+        ...(plan.files.lineage === undefined || plan.files.memory === undefined
+            ? []
+            : [
+                  {
+                      kind: 'generated' as const,
+                      name: GENERATED_ARTIFACTS.lineage,
+                      hash: await fileHash(fs, absolute(plan.files.lineage)),
+                  },
+                  {
+                      kind: 'generated' as const,
+                      name: GENERATED_ARTIFACTS.memory,
+                      hash: await fileHash(fs, absolute(plan.files.memory)),
+                  },
+              ]),
         ...projectFiles.map((file) => ({ kind: 'project' as const, name: file.path, hash: file.hash })),
     ];
     const record: ImprovementPreparationRecord = {
@@ -896,6 +1082,75 @@ async function prepareContract(
 }
 
 /**
+ * Bind the operator-declared proposal against the RESOLVED experiment (task 1537).
+ *
+ * The reader is injected so this module never opens a database; a missing reader is `unavailable`,
+ * not a silently unbound run. The classification of recalled rows is pure (see `lineage.ts`).
+ */
+async function bindRequestedLineage(
+    requested: { proposalId: string; measurementContext?: unknown },
+    plan: ImprovementResolutionPlan,
+    context: ImprovementPreparationContext,
+): Promise<ReturnType<typeof bindImprovementLineage>> {
+    if (context.lineageReader === undefined) {
+        return {
+            status: 'invalid',
+            reasonCode: 'unknown-proposal',
+            warnings: ['lineage binding needs the proposal/SIM reader, which this installation does not provide'],
+        };
+    }
+    let inputs: ImprovementLineageInputs | null;
+    try {
+        inputs = await context.lineageReader(requested.proposalId);
+    } catch (error) {
+        return {
+            status: 'invalid',
+            reasonCode: 'unknown-proposal',
+            warnings: [`lineage lookup failed: ${messageOf(error)}`],
+        };
+    }
+    const targets = plan.mode === 'profile' ? plan.targetPaths : [];
+    const contract = plan.mode === 'profile' ? plan.contract : undefined;
+    const declared = (requested.measurementContext ?? {}) as { unit?: unknown; aggregation?: unknown };
+    const resolved =
+        contract === undefined
+            ? {
+                  // An explicit contract carries no unit/aggregation vocabulary, so the declared labels
+                  // are the only ones available — they are required, never inferred.
+                  metric: 'minimize' as const,
+                  unit: String(declared.unit ?? ''),
+                  aggregation: String(declared.aggregation ?? ''),
+                  contract: {
+                      targetPaths: [],
+                      inputPaths: [],
+                      evaluatorPaths: [],
+                      evaluator: { command: '', args: [] },
+                      metric: 'minimize' as const,
+                      minGain: 0,
+                      repetitions: 1,
+                      maxAttempts: 1,
+                      maxWallClockMs: 1,
+                      evaluationTimeoutMs: 1,
+                      maxConsecutiveMisses: 1,
+                  },
+              }
+            : {
+                  metric: contract.metric,
+                  unit: plan.mode === 'profile' ? plan.descriptor.unit : '',
+                  aggregation: plan.mode === 'profile' ? plan.descriptor.aggregation : '',
+                  contract,
+              };
+    const binding = bindImprovementLineage({
+        proposalId: requested.proposalId,
+        measurementContext: requested.measurementContext,
+        targets,
+        resolved,
+        inputs,
+    });
+    return binding;
+}
+
+/**
  * Prepare one run's improvement experiment.
  *
  * Filesystem effects only: no model, evaluator, version probe or capability check is spawned, and a
@@ -922,7 +1177,29 @@ export async function prepareImprovement(
         runtimeCommand: context.runtimeCommand ?? process.execPath,
     });
     if (resolution.status !== 'ready' || resolution.plan === undefined) return toResult(resolution);
+    const requestedLineage = request.lineage;
+    if (requestedLineage === undefined) {
+        return resolution.plan.mode === 'profile'
+            ? prepareProfile(resolution.plan, { projectRoot, assetsRoot: context.assetsRoot, fs })
+            : prepareContract(resolution.plan, { projectRoot, fs });
+    }
+    const bound = await bindRequestedLineage(requestedLineage, resolution.plan, context);
+    if (bound.status !== 'ready' || bound.snapshot === undefined) {
+        return {
+            status: statusFor(bound.reasonCode === 'missing-proposal' ? 'missing-binding' : 'invalid-request'),
+            reasonCode: bound.reasonCode,
+            missingBindings: bound.reasonCode === 'missing-proposal' ? ['lineage.proposalId'] : [],
+            warnings: bound.warnings,
+        };
+    }
     return resolution.plan.mode === 'profile'
-        ? prepareProfile(resolution.plan, { projectRoot, assetsRoot: context.assetsRoot, fs })
+        ? prepareProfile(
+              { ...resolution.plan, lineageSnapshot: bound.snapshot },
+              {
+                  projectRoot,
+                  assetsRoot: context.assetsRoot,
+                  fs,
+              },
+          )
         : prepareContract(resolution.plan, { projectRoot, fs });
 }

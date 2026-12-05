@@ -1510,10 +1510,16 @@ export {
     type ImprovementConfig,
     type ImprovementDefaultKey,
     type ImprovementDefaults,
+    type ImprovementExecutionIdentity,
+    type ImprovementLineageRequest,
     type ImprovementProfileEntry,
     type ImprovementProfileKind,
+    type ImprovementRssControlPaths,
+    type ImprovementSkillControls,
+    type ImprovementSkillManifest,
     improvementConfigSchema,
     improvementDefaultsSchema,
+    improvementLineageRequestSchema,
     improvementProfileEntrySchema,
 } from './improvement';
 

@@ -2,11 +2,11 @@
 schema_version: 1
 id: "I65"
 name: "Measured improvement evaluator catalog expansion"
-status: backlog
+status: active
 priority: P2
 tags: []
 created_at: "2026-12-04T18:40:02.658Z"
-updated_at: "2026-12-04T19:24:52.195Z"
+updated_at: "2026-12-05T16:50:41.642Z"
 ---
 
 # I65: Measured improvement evaluator catalog expansion
@@ -82,9 +82,12 @@ Feature: Qualified measured improvement evaluator catalog
 | WBS | Task | Status |
 | --- | ---- | ------ |
 | 1536 | Qualify loaded candidate-skill behavior through the profile catalog | todo |
-| 1535 | Qualify process-memory improvement through the profile catalog | todo |
+| 1535 | Qualify process-memory improvement through the profile catalog | testing |
 <!-- END AUTO-GENERATED -->
 
 ## Notes
 
 ## History
+
+- 2026-12-05T16:50:41.642Z backlog → active (system)
+

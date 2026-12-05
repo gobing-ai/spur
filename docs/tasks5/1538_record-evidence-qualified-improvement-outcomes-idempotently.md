@@ -1,10 +1,10 @@
 ---
 schema_version: 1
 name: Record evidence-qualified improvement outcomes idempotently
-status: todo
+status: done
 template: feature-impl
 created_at: 2026-12-04T20:21:36.947Z
-updated_at: "2026-12-04T20:23:14.108Z"
+updated_at: "2026-12-05T17:40:13.881Z"
 feature_id: I66
 priority: P2
 tags:
@@ -13,6 +13,8 @@ tags:
 estimate_hours: 8
 
 dependencies: ["1537"]
+done_forced: "false"
+done_reason: unforced close
 ---
 
 ## 1538. Record evidence-qualified improvement outcomes idempotently
@@ -27,19 +29,19 @@ Rubric: parent E16 D2 L3 C1 R1 = 23. This child E8 D1 L3 C1 R1 = 14; keep eviden
 
 ### Requirements
 
-- [ ] R1. Add explicit record-only mode to the existing improvement skill/workflow, consuming strict bound experiment/lineage evidence without entering optimization, modifying source or recording per-candidate trials.
-- [ ] R2. Record promoted only for a final-validated meaningfully improved winner whose separately adopted bytes pass the explicit post-adoption verification check with stable target hashes; accept justified terminal rejection only with conclusive independent evidence and root cause.
-- [ ] R3. Add EvolutionService.recordMeasuredOutcome and guarded domain operations using a deterministic trial primary key plus canonical decision fingerprint, one atomic trial/status write and no migration or raw DB callers.
-- [ ] R4. Make interrupted/concurrent retries return one original decision without extending cooldown or overwriting newer proposal state; conflicting payloads, stale proposals and invalid evidence create no new writes.
-- [ ] R5. Preserve existing unkeyed recordTrial/manual/canary semantics and memory categories; ship real SQLite and installed-package E2E artifacts plus usage guidance.
+- [x] R1. Add explicit record-only mode to the existing improvement skill/workflow, consuming strict bound experiment/lineage evidence without entering optimization, modifying source or recording per-candidate trials.
+- [x] R2. Record promoted only for a final-validated meaningfully improved winner whose separately adopted bytes pass the explicit post-adoption verification check with stable target hashes; accept justified terminal rejection only with conclusive independent evidence and root cause.
+- [x] R3. Add EvolutionService.recordMeasuredOutcome and guarded domain operations using a deterministic trial primary key plus canonical decision fingerprint, one atomic trial/status write and no migration or raw DB callers.
+- [x] R4. Make interrupted/concurrent retries return one original decision without extending cooldown or overwriting newer proposal state; conflicting payloads, stale proposals and invalid evidence create no new writes.
+- [x] R5. Preserve existing unkeyed recordTrial/manual/canary semantics and memory categories; ship real SQLite and installed-package E2E artifacts plus usage guidance.
 
 ### Acceptance Criteria
 
-- [ ] AC1 — Keep experiment winners separate from verified adoption (req: R1;R2)
-- [ ] AC2 — Record separately verified adoption once (req: R2;R3;R4)
-- [ ] AC3 — Record only justified terminal rejection (req: R2;R3)
-- [ ] AC4 — Refuse conflicting or changed outcome evidence (req: R3;R4)
-- [ ] AC5 — Preserve optional lineage compatibility and installed operation (req: R1;R5)
+- [x] AC1 — Keep experiment winners separate from verified adoption (req: R1;R2)
+- [x] AC2 — Record separately verified adoption once (req: R2;R3;R4)
+- [x] AC3 — Record only justified terminal rejection (req: R2;R3)
+- [x] AC4 — Refuse conflicting or changed outcome evidence (req: R3;R4)
+- [x] AC5 — Preserve optional lineage compatibility and installed operation (req: R1;R5)
 
 ### Q&A
 
@@ -64,18 +66,84 @@ Decisions: --record-outcome is an exclusive slash mode and outcomeEvidencePath s
 
 ### Solution
 
-<!-- Filled during implementation: file:line change map and concise rationale. -->
+Evidence-qualified outcome recording: one atomic, idempotent decision write, with a record-only
+workflow branch. No new HTTP/CLI verb, no migration, no raw DB caller.
+
+- `packages/app/src/workflow/improvement/outcome.ts` — pure validator and identity:
+  `validateOutcomeEvidence` (`:112`) refuses a promoted decision unless the final validation passed,
+  the winner cleared the declared absolute `minGain` in the metric's direction, adopted hashes are
+  declared AND a separate post-adoption verification checked the SAME hashes (`adoption-drift`
+  otherwise); it refuses a rejection unless the evidence is conclusive with a root cause and an
+  independent reference, and refuses a rejection of a measured improvement
+  (`rejection-unjustified`). `outcomeDecisionFingerprint` (`:218`) canonicalizes only
+  decision-relevant fields (no timestamps or receipt paths), and `deterministicTrialId` (`:245`)
+  derives the trial primary key from it.
+- `packages/app/src/services/evolution-service.ts:212` adds `recordMeasuredOutcome`: deterministic-id
+  replay first (one original decision, no cooldown extension, no status overwrite), then a conflict
+  refusal when the proposal already carries a different measured decision, then a staleness refusal
+  when the proposal moved since the evidence snapshot, then ONE atomic `recordWithStatus` batch
+  (trial insert + proposal status/cooldown). Existing `recordTrial`/manual/canary semantics unchanged.
+- `packages/domain/src/dao/evolution-trial-dao.ts:165` adds `findById` — the deterministic-id lookup
+  that makes the unique index the idempotency guard (tolerates a missing table like the other reads).
+- `packages/app/src/workflow/actions/measured-improvement.ts:496` adds the record-only operation:
+  it reads one evidence file, validates, records through the injected `outcomeRecorder`, and sets
+  `__improvementOutcomeStatus`/`__improvementOutcomeDetail`. It never enters initialization, candidate
+  editing, calibration or finalization and edits no source.
+- `config/workflows/measured-improvement.yaml:12` adds `outcomeEvidencePath` plus the completion
+  bookkeeping vars, and `:104` the record-only branch (recorded/replayed → done, refused → failed);
+  the optimization path keeps its existing guards.
+- `packages/app/tests/workflow/measured-improvement-outcome-e2e.test.ts` — 9 cases on real in-memory
+  SQLite: validation refusals, deterministic identity, one record + replay with untouched proposal
+  state, stale and conflicting refusals with no second row, a justified rejection carrying its root
+  cause, and the record-only workflow branch reaching `done`/`failed` without entering optimization.
+  Registered at `config/test-lanes.json:421`.
+- Guidance: `plugins/sp/commands/dev-improve.md:24` (`--record-outcome`) and
+  `plugins/sp/skills/measured-improvement/references/profile-guide.md:33` (adoption vs candidate win,
+  idempotency, stale/conflict rules, declared labels).
+
+Deliberate non-goals: no automatic adoption, no per-candidate trial, no status transition on binding,
+no schema migration, no separate recorder CLI verb (the workflow branch is the entry).
 
 ### Testing
 
-<!-- Filled during verification: commands run, outcomes, coverage claim or N/A. -->
+**Pipeline verify results**
+
+- Verdict: PASS (from verdict artifact)
+
+| Requirement | Status | Evidence |
+|-------------|--------|----------|
+| R1 | MET | `config/workflows/measured-improvement.yaml:12,:104`; `measured-improvement.ts:496`; `plugins/sp/commands/dev-improve.md:24` |
+| R2 | MET | `outcome.ts:112` refusals (unchanged-incumbent, final-validation-failed, verification-failed, adoption-drift, rejection-inconclusive, rejection-unjustified); mirror suite `tests/workflow/improvement/outcome.test.ts` |
+| R3 | MET | `evolution-service.ts:212`; `evolution-trial-dao.ts:165`; `outcome.ts:218,:245` |
+| R4 | MET | e2e replay (same trial id, unchanged proposal `updated_at`), stale + conflicting refusals with one row only |
+| R5 | MET | real SQLite suites plus `record-only mode records through the production engine composition`: `WorkflowEngineFactory` over a real `getDb`, production builtin wiring (`builtins.ts:141`), one promoted trial, replay still one. Existing `recordTrial`/manual/canary semantics unchanged (153 related cases green). Boundary: production composition, not a packaged-binary run. |
+
+| Acceptance Criteria | Status | Evidence Type | Evidence |
+|---------------------|--------|---------------|----------|
+| AC1 | MET | test | `packages/app/tests/workflow/improvement/outcome.test.ts` — candidate win without adoption proof refused |
+| AC2 | MET | test | `measured-improvement-outcome-e2e.test.ts` — one promoted row; replay idempotent through the same composition |
+| AC3 | MET | test | justified rejection recorded with root cause; inconclusive refused |
+| AC4 | MET | test | stale/conflicting refusals with no second row |
+| AC5 | MET | test | production-composition record-only run (`builtins.ts:141` wiring) + `profile-guide.md:33` guidance |
+- Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
 
-<!-- Filled during review: P1-P4 findings, residual risk, and final disposition. -->
+<!-- spur:record-review -->
+
+**SECU findings** (pipeline verify step — verdict: PASS)
+
+| Priority | Dimension | Location | Finding |
+|----------|-----------|----------|----------|
+| P4 | — | — | No findings (verify verdict PASS) |
 
 ### References
 
 <!-- Links to the parent feature, design docs, related tasks, or external references. -->
 
 ### History
+
+- 2026-12-05T17:28:29.661Z todo → wip (system)
+- 2026-12-05T17:40:11.549Z wip → testing (system)
+- 2026-12-05T17:40:13.873Z testing → done (system)
+

@@ -10,11 +10,54 @@ import { z } from 'zod';
  * (never clamping), so a cap can only ever be refused with a reason, not silently narrowed here.
  */
 
-/** The two profile kinds the frozen I64 design admits. */
-export const IMPROVEMENT_PROFILE_KINDS = ['code-latency', 'structured-prompt'] as const;
+/** The profile kinds the measured-improvement catalog admits. */
+export const IMPROVEMENT_PROFILE_KINDS = [
+    'code-latency',
+    'structured-prompt',
+    'code-peak-rss',
+    'loaded-skill-behavior',
+] as const;
 
-/** A scenario family a profile can describe (`code-latency` / `structured-prompt`). */
+/** A scenario family a profile can describe (`code-latency` / `structured-prompt` / `code-peak-rss` / `loaded-skill-behavior`). */
 export type ImprovementProfileKind = (typeof IMPROVEMENT_PROFILE_KINDS)[number];
+
+/**
+ * The three frozen calibration modules a `code-peak-rss` workload must declare (design §4.1).
+ *
+ * They live in config because they are frozen binding policy: the resolver hashes them and the
+ * adapter runs them on every invocation, so a workload without all three cannot be qualified.
+ */
+export interface ImprovementRssControlPaths {
+    low: string;
+    high: string;
+    wrong: string;
+}
+
+/**
+ * One declared skill manifest for a `loaded-skill-behavior` experiment (design §4.2).
+ *
+ * `entry` is the skill's main instruction file and `files` is the COMPLETE declared set (entry
+ * included). Nothing is inferred from an installed skill name: an unlisted file is out of contract.
+ */
+export interface ImprovementSkillManifest {
+    entry: string;
+    files: string[];
+}
+
+/** The two frozen control skills and the tuning-drawn case subset they are judged on. */
+export interface ImprovementSkillControls {
+    good: ImprovementSkillManifest;
+    broken: ImprovementSkillManifest;
+    cases: string[];
+}
+
+/** The bridge identity an experiment freezes and every receipt must reproduce. */
+export interface ImprovementExecutionIdentity {
+    executor: string;
+    model: string;
+    version?: string;
+    settingsHash?: string;
+}
 
 /**
  * The measured-improvement contract tunables a profile or project setting may override.
@@ -73,6 +116,23 @@ export const improvementProfileEntrySchema = z
 
 /** One `improvement.profiles.<id>` entry. */
 export type ImprovementProfileEntry = z.infer<typeof improvementProfileEntrySchema>;
+
+/**
+ * Per-invocation lineage binding (feature I66, task 1537; design measured-improvement-lineage §4).
+ *
+ * Deliberately NOT part of the profile entry: a proposal is never a global/project default. The
+ * measurement context is validated against the resolved experiment by the application layer, so its
+ * shape stays an opaque record here (labels, identities and conflicts are that layer's business).
+ */
+export const improvementLineageRequestSchema = z
+    .object({
+        proposalId: z.string().min(1),
+        measurementContext: z.record(z.string(), z.unknown()).optional(),
+    })
+    .strict();
+
+/** One invocation's proposal + measurement-context binding. */
+export type ImprovementLineageRequest = z.infer<typeof improvementLineageRequestSchema>;
 
 /** The optional root `improvement` section, keyed by bundled profile id. */
 export const improvementConfigSchema = z.object({

@@ -19,7 +19,10 @@ import {
     IMPROVEMENT_PROFILE_KINDS,
     type ImprovementDefaultKey,
     type ImprovementDefaults,
+    type ImprovementExecutionIdentity,
     type ImprovementProfileKind,
+    type ImprovementRssControlPaths,
+    type ImprovementSkillControls,
 } from '@gobing-ai/spur-config';
 import type { FileSystem } from '@gobing-ai/ts-runtime';
 
@@ -107,11 +110,15 @@ export interface ImprovementExecutionBinding {
     identity: string;
 }
 
+/** The workload mode a `code-peak-rss` binding declares; nothing else is measured. */
+export type ImprovementRssWorkloadMode = 'single-process';
+
 /**
  * Kind-specific project bindings after merge + defaulting.
  *
- * The record written to `bindings.json` is exactly the frozen §8.3/§8.4 field set for the profile's
- * kind — optionals absent in KEEP their documented default so the adapter never re-derives policy.
+ * The record written to `bindings.json` is exactly the frozen §8.3/§8.4/§4.1 field set for the
+ * profile's kind — optionals absent in KEEP their documented default so the adapter never re-derives
+ * policy.
  */
 export interface NormalizedImprovementBindings {
     targetPath: string;
@@ -126,6 +133,14 @@ export interface NormalizedImprovementBindings {
     settingsPath?: string;
     execution?: ImprovementExecutionBinding;
     maxCases?: number;
+    samples?: number;
+    iterations?: number;
+    workloadMode?: ImprovementRssWorkloadMode;
+    controlPaths?: ImprovementRssControlPaths;
+    minControlSeparationBytes?: number;
+    skillFiles?: string[];
+    controlSkills?: ImprovementSkillControls;
+    executionIdentity?: ImprovementExecutionIdentity;
 }
 
 /** Tunables after bundled -> merged-config -> run-override precedence. */
@@ -166,12 +181,47 @@ export const IMPROVEMENT_BINDING_FIELDS: Record<ImprovementProfileKind, readonly
         'execution',
         'maxCases',
     ],
+    'code-peak-rss': [
+        'targetPath',
+        'exportName',
+        'tuningCases',
+        'finalCases',
+        'inputPaths',
+        'samples',
+        'iterations',
+        'maxRelativeSpread',
+        'workloadMode',
+        'controlPaths',
+        'minControlSeparationBytes',
+    ],
+    'loaded-skill-behavior': [
+        'targetPath',
+        'tuningCases',
+        'finalCases',
+        'inputPaths',
+        'settingsPath',
+        'execution',
+        'maxCases',
+        'skillFiles',
+        'controlSkills',
+        'executionIdentity',
+    ],
 };
 
 /** Bindings a kind cannot run without, independent of what a descriptor declares. */
 export const IMPROVEMENT_REQUIRED_BINDINGS: Record<ImprovementProfileKind, readonly string[]> = {
     'code-latency': ['targetPath', 'tuningCases', 'finalCases'],
     'structured-prompt': ['targetPath', 'tuningCases', 'finalCases', 'execution'],
+    'code-peak-rss': ['targetPath', 'tuningCases', 'finalCases', 'controlPaths', 'minControlSeparationBytes'],
+    'loaded-skill-behavior': [
+        'targetPath',
+        'tuningCases',
+        'finalCases',
+        'execution',
+        'skillFiles',
+        'controlSkills',
+        'executionIdentity',
+    ],
 };
 
 /** Documented defaults for optional binding members (frozen §8.3/§8.4 values). */
@@ -184,6 +234,14 @@ export const IMPROVEMENT_BINDING_DEFAULTS = {
         maxRelativeSpread: 0.25,
     },
     'structured-prompt': { maxCases: 10 },
+    'code-peak-rss': {
+        exportName: 'default',
+        samples: 5,
+        iterations: 10,
+        maxRelativeSpread: 0.25,
+        workloadMode: 'single-process',
+    },
+    'loaded-skill-behavior': { maxCases: 10 },
 } as const;
 
 /** Rejection raised by any normalizer in this seam; callers map it to a status, never a crash. */
@@ -636,7 +694,139 @@ export function normalizeImprovementBindings(
                 ? IMPROVEMENT_BINDING_DEFAULTS['structured-prompt'].maxCases
                 : boundedInteger(value.maxCases, 'structured-prompt bindings.maxCases', 1, 1000);
     }
+    if (kind === 'code-peak-rss') {
+        bindings.exportName =
+            value.exportName === undefined
+                ? IMPROVEMENT_BINDING_DEFAULTS['code-peak-rss'].exportName
+                : requireNonEmptyString(value.exportName, 'code-peak-rss bindings.exportName');
+        bindings.samples =
+            value.samples === undefined
+                ? IMPROVEMENT_BINDING_DEFAULTS['code-peak-rss'].samples
+                : boundedInteger(value.samples, 'code-peak-rss bindings.samples', 3, 21);
+        bindings.iterations =
+            value.iterations === undefined
+                ? IMPROVEMENT_BINDING_DEFAULTS['code-peak-rss'].iterations
+                : boundedInteger(value.iterations, 'code-peak-rss bindings.iterations', 1, 10_000);
+        bindings.maxRelativeSpread =
+            value.maxRelativeSpread === undefined
+                ? IMPROVEMENT_BINDING_DEFAULTS['code-peak-rss'].maxRelativeSpread
+                : boundedNumber(value.maxRelativeSpread, 'code-peak-rss bindings.maxRelativeSpread', 0, 1);
+        const mode = value.workloadMode ?? IMPROVEMENT_BINDING_DEFAULTS['code-peak-rss'].workloadMode;
+        if (mode !== 'single-process') {
+            throw new MeasuredImprovementError('code-peak-rss bindings.workloadMode must be single-process');
+        }
+        bindings.workloadMode = mode;
+        bindings.controlPaths = requireRssControlPaths(value.controlPaths);
+        bindings.minControlSeparationBytes = boundedInteger(
+            value.minControlSeparationBytes,
+            'code-peak-rss bindings.minControlSeparationBytes',
+            1,
+            8_000_000_000,
+        );
+    }
+    if (kind === 'loaded-skill-behavior') {
+        bindings.execution = requireExecutionBinding(value.execution);
+        bindings.maxCases =
+            value.maxCases === undefined
+                ? IMPROVEMENT_BINDING_DEFAULTS['loaded-skill-behavior'].maxCases
+                : boundedInteger(value.maxCases, 'loaded-skill-behavior bindings.maxCases', 1, 1000);
+        bindings.skillFiles = stringList(value.skillFiles, 'loaded-skill-behavior bindings.skillFiles', true);
+        bindings.controlSkills = requireSkillControls(value.controlSkills, bindings.targetPath);
+        bindings.executionIdentity = requireExecutionIdentity(value.executionIdentity);
+    }
     return bindings;
+}
+
+/**
+ * The good/broken control skills and the tuning-drawn case subset (design §4.2).
+ *
+ * The subset must be declared, not inferred: a control sweep over every case would silently grow the
+ * frozen call bound, and an empty subset would qualify nothing.
+ */
+function requireSkillControls(value: unknown, targetPath: string): ImprovementSkillControls {
+    const record = objectRecord(value, 'loaded-skill-behavior bindings.controlSkills');
+    for (const key of Object.keys(record)) {
+        if (!['good', 'broken', 'cases'].includes(key)) {
+            throw new MeasuredImprovementError(
+                `loaded-skill-behavior bindings.controlSkills.${key} is not a control field`,
+            );
+        }
+    }
+    const good = requireSkillManifest(record.good, 'loaded-skill-behavior bindings.controlSkills.good');
+    const broken = requireSkillManifest(record.broken, 'loaded-skill-behavior bindings.controlSkills.broken');
+    const cases = stringList(record.cases, 'loaded-skill-behavior bindings.controlSkills.cases', true);
+    const manifests = [good, broken];
+    for (const manifest of manifests) {
+        if (!manifest.files.includes(manifest.entry)) {
+            throw new MeasuredImprovementError(
+                'loaded-skill-behavior control manifests must list their own entry in files',
+            );
+        }
+    }
+    if (good.entry === targetPath) {
+        throw new MeasuredImprovementError(
+            'loaded-skill-behavior controlSkills.good must not be the candidate entry: a control that is the candidate cannot detect substitution',
+        );
+    }
+    return { good, broken, cases };
+}
+
+/** One skill manifest: an entry file plus the complete declared file set. */
+function requireSkillManifest(value: unknown, label: string): { entry: string; files: string[] } {
+    const record = objectRecord(value, label);
+    for (const key of Object.keys(record)) {
+        if (key !== 'entry' && key !== 'files') {
+            throw new MeasuredImprovementError(`${label}.${key} is not a manifest field`);
+        }
+    }
+    return {
+        entry: requireNonEmptyString(record.entry, `${label}.entry`).replaceAll('\\', '/'),
+        files: stringList(record.files, `${label}.files`, true),
+    };
+}
+
+/** The frozen bridge identity every receipt must reproduce (executor/model plus optional version/settings). */
+function requireExecutionIdentity(value: unknown): ImprovementExecutionIdentity {
+    const record = objectRecord(value, 'loaded-skill-behavior bindings.executionIdentity');
+    for (const key of Object.keys(record)) {
+        if (!['executor', 'model', 'version', 'settingsHash'].includes(key)) {
+            throw new MeasuredImprovementError(
+                `loaded-skill-behavior bindings.executionIdentity.${key} is not an identity field`,
+            );
+        }
+    }
+    const identity: ImprovementExecutionIdentity = {
+        executor: requireNonEmptyString(record.executor, 'bindings.executionIdentity.executor'),
+        model: requireNonEmptyString(record.model, 'bindings.executionIdentity.model'),
+    };
+    if (record.version !== undefined) {
+        identity.version = requireNonEmptyString(record.version, 'bindings.executionIdentity.version');
+    }
+    if (record.settingsHash !== undefined) {
+        identity.settingsHash = requireNonEmptyString(record.settingsHash, 'bindings.executionIdentity.settingsHash');
+    }
+    return identity;
+}
+
+/**
+ * The three frozen control modules of a `code-peak-rss` workload (design §4.1).
+ *
+ * All three are required: calibration is the only thing that turns a measured byte count into a
+ * qualified one, so an absent slot is a malformed binding, not a defaultable option.
+ */
+function requireRssControlPaths(value: unknown): ImprovementRssControlPaths {
+    const record = objectRecord(value, 'code-peak-rss bindings.controlPaths');
+    const allowed = new Set(['low', 'high', 'wrong']);
+    for (const key of Object.keys(record)) {
+        if (!allowed.has(key)) {
+            throw new MeasuredImprovementError(`code-peak-rss bindings.controlPaths.${key} is not a control slot`);
+        }
+    }
+    return {
+        low: requireNonEmptyString(record.low, 'code-peak-rss bindings.controlPaths.low').replaceAll('\\', '/'),
+        high: requireNonEmptyString(record.high, 'code-peak-rss bindings.controlPaths.high').replaceAll('\\', '/'),
+        wrong: requireNonEmptyString(record.wrong, 'code-peak-rss bindings.controlPaths.wrong').replaceAll('\\', '/'),
+    };
 }
 
 function requireExecutionBinding(value: unknown): ImprovementExecutionBinding {

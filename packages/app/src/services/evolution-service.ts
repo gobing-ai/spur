@@ -89,6 +89,31 @@ export interface EvolutionIngestResult {
     suppressed: { findingKey: string; targetPath: string; reason: EvolutionSuppressionReason }[];
 }
 
+/** One evidence-qualified measured outcome to record (I66 task 1538). */
+export interface RecordMeasuredOutcomeInput {
+    proposalId: string;
+    experimentRunId: string;
+    /** Deterministic trial id derived from the decision fingerprint — the idempotency key. */
+    trialId: string;
+    decision: 'promoted' | 'rejected';
+    /** Canonical JSON stored on the trial; carries the I66 outcome envelope for recall. */
+    measuredDeltaJson: string;
+    /** Proposal state the evidence was produced against; a moved row is stale. */
+    expectedStatus: string;
+    expectedUpdatedAt: string;
+    rootCause?: string;
+    cooldownHours?: number;
+    now?: Date;
+}
+
+/** What the atomic write did: a fresh record, or a replay of the original decision. */
+export interface RecordMeasuredOutcomeResult {
+    recorded: boolean;
+    replayed: boolean;
+    trial: EvolutionTrialRow;
+    proposal: EvolutionProposalRow;
+}
+
 /** One active cooldown window, as the SIM read exposes it. */
 export interface EvolutionCooldown {
     findingKey: string;
@@ -220,6 +245,72 @@ export class EvolutionService {
             cooldowns,
             cooldownActive: match !== undefined,
             cooldownUntil: match?.cooldownUntil ?? null,
+        };
+    }
+
+    /**
+     * Record ONE evidence-qualified measured outcome atomically and idempotently (I66 task 1538).
+     *
+     * The caller validates the evidence (`workflow/improvement/outcome.ts`); this method owns the
+     * database invariants only:
+     * - the trial id is deterministic, so a retry with the same decision replays the original row
+     *   without touching proposal status or cooldown;
+     * - a different measured decision already recorded for this proposal is a conflict, not a
+     *   newer truth, and writes nothing;
+     * - a proposal whose status/updatedAt moved since the evidence was produced is stale, and writes
+     *   nothing;
+     * - the trial insert and the proposal status/cooldown move in ONE batch (`recordWithStatus`).
+     */
+    async recordMeasuredOutcome(input: RecordMeasuredOutcomeInput): Promise<RecordMeasuredOutcomeResult> {
+        const proposal = await this.deps.proposals.findById(input.proposalId);
+        if (proposal === null) throw new EvolutionNotFoundError(`proposal ${input.proposalId} not found`);
+
+        const existing = await this.deps.trials.findById(input.trialId);
+        if (existing !== null) {
+            // Replay: one original decision, never a cooldown extension or a status overwrite.
+            return { recorded: false, replayed: true, trial: existing, proposal };
+        }
+
+        const prior = await this.deps.trials.listForProposal(proposal.id);
+        const priorDecision = prior.find((row) => row.measured_delta_json.includes('"i66Outcome"'));
+        if (priorDecision !== undefined) {
+            throw new EvolutionValidationError(
+                `proposal ${proposal.id} already has a recorded measured outcome (${priorDecision.id}); conflicting decision refused`,
+            );
+        }
+        if (proposal.status !== input.expectedStatus || proposal.updated_at !== input.expectedUpdatedAt) {
+            throw new EvolutionValidationError(
+                `proposal ${proposal.id} moved since the evidence was produced (${input.expectedStatus}@${input.expectedUpdatedAt} -> ${proposal.status}@${proposal.updated_at}); stale evidence refused`,
+            );
+        }
+
+        const now = input.now ?? new Date();
+        const nowIso = iso(now);
+        const status: EvolutionProposalStatus = input.decision === 'promoted' ? 'promoted' : 'rejected';
+        const cooldownUntil =
+            input.cooldownHours === undefined
+                ? null
+                : new Date(now.getTime() + input.cooldownHours * 3_600_000).toISOString();
+        const trial = await this.deps.trials.recordWithStatus({
+            trial: {
+                id: input.trialId,
+                proposal_id: proposal.id,
+                run_id: input.experimentRunId,
+                measured_delta_json: input.measuredDeltaJson,
+                outcome: input.decision === 'promoted' ? 'promoted' : 'rejected',
+                negative_root_cause: input.decision === 'promoted' ? null : (input.rootCause ?? null),
+                created_at: nowIso,
+            },
+            proposalId: proposal.id,
+            status,
+            cooldown_until: cooldownUntil,
+            updated_at: nowIso,
+        });
+        return {
+            recorded: true,
+            replayed: false,
+            trial,
+            proposal: { ...proposal, status, cooldown_until: cooldownUntil, updated_at: nowIso },
         };
     }
 
