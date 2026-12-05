@@ -23,7 +23,8 @@ const definition = parse(
 ) as StateMachineWorkflowDef;
 
 function fixture(target = 'target.txt', initial = '1') {
-    const root = mkdtempSync(join(tmpdir(), 'spur-improvement-e2e-'));
+    // POSIX /tmp avoids pathological per-user temp dirs where Bun startup alone can exceed the deadline.
+    const root = mkdtempSync(join(process.platform === 'win32' ? tmpdir() : '/tmp', 'spur-improvement-e2e-'));
     writeFileSync(join(root, target), initial);
     writeFileSync(
         join(root, 'grader.mjs'),

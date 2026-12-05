@@ -403,6 +403,14 @@
                 "reason": "direct"
             },
             {
+                "path": "packages/app/tests/workflow/improvement-code-latency-e2e.test.ts",
+                "reason": "direct"
+            },
+            {
+                "path": "packages/app/tests/workflow/improvement-structured-prompt-e2e.test.ts",
+                "reason": "direct"
+            },
+            {
                 "path": "packages/app/tests/workflow/migrated-gates.test.ts",
                 "reason": "direct"
             },

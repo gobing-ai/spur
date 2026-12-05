@@ -1,3 +1,4 @@
+import type { ImprovementConfig } from '@gobing-ai/spur-config';
 import type { ArtifactDao, DbAdapter } from '@gobing-ai/spur-domain';
 import { ResourceLeaseDao } from '@gobing-ai/spur-domain';
 import type { DecisionMaker } from '@gobing-ai/ts-ai-decision';
@@ -67,6 +68,9 @@ export interface SpurWorkflowBuiltinsOptions {
     artifactDao?: ArtifactDao;
     /** Configured secret values redacted from streamed shell output (0901 R5). */
     secretValues?: readonly string[];
+    /** Already-merged improvement settings and bundled asset root for goal/profile preparation (I64). */
+    improvement?: ImprovementConfig;
+    improvementAssetsRoot?: string;
     /** Application-owned decision evaluator for explicit never/evidence HITL modes (0911). */
     decisionEvaluator?: DecisionEvaluator;
     /** `workflows.decideDecisionMaker` switch for the non-pausing decide action (0941 R4). Default false. */
@@ -135,7 +139,10 @@ export function registerSpurBuiltins(host: WorkflowEngineHost, options: SpurWork
     // workflow invokes it unless the operator selects the optional workflow; the retired RSI cycle
     // remains untouched.
     host.registerAction(
-        new MeasuredImprovementActionRunner(options.processExecutor ?? new NodeProcessExecutor(), fileSystem),
+        new MeasuredImprovementActionRunner(options.processExecutor ?? new NodeProcessExecutor(), fileSystem, {
+            ...(options.improvementAssetsRoot !== undefined ? { assetsRoot: options.improvementAssetsRoot } : {}),
+            ...(options.improvement !== undefined ? { improvement: options.improvement } : {}),
+        }),
         'builtin',
     );
     host.registerAction(new RuleCheckActionRunner(options.ruleService), 'builtin');

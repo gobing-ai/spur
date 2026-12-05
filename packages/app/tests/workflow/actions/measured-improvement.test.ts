@@ -35,7 +35,8 @@ function contract(overrides: Partial<MeasuredImprovementContract> = {}): Measure
 }
 
 function fixture(): string {
-    const root = mkdtempSync(join(tmpdir(), 'spur-measured-improvement-'));
+    // POSIX /tmp avoids pathological per-user temp dirs where Bun startup alone can exceed the deadline.
+    const root = mkdtempSync(join(process.platform === 'win32' ? tmpdir() : '/tmp', 'spur-measured-improvement-'));
     writeFileSync(join(root, 'target.txt'), 'baseline\n');
     writeFileSync(join(root, 'input.txt'), 'fixed-input\n');
     writeFileSync(join(root, 'evaluator.mjs'), 'export default {};\n');

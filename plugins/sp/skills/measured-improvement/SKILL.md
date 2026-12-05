@@ -14,70 +14,94 @@ executor capable of the target work; no provider or model name is embedded in th
 
 ## Prepare the experiment
 
-When preparing a contract, read the [contract guide](references/contract-guide.md) and
-[best practices](references/best-practices.md). Use the [authoring schema](references/contract.schema.json)
-for editor assistance and the guide's paired JSON/YAML examples for the target type. The runtime
-checks file identity, calibration and limits; schema validity alone does not qualify an evaluator.
+Choose exactly one semantic mode before invoking the workflow:
 
-Read the artifact, its callers, existing tests/evaluators and the operator's objective. Reuse a
-repeatable evaluator where available. Otherwise establish a focused evaluator before mutation.
-State what its score proves and what it does not. Ask only for missing objective or constraints
-that change correctness. Save a JSON (`.json`) or YAML (`.yaml`/`.yml`) contract in the project root.
-Both formats use the same runtime validation; keep numeric fields numeric. For example:
+- **Goal:** interpret positional prose against the actual target, callers, tests, cases and available
+  execution bindings. Select a compatible bundled profile only when the evidence supports one. The
+  host performs this interpretation; no deterministic NLP parser or additional model platform is
+  introduced. Submit the resulting typed profile request, not the prose, to the resolver.
+- **Profile:** use `--profile code-latency` or `--profile structured-prompt`, repeatable `--target`
+  files and evidence bindings. A goal is optional.
+- **Contract:** preserve an explicit JSON/YAML file and custom argv exactly. Read the
+  [contract guide](references/contract-guide.md), [best practices](references/best-practices.md) and
+  [authoring schema](references/contract.schema.json) only when authoring or diagnosing that mode.
+  Contract mode rejects goal/profile/target/overrides rather than silently merging authorities.
+
+For goal/profile mode, follow the [profile guide](references/profile-guide.md). Inspect real project
+evidence before choosing bindings. Do not expand a directory or glob into targets. Do not invent a
+minimum gain, cases, expected answers or a model/execution binding. Inconsequential fields may use
+profile/project defaults; ask only for missing objective, scope, gain or bindings that change the
+experiment's meaning. Multiple viable objectives or profiles are needs-input, not a guess.
+
+`--overrides` is one JSON object containing only `{defaults?,bindings?}`. Keep numbers numeric and
+arrays as arrays. Run bindings override merged project settings, which override bundled defaults;
+the immutable engine ceilings still apply. Do not place a monetary cap, metric or arbitrary field in
+the override object. Never put credentials in bindings or generated artifacts.
+
+A typed request omits `runId` (the action injects the actual workflow identity), for example:
 
 ```json
 {
-  "targetPaths": ["src/module.ts"],
-  "inputPaths": ["grader/cases.json"],
-  "evaluatorPaths": ["grader/evaluate.mjs"],
-  "evaluator": {"command": "bun", "args": ["grader/evaluate.mjs", "{candidateDir}"]},
-  "metric": "maximize",
-  "minGain": 0.01,
-  "repetitions": 2,
-  "maxAttempts": 5,
-  "maxWallClockMs": 600000,
-  "evaluationTimeoutMs": 30000,
-  "maxConsecutiveMisses": 3
+  "mode": "profile",
+  "profileId": "code-latency",
+  "targetPaths": ["src/hot-path.ts"],
+  "overrides": {
+    "defaults": {"minGain": 0.05},
+    "bindings": {"tuningCases": "cases/tuning.json", "finalCases": "cases/final.json"}
+  }
 }
 ```
 
-Only `targetPaths` may change. Include runtime dependencies as protected `inputPaths`: the workspace
-copies declared regular text files, not the entire repository. Paths cannot traverse or use symlinks.
-Evaluator argv runs in the candidate directory, with `{candidateDir}` substitution and
-`SPUR_IMPROVEMENT_CANDIDATE_DIR`. It prints one strict JSON object:
-`{"score": <finite number>, "passed": <boolean>, "costUsd": <optional nonnegative number>}`.
-Confirm baseline correctness, a detectable bad control and measurement noise before mutation;
-use the guide's readiness check. `--dry-run` checks routing, not these properties.
+The workflow input `preparationRequest` is that object's JSON string; `profileId` is its derived
+projection, never a second selection authority. Empty `preparationRequest` preserves the old
+contract-only route. A supplied run id or profile projection that conflicts is invalid. Preparation
+writes managed artifacts but spawns no model, evaluator, smoke test or capability process.
 
-`minGain` is an absolute score difference. Ties never win, even at zero minimum gain. Every
-repetition must pass correctness; scores are averaged. Choose repetitions and gain appropriate to
-measurement noise. `maxAttempts` is at most 15 to fit the workflow transition bound. Optional
-`finalEvaluator` has the same argv shape and checks baseline and winner outside candidate selection.
-
-Do not claim total cost enforcement: optional `maxCostUsd` is refused because complete mutation and
-evaluation costs are unavailable. Missing cost remains null; evaluator-reported spend is partial.
+Private `--edit` dispatches directly to the edit procedure below and never prepares/starts a run.
+`--resume` accepts no new semantic inputs. `--contract` rejects all goal/profile/target/override
+inputs; `--executor` and `--dry-run` remain execution options in the modes where they are valid.
 
 ## Start or resume
 
-Use `spur workflow run measured-improvement.yaml --vars <JSON> --json` with the installed CLI;
-inside the Spur checkout use `bun apps/cli/src/index.ts` instead of the `spur` executable.
-Publish `workflow show measured-improvement.yaml --format todo --json`, then run the bundled
-`workflow run measured-improvement.yaml --vars <JSON> --json`. Pass paths as argument data.
+Publish `workflow show measured-improvement.yaml --format todo --json`, then use
+`spur workflow run measured-improvement.yaml --vars <JSON> --json` with the installed CLI; inside the
+Spur checkout use `bun apps/cli/src/index.ts` instead of the `spur` executable. Pass paths as argument
+data. The existing graph performs one `prepare` operation and then the unchanged visible baseline,
+negative control, candidate and final-validation stages.
 
-- Omitted or `--executor host`: vars `{"contractPath":"experiment.json","executor":"host"}`.
-  Perform the returned host work items in this session.
-- `--executor auto` or a configured name: vars
-  `{"contractPath":"experiment.json","executor":"subprocess","agent":"auto"}` (replace `agent`
-  for a name). Start with `--async`, then inspect `workflow trace <run-id> --follow --json`.
-- `--dry-run`: forward the CLI flag; it validates routing, not evaluator correctness.
-- `--resume <run-id>`: inspect the trace and current work item, then continue that run; never
-  initialize a replacement experiment or replay a completed final evaluation.
+- Goal/profile host: vars `{"preparationRequest":"<typed JSON>","profileId":"code-latency","executor":"host"}`.
+  Perform returned host work items in this session.
+- Explicit contract host: vars `{"contractPath":"experiment.json","preparationRequest":"","executor":"host"}`.
+- `--executor auto` or a configured name: use `executor:"subprocess"` and `agent:"auto"` (replace
+  `agent` for a name). Start with `--async`, then inspect `workflow trace <run-id> --follow --json`.
+- `--dry-run`: forward the CLI flag. It walks routing without preparation writes or evaluator/model
+  readiness claims.
+- `--resume <run-id>`: inspect the trace and current work item, then continue that run with no new
+  semantic inputs. Never initialize a replacement experiment or replay a completed final evaluation.
   Normal host pauses resume through receipts. If the engine refuses an unsafe interrupted-entry
-  replay, report that refusal and the retained incumbent path; do not force or fake a resume.
+  replay, report that refusal and retained incumbent path; do not force or fake a resume.
+
+Inspect `__improvementPreparationStatus` and `__improvementPreparationReason` plus the prepare action's
+structured result. `ready` means artifacts are prepared for measurement, not that measurement passed.
+For `needs-input`, ask only the listed consequential missing fact and continue independent work. For
+`unavailable`, report the missing asset/runtime/execution support without substituting a heuristic.
+For `invalid`, report the conflict or malformed value. No routine yes/no confirmation is inserted for
+a complete authorized request.
+
+On ready, read `effective-contract.json` and `resolution.json` and give one compact summary: target
+paths, metric direction, unit and aggregation, hard correctness, tuning/final case counts and paths,
+attempt/repetition/timeout/wall-clock limits, exact call-bound (including its formula for structured
+prompt), and preparation artifact path. Then keep the baseline and existing negative control visible.
+A hard-incorrect goal/profile baseline returns `reasonCode: "repair-required"`; an unavailable
+measurement returns `reasonCode: "baseline-unavailable"` with status `unavailable`, never
+`repair-required`. Explicit-contract error text and receipts retain their prior shape.
 
 No scheduler or ordinary task invokes this workflow. Evidence lives under
 `.spur/run/<runId>-measured-improvement/`: frozen contract and hashes in `state.json`, retained
-snapshots, numbered operation receipts, and final `receipt.json`. Source files stay unchanged.
+snapshots, numbered operation receipts, and final `receipt.json`. Profile preparation lives under
+`.spur/run/<runId>-improvement-preparation/`. Source files stay unchanged. Unknown complete spend
+remains unknown; no monetary-cap guarantee, automatic adoption, SIM write or scheduler activation is
+implied.
 
 ## Perform an edit stage
 

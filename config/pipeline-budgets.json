@@ -5,13 +5,13 @@
     "budgets": {
         "task-pipeline": {
             "modelQueries": 3,
-            "wallClockMs": 3504000,
+            "wallClockMs": 4424400,
             "tokenCostUsd": null,
-            "source": "Full-depth runs 2026-08-08..20: 1459s-2719s; authoritative 2053s/2023s/1985s (n=3, 2026-08-19/20, per ADR-076 retirement \u2014 538s unusable). 2026-11-14 recount: 4 -> 3 model queries (implement, remediate, review) after the slim-harness refactor. 2026-11-29 (1488): wallClockMs refreshed to the nearest-rank p50 of real terminal runs \u00d7 1.2 headroom \u2014 main-tree p50 1,104,000 ms over 511 runs, plus the two host-driven batch runs in the isolated worktree (p50 2,920,000 ms; an inline host run waits on the operator, so it is not comparable to a subprocess run). tokenCostUsd stays null: 4 cost-mapped runs is below the 5-run enforcement floor (R6), so the ceiling would be unenforced anyway.",
+            "source": "Full-depth runs 2026-08-08..20: 1459s-2719s; authoritative 2053s/2023s/1985s (n=3, 2026-08-19/20, per ADR-076 retirement \u2014 538s unusable). 2026-11-14 recount: 4 -> 3 model queries (implement, remediate, review) after the slim-harness refactor. 2026-11-29 (1488): wallClockMs refreshed to the nearest-rank p50 of real terminal runs \u00d7 1.2 headroom \u2014 main-tree p50 1,104,000 ms over 511 runs, plus the two host-driven batch runs in the isolated worktree (p50 2,920,000 ms; an inline host run waits on the operator, so it is not comparable to a subprocess run). tokenCostUsd stays null: 4 cost-mapped runs is below the 5-run enforcement floor (R6), so the ceiling would be unenforced anyway. 2026-12-05 (I64): four host-inline terminal runs measured p50 3,687,000 ms; ceiling refreshed to 4,424,400 ms (p50 \u00d7 1.2).",
             "decision": {
-                "date": "2026-11-29",
-                "wbs": "1488",
-                "note": "Raise the wall-clock ceiling 2,300,000 -> 3,504,000 ms (p50 \u00d7 1.2) because the measurement moved from fixture-style runs to the nearest-rank p50 across both the main tree's 511 terminal runs and the inline host-driven runs of this batch. The ceiling stays a gross-regression guard on the median, not an SLA: a single long run cannot move a p50."
+                "date": "2026-12-05",
+                "wbs": "1534",
+                "note": "Raise the task-pipeline wall-clock ceiling 3,504,000 -> 4,424,400 ms using the same nearest-rank p50 \u00d7 1.2 rule as 1488. The I64 host-inline batch's four terminal runs measured p50 3,687,000 ms; host-driven runs include operator/review wait and are not subprocess-comparable. This remains a gross-regression ceiling on the median, not an SLA, and no run history was removed or edited."
             }
         },
         "idea-pipeline": {

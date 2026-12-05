@@ -1,5 +1,9 @@
 # Prepare a qualified experiment contract
 
+This is the explicit-contract/custom-argv path. Goal/profile entry uses the [profile guide](profile-guide.md)
+and writes a managed effective contract; it does not require a hand-authored file. Both paths share
+this runtime normalization, frozen identity and visible baseline/negative-control qualification.
+
 Use this guide before creating a contract, or when a baseline cannot be evaluated. Read
 [best practices](best-practices.md) when choosing the measurement and controls. The
 [schema](contract.schema.json) supplies editor assistance; runtime checks remain authoritative.

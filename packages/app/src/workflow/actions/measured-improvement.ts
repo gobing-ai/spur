@@ -1,6 +1,5 @@
-import { createHash } from 'node:crypto';
-import { dirname, isAbsolute, join, normalize, relative, resolve, sep } from 'node:path';
-import { getEnvVars } from '@gobing-ai/spur-config';
+import { dirname, join, normalize, relative, sep } from 'node:path';
+import { getEnvVars, type ImprovementConfig } from '@gobing-ai/spur-config';
 import type { ActionResult, ActionRunContext, ActionRunner } from '@gobing-ai/ts-dual-workflow-engine';
 import {
     atomicWriteJson,
@@ -11,50 +10,44 @@ import {
     parseYamlObject,
 } from '@gobing-ai/ts-runtime';
 import { configuredSecretValues, redactAndBound } from '../../observability/agent-execution';
+import {
+    allPaths,
+    assertRegularFile,
+    type EvaluatorCommand,
+    expectedRealPath,
+    fileHash,
+    type ImprovementMetric,
+    type MeasuredImprovementContract,
+    MeasuredImprovementError,
+    type NormalizedMeasuredImprovementContract,
+    normalizeMeasuredImprovementContract,
+    objectRecord,
+    relativeContractPath,
+    sha256,
+    UNBOUNDED_COST_REFUSAL,
+} from '../improvement/contract';
+import {
+    type ImprovementPreparationRequest,
+    type ImprovementPreparationResult,
+    prepareImprovement,
+} from '../improvement/prepare';
 import { childProcessEnv } from './child-env';
+
+/** Composition-root inputs for goal/profile preparation; no config is reloaded by the action. */
+export interface MeasuredImprovementPreparationOptions {
+    /** Already-resolved bundled config root; never reloaded by the action. */
+    assetsRoot?: string;
+    /** Already-merged project/global improvement slice from the composition root. */
+    improvement?: ImprovementConfig;
+    /** Materialization-only host runtime command. */
+    runtimeCommand?: string;
+}
+
+export type { EvaluatorCommand, ImprovementMetric, MeasuredImprovementContract };
 
 const KIND = 'measured-improvement';
 const STATE_VERSION = 1;
 const CANDIDATE_PLACEHOLDER = '{candidateDir}';
-const MAX_REPETITIONS = 20;
-const MAX_ATTEMPTS = 15;
-const MAX_WALL_CLOCK_MS = 24 * 60 * 60 * 1000;
-const MAX_EVALUATION_TIMEOUT_MS = 10 * 60 * 1000;
-
-/** Direction in which a valid candidate must improve its measured score. */
-export type ImprovementMetric = 'maximize' | 'minimize';
-
-/** Evaluator executable and literal argv, invoked without a shell. */
-export interface EvaluatorCommand {
-    command: string;
-    args?: string[];
-}
-
-/** Frozen, model-neutral experiment contract consumed by the builtin. */
-export interface MeasuredImprovementContract {
-    targetPaths: string[];
-    inputPaths: string[];
-    evaluatorPaths: string[];
-    evaluator: EvaluatorCommand;
-    finalEvaluator?: EvaluatorCommand;
-    metric: ImprovementMetric;
-    minGain: number;
-    repetitions: number;
-    maxAttempts: number;
-    maxWallClockMs: number;
-    evaluationTimeoutMs: number;
-    maxConsecutiveMisses: number;
-    /** A total cap cannot be enforced without complete mutation and evaluation accounting. */
-    maxCostUsd?: number;
-}
-
-interface NormalizedContract extends MeasuredImprovementContract {
-    targetPaths: string[];
-    inputPaths: string[];
-    evaluatorPaths: string[];
-    evaluator: EvaluatorCommand & { args: string[] };
-    finalEvaluator?: EvaluatorCommand & { args: string[] };
-}
 
 interface RawSample {
     command: string;
@@ -89,7 +82,7 @@ interface ImprovementState {
     runId: string;
     workdir: string;
     executor: string;
-    contract: NormalizedContract;
+    contract: NormalizedMeasuredImprovementContract;
     contractHash: string;
     contractPath: string | null;
     contractFileHash: string | null;
@@ -137,149 +130,8 @@ interface OperationOutcome {
     state?: ImprovementState;
 }
 
-class MeasuredImprovementError extends Error {
-    constructor(message: string) {
-        super(message);
-        this.name = 'MeasuredImprovementError';
-    }
-}
-
-function sha256(value: string): string {
-    return createHash('sha256').update(value, 'utf8').digest('hex');
-}
-
 function nowIso(): string {
     return new Date().toISOString();
-}
-
-function objectRecord(value: unknown, label: string): Record<string, unknown> {
-    if (typeof value !== 'object' || value === null || Array.isArray(value)) {
-        throw new MeasuredImprovementError(`${label} must be an object`);
-    }
-    return value as Record<string, unknown>;
-}
-
-function stringList(value: unknown, label: string, required: boolean): string[] {
-    if (!Array.isArray(value) || !value.every((item) => typeof item === 'string' && item.trim() !== '')) {
-        throw new MeasuredImprovementError(`${label} must be an array of non-empty strings`);
-    }
-    const values = value.map((item) => (item as string).replaceAll('\\', '/'));
-    if (required && values.length === 0) throw new MeasuredImprovementError(`${label} must not be empty`);
-    if (new Set(values).size !== values.length)
-        throw new MeasuredImprovementError(`${label} must not contain duplicates`);
-    return values;
-}
-
-function positiveInteger(value: unknown, label: string, max: number): number {
-    const parsed = typeof value === 'number' ? value : Number.NaN;
-    if (!Number.isInteger(parsed) || parsed <= 0 || parsed > max) {
-        throw new MeasuredImprovementError(`${label} must be a positive integer no greater than ${max}`);
-    }
-    return parsed;
-}
-
-function finiteNonNegative(value: unknown, label: string): number {
-    const parsed = typeof value === 'number' ? value : Number.NaN;
-    if (!Number.isFinite(parsed) || parsed < 0)
-        throw new MeasuredImprovementError(`${label} must be finite and non-negative`);
-    return parsed;
-}
-
-function evaluatorCommand(value: unknown, label: string): EvaluatorCommand & { args: string[] } {
-    const record = objectRecord(value, label);
-    if (typeof record.command !== 'string' || record.command.trim() === '') {
-        throw new MeasuredImprovementError(`${label}.command must be a non-empty string`);
-    }
-    if (
-        record.args !== undefined &&
-        (!Array.isArray(record.args) || !record.args.every((arg) => typeof arg === 'string'))
-    ) {
-        throw new MeasuredImprovementError(`${label}.args must be an array of strings`);
-    }
-    return { command: record.command, args: (record.args as string[] | undefined) ?? [] };
-}
-
-function normalizeContract(value: unknown): NormalizedContract {
-    const record = objectRecord(value, 'contract');
-    const targetPaths = stringList(record.targetPaths, 'contract.targetPaths', true);
-    const inputPaths = stringList(record.inputPaths ?? [], 'contract.inputPaths', false);
-    const evaluatorPaths = stringList(record.evaluatorPaths, 'contract.evaluatorPaths', true);
-    const protectedPaths = new Set([...inputPaths, ...evaluatorPaths]);
-    const overlap = targetPaths.find((path) => protectedPaths.has(path));
-    if (overlap !== undefined) throw new MeasuredImprovementError(`target path overlaps protected path: ${overlap}`);
-    const metric = record.metric;
-    if (metric !== 'maximize' && metric !== 'minimize') {
-        throw new MeasuredImprovementError('contract.metric must be maximize or minimize');
-    }
-    const minGain = finiteNonNegative(record.minGain, 'contract.minGain');
-    const repetitions = positiveInteger(record.repetitions, 'contract.repetitions', MAX_REPETITIONS);
-    const maxAttempts = positiveInteger(record.maxAttempts, 'contract.maxAttempts', MAX_ATTEMPTS);
-    const maxWallClockMs = positiveInteger(record.maxWallClockMs, 'contract.maxWallClockMs', MAX_WALL_CLOCK_MS);
-    const evaluationTimeoutMs = positiveInteger(
-        record.evaluationTimeoutMs,
-        'contract.evaluationTimeoutMs',
-        MAX_EVALUATION_TIMEOUT_MS,
-    );
-    const maxConsecutiveMisses = positiveInteger(
-        record.maxConsecutiveMisses,
-        'contract.maxConsecutiveMisses',
-        maxAttempts,
-    );
-    const maxCostUsd =
-        record.maxCostUsd === undefined ? undefined : finiteNonNegative(record.maxCostUsd, 'contract.maxCostUsd');
-    return {
-        targetPaths,
-        inputPaths,
-        evaluatorPaths,
-        evaluator: evaluatorCommand(record.evaluator, 'contract.evaluator'),
-        ...(record.finalEvaluator !== undefined
-            ? { finalEvaluator: evaluatorCommand(record.finalEvaluator, 'contract.finalEvaluator') }
-            : {}),
-        metric,
-        minGain,
-        repetitions,
-        maxAttempts,
-        maxWallClockMs,
-        evaluationTimeoutMs,
-        maxConsecutiveMisses,
-        ...(maxCostUsd !== undefined ? { maxCostUsd } : {}),
-    };
-}
-
-function relativeContractPath(root: string, raw: unknown, label: string): string {
-    if (typeof raw !== 'string' || raw.trim() === '' || isAbsolute(raw)) {
-        throw new MeasuredImprovementError(`${label} must be a relative path`);
-    }
-    const normalizedRaw = raw.replaceAll('\\', '/');
-    if (normalizedRaw === '.' || normalizedRaw.split('/').some((part) => part === '..')) {
-        throw new MeasuredImprovementError(`${label} must not contain traversal`);
-    }
-    const rootPath = resolve(root);
-    const absolute = resolve(rootPath, normalizedRaw);
-    const rel = relative(rootPath, absolute);
-    if (rel === '' || rel.startsWith(`..${sep}`) || isAbsolute(rel)) {
-        throw new MeasuredImprovementError(`${label} must resolve beneath the project root`);
-    }
-    return normalizedRaw;
-}
-
-function expectedRealPath(fs: FileSystem, root: string, path: string): string {
-    if (fs.realPath === undefined) throw new MeasuredImprovementError(`${root} cannot be checked for symlinks`);
-    const realRoot = normalize(fs.realPath(root));
-    return normalize(join(realRoot, relative(resolve(root), resolve(path))));
-}
-
-async function assertRegularFile(fs: FileSystem, path: string, label: string, root = dirname(path)): Promise<void> {
-    const stat = await fs.stat(path);
-    if (stat === null || !stat.isFile())
-        throw new MeasuredImprovementError(`${label} is missing or not a regular file`);
-    if (fs.realPath === undefined) throw new MeasuredImprovementError(`${label} cannot be checked for symlinks`);
-    const real = normalize(fs.realPath(path));
-    if (real !== expectedRealPath(fs, root, path)) throw new MeasuredImprovementError(`${label} must not be a symlink`);
-}
-
-async function fileHash(fs: FileSystem, path: string): Promise<string> {
-    return sha256(await fs.readFile(path));
 }
 
 async function assertDirectory(fs: FileSystem, projectRoot: string, path: string): Promise<void> {
@@ -338,10 +190,6 @@ async function listFiles(fs: FileSystem, root: string, projectRoot: string): Pro
     }
     await walk(root);
     return files.sort();
-}
-
-function allPaths(contract: NormalizedContract): string[] {
-    return [...contract.targetPaths, ...contract.inputPaths, ...contract.evaluatorPaths];
 }
 
 function layout(workdir: string, runId: string): ImprovementState['paths'] {
@@ -569,12 +417,16 @@ async function evaluate(
     };
 }
 
-function improvement(contract: NormalizedContract, candidate: Measurement, incumbent: Measurement): number {
+function improvement(
+    contract: NormalizedMeasuredImprovementContract,
+    candidate: Measurement,
+    incumbent: Measurement,
+): number {
     return contract.metric === 'maximize' ? candidate.score - incumbent.score : incumbent.score - candidate.score;
 }
 
 function isMeaningfulImprovement(
-    contract: NormalizedContract,
+    contract: NormalizedMeasuredImprovementContract,
     candidate: Measurement,
     incumbent: Measurement,
 ): boolean {
@@ -585,6 +437,20 @@ function isMeaningfulImprovement(
     );
 }
 
+function invalidPreparation(message: string): ImprovementPreparationResult {
+    return { status: 'invalid', reasonCode: 'invalid-request', missingBindings: [], warnings: [message] };
+}
+
+function preparationOutcome(result: ImprovementPreparationResult, profileId?: string): ActionResult {
+    const setVars: Record<string, string> = {
+        __improvementPreparationStatus: result.status,
+        __improvementPreparationReason: result.reasonCode,
+    };
+    if (result.contractPath !== undefined) setVars.contractPath = result.contractPath;
+    if (profileId !== undefined) setVars.profileId = profileId;
+    return { ok: true, data: { operation: 'prepare', ...result }, setVars };
+}
+
 /** Runs bounded experiments while retaining the last validated incumbent. */
 export class MeasuredImprovementActionRunner implements ActionRunner {
     readonly kind = KIND;
@@ -592,11 +458,13 @@ export class MeasuredImprovementActionRunner implements ActionRunner {
     constructor(
         private readonly processExecutor: ProcessExecutor = new NodeProcessExecutor(),
         private readonly fileSystem: FileSystem = createNodeFileSystem(),
+        private readonly preparation: MeasuredImprovementPreparationOptions = {},
     ) {}
 
     async execute(options: Record<string, unknown>, context: ActionRunContext): Promise<ActionResult> {
         const operation = options.operation;
         try {
+            if (operation === 'prepare') return await this.prepare(options, context);
             if (operation === 'initialize') return (await this.initialize(options, context)).result;
             const state = await this.readState(context);
             if (operation === 'calibrate') return (await this.calibrate(state)).result;
@@ -610,6 +478,103 @@ export class MeasuredImprovementActionRunner implements ActionRunner {
                 error: `measured-improvement: ${error instanceof Error ? error.message : String(error)}`,
             };
         }
+    }
+
+    private async prepare(options: Record<string, unknown>, context: ActionRunContext): Promise<ActionResult> {
+        const profileProjection = options.profileId;
+        if (profileProjection !== undefined && typeof profileProjection !== 'string') {
+            return preparationOutcome(invalidPreparation('profileId projection must be a string'));
+        }
+        const raw = options.preparationRequest;
+        if (raw === undefined || raw === '') {
+            if (typeof profileProjection === 'string' && profileProjection !== '') {
+                return preparationOutcome(
+                    invalidPreparation('profileId requires a nonempty profile preparationRequest'),
+                );
+            }
+            // Compatibility route: the authored contractPath stays the sole authority and no managed
+            // preparation directory, profile default or extra validation pass is introduced.
+            return preparationOutcome({
+                status: 'ready',
+                reasonCode: 'ready',
+                missingBindings: [],
+                warnings: [],
+            });
+        }
+        if (typeof raw !== 'string') {
+            return preparationOutcome(invalidPreparation('preparationRequest must be a JSON string'));
+        }
+        let parsed: unknown;
+        try {
+            // The transport is parsed exactly once; the resolver receives the typed object directly.
+            parsed = JSON.parse(raw) as unknown;
+        } catch (error) {
+            return preparationOutcome(
+                invalidPreparation(
+                    `preparationRequest is not valid JSON: ${error instanceof Error ? error.message : String(error)}`,
+                ),
+            );
+        }
+        if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
+            return preparationOutcome(invalidPreparation('preparationRequest must contain one JSON object'));
+        }
+        const supplied = parsed as Record<string, unknown>;
+        if (supplied.runId !== undefined && supplied.runId !== context.runId) {
+            return preparationOutcome(invalidPreparation('preparationRequest runId conflicts with context.runId'));
+        }
+        const mode = supplied.mode;
+        if (mode !== 'profile' && mode !== 'contract') {
+            return preparationOutcome(invalidPreparation('preparationRequest mode must be profile or contract'));
+        }
+        if (mode === 'profile') {
+            if (
+                typeof profileProjection === 'string' &&
+                profileProjection !== '' &&
+                profileProjection !== supplied.profileId
+            ) {
+                return preparationOutcome(invalidPreparation('profileId projection conflicts with preparationRequest'));
+            }
+            if (options.contractPath !== undefined && options.contractPath !== '') {
+                return preparationOutcome(
+                    invalidPreparation('contractPath conflicts with a profile preparationRequest'),
+                );
+            }
+        } else {
+            if (typeof profileProjection === 'string' && profileProjection !== '') {
+                return preparationOutcome(invalidPreparation('profileId conflicts with contract preparation mode'));
+            }
+            if (
+                typeof options.contractPath === 'string' &&
+                options.contractPath !== '' &&
+                options.contractPath !== supplied.contractPath
+            ) {
+                return preparationOutcome(invalidPreparation('contractPath conflicts with preparationRequest'));
+            }
+        }
+        const request = { ...supplied, runId: context.runId } as ImprovementPreparationRequest;
+        const projectedProfileId =
+            mode === 'profile' && typeof supplied.profileId === 'string' ? supplied.profileId : undefined;
+        if (mode === 'profile' && (this.preparation.assetsRoot === undefined || this.preparation.assetsRoot === '')) {
+            return preparationOutcome(
+                {
+                    status: 'unavailable',
+                    reasonCode: 'missing-evaluator-asset',
+                    missingBindings: [],
+                    warnings: ['bundled improvement assets are unavailable in this installation'],
+                },
+                projectedProfileId,
+            );
+        }
+        const result = await prepareImprovement(request, {
+            projectRoot: context.workdir ?? process.cwd(),
+            assetsRoot: this.preparation.assetsRoot ?? '',
+            ...(this.preparation.improvement !== undefined ? { improvement: this.preparation.improvement } : {}),
+            ...(this.preparation.runtimeCommand !== undefined
+                ? { runtimeCommand: this.preparation.runtimeCommand }
+                : {}),
+            fileSystem: this.fileSystem,
+        });
+        return preparationOutcome(result, projectedProfileId);
     }
 
     private statePath(context: ActionRunContext): string {
@@ -681,7 +646,7 @@ export class MeasuredImprovementActionRunner implements ActionRunner {
             const text = await this.fileSystem.readFile(absolute);
             rawContract = /\.ya?ml$/i.test(contractPath) ? parseYamlObject(text) : (JSON.parse(text) as unknown);
         }
-        const normalizedContract = normalizeContract(rawContract);
+        const normalizedContract = normalizeMeasuredImprovementContract(rawContract);
         for (const evaluator of [normalizedContract.evaluator, normalizedContract.finalEvaluator]) {
             if (evaluator === undefined) continue;
             for (const arg of [evaluator.command, ...evaluator.args]) {
@@ -693,9 +658,7 @@ export class MeasuredImprovementActionRunner implements ActionRunner {
             }
         }
         if (normalizedContract.maxCostUsd !== undefined) {
-            throw new MeasuredImprovementError(
-                'maxCostUsd is refused: complete mutation and evaluation cost is not observable; use an unbounded-cost contract and inspect null cost evidence',
-            );
+            throw new MeasuredImprovementError(UNBOUNDED_COST_REFUSAL);
         }
         const paths = layout(workdir, context.runId);
         if (await this.fileSystem.exists(paths.state)) throw new MeasuredImprovementError('run is already initialized');
@@ -758,10 +721,27 @@ export class MeasuredImprovementActionRunner implements ActionRunner {
             normalizedContract.evaluator,
             'baseline',
         );
-        if (baseline.measurement === null || !baseline.measurement.passed)
-            throw new MeasuredImprovementError(
-                `baseline evaluation failed: ${baseline.reason ?? 'hard correctness failed'}`,
-            );
+        if (baseline.measurement === null || !baseline.measurement.passed) {
+            const message = `baseline evaluation failed: ${baseline.reason ?? 'hard correctness failed'}`;
+            if (typeof options.profileId === 'string' && options.profileId !== '') {
+                const unavailable = baseline.measurement === null;
+                return {
+                    result: {
+                        ok: false,
+                        // The explicit-contract error text is unchanged; goal/profile callers also get
+                        // a structured reason instead of parsing that text.
+                        error: `${KIND}: ${message}`,
+                        data: {
+                            operation: 'initialize',
+                            status: unavailable ? 'unavailable' : 'repair-required',
+                            reasonCode: unavailable ? 'baseline-unavailable' : 'repair-required',
+                            baseline,
+                        },
+                    },
+                };
+            }
+            throw new MeasuredImprovementError(message);
+        }
         state.baseline = baseline.measurement;
         state.incumbent = baseline.measurement;
         await this.persist(state, {

@@ -8749,3 +8749,57 @@ Two things I did not touch: `apps/cli/worker/laya_worker.py` (stale untracked bu
   driver → the `ts-ai-decision` built-in.
 - `docs/04_DESIGN.md`: no delta needed. The index points at satellites, and a row absent for a
   superseded satellite is intentional — do not re-add it.
+## 2026-12-05 — Task 1531
+
+- Keep a stable semantic `resolutionIdentity` separate from path-bearing runtime contract hashes. Include every request-visible binding policy in the semantic projection; otherwise a same-run policy-only change silently reuses stale artifacts.
+- Pure resolvers must not read host state (`process.execPath`, filesystem, clock). Host binaries belong to the materialization layer.
+- Preserve one normalizer and one config loader: extract the existing private normalization seam instead of creating a second schema/validator.
+
+## 2026-12-05 — Task 1532
+
+- A standalone evaluator asset must ship only `node:*`/`bun:*` imports and prove execution from an installed package layout outside the checkout.
+- A functional mismatch is `passed=false` with a real measured score; unqualified/noisy timing is no measurement, never zero or statistical significance.
+- In-process candidate measurement needs a declared threat model. Capture the measurement intrinsics, seal the result channel and state the remaining boundary; do not turn an adversarial review into an unbounded hardening ladder.
+- When replacing every state's `onEnter` in a test workflow, replace only the agent edit states — deleting the measurement/calibration/finalization actions creates a vacuous proof.
+
+## 2026-12-05 — Task 1533
+
+- Accuracy scoring and hard correctness are different axes: wrong ordinary answers lower accuracy, while shape/mustPass failures set `passed=false`; transport failure remains no measurement.
+- Publish the exact engine-wide call ceiling in the frozen resolution manifest, derived from effective budgets and case counts, rather than only recomputing it in a test.
+- Descendant-cleanup claims need a real hanging bridge and real child pid assertions. Record pids before the bridge blocks and allow startup headroom under load.
+
+## 2026-12-05 — Task 1534
+
+- Goal/profile preparation is an admission stage, not measured qualification. Keep the visible baseline and existing negative control; empty preparation preserves the explicit-contract route.
+- Inject run identity and merged config/bundled assets through the composition root. Reject conflicting run/profile ids instead of loading config twice or creating a second selection authority.
+- Host dogfood must record actual actions/questions/timestamps and distinguish fixture protocol evidence from live model quality/cost evidence.
+- Real-process temp fixtures should avoid pathological per-user temp directories. On this host ~65k entries made even `bun -e 'process.exit(0)'` time out; moving fixtures to POSIX `/tmp` reduced the goal-entry suite from repeated 60 s timeouts to 10/10 in seconds without weakening assertions.
+- Cap review loops at concrete requirement failures. File advisories and declared limitations instead of repeatedly reopening the same hardening class.
+
+## 2026-12-05 — Task 1531
+
+- Keep a stable semantic `resolutionIdentity` separate from path-bearing runtime contract hashes. Include every request-visible binding policy in the semantic projection; otherwise a same-run policy-only change silently reuses stale artifacts.
+- Pure resolvers must not read host state (`process.execPath`, filesystem, clock). Host binaries belong to the materialization layer.
+- Preserve one normalizer and one config loader: extract the existing private normalization seam instead of creating a second schema/validator.
+
+## 2026-12-05 — Task 1532
+
+- A standalone evaluator asset must ship only `node:*`/`bun:*` imports and prove execution from an installed package layout outside the checkout.
+- A functional mismatch is `passed=false` with a real measured score; unqualified/noisy timing is no measurement, never zero or statistical significance.
+- In-process candidate measurement needs a declared threat model. Capture the measurement intrinsics, seal the result channel and state the remaining boundary; do not turn an adversarial review into an unbounded hardening ladder.
+- When replacing every state's `onEnter` in a test workflow, replace only the agent edit states — deleting the measurement/calibration/finalization actions creates a vacuous proof.
+
+## 2026-12-05 — Task 1533
+
+- Accuracy scoring and hard correctness are different axes: wrong ordinary answers lower accuracy, while shape/mustPass failures set `passed=false`; transport failure remains no measurement.
+- Publish the exact engine-wide call ceiling in the frozen resolution manifest, derived from effective budgets and case counts, rather than only recomputing it in a test.
+- Descendant-cleanup claims need a real hanging bridge and real child pid assertions. Record pids before the bridge blocks and allow startup headroom under load.
+
+## 2026-12-05 — Task 1534
+
+- Goal/profile preparation is an admission stage, not measured qualification. Keep the visible baseline and existing negative control; empty preparation preserves the explicit-contract route.
+- Inject run identity and merged config/bundled assets through the composition root. Reject conflicting run/profile ids instead of loading config twice or creating a second selection authority.
+- Host dogfood must record actual actions/questions/timestamps and distinguish fixture protocol evidence from live model quality/cost evidence.
+- Real-process temp fixtures should avoid pathological per-user temp directories. On this host ~65k entries made even `bun -e 'process.exit(0)'` time out; moving fixtures to POSIX `/tmp` reduced the goal-entry suite from repeated 60 s timeouts to 10/10 in seconds without weakening assertions.
+- Cap review loops at concrete requirement failures. File advisories and declared limitations instead of repeatedly reopening the same hardening class.
+

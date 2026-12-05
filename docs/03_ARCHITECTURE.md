@@ -469,7 +469,8 @@ must not promise a live mutation loop.
 
 Explicit experiments use the `measured-improvement` builtin and explicitly invoked bundled workflow. The
 workflow is entered only by `/sp:dev-improve`; it freezes relative target, input and evaluator file
-sets, copies a run-local candidate workspace, calibrates a deliberately bad control, and records
+sets, optionally resolves a typed goal/profile request through injected merged config and bundled assets,
+copies a run-local candidate workspace, calibrates a deliberately bad control, and records
 raw repeated evaluator samples. A confirmed incumbent is an immutable snapshot selected by an
 atomic state pointer; an interrupted or rejected candidate cannot replace it. Final baseline/winner
 validation blocks a regression, while absent independent cases, complete LLM cost accounting or

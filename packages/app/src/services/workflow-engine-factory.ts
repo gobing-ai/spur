@@ -1,6 +1,6 @@
 import { dirname, relative } from 'node:path';
 import { getEnvVars } from '@gobing-ai/spur-config';
-import { resolvePlanningFolders } from '@gobing-ai/spur-config/loader';
+import { bundledConfigRoot, resolvePlanningFolders } from '@gobing-ai/spur-config/loader';
 import { ActionRunDao, ArtifactDao, CoordinationRunDao, type RunDefinitionSource } from '@gobing-ai/spur-domain';
 import {
     collectWorkflowExtensions,
@@ -113,6 +113,10 @@ export class WorkflowEngineFactory {
             // D95: resource limits come from the merged config, so a workflow cannot disagree with
             // the project; absent config means every resource is undeclared and refused.
             externalJobResources: this.ctx.spurConfig?.externalJobs?.resources ?? {},
+            // I64: preparation consumes this caller's already-merged config and installed assets;
+            // the action never performs a second global/project config load.
+            ...(this.ctx.spurConfig?.improvement !== undefined ? { improvement: this.ctx.spurConfig.improvement } : {}),
+            improvementAssetsRoot: bundledConfigRoot() ?? '',
             // 0941 R4: decide degrades to its declared default unless the config switch is on.
             decideDecisionMaker: this.ctx.spurConfig?.workflows?.decideDecisionMaker === true,
             // 1100: the workflow caller's decision-log sink — mode/secrets from this
