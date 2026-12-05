@@ -353,6 +353,10 @@ Requirement: the gateway is always on. Surface: `spur self install --daemon`, `s
   remote entry navigates directly to `http://<host>:<port>/board`. React keys use `projectIdentity()`
   (effective host + normalized path) and `projectEndpointLabel()` shows the `/<prefix>` or `:<port>`
   route label for every non-current row without running/stopped dots or `"stopped"` badges.
+  Known limitation: a remote entry whose host is itself a Spur gateway (e.g. `spur.robinmin.net`)
+  is not expressible — the registry refuses `--prefix` for non-local hosts, so its derived URL is
+  `<origin>/board`, which a gateway answers `Unknown prefix /board`. Register such a Board locally
+  or navigate to `<origin>/<prefix>/board` directly; supporting a remote prefix is unbuilt.
 - `/api/projects` (`apps/server/src/modules/health/index.ts:437-495`) adds `host`, `prefix` (null for
   remote) and `url`: prefix-relative on a forwarded request (`x-forwarded-prefix`), otherwise the
   absolute canonical gateway URL from `resolveProjectGatewayUrl`; `current` is local-host scoped.
