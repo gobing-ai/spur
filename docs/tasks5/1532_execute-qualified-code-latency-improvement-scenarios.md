@@ -4,7 +4,7 @@ name: Execute qualified code latency improvement scenarios
 status: done
 template: feature-impl
 created_at: 2026-12-04T18:47:09.860Z
-updated_at: "2026-12-05T02:57:10.478Z"
+updated_at: "2026-12-05T08:26:35.560Z"
 feature_id: I64
 priority: P2
 tags:
@@ -91,13 +91,13 @@ Installed proof without a circular dependency: prepare with 1531 application API
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | The declared JSON-callable is really executed and every expected value enforced: `config/improvement/evaluators/code-latency.mjs:213-234` (resolves `targetPath`+`exportName` from the candidate snapshot), `:265-298` (every case × every iteration, the call awaited and timed alone), `:284-294` + `:325-329` (wrong value or throw → `passed: false` with the real measured score). Only measured ms/call deltas reach adoption: `packages/app/src/workflow/actions/measured-improvement.ts:413-424` (`isMeaningfulImprovement` requires `passed` and a delta past `minGain`) and `:895-899` (final validation); `config/workflows/measured-improvement.yaml` unmodified. Proven through real child processes at `packages/app/tests/workflow/improvement-code-latency-e2e.test.ts:791-863`, `:865-888`, `:890-911`, `:967-992` |
-| R2 | MET | Frozen warmup/sample/aggregation, declared unit and noise gate, sole watchdog: bounds validated before execution (`:44-49`, `:147-164`); warmup excluded from every sample (`:242-253`); sample = mean ms/call across cases × iterations (`:259-298`); score = median sample (`:300`) with unit `ms/call`, metric `minimize`, aggregation `median` (`:35-37`); relative spread `(max−min)/max(median, Number.EPSILON)` (`:303`) refused as `unavailable-measurement` with a nonzero exit and no scalar score (`:84-93`, `:337-343`), declared a heuristic not a significance test (`:51-52`); no timer in the asset (asserted at `packages/app/tests/workflow/improvement-code-latency-e2e.test.ts:1025-1028`) and a real infinite-loop candidate is ended only by the ProcessExecutor deadline (`:994-1038`); noise → `measurement: null`, never zero (`:739-769`, `:913-944`) |
-| R3 | MET | Versioned standalone bundled asset that works from an installed CLI: descriptor `config/improvement/profiles/code-latency.json:1-18` (no `minGain`; asserted at `packages/app/tests/workflow/improvement-code-latency-e2e.test.ts:476-477`, missing gain → `needs-input` `:481-519`); asset imports only `node:` builtins (`config/improvement/evaluators/code-latency.mjs:30-33`, guard `:443-452`); installed proof `packages/app/tests/workflow/improvement-code-latency-e2e.test.ts:1069-1180`; protected identities re-hashed `:838-860`; seed rule `packages/config/src/bundled-config.ts:150` (`:521-526`); no `package.json`, CLI verb, workflow-YAML or state-machine change, and the custom-argv path is byte-identical (`packages/app/src/workflow/actions/measured-improvement.ts:306-307`) |
+| R1 | MET | `config/improvement/evaluators/code-latency.mjs:500` measure loop, compare outside timed call; `packages/app/tests/workflow/improvement-code-latency-e2e.test.ts` engine runs pass this run |
+| R2 | MET | `config/improvement/evaluators/code-latency.mjs:601` relative-spread refusal (no score); no adapter timer (rg setTimeout: 0 hits); noisy case passes 3/3 isolated + full suite post-fix |
+| R3 | MET | `config/improvement/profiles/code-latency.json` (no minGain); node:* only imports `config/improvement/evaluators/code-latency.mjs:36`; installed-CLI proof case passes this run |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 — Run code latency experiments from a reusable profile (req: R1; R2; R3) | MET | test | `packages/app/tests/workflow/improvement-code-latency-e2e.test.ts:544-578` (real median ms/call from the bundled adapter), `:791-863` (prepare → calibration/ratchet/final validation), `:913-944` (noisy → no measurement), `:967-992` (final drift caught), `:1069-1180` (installed CLI). Command: `bun test packages/app/tests/workflow/improvement-code-latency-e2e.test.ts` → 21 pass / 0 fail, 212 expect calls, 63.8 s (process exit 1 comes from `bunfig.toml`'s per-file `coverageThreshold` on pre-existing imported modules — `packages/config/src/loader.ts` 8.13 % lines etc. — and reproduces identically for task 1531's suite) |
+| AC1 — Run code latency experiments from a reusable profile (req: R1; R2; R3) | MET | test | `packages/app/tests/workflow/improvement-code-latency-e2e.test.ts` pass; `packages/app/tests/workflow/` 9 I64 suites: 113 pass / 0 fail on 4 of 5 fresh runs 2026-12-05 (run 1 pre-fix: 1 fail, see SECUA) |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review

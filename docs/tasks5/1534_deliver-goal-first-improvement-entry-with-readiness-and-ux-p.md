@@ -4,7 +4,7 @@ name: Deliver goal-first improvement entry with readiness and UX proof
 status: done
 template: feature-impl
 created_at: 2026-12-04T18:47:09.862Z
-updated_at: "2026-12-05T07:07:37.035Z"
+updated_at: "2026-12-05T08:26:37.533Z"
 feature_id: I64
 priority: P2
 tags:
@@ -102,16 +102,15 @@ Produce the compact target/metric/unit/correctness/cases/limits/call-bound/artif
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | Goal/target/profile/typed-override grammar is frozen at `plugins/sp/commands/dev-improve.md:18-25`; host interpretation and typed submission are defined at `plugins/sp/skills/measured-improvement/SKILL.md:19-58`; the resolved summary and no-routine-confirmation contract are at `plugins/sp/skills/measured-improvement/SKILL.md:84-97`. Real prepared code/prompt workflows pass at `packages/app/tests/workflow/improvement-goal-entry-e2e.test.ts:585-671`; qualified-fixture effort is recorded at `.spur/run/1534-goal-dogfood.md:11-22`. |
-| R2 | MET | Contract/resume/private-edit boundaries are preserved at `plugins/sp/commands/dev-improve.md:22-25` and `plugins/sp/skills/measured-improvement/SKILL.md:55-62,77-82,108-109`. Empty request keeps the authored contract authoritative at `packages/app/src/workflow/actions/measured-improvement.ts:487-501`; explicit JSON/YAML custom-argv workflows pass at `packages/app/tests/workflow/improvement-goal-entry-e2e.test.ts:673-715`; unsafe replay is refused without another action at `packages/app/tests/workflow/improvement-goal-entry-e2e.test.ts:717-752`. |
-| R3 | MET | The one prepare operation parses once, injects `context.runId`, checks profile/contract conflicts and calls the managed resolver at `packages/app/src/workflow/actions/measured-improvement.ts:482-576`. Already-merged config/assets enter only through `packages/app/src/services/workflow-engine-factory.ts:116-119` and `packages/app/src/workflow/builtins.ts:141-145`. The graph remains prepare → visible start → negative control at `config/workflows/measured-improvement.yaml:31-65,99-110`; zero preparation processes and strict override errors are proven at `packages/app/tests/workflow/improvement-goal-entry-e2e.test.ts:394-468`. Baseline reason codes are implemented at `packages/app/src/workflow/actions/measured-improvement.ts:723-742` and tested at `packages/app/tests/workflow/improvement-goal-entry-e2e.test.ts:503-581`. |
-| R4 | MET | Real code and prompt engine/adapter/bridge flows, source preservation and exact call bound pass at `packages/app/tests/workflow/improvement-goal-entry-e2e.test.ts:584-671`; dry-run creates no actions/artifacts at `packages/app/tests/workflow/improvement-goal-entry-e2e.test.ts:474-500`. The host record separates fixtures from live provider evidence, records timestamps/actions/questions/zero hand-authored contracts/zero routine confirmations on qualified fixtures, and retains unknown cost at `.spur/run/1534-goal-dogfood.md:3-27`; readiness/unavailable/replay outcomes are recorded at `.spur/run/1534-goal-dogfood.md:29-47`. No adoption, scheduler or SIM behavior was added. |
+| R1 | MET | `config/workflows/measured-improvement.yaml:31` prepare stage; `plugins/sp/commands/dev-improve.md` grammar; `packages/app/tests/workflow/improvement-goal-entry-e2e.test.ts` pass this run |
+| R2 | MET | empty request routes contract-only `config/workflows/measured-improvement.yaml:99`; contract/resume conflict cases + JSON/YAML custom-argv cases pass in goal-entry E2E; `packages/app/tests/workflow/measured-improvement-e2e.test.ts` pass |
+| R3 | MET | config/assets injected once `packages/app/src/services/workflow-engine-factory.ts:116` + `packages/app/src/workflow/builtins.ts:143`; repair-required vs baseline-unavailable cases pass |
+| R4 | MET | real engine/process E2E pass; `.spur/run/1534-goal-dogfood.md` timestamped record, honestly discloses fixture bridge (no live-model quality/cost claim), zero hand-authored contracts |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 — Prepare and execute a qualified goal without a contract | MET | test | `plugins/sp/commands/dev-improve.md:18-25`; `plugins/sp/skills/measured-improvement/SKILL.md:19-58,91-97`; `packages/app/tests/workflow/improvement-goal-entry-e2e.test.ts:585-671`; `.spur/run/1534-goal-dogfood.md:11-22`; fresh goal-entry suite 10/10. |
-| AC2 — Preserve explicit contracts custom evaluators and replay | MET | test | Empty-request compatibility at `packages/app/src/workflow/actions/measured-improvement.ts:487-501`; JSON/YAML custom argv and unsafe replay tests at `packages/app/tests/workflow/improvement-goal-entry-e2e.test.ts:673-715,717-752`; fresh explicit+goal suites 13/13. |
-| AC3 — Prove preparation readiness and user effort honestly | MET | test | Preparation/no-hidden-process and baseline diagnostics at `packages/app/tests/workflow/improvement-goal-entry-e2e.test.ts:394-581`; dry-run at `packages/app/tests/workflow/improvement-goal-entry-e2e.test.ts:474-500`; timestamped effort, unavailable and fixture-vs-live boundaries at `.spur/run/1534-goal-dogfood.md:3-47`; prompt call bound at `packages/app/src/workflow/improvement/prepare.ts:697-725`. |
+| AC1 — Prepare and execute a qualified goal without a contract | MET | test | `packages/app/tests/workflow/improvement-goal-entry-e2e.test.ts` pass this run |
+| AC2 — Preserve explicit contracts custom evaluators and replay | MET | test | goal-entry E2E JSON/YAML/custom-argv + resume cases; `packages/app/tests/workflow/measured-improvement-contract.test.ts` pass |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review

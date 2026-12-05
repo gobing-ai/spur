@@ -4,7 +4,7 @@ name: Execute qualified structured prompt improvement scenarios
 status: done
 template: feature-impl
 created_at: 2026-12-04T18:47:09.861Z
-updated_at: "2026-12-05T05:29:28.957Z"
+updated_at: "2026-12-05T08:26:36.640Z"
 feature_id: I64
 priority: P2
 tags:
@@ -95,13 +95,13 @@ Installed proof without a circular dependency: prepare with 1531 application API
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | Actual candidate prompt bytes are read verbatim and hashed (`config/improvement/evaluators/structured-prompt.mjs:369-376`) and sent through one literal-argv stdio-JSON call per case (`:392-404`). Exact-match accuracy is separate from hard shape/mustPass correctness (`:483-510`, `:552`, `:567-568`). Real bridge-process tests cover verbatim bytes, serial calls, wrong ordinary values, shape violations and mustPass failures (`packages/app/tests/workflow/improvement-structured-prompt-e2e.test.ts:491-591`). |
-| R2 | MET | `maxCases` refuses without truncation before any call; execution is serial with no internal timer; malformed transport is no measurement; unknown cost stays unknown. The exact repeated-case ceiling is now published by the frozen preparation manifest (`packages/app/src/workflow/improvement/prepare.ts:232-240`, `:697-725`, `:820`) and asserted numerically (`packages/app/tests/workflow/improvement-structured-prompt-e2e.test.ts:782-790`). The deadline case proves a real hanging bridge and its spawned descendant are both dead after the executor's group kill (`packages/app/tests/workflow/improvement-structured-prompt-e2e.test.ts:881-936`; 9 expects, PASS). |
-| R3 | MET | The versioned standalone descriptor and adapter ship under `config/improvement/**`; packaged bytes match the repository asset, preparation uses the packaged catalog, and the contract executes from an install layout outside the checkout (`packages/app/tests/workflow/improvement-structured-prompt-e2e.test.ts:938-995`). Frozen settings/cases/bridge identities and final-validation drift are covered. Fixtures are identified as protocol evidence only; no live bridge was available and no model-quality or cost claim is made. |
+| R1 | MET | `config/improvement/evaluators/structured-prompt.mjs:392` callBridge one-shot JSON + shape/mustPass vs accuracy; `packages/app/tests/workflow/improvement-structured-prompt-e2e.test.ts` pass this run |
+| R2 | MET | serial spawnSync, maxCases refused not truncated, cost summed only if all known, descendant cleanup case passes; call bound `packages/app/src/workflow/improvement/prepare.ts:232` |
+| R3 | MET | `config/improvement/profiles/structured-prompt.json` (no minGain); node:* only imports `config/improvement/evaluators/structured-prompt.mjs:50`; packaged-install case passes this run |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 — Run structured prompt experiments from a reusable profile (req: R1; R2; R3) | MET | test | Real engine initialize→calibrate→evaluate→finalize accepts only a measured gain, rejects hard-incorrect candidates and tuning-only winners, and preserves source bytes. `(cd packages/app && bun test tests/workflow/improvement-structured-prompt-e2e.test.ts)` = 18 pass / 0 fail before the final targeted changes; the three affected cases were re-run individually and PASS. `--test-name-pattern "only watchdog"` = 1 pass / 9 expects. `bun apps/cli/src/index.ts task gate 1533 light` = PASS. |
+| AC1 — Run structured prompt experiments from a reusable profile (req: R1; R2; R3) | MET | test | `packages/app/tests/workflow/improvement-structured-prompt-e2e.test.ts` pass; `packages/app/tests/workflow/` 9 I64 suites: 113 pass / 0 fail on 4 of 5 fresh runs 2026-12-05 (run 1 pre-fix: 1 fail, see SECUA) |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
