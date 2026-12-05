@@ -1,5 +1,14 @@
 import { describe, expect, setDefaultTimeout, test } from 'bun:test';
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import {
+    existsSync,
+    mkdirSync,
+    mkdtempSync,
+    readdirSync,
+    readFileSync,
+    realpathSync,
+    rmSync,
+    writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -115,16 +124,14 @@ export default function summarize(input: { values: number[] }): { total: number;
 }
 `;
 
-/** Unambiguous regression: three folds instead of two. */
+/** Unambiguous regression: a fixed 1 ms sleep makes the negative control slower without CPU jitter. */
 const REGRESSION_SOURCE = `import { weight } from './helper.ts';
 
-export default function summarize(input: { values: number[] }): { total: number; weight: number } {
+export default async function summarize(input: { values: number[] }): Promise<{ total: number; weight: number }> {
+    await Bun.sleep(1);
     let total = 0;
     for (const value of input.values) total += value;
-    const first = weight(input.values);
-    const second = weight(input.values);
-    const third = weight(input.values);
-    return { total, weight: (first + second + third) / 3 };
+    return { total, weight: weight(input.values) };
 }
 `;
 
@@ -360,13 +367,12 @@ function defaultBindings(): Record<string, unknown> {
 }
 
 /**
- * The frozen policy for the acceptance runs: the shipped sampling policy with this project's declared
- * (wider) noise tolerance. The sampling counts stay at their shipped defaults — raising
- * `iterationsPerSample` halves sample noise but doubles every acceptance run, which a loaded host
- * punishes; the sleep-based noise fixture makes the tie case stable without that cost.
+ * The frozen policy for the acceptance runs: the shipped descriptor defaults plus this project's
+ * declared noise tolerance. Fifty calls per case per sample keeps the mean stable when the repo-wide
+ * suite runs in parallel; the sleep-based noise fixture still exceeds the threshold by construction.
  */
 function fixtureBindings(): Record<string, unknown> {
-    return { ...defaultBindings(), maxRelativeSpread: FIXTURE_MAX_SPREAD };
+    return { ...defaultBindings(), maxRelativeSpread: FIXTURE_MAX_SPREAD, iterationsPerSample: 50 };
 }
 
 function defaultTunables(): NonNullable<ImprovementProfileEntry['defaults']> {
@@ -513,7 +519,21 @@ const workflowDefinition = parse(readFileSync(WORKFLOW_PATH, 'utf8')) as StateMa
 async function runExperiment(options: ExperimentOptions): Promise<ExperimentOutcome> {
     const host = createDefaultWorkflowEngineHost();
     const executor = new NodeProcessExecutor();
-    host.registerAction(new MeasuredImprovementActionRunner(executor), 'builtin');
+    // Failed operations are recorded so a run that ends before writing state.json reports why
+    // instead of surfacing only an ENOENT (a rare full-suite flake left no other evidence).
+    const actionErrors: string[] = [];
+    const improvement = new MeasuredImprovementActionRunner(executor);
+    host.registerAction(
+        {
+            kind: improvement.kind,
+            async execute(actionOptions, context) {
+                const outcome = await improvement.execute(actionOptions, context);
+                if (!outcome.ok) actionErrors.push(`${String(actionOptions.operation)}: ${outcome.error}`);
+                return outcome;
+            },
+        },
+        'builtin',
+    );
     host.registerGuard(new EnvShellGuardRunner(executor), 'builtin');
     let edits = 0;
     host.registerAction(
@@ -541,6 +561,9 @@ async function runExperiment(options: ExperimentOptions): Promise<ExperimentOutc
             vars: { __runId: options.runId, contractPath: options.contractPath },
         },
     );
+    if (!existsSync(join(runRoot(options.project.root, options.runId), 'state.json'))) {
+        throw new Error(`run ended without state.json: ${JSON.stringify({ ...result, actionErrors })}`);
+    }
     return {
         finalState: result.finalState,
         state: readRunReceipt(options.project.root, options.runId),
