@@ -1102,7 +1102,13 @@ describe('code-latency experiment through the existing engine', () => {
         const project = createProject();
         const runId = 'latency-rejected';
         try {
-            const contractPath = await prepareContract(project, runId);
+            // Declare a gain far above host timing jitter: this case proves the rejection logic,
+            // not whether a concurrent microbenchmark can look 5% faster by accident.
+            const contractPath = await prepareContract(
+                project,
+                runId,
+                improvementConfig({ defaults: { ...defaultTunables(), minGain: 10 } }),
+            );
             const outcome = await runExperiment({
                 project,
                 runId,
