@@ -2,7 +2,7 @@
 description: "Run one bounded measured-improvement experiment from a goal, reusable profile or explicit contract"
 requires: [cli:spur, local-fs]
 role: coder
-argument-hint: "[goal] [--target <file>] [--profile <id>] [--overrides <json-object>] [--contract <path>] [--executor <host|auto|name>] [--resume <run-id>] [--dry-run]"
+argument-hint: "[goal] [--target <file>] [--profile <id>] [--overrides <json-object>] [--contract <path>] [--executor <host|auto|name>] [--resume <run-id>] [--proposal <id>] [--measurement-context <path>] [--record-outcome <path>] [--dry-run]"
 allowed-tools: ["Bash", "Read", "Edit", "Write", "Grep", "Glob", "Skill"]
 ---
 

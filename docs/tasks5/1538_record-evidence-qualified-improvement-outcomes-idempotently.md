@@ -4,7 +4,7 @@ name: Record evidence-qualified improvement outcomes idempotently
 status: done
 template: feature-impl
 created_at: 2026-12-04T20:21:36.947Z
-updated_at: "2026-12-05T17:40:13.881Z"
+updated_at: "2026-12-05T18:24:17.994Z"
 feature_id: I66
 priority: P2
 tags:
@@ -112,19 +112,19 @@ no schema migration, no separate recorder CLI verb (the workflow branch is the e
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | `config/workflows/measured-improvement.yaml:12,:104`; `measured-improvement.ts:496`; `plugins/sp/commands/dev-improve.md:24` |
-| R2 | MET | `outcome.ts:112` refusals (unchanged-incumbent, final-validation-failed, verification-failed, adoption-drift, rejection-inconclusive, rejection-unjustified); mirror suite `tests/workflow/improvement/outcome.test.ts` |
-| R3 | MET | `evolution-service.ts:212`; `evolution-trial-dao.ts:165`; `outcome.ts:218,:245` |
-| R4 | MET | e2e replay (same trial id, unchanged proposal `updated_at`), stale + conflicting refusals with one row only |
-| R5 | MET | real SQLite suites plus `record-only mode records through the production engine composition`: `WorkflowEngineFactory` over a real `getDb`, production builtin wiring (`builtins.ts:141`), one promoted trial, replay still one. Existing `recordTrial`/manual/canary semantics unchanged (153 related cases green). Boundary: production composition, not a packaged-binary run. |
+| R1 | MET | `packages/app/src/workflow/actions/measured-improvement.ts:508-577` record-only op; `config/workflows/measured-improvement.yaml:30-35`, `:112`, `:120`, `:128` guards; tests `packages/app/tests/workflow/measured-improvement-outcome-e2e.test.ts:352`, `packages/app/tests/workflow/measured-improvement-outcome-e2e.test.ts:373` |
+| R2 | MET | `packages/app/src/workflow/improvement/outcome.ts:107`, `:148-194` refusals; tests `packages/app/tests/workflow/improvement/outcome.test.ts:35`, `packages/app/tests/workflow/improvement/outcome.test.ts:63`, `packages/app/tests/workflow/measured-improvement-outcome-e2e.test.ts:296` |
+| R3 | MET | `packages/app/src/services/evolution-service.ts:264` recordMeasuredOutcome; `packages/domain/src/dao/evolution-trial-dao.ts:174` recordOnceWithStatus (guarded scalar-subquery INSERT + guarded UPDATE, one atomic batch), `:219` findById; `packages/app/src/workflow/improvement/outcome.ts:217`, `:240`; tests `packages/app/tests/workflow/improvement/outcome.test.ts:77`, `packages/app/tests/workflow/improvement/outcome.test.ts:88` |
+| R4 | MET | fix pass: concurrent recorders replay the winner `packages/app/src/services/evolution-service.ts:296`, moved-snapshot refusal `:328`; tests `packages/app/tests/workflow/measured-improvement-outcome-e2e.test.ts:142` replay, `packages/app/tests/workflow/measured-improvement-outcome-e2e.test.ts:170` stale/conflict, `packages/app/tests/workflow/measured-improvement-outcome-e2e.test.ts:231` two concurrent recorders (failed before fix: PK constraint error), `packages/app/tests/workflow/measured-improvement-outcome-e2e.test.ts:253` proposal moved between read and write (failed before fix: newer state overwritten) |
+| R5 | MET | `packages/app/tests/workflow/measured-improvement-outcome-e2e.test.ts:296` recordTrial semantics intact; production composition `packages/app/tests/workflow/measured-improvement-outcome-e2e.test.ts:404`; bundled config layout outside checkout `packages/app/tests/workflow/measured-improvement-outcome-e2e.test.ts:473` (refused→failed, record→done, replay→done, one row); guidance `plugins/sp/skills/measured-improvement/references/profile-guide.md:79-86`, `plugins/sp/commands/dev-improve.md:25`. Boundary: bundled-asset run, not a packaged-binary run of the full adoption chain. |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 | MET | test | `packages/app/tests/workflow/improvement/outcome.test.ts` — candidate win without adoption proof refused |
-| AC2 | MET | test | `measured-improvement-outcome-e2e.test.ts` — one promoted row; replay idempotent through the same composition |
-| AC3 | MET | test | justified rejection recorded with root cause; inconclusive refused |
-| AC4 | MET | test | stale/conflicting refusals with no second row |
-| AC5 | MET | test | production-composition record-only run (`builtins.ts:141` wiring) + `profile-guide.md:33` guidance |
+| Keep experiment winners separate from verified adoption | MET | test | `packages/app/tests/workflow/improvement/outcome.test.ts:35`, `packages/app/tests/workflow/measured-improvement-outcome-e2e.test.ts:373` |
+| Record separately verified adoption once | MET | test | `packages/app/tests/workflow/measured-improvement-outcome-e2e.test.ts:142`, `packages/app/tests/workflow/measured-improvement-outcome-e2e.test.ts:231` |
+| Record only justified terminal rejection | MET | test | `packages/app/tests/workflow/improvement/outcome.test.ts:63`, `packages/app/tests/workflow/measured-improvement-outcome-e2e.test.ts:296` |
+| Refuse conflicting or changed outcome evidence | MET | test | `packages/app/tests/workflow/measured-improvement-outcome-e2e.test.ts:170`, `packages/app/tests/workflow/measured-improvement-outcome-e2e.test.ts:253` |
+| Preserve optional lineage compatibility and installed operation | MET | test | `packages/app/tests/workflow/measured-improvement-outcome-e2e.test.ts:404`, `packages/app/tests/workflow/measured-improvement-outcome-e2e.test.ts:473` |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review

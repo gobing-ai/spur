@@ -14,6 +14,7 @@ import {
 } from '@gobing-ai/ts-dual-workflow-engine';
 import { createNodeFileSystem, NodeProcessExecutor } from '@gobing-ai/ts-runtime';
 import { parse } from 'yaml';
+import { bundleConfig } from '../../src/builder/bundle-config';
 import { EvolutionService } from '../../src/services/evolution-service';
 import { WorkflowEngineFactory } from '../../src/services/workflow-engine-factory';
 import type { WorkflowAppServiceContext } from '../../src/services/workflow-service';
@@ -28,8 +29,8 @@ import { validateOutcomeEvidence } from '../../src/workflow/improvement/outcome'
  * trial id, the single atomic write, replay, staleness and conflict refusal, and the record-only
  * workflow branch. Nothing here mocks the ledger.
  *
- * What this does NOT prove: an installed-package run of the full proposal→experiment→adoption→record
- * flow (see the task's Testing section for the recorded boundary).
+ * Installed layout: the final case runs the bundled workflow asset outside the checkout. What this does
+ * NOT prove: a packaged-binary run of the full proposal→experiment→adoption→record chain.
  */
 
 const REPO_ROOT = fileURLToPath(new URL('../../../../', import.meta.url));
@@ -227,6 +228,71 @@ describe('atomic, idempotent recording (task 1538)', () => {
         }
     });
 
+    test('two concurrent recorders of one decision return one original row, not a constraint error', async () => {
+        const h = await harness();
+        try {
+            const updatedAt = await markEvaluating(h);
+            const raw = evidence(h.proposalId, { proposalSnapshot: { status: 'evaluating', updatedAt } });
+            // Both callers pass the replay read before either writes (the interrupted/concurrent retry).
+            const [a, b] = await Promise.all([record(h, raw), record(h, raw)]);
+            const results = [a.result, b.result];
+            expect(results.filter((r) => r?.recorded).length).toBe(1);
+            expect(results.filter((r) => r?.replayed).length).toBe(1);
+            expect(a.result?.trial.id).toBe(b.result?.trial.id as string);
+            const memory = await h.service.lookupMemory({
+                findingKey: PROPOSAL.findingKey,
+                targetPath: PROPOSAL.targetPath,
+            });
+            expect(memory.positiveTrials.length).toBe(1);
+        } finally {
+            h.close();
+            rmSync(h.root, { recursive: true, force: true });
+        }
+    });
+
+    test('a proposal that moves between the staleness read and the write is not overwritten', async () => {
+        const root = mkdtempSync(join(TMP_ROOT, 'improvement-outcome-race-'));
+        const adapter = await createDbAdapter({ driver: 'bun-sqlite', url: ':memory:' });
+        await applyCliMigrations(adapter);
+        try {
+            const proposals = new EvolutionProposalDao(adapter);
+            const trials = new EvolutionTrialDao(adapter);
+            const seed = new EvolutionService({ proposals, trials });
+            const proposalId = (await seed.ingestProposals([PROPOSAL], { now: NOW })).inserted[0]?.id as string;
+            const h: Harness = { root, service: seed, proposalId, close: () => undefined };
+            const updatedAt = await markEvaluating(h);
+            const snapshot = await proposals.findById(proposalId);
+            // A newer owner moves the proposal after the recorder read it; the recorder still sees the old row.
+            await adapter.run(
+                'UPDATE evolution_proposals SET status = ?, updated_at = ? WHERE id = ?',
+                'rejected',
+                '2026-12-04T00:30:00.000Z',
+                proposalId,
+            );
+            // Only the recorder's first (pre-write) read is stale; later reads see the live row.
+            let reads = 0;
+            const racing = new EvolutionService({
+                proposals: {
+                    findById: async (id: string) => (reads++ === 0 ? snapshot : proposals.findById(id)),
+                } as unknown as EvolutionProposalDao,
+                trials,
+            });
+            const raw = evidence(proposalId, { proposalSnapshot: { status: 'evaluating', updatedAt } });
+            await expect(record({ ...h, service: racing }, raw)).rejects.toThrow(/stale evidence refused/);
+            const live = await proposals.findById(proposalId);
+            expect(live?.status).toBe('rejected');
+            expect(live?.updated_at).toBe('2026-12-04T00:30:00.000Z');
+            const memory = await seed.lookupMemory({
+                findingKey: PROPOSAL.findingKey,
+                targetPath: PROPOSAL.targetPath,
+            });
+            expect(memory.positiveTrials.length).toBe(0);
+        } finally {
+            adapter.close();
+            rmSync(root, { recursive: true, force: true });
+        }
+    });
+
     test('records a justified rejection with its root cause and leaves recordTrial semantics intact', async () => {
         const h = await harness();
         try {
@@ -395,5 +461,79 @@ test('record-only mode records through the production engine composition', async
     } finally {
         await adapter.close();
         rmSync(dir, { recursive: true, force: true });
+    }
+});
+
+/**
+ * Installed-layout proof (task 1538 R5): the workflow asset comes from a BUNDLED config tree (the
+ * shape a published package carries) outside the checkout, and the run's workdir is outside it too.
+ * Record, replay, and a refused decision all go through the production engine composition on real
+ * SQLite. Boundary: a bundled-asset run, not a packaged-binary run of the full adoption chain.
+ */
+test('record-only mode runs from a bundled config layout outside the checkout', async () => {
+    const adapter = await createDbAdapter({ driver: 'bun-sqlite', url: ':memory:' });
+    await applyCliMigrations(adapter);
+    const packageRoot = mkdtempSync(join(TMP_ROOT, 'improvement-outcome-installed-'));
+    const dir = mkdtempSync(join(TMP_ROOT, 'improvement-outcome-installed-work-'));
+    try {
+        await bundleConfig(join(packageRoot, 'config'), { sourceRoot: REPO_ROOT });
+        const evolution = new EvolutionService({
+            proposals: new EvolutionProposalDao(adapter),
+            trials: new EvolutionTrialDao(adapter),
+        });
+        const proposalId = (await evolution.ingestProposals([PROPOSAL], { now: NOW })).inserted[0]?.id as string;
+        await evolution.recordTrial({
+            proposalId,
+            outcome: 'error',
+            measuredDelta: {},
+            proposalStatus: 'evaluating',
+            rootCause: 'fixture: proposal moved into evaluating',
+            now: NOW,
+        });
+        const updatedAt = String((await evolution.listProposals({})).find((row) => row.id === proposalId)?.updated_at);
+        const write = (name: string, raw: unknown): string => {
+            const path = join(dir, name);
+            writeFileSync(path, JSON.stringify(raw));
+            return path;
+        };
+        const good = write(
+            'good.json',
+            evidence(proposalId, { proposalSnapshot: { status: 'evaluating', updatedAt } }),
+        );
+        const bad = write(
+            'bad.json',
+            evidence(proposalId, {
+                proposalSnapshot: { status: 'evaluating', updatedAt },
+                finalValidation: { verdict: 'pass', baselineScore: 1.2, winnerScore: 1.19 },
+            }),
+        );
+        const ctx = {
+            cwd: dir,
+            getDb: async () => adapter,
+            agentService: () => ({ runTraced: async () => ({ exitCode: 0, stdout: '' }) }),
+            ruleService: () => ({ evaluate: async () => ({ exitCode: 0, findings: [] }) }),
+            hitlResponder: () => ({ respond: async () => ({ value: 'yes' }) }),
+            events: () => ({ emit: async () => undefined }),
+        } as unknown as WorkflowAppServiceContext;
+        const engine = await new WorkflowEngineFactory(ctx).createEngineService();
+        const bundled = join(packageRoot, 'config', 'workflows', 'measured-improvement.yaml');
+        const definition = parse(readFileSync(bundled, 'utf8')) as StateMachineWorkflowDef;
+        const run = (runId: string, outcomeEvidencePath: string) =>
+            engine.run(definition, { runId, workdir: dir, vars: { __runId: runId, outcomeEvidencePath } });
+
+        expect((await run('installed-refused', bad)).finalState).toBe('failed');
+        expect((await run('installed-record', good)).finalState).toBe('done');
+        expect((await run('installed-replay', good)).finalState).toBe('done');
+        const memory = await evolution.lookupMemory({
+            findingKey: PROPOSAL.findingKey,
+            targetPath: PROPOSAL.targetPath,
+        });
+        expect(memory.positiveTrials.length).toBe(1);
+        const proposal = (await evolution.listProposals({})).find((row) => row.id === proposalId);
+        expect(proposal?.status).toBe('promoted');
+    } finally {
+        await adapter.close();
+        rmSync(dir, { recursive: true, force: true });
+        rmSync(packageRoot, { recursive: true, force: true });
     }
 });

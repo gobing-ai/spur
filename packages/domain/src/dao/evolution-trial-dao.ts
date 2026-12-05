@@ -161,6 +161,53 @@ export class EvolutionTrialDao extends BaseDao {
         return row;
     }
 
+    /**
+     * Guarded variant of {@link recordWithStatus} for I66 measured outcomes (task 1538).
+     *
+     * `proposal_id` is bound through a scalar subquery on the snapshot the evidence was produced
+     * against: if another writer moved the proposal after the caller's read, the subquery yields NULL,
+     * the NOT NULL constraint aborts, and the batch rolls back — neither the trial nor the status
+     * overwrite lands. A concurrent recorder of the same decision aborts on the primary key the same
+     * way. A resolved promise therefore always means THIS call wrote the row; on a throw the caller
+     * rereads by id to replay or classify the refusal.
+     */
+    async recordOnceWithStatus(
+        record: EvolutionTrialRecord,
+        expected: { status: string; updated_at: string },
+    ): Promise<EvolutionTrialRow> {
+        const { trial } = record;
+        await this.adapter.batch([
+            {
+                sql: `INSERT INTO evolution_trials (${COLUMNS}) VALUES (?, (SELECT id FROM evolution_proposals WHERE id = ? AND status = ? AND updated_at = ?), ?, ?, ?, ?, ?)`,
+                params: [
+                    trial.id,
+                    record.proposalId,
+                    expected.status,
+                    expected.updated_at,
+                    trial.run_id ?? null,
+                    trial.measured_delta_json,
+                    trial.outcome,
+                    trial.negative_root_cause ?? null,
+                    trial.created_at,
+                ],
+            },
+            {
+                sql: 'UPDATE evolution_proposals SET status = ?, cooldown_until = ?, updated_at = ? WHERE id = ? AND status = ? AND updated_at = ?',
+                params: [
+                    record.status,
+                    record.cooldown_until,
+                    record.updated_at,
+                    record.proposalId,
+                    expected.status,
+                    expected.updated_at,
+                ],
+            },
+        ]);
+        const row = await this.findById(trial.id);
+        if (row === null) throw new Error(`evolution trial insert returned no row for ${trial.id}`);
+        return row;
+    }
+
     /** Every trial recorded against one proposal, newest first. */
     /**
      * Deterministic-id lookup (I66 task 1538).

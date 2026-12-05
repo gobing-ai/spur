@@ -291,21 +291,45 @@ export class EvolutionService {
             input.cooldownHours === undefined
                 ? null
                 : new Date(now.getTime() + input.cooldownHours * 3_600_000).toISOString();
-        const trial = await this.deps.trials.recordWithStatus({
-            trial: {
-                id: input.trialId,
-                proposal_id: proposal.id,
-                run_id: input.experimentRunId,
-                measured_delta_json: input.measuredDeltaJson,
-                outcome: input.decision === 'promoted' ? 'promoted' : 'rejected',
-                negative_root_cause: input.decision === 'promoted' ? null : (input.rootCause ?? null),
-                created_at: nowIso,
-            },
-            proposalId: proposal.id,
-            status,
-            cooldown_until: cooldownUntil,
-            updated_at: nowIso,
-        });
+        // The reads above are advisory; the guarded batch is the authority. A concurrent recorder of
+        // the same decision loses on the primary key (or on the moved snapshot) and replays the winner.
+        const replayWinner = async (): Promise<RecordMeasuredOutcomeResult | null> => {
+            const winner = await this.deps.trials.findById(input.trialId);
+            if (winner === null) return null;
+            const current = (await this.deps.proposals.findById(proposal.id)) ?? proposal;
+            return { recorded: false, replayed: true, trial: winner, proposal: current };
+        };
+        let trial: EvolutionTrialRow;
+        try {
+            trial = await this.deps.trials.recordOnceWithStatus(
+                {
+                    trial: {
+                        id: input.trialId,
+                        proposal_id: proposal.id,
+                        run_id: input.experimentRunId,
+                        measured_delta_json: input.measuredDeltaJson,
+                        outcome: input.decision === 'promoted' ? 'promoted' : 'rejected',
+                        negative_root_cause: input.decision === 'promoted' ? null : (input.rootCause ?? null),
+                        created_at: nowIso,
+                    },
+                    proposalId: proposal.id,
+                    status,
+                    cooldown_until: cooldownUntil,
+                    updated_at: nowIso,
+                },
+                { status: input.expectedStatus, updated_at: input.expectedUpdatedAt },
+            );
+        } catch (error) {
+            const replay = await replayWinner();
+            if (replay !== null) return replay;
+            const live = await this.deps.proposals.findById(proposal.id);
+            if (live === null || live.status !== input.expectedStatus || live.updated_at !== input.expectedUpdatedAt) {
+                throw new EvolutionValidationError(
+                    `proposal ${proposal.id} moved before the outcome write landed; stale evidence refused`,
+                );
+            }
+            throw error;
+        }
         return {
             recorded: true,
             replayed: false,
