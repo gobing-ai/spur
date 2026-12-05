@@ -118,6 +118,23 @@ describe('agent observability redaction', () => {
         expect(value.length).toBeLessThanOrEqual(25);
     });
 
+    test('does not treat numeric token-count settings as secrets, so receipt numbers stay intact', () => {
+        // Claude Code sets CLAUDE_CODE_MAX_OUTPUT_TOKENS=64000; treating it as a secret rewrote digit
+        // runs inside evaluator JSON (e.g. 1.2640001) and corrupted persisted measurement receipts.
+        const secrets = configuredSecretValues({
+            CLAUDE_CODE_MAX_OUTPUT_TOKENS: '64000',
+            MAX_THINKING_TOKENS: '31999',
+            HF_TOKEN: '12345678',
+            DB_PASSWORD: '98765432',
+        });
+        expect(secrets).not.toContain('64000');
+        expect(secrets).not.toContain('31999');
+        expect(secrets).toContain('12345678');
+        expect(secrets).toContain('98765432');
+        const json = '{"samplesMs":[1.2640001,0.319990]}';
+        expect(JSON.parse(redactAndBound(json, secrets, 4096))).toEqual(JSON.parse(json));
+    });
+
     test('preserves benign hyphenated identifiers containing sk- while redacting real keys and secrets', () => {
         expect(redactAndBound('task-pipeline', [], 256)).toBe('task-pipeline');
         expect(redactAndBound('task-lifecycle', [], 256)).toBe('task-lifecycle');

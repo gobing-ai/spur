@@ -423,12 +423,18 @@ export class AgentExecutionLifecycle {
     }
 }
 
-/** Secret values from configured environment entries, excluding trivial values. */
+/**
+ * Secret values from configured environment entries, excluding trivial values. A plural `*_TOKENS`
+ * key holding only digits is a token-count setting (e.g. MAX_THINKING_TOKENS=31999), not a credential;
+ * redacting it would rewrite matching digit runs inside numeric output such as timing receipts.
+ */
 export function configuredSecretValues(env: Record<string, string | undefined>): string[] {
     return Object.entries(env)
         .filter(
             ([key, value]) =>
-                /(?:secret|token|password|api[_-]?key|credential)/i.test(key) && (value?.length ?? 0) >= 4,
+                /(?:secret|token|password|api[_-]?key|credential)/i.test(key) &&
+                (value?.length ?? 0) >= 4 &&
+                !(/tokens$/i.test(key) && /^\d+$/.test(value ?? '')),
         )
         .map(([, value]) => value as string);
 }
