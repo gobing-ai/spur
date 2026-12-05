@@ -2,11 +2,11 @@
 schema_version: 1
 id: "I67"
 name: "Opt-in measured improvement campaigns"
-status: backlog
+status: active
 priority: P2
 tags: []
 created_at: "2026-12-04T18:40:03.614Z"
-updated_at: "2026-12-04T20:50:41.123Z"
+updated_at: "2026-12-05T18:28:58.240Z"
 ---
 
 # I67: Opt-in measured improvement campaigns
@@ -98,9 +98,12 @@ Feature: Opt-in bounded measured improvement campaigns
 | --- | ---- | ------ |
 | 1540 | Dispatch and recover reserved campaign experiments | todo |
 | 1541 | Reconcile campaign monitoring and opt-in scheduler ticks | todo |
-| 1539 | Activate campaigns with atomic lifetime admission | todo |
+| 1539 | Activate campaigns with atomic lifetime admission | testing |
 <!-- END AUTO-GENERATED -->
 
 ## Notes
 
 ## History
+
+- 2026-12-05T18:28:58.240Z backlog → active (system)
+

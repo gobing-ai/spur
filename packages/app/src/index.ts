@@ -178,6 +178,33 @@ export {
     type WatchRecord,
     writeAtomic,
 } from './evolution/snapshot';
+export type {
+    CampaignReconciliation,
+    CampaignReconciliationKind,
+    CampaignSkipReason,
+    CampaignTickResult,
+    ImprovementCampaignDispatchOptions,
+} from './improvement-campaign/dispatch';
+export { CAMPAIGN_CHILD_WORKFLOW, childRunIdFor, ImprovementCampaignDispatcher } from './improvement-campaign/dispatch';
+export type {
+    CampaignMonitorReport,
+    CampaignMonitorRow,
+    CampaignOutcome,
+    ImprovementCampaignMonitorOptions,
+} from './improvement-campaign/monitor';
+export { ImprovementCampaignMonitor } from './improvement-campaign/monitor';
+export type {
+    CampaignAdmissionInput,
+    CampaignView,
+    ImprovementCampaignRefusalCode,
+    ImprovementCampaignServiceOptions,
+    LoadedCampaignDefinition,
+} from './improvement-campaign/service';
+export {
+    IMPROVEMENT_CAMPAIGN_OPERATIONS,
+    ImprovementCampaignError,
+    ImprovementCampaignService,
+} from './improvement-campaign/service';
 export {
     type AgentExecutionEvent,
     AgentExecutionLifecycle,

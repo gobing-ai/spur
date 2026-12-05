@@ -69,6 +69,17 @@ export {
     POSITIVE_TRIAL_OUTCOMES,
 } from './evolution-trial-dao';
 export {
+    type ImprovementCampaignAdmissionOutcome,
+    type ImprovementCampaignAdmissionRefusal,
+    type ImprovementCampaignAdmissionRequest,
+    ImprovementCampaignDao,
+    type ImprovementCampaignExperimentRow,
+    type ImprovementCampaignExperimentState,
+    type ImprovementCampaignRow,
+    type ImprovementCampaignStatus,
+    type NewImprovementCampaign,
+} from './improvement-campaign-dao';
+export {
     type InboxClaim,
     InboxDao,
     type InboxEventFactory,

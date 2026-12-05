@@ -55,6 +55,10 @@ const MATRIX: Record<string, StateMatrixRow> = {
     'delegate-install-sync': { resumeRerunStates: [], pauseGates: [], entryClass: 'repeatable' },
     // Initializes snapshots and measures a baseline; unsafe entry replay must not replace the experiment.
     'measured-improvement': { resumeRerunStates: [], pauseGates: [], entryClass: 'reconciliation-required' },
+    // I67 1539: one state dispatches the requested operation. `activate` dedupes on campaignKey and
+    // `tick` dedupes on the deterministic admission id (reconcile-before-admit), so an interrupted
+    // entry replay resolves to the existing identity instead of a second lifetime or child.
+    'improvement-campaign': { resumeRerunStates: [], pauseGates: [], entryClass: 'identity-deduplicated' },
 };
 
 interface CanonicalDoc {

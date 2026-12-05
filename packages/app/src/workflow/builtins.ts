@@ -34,6 +34,7 @@ import { HitlConfirmActionRunner } from './actions/hitl-confirm';
 import { HitlInputActionRunner } from './actions/hitl-input';
 import { HitlSelectActionRunner } from './actions/hitl-select';
 import { type HostAllowlist, HttpRequestActionRunner, type HttpRequester } from './actions/http-request';
+import { ImprovementCampaignActionRunner } from './actions/improvement-campaign';
 import { JobAwaitActionRunner } from './actions/job-await';
 import { MeasuredImprovementActionRunner } from './actions/measured-improvement';
 import { ProofFingerprintActionRunner } from './actions/proof-fingerprint';
@@ -227,6 +228,17 @@ export function registerSpurBuiltins(host: WorkflowEngineHost, options: SpurWork
     // the shell and command.gate runners above — the CLI passes no `processExecutor`, and gating on
     // it would leave `job.await` unregistered (an "unknown action" failure) in the product.
     if (options.getDb !== undefined) {
+        // I67 (task 1539): campaign activation/admission needs the project DB, so the action
+        // registers only where the composition root wires `getDb`.
+        host.registerAction(
+            new ImprovementCampaignActionRunner({
+                getDb: options.getDb,
+                ...(options.improvementAssetsRoot !== undefined ? { assetsRoot: options.improvementAssetsRoot } : {}),
+                ...(options.improvement !== undefined ? { improvement: options.improvement } : {}),
+                ...(options.processExecutor !== undefined ? { processExecutor: options.processExecutor } : {}),
+            }),
+            'builtin',
+        );
         host.registerAction(
             new JobAwaitActionRunner(
                 new ExternalJobStore(options.getDb),

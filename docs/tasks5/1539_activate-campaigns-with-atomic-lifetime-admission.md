@@ -1,10 +1,10 @@
 ---
 schema_version: 1
 name: Activate campaigns with atomic lifetime admission
-status: todo
+status: done
 template: feature-impl
 created_at: 2026-12-04T20:53:28.227Z
-updated_at: "2026-12-04T20:53:57.580Z"
+updated_at: "2026-12-05T18:28:59.106Z"
 feature_id: I67
 priority: P2
 tags:
@@ -13,6 +13,8 @@ tags:
 estimate_hours: 8
 
 dependencies: ["1534", "1538"]
+done_forced: "false"
+done_reason: unforced close
 ---
 
 ## 1539. Activate campaigns with atomic lifetime admission
@@ -27,16 +29,16 @@ Rubric: parent E22 D3 L3 C1 R1 = 30, force split above 16h into three observable
 
 ### Requirements
 
-- [ ] R1. Add strict JSON/YAML campaign definition and preview/activate/pause/resume/stop operations through the bundled campaign workflow, with definitions inert and no implicit scheduler or model/evaluator start.
-- [ ] R2. Freeze activation policy/assets, finite lifetime and explicit scope; persist one active campaign lifetime and nonrefundable aggregate experiment, candidate-attempt and wall reservations in the existing project DB.
-- [ ] R3. Enforce revision/snapshot guards and unique proposal/child claims atomically under concurrent ticks, duplicate activation and lease loss, without resetting credits or extending expiry.
-- [ ] R4. Preserve active child ownership on pause/expiry/stop and expose cleanup-pending states; provide the admission API/schema to dispatch and monitoring tasks without source adoption.
+- [x] R1. Add strict JSON/YAML campaign definition and preview/activate/pause/resume/stop operations through the bundled campaign workflow, with definitions inert and no implicit scheduler or model/evaluator start.
+- [x] R2. Freeze activation policy/assets, finite lifetime and explicit scope; persist one active campaign lifetime and nonrefundable aggregate experiment, candidate-attempt and wall reservations in the existing project DB.
+- [x] R3. Enforce revision/snapshot guards and unique proposal/child claims atomically under concurrent ticks, duplicate activation and lease loss, without resetting credits or extending expiry.
+- [x] R4. Preserve active child ownership on pause/expiry/stop and expose cleanup-pending states; provide the admission API/schema to dispatch and monitoring tasks without source adoption.
 
 ### Acceptance Criteria
 
-- [ ] AC1 — Keep campaigns inert until explicitly activated (req: R1;R2)
-- [ ] AC2 — Enforce aggregate admission across repeated ticks (req: R2;R3)
-- [ ] AC3 — Pause stop and expire without losing active child ownership (req: R4)
+- [x] AC1 — Keep campaigns inert until explicitly activated (req: R1;R2)
+- [x] AC2 — Enforce aggregate admission across repeated ticks (req: R2;R3)
+- [x] AC3 — Pause stop and expire without losing active child ownership (req: R4)
 
 ### Q&A
 
@@ -61,18 +63,130 @@ Decisions: required finite limits and original expiry, no refunds, no monetary-c
 
 ### Solution
 
-<!-- Filled during implementation: file:line change map and concise rationale. -->
+Slice 1 of ADR-158 / `docs/design/measured-improvement-campaigns.md` §§3–4: explicit campaign
+activation, immutable lifetime, and atomic aggregate admission. Child dispatch (1540) and
+recurring monitoring (1541) are deliberately not here — they extend this surface without changing it.
+
+**Change map**
+
+- `packages/config/src/improvement-campaign.ts` — strict v1 definition/operation/state schemas.
+  Every limit is required, positive and ceiling-bounded (`maxExperiments` ≤100,
+  `maxCandidateAttempts` ≤1500, `maxReservedWallMs` ≤24 h, `lifetimeMs` ≤30 d); `bindingsByTarget`
+  requires exactly one of `profileId`/`contractPath`; unknown keys (incl. `maxCostUsd`) fail the
+  load. Exported through `packages/config/src/index.ts:1526`.
+- `drizzle/0060_spur_cli_improvement_campaigns.sql` + `packages/domain/src/migrations.ts:1447`
+  (`IMPROVEMENT_CAMPAIGN_SCHEMA_SQL`, registered at `:1816`) — the two additive tables, byte-identical
+  to each other. Frozen limits live on the campaign row so the admission guard is pure SQL; the
+  partial unique indexes arbitrate one open lifetime per `campaignKey`, one admission per
+  `(activation, proposal)`, one owner per `child_run_id`, one non-closed admission per activation
+  and per proposal.
+- `packages/domain/src/dao/improvement-campaign-dao.ts` — `ImprovementCampaignDao`.
+  `admitExperiment` (`:269`) is ONE atomic `adapter.batch`: a guarded `INSERT … SELECT`
+  (`INSERT_ADMISSION_SQL:124`) conditioned on active status, unexpired lifetime, expected revision
+  and remaining credits, then a counter/revision update (`CHARGE_ADMISSION_SQL:144`) that re-requires
+  the inserted admission id at the revision it produced. A zero-row insert therefore charges
+  nothing, a unique-claim collision rolls the whole batch back, and replaying a deterministic
+  admission id returns the reservation with no second charge. Refusals are re-derived
+  (`classifyRefusal`) because `INSERT … SELECT` cannot report why it matched no row.
+- `packages/app/src/improvement-campaign/service.ts` — policy: definition load + strict validation,
+  project-relative path guard (`requireProjectPath:492`) that resolves symlinks and refuses an
+  escaping real path, canonical-JSON definition freeze plus frozen binding assets (a `contractPath` file, or a `profileId`'s bundled descriptor AND evaluator asset resolved through the assets root, with a `binding-unresolved` refusal on version drift, a missing descriptor or an unconfigured root — nothing is silently unfrozen), `preview:173` (no database opened),
+  `activate:197` (fresh id, frozen limits, immutable expiry; duplicate activation replays the
+  existing identity and refuses on definition drift; refuses `child.executor: host` and a child
+  bound that cannot fit the limits or the lifetime), `control:269` (pause/resume/stop under a
+  revision guard; resume refuses an expired activation rather than extending it), `tick:336`
+  (observation only — no admission, no spend) and `admit:354` (the API task 1540 consumes; verifies
+  the target is allowlisted and bound instead of inferring one).
+- `packages/app/src/workflow/actions/improvement-campaign.ts` +
+  `packages/app/src/workflow/builtins.ts:233` — the `improvement-campaign` builtin, registered only
+  where the composition root wires `getDb`. It is a transport: a service refusal returns
+  `ok: false` with the reason code, so the workflow routes to `failed` instead of reporting success.
+- `config/workflows/improvement-campaign.yaml` — the only invocation surface (no new noun/verb).
+  `operation` defaults to `preview`; the action owns every operation so the vocabulary and freeze
+  rules exist once.
+- `config/rules/strict/runtime-boundaries.yaml` — one `no-direct-fs-io` exemption for the service's
+  `realpathSync`: the `FileSystem` seam has no realpath primitive and a lexical-only guard would
+  admit an escaping symlink.
+- Tests (written before the implementation, real SQLite file + real project directory):
+  `packages/domain/tests/dao/improvement-campaign-dao.test.ts` (two live connections over one DB
+  file: concurrent admission charges once, replay, stale revision, duplicate claims, all three caps,
+  expiry, pause, unknown activation), `packages/app/tests/improvement-campaign/service.test.ts`
+  (preview persists nothing, activation freeze/replay/conflict, inertness — zero `runs` rows,
+  path/symlink/limits/executor refusals, controls, expiry immutability, tick), 
+  `packages/app/tests/workflow/actions/improvement-campaign.test.ts` (action success/refusal),
+  `packages/config/tests/improvement-campaign.test.ts` (schema bounds), plus the `0060`
+  parity/idempotence assertions and migration-count updates in
+  `packages/domain/tests/dao/migrations.test.ts`.
+- Docs: `docs/design/measured-improvement-campaigns.md` §9 records the delivered surface;
+  `docs/04_DESIGN.md` row updated.
+
+**Why these choices.** Aggregate admission is only safe where the reservation and the credit
+movement are the same transaction, so the counters are guarded column updates rather than
+read-modify-write in the service. Limits are frozen onto the row instead of re-read from the
+definition, so a later definition edit cannot retroactively widen a live lifetime. Refusal beats
+clamping everywhere (child bounds, cost cap, executor): a campaign that cannot honour its declared
+bound refuses instead of silently narrowing the child contract.
 
 ### Testing
 
-<!-- Filled during verification: commands run, outcomes, coverage claim or N/A. -->
+**Pipeline verify results**
+
+- Verdict: PASS (from verdict artifact)
+
+| Requirement | Status | Evidence |
+|-------------|--------|----------|
+| R1 | MET | `packages/config/src/improvement-campaign.ts:154` strict v1 schema; `packages/app/src/improvement-campaign/service.ts:177` preview opens no database; `config/workflows/improvement-campaign.yaml:42` the only operation surface; `packages/app/tests/improvement-campaign/service.test.ts` "activation is inert: no workflow run, no reservation and no scheduler row" |
+| R2 | MET | freeze: `packages/app/src/improvement-campaign/service.ts:487` (`freezeProfileAssets`: bundled descriptor + evaluator asset, version-pin drift refused) and the `contractPath`/definition hashes in `loadDefinition`; lifetime + limits frozen on the row: `drizzle/0060_spur_cli_improvement_campaigns.sql`; nonrefundable reservations: `packages/domain/src/dao/improvement-campaign-dao.ts:144` (`CHARGE_ADMISSION_SQL`, no refund path exists) |
+| R3 | MET | `packages/domain/src/dao/improvement-campaign-dao.ts:291` one atomic batch (`INSERT_ADMISSION_SQL:124` guarded on status/expiry/revision/credits, then the revision-checked counter update); unique claims in `0060`; revision-guarded controls `packages/app/src/improvement-campaign/service.ts:273`; `packages/domain/tests/dao/improvement-campaign-dao.test.ts` (concurrent charge-once, stale revision, claim conflict, all three caps, expired) |
+| R4 | MET | pause/stop never touch or delete an admission (`transitionStatus` only moves the lifetime row; the DAO exposes no delete path); `stopping` is the cleanup-pending status; admission API `packages/app/src/improvement-campaign/service.ts:358`; states `packages/domain/src/dao/improvement-campaign-dao.ts:24`; no source-adoption or SIM write exists in this surface |
+
+| Acceptance Criteria | Status | Evidence Type | Evidence |
+|---------------------|--------|---------------|----------|
+| AC1 | MET | test | `packages/app/tests/improvement-campaign/service.test.ts` — preview with a throwing `getDb`; "activation is inert: no workflow run, no reservation and no scheduler row" (zero `runs` rows) |
+| AC2 | MET | test | `packages/domain/tests/dao/improvement-campaign-dao.test.ts` — "admission charges credits once under a concurrent controller on the same file", "replaying a deterministic admission id returns the reservation without spending again", "all three aggregate caps refuse admission with credits-exhausted" |
+| AC3 | MET | test | `packages/app/tests/improvement-campaign/service.test.ts` — "pause blocks admission, resume restores it under the original expiry, stop prevents it again", "an active activation past its expiry admits nothing and keeps its credits"; `transitionStatus` at `packages/domain/src/dao/improvement-campaign-dao.ts:220` |
+- Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
 
-<!-- Filled during review: P1-P4 findings, residual risk, and final disposition. -->
+#### Findings
+
+- P3 (accepted, scoped) — `tick` is observation-only in this slice: it reads status, expiry,
+  reservations and open admissions and admits nothing. Proposal selection, qualification and child
+  dispatch are 1540/1541 on the same seam (`service.ts:358`); the design's §5 allocation, and stated
+  in the task's `## Solution` and design §9, so it is not a hidden gap.
+- P3 (accepted) — `proposalFilter.proposalIds` narrows `admit` (refusal `proposal-not-allowed`) but
+  candidate scanning is 1540's; `candidateScanLimit` is validated and reported, not yet consumed.
+- P3 (mitigated in this change) — a failed admission batch originally mapped every exception to
+  `claim-conflict`. `findClaimConflict` (`packages/domain/src/dao/improvement-campaign-dao.ts:258`)
+  now requires a real conflicting row and rethrows otherwise, so a broken database or lock failure
+  cannot masquerade as a lost claim.
+- P4 (informational) — `_targetSurfaceLockstep` is a compile-time assertion that the config surface
+  vocabulary stays assignable to the domain union; it costs one no-op statement to turn a runtime
+  drift into a build error.
+- P4 (informational) — the pipeline recorded the quality gate as `DEFERRED` with a light-gate PASS
+  (`.spur/run/1539-gate.log`); the batch's integrated full gate on the base ref is the full-gate
+  evidence for this tree, per the `--defer-gate`-free sequential path's declared tier.
+
+## Residual risk
+
+- Profile asset freezing covers the descriptor and the evaluator asset the descriptor names. It does
+  not hash files an evaluator reads at run time beyond those the definition declares; that stays
+  I64 preparation's contract, and a drift there refuses at preparation rather than at activation.
+- SQLite is the arbiter. The concurrency proof uses two live connections over one database file
+  rather than two OS processes; the arbitration under test (partial unique indexes, guarded
+  insert, revision-checked counter update) is the same either way, but a genuinely multi-process
+  run is only exercised by 1541's scheduler ticks.
+
+Verdict: PASS
 
 ### References
 
 <!-- Links to the parent feature, design docs, related tasks, or external references. -->
 
 ### History
+
+- 2026-12-05T18:25:28.415Z todo → wip (system)
+- 2026-12-05T18:28:56.884Z wip → testing (system)
+- 2026-12-05T18:28:59.101Z testing → done (system)
+

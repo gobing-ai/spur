@@ -1522,6 +1522,29 @@ export {
     improvementLineageRequestSchema,
     improvementProfileEntrySchema,
 } from './improvement';
+export {
+    IMPROVEMENT_CAMPAIGN_EXPERIMENT_STATES,
+    IMPROVEMENT_CAMPAIGN_KEY_PATTERN,
+    IMPROVEMENT_CAMPAIGN_MAX_LIFETIME_MS,
+    IMPROVEMENT_CAMPAIGN_MAX_WALL_MS,
+    IMPROVEMENT_CAMPAIGN_OPERATIONS,
+    IMPROVEMENT_CAMPAIGN_STATUSES,
+    IMPROVEMENT_CAMPAIGN_TARGET_SURFACES,
+    type ImprovementCampaignBinding,
+    type ImprovementCampaignChild,
+    type ImprovementCampaignDefinition,
+    type ImprovementCampaignExperimentState,
+    type ImprovementCampaignLimits,
+    type ImprovementCampaignOperation,
+    type ImprovementCampaignProposalFilter,
+    type ImprovementCampaignStatus,
+    type ImprovementCampaignTargetSurface,
+    improvementCampaignBindingSchema,
+    improvementCampaignDefinitionSchema,
+    improvementCampaignLimitsSchema,
+    improvementCampaignOperationSchema,
+    improvementCampaignProposalFilterSchema,
+} from './improvement-campaign';
 
 /**
  * Top-level keys that belong at the project layer, never the global layer, per the

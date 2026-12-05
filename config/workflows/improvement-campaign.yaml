@@ -1,0 +1,70 @@
+# Opt-in bounded improvement campaign — activation and control transport (feature I67, task 1539;
+# ADR-158, design docs/design/measured-improvement-campaigns.md §§3–4).
+#
+# This workflow is the ONLY invocation surface for a campaign in v1: there is no public spur noun,
+# verb or slash command. It is data-driving-data — an explicit operator invocation over an explicit
+# definition — and it launches no experiment, edits no config and enables no scheduler.
+#
+# Operations (vars.operation):
+#   preview  — default; validate the definition and report what activation would freeze. No DB write,
+#              no model or evaluator work.
+#   activate — persist one frozen lifetime (fresh id, canonical definition + file hashes, zero
+#              reservations, immutable expiry). Never launches an experiment.
+#   tick     — reconcile every owned admission against the native run record, then admit and
+#              dispatch at most ONE eligible proposal (`workflow run measured-improvement.yaml
+#              --run-id <reserved> --async`). The reserved child id is decided before the spawn, so
+#              a crash on either side resolves to the same id; a foreign owner of that id, a paused
+#              child and any uncertainty become `blocked` with the claim retained. A missing,
+#              paused, stopped or expired activation admits nothing and never reactivates.
+#   pause    — stop new admissions; active children keep their native ownership.
+#   resume   — resume admissions under the ORIGINAL expiry and credits (never extended).
+#   stop     — prevent admissions, request native cancellation of owned nonterminal children and
+#              keep cleanup-pending ownership until the native owner reports terminal state.
+#
+# A refusal (bad definition, unsafe path, definition conflict, unattended executor, limits that do
+# not fit, expired activation) routes to `failed` with the reason code in the action result.
+"$schema": "@gobing-ai/spur/schemas/state-machine-workflow.schema.json"
+kind: state-machine
+name: improvement-campaign
+version: "1"
+description: "Explicit improvement-campaign preview/activate/control over a bounded definition; inert by construction"
+iterationBound: 4
+initialState: apply
+terminalStates: [done, failed]
+failureStates: [failed]
+vars:
+  # Operation the invocation asks for; `preview` mutates nothing and is the safe default.
+  operation: "preview"
+  # Project-relative campaign definition path (JSON or YAML). Required by preview/activate.
+  campaignPath: ""
+  # Existing activation id. Required by tick/pause/resume/stop.
+  activationId: ""
+  __campaignOperation: ""
+  __campaignResult: ""
+  __campaignActivationId: ""
+  __campaignStatus: ""
+states:
+  - id: apply
+    description: >
+      Dispatch the requested campaign operation. One action owns every operation so the operation
+      vocabulary, the refusal codes and the freeze rules live in exactly one place
+      (ImprovementCampaignService), never duplicated in YAML.
+    onEnter:
+      - kind: improvement-campaign
+        options:
+          operation: "${vars.operation}"
+          campaignPath: "${vars.campaignPath}"
+          activationId: "${vars.activationId}"
+  - id: done
+    description: Terminal — the operation succeeded; the result is in vars.__campaignResult.
+  - id: failed
+    description: >
+      Terminal — the action returned ok:false (a refused operation) or raised. The default 'fail'
+      policy halts the apply state's onEnter and routes here, so a refusal never reads as success;
+      the reason code and message are in the action result and the run log.
+transitions:
+  - from: apply
+    to: done
+    description: The campaign operation completed.
+    guard:
+      kind: always

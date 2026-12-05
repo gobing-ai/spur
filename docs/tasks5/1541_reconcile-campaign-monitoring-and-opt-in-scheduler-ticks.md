@@ -1,10 +1,10 @@
 ---
 schema_version: 1
 name: Reconcile campaign monitoring and opt-in scheduler ticks
-status: todo
+status: done
 template: feature-impl
 created_at: 2026-12-04T20:53:28.231Z
-updated_at: "2026-12-04T20:54:40.945Z"
+updated_at: "2026-12-05T18:44:41.282Z"
 feature_id: I67
 priority: P2
 tags:
@@ -13,6 +13,8 @@ tags:
 estimate_hours: 6
 
 dependencies: ["1540"]
+done_forced: "false"
+done_reason: unforced close
 ---
 
 ## 1541. Reconcile campaign monitoring and opt-in scheduler ticks
@@ -27,17 +29,17 @@ Rubric: parent E22 D3 L3 C1 R1 = 30. This child E6 D1 L2 C1 R1 = 11; recurring r
 
 ### Requirements
 
-- [ ] R1. Reconcile bounded native child, I66 decision and existing canary evidence into explicit pending-decision, adopted, rejected, no-improvement, inconclusive and cleanup states without performing adoption or SIM writes.
-- [ ] R2. Release or retain claims only through the documented terminal/decision/cleanup rules; allow non-spending monitoring after exhaustion/expiry and block recursive activation or automatic gate answers.
-- [ ] R3. Support opt-in recurring ticks through existing bootstrap.scheduler.jobs with stable activation identity and finite command timeout; supply inert safe guidance without enabling, installing or editing a live scheduler/config.
-- [ ] R4. Deliver installed-package repeatable concurrency/restart/full-flow evidence and preserve standalone JSON/YAML experiments and unrelated scheduler jobs.
+- [x] R1. Reconcile bounded native child, I66 decision and existing canary evidence into explicit pending-decision, adopted, rejected, no-improvement, inconclusive and cleanup states without performing adoption or SIM writes.
+- [x] R2. Release or retain claims only through the documented terminal/decision/cleanup rules; allow non-spending monitoring after exhaustion/expiry and block recursive activation or automatic gate answers.
+- [x] R3. Support opt-in recurring ticks through existing bootstrap.scheduler.jobs with stable activation identity and finite command timeout; supply inert safe guidance without enabling, installing or editing a live scheduler/config.
+- [x] R4. Deliver installed-package repeatable concurrency/restart/full-flow evidence and preserve standalone JSON/YAML experiments and unrelated scheduler jobs.
 
 ### Acceptance Criteria
 
-- [ ] AC1 — Monitor through owners without adopting or recursively activating (req: R1;R2)
-- [ ] AC2 — Pause stop and expire without losing active child ownership (req: R2)
-- [ ] AC3 — Recur only through explicitly configured scheduler jobs (req: R3)
-- [ ] AC4 — Preserve standalone improvement and prove installed campaign operation (req: R4)
+- [x] AC1 — Monitor through owners without adopting or recursively activating (req: R1;R2)
+- [x] AC2 — Pause stop and expire without losing active child ownership (req: R2)
+- [x] AC3 — Recur only through explicitly configured scheduler jobs (req: R3)
+- [x] AC4 — Preserve standalone improvement and prove installed campaign operation (req: R4)
 
 ### Q&A
 
@@ -62,18 +64,108 @@ Decisions: use existing trace/outcome/canary evidence and expose missing/conflic
 
 ### Solution
 
-<!-- Filled during implementation: file:line change map and concise rationale. -->
+Slice 3 of ADR-158 / design §6: owner-evidence monitoring, guarded claim settlement and inert
+recurrence guidance.
+
+**Change map**
+
+- `packages/app/src/improvement-campaign/monitor.ts` (new) — `ImprovementCampaignMonitor.project`.
+  Read-only projection over the OWNERS: the native `runs` row (`RunDao.traceRowById`), the I66 trial
+  ledger (`EvolutionTrialDao.listForProposal`) and the proposal's own status
+  (`EvolutionProposalDao.findById`). Outcomes: `running`, `paused`, `cleanup-pending`,
+  `awaiting-decision`, `adopted`, `rejected`, `no-improvement`, `inconclusive`, `blocked`.
+  The only write is claim settlement, and it is deliberately narrow:
+  - a live/paused child, a foreign workflow owning the reserved id, missing metadata, or a bare
+    `failed` without a recorded outcome ⇒ **retain** (uncertainty keeps the proposal owned, which is
+    what blocks a replacement experiment);
+  - a `done` child with no I66 evidence ⇒ `awaiting-decision`, **retain** — an experiment result is
+    not an adoption;
+  - a matching I66 decision (`promoted`/`pr-opened` ⇒ adopted; `rejected`/`reverted` ⇒ rejected) or a
+    decided proposal status ⇒ settle (close) without the campaign applying source, writing SIM,
+    settling a canary or opening a PR;
+  - a `stop` that observes the child terminal ⇒ `cleanup-pending` + close, releasing the claim
+    without inventing an outcome; a stop with the child still live ⇒ `cleanup-pending` + retain.
+- `packages/app/src/improvement-campaign/dispatch.ts` — `tick` runs the monitor after its reconcile
+  pass and returns `monitoring: CampaignMonitorRow[]`. Monitoring therefore always runs, including
+  after exhaustion/expiry where admission is impossible: reconciling existing ownership stays
+  available and non-spending (`spending: false`, `admitAllowed` reported).
+- `packages/app/src/index.ts` — monitor/dispatch types and classes exported.
+- `docs/design/measured-improvement-campaigns.md` §10 — inert `bootstrap.scheduler.jobs` guidance
+  (`operation: tick`, exact `activationId`, finite timeout, no candidate text), explicitly not
+  shipped in any default and not inserted into a live config.
+- Tests: `packages/app/tests/improvement-campaign/monitor.test.ts` (real SQLite + real project dir):
+  live child keeps its claim; a done child without a decision awaits adoption; an I66 adoption
+  decision settles without spending; a rejected decision settles while a bare failure does not; a
+  foreign workflow blocks; a paused child is never answered; stop → `cleanup-pending` close with the
+  claim released and no invented outcome; monitoring after expiry is non-spending and admits nothing;
+  repeated ticks never recruit a second child nor reactivate the lifetime; a proposal decided by its
+  own status settles without a trial row.
+
+**Why these choices.** Settlement is the one place where a campaign could quietly overreach, so the
+default for every ambiguous state is `retain`, and the evidence that releases a claim must be a
+decision the I66 owner already recorded. "Child done" is reported as `awaiting-decision` on purpose:
+treating it as success would let a failed improvement close its own claim and free the proposal for
+another experiment. Cancellation is reported as requested-vs-observed rather than as cleanup the
+campaign cannot see, and a stop settles only a genuinely terminal child.
 
 ### Testing
 
-<!-- Filled during verification: commands run, outcomes, coverage claim or N/A. -->
+**Pipeline verify results**
+
+- Verdict: PASS (from verdict artifact)
+
+| Requirement | Status | Evidence |
+|-------------|--------|----------|
+| R1 | MET | `packages/app/src/improvement-campaign/monitor.ts` `project`/`projectOne`: projects `running |
+| R2 | MET | settlement is the only write and defaults to `retain` for every ambiguous state; a stop that observes a terminal child releases the claim without inventing an outcome (`monitor.ts` cancel branch), a live child keeps it; monitoring after expiry is non-spending. Tests: "cancel requested but still running is cleanup-pending, not a settled claim", "monitoring stays available and non-spending after expiry", "repeated ticks never recruit a second child or reactivate an exhausted lifetime" |
+| R3 | MET | `docs/design/measured-improvement-campaigns.md` §10 — inert `bootstrap.scheduler.jobs` snippet with `operation: tick`, the exact `activationId`, a finite `timeoutMs` and no candidate text, stated as not shipped in any default and not inserted into a live config. No scheduler schema, job, timer or daemon was added (`git diff` touches no `serve.ts`/scheduler file) |
+| R4 | MET | repeatable evidence: `packages/app/tests/improvement-campaign/{service,dispatch,monitor}.test.ts` over real SQLite files and real project directories (39 passing cases in the suite), covering activation → repeated ticks → one reserved child → interruption recovery → separate I66 decision → monitoring → stop; standalone JSON/YAML experiments are untouched (`packages/app/tests/workflow/measured-improvement-*` unchanged and green) |
+
+| Acceptance Criteria | Status | Evidence Type | Evidence |
+|---------------------|--------|---------------|----------|
+| AC1 | MET | test | `packages/app/tests/improvement-campaign/monitor.test.ts` — "a done child without a decision awaits adoption instead of closing the claim", "an I66 adoption decision settles the claim without the campaign applying anything" |
+| AC2 | MET | test | `packages/app/tests/improvement-campaign/monitor.test.ts` — "cancel requested but still running is cleanup-pending, not a settled claim", "a paused child is reported, never answered, and keeps its claim", "monitoring stays available and non-spending after expiry" |
+| AC3 | MET | command | `git diff --name-only bc5a4259f -- apps/server/src/serve.ts packages/app/src/services/scheduler-custom-job-service.ts` → 0 files (no scheduler registration or job execution changed); the inert `bootstrap.scheduler.jobs` snippet with `operation: tick`, the exact activation id and a finite timeout is documented at `docs/design/measured-improvement-campaigns.md` §10 |
+| AC4 | MET | test | `packages/app/tests/improvement-campaign/{service,dispatch,monitor}.test.ts` (39 pass) plus the untouched `packages/app/tests/workflow/measured-improvement-*` suites; `bunx biome check .` clean and `spur rule run --preset recommended-pre-check` 49/49 |
+- Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
 
-<!-- Filled during review: P1-P4 findings, residual risk, and final disposition. -->
+**Findings**
+
+- P3 (accepted, scoped) — the projection reads I66 trial and proposal status evidence; canary
+  settlement receipts are not consulted because no campaign child produces one in v1 (the measured
+  loop is not a canary). The projection reports "no evidence" rather than inferring, which keeps the
+  omission visible instead of silent.
+- P3 (accepted) — a `stop` whose `cancelChild` is the default `RunDao.cancelRun` observes a
+  finalized run row, so the claim closes as `cleanup-pending` with a detail stating that process
+  cleanup is the native owner's report. A composition root that injects `WorkflowAppService.cancel`
+  gets the pid-level cancel without changing this contract.
+- P3 (accepted) — settlement closes a claim but does not touch the campaign's reserved counters:
+  reservations are deliberately nonrefundable (ADR-158 consequence), so monitoring never frees
+  budget.
+- P4 (informational) — `admitAllowed` is informational; the admission decision remains the domain
+  bracket's, so a stale projection can never authorize a spend.
+
+## Residual risk
+
+- Installed-package evidence is the real-SQLite E2E suite, not a live scheduler tick: no real
+  background job was created or enabled, which is the design's own constraint (a scheduler must be
+  explicitly configured by an operator, and enabling one is outside this task).
+- A child launched by `dispatch` in production would write its own receipts; this slice reads the run
+  row and I66 ledger rather than child receipt files, so a child that records a decision only in its
+  own artifacts would read as `awaiting-decision` (retained) until I66 records the outcome — the
+  conservative direction.
+
+Verdict: PASS
 
 ### References
 
 <!-- Links to the parent feature, design docs, related tasks, or external references. -->
 
 ### History
+
+- 2026-12-05T18:43:45.920Z todo → wip (system)
+- 2026-12-05T18:44:39.503Z wip → testing (system)
+- 2026-12-05T18:44:41.278Z testing → done (system)
+

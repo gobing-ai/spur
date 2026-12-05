@@ -230,3 +230,71 @@ parallel experiments are excluded until actual usage demands them. Existing work
 preserves current ownership and avoids engine forks. There is no new public spur noun/verb,
 dependency, optimizer, scheduler or SIM store. ADR-158 owns the shared admission invariant; this
 satellite owns the feature's concrete schema and operation behavior.
+
+## 9. Delivered surface — slice 1 (task 1539)
+
+Explicit activation and atomic admission are implemented; child dispatch (§5) and recurring
+monitoring (§6) remain tasks 1540/1541. The surface, exactly:
+
+- **Definition** (`packages/config/src/improvement-campaign.ts`) — strict v1 JSON/YAML schema:
+  `campaignKey`, `targetAllowlist`, `proposalFilter` (`targetSurfaces`, optional `proposalIds`,
+  `candidateScanLimit` 1–100 default 20), `bindingsByTarget` (exactly one of `profileId` or
+  `contractPath` per target), `limits` (`maxExperiments` ≤100, `maxCandidateAttempts` ≤1500,
+  `maxReservedWallMs` ≤24 h, `lifetimeMs` ≤30 d) and `child` (`executor`, `maxAttempts`,
+  `maxWallClockMs`). Unknown keys — `maxCostUsd` included — fail the load.
+- **Workflow** (`config/workflows/improvement-campaign.yaml`) — the only invocation surface.
+  Vars: `operation` (`preview|activate|tick|pause|resume|stop`, default `preview`), `campaignPath`,
+  `activationId`. A refusal routes to `failed` with the reason code; there is no new noun, verb,
+  slash command or dependency.
+- **Service** (`packages/app/src/improvement-campaign/service.ts`) — definition load, path guard
+  (project-relative, no `..`, realpath-confined so a symlink cannot escape), freeze of the canonical
+  definition plus every declared binding asset — a `contractPath` file, or a `profileId`'s bundled
+  descriptor and the evaluator asset it names (version-pin drift, a missing descriptor or an
+  unconfigured assets root refuses activation rather than freezing nothing) — and the refusal vocabulary
+  `missing-definition | invalid-definition | unsafe-path | missing-binding | unknown-target |
+  unattended-executor-required | limits-do-not-fit | binding-unresolved | definition-conflict |
+  unknown-activation | invalid-transition | expired`. `preview` opens no database. `activate` refuses `child.executor:
+  host` and a child bound that cannot fit the limits or the lifetime.
+- **Domain** (`ImprovementCampaignDao`, migration `0060`) — `improvement_campaigns` (frozen limits,
+  monotonic revision, epoch-ms activation/expiry, cumulative reservations; partial unique key on
+  `campaign_key` where `status <> 'closed'`) and `improvement_campaign_experiments` (deterministic
+  admission id, reserved child run id, ordinal, admission revision, reserved bounds, launch
+  spec/hash; unique `(activation_id, proposal_id)`, unique `child_run_id`, one non-closed admission
+  per activation, one non-closed owner per proposal). Admission is one atomic batch: a guarded
+  `INSERT … SELECT`, then a counter/revision update that re-requires the inserted admission id, so a
+  zero-row insert cannot consume credits and a replayed id returns the reservation without spending.
+- **`tick` — dispatch and recovery (task 1540, §5)** — reconciles every owned admission against the
+  native `runs` row first (absent → only the SAME reserved id may launch; present with a matching
+  workflow identity → monitoring; a foreign owner, a paused child or unreadable evidence → `blocked`
+  with the claim retained), then admits and dispatches at most one eligible proposal. Selection is
+  bounded (`candidateScanLimit`, disclosed truncation) over queued, in-scope, uncooled, unclaimed
+  proposals; the launch spec (proposal, target, binding, reserved bounds, reserved child id) is
+  frozen into the admission row before the argv spawn, and the child is launched as argv
+  (`workflow run measured-improvement.yaml --run-id <reserved> --async --vars <frozen> --json`),
+  never through a shell and never as an in-process state machine. `stopping` requests native
+  cancellation and keeps the ownership row; a paused or interrupted child keeps its native
+  continue/cancel owner and a tick never answers its gate. Outcome interpretation and claim
+  settlement remain task 1541.
+
+## 10. Opt-in recurrence guidance (inert)
+
+A campaign never enables itself. Recurrence is the existing `bootstrap.scheduler.jobs` route with a
+stable job name, a finite timeout and the exact persisted activation id — copy this into a project's
+own config only when you mean it, and replace `<activationId>` with the id `activate` returned:
+
+```yaml
+bootstrap:
+  scheduler:
+    jobs:
+      - name: improvement-campaign-weekly-latency
+        cron: "0 6 * * 1"
+        command: "spur workflow run improvement-campaign.yaml --vars '{\"operation\":\"tick\",\"activationId\":\"<activationId>\"}' --json"
+        timeoutMs: 900000
+```
+
+Rules this snippet carries: the operation is always `tick` (never `activate`), the run id is the
+activation's, the command is a fixed argv-safe string with no candidate text, and the timeout is
+finite. The global scheduler gate and explicit job configuration remain required. Queue
+single-flight is only an optimization — the campaign's own DB constraints arbitrate duplicate
+daemons, manual ticks and restarted workers, and a missed tick is never replayed in a catch-up loop.
+No shipped default contains this job, and nothing here inserts it into a live config.
