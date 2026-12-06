@@ -23,6 +23,10 @@ import {
     type ImprovementProfileKind,
     type ImprovementRssControlPaths,
     type ImprovementSkillControls,
+    WORKFLOW_EVAL_METRIC,
+    type WorkflowEvalBindings,
+    type WorkflowEvalProfileBinding,
+    workflowEvalProfileBindingSchema,
 } from '@gobing-ai/spur-config';
 import type { FileSystem } from '@gobing-ai/ts-runtime';
 
@@ -59,12 +63,22 @@ export interface EvaluatorCommand {
     args?: string[];
 }
 
+/**
+ * Opt-in external measurement (feature I68, design workflow-eval-improvement §6): the builtin seals
+ * a request and pauses instead of launching a process; only validated contract/profile data selects it.
+ */
+export interface WorkflowEvalReceiptEvaluator {
+    kind: 'workflow-eval-receipt';
+    /** Protected workflow-eval bindings document; must be one of `evaluatorPaths`. */
+    bindingsPath: string;
+}
+
 /** Frozen, model-neutral experiment contract consumed by the builtin. */
 export interface MeasuredImprovementContract {
     targetPaths: string[];
     inputPaths: string[];
     evaluatorPaths: string[];
-    evaluator: EvaluatorCommand;
+    evaluator: EvaluatorCommand | WorkflowEvalReceiptEvaluator;
     finalEvaluator?: EvaluatorCommand;
     metric: ImprovementMetric;
     minGain: number;
@@ -82,8 +96,15 @@ export interface NormalizedMeasuredImprovementContract extends MeasuredImproveme
     targetPaths: string[];
     inputPaths: string[];
     evaluatorPaths: string[];
-    evaluator: EvaluatorCommand & { args: string[] };
+    evaluator: (EvaluatorCommand & { args: string[] }) | WorkflowEvalReceiptEvaluator;
     finalEvaluator?: EvaluatorCommand & { args: string[] };
+}
+
+/** True when the contract measures through sealed workflow-eval requests instead of a process. */
+export function isReceiptEvaluator(
+    evaluator: NormalizedMeasuredImprovementContract['evaluator'],
+): evaluator is WorkflowEvalReceiptEvaluator {
+    return 'kind' in evaluator && evaluator.kind === 'workflow-eval-receipt';
 }
 
 /** One trusted bundled profile descriptor (`config/improvement/profiles/<id>.json`). */
@@ -141,6 +162,7 @@ export interface NormalizedImprovementBindings {
     skillFiles?: string[];
     controlSkills?: ImprovementSkillControls;
     executionIdentity?: ImprovementExecutionIdentity;
+    workflowEval?: WorkflowEvalProfileBinding;
 }
 
 /** Tunables after bundled -> merged-config -> run-override precedence. */
@@ -206,6 +228,7 @@ export const IMPROVEMENT_BINDING_FIELDS: Record<ImprovementProfileKind, readonly
         'controlSkills',
         'executionIdentity',
     ],
+    'workflow-eval': ['targetPath', 'tuningCases', 'finalCases', 'inputPaths', 'workflowEval'],
 };
 
 /** Bindings a kind cannot run without, independent of what a descriptor declares. */
@@ -222,6 +245,7 @@ export const IMPROVEMENT_REQUIRED_BINDINGS: Record<ImprovementProfileKind, reado
         'controlSkills',
         'executionIdentity',
     ],
+    'workflow-eval': ['targetPath', 'tuningCases', 'finalCases', 'workflowEval'],
 };
 
 /** Documented defaults for optional binding members (frozen §8.3/§8.4 values). */
@@ -363,11 +387,35 @@ export function normalizeMeasuredImprovementContract(value: unknown): Normalized
     );
     const maxCostUsd =
         record.maxCostUsd === undefined ? undefined : finiteNonNegative(record.maxCostUsd, 'contract.maxCostUsd');
+    const evaluatorRecord = objectRecord(record.evaluator, 'contract.evaluator');
+    let evaluator: NormalizedMeasuredImprovementContract['evaluator'];
+    if (evaluatorRecord.kind !== undefined) {
+        if (evaluatorRecord.kind !== 'workflow-eval-receipt') {
+            throw new MeasuredImprovementError('contract.evaluator.kind must be workflow-eval-receipt');
+        }
+        const bindingsPath = evaluatorRecord.bindingsPath;
+        if (typeof bindingsPath !== 'string' || !evaluatorPaths.includes(bindingsPath)) {
+            throw new MeasuredImprovementError(
+                'contract.evaluator.bindingsPath must be one of contract.evaluatorPaths',
+            );
+        }
+        if (metric !== 'minimize')
+            throw new MeasuredImprovementError('workflow-eval receipts measure wall time: metric must be minimize');
+        // Final validation draws the holdout split from the same bindings; a second evaluator would be ambiguous.
+        if (record.finalEvaluator !== undefined) {
+            throw new MeasuredImprovementError(
+                'contract.finalEvaluator is not allowed with a workflow-eval-receipt evaluator',
+            );
+        }
+        evaluator = { kind: 'workflow-eval-receipt', bindingsPath };
+    } else {
+        evaluator = evaluatorCommand(evaluatorRecord, 'contract.evaluator');
+    }
     return {
         targetPaths,
         inputPaths,
         evaluatorPaths,
-        evaluator: evaluatorCommand(record.evaluator, 'contract.evaluator'),
+        evaluator,
         ...(record.finalEvaluator !== undefined
             ? { finalEvaluator: evaluatorCommand(record.finalEvaluator, 'contract.finalEvaluator') }
             : {}),
@@ -531,7 +579,12 @@ export function parseImprovementProfileDefinition(value: unknown, id: string): I
         throw new MeasuredImprovementError(`profile ${id}.kind must be one of ${IMPROVEMENT_PROFILE_KINDS.join(', ')}`);
     }
     const profileKind = kind as ImprovementProfileKind;
-    const evaluatorAsset = requireRelativeAsset(record.evaluatorAsset, `profile ${id}.evaluatorAsset`);
+    // workflow-eval measures through the top-level comparator; its asset is a protected JSON recipe.
+    const evaluatorAsset = requireRelativeAsset(
+        record.evaluatorAsset,
+        `profile ${id}.evaluatorAsset`,
+        profileKind === 'workflow-eval' ? '.recipe.json' : '.mjs',
+    );
     const metric = record.metric;
     if (metric !== 'maximize' && metric !== 'minimize') {
         throw new MeasuredImprovementError(`profile ${id}.metric must be maximize or minimize`);
@@ -568,15 +621,17 @@ function requireNonEmptyString(value: unknown, label: string): string {
     return value;
 }
 
-function requireRelativeAsset(value: unknown, label: string): string {
+function requireRelativeAsset(value: unknown, label: string, extension: string): string {
     const asset = requireNonEmptyString(value, label).replaceAll('\\', '/');
     if (
         isAbsolute(asset) ||
         asset.split('/').some((part) => part === '..' || part === '' || part === '.') ||
         !asset.startsWith(`${IMPROVEMENT_EVALUATORS_DIR}/`) ||
-        !asset.endsWith('.mjs')
+        !asset.endsWith(extension)
     ) {
-        throw new MeasuredImprovementError(`${label} must be a relative ${IMPROVEMENT_EVALUATORS_DIR}/*.mjs asset`);
+        throw new MeasuredImprovementError(
+            `${label} must be a relative ${IMPROVEMENT_EVALUATORS_DIR}/*${extension} asset`,
+        );
     }
     return asset;
 }
@@ -644,6 +699,34 @@ export function missingImprovementBindings(required: readonly string[], merged: 
  * Bounds here are DECLARED binding policy (warmup/samples/spread/case count), not engine caps —
  * execution policy beyond them belongs to the adapter that reads `bindings.json`.
  */
+/**
+ * The protected workflow-eval bindings document a profile materializes (design §4): the target is the
+ * workflow, `tuningCases`/`finalCases` are the `tuning`/`holdout` fixture bodies, plus any extras.
+ */
+export function workflowEvalBindingsDocument(bindings: NormalizedImprovementBindings): WorkflowEvalBindings {
+    const binding = bindings.workflowEval;
+    if (binding === undefined) throw new MeasuredImprovementError('workflow-eval bindings.workflowEval is required');
+    const { fixtures, ...rest } = binding;
+    return {
+        schemaVersion: 1,
+        metric: WORKFLOW_EVAL_METRIC,
+        workflowPath: bindings.targetPath,
+        fixtures: [
+            { name: 'tuning', split: 'tuning', path: bindings.tuningCases },
+            { name: 'holdout', split: 'holdout', path: bindings.finalCases },
+            ...fixtures,
+        ],
+        ...rest,
+    };
+}
+
+/** Every frozen file a workflow-eval binding names besides the two primary fixtures. */
+export function workflowEvalEvidencePaths(bindings: NormalizedImprovementBindings): string[] {
+    const binding = bindings.workflowEval;
+    if (binding === undefined) return [];
+    return [binding.fixtureConfigPath, ...binding.supportPaths, ...binding.fixtures.map((fixture) => fixture.path)];
+}
+
 export function normalizeImprovementBindings(
     kind: ImprovementProfileKind,
     value: Record<string, unknown>,
@@ -723,6 +806,15 @@ export function normalizeImprovementBindings(
             1,
             8_000_000_000,
         );
+    }
+    if (kind === 'workflow-eval') {
+        const parsed = workflowEvalProfileBindingSchema.safeParse(value.workflowEval);
+        if (!parsed.success) {
+            throw new MeasuredImprovementError(
+                `workflow-eval bindings.workflowEval is invalid: ${parsed.error.message}`,
+            );
+        }
+        bindings.workflowEval = parsed.data;
     }
     if (kind === 'loaded-skill-behavior') {
         bindings.execution = requireExecutionBinding(value.execution);

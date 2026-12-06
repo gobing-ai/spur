@@ -12,12 +12,13 @@
  * composition root — this module never calls `loadSpurConfig` and never invents per-leaf
  * global/project attribution from an already-merged object.
  */
-import { join, resolve } from 'node:path';
+import { basename, join, resolve } from 'node:path';
 import {
     IMPROVEMENT_DEFAULT_KEYS,
     type ImprovementConfig,
     type ImprovementDefaults,
     type ImprovementProfileKind,
+    WORKFLOW_EVAL_METRIC,
 } from '@gobing-ai/spur-config';
 import {
     atomicWriteFile,
@@ -49,6 +50,8 @@ import {
     relativeContractPath,
     sha256,
     UNBOUNDED_COST_REFUSAL,
+    workflowEvalBindingsDocument,
+    workflowEvalEvidencePaths,
 } from './contract';
 import {
     bindImprovementLineage,
@@ -258,13 +261,16 @@ export interface ImprovementOutputFile {
 export interface ImprovementRunCallBound {
     formula:
         | 'repetitions*((2+maxAttempts)*tuningCases+2*finalCases)'
-        | 'repetitions*((2+maxAttempts)*(tuningCases+2*controlCases)+2*(finalCases+2*controlCases))';
+        | 'repetitions*((2+maxAttempts)*(tuningCases+2*controlCases)+2*(finalCases+2*controlCases))'
+        | 'repetitions*samples*((maxAttempts+2)*tuningCases+2*finalCases)';
     repetitions: number;
     maxAttempts: number;
     tuningCases: number;
     finalCases: number;
     /** Present for loaded-skill-behavior: the tuning-drawn control case subset size. */
     controlCases?: number;
+    /** Present for workflow-eval: comparator passes per request. */
+    samples?: number;
     maximumCalls: number;
 }
 
@@ -362,13 +368,20 @@ function readyResult(
     };
 }
 
-function artifactFiles(runId: string, withLineage = false): ImprovementArtifactFiles {
+/** A workflow-eval profile ships a protected JSON comparison recipe, not an executable adapter. */
+const WORKFLOW_EVAL_RECIPE = 'recipe.json';
+
+function artifactFiles(
+    runId: string,
+    withLineage = false,
+    adapterName: string = GENERATED_ARTIFACTS.adapter,
+): ImprovementArtifactFiles {
     const artifactRoot = `.spur/run/${runId}-improvement-preparation`;
     return {
         artifactRoot,
         effectiveContract: `${artifactRoot}/${GENERATED_ARTIFACTS.effectiveContract}`,
         bindings: `${artifactRoot}/${GENERATED_ARTIFACTS.bindings}`,
-        adapter: `${artifactRoot}/${GENERATED_ARTIFACTS.adapter}`,
+        adapter: `${artifactRoot}/${adapterName}`,
         resolution: `${artifactRoot}/resolution.json`,
         ...(withLineage
             ? {
@@ -432,6 +445,8 @@ function bindingEvidencePaths(bindings: NormalizedImprovementBindings): string[]
         ...(bindings.controlSkills === undefined
             ? []
             : [...bindings.controlSkills.good.files, ...bindings.controlSkills.broken.files]),
+        // workflow-eval: fixture config, support files and extra fixtures are frozen comparator inputs.
+        ...workflowEvalEvidencePaths(bindings),
     ];
 }
 
@@ -627,6 +642,32 @@ function resolveProfile(
     bindings.inputPaths = bindings.inputPaths.map((path, index) =>
         safeRelativePath(context.projectRoot, path, `bindings.inputPaths[${index}]`),
     );
+    if (bindings.workflowEval !== undefined) {
+        const binding = bindings.workflowEval;
+        bindings.workflowEval = {
+            ...binding,
+            fixtureConfigPath: safeRelativePath(
+                context.projectRoot,
+                binding.fixtureConfigPath,
+                'bindings.workflowEval.fixtureConfigPath',
+            ),
+            supportPaths: binding.supportPaths.map((path, index) =>
+                safeRelativePath(context.projectRoot, path, `bindings.workflowEval.supportPaths[${index}]`),
+            ),
+            fixtures: binding.fixtures.map((fixture, index) => ({
+                ...fixture,
+                path: safeRelativePath(
+                    context.projectRoot,
+                    fixture.path,
+                    `bindings.workflowEval.fixtures[${index}].path`,
+                ),
+            })),
+        };
+        // Design §4: exactly one mutable workflow; everything the comparator reads is protected.
+        if (targetPaths.length !== 1) {
+            throw rejection('invalid-bindings', 'a workflow-eval experiment mutates exactly one workflow target');
+        }
+    }
     if (!targetPaths.includes(bindings.targetPath)) {
         throw rejection(
             'invalid-bindings',
@@ -639,7 +680,12 @@ function resolveProfile(
         throw rejection('unsafe-path', `target path overlaps a protected or evidence path: ${overlap}`);
     }
 
-    const files = artifactFiles(runId, request.lineage !== undefined);
+    const workflowEval = descriptor.kind === 'workflow-eval';
+    const files = artifactFiles(
+        runId,
+        request.lineage !== undefined,
+        workflowEval ? WORKFLOW_EVAL_RECIPE : GENERATED_ARTIFACTS.adapter,
+    );
     // A loaded-skill experiment measures the candidate's instruction bytes, so every declared skill
     // file is a target (editable by the mutation loop) rather than a frozen input.
     const effectiveTargets =
@@ -657,8 +703,16 @@ function resolveProfile(
             ...(files.memory === undefined ? [] : [files.memory]),
         ]),
         evaluatorPaths: [files.adapter, files.bindings],
-        evaluator: { command: runtimeCommand, args: [files.adapter, files.bindings, bindings.tuningCases] },
-        finalEvaluator: { command: runtimeCommand, args: [files.adapter, files.bindings, bindings.finalCases] },
+        // workflow-eval measures through sealed requests serviced at the top level (design §6), never a process.
+        ...(workflowEval
+            ? { evaluator: { kind: 'workflow-eval-receipt', bindingsPath: files.bindings } }
+            : {
+                  evaluator: { command: runtimeCommand, args: [files.adapter, files.bindings, bindings.tuningCases] },
+                  finalEvaluator: {
+                      command: runtimeCommand,
+                      args: [files.adapter, files.bindings, bindings.finalCases],
+                  },
+              }),
         metric: descriptor.metric,
         ...effectiveValues,
     });
@@ -793,6 +847,43 @@ async function reconcileArtifacts(
  * malformed case document is left to the evaluator's strict validation rather than changing
  * preparation's existing failure modes.
  */
+/**
+ * Worst-case fixture executions a workflow-eval experiment can request (design §7): every outer
+ * repetition runs `samples` passes over the tuning fixtures for baseline, negative control and each
+ * attempt, and over the holdout fixtures for both final substeps.
+ */
+function workflowEvalRunBound(plan: ImprovementProfilePlan): { callBound?: ImprovementRunCallBound } {
+    const document = workflowEvalBindingsDocument(plan.bindings);
+    const { repetitions, maxAttempts } = plan.effectiveValues;
+    const tuningCases = document.fixtures.filter((fixture) => fixture.split === 'tuning').length;
+    const finalCases = document.fixtures.length - tuningCases;
+    return {
+        callBound: {
+            formula: 'repetitions*samples*((maxAttempts+2)*tuningCases+2*finalCases)',
+            repetitions,
+            maxAttempts,
+            tuningCases,
+            finalCases,
+            samples: document.samples,
+            maximumCalls: repetitions * document.samples * ((maxAttempts + 2) * tuningCases + 2 * finalCases),
+        },
+    };
+}
+
+/** Null when the bundled recipe is a meaningful workflow-eval comparison recipe, else why not. */
+function workflowEvalRecipeError(bytes: string): string | null {
+    let recipe: Record<string, unknown>;
+    try {
+        recipe = JSON.parse(bytes) as Record<string, unknown>;
+    } catch {
+        return 'is not JSON';
+    }
+    if (recipe.kind !== 'workflow-eval-comparison-recipe' || recipe.metric !== WORKFLOW_EVAL_METRIC) {
+        return `must be a workflow-eval-comparison-recipe for ${WORKFLOW_EVAL_METRIC}`;
+    }
+    return null;
+}
+
 async function structuredPromptCallBound(
     plan: ImprovementProfilePlan,
     absolute: (relativePath: string) => string,
@@ -801,6 +892,7 @@ async function structuredPromptCallBound(
     if (plan.descriptor.kind === 'loaded-skill-behavior') {
         return await loadedSkillCallBound(plan, absolute, fs);
     }
+    if (plan.descriptor.kind === 'workflow-eval') return workflowEvalRunBound(plan);
     if (plan.descriptor.kind !== 'structured-prompt') return {};
     try {
         const [tuning, final] = await Promise.all([
@@ -897,6 +989,15 @@ async function prepareProfile(
     }
 
     const adapterBytes = await fs.readFile(join(assetsRoot, plan.descriptor.evaluatorAsset));
+    if (plan.descriptor.kind === 'workflow-eval') {
+        const recipeError = workflowEvalRecipeError(adapterBytes);
+        if (recipeError !== null) {
+            return failure(
+                'missing-evaluator-asset',
+                `bundled recipe ${plan.descriptor.evaluatorAsset} ${recipeError}`,
+            );
+        }
+    }
     const projectFiles: ImprovementSemanticFileIdentity[] = [];
     for (const path of evidencePaths) {
         projectFiles.push({ path, hash: await fileHash(fs, join(projectRoot, path)) });
@@ -954,7 +1055,11 @@ async function prepareProfile(
 
     const absolute = (relativePath: string): string => join(projectRoot, relativePath);
     await fs.ensureDir(absolute(plan.files.artifactRoot));
-    await atomicWriteJson(absolute(plan.files.bindings), plan.bindings, fs);
+    await atomicWriteJson(
+        absolute(plan.files.bindings),
+        plan.descriptor.kind === 'workflow-eval' ? workflowEvalBindingsDocument(plan.bindings) : plan.bindings,
+        fs,
+    );
     await atomicWriteFile(absolute(plan.files.adapter), adapterBytes, fs);
     await atomicWriteJson(absolute(plan.files.effectiveContract), plan.contract, fs);
     if (plan.lineageSnapshot !== undefined && plan.files.lineage !== undefined && plan.files.memory !== undefined) {
@@ -965,7 +1070,7 @@ async function prepareProfile(
     const outputFiles: ImprovementOutputFile[] = [
         {
             kind: 'generated',
-            name: GENERATED_ARTIFACTS.adapter,
+            name: basename(plan.files.adapter),
             hash: await fileHash(fs, absolute(plan.files.adapter)),
         },
         {

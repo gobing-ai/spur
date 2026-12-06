@@ -18,12 +18,12 @@
  * `.spur/templates/pipeline-eval/<name>.md`.
  */
 import { existsSync, readFileSync } from 'node:fs';
-import { mkdir, mkdtemp, readdir, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, mkdtemp, readdir, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { getEnvVar, setEnvVar } from '@gobing-ai/spur-config';
 import { bundledConfigRoot } from '@gobing-ai/spur-config/bundled-config';
-import { openExistingDb, readHistoryCostInWindow } from '@gobing-ai/spur-domain';
+import { openExistingDb, readHistoryCostInWindow, readRunDefinitionDigest } from '@gobing-ai/spur-domain';
 import { NodeProcessExecutor, NodeSyncProcessExecutor } from '@gobing-ai/ts-runtime';
 import { parse } from 'yaml';
 import { extractResolvedWorkflowFacts } from './composition-baseline';
@@ -386,7 +386,7 @@ async function listWorkspaceModuleDirs(): Promise<string[]> {
  * local config preserves the repository settings (including agent executors)
  * and adds only the fixture folder/floor; the production config is untouched.
  */
-export async function createEvalRun(): Promise<EvalRun> {
+export async function createEvalRun(frozen?: FrozenEvalSource): Promise<EvalRun> {
     // OUTSIDE the repository, deliberately. A worktree under `.spur/tmp/` sits beneath a gitignored
     // path, so Biome's `vcs.useIgnoreFile` integration ignores the entire tree ("No files were
     // processed in the specified paths") and `bun run format` / `bun run lint` exit 1 — the project
@@ -396,7 +396,7 @@ export async function createEvalRun(): Promise<EvalRun> {
     const projectDir = join(tempParent, 'worktree');
     let worktreeAdded = false;
     try {
-        const created = git(['worktree', 'add', '--detach', projectDir, 'HEAD']);
+        const created = git(['worktree', 'add', '--detach', projectDir, frozen?.sourceRef ?? 'HEAD']);
         if (created.exitCode !== 0) {
             throw new Error(`eval-pipeline: worktree create failed: ${created.stderr || created.stdout}`);
         }
@@ -424,12 +424,21 @@ export async function createEvalRun(): Promise<EvalRun> {
             await symlink(join(roots().projectRoot, ws), join(projectDir, ws), 'dir').catch(() => {});
         }
 
+        // Request mode (1542 R2): the frozen candidate/support/config bytes replace the checkout's.
+        for (const rel of frozen?.overlayPaths ?? []) {
+            await mkdir(dirname(join(projectDir, rel)), { recursive: true });
+            await copyFile(join(frozen?.overlayRoot ?? '', rel), join(projectDir, rel));
+        }
+
         const fixtureDir = join(projectDir, 'tests/fixtures/pipeline-eval');
         const tasksDir = join(fixtureDir, 'tasks');
         await mkdir(tasksDir, { recursive: true });
         await mkdir(join(fixtureDir, 'scratch'), { recursive: true });
 
-        const configPath = join(roots().projectRoot, '.spur/config.yaml');
+        const configPath =
+            frozen === undefined
+                ? join(roots().projectRoot, '.spur/config.yaml')
+                : join(frozen.overlayRoot, frozen.fixtureConfigPath);
         const config = await readFile(configPath, 'utf-8');
         const fixturePath = 'tests/fixtures/pipeline-eval/tasks';
         const fixtureConfig = [
@@ -494,6 +503,133 @@ export async function removeEvalRun(run: EvalRun): Promise<void> {
         }
     }
     await rm(run.tempParent, { recursive: true, force: true });
+}
+
+/**
+ * Frozen comparator source for request mode (task 1542 R2): a pinned commit plus the request's
+ * hash-sealed overlay files, one of which supplies the base `.spur/config.yaml`.
+ */
+export interface FrozenEvalSource {
+    sourceRef: string;
+    overlayRoot: string;
+    overlayPaths: string[];
+    fixtureConfigPath: string;
+}
+
+/** One request-mode fixture execution with its stable, pre-assigned child run id. */
+export interface EvalRequestExecution {
+    fixture: string;
+    repetition: number;
+    bodyPath: string;
+    childRunId: string;
+}
+
+/** Request-mode record: the legacy record plus the identities a receipt must prove. */
+export interface EvalRequestRecord extends EvalRecord {
+    fixture: string;
+    repetition: number;
+    childRunId: string;
+    /** Definition digest the child run actually stamped (worktree `runs.metadata_json`), not source intent. */
+    definitionDigest: string | null;
+}
+
+/** Inputs for {@link runEvalRequest}. */
+export interface EvalRequestContext {
+    projectRoot: string;
+    pipeline: string;
+    frozen: FrozenEvalSource;
+    executions: EvalRequestExecution[];
+    spurArgv: string[];
+    timeoutMs: number;
+    env?: Record<string, string>;
+    /** Called after each execution so the caller can persist partial evidence. */
+    onRecord?: (record: EvalRequestRecord) => Promise<void> | void;
+}
+
+async function stampedDefinitionDigest(dbPath: string, runId: string): Promise<string | null> {
+    if (!existsSync(dbPath)) return null;
+    const db = await openExistingDb(dbPath);
+    try {
+        return await readRunDefinitionDigest(db, runId);
+    } catch {
+        return null;
+    } finally {
+        db.close();
+    }
+}
+
+/**
+ * Request-mode comparator (task 1542): the existing worktree/fixture/pipeline/verdict mechanics, one
+ * owned worktree per execution, a pinned ref + frozen overlay, the explicit installed argv and a
+ * stable `--run-id`. Writes no report and changes no legacy record meaning. Cleanup notes are returned.
+ */
+export async function runEvalRequest(
+    ctx: EvalRequestContext,
+): Promise<{ records: EvalRequestRecord[]; warnings: string[] }> {
+    configureEvalRoots(ctx.projectRoot);
+    spurArgvOverride = [...ctx.spurArgv];
+    assertNotNested();
+    setEnvVar(NESTING_ENV, '1');
+    const records: EvalRequestRecord[] = [];
+    const startWarnings = warnings.length;
+    try {
+        for (const execution of ctx.executions) {
+            const run = await createEvalRun(ctx.frozen);
+            try {
+                const before = await snapshotDir(run.runDir);
+                const wbs = await createFixture(execution.fixture, run, execution.bodyPath);
+                const [command, ...rest] = ctx.spurArgv;
+                const t0 = Date.now();
+                const proc = await new NodeProcessExecutor({ defaultTimeout: ctx.timeoutMs }).run({
+                    command: command ?? process.execPath,
+                    args: [
+                        ...rest,
+                        'workflow',
+                        'run',
+                        ctx.pipeline,
+                        '--run-id',
+                        execution.childRunId,
+                        '--vars',
+                        JSON.stringify({ wbs, profile: 'auto', spurBin: ctx.spurArgv.join(' ') }),
+                    ],
+                    cwd: run.projectDir,
+                    ...(ctx.env !== undefined ? { env: ctx.env } : {}),
+                });
+                const t1 = Date.now();
+                const exitCode = proc.exitCode ?? 1;
+                const detail = exitCode !== 0 ? (proc.stderr || proc.stdout || '').trim().slice(-400) : '';
+                const record: EvalRequestRecord = {
+                    wbs,
+                    pipeline: ctx.pipeline,
+                    verdict: parseVerdict(spur(['task', 'verdict', wbs, '--json'], { cwd: run.projectDir }).stdout),
+                    split: null,
+                    gateOutcomes: await readGateOutcomes(wbs, run.runDir),
+                    artifactsWritten: diffSnapshot(before, await snapshotDir(run.runDir)),
+                    // History-window correlation only; the receipt keeps experiment cost unknown (design §7).
+                    tokenCost: await extractHistoryCost(
+                        join(ctx.projectRoot, '.spur/spur.db'),
+                        new Date(t0).toISOString(),
+                        new Date(t1).toISOString(),
+                    ),
+                    wallClockMs: t1 - t0,
+                    exitCode,
+                    ...(detail.length > 0 ? { failureDetail: detail } : {}),
+                    fixture: execution.fixture,
+                    repetition: execution.repetition,
+                    childRunId: execution.childRunId,
+                    definitionDigest: await stampedDefinitionDigest(run.dbPath, execution.childRunId),
+                };
+                records.push(record);
+                await ctx.onRecord?.(record);
+            } finally {
+                await removeEvalRun(run);
+            }
+        }
+    } finally {
+        setEnvVar(NESTING_ENV, '');
+        spurArgvOverride = undefined;
+    }
+    return { records, warnings: warnings.splice(startWarnings) };
 }
 
 /** Parsed `spur workflow eval` operands. */
@@ -650,9 +786,9 @@ function spur(args: string[], opts: { cwd?: string; timeoutMs?: number } = {}) {
     return { exitCode: proc.exitCode ?? 1, stdout: proc.stdout ?? '' };
 }
 
-/** Create one fixture task from a template; returns its WBS. */
-async function createFixture(templateName: string, run: EvalRun): Promise<string> {
-    const body = await readFile(resolveEvalFixture(roots().projectRoot, templateName), 'utf-8');
+/** Create one fixture task from a template (or a frozen request body); returns its WBS. */
+async function createFixture(templateName: string, run: EvalRun, bodyPath?: string): Promise<string> {
+    const body = await readFile(bodyPath ?? resolveEvalFixture(roots().projectRoot, templateName), 'utf-8');
     const created = spur(
         [
             'task',

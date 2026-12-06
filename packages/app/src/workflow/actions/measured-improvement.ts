@@ -1,5 +1,5 @@
 import { dirname, isAbsolute, join, normalize, relative, sep } from 'node:path';
-import { getEnvVars, type ImprovementConfig } from '@gobing-ai/spur-config';
+import { getEnvVars, type ImprovementConfig, workflowEvalBindingsSchema } from '@gobing-ai/spur-config';
 import type { ActionResult, ActionRunContext, ActionRunner } from '@gobing-ai/ts-dual-workflow-engine';
 import {
     atomicWriteJson,
@@ -18,6 +18,7 @@ import {
     expectedRealPath,
     fileHash,
     type ImprovementMetric,
+    isReceiptEvaluator,
     type MeasuredImprovementContract,
     MeasuredImprovementError,
     type NormalizedMeasuredImprovementContract,
@@ -34,6 +35,8 @@ import {
     type ImprovementPreparationResult,
     prepareImprovement,
 } from '../improvement/prepare';
+import { readWorkflowEvalReceipt } from '../improvement/workflow-eval/receipt';
+import { loadWorkflowEvalRequest, writeWorkflowEvalRequest } from '../improvement/workflow-eval/request';
 import { childProcessEnv } from './child-env';
 
 /** Composition-root inputs for goal/profile preparation; no config is reloaded by the action. */
@@ -94,7 +97,7 @@ interface AttemptRecord {
     hypothesis?: string;
 }
 
-interface ImprovementState {
+interface ImprovementState extends ReceiptState {
     schemaVersion: number;
     runId: string;
     workdir: string;
@@ -140,6 +143,52 @@ interface ImprovementState {
         interruptedCandidates: number;
         lastEvent: string | null;
     };
+}
+
+/** Which measurement step a workflow-eval request answers (the continuation cursor). */
+type MeasurementOperation = 'initialize' | 'calibrate' | 'evaluate' | 'finalize-baseline' | 'finalize-winner';
+
+/** The one sealed request a paused parent waits on (design workflow-eval-improvement §6). */
+interface PendingMeasurement {
+    kind: 'workflow-eval-measurement';
+    operation: MeasurementOperation;
+    label: Measurement['evaluator'];
+    snapshot: string;
+    snapshotHashes: Record<string, string>;
+    sequence: number;
+    outerRepetition: number;
+    requestId: string;
+    requestHash: string;
+    requestPath: string;
+    receiptPath: string;
+    deadline: string;
+    issuedAt: string;
+}
+
+/** Completed outer repetitions of the in-flight measurement; never re-requested on resume. */
+interface MeasurementCheckpoint {
+    operation: MeasurementOperation;
+    scores: number[];
+    passed: boolean;
+    samples: RawSample[];
+}
+
+interface MeasurementResult {
+    measurement: Measurement | null;
+    reason?: string;
+    samples?: RawSample[];
+}
+
+/** A measurement either completes or pauses the run on a sealed request. */
+type MeasurementStep = MeasurementResult | { pause: ActionResult };
+
+/** Additive workflow-eval state; legacy process-evaluator states simply omit it. */
+interface ReceiptState {
+    measurementSequence?: number;
+    pendingMeasurement?: PendingMeasurement;
+    measurementCheckpoint?: MeasurementCheckpoint;
+    consumedRequestHashes?: string[];
+    finalCheckpoint?: { baseline: MeasurementResult };
 }
 
 interface OperationOutcome {
@@ -765,7 +814,7 @@ export class MeasuredImprovementActionRunner implements ActionRunner {
         }
         const normalizedContract = normalizeMeasuredImprovementContract(rawContract);
         for (const evaluator of [normalizedContract.evaluator, normalizedContract.finalEvaluator]) {
-            if (evaluator === undefined) continue;
+            if (evaluator === undefined || isReceiptEvaluator(evaluator)) continue;
             for (const arg of [evaluator.command, ...evaluator.args]) {
                 if (!/\.(?:mjs|cjs|js|ts|py|sh|json|jsonl|csv)$/.test(arg)) continue;
                 const path = relativeContractPath(workdir, arg, 'evaluator dependency');
@@ -778,7 +827,16 @@ export class MeasuredImprovementActionRunner implements ActionRunner {
             throw new MeasuredImprovementError(UNBOUNDED_COST_REFUSAL);
         }
         const paths = layout(workdir, context.runId);
-        if (await this.fileSystem.exists(paths.state)) throw new MeasuredImprovementError('run is already initialized');
+        if (await this.fileSystem.exists(paths.state)) {
+            // A receipt-measured baseline re-enters here after its request was serviced (design §6).
+            const existing = await this.readState(context);
+            const resumable =
+                existing.contractHash === sha256(JSON.stringify(normalizedContract)) &&
+                (existing.pendingMeasurement?.operation === 'initialize' ||
+                    existing.measurementCheckpoint?.operation === 'initialize');
+            if (!resumable) throw new MeasuredImprovementError('run is already initialized');
+            return await this.measureBaseline(existing, options);
+        }
         const normalizedPaths = allPaths(normalizedContract).map((path) =>
             relativeContractPath(workdir, path, 'contract path'),
         );
@@ -814,11 +872,12 @@ export class MeasuredImprovementActionRunner implements ActionRunner {
             incumbent: undefined as unknown as Measurement,
             attempts: [],
             finalValidation: {
-                independent: false,
-                limitation:
-                    normalizedContract.finalEvaluator === undefined
-                        ? 'final validation reuses the evaluator; no independent holdout or sandbox guarantee is claimed'
-                        : 'a separate final command is declared, but independent cases and host isolation are not proven',
+                independent: isReceiptEvaluator(normalizedContract.evaluator),
+                limitation: isReceiptEvaluator(normalizedContract.evaluator)
+                    ? "final validation uses the declared holdout fixtures; their semantic independence is the case author's responsibility and no sandbox guarantee is claimed"
+                    : normalizedContract.finalEvaluator === undefined
+                      ? 'final validation reuses the evaluator; no independent holdout or sandbox guarantee is claimed'
+                      : 'a separate final command is declared, but independent cases and host isolation are not proven',
                 baseline: null,
                 winner: null,
                 verdict: 'pending',
@@ -830,14 +889,63 @@ export class MeasuredImprovementActionRunner implements ActionRunner {
         await copySnapshot(this.fileSystem, workdir, paths.negative, snapshotPaths, workdir);
         await copySnapshot(this.fileSystem, workdir, paths.candidate, snapshotPaths, workdir);
         await copySnapshot(this.fileSystem, workdir, paths.incumbent, snapshotPaths, workdir);
-        const baseline = await evaluate(
-            this.fileSystem,
-            this.processExecutor,
-            state,
-            paths.baseline,
-            normalizedContract.evaluator,
-            'baseline',
+        if (isReceiptEvaluator(normalizedContract.evaluator)) {
+            await this.validateReceiptBindings(state, normalizedContract.evaluator.bindingsPath);
+        }
+        return await this.measureBaseline(state, options);
+    }
+
+    /**
+     * Workflow-eval scope (design §4): exactly one workflow target, every fixture/config/support file
+     * frozen as protected input, nonempty disjoint tuning/holdout splits with nonidentical bodies.
+     */
+    private async validateReceiptBindings(state: ImprovementState, bindingsPath: string): Promise<void> {
+        const parsed = workflowEvalBindingsSchema.safeParse(
+            JSON.parse(await this.fileSystem.readFile(join(state.paths.baseline, bindingsPath))),
         );
+        if (!parsed.success)
+            throw new MeasuredImprovementError(`workflow-eval bindings are invalid: ${parsed.error.message}`);
+        const bindings = parsed.data;
+        const { targetPaths, inputPaths } = state.contract;
+        if (targetPaths.length !== 1 || targetPaths[0] !== normalize(bindings.workflowPath)) {
+            throw new MeasuredImprovementError(
+                'workflow-eval contracts mutate exactly one target: bindings.workflowPath',
+            );
+        }
+        for (const path of [
+            bindings.fixtureConfigPath,
+            ...bindings.supportPaths,
+            ...bindings.fixtures.map((f) => f.path),
+        ]) {
+            if (!inputPaths.includes(normalize(path))) {
+                throw new MeasuredImprovementError(`workflow-eval file must be a frozen protected input: ${path}`);
+            }
+        }
+        const names = bindings.fixtures.map((f) => f.name);
+        if (new Set(names).size !== names.length)
+            throw new MeasuredImprovementError('workflow-eval fixture names must be unique');
+        const tuning = bindings.fixtures.filter((f) => f.split === 'tuning');
+        const holdout = bindings.fixtures.filter((f) => f.split === 'holdout');
+        if (tuning.length === 0 || holdout.length === 0) {
+            throw new MeasuredImprovementError('workflow-eval needs nonempty tuning and holdout fixture splits');
+        }
+        const tuningHashes = new Set(tuning.map((f) => state.sourceHashes[normalize(f.path)]));
+        const shared = holdout.find((f) => tuningHashes.has(state.sourceHashes[normalize(f.path)]));
+        if (shared !== undefined) {
+            throw new MeasuredImprovementError(
+                `holdout fixture ${shared.name} has the same content as a tuning fixture`,
+            );
+        }
+    }
+
+    private async measureBaseline(
+        state: ImprovementState,
+        options: Record<string, unknown>,
+    ): Promise<OperationOutcome> {
+        const { paths, contract: normalizedContract, sourceHashes } = state;
+        const step = await this.measure(state, paths.baseline, 'baseline', 'initialize');
+        if ('pause' in step) return { result: step.pause, state };
+        const baseline = step;
         if (baseline.measurement === null || !baseline.measurement.passed) {
             const message = `baseline evaluation failed: ${baseline.reason ?? 'hard correctness failed'}`;
             if (typeof options.profileId === 'string' && options.profileId !== '') {
@@ -879,19 +987,212 @@ export class MeasuredImprovementActionRunner implements ActionRunner {
         };
     }
 
+    /** One measurement: a process evaluator runs inline; a receipt evaluator may pause instead. */
+    private async measure(
+        state: ImprovementState,
+        snapshot: string,
+        label: Measurement['evaluator'],
+        operation: MeasurementOperation,
+    ): Promise<MeasurementStep> {
+        const evaluator = state.contract.evaluator;
+        if (isReceiptEvaluator(evaluator)) return await this.measureReceipt(state, snapshot, label, operation);
+        const command = label === 'final' ? (state.contract.finalEvaluator ?? evaluator) : evaluator;
+        return await evaluate(this.fileSystem, this.processExecutor, state, snapshot, command, label);
+    }
+
+    /**
+     * Workflow-eval measurement (design §6): consume the pending receipt once, checkpoint it, and
+     * either issue the next outer-repetition request (pausing) or return the completed mean. The
+     * comparator is never launched here; a missing receipt re-pauses without mutating anything.
+     */
+    private async measureReceipt(
+        state: ImprovementState,
+        snapshot: string,
+        label: Measurement['evaluator'],
+        operation: MeasurementOperation,
+    ): Promise<MeasurementStep> {
+        const pending = state.pendingMeasurement;
+        if (pending !== undefined) {
+            if (pending.operation !== operation || pending.snapshot !== snapshot) {
+                throw new MeasuredImprovementError(
+                    `pending measurement ${pending.requestId} belongs to ${pending.operation}, not ${operation}`,
+                );
+            }
+            const loaded = await loadWorkflowEvalRequest(state.workdir, pending.requestPath);
+            if (loaded.requestHash !== pending.requestHash || loaded.request.requestId !== pending.requestId) {
+                throw new MeasuredImprovementError(`pending request ${pending.requestId} was replaced`);
+            }
+            if (!(await this.fileSystem.exists(pending.receiptPath))) {
+                return { pause: this.pauseResult(state, pending) };
+            }
+            const consumed = state.consumedRequestHashes ?? [];
+            if (consumed.includes(pending.requestHash)) {
+                throw new MeasuredImprovementError(`request ${pending.requestId} was already consumed`);
+            }
+            const { receipt, receiptHash } = await readWorkflowEvalReceipt(
+                loaded.requestDir,
+                loaded.request,
+                loaded.requestHash,
+            );
+            let failure: string | null = null;
+            if (
+                Date.now() > Date.parse(pending.deadline) ||
+                Date.parse(receipt.completedAt) > Date.parse(pending.deadline)
+            ) {
+                failure = `late receipt: request ${pending.requestId} deadline ${pending.deadline} passed`;
+            } else {
+                failure =
+                    (await unchangedSnapshot(this.fileSystem, state, snapshot, pending.snapshotHashes)) ??
+                    (await sourceIntegrity(this.fileSystem, state));
+                if (failure === null && (receipt.status !== 'measured' || receipt.score === null)) {
+                    failure = `measurement refused: ${receipt.reason ?? 'no qualified score'}`;
+                }
+            }
+            state.consumedRequestHashes = [...consumed, pending.requestHash];
+            state.pendingMeasurement = undefined;
+            const sample: RawSample = {
+                command: 'workflow-eval-receipt',
+                args: [pending.requestId],
+                stdout: JSON.stringify({
+                    receiptHash,
+                    status: receipt.status,
+                    passed: receipt.passed,
+                    score: receipt.score,
+                    reason: receipt.reason,
+                    costUsd: null,
+                    costLimitation: receipt.costLimitation,
+                }),
+                stderr: '',
+                exitCode: 0,
+                // The external wait is part of the measured interval and counts against elapsed limits.
+                durationMs: Math.max(0, Date.now() - Date.parse(pending.issuedAt)),
+            };
+            const checkpoint = state.measurementCheckpoint ?? { operation, scores: [], passed: true, samples: [] };
+            checkpoint.samples.push(sample);
+            if (failure !== null) {
+                const samples = checkpoint.samples;
+                state.measurementCheckpoint = undefined;
+                await this.persist(state, {
+                    operation: 'measurement',
+                    outcome: 'rejected',
+                    requestId: pending.requestId,
+                    receiptHash,
+                    reason: failure,
+                });
+                return { measurement: null, reason: failure, samples };
+            }
+            checkpoint.scores.push(receipt.score as number);
+            checkpoint.passed = checkpoint.passed && receipt.passed;
+            state.measurementCheckpoint = checkpoint;
+            await this.persist(state, {
+                operation: 'measurement',
+                outcome: 'consumed',
+                requestId: pending.requestId,
+                receiptHash,
+            });
+        }
+        const checkpoint = state.measurementCheckpoint ?? { operation, scores: [], passed: true, samples: [] };
+        if (checkpoint.operation !== operation) {
+            throw new MeasuredImprovementError(
+                `measurement checkpoint belongs to ${checkpoint.operation}, not ${operation}`,
+            );
+        }
+        if (checkpoint.scores.length >= state.contract.repetitions) {
+            state.measurementCheckpoint = undefined;
+            return {
+                measurement: {
+                    score: checkpoint.scores.reduce((sum, score) => sum + score, 0) / checkpoint.scores.length,
+                    passed: checkpoint.passed,
+                    // Legacy tokenCost is history-window data: the experiment cost stays unknown (design §7).
+                    costUsd: null,
+                    samples: checkpoint.samples,
+                    evaluator: label,
+                },
+            };
+        }
+        const sourceError = await sourceIntegrity(this.fileSystem, state);
+        if (sourceError !== null) return { measurement: null, reason: sourceError, samples: checkpoint.samples };
+        const remaining = state.contract.maxWallClockMs - elapsedMs(state);
+        if (remaining <= 0) {
+            return {
+                measurement: null,
+                reason: 'elapsed limit exhausted before evaluation',
+                samples: checkpoint.samples,
+            };
+        }
+        const evaluator = state.contract.evaluator as { bindingsPath: string };
+        const bindings = workflowEvalBindingsSchema.parse(
+            JSON.parse(await this.fileSystem.readFile(join(snapshot, evaluator.bindingsPath))),
+        );
+        const snapshotHashesNow = await snapshotHashes(this.fileSystem, state, snapshot);
+        const sequence = (state.measurementSequence ?? 0) + 1;
+        const timeoutMs = Math.min(remaining, state.contract.evaluationTimeoutMs);
+        const issued = await writeWorkflowEvalRequest({
+            workdir: state.workdir,
+            parentRunId: state.runId,
+            sequence,
+            operation,
+            label,
+            attempt: state.attemptsUsed,
+            outerRepetition: checkpoint.scores.length,
+            split: label === 'final' ? 'final' : 'tuning',
+            bindings,
+            bindingsRoot: snapshot,
+            candidateRoot: snapshot,
+            deadline: new Date(Date.now() + timeoutMs).toISOString(),
+            timeoutMs,
+        });
+        state.measurementSequence = sequence;
+        state.measurementCheckpoint = checkpoint;
+        state.pendingMeasurement = {
+            kind: 'workflow-eval-measurement',
+            operation,
+            label,
+            snapshot,
+            snapshotHashes: snapshotHashesNow,
+            sequence,
+            outerRepetition: checkpoint.scores.length,
+            requestId: issued.request.requestId,
+            requestHash: issued.requestHash,
+            requestPath: issued.requestPath,
+            receiptPath: join(issued.requestDir, 'result.json'),
+            deadline: issued.request.deadline,
+            issuedAt: nowIso(),
+        };
+        await this.persist(state, {
+            operation: 'measurement-request',
+            requestId: issued.request.requestId,
+            requestHash: issued.requestHash,
+            requestPath: issued.requestPath,
+            measurementOperation: operation,
+            outerRepetition: checkpoint.scores.length,
+        });
+        return { pause: this.pauseResult(state, state.pendingMeasurement) };
+    }
+
+    private pauseResult(state: ImprovementState, pending: PendingMeasurement): ActionResult {
+        return {
+            ok: true,
+            pause: true,
+            data: {
+                operation: pending.operation,
+                pause: {
+                    kind: 'measurement',
+                    request: { id: pending.requestId, path: pending.requestPath, hash: pending.requestHash },
+                },
+            },
+            setVars: stateVars(state),
+        };
+    }
+
     private async calibrate(state: ImprovementState): Promise<OperationOutcome> {
         if (state.phase !== 'negative-ready')
             throw new MeasuredImprovementError('calibration is only allowed once before candidates');
         const sourceError = await sourceIntegrity(this.fileSystem, state);
         if (sourceError !== null) throw new MeasuredImprovementError(sourceError);
-        const negative = await evaluate(
-            this.fileSystem,
-            this.processExecutor,
-            state,
-            state.paths.negative,
-            state.contract.evaluator,
-            'negative',
-        );
+        const step = await this.measure(state, state.paths.negative, 'negative', 'calibrate');
+        if ('pause' in step) return { result: step.pause, state };
+        const negative = step;
         const distinguishable =
             negative.measurement !== null &&
             (!negative.measurement.passed || improvement(state.contract, state.baseline, negative.measurement) > 0);
@@ -1000,7 +1301,8 @@ export class MeasuredImprovementActionRunner implements ActionRunner {
         if (state.phase !== 'candidate-ready' || state.status !== 'running') {
             throw new MeasuredImprovementError('candidate evaluation requires an admitted unfinished attempt');
         }
-        if (elapsedMs(state) >= state.contract.maxWallClockMs) {
+        // A pending request's deadline already bounds the wait; consuming it decides lateness.
+        if (state.pendingMeasurement === undefined && elapsedMs(state) >= state.contract.maxWallClockMs) {
             const stopped = await this.restore(state);
             return {
                 ...stopped,
@@ -1026,17 +1328,15 @@ export class MeasuredImprovementActionRunner implements ActionRunner {
         const edit = (await this.fileSystem.exists(state.paths.candidateEditReceipt))
             ? objectRecord(JSON.parse(await this.fileSystem.readFile(state.paths.candidateEditReceipt)), 'edit receipt')
             : null;
-        const measurement =
-            edit?.outcome === 'failed'
-                ? { measurement: null, reason: 'candidate edit reported failure' }
-                : await evaluate(
-                      this.fileSystem,
-                      this.processExecutor,
-                      state,
-                      state.paths.candidate,
-                      state.contract.evaluator,
-                      'candidate',
-                  );
+        let measurement: MeasurementResult;
+        if (edit?.outcome === 'failed') {
+            measurement = { measurement: null, reason: 'candidate edit reported failure' };
+        } else {
+            const step = await this.measure(state, state.paths.candidate, 'candidate', 'evaluate');
+            // The attempt is counted only once its measurement completes, so resuming never double-counts.
+            if ('pause' in step) return { result: step.pause, state };
+            measurement = step;
+        }
         state.attemptsUsed += 1;
         const accepted =
             measurement.measurement !== null &&
@@ -1134,23 +1434,21 @@ export class MeasuredImprovementActionRunner implements ActionRunner {
         }
         const sourceError = await sourceIntegrity(this.fileSystem, state);
         if (sourceError !== null) throw new MeasuredImprovementError(sourceError);
-        const finalEvaluator = state.contract.finalEvaluator ?? state.contract.evaluator;
-        const baseline = await evaluate(
-            this.fileSystem,
-            this.processExecutor,
-            state,
-            state.paths.baseline,
-            finalEvaluator,
-            'final',
-        );
-        const winner = await evaluate(
-            this.fileSystem,
-            this.processExecutor,
-            state,
-            state.paths.incumbent,
-            finalEvaluator,
-            'final',
-        );
+        let baseline = state.finalCheckpoint?.baseline;
+        if (baseline === undefined) {
+            const step = await this.measure(state, state.paths.baseline, 'final', 'finalize-baseline');
+            if ('pause' in step) return { result: step.pause, state };
+            baseline = step;
+            if (isReceiptEvaluator(state.contract.evaluator)) {
+                // Keep the final baseline evidence across the winner's pause (design §6).
+                state.finalCheckpoint = { baseline };
+                await this.persist(state, { operation: 'finalize-baseline', baseline });
+            }
+        }
+        const winnerStep = await this.measure(state, state.paths.incumbent, 'final', 'finalize-winner');
+        if ('pause' in winnerStep) return { result: winnerStep.pause, state };
+        const winner = winnerStep;
+        state.finalCheckpoint = undefined;
         state.finalValidation.baseline = baseline.measurement;
         state.finalValidation.winner = winner.measurement;
         const valid =

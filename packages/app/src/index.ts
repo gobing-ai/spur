@@ -1545,6 +1545,13 @@ export {
     type IdeaHandoffCliOutcome,
     runIdeaHandoffCli,
 } from './workflow/idea-handoff-cli';
+// Workflow-eval measurement servicing for measured improvement (1542)
+export {
+    type ServiceWorkflowEvalRequestOptions,
+    type ServiceWorkflowEvalResult,
+    serviceWorkflowEvalRequest,
+    WorkflowEvalRequestRefusal,
+} from './workflow/improvement/workflow-eval/service';
 export {
     FEATURE_LIFECYCLE_PROFILE,
     LifecycleAdapter,

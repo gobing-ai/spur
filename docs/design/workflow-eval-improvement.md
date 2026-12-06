@@ -1,7 +1,7 @@
 ---
 kind: design
 title: Workflow evaluation through an external measurement boundary
-status: proposed
+status: implemented
 created_at: 2026-12-04
 updated_at: 2026-12-05
 related: [I68, I64, I621]
@@ -51,12 +51,13 @@ The existing public `spur workflow eval` gains proposed `--improvement-request <
 exclusive with pipeline operands, fixtures/split/runs/label/keep and dry-run switches: the sealed
 request supplies these values. The ordinary eval route keeps its current grammar/output. The
 request route still calls the same nesting guard and capability preflight, then returns one JSON
-receipt/result or a structured nonzero refusal. The approved planning design includes this
-existing-verb option; this run does not change the installed CLI surface.
+receipt/result or a structured nonzero refusal. This existing-verb option is implemented
+(`apps/cli/src/commands/workflow/eval.ts`) with operator consent; it adds no new noun or verb.
 
 The existing `/sp:dev-improve` profile path selects `workflow-eval`; no new slash command is needed.
 Its readiness/host guidance names the pending request and the exact clean-shell servicing command,
-followed by `spur workflow continue <parent-id> --json`. The parent never launches that service
+followed by `spur workflow continue <parent-id> --answer-text <result.json> --json` (headless continue
+requires an answer; the receipt path is the conventional one). The parent never launches that service
 from its evaluator, agent stage, shell action or a marker-scrubbing wrapper.
 
 ## 4. Qualified profile and snapshot contract
@@ -221,7 +222,8 @@ eval/JSON/YAML process-evaluator paths. No live expensive comparison is required
 Positive top-level servicing E2E must itself be invoked from a genuinely clean host context. A
 task-pipeline execution may verify the refusal path and prepare artifacts, but must hand off the
 positive proof rather than clearing inherited markers. Missing clean-host proof leaves delivery
-incomplete; fixture mocks cannot turn that blocker into PASS.
+incomplete; fixture mocks cannot turn that blocker into PASS. The installed clean-host proof is
+`docs/report/2026-12-05-workflow-eval-clean-host/` (`run.sh` regenerates its `run/` evidence).
 
 ## 8. Tradeoffs and open decisions
 

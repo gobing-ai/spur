@@ -3,7 +3,19 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { ImprovementConfig } from '@gobing-ai/spur-config';
-import { parseImprovementProfileDefinition } from '../../../src/workflow/improvement/contract';
+import {
+    type EvaluatorCommand,
+    isReceiptEvaluator,
+    type NormalizedMeasuredImprovementContract,
+    parseImprovementProfileDefinition,
+} from '../../../src/workflow/improvement/contract';
+
+/** Legacy profiles resolve a process evaluator; fail loudly if a plan ever carries the receipt kind. */
+function processEvaluator(contract: NormalizedMeasuredImprovementContract): EvaluatorCommand & { args: string[] } {
+    if (isReceiptEvaluator(contract.evaluator)) throw new Error('expected a process evaluator');
+    return contract.evaluator;
+}
+
 import {
     type ImprovementProfileRequest,
     prepareImprovement,
@@ -133,7 +145,9 @@ describe('resolveImprovement precedence', () => {
     test('a resolved contract is accepted by the one runtime normalizer and stays run-scoped', () => {
         const resolution = resolve();
         if (resolution.plan?.mode !== 'profile') throw new Error('expected a profile plan');
-        expect(resolution.plan.contract.evaluator.args[0]).toBe('.spur/run/run-1-improvement-preparation/adapter.mjs');
+        expect(processEvaluator(resolution.plan.contract).args[0]).toBe(
+            '.spur/run/run-1-improvement-preparation/adapter.mjs',
+        );
         expect(resolution.plan.contract.inputPaths).toContain(
             '.spur/run/run-1-improvement-preparation/resolution.json',
         );
@@ -202,7 +216,7 @@ describe('resolveImprovement host independence', () => {
         expect(nodeHost).toEqual(bunHost);
         if (bunHost.plan?.mode !== 'profile') throw new Error('expected a profile plan');
         // The declared engine runtime, not the host binary: materialization injects the real one.
-        expect(bunHost.plan.contract.evaluator.command).toBe('bun');
+        expect(processEvaluator(bunHost.plan.contract).command).toBe('bun');
         expect(bunHost.plan.contract.finalEvaluator?.command).toBe('bun');
     });
 
@@ -214,8 +228,8 @@ describe('resolveImprovement host independence', () => {
             runtimeCommand: '/opt/bun/bin/bun',
         });
         if (resolution.plan?.mode !== 'profile') throw new Error('expected a profile plan');
-        expect(resolution.plan.contract.evaluator.command).toBe('/opt/bun/bin/bun');
-        expect(resolution.plan.contract.evaluator.args).toEqual([
+        expect(processEvaluator(resolution.plan.contract).command).toBe('/opt/bun/bin/bun');
+        expect(processEvaluator(resolution.plan.contract).args).toEqual([
             '.spur/run/run-1-improvement-preparation/adapter.mjs',
             '.spur/run/run-1-improvement-preparation/bindings.json',
             'cases/tuning.json',

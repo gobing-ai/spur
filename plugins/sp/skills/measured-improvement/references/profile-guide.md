@@ -21,12 +21,20 @@ instructions, a frozen `executionIdentity` (executor/model, optionally version +
 A bridge that substitutes an installed skill, continues a previous conversation or answers from the
 installed baseline cannot qualify: the adapter compares the consumed manifest hashes and the
 reported identity, and refuses when the good control fails or the broken control stops
-discriminating. Otherwise report needs-input or unavailable; do not invent a score from
+discriminating. Choose `workflow-eval` only for ONE workflow YAML whose cost is fixture-run wall time:
+its bindings carry a `workflowEval` object (pinned `sourceCommit`, `samples` >= 3, `executor`,
+`comparator`, thresholds, optional extra fixtures/support files), `tuningCases`/`finalCases` name the
+tuning and holdout fixture files (distinct bytes). The parent never measures: each phase pauses on a
+sealed request that the operator services in a clean shell with
+`spur workflow eval --improvement-request <path> --json`, then resumes with
+`spur workflow continue <run-id> --answer-text <result.json> --json`; continue refuses (`receipt-missing`, `receipt-mismatch`)
+before mutating the run. Otherwise report needs-input or unavailable; do not invent a score from
 wording, line count or a generic test-pass count.
 
 A request needs `mode: "profile"`, `profileId`, explicit `targetPaths`, and enough project/run
 bindings to satisfy the descriptor. Every profile requires `targetPath`, `tuningCases` and
-`finalCases`; structured prompt also requires `execution`; code-peak-rss also requires
+`finalCases`; structured prompt also requires `execution`; workflow-eval also requires
+`workflowEval` and exactly one target; code-peak-rss also requires
 `controlPaths` (`low`/`high`/`wrong`, three distinct files) and `minControlSeparationBytes`.
 `minGain` must come from project or run evidence — for code-peak-rss it is an absolute byte delta,
 not a ratio. Code latency can declare sampling policy and protected dependency paths.
