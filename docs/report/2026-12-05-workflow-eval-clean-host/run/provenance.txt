@@ -1,0 +1,7 @@
+spur 0.4.55 (installed from gobing-ai-spur-0.4.55.tgz)
+tarball sha256 dd3fae46c2dad40dd7a107c0ae1b53c2259be49db5ca68882155789974dc76f3
+spur.js sha256 937394d632119210647cf81d528b5bc51d08b67717642ae208f5fb169d201ec1
+bun 1.4.3  git 2.54.0  Darwin arm64
+PATH=$OUT/host/bin:/usr/bin:/bin
+spur resolves to $OUT/host/bin/spur
+project sourceCommit 1fadb5b30ed596b5302bcadab5e321c85bffef25

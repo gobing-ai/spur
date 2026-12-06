@@ -1,0 +1,27 @@
+{
+  "targetPaths": [
+    "workflows/pipeline.yaml"
+  ],
+  "inputPaths": [
+    ".spur/config.yaml",
+    ".spur/run/wfe-clean-host-improvement-preparation/bindings.json",
+    ".spur/run/wfe-clean-host-improvement-preparation/resolution.json",
+    "fixtures/good-hold.md",
+    "fixtures/good-tune.md"
+  ],
+  "evaluatorPaths": [
+    ".spur/run/wfe-clean-host-improvement-preparation/recipe.json",
+    ".spur/run/wfe-clean-host-improvement-preparation/bindings.json"
+  ],
+  "evaluator": {
+    "kind": "workflow-eval-receipt",
+    "bindingsPath": ".spur/run/wfe-clean-host-improvement-preparation/bindings.json"
+  },
+  "metric": "minimize",
+  "minGain": 0.2,
+  "repetitions": 1,
+  "maxAttempts": 1,
+  "maxWallClockMs": 14400000,
+  "evaluationTimeoutMs": 600000,
+  "maxConsecutiveMisses": 1
+}

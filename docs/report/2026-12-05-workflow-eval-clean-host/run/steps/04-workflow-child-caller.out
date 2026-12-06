@@ -1,0 +1,7 @@
+{
+  "ok": false,
+  "error": {
+    "code": "nested-origin",
+    "message": "refusing to service a workflow-eval request from inside a run (SPUR_WORKFLOW_RUN_ACTIVE is set); run it from a top-level host shell — the marker is left untouched"
+  }
+}

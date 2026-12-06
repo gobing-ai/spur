@@ -1,0 +1,24 @@
+{
+  "runId": "wfe-clean-host",
+  "workflowName": "measured-improvement",
+  "mode": "state-machine",
+  "status": "paused",
+  "finalState": "negative-control",
+  "transitionsTaken": 2,
+  "definitionDigest": "sha256:c215fe46534337cfb06fa3cceea6b214f8f42ab7ca6a777a805a29a61b320557",
+  "version": "1",
+  "pause": {
+    "kind": "input",
+    "workItem": {
+      "runId": "wfe-clean-host",
+      "state": "negative-control",
+      "skill": null,
+      "prompt": "/sp:dev-improve --edit --phase negative --run-id wfe-clean-host --directory $OUT/project/.spur/run/wfe-clean-host-measured-improvement/negative --receipt $OUT/project/.spur/run/wfe-clean-host-measured-improvement/negative-edit.receipt",
+      "inputs": [],
+      "expectFiles": [
+        "$OUT/project/.spur/run/wfe-clean-host-measured-improvement/negative-edit.receipt"
+      ],
+      "ownedSections": []
+    }
+  }
+}

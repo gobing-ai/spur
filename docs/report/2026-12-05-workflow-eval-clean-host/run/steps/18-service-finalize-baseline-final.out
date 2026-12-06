@@ -1,0 +1,91 @@
+{
+  "ok": true,
+  "status": "published",
+  "receiptPath": "$OUT/project/.spur/run/wfe-clean-host-measured-improvement/measurements/4/result.json",
+  "reportPath": "$OUT/project/.spur/run/wfe-clean-host-measured-improvement/measurements/4/report.json",
+  "receipt": {
+    "schemaVersion": 1,
+    "kind": "workflow-eval-measurement-receipt",
+    "requestId": "wer_143669ab92ed551d98a20cc6c83cc580",
+    "requestHash": "ea2423fd0bd1c9ebc9827e9e4c4eed53c7ccf4c7aceb2b49b46ac9fb58542873",
+    "parentRunId": "wfe-clean-host",
+    "operation": "finalize-baseline",
+    "label": "final",
+    "split": "final",
+    "sequence": 4,
+    "outerRepetition": 0,
+    "snapshotHash": "7880303ecfdc4cc353a96a9818a295c17b3dbde472207c93fad0a0434a063729",
+    "status": "measured",
+    "reason": null,
+    "passed": true,
+    "score": 3340,
+    "repetitionMeans": [
+      3522,
+      3340,
+      3276
+    ],
+    "relativeSpread": 0.07365269461077845,
+    "observations": [
+      {
+        "fixture": "holdout",
+        "repetition": 0,
+        "childRunId": "wer-143669ab92ed551d98a20cc6c83cc580-holdout-0",
+        "wbs": "9500",
+        "wallClockMs": 3522,
+        "exitCode": 0,
+        "verdict": "PASS",
+        "gateOutcomes": [
+          "test-gate=PASS",
+          "verdict=PASS"
+        ],
+        "definitionDigest": "sha256:898f9b08edcf6d59219618d51116d8dfc2ba3183856e05c4aeefbe8021a4fff2",
+        "tokenCost": null,
+        "recordHash": "42b5e34c3c488134647ceb4066eab42b1da97ea05e8c1236dced12738a7334df"
+      },
+      {
+        "fixture": "holdout",
+        "repetition": 1,
+        "childRunId": "wer-143669ab92ed551d98a20cc6c83cc580-holdout-1",
+        "wbs": "9500",
+        "wallClockMs": 3340,
+        "exitCode": 0,
+        "verdict": "PASS",
+        "gateOutcomes": [
+          "test-gate=PASS",
+          "verdict=PASS"
+        ],
+        "definitionDigest": "sha256:898f9b08edcf6d59219618d51116d8dfc2ba3183856e05c4aeefbe8021a4fff2",
+        "tokenCost": null,
+        "recordHash": "6f781b08e34c2468c644f46741ada4fd028fd0433751ee274e479d23bfad77c2"
+      },
+      {
+        "fixture": "holdout",
+        "repetition": 2,
+        "childRunId": "wer-143669ab92ed551d98a20cc6c83cc580-holdout-2",
+        "wbs": "9500",
+        "wallClockMs": 3276,
+        "exitCode": 0,
+        "verdict": "PASS",
+        "gateOutcomes": [
+          "test-gate=PASS",
+          "verdict=PASS"
+        ],
+        "definitionDigest": "sha256:898f9b08edcf6d59219618d51116d8dfc2ba3183856e05c4aeefbe8021a4fff2",
+        "tokenCost": null,
+        "recordHash": "5762547a994db07610c612ccc30cc15896005e57c309aecea227ba059b370e3f"
+      }
+    ],
+    "observationsHash": "2a0b9846ed77542db8a05f94af26b5577b843c64d1aa6725746471d96bad0c1b",
+    "definitionDigest": "sha256:898f9b08edcf6d59219618d51116d8dfc2ba3183856e05c4aeefbe8021a4fff2",
+    "comparator": {
+      "entry": "$OUT/host/node_modules/@gobing-ai/spur/spur.js",
+      "entryHash": "937394d632119210647cf81d528b5bc51d08b67717642ae208f5fb169d201ec1",
+      "version": "0.4.55",
+      "runtime": "~/.proto/tools/bun/1.4.3/bun",
+      "runtimeVersion": "1.4.3"
+    },
+    "costUsd": null,
+    "costLimitation": "costUsd is unknown: per-fixture tokenCost is a history-window correlation, not complete experiment cost",
+    "completedAt": "2026-12-06T07:15:01.785Z"
+  }
+}

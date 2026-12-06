@@ -1,0 +1,1 @@
+{"phase":"candidate","hypothesis":"remove the deliberate 1 s sleep from the run state","changedTargets":["workflows/pipeline.yaml"],"rationale":"remove the deliberate 1 s sleep from the run state"}

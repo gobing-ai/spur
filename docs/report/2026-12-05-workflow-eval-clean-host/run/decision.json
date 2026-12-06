@@ -1,0 +1,14 @@
+{
+  "phase": "done",
+  "calibration": "pass",
+  "attempts": [
+    "accepted"
+  ],
+  "incumbentScore": 2330,
+  "final": {
+    "verdict": "pass",
+    "baseline": 3340,
+    "winner": 2249,
+    "costUsd": null
+  }
+}

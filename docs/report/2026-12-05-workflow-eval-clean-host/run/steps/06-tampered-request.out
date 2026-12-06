@@ -1,0 +1,7 @@
+{
+  "ok": false,
+  "error": {
+    "code": "parent-pending-mismatch",
+    "message": "parent wfe-clean-host is not paused on request wer_e0e1bf5e437686df03af55e3c1ffa35a"
+  }
+}

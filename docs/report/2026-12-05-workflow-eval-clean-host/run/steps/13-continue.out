@@ -1,0 +1,24 @@
+{
+  "runId": "wfe-clean-host",
+  "workflowName": "measured-improvement",
+  "mode": "state-machine",
+  "status": "paused",
+  "finalState": "candidate",
+  "transitionsTaken": 5,
+  "definitionDigest": "sha256:c215fe46534337cfb06fa3cceea6b214f8f42ab7ca6a777a805a29a61b320557",
+  "version": "1",
+  "pause": {
+    "kind": "input",
+    "workItem": {
+      "runId": "wfe-clean-host",
+      "state": "candidate",
+      "skill": null,
+      "prompt": "/sp:dev-improve --edit --phase candidate --run-id wfe-clean-host --directory $OUT/project/.spur/run/wfe-clean-host-measured-improvement/candidate --receipt $OUT/project/.spur/run/wfe-clean-host-measured-improvement/candidate-edit.receipt",
+      "inputs": [],
+      "expectFiles": [
+        "$OUT/project/.spur/run/wfe-clean-host-measured-improvement/candidate-edit.receipt"
+      ],
+      "ownedSections": []
+    }
+  }
+}

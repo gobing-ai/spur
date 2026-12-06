@@ -1,0 +1,200 @@
+{
+  "schemaVersion": 1,
+  "runId": "wfe-clean-host",
+  "workdir": "$OUT/project",
+  "executor": "host",
+  "contract": {
+    "targetPaths": [
+      "workflows/pipeline.yaml"
+    ],
+    "inputPaths": [
+      ".spur/config.yaml",
+      ".spur/run/wfe-clean-host-improvement-preparation/bindings.json",
+      ".spur/run/wfe-clean-host-improvement-preparation/resolution.json",
+      "fixtures/good-hold.md",
+      "fixtures/good-tune.md"
+    ],
+    "evaluatorPaths": [
+      ".spur/run/wfe-clean-host-improvement-preparation/recipe.json",
+      ".spur/run/wfe-clean-host-improvement-preparation/bindings.json"
+    ],
+    "evaluator": {
+      "kind": "workflow-eval-receipt",
+      "bindingsPath": ".spur/run/wfe-clean-host-improvement-preparation/bindings.json"
+    },
+    "metric": "minimize",
+    "minGain": 0.2,
+    "repetitions": 1,
+    "maxAttempts": 1,
+    "maxWallClockMs": 14400000,
+    "evaluationTimeoutMs": 600000,
+    "maxConsecutiveMisses": 1
+  },
+  "contractHash": "adec2d5a9c0156052ec0614ab822c0ded76e5e7b12c3d7dbc328a5af6f56a6a1",
+  "contractPath": ".spur/run/wfe-clean-host-improvement-preparation/effective-contract.json",
+  "contractFileHash": "0ed28b7b2b1b9b26e16f4541b6988be65622e3c9da837c07de9b26e771205949",
+  "sourceHashes": {
+    "workflows/pipeline.yaml": "542272340ab1827054674c17afa81f73110b6f371dc820120b9e49fed1b03dc7",
+    ".spur/config.yaml": "04d238fbfdb2c9acfa06d01e37c61e2455a993c59357c202a5f8f4933931f86b",
+    ".spur/run/wfe-clean-host-improvement-preparation/bindings.json": "914bb92d2af8d7f1754d72eaf6d40c8bccaffd5a4363d0f3784e01b8f6adaf57",
+    ".spur/run/wfe-clean-host-improvement-preparation/resolution.json": "a00eba196455451acf36281a2da4a9b1cb4a94e9602c6c04d2ba01ffe60162dc",
+    "fixtures/good-hold.md": "7667a354bc5a781f599213a4dbd972c5c989b354d5f93c3dbfa6bb7522be6fc4",
+    "fixtures/good-tune.md": "27eb7eaf72f7f4f6ef3f311d38fb27a9c46e17f5d617d62c22cd9e762f4dbae4",
+    ".spur/run/wfe-clean-host-improvement-preparation/recipe.json": "c2233256e0db6d43b99b03ae380a46429b170aeec629c6dbb28f84ef68f167ff"
+  },
+  "baselineHashes": {
+    "workflows/pipeline.yaml": "542272340ab1827054674c17afa81f73110b6f371dc820120b9e49fed1b03dc7",
+    ".spur/config.yaml": "04d238fbfdb2c9acfa06d01e37c61e2455a993c59357c202a5f8f4933931f86b",
+    ".spur/run/wfe-clean-host-improvement-preparation/bindings.json": "914bb92d2af8d7f1754d72eaf6d40c8bccaffd5a4363d0f3784e01b8f6adaf57",
+    ".spur/run/wfe-clean-host-improvement-preparation/resolution.json": "a00eba196455451acf36281a2da4a9b1cb4a94e9602c6c04d2ba01ffe60162dc",
+    "fixtures/good-hold.md": "7667a354bc5a781f599213a4dbd972c5c989b354d5f93c3dbfa6bb7522be6fc4",
+    "fixtures/good-tune.md": "27eb7eaf72f7f4f6ef3f311d38fb27a9c46e17f5d617d62c22cd9e762f4dbae4",
+    ".spur/run/wfe-clean-host-improvement-preparation/recipe.json": "c2233256e0db6d43b99b03ae380a46429b170aeec629c6dbb28f84ef68f167ff"
+  },
+  "incumbentHashes": {
+    ".spur/config.yaml": "04d238fbfdb2c9acfa06d01e37c61e2455a993c59357c202a5f8f4933931f86b",
+    ".spur/run/wfe-clean-host-improvement-preparation/bindings.json": "914bb92d2af8d7f1754d72eaf6d40c8bccaffd5a4363d0f3784e01b8f6adaf57",
+    ".spur/run/wfe-clean-host-improvement-preparation/recipe.json": "c2233256e0db6d43b99b03ae380a46429b170aeec629c6dbb28f84ef68f167ff",
+    ".spur/run/wfe-clean-host-improvement-preparation/resolution.json": "a00eba196455451acf36281a2da4a9b1cb4a94e9602c6c04d2ba01ffe60162dc",
+    "fixtures/good-hold.md": "7667a354bc5a781f599213a4dbd972c5c989b354d5f93c3dbfa6bb7522be6fc4",
+    "fixtures/good-tune.md": "27eb7eaf72f7f4f6ef3f311d38fb27a9c46e17f5d617d62c22cd9e762f4dbae4",
+    "workflows/pipeline.yaml": "ebd17ad8030f31a766a47bdd65da55c63e7fca0579c5ae6c3387cf2dc98ea403"
+  },
+  "paths": {
+    "root": "$OUT/project/.spur/run/wfe-clean-host-measured-improvement",
+    "baseline": "$OUT/project/.spur/run/wfe-clean-host-measured-improvement/baseline",
+    "negative": "$OUT/project/.spur/run/wfe-clean-host-measured-improvement/negative",
+    "candidate": "$OUT/project/.spur/run/wfe-clean-host-measured-improvement/candidate",
+    "incumbent": "$OUT/project/.spur/run/wfe-clean-host-measured-improvement/incumbent-1",
+    "receiptDir": "$OUT/project/.spur/run/wfe-clean-host-measured-improvement/receipts",
+    "negativeEditReceipt": "$OUT/project/.spur/run/wfe-clean-host-measured-improvement/negative-edit.receipt",
+    "candidateEditReceipt": "$OUT/project/.spur/run/wfe-clean-host-measured-improvement/candidate-edit.receipt",
+    "state": "$OUT/project/.spur/run/wfe-clean-host-measured-improvement/state.json",
+    "finalReceipt": "$OUT/project/.spur/run/wfe-clean-host-measured-improvement/receipt.json"
+  },
+  "startedAt": "2026-12-06T07:13:42.058Z",
+  "updatedAt": "2026-12-06T07:15:19.730Z",
+  "phase": "done",
+  "status": "done",
+  "calibration": "pass",
+  "attemptsUsed": 1,
+  "consecutiveMisses": 0,
+  "receiptCount": 17,
+  "attempts": [
+    {
+      "attempt": 1,
+      "outcome": "accepted",
+      "reason": "candidate passed correctness and minimum gain",
+      "measurement": {
+        "score": 2330,
+        "passed": true,
+        "costUsd": null,
+        "samples": [
+          {
+            "command": "workflow-eval-receipt",
+            "args": [
+              "wer_0fb10c968ecdb553ea8aff375104cf6e"
+            ],
+            "stdout": "{\"receiptHash\":\"183ba64efb560f10dcc23746847f194a3bf687971690535109e5385d2121870e\",\"status\":\"measured\",\"passed\":true,\"score\":2330,\"reason\":null,\"costUsd\":null,\"costLimitation\":\"costUsd is unknown: per-fixture tokenCost is a history-window correlation, not complete experiment cost\"}",
+            "stderr": "",
+            "exitCode": 0,
+            "durationMs": 17907
+          }
+        ],
+        "evaluator": "candidate"
+      },
+      "recordedAt": "2026-12-06T07:14:41.148Z",
+      "parentSnapshot": "$OUT/project/.spur/run/wfe-clean-host-measured-improvement/incumbent-0",
+      "hypothesis": "{\"phase\":\"candidate\",\"hypothesis\":\"remove the deliberate 1 s sleep from the run state\",\"changedTargets\":[\"workflows/pipeline.yaml\"],\"rationale\":\"remove the deliberate 1 s sleep from the run state\"}\n"
+    }
+  ],
+  "finalValidation": {
+    "independent": true,
+    "limitation": "final validation uses the declared holdout fixtures; their semantic independence is the case author's responsibility and no sandbox guarantee is claimed",
+    "baseline": {
+      "score": 3340,
+      "passed": true,
+      "costUsd": null,
+      "samples": [
+        {
+          "command": "workflow-eval-receipt",
+          "args": [
+            "wer_143669ab92ed551d98a20cc6c83cc580"
+          ],
+          "stdout": "{\"receiptHash\":\"48b66e9739db6b933c171d6694f37072e0ca21e959f814e9586126be20f1e270\",\"status\":\"measured\",\"passed\":true,\"score\":3340,\"reason\":null,\"costUsd\":null,\"costLimitation\":\"costUsd is unknown: per-fixture tokenCost is a history-window correlation, not complete experiment cost\"}",
+          "stderr": "",
+          "exitCode": 0,
+          "durationMs": 20952
+        }
+      ],
+      "evaluator": "final"
+    },
+    "winner": {
+      "score": 2249,
+      "passed": true,
+      "costUsd": null,
+      "samples": [
+        {
+          "command": "workflow-eval-receipt",
+          "args": [
+            "wer_de192e0a757ea00833b56c8a36973e27"
+          ],
+          "stdout": "{\"receiptHash\":\"2c02121606f3814afbacbf2cbd7e8978b43de62a68281b5fa5f8219ed35fb8d5\",\"status\":\"measured\",\"passed\":true,\"score\":2249,\"reason\":null,\"costUsd\":null,\"costLimitation\":\"costUsd is unknown: per-fixture tokenCost is a history-window correlation, not complete experiment cost\"}",
+          "stderr": "",
+          "exitCode": 0,
+          "durationMs": 17603
+        }
+      ],
+      "evaluator": "final"
+    },
+    "verdict": "pass"
+  },
+  "recovery": {
+    "interruptedCandidates": 0,
+    "lastEvent": null
+  },
+  "measurementSequence": 5,
+  "consumedRequestHashes": [
+    "88c01824fc9957ec20635ec34532a721d2a38c68e92348f4e7a3d78cf0c140ac",
+    "e89c265d4490e59996b062d52d952ae225259018bacd7ad1e527443d17049ca5",
+    "bcd8543de79c7c01b23ff53fe164aaf34ce355b7ef8b99213ef7e03a3d97344d",
+    "ea2423fd0bd1c9ebc9827e9e4c4eed53c7ccf4c7aceb2b49b46ac9fb58542873",
+    "2a1d46d44791bbf8c3ffed8be329cf385976a11b7ee9cf860b67fad14629de83"
+  ],
+  "baseline": {
+    "score": 3270,
+    "passed": true,
+    "costUsd": null,
+    "samples": [
+      {
+        "command": "workflow-eval-receipt",
+        "args": [
+          "wer_e0e1bf5e437686df03af55e3c1ffa35a"
+        ],
+        "stdout": "{\"receiptHash\":\"b3b2909169c795b862e9d260f8c4470d20f40aa4b72ce2c5d36634085258bfa1\",\"status\":\"measured\",\"passed\":true,\"score\":3270,\"reason\":null,\"costUsd\":null,\"costLimitation\":\"costUsd is unknown: per-fixture tokenCost is a history-window correlation, not complete experiment cost\"}",
+        "stderr": "",
+        "exitCode": 0,
+        "durationMs": 22952
+      }
+    ],
+    "evaluator": "baseline"
+  },
+  "incumbent": {
+    "score": 2330,
+    "passed": true,
+    "costUsd": null,
+    "samples": [
+      {
+        "command": "workflow-eval-receipt",
+        "args": [
+          "wer_0fb10c968ecdb553ea8aff375104cf6e"
+        ],
+        "stdout": "{\"receiptHash\":\"183ba64efb560f10dcc23746847f194a3bf687971690535109e5385d2121870e\",\"status\":\"measured\",\"passed\":true,\"score\":2330,\"reason\":null,\"costUsd\":null,\"costLimitation\":\"costUsd is unknown: per-fixture tokenCost is a history-window correlation, not complete experiment cost\"}",
+        "stderr": "",
+        "exitCode": 0,
+        "durationMs": 17907
+      }
+    ],
+    "evaluator": "candidate"
+  }
+}

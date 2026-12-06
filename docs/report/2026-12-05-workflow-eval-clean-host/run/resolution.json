@@ -1,0 +1,158 @@
+{
+  "schemaVersion": 1,
+  "mode": "profile",
+  "profileSnapshot": {
+    "schemaVersion": 1,
+    "id": "workflow-eval",
+    "version": 1,
+    "kind": "workflow-eval",
+    "evaluatorAsset": "improvement/evaluators/workflow-eval.recipe.json",
+    "metric": "minimize",
+    "unit": "ms/fixture-run",
+    "aggregation": "median-of-repetition-means",
+    "defaults": {
+      "repetitions": 1,
+      "maxAttempts": 3,
+      "maxWallClockMs": 14400000,
+      "evaluationTimeoutMs": 600000,
+      "maxConsecutiveMisses": 2
+    },
+    "requiredBindings": [
+      "targetPath",
+      "tuningCases",
+      "finalCases",
+      "workflowEval"
+    ]
+  },
+  "valueSources": {
+    "minGain": "merged-config",
+    "repetitions": "bundled",
+    "maxAttempts": "merged-config",
+    "maxWallClockMs": "bundled",
+    "evaluationTimeoutMs": "bundled",
+    "maxConsecutiveMisses": "merged-config"
+  },
+  "semanticInput": {
+    "schemaVersion": 1,
+    "mode": "profile",
+    "profile": {
+      "id": "workflow-eval",
+      "version": 1,
+      "kind": "workflow-eval",
+      "descriptorHash": "87d7846592cec4e96f2be47f2eca52784eab86f7592994d7743325ac6b4b6d14"
+    },
+    "adapterHash": "c2233256e0db6d43b99b03ae380a46429b170aeec629c6dbb28f84ef68f167ff",
+    "effectiveValues": {
+      "minGain": 0.2,
+      "repetitions": 1,
+      "maxAttempts": 1,
+      "maxWallClockMs": 14400000,
+      "evaluationTimeoutMs": 600000,
+      "maxConsecutiveMisses": 1
+    },
+    "valueSources": {
+      "minGain": "merged-config",
+      "repetitions": "bundled",
+      "maxAttempts": "merged-config",
+      "maxWallClockMs": "bundled",
+      "evaluationTimeoutMs": "bundled",
+      "maxConsecutiveMisses": "merged-config"
+    },
+    "bindings": {
+      "targetPath": "workflows/pipeline.yaml",
+      "tuningCases": "fixtures/good-tune.md",
+      "finalCases": "fixtures/good-hold.md",
+      "inputPaths": [],
+      "workflowEval": {
+        "sourceCommit": "1fadb5b30ed596b5302bcadab5e321c85bffef25",
+        "fixtureConfigPath": ".spur/config.yaml",
+        "supportPaths": [],
+        "requiredGates": [
+          "test-gate",
+          "verdict"
+        ],
+        "samples": 3,
+        "maxRelativeSpread": 0.5,
+        "comparator": {
+          "entry": "$OUT/host/node_modules/@gobing-ai/spur/spur.js",
+          "entryHash": "937394d632119210647cf81d528b5bc51d08b67717642ae208f5fb169d201ec1",
+          "version": "0.4.55",
+          "runtime": "~/.proto/tools/bun/1.4.3/bun",
+          "runtimeVersion": "1.4.3"
+        },
+        "fixtures": []
+      }
+    },
+    "files": [
+      {
+        "path": ".spur/config.yaml",
+        "hash": "04d238fbfdb2c9acfa06d01e37c61e2455a993c59357c202a5f8f4933931f86b"
+      },
+      {
+        "path": "fixtures/good-hold.md",
+        "hash": "7667a354bc5a781f599213a4dbd972c5c989b354d5f93c3dbfa6bb7522be6fc4"
+      },
+      {
+        "path": "fixtures/good-tune.md",
+        "hash": "27eb7eaf72f7f4f6ef3f311d38fb27a9c46e17f5d617d62c22cd9e762f4dbae4"
+      },
+      {
+        "path": "workflows/pipeline.yaml",
+        "hash": "542272340ab1827054674c17afa81f73110b6f371dc820120b9e49fed1b03dc7"
+      }
+    ],
+    "execution": {
+      "runtime": "bun",
+      "identity": null
+    }
+  },
+  "resolutionIdentity": "4a4aaf773d54d7f5b2b9a0b123c6394e6845c6f20c3b41f1316db4e79dfebbe1",
+  "effectiveContractHash": "8793c253bd317282696fb23580701e62c70d16ab750a17f1cbea207f893c7fb8",
+  "outputFiles": [
+    {
+      "kind": "generated",
+      "name": "recipe.json",
+      "hash": "c2233256e0db6d43b99b03ae380a46429b170aeec629c6dbb28f84ef68f167ff"
+    },
+    {
+      "kind": "generated",
+      "name": "bindings.json",
+      "hash": "914bb92d2af8d7f1754d72eaf6d40c8bccaffd5a4363d0f3784e01b8f6adaf57"
+    },
+    {
+      "kind": "generated",
+      "name": "effective-contract.json",
+      "hash": "0ed28b7b2b1b9b26e16f4541b6988be65622e3c9da837c07de9b26e771205949"
+    },
+    {
+      "kind": "project",
+      "name": ".spur/config.yaml",
+      "hash": "04d238fbfdb2c9acfa06d01e37c61e2455a993c59357c202a5f8f4933931f86b"
+    },
+    {
+      "kind": "project",
+      "name": "fixtures/good-hold.md",
+      "hash": "7667a354bc5a781f599213a4dbd972c5c989b354d5f93c3dbfa6bb7522be6fc4"
+    },
+    {
+      "kind": "project",
+      "name": "fixtures/good-tune.md",
+      "hash": "27eb7eaf72f7f4f6ef3f311d38fb27a9c46e17f5d617d62c22cd9e762f4dbae4"
+    },
+    {
+      "kind": "project",
+      "name": "workflows/pipeline.yaml",
+      "hash": "542272340ab1827054674c17afa81f73110b6f371dc820120b9e49fed1b03dc7"
+    }
+  ],
+  "callBound": {
+    "formula": "repetitions*samples*((maxAttempts+2)*tuningCases+2*finalCases)",
+    "repetitions": 1,
+    "maxAttempts": 1,
+    "tuningCases": 1,
+    "finalCases": 1,
+    "samples": 3,
+    "maximumCalls": 15
+  },
+  "createdAt": "2026-12-06T07:13:42.039Z"
+}

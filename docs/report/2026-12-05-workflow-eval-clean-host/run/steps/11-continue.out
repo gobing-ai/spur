@@ -1,0 +1,18 @@
+{
+  "runId": "wfe-clean-host",
+  "workflowName": "measured-improvement",
+  "mode": "state-machine",
+  "status": "paused",
+  "finalState": "calibrate",
+  "transitionsTaken": 3,
+  "definitionDigest": "sha256:c215fe46534337cfb06fa3cceea6b214f8f42ab7ca6a777a805a29a61b320557",
+  "version": "1",
+  "pause": {
+    "kind": "measurement",
+    "request": {
+      "id": "wer_931cadb6b98e94807d885c847b296036",
+      "path": "$OUT/project/.spur/run/wfe-clean-host-measured-improvement/measurements/2/request.json",
+      "hash": "e89c265d4490e59996b062d52d952ae225259018bacd7ad1e527443d17049ca5"
+    }
+  }
+}
