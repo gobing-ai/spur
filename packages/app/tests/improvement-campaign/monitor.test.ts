@@ -254,6 +254,42 @@ describe('campaign monitoring', () => {
         expect(after.admitAllowed).toBe(false);
     });
 
+    test('a stopped lifetime closes once its last claim settles, freeing the campaign key', async () => {
+        const f = await fixture();
+        await f.seedChild('running');
+        await f.service.control({ activationId: f.activationId, status: 'stopping' });
+        const tick = await f.dispatcher(new SilentExecutor()).tick({ activationId: f.activationId });
+        expect(tick.monitoring[0]).toMatchObject({ outcome: 'cleanup-pending', action: 'close' });
+
+        const report = await f.monitor.project({ activationId: f.activationId });
+        expect(report.rows).toHaveLength(0);
+        expect(report.status).toBe('closed');
+        expect(report.admitAllowed).toBe(false);
+
+        // The campaign key is free again: a new activation is a fresh explicit operator decision.
+        const reactivated = await f.service.activate({ campaignPath: 'campaign.yaml' });
+        expect(reactivated).toMatchObject({ operation: 'activate', replayed: false, status: 'active' });
+    });
+
+    test('a stopped lifetime with a retained claim stays open instead of closing', async () => {
+        const f = await fixture();
+        await f.seedChild('running');
+        await f.service.control({ activationId: f.activationId, status: 'stopping' });
+        // Cancellation requested but the native child is still running: cleanup is unreconciled, so
+        // the claim (and the lifetime) must stay open rather than closing on an assumption.
+        await new ImprovementCampaignDao(f.db).setExperimentState({
+            id: `${f.activationId}-1`,
+            state: 'interrupted',
+            reconciliationJson: JSON.stringify({ cancelRequested: true, childStatus: 'running' }),
+            now: NOW,
+        });
+
+        const report = await f.monitor.project({ activationId: f.activationId });
+
+        expect(report.rows[0]).toMatchObject({ outcome: 'cleanup-pending', action: 'retain' });
+        expect(report.status).toBe('stopping');
+    });
+
     test('monitoring stays available and non-spending after expiry', async () => {
         const f = await fixture();
         await f.seedChild('paused');

@@ -56,6 +56,8 @@ export interface CampaignMonitorRow {
 export interface CampaignMonitorReport {
     operation: 'monitor';
     activationId: string;
+    /** Lifetime status AFTER this pass (a settled `stopping` lifetime reports `closed`). */
+    status: string;
     rows: CampaignMonitorRow[];
     /** Monitoring never spends model/evaluator budget, whatever the activation status. */
     spending: false;
@@ -110,6 +112,7 @@ export class ImprovementCampaignMonitor {
             return {
                 operation: 'monitor',
                 activationId: input.activationId,
+                status: 'unknown',
                 rows: [],
                 spending: false,
                 admitAllowed: false,
@@ -120,13 +123,38 @@ export class ImprovementCampaignMonitor {
             const row = await this.projectOne(db, campaignDao, experiment);
             rows.push(row);
         }
+        // "Close only when ownership is settled" (design §4): a stopped lifetime whose last claim
+        // just settled closes here, which is what frees the campaignKey for a future activation. A
+        // retained claim keeps the lifetime open, so `stopping` is never a dead end and never a
+        // silent reopen.
+        const status = await this.closeSettledStop(campaignDao, input.activationId, campaign, rows, now);
         return {
             operation: 'monitor',
             activationId: input.activationId,
+            status,
             rows,
             spending: false,
-            admitAllowed: campaign.status === 'active' && campaign.expires_at > now,
+            admitAllowed: status === 'active' && campaign.expires_at > now,
         };
+    }
+
+    /** Close a `stopping` lifetime whose every owned claim is settled; otherwise report status as-is. */
+    private async closeSettledStop(
+        campaignDao: ImprovementCampaignDao,
+        activationId: string,
+        campaign: { status: string; revision: number },
+        rows: readonly CampaignMonitorRow[],
+        now: number,
+    ): Promise<string> {
+        if (campaign.status !== 'stopping') return campaign.status;
+        if (rows.some((row) => row.action === 'retain')) return campaign.status;
+        const closed = await campaignDao.transitionStatus({
+            id: activationId,
+            expectedRevision: campaign.revision,
+            status: 'closed',
+            now,
+        });
+        return closed ? 'closed' : campaign.status;
     }
 
     private async projectOne(
