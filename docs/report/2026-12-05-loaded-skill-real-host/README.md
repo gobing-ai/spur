@@ -50,7 +50,9 @@ good and broken controls, and tuning and final cases. Their hashes are in `run/p
 | support file outside the skill dir | — | refused `unsupported-capability` | 1 | — | — |
 
 `run/` is raw generated evidence, byte-exact as written and excluded from Biome. The inspection
-receipts are under `run/receipts/`. Each bridge call leaves a
+receipts are under `run/receipts/` and are **not committed**: they contain host session
+transcripts and invocation ids, so they stay local and are gitignored
+(`docs/report/*/run/receipts/`). Re-running `run.sh` regenerates them. Each bridge call leaves a
 `*.invocation.json` with the argv, cwd, exit code and stderr, and a `*.transcript.jsonl` with the
 raw stream-json. The bridge refuses with `skill-not-loaded`, which surfaces as `bridge-failed`,
 unless the transcript shows both the `Skill` call and the injected body from this workspace.
