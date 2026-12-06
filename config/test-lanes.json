@@ -403,10 +403,6 @@
                 "reason": "direct"
             },
             {
-                "path": "packages/app/tests/workflow/improvement-code-latency-e2e.test.ts",
-                "reason": "direct"
-            },
-            {
                 "path": "packages/app/tests/workflow/improvement-loaded-skill-e2e.test.ts",
                 "reason": "direct"
             },
@@ -658,6 +654,12 @@
             "reason": "Spawns the recipe CLI once in a temp project (apps/cli/tests/workflow/grok-bot-notify-recipe.heavy.test.ts:74) and asserts ordering, not duration (\u2026:130 toBeGreaterThanOrEqual(0)); no shared resource beyond its own temp dir."
         },
         {
+            "path": "apps/cli/tests/workflow/improvement-campaign-cli-e2e.heavy.test.ts",
+            "lane": "concurrent",
+            "shares": ["cli-spawn"],
+            "reason": "CLI children drive an improvement campaign in its own temp project (apps/cli/tests/workflow/improvement-campaign-cli-e2e.heavy.test.ts:67,72) and poll the async child to a terminal state with a 60 s cap (…:104-105); each run owns its DB, and no duration is asserted."
+        },
+        {
             "path": "apps/cli/tests/workflow/idea-followup-ledger-e2e.heavy.test.ts",
             "lane": "concurrent",
             "shares": ["cli-spawn"],
@@ -776,6 +778,12 @@
             "lane": "serial",
             "shares": ["operator-env", "timing-sensitive"],
             "reason": "Spawns detached real Bun sleepers, SIGKILLs their owners and asserts refreshProjects() sweeps the orphans within a 1 s kill timeout (packages/app/tests/services/supervisor-orphans.heavy.test.ts:29-108); it also sets the process-global SPUR_PROJECTS_FILE (line 35), so it must not share a worker with another registry reader."
+        },
+        {
+            "path": "packages/app/tests/workflow/improvement-code-latency-e2e.heavy.test.ts",
+            "lane": "serial",
+            "shares": ["timing-sensitive", "cli-spawn"],
+            "reason": "Real evaluator children time a sub-millisecond fixture and refuse a run whose sample spread exceeds the declared bound (config/improvement/evaluators/code-latency.mjs:600-605); under repo-wide parallel load the refusal fires as 'evaluator process failed (exit)' (reproduced with 14 CPU hogs), so it must not share a worker with another timing-sensitive suite."
         },
         {
             "path": "packages/app/tests/workflow/improvement-code-peak-rss-e2e.heavy.test.ts",
