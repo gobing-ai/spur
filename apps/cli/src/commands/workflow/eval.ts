@@ -7,6 +7,7 @@
  * exitCode`) plus `runCount`/variance and the per-split pass rates, so a downstream project can compare
  * its own pipelines. Refuses to nest: an eval started from inside a pipeline run would fork unbounded work.
  */
+import { realpath } from 'node:fs/promises';
 import type { Command } from '@commander-js/extra-typings';
 import {
     assertNotNested,
@@ -15,6 +16,8 @@ import {
     evalPipeline,
     planEval,
     resolveWorkflowDefinition,
+    serviceWorkflowEvalRequest,
+    WorkflowEvalRequestRefusal,
 } from '@gobing-ai/spur-app';
 import { collectAgentStageRequirements, preflightAgentCapabilities } from '@gobing-ai/spur-app/capability-preflight';
 import { bootFree } from '../../boot-free-route';
@@ -52,6 +55,77 @@ async function capabilityFailures(context: CliContext, pipelines: readonly strin
     return failures;
 }
 
+/**
+ * `--improvement-request` (1542 R1/R3): the installed comparator services one sealed request. It is
+ * exclusive with the legacy operands, so a request can never widen into an ad-hoc eval. The argv is the
+ * running process's own runtime + entry: the service refuses it unless it is an installed package.
+ */
+async function serviceImprovementRequest(
+    context: CliContext,
+    requestPath: string,
+    pipelines: string[],
+    options: {
+        fixture?: string[];
+        split?: string;
+        runs?: string;
+        label?: string;
+        keep?: boolean;
+        dryRun?: boolean;
+        json?: boolean;
+    },
+): Promise<void> {
+    const conflicting =
+        pipelines.length > 0 ||
+        (options.fixture ?? []).length > 0 ||
+        [options.split, options.runs, options.label].some((v) => v !== undefined) ||
+        options.keep === true ||
+        options.dryRun === true;
+    const report = (code: string, message: string, exitCode: number): void => {
+        if (options.json === true) context.output.write(toJson({ ok: false, error: { code, message } }));
+        else context.output.error(`eval: ${message}`);
+        context.setExitCode(exitCode);
+    };
+    if (conflicting) {
+        report(
+            'usage',
+            '--improvement-request is exclusive with pipelines, --fixture, --split, --runs, --label, --keep and --dry-run',
+            2,
+        );
+        return;
+    }
+    const entry = process.argv[1] ?? '';
+    try {
+        const result = await serviceWorkflowEvalRequest({
+            projectDir: context.cwd,
+            requestPath,
+            spurArgv: [process.execPath, await realpath(entry).catch(() => entry)],
+            env: context.env,
+            preflight: async (workflowPath) => capabilityFailures(context, [workflowPath]),
+        });
+        if (options.json === true) {
+            context.output.write(
+                toJson({
+                    ok: true,
+                    status: result.status,
+                    receiptPath: result.receiptPath,
+                    reportPath: result.reportPath,
+                    receipt: result.receipt,
+                }),
+            );
+        } else {
+            const r = result.receipt;
+            context.output.write(
+                `${result.status} ${r.requestId}: ${r.status} passed=${r.passed} score=${r.score ?? 'none'}` +
+                    (r.reason !== null ? ` (${r.reason})` : ''),
+            );
+            context.output.write(`receipt: ${result.receiptPath}`);
+        }
+    } catch (error) {
+        if (error instanceof WorkflowEvalRequestRefusal) report(error.code, error.message, 1);
+        else report('error', error instanceof Error ? error.message : String(error), 1);
+    }
+}
+
 /** Register `spur workflow eval`. */
 export function registerWorkflowEvalCommand(noun: Command, context: CliContext): void {
     bootFree(noun.command('eval'))
@@ -62,10 +136,18 @@ export function registerWorkflowEvalCommand(noun: Command, context: CliContext):
         .option('--runs <n>', 'runs per pipeline for variance (1-20, default 1)')
         .option('--label <name>', 'label recorded on the report (default: run)')
         .option('--keep', 'retain the run worktree and report its path')
+        .option(
+            '--improvement-request <path>',
+            'service one sealed measured-improvement request (1542); exclusive with every other operand',
+        )
         .option(...SHARED_OPTIONS.dryRunWorkflowValidate)
         .option(...SHARED_OPTIONS.json)
         .option(...SHARED_OPTIONS.jsonEnvelope)
         .action(async (pipelines: string[], options) => {
+            if (options.improvementRequest !== undefined) {
+                await serviceImprovementRequest(context, options.improvementRequest, pipelines, options);
+                return;
+            }
             // Rebuild the operand list in the shape the parser owns, so flags and positionals keep
             // exactly one grammar.
             const argv: string[] = [...(pipelines ?? [])];

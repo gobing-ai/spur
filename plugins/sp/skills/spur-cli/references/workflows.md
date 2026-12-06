@@ -272,6 +272,7 @@ the operator accepts it, and never hot-edit a running workflow's shell in place.
 
 ```
 spur workflow eval            [pipelines...] [--fixture <name>]... [--split <tuning|holdout|all>] [--runs <n>] [--label <s>] [--keep] [--dry-run] [--json]
+spur workflow eval            --improvement-request <path> [--json]   # services one sealed workflow-eval measurement request (exclusive with the operands above)
 spur workflow promote-check   [--candidates <path>] [--workflows-dir <dir>] [--db <path>] [--now <iso>] [--json]
 spur workflow promote-evaluate <id> [--candidates <path>] [--workflows-dir <dir>] [--db <path>] [--now <iso>] [--eval-report <path>] [--baseline-eval-report <path>] [--json]
 spur workflow promote-resolve <id> --decision <promote|retire|hold> [--candidates <path>] [--json]

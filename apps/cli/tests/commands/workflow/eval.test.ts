@@ -320,3 +320,40 @@ function seedProject(root: string, options: { pipelineExit?: number } = {}): voi
         expect(Bun.spawnSync(['git', ...argv], { cwd: root }).exitCode).toBe(0);
     }
 }
+
+describe('spur workflow eval --improvement-request (1542)', () => {
+    test('is exclusive with the legacy operands', async () => {
+        const dir = mkdtempSync(join(tmpdir(), 'spur-eval-req-'));
+        try {
+            const r = await run(['workflow', 'eval', 'p.yaml', '--improvement-request', 'r.json', '--json'], dir);
+            expect(r.code).toBe(2);
+            expect(r.json).toMatchObject({ ok: false, error: { code: 'usage' } });
+        } finally {
+            await rm(dir, { recursive: true, force: true });
+        }
+    });
+
+    test('refuses an unreadable request with its stable code, spending nothing', async () => {
+        const dir = mkdtempSync(join(tmpdir(), 'spur-eval-req-'));
+        try {
+            const r = await run(['workflow', 'eval', '--improvement-request', 'missing.json', '--json'], dir, {});
+            expect(r.code).toBe(1);
+            expect(r.json).toMatchObject({ ok: false, error: { code: 'request-missing' } });
+        } finally {
+            await rm(dir, { recursive: true, force: true });
+        }
+    });
+});
+
+test('--improvement-request refuses from inside a run and leaves the marker in place (1542 R1)', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'spur-eval-req-'));
+    try {
+        const env = { SPUR_RUN_ID: 'run-parent' };
+        const r = await run(['workflow', 'eval', '--improvement-request', 'r.json', '--json'], dir, env);
+        expect(r.code).toBe(1);
+        expect(r.json).toMatchObject({ ok: false, error: { code: 'nested-origin' } });
+        expect(env.SPUR_RUN_ID).toBe('run-parent');
+    } finally {
+        await rm(dir, { recursive: true, force: true });
+    }
+});

@@ -40,6 +40,7 @@ spur workflow validate .spur/workflows/basic.yaml --json
 
 ```bash
 spur workflow eval [pipelines...] [--fixture <name>] [--split <tuning|holdout|all>] [--runs <n>] [--label <name>] [--keep] [--dry-run] [--json]
+spur workflow eval --improvement-request <path> [--json]
 ```
 
 | Flag | Description |
@@ -50,6 +51,7 @@ spur workflow eval [pipelines...] [--fixture <name>] [--split <tuning|holdout|al
 | `--label <name>` | Label recorded on the report (default: `run`) |
 | `--keep` | Retain the run worktree and report its path |
 | `--dry-run` | Print the resolved plan and create nothing |
+| `--improvement-request <path>` | Service one sealed workflow-eval measurement request and publish its receipt; exclusive with every other operand |
 | `--json` | Machine-readable report |
 
 ## spur workflow promote-check

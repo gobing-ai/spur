@@ -101,6 +101,7 @@ spur workflow eval [options] [pipelines...]
 | `--label <name>` | Label recorded on the report (default: `run`) |
 | `--keep` | Retain the run worktree and report its path |
 | `--dry-run` | Print the resolved plan and create nothing |
+| `--improvement-request <path>` | Service one sealed workflow-eval measurement request and publish its receipt; exclusive with pipelines, `--fixture`, `--split`, `--runs`, `--label`, `--keep`, `--dry-run` |
 | `--json` | Machine-readable report |
 
 ## spur workflow promote-check
