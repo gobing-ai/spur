@@ -15,6 +15,7 @@ import type { HostAllowlist, HttpRequester } from '../workflow/actions/http-requ
 import type { CompositionAdvisory } from '../workflow/composition-lint';
 import type { ExternalCancelOutcome } from '../workflow/external-job-store';
 import type { HostPause } from '../workflow/host-pause';
+import type { MeasurementPause } from '../workflow/improvement/workflow-eval/pause';
 import type { WorkflowObservabilityBus } from '../workflow/observability';
 import type { WorkflowExternalJobView } from '../workflow/progress-projection';
 import type { WorkItem } from '../workflow/receipt';
@@ -67,7 +68,10 @@ export type WorkflowRunResult = EngineWorkflowRunResult & {
      * `spur workflow continue <run-id> --answer yes|no|cancel` (`--answer-text` for input) —
      * never a work-item receipt.
      */
-    pause?: { kind: 'input'; workItem: WorkItem } | { reason: 'hitl-pause'; kind: GateActionKind; prompt: string };
+    pause?:
+        | { kind: 'input'; workItem: WorkItem }
+        | { reason: 'hitl-pause'; kind: GateActionKind; prompt: string }
+        | MeasurementPause;
     readonly [key: string]: unknown;
 };
 

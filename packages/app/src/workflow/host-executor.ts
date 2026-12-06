@@ -6,6 +6,7 @@ import {
     type WorkflowDef,
 } from '@gobing-ai/ts-dual-workflow-engine';
 import type { FileSystem } from '@gobing-ai/ts-runtime';
+import { measurementPause, readPendingMeasurement } from './improvement/workflow-eval/pause';
 import { readWorkItem, type WorkItem } from './receipt';
 
 /**
@@ -157,6 +158,12 @@ export async function attachHostPause(
             : null;
     if (gate !== null) {
         result.pause = { reason: 'hitl-pause', kind: gate.kind, prompt: gate.prompt };
+        return;
+    }
+    // 1543: a measured-improvement pause names its sealed workflow-eval request, not a work item.
+    const pending = await readPendingMeasurement(workdir, result.runId);
+    if (pending !== null) {
+        result.pause = measurementPause(pending);
         return;
     }
     if (db !== undefined && result.mode === 'state-machine' && snapshot?.data.actionResume === undefined) return;

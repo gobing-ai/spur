@@ -111,6 +111,29 @@ describe('WorkflowResumeOps', () => {
         expect((await resume.pendingGate('rs-2'))?.stateId).toBe('gate');
     });
 
+    // 1543 R3: a run waiting on a workflow-eval request is refused before any mutation until its
+    // sealed request and bound receipt are valid.
+    test('a pending workflow-eval measurement without a valid request/receipt is refused and stays paused', async () => {
+        await runOps.run(wfPath, { runId: 'rs-m' });
+        const stateDir = join(dir, '.spur', 'run', 'rs-m-measured-improvement');
+        mkdirSync(stateDir, { recursive: true });
+        writeFileSync(
+            join(stateDir, 'state.json'),
+            JSON.stringify({
+                pendingMeasurement: {
+                    kind: 'workflow-eval-measurement',
+                    requestId: `wer_${'0'.repeat(32)}`,
+                    requestHash: '0'.repeat(64),
+                    requestPath: join(stateDir, 'measurements', '1', 'request.json'),
+                },
+            }),
+        );
+        await expect(resume.continuePaused('rs-m', { hitlAnswer: 'yes' })).rejects.toThrow(
+            'Cannot resume run "rs-m" (request-missing)',
+        );
+        expect((await resume.pendingGate('rs-m'))?.stateId).toBe('gate');
+    });
+
     test('a matching --answer resumes the paused run to its terminal state', async () => {
         await runOps.run(wfPath, { runId: 'rs-3' });
         const resumed = await resume.continuePaused('rs-3', { hitlAnswer: 'yes' });

@@ -30,8 +30,8 @@ interface StateMatrixRow {
     /**
      * Why interrupted-entry replay at the initial state is safe today:
      * - repeatable: entry actions are read-only/idempotent (FSM guards re-evaluate, mkdir, clean-tree checks).
-     * - identity-deduplicated: the mutating entry step dedupes on its own identity (none today;
-     *   1251 retired pr-review, the per-HEAD dedupe case — the verbs keep the dedupe themselves).
+     * - identity-deduplicated: the mutating entry step dedupes on its own identity (1251 retired
+     *   pr-review; today improvement-campaign and measured-improvement's pending-request re-entry).
      * - reconciliation-required: entry must not auto-replay; recover the confirmed snapshot first.
      */
     entryClass: 'repeatable' | 'identity-deduplicated' | 'reconciliation-required';
@@ -53,8 +53,14 @@ const MATRIX: Record<string, StateMatrixRow> = {
     // 1397: delegation workflows send one agent.run each; no state declares a resume re-run or pause.
     'delegate-upstream-fix': { resumeRerunStates: [], pauseGates: [], entryClass: 'repeatable' },
     'delegate-install-sync': { resumeRerunStates: [], pauseGates: [], entryClass: 'repeatable' },
-    // Initializes snapshots and measures a baseline; unsafe entry replay must not replace the experiment.
-    'measured-improvement': { resumeRerunStates: [], pauseGates: [], entryClass: 'reconciliation-required' },
+    // 1543: measurement states re-enter on continue after a workflow-eval receipt. Re-entry dedupes on
+    // the sealed pending request / measurement checkpoint; any other re-entry into an initialized run
+    // is refused ("run is already initialized"), so the experiment is never replaced.
+    'measured-improvement': {
+        resumeRerunStates: ['start', 'calibrate', 'evaluate', 'finalize'],
+        pauseGates: [],
+        entryClass: 'identity-deduplicated',
+    },
     // I67 1539: one state dispatches the requested operation. `activate` dedupes on campaignKey and
     // `tick` dedupes on the deterministic admission id (reconcile-before-admit), so an interrupted
     // entry replay resolves to the existing identity instead of a second lifetime or child.

@@ -23,6 +23,8 @@ import {
     withHostExecutorPause,
 } from '../workflow/host-executor';
 import { appendHostPause, HOST_PAUSES_KEY, hostDurationMs, isDegenerateReceiptInterval } from '../workflow/host-pause';
+import { assertMeasurementReceiptReady, readPendingMeasurement } from '../workflow/improvement/workflow-eval/pause';
+import { WorkflowEvalRequestRefusal } from '../workflow/improvement/workflow-eval/request';
 import { projectWorkflowProgress } from '../workflow/progress-projection';
 import {
     readReceipt,
@@ -163,6 +165,19 @@ export class WorkflowResumeOps {
         // D94/ADR-155 R3: a run paused on a daemon `job.await` must be settled, not skipped. This
         // check runs BEFORE answer resolution, drift consent and every metadata write, so a refusal
         // mutates nothing: `pending` refuses, `--wait` settles here, success arrives as output vars.
+        // 1543: a measured-improvement run paused on a workflow-eval request resumes only on its bound
+        // receipt, checked before any mutation; the measurement state's onEnter then re-runs and consumes it.
+        const measurementPending = await readPendingMeasurement(launchWorkdir, runId);
+        if (measurementPending !== null) {
+            try {
+                await assertMeasurementReceiptReady(launchWorkdir, measurementPending);
+            } catch (error) {
+                if (error instanceof WorkflowEvalRequestRefusal) {
+                    throw new ValidationError(`Cannot resume run "${runId}" (${error.code}): ${error.message}`);
+                }
+                throw error;
+            }
+        }
         const externalOutputs = await this.settleExternalPauseOnContinue(runId, resolved.workflow, opts, launchWorkdir);
         const resumeVars: Record<string, string> = {
             ...(await this.resolveResumeAnswerVars(runId, opts)),
@@ -244,6 +259,7 @@ export class WorkflowResumeOps {
                     // 0784 R1/R3: resume inside the recorded launch workdir (legacy: the
                     // ambient service cwd), never the ambient process cwd.
                     workdir: launchWorkdir,
+                    ...(measurementPending !== null ? { resumeMode: 'rerun-enter' as const } : {}),
                     ...(Object.keys(resumeVars).length > 0 ? { vars: resumeVars } : {}),
                     ...(opts?.redactor !== undefined ? { redactor: opts.redactor } : {}),
                     ...(opts?.resumeOwner !== undefined ? { resumeOwner: opts.resumeOwner } : {}),
