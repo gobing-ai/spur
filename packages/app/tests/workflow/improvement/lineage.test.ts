@@ -6,10 +6,14 @@ import { fileURLToPath } from 'node:url';
 import type { ImprovementConfig, ImprovementProfileEntry } from '@gobing-ai/spur-config';
 import { applyCliMigrations, EvolutionProposalDao, EvolutionTrialDao } from '@gobing-ai/spur-domain';
 import { createDbAdapter } from '@gobing-ai/ts-db';
+import { type HitlResponder, WorkflowEngineHost } from '@gobing-ai/ts-dual-workflow-engine';
 import { createNodeFileSystem, NodeProcessExecutor } from '@gobing-ai/ts-runtime';
 import { bundleConfig } from '../../../src/builder/bundle-config';
+import type { AgentService } from '../../../src/services/agent-service';
 import { EvolutionService } from '../../../src/services/evolution-service';
+import type { RuleService } from '../../../src/services/rule-service';
 import { MeasuredImprovementActionRunner } from '../../../src/workflow/actions/measured-improvement';
+import { registerSpurBuiltins } from '../../../src/workflow/builtins';
 import {
     bindImprovementLineage,
     createEvolutionLineageReader,
@@ -245,6 +249,60 @@ describe('proposal binding (task 1537)', () => {
         expect(recall?.advisory.map((row) => row.outcome).sort()).toEqual(['pr-opened', 'promoted']);
         for (const row of recall?.advisory ?? []) expect(row.measuredDelta).toBeUndefined();
     });
+
+    test('keeps an unreadable measured delta visible as advisory instead of dropping it', () => {
+        const binding = bind({
+            inputs: lineageInputs({ negativeTrials: [memoryRow({ measured_delta_json: '{not json' })] }),
+        });
+        expect(binding.status).toBe('ready');
+        expect(binding.snapshot?.recall.advisory[0]?.reason).toContain('not readable JSON');
+    });
+
+    test('refuses a missing proposal id before reading any context', () => {
+        expect(bind({ proposalId: '  ' }).reasonCode).toBe('missing-proposal');
+    });
+
+    test('refuses each malformed measurement context with the label that is wrong', () => {
+        const cases: Array<[unknown, string]> = [
+            [[], 'must be an object'],
+            [measurementContext({ schemaVersion: 2 }), 'schemaVersion must be 1'],
+            [
+                measurementContext({ unit: ' ', evaluatorIdentity: undefined }),
+                'missing labels: unit, evaluatorIdentity',
+            ],
+            [measurementContext({ direction: 'sideways' }), 'direction must be maximize or minimize'],
+            [measurementContext({ inputs: [] }), 'inputs must list'],
+            [measurementContext({ inputs: [{ path: TUNING_CASES }] }), 'inputs must list'],
+            [measurementContext({ profile: undefined }), 'profile{id,version} or mark contract:"explicit"'],
+            [measurementContext({ direction: 'maximize' }), 'direction maximize conflicts with the resolved minimize'],
+        ];
+        for (const [context, warning] of cases) {
+            const binding = bind({ measurementContext: context as Record<string, unknown> });
+            expect(binding.reasonCode).toBe('invalid-measurement-context');
+            expect(binding.warnings.join(' ')).toContain(warning);
+        }
+    });
+
+    test('freezes an explicit-contract context with its settings and runtime identity', () => {
+        const binding = bind({
+            measurementContext: measurementContext({
+                profile: undefined,
+                contract: 'explicit',
+                settings: { temperature: 0 },
+                runtime: { runtime: 'bun' },
+            }),
+        });
+        expect(binding.status).toBe('ready');
+        const context = binding.snapshot?.measurementContext;
+        expect(context?.contract).toBe('explicit');
+        expect(context?.profile).toBeUndefined();
+        expect(context?.settings).toEqual({ temperature: 0 });
+        expect(context?.runtime).toEqual({ runtime: 'bun', identity: null });
+        // Settings and runtime are part of the comparison identity, so they change the key.
+        expect(measurementContextKey(context as never)).not.toBe(
+            measurementContextKey({ ...(context as object), runtime: undefined } as never),
+        );
+    });
 });
 
 describe('prepare seals the lineage snapshot (task 1537)', () => {
@@ -425,6 +483,73 @@ describe('EvolutionService lineage reader (task 1537)', () => {
  * lineage seam is exercised through the production action rather than the library API alone.
  */
 describe('builtin prepare under an installed config layout (task 1537)', () => {
+    test('the registered action binds a real queued proposal through the evolution database', async () => {
+        const adapter = await createDbAdapter({ driver: 'bun-sqlite', url: ':memory:' });
+        const root = createProject();
+        try {
+            await applyCliMigrations(adapter);
+            const service = new EvolutionService({
+                proposals: new EvolutionProposalDao(adapter),
+                trials: new EvolutionTrialDao(adapter),
+            });
+            const ingested = await service.ingestProposals(
+                [
+                    {
+                        source: 'history-anatomy',
+                        findingKey: 'latency:hot-path',
+                        targetSurface: 'workflow',
+                        targetPath: TARGET,
+                        autonomyTier: 1,
+                        hypothesis: 'fold the loop once',
+                        expectedDelta: { latencyMsPerCall: -0.2 },
+                        evidenceRef: 'docs/report/2026-12-04-history-anatomy.md',
+                    },
+                ],
+                { now: new Date('2026-12-04T00:00:00.000Z') },
+            );
+            const proposalId = ingested.inserted[0]?.id as string;
+            // The product path: builtins open the evolution service lazily from `evolution.getDb`.
+            const host = new WorkflowEngineHost();
+            registerSpurBuiltins(host, {
+                agentService: { runTraced: async () => ({ exitCode: 0, stdout: '' }) } as unknown as AgentService,
+                ruleService: { evaluate: async () => ({ exitCode: 0, findings: [] }) } as unknown as RuleService,
+                hitlResponder: { respond: async () => ({ value: 'yes' }) } as unknown as HitlResponder,
+                improvement: improvementConfig(),
+                improvementAssetsRoot: BUNDLED_ASSETS_ROOT,
+                evolution: { getDb: async () => adapter, maxWallClockMsPerCycle: () => 60_000 },
+            });
+            const prepare = (runId: string, id: string) =>
+                host.runAction(
+                    'measured-improvement',
+                    {
+                        operation: 'prepare',
+                        preparationRequest: JSON.stringify({
+                            mode: 'profile',
+                            profileId: PROFILE_ID,
+                            targetPaths: [TARGET],
+                            lineage: { proposalId: id, measurementContext: measurementContext() },
+                        }),
+                    },
+                    { runId, stateOrNodeId: 'prepare', workdir: root, vars: {}, env: {} },
+                );
+            const bound = await prepare('builtin-lineage', proposalId);
+            expect((bound as { data?: { status?: string } }).data?.status).toBe('ready');
+            const sealed = JSON.parse(
+                readFileSync(
+                    join(root, '.spur', 'run', 'builtin-lineage-improvement-preparation', 'lineage.json'),
+                    'utf8',
+                ),
+            ) as { proposal: { id: string; status: string } };
+            expect(sealed.proposal).toMatchObject({ id: proposalId, status: 'queued' });
+            const unknown = await prepare('builtin-lineage-unknown', 'no-such-proposal');
+            expect((unknown as { data?: { status?: string } }).data?.status).not.toBe('ready');
+            expect(JSON.stringify(unknown)).toContain('unknown-proposal');
+        } finally {
+            rmSync(root, { recursive: true, force: true });
+            adapter.close();
+        }
+    });
+
     test('seals lineage and memory from the action with bundled assets', async () => {
         const packageRoot = mkdtempSync(join(TMP_ROOT, 'lineage-installed-'));
         const root = createProject();

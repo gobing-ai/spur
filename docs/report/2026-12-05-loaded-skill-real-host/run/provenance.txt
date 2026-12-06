@@ -1,0 +1,11 @@
+adapter: $TMPDIR/lsb-install/config/improvement/evaluators/loaded-skill-behavior.mjs sha256=b9d6e034bf61693aedd7f76c6c978437cce19b05b0d1fa746717ba6d6e9e0aca
+bridge: sha256=3906a0f069ded9f16fca6006afdcc5499bcdd09dd23198835dd8f600310b63d9
+identity: {"executor":"claude-code","model":"claude-haiku-5-5","version":"2.1.337","settingsHash":"9207be59faa3a202566082fe80faa859deca487897e0af5fa7607a14e2a7963c"}
+bun: 1.4.3
+47b9cba0fed303f258644bd9b01108b2923d8f583903a4a914a5102c32e8d640  skills/broken/SKILL.md
+58ba15d383f94e0b17472fe1ece7054703a96cb9f47b2f03b91fa00ef1199357  skills/candidate/reference.md
+d9b44c422f966f1ce0f40140c1176662c79a7cb4539666c46a085c4d366ab4e8  skills/good/SKILL.md
+0f5a7624ac0f72740423155f921db401f72e0721fce09a5a45bd091d36822332  cases/final.json
+a25d4be9967b922b4ff7c42ecfd0abf0d8b2f6943acf597154b5cce681febccf  cases/tuning.json
+e48b5383944a1d36803af2bc251a65dc79ff76bb64ac1e0bb84db9654f2157da  docs/report/2026-12-05-loaded-skill-real-host/fixtures/candidates/baseline-SKILL.md
+35846e70ce93ef24717d612193e01adca759fda8258424d8492677e17b174e54  docs/report/2026-12-05-loaded-skill-real-host/fixtures/candidates/improved-SKILL.md

@@ -18,8 +18,8 @@ import { type ImprovementProfileRequest, prepareImprovement } from '../../src/wo
  *
  * What it does NOT prove, by declaration: that a real host can load a candidate skill. §4.2 requires
  * one inspected real-host loading run for qualification, and no configured bridge/model exists in
- * this environment. Fixture receipts are protocol evidence only; the task records that blocker
- * instead of substituting a mock for live proof.
+ * this suite. Fixture receipts are protocol evidence only; the inspected real-host run lives in
+ * docs/report/2026-12-05-loaded-skill-real-host/ (Claude Code bridge, controls, negatives).
  */
 
 const REPO_ROOT = fileURLToPath(new URL('../../../../', import.meta.url));
@@ -80,11 +80,16 @@ const output = mode === 'baseline'
     ? { summary: 'installed baseline answer' }
     : { summary: 'answer', verificationRequired: requiresVerification };
 const loadedFiles = request.skill.files.map((file) => ({ path: file.path, sha256: file.sha256 }));
+// 'recompute' derives the manifest from what it loaded, as a real host bridge must, instead of echoing.
+const sortedFiles = [...loadedFiles].sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
+const recomputed = new Bun.CryptoHasher('sha256')
+    .update(JSON.stringify({ entry: request.skill.entry, files: sortedFiles }))
+    .digest('hex');
 const envelope = {
     output,
     loadedSkill: {
         entry: request.skill.entry,
-        manifestHash: mode === 'forge-manifest' ? 'f'.repeat(64) : request.skill.manifestHash,
+        manifestHash: mode === 'forge-manifest' ? 'f'.repeat(64) : mode === 'recompute' ? recomputed : request.skill.manifestHash,
         files: loadedFiles,
     },
     executionIdentity: {
@@ -115,7 +120,7 @@ const FINAL_CASES_DOCUMENT = [
     {
         id: 'final-requires-verification',
         input: { question: 'final' },
-        expected: { verificationRequired: true },
+        expected: { verificationRequired: true, summary: 'answer' },
         mustPass: true,
     },
 ];
@@ -261,6 +266,23 @@ describe('loaded-skill-behavior profile (task 1536)', () => {
         }
     });
 
+    test('accepts a bridge that recomputes the manifest hash from the {path,sha256} files it loaded', async () => {
+        // The documented manifest is the ordered {path,sha256} list; file contents are not part of it,
+        // so an independent bridge can reproduce the hash from what it actually installed.
+        const project = createProject('recompute');
+        try {
+            const bindings = fixtureBindings({
+                execution: { command: process.execPath, args: [BRIDGE, 'recompute'], identity: 'fixture-bridge-v1' },
+            });
+            const result = runAdapter(project, bindings, TUNING_CASES);
+            expect(result.stderr).toBe('');
+            expect(result.exitCode).toBe(0);
+            expect(result.envelope.passed).toBe(true);
+        } finally {
+            rmSync(project.root, { recursive: true, force: true });
+        }
+    });
+
     test('refuses a bridge that reports a different harness manifest', async () => {
         const project = createProject('manifest');
         try {
@@ -380,6 +402,23 @@ describe('loaded-skill-behavior profile (task 1536)', () => {
             );
             expect(result.exitCode).toBe(1);
             expect(result.envelope.reason).toBe('control-case-unavailable');
+        } finally {
+            rmSync(project.root, { recursive: true, force: true });
+        }
+    });
+
+    test('final validation runs the tuning-drawn controls instead of looking them up in the final cases', async () => {
+        // Design §4.2: the control subset is drawn from tuning only, yet runs on EVERY invocation —
+        // including the finalEvaluator, which passes the final case document.
+        const project = createProject('final-controls');
+        try {
+            const result = runAdapter(project, fixtureBindings(), FINAL_CASES);
+            expect(result.stderr).toBe('');
+            expect(result.exitCode).toBe(0);
+            expect(result.envelope.passed).toBe(true);
+            const diagnostics = result.envelope.diagnostics as Record<string, unknown>;
+            expect(diagnostics.controlCases).toEqual(CONTROL_CASES);
+            expect(diagnostics.bridgeCalls).toBe(FINAL_CASES_DOCUMENT.length + CONTROL_CASES.length * 2);
         } finally {
             rmSync(project.root, { recursive: true, force: true });
         }

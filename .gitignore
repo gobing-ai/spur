@@ -21,6 +21,9 @@ yarn-debug.log*
 yarn-error.log*
 lerna-debug.log*
 .pnpm-debug.log*
+# Raw measurement-run receipts under a working report carry host session transcripts and
+# invocation ids. They stay local (evidence, not corpus); commit the fixtures/envelopes instead.
+/docs/report/*/run/receipts/
 # Diagnostic reports (https://nodejs.org/api/report.html)
 report.[0-9]*.[0-9]*.[0-9]*.[0-9]*.json
 # Runtime data

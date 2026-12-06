@@ -101,6 +101,12 @@ describe('normalizeMeasuredImprovementContract', () => {
         expect(() => normalizeMeasuredImprovementContract(contract({ targetPaths: ['a.ts', 'a.ts'] }))).toThrow(
             /duplicates/,
         );
+        expect(() => normalizeMeasuredImprovementContract(contract({ evaluator: { command: ' ' } }))).toThrow(
+            /contract.evaluator.command must be a non-empty string/,
+        );
+        expect(() =>
+            normalizeMeasuredImprovementContract(contract({ finalEvaluator: { command: 'eval', args: [1] } })),
+        ).toThrow(/contract.finalEvaluator.args must be an array of strings/);
     });
 
     test('enforces the existing engine ceilings instead of clamping', () => {
@@ -146,6 +152,12 @@ describe('parseImprovementProfileDefinition', () => {
         expect(() =>
             parseImprovementProfileDefinition(descriptor({ requiredBindings: ['nonsense'] }), 'code-latency'),
         ).toThrow(/unknown binding/);
+        expect(() => parseImprovementProfileDefinition(descriptor({ metric: 'fastest' }), 'code-latency')).toThrow(
+            /metric must be maximize or minimize/,
+        );
+        expect(() => parseImprovementProfileDefinition(descriptor({ unit: '' }), 'code-latency')).toThrow(
+            /unit must be a non-empty string/,
+        );
     });
 });
 
@@ -234,6 +246,49 @@ describe('merge + bindings helpers', () => {
                 maxCases: 5,
             }),
         ).toThrow(/not a binding field/);
+    });
+
+    test('freezes code-peak-rss calibration controls and refuses a malformed workload', () => {
+        const base = {
+            targetPath: 'src\\target.ts',
+            tuningCases: 'cases/tuning.json',
+            finalCases: 'cases/final.json',
+            controlPaths: { low: 'controls\\low.ts', high: 'controls/high.ts', wrong: 'controls/wrong.ts' },
+            minControlSeparationBytes: 1_000_000,
+        };
+        const rss = normalizeImprovementBindings('code-peak-rss', base);
+        expect(rss.targetPath).toBe('src/target.ts');
+        expect(rss.exportName).toBe('default');
+        expect(rss.workloadMode).toBe('single-process');
+        expect(rss.controlPaths).toEqual({
+            low: 'controls/low.ts',
+            high: 'controls/high.ts',
+            wrong: 'controls/wrong.ts',
+        });
+        const tuned = normalizeImprovementBindings('code-peak-rss', {
+            ...base,
+            exportName: 'run',
+            samples: 7,
+            iterations: 3,
+            maxRelativeSpread: 0.1,
+        });
+        expect([tuned.exportName, tuned.samples, tuned.iterations, tuned.maxRelativeSpread]).toEqual([
+            'run',
+            7,
+            3,
+            0.1,
+        ]);
+        const refusals: Array<[Record<string, unknown>, RegExp]> = [
+            [{ workloadMode: 'process-tree' }, /workloadMode must be single-process/],
+            [{ samples: 2 }, /samples must be an integer from 3 to 21/],
+            [{ maxRelativeSpread: 2 }, /maxRelativeSpread must be a number from 0 to 1/],
+            [{ controlPaths: { ...base.controlPaths, extra: 'x.ts' } }, /controlPaths.extra is not a control slot/],
+            [{ controlPaths: { low: 'a.ts', high: 'b.ts' } }, /controlPaths.wrong must be a non-empty string/],
+            [{ minControlSeparationBytes: undefined }, /minControlSeparationBytes must be an integer/],
+        ];
+        for (const [override, message] of refusals) {
+            expect(() => normalizeImprovementBindings('code-peak-rss', { ...base, ...override })).toThrow(message);
+        }
     });
 
     test('normalizeImprovementDefaults refuses unknown keys, nulls and wrong types', () => {

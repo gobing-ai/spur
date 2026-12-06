@@ -180,6 +180,7 @@ function readBindings(path) {
     }
     return {
         targetPath: relativeProjectPath(raw.targetPath, 'bindings.targetPath'),
+        tuningCases: relativeProjectPath(raw.tuningCases, 'bindings.tuningCases'),
         skillFiles: stringList(raw.skillFiles, 'bindings.skillFiles', 1),
         settingsPath:
             raw.settingsPath === undefined ? undefined : relativeProjectPath(raw.settingsPath, 'bindings.settingsPath'),
@@ -261,7 +262,10 @@ function assertInsideCandidateRoot(targetPath, label) {
 function manifestHash(entry, files) {
     const canonical = JSON.stringify({
         entry,
-        files: [...files].sort((left, right) => (left.path < right.path ? -1 : left.path > right.path ? 1 : 0)),
+        // Only {path,sha256}: contents ride the request, so a bridge can reproduce this from what it loaded.
+        files: files
+            .map((file) => ({ path: file.path, sha256: file.sha256 }))
+            .sort((left, right) => (left.path < right.path ? -1 : left.path > right.path ? 1 : 0)),
     });
     return createHash('sha256').update(canonical, 'utf8').digest('hex');
 }
@@ -480,17 +484,21 @@ function scoreCases(bindings, cases, skill, settings) {
     return { results, allCostsKnown, totalCost };
 }
 
-/** Run the frozen good/broken controls on the tuning-drawn subset; refusals name the failed policy. */
-function runControls(bindings, cases, settings) {
+/**
+ * Run the frozen good/broken controls on the tuning-drawn subset; refusals name the failed policy.
+ * The subset always resolves from the frozen tuning document: the finalEvaluator passes the final
+ * cases, which need not repeat tuning ids, yet controls still run on every invocation (design §4.2).
+ */
+function runControls(bindings, settings) {
     const selected = bindings.controlSkills.cases;
-    const byId = new Map(cases.map((testCase) => [testCase.id, testCase]));
+    const byId = new Map(readCases(bindings.tuningCases).map((testCase) => [testCase.id, testCase]));
     const subset = [];
     for (const id of selected) {
         const testCase = byId.get(id);
         if (testCase === undefined) {
             throw invalid(
                 'control-case-unavailable',
-                `controlSkills.cases names ${id}, which the evaluator case document does not declare`,
+                `controlSkills.cases names ${id}, which the tuning case document does not declare`,
             );
         }
         subset.push(testCase);
@@ -544,7 +552,7 @@ function measure(argv) {
         );
     }
     const settings = readSettings(bindings);
-    const controls = runControls(bindings, cases, settings);
+    const controls = runControls(bindings, settings);
     const skill = readSkill({ entry: bindings.targetPath, files: bindings.skillFiles });
     const scored = scoreCases(bindings, cases, skill, settings);
 

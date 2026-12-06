@@ -1,10 +1,10 @@
 ---
 schema_version: 1
 name: Qualify loaded candidate-skill behavior through the profile catalog
-status: wip
+status: done
 template: feature-impl
 created_at: 2026-12-04T19:27:23.575Z
-updated_at: "2026-12-05T18:24:16.083Z"
+updated_at: "2026-12-05T22:23:29.098Z"
 feature_id: I65
 priority: P2
 tags:
@@ -13,6 +13,8 @@ tags:
 estimate_hours: 8
 
 dependencies: ["1534"]
+done_forced: "false"
+done_reason: unforced close
 ---
 
 ## 1536. Qualify loaded candidate-skill behavior through the profile catalog
@@ -27,19 +29,19 @@ Rubric: parent E16 D2 L3 C1 R1 = 23, split by resource versus instruction-execut
 
 ### Requirements
 
-- [ ] R1. Deliver loaded-skill-behavior v1 through I64’s profile preparation and goal-first entry, including strict candidate/support-file manifests, bindings and needs-input with no execution.
-- [ ] R2. Apply actual frozen candidate instruction bytes in a fresh context via the explicitly configured bridge; validate consumed manifests and executor/model/version/settings identity without installed-skill substitution.
-- [ ] R3. Score exact structured case outcomes with mandatory correctness/final gates and good/broken instruction controls, separating unsupported capability from execution/receipt failure without fabricated scores.
-- [ ] R4. Freeze cases/controls/bridge/identities for drift-safe resume, show the complete call bound including controls, and propagate unknown cost honestly.
-- [ ] R5. Deliver installed-package evidence including one inspected real-host loading run, sensitive controls, negative cases, compatibility and authoring guidance; fixture replay alone is insufficient.
+- [x] R1. Deliver loaded-skill-behavior v1 through I64’s profile preparation and goal-first entry, including strict candidate/support-file manifests, bindings and needs-input with no execution.
+- [x] R2. Apply actual frozen candidate instruction bytes in a fresh context via the explicitly configured bridge; validate consumed manifests and executor/model/version/settings identity without installed-skill substitution.
+- [x] R3. Score exact structured case outcomes with mandatory correctness/final gates and good/broken instruction controls, separating unsupported capability from execution/receipt failure without fabricated scores.
+- [x] R4. Freeze cases/controls/bridge/identities for drift-safe resume, show the complete call bound including controls, and propagate unknown cost honestly.
+- [x] R5. Deliver installed-package evidence including one inspected real-host loading run, sensitive controls, negative cases, compatibility and authoring guidance; fixture replay alone is insufficient.
 
 ### Acceptance Criteria
 
-- [ ] AC1 — Evaluate the actual candidate skill instructions (req: R1;R2)
-- [ ] AC2 — Qualify skill loading with sensitive controls (req: R2;R3)
-- [ ] AC3 — Report unsupported and failed evaluation honestly (req: R3)
-- [ ] AC4 — Freeze profile fixtures and execution identity (req: R4)
-- [ ] AC5 — Deliver both profiles through the existing improvement entry (req: R1;R5)
+- [x] AC1 — Evaluate the actual candidate skill instructions (req: R1;R2)
+- [x] AC2 — Qualify skill loading with sensitive controls (req: R2;R3)
+- [x] AC3 — Report unsupported and failed evaluation honestly (req: R3)
+- [x] AC4 — Freeze profile fixtures and execution identity (req: R4)
+- [x] AC5 — Deliver both profiles through the existing improvement entry (req: R1;R5)
 
 ### Q&A
 
@@ -100,42 +102,52 @@ loader, verb, dependency or provider adapter; the runtime is the operator's conf
   `plugins/sp/skills/measured-improvement/SKILL.md:23`, `plugins/sp/commands/dev-improve.md:20`,
   `config/config.example.yaml:345`.
 
-Open blocker: R5 needs one inspected REAL-HOST loading run. No owner-configured bridge/model exists
-in this environment, so the qualification is fixture-level only; no mock was substituted for the live
-proof.
+- Real-host qualification (R5): `docs/report/2026-12-05-loaded-skill-real-host/` runs the bundled
+  evaluator outside the checkout against Claude Code `2.1.337` / `claude-haiku-5-5` through an
+  operator bridge (`bridge.mjs`: fresh workspace, native skill install, `Skill,Read` only,
+  transcript inspection that refuses `skill-not-loaded`). Receipts in `run/`: baseline 0.667 →
+  candidate 1.000 tuning / 1.000 final, good control passes and broken control fails its mandatory
+  case on every invocation, broken candidate fails, frozen-version drift refuses
+  `identity-mismatch`, cross-directory manifest refuses `unsupported-capability`. Repeatable via
+  `run.sh`; per-call invocation + stream-json transcript are the inspection receipts.
+- Defects the live run exposed, fixed test-first (`improvement-loaded-skill-e2e.test.ts`, now 14 cases):
+  `runControls` resolved control ids from the evaluated document, so every final validation refused
+  `control-case-unavailable` — it now reads the frozen `bindings.tuningCases`; `manifestHash` hashed
+  file contents, contradicting its `{path,sha256}` contract so no honest bridge could match — now
+  `{path,sha256}` only. Bridge authoring rules added to `profile-guide.md:60`.
 
 ### Testing
 
 **Pipeline verify results**
 
-- Verdict: FAIL (from verdict artifact)
+- Verdict: PASS (from verdict artifact)
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | `packages/config/src/improvement.ts:42` manifest, `:49-50` controls; `packages/app/src/workflow/improvement/contract.ts:197`, `:727-734`; `packages/app/src/workflow/improvement/prepare.ts:646-647`; tests `packages/app/tests/workflow/improvement-loaded-skill-e2e.test.ts:205`, `packages/app/tests/workflow/improvement-loaded-skill-e2e.test.ts:214` |
-| R2 | MET | `config/improvement/evaluators/loaded-skill-behavior.mjs:279` bridge call, `:368` assertConsumedSkill, `:411` assertExecutionIdentity; tests `packages/app/tests/workflow/improvement-loaded-skill-e2e.test.ts:264`, `packages/app/tests/workflow/improvement-loaded-skill-e2e.test.ts:286`, `packages/app/tests/workflow/improvement-loaded-skill-e2e.test.ts:307` (fixture bridge) |
-| R3 | MET | `config/improvement/evaluators/loaded-skill-behavior.mjs:311` unsupported-capability vs bridge-failed, `:318` bridge-protocol, `:460` scoreCases, `:484` runControls; tests `packages/app/tests/workflow/improvement-loaded-skill-e2e.test.ts:250`, `packages/app/tests/workflow/improvement-loaded-skill-e2e.test.ts:325`, `packages/app/tests/workflow/improvement-loaded-skill-e2e.test.ts:346`, `packages/app/tests/workflow/improvement-loaded-skill-e2e.test.ts:367`, `packages/app/tests/workflow/improvement-loaded-skill-e2e.test.ts:388` |
-| R4 | MET | `packages/app/src/workflow/improvement/prepare.ts:261` call bound incl. controls, `:426-434` controls frozen, `config/improvement/evaluators/loaded-skill-behavior.mjs:343` unknown cost; tests `packages/app/tests/workflow/improvement-loaded-skill-e2e.test.ts:228`, `packages/app/tests/workflow/improvement-loaded-skill-e2e.test.ts:404` |
-| R5 | UNMET | requires one inspected real-host loading run; task Solution declares it blocked (no real-host bridge available). Fixture replay is explicitly insufficient per R5; no installed-package skill run artifact exists under `.spur/run/`. |
+| R1 | MET | `packages/config/src/improvement.ts:42` manifest, `:49-50` controls; `packages/app/src/workflow/improvement/contract.ts:197`, `:727-734`; `packages/app/src/workflow/improvement/prepare.ts:646-647`; tests `packages/app/tests/workflow/improvement-loaded-skill-e2e.test.ts:210`, `packages/app/tests/workflow/improvement-loaded-skill-e2e.test.ts:219` |
+| R2 | MET | `config/improvement/evaluators/loaded-skill-behavior.mjs:283` bridge call with actual bytes, `config/improvement/evaluators/loaded-skill-behavior.mjs:372` assertConsumedSkill, `config/improvement/evaluators/loaded-skill-behavior.mjs:415` assertExecutionIdentity, `config/improvement/evaluators/loaded-skill-behavior.mjs:262` reproducible `{path,sha256}` manifest; tests `packages/app/tests/workflow/improvement-loaded-skill-e2e.test.ts:255`, `packages/app/tests/workflow/improvement-loaded-skill-e2e.test.ts:269`, `packages/app/tests/workflow/improvement-loaded-skill-e2e.test.ts:286`, `packages/app/tests/workflow/improvement-loaded-skill-e2e.test.ts:308`, `packages/app/tests/workflow/improvement-loaded-skill-e2e.test.ts:329`; live: `docs/report/2026-12-05-loaded-skill-real-host/run/receipts/` transcripts show `Skill(claim-triage)` + body injected from the fresh workspace (`docs/report/2026-12-05-loaded-skill-real-host/bridge.mjs` refuses otherwise) |
+| R3 | MET | `config/improvement/evaluators/loaded-skill-behavior.mjs:315` unsupported-capability vs bridge-failed, `config/improvement/evaluators/loaded-skill-behavior.mjs:324` bridge-protocol, `config/improvement/evaluators/loaded-skill-behavior.mjs:464` scoreCases, `config/improvement/evaluators/loaded-skill-behavior.mjs:492` runControls (tuning-drawn on every invocation, `:494`); tests `packages/app/tests/workflow/improvement-loaded-skill-e2e.test.ts:347`, `packages/app/tests/workflow/improvement-loaded-skill-e2e.test.ts:368`, `packages/app/tests/workflow/improvement-loaded-skill-e2e.test.ts:389`, `packages/app/tests/workflow/improvement-loaded-skill-e2e.test.ts:410`, `packages/app/tests/workflow/improvement-loaded-skill-e2e.test.ts:427`; live: `docs/report/2026-12-05-loaded-skill-real-host/run/negative-unsupported.envelope.json`, `docs/report/2026-12-05-loaded-skill-real-host/run/negative-broken-candidate.envelope.json` |
+| R4 | MET | `packages/app/src/workflow/improvement/prepare.ts:261` call bound incl. controls, `:426-434` controls frozen, `config/improvement/evaluators/loaded-skill-behavior.mjs:474` unknown cost stays unknown; tests `packages/app/tests/workflow/improvement-loaded-skill-e2e.test.ts:233`, `packages/app/tests/workflow/improvement-loaded-skill-e2e.test.ts:443`; live: `docs/report/2026-12-05-loaded-skill-real-host/run/negative-identity.envelope.json` (frozen-version drift refused `identity-mismatch`) |
+| R5 | MET | `docs/report/2026-12-05-loaded-skill-real-host/README.md` — bundled evaluator run outside the checkout against Claude Code 2.1.337 / claude-haiku-5-5: baseline 0.667 → candidate 1.000 tuning / 1.000 final, good control passes and broken control fails mandatory on every invocation, three negative outcomes; repeatable `docs/report/2026-12-05-loaded-skill-real-host/run.sh`, provenance hashes `docs/report/2026-12-05-loaded-skill-real-host/run/provenance.txt`; guidance `plugins/sp/skills/measured-improvement/references/profile-guide.md:60` |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| Evaluate the actual candidate skill instructions | MET | test | `packages/app/tests/workflow/improvement-loaded-skill-e2e.test.ts:228`, `packages/app/tests/workflow/improvement-loaded-skill-e2e.test.ts:264`, `packages/app/tests/workflow/improvement-loaded-skill-e2e.test.ts:307` |
-| Qualify skill loading with sensitive controls | MET | test | `packages/app/tests/workflow/improvement-loaded-skill-e2e.test.ts:367`, `packages/app/tests/workflow/improvement-loaded-skill-e2e.test.ts:388`, `packages/app/tests/workflow/improvement-loaded-skill-e2e.test.ts:404` |
-| Report unsupported and failed evaluation honestly | MET | test | `packages/app/tests/workflow/improvement-loaded-skill-e2e.test.ts:325`, `packages/app/tests/workflow/improvement-loaded-skill-e2e.test.ts:346` |
-| Freeze profile fixtures and execution identity | MET | test | `packages/app/tests/workflow/improvement-loaded-skill-e2e.test.ts:228`, `packages/app/tests/workflow/improvement-loaded-skill-e2e.test.ts:286`, `packages/app/tests/workflow/improvement-loaded-skill-e2e.test.ts:404` |
-| Deliver both profiles through the existing improvement entry | PARTIAL | test | entry/profile wiring `packages/app/tests/workflow/improvement-loaded-skill-e2e.test.ts:205`; real-host loading run missing (R5) |
+| Evaluate the actual candidate skill instructions | MET | test | `packages/app/tests/workflow/improvement-loaded-skill-e2e.test.ts:233`, `packages/app/tests/workflow/improvement-loaded-skill-e2e.test.ts:255`, `packages/app/tests/workflow/improvement-loaded-skill-e2e.test.ts:329`; live receipts `docs/report/2026-12-05-loaded-skill-real-host/run/receipts/` |
+| Qualify skill loading with sensitive controls | MET | test | `packages/app/tests/workflow/improvement-loaded-skill-e2e.test.ts:389`, `packages/app/tests/workflow/improvement-loaded-skill-e2e.test.ts:410`, `packages/app/tests/workflow/improvement-loaded-skill-e2e.test.ts:427`, `packages/app/tests/workflow/improvement-loaded-skill-e2e.test.ts:443`; live `docs/report/2026-12-05-loaded-skill-real-host/run/candidate-final.envelope.json` (good pass / broken 1 mandatory failure) |
+| Report unsupported and failed evaluation honestly | MET | test | `packages/app/tests/workflow/improvement-loaded-skill-e2e.test.ts:347`, `packages/app/tests/workflow/improvement-loaded-skill-e2e.test.ts:368`; live `docs/report/2026-12-05-loaded-skill-real-host/run/negative-unsupported.envelope.json`, `docs/report/2026-12-05-loaded-skill-real-host/run/negative-identity.envelope.json` |
+| Freeze profile fixtures and execution identity | MET | test | `packages/app/tests/workflow/improvement-loaded-skill-e2e.test.ts:233`, `packages/app/tests/workflow/improvement-loaded-skill-e2e.test.ts:308`, `packages/app/tests/workflow/improvement-loaded-skill-e2e.test.ts:443`; `docs/report/2026-12-05-loaded-skill-real-host/run/provenance.txt` |
+| Deliver both profiles through the existing improvement entry | MET | test | `packages/app/tests/workflow/improvement-loaded-skill-e2e.test.ts:210` descriptor through the bundled catalog; installed-layout real-host run `docs/report/2026-12-05-loaded-skill-real-host/README.md` |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
 
 <!-- spur:record-review -->
 
-**SECU findings** (pipeline verify step — verdict: FAIL)
+**SECU findings** (pipeline verify step — verdict: PASS)
 
 | Priority | Dimension | Location | Finding |
 |----------|-----------|----------|----------|
-| P4 | — | — | No findings (verify verdict FAIL) |
+| P4 | — | — | No findings (verify verdict PASS) |
 
 ### References
 
@@ -144,4 +156,6 @@ proof.
 ### History
 
 - 2026-12-05T16:57:55.799Z todo → wip (system)
+- 2026-12-05T22:23:18.916Z wip → testing (system)
+- 2026-12-05T22:23:28.989Z testing → done (system)
 

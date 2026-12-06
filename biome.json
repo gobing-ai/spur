@@ -20,6 +20,7 @@
             "!drizzle",
             "!apps/cli/board/kit",
             "!docs/reports/artifacts",
+            "!docs/report/*/run",
             "!**/.spur"
         ]
     },

@@ -1,0 +1,18 @@
+[
+    {
+        "id": "revenue-claim",
+        "input": { "claim": "Acme's 2025 revenue grew 40% year over year." },
+        "expected": { "category": "factual", "verificationRequired": true },
+        "mustPass": true
+    },
+    {
+        "id": "taste-claim",
+        "input": { "claim": "Blue is the nicest color for a logo." },
+        "expected": { "category": "opinion", "verificationRequired": false }
+    },
+    {
+        "id": "boiling-claim",
+        "input": { "claim": "Water boils at 100 degrees Celsius at sea level." },
+        "expected": { "category": "factual", "verificationRequired": true }
+    }
+]

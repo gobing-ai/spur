@@ -57,7 +57,13 @@ scenario selector.
 
 The `loaded-skill-behavior` trust limit belongs in the operator summary too: a bridge is trusted
 executable code, so hashes prove which bytes were sent, never that the host obeyed them. Fixture
-receipts prove protocol only — qualification needs one inspected real-host loading run. Exact-match
+receipts prove protocol only — qualification needs one inspected real-host loading run. A bridge
+must recompute `loadedSkill.manifestHash` from what it actually installed: SHA-256 of
+`JSON.stringify({entry, files})` with `files` the `{path,sha256}` pairs sorted by path (no contents).
+It must make declared support files readable in the session, keep the raw invocation and
+transcript, and refuse (nonzero, `unsupported` on stderr) a manifest its host cannot load natively.
+The Spur repo keeps one qualified Claude Code example under
+`docs/report/2026-12-05-loaded-skill-real-host/`. Exact-match
 assertions measure declared response behaviour; they are not evidence that a tool ran, and this
 profile makes no claim about installed-skill discovery.
 

@@ -471,6 +471,11 @@ export interface EvolutionLineageSource {
     }>;
 }
 
+/**
+ * Adapt the evolution service into the lineage reader `prepare` consumes: one proposal row plus its
+ * bounded SIM recall (`IMPROVEMENT_RECALL_LIMIT`) and cooldown state, or `null` for an unknown id.
+ * The proposal is looked up among the most recent 1000 rows.
+ */
 export function createEvolutionLineageReader(
     service: EvolutionLineageSource,
 ): (proposalId: string) => Promise<ImprovementLineageInputs | null> {

@@ -1,0 +1,13 @@
+[
+    {
+        "id": "final-launch-date",
+        "input": { "claim": "The product launched on 3 March 2024." },
+        "expected": { "category": "factual", "verificationRequired": true },
+        "mustPass": true
+    },
+    {
+        "id": "final-taste",
+        "input": { "claim": "Tabs are more elegant than spaces." },
+        "expected": { "category": "opinion", "verificationRequired": false }
+    }
+]
