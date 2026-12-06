@@ -4,6 +4,7 @@ import { mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { getEnvVar, removeEnvVar, setEnvVar } from '@gobing-ai/spur-config';
+import { writeWorkflowEvalRequest } from '../../src/workflow/improvement/workflow-eval/request';
 import {
     configureEvalRoots,
     createEvalRun,
@@ -21,8 +22,10 @@ import {
     readGateOutcomes,
     removeEvalRun,
     resolveEvalManifest,
+    runEvalRequest,
     workflowKeyForPipeline,
 } from '../../src/workflow/pipeline-eval';
+import { makeWorkflowEvalProject } from './workflow-eval-fixture';
 
 /** Repo root: packages/app/tests/workflow → repo. */
 const REPO_ROOT = join(import.meta.dir, '../../../..');
@@ -692,6 +695,73 @@ describe('Golden Eval manifest + --split (1486)', () => {
                 expect(await readFile(capture, 'utf-8')).toBe('/tmp/lane/plugins/sp');
             } finally {
                 await rm(root, { recursive: true, force: true });
+            }
+        },
+        SPAWN_TIMEOUT_MS,
+    );
+});
+
+describe('runEvalRequest — request-mode comparator over a frozen source (1542)', () => {
+    test(
+        'one owned worktree per execution: stable child run id, a record per execution, and cleanup',
+        async () => {
+            const project = await makeWorkflowEvalProject();
+            try {
+                const issued = await writeWorkflowEvalRequest({
+                    workdir: project.root,
+                    parentRunId: 'run-req-1',
+                    sequence: 1,
+                    operation: 'initialize',
+                    label: 'baseline',
+                    attempt: 0,
+                    outerRepetition: 0,
+                    split: 'tuning',
+                    bindings: project.bindings,
+                    bindingsRoot: project.root,
+                    candidateRoot: project.root,
+                    deadline: new Date(Date.now() + 60_000).toISOString(),
+                    timeoutMs: 60_000,
+                });
+                const fixture = issued.request.fixtures[0];
+                if (fixture === undefined) throw new Error('expected a tuning fixture');
+                // Stub CLI: answers `task create` with a WBS, logs every `workflow run` argv, exits 0.
+                const log = join(project.tempParent, 'argv.log');
+                const script = `case "$1" in task) printf '{"wbs":"9500"}' ;; workflow) echo "$@" >> '${log}' ;; esac; exit 0`;
+                const seen: string[] = [];
+                const result = await runEvalRequest({
+                    projectRoot: project.root,
+                    pipeline: issued.request.workflowPath,
+                    frozen: {
+                        sourceRef: issued.request.sourceCommit,
+                        overlayRoot: join(issued.requestDir, 'snapshot'),
+                        overlayPaths: issued.request.overlay.map((o) => o.path),
+                        fixtureConfigPath: issued.request.fixtureConfigPath,
+                    },
+                    executions: [0, 1].map((repetition) => ({
+                        fixture: fixture.name,
+                        repetition,
+                        bodyPath: join(issued.requestDir, fixture.path),
+                        childRunId: `req-${repetition}`,
+                    })),
+                    spurArgv: ['/bin/sh', '-c', script, 'spur'],
+                    timeoutMs: 20_000,
+                    onRecord: (record) => {
+                        seen.push(record.childRunId);
+                    },
+                });
+                expect(seen).toEqual(['req-0', 'req-1']);
+                expect(result.records.map((r) => [r.fixture, r.repetition, r.exitCode])).toEqual([
+                    [fixture.name, 0, 0],
+                    [fixture.name, 1, 0],
+                ]);
+                // No stamped child run in the stub's worktree, so the digest stays unknown, never guessed.
+                expect(result.records.every((r) => r.definitionDigest === null)).toBe(true);
+                const argv = await readFile(log, 'utf8');
+                expect(argv).toContain('--run-id req-0');
+                expect(argv).toContain('--run-id req-1');
+                expect(getEnvVar('SPUR_EVAL_PIPELINE_ACTIVE') ?? '').not.toBe('1');
+            } finally {
+                await rm(project.tempParent, { recursive: true, force: true });
             }
         },
         SPAWN_TIMEOUT_MS,
