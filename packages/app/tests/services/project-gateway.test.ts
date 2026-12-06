@@ -445,4 +445,21 @@ describe('isGatewayAnswering (K4 R7)', () => {
             for (const server of servers) server.stop(true);
         }
     });
+
+    it('still reports a live gateway whose health answer is slowed by a loaded host', async () => {
+        // A loaded host delayed a live gateway's health answer past a 200 ms probe, so `spur mcp
+        // --gateway` refused a gateway that had just served a request (apps/cli/tests/commands/mcp-gateway.test.ts).
+        const slow = Bun.serve({
+            port: 0,
+            fetch: async () => {
+                await Bun.sleep(500);
+                return Response.json({ ok: true, gateway: true });
+            },
+        });
+        try {
+            expect(await isGatewayAnswering(slow.port ?? 0)).toBe(true);
+        } finally {
+            slow.stop(true);
+        }
+    });
 });

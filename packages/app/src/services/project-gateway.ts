@@ -169,14 +169,16 @@ export function setGatewayProbeForTests(probe: ((port: number) => Promise<boolea
  *
  * Probes `localhost`, not `127.0.0.1`: the gateway binds `server.host` (default `localhost`), which
  * Bun resolves to `::1` on macOS — an IPv4-only probe then reports a healthy gateway as down.
- * A 200 ms bounded probe used by `spur projects list` to decide whether to print gateway URLs; it
+ * Used by `spur projects list` (URL column) and `spur mcp --gateway` (launch refusal). Bounded at
+ * 2 s: a closed port is refused immediately, so the bound only matters for a live gateway whose
+ * answer a loaded host delayed — a 200 ms bound refused one that had just served a request. It
  * never starts a gateway, and any failure (refused, timeout, non-2xx, not a gateway) reads `false`.
  */
 export async function isGatewayAnswering(port: number, fetchImpl: typeof fetch = fetch): Promise<boolean> {
     if (gatewayProbeOverride !== undefined) return gatewayProbeOverride(port);
     try {
         const res = await fetchImpl(`http://localhost:${port}/api/health`, {
-            signal: AbortSignal.timeout(200),
+            signal: AbortSignal.timeout(2000),
         });
         if (!res.ok) return false;
         const body = (await res.json()) as { gateway?: unknown };
