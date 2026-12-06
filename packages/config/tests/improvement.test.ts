@@ -50,6 +50,7 @@ describe('IMPROVEMENT_DEFAULT_KEYS', () => {
             'structured-prompt',
             'code-peak-rss',
             'loaded-skill-behavior',
+            'workflow-eval',
         ]);
     });
 });

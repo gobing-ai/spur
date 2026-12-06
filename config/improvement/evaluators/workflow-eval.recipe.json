@@ -1,0 +1,23 @@
+{
+    "schemaVersion": 1,
+    "kind": "workflow-eval-comparison-recipe",
+    "metric": "workflow_fixture_wall_ms",
+    "direction": "minimize",
+    "servicing": {
+        "boundary": "top-level",
+        "command": "spur workflow eval --improvement-request <request.json>",
+        "continue": "spur workflow continue <parent-run-id>"
+    },
+    "observation": "one comparator-recorded pipeline wall time per (fixture, repetition)",
+    "aggregation": "per-repetition mean over the request's fixtures; score = median of those means",
+    "qualification": {
+        "maxRelativeSpread": "bindings.maxRelativeSpread over repetition means",
+        "definitionDigest": "all observations share one resolved workflow definition digest"
+    },
+    "correctness": "every observation exits 0 with verdict PASS and every required gate PASS; failure keeps the timing and sets passed=false",
+    "splits": {
+        "tuning": "baseline, negative control and candidate requests draw tuning fixtures only",
+        "final": "both final substeps draw holdout fixtures only"
+    },
+    "cost": "unknown: per-fixture tokenCost is a history-window correlation, never complete experiment cost"
+}
