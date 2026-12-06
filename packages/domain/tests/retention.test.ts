@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, utimesSync, writeFileSync } from 'n
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createMigratedDb, type DbAdapter } from '../src';
-import { compactDatabase, runRetention } from '../src/retention';
+import { compactDatabase, runRetention, trimMetaContent } from '../src/retention';
 
 /** Fixed "now" so cutoffs are deterministic. */
 const NOW = new Date('2026-08-20T00:00:00Z');
@@ -270,5 +270,99 @@ describe('bounded retention batches (1258)', () => {
         expect(result.queueJobs).toBe(0);
         expect(result.ruleEvalRuns).toBe(1);
         expect(result.ledgerRows).toBe(1);
+    }, 30000);
+});
+
+/**
+ * The maintenance entry point (`spur self maintain --retention`) drains a backlog in one run
+ * instead of one batch per day. Retention had no scheduled caller at all, so 92,835 expired
+ * queue rows and 230,637 expired rule evaluations accumulated on the dogfood database; the
+ * bounded 1,000-row batch stayed correct but could never catch up.
+ */
+describe('retention budget for the maintenance path', () => {
+    test('a larger maxRowsPerStore drains the backlog in one invocation with bounded batches', async () => {
+        const db = await createMigratedDb({ url: ':memory:' });
+        for (let i = 0; i < 2500; i++) await seedLedger(db, `bulk-${i}`, 400);
+        await seedLedger(db, 'fresh', 10);
+
+        const result = await runRetention(db, '/nonexistent-cwd', NOW, { maxRowsPerStore: 10_000 });
+
+        expect(result.ledgerRows).toBe(2500);
+        const kept = await db.queryAll<{ record_hash: string }>('SELECT record_hash FROM history_import_ledger');
+        expect(kept.map((row) => row.record_hash)).toEqual(['fresh']);
+    }, 30000);
+
+    test('the budget is a ceiling, not a target: it stops once the store is caught up', async () => {
+        const db = await createMigratedDb({ url: ':memory:' });
+        await seedLedger(db, 'only', 400);
+
+        const result = await runRetention(db, '/nonexistent-cwd', NOW, { maxRowsPerStore: 10_000 });
+
+        expect(result.ledgerRows).toBe(1);
+    }, 30000);
+
+    test('skipCompaction leaves VACUUM to the caller that owns it', async () => {
+        const db = await createMigratedDb({ url: ':memory:' });
+        const result = await runRetention(db, '/nonexistent-cwd', NOW, { skipCompaction: true });
+        expect(result.compaction).toEqual({
+            ran: false,
+            skippedReason: 'caller-owned',
+            bytesBefore: 0,
+            bytesAfter: 0,
+        });
+    }, 30000);
+});
+
+/**
+ * R5 — `disposition = 'meta'` text is excluded by every analytic (watermark, board rollups,
+ * latency denominators), so persisting it only grows the table: 0.42 GiB on the dogfood
+ * corpus. The import trims its own delta; the legacy backlog is a one-off backfill.
+ */
+describe('trimMetaContent (R5 redundant payload)', () => {
+    async function seedMessage(db: DbAdapter, hash: string, disposition: string, content: string, importedAt: string) {
+        await db.run(
+            `INSERT INTO history_message (record_hash, source, source_file, source_line, session_id, seq,
+                 role, record_type, disposition, ts, content_text, provenance, imported_at)
+             VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+            hash,
+            'claude',
+            'a.jsonl',
+            1,
+            's1',
+            1,
+            'user',
+            'message',
+            disposition,
+            '2026-08-14T00:00:00.000Z',
+            content,
+            'ambient',
+            importedAt,
+        );
+    }
+
+    test('nulls meta payload imported by this run and keeps every other disposition', async () => {
+        const db = await createMigratedDb({ url: ':memory:' });
+        await seedMessage(db, 'meta-new', 'meta', 'poll noise', '2026-08-20T00:00:00.000Z');
+        await seedMessage(db, 'keep-new', 'keep', 'real prompt', '2026-08-20T00:00:00.000Z');
+        // Imported before this run: a one-off backfill's job, not the per-import scan's.
+        await seedMessage(db, 'meta-old', 'meta', 'legacy noise', '2026-07-01T00:00:00.000Z');
+
+        const trimmed = await trimMetaContent(db, '2026-08-19T00:00:00.000Z');
+
+        expect(trimmed).toBe(1);
+        const rows = await db.queryAll<{ record_hash: string; content_text: string | null }>(
+            'SELECT record_hash, content_text FROM history_message ORDER BY record_hash',
+        );
+        expect(rows).toEqual([
+            { record_hash: 'keep-new', content_text: 'real prompt' },
+            { record_hash: 'meta-new', content_text: null },
+            { record_hash: 'meta-old', content_text: 'legacy noise' },
+        ]);
+    }, 30000);
+
+    test('an unmigrated database degrades to zero instead of failing the import', async () => {
+        const db = await createMigratedDb({ url: ':memory:' });
+        await db.exec('DROP TABLE history_message');
+        expect(await trimMetaContent(db)).toBe(0);
     }, 30000);
 });

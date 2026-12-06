@@ -167,7 +167,7 @@ describe('RunSessionDao (feature E6 / task 0557)', () => {
 describe('RunSessionDao.alignMessageProvenance (feature E6 / task 0559 R5)', () => {
     async function insertMessage(
         adapter: DbAdapter,
-        m: { record_hash: string; session_id: string; provenance: string },
+        m: { record_hash: string; session_id: string; provenance: string; imported_at?: string },
     ): Promise<void> {
         await adapter.run(
             `INSERT INTO history_message (record_hash, source, source_file, source_line, session_id, seq,
@@ -184,7 +184,7 @@ describe('RunSessionDao.alignMessageProvenance (feature E6 / task 0559 R5)', () 
             'conversation',
             '2026-08-14T00:00:00.000Z',
             m.provenance,
-            '2026-08-14T00:00:00.000Z',
+            m.imported_at ?? '2026-08-14T00:00:00.000Z',
         );
     }
 
@@ -224,6 +224,43 @@ describe('RunSessionDao.alignMessageProvenance (feature E6 / task 0559 R5)', () 
         await dao.alignMessageProvenance();
         const rows = await adapter.queryAll<{ provenance: string }>('SELECT provenance FROM history_message');
         expect(rows).toEqual([{ provenance: 'ambient' }]);
+    });
+
+    test('scoped to an import start: leaves rows imported earlier untouched', async () => {
+        const adapter = await createDbAdapter({ driver: 'bun-sqlite', url: ':memory:' });
+        await applyCliMigrations(adapter);
+        const dao = new RunSessionDao(adapter);
+        await dao.insert({
+            runId: 'run-a',
+            source: 'claude',
+            sessionId: 'sess-mapped',
+            exactness: 'exact',
+            mechanism: 'observed',
+            resolvedAt: '2026-08-14T01:00:00.000Z',
+        });
+        // Older import of a mapped session: the scoped pass must not re-label it.
+        await insertMessage(adapter, {
+            record_hash: 'old',
+            session_id: 'sess-mapped',
+            provenance: 'ambient',
+            imported_at: '2026-08-14T00:00:00.000Z',
+        });
+        await insertMessage(adapter, {
+            record_hash: 'new',
+            session_id: 'sess-mapped',
+            provenance: 'ambient',
+            imported_at: '2026-08-14T02:00:00.000Z',
+        });
+
+        await dao.alignMessageProvenance('2026-08-14T01:30:00.000Z');
+
+        const rows = await adapter.queryAll<{ record_hash: string; provenance: string }>(
+            'SELECT record_hash, provenance FROM history_message ORDER BY record_hash',
+        );
+        expect(rows).toEqual([
+            { record_hash: 'new', provenance: 'spur-run' },
+            { record_hash: 'old', provenance: 'ambient' },
+        ]);
     });
 
     test('missing history_message table is a no-op, never a throw', async () => {

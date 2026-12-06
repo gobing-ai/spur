@@ -16,7 +16,6 @@ import {
     type LoopQueryOptions,
     loops,
     messageRollup,
-    sourceSummary,
     toolRollup,
     topCacheWasteSteps,
     topStepsByDuration,
@@ -1985,9 +1984,9 @@ async function recomputeKeyedAggregates(db: DbAdapter, sessionScope: string[] | 
 
     // source_stats: message counts and last_imported_at come from the per-day rows already
     // materialized by recomputeDailyAndSourceDaily (R4 — sublinear in corpus). The
-    // distinct-file count comes from distinctSourceFileCounts(db), which is a recursive-CTE
-    // loose index scan over idx_history_message_source_file (one seek per distinct file
-    // pair, not one per message). The enrich UPDATE against the session / daily sums is
+    // distinct-file count comes from distinctSourceFileCounts(db), which counts
+    // history_import_checkpoint rows (one per discovered file) instead of walking a 699 MiB
+    // message index that R2 dropped. The enrich UPDATE against the session / daily sums is
     // unchanged.
     const distinctFiles = await distinctSourceFileCounts(db);
     const sourceRows = await db.queryAll<{ source: string; messages: number; last_imported_at: string | null }>(
@@ -2100,18 +2099,36 @@ async function writeAllWatermarks(db: DbAdapter, watermark: string): Promise<voi
 /** Full-rebuild fallback (no watermark, or a definition-version mismatch). */
 async function rebuildAllRollups(db: DbAdapter): Promise<void> {
     const historyVersion = await historyBoardHistoryVersion(db);
-    const [messageRows, toolRows, loopRows, sourceRows, tokenSteps, durationSteps, waste, cacheWasteSteps, skillRows] =
+    const [messageRows, toolRows, loopRows, tokenSteps, durationSteps, waste, cacheWasteSteps, skillRows] =
         await Promise.all([
             messageRollup(db, ALL_HISTORY),
             toolRollup(db, ALL_HISTORY),
             loops(db, ALL_HISTORY),
-            sourceSummary(db, ALL_HISTORY),
             topStepsByTokens(db, ALL_HISTORY, RANK_DEPTH),
             topStepsByDuration(db, ALL_HISTORY, RANK_DEPTH),
             cacheWasteAggregate(db, ALL_HISTORY),
             topCacheWasteSteps(db, ALL_HISTORY, RANK_DEPTH),
             skillCallRollup(db),
         ]);
+    // R2: the per-source `files` metric has ONE source of truth — the import checkpoint, one
+    // row per discovered file — in both build paths. Deriving it here from
+    // COUNT(DISTINCT history_message.source_file) made a full rebuild and an incremental
+    // refresh disagree the moment a file produced no message, and it forced the 699 MiB
+    // `idx_history_message_source_file` index to stay. `sourceSummary` is deliberately not
+    // used: its files column is exactly what this replaces.
+    const [distinctFiles, sourceTotals] = await Promise.all([
+        distinctSourceFileCounts(db),
+        db.queryAll<{ source: string; messages: number; lastImportedAt: string | null }>(
+            `SELECT source, COUNT(*) AS messages, MAX(imported_at) AS lastImportedAt
+             FROM history_message GROUP BY source`,
+        ),
+    ]);
+    const sourceRows: SourceSummaryRow[] = sourceTotals.map((row) => ({
+        source: row.source,
+        files: distinctFiles.get(row.source) ?? 0,
+        messages: row.messages,
+        lastImportedAt: row.lastImportedAt,
+    }));
     await replaceHistoryBoardRollups(db, {
         historyVersion,
         messageRows,

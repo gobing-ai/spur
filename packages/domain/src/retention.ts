@@ -187,8 +187,15 @@ export async function compactDatabase(
  * @param db migrated Spur database.
  * @param cwd project root containing `.spur/backups`.
  * @param now test seam for cutoff computation.
+ * @param options batch budget and compaction ownership (see {@link RetentionOptions}).
  */
-export async function runRetention(db: DbAdapter, cwd: string, now: Date = new Date()): Promise<RetentionResult> {
+export async function runRetention(
+    db: DbAdapter,
+    cwd: string,
+    now: Date = new Date(),
+    options: RetentionOptions = {},
+): Promise<RetentionResult> {
+    const budget = Math.max(1, options.maxRowsPerStore ?? RETENTION_BATCH_SIZE);
     const result: RetentionResult = {
         ruleEvalRuns: 0,
         queueJobs: 0,
@@ -197,14 +204,17 @@ export async function runRetention(db: DbAdapter, cwd: string, now: Date = new D
         compaction: { ran: false, skippedReason: 'not-run', bytesBefore: 0, bytesAfter: 0 },
     };
 
-    result.ruleEvalRuns = await purgeRuleEvalRuns(db, now);
-    result.queueJobs = await purgeQueueJobs(db, now);
-    result.ledgerRows = await purgeLedger(db, now);
+    result.ruleEvalRuns = await purgeRuleEvalRuns(db, now, budget);
+    result.queueJobs = await purgeQueueJobs(db, now, budget);
+    result.ledgerRows = await purgeLedger(db, now, budget);
     result.backupFiles = pruneBackups(cwd, now);
     // Compaction runs after the purges so the free pages they create are reclaimed in the same
     // pass, and so it inherits the purges' best-effort isolation. The DB path is derived from the
     // cwd's .spur/spur.db (the migrated DB). On failure it records ran:false and never aborts.
-    result.compaction = await compactDatabase(db, { dbPath: join(cwd, '.spur', 'spur.db'), now });
+    result.compaction =
+        options.skipCompaction === true
+            ? { ran: false, skippedReason: 'caller-owned', bytesBefore: 0, bytesAfter: 0 }
+            : await compactDatabase(db, { dbPath: join(cwd, '.spur', 'spur.db'), now });
 
     return result;
 }
@@ -216,8 +226,52 @@ export async function runRetention(db: DbAdapter, cwd: string, now: Date = new D
  */
 const RETENTION_BATCH_SIZE = 1000;
 
+/** Options for {@link runRetention}. */
+export interface RetentionOptions {
+    /**
+     * Rows one store may remove in this invocation, executed as {@link RETENTION_BATCH_SIZE}
+     * write batches. Defaults to a single batch — the contract the daily history pipeline has
+     * always had. A caller that drains a backlog accumulated while retention was unscheduled
+     * (the `spur self maintain --retention` maintenance path) passes a larger budget: the write
+     * transactions stay bounded, they are just repeated until the store is caught up or the
+     * budget is spent.
+     */
+    maxRowsPerStore?: number;
+    /**
+     * Skip this pass's gated VACUUM. The maintenance entry point owns compaction (it exposes
+     * `--vacuum` and a weekly job), so retention must not race a second VACUUM decision.
+     */
+    skipCompaction?: boolean;
+}
+
+/**
+ * Remove the `content_text` payload of `disposition = 'meta'` rows (R5, redundant-payload
+ * audit). Every analytic already excludes that disposition — `watermark.ts`, the board
+ * rollup, and the latency denominators all filter it out — so the text is ballast, and on
+ * the dogfood corpus it was 0.42 GiB plus the pages the meta rows keep warm.
+ *
+ * `since` restricts the trim to the rows an import just inserted (`imported_at`, indexed),
+ * so the per-import cost is its delta rather than the corpus. Rows imported before this
+ * pass existed keep their payload; clearing that legacy text is a one-off backfill, not a
+ * recurring full-table scan.
+ */
+export async function trimMetaContent(db: DbAdapter, since?: string): Promise<number> {
+    try {
+        const scopeSql = since === undefined ? '' : ' AND imported_at >= ?';
+        await db.run(
+            `UPDATE history_message SET content_text = NULL
+             WHERE disposition = 'meta' AND content_text IS NOT NULL${scopeSql}`,
+            ...(since === undefined ? [] : [since]),
+        );
+        const row = await db.queryFirst<{ n: number }>('SELECT changes() AS n');
+        return row?.n ?? 0;
+    } catch {
+        return 0; // best-effort: payload trimming never breaks an import
+    }
+}
+
 /** Purge finished rule evaluations older than the window. `created_at` is ISO TEXT. */
-async function purgeRuleEvalRuns(db: DbAdapter, now: Date): Promise<number> {
+async function purgeRuleEvalRuns(db: DbAdapter, now: Date, budget: number): Promise<number> {
     // Bounded key-selection DELETE (task 1258 R1): the selection predicate is the age predicate, so
     // the rows chosen for deletion are exactly the rows the unrestricted form would have removed.
     // The key is `rowid`, not the declared PK: SQLite permits a NULL TEXT primary key, so a producer
@@ -229,33 +283,33 @@ async function purgeRuleEvalRuns(db: DbAdapter, now: Date): Promise<number> {
         `DELETE FROM rule_eval_runs WHERE rowid IN (
              SELECT rowid FROM rule_eval_runs WHERE created_at < ? LIMIT ?
          )`,
-        new Date(now.getTime() - RULE_EVAL_RUN_RETENTION_DAYS * DAY_MS).toISOString(),
-        RETENTION_BATCH_SIZE,
+        [new Date(now.getTime() - RULE_EVAL_RUN_RETENTION_DAYS * DAY_MS).toISOString()],
+        budget,
     );
 }
 
 /** Purge terminal queue jobs older than the window. `updated_at` is epoch ms. */
-async function purgeQueueJobs(db: DbAdapter, now: Date): Promise<number> {
+async function purgeQueueJobs(db: DbAdapter, now: Date, budget: number): Promise<number> {
     return purgeRows(
         db,
         `DELETE FROM queue_jobs WHERE rowid IN (
              SELECT rowid FROM queue_jobs
              WHERE status IN ('completed', 'failed') AND updated_at < ? LIMIT ?
          )`,
-        now.getTime() - QUEUE_JOB_RETENTION_DAYS * DAY_MS,
-        RETENTION_BATCH_SIZE,
+        [now.getTime() - QUEUE_JOB_RETENTION_DAYS * DAY_MS],
+        budget,
     );
 }
 
 /** Purge import-ledger rows older than the window (safe: re-import is idempotent). */
-async function purgeLedger(db: DbAdapter, now: Date): Promise<number> {
+async function purgeLedger(db: DbAdapter, now: Date, budget: number): Promise<number> {
     return purgeRows(
         db,
         `DELETE FROM history_import_ledger WHERE rowid IN (
              SELECT rowid FROM history_import_ledger WHERE imported_at < ? LIMIT ?
          )`,
-        new Date(now.getTime() - LEDGER_RETENTION_DAYS * DAY_MS).toISOString(),
-        RETENTION_BATCH_SIZE,
+        [new Date(now.getTime() - LEDGER_RETENTION_DAYS * DAY_MS).toISOString()],
+        budget,
     );
 }
 
@@ -286,16 +340,25 @@ function pruneBackups(cwd: string, now: Date): number {
 }
 
 /**
- * One bounded DELETE with its changed-row count; a SQL failure is swallowed into `0`.
- * 1258 R3: the count comes from SQLite's own `changes()`, so it reports rows actually removed on
- * this pass — never the rows the store merely considered.
+ * Repeated bounded DELETE until the store is caught up or `budget` rows are removed. `1258 R3`:
+ * the count comes from SQLite's own `changes()`, so it reports rows actually removed — never the
+ * rows the store merely considered. A SQL failure is swallowed into the rows removed so far.
  */
-async function purgeRows(db: DbAdapter, sql: string, ...params: Array<string | number>): Promise<number> {
-    try {
-        await db.run(sql, ...params);
-        const row = await db.queryFirst<{ n: number }>('SELECT changes() AS n');
-        return row?.n ?? 0;
-    } catch {
-        return 0; // best-effort: retention must never break the daily run
+async function purgeRows(db: DbAdapter, sql: string, params: Array<string | number>, budget: number): Promise<number> {
+    let removed = 0;
+    while (removed < budget) {
+        const batch = Math.min(RETENTION_BATCH_SIZE, budget - removed);
+        try {
+            await db.run(sql, ...params, batch);
+            const row = await db.queryFirst<{ n: number }>('SELECT changes() AS n');
+            const deleted = row?.n ?? 0;
+            removed += deleted;
+            // A batch that came up short means the store is caught up: stop instead of
+            // re-running the same scan against an empty backlog.
+            if (deleted < batch) break;
+        } catch {
+            break; // best-effort: retention must never break the daily run
+        }
     }
+    return removed;
 }

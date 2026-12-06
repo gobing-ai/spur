@@ -44,7 +44,11 @@ bootstrap:
       # report generation fails.
       - name: database-daily-maintenance
         cron: "30 4 * * *"
-        command: bun apps/cli/src/index.ts --no-logo self maintain
+        # `--retention` purges rows/files past their windows before optimize+checkpoint. Nothing
+        # scheduled retention before this (its only caller was `history daily`, which this project
+        # does not run), so expired queue jobs and rule evaluations had grown unbounded since
+        # September, and the compaction gate that rides with retention never fired either.
+        command: bun apps/cli/src/index.ts --no-logo self maintain --retention
 
       # 05:00 daily: full-corpus import (checkpoint resume self-heals gaps),
       # then the twelve-section history-anatomy diagnostic report headless. On

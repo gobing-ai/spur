@@ -4,7 +4,14 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { DbAdapter } from '@gobing-ai/ts-db';
-import { createMigratedDb, createMigratedDbViaRuntime, openExistingDb, SQLITE_BUSY_TIMEOUT_MS } from '../src/db';
+import {
+    createMigratedDb,
+    createMigratedDbViaRuntime,
+    openExistingDb,
+    SQLITE_BUSY_TIMEOUT_MS,
+    SQLITE_CACHE_SIZE_KIB,
+    SQLITE_MMAP_SIZE_BYTES,
+} from '../src/db';
 
 describe('SQLite contention: WAL + busy_timeout (bug-245 lineage, dogfood 2026-08-31)', () => {
     test('all openers set PRAGMA busy_timeout to SQLITE_BUSY_TIMEOUT_MS and WAL', async () => {
@@ -22,6 +29,17 @@ describe('SQLite contention: WAL + busy_timeout (bug-245 lineage, dogfood 2026-0
             c = await openExistingDb(url);
             const rowsC = await c.queryAll<{ timeout: number }>('PRAGMA busy_timeout');
             expect(rowsC[0]?.timeout).toBe(SQLITE_BUSY_TIMEOUT_MS);
+            // History-scale scans (11 GiB corpus): every opener sizes the page cache and
+            // read-only mmap, not just the busy timeout — a scan that re-reads from disk
+            // per page is what pushed the refresh ticks into the 600s deadline.
+            for (const adapter of [a, b, c]) {
+                const cache = await adapter.queryAll<{ cache_size: number }>('PRAGMA cache_size');
+                expect(cache[0]?.cache_size).toBe(-SQLITE_CACHE_SIZE_KIB);
+            }
+            // mmap is meaningless for an in-memory database (SQLite reports no row), so the
+            // file-backed opener is the one that proves the map is armed.
+            const mmap = await c.queryAll<{ mmap_size: number }>('PRAGMA mmap_size');
+            expect(mmap[0]?.mmap_size).toBe(SQLITE_MMAP_SIZE_BYTES);
             const raw = new Database(url);
             try {
                 expect(raw.prepare('PRAGMA journal_mode').get()).toEqual({ journal_mode: 'wal' });

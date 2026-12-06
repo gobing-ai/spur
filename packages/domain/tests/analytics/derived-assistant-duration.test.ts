@@ -31,6 +31,8 @@ interface Row {
     durationMs?: number | null;
     session?: string;
     source?: string;
+    /** Defaults to the fixture corpus stamp so unscoped passes see every row. */
+    importedAt?: string;
 }
 
 async function insert(db: DbAdapter, row: Row): Promise<void> {
@@ -50,7 +52,7 @@ async function insert(db: DbAdapter, row: Row): Promise<void> {
         row.ts,
         row.durationMs ?? null,
         'ambient',
-        '2026-08-28T00:00:00.000Z',
+        row.importedAt ?? '2026-08-28T00:00:00.000Z',
     );
 }
 
@@ -129,5 +131,37 @@ describe('deriveMissingAssistantDurations (0702 R2, set-based)', () => {
 
         expect(await read(db, 'a1')).toEqual({ duration_ms: null, duration_source: null });
         expect(await read(db, 'a2')).toEqual({ duration_ms: null, duration_source: null });
+    });
+
+    test('scoped to an import start: derives new rows against predecessors outside the slice', async () => {
+        const db = await setup();
+        // Predecessor from an earlier import — the slice boundary must not hide it.
+        await insert(db, { hash: 'u1', seq: 1, role: 'user', ts: '2026-08-28T10:00:00.000Z' });
+        await insert(db, {
+            hash: 'a1',
+            seq: 2,
+            role: 'assistant',
+            ts: '2026-08-28T10:00:04.500Z',
+            importedAt: '2026-08-28T09:00:00.000Z',
+        });
+
+        await deriveMissingAssistantDurations(db, CEILING, '2026-08-28T09:30:00.000Z');
+
+        // a1 is older than the import stamp: untouched. Its delta would be 4500 if visited.
+        expect(await read(db, 'a1')).toEqual({ duration_ms: null, duration_source: null });
+
+        // A row imported by this run still measures against the pre-import predecessor.
+        await insert(db, {
+            hash: 'a2',
+            seq: 3,
+            role: 'assistant',
+            ts: '2026-08-28T10:00:07.000Z',
+            importedAt: '2026-08-28T10:05:00.000Z',
+        });
+
+        await deriveMissingAssistantDurations(db, CEILING, '2026-08-28T10:00:00.000Z');
+
+        expect(await read(db, 'a2')).toEqual({ duration_ms: 2500, duration_source: 'derived' });
+        expect(await read(db, 'a1')).toEqual({ duration_ms: null, duration_source: null });
     });
 });

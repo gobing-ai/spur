@@ -64,6 +64,22 @@ async function setup(): Promise<DbAdapter> {
     return adapter;
 }
 
+/**
+ * Seed one `history_import_checkpoint` row. R2 moved the per-source `files` metric onto this
+ * table (one row per discovered file), so a fixture that expects a non-zero count must import
+ * the file, not just its messages.
+ */
+async function insertCheckpoint(db: DbAdapter, source: string, sourceFile: string): Promise<void> {
+    await db.run(
+        `INSERT INTO history_import_checkpoint (source, source_file, last_imported_line, updated_at)
+         VALUES (?, ?, ?, ?)`,
+        source,
+        sourceFile,
+        1,
+        '2026-06-01T05:00:00Z',
+    );
+}
+
 async function insertMessage(db: DbAdapter, m: Msg): Promise<void> {
     await db.run(
         `INSERT INTO history_message (record_hash, source, source_file, source_line, session_id, seq,
@@ -399,8 +415,8 @@ describe('0763 R1 — loop findings scoped by delta sessions', () => {
     });
 });
 
-describe('0763 R4 — source stats via the loose index scan', () => {
-    test('recursive CTE walks the covering index and counts distinct files per source', async () => {
+describe('0763 R4 — source file counts (checkpoint-sourced since R2)', () => {
+    test('counts files per source from the import checkpoint, not the message table', async () => {
         const db = await setup();
         await insertMessage(db, { recordHash: 'a1', sessionId: 's1', seq: 1, ts: null, sourceFile: 'a.jsonl' });
         await insertMessage(db, { recordHash: 'a2', sessionId: 's1', seq: 2, ts: null, sourceFile: 'a.jsonl' });
@@ -413,6 +429,9 @@ describe('0763 R4 — source stats via the loose index scan', () => {
             source: 'codex',
             sourceFile: 'c.jsonl',
         });
+        await insertCheckpoint(db, 'claude', 'a.jsonl');
+        await insertCheckpoint(db, 'claude', 'b.jsonl');
+        await insertCheckpoint(db, 'codex', 'c.jsonl');
 
         const queries: RecordedQuery[] = [];
         const counts = await distinctSourceFileCounts(recordingQueryAdapter(db, queries));
@@ -422,10 +441,13 @@ describe('0763 R4 — source stats via the loose index scan', () => {
         const query = queries[0];
         expect(query).toBeDefined();
         if (query === undefined) throw new Error('distinctSourceFileCounts issued no query');
+        // R2 dropped idx_history_message_source_file (699 MiB): the count reads the 27k-row
+        // checkpoint table instead of walking a message index maintained on every insert.
         const plan = (await db.queryAll<{ detail: string }>(`EXPLAIN QUERY PLAN ${query.sql}`, ...query.params))
             .map((r) => r.detail)
             .join('\n');
-        expect(plan).toContain('idx_history_message_source_file');
+        expect(plan).toContain('history_import_checkpoint');
+        expect(plan).not.toContain('history_message');
     });
 
     test('incremental refresh on a multi-file corpus matches a fresh full rebuild (raw_messages, day-0 sentinel, files)', async () => {
@@ -670,52 +692,36 @@ describe('0763 R5 — alias backfill scoped to the delta', () => {
     });
 });
 
-describe('0763 R4 regression — adversarial anchor (no valid column-wise MIN pair)', () => {
-    test('walk starts at the true lex-first pair and counts correctly when (MIN source, MIN source_file) does not exist', async () => {
+describe('0763 R4 regression — exactness of the checkpoint-sourced count', () => {
+    test('a file with no messages still counts, and no file is double-counted across sources', async () => {
         const db = await setup();
-        // Column-wise MINs are (a, m.jsonl) — a pair absent from the table, since
-        // source 'a' only has a.jsonl. The pre-review CTE anchored on that phantom
-        // pair and returned [] (merged downstream as files=0).
+        // `a` has a message and a checkpoint row; `b`'s file was discovered but produced no
+        // message (the 22-file delta measured on the dogfood corpus) — the checkpoint knows it.
         await insertMessage(db, {
             recordHash: 'r1',
             sessionId: 's1',
             seq: 1,
             ts: null,
-            source: 'b',
-            sourceFile: 'm.jsonl',
-        });
-        await insertMessage(db, {
-            recordHash: 'r2',
-            sessionId: 's2',
-            seq: 1,
-            ts: null,
             source: 'a',
             sourceFile: 'a.jsonl',
         });
+        await insertCheckpoint(db, 'a', 'a.jsonl');
+        await insertCheckpoint(db, 'b', 'b.jsonl');
+        // Two sources may legitimately share a file name; identity is (source, file).
+        await insertCheckpoint(db, 'b', 'a.jsonl');
 
         const counts = await distinctSourceFileCounts(db);
         expect(counts.get('a')).toBe(1);
-        expect(counts.get('b')).toBe(1);
+        expect(counts.get('b')).toBe(2);
         expect(counts.size).toBe(2);
-    });
 
-    test('walk emits no terminal NULL key and stays exact on a 600-file corpus', async () => {
-        const db = await setup();
-        for (let s = 0; s < 20; s++) {
-            const source = `src${String(s).padStart(2, '0')}`;
-            for (let f = 0; f < 30; f++) {
-                await insertMessage(db, {
-                    recordHash: `h${s}-${f}`,
-                    sessionId: `sess-${s}-${f}`,
-                    seq: 1,
-                    ts: null,
-                    source,
-                    sourceFile: `file${String(f).padStart(3, '0')}.jsonl`,
-                });
-            }
-        }
-        const counts = await distinctSourceFileCounts(db);
-        expect(counts.size).toBe(20);
-        for (const [, files] of counts) expect(files).toBe(30);
+        // A file imported twice updates one checkpoint row (PRIMARY KEY (source, source_file)),
+        // so a re-import can never inflate the Board's file count.
+        await db.run(
+            'UPDATE history_import_checkpoint SET last_imported_line = 2 WHERE source = ? AND source_file = ?',
+            'b',
+            'b.jsonl',
+        );
+        expect((await distinctSourceFileCounts(db)).get('b')).toBe(2);
     });
 });

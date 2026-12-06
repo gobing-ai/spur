@@ -19,6 +19,41 @@ export interface CreateDomainDbOptions {
 export const SQLITE_BUSY_TIMEOUT_MS = 30_000;
 
 /**
+ * Page cache per connection, in KiB, as the negative `PRAGMA cache_size` form. SQLite's
+ * 2 MiB default is sized for embedded use; the dogfood corpus is 11 GiB with multi-million
+ * row history passes, so every scan re-read from disk. 128 MiB is the balance: the CLI, each
+ * `self serve` daemon and the web server hold one connection each, and a cache miss costs a
+ * re-read — never correctness.
+ */
+export const SQLITE_CACHE_SIZE_KIB = 131_072;
+
+/**
+ * Read-only memory map, in bytes, for the shared project database. Scans of the history
+ * tables then page through the OS file cache instead of issuing read() per page. 1 GiB is
+ * the ceiling Bun's SQLite build (3.54.0) enforces via `SQLITE_MAX_MMAP_SIZE` — requesting
+ * more is silently clamped, so the constant states what is actually armed.
+ */
+export const SQLITE_MMAP_SIZE_BYTES = 1_073_741_824;
+
+/** The one connection-tuning surface shared by every opener below. */
+interface PragmaExecutor {
+    exec(sql: string): Promise<unknown>;
+}
+
+/**
+ * Apply Spur's connection pragmas. Ownership: busy timeout (contention), page cache and
+ * mmap (history-scale scans), while SQLite keeps its own defaults for durability
+ * (`synchronous`, WAL auto-checkpoint) and temp storage — an in-memory `temp_store` would
+ * let a full-corpus forensic sort grow RSS without bound, and the scoped history passes no
+ * longer need it.
+ */
+async function tuneConnectionPragmas(connection: PragmaExecutor): Promise<void> {
+    await connection.exec(`PRAGMA busy_timeout = ${SQLITE_BUSY_TIMEOUT_MS}`);
+    await connection.exec(`PRAGMA cache_size = -${SQLITE_CACHE_SIZE_KIB}`);
+    await connection.exec(`PRAGMA mmap_size = ${SQLITE_MMAP_SIZE_BYTES}`);
+}
+
+/**
  * Create a bun-sqlite adapter and apply the Spur CLI-owned schema.
  *
  * `@gobing-ai/ts-db` (Bun SQLite, a native module) is imported LAZILY so that
@@ -33,7 +68,7 @@ export async function createMigratedDb(options: CreateDomainDbOptions): Promise<
     // Concurrent spur processes (or a stale WAL lock) retry within
     // SQLITE_BUSY_TIMEOUT_MS instead of throwing SQLITE_BUSY at the 5s
     // BunSqliteAdapter default (ts-db/src/adapters/bun-sqlite.ts:33).
-    await adapter.exec(`PRAGMA busy_timeout = ${SQLITE_BUSY_TIMEOUT_MS}`);
+    await tuneConnectionPragmas(adapter);
     await applyCliMigrations(adapter);
     return adapter;
 }
@@ -48,7 +83,7 @@ export async function createMigratedDb(options: CreateDomainDbOptions): Promise<
 export async function openExistingDb(url: string): Promise<DbAdapter> {
     const { createDbAdapter } = await import('@gobing-ai/ts-db');
     const adapter = await createDbAdapter({ driver: 'bun-sqlite', url });
-    await adapter.exec(`PRAGMA busy_timeout = ${SQLITE_BUSY_TIMEOUT_MS}`);
+    await tuneConnectionPragmas(adapter);
     return adapter;
 }
 
@@ -70,7 +105,7 @@ export async function createMigratedDbViaRuntime(config: DatabaseConfig): Promis
         // Concurrent spur processes (or a stale WAL lock) retry within
         // SQLITE_BUSY_TIMEOUT_MS instead of throwing SQLITE_BUSY at the 5s
         // BunSqliteAdapter default (ts-db/src/adapters/bun-sqlite.ts:33).
-        await runtimeAdapter.exec(`PRAGMA busy_timeout = ${SQLITE_BUSY_TIMEOUT_MS}`);
+        await tuneConnectionPragmas(runtimeAdapter);
         // SAFETY: the runtime factory's Bun/Node adapter implements the full ts-db DbAdapter
         // surface; its declared factory return type is the narrower runtime subset, so the
         // widening cast is a static-superset claim exercised immediately below —

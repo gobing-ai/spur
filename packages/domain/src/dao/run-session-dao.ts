@@ -197,28 +197,34 @@ export class RunSessionDao {
      * Launch provenance is a mapping fact: a (source, session_id) present here was
      * spur-launched (observed at the invoke boundary, supplied, or retroactively
      * inferred); anything else is ambient. The importer's cwd-substring heuristic
-     * is deleted, so rows import as `ambient` and this two-way alignment is the
-     * only writer of `spur-run` — the ambient→spur-run pass promotes mapped
-     * sessions and the reverse pass self-heals rows mislabelled by the old
-     * heuristic. Idempotent; safe to run after every import.
+     * is deleted, so rows import as `ambient` and this alignment is the only writer
+     * of `spur-run`. Idempotent; safe to run after every import.
+     *
+     * One statement, not two passes (history-refresh timeout fix): the target value is
+     * "mapped ? spur-run : ambient" for every row, so a single CASE both promotes and
+     * self-heals. The two-pass form carried `provenance = 'ambient'` / `= 'spur-run'`
+     * equality predicates, and the planner then drove the whole update through
+     * `idx_history_message_provenance_run` — 4.16M index entries for a value that covers
+     * 96% of the table — instead of the selective range the scope supplies.
+     *
+     * `since` restricts both the scan and the writes to the rows this import touched: a
+     * periodic tick then costs its delta (measured 3.6ms over a 20-minute window) instead
+     * of the corpus (1.0-3.8s warm, tens of seconds cold). Alignment is a per-row fact, so
+     * skipping earlier rows cannot leave a stale label behind; omit `since` to re-align the
+     * whole corpus after a bulk repair.
      */
-    async alignMessageProvenance(): Promise<void> {
+    async alignMessageProvenance(since?: string): Promise<void> {
+        const scopeSql = since === undefined ? '' : ' AND imported_at >= ?';
         try {
             await this.db.run(
-                `UPDATE history_message SET provenance = 'spur-run'
-                 WHERE provenance = 'ambient' AND session_id IS NOT NULL
-                   AND EXISTS (SELECT 1 FROM history_run_session m
-                               WHERE m.source = history_message.source
-                                 AND m.session_id = history_message.session_id
-                                 AND m.session_id IS NOT NULL)`,
-            );
-            await this.db.run(
-                `UPDATE history_message SET provenance = 'ambient'
-                 WHERE provenance = 'spur-run'
-                   AND NOT EXISTS (SELECT 1 FROM history_run_session m
-                                   WHERE m.source = history_message.source
-                                     AND m.session_id = history_message.session_id
-                                     AND m.session_id IS NOT NULL)`,
+                `UPDATE history_message
+                 SET provenance = CASE WHEN EXISTS (SELECT 1 FROM history_run_session m
+                                                   WHERE m.source = history_message.source
+                                                     AND m.session_id = history_message.session_id
+                                                     AND m.session_id IS NOT NULL)
+                                       THEN 'spur-run' ELSE 'ambient' END
+                 WHERE session_id IS NOT NULL${scopeSql}`,
+                ...(since === undefined ? [] : [since]),
             );
         } catch (error) {
             if (error instanceof Error && error.message.includes('no such table: history_run_session')) return;

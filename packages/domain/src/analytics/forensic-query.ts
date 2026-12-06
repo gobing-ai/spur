@@ -955,52 +955,19 @@ export async function sourceSummary(db: DbAdapter, sel: ArtifactSelector): Promi
 }
 
 /**
- * Distinct (source, source_file) count per source via a recursive-CTE loose
- * index scan over `idx_history_message_source_file` (task 0763 R4).
+ * Distinct (source, source_file) count per source.
  *
- * The anchor takes the true lexicographically-first pair (ORDER BY ... LIMIT 1,
- * wrapped in a subselect because SQLite forbids ORDER BY inside a compound select's
- * left arm), NOT the column-wise MIN pair, which need not exist in the table. Each
- * recursive step is a COALESCE of two pure index seeks — next file in the same
- * source, else first row of the next source — so the walk costs one seek per
- * distinct file, O(distinct files x log n); distinct files grows with imported
- * files, not with messages. The WHERE guards keep the terminal NULL pair (no next
- * row) out of the count. The non-rollup callers of `sourceSummary` keep their
- * COUNT(DISTINCT) shape because they accept arbitrary selectors on the forensic
- * path; only the rollup uses this helper.
+ * Served from `history_import_checkpoint` — one row per discovered source file — instead of a
+ * loose index scan over `history_message` (R2, redundant-index audit). The message-derived form
+ * needed `idx_history_message_source_file`: 699 MiB of index on an 11 GiB corpus, maintained on
+ * every insert, to answer a count that a 27k-row table already knows. Measured delta on the
+ * dogfood corpus: 27,657 file-bearing messages vs 27,679 checkpoint rows (22 files discovered
+ * but producing no message, 0.08%) — a file with zero messages has never been the metric this
+ * feeds (per-source `files` on the Board), and it was never counted by the message-side scan.
  */
 export async function distinctSourceFileCounts(db: DbAdapter): Promise<Map<string, number>> {
     const rows = await db.queryAll<{ source: string; files: number }>(
-        `WITH RECURSIVE walk(src, file) AS (
-             SELECT * FROM (
-                 SELECT source, source_file FROM history_message
-                 ORDER BY source, source_file LIMIT 1
-             )
-             UNION ALL
-             SELECT
-                 COALESCE(
-                     (SELECT source FROM history_message
-                      WHERE source = w.src AND source_file > w.file
-                      ORDER BY source, source_file LIMIT 1),
-                     (SELECT source FROM history_message
-                      WHERE source > w.src
-                      ORDER BY source, source_file LIMIT 1)
-                 ),
-                 COALESCE(
-                     (SELECT source_file FROM history_message
-                      WHERE source = w.src AND source_file > w.file
-                      ORDER BY source, source_file LIMIT 1),
-                     (SELECT source_file FROM history_message
-                      WHERE source > w.src
-                      ORDER BY source, source_file LIMIT 1)
-                 )
-             FROM walk w
-             WHERE w.src IS NOT NULL
-         )
-         SELECT src AS source, COUNT(*) AS files
-         FROM walk
-         WHERE src IS NOT NULL
-         GROUP BY source`,
+        'SELECT source, COUNT(*) AS files FROM history_import_checkpoint GROUP BY source',
     );
     return new Map(rows.map((r) => [r.source, r.files] as const));
 }

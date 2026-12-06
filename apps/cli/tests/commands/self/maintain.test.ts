@@ -50,6 +50,43 @@ describe('self maintain command', () => {
         expect(parsed.durationMs).toBeGreaterThanOrEqual(0);
     });
 
+    test('--retention purges expired rows before maintenance and reports them', async () => {
+        const cwd = process.cwd();
+        const db = await createMigratedDbAdapter(cwd, {}, ':memory:');
+        const { output, lines } = capturingOutput();
+        // One terminal queue job well past the 30-day window.
+        const staleMs = Date.now() - 90 * 24 * 60 * 60 * 1000;
+        await db.run(
+            `INSERT INTO queue_jobs (id, type, payload, status, attempts, max_retries, created_at, updated_at, next_retry_at)
+             VALUES ('stale', 'x', '{}', 'completed', 1, 0, ?, ?, NULL)`,
+            staleMs,
+            staleMs,
+        );
+
+        const exitCode = await main(['self', 'maintain', '--retention'], { output, cwd, db });
+
+        expect(exitCode).toBe(0);
+        const joined = lines.join('\n');
+        expect(joined).toContain('retention: 1 rows');
+        expect(joined).toContain('queue_jobs 1');
+    });
+
+    test('--retention --json nests the retention counts without changing the maintenance shape', async () => {
+        const cwd = process.cwd();
+        const db = await createMigratedDbAdapter(cwd, {}, ':memory:');
+        const { output, lines } = capturingOutput();
+
+        const exitCode = await main(['self', 'maintain', '--retention', '--json'], { output, cwd, db });
+
+        expect(exitCode).toBe(0);
+        const parsed = JSON.parse(lines.join(''));
+        expect(parsed.optimized).toBe(true);
+        expect(parsed.retention).toBeDefined();
+        expect(parsed.retention.queueJobs).toBe(0);
+        // Retention never owns VACUUM: the flag pair is explicit.
+        expect(parsed.retention.compaction.skippedReason).toBe('caller-owned');
+    });
+
     test('runs via legacy hidden top-level alias `spur self maintain`', async () => {
         const cwd = process.cwd();
         const db = await createMigratedDbAdapter(cwd, {}, ':memory:');

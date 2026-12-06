@@ -77,6 +77,7 @@ import {
     topCacheWasteSteps,
     topStepsByDuration,
     topStepsByTokens,
+    trimMetaContent,
 } from '@gobing-ai/spur-domain';
 import {
     type CapabilityOrigin,
@@ -798,12 +799,20 @@ export class HistoryService {
                     resolvedAt: new Date().toISOString(),
                 });
             }
-            await dao.alignMessageProvenance();
+            await dao.alignMessageProvenance(startedAt);
             // 0702 R2: fill assistant-step `duration_ms` the sources never wrote. Set-based
             // domain replacement for the upstream per-row loop (deriveAssistantDurations):
             // ~167k awaited single-row UPDATEs ≈ 15+ min on a 2M-row DB, which alone blew
             // the 600s job budget every run (the Sep 8+ timeout loop).
-            await deriveMissingAssistantDurations(db, DERIVED_DURATION_CEILING_MS);
+            // Scoped to this import's rows: the unscoped pass revisited all 4.34M messages
+            // every tick (invariant over the corpus, ~4.2 GiB of pages), which is the other
+            // half of that 600s loop on the grown dogfood database.
+            await deriveMissingAssistantDurations(db, DERIVED_DURATION_CEILING_MS, startedAt);
+            // R5 (redundant-payload audit): `disposition = 'meta'` text is excluded by every
+            // analytic (watermark, board rollups, latency denominators), so persisting it only
+            // grows the table — 0.42 GiB on the dogfood corpus. Trimmed scoped to this import's
+            // rows: the legacy text is a one-off backfill, not a per-tick table scan.
+            await trimMetaContent(db, startedAt);
         }
 
         // Task↔session attribution (task 0722 R4): runs after the source import

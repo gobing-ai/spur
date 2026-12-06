@@ -1354,6 +1354,35 @@ ALTER TABLE history_board_source_daily ADD COLUMN last_imported_at TEXT;
 `;
 
 /**
+ * Drop the history indexes that measured as pure cost (R2, redundant-index audit on the
+ * 11 GiB dogfood corpus: 3.11 GiB of indexes, 945 MiB of it never paying rent).
+ *
+ * - `idx_history_message_source_file` (699 MiB) — its only consumers were two "files per
+ *   source" aggregates; `distinctSourceFileCounts` now reads `history_import_checkpoint` and
+ *   `sourceSummary` keeps its windowed COUNT(DISTINCT) over whichever selector the caller
+ *   supplied. Index upkeep on every insert was the real price.
+ * - `idx_history_message_provenance_run` (70 MiB) — `history_message.run_id` is NULL in every
+ *   row (run scoping joins `history_run_session`), so the pair could never filter; the
+ *   provenance alignment now writes a CASE in one pass and no longer scans it either.
+ * - `idx_history_message_session_model` (84 MiB) — a strict prefix of
+ *   `idx_history_message_session (source, session_id, seq)`.
+ *
+ * Deliberately NOT here: `idx_history_tool_call_message_hash` (89 MiB, also a strict prefix
+ * of `idx_history_tool_call_msg_tool`). The importer package owns that DDL
+ * (`schema-sql.js`'s `HISTORY_IMPORT_SCHEMA_SQL` applies `CREATE INDEX IF NOT EXISTS` on every
+ * import), so a Spur drop is re-created by the next tick — verified on the dogfood database.
+ * It belongs in the same upstream change as the ledger's write-only columns.
+ *
+ * `IF EXISTS` keeps it idempotent and harmless on a database that never had one (a fresh
+ * database still runs the historical CREATEs first, then this drop — the journal orders it).
+ */
+export const DROP_REDUNDANT_HISTORY_INDEXES_SQL = `
+DROP INDEX IF EXISTS idx_history_message_source_file;
+DROP INDEX IF EXISTS idx_history_message_provenance_run;
+DROP INDEX IF EXISTS idx_history_message_session_model;
+`;
+
+/**
  * Add the A21 execution-deadline/lease columns to legacy `queue_jobs` tables
  * created before ts-infra/ts-db 0.4.62 (ts-db embedded migration `0005`). The
  * package's enqueue/claim SQL writes these columns unconditionally, and
@@ -1815,6 +1844,12 @@ export const CLI_MIGRATIONS: CliMigration[] = [
         // I67 R2 (task 1539): the durable campaign lifetime and aggregate admission (ADR-158).
         id: '0060_spur_cli_improvement_campaigns',
         sql: IMPROVEMENT_CAMPAIGN_SCHEMA_SQL,
+    },
+    {
+        // R2 (redundant-index audit): 945 MiB of history indexes that no query needs, each one
+        // maintained on every import. Safe to re-run; a VACUUM returns the pages to the OS.
+        id: '0061_spur_cli_drop_redundant_history_indexes',
+        sql: DROP_REDUNDANT_HISTORY_INDEXES_SQL,
     },
 ];
 
