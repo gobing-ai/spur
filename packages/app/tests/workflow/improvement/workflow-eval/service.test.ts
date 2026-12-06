@@ -9,6 +9,7 @@ import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { existsSync } from 'node:fs';
 import { readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { getEnvVar, removeEnvVar, setEnvVar } from '@gobing-ai/spur-config';
 import { createMigratedDb, type DbAdapter, RunDao } from '@gobing-ai/spur-domain';
 import { NodeSyncProcessExecutor } from '@gobing-ai/ts-runtime';
 import { writeWorkflowEvalRequest } from '../../../../src/workflow/improvement/workflow-eval/request';
@@ -218,14 +219,14 @@ describe('workflow-eval request: uncertain mid-run comparator failure', () => {
         const issued = await pausedParentWithRequest();
         // The service boundary reads the injected env; the comparator's own nesting guard reads the
         // process env, so this makes the comparator throw after the claim without spawning children.
-        const saved = process.env.SPUR_EVAL_PIPELINE_ACTIVE;
-        process.env.SPUR_EVAL_PIPELINE_ACTIVE = '1';
+        const saved = getEnvVar('SPUR_EVAL_PIPELINE_ACTIVE');
+        setEnvVar('SPUR_EVAL_PIPELINE_ACTIVE', '1');
         let outcome: Awaited<ReturnType<typeof serviceWorkflowEvalRequest>>;
         try {
             outcome = await service(issued.requestPath);
         } finally {
-            if (saved === undefined) delete process.env.SPUR_EVAL_PIPELINE_ACTIVE;
-            else process.env.SPUR_EVAL_PIPELINE_ACTIVE = saved;
+            if (saved === undefined) removeEnvVar('SPUR_EVAL_PIPELINE_ACTIVE');
+            else setEnvVar('SPUR_EVAL_PIPELINE_ACTIVE', saved);
         }
         expect(outcome.status).toBe('published');
         if (outcome.status !== 'published') throw new Error('unreachable');
