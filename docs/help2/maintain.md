@@ -15,6 +15,7 @@ spur self maintain [options]
 | Flag | Description |
 | --- | --- |
 | `--vacuum` | Run VACUUM defragmentation and page compaction |
+| `--retention` | Purge expired rows and backup files (data-plane retention) |
 | `--json` | Output machine-readable JSON where supported |
 | `--json-envelope` | With `--json`, wrap output in the standard `{ok, data\|error}` envelope |
 
