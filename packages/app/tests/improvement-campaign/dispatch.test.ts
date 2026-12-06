@@ -32,13 +32,21 @@ interface Spawn {
     command: string;
     args: string[];
     cwd?: string;
+    env?: Record<string, string>;
+    envMode?: string;
 }
 
 class RecordingExecutor implements ProcessExecutor {
     readonly spawns: Spawn[] = [];
     constructor(private readonly exitCode: number | null = 0) {}
     async run(options: ProcessOptions) {
-        this.spawns.push({ command: options.command, args: options.args ?? [], cwd: options.cwd });
+        this.spawns.push({
+            command: options.command,
+            args: options.args ?? [],
+            cwd: options.cwd,
+            ...(options.env !== undefined ? { env: options.env } : {}),
+            ...(options.envMode !== undefined ? { envMode: options.envMode } : {}),
+        });
         return {
             command: options.command,
             args: options.args ?? [],
@@ -191,7 +199,8 @@ describe('campaign dispatch (tick)', () => {
         expect(spawn?.args).toContain('--async');
         expect(spawn?.args[spawn.args.indexOf('--run-id') + 1]).toBe(childRunIdFor(f.activationId, 1));
         const vars = JSON.parse(String(spawn?.args[spawn.args.indexOf('--vars') + 1]));
-        expect(vars).toMatchObject({ contractPath: 'contracts/a.json', executor: 'claude' });
+        // The pinned executor reaches agent.run's `agent`, never left to `auto` routing.
+        expect(vars).toMatchObject({ contractPath: 'contracts/a.json', executor: 'claude', agent: 'claude' });
         const preparation = JSON.parse(String(vars.preparationRequest));
         expect(preparation).toMatchObject({
             mode: 'contract',
@@ -362,6 +371,34 @@ describe('campaign dispatch (tick)', () => {
         expect(await new ImprovementCampaignDao(f.db).listExperiments(f.activationId)).toHaveLength(1);
     });
 
+    test('the async child launches as a top-level run: the nesting marker is blanked', async () => {
+        // A tick runs inside the improvement-campaign workflow, so its process carries
+        // SPUR_WORKFLOW_RUN_ACTIVE=1; inheriting it makes the child `workflow run` refuse to start.
+        // Blanked explicitly: the executor merges the parent env, so omission alone would inherit '1'.
+        const f = await fixture();
+        await f.propose();
+        const executor = new RecordingExecutor();
+        await f.dispatcher(executor).tick({ activationId: f.activationId });
+        expect(executor.spawns[0]?.env?.SPUR_WORKFLOW_RUN_ACTIVE).toBe('');
+    });
+
+    test('stop during an in-flight launch retains the claim instead of reporting it closed', async () => {
+        const f = await fixture();
+        await f.propose();
+        await f.dispatcher(new RecordingExecutor()).tick({ activationId: f.activationId });
+        const dao = new ImprovementCampaignDao(f.db);
+        // `launching` with no native row: a peer's spawn may still be creating it.
+        expect((await dao.listOpenExperiments(f.activationId))[0]?.state).toBe('launching');
+        await f.service.control({ activationId: f.activationId, status: 'stopping' });
+
+        const tick = await f.dispatcher(new RecordingExecutor()).tick({ activationId: f.activationId });
+
+        const [row] = await dao.listOpenExperiments(f.activationId);
+        expect(row?.state).toBe('launching');
+        expect(tick.reconciliation[0]?.state).toBe('launching');
+        expect(tick.reconciliation[0]?.detail).toContain('retained');
+    });
+
     test('a failed spawn retains the reserved claim for a same-id retry', async () => {
         const f = await fixture();
         await f.propose();
@@ -372,6 +409,9 @@ describe('campaign dispatch (tick)', () => {
         expect(tick.reconciliation[0]).toMatchObject({ kind: 'absent-relaunchable', state: 'reserved' });
         const campaign = await new ImprovementCampaignDao(f.db).findActivation(f.activationId);
         expect(campaign).toMatchObject({ reserved_experiments: 1 });
+        // A `--json` refusal is reported on stdout; the recorded reason must keep it.
+        const [row] = await new ImprovementCampaignDao(f.db).listExperiments(f.activationId);
+        expect(JSON.parse(String(row?.reconciliation_json))).toMatchObject({ launchStdout: '{"runId":"stub"}' });
     });
 });
 

@@ -4,7 +4,7 @@ name: Dispatch and recover reserved campaign experiments
 status: done
 template: feature-impl
 created_at: 2026-12-04T20:53:28.230Z
-updated_at: "2026-12-05T18:40:14.656Z"
+updated_at: "2026-12-06T01:25:21.504Z"
 feature_id: I67
 priority: P2
 tags:
@@ -142,17 +142,17 @@ observing a revision alone is not proof of authorship.
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | `packages/app/src/improvement-campaign/dispatch.ts:542` (`select`): bounded window from `EvolutionProposalDao.list({statuses:['queued'], limit: candidateScanLimit+1})`, `created_at`+`id` order, disclosed truncation, per-candidate skip reasons (proposalIds/targetSurfaces/allowlist/cooldown/prior admission/foreign claim/unbound), then `qualifyBinding`; `packages/app/tests/improvement-campaign/dispatch.test.ts` "eligible set excludes cooldown, wrong surface, off-allowlist, claimed and already-admitted proposals" and "a full candidate window is disclosed as truncated" |
-| R2 | MET | frozen spec written into the admission row before the spawn (`dispatch.ts:446` `launch` + `packages/domain/src/dao/improvement-campaign-dao.ts:353` atomic reservation); deterministic id `childRunIdFor` (`dispatch.ts:632`); counters asserted in "admits one in-scope proposal and dispatches the frozen spec as argv" |
-| R3 | MET | `dispatch.ts:317` (`reconcile`) — absent ⇒ only the SAME reserved id relaunches; matching identity ⇒ monitoring; foreign workflow/unreadable metadata ⇒ `blocked`; duplicate tick ⇒ replay reconciles, never spawns. Tests: "a crash before launch relaunches the SAME reserved id", "a crash after launch before the receipt becomes monitoring", "a foreign workflow owning the reserved id blocks the admission", "two concurrent launchers admit exactly one child" |
-| R4 | MET | pause/`stopping`/expiry never dispatch; remaining-lifetime fit checked before admission; `stopping` requests native cancellation and keeps the claim (`dispatch.ts` `reconcile` cancel path); tests "expiry and stop both prevent dispatch while keeping the claim visible", "a remaining lifetime shorter than the child wall bound admits nothing", "a cancelled or failed child stays owned for monitoring" |
+| R1 | MET | `packages/app/src/improvement-campaign/dispatch.ts:139` tick → select bounded window; tests `packages/app/tests/improvement-campaign/dispatch.test.ts:219`, `packages/app/tests/improvement-campaign/dispatch.test.ts:250` |
+| R2 | MET | `packages/app/src/improvement-campaign/dispatch.ts:139` frozen launch spec + `packages/app/src/improvement-campaign/dispatch.ts:673` stable child id before spawn. FIX (this verify): pinned executor now reaches agent.run `vars.agent` (`packages/app/src/improvement-campaign/dispatch.ts:510`) instead of `auto` routing to any installed agent; the child now launches as a top-level run, with the nested-run marker blanked (`packages/app/src/improvement-campaign/dispatch.ts:546`); the action uses the invoking CLI from `vars.spurBin` (`packages/app/src/workflow/actions/improvement-campaign.ts:43`, `config/workflows/improvement-campaign.yaml:44`, `:61`). Tests (fail before fix, pass after) `packages/app/tests/improvement-campaign/dispatch.test.ts:183`, `packages/app/tests/improvement-campaign/dispatch.test.ts:374`, `packages/app/tests/workflow/actions/improvement-campaign.test.ts:90` |
+| R3 | MET | reconcile in `packages/app/src/improvement-campaign/dispatch.ts`; tests `packages/app/tests/improvement-campaign/dispatch.test.ts:261`, `packages/app/tests/improvement-campaign/dispatch.test.ts:281`, `packages/app/tests/improvement-campaign/dispatch.test.ts:297`, `packages/app/tests/improvement-campaign/dispatch.test.ts:314`, `packages/app/tests/improvement-campaign/dispatch.test.ts:358`, `packages/app/tests/improvement-campaign/dispatch.test.ts:402` |
+| R4 | MET | FIX (this verify): stop with a `launching` admission and no native run no longer reports a false `closed` (the row stayed `launching`); the claim is retained cleanup-pending (`packages/app/src/improvement-campaign/dispatch.ts:358`). Tests `packages/app/tests/improvement-campaign/dispatch.test.ts:325`, `packages/app/tests/improvement-campaign/dispatch.test.ts:385` (fail before fix) |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 | MET | test | `packages/app/tests/improvement-campaign/dispatch.test.ts` — "two concurrent launchers admit exactly one child", "a failed spawn retains the reserved claim for a same-id retry"; DAO bracket `packages/domain/src/dao/improvement-campaign-dao.ts:353` |
-| AC2 | MET | test | `packages/app/tests/improvement-campaign/dispatch.test.ts` — "eligible set excludes cooldown, wrong surface, off-allowlist, claimed and already-admitted proposals"; argv assertion "admits one in-scope proposal and dispatches the frozen spec as argv" (child vars carry a real I64/I66 preparation request) |
-| AC3 | MET | test | `packages/app/tests/improvement-campaign/dispatch.test.ts` — "a crash before launch relaunches the SAME reserved id, never a new one", "a crash after launch before the receipt becomes monitoring, not a relaunch", "a foreign workflow owning the reserved id blocks the admission instead of replacing it" |
-| AC4 | MET | test | `packages/app/tests/improvement-campaign/dispatch.test.ts` — "expiry and stop both prevent dispatch while keeping the claim visible" (cancel requested, claim retained), "a paused child is observed, never answered" |
+| Enforce aggregate admission across repeated ticks | MET | test | `packages/app/tests/improvement-campaign/dispatch.test.ts:358`; real CLI E2E `apps/cli/tests/workflow/improvement-campaign-cli-e2e.heavy.test.ts:66`: 2 concurrent CLI ticks → 1 admission, counters {1,2} |
+| Select only qualified proposals within declared scope | MET | test | `packages/app/tests/improvement-campaign/dispatch.test.ts:219`, `packages/app/tests/improvement-campaign/dispatch.test.ts:237`, `packages/app/tests/improvement-campaign/dispatch.test.ts:250` |
+| Recover the same child experiment after interruption | MET | test | `packages/app/tests/improvement-campaign/dispatch.test.ts:261`, `packages/app/tests/improvement-campaign/dispatch.test.ts:281`, `packages/app/tests/improvement-campaign/dispatch.test.ts:402` |
+| Pause stop and expire without losing active child ownership | MET | test | `packages/app/tests/improvement-campaign/dispatch.test.ts:325`, `packages/app/tests/improvement-campaign/dispatch.test.ts:344`, `packages/app/tests/improvement-campaign/dispatch.test.ts:385` |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review

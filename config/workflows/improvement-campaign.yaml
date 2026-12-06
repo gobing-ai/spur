@@ -39,6 +39,9 @@ vars:
   campaignPath: ""
   # Existing activation id. Required by tick/pause/resume/stop.
   activationId: ""
+  # CLI that launches a tick's child run. `spur workflow run` injects the running CLI's own command
+  # (resolveSpurBin), so the child matches this binary instead of whatever `spur` PATH resolves to.
+  spurBin: "spur"
   __campaignOperation: ""
   __campaignResult: ""
   __campaignActivationId: ""
@@ -55,6 +58,7 @@ states:
           operation: "${vars.operation}"
           campaignPath: "${vars.campaignPath}"
           activationId: "${vars.activationId}"
+          spurBin: "${vars.spurBin}"
   - id: done
     description: Terminal — the operation succeeded; the result is in vars.__campaignResult.
   - id: failed

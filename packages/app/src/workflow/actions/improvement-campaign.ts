@@ -39,6 +39,11 @@ export class ImprovementCampaignActionRunner implements ActionRunner {
         const operation = typeof options.operation === 'string' ? options.operation : 'preview';
         const campaignPath = typeof options.campaignPath === 'string' ? options.campaignPath : undefined;
         const activationId = typeof options.activationId === 'string' ? options.activationId : undefined;
+        // The workflow passes the invoking CLI (vars.spurBin); the injected option is the fallback.
+        const spurBin =
+            typeof options.spurBin === 'string' && options.spurBin.trim() !== ''
+                ? options.spurBin
+                : this.options.spurBin;
         const service = new ImprovementCampaignService({
             cwd: context.workdir ?? process.cwd(),
             getDb: this.options.getDb,
@@ -58,7 +63,7 @@ export class ImprovementCampaignActionRunner implements ActionRunner {
                           ...(this.options.processExecutor !== undefined
                               ? { processExecutor: this.options.processExecutor }
                               : {}),
-                          ...(this.options.spurBin !== undefined ? { spurBin: this.options.spurBin } : {}),
+                          ...(spurBin !== undefined ? { spurBin } : {}),
                       }).tick({ activationId })) as unknown as Record<string, unknown>)
                     : await service.run({
                           operation,

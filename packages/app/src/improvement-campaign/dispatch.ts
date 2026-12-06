@@ -95,6 +95,9 @@ export interface ImprovementCampaignDispatchOptions {
     cancelChild?: (childRunId: string) => Promise<void>;
 }
 
+/** Nested-run marker set by `spur workflow run` (apps/cli/src/commands/workflow/run.ts). */
+const WORKFLOW_RUN_ACTIVE_ENV = 'SPUR_WORKFLOW_RUN_ACTIVE';
+
 /** The frozen launch specification persisted with the admission before any spawn. */
 interface FrozenLaunchSpec {
     schemaVersion: 1;
@@ -343,13 +346,24 @@ export class ImprovementCampaignDispatcher {
 
         if (child === undefined) {
             if (input.activationStatus === 'stopping') {
-                // No child to cancel: ownership is already settled by absence, so the claim closes.
-                await dao.setExperimentState({
+                // No child to cancel: a `reserved` admission was never spawned, so absence settles it.
+                // A `launching` one may be a peer's spawn still creating its run row — closing it
+                // would orphan that child, so the guard refuses and the claim stays cleanup-pending.
+                const closed = await dao.setExperimentState({
                     id: experiment.id,
                     state: 'closed',
                     from: ['reserved'],
                     now: input.now,
                 });
+                if (!closed) {
+                    return {
+                        admissionId: experiment.id,
+                        childRunId: experiment.child_run_id,
+                        state: experiment.state,
+                        kind: 'cancel-requested',
+                        detail: `stop observed while the admission is ${experiment.state} with no native run yet; the claim is retained until a later tick observes the child or its absence`,
+                    };
+                }
                 return {
                     admissionId: experiment.id,
                     childRunId: experiment.child_run_id,
@@ -490,6 +504,10 @@ export class ImprovementCampaignDispatcher {
             contractPath: input.spec.contractPath ?? '',
             preparationRequest: JSON.stringify(preparation),
             executor: input.spec.child.executor,
+            // `vars.executor` only picks the dispatch surface (host/fleet/subprocess); the child's
+            // agent.run takes its agent from `vars.agent` (default `auto`), so the pinned executor
+            // must land there too or auto-routing silently picks whatever agent is installed.
+            ...(input.spec.child.executor !== 'fleet' ? { agent: input.spec.child.executor } : {}),
             // Provenance only: the campaign never lets the child widen its own scope.
             campaignAdmission: input.spec.admissionId,
             campaignActivation: input.spec.activationId,
@@ -515,10 +533,17 @@ export class ImprovementCampaignDispatcher {
             launchSpecHash: sha256(input.launchSpecJson),
             now: input.now,
         });
+        // The tick itself runs inside the improvement-campaign workflow, whose CLI marks the process
+        // SPUR_WORKFLOW_RUN_ACTIVE=1 (nested-run refusal, task 0610 R4). The `--async` child is a
+        // detached top-level run of a different workflow, so it must not inherit the marker or it
+        // refuses to start; the child re-marks its own execution, so the guard still holds below it.
+        // Blanked rather than removed: the executor merges the parent env (ts-runtime 0.9.1 `run`
+        // does not honor envMode 'replace'), and the guard only refuses on '1'.
         const result = await this.processExecutor.run({
             command: launch.command,
             args: argv,
             cwd: this.options.cwd,
+            env: { [WORKFLOW_RUN_ACTIVE_ENV]: '' },
             ...(this.options.launchTimeoutMs !== undefined ? { timeout: this.options.launchTimeoutMs } : {}),
         });
         if (result.exitCode !== 0) {
@@ -531,6 +556,8 @@ export class ImprovementCampaignDispatcher {
                 reconciliationJson: JSON.stringify({
                     launchExitCode: result.exitCode,
                     launchStderr: result.stderr.slice(0, 500),
+                    // `--json` failures (e.g. an unconfirmed async registration) report on stdout.
+                    launchStdout: result.stdout.slice(0, 500),
                 }),
                 now: this.now(),
             });

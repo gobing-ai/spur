@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { applyCliMigrations } from '@gobing-ai/spur-domain';
 import { createDbAdapter } from '@gobing-ai/ts-db';
+import type { ProcessExecutor, ProcessOptions } from '@gobing-ai/ts-runtime';
 import { ImprovementCampaignActionRunner } from '../../../src/workflow/actions/improvement-campaign';
 
 /**
@@ -81,6 +82,39 @@ describe('ImprovementCampaignActionRunner', () => {
                 vars: {},
             } as never);
             expect(preview).toMatchObject({ ok: true, data: { operation: 'preview', persisted: false } });
+        } finally {
+            await done();
+        }
+    });
+
+    test('a tick launches the child with the invoking CLI the workflow passes, not PATH spur', async () => {
+        const { root, db, done } = await setup();
+        try {
+            const commands: string[] = [];
+            const processExecutor = {
+                run: async (options: ProcessOptions) => {
+                    commands.push(options.command);
+                    return { exitCode: 0, stdout: '', stderr: '' };
+                },
+            } as unknown as ProcessExecutor;
+            const runner = new ImprovementCampaignActionRunner({
+                getDb: async () => db,
+                now: () => 5_000,
+                processExecutor,
+                spurBin: 'spur',
+            });
+            const context = { workdir: root, vars: {} } as never;
+            const activated = await runner.execute({ operation: 'activate', campaignPath: 'campaign.yaml' }, context);
+            const activationId = String(activated.setVars?.__campaignActivationId);
+            await db.run(
+                `INSERT INTO evolution_proposals VALUES ('p1','e2e','fk','code','src/a.ts',2,'h','{}','queued',NULL,NULL,?,?)`,
+                '2026-12-01T00:00:00.000Z',
+                '2026-12-01T00:00:00.000Z',
+            );
+
+            await runner.execute({ operation: 'tick', activationId, spurBin: '/opt/bun /repo/cli.ts' }, context);
+
+            expect(commands).toEqual(['/opt/bun']);
         } finally {
             await done();
         }

@@ -4,7 +4,7 @@ name: Activate campaigns with atomic lifetime admission
 status: done
 template: feature-impl
 created_at: 2026-12-04T20:53:28.227Z
-updated_at: "2026-12-05T18:28:59.106Z"
+updated_at: "2026-12-06T01:25:21.119Z"
 feature_id: I67
 priority: P2
 tags:
@@ -135,16 +135,16 @@ bound refuses instead of silently narrowing the child contract.
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | `packages/config/src/improvement-campaign.ts:154` strict v1 schema; `packages/app/src/improvement-campaign/service.ts:177` preview opens no database; `config/workflows/improvement-campaign.yaml:42` the only operation surface; `packages/app/tests/improvement-campaign/service.test.ts` "activation is inert: no workflow run, no reservation and no scheduler row" |
-| R2 | MET | freeze: `packages/app/src/improvement-campaign/service.ts:487` (`freezeProfileAssets`: bundled descriptor + evaluator asset, version-pin drift refused) and the `contractPath`/definition hashes in `loadDefinition`; lifetime + limits frozen on the row: `drizzle/0060_spur_cli_improvement_campaigns.sql`; nonrefundable reservations: `packages/domain/src/dao/improvement-campaign-dao.ts:144` (`CHARGE_ADMISSION_SQL`, no refund path exists) |
-| R3 | MET | `packages/domain/src/dao/improvement-campaign-dao.ts:291` one atomic batch (`INSERT_ADMISSION_SQL:124` guarded on status/expiry/revision/credits, then the revision-checked counter update); unique claims in `0060`; revision-guarded controls `packages/app/src/improvement-campaign/service.ts:273`; `packages/domain/tests/dao/improvement-campaign-dao.test.ts` (concurrent charge-once, stale revision, claim conflict, all three caps, expired) |
-| R4 | MET | pause/stop never touch or delete an admission (`transitionStatus` only moves the lifetime row; the DAO exposes no delete path); `stopping` is the cleanup-pending status; admission API `packages/app/src/improvement-campaign/service.ts:358`; states `packages/domain/src/dao/improvement-campaign-dao.ts:24`; no source-adoption or SIM write exists in this surface |
+| R1 | MET | `packages/app/src/improvement-campaign/service.ts:177` preview (no DB), `packages/app/src/improvement-campaign/service.ts:201` activate, `packages/app/src/improvement-campaign/service.ts:273` control; `config/workflows/improvement-campaign.yaml:57` sole transport; tests `packages/app/tests/improvement-campaign/service.test.ts:101`, `packages/app/tests/improvement-campaign/service.test.ts:229`, `packages/app/tests/workflow/actions/improvement-campaign.test.ts:53`, `packages/app/tests/workflow/actions/improvement-campaign.test.ts:75`; real CLI probe: preview/activate via `spur workflow run improvement-campaign.yaml` exit 0 |
+| R2 | MET | `packages/app/src/improvement-campaign/service.ts:201` freezes definition/asset hashes + immutable expiry; `packages/domain/src/dao/improvement-campaign-dao.ts:194` insertActivation; tests `packages/app/tests/improvement-campaign/service.test.ts:165`, `packages/app/tests/improvement-campaign/service.test.ts:212`, `packages/app/tests/improvement-campaign/service.test.ts:243`, `packages/app/tests/improvement-campaign/service.test.ts:320` |
+| R3 | MET | `packages/domain/src/dao/improvement-campaign-dao.ts:353` admitExperiment guarded revision/claim; tests `packages/app/tests/improvement-campaign/service.test.ts:331`, `packages/app/tests/improvement-campaign/service.test.ts:358`, `packages/app/tests/improvement-campaign/dispatch.test.ts:358` concurrent launchers; real CLI: duplicate activation with drifted definition refused (definition-conflict) |
+| R4 | MET | `packages/app/src/improvement-campaign/service.ts:273` control keeps child ownership; `packages/app/src/improvement-campaign/service.ts:358` admission API; tests `packages/app/tests/improvement-campaign/service.test.ts:279`, `packages/app/tests/improvement-campaign/monitor.test.ts:238`, `packages/app/tests/improvement-campaign/monitor.test.ts:274` |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 | MET | test | `packages/app/tests/improvement-campaign/service.test.ts` — preview with a throwing `getDb`; "activation is inert: no workflow run, no reservation and no scheduler row" (zero `runs` rows) |
-| AC2 | MET | test | `packages/domain/tests/dao/improvement-campaign-dao.test.ts` — "admission charges credits once under a concurrent controller on the same file", "replaying a deterministic admission id returns the reservation without spending again", "all three aggregate caps refuse admission with credits-exhausted" |
-| AC3 | MET | test | `packages/app/tests/improvement-campaign/service.test.ts` — "pause blocks admission, resume restores it under the original expiry, stop prevents it again", "an active activation past its expiry admits nothing and keeps its credits"; `transitionStatus` at `packages/domain/src/dao/improvement-campaign-dao.ts:220` |
+| Keep campaigns inert until explicitly activated | MET | test | `packages/app/tests/improvement-campaign/service.test.ts:101`, `packages/app/tests/improvement-campaign/service.test.ts:229` |
+| Enforce aggregate admission across repeated ticks | MET | test | `packages/app/tests/improvement-campaign/service.test.ts:331`, `packages/app/tests/improvement-campaign/dispatch.test.ts:358`, `packages/app/tests/improvement-campaign/monitor.test.ts:308` |
+| Pause stop and expire without losing active child ownership | MET | test | `packages/app/tests/improvement-campaign/service.test.ts:279`, `packages/app/tests/improvement-campaign/service.test.ts:320`, `packages/app/tests/improvement-campaign/monitor.test.ts:238` |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
