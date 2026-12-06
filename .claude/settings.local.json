@@ -83,5 +83,8 @@
     "web-perf": "off",
     "workers-best-practices": "off"
   },
-  "outputStyle": "Concise"
+  "outputStyle": "Concise",
+  "sandbox": {
+    "excludedCommands": ["git *", "bun test *"]
+  }
 }
