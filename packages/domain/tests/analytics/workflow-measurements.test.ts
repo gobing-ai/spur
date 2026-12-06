@@ -10,6 +10,7 @@ import { createDbAdapter, type DbAdapter } from '@gobing-ai/ts-db';
 import {
     readAgentRunHistoryRows,
     readRealTerminalRunCounts,
+    readRunDefinitionDigest,
     readWorkflowRuns,
     readWorkflowStateActionRows,
     readWorkflowStateVisitRows,
@@ -188,6 +189,26 @@ describe('promotion run queries', () => {
         });
         try {
             expect(await readRealTerminalRunCounts(db)).toEqual([{ workflow: 'p', count: 2 }]); // r-open + r-zero
+        } finally {
+            close();
+        }
+    });
+});
+
+describe('readRunDefinitionDigest', () => {
+    test('returns the stamped digest, and null for a missing run, an unstamped run or corrupt metadata', async () => {
+        const { db, close } = await seedDb(async (d) => {
+            await d.run(`INSERT INTO runs (id, metadata_json) VALUES ('stamped', '{"definitionDigest":"abc"}')`);
+            await d.run(`INSERT INTO runs (id, metadata_json) VALUES ('bare', '{}')`);
+            await d.run(`INSERT INTO runs (id, metadata_json) VALUES ('numeric', '{"definitionDigest":7}')`);
+            await d.run(`INSERT INTO runs (id, metadata_json) VALUES ('corrupt', '{not json')`);
+            await d.run(`INSERT INTO runs (id, metadata_json) VALUES ('empty', NULL)`);
+        });
+        try {
+            expect(await readRunDefinitionDigest(db, 'stamped')).toBe('abc');
+            for (const id of ['missing', 'bare', 'numeric', 'corrupt', 'empty']) {
+                expect(await readRunDefinitionDigest(db, id)).toBeNull();
+            }
         } finally {
             close();
         }

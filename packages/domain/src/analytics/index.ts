@@ -311,6 +311,7 @@ export {
     readAgentRunHistoryRows,
     readHistoryCostInWindow,
     readRealTerminalRunCounts,
+    readRunDefinitionDigest,
     readWorkflowHostPauseRows,
     readWorkflowOpenPauseRows,
     readWorkflowRuns,

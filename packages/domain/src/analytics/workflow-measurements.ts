@@ -374,3 +374,20 @@ export async function readHistoryCostInWindow(db: DbAdapter, fromIso: string, to
     );
     return row && row.n > 0 ? Math.round((row.total ?? 0) * 10000) / 10000 : null;
 }
+
+/**
+ * The `definitionDigest` stamped into a run's metadata at launch (workflow-eval identity check).
+ * `null` for a missing run, an unstamped run or unreadable metadata: absence is never a match.
+ */
+export async function readRunDefinitionDigest(db: DbAdapter, runId: string): Promise<string | null> {
+    const row = await db.queryFirst<{ metadata_json: string | null }>(
+        'SELECT metadata_json FROM runs WHERE id = ?',
+        runId,
+    );
+    try {
+        const digest = (JSON.parse(row?.metadata_json || '{}') as { definitionDigest?: unknown }).definitionDigest;
+        return typeof digest === 'string' ? digest : null;
+    } catch {
+        return null;
+    }
+}
