@@ -132,6 +132,10 @@
                             }
                         }
                     },
+                    "resumeRerun": {
+                        "type": "boolean",
+                        "description": "Allow a continuation to re-run this state's onEnter actions (resumeMode rerun-enter); for idempotent, self-checkpointing actions only."
+                    },
                     "onEnter": {
                         "type": "array",
                         "items": {

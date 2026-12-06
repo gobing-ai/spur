@@ -45,6 +45,8 @@ states:
           profileId: "${vars.profileId}"
           contractPath: "${vars.contractPath}"
   - id: start
+    # Re-entered on continue after a workflow-eval receipt; the builtin checkpoints, so rerun is idempotent.
+    resumeRerun: true
     description: "Freeze the contract and source file set and measure the baseline."
     onEnter:
       - kind: measured-improvement
@@ -66,6 +68,8 @@ states:
           expectFile: "${vars.__negativeEditReceipt}"
           timeoutMs: "${vars.editTimeoutMs}"
   - id: calibrate
+    # Re-entered on continue after a workflow-eval receipt; the builtin checkpoints, so rerun is idempotent.
+    resumeRerun: true
     description: "Measure the bad control and stop if the evaluator cannot distinguish it."
     onEnter:
       - kind: measured-improvement
@@ -89,11 +93,15 @@ states:
           expectFile: "${vars.__candidateEditReceipt}"
           timeoutMs: "${vars.editTimeoutMs}"
   - id: evaluate
+    # Re-entered on continue after a workflow-eval receipt; the builtin checkpoints, so rerun is idempotent.
+    resumeRerun: true
     description: "Record repeated samples and accept only a valid minimum-gain improvement."
     onEnter:
       - kind: measured-improvement
         options: {operation: evaluate}
   - id: finalize
+    # Re-entered on continue after a workflow-eval receipt; the builtin checkpoints, so rerun is idempotent.
+    resumeRerun: true
     description: "Validate baseline and winner and write the final receipt."
     onEnter:
       - kind: measured-improvement
