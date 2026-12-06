@@ -4,7 +4,7 @@ name: Reconcile campaign monitoring and opt-in scheduler ticks
 status: done
 template: feature-impl
 created_at: 2026-12-04T20:53:28.231Z
-updated_at: "2026-12-06T01:25:58.477Z"
+updated_at: "2026-12-06T06:08:30.886Z"
 feature_id: I67
 priority: P2
 tags:
@@ -112,21 +112,21 @@ campaign cannot see, and a stop settles only a genuinely terminal child.
 
 **Pipeline verify results**
 
-- Verdict: PARTIAL (from verdict artifact)
+- Verdict: PASS (from verdict artifact)
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
 | R1 | MET | `packages/app/src/improvement-campaign/monitor.ts:94` monitor projects native child + I66 decision without adoption; tests `packages/app/tests/improvement-campaign/monitor.test.ts:166`, `packages/app/tests/improvement-campaign/monitor.test.ts:177`, `packages/app/tests/improvement-campaign/monitor.test.ts:188`, `packages/app/tests/improvement-campaign/monitor.test.ts:202`, `packages/app/tests/improvement-campaign/monitor.test.ts:319` |
 | R2 | MET | claim release/retain rules in `packages/app/src/improvement-campaign/monitor.ts:94`; tests `packages/app/tests/improvement-campaign/monitor.test.ts:238`, `packages/app/tests/improvement-campaign/monitor.test.ts:257`, `packages/app/tests/improvement-campaign/monitor.test.ts:274`, `packages/app/tests/improvement-campaign/monitor.test.ts:293`, `packages/app/tests/improvement-campaign/monitor.test.ts:308`, `packages/app/tests/improvement-campaign/monitor.test.ts:228` |
 | R3 | MET | inert scheduler snippet `docs/design/measured-improvement-campaigns.md` §10; stable activation identity via `activationId` var `config/workflows/improvement-campaign.yaml`; no live scheduler edited |
-| R4 | PARTIAL | Real-CLI heavy E2E added `apps/cli/tests/workflow/improvement-campaign-cli-e2e.heavy.test.ts:66` (concurrent ticks / monitor / stop / receipt `.spur/run/improvement-campaign-cli-e2e-receipt.json`). In this session it proves 1 admission + charged-once counters through real CLI subprocesses, but cannot complete: detached `--async` workers never register under the session sandbox (control `apps/cli/tests/commands/workflow/job-await.heavy.test.ts` fails 0/2 identically). Full-flow receipt not yet produced. |
+| R4 | MET | Real-CLI heavy E2E `apps/cli/tests/workflow/improvement-campaign-cli-e2e.heavy.test.ts:66` passes unsandboxed (`bun test tests/commands/workflow/job-await.heavy.test.ts tests/workflow/improvement-campaign-cli-e2e.heavy.test.ts` → 3 pass 0 fail): PATH without `spur`, 2 concurrent CLI ticks → exit 0/0, 1 admission, counters {e:1,a:2}; real async child `camp-2-…-1` reached `failed` (absent executor, no model work); monitor/cleanup ticks exit 0; final state `closed`; target and proposal unchanged. Receipt `.spur/run/improvement-campaign-cli-e2e-receipt.json`. Standalone `packages/app/tests/workflow/measured-improvement-*` unchanged and green |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
 | Monitor through owners without adopting or recursively activating | MET | test | `packages/app/tests/improvement-campaign/monitor.test.ts:188`, `packages/app/tests/improvement-campaign/monitor.test.ts:202`, `packages/app/tests/improvement-campaign/monitor.test.ts:308` |
 | Pause stop and expire without losing active child ownership | MET | test | `packages/app/tests/improvement-campaign/monitor.test.ts:238`, `packages/app/tests/improvement-campaign/monitor.test.ts:274`, `packages/app/tests/improvement-campaign/monitor.test.ts:293` |
 | Recur only through explicitly configured scheduler jobs | MET | command | `git diff --name-only bc5a4259f -- apps/server/src/serve.ts packages/app/src/services/scheduler-custom-job-service.ts` → 0 files (no scheduler registration changed, including this verify's fixes); inert snippet `docs/design/measured-improvement-campaigns.md` §10 |
-| Preserve standalone improvement and prove installed campaign operation | PARTIAL | test | `apps/cli/tests/workflow/improvement-campaign-cli-e2e.heavy.test.ts:66` written; blocked at async registration in sandbox — run `bun run test:heavy` unsandboxed to produce the receipt |
+| Preserve standalone improvement and prove installed campaign operation | MET | test | `apps/cli/tests/workflow/improvement-campaign-cli-e2e.heavy.test.ts:66` (pass, receipt `.spur/run/improvement-campaign-cli-e2e-receipt.json`); `packages/app/tests/workflow/measured-improvement-*` green |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
