@@ -790,6 +790,12 @@
             "lane": "serial",
             "shares": ["timing-sensitive", "cli-spawn"],
             "reason": "Spawns ~48 real Bun worker children and measures resourceUsage().maxRSS per sample; under coverage instrumentation in a loaded root lane it exceeded the per-test budget (observed 180 s vs ~7 s standalone), so it must not share a worker with another timing-sensitive suite."
+        },
+        {
+            "path": "packages/app/tests/workflow/improvement/workflow-eval/service.heavy.test.ts",
+            "lane": "serial",
+            "shares": ["timing-sensitive", "cli-spawn"],
+            "reason": "Real `spur workflow run` children over git worktrees time each fixture repetition and the comparator refuses a sample spread above maxRelativeSpread (packages/app/tests/workflow/workflow-eval-fixture.ts:122); one case waits out a child timeout (packages/app/tests/workflow/improvement/workflow-eval/service.heavy.test.ts:120), so it must not share a worker with another timing-sensitive suite."
         }
     ]
 }

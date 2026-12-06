@@ -727,6 +727,7 @@ export function workflowEvalEvidencePaths(bindings: NormalizedImprovementBinding
     return [binding.fixtureConfigPath, ...binding.supportPaths, ...binding.fixtures.map((fixture) => fixture.path)];
 }
 
+/** Validate a profile's raw bindings against its kind's field set; throws `MeasuredImprovementError` on a stray or malformed field. */
 export function normalizeImprovementBindings(
     kind: ImprovementProfileKind,
     value: Record<string, unknown>,

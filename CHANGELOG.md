@@ -8,6 +8,80 @@
 - ship the module-kit declaration mirror behind the CLI package's `./board/ui` export
   <!-- src: packages/app/src/builder/emit-board-types.ts:76 · confidence: HIGH -->
 
+## [0.4.56] - 2026-12-06
+
+### Added
+- add goal-first measured-improvement profiles and evaluators for `code-latency` and `structured-prompt` (02485ed8f)
+  <!-- src: config/improvement/profiles/code-latency.json:5, config/improvement/profiles/structured-prompt.json:5 · confidence: HIGH -->
+- add the `code-peak-rss` and `loaded-skill-behavior` evaluator profiles, and record proposal lineage with guarded measured outcomes (8b767f290)
+  <!-- src: config/improvement/profiles/code-peak-rss.json:5, config/improvement/profiles/loaded-skill-behavior.json:5 · confidence: HIGH -->
+- deliver opt-in improvement campaign activation, dispatch and monitoring behind `spur workflow run improvement-campaign.yaml` (a1eced2ba)
+  <!-- src: config/workflows/improvement-campaign.yaml:11, packages/app/src/improvement-campaign/service.ts:201 · confidence: HIGH -->
+- add the `workflow-eval` profile kind and its comparison recipe (c11799337)
+  <!-- src: packages/config/src/improvement.ts:19, config/improvement/profiles/workflow-eval.json:5 · confidence: HIGH -->
+- add `readRunDefinitionDigest` so a workflow-eval observation can be tied to the definition its run launched (1c6c64497)
+  <!-- src: packages/domain/src/analytics/workflow-measurements.ts:382 · confidence: HIGH -->
+- service a sealed workflow-eval measurement request: single-servicer claim, comparator identity by realpath and entry hash, receipt published atomically (c42d808ba)
+  <!-- src: packages/app/src/workflow/improvement/workflow-eval/receipt.ts:127, packages/app/src/index.ts:1552 · confidence: HIGH -->
+- resume a measurement-paused run only on its bound receipt, validated before any mutation (aad35ea13)
+  <!-- src: packages/app/src/services/workflow-resume-ops.ts:170, packages/app/src/workflow/improvement/workflow-eval/pause.ts:52 · confidence: HIGH -->
+- add `spur workflow eval --improvement-request <request.json>` to service the installed comparator, exclusive with pipelines, `--fixture`, `--split`, `--runs` and `--label` (78c515e86)
+  <!-- src: apps/cli/src/commands/workflow/eval.ts:140 · confidence: HIGH -->
+- re-enter measurement states on continue via the new `resumeRerun` state field (bba05b3e3)
+  <!-- src: apps/cli/schemas/state-machine-workflow.schema.json:135, config/workflows/measured-improvement.yaml:49 · confidence: HIGH -->
+
+### Fixed
+- stop redacting numeric `*_TOKENS` settings as secrets, which rewrote matching digit runs in timing output (bac08d087)
+  <!-- src: packages/app/src/observability/agent-execution.ts:437 · confidence: HIGH -->
+- guard measured-outcome writes against concurrent and stale recorders by recording once and replaying the winner (564f80bec)
+  <!-- src: packages/app/src/services/evolution-service.ts:304, packages/domain/src/dao/evolution-trial-dao.ts:174 · confidence: HIGH -->
+- close a settled `stopping` campaign lifetime so its campaign key frees for a future activation (598728faa)
+  <!-- src: packages/app/src/improvement-campaign/monitor.ts:142 · confidence: HIGH -->
+- qualify the loaded-skill evaluator on a real host and keep raw run receipts out of the repo (85e1891c1)
+  <!-- src: config/improvement/evaluators/loaded-skill-behavior.mjs:492, .gitignore:26 · confidence: HIGH -->
+- dispatch campaign children as top-level runs with the CLI's own binary, and refuse to close a `launching` admission that may still be spawning (d87d49047)
+  <!-- src: packages/app/src/improvement-campaign/dispatch.ts:515, config/workflows/improvement-campaign.yaml:44 · confidence: HIGH -->
+- bound the gateway probe at 2 s so a loaded host is not refused (e1c42c2da)
+  <!-- src: packages/app/src/services/project-gateway.ts:181 · confidence: HIGH -->
+- restore `idx_history_message_session_model` (0062): without it the rollup model fallback is O(rows-in-session) and a refresh ran past 600 s (c06e7ac71)
+  <!-- src: drizzle/0062_spur_cli_restore_history_session_model_index.sql:2, packages/domain/src/migrations.ts:1537 · confidence: HIGH -->
+
+### Changed
+- define I64 goal-first measured improvement and file the I65–I68 follow-up features (ecdd0078e)
+- refine the I64 task contracts to ready depth (e6cb7c749)
+- define I65 qualified evaluator profiles and their tasks (ee13eb6f1)
+- define I66 proposal and memory lineage with guarded outcomes (6f223594e)
+- define I67 bounded campaigns with atomic lifetime admission (6bd661e01)
+- define I68 external workflow measurement and its task set (dfa809015)
+- record the unbuilt remote-prefix route on the gateway switcher (c6a2a8c96)
+- merge `sp/runall-i64-4f2c` (I64) — goal-first measured improvement (f9e8f9333)
+- raise the code-latency fixture's declared min gain so host jitter cannot pass a rejection case (aa8919c93)
+  <!-- src: packages/app/tests/workflow/improvement-code-latency-e2e.heavy.test.ts:1133 · confidence: HIGH -->
+- compact the I64 verification rows to an anchor plus run result (b1a49c3d5)
+- fold the ADR stub `Date` line into `Status` (6fdbd0244)
+- make the code-latency negative control a fixed 1 ms sleep so parallel load cannot flip its sign (277b01cd4)
+  <!-- src: packages/app/tests/workflow/improvement-code-latency-e2e.heavy.test.ts:131 · confidence: HIGH -->
+- mark I64 goal-first preparation as the current contract across the design docs (01e4aae31)
+- wrap the 1535/1537/1538 batch: learnings, doc sync, and the heavy-lane renames (e942af157)
+  <!-- src: config/test-lanes.json:789 · confidence: HIGH -->
+- record the 1535/1536/1537/1538 working learnings (bc5a4259f)
+- record the 1535–1537 verify results with corrected evidence anchors (d7bd06a03)
+- keep real-host run receipts out of the repo (940012579)
+- put the timing-sensitive improvement suites in the lanes they need (d26457ac1)
+  <!-- src: config/test-lanes.json:657 · confidence: HIGH -->
+- scope the history refresh tick to the import's own rows and trim `meta` payloads there instead of per tick (a7da1faa8)
+  <!-- src: packages/app/src/services/history-service.ts:810, packages/app/src/services/history-service.ts:815 · confidence: HIGH -->
+- document `maintain --retention` in the help2 surface (43b3318fc)
+  <!-- src: docs/help2/maintain.md:18 · confidence: HIGH -->
+- record the clean-host workflow-eval receipt under `docs/report` (5771324f4)
+- record task 1541 R4 as met with its heavy-e2e receipt (dc92c0ce2)
+- allow unsandboxed `git` and `bun test` for local measurement runs (5c0522c07)
+  <!-- src: .claude/settings.json:5, .claude/settings.local.json:88 · confidence: HIGH -->
+- cover request-mode evals over a frozen source (299ea5ece)
+  <!-- src: packages/app/tests/workflow/pipeline-eval.test.ts:704 · confidence: HIGH -->
+- read the eval env through the config seam in the workflow-eval service test (dfa5fcfe2)
+  <!-- src: packages/app/tests/workflow/improvement/workflow-eval/service.test.ts:12 · confidence: HIGH -->
+
 ## [0.4.54] - 2026-12-01
 
 ### Added

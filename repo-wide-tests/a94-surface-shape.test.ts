@@ -25,7 +25,12 @@ const SURFACES: Array<{ noun: string; verb: string; flags: string[] }> = [
     { noun: 'rule', verb: 'certify-coverage', flags: ['lcov'] },
     { noun: 'rule', verb: 'check-coverage-cert', flags: ['lcov'] },
     // 1486: `--split` selects a manifest stratum (I621 eval spine).
-    { noun: 'workflow', verb: 'eval', flags: ['fixture', 'split', 'runs', 'label', 'keep', 'dryRun'] },
+    // 1542: `--improvement-request` services one sealed workflow-eval measurement (I68, consented).
+    {
+        noun: 'workflow',
+        verb: 'eval',
+        flags: ['fixture', 'split', 'runs', 'label', 'keep', 'dryRun', 'improvementRequest'],
+    },
     { noun: 'workflow', verb: 'promote-check', flags: ['candidates', 'workflowsDir', 'db', 'now'] },
     // 1487: the two eval reports supply the holdout pass rate (Pareto gate, I621).
     {

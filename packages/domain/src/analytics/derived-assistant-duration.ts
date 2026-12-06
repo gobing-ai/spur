@@ -35,6 +35,7 @@ const PREVIOUS_TS_SQL = (row: string): string => `(
 const DELTA_MS_SQL = (row: string): string =>
     `CAST(ROUND((unixepoch(${row}.ts, 'subsec') - unixepoch(${PREVIOUS_TS_SQL(row)}, 'subsec')) * 1000) AS INTEGER)`;
 
+/** Backfill missing assistant `duration_ms` from the gap to the previous record, keeping only positive gaps within `ceilingMs`. */
 export async function deriveMissingAssistantDurations(
     db: DbAdapter,
     ceilingMs: number,

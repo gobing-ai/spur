@@ -7,11 +7,12 @@
  *   - `--dry-run` creating a worktree, a fixture or a report
  *   - an eval started inside an eval (the nesting refusal) resuming instead of refusing
  */
-import { beforeEach, describe, expect, test } from 'bun:test';
+import { beforeEach, describe, expect, spyOn, test } from 'bun:test';
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import * as appModule from '@gobing-ai/spur-app';
 import { getEnvVars, removeEnvVar, setEnvVar } from '@gobing-ai/spur-config';
 import { main } from '../../../src';
 
@@ -354,6 +355,44 @@ test('--improvement-request refuses from inside a run and leaves the marker in p
         expect(r.json).toMatchObject({ ok: false, error: { code: 'nested-origin' } });
         expect(env.SPUR_RUN_ID).toBe('run-parent');
     } finally {
+        await rm(dir, { recursive: true, force: true });
+    }
+});
+
+test('--improvement-request reports a serviced receipt in JSON and text, preflighting through the CLI (1542)', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'spur-eval-req-'));
+    let preflights = 0;
+    mkdirSync(join(dir, 'workflows'), { recursive: true });
+    writeFileSync(
+        join(dir, 'workflows', 'p.yaml'),
+        'name: p\ninitialState: s\nstates:\n  - id: s\n    onEnter:\n      - kind: note\n        options:\n          message: hi\ntransitions: []\n',
+    );
+    // Transport-only: the service itself is proven in packages/app; this pins what the CLI hands it
+    // (cwd, the caller env, an installed-argv shape, a preflight seam) and how it prints the outcome.
+    const spy = spyOn(appModule, 'serviceWorkflowEvalRequest').mockImplementation(async (options) => {
+        expect(options.projectDir).toBe(dir);
+        expect(options.spurArgv).toHaveLength(2);
+        expect(await options.preflight(join(dir, 'workflows', 'p.yaml'))).toEqual([]);
+        preflights++;
+        return {
+            status: 'replayed',
+            receiptPath: join(dir, 'result.json'),
+            reportPath: null,
+            warnings: [],
+            receipt: { requestId: 'wer_x', status: 'measured', passed: true, score: 1200, reason: null },
+        } as unknown as Awaited<ReturnType<typeof appModule.serviceWorkflowEvalRequest>>;
+    });
+    try {
+        const json = await run(['workflow', 'eval', '--improvement-request', 'r.json', '--json'], dir, {});
+        expect(json.code).toBe(0);
+        expect(json.json).toMatchObject({ ok: true, status: 'replayed', receipt: { requestId: 'wer_x' } });
+        const text = await run(['workflow', 'eval', '--improvement-request', 'r.json'], dir, {});
+        expect(text.code).toBe(0);
+        expect(text.messages.join('\n')).toContain('replayed wer_x: measured passed=true score=1200');
+        expect(text.messages.join('\n')).toContain(`receipt: ${join(dir, 'result.json')}`);
+        expect(preflights).toBe(2);
+    } finally {
+        spy.mockRestore();
         await rm(dir, { recursive: true, force: true });
     }
 });
