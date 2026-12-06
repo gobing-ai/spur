@@ -1,6 +1,6 @@
 {
     "name": "@gobing-ai/spur-app",
-    "version": "0.4.55",
+    "version": "0.4.56",
     "type": "module",
     "private": true,
     "exports": {
@@ -40,9 +40,9 @@
         "typecheck": "tsc --noEmit"
     },
     "dependencies": {
-        "@gobing-ai/spur-config": "workspace:0.4.55",
+        "@gobing-ai/spur-config": "workspace:0.4.56",
         "@gobing-ai/spur-contracts": "workspace:*",
-        "@gobing-ai/spur-domain": "workspace:0.4.55",
+        "@gobing-ai/spur-domain": "workspace:0.4.56",
         "@gobing-ai/ts-ai-runner": "catalog:",
         "@gobing-ai/ts-dual-workflow-engine": "catalog:",
         "@gobing-ai/ts-infra": "catalog:",
