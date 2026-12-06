@@ -1364,8 +1364,12 @@ ALTER TABLE history_board_source_daily ADD COLUMN last_imported_at TEXT;
  * - `idx_history_message_provenance_run` (70 MiB) — `history_message.run_id` is NULL in every
  *   row (run scoping joins `history_run_session`), so the pair could never filter; the
  *   provenance alignment now writes a CASE in one pass and no longer scans it either.
- * - `idx_history_message_session_model` (84 MiB) — a strict prefix of
- *   `idx_history_message_session (source, session_id, seq)`.
+ * - `idx_history_message_session_model` (84 MiB) — DROPPED HERE BY MISTAKE and restored by
+ *   0062: it looked like a prefix of `idx_history_message_session (source, session_id, seq)`,
+ *   but the 5-minute rollup derivation's model fallback (`/model\`/'unknown'` rows take the
+ *   session's first known model) is a `(source, session_id) ... LIMIT 1` seek that a prefix
+ *   index answers only after reading rows until one carries a model. Without it the fallback
+ *   is O(rows-in-session) per row and the refresh went from ~60s to over 600s.
  *
  * Deliberately NOT here: `idx_history_tool_call_message_hash` (89 MiB, also a strict prefix
  * of `idx_history_tool_call_msg_tool`). The importer package owns that DDL
@@ -1527,6 +1531,28 @@ CREATE UNIQUE INDEX IF NOT EXISTS \`improvement_campaign_experiments_child_run_i
 CREATE UNIQUE INDEX IF NOT EXISTS \`improvement_campaign_experiments_open_proposal_idx\` ON \`improvement_campaign_experiments\` (\`proposal_id\`) WHERE \`state\` <> 'closed';
 CREATE UNIQUE INDEX IF NOT EXISTS \`improvement_campaign_experiments_open_activation_idx\` ON \`improvement_campaign_experiments\` (\`activation_id\`) WHERE \`state\` <> 'closed';
 CREATE INDEX IF NOT EXISTS \`improvement_campaign_experiments_state_idx\` ON \`improvement_campaign_experiments\` (\`state\`, \`updated_at\`);
+`;
+
+/**
+ * Restore `idx_history_message_session_model` (0062), the partial index 0061 dropped on the
+ * assumption it was a redundant prefix of `idx_history_message_session`.
+ *
+ * It is not redundant for the rollup path: the 5-minute bucket derivation resolves a row's
+ * effective model by falling back to its session's first known model —
+ * `SELECT model FROM history_message WHERE source = ? AND session_id = ? AND model IS NOT NULL
+ * AND model <> '' AND model <> 'unknown' LIMIT 1`. The wide `(source, session_id, seq)` index
+ * answers `source`/`session_id` and then has to read rows until one carries a model, which on a
+ * session with thousands of model-less rows (codex/omp meta rows) turns the per-row fallback
+ * into a per-row scan. The partial index seeks straight to a qualifying row: measured on the
+ * dogfood corpus, the NULL-ts bucket (196,809 rows) went from >4.5 minutes to reconstruct to
+ * under a second, and the whole refresh from timeout (>600s) back to tens of seconds.
+ *
+ * `IF NOT EXISTS` keeps it idempotent for databases that never applied 0061.
+ */
+export const RESTORE_HISTORY_SESSION_MODEL_INDEX_SQL = `
+CREATE INDEX IF NOT EXISTS idx_history_message_session_model
+    ON history_message (source, session_id)
+    WHERE model IS NOT NULL AND model != '' AND model != 'unknown';
 `;
 
 export const CLI_MIGRATIONS: CliMigration[] = [
@@ -1846,10 +1872,16 @@ export const CLI_MIGRATIONS: CliMigration[] = [
         sql: IMPROVEMENT_CAMPAIGN_SCHEMA_SQL,
     },
     {
-        // R2 (redundant-index audit): 945 MiB of history indexes that no query needs, each one
-        // maintained on every import. Safe to re-run; a VACUUM returns the pages to the OS.
+        // R2 (redundant-index audit): history indexes that no query needs, each one maintained
+        // on every import. Safe to re-run; a VACUUM returns the pages to the OS.
         id: '0061_spur_cli_drop_redundant_history_indexes',
         sql: DROP_REDUNDANT_HISTORY_INDEXES_SQL,
+    },
+    {
+        // 0061 correction: the session-model partial index is load-bearing for the rollup
+        // derivation's model fallback; dropping it pushed every refresh past the job deadline.
+        id: '0062_spur_cli_restore_history_session_model_index',
+        sql: RESTORE_HISTORY_SESSION_MODEL_INDEX_SQL,
     },
 ];
 
@@ -2138,6 +2170,13 @@ export async function applyCliMigrations(adapter: DbAdapter, migrations = CLI_MI
             (!(await tableExists(adapter, 'history_message')) ||
                 !(await columnExists(adapter, 'history_message', 'model')));
 
+        // 0062 restores the session-model partial index 0061 dropped — the same `model`
+        // prerequisite as 0042, so the same table/column-absence skip applies.
+        const historySessionModelIndexSkip =
+            migration.id === '0062_spur_cli_restore_history_session_model_index' &&
+            (!(await tableExists(adapter, 'history_message')) ||
+                !(await columnExists(adapter, 'history_message', 'model')));
+
         if (
             shouldApplySql &&
             !sequenceIndexSkip &&
@@ -2162,7 +2201,8 @@ export async function applyCliMigrations(adapter: DbAdapter, migrations = CLI_MI
             !historyMeasureVectorSkip &&
             !historyRollupWatermarkSkip &&
             !boundedRollupDerivationsSkip &&
-            !historyModelFallbackIndexSkip
+            !historyModelFallbackIndexSkip &&
+            !historySessionModelIndexSkip
         ) {
             for (const statement of splitSqlStatements(migration.sql)) {
                 await adapter.exec(statement);

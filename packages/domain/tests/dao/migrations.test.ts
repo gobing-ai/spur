@@ -27,6 +27,7 @@ import {
     PROJECT_CLAIMS_SCHEMA_SQL,
     PROJECT_STRATEGY_SCHEMA_SQL,
     RESOURCE_LEASES_SCHEMA_SQL,
+    RESTORE_HISTORY_SESSION_MODEL_INDEX_SQL,
     RUNS_EXTERNAL_KEY_COLUMN_SCHEMA_SQL,
     SCHEDULER_CUSTOM_ACTIVE_UNIQUE_SCHEMA_SQL,
     SYSTEM_EVENTS_CORRELATION_COLUMNS_SCHEMA_SQL,
@@ -137,7 +138,7 @@ describe('db migrations', () => {
         });
 
         test('has foundation through History Board indexes, rollups, checkpoint identity, the history-refresh single-flight index, the 0722 task↔session attribution table, the 0817 queue-jobs deadline/lease columns, the 0832 inbox request key, the 0833 coordination-runs receipt columns, the 0836 project_claims table, the 0838 project_strategy table, the 0863 scheduler-custom single-flight index, and the 0890 executor-update owner columns, the 0058 resource-lease mirror, the 0059 evolution ledger, and the 0060 improvement campaigns', () => {
-            expect(CLI_MIGRATIONS).toHaveLength(62);
+            expect(CLI_MIGRATIONS).toHaveLength(63);
             expect(CLI_MIGRATIONS[0]?.id).toBe('0000_spur_cli_foundation');
             expect(CLI_MIGRATIONS[1]?.id).toBe('0001_spur_cli_team_inbox');
             expect(CLI_MIGRATIONS[2]?.id).toBe('0002_spur_cli_rule_history');
@@ -263,6 +264,10 @@ describe('db migrations', () => {
             // reverses them, so a fresh database and an upgraded one converge.
             expect(CLI_MIGRATIONS[61]?.id).toBe('0061_spur_cli_drop_redundant_history_indexes');
             expect(CLI_MIGRATIONS[61]?.sql).toBe(DROP_REDUNDANT_HISTORY_INDEXES_SQL);
+            // 0061 correction: the session-model partial index is load-bearing for the rollup
+            // derivation's model fallback — dropping it pushed every refresh past 600s.
+            expect(CLI_MIGRATIONS[62]?.id).toBe('0062_spur_cli_restore_history_session_model_index');
+            expect(CLI_MIGRATIONS[62]?.sql).toBe(RESTORE_HISTORY_SESSION_MODEL_INDEX_SQL);
         });
 
         test('inbox read-receipt migration adds read_at behind a column guard (0204 P2)', () => {
@@ -384,7 +389,7 @@ describe('db migrations', () => {
         });
 
         test('AC4 (I622 1490): the evolution ledger byte-matches its drizzle file', async () => {
-            expect(CLI_MIGRATIONS).toHaveLength(62);
+            expect(CLI_MIGRATIONS).toHaveLength(63);
             expect(CLI_MIGRATIONS[59]?.id).toBe('0059_spur_cli_evolution_ledger');
             expect(CLI_MIGRATIONS[59]?.sql).toBe(EVOLUTION_LEDGER_SCHEMA_SQL);
             expect(CLI_MIGRATIONS[60]?.id).toBe('0060_spur_cli_improvement_campaigns');
@@ -407,7 +412,7 @@ describe('db migrations', () => {
         });
 
         test('R2/R3 (I67 1539): the improvement-campaign migration byte-matches its drizzle file and is idempotent', async () => {
-            expect(CLI_MIGRATIONS).toHaveLength(62);
+            expect(CLI_MIGRATIONS).toHaveLength(63);
             expect(CLI_MIGRATIONS[60]?.id).toBe('0060_spur_cli_improvement_campaigns');
             expect(CLI_MIGRATIONS[60]?.sql).toBe(IMPROVEMENT_CAMPAIGN_SCHEMA_SQL);
 
@@ -541,7 +546,7 @@ describe('db migrations', () => {
             // applies behind the column guard.
             // 0059 creates the evolution ledger tables (standalone, no guard needed).
             // 0061 drops the redundant history indexes (standalone, IF EXISTS — no guard needed).
-            expect(applied).toBe(58);
+            expect(applied).toBe(59);
             // 0005 and 0007 backfilled columns on the legacy runs table.
             const cols = await adapter.queryAll<{ name: string }>('PRAGMA table_info(runs)');
             expect(cols.some((c) => c.name === 'pid')).toBe(true);
@@ -599,7 +604,7 @@ describe('db migrations', () => {
             // 0057 adds decision_logs.served_model — journaled; applied where the table exists.
             // 0059 creates the evolution ledger — journaled and applied (standalone CREATE).
             // 0061 drops redundant history indexes — journaled and applied (DROP IF EXISTS).
-            expect(applied).toBe(61);
+            expect(applied).toBe(62);
             await adapter.run(
                 'INSERT INTO inbox_messages (id, from_id, to_id, body, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)',
                 'm1',
@@ -797,6 +802,9 @@ describe('db migrations', () => {
             // every import for nothing.
             const indexes = await adapter.queryAll<{ name: string }>('PRAGMA index_list(history_message)');
             expect(indexes.map((i) => i.name)).not.toContain('idx_history_message_provenance_run');
+            // …while the session-model partial index 0061 also dropped is restored by 0062: the
+            // rollup derivation's model fallback needs it (see 0062).
+            expect(indexes.map((i) => i.name)).toContain('idx_history_message_session_model');
 
             // Idempotent: re-applying journals nothing and does not duplicate the index.
             const secondApplied = await applyCliMigrations(adapter);
@@ -869,7 +877,7 @@ describe('db migrations', () => {
             // + 0059 evolution ledger (journaled and applied: standalone CREATE TABLE IF NOT EXISTS).
             // + 0061 redundant history index drops (journaled and applied: DROP INDEX IF EXISTS,
             //   no guard needed — the 0054 precedent).
-            expect(await applyCliMigrations(adapter)).toBe(53);
+            expect(await applyCliMigrations(adapter)).toBe(54);
             // 0061 removed the (provenance, run_id) index this journal's 0009 created.
             const indexes = await adapter.queryAll<{ name: string }>('PRAGMA index_list(history_message)');
             expect(indexes.map((index) => index.name)).not.toContain('idx_history_message_provenance_run');
@@ -925,10 +933,10 @@ describe('db migrations', () => {
             adapter.close();
         });
 
-        test('upgraded DB journaled through 0021 receives 0022-0061 and converges with a fresh DB', async () => {
+        test('upgraded DB journaled through 0021 receives 0022-0062 and converges with a fresh DB', async () => {
             const upgraded = await createDbAdapter({ driver: 'bun-sqlite', url: ':memory:' });
             await applyCliMigrations(upgraded, CLI_MIGRATIONS.slice(0, 22));
-            expect(await applyCliMigrations(upgraded)).toBe(40);
+            expect(await applyCliMigrations(upgraded)).toBe(41);
 
             const fresh = await createDbAdapter({ driver: 'bun-sqlite', url: ':memory:' });
             await applyCliMigrations(fresh);
