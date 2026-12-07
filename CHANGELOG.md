@@ -8,6 +8,24 @@
 - ship the module-kit declaration mirror behind the CLI package's `./board/ui` export
   <!-- src: packages/app/src/builder/emit-board-types.ts:76 · confidence: HIGH -->
 
+## [0.4.58] - 2026-12-07
+
+### Added
+- add `list`, `reply`, `read` and `members` to `a2a.threads`, so one member's thread is readable and answerable over the A2A contract (a8d4259f5)
+  <!-- src: packages/contracts/src/a2a.ts:41, apps/server/src/modules/a2a/threads.ts:20 · confidence: HIGH -->
+- wire G82's runtime gaps: persistent agent loops own a `WarmSessionPool` swept at `agent.fleet.warmIdleTtlMs`, fleets synthesize local members from healthy doctor executors when `autoSynthesizeFromDoctor` is set, and a feature's last integrated task triggers `feature-lifecycle`
+  <!-- src: apps/cli/src/commands/agent/shared.ts:649, packages/app/src/services/fleet-service.ts:570, packages/app/src/services/fleet-integration-queue.ts:212 · confidence: HIGH -->
+- read the predecessor stage's handoff artifact into a downstream `agent.run` work item
+  <!-- src: packages/app/src/workflow/actions/agent-run.ts:630 · confidence: HIGH -->
+
+### Changed
+- serve the Board inbox and integration views off `a2a.*` instead of `api.inbox.*`, and point the empty sequence state at `spur agent run` instead of the retired `spur message send`
+  <!-- src: apps/web/src/modules/projects/InboxView.tsx:71, apps/web/src/modules/integrations/A2aSequence.tsx:1069 · confidence: HIGH -->
+- reject a malformed inline `sp_workflow_continue` receipt up front with `additionalProperties: false` and a required receipt shape
+  <!-- src: apps/server/src/modules/mcp/tools-workflow.ts:89 · confidence: HIGH -->
+- drop the retired `a2a` binary from `spur self install --with` and replace the remaining `spur message` / `sp_message_*` guidance with `a2a.threads.*`
+  <!-- src: packages/app/src/services/self-install.ts:28, plugins/sp/README.md:525, plugins/sp/skills/spur-cli/references/agent.md:23 · confidence: HIGH -->
+
 ## [0.4.57] - 2026-12-07
 
 ### Added
