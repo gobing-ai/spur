@@ -8,6 +8,44 @@
 - ship the module-kit declaration mirror behind the CLI package's `./board/ui` export
   <!-- src: packages/app/src/builder/emit-board-types.ts:76 · confidence: HIGH -->
 
+## [0.4.57] - 2026-12-07
+
+### Added
+- replace the `spur a2a` CLI with a native HTTP+JSON A2A client and `tokenCommand` credential resolution (233f111aa)
+  <!-- src: packages/app/src/services/a2a-member-transport.ts:259, packages/config/src/index.ts:574 · confidence: HIGH -->
+- carry typed A2A artifacts on a completed task, stream status, declare card skills and bridge `input-required` (c47facb9d)
+  <!-- src: packages/app/src/services/a2a-task-service.ts:592, packages/app/src/workflow/actions/agent-run.ts:522 · confidence: HIGH -->
+- add a typed `spur.handoff/v1` artifact with `handoffMode` chaining for the idea pipeline (7daeef74b)
+  <!-- src: packages/app/src/workflow/handoff-schema.ts:31, config/workflows/idea-pipeline.yaml:516 · confidence: HIGH -->
+- add typed stage handoffs, inline MCP receipts and quota failover across the executor pool (b02bd938f)
+  <!-- src: packages/app/src/workflow/stage-handoff.ts:12, packages/app/src/workflow/fleet-dispatch.ts:284 · confidence: HIGH -->
+- pool warm member sessions on demand with an idle TTL and report real-agent KPIs (c37387b15)
+  <!-- src: packages/app/src/services/warm-session-pool.ts:121, packages/config/src/index.ts:702 · confidence: HIGH -->
+- serve the Board operator conversation as A2A `contextId` threads and retire the public `spur message` surface (267889f2b)
+  <!-- src: apps/server/src/modules/a2a/threads.ts:17, apps/server/src/router.ts:52 · confidence: HIGH -->
+
+### Changed
+- converge every fleet dispatch caller on `A2aTaskService` (90458a745)
+  <!-- src: packages/app/src/services/member-dispatch.ts:158, packages/app/src/services/member-dispatch.ts:56 · confidence: HIGH -->
+- retire the pre-G81 dispatch and occupant-wait modules and the last option-bearing `spur message` path (04a0311e8)
+  <!-- src: config/rules/surface/check-cli-surface.yaml:72 · confidence: HIGH -->
+- add shared dispatch-plane fakes for the `A2aTaskService` suites (5b4ddfa0e)
+  <!-- src: packages/app/tests/support/a2a-fakes.ts:68 · confidence: HIGH -->
+- close the G82 coverage gates and drop the fixture verbs the retired noun used (c156ebef0)
+  <!-- src: apps/server/tests/modules/a2a/threads.test.ts:15 · confidence: HIGH -->
+- align suites with the G82 surface changes and widen the improvement snapshot exemption (d2a0c9d6d)
+  <!-- src: packages/app/tests/workflow/fixtures/guard-parity-baseline.json:2 · confidence: HIGH -->
+- fix the two type surfaces the last coverage pass touched (446f55d9e)
+  <!-- src: packages/app/tests/services/warm-session-pool.test.ts:27 · confidence: HIGH -->
+- define and plan G82 unified MCP and A2A orchestration (15a2de958)
+- correct the G82 phase premises found by the batch audit (f5b2c81da)
+- drop a dead run-artifact citation from 1546's Solution (6eaf92946)
+- add the TSDoc the post-check requires on the G82 shared surfaces (7c5c28438)
+- downgrade four changelog entries whose anchors G82 removed (2ddf8a428)
+- mark G82 done after the 13-stage feature verification passed (807c5066b)
+- mark ADR-160 implemented and close 1551's requirement record (c6465fcdd)
+- update the feature index after verification (e2e1ad797)
+
 ## [0.4.56] - 2026-12-06
 
 ### Added
