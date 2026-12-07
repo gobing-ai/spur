@@ -87,15 +87,37 @@ export interface A2aTaskOutcome {
     task?: A2ATask;
 }
 
-/**
- * The pre-G81 receipt word for one outcome. Adapters that must keep an existing CLI/fleet JSON
- * contract project through this instead of defining a second status union.
- */
-export type LegacyReceiptStatus = 'completed' | 'failed' | 'not-started' | 'outcome-unknown';
-
 /** True when the state is terminal (no further wait can change it). */
 export function isTerminalTaskState(state: A2ATaskState): boolean {
     return state === 'TASK_STATE_COMPLETED' || state === 'TASK_STATE_FAILED' || state === 'TASK_STATE_CANCELED';
+}
+
+/**
+ * The outcome readers a sender needs, expressed over the ONE vocabulary instead of a parallel
+ * status union (G82 1545). `metadata.outcome` outranks `state`: an uncertainty marker says what
+ * the caller may do next, which a protocol state alone cannot (ADR-126 A4).
+ */
+export function notStartedOutcome(outcome: A2aTaskOutcome): boolean {
+    return outcome.metadata.outcome === 'not-started' || outcome.state === 'TASK_STATE_REJECTED';
+}
+
+/** A wait that ended without terminal evidence, or a state that is still in flight. */
+export function unknownOutcome(outcome: A2aTaskOutcome): boolean {
+    if (outcome.metadata.outcome !== undefined) return outcome.metadata.outcome === 'outcome-unknown';
+    return !isTerminalTaskState(outcome.state) && outcome.state !== 'TASK_STATE_REJECTED';
+}
+
+/** Terminal success. */
+export function completedOutcome(outcome: A2aTaskOutcome): boolean {
+    return outcome.metadata.outcome === undefined && outcome.state === 'TASK_STATE_COMPLETED';
+}
+
+/** Terminal failure — a canceled task is not a success, so a retry rule never reads it as done. */
+export function failedOutcome(outcome: A2aTaskOutcome): boolean {
+    return (
+        outcome.metadata.outcome === undefined &&
+        (outcome.state === 'TASK_STATE_FAILED' || outcome.state === 'TASK_STATE_CANCELED')
+    );
 }
 
 /** True when only this outcome may step to another member (ADR-126 A4). */
@@ -104,7 +126,7 @@ export function mayRedispatch(outcome: A2aTaskOutcome): boolean {
 }
 
 /**
- * Project one durable record onto its state — the inverse of {@link taskStateOfReceipt}.
+ * Project one durable record onto its state.
  *
  * A cancel intent outranks the receipt: a stopped run exits `errored`, and the caller must still
  * read `canceled` (1422 R5/AC4).
@@ -121,26 +143,6 @@ export function projectTaskState(input: {
     if (input.messageStatus === 'failed') return 'TASK_STATE_FAILED';
     if (input.messageStatus === 'claimed') return 'TASK_STATE_WORKING';
     return 'TASK_STATE_SUBMITTED';
-}
-
-/** The receipt word for one outcome, for adapters that must keep their existing JSON contract. */
-export function legacyReceiptStatus(outcome: A2aTaskOutcome): LegacyReceiptStatus {
-    if (outcome.metadata.outcome === 'not-started') return 'not-started';
-    if (outcome.metadata.outcome === 'outcome-unknown') return 'outcome-unknown';
-    switch (outcome.state) {
-        case 'TASK_STATE_COMPLETED':
-            return 'completed';
-        case 'TASK_STATE_FAILED':
-        // A canceled task is not a success: the pre-G81 contract called it failed, and a sender's
-        // retry rule must not read it as done.
-        case 'TASK_STATE_CANCELED':
-            return 'failed';
-        // A refusal that reached a durable task is still "not started" for a sender's retry rule.
-        case 'TASK_STATE_REJECTED':
-            return 'not-started';
-        default:
-            return 'outcome-unknown';
-    }
 }
 
 /** Build an outcome from a state, keeping absent metadata absent. */

@@ -54,15 +54,16 @@ describe('WorkflowEngineFactory', () => {
         expect(dbOpens).toBeGreaterThan(0);
     });
 
-    test('fleet dispatch deps open the workflow DB lazily, per receipt read', async () => {
+    test('fleet dispatch deps open the workflow DB lazily, per outcome read', async () => {
         const deps = fleetDeps(new WorkflowEngineFactory(makeCtx()));
         expect(dbOpens).toBe(0);
         // No run row and no inbox row for this message: with no time left the wait stops at
-        // outcome-unknown after one receipt read — never a failure (R2).
-        expect(await deps.dispatcher.awaitReceipt('msg-unknown', 'member-1', { timeoutMs: 0 })).toEqual({
-            status: 'outcome-unknown',
-            messageId: 'msg-unknown',
-        });
+        // outcome-unknown after one read — never a failure (R2).
+        const outcome = await deps.tasks.awaitOutcome({ instanceId: 'member-1' }, 'msg-unknown', { timeoutMs: 0 });
+        // Nothing was ever sent for this message, so the service answers the definite
+        // "not started" (no durable task to read) instead of inventing a working one.
+        expect(outcome.metadata.outcome).toBe('not-started');
+        expect(outcome.task).toBeUndefined();
         expect(dbOpens).toBeGreaterThan(0);
         const before = Date.now();
         expect(deps.now()).toBeGreaterThanOrEqual(before);

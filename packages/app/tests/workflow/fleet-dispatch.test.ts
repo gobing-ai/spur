@@ -5,9 +5,17 @@ import { join } from 'node:path';
 import type { AgentFleet } from '@gobing-ai/spur-config';
 import { validateAgentId } from '@gobing-ai/ts-ai-runner';
 import type { A2aMemberTransport } from '../../src/services/a2a-member-transport';
-import type { FleetDispatcher, FleetDispatchRequest, FleetReceipt } from '../../src/services/fleet-dispatcher';
+import type { A2aTaskOutcome } from '../../src/services/a2a-task-mapping';
 import type { FleetService, ResolvedFleet, ResolvedFleetMember } from '../../src/services/fleet-service';
 import { dispatchToFleet, type FleetDispatchDeps, fleetUnavailableOutcome } from '../../src/workflow/fleet-dispatch';
+import {
+    accepted,
+    completed as completedTask,
+    type FakeTasks,
+    failed,
+    refused,
+    unknownAfterWait,
+} from '../support/a2a-fakes';
 
 /** Enabled coder/reviewer member fixture — desired state only, no liveness (R5). */
 function member(overrides: Partial<ResolvedFleetMember> = {}): ResolvedFleetMember {
@@ -41,40 +49,57 @@ function fleetSvc(
     } as unknown as FleetService;
 }
 
+/** The request shape these tests assert on, synthesized from the dispatch service's send call. */
+interface RecordedRequest {
+    member: string;
+    fromId: string;
+    body: string;
+    requestKey?: string;
+    taskId?: string;
+    parentRunId?: string;
+}
+
 /**
- * Recording fake for the two dispatch seams the adapter uses. `sendFails` throws from the
- * enqueue; `failWait` throws from the receipt wait AFTER a successful enqueue — the
- * double-execution regression case (a landed message whose wait failed).
+ * Recording fake for the two seams the adapter uses (G82 1545: `send` + `awaitOutcome`).
+ * `outcome instanceof Error` throws from the send; `failWait` throws from the outcome wait
+ * AFTER a successful send — the double-execution regression case (a landed request whose
+ * wait failed).
  */
-function dispatcher(receipt: FleetReceipt | Error, opts: { failWait?: boolean } = {}) {
-    const calls: { request: FleetDispatchRequest; timeoutMs: number }[] = [];
-    let queued: FleetDispatchRequest | undefined;
-    const fake = {
-        enqueue: async (request: FleetDispatchRequest): Promise<{ messageId: string; replayed: boolean }> => {
-            if (receipt instanceof Error) throw receipt;
-            queued = request;
-            return { messageId: 'msg-1', replayed: false };
+function dispatcher(outcome: A2aTaskOutcome | Error, opts: { failWait?: boolean } = {}) {
+    const calls: { request: RecordedRequest; timeoutMs: number }[] = [];
+    let queued: RecordedRequest | undefined;
+    const tasks: FakeTasks = {
+        send: async (member, message, options = {}) => {
+            if (outcome instanceof Error) throw outcome;
+            queued = {
+                member: member.instanceId,
+                fromId: message.from,
+                body: message.body,
+                ...(options.requestKey !== undefined ? { requestKey: options.requestKey } : {}),
+                ...(options.taskId !== undefined ? { taskId: options.taskId } : {}),
+                ...(options.parentRunId !== undefined ? { parentRunId: options.parentRunId } : {}),
+            };
+            // The service answers with the durable inbox message id, not the client identity.
+            return accepted('msg-1');
         },
-        awaitReceipt: async (
-            _messageId: string,
-            _member: string,
-            waitOpts: { timeoutMs: number },
-        ): Promise<FleetReceipt> => {
+        get: async () => null,
+        awaitOutcome: async (_member, _taskId, waitOpts = {}) => {
             if (opts.failWait === true) throw new Error('coordination receipt read failed');
-            if (queued !== undefined) calls.push({ request: queued, timeoutMs: waitOpts.timeoutMs });
-            if (receipt instanceof Error) throw receipt;
-            return receipt;
+            if (queued !== undefined)
+                calls.push({ request: queued, timeoutMs: waitOpts.timeoutMs ?? Number.POSITIVE_INFINITY });
+            if (outcome instanceof Error) throw outcome;
+            return outcome;
         },
     };
-    return { dispatcher: fake as unknown as Pick<FleetDispatcher, 'enqueue' | 'awaitReceipt'>, calls };
+    return { tasks, calls };
 }
 
-function deps(fleet: FleetService, dispatch: Pick<FleetDispatcher, 'enqueue' | 'awaitReceipt'>): FleetDispatchDeps {
+function deps(fleet: FleetService, tasks: FakeTasks): FleetDispatchDeps {
     let tick = 0;
-    return { fleet, dispatcher: dispatch, now: () => (tick += 10) };
+    return { fleet, tasks, now: () => (tick += 10) };
 }
 
-const completed: FleetReceipt = { status: 'completed', messageId: 'msg-1', runId: 'run-1' };
+const completed = completedTask('msg-1', { runId: 'run-1' });
 
 /** Writable project dir for dispatches that reach the prompt-artifact write. */
 const tempDirs: string[] = [];
@@ -90,7 +115,7 @@ afterEach(() => {
 describe('dispatchToFleet', () => {
     test('R1/R2: resolves the role-matching member, persists the prompt artifact and sends one keyed dispatch', async () => {
         const project = tempProject();
-        const { dispatcher: dispatch, calls } = dispatcher(completed);
+        const { tasks: dispatch, calls } = dispatcher(completed);
         const result = await dispatchToFleet(
             { role: 'coder', prompt: 'implement task 0942', projectPath: project, runId: 'run-1', state: 'impl' },
             deps(
@@ -124,7 +149,7 @@ describe('dispatchToFleet', () => {
     });
 
     test('R1: an undeclared timeout waits unbounded rather than inventing a budget', async () => {
-        const { dispatcher: dispatch, calls } = dispatcher(completed);
+        const { tasks: dispatch, calls } = dispatcher(completed);
         await dispatchToFleet(
             { role: 'coder', prompt: 'x', projectPath: tempProject(), runId: 'r', state: 's' },
             deps(fleetSvc(declaration(), [member()]), dispatch),
@@ -134,7 +159,7 @@ describe('dispatchToFleet', () => {
 
     test('R2: a declared expectFile that never appeared after completion is failed(missing-artifact)', async () => {
         const project = tempProject();
-        const { dispatcher: dispatch } = dispatcher(completed);
+        const { tasks: dispatch } = dispatcher(completed);
         const result = await dispatchToFleet(
             { role: 'coder', prompt: 'x', projectPath: project, expectFile: 'out/verdict.md', runId: 'r', state: 's' },
             deps(fleetSvc(declaration(), [member()]), dispatch),
@@ -149,7 +174,7 @@ describe('dispatchToFleet', () => {
     });
 
     test('R2: an errored receipt is failed(errored)', async () => {
-        const { dispatcher: dispatch } = dispatcher({ status: 'failed', messageId: 'msg-1', runId: 'run-2' });
+        const { tasks: dispatch } = dispatcher(failed('msg-1', { runId: 'run-2' }));
         const result = await dispatchToFleet(
             { role: 'coder', prompt: 'x', projectPath: tempProject(), runId: 'r', state: 's' },
             deps(fleetSvc(declaration(), [member()]), dispatch),
@@ -164,7 +189,7 @@ describe('dispatchToFleet', () => {
     });
 
     test('R2: a not-started receipt is reported as such, never as a failure', async () => {
-        const { dispatcher: dispatch } = dispatcher({ status: 'not-started', messageId: 'msg-1' });
+        const { tasks: dispatch } = dispatcher(refused('member did not claim the request'));
         const result = await dispatchToFleet(
             { role: 'coder', prompt: 'x', projectPath: tempProject(), runId: 'r', state: 's' },
             deps(fleetSvc(declaration(), [member()]), dispatch),
@@ -180,7 +205,7 @@ describe('dispatchToFleet', () => {
     });
 
     test('R2: an outcome-unknown wait is neither failed nor re-dispatched', async () => {
-        const { dispatcher: dispatch, calls } = dispatcher({ status: 'outcome-unknown', messageId: 'msg-1' });
+        const { tasks: dispatch, calls } = dispatcher(unknownAfterWait());
         const result = await dispatchToFleet(
             { role: 'coder', prompt: 'x', projectPath: tempProject(), runId: 'r', state: 's' },
             deps(fleetSvc(declaration(), [member()]), dispatch),
@@ -190,7 +215,7 @@ describe('dispatchToFleet', () => {
     });
 
     test('R1: no enabled member for the role is an unavailable value naming the role, not an exception', async () => {
-        const { dispatcher: dispatch, calls } = dispatcher(completed);
+        const { tasks: dispatch, calls } = dispatcher(completed);
         const result = await dispatchToFleet(
             { role: 'reviewer', prompt: 'review', projectPath: '/proj', runId: 'r', state: 's' },
             deps(fleetSvc(declaration(), [member({ role: 'coder' })], ['no-enabled-members']), dispatch),
@@ -200,7 +225,7 @@ describe('dispatchToFleet', () => {
     });
 
     test('1333 R5: a step naming a DISABLED member is refused by the same resolution as the CLI', async () => {
-        const { dispatcher: dispatch, calls } = dispatcher(completed);
+        const { tasks: dispatch, calls } = dispatcher(completed);
         const result = await dispatchToFleet(
             { role: 'coder', member: 'm1', prompt: 'x', projectPath: tempProject(), runId: 'r', state: 's' },
             deps(fleetSvc(declaration(), [member({ enabled: false })]), dispatch),
@@ -210,7 +235,7 @@ describe('dispatchToFleet', () => {
     });
 
     test('R1: a disabled fleet is unavailable before any send', async () => {
-        const { dispatcher: dispatch, calls } = dispatcher(completed);
+        const { tasks: dispatch, calls } = dispatcher(completed);
         const result = await dispatchToFleet(
             { role: 'coder', prompt: 'x', projectPath: '/proj', runId: 'r', state: 's' },
             deps(fleetSvc(declaration(false), [member()]), dispatch),
@@ -220,7 +245,7 @@ describe('dispatchToFleet', () => {
     });
 
     test('R1: no agent.fleet declaration is unavailable with the fix named', async () => {
-        const { dispatcher: dispatch, calls } = dispatcher(completed);
+        const { tasks: dispatch, calls } = dispatcher(completed);
         const result = await dispatchToFleet(
             { role: 'coder', prompt: 'x', projectPath: '/proj', runId: 'r', state: 's' },
             deps(fleetSvc(null, [], ['no-declaration']), dispatch),
@@ -230,7 +255,7 @@ describe('dispatchToFleet', () => {
     });
 
     test('ADR-121: a reviewer dispatch rejects every member carrying a reusable session BEFORE send', async () => {
-        const { dispatcher: dispatch, calls } = dispatcher(completed);
+        const { tasks: dispatch, calls } = dispatcher(completed);
         const result = await dispatchToFleet(
             { role: 'reviewer', prompt: 'review', projectPath: '/proj', runId: 'r', state: 's' },
             deps(
@@ -246,7 +271,7 @@ describe('dispatchToFleet', () => {
     });
 
     test('ADR-121: a one-shot member counts as fresh for a reviewer dispatch', async () => {
-        const { dispatcher: dispatch, calls } = dispatcher(completed);
+        const { tasks: dispatch, calls } = dispatcher(completed);
         const result = await dispatchToFleet(
             { role: 'reviewer', prompt: 'review', projectPath: tempProject(), runId: 'r', state: 's' },
             deps(fleetSvc(declaration(), [member({ role: 'reviewer', session: { mode: 'one-shot' } })]), dispatch),
@@ -261,19 +286,19 @@ describe('dispatchToFleet', () => {
         const a = dispatcher(completed);
         await dispatchToFleet(
             { role: 'coder', prompt: 'x', projectPath: tempProject(), runId: 'r', state: 's' },
-            deps(fleetSvc(declaration(true, 'gtd'), [busy, fresh]), a.dispatcher),
+            deps(fleetSvc(declaration(true, 'gtd'), [busy, fresh]), a.tasks),
         );
         expect(a.calls[0]?.request.member).toBe('p-idle');
         const b = dispatcher(completed);
         await dispatchToFleet(
             { role: 'coder', prompt: 'x', projectPath: tempProject(), runId: 'r', state: 's' },
-            deps(fleetSvc(declaration(true, 'rest'), [busy, fresh]), b.dispatcher),
+            deps(fleetSvc(declaration(true, 'rest'), [busy, fresh]), b.tasks),
         );
         expect(b.calls[0]?.request.member).toBe('p-busy');
     });
 
     test('R2: a receipt wait that throws AFTER a landed send is outcome-unknown — never a fallback-eligible unavailable', async () => {
-        const { dispatcher: dispatch } = dispatcher(completed, { failWait: true });
+        const { tasks: dispatch } = dispatcher(completed, { failWait: true });
         const result = await dispatchToFleet(
             { role: 'coder', prompt: 'x', projectPath: tempProject(), runId: 'r', state: 's' },
             deps(fleetSvc(declaration(), [member()]), dispatch),
@@ -285,7 +310,7 @@ describe('dispatchToFleet', () => {
     });
 
     test('R3: a failing send reads as an unavailable value naming the member, never a throw', async () => {
-        const { dispatcher: dispatch } = dispatcher(new Error('inbox db locked'));
+        const { tasks: dispatch } = dispatcher(new Error('inbox db locked'));
         const result = await dispatchToFleet(
             { role: 'coder', prompt: 'x', projectPath: tempProject(), runId: 'r', state: 's' },
             deps(fleetSvc(declaration(), [member()]), dispatch),
@@ -331,7 +356,7 @@ describe('1334: A2A member dispatch under the fleet surface', () => {
         withService = true,
         writeFenced = false,
     ): FleetDispatchDeps => ({
-        ...deps(fleetSvc(declaration(), [remote()], [], project), dispatcher(completed).dispatcher),
+        ...deps(fleetSvc(declaration(), [remote()], [], project), dispatcher(completed).tasks),
         ...(withService
             ? {
                   a2a: {
@@ -507,7 +532,7 @@ describe('dispatchToFleet — A2A members receive the prompt text (1397 R2)', ()
     ] as const) {
         test(`${label} member gets the prompt inline and no unusable local path`, async () => {
             const project = tempProject();
-            const { dispatcher: dispatch, calls } = dispatcher(completed);
+            const { tasks: dispatch, calls } = dispatcher(completed);
             const result = await dispatchToFleet(
                 {
                     role: 'coder',
@@ -538,7 +563,7 @@ describe('dispatchToFleet — A2A members receive the prompt text (1397 R2)', ()
 
     test('a co-located member keeps the pointer body', async () => {
         const project = tempProject();
-        const { dispatcher: dispatch, calls } = dispatcher(completed);
+        const { tasks: dispatch, calls } = dispatcher(completed);
         const result = await dispatchToFleet(
             { role: 'coder', prompt: 'implement', projectPath: project, runId: 'run-1', state: 'impl' },
             deps(fleetSvc(declaration(), [member({ instanceId: 'p-coder' })]), dispatch),
@@ -550,7 +575,7 @@ describe('dispatchToFleet — A2A members receive the prompt text (1397 R2)', ()
 
     test('1511: local non-live member runs through runEphemeral before awaiting receipt', async () => {
         const project = tempProject();
-        const { dispatcher: dispatch } = dispatcher(completed);
+        const { tasks: dispatch } = dispatcher(completed);
         const ephemeralCalls: Array<{ member: string; messageId: string }> = [];
         const result = await dispatchToFleet(
             { role: 'coder', prompt: 'implement', projectPath: project, runId: 'run-2', state: 'impl' },

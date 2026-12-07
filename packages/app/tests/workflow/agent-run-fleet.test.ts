@@ -5,11 +5,12 @@ import { join } from 'node:path';
 import type { AgentFleet } from '@gobing-ai/spur-config';
 import { validateAgentId } from '@gobing-ai/ts-ai-runner';
 import type { ActionRunContext } from '@gobing-ai/ts-dual-workflow-engine';
+import type { A2aTaskOutcome } from '../../src/services/a2a-task-mapping';
 import type { AgentRunInvocation, AgentRunTracedResult, AgentService } from '../../src/services/agent-service';
-import type { FleetDispatchRequest, FleetReceipt } from '../../src/services/fleet-dispatcher';
 import type { FleetService, ResolvedFleetMember } from '../../src/services/fleet-service';
 import { AgentRunActionRunner } from '../../src/workflow/actions/agent-run';
 import type { FleetDispatchDeps } from '../../src/workflow/fleet-dispatch';
+import { accepted, completed as completedTask, type FakeTasks, refused, unknownAfterWait } from '../support/a2a-fakes';
 
 function makeCtx(overrides: Partial<ActionRunContext> = {}): ActionRunContext {
     return { runId: 'test-1', stateOrNodeId: 's1', workdir: '/tmp', vars: {}, env: {}, ...overrides };
@@ -61,8 +62,18 @@ function member(overrides: Partial<ResolvedFleetMember> = {}): ResolvedFleetMemb
     };
 }
 
-/** Fleet deps plus the recorded dispatch requests, so a test can assert what was sent. */
-type FleetDepsHandle = FleetDispatchDeps & { dispatchCalls: FleetDispatchRequest[] };
+/** One recorded dispatch, synthesized from the dispatch service's send call. */
+interface RecordedDispatch {
+    member: string;
+    fromId: string;
+    body: string;
+    requestKey?: string;
+    taskId?: string;
+    parentRunId?: string;
+}
+
+/** Fleet deps plus the recorded dispatches, so a test can assert what was sent. */
+type FleetDepsHandle = FleetDispatchDeps & { dispatchCalls: RecordedDispatch[] };
 
 /**
  * Fleet deps over fakes, driving the REAL dispatchToFleet: the prompt artifact
@@ -74,14 +85,14 @@ type FleetDepsHandle = FleetDispatchDeps & { dispatchCalls: FleetDispatchRequest
 function fleetDeps(
     workdir: string,
     opts: {
-        receipt?: FleetReceipt;
+        receipt?: A2aTaskOutcome;
         members?: ResolvedFleetMember[];
         declaration?: AgentFleet | null;
         writeArtifact?: string;
     } = {},
 ): FleetDepsHandle {
     let tick = 0;
-    const dispatchCalls: FleetDispatchRequest[] = [];
+    const dispatchCalls: RecordedDispatch[] = [];
     return {
         fleet: {
             load: async () =>
@@ -95,21 +106,29 @@ function fleetDeps(
                 missing: [],
             }),
         } as unknown as FleetService,
-        dispatcher: {
-            enqueue: async (request: FleetDispatchRequest): Promise<{ messageId: string; replayed: boolean }> => {
-                dispatchCalls.push(request);
-                return { messageId: 'msg-fleet-1', replayed: false };
+        tasks: {
+            send: async (target, message, options = {}) => {
+                dispatchCalls.push({
+                    member: target.instanceId,
+                    fromId: message.from,
+                    body: message.body,
+                    ...(options.requestKey !== undefined ? { requestKey: options.requestKey } : {}),
+                    ...(options.taskId !== undefined ? { taskId: options.taskId } : {}),
+                    ...(options.parentRunId !== undefined ? { parentRunId: options.parentRunId } : {}),
+                });
+                return accepted('msg-fleet-1');
             },
-            awaitReceipt: async (): Promise<FleetReceipt> => {
-                const receipt = opts.receipt ?? { status: 'completed', messageId: 'msg-fleet-1', runId: 'run-1' };
-                if (receipt.status === 'completed' && opts.writeArtifact !== undefined) {
+            get: async () => null,
+            awaitOutcome: async (): Promise<A2aTaskOutcome> => {
+                const receipt = opts.receipt ?? completedTask('msg-fleet-1', { runId: 'run-1' });
+                if (receipt.state === 'TASK_STATE_COMPLETED' && opts.writeArtifact !== undefined) {
                     const target = join(workdir, opts.writeArtifact);
                     mkdirSync(join(target, '..'), { recursive: true });
                     writeFileSync(target, 'verdict: pass');
                 }
                 return receipt;
             },
-        },
+        } as FakeTasks,
         now: () => (tick += 5),
         dispatchCalls,
     };
@@ -272,12 +291,12 @@ describe('agent.run fleet executor surface (0942/ADR-126, G71 R2/R5)', () => {
         const workdir = mkdtempSync(join(tmpdir(), 'agent-run-fleet-role-'));
         try {
             const deps = fleetDeps(workdir);
-            deps.dispatcher.awaitReceipt = async () => {
+            deps.tasks.awaitOutcome = async () => {
                 writeFileSync(
                     join(workdir, '.spur/run/test-1/prompts/s1.result.json'),
                     JSON.stringify({ ok: true, data: { outcome: 'completed' } }),
                 );
-                return { status: 'completed', messageId: 'msg-fleet-1', runId: 'run-1' };
+                return completedTask('msg-fleet-1', { runId: 'run-1' });
             };
             const { svc, calls } = subprocessSpy();
             const result = await newRunner(svc, deps).execute(
@@ -315,12 +334,12 @@ describe('agent.run fleet executor surface (0942/ADR-126, G71 R2/R5)', () => {
                     member({ instanceId: 'proj-verifier', localId: 'verifier', role: 'reviewer', executor: 'claude' }),
                 ],
             });
-            deps.dispatcher.awaitReceipt = async () => {
+            deps.tasks.awaitOutcome = async () => {
                 writeFileSync(
                     join(workdir, '.spur/run/test-1/prompts/s1.result.json'),
                     JSON.stringify({ ok: true, data: { outcome: 'completed' } }),
                 );
-                return { status: 'completed', messageId: 'msg-fleet-1', runId: 'run-1' };
+                return completedTask('msg-fleet-1', { runId: 'run-1' });
             };
             const { svc, calls } = subprocessSpy();
             const result = await newRunner(svc, deps).execute(
@@ -339,7 +358,7 @@ describe('agent.run fleet executor surface (0942/ADR-126, G71 R2/R5)', () => {
     test('1333 R3: a definite not-started receipt takes the cold subprocess by default', async () => {
         const workdir = mkdtempSync(join(tmpdir(), 'agent-run-fleet-notstarted-'));
         try {
-            const deps = fleetDeps(workdir, { receipt: { status: 'not-started', messageId: 'msg-fleet-1' } });
+            const deps = fleetDeps(workdir, { receipt: refused('member did not claim the request') });
             const { svc, calls } = subprocessSpy();
             const result = await newRunner(svc, deps).execute(
                 { role: 'coder', input: 'hello' },
@@ -360,7 +379,7 @@ describe('agent.run fleet executor surface (0942/ADR-126, G71 R2/R5)', () => {
         try {
             // The member id is not a role, and its executor is not the step selector.
             const deps = fleetDeps(workdir, {
-                receipt: { status: 'not-started', messageId: 'msg-fleet-1' },
+                receipt: refused('member did not claim the request'),
                 members: [
                     member({
                         instanceId: 'proj-verifier',
@@ -393,7 +412,7 @@ describe('agent.run fleet executor surface (0942/ADR-126, G71 R2/R5)', () => {
     test('1333 R7 (P3): an explicit executorFallback: traditional does NOT rescue not-started', async () => {
         const workdir = mkdtempSync(join(tmpdir(), 'agent-run-fleet-notstarted-traditional-'));
         try {
-            const deps = fleetDeps(workdir, { receipt: { status: 'not-started', messageId: 'msg-fleet-1' } });
+            const deps = fleetDeps(workdir, { receipt: refused('member did not claim the request') });
             const { svc, calls } = subprocessSpy();
             const result = await newRunner(svc, deps).execute(
                 { role: 'coder', input: 'hello' },
@@ -410,7 +429,7 @@ describe('agent.run fleet executor surface (0942/ADR-126, G71 R2/R5)', () => {
     test("1333 R3/R7: an explicit executorFallback keeps today's not-started semantics", async () => {
         const workdir = mkdtempSync(join(tmpdir(), 'agent-run-fleet-notstarted-explicit-'));
         try {
-            const deps = fleetDeps(workdir, { receipt: { status: 'not-started', messageId: 'msg-fleet-1' } });
+            const deps = fleetDeps(workdir, { receipt: refused('member did not claim the request') });
             const { svc, calls } = subprocessSpy();
             const result = await newRunner(svc, deps).execute(
                 { role: 'coder', input: 'hello' },
@@ -439,7 +458,7 @@ describe('agent.run fleet executor surface (0942/ADR-126, G71 R2/R5)', () => {
             });
             // The send fails after the member resolved: `unavailable` carries the member,
             // so the default cold rung must target ITS executor, not the role pin.
-            deps.dispatcher.enqueue = async () => {
+            deps.tasks.send = async () => {
                 throw new Error('mailbox unavailable');
             };
             const agents: string[] = [];
@@ -463,7 +482,7 @@ describe('agent.run fleet executor surface (0942/ADR-126, G71 R2/R5)', () => {
     test('1333 R4: an outcome-unknown receipt is never re-run on another delivery', async () => {
         const workdir = mkdtempSync(join(tmpdir(), 'agent-run-fleet-unknown-'));
         try {
-            const deps = fleetDeps(workdir, { receipt: { status: 'outcome-unknown', messageId: 'msg-fleet-1' } });
+            const deps = fleetDeps(workdir, { receipt: unknownAfterWait() });
             const { svc, calls } = subprocessSpy();
             const result = await newRunner(svc, deps).execute(
                 { role: 'coder', input: 'hello' },
@@ -500,7 +519,7 @@ describe('agent.run fleet executor surface (0942/ADR-126, G71 R2/R5)', () => {
         const workdir = mkdtempSync(join(tmpdir(), 'agent-run-fleet-'));
         try {
             const { svc, calls } = subprocessSpy();
-            const deps = fleetDeps(workdir, { receipt: { status: 'outcome-unknown', messageId: 'msg-fleet-1' } });
+            const deps = fleetDeps(workdir, { receipt: unknownAfterWait() });
             const result = await newRunner(svc, deps).execute(
                 { role: 'coder', input: 'hello', expectFile: 'out/verdict.md' },
                 makeCtx({ workdir, vars: { executor: 'fleet' } }),

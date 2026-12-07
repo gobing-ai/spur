@@ -1,13 +1,16 @@
 import { describe, expect, test } from 'bun:test';
 import {
+    completedOutcome,
+    failedOutcome,
     isTerminalTaskState,
-    legacyReceiptStatus,
     mayRedispatch,
     notStarted,
+    notStartedOutcome,
     outcomeUnknown,
     projectTaskState,
     taskOutcome,
     terminalOutcomeOf,
+    unknownOutcome,
 } from '../../src/services/a2a-task-mapping';
 
 /**
@@ -89,16 +92,26 @@ describe('terminality', () => {
     });
 });
 
-describe('legacy receipt projection', () => {
-    test('projects each canonical state onto the pre-G81 word', () => {
-        expect(legacyReceiptStatus(taskOutcome('TASK_STATE_COMPLETED', {}))).toBe('completed');
-        expect(legacyReceiptStatus(taskOutcome('TASK_STATE_FAILED', {}))).toBe('failed');
-        // A canceled task is not a success; the old contract called it failed and retries depend on that.
-        expect(legacyReceiptStatus(taskOutcome('TASK_STATE_CANCELED', {}))).toBe('failed');
-        expect(legacyReceiptStatus(notStarted('nope'))).toBe('not-started');
-        expect(legacyReceiptStatus(outcomeUnknown())).toBe('outcome-unknown');
-        // A state no receipt word describes stays unknown rather than guessing a terminal one.
-        expect(legacyReceiptStatus(taskOutcome('TASK_STATE_WORKING', {}))).toBe('outcome-unknown');
+describe('outcome readers (G82 1545)', () => {
+    test('each reader answers from the one vocabulary, never a parallel status union', () => {
+        expect(completedOutcome(taskOutcome('TASK_STATE_COMPLETED', {}))).toBe(true);
+        expect(failedOutcome(taskOutcome('TASK_STATE_FAILED', {}))).toBe(true);
+        // A canceled task is not a success: a retry rule must never read it as done.
+        expect(failedOutcome(taskOutcome('TASK_STATE_CANCELED', {}))).toBe(true);
+        expect(completedOutcome(taskOutcome('TASK_STATE_CANCELED', {}))).toBe(false);
+        expect(notStartedOutcome(notStarted('nope'))).toBe(true);
+        // A provider refusal that reached a durable task is still "not started" for a retry rule.
+        expect(notStartedOutcome(taskOutcome('TASK_STATE_REJECTED', {}))).toBe(true);
+        expect(notStartedOutcome(taskOutcome('TASK_STATE_COMPLETED', {}))).toBe(false);
+        expect(unknownOutcome(outcomeUnknown())).toBe(true);
+        // A state no reader describes stays unknown rather than guessing a terminal one.
+        expect(unknownOutcome(taskOutcome('TASK_STATE_WORKING', {}))).toBe(true);
+        expect(completedOutcome(taskOutcome('TASK_STATE_WORKING', {}))).toBe(false);
+        // The uncertainty marker outranks the state on every reader.
+        const marked = outcomeUnknown('TASK_STATE_COMPLETED');
+        expect(completedOutcome(marked)).toBe(false);
+        expect(failedOutcome(marked)).toBe(false);
+        expect(unknownOutcome(marked)).toBe(true);
     });
 });
 

@@ -15,10 +15,8 @@ import {
     A2aMemberTransport,
     A2aTaskService,
     type AgentLoopDeps,
-    FleetDispatcher,
     FleetService,
     InboxService,
-    legacyReceiptStatus,
     runAgentLoopCore,
 } from '@gobing-ai/spur-app';
 import { getEnvVars } from '@gobing-ai/spur-config';
@@ -27,6 +25,19 @@ import { CoordinationRunDao, createMigratedDb, InboxDao } from '@gobing-ai/spur-
 import { createNodeFileSystem } from '@gobing-ai/ts-runtime';
 
 const REPO_ROOT = resolve(import.meta.dir, '../..');
+
+/**
+ * The sender's four words, read from the one outcome vocabulary (G82 1545 retired the shared
+ * projection; this harness keeps the readable word in its record lines).
+ */
+function receiptWord(outcome: { state: string; metadata: { outcome?: string } }): string {
+    if (outcome.metadata.outcome !== undefined) return outcome.metadata.outcome;
+    if (outcome.state === 'TASK_STATE_COMPLETED') return 'completed';
+    if (outcome.state === 'TASK_STATE_FAILED' || outcome.state === 'TASK_STATE_CANCELED') return 'failed';
+    if (outcome.state === 'TASK_STATE_REJECTED') return 'not-started';
+    return 'outcome-unknown';
+}
+
 const CLI = join(REPO_ROOT, 'apps/cli/src/index.ts');
 const RECEIPT = join(REPO_ROOT, 'docs/reports/a2a-two-install-e2e-receipt.json');
 const TOKEN = 'a2a-two-install-token-1234';
@@ -167,10 +178,12 @@ async function transportFor(root: string, env: Record<string, string | undefined
         getDb: async () => db,
         fs: createNodeFileSystem(root),
     });
-    const inbox = new InboxService({ getDb: async () => db });
-    const dispatcher = new FleetDispatcher({
-        inbox,
-        runs: { listByMessageId: async (id) => await new CoordinationRunDao(db).listByMessageId(id) },
+    // G82 1545: the transport's request is written through the one dispatch plane.
+    const tasks = new A2aTaskService({
+        getDb: async () => db,
+        fs: createNodeFileSystem(root),
+        runDir: join(root, '.spur', 'run'),
+        cwd: root,
     });
     const transport = new A2aMemberTransport({
         cwd: root,
@@ -179,7 +192,7 @@ async function transportFor(root: string, env: Record<string, string | undefined
         ...(counting === undefined ? {} : { cli: counting }),
         pollIntervalMs: 25,
     });
-    return { db, coordination: fleet, dispatcher, transport };
+    return { db, coordination: fleet, tasks, transport };
 }
 async function memberFor(fleet: FleetService, localId: string) {
     const roster = await fleet.listFleetMembers();
@@ -308,7 +321,7 @@ export async function runA2aTwoInstallE2e(args: string[] = []): Promise<number> 
         const unfenced = await transportFor(aHome);
         const unfencedMember = await memberFor(unfenced.coordination, 'unfenced');
         const unfencedResult = await unfenced.transport.dispatch(unfencedMember, 'mutate unfenced', {
-            dispatcher: unfenced.dispatcher,
+            tasks: unfenced.tasks,
             fromId: 'operator',
             requestKey: 'e2e/unfenced',
             work: { requireDiff: true },
@@ -317,9 +330,9 @@ export async function runA2aTwoInstallE2e(args: string[] = []): Promise<number> 
             'extension-free-refusal',
             'R3/AC2',
             'A2aMemberTransport.dispatch(requireDiff) to card without extension',
-            legacyReceiptStatus(unfencedResult) === 'not-started' &&
+            receiptWord(unfencedResult) === 'not-started' &&
                 String(unfencedResult.metadata.reason ?? '').includes('read-only'),
-            `status=${legacyReceiptStatus(unfencedResult)}; reason=${unfencedResult.metadata.reason ?? ''}`,
+            `status=${receiptWord(unfencedResult)}; reason=${unfencedResult.metadata.reason ?? ''}`,
         );
 
         writeFileSync(
@@ -332,7 +345,7 @@ export async function runA2aTwoInstallE2e(args: string[] = []): Promise<number> 
         const wrong = await transportFor(aHome, { A2A_WRONG_TOKEN: 'wrong-value' });
         const wrongMember = await memberFor(wrong.coordination, 'remote-b');
         const wrongResult = await wrong.transport.dispatch(wrongMember, 'token mismatch', {
-            dispatcher: wrong.dispatcher,
+            tasks: wrong.tasks,
             fromId: 'operator',
             requestKey: 'e2e/token-mismatch',
         });
@@ -343,8 +356,8 @@ export async function runA2aTwoInstallE2e(args: string[] = []): Promise<number> 
             'token-mismatch',
             'failure: wrong bearer token',
             'A2aMemberTransport.dispatch with a different A/B token',
-            legacyReceiptStatus(wrongResult) === 'not-started' && wrongInbox === null,
-            `status=${legacyReceiptStatus(wrongResult)}; B request present=${wrongInbox !== null}; reason=${wrongResult.metadata.reason ?? ''}`,
+            receiptWord(wrongResult) === 'not-started' && wrongInbox === null,
+            `status=${receiptWord(wrongResult)}; B request present=${wrongInbox !== null}; reason=${wrongResult.metadata.reason ?? ''}`,
         );
         writeFileSync(
             join(aHome, '.spur/config.yaml'),
@@ -354,7 +367,7 @@ export async function runA2aTwoInstallE2e(args: string[] = []): Promise<number> 
         const fenced = await transportFor(aHome);
         const fencedMember = await memberFor(fenced.coordination, 'remote-b');
         const fencedResult = await fenced.transport.dispatch(fencedMember, 'mutate fenced', {
-            dispatcher: fenced.dispatcher,
+            tasks: fenced.tasks,
             fromId: 'operator',
             requestKey: 'e2e/fenced',
             work: { requireDiff: true },
@@ -363,11 +376,11 @@ export async function runA2aTwoInstallE2e(args: string[] = []): Promise<number> 
             'fenced-mutation-and-branch',
             'R3/R4/AC2',
             'A2aMemberTransport.dispatch(requireDiff) to B write-fencing card',
-            legacyReceiptStatus(fencedResult) === 'completed' &&
+            receiptWord(fencedResult) === 'completed' &&
                 fencedResult.metadata.remoteBranch === REMOTE_BRANCH &&
                 existsSync(join(bHome, 'mutated.txt')) &&
                 !existsSync(join(aHome, 'mutated.txt')),
-            `status=${legacyReceiptStatus(fencedResult)}; remoteBranch=${String(fencedResult.metadata.remoteBranch)}; B mutated=${existsSync(join(bHome, 'mutated.txt'))}; A mutated=${existsSync(join(aHome, 'mutated.txt'))}`,
+            `status=${receiptWord(fencedResult)}; remoteBranch=${String(fencedResult.metadata.remoteBranch)}; B mutated=${existsSync(join(bHome, 'mutated.txt'))}; A mutated=${existsSync(join(aHome, 'mutated.txt'))}`,
         );
 
         const workflow = await run(
@@ -388,7 +401,7 @@ export async function runA2aTwoInstallE2e(args: string[] = []): Promise<number> 
         const down = await transportFor(aHome);
         const downMember = await memberFor(down.coordination, 'remote-b');
         const downResult = await down.transport.dispatch(downMember, 'B is down', {
-            dispatcher: down.dispatcher,
+            tasks: down.tasks,
             fromId: 'operator',
             requestKey: 'e2e/down',
         });
@@ -396,8 +409,8 @@ export async function runA2aTwoInstallE2e(args: string[] = []): Promise<number> 
             'b-down',
             'failure: B unavailable',
             'A2aMemberTransport.dispatch with B stopped',
-            legacyReceiptStatus(downResult) === 'not-started',
-            `status=${legacyReceiptStatus(downResult)}; reason=${downResult.metadata.reason ?? ''}`,
+            receiptWord(downResult) === 'not-started',
+            `status=${receiptWord(downResult)}; reason=${downResult.metadata.reason ?? ''}`,
         );
 
         bServe = startServe(bHome, bPort);
@@ -411,7 +424,7 @@ export async function runA2aTwoInstallE2e(args: string[] = []): Promise<number> 
             ? readFileSync(execLog, 'utf8').split('\n').filter(Boolean).length
             : 0;
         const first = await restarted.transport.dispatch(restartMember, 'slow mutate restart', {
-            dispatcher: restarted.dispatcher,
+            tasks: restarted.tasks,
             fromId: 'operator',
             requestKey: 'e2e/restart',
             timeoutMs: 50,
@@ -426,12 +439,12 @@ export async function runA2aTwoInstallE2e(args: string[] = []): Promise<number> 
             'restart-reattach',
             'failure: B restarted mid-run',
             'dispatch(timeout=50ms) → stop/start B → runMessage',
-            legacyReceiptStatus(first) === 'outcome-unknown' &&
-                legacyReceiptStatus(resumed) === 'completed' &&
+            receiptWord(first) === 'outcome-unknown' &&
+                receiptWord(resumed) === 'completed' &&
                 resumed.metadata.remoteBranch === REMOTE_BRANCH &&
                 counting.sends === 1 &&
                 afterRestart === beforeRestart + 1,
-            `first=${legacyReceiptStatus(first)}; resumed=${legacyReceiptStatus(resumed)}; remoteBranch=${String(resumed.metadata.remoteBranch)}; sends=${counting.sends}; worker turns=${beforeRestart}/${afterRestart}`,
+            `first=${receiptWord(first)}; resumed=${receiptWord(resumed)}; remoteBranch=${String(resumed.metadata.remoteBranch)}; sends=${counting.sends}; worker turns=${beforeRestart}/${afterRestart}`,
         );
 
         const fetchHead = existsSync(join(aHome, '.git/FETCH_HEAD'));

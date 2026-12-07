@@ -8,18 +8,11 @@ import {
     type ProcessExecutor,
     type ProcessResult,
 } from '@gobing-ai/ts-runtime';
-import {
-    type A2ATaskState,
-    type A2aTaskOutcome,
-    legacyReceiptStatus,
-    notStarted,
-    outcomeUnknown,
-} from './a2a-task-mapping';
+import { type A2ATaskState, type A2aTaskOutcome, notStarted, outcomeUnknown } from './a2a-task-mapping';
 import { A2A_WRITE_FENCING_EXTENSION, type A2aWorkShape, a2aMutationReason } from './a2a-task-service';
 
 export { A2A_WRITE_FENCING_EXTENSION, type A2aWorkShape, a2aMutationReason } from './a2a-task-service';
 
-import type { FleetDispatchRequest } from './fleet-dispatcher';
 import type { ResolvedFleetMember } from './fleet-service';
 import { InboxService } from './inbox-service';
 
@@ -63,6 +56,22 @@ export interface A2aCli {
     cancel(member: A2aMemberRef, taskId: string): Promise<void>;
 }
 
+/**
+ * The dispatch service's member view for one roster row. The id is the only fact the service
+ * needs; the card facts ride along so a project-addressed member keeps its resolved target.
+ */
+export function a2aMemberOf(member: ResolvedFleetMember): import('./a2a-task-service').A2aMember {
+    return {
+        instanceId: member.instanceId,
+        ...(member.a2a !== undefined ? { a2a: member.a2a } : {}),
+        ...(member.project !== undefined ? { project: member.project } : {}),
+        ...(member.localId !== undefined ? { member: member.localId } : {}),
+        ...(member.authEnv !== undefined ? { authEnv: member.authEnv } : {}),
+        ...(member.executor !== undefined && member.executor !== '' ? { executor: member.executor } : {}),
+        ...(member.role !== undefined ? { role: member.role } : {}),
+    };
+}
+
 /** Return whether the card declares Spur's write-fencing extension. */
 export function a2aWriteFencingSupported(card: A2aCard | undefined): boolean {
     return card?.capabilities?.extensions?.some((extension) => extension.uri === A2A_WRITE_FENCING_EXTENSION) ?? false;
@@ -83,8 +92,8 @@ export interface A2aTurnOutcome extends A2aTaskOutcome {
 /** One refreshed delegated receipt (1396). `refreshError` is set when the remote could not be read. */
 export interface A2aRefreshResult {
     runId: string;
-    /** Legacy receipt word for the fleet JSON contract, derived from the shared vocabulary. */
-    status: ReturnType<typeof legacyReceiptStatus>;
+    /** Run-status word for the trace row, derived from the shared A2A vocabulary. */
+    status: 'completed' | 'failed' | 'outcome-unknown';
     member?: string;
     remoteTaskId?: string;
     remoteContextId?: string;
@@ -353,7 +362,8 @@ export interface A2aMemberTransportDeps {
 
 /** Options for an in-process dispatch from `spur agent run` or a workflow stage. */
 export interface A2aDispatchOptions {
-    dispatcher: Pick<import('./fleet-dispatcher').FleetDispatcher, 'enqueue'>;
+    /** The one dispatch plane: the request is written through `A2aTaskService.send`. */
+    tasks: Pick<import('./a2a-task-service').A2aTaskService, 'send'>;
     fromId: string;
     requestKey?: string;
     taskId?: string;
@@ -458,10 +468,9 @@ export class A2aMemberTransport {
                     outcome: mapped.state === 'TASK_STATE_COMPLETED' ? 'run-exit-only' : 'errored',
                 },
             );
-            const legacy = legacyReceiptStatus({ state: mapped.state, metadata: {} });
             return {
                 ...base,
-                status: legacy,
+                status: mapped.state === 'TASK_STATE_COMPLETED' ? 'completed' : 'failed',
                 remoteState: task.state,
                 ...(mapped.remoteBranch !== undefined ? { remoteBranch: mapped.remoteBranch } : {}),
                 ...(mapped.reason !== undefined ? { reason: mapped.reason } : {}),
@@ -514,16 +523,30 @@ export class A2aMemberTransport {
 
     /** Enqueue one keyed request, then complete it in this process (the no-serve path, R3). */
     async dispatch(member: ResolvedFleetMember, prompt: string, options: A2aDispatchOptions): Promise<A2aTurnOutcome> {
-        const request: FleetDispatchRequest = {
-            member: member.instanceId,
-            fromId: options.fromId,
-            body: prompt,
-            ...(options.requestKey !== undefined ? { requestKey: options.requestKey } : {}),
-            ...(options.taskId !== undefined ? { taskId: options.taskId } : {}),
-            ...(options.parentRunId !== undefined ? { parentRunId: options.parentRunId } : {}),
-        };
+        // The client message identity: the keyed request when the caller minted one, else the
+        // member turn's own key (the service derives `a2a:<member>:<messageId>` from it).
+        const clientMessageId = options.requestKey ?? `${member.instanceId}/turn`;
         try {
-            const { messageId } = await options.dispatcher.enqueue(request);
+            const sent = await options.tasks.send(
+                a2aMemberOf(member),
+                { messageId: clientMessageId, from: options.fromId, body: prompt },
+                {
+                    ...(options.requestKey !== undefined ? { requestKey: options.requestKey } : {}),
+                    ...(options.taskId !== undefined ? { taskId: options.taskId } : {}),
+                    ...(options.parentRunId !== undefined ? { parentRunId: options.parentRunId } : {}),
+                },
+            );
+            if (sent.task === undefined) {
+                const secret = member.authEnv === undefined ? undefined : this.env[member.authEnv];
+                return notStartedTurn(
+                    clientMessageId,
+                    `member "${member.instanceId}" A2A dispatch could not enqueue: ${errorText(
+                        sent.metadata.reason ?? 'request was not recorded',
+                        secret,
+                    )}`,
+                );
+            }
+            const messageId = sent.task.id;
             try {
                 return await this.runMessage(member, messageId, options);
             } catch (error) {
@@ -537,7 +560,7 @@ export class A2aMemberTransport {
         } catch (error) {
             const secret = member.authEnv === undefined ? undefined : this.env[member.authEnv];
             return notStartedTurn(
-                options.requestKey ?? '',
+                clientMessageId,
                 `member "${member.instanceId}" A2A dispatch could not enqueue: ${errorText(error, secret)}`,
             );
         }

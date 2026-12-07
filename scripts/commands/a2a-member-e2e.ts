@@ -14,20 +14,26 @@ import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import type { A2aCli, A2aCliTask, A2aMemberRef } from '@gobing-ai/spur-app';
-import {
-    A2aCliService,
-    A2aMemberTransport,
-    FleetDispatcher,
-    FleetService,
-    InboxService,
-    legacyReceiptStatus,
-} from '@gobing-ai/spur-app';
+import { A2aCliService, A2aMemberTransport, A2aTaskService, FleetService } from '@gobing-ai/spur-app';
 import { getEnvVars } from '@gobing-ai/spur-config';
 import { loadSpurConfig } from '@gobing-ai/spur-config/loader';
 import { CoordinationRunDao, createMigratedDb } from '@gobing-ai/spur-domain';
 import { createNodeFileSystem } from '@gobing-ai/ts-runtime';
 
 const REPO_ROOT = resolve(import.meta.dir, '../..');
+
+/**
+ * The sender's four words, read from the one outcome vocabulary (G82 1545 retired the shared
+ * projection; this harness keeps the readable word in its record lines).
+ */
+function receiptWord(outcome: { state: string; metadata: { outcome?: string } }): string {
+    if (outcome.metadata.outcome !== undefined) return outcome.metadata.outcome;
+    if (outcome.state === 'TASK_STATE_COMPLETED') return 'completed';
+    if (outcome.state === 'TASK_STATE_FAILED' || outcome.state === 'TASK_STATE_CANCELED') return 'failed';
+    if (outcome.state === 'TASK_STATE_REJECTED') return 'not-started';
+    return 'outcome-unknown';
+}
+
 const CLI = join(REPO_ROOT, 'apps/cli/src/index.ts');
 const RECEIPT = join(REPO_ROOT, 'docs/reports/a2a-member-e2e-receipt.json');
 const EXEC_LOG_RECEIPT = join(REPO_ROOT, 'docs/reports/a2a-member-e2e-exec.log');
@@ -351,10 +357,12 @@ export async function runA2aMemberE2e(args: string[]): Promise<number> {
             getDb: async () => db,
             fs: createNodeFileSystem(scratch),
         });
-        const inbox = new InboxService({ getDb: async () => db });
-        const dispatcher = new FleetDispatcher({
-            inbox,
-            runs: { listByMessageId: async (id) => await new CoordinationRunDao(db).listByMessageId(id) },
+        // G82 1545: the transport's request is written through the one dispatch plane.
+        const tasks = new A2aTaskService({
+            getDb: async () => db,
+            fs: createNodeFileSystem(scratch),
+            runDir: join(scratch, '.spur', 'run'),
+            cwd: scratch,
         });
         const roster = await fleet.listFleetMembers();
         const member = roster.find(
@@ -362,7 +370,7 @@ export async function runA2aMemberE2e(args: string[]): Promise<number> {
         );
         if (member === undefined) throw new Error(`remote member did not resolve: ${JSON.stringify(roster)}`);
         const first = await transport.dispatch(member, 'slow turn', {
-            dispatcher,
+            tasks,
             fromId: 'operator',
             requestKey: 'e2e/slow',
             timeoutMs: 50,
@@ -385,12 +393,12 @@ export async function runA2aMemberE2e(args: string[]): Promise<number> {
             'timeout-reattach',
             'R4/R5/AC3/AC4',
             'A2aMemberTransport.dispatch(timeout=50ms) → orphan sweep + fresh transport runMessage',
-            legacyReceiptStatus(first) === 'outcome-unknown' &&
-                legacyReceiptStatus(resumed) === 'completed' &&
+            receiptWord(first) === 'outcome-unknown' &&
+                receiptWord(resumed) === 'completed' &&
                 counting.sends === 1 &&
                 reaped.length === 0 &&
                 resumed.metadata.runId === first.metadata.runId,
-            `first=${legacyReceiptStatus(first)} (${first.metadata.reason ?? ''}); resumed=${legacyReceiptStatus(resumed)} (${resumed.metadata.reason ?? ''}); sends=${counting.sends}; gets=${counting.gets}; runId=${first.metadata.runId}`,
+            `first=${receiptWord(first)} (${first.metadata.reason ?? ''}); resumed=${receiptWord(resumed)} (${resumed.metadata.reason ?? ''}); sends=${counting.sends}; gets=${counting.gets}; runId=${first.metadata.runId}`,
         );
 
         writeFileSync(workflowPath, workflowYaml(true));

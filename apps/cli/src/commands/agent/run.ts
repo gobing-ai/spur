@@ -2,9 +2,11 @@ import type { Command } from '@commander-js/extra-typings';
 import {
     type AgentQuotaEventBus,
     type AgentRunDeps,
+    completedOutcome,
     dispatchToNamedMember,
+    failedOutcome,
     type InboxClaim,
-    legacyReceiptStatus,
+    notStartedOutcome,
     type SystemEventBus,
 } from '@gobing-ai/spur-app';
 import { isAgentName } from '@gobing-ai/ts-ai-runner';
@@ -105,7 +107,14 @@ async function dispatchToMemberSelector(
         );
         return { exitCode: 2 };
     }
-    const status = legacyReceiptStatus(result.outcome);
+    // The printed word reads the one vocabulary directly (G82 1545: no shared receipt projection).
+    const status = notStartedOutcome(result.outcome)
+        ? 'not-started'
+        : completedOutcome(result.outcome)
+          ? 'completed'
+          : failedOutcome(result.outcome)
+            ? 'failed'
+            : 'outcome-unknown';
     if (jsonFlags(flags).json === true) {
         context.output.write(
             toEnvelopeJson(

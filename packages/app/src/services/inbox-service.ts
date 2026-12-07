@@ -197,7 +197,7 @@ export interface InboxEntry {
     requestKey?: string | null;
 }
 
-/** Inbox row as read for dispatch-receipt work — the fields {@link FleetDispatcher} needs. */
+/** Inbox row as read for dispatch-receipt work — the fields a dispatch plane needs. */
 export interface InboxMessageView {
     id: string;
     toId: string;

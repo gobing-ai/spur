@@ -1,8 +1,7 @@
 import { randomUUID } from 'node:crypto';
-import type { A2aTurnOutcome, A2aWorkShape } from './a2a-member-transport';
-import { type A2aTaskOutcome, notStarted, taskOutcome } from './a2a-task-mapping';
+import { type A2aTurnOutcome, type A2aWorkShape, a2aMemberOf } from './a2a-member-transport';
+import { type A2aTaskOutcome, completedOutcome, notStartedOutcome, taskOutcome } from './a2a-task-mapping';
 import type { A2aTaskService } from './a2a-task-service';
-import type { FleetDispatcher } from './fleet-dispatcher';
 import type { ResolvedFleetMember } from './fleet-service';
 import { OPERATOR_INBOX_ID } from './inbox-service';
 
@@ -55,14 +54,12 @@ export interface MemberDispatchDeps {
         messageId: string,
         opts: { timeoutMs?: number; signal?: AbortSignal; work?: A2aWorkShape },
     ) => Promise<void>;
-    /** Fleet dispatcher for live remote turns and A2A enqueue. */
-    dispatcher?: Pick<FleetDispatcher, 'dispatch'> & Partial<Pick<FleetDispatcher, 'enqueue'>>;
     /** In-process A2A turn driver (no serve); the live path still uses the keyed request. */
     a2a?: (
         member: ResolvedFleetMember,
         prompt: string,
         opts: {
-            dispatcher: Pick<FleetDispatcher, 'enqueue'>;
+            tasks: Pick<A2aTaskService, 'send'>;
             fromId: string;
             timeoutMs?: number;
             work?: A2aWorkShape;
@@ -163,7 +160,7 @@ export async function dispatchToNamedMember(
         return { route: 'unavailable', reason: resolution.unavailable, addressMatched: resolution.addressMatched };
     }
     const member = resolution.member;
-    const dispatcher = deps.dispatcher;
+    const tasks = deps.tasks;
     const live = await deps.live(member.instanceId);
     const chosen = memberDelivery(member, live);
     if (chosen.route === 'unavailable') {
@@ -174,8 +171,15 @@ export async function dispatchToNamedMember(
         };
     }
     if (chosen.route === 'remote') {
+        if (tasks === undefined && deps.a2a === undefined) {
+            return {
+                route: 'unavailable',
+                reason: `member "${member.instanceId}" has no wired dispatch service`,
+                addressMatched: true,
+            };
+        }
         if (!live) {
-            if (deps.a2a === undefined || dispatcher?.enqueue === undefined) {
+            if (deps.a2a === undefined || tasks === undefined) {
                 return {
                     route: 'unavailable',
                     reason: `member "${member.instanceId}" declares a2a but no A2A turn service is wired`,
@@ -183,7 +187,7 @@ export async function dispatchToNamedMember(
                 };
             }
             const turn = await deps.a2a(member, prompt, {
-                dispatcher: { enqueue: dispatcher.enqueue.bind(dispatcher) },
+                tasks: { send: tasks.send.bind(tasks) },
                 fromId: OPERATOR_INBOX_ID,
                 ...(opts.timeoutMs !== undefined ? { timeoutMs: opts.timeoutMs } : {}),
                 ...(opts.work !== undefined ? { work: opts.work } : {}),
@@ -197,46 +201,44 @@ export async function dispatchToNamedMember(
                 ...(turn.output !== undefined ? { output: turn.output } : {}),
             };
         }
-        if (dispatcher === undefined) {
+        if (tasks === undefined) {
             return {
                 route: 'unavailable',
-                reason: `member "${member.instanceId}" has no wired fleet dispatcher`,
+                reason: `member "${member.instanceId}" has no wired dispatch service`,
                 addressMatched: true,
             };
         }
-        const receipt = await dispatcher.dispatch(
-            { member: member.instanceId, fromId: OPERATOR_INBOX_ID, body: prompt },
-            {
-                timeoutMs: opts.timeoutMs ?? DEFAULT_MEMBER_WAIT_MS,
-                ...(opts.signal !== undefined ? { signal: opts.signal } : {}),
-            },
+        // A live remote member's own loop claims the keyed request, so the wait is the same
+        // outcome wait a local member uses — one dispatch plane, two claimants.
+        const clientMessageId = opts.messageId ?? randomUUID();
+        const sent = await tasks.send(
+            a2aMemberOf(member),
+            { messageId: clientMessageId, from: OPERATOR_INBOX_ID, body: prompt },
+            { ...(opts.work !== undefined ? { work: opts.work } : {}) },
         );
+        if (sent.task === undefined) {
+            return {
+                route: 'remote',
+                member,
+                outcome: sent,
+                messageId: clientMessageId,
+                reason: sent.metadata.reason ?? chosen.reason,
+            };
+        }
+        const outcome = await tasks.awaitOutcome(a2aMemberOf(member), sent.task.id, {
+            timeoutMs: opts.timeoutMs ?? DEFAULT_MEMBER_WAIT_MS,
+            ...(opts.signal !== undefined ? { signal: opts.signal } : {}),
+        });
         const output =
-            receipt.status === 'completed' && receipt.runId !== undefined
-                ? await deps.a2aOutput?.(receipt.runId)
+            completedOutcome(outcome) && outcome.metadata.runId !== undefined
+                ? await deps.a2aOutput?.(outcome.metadata.runId)
                 : undefined;
-        const outcome: A2aTaskOutcome =
-            receipt.status === 'completed'
-                ? taskOutcome('TASK_STATE_COMPLETED', {
-                      ...(receipt.runId !== undefined ? { runId: receipt.runId } : {}),
-                  })
-                : receipt.status === 'failed'
-                  ? taskOutcome('TASK_STATE_FAILED', {
-                        ...(receipt.runId !== undefined ? { runId: receipt.runId } : {}),
-                        reason: 'failed',
-                    })
-                  : receipt.status === 'not-started'
-                    ? notStarted('member did not claim request')
-                    : taskOutcome('TASK_STATE_WORKING', {
-                          outcome: 'outcome-unknown',
-                          ...(receipt.runId !== undefined ? { runId: receipt.runId } : {}),
-                      });
         return {
             route: 'remote',
             member,
             outcome,
-            messageId: receipt.messageId,
-            reason: chosen.reason,
+            messageId: sent.task.id,
+            reason: outcome.metadata.reason ?? chosen.reason,
             ...(output !== undefined ? { output } : {}),
         };
     }
@@ -255,7 +257,7 @@ export async function dispatchToNamedMember(
         { messageId: clientMessageId, from: OPERATOR_INBOX_ID, body: prompt },
         { ...(opts.work !== undefined ? { work: opts.work } : {}) },
     );
-    if (sent.metadata.outcome === 'not-started' || sent.task === undefined) {
+    if (notStartedOutcome(sent) || sent.task === undefined) {
         return {
             route: 'local',
             member,

@@ -2,12 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
-import {
-    _resetAgentServiceShimsForTest,
-    A2aMemberTransport,
-    A2aTaskService,
-    FleetDispatcher,
-} from '@gobing-ai/spur-app';
+import { _resetAgentServiceShimsForTest, A2aMemberTransport, A2aTaskService } from '@gobing-ai/spur-app';
 import type { SpurConfig } from '@gobing-ai/spur-config';
 import { createMigratedDb } from '@gobing-ai/spur-domain';
 import { runAgentRun } from '../../../src/commands/agent';
@@ -388,11 +383,17 @@ describe('agent run --agent <a2a member> (1334)', () => {
                     }),
             ),
         );
-        const dispatch = FleetDispatcher.prototype.dispatch;
-        FleetDispatcher.prototype.dispatch = async () => ({
-            status: 'completed',
-            messageId: 'a2a-live',
-            runId: 'run-live',
+        // G82 1545: a live remote member is dispatched through the one dispatch plane.
+        const send = A2aTaskService.prototype.send;
+        const awaitOutcome = A2aTaskService.prototype.awaitOutcome;
+        A2aTaskService.prototype.send = async () => ({
+            state: 'TASK_STATE_SUBMITTED',
+            metadata: {},
+            task: { id: 'a2a-live', contextId: 'a2a-live-ctx', status: { state: 'TASK_STATE_SUBMITTED' } },
+        });
+        A2aTaskService.prototype.awaitOutcome = async () => ({
+            state: 'TASK_STATE_COMPLETED',
+            metadata: { runId: 'run-live' },
         });
         const turn = A2aMemberTransport.prototype.dispatch;
         A2aMemberTransport.prototype.dispatch = async () => {
@@ -415,7 +416,8 @@ describe('agent run --agent <a2a member> (1334)', () => {
                 output: 'warm remote answer',
             });
         } finally {
-            FleetDispatcher.prototype.dispatch = dispatch;
+            A2aTaskService.prototype.send = send;
+            A2aTaskService.prototype.awaitOutcome = awaitOutcome;
             A2aMemberTransport.prototype.dispatch = turn;
             A2aMemberTransport.prototype.outputForRun = outputRead;
             rmSync(cwd, { recursive: true, force: true });

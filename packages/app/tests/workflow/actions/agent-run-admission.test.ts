@@ -6,11 +6,11 @@ import { createMigratedDb } from '@gobing-ai/spur-domain';
 import type { ActionRunContext } from '@gobing-ai/ts-dual-workflow-engine';
 import type { AgentExecutionOptions } from '../../../src/observability/agent-execution';
 import type { AgentRunDeps } from '../../../src/services/agent-service';
-import type { FleetDispatchRequest } from '../../../src/services/fleet-dispatcher';
 import type { FleetService } from '../../../src/services/fleet-service';
 import { AgentRunActionRunner, type WorkflowAgentService } from '../../../src/workflow/actions/agent-run';
 import type { FleetDispatchDeps } from '../../../src/workflow/fleet-dispatch';
 import { runFleetWorkItem } from '../../../src/workflow/fleet-work-item';
+import { completed as completedTask } from '../../support/a2a-fakes';
 
 /**
  * Admission matrix (1305): characterize existing guarantees BEFORE extraction.
@@ -47,7 +47,14 @@ async function fixture(surface: Surface, options: Record<string, unknown> = {}, 
     const childRunId = `child-${++fixtureCounter}`;
     const cwd = mkdtempSync(join(tmpdir(), 'spur-1305-admission-'));
     const calls: Record<string, string | boolean>[] = [];
-    const requests: FleetDispatchRequest[] = [];
+    const requests: Array<{
+        member: string;
+        fromId: string;
+        body: string;
+        requestKey?: string;
+        taskId?: string;
+        parentRunId?: string;
+    }> = [];
     const absentAtSpawn: boolean[] = [];
     const service: WorkflowAgentService = {
         executorAvailability: async () => undefined,
@@ -92,12 +99,19 @@ async function fixture(surface: Surface, options: Record<string, unknown> = {}, 
                 members: [{ instanceId: 'member-1', executor: 'claude', role: options.role ?? 'coder', enabled: true }],
             }),
         } as unknown as FleetService,
-        dispatcher: {
-            enqueue: async (request) => {
-                requests.push(request);
-                return { messageId: 'message-1', replayed: false };
+        tasks: {
+            send: async (member, message, sendOptions = {}) => {
+                requests.push({
+                    member: member.instanceId,
+                    fromId: message.from,
+                    body: message.body,
+                    ...(sendOptions.requestKey !== undefined ? { requestKey: sendOptions.requestKey } : {}),
+                    ...(sendOptions.taskId !== undefined ? { taskId: sendOptions.taskId } : {}),
+                    ...(sendOptions.parentRunId !== undefined ? { parentRunId: sendOptions.parentRunId } : {}),
+                });
+                return completedTask('message-1');
             },
-            awaitReceipt: async () => {
+            awaitOutcome: async () => {
                 const envelope = join(cwd, '.spur/run/parent/prompts/stage.execution.json');
                 if (existsSync(envelope)) {
                     const db = await getSharedDb();
@@ -114,7 +128,7 @@ async function fixture(surface: Surface, options: Record<string, unknown> = {}, 
                     absentAtSpawn.push(!existsSync(join(cwd, 'proof.txt')));
                     writeFileSync(join(cwd, 'proof.txt'), 'fresh');
                 }
-                return { status: 'completed', messageId: 'message-1', runId: childRunId };
+                return completedTask('message-1', { runId: childRunId });
             },
         },
         now: () => 1,

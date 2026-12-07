@@ -9,7 +9,6 @@ import {
     DeliveryReconciler,
     envProjectCardRefResolver,
     FINDING_CODES,
-    FleetDispatcher,
     FleetService,
     fetchAgentProcesses,
     type InboxClaim,
@@ -28,7 +27,7 @@ import {
 } from '@gobing-ai/spur-app';
 import { buildConfigFromEnv, ExecutorDisabledError, getEnvVars, resolveExecutor } from '@gobing-ai/spur-config';
 import { isLocalHost, type ProjectEntry, resolveProjectGatewayUrl } from '@gobing-ai/spur-config/loader';
-import { CoordinationRunDao, type MemberSessionObservation } from '@gobing-ai/spur-domain';
+import type { MemberSessionObservation } from '@gobing-ai/spur-domain';
 import { type AgentSpec, isAgentName } from '@gobing-ai/ts-ai-runner';
 import type { CliContext } from '../../context';
 import { toEnvelopeJson, writeJsonError } from '../../output';
@@ -495,13 +494,6 @@ export async function memberDispatchDeps(context: CliContext): Promise<MemberDis
     return {
         members: () => fleet.listFleetMembers(),
         live: async (instanceId) => (await liveness())?.has(instanceId) === true,
-        dispatcher: new FleetDispatcher({
-            inbox: new InboxService({ getDb: () => context.getDb() }),
-            runs: {
-                listByMessageId: async (messageId: string) =>
-                    new CoordinationRunDao(await context.getDb()).listByMessageId(messageId),
-            },
-        }),
         tasks: new A2aTaskService({
             getDb: () => context.getDb(),
             fs: context.fs,
@@ -520,7 +512,7 @@ export async function memberDispatchDeps(context: CliContext): Promise<MemberDis
         },
         a2a: async (member, prompt, opts) =>
             a2aTransport.dispatch(member, prompt, {
-                dispatcher: opts.dispatcher,
+                tasks: opts.tasks,
                 fromId: opts.fromId,
                 ...(opts.timeoutMs !== undefined ? { timeoutMs: opts.timeoutMs } : {}),
                 ...(opts.work !== undefined ? { work: opts.work } : {}),
@@ -581,24 +573,24 @@ export async function makeFleetRuntime(
     context: CliContext,
     emitPhase?: import('@gobing-ai/spur-app').FleetPhaseEmit,
 ): Promise<StrategyRuntime> {
-    const inbox = new InboxService({ getDb: () => context.getDb() });
+    const fleet = new FleetService({
+        spurConfig: await context.loadAgentConfig(context.cwd),
+        roles: context.agentRoles,
+        fs: context.fs,
+        openDb: () => context.getDb(),
+    });
     return new StrategyRuntime({
         openDb: () => context.getDb(),
         tasks: await makeService(context, undefined, true),
-        fleet: new FleetService({
-            spurConfig: await context.loadAgentConfig(context.cwd),
-            roles: context.agentRoles,
+        fleet,
+        // G71 R1 / G82 1545: the one dispatch plane the strategy sends through — without it a
+        // tick has decisions but no dispatch path, so it refuses loudly.
+        dispatch: new A2aTaskService({
+            getDb: () => context.getDb(),
             fs: context.fs,
-            openDb: () => context.getDb(),
-        }),
-        // G71 R1: the one fleet dispatch primitive the strategy enqueues through —
-        // without it a tick has decisions but no dispatch path, so it refuses loudly.
-        dispatcher: new FleetDispatcher({
-            inbox,
-            runs: {
-                listByMessageId: async (messageId: string) =>
-                    new CoordinationRunDao(await context.getDb()).listByMessageId(messageId),
-            },
+            runDir: join(context.cwd, '.spur', 'run'),
+            cwd: context.cwd,
+            members: () => fleet.listFleetMembers(),
         }),
         ...(emitPhase ? { emitPhase } : {}),
         ready: async (candidate) => {

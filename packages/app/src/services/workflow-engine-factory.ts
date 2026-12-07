@@ -1,7 +1,7 @@
 import { dirname, relative } from 'node:path';
 import { getEnvVars } from '@gobing-ai/spur-config';
 import { bundledConfigRoot, resolvePlanningFolders } from '@gobing-ai/spur-config/loader';
-import { ActionRunDao, ArtifactDao, CoordinationRunDao, type RunDefinitionSource } from '@gobing-ai/spur-domain';
+import { ActionRunDao, ArtifactDao, type RunDefinitionSource } from '@gobing-ai/spur-domain';
 import {
     collectWorkflowExtensions,
     createDefaultWorkflowEngineHost,
@@ -30,10 +30,9 @@ import { loadRunCorrelation } from '../workflow/run-correlation';
 import type { WorkflowSteeringController } from '../workflow/steering';
 import { envProjectCardRefResolver } from './a2a-member-address';
 import { A2aMemberTransport } from './a2a-member-transport';
+import { A2aTaskService } from './a2a-task-service';
 import { withWorkflowIdentity } from './event-bridge';
-import { FleetDispatcher } from './fleet-dispatcher';
 import { type CoordinationEventBus, FleetService } from './fleet-service';
-import { InboxService } from './inbox-service';
 import { withRunIdentityRecording, withSelfPidRecording, workflowVersionLiteral } from './workflow-run-recording';
 import type { WorkflowAppServiceContext } from './workflow-service';
 
@@ -210,7 +209,6 @@ export class WorkflowEngineFactory {
         // opens on first use); selecting the surface still requires the run var, so an
         // engine host that never opts in keeps today's dispatch behavior byte-for-byte.
         const fleetFs = createNodeFileSystem(this.ctx.cwd);
-        const fleetInbox = new InboxService({ getDb: () => this.ctx.getDb() });
         void (bus as unknown as CoordinationEventBus | undefined);
         return {
             fleet: new FleetService({
@@ -219,16 +217,13 @@ export class WorkflowEngineFactory {
                 ...(this.ctx.reloadAgentConfig !== undefined ? { reloadAgentConfig: this.ctx.reloadAgentConfig } : {}),
                 openDb: () => this.ctx.getDb(),
             }),
-            // G71 R1/R5: the one fleet dispatch primitive — the stage adapter resolves
-            // the role + prompt and hands the enqueue and receipt wait to this.
-            dispatcher: new FleetDispatcher({
-                inbox: fleetInbox,
-                // Lazy: the workflow ctx opens its DB asynchronously, so resolve the
-                // adapter per receipt read rather than at composition time.
-                runs: {
-                    listByMessageId: async (messageId: string) =>
-                        new CoordinationRunDao(await this.ctx.getDb()).listByMessageId(messageId),
-                },
+            // G71 R1/R5 + G82 1545: the one dispatch plane — the stage adapter resolves
+            // the role + prompt and hands the send and the outcome wait to this.
+            tasks: new A2aTaskService({
+                getDb: () => this.ctx.getDb(),
+                fs: fleetFs,
+                runDir: fleetFs.resolve('.spur', 'run'),
+                cwd: this.ctx.cwd,
             }),
             a2a: new A2aMemberTransport({
                 cwd: this.ctx.cwd,

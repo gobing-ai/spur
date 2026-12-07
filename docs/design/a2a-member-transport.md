@@ -43,10 +43,12 @@ blocks nothing here).
 
 ## 2. Context and constraints
 
-- **One dispatch primitive, one receipt.** `FleetDispatcher` enqueues one keyed inbox request and
-  resolves on the `coordination_runs` receipt (`packages/app/src/services/fleet-dispatcher.ts`).
-  Outcomes are `completed | failed | not-started | outcome-unknown`; a timeout is `outcome-unknown`
-  and only a definite `failed`/`not-started` allows a retry or fallback (ADR-126 A4).
+- **One dispatch plane, one receipt.** `A2aTaskService`
+  (`packages/app/src/services/a2a-task-service.ts`) writes one keyed inbox request and projects the
+  `coordination_runs` receipt as an `A2aTaskOutcome`; the retired `FleetDispatcher` was folded into
+  it by G82 1545. Uncertainty is the `metadata.outcome` marker (`not-started` | `outcome-unknown`):
+  a timeout is `outcome-unknown`, and only a definite `failed`/`not-started` allows a retry or
+  fallback (ADR-126 A4).
 - **The inbox is the ledger, not just a pipe.** It gives idempotent delivery (`request_key`), claim
   leases and a durable receipt (ADR-143). A2A defines none of these, so A2A sits *under* the inbox as
   a delivery hop, not beside it.
@@ -153,7 +155,7 @@ function runs in-process when no `spur self serve` is up.
 | --- | --- | --- |
 | Member declaration | `FleetMemberSchema` in `packages/config` | gains `a2a` and `authEnv`; `a2a` and `executor` are mutually exclusive |
 | Name resolution | existing `--agent` resolution | a member id resolves before role/executor/binary |
-| Ladder | `FleetDispatcher` callers' unavailable-fleet branch | fallback to subprocess becomes the default for local members |
+| Ladder | The dispatch callers' unavailable-fleet branch | fallback to subprocess becomes the default for local members |
 | A2A turn (`a2a` calls + JSON parsing) | `A2aMemberTransport` in `packages/app/src/services/a2a-member-transport.ts` | the only module that knows the CLI grammar |
 | Write admission | the same transport (card extension) + `packages/app/src/workflow/fleet-dispatch.ts` (pre-enqueue gate) | mutating work is admitted only for a card declaring `urn:spur:write-fencing:v1`; an unreachable card is `unavailable`, never an exception |
 | Remote task identity | existing `coordination_runs` row | `remote_task_id`, `remote_context_id` (0055/0056) |

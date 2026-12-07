@@ -12,8 +12,16 @@ import {
 } from '@gobing-ai/spur-domain';
 import { createNodeFileSystem, NodeProcessExecutor } from '@gobing-ai/ts-runtime';
 import { declaredTaskFiles } from '../workflow/plan-projection';
+import {
+    type A2aTaskOutcome,
+    completedOutcome,
+    failedOutcome,
+    isTerminalTaskState,
+    notStartedOutcome,
+    unknownOutcome,
+} from './a2a-task-mapping';
+import type { A2aTaskService } from './a2a-task-service';
 import { DeliveryReconciler, type UnresolvedDelivery } from './delivery-reconciler';
-import type { FleetDispatcher, FleetReceipt } from './fleet-dispatcher';
 import { FleetIntegrationQueue } from './fleet-integration-queue';
 import type { FleetService, OrchestratorBinding, ResolvedFleetMember } from './fleet-service';
 import { type InboxMessage, InboxService } from './inbox-service';
@@ -376,11 +384,11 @@ export interface StrategyRuntimeContext {
     dependencyBlocked: (projectPath: string, wbs: string) => Promise<string | null>;
     ready?: (candidate: TaskSummary) => Promise<boolean>;
     /**
-     * The single fleet dispatch primitive (G71 R1). Absent means this host cannot
-     * dispatch (the Board's read-only views, tests) — {@link StrategyRuntime.tick}
-     * then dispatches nothing and says so instead of faking a decision.
+     * The one dispatch plane (G82 1545). Absent means this host cannot dispatch (the
+     * Board's read-only views, tests) — {@link StrategyRuntime.tick} then dispatches
+     * nothing and says so instead of faking a decision.
      */
-    dispatcher?: Pick<FleetDispatcher, 'enqueue' | 'receipt'>;
+    dispatch?: Pick<A2aTaskService, 'send' | 'get'>;
     /** Fleet phase marks (task 1273); absent where no bus is wired. */
     emitPhase?: import('../workflow/fleet-work-item').FleetPhaseEmit;
     /** Warn sink for housekeeping failures that must not fail a tick. */
@@ -427,6 +435,16 @@ export interface ObserveReport {
  * reads through {@link getStrategy}/{@link resume} and never writes on open —
  * starting the Board does not reset the active strategy (R1).
  */
+/**
+ * The definite word for a settled outcome — read from the one vocabulary, never a second
+ * status union (G82 1545). Callers must have excluded `unknownOutcome` first.
+ */
+function definiteWord(outcome: A2aTaskOutcome): 'completed' | 'failed' | 'not-started' {
+    if (notStartedOutcome(outcome)) return 'not-started';
+    if (completedOutcome(outcome)) return 'completed';
+    return failedOutcome(outcome) ? 'failed' : 'not-started';
+}
+
 export class StrategyRuntime {
     constructor(private readonly ctx: StrategyRuntimeContext) {}
 
@@ -551,14 +569,14 @@ export class StrategyRuntime {
         const attempts = await new InboxService({ getDb: async () => db }).attempts(wbs);
         if (attempts.latest === null || attempts.count < attempt) return 'none';
         if (attempts.count > attempt) return 'terminal';
-        const receipt = await this.ctx.dispatcher?.receipt(attempts.latest.id, attempts.latest.toId);
-        return receipt === null || receipt === undefined || receipt.status === 'outcome-unknown' ? 'open' : 'terminal';
+        const outcome = await this.receiptFor(attempts.latest.toId, attempts.latest.id);
+        return outcome === null || unknownOutcome(outcome) ? 'open' : 'terminal';
     }
 
     /**
      * One non-blocking orchestrator turn (G71 R1/R3). Reconciles once, asks the pure
      * strategy for decisions over a fresh snapshot, then — per decision — claims the write
-     * slot and enqueues ONE keyed inbox message through the shared dispatcher. It never
+     * slot and enqueues ONE keyed request through the shared dispatch service. It never
      * awaits a member run: completion is a later wake's {@link observe}, resolved from the
      * `coordination_runs` receipt, never from a terminal or a filesystem poll.
      */
@@ -572,8 +590,8 @@ export class StrategyRuntime {
         await this.integrateOnce(normalized, opts);
         const { result, statusByWbs } = await this.selectFrom(normalized, resumed);
         const holds: DispatchHold[] = [...result.holds];
-        const dispatcher = this.ctx.dispatcher;
-        if (dispatcher === undefined) {
+        const dispatch = this.ctx.dispatch;
+        if (dispatch === undefined) {
             return {
                 dispatched: [],
                 holds: [
@@ -581,7 +599,7 @@ export class StrategyRuntime {
                     ...result.decisions.map((decision) => ({
                         wbs: decision.taskId ?? '',
                         reason: 'no-idle-instance' as const,
-                        detail: 'this host wired no fleet dispatcher — nothing was enqueued',
+                        detail: 'this host wired no dispatch service — nothing was enqueued',
                     })),
                 ],
             };
@@ -620,16 +638,23 @@ export class StrategyRuntime {
                 continue;
             }
             try {
-                const { messageId } = await dispatcher.enqueue({
-                    member: decision.instanceId,
-                    fromId: opts.orchestratorId,
-                    // G71 R1: interrupted work resumes. A wip task, or one that already has a
-                    // keyed attempt, is re-entered with `--continue` so the pipeline picks the
-                    // partial work up instead of starting over.
-                    body: `/sp:dev-run ${wbs} --auto${resumeHint ? ' --continue' : ''}`,
-                    requestKey: `${fleetTaskKeyPrefix(wbs)}${attempt}`,
-                    taskId: wbs,
-                });
+                const requestKey = `${fleetTaskKeyPrefix(wbs)}${attempt}`;
+                const sent = await dispatch.send(
+                    { instanceId: decision.instanceId },
+                    {
+                        messageId: requestKey,
+                        from: opts.orchestratorId,
+                        // G71 R1: interrupted work resumes. A wip task, or one that already has a
+                        // keyed attempt, is re-entered with `--continue` so the pipeline picks the
+                        // partial work up instead of starting over.
+                        body: `/sp:dev-run ${wbs} --auto${resumeHint ? ' --continue' : ''}`,
+                    },
+                    { requestKey, taskId: wbs },
+                );
+                if (sent.task === undefined) {
+                    throw new Error(sent.metadata.reason ?? 'request was not recorded');
+                }
+                const { id: messageId } = sent.task;
                 this.ctx.emitPhase?.('enqueue', {
                     phase: 'enqueue',
                     at: new Date().toISOString(),
@@ -697,11 +722,9 @@ export class StrategyRuntime {
                 this.stopHeartbeat(holder.projectPath);
                 continue;
             }
-            const dispatcher = this.ctx.dispatcher;
-            if (dispatcher === undefined) continue;
             const pending = (await inbox.requests(holder.holderId)).find((row) => row.taskId !== null);
             if (pending === undefined) continue;
-            const receipt: FleetReceipt | null = await dispatcher.receipt(pending.id, holder.holderId);
+            const receipt = await this.receiptFor(holder.holderId, pending.id);
             if (receipt === null) continue;
             this.stopHeartbeat(holder.projectPath);
             await slots.validateResult(
@@ -717,8 +740,8 @@ export class StrategyRuntime {
             // A non-landing outcome keeps its lane for inspection (design §4.4 inv. 5);
             // landing and disposal are the merge queue's (1342).
             const attempt = Number(/:(\d+)$/.exec(pending.requestKey ?? '')?.[1]);
-            if (lanes !== null && slotPath !== undefined && receipt.status !== 'completed' && attempt > 0) {
-                await lanes.service.retain(pending.taskId ?? '', attempt, receipt.status);
+            if (lanes !== null && slotPath !== undefined && !completedOutcome(receipt) && attempt > 0) {
+                await lanes.service.retain(pending.taskId ?? '', attempt, definiteWord(receipt));
             }
         }
         return { released };
@@ -907,15 +930,13 @@ export class StrategyRuntime {
             const latest = attempts.latest;
             let state: DispatchAttemptState | undefined;
             if (latest !== null) {
-                const receipt = await this.ctx.dispatcher?.receipt(latest.row.id, latest.row.toId);
+                const receipt = await this.receiptFor(latest.row.toId, latest.row.id);
                 state = {
                     attempt: latest.attempt,
                     // Only a DEFINITE receipt leaves the attempt in flight (R2): a
                     // pending/claimed/running row and an `outcome-unknown` wait both
                     // keep it open, because the member may still be working.
-                    ...(receipt !== null && receipt !== undefined && receipt.status !== 'outcome-unknown'
-                        ? { receipt: receipt.status }
-                        : {}),
+                    ...(receipt !== null && !unknownOutcome(receipt) ? { receipt: definiteWord(receipt) } : {}),
                 };
                 dispatchAttempts.set(candidate.wbs, state);
             }
@@ -1050,21 +1071,33 @@ export class StrategyRuntime {
             if (attempts.latest === null) continue;
             const key = `${wbs}:${attempts.count}`;
             if (integrated.has(key) || disposed.has(key)) continue;
-            if ((await this.receiptOf(normalized, wbs, inbox))?.status !== 'completed') continue;
+            const settled = await this.receiptOf(normalized, wbs, inbox);
+            if (settled === null || !completedOutcome(settled)) continue;
             unlanded.push({ wbs, attempt: attempts.count });
         }
         return { unlanded, conflicts };
     }
 
     /** The newest attempt's receipt for one task, or null when the attempt never settled. */
-    private async receiptOf(normalized: string, wbs: string, inbox?: InboxService): Promise<FleetReceipt | null> {
-        const dispatcher = this.ctx.dispatcher;
-        if (dispatcher === undefined) return null;
+    private async receiptOf(normalized: string, wbs: string, inbox?: InboxService): Promise<A2aTaskOutcome | null> {
         const db = await this.ctx.openDb(normalized);
         const reader = inbox ?? new InboxService({ getDb: async () => db });
         const latest = (await reader.attempts(wbs)).latest;
         if (latest === null) return null;
-        return (await dispatcher.receipt(latest.id, latest.toId)) ?? null;
+        return await this.receiptFor(latest.toId, latest.id);
+    }
+
+    /**
+     * One member's task read, or null while it is still in flight. `null` is an absence of
+     * evidence, never a failure (R2): only a terminal state or an uncertainty marker resolves it.
+     */
+    private async receiptFor(memberId: string, messageId: string): Promise<A2aTaskOutcome | null> {
+        const dispatch = this.ctx.dispatch;
+        if (dispatch === undefined) return null;
+        const outcome = await dispatch.get({ instanceId: memberId }, messageId);
+        if (outcome === null) return null;
+        if (outcome.metadata.outcome !== undefined) return outcome;
+        return isTerminalTaskState(outcome.state) ? outcome : null;
     }
 
     /**

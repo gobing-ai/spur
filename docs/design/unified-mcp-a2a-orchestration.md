@@ -22,7 +22,7 @@ Accepted under [ADR-160](../00_ADR.md#adr-160-unified-mcp-and-a2a-multi-agent-or
 ## 1. Issue and scope
 
 After G8, G9, G76, G81, B9, and D65, Spur has all core primitives for MCP + A2A orchestration, but four structural frictions remain:
-1. **Split dispatch stacks:** CLI and inbound A2A use `A2aTaskService`, while workflow `agent.run` (`fleet-dispatch.ts`) and `strategy-runtime.ts` still route through `FleetDispatcher` + `LegacyReceiptStatus`, and orphaned pre-G81 services (`attached-turn-dispatch.ts`, `occupant-wait.ts`) remain in tree.
+1. **Split dispatch stacks (resolved by Phase 1, tasks 1544/1545):** CLI, inbound A2A, workflow `agent.run` (`fleet-dispatch.ts`), `strategy-runtime.ts` and `member-dispatch.ts` now all route through `A2aTaskService`; the orphaned pre-G81 services (`attached-turn-dispatch.ts`, `occupant-wait.ts`) and the retired `FleetDispatcher` + `LegacyReceiptStatus` bridge are gone.
 2. **External A2A CLI & text scraping:** `a2a-member-transport.ts` shells out to the external `a2a` Go binary per call, `TASK_STATE_INPUT_REQUIRED` is hard-canceled as `failed`, and delegation workflows scrape `spur message inbox` with `grep`.
 3. **Manual handoff seams:** `idea-pipeline` stops at a Markdown text recommendation, `task-pipeline` passes stage state via ad-hoc `.spur/run/*.txt` files, and quota exhaustion mid-pipeline has no automatic member failover.
 4. **Warm-session boilerplate & redundant `spur message` surface:** Warm `TurnSession`s require manual `agent.fleet.enabled` + `spur agent start`, and public `spur message` / `sp_message_*` duplicate A2A Task and thread contracts.
@@ -49,10 +49,10 @@ Layer 2 — Runtime Execution Plane (A2A Task Plane; SQLite + .spur/run)
 
 ## 3. Five-Phase Solution Design
 
-### Phase 1 — Immediate Cleanup & A2A Kernel Convergence
-- Delete `packages/app/src/services/attached-turn-dispatch.ts`, `packages/app/src/services/occupant-wait.ts`, their unit tests, barrel exports in `packages/app/src/index.ts`, and the stale `'member-busy'` hold reason in `packages/app/src/services/strategy-runtime.ts`.
-- Route `packages/app/src/workflow/fleet-dispatch.ts`, `packages/app/src/services/strategy-runtime.ts`, and `packages/app/src/services/member-dispatch.ts` exclusively through `A2aTaskService`.
-- Retire `packages/app/src/services/fleet-dispatcher.ts` and `LegacyReceiptStatus` in `a2a-task-mapping.ts`.
+### Phase 1 — Immediate Cleanup & A2A Kernel Convergence (landed: 1544, 1545)
+- Deleted `packages/app/src/services/attached-turn-dispatch.ts`, `packages/app/src/services/occupant-wait.ts`, their unit tests, their barrel exports in `packages/app/src/index.ts`, the stale `'member-busy'` hold reason, and `spur message send`'s occupant wait (the last live consumer; task 1544).
+- Routed `packages/app/src/workflow/fleet-dispatch.ts`, `packages/app/src/services/strategy-runtime.ts`, `packages/app/src/services/member-dispatch.ts`, `packages/app/src/services/a2a-member-transport.ts`, `packages/app/src/services/workflow-engine-factory.ts` and `apps/cli/src/commands/agent/shared.ts` exclusively through `A2aTaskService` (task 1545).
+- Retired `packages/app/src/services/fleet-dispatcher.ts` and `LegacyReceiptStatus`/`legacyReceiptStatus` in `a2a-task-mapping.ts`; each surface now reads the one outcome vocabulary through `completedOutcome` / `failedOutcome` / `notStartedOutcome` / `unknownOutcome` (task 1545).
 
 ### Phase 2 — Native HTTP+JSON A2A Client, Structured Artifacts & `INPUT_REQUIRED`
 - **Native client:** Replace external `a2a` CLI spawns in `a2a-member-transport.ts` with a native Bun `fetch` HTTP+JSON A2A v1.0 client (`card get`, `message:send`, `tasks/<id>`, `tasks/<id>:cancel`, optional SSE subscribe with poll fallback).

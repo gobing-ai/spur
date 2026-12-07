@@ -52,7 +52,7 @@ tick (fenced owner)
   ├─ select:   gtdStrategy candidates (fleet:auto, todo|wip, priority→wbs)
   ├─ admit:    integrated prerequisites ∧ no declared-file overlap ∧ lane free ∧ idle coder
   ├─ open:     WorktreeLaneService.open(wbs, attempt) → lane path, write slot keyed by lane realpath
-  ├─ dispatch: FleetDispatcher.enqueue(/sp:dev-run <wbs> --auto[ --continue], cwd = lane)
+  ├─ dispatch: A2aTaskService.send(/sp:dev-run <wbs> --auto[ --continue], cwd = lane)
   ├─ observe:  terminal receipt → success ⇒ enqueue integration; failure ⇒ retain lane
   └─ integrate (serialized, 'integrate' claim on base repo):
        rebase → gate if tree hash changed → ff-only → persistWorktreeRuns → feature sync → dispose

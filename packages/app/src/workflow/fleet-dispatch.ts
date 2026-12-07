@@ -1,9 +1,9 @@
 import type { AgentFleet } from '@gobing-ai/spur-config';
 import { createNodeFileSystem } from '@gobing-ai/ts-runtime';
 import type { A2aMemberTransport } from '../services/a2a-member-transport';
-import { a2aMutationReason } from '../services/a2a-member-transport';
-import { legacyReceiptStatus } from '../services/a2a-task-mapping';
-import type { FleetDispatcher, FleetReceipt } from '../services/fleet-dispatcher';
+import { a2aMemberOf, a2aMutationReason } from '../services/a2a-member-transport';
+import type { A2aTaskOutcome } from '../services/a2a-task-mapping';
+import type { A2aTaskService } from '../services/a2a-task-service';
 import type { FleetService, ResolvedFleet, ResolvedFleetMember } from '../services/fleet-service';
 import { resolveMemberAddress } from '../services/member-dispatch';
 
@@ -11,10 +11,10 @@ import { resolveMemberAddress } from '../services/member-dispatch';
  * One `agent.run` stage dispatched to a declared fleet member (task 0942, ADR-126).
  * The surface is opt-in: it is taken only when the run var selects it, never by default.
  *
- * G71 R5: this is now a thin adapter over the single {@link FleetDispatcher}
- * primitive. Role resolution, the durable prompt artifact and the optional
- * `expectFile` post-condition stay here; the enqueue and the completion wait
- * belong to the dispatcher, so the workflow and the strategy share one path.
+ * G71 R5 / G82 1545: this is a thin adapter over {@link A2aTaskService}, the one dispatch
+ * plane. Role resolution, the durable prompt artifact and the optional `expectFile`
+ * post-condition stay here; the send and the completion wait belong to the service, so the
+ * workflow, the strategy and the CLI share one path.
  */
 export interface FleetDispatchInput {
     /** Declared Layer-1 role the member must match (R1). Pre-validated by the action. */
@@ -46,11 +46,11 @@ export interface FleetDispatchInput {
 export interface FleetDispatchDeps {
     fleet: FleetService;
     /**
-     * The single fleet dispatch primitive (G71 R1). Enqueue and the receipt wait are
-     * separate seams ON PURPOSE: a failed send may fall back to the subprocess,
-     * while a failed WAIT after a successful send must not (the member holds the work).
+     * The one dispatch plane (G82 1545). Send and the outcome wait are separate seams ON
+     * PURPOSE: a failed send may fall back to the subprocess, while a failed WAIT after a
+     * successful send must not (the member holds the work).
      */
-    dispatcher: Pick<FleetDispatcher, 'enqueue' | 'awaitReceipt'>;
+    tasks: Pick<A2aTaskService, 'send' | 'awaitOutcome'>;
     /** A2A turn driver; absence is a pre-enqueue refusal for an A2A member, never a local fallback. */
     a2a?: A2aMemberTransport;
     /** Optional liveness check for local members; when false, `runEphemeral` drives the turn. */
@@ -111,6 +111,23 @@ export type FleetDispatchResult =
  * stages declare `role: reviewer`, so this one name covers both.
  */
 export const FRESH_SESSION_ROLES: readonly string[] = ['reviewer'];
+
+/**
+ * Project one A2A outcome onto this adapter's result words (ADR-126 A4). A settled-failed
+ * delivery with no run row never reached an invoke, so it stays the one definite
+ * "no work happened" signal the cold fallback may take (1333 R3) — never a `failed` that
+ * would forbid the fallback while the subprocess could still do the work.
+ */
+function receiptWord(outcome: A2aTaskOutcome): 'completed' | 'failed' | 'not-started' | 'outcome-unknown' {
+    if (outcome.metadata.outcome === 'not-started') return 'not-started';
+    if (outcome.metadata.outcome === 'outcome-unknown') return 'outcome-unknown';
+    if (outcome.state === 'TASK_STATE_COMPLETED') return 'completed';
+    if (outcome.state === 'TASK_STATE_FAILED' || outcome.state === 'TASK_STATE_CANCELED') {
+        return outcome.metadata.runId === undefined ? 'not-started' : 'failed';
+    }
+    if (outcome.state === 'TASK_STATE_REJECTED') return 'not-started';
+    return 'outcome-unknown';
+}
 
 function hasReusableSession(member: ResolvedFleetMember): boolean {
     return member.session !== undefined && member.session.mode !== 'one-shot';
@@ -178,9 +195,9 @@ function resolveMember(
 /**
  * Dispatch one `agent.run` stage to a fleet member over the G4 control plane
  * (task 0942, ADR-126; G71 R1/R2/R5). Resolves a member by role (R1), persists
- * the prompt as a durable artifact, enqueues one keyed inbox message through the
- * shared {@link FleetDispatcher}, and resolves on the `coordination_runs` receipt
- * linked to that message — never on a terminal, never on a filesystem poll.
+ * the prompt as a durable artifact, sends one keyed request through the shared
+ * {@link A2aTaskService}, and resolves on that task's terminal outcome — never on a
+ * terminal, never on a filesystem poll.
  * Never launches or drains members itself (ADR-116). Never throws.
  */
 export async function dispatchToFleet(
@@ -278,23 +295,26 @@ export async function dispatchToFleet(
           ].join('\n');
     let messageId: string;
     try {
-        // `fromId` is the dispatching RUN, never null: a member may reply, and
-        // `replyToMessage` refuses a null sender — so the reply path must be real.
-        // Session review: it was `workflow:<runId>`, and `validateAgentId` (2-64 chars, lowercase
-        // alnum / `_` / `-`) rejects a colon — so every workflow→fleet dispatch failed at the
-        // enqueue and the fleet executor could never be used. Dashes keep the id readable and valid.
-        ({ messageId } = await deps.dispatcher.enqueue({
-            member: member.instanceId,
-            // G11 R7: a workflow has no member identity, so it sends as `spur` — the system
-            // address. The dispatching run rides `parentRunId` instead of faking an address.
-            fromId: 'spur',
-            body,
-            requestKey: `${input.runId}/${input.state}`,
-            parentRunId: input.runId,
-        }));
+        // The request identity is the run+state pair, so a resumed stage replays instead of
+        // re-dispatching (0832). `fromId` is `spur` — the system address: a workflow has no
+        // member identity, and `validateAgentId` rejects a colon, so the run id rides
+        // `parentRunId` rather than faking an address (G11 R7).
+        const sent = await deps.tasks.send(
+            a2aMemberOf(member),
+            { messageId: `${input.runId}/${input.state}`, from: 'spur', body },
+            { requestKey: `${input.runId}/${input.state}`, parentRunId: input.runId },
+        );
+        if (sent.task === undefined) {
+            // Nothing was recorded, so a declared `executorFallback: traditional` may safely
+            // re-run the stage on the subprocess surface.
+            return {
+                status: 'unavailable',
+                reason: `message send to member '${member.instanceId}' failed: ${sent.metadata.reason ?? 'request was not recorded'}`,
+                member,
+            };
+        }
+        messageId = sent.task.id;
     } catch (error) {
-        // Nothing was queued, so a declared `executorFallback: traditional` may
-        // safely re-run the stage on the subprocess surface.
         return {
             status: 'unavailable',
             reason: `message send to member '${member.instanceId}' failed: ${(error as Error).message}`,
@@ -310,9 +330,9 @@ export async function dispatchToFleet(
             work: input,
         });
         if (turn === undefined) return { status: 'outcome-unknown', memberId: member.instanceId, messageId };
-        // One vocabulary: the turn's A2A state projects onto this adapter's receipt words, so the
+        // One vocabulary: the turn's A2A outcome projects onto this adapter's result words, so the
         // workflow result shape is unchanged while nothing keeps a second status union alive.
-        const status = legacyReceiptStatus(turn);
+        const status = receiptWord(turn);
         if (status === 'completed') {
             return {
                 status: 'completed',
@@ -350,11 +370,16 @@ export async function dispatchToFleet(
             ...(input.timeoutMs !== undefined ? { timeoutMs: input.timeoutMs } : {}),
         });
     }
-    let receipt: FleetReceipt;
+    let receipt: { status: ReturnType<typeof receiptWord>; messageId: string; runId?: string };
     try {
-        receipt = await deps.dispatcher.awaitReceipt(messageId, member.instanceId, {
+        const outcome = await deps.tasks.awaitOutcome(a2aMemberOf(member), messageId, {
             timeoutMs: input.timeoutMs ?? Number.POSITIVE_INFINITY,
         });
+        receipt = {
+            status: receiptWord(outcome),
+            messageId,
+            ...(outcome.metadata.runId !== undefined ? { runId: outcome.metadata.runId } : {}),
+        };
     } catch (error) {
         // The message IS queued: the member may already be working. This is
         // outcome-unknown, NEVER `unavailable` — an unavailable result authorizes a

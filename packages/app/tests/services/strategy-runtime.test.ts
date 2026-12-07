@@ -13,11 +13,12 @@ import {
 import { createNodeFileSystem } from '@gobing-ai/ts-runtime';
 import { parse as yamlParse } from 'yaml';
 import {
+    type A2aSendMessage,
+    type A2aSendOptions,
+    type A2aTaskOutcome,
+    A2aTaskService,
     DEFAULT_STRATEGY,
     FLEET_AUTO_TAG,
-    FleetDispatcher,
-    type FleetDispatchRequest,
-    type FleetReceipt,
     FleetService,
     gtdStrategy,
     normalizeProjectPath,
@@ -32,11 +33,6 @@ import {
 import { InboxService } from '../../src/services/inbox-service';
 import { createMigratedDb } from '../helpers';
 
-/**
- * The two {@link AgentCoordinationService} methods the dispatcher uses, over the real
- * inbox DAO: keyed idempotent enqueue and one row read. Faithful to the app service's
- * signatures and behaviour, so the REAL FleetDispatcher drives the rig.
- */
 /**
  * Test fixture with the pre-G11 ts-db DAO surface, backed by {@link InboxService} (G11 R2
  * retired the ts-db `InboxMessageDao`; the rebuilt table has no `inject_*` columns). Seeds are
@@ -69,46 +65,6 @@ function legacyInbox(db: DbAdapter) {
         },
         async inbox(member: string) {
             return service.list(member, 'in', { limit: 100 });
-        },
-    };
-}
-
-function coordinationOver(db: DbAdapter) {
-    return {
-        sendMessage: async (
-            fromId: string | null,
-            toId: string,
-            body: string,
-            _replyTo?: string,
-            requestKey?: string,
-        ) => {
-            const service = new InboxService({ getDb: async () => db });
-            if (requestKey === undefined) {
-                const { message } = await service.send({ from: fromId ?? 'operator', to: toId, body });
-                return { msgId: message.id, toId, status: 'queued' as const, injected: false };
-            }
-            const taskId = /^fleet:task:([^:]+):/.exec(requestKey)?.[1];
-            const { message, replayed } = await service.send({
-                from: fromId ?? 'operator',
-                to: toId,
-                body,
-                kind: 'request',
-                requestKey,
-                ...(taskId !== undefined ? { taskId } : {}),
-            });
-            return {
-                msgId: message.id,
-                toId,
-                status: 'queued' as const,
-                injected: false,
-                replayed,
-                requestKey,
-            };
-        },
-        getMessage: async (msgId: string) => {
-            const row = await new InboxService({ getDb: async () => db }).get(msgId);
-            if (row === null) return null;
-            return { id: row.id, toId: row.toId, status: row.status, requestKey: row.requestKey };
         },
     };
 }
@@ -193,14 +149,24 @@ async function makeProject(): Promise<{ project: string; cleanup: () => Promise<
     };
 }
 
+/** One recorded dispatch, synthesized from the dispatch service's send call. */
+interface RecordedDispatch {
+    member: string;
+    fromId: string;
+    body: string;
+    requestKey?: string;
+    taskId?: string;
+    parentRunId?: string;
+}
+
 interface Rig {
     project: string;
     db: DbAdapter;
     dao: ProjectStrategyDao;
     claims: ProjectClaimDao;
     runtime: StrategyRuntime;
-    /** Every request the runtime enqueued through the real dispatcher. */
-    enqueued: FleetDispatchRequest[];
+    /** Every request the runtime sent through the real dispatch service. */
+    enqueued: RecordedDispatch[];
     candidates: ReturnType<typeof task>[];
     blocked: Record<string, string | null>;
     cleanup: () => Promise<void>;
@@ -231,15 +197,31 @@ async function makeRig(opts?: { strategy?: string; noFleet?: boolean }): Promise
         registry: new ProjectRegistry(join(project, '.spur', 'registry.json')),
         openDb: async () => db,
     });
-    // G71 R1: the REAL dispatcher over the rig's db, wrapped only to record requests.
-    const enqueued: FleetDispatchRequest[] = [];
-    const inner = new FleetDispatcher({ inbox: coordinationOver(db), runs: new CoordinationRunDao(db) });
-    const dispatcher = {
-        enqueue: async (req: FleetDispatchRequest) => {
-            enqueued.push(req);
-            return inner.enqueue(req);
+    // G71 R1 / G82 1545: the REAL dispatch service over the rig's db, wrapped only to record sends.
+    const enqueued: RecordedDispatch[] = [];
+    const inner = new A2aTaskService({
+        getDb: async () => db,
+        fs: createNodeFileSystem(project),
+        runDir: join(project, '.spur', 'run'),
+        cwd: project,
+    });
+    const dispatch = {
+        send: async (member: { instanceId: string }, message: A2aSendMessage, options: A2aSendOptions = {}) => {
+            const sent = await inner.send(member, message, options);
+            if (sent.task !== undefined) {
+                enqueued.push({
+                    member: member.instanceId,
+                    fromId: message.from,
+                    body: message.body,
+                    ...(options.requestKey !== undefined ? { requestKey: options.requestKey } : {}),
+                    ...(options.taskId !== undefined ? { taskId: options.taskId } : {}),
+                    ...(options.parentRunId !== undefined ? { parentRunId: options.parentRunId } : {}),
+                });
+            }
+            return sent;
         },
-        receipt: (messageId: string, member: string): Promise<FleetReceipt | null> => inner.receipt(messageId, member),
+        get: (member: { instanceId: string }, taskId: string): Promise<A2aTaskOutcome | null> =>
+            inner.get(member, taskId),
     };
     const ctx: StrategyRuntimeContext = {
         openDb: async () => db,
@@ -247,7 +229,7 @@ async function makeRig(opts?: { strategy?: string; noFleet?: boolean }): Promise
         ready: async () => true,
         fleet,
         dependencyBlocked: async (_projectPath, wbs) => blocked[wbs] ?? null,
-        dispatcher,
+        dispatch,
     };
     return {
         project,

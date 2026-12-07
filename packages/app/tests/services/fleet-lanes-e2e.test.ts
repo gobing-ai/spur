@@ -1,6 +1,6 @@
 /**
  * G76 task 1341 — fleet worktree lanes and concurrent writers, end to end over a REAL git
- * repository, the REAL StrategyRuntime / FleetService / FleetDispatcher and a migrated db.
+ * repository, the REAL StrategyRuntime / FleetService / A2aTaskService and a migrated db.
  *
  * Failure cases written first (Plan step 1):
  * - F1 two independent tasks dispatch concurrently, each into its own lane (AC1, R3)
@@ -20,9 +20,9 @@ import { type DbAdapter, ProjectClaimDao, ProjectStrategyDao, SystemEventDao } f
 import { createNodeFileSystem } from '@gobing-ai/ts-runtime';
 import { parse as yamlParse } from 'yaml';
 import {
+    type A2aTaskOutcome,
+    A2aTaskService,
     FLEET_AUTO_TAG,
-    FleetDispatcher,
-    type FleetReceipt,
     FleetService,
     normalizeProjectPath,
     ProjectRegistry,
@@ -32,6 +32,7 @@ import {
 import { InboxService } from '../../src/services/inbox-service';
 import { laneBranch, lanePath, WorktreeLaneService } from '../../src/services/worktree-lane-service';
 import { createMigratedDb } from '../helpers';
+import { completed, failed, refused } from '../support/a2a-fakes';
 
 const EXECUTORS_YAML = `agent:
   executors:
@@ -61,7 +62,7 @@ interface Rig {
     runtime: StrategyRuntime;
     claims: ProjectClaimDao;
     /** Test-controlled terminal receipts by message id (a member "finishing" its run). */
-    settle: (wbs: string, status: FleetReceipt['status']) => Promise<void>;
+    settle: (wbs: string, status: SettledStatus) => Promise<void>;
     restart: () => StrategyRuntime;
     lanes: WorktreeLaneService;
     cleanup: () => Promise<void>;
@@ -115,44 +116,32 @@ async function makeRig(opts: { maxWriters: number; coders: number; tasks: Record
     await new ProjectStrategyDao(db).set(project, 'gtd');
     const claims = new ProjectClaimDao(db);
 
-    const settled = new Map<string, FleetReceipt['status']>();
+    const settled = new Map<string, SettledStatus>();
     const inbox = new InboxService({ getDb: async () => db });
-    const inner = new FleetDispatcher({
-        inbox: {
-            sendMessage: async (
-                fromId: string | null,
-                toId: string,
-                body: string,
-                _r?: string,
-                requestKey?: string,
-            ) => {
-                const taskId = /^fleet:task:([^:]+):/.exec(requestKey ?? '')?.[1];
-                const { message, replayed } = await inbox.send({
-                    from: fromId ?? 'operator',
-                    to: toId,
-                    body,
-                    kind: 'request',
-                    ...(requestKey !== undefined ? { requestKey } : {}),
-                    ...(taskId !== undefined ? { taskId } : {}),
-                });
-                return { msgId: message.id, toId, status: 'queued' as const, injected: false, replayed, requestKey };
-            },
-            getMessage: async (msgId: string) => {
-                const row = await inbox.get(msgId);
-                return row === null
-                    ? null
-                    : { id: row.id, toId: row.toId, status: row.status, requestKey: row.requestKey };
-            },
+    const inner = new A2aTaskService({
+        getDb: async () => db,
+        fs: createNodeFileSystem(project),
+        runDir: join(project, '.spur', 'run'),
+        cwd: project,
+    });
+    // The lane scenarios drive settlement explicitly: a settled attempt answers with its
+    // recorded word, everything else reads the REAL dispatch service's projection.
+    const dispatch = {
+        send: async (
+            member: { instanceId: string },
+            message: { messageId: string; from: string; body: string },
+            options: { requestKey?: string; taskId?: string } = {},
+        ) => await inner.send(member, message, options),
+        get: async (member: { instanceId: string }, taskId: string): Promise<A2aTaskOutcome | null> => {
+            const status = settled.get(taskId);
+            if (status === undefined) return await inner.get(member, taskId);
+            return status === 'completed'
+                ? completed(taskId)
+                : status === 'failed'
+                  ? failed(taskId, { runId: 'run-settled' })
+                  : refused(status === 'not-started' ? 'member did not claim the request' : 'settled');
         },
-        runs: { listByMessageId: async () => [] },
-    } as unknown as ConstructorParameters<typeof FleetDispatcher>[0]);
-    const dispatcher = {
-        enqueue: inner.enqueue.bind(inner),
-        receipt: async (messageId: string, member: string): Promise<FleetReceipt | null> => {
-            const status = settled.get(messageId);
-            return status === undefined ? inner.receipt(messageId, member) : { status, messageId };
-        },
-    } as unknown as FleetDispatcher;
+    };
     const fleet = new FleetService({
         spurConfig,
         fs: createNodeFileSystem(project),
@@ -166,7 +155,7 @@ async function makeRig(opts: { maxWriters: number; coders: number; tasks: Record
             ready: async () => true,
             fleet,
             dependencyBlocked: async () => null,
-            dispatcher,
+            dispatch,
         });
     // The orchestrator claim is held under the binding's resolved instance id.
     const orch = await fleet.resolveOrchestrator(project);
@@ -190,6 +179,9 @@ async function makeRig(opts: { maxWriters: number; coders: number; tasks: Record
         cleanup,
     };
 }
+
+/** The settlement words a lane scenario can pin on an attempt. */
+type SettledStatus = 'completed' | 'failed' | 'not-started' | 'outcome-unknown';
 
 const tickOpts = { ownerEpoch: 1, orchestratorId: 'proj-orch' };
 

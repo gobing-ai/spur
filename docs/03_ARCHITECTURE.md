@@ -936,10 +936,15 @@ SIGKILLed or crashed serve sends its children no signal at all, so the loop re-r
 (reparented to init), running the normal shutdown (claim release, member-session reset). No daemon,
 marker file, or extra transport. Surfaces: [CLI contracts](design/cli-contracts.md#spur-agent-status---server-url---json).
 
-**A2A task contract & cross-process-tree delivery (ADR-148, G81).** `A2aTaskService` in `packages/app`
-owns the single A2A v1.0 Task dispatch contract (`send`/`get`/`cancel`/`card`) over `InboxService`
-and `coordination_runs` for both local and remote dispatches; local callers invoke it directly
-without HTTP, and local non-live members run via an ephemeral one-task member loop. `spur self serve`
+**A2A task contract & cross-process-tree delivery (ADR-148, G81; converged by G82 1545).**
+`A2aTaskService` in `packages/app` owns the single A2A v1.0 Task dispatch contract
+(`send`/`get`/`cancel`/`card`) over `InboxService` and `coordination_runs` for both local and remote
+dispatches; local callers invoke it directly without HTTP, and local non-live members run via an
+ephemeral one-task member loop. Every dispatch caller — the workflow `agent.run` adapter
+(`fleet-dispatch.ts`), the GTD strategy (`strategy-runtime.ts`), named-member dispatch
+(`member-dispatch.ts`), the A2A turn transport (`a2a-member-transport.ts`) and the CLI wiring — goes
+through this service; the pre-G82 `FleetDispatcher` and its `LegacyReceiptStatus` bridge are retired,
+and each surface reads the one outcome vocabulary (`state` + `metadata.outcome`). `spur self serve`
 binds HTTP routes (`server.a2a.enabled`, off by default) as a thin facade over `A2aTaskService`.
 A remote card declares whether it fences its own tree through `urn:spur:write-fencing:v1`, and the
 sender consults the card before enqueue and before send: write-shaped work is admitted only for a

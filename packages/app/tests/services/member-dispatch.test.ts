@@ -6,7 +6,6 @@ import { createMigratedDb } from '@gobing-ai/spur-domain';
 import { createNodeFileSystem } from '@gobing-ai/ts-runtime';
 import { taskOutcome } from '../../src/services/a2a-task-mapping';
 import { A2aTaskService } from '../../src/services/a2a-task-service';
-import type { FleetDispatchRequest } from '../../src/services/fleet-dispatcher';
 import type { ResolvedFleetMember } from '../../src/services/fleet-service';
 import { InboxService } from '../../src/services/inbox-service';
 import {
@@ -16,6 +15,7 @@ import {
     memberDelivery,
     resolveMemberAddress,
 } from '../../src/services/member-dispatch';
+import { accepted, completed, failed, refused, unknownAfterWait } from '../support/a2a-fakes';
 
 function member(overrides: Partial<ResolvedFleetMember> = {}): ResolvedFleetMember {
     return {
@@ -269,10 +269,11 @@ describe('1334/1511: remote A2A member route', () => {
         const result = await dispatchToNamedMember('remote', 'read only', {
             members: async () => [remote()],
             live: async () => false,
-            dispatcher: {
-                enqueue: async () => ({ messageId: 'a2a-1', replayed: false }),
-                dispatch: async () => {
-                    throw new Error('the live dispatcher must not run');
+            tasks: {
+                send: async () => accepted('a2a-1'),
+                get: async () => null,
+                awaitOutcome: async (): Promise<never> => {
+                    throw new Error('the outcome wait must not run for a not-live transport turn');
                 },
             },
             a2a: async (m, prompt, opts) => {
@@ -298,11 +299,10 @@ describe('1334/1511: remote A2A member route', () => {
         const result = await dispatchToNamedMember('remote', 'read only', {
             members: async () => [remote()],
             live: async () => false,
-            dispatcher: {
-                enqueue: async () => ({ messageId: 'a2a-2', replayed: false }),
-                dispatch: async () => {
-                    throw new Error('unused');
-                },
+            tasks: {
+                send: async () => accepted('a2a-2'),
+                get: async () => null,
+                awaitOutcome: async () => completed('a2a-2'),
             },
             a2a: async () => ({
                 state: 'TASK_STATE_REJECTED',
@@ -321,11 +321,17 @@ describe('1334/1511: remote A2A member route', () => {
         const result = await dispatchToNamedMember('remote', 'read only', {
             members: async () => [remote()],
             live: async () => true,
-            dispatcher: {
-                dispatch: async (req: FleetDispatchRequest) => {
-                    expect(req).toMatchObject({ member: 'proj-remote', fromId: 'operator', body: 'read only' });
-                    return { status: 'completed', messageId: 'a2a-live', runId: 'run-a2a' };
+            tasks: {
+                send: async (target, message) => {
+                    expect({ member: target.instanceId, fromId: message.from, body: message.body }).toMatchObject({
+                        member: 'proj-remote',
+                        fromId: 'operator',
+                        body: 'read only',
+                    });
+                    return accepted('a2a-live');
                 },
+                get: async () => null,
+                awaitOutcome: async () => completed('a2a-live', { runId: 'run-a2a' }),
             },
             a2a: async () => {
                 throw new Error('the in-process shortcut must not run when live');
@@ -343,11 +349,10 @@ describe('1334/1511: remote A2A member route', () => {
         const result = await dispatchToNamedMember('remote', 'read only', {
             members: async () => [remote()],
             live: async () => false,
-            dispatcher: {
-                enqueue: async () => ({ messageId: 'a2a-3', replayed: false }),
-                dispatch: async () => {
-                    throw new Error('unused');
-                },
+            tasks: {
+                send: async () => accepted('a2a-3'),
+                get: async () => null,
+                awaitOutcome: async () => completed('a2a-3'),
             },
         });
         expect(result).toMatchObject({ route: 'unavailable', addressMatched: true });
@@ -360,13 +365,21 @@ describe('1334/1511: remote A2A member route', () => {
         });
         expect(missingDispatcher.route).toBe('unavailable');
 
-        for (const status of ['failed', 'not-started', 'outcome-unknown'] as const) {
+        for (const status of ['completed', 'failed', 'not-started', 'outcome-unknown'] as const) {
             const res = await dispatchToNamedMember('remote', 'read only', {
                 members: async () => [remote()],
                 live: async () => true,
-                dispatcher: {
-                    enqueue: async () => ({ messageId: 'm-1', replayed: false }),
-                    dispatch: async () => ({ status, messageId: 'm-1', runId: 'r-1' }),
+                tasks: {
+                    send: async () => accepted('m-1'),
+                    get: async () => null,
+                    awaitOutcome: async () =>
+                        status === 'completed'
+                            ? completed('m-1', { runId: 'r-1' })
+                            : status === 'failed'
+                              ? failed('m-1', { runId: 'r-1' })
+                              : status === 'not-started'
+                                ? refused('member did not claim the request')
+                                : unknownAfterWait({ runId: 'r-1' }),
                 },
             });
             expect(res.route).toBe('remote');

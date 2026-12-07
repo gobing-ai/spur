@@ -15,7 +15,7 @@ import { FRESH_SESSION_ROLES } from '../workflow/fleet-dispatch';
 import type { FleetPhaseEmit } from '../workflow/fleet-work-item';
 import { runFleetWorkItem } from '../workflow/fleet-work-item';
 import type { A2aTurnOutcome, A2aWorkShape } from './a2a-member-transport';
-import { legacyReceiptStatus } from './a2a-task-mapping';
+import { failedOutcome, notStartedOutcome } from './a2a-task-mapping';
 import type { AgentRunDeps, AgentService } from './agent-service';
 import type { DeliveryReconciler } from './delivery-reconciler';
 import type { FleetService } from './fleet-service';
@@ -624,11 +624,8 @@ export async function runAgentLoopCore(deps: AgentLoopDeps, input: AgentLoopRunI
                         });
                         // A not-started turn wrote nothing, so it never counts as an invocation; a
                         // failed or canceled one is the drain's failure (ADR-126 A4 vocabulary).
-                        invocationStarted = results.some((result) => legacyReceiptStatus(result) !== 'not-started');
-                        drainFailed = results.some((result) => {
-                            const legacy = legacyReceiptStatus(result);
-                            return legacy === 'failed' || legacy === 'not-started';
-                        });
+                        invocationStarted = results.some((result) => !notStartedOutcome(result));
+                        drainFailed = results.some((result) => failedOutcome(result) || notStartedOutcome(result));
                         for (const result of results) {
                             if (result.output !== undefined && result.output !== '') deps.write(result.output);
                         }

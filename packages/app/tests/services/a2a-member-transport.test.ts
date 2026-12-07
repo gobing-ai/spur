@@ -7,10 +7,16 @@ import {
     A2aMemberTransport,
     terminalOf,
 } from '../../src/services/a2a-member-transport';
-import { legacyReceiptStatus } from '../../src/services/a2a-task-mapping';
-import type { FleetDispatchRequest } from '../../src/services/fleet-dispatcher';
+import {
+    type A2aTaskOutcome,
+    completedOutcome,
+    failedOutcome,
+    notStartedOutcome,
+    unknownOutcome,
+} from '../../src/services/a2a-task-mapping';
 import type { ResolvedFleetMember } from '../../src/services/fleet-service';
 import { InboxService } from '../../src/services/inbox-service';
+import { accepted } from '../support/a2a-fakes';
 
 const MEMBER: ResolvedFleetMember = {
     instanceId: 'proj-remote',
@@ -92,21 +98,36 @@ async function harness(
         ...(options.cardRefs !== undefined ? { cardRefs: options.cardRefs } : {}),
     });
     const inbox = new InboxService({ getDb });
-    const dispatcher = {
-        enqueue: async (req: FleetDispatchRequest) => {
+    const tasks = {
+        send: async (
+            member: { instanceId: string },
+            message: { messageId: string; from: string; body: string },
+            options: { requestKey?: string; taskId?: string; parentRunId?: string } = {},
+        ) => {
             const sent = await inbox.send({
-                from: req.fromId,
-                to: req.member,
-                body: req.body,
+                from: message.from,
+                to: member.instanceId,
+                body: message.body,
                 kind: 'request',
-                ...(req.requestKey !== undefined ? { requestKey: req.requestKey } : {}),
-                ...(req.taskId !== undefined ? { taskId: req.taskId } : {}),
-                ...(req.parentRunId !== undefined ? { parentRunId: req.parentRunId } : {}),
+                ...(options.requestKey !== undefined ? { requestKey: options.requestKey } : {}),
+                ...(options.taskId !== undefined ? { taskId: options.taskId } : {}),
+                ...(options.parentRunId !== undefined ? { parentRunId: options.parentRunId } : {}),
             });
-            return { messageId: sent.message.id, replayed: sent.replayed };
+            return accepted(sent.message.id);
         },
     };
-    return { transport, inbox, dispatcher, cli, getDb: async () => await getDb() };
+    return { transport, inbox, tasks, cli, getDb: async () => await getDb() };
+}
+
+/**
+ * The sender's four words, read here independently from the outcome (a test oracle: the production
+ * adapters each read the same vocabulary inline, G82 1545).
+ */
+function legacyWord(outcome: A2aTaskOutcome): 'completed' | 'failed' | 'not-started' | 'outcome-unknown' {
+    if (notStartedOutcome(outcome)) return 'not-started';
+    if (completedOutcome(outcome)) return 'completed';
+    if (failedOutcome(outcome)) return 'failed';
+    return unknownOutcome(outcome) ? 'outcome-unknown' : 'outcome-unknown';
 }
 
 describe('1334 design §4.2: A2A task states map to the existing receipt vocabulary', () => {
@@ -119,7 +140,7 @@ describe('1334 design §4.2: A2A task states map to the existing receipt vocabul
     test.each([
         ['TASK_STATE_FAILED', 'TASK_STATE_FAILED', 'remote TASK_STATE_FAILED'],
         // A canceled or rejected task is terminal and not a success; the sender's retry rule reads it
-        // through `legacyReceiptStatus`, which is why the state, not the word, is the contract.
+        // through the outcome readers, which is why the state, not the word, is the contract.
         ['TASK_STATE_REJECTED', 'TASK_STATE_FAILED', 'remote TASK_STATE_REJECTED'],
         ['TASK_STATE_CANCELED', 'TASK_STATE_CANCELED', 'canceled'],
         ['TASK_STATE_INPUT_REQUIRED', 'TASK_STATE_FAILED', 'needs-input'],
@@ -136,7 +157,7 @@ describe('1334: one keyed inbox request becomes one A2A turn', () => {
     test('AC1/AC2: completed work persists remote identity BEFORE the wait and returns artifact text', async () => {
         const h = await harness();
         const result = await h.transport.dispatch(MEMBER, 'read only question', {
-            dispatcher: h.dispatcher,
+            tasks: h.tasks,
             fromId: 'operator',
             requestKey: 'run-1/review',
         });
@@ -163,16 +184,16 @@ describe('1334: one keyed inbox request becomes one A2A turn', () => {
         cli.states = [task('TASK_STATE_WORKING'), task('TASK_STATE_WORKING'), task('TASK_STATE_COMPLETED')];
         const h = await harness({ cli, now: () => (clock += 10) });
         const first = await h.transport.dispatch(MEMBER, 'read only question', {
-            dispatcher: h.dispatcher,
+            tasks: h.tasks,
             fromId: 'operator',
             requestKey: 'run-2/review',
             timeoutMs: 15,
         });
-        expect(legacyReceiptStatus(first)).toBe('outcome-unknown');
+        expect(legacyWord(first)).toBe('outcome-unknown');
         const running = await new CoordinationRunDao(await h.getDb()).getByRunId(first.metadata.runId ?? '');
         expect(running).toMatchObject({ status: 'running', remote_task_id: 'task-1' });
         const second = await h.transport.runMessage(MEMBER, first.messageId, { timeoutMs: 100 });
-        expect(legacyReceiptStatus(second)).toBe('completed');
+        expect(legacyWord(second)).toBe('completed');
         expect(cli.sendCount).toBe(1);
         expect((await new CoordinationRunDao(await h.getDb()).getByRunId(first.metadata.runId ?? ''))?.status).toBe(
             'exited',
@@ -186,13 +207,13 @@ describe('1334: one keyed inbox request becomes one A2A turn', () => {
         };
         const h = await harness({ cli });
         const first = await h.transport.dispatch(MEMBER, 'read only question', {
-            dispatcher: h.dispatcher,
+            tasks: h.tasks,
             fromId: 'operator',
             requestKey: 'run-3/review',
         });
-        expect(legacyReceiptStatus(first)).toBe('outcome-unknown');
+        expect(legacyWord(first)).toBe('outcome-unknown');
         const second = await h.transport.runMessage(MEMBER, first.messageId);
-        expect(legacyReceiptStatus(second)).toBe('outcome-unknown');
+        expect(legacyWord(second)).toBe('outcome-unknown');
         expect(cli.sendCount).toBe(1);
     });
 
@@ -205,7 +226,7 @@ describe('1334: one keyed inbox request becomes one A2A turn', () => {
             cli.states = [task(state)];
             const h = await harness({ cli });
             const result = await h.transport.dispatch(MEMBER, 'read only question', {
-                dispatcher: h.dispatcher,
+                tasks: h.tasks,
                 fromId: 'operator',
             });
             expect(result).toMatchObject({ state: 'TASK_STATE_FAILED', metadata: { reason } });
@@ -218,10 +239,10 @@ describe('1334: one keyed inbox request becomes one A2A turn', () => {
         cli.cardError = new Error('a2a binary not found');
         const h = await harness({ cli });
         const result = await h.transport.dispatch(MEMBER, 'read only question', {
-            dispatcher: h.dispatcher,
+            tasks: h.tasks,
             fromId: 'operator',
         });
-        expect(legacyReceiptStatus(result)).toBe('not-started');
+        expect(legacyWord(result)).toBe('not-started');
         expect(result.metadata.reason).toContain(MEMBER.instanceId);
         expect(result.metadata.reason).not.toContain('secret-value');
         expect(cli.sendCount).toBe(0);
@@ -234,7 +255,7 @@ describe('1334: one keyed inbox request becomes one A2A turn', () => {
         cli.cardError = new Error('server rejected secret-value');
         const h = await harness({ cli });
         const result = await h.transport.dispatch(MEMBER, 'read only question', {
-            dispatcher: h.dispatcher,
+            tasks: h.tasks,
             fromId: 'operator',
         });
         expect(result.metadata.reason).not.toContain('secret-value');
@@ -244,11 +265,11 @@ describe('1334: one keyed inbox request becomes one A2A turn', () => {
     test('AC5: worktree-mutating work is refused before card resolution or send', async () => {
         const h = await harness();
         const result = await h.transport.dispatch(MEMBER, 'write a file', {
-            dispatcher: h.dispatcher,
+            tasks: h.tasks,
             fromId: 'operator',
             work: { expectFiles: ['answer.txt'], requireDiff: true, ownedSections: ['Solution'] },
         });
-        expect(legacyReceiptStatus(result)).toBe('not-started');
+        expect(legacyWord(result)).toBe('not-started');
         expect(result.metadata.reason).toContain('read-only');
         expect(h.cli.calls).toEqual(['card']);
         expect(h.cli.sendCount).toBe(0);
@@ -260,11 +281,11 @@ describe('1334: one keyed inbox request becomes one A2A turn', () => {
         cli.remoteBranch = 'sp/remote-e2e';
         const h = await harness({ cli });
         const result = await h.transport.dispatch(MEMBER, 'mutate the remote tree', {
-            dispatcher: h.dispatcher,
+            tasks: h.tasks,
             fromId: 'operator',
             work: { requireDiff: true, expectFiles: ['answer.txt'] },
         });
-        expect(legacyReceiptStatus(result)).toBe('completed');
+        expect(legacyWord(result)).toBe('completed');
         expect(result.metadata.remoteBranch).toBe('sp/remote-e2e');
         expect(cli.sendCount).toBe(1);
     });
@@ -283,7 +304,7 @@ describe('1334: one keyed inbox request becomes one A2A turn', () => {
     test('existing terminal receipts and enqueue failures return without another remote call', async () => {
         const h = await harness();
         const completed = await h.transport.dispatch(MEMBER, 'read only', {
-            dispatcher: h.dispatcher,
+            tasks: h.tasks,
             fromId: 'operator',
             requestKey: 'terminal/one',
         });
@@ -294,14 +315,15 @@ describe('1334: one keyed inbox request becomes one A2A turn', () => {
         });
         expect(h.cli.calls).toEqual(calls);
         const failed = await h.transport.dispatch(MEMBER, 'read only', {
-            dispatcher: {
-                enqueue: async () => {
+            tasks: {
+                send: async () => {
                     throw new Error('inbox offline');
                 },
             },
             fromId: 'operator',
         });
-        expect(failed).toMatchObject({ state: 'TASK_STATE_REJECTED', messageId: '' });
+        // G82 1545: an unkeyed dispatch names its client identity instead of carrying an empty id.
+        expect(failed).toMatchObject({ state: 'TASK_STATE_REJECTED', messageId: 'proj-remote/turn' });
         expect(failed.metadata.reason).toContain('inbox offline');
         expect(await h.transport.runMessage(MEMBER, 'missing-message')).toMatchObject({
             state: 'TASK_STATE_FAILED',
@@ -318,7 +340,7 @@ describe('1334: one keyed inbox request becomes one A2A turn', () => {
         cli.remoteBranch = 'sp/remote-e2e';
         const h = await harness({ cli });
         const completed = await h.transport.dispatch(MEMBER, 'mutate and finish', {
-            dispatcher: h.dispatcher,
+            tasks: h.tasks,
             fromId: 'operator',
         });
         const calls = [...cli.calls];
@@ -335,7 +357,7 @@ describe('1334: one keyed inbox request becomes one A2A turn', () => {
         const second = await h.inbox.send({ from: 'operator', to: MEMBER.instanceId, body: 'two', kind: 'request' });
         const claims = [first.message.id, second.message.id].map((id) => ({ id, attempts: 1 }));
         const results = await h.transport.runClaimed(MEMBER, claims);
-        expect(results.map((result) => legacyReceiptStatus(result))).toEqual(['completed', 'completed']);
+        expect(results.map((result) => legacyWord(result))).toEqual(['completed', 'completed']);
         expect(h.cli.sendCount).toBe(2);
         const failed = await h.inbox.send({ from: 'operator', to: MEMBER.instanceId, body: 'failed', kind: 'request' });
         const failedClaim = await h.inbox.claimById(failed.message.id);
@@ -354,7 +376,7 @@ describe('1334: one keyed inbox request becomes one A2A turn', () => {
         const deliveredClaim = await h.inbox.claimById(delivered.message.id);
         expect(deliveredClaim).not.toBeNull();
         if (deliveredClaim !== null) await h.inbox.settle([deliveredClaim], 'accepted');
-        expect(legacyReceiptStatus(await h.transport.runMessage(MEMBER, delivered.message.id))).toBe('outcome-unknown');
+        expect(legacyWord(await h.transport.runMessage(MEMBER, delivered.message.id))).toBe('outcome-unknown');
     });
 
     test("another worker's claimed row is never sent twice; only its owner may drive it", async () => {
@@ -368,11 +390,11 @@ describe('1334: one keyed inbox request becomes one A2A turn', () => {
         const ownerClaim = await h.inbox.claimById(sent.message.id);
         expect(ownerClaim).not.toBeNull();
         const direct = await h.transport.runMessage(MEMBER, sent.message.id);
-        expect(legacyReceiptStatus(direct)).toBe('outcome-unknown');
+        expect(legacyWord(direct)).toBe('outcome-unknown');
         expect(h.cli.sendCount).toBe(0);
         if (ownerClaim !== null) {
             const [driven] = await h.transport.runClaimed(MEMBER, [ownerClaim]);
-            expect(driven === undefined ? undefined : legacyReceiptStatus(driven)).toBe('completed');
+            expect(driven === undefined ? undefined : legacyWord(driven)).toBe('completed');
             expect(h.cli.sendCount).toBe(1);
         }
     });
@@ -392,7 +414,7 @@ describe('1334: one keyed inbox request becomes one A2A turn', () => {
         const secondClaim = await h.inbox.claimById(second.message.id);
         if (firstClaim === null || secondClaim === null) throw new Error('fixture claim failed');
         const receipts = await h.transport.runClaimed(member, [firstClaim, secondClaim]);
-        expect(receipts.map((receipt) => legacyReceiptStatus(receipt))).toEqual(['not-started', 'completed']);
+        expect(receipts.map((receipt) => legacyWord(receipt))).toEqual(['not-started', 'completed']);
         expect((await h.inbox.get(first.message.id))?.status).toBe('failed');
         expect(h.cli.sendCount).toBe(1);
     });
@@ -403,11 +425,11 @@ describe('1334: one keyed inbox request becomes one A2A turn', () => {
             throw new Error('database disappeared after send');
         };
         const result = await h.transport.dispatch(MEMBER, 'read only', {
-            dispatcher: h.dispatcher,
+            tasks: h.tasks,
             fromId: 'operator',
             requestKey: 'post-enqueue/error',
         });
-        expect(legacyReceiptStatus(result)).toBe('outcome-unknown');
+        expect(legacyWord(result)).toBe('outcome-unknown');
         expect(result.messageId).not.toBe('');
     });
 
@@ -463,15 +485,20 @@ describe('1395 R2: project-addressed member resolves its card per dispatch', () 
             cardRefs,
         });
         const inbox = new InboxService({ getDb });
-        const dispatcher = {
-            enqueue: async (req: FleetDispatchRequest) => {
-                const sent = await inbox.send({ from: req.fromId, to: req.member, body: req.body, kind: 'request' });
-                return { messageId: sent.message.id, replayed: sent.replayed };
+        const tasks = {
+            send: async (member: { instanceId: string }, message: { from: string; body: string }) => {
+                const sent = await inbox.send({
+                    from: message.from,
+                    to: member.instanceId,
+                    body: message.body,
+                    kind: 'request',
+                });
+                return accepted(sent.message.id);
             },
         };
         const card = await cli.card();
         expect(card.protocolVersion).toBe('1.0');
-        const result = await transport.dispatch(PROJECT_MEMBER, 'ping', { dispatcher, fromId: 'operator' });
+        const result = await transport.dispatch(PROJECT_MEMBER, 'ping', { tasks, fromId: 'operator' });
         expect(result).toMatchObject({ state: 'TASK_STATE_COMPLETED' });
         // The fake CLI records the member it was handed; the resolver ran once per invocation.
         expect(seen).toEqual(['proj-tslibs']);

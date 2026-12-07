@@ -6,11 +6,31 @@ import type { AgentFleet } from '@gobing-ai/spur-config';
 import type { ActionRunContext } from '@gobing-ai/ts-dual-workflow-engine';
 import { createNodeFileSystem } from '@gobing-ai/ts-runtime';
 import type { AgentRunInvocation, AgentRunTracedResult, AgentService } from '../../../src/services/agent-service';
-import type { FleetDispatchRequest, FleetReceipt } from '../../../src/services/fleet-dispatcher';
 import type { FleetService, ResolvedFleetMember } from '../../../src/services/fleet-service';
 import { AgentRunActionRunner } from '../../../src/workflow/actions/agent-run';
 import type { FleetDispatchDeps } from '../../../src/workflow/fleet-dispatch';
+
+/** One recorded dispatch, synthesized from the dispatch service's send call. */
+interface RecordedDispatch {
+    member: string;
+    fromId: string;
+    body: string;
+    requestKey?: string;
+    taskId?: string;
+    parentRunId?: string;
+}
+
+/** The dispatch outcome a fake wait answers with. */
+type A2aOutcome = Awaited<ReturnType<FakeTasks['awaitOutcome']>>;
+
 import { readReceipt, readWorkItem, receiptPath } from '../../../src/workflow/receipt';
+import {
+    accepted,
+    completed as completedTask,
+    type FakeTasks,
+    refused,
+    unknownAfterWait,
+} from '../../support/a2a-fakes';
 
 function workdir(): string {
     return mkdtempSync(join(tmpdir(), 'spur-agent-run-receipt-'));
@@ -60,9 +80,9 @@ function svcWritingArtifact(workdirPath: string, path: string): AgentService {
 
 function fleetDeps(
     workdirPath: string,
-    receipt: FleetReceipt,
-): FleetDispatchDeps & { dispatchCalls: FleetDispatchRequest[] } {
-    const dispatchCalls: FleetDispatchRequest[] = [];
+    receipt: A2aOutcome,
+): FleetDispatchDeps & { dispatchCalls: RecordedDispatch[] } {
+    const dispatchCalls: RecordedDispatch[] = [];
     return {
         fleet: {
             load: async () => ({ enabled: true, strategy: 'rest', members: [] }) as unknown as AgentFleet,
@@ -81,13 +101,24 @@ function fleetDeps(
                 missing: [],
             }),
         } as unknown as FleetService,
-        dispatcher: {
-            enqueue: async (request: FleetDispatchRequest) => {
-                dispatchCalls.push(request);
-                return { messageId: 'msg-1', replayed: false };
+        tasks: {
+            send: async (
+                member: { instanceId: string },
+                message: { from: string; body: string },
+                options: { requestKey?: string; taskId?: string; parentRunId?: string } = {},
+            ) => {
+                dispatchCalls.push({
+                    member: member.instanceId,
+                    fromId: message.from,
+                    body: message.body,
+                    ...(options.requestKey !== undefined ? { requestKey: options.requestKey } : {}),
+                    ...(options.taskId !== undefined ? { taskId: options.taskId } : {}),
+                    ...(options.parentRunId !== undefined ? { parentRunId: options.parentRunId } : {}),
+                });
+                return accepted('msg-1');
             },
-            awaitReceipt: async () => receipt,
-        },
+            awaitOutcome: async () => receipt,
+        } as unknown as FakeTasks,
         now: () => 1,
         dispatchCalls,
     };
@@ -237,7 +268,7 @@ describe('agent.run durable receipts (D65 1232)', () => {
         );
 
         const fleetDir = workdir();
-        const deps = fleetDeps(fleetDir, { status: 'completed', messageId: 'msg-1', runId: 'run-1' });
+        const deps = fleetDeps(fleetDir, completedTask('msg-1', { runId: 'run-1' }));
         const fleetRunner = new AgentRunActionRunner(svcWithRunTraced({}).svc, undefined, undefined, {}, deps);
         const result = await fleetRunner.execute(
             { role: 'coder', input: 'go' },
@@ -259,7 +290,7 @@ describe('agent.run durable receipts (D65 1232)', () => {
     // receipt is then the subprocess one and `fallbackReason` records which rung ran and why.
     test('fleet: a definite not-started receipt takes the cold subprocess and records why', async () => {
         const dir = workdir();
-        const deps = fleetDeps(dir, { status: 'not-started', messageId: 'msg-1', runId: 'run-1' });
+        const deps = fleetDeps(dir, refused('member did not claim the request'));
         const subprocess = svcWithRunTraced({});
         const runner = new AgentRunActionRunner(subprocess.svc, undefined, undefined, {}, deps);
 
@@ -274,7 +305,7 @@ describe('agent.run durable receipts (D65 1232)', () => {
 
     test('fleet: an explicit executorFallback keeps the definite not-started outcome', async () => {
         const dir = workdir();
-        const deps = fleetDeps(dir, { status: 'not-started', messageId: 'msg-1', runId: 'run-1' });
+        const deps = fleetDeps(dir, refused('member did not claim the request'));
         const subprocess = svcWithRunTraced({});
         const runner = new AgentRunActionRunner(subprocess.svc, undefined, undefined, {}, deps);
 
@@ -290,7 +321,7 @@ describe('agent.run durable receipts (D65 1232)', () => {
 
     test('fleet: a wait timeout is recorded as outcome-unknown, never failed', async () => {
         const dir = workdir();
-        const deps = fleetDeps(dir, { status: 'outcome-unknown', messageId: 'msg-1', runId: 'run-1' });
+        const deps = fleetDeps(dir, unknownAfterWait({ runId: 'run-1' }));
         const runner = new AgentRunActionRunner(svcWithRunTraced({}).svc, undefined, undefined, {}, deps);
 
         const result = await runner.execute({ role: 'coder', input: 'go' }, makeCtx(dir, { executor: 'fleet' }));

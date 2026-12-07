@@ -6,11 +6,25 @@ import type { AgentFleet } from '@gobing-ai/spur-config';
 import type { ActionRunContext } from '@gobing-ai/ts-dual-workflow-engine';
 import { createNodeFileSystem } from '@gobing-ai/ts-runtime';
 import type { AgentRunInvocation, AgentRunTracedResult, AgentService } from '../../../src/services/agent-service';
-import type { FleetDispatchRequest, FleetReceipt } from '../../../src/services/fleet-dispatcher';
 import type { FleetService, ResolvedFleetMember } from '../../../src/services/fleet-service';
 import { AgentRunActionRunner } from '../../../src/workflow/actions/agent-run';
 import type { FleetDispatchDeps } from '../../../src/workflow/fleet-dispatch';
+
+/** One recorded dispatch, synthesized from the dispatch service's send call. */
+interface RecordedDispatch {
+    member: string;
+    fromId: string;
+    body: string;
+    requestKey?: string;
+    taskId?: string;
+    parentRunId?: string;
+}
+
+/** The dispatch outcome a fake wait answers with. */
+type A2aOutcome = Awaited<ReturnType<FakeTasks['awaitOutcome']>>;
+
 import { readReceipt, receiptPath } from '../../../src/workflow/receipt';
+import { accepted, completed as completedTask, type FakeTasks, failed as failedTask } from '../../support/a2a-fakes';
 
 /**
  * Completion matrix (1306): what shared finalization must preserve on every executor
@@ -71,9 +85,9 @@ function svc(result: Partial<AgentRunTracedResult>): AgentService {
 
 function fleetDeps(
     workdirPath: string,
-    receipt: FleetReceipt,
-): FleetDispatchDeps & { dispatchCalls: FleetDispatchRequest[] } {
-    const dispatchCalls: FleetDispatchRequest[] = [];
+    receipt: A2aOutcome,
+): FleetDispatchDeps & { dispatchCalls: RecordedDispatch[] } {
+    const dispatchCalls: RecordedDispatch[] = [];
     return {
         fleet: {
             load: async () => ({ enabled: true, strategy: 'rest', members: [] }) as unknown as AgentFleet,
@@ -92,13 +106,24 @@ function fleetDeps(
                 missing: [],
             }),
         } as unknown as FleetService,
-        dispatcher: {
-            enqueue: async (request: FleetDispatchRequest) => {
-                dispatchCalls.push(request);
-                return { messageId: 'msg-1', replayed: false };
+        tasks: {
+            send: async (
+                member: { instanceId: string },
+                message: { from: string; body: string },
+                options: { requestKey?: string; taskId?: string; parentRunId?: string } = {},
+            ) => {
+                dispatchCalls.push({
+                    member: member.instanceId,
+                    fromId: message.from,
+                    body: message.body,
+                    ...(options.requestKey !== undefined ? { requestKey: options.requestKey } : {}),
+                    ...(options.taskId !== undefined ? { taskId: options.taskId } : {}),
+                    ...(options.parentRunId !== undefined ? { parentRunId: options.parentRunId } : {}),
+                });
+                return accepted('msg-1');
             },
-            awaitReceipt: async () => receipt,
-        },
+            awaitOutcome: async () => receipt,
+        } as unknown as FakeTasks,
         now: () => 1,
         dispatchCalls,
     };
@@ -106,7 +131,7 @@ function fleetDeps(
 
 /** Fleet deps whose declaration is absent, so the surface is unavailable before dispatch. */
 function unavailableFleetDeps(workdirPath: string): FleetDispatchDeps {
-    const deps = fleetDeps(workdirPath, { status: 'completed', messageId: 'msg-1', runId: 'run-1' });
+    const deps = fleetDeps(workdirPath, completedTask('msg-1', { runId: 'run-1' }));
     return { ...deps, fleet: { ...deps.fleet, load: async () => null } as unknown as FleetService };
 }
 
@@ -193,7 +218,7 @@ describe('1306 shared completion finalization', () => {
 
     test('fleet failure: the member identity survives and no signal is invented from a coarse status', async () => {
         const dir = workdir();
-        const deps = fleetDeps(dir, { status: 'failed', messageId: 'msg-1', runId: 'run-1' });
+        const deps = fleetDeps(dir, failedTask('msg-1', { runId: 'run-1' }));
         const result = await new AgentRunActionRunner(svc({}), undefined, undefined, {}, deps).execute(
             { role: 'coder', input: 'go' },
             makeCtx(dir, { executor: 'fleet' }),

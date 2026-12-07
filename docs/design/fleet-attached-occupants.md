@@ -112,7 +112,7 @@ was removed after G81 retired the attached occupants it served. The paragraph be
 the historical contract, not as shipped behavior.
 
 The attached transport was `createAttachedTurnDispatcher`
-(`packages/app/src/services/attached-turn-dispatch.ts`, task 1282): it enqueued through the single
+(`packages/app/src/services/attached-turn-dispatch.ts`, task 1282): it enqueued through the then-single
 `FleetDispatcher.enqueue` path and resolves only on the inbox reply whose `inReplyTo` links the request
 and whose body parses as `{requestId, attempt, ownerEpoch, occupancyGeneration, artifact?}`. An
 unlinked, foreign, stale or unparseable reply is diagnostic evidence and certifies nothing. Its receipt

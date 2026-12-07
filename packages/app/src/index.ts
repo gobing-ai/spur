@@ -319,15 +319,17 @@ export {
     type A2aOutcomeUncertainty,
     type A2aTaskMetadata,
     type A2aTaskOutcome,
+    completedOutcome,
+    failedOutcome,
     isTerminalTaskState,
-    type LegacyReceiptStatus,
-    legacyReceiptStatus,
     mayRedispatch,
     notStarted,
+    notStartedOutcome,
     outcomeUnknown,
     projectTaskState,
     taskOutcome,
     terminalOutcomeOf,
+    unknownOutcome,
 } from './services/a2a-task-mapping';
 export {
     A2A_PROTOCOL_BINDING,
@@ -550,13 +552,6 @@ export {
     type FindingCode,
     isFindingCode,
 } from './services/finding-codes';
-export {
-    FleetDispatcher,
-    type FleetDispatcherDeps,
-    type FleetDispatchRequest,
-    type FleetReceipt,
-    RECEIPT_POLL_INTERVAL_MS,
-} from './services/fleet-dispatcher';
 // Fleet foreground loop (G76 1343): the parallel batch client plus its refusal and report seams
 export {
     type FleetReportRow,
