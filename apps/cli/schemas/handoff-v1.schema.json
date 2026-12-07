@@ -1,0 +1,39 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "https://github.com/gobing-ai/spur/schemas/handoff-v1.schema.json",
+    "title": "Spur handoff artifact",
+    "description": "spur.handoff/v1 — the typed idea→task→feature handoff a planning run emits beside its Markdown report (G82 1548).",
+    "type": "object",
+    "additionalProperties": false,
+    "required": ["schema", "runId", "featureId", "ready", "recommendedNext", "summary", "autoEligible"],
+    "properties": {
+        "schema": { "const": "spur.handoff/v1" },
+        "runId": { "type": "string", "minLength": 1 },
+        "featureId": { "type": "string", "minLength": 1 },
+        "ready": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["wbs", "ready"],
+                "properties": {
+                    "wbs": { "type": "string", "pattern": "^[0-9]{4}$" },
+                    "ready": { "type": "boolean" },
+                    "reason": { "type": "string", "minLength": 1 }
+                }
+            }
+        },
+        "recommendedNext": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["workflow", "vars", "command"],
+            "properties": {
+                "workflow": { "type": "string", "minLength": 1 },
+                "vars": { "type": "object", "additionalProperties": { "type": "string" } },
+                "command": { "type": "string", "minLength": 1 }
+            }
+        },
+        "summary": { "type": "string" },
+        "autoEligible": { "type": "boolean" }
+    }
+}

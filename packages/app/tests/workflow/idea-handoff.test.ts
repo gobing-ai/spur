@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { createNodeFileSystem, type PipeProcess, type ProcessExecutor } from '@gobing-ai/ts-runtime';
 import { computePlanningDigest } from '../../src/services/task-readiness';
+import { parseSpurHandoff } from '../../src/workflow/handoff-schema';
 import { finalizeIdeaHandoff } from '../../src/workflow/idea-handoff';
 
 describe('finalizeIdeaHandoff', () => {
@@ -157,6 +158,15 @@ describe('finalizeIdeaHandoff', () => {
         expect(report).toContain('Feature: D5');
         expect(report).toContain('0601');
         expect(report).toContain('0602');
+
+        // G82 1548 R2: the typed twin rides beside the report and validates against the schema.
+        const handoff = parseSpurHandoff(JSON.parse(await fs.readFile(res.handoffPath)));
+        expect(handoff.featureId).toBe('D5');
+        expect(handoff.runId).toBe(runId);
+        expect(handoff.ready.map((row) => row.wbs)).toEqual(['0601', '0602']);
+        expect(handoff.ready.every((row) => row.ready)).toBe(true);
+        expect(handoff.recommendedNext.command).toContain('/sp:dev-run --all --feature D5');
+        expect(handoff.autoEligible).toBe(true);
 
         await cleanupRun(runId, result.wbs, [
             `${runDir}/${runId}-idea-task-batch.json`,

@@ -693,11 +693,16 @@ describe('idea-pipeline definition — 0887 robustness contract', () => {
         ).toBe(false);
     });
 
-    test('R4: only the two taste gates remain decision points (1250 R2)', () => {
+    test('R4: the two taste gates plus the handoff chaining gate are the decision points (1250 R2, 1548 R3)', () => {
         const gateStates = DEF.states
             .filter((s) => (s.onEnter ?? []).some((a) => a.kind === 'hitl.confirm'))
             .map((s) => s.id);
-        expect(gateStates.sort()).toEqual(['design-approval', 'idea-eval']);
+        // G82 1548 R3 adds `handoff-confirm`: dispatching a batch is an operator choice, so it is a
+        // decision point too — and it is bound `decision: {mode: never}` so nothing answers it.
+        expect(gateStates.sort()).toEqual(['design-approval', 'handoff-confirm', 'idea-eval']);
+        const handoffGate = DEF.states.find((s) => s.id === 'handoff-confirm');
+        const confirm = (handoffGate?.onEnter ?? []).find((a) => a.kind === 'hitl.confirm');
+        expect(confirm?.options).toMatchObject({ decision: { mode: 'never' } });
     });
 
     test('R5: ac-generate prompt carries the verbatim-title rule', () => {

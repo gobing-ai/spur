@@ -1502,6 +1502,12 @@ export {
 export { FRESH_SESSION_ROLES } from './workflow/fleet-dispatch';
 export { type FleetPhaseEmit, runFleetWorkItem, writeFleetWorkItem } from './workflow/fleet-work-item';
 export {
+    parseSpurHandoff,
+    SPUR_HANDOFF_SCHEMA_ID,
+    type SpurHandoffV1,
+    SpurHandoffV1Schema,
+} from './workflow/handoff-schema';
+export {
     type FinalizeIdeaHandoffOptions,
     type FinalizeIdeaHandoffResult,
     finalizeIdeaHandoff,

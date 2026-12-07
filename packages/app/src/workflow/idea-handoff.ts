@@ -16,6 +16,7 @@ import {
     readyRefineCommand,
     verifyReadyChecks,
 } from '../services/task-readiness';
+import { parseSpurHandoff, SPUR_HANDOFF_SCHEMA_ID } from './handoff-schema';
 import { splitLaunchCommand } from './split-launch-command';
 
 /**
@@ -50,8 +51,15 @@ export interface FinalizeIdeaHandoffResult {
     nextCommand: string;
     /** Path to generated handoff markdown report. */
     reportPath: string;
+    /** Path to the typed `spur.handoff/v1` artifact written beside it (G82 1548 R2). */
+    handoffPath: string;
     /** Error message if finalization failed. */
     error?: string;
+}
+
+/** The typed handoff artifact path for one run (G82 1548). */
+function handoffPathOf(runDir: string, runId: string): string {
+    return resolve(runDir, `${runId}-idea-handoff.json`);
 }
 
 /**
@@ -154,6 +162,7 @@ export async function finalizeIdeaHandoff(options: FinalizeIdeaHandoffOptions): 
             wbsList: [],
             nextCommand: '',
             reportPath,
+            handoffPath: handoffPathOf(runDir, runId),
             error: spurSplit.error,
         };
     }
@@ -166,6 +175,7 @@ export async function finalizeIdeaHandoff(options: FinalizeIdeaHandoffOptions): 
             wbsList: [],
             nextCommand: '',
             reportPath,
+            handoffPath: handoffPathOf(runDir, runId),
             error: 'Required batch, result, or order files missing in .spur/run/',
         };
     }
@@ -209,6 +219,7 @@ export async function finalizeIdeaHandoff(options: FinalizeIdeaHandoffOptions): 
                 wbsList: [],
                 nextCommand: '',
                 reportPath,
+                handoffPath: handoffPathOf(runDir, runId),
                 error: 'Malformed batch, result, or order JSON structure',
             };
         }
@@ -219,6 +230,7 @@ export async function finalizeIdeaHandoff(options: FinalizeIdeaHandoffOptions): 
                 wbsList: result.wbs,
                 nextCommand: '',
                 reportPath,
+                handoffPath: handoffPathOf(runDir, runId),
                 error: `Batch size mismatch: ${batch.length} items declared but ${result.wbs.length} WBS created`,
             };
         }
@@ -243,6 +255,7 @@ export async function finalizeIdeaHandoff(options: FinalizeIdeaHandoffOptions): 
                     wbsList: result.wbs,
                     nextCommand: '',
                     reportPath,
+                    handoffPath: handoffPathOf(runDir, runId),
                     error:
                         'Malformed follow-up ledger: expected a JSON array of ' +
                         '{item: "I<n>", disposition: "filed"|"existing", featureId, title}',
@@ -282,6 +295,7 @@ export async function finalizeIdeaHandoff(options: FinalizeIdeaHandoffOptions): 
                     wbsList: result.wbs,
                     nextCommand: '',
                     reportPath,
+                    handoffPath: handoffPathOf(runDir, runId),
                     error: `Follow-up ledger incomplete: ${ledgerCheck.findings.map((f) => f.message).join('; ')}`,
                 };
             }
@@ -304,6 +318,7 @@ export async function finalizeIdeaHandoff(options: FinalizeIdeaHandoffOptions): 
                 wbsList: result.wbs,
                 nextCommand: '',
                 reportPath,
+                handoffPath: handoffPathOf(runDir, runId),
                 error: 'Duplicate task names found in batch declaration',
             };
         }
@@ -352,6 +367,7 @@ export async function finalizeIdeaHandoff(options: FinalizeIdeaHandoffOptions): 
                     wbsList: result.wbs,
                     nextCommand: '',
                     reportPath,
+                    handoffPath: handoffPathOf(runDir, runId),
                     error: `Task name "${item.name}" from order could not be mapped to created WBS`,
                 };
             }
@@ -365,6 +381,7 @@ export async function finalizeIdeaHandoff(options: FinalizeIdeaHandoffOptions): 
                         wbsList: result.wbs,
                         nextCommand: '',
                         reportPath,
+                        handoffPath: handoffPathOf(runDir, runId),
                         error: `Dependency task name "${depName}" could not be mapped to created WBS`,
                     };
                 }
@@ -382,6 +399,7 @@ export async function finalizeIdeaHandoff(options: FinalizeIdeaHandoffOptions): 
                         wbsList: result.wbs,
                         nextCommand: '',
                         reportPath,
+                        handoffPath: handoffPathOf(runDir, runId),
                         error:
                             `Dependency ${depWbs} is deprecated (frozen, ADR-137) — a new dependency edge is ` +
                             `refused. Re-point the order entry "${item.name}" at live work, or un-deprecate ` +
@@ -401,6 +419,7 @@ export async function finalizeIdeaHandoff(options: FinalizeIdeaHandoffOptions): 
                         wbsList: result.wbs,
                         nextCommand: '',
                         reportPath,
+                        handoffPath: handoffPathOf(runDir, runId),
                         error: `Failed to set dependencies for task ${ownWbs}: ${processEvidence(depRes)}`,
                     };
                 }
@@ -422,6 +441,7 @@ export async function finalizeIdeaHandoff(options: FinalizeIdeaHandoffOptions): 
                 wbsList: result.wbs,
                 nextCommand: '',
                 reportPath,
+                handoffPath: handoffPathOf(runDir, runId),
                 error: `Feature refresh for ${featureId} failed: ${processEvidence(refreshRes)}`,
             };
         }
@@ -449,6 +469,7 @@ export async function finalizeIdeaHandoff(options: FinalizeIdeaHandoffOptions): 
                     wbsList: result.wbs,
                     nextCommand: '',
                     reportPath,
+                    handoffPath: handoffPathOf(runDir, runId),
                     error: `Task path for ${wbs} could not be spawned (${spurCommand}): ${processEvidence(pathRes)}`,
                 };
             }
@@ -536,6 +557,7 @@ export async function finalizeIdeaHandoff(options: FinalizeIdeaHandoffOptions): 
                         wbsList: result.wbs,
                         nextCommand: '',
                         reportPath,
+                        handoffPath: handoffPathOf(runDir, runId),
                         error: `Task check for ${wbs} could not be spawned (${spurCommand}): ${processEvidence(checkRes)}`,
                     };
                 }
@@ -603,11 +625,37 @@ export async function finalizeIdeaHandoff(options: FinalizeIdeaHandoffOptions): 
         await fs.ensureDir(runDir);
         await fs.writeFile(reportPath, reportLines.join('\n'));
 
+        // G82 1548 R2: the typed twin. Validated BEFORE it is written, so a malformed handoff fails
+        // this stage instead of handing a consumer an artifact it cannot trust.
+        const readyRows = checkResults.map((check) => ({
+            wbs: check.wbs,
+            ready: check.pass,
+            ...(check.pass ? {} : { reason: check.reason ?? 'not ready' }),
+        }));
+        const handoff = parseSpurHandoff({
+            schema: SPUR_HANDOFF_SCHEMA_ID,
+            runId,
+            featureId,
+            ready: readyRows,
+            recommendedNext: {
+                workflow: anyFailed ? 'refine' : 'task-pipeline',
+                vars: { featureId, runId },
+                command: nextCommand,
+            },
+            summary: anyFailed
+                ? `${readyRows.filter((row) => !row.ready).length} of ${readyRows.length} task(s) need refinement before execution`
+                : `${readyRows.length} task(s) ready for execution`,
+            autoEligible: !anyFailed,
+        });
+        const handoffPath = handoffPathOf(runDir, runId);
+        await fs.writeFile(handoffPath, `${JSON.stringify(handoff, null, 2)}\n`);
+
         return {
             ok: true,
             wbsList: result.wbs,
             nextCommand,
             reportPath,
+            handoffPath,
         };
     } catch (err) {
         return {
@@ -615,6 +663,7 @@ export async function finalizeIdeaHandoff(options: FinalizeIdeaHandoffOptions): 
             wbsList: [],
             nextCommand: '',
             reportPath,
+            handoffPath: handoffPathOf(runDir, runId),
             error: err instanceof Error ? err.message : String(err),
         };
     }

@@ -50,6 +50,9 @@ vars:
   design_approved: "false"
   idea_approved: "false"
   featureId: ""
+  # Idea→task→feature chaining (G82 1548 R3): manual | confirm | auto. Empty = resolve from
+  # `profile` (auto under profile=auto, otherwise confirm).
+  handoffMode: ""
   __hitlAnswer: ""
   spurBin: "spur"
   # R8 (0366): injected by WorkflowAppService.run(); stamps discovery artifact provenance.
@@ -427,6 +430,25 @@ states:
         options:
           command: '$spurBin feature handoff "$featureId" --run-id "$__runId" --no-logo'
 
+  - id: handoff-confirm
+    description: "Interactive chaining gate (G82 1548 R3, handoffMode=confirm): ask once whether the ready tasks should be dispatched now. A `yes` tags them for fleet dispatch; anything else stops at the handoff report."
+    onEnter:
+      - kind: hitl.confirm
+        options:
+          # No decision-maker may answer this: dispatching a batch is an operator choice, so it
+          # always prompts (1236 R3 binding).
+          decision: { mode: never }
+          prompt: "Dispatch this feature's ready tasks into worktree lanes now? (they are tagged fleet:auto; no is a clean stop at the handoff report)"
+
+  - id: handoff-dispatch
+    description: "Chaining hop (G82 1548 R3): tag every READY task `fleet:auto` so the running strategy dispatches it through a worktree lane. UNREADY tasks are left alone — their next step is the refineall command in the handoff report."
+    onEnter:
+      - kind: shell
+        options:
+          command: >-
+            for wbs in $(jq -r '.ready[] | select(.ready) | .wbs' .spur/run/$__runId-idea-handoff.json);
+            do $spurBin task update "$wbs" --add-tag fleet:auto --no-lifecycle; done
+
   - id: handoff
     description: "Terminal — idea pipeline complete. Ordering applied, roster refreshed, and the handoff report written at .spur/run/${vars.__runId}-idea-handoff.md: feature id, task WBS list, per-task readiness, and exactly one recommended next command (ready-depth refineall when any task is unready, else auto runall). No task execution — the pipeline stops here."
     onEnter:
@@ -482,4 +504,15 @@ transitions:
   - {from: batch-create-run, to: decompose, guard: {kind: shell, options: {command: 'test -f .spur/run/$__runId-idea-batch-create.failed && test "$(cat .spur/run/$__runId-idea-decompose-retry-count 2>/dev/null || echo 0)" -lt 3'}}}
   - {from: batch-create-run, to: failed, terminalReason: retry-exhausted, guard: {kind: shell, options: {command: 'test -f .spur/run/$__runId-idea-batch-create.failed && test "$(cat .spur/run/$__runId-idea-decompose-retry-count 2>/dev/null || echo 0)" -ge 3'}}}
   - {from: ready-prepare, to: handoff-finalize, guard: {kind: always}}
+  # G82 1548 R3 chaining. Order is load-bearing: each mode edge precedes the always fallback.
+  # An explicit `handoffMode` wins; unset falls back to the profile (auto under `--auto`, else
+  # confirm). Nothing is written to disk — the two vars ARE the resolved mode.
+  - {from: handoff-finalize, to: handoff-dispatch, guard: {kind: shell, options: {command: 'test "${vars.handoffMode}" = auto'}}}
+  - {from: handoff-finalize, to: handoff-dispatch, guard: {kind: shell, options: {command: 'test -z "${vars.handoffMode}" && test "$profile" = auto'}}}
+  - {from: handoff-finalize, to: handoff-confirm, guard: {kind: shell, options: {command: 'test "${vars.handoffMode}" = confirm'}}}
+  - {from: handoff-finalize, to: handoff-confirm, guard: {kind: shell, options: {command: 'test -z "${vars.handoffMode}" && test "$profile" != auto'}}}
+  - {from: handoff-confirm, to: handoff-dispatch, guard: {kind: shell, options: {command: 'test "$__hitlAnswer" = yes'}}}
+  - {from: handoff-confirm, to: handoff, guard: {kind: always}}
+  - {from: handoff-dispatch, to: handoff, guard: {kind: always}}
+  - {from: handoff-finalize, to: handoff, guard: {kind: always}}
   - {from: handoff-finalize, to: handoff, guard: {kind: always}}

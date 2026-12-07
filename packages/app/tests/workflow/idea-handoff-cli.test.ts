@@ -8,6 +8,7 @@ const ok: FinalizeIdeaHandoffResult = {
     wbsList: ['0701', '0702'],
     nextCommand: '/sp:dev-runall --feature D6 --auto',
     reportPath: '.spur/run/run-1-idea-handoff.md',
+    handoffPath: '.spur/run/run-1-idea-handoff.json',
 };
 
 describe('runIdeaHandoffCli', () => {
@@ -91,6 +92,7 @@ describe('runIdeaHandoffCli', () => {
             wbsList: [],
             nextCommand: '',
             reportPath: '',
+            handoffPath: '',
             error: 'batch/result length mismatch',
         }));
 

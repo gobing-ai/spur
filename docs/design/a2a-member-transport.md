@@ -137,6 +137,17 @@ reported. `spur agent trace` calls it once per delegated row (and on every `--fo
 `member`, `remoteTaskId`, `remoteContextId`, `remoteState`, `remoteBranch` and `refreshError`; raising
 the timeout would only move the cliff, so it stays at 600 s.
 
+**Idea → task → feature chaining (G82 1548).** A planning run emits `spur.handoff/v1`
+(`packages/app/src/workflow/handoff-schema.ts`, JSON Schema at `apps/cli/schemas/handoff-v1.schema.json`)
+beside its Markdown report: `{schema, runId, featureId, ready[], recommendedNext, summary,
+autoEligible}`. `idea-pipeline` then chains by `handoffMode` — `manual` stops at the report, `confirm`
+asks once and dispatches on `yes`, `auto` (and the unset default under `--auto`) tags the READY tasks
+`fleet:auto` so the running strategy dispatches them through worktree lanes; UNREADY tasks are never
+tagged — their next step stays the refineall command in the report. On the other end,
+`fleet-integration-queue` syncs each feature once after its last un-landed slice, and
+`FeatureService.syncFeature` applies the multi-hop `verifying → done` transition when the verification
+receipt passes.
+
 **Typed artifacts, streaming, skills and the input bridge (G82 1547).**
 - *Typed artifacts.* A completed run's files under `<runDir>/<runId>/artifacts/*.json` ride the task
   as A2A **data parts** (`{ data, mediaType: 'application/json' }`) beside the text answer, bounded to

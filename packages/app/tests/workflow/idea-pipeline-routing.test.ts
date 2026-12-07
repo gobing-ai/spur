@@ -251,12 +251,18 @@ describe('idea-pipeline 1250 R2 — the recorded objective results route under e
         expect(edges.length).toBe(1);
         expect(edges[0]?.to).toBe('batch-create-run');
         expect(edges[0]?.guard?.kind).toBe('always');
-        // The former `test "$profile" = auto` predicate must not survive anywhere in the file.
+        // No OBJECTIVE route may consult the profile. G82 1548 R3 adds one sanctioned exception:
+        // the handoff CHAINING edges, where the profile selects the unattended default
+        // (`handoffMode` unset + `profile=auto` → dispatch). Every other `$profile` predicate must
+        // still be a taste gate naming the var the operator pre-cleared.
         const raw = readFileSync(join(WORKFLOWS_DIR, 'idea-pipeline.yaml'), 'utf8');
-        for (const command of DEF.transitions.map((t) => t.guard?.options?.command ?? '')) {
+        for (const transition of DEF.transitions) {
+            const command = transition.guard?.options?.command ?? '';
             if (!command.includes('$profile')) continue;
-            // Only the taste gates may consult the profile: their auto-skip edges name the var the
-            // operator pre-cleared (idea_approved for idea-eval, design_approved for the design).
+            if (transition.from === 'handoff-finalize') {
+                expect(command).toContain('handoffMode');
+                continue;
+            }
             expect(command).toMatch(/idea_approved|design_approved/);
         }
         expect(raw).not.toContain('feature-dev.yaml');
