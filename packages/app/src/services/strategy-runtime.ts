@@ -445,6 +445,7 @@ function definiteWord(outcome: A2aTaskOutcome): 'completed' | 'failed' | 'not-st
     return failedOutcome(outcome) ? 'failed' : 'not-started';
 }
 
+/** The GTD strategy runtime: selection, dispatch, landing and the human-hold projection. */
 export class StrategyRuntime {
     constructor(private readonly ctx: StrategyRuntimeContext) {}
 

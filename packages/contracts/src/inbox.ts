@@ -122,6 +122,7 @@ export const inboxTimelineResponseSchema = z.object({
     nextCursor: z.string().nullable(),
 });
 
+/** The send input shared by the inbox and A2A thread surfaces (G82 1551). */
 export const inboxSendInputSchema = z.object({
     /**
      * Recipient. Omitted = the project's orchestrator member. `operator` and `spur` are valid
@@ -142,6 +143,7 @@ export const inboxSendInputSchema = z.object({
     projectPath: z.string().optional(),
 });
 
+/** The send receipt `{ message, replayed }` both send surfaces answer with (G82 1551). */
 export const inboxSendResponseSchema = z.object({
     message: inboxMessageSchema,
     /** True when the request key already named this message — no second row was written. */
@@ -169,6 +171,7 @@ const inboxReadResponseSchema = z.object({
 /** The request-receipt feed (G82 1551: shared by the inbox and A2A thread surfaces). */
 export const inboxRequestsResponseSchema = z.array(inboxRequestSchema);
 
+/** The request-feed filter shared by the inbox and A2A thread surfaces (G82 1551). */
 export const inboxRequestsInputSchema = z.object({
     limit: z.coerce.number<number>().int().positive().max(200).optional(),
     /** Exact receipt for a sent message, including chat and non-orchestrator recipients. */

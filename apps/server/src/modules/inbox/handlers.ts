@@ -19,6 +19,7 @@ const os = implement(contract);
 /** One inbox row as the transport DTO the shared contracts type (G82 1551 exports it for A2A). */
 export type InboxMessageDto = ReturnType<typeof toMessageDto>;
 
+/** Project one inbox message onto the transport DTO (G82 1551: shared with the A2A thread surface). */
 export function toMessageDto(row: InboxMessage) {
     return {
         id: row.id,
@@ -278,6 +279,7 @@ export async function readInboxRequests(
     }));
 }
 
+/** The oRPC inbox handlers (send/reply/read/list/thread/timeline/requests). */
 export function createInboxHandlers(ctx: ServerContext) {
     return {
         list: os.inbox.list.handler(async ({ input }) => {
