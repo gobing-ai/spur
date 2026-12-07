@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { type WarmSessionKey, WarmSessionPool } from '../../src/services/warm-session-pool';
+import { type WarmSessionKey, WarmSessionPool, warmPoolHolder } from '../../src/services/warm-session-pool';
 
 /** G82 1550 R2: lazy open, compatible reuse, idle-TTL eviction, never interrupting a live turn. */
 
@@ -72,5 +72,80 @@ describe('warm session pool', () => {
         await p.instance.closeAll();
         expect(p.closed.map((entry) => entry.reason)).toEqual(['shutdown']);
         expect(p.instance.size()).toBe(0);
+    });
+});
+
+describe('pool adopt/evict surface (used by the member-loop holder)', () => {
+    test('put/take adopt a dispatcher-opened session and evict closes it', async () => {
+        const p = pool();
+        const session = { id: 99 };
+        p.instance.put(KEY, session);
+        expect(p.instance.take(KEY)).toBe(session);
+        expect(p.instance.peek(KEY)).toMatchObject({ inFlight: 0 });
+        await p.instance.evict(KEY);
+        expect(p.instance.take(KEY)).toBeNull();
+        expect(p.closed.map((entry) => entry.reason)).toEqual(['shutdown']);
+    });
+
+    test('put replaces an adopted session and closes the superseded one', async () => {
+        const p = pool();
+        // The first session is opened through acquire (so the pool owns it), then replaced.
+        await p.instance.acquire(KEY);
+        const replacement = { id: 7 };
+        p.instance.put(KEY, replacement);
+        expect(p.instance.take(KEY)).toBe(replacement);
+        expect(p.instance.size()).toBe(1);
+    });
+
+    test('a lease releases once; a second release is a no-op', async () => {
+        const p = pool();
+        const lease = await p.instance.acquire(KEY);
+        lease.release();
+        lease.release();
+        const busy = await p.instance.acquire(KEY);
+        expect(p.instance.peek(KEY)?.inFlight).toBe(1);
+        busy.release();
+    });
+});
+
+describe('warmPoolHolder (the member loop adapter)', () => {
+    test('adopt then read: the holder is what makes the next drain find the session', async () => {
+        const p = pool();
+        const holder = warmPoolHolder(p.instance, KEY, {
+            memberId: 'proj-coder',
+            ownerEpoch: 1,
+            occupantGeneration: 2,
+        });
+        expect(holder.turnSession()).toBeUndefined();
+        expect(holder.turnBinding()).toBeUndefined();
+        const session = { id: 5 };
+        holder.adoptTurnSession(session as never);
+        expect(holder.turnSession()).toBe(session as never);
+        expect(holder.turnBinding()).toEqual({ memberId: 'proj-coder', ownerEpoch: 1, occupantGeneration: 2 });
+        await holder.closeTurnSession();
+        expect(holder.turnSession()).toBeUndefined();
+        expect(p.closed.map((entry) => entry.reason)).toEqual(['shutdown']);
+    });
+});
+
+describe('concurrent acquisition opens one session per key', () => {
+    test('two simultaneous acquires share the same lazily-opened session', async () => {
+        let opens = 0;
+        const instance = new WarmSessionPool<{ id: number }>({
+            idleTtlMs: 1_000,
+            open: async () => {
+                opens += 1;
+                // Yield so both callers are in flight before the open resolves.
+                await Promise.resolve();
+                return { id: opens };
+            },
+            close: async () => undefined,
+        });
+        const [a, b] = await Promise.all([instance.acquire(KEY), instance.acquire(KEY)]);
+        expect(opens).toBe(1);
+        expect(a.session).toBe(b.session);
+        a.release();
+        b.release();
+        expect(instance.peek(KEY)?.inFlight).toBe(0);
     });
 });

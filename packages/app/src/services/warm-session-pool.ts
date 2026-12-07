@@ -190,7 +190,7 @@ export function warmPoolHolder<Session>(
     binding: import('./warm-turn-dispatch').TurnSessionBinding,
 ): import('./warm-turn-dispatch').WarmTurnSessionHolder {
     return {
-        turnSession: () => pool.take(key) as unknown as import('@gobing-ai/ts-ai-runner').TurnSession | undefined,
+        turnSession: () => (pool.take(key) ?? undefined) as import('@gobing-ai/ts-ai-runner').TurnSession | undefined,
         turnBinding: () => (pool.take(key) === null ? undefined : binding),
         closeTurnSession: async () => {
             await pool.evict(key);

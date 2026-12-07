@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test';
+import { createA2aThreadHandlers } from '../../../src/modules/a2a/threads';
 import { createRouter } from '../../../src/router';
 
 /**
@@ -34,5 +35,75 @@ describe('A2A thread routes', () => {
         // With no configured context the read fails rather than reaching a service: the transport
         // maps it onto its typed BAD_REQUEST envelope instead of inventing a page.
         await expect(handler({ input: {} })).rejects.toThrow('the inbox request failed');
+    });
+});
+
+/** A minimal context: the thread handlers only touch `inbox()` for these paths. */
+function stubThreadCtx() {
+    const sent: Array<Record<string, unknown>> = [];
+    const ctx = {
+        cwd: process.cwd(),
+        getDb: async () => {
+            throw new Error('not used');
+        },
+        fleet: () => ({ listAgentSpecs: async () => [{ id: 'proj-coder' }] }),
+        inbox: () => ({
+            members: async () => [{ id: 'proj-coder' }],
+            send: async (input: Record<string, unknown>) => {
+                sent.push(input);
+                return {
+                    message: {
+                        id: 'msg-1',
+                        fromId: input.from ?? 'operator',
+                        toId: input.to,
+                        body: input.body,
+                        kind: input.kind ?? 'chat',
+                        status: 'queued',
+                        attempts: 0,
+                        error: null,
+                        claimedAt: null,
+                        deliveredAt: null,
+                        readAt: null,
+                        inReplyTo: null,
+                        threadId: 'thread-1',
+                        requestKey: input.requestKey ?? null,
+                        taskId: input.taskId ?? null,
+                        parentRunId: null,
+                        createdAt: new Date(0).toISOString(),
+                    },
+                    replayed: false,
+                };
+            },
+            timeline: async () => ({ messages: [], nextCursor: null }),
+            requests: async () => [],
+        }),
+    };
+    return { ctx, sent };
+}
+
+describe('A2A thread handlers run against the shared inbox reads', () => {
+    test('a thread send writes one request row carrying the contextId', async () => {
+        const { ctx, sent } = stubThreadCtx();
+        const handlers = createA2aThreadHandlers(ctx as never);
+        const handler = handlers.threads.send['~orpc'].handler as unknown as (opts: {
+            input: Record<string, unknown>;
+        }) => Promise<{ message: { id: string } }>;
+        const result = await handler({ input: { to: 'proj-coder', body: 'hi', contextId: 'ctx-9' } });
+        // The send echoes the inbox receipt shape: `{ message, replayed }`.
+        expect(result.message.id).toBe('msg-1');
+        expect(sent[0]).toMatchObject({ to: 'proj-coder', body: 'hi', kind: 'request', taskId: 'ctx-9' });
+    });
+
+    test('timeline and requests project the inbox page unchanged', async () => {
+        const { ctx } = stubThreadCtx();
+        const handlers = createA2aThreadHandlers(ctx as never);
+        const timeline = handlers.timeline['~orpc'].handler as unknown as (opts: {
+            input: Record<string, unknown>;
+        }) => Promise<{ messages: unknown[] }>;
+        const requests = handlers.requests['~orpc'].handler as unknown as (opts: {
+            input: Record<string, unknown>;
+        }) => Promise<unknown[]>;
+        expect(await timeline({ input: {} })).toEqual({ messages: [], nextCursor: null });
+        expect(await requests({ input: {} })).toEqual([]);
     });
 });

@@ -2,7 +2,7 @@ import { realpathSync } from 'node:fs';
 import { mkdtemp } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { disposeDecisionServices, type InboxClaim, InboxService } from '@gobing-ai/spur-app';
+import { disposeDecisionServices, InboxService } from '@gobing-ai/spur-app';
 import { getEnvVars, removeEnvVar, setEnvVar } from '@gobing-ai/spur-config';
 import { invalidateSpurConfig } from '@gobing-ai/spur-config/loader';
 import { setDefaultOutputTargets } from '@gobing-ai/ts-utils';
@@ -199,12 +199,6 @@ export async function runMain(
  */
 export function inboxFixture(db: import('@gobing-ai/spur-domain').DbAdapter) {
     const service = new InboxService({ getDb: async () => db });
-    const claims = new Map<string, InboxClaim>();
-    const claimed = (id: string): InboxClaim => {
-        const claim = claims.get(id);
-        if (claim === undefined) throw new Error(`fixture did not claim message ${id}`);
-        return claim;
-    };
     const taskIdOf = (requestKey: string) => /^fleet:task:([^:]+):/.exec(requestKey)?.[1];
     return {
         /** Seed a chat message; returns its id. */
@@ -225,18 +219,7 @@ export function inboxFixture(db: import('@gobing-ai/spur-domain').DbAdapter) {
             return { id: message.id, replayed };
         },
         async drainPending(member: string) {
-            const messages = await service.claim(member, 100);
-            for (const message of messages) claims.set(message.id, message);
-            return messages;
-        },
-        async release(ids: string[]) {
-            return service.release(ids.map(claimed));
-        },
-        async markDelivered(id: string) {
-            return service.settle([claimed(id)], 'accepted');
-        },
-        async markFailed(id: string, error: string) {
-            return service.settle([claimed(id)], 'not-started', error);
+            return await service.claim(member, 100);
         },
         async getById(id: string) {
             return service.get(id);

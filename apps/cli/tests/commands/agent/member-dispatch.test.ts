@@ -477,4 +477,44 @@ describe('agent doctor — member delivery block (1333 R6/AC4)', () => {
             rmSync(root, { recursive: true, force: true });
         }
     }, 60_000);
+
+    test('an A2A member reports native readiness: credential state and card discovery', async () => {
+        const root = mkdtempSync(join(tmpdir(), 'spur-member-doctor-a2a-'));
+        const cwd = join(root, 'proj');
+        mkdirSync(join(cwd, '.spur'), { recursive: true });
+        writeFileSync(
+            join(cwd, '.spur', 'config.yaml'),
+            [
+                'agent:',
+                '  fleet:',
+                '    members:',
+                '      - id: peer',
+                '        a2a: http://127.0.0.1:1',
+                '      - id: minted',
+                '        a2a: http://127.0.0.1:1',
+                '        tokenCommand: [mint-the-token]',
+                '',
+            ].join('\n'),
+        );
+        setAgentServerFetchForTesting(
+            stubFetch(async () => new Response(JSON.stringify({ processes: [] }), { status: 200 })),
+        );
+        const output = captureOutput();
+        try {
+            const code = await main(['agent', 'doctor'], {
+                output,
+                cwd,
+                env: { SPUR_SKIP_GLOBAL_CONFIG: 'true' },
+            });
+            const text = output.stdout.join('\n');
+            // G82 1546 R4: readiness is the member's OWN credential state plus HTTP card discovery —
+            // never a version probe of a binary that no longer exists.
+            expect(text).toMatch(/proj-peer\tremote\t.*no auth declared; card unreachable/);
+            expect(text).toMatch(/proj-minted\tremote\t.*credential unready/);
+            expect(text).not.toContain('a2a 0.4.0');
+            expect(typeof code).toBe('number');
+        } finally {
+            rmSync(root, { recursive: true, force: true });
+        }
+    }, 60_000);
 });

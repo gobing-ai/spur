@@ -2154,3 +2154,11 @@ terminalStates:
         expect(props.spurBin).toBeUndefined();
     });
 });
+
+describe('G82 1551 — the coordination tools that remain', () => {
+    test('sp_agent_status still reports the roster after the message tools retired', async () => {
+        const { result } = await callToolWith<{ agents: unknown[]; members: unknown[] }>('sp_agent_status', {});
+        expect(Array.isArray(result.agents)).toBe(true);
+        expect(Array.isArray(result.members)).toBe(true);
+    });
+});
