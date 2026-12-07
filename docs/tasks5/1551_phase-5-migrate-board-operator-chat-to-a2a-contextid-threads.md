@@ -4,7 +4,7 @@ name: "Phase 5: Migrate Board operator chat to A2A contextId threads and remove 
 status: todo
 template: feature-impl
 created_at: 2026-12-07T00:34:57.434Z
-updated_at: "2026-12-07T00:45:12.310Z"
+updated_at: "2026-12-07T02:03:26.251Z"
 feature_id: G82
 priority: P2
 tags:
@@ -63,6 +63,14 @@ Feature G82 Phase 5 (ADR-160, ADR-051 operator-approved 2026-12-06). Once delega
   - Update `docs/04_DESIGN.md`, `docs/design/cli-contracts.md`, `docs/design/embedded-mcp-server.md`, `docs/design/inter-agent-control-plane.md`, `plugins/sp/skills/spur-cli/references/mcp-tools.md`, and remove `plugins/sp/skills/spur-cli/references/message.md`.
 
 **Invariants:** Board GlobalAgentBar and Integrations A2A tab retain full UX; `bun run plugin-smoke`, MCP builtin-tool parity tests, and `bun run spur-check` all pass.
+
+**Premise audit (2026-12-06, at batch run 2026-12-06T18:00Z — drift corrected):**
+- **`packages/contracts/src/a2a.ts` does not exist.** The contracts package has `inbox.ts` (with `inbox.timeline` / `inbox.requests`) and no A2A thread/`contextId` module, so this task CREATES the contract module plus its server handlers — it is not a re-point of an existing surface. Budget accordingly (contracts + `apps/server/src/modules/a2a/` + web migration + CLI/MCP removal).
+- `apps/server/src/modules/a2a/` today holds only `index.ts` + `projection.ts`; there is no thread handler to extend.
+- The rest of the cited surface exists and was spot-checked: `apps/web/src/components/GlobalAgentBar.tsx`, `modules/projects/InboxView.tsx`, `modules/integrations/{A2aTab,A2aSequence,IntegrationsModule}.tsx`, `apps/server/src/modules/mcp/tools-coordination.ts`, `packages/app/src/services/mcp-builtin-tools.ts`, `apps/server/src/modules/inbox/handlers.ts`.
+- Note for the batch: `apps/cli/src/commands/message/{send,shared}.ts` were already narrowed by task 1544 (`send` no longer waits), so this task deletes them rather than re-migrating them.
+
+#### Plan
 
 ### Plan
 

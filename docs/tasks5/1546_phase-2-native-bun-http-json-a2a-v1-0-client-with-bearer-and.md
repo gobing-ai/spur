@@ -4,7 +4,7 @@ name: "Phase 2: Native Bun HTTP+JSON A2A v1.0 client with bearer and pluggable O
 status: todo
 template: feature-impl
 created_at: 2026-12-07T00:34:57.428Z
-updated_at: "2026-12-07T00:43:51.840Z"
+updated_at: "2026-12-07T02:03:17.720Z"
 feature_id: G82
 priority: P1
 tags:
@@ -66,6 +66,13 @@ Feature G82 Phase 2A (ADR-160). Currently `packages/app/src/services/a2a-member-
 **Rejected alternative:** Adding `@google-cloud/auth-library` SDK — adds heavy cloud dependency and ties Spur to one cloud vendor when `tokenCommand` works for GCP OIDC, AWS STS, Vault, or custom helpers uniformly.
 
 **Invariants:** Zero secrets at rest or in logs/receipts; unreachable card or failed `tokenCommand` returns `not-started` and writes zero inbox rows; works on hosts with no `a2a` binary installed.
+
+**Premise audit (2026-12-06, at batch run 2026-12-06T18:00Z — drift corrected):**
+- R4's doctor surface is **`A2aMemberTransport.doctor()`** (`packages/app/src/services/a2a-member-transport.ts:509-520`), which today calls `this.cli.version()` (the `a2a` binary) before probing the card. `packages/app/src/services/agent-doctor-ops.ts` and `agent-doctor-report.ts` contain **no** `a2a` code — they are executor/quota doctor plumbing and must not be edited for this task. The member delivery rows come from `apps/cli/src/commands/agent/shared.ts` (`memberDeliveryRows` → `transport.doctor`).
+- `A2aCliService.version()` has exactly one production consumer (that same `doctor()`), so removing the binary dependency also removes the last reason for `version()` to exist; `packages/app/tests/services/a2a-cli.test.ts` is its only test.
+- The `authEnv`-required refinement for `project` members is at `packages/config/src/index.ts:636`; `AgentFleetSchema` starts at `:677`. Both confirmed.
+
+#### Plan
 
 ### Plan
 
