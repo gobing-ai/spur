@@ -4,7 +4,7 @@ name: "Phase 2: Native Bun HTTP+JSON A2A v1.0 client with bearer and pluggable O
 status: done
 template: feature-impl
 created_at: 2026-12-07T00:34:57.428Z
-updated_at: "2026-12-07T02:14:40.533Z"
+updated_at: "2026-12-07T05:18:57.481Z"
 feature_id: G82
 priority: P1
 tags:
@@ -97,7 +97,7 @@ Feature G82 Phase 2A (ADR-160). Currently `packages/app/src/services/a2a-member-
 - The seam itself was renamed to what it is: `A2aCli`/`A2aCliTask`/`A2aCliService` → `A2aClient`/`A2aClientTask`/`A2aHttpClient`, the dependency key `cli` → `client`, and `version()` is gone (R4 — nothing versions a binary that no longer exists). `A2aMemberTransport` defaults to `A2aHttpClient`, with an injected `process` seam for the token command.
 
 **Token provider (R3).**
-- `A2aHttpClient.token()` (`:206-260`) — `authEnv` reads the environment variable (fail closed with the variable name, never the value); `tokenCommand` runs the argv through `ProcessExecutor` **without a shell**, buffered, bounded by `TOKEN_COMMAND_TIMEOUT_MS` (10 s), and takes the trimmed stdout. The value is cached in memory per `(member, argv)` for `TOKEN_TTL_MS` (5 min) and re-minted **once** on a 401. A failed or empty command fails closed with its exit code and never echoes its output; `errorText(...)` redacts the env-held secret everywhere else. Nothing is written to disk (the old `.spur/run/a2a-credential-helper` file is gone).
+- `A2aHttpClient.token()` (`:206-260`) — `authEnv` reads the environment variable (fail closed with the variable name, never the value); `tokenCommand` runs the argv through `ProcessExecutor` **without a shell**, buffered, bounded by `TOKEN_COMMAND_TIMEOUT_MS` (10 s), and takes the trimmed stdout. The value is cached in memory per `(member, argv)` for `TOKEN_TTL_MS` (5 min) and re-minted **once** on a 401. A failed or empty command fails closed with its exit code and never echoes its output; `errorText(...)` redacts the env-held secret everywhere else. Nothing is written to disk (the old generated credential-helper shell file is gone).
 
 **Doctor (R4).**
 - `A2aMemberTransport.doctor()` (`:592-620`) now reports `{ cardReachable, protocolVersion?, auth: 'bearer'|'token-command'|'none'|'unready', authReady, reason? }` — credential resolution plus HTTP card discovery, with no binary version probe. `apps/cli/src/commands/agent/shared.ts:555-570` renders `bearer credential ready` / `token-command credential ready` / `credential unready (...)` instead of `a2a 0.4.0`.
@@ -109,6 +109,8 @@ Feature G82 Phase 2A (ADR-160). Currently `packages/app/src/services/a2a-member-
 **Docs (T3).** `docs/design/a2a-member-transport.md:139-152` (native client + credential rules + proof pointer), `:234` (topology line), `docs/design/configuration-contracts.md:183-199` (`tokenCommand` alongside `authEnv`).
 
 **Verification.** `bun run typecheck` clean (all workspaces, `scripts`, `plugins/sp`); `bunx biome check . --error-on-warnings` clean; `spur rule run --preset recommended-pre-check` 49/49; `(cd packages/config && bun test)` 380 pass; `apps/cli` config + agent suites 211 pass; `packages/app` A2A suites 77 pass; the full `packages/app` suite runs in the pipeline gate.
+
+#### Testing
 
 ### Testing
 
