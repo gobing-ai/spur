@@ -231,12 +231,12 @@ export function fleetUnavailableOutcome(
  * member exists. A declared role match wins on its own; skill matches are the additive set, so a
  * project that declares no card skills behaves exactly as before.
  */
-async function resolveMember(
+async function resolveMembers(
     declaration: AgentFleet,
     resolved: ResolvedFleet,
     role: string,
     skills?: (member: ResolvedFleetMember) => Promise<string[]>,
-): Promise<{ member: ResolvedFleetMember } | { unavailable: string }> {
+): Promise<{ members: ResolvedFleetMember[] } | { unavailable: string }> {
     const byRole = resolved.members.filter((member) => member.enabled && member.role === role);
     let candidates = byRole;
     if (skills !== undefined) {
@@ -268,17 +268,20 @@ async function resolveMember(
     // R1 tie-breaking follows the declared strategy: `rest` keeps declaration
     // order; `gtd` prefers a member with no reusable session in flight (never
     // ran, or one-shot) and falls back to declaration order (stable sort).
-    const member =
+    // G82 1549 R3: the SAME ordered pool feeds failover, so a retriable failure steps to the next
+    // eligible member instead of failing the stage.
+    const ordered =
         declaration.strategy === 'gtd'
-            ? [...pool].sort((a, b) => Number(hasReusableSession(a)) - Number(hasReusableSession(b)))[0]
-            : pool[0];
-    if (member === undefined) {
-        // Unreachable (candidates is non-empty above); keeps the indexed access
-        // from silently widening to undefined under noUncheckedIndexedAccess.
+            ? [...pool].sort((a, b) => Number(hasReusableSession(a)) - Number(hasReusableSession(b)))
+            : pool;
+    if (ordered.length === 0) {
         return { unavailable: `no enabled fleet member for role '${role}'` };
     }
-    return { member };
+    return { members: ordered };
 }
+
+/** Failure classes a different member may retry in the same lane (G82 1549 R3). */
+const RETRIABLE_FAILOVER = /quota|rate.?limit|too many requests|executor.?unavailable|capacity|overloaded/i;
 
 /**
  * Dispatch one `agent.run` stage to a fleet member over the G4 control plane
@@ -312,11 +315,43 @@ export async function dispatchToFleet(
     const resolution =
         input.member !== undefined
             ? resolveMemberAddress(resolved.members, input.member)
-            : await resolveMember(declaration, resolved, input.role, deps.skills);
+            : await resolveMembers(declaration, resolved, input.role, deps.skills);
     if ('unavailable' in resolution) {
         return { status: 'unavailable', reason: resolution.unavailable };
     }
-    const member = resolution.member;
+    const candidates = 'member' in resolution ? [resolution.member] : resolution.members;
+    // G82 1549 R3: a retriable executor failure (quota, rate limit, executor unavailable) steps to
+    // the NEXT eligible member in the same lane. `outcome-unknown` and `contract-violation` are
+    // terminal for this attempt — the work may have run, so it is never replayed (ADR-126 A4).
+    let last: FleetDispatchResult | undefined;
+    for (const member of candidates) {
+        const result = await dispatchToMember(input, deps, resolved, member);
+        if (result.status === 'not-started') {
+            last = result;
+            continue;
+        }
+        if (result.status === 'failed' && RETRIABLE_FAILOVER.test(result.reason)) {
+            last = result;
+            continue;
+        }
+        return result;
+    }
+    return (
+        last ?? {
+            status: 'unavailable',
+            reason: `no eligible fleet member for role '${input.role}' could take the work`,
+        }
+    );
+}
+
+/** One member's dispatch attempt; the failover loop above owns candidate selection (R3). */
+async function dispatchToMember(
+    input: FleetDispatchInput,
+    deps: FleetDispatchDeps,
+    resolved: ResolvedFleet,
+    member: ResolvedFleetMember,
+): Promise<FleetDispatchResult> {
+    void resolved;
     // Both A2A shapes go through the same admission: a project-addressed member (1395) advertises its
     // fencing through the card it resolves to, so it must be asked rather than assumed.
     if (member.a2a !== undefined || member.project !== undefined) {
@@ -336,7 +371,6 @@ export async function dispatchToFleet(
             return { status: 'unavailable', reason: 'A2A turn service is not wired', member };
         }
     }
-
     const fs = createNodeFileSystem(input.projectPath);
     const promptPath = fs.resolve('.spur', 'run', input.runId, 'prompts', `${input.state}.md`);
     // G82 1547 R4 resume: answer the paused conversation instead of dispatching a new prompt.

@@ -4,7 +4,9 @@
  * Task 1445 R7 split: the descriptors and handlers that used to sit in `index.ts`, moved here
  * verbatim so each domain owns one file.
  */
+import { join } from 'node:path';
 import { registeredWorkflowPaths, resolveWorkflowDefinition } from '@gobing-ai/spur-app';
+import { createNodeFileSystem } from '@gobing-ai/ts-runtime';
 import type { McpToolDescriptor } from './protocol';
 import { optionalString, READ_TOOL, requiredString, stringRecord, type ToolHandler, WRITE_TOOL } from './tools-shared';
 
@@ -84,6 +86,11 @@ export const descriptors: McpToolDescriptor[] = [
             properties: {
                 runId: { type: 'string' },
                 answerText: { type: 'string', description: 'Free-text answer for a pending input gate' },
+                receipt: {
+                    type: 'object',
+                    description:
+                        'Inline work-item receipt (G82 1549 R2): {runId, state, executor, outcome, startedAt, finishedAt, files, reason?}. Persisted under .spur/run/<runId>/ and validated exactly like a receipt file, so no temp path is needed.',
+                },
             },
         },
     },
@@ -134,8 +141,25 @@ export const dispatch: Record<string, ToolHandler> = {
         if (runId === undefined) {
             throw new Error('no paused workflow run to continue; pass a runId');
         }
+        // G82 1549 R2: an inline receipt is written to the run's own directory and then validated by
+        // the SAME resume path a receipt FILE goes through — one validator, no temp-path round trip.
+        const answerText = (await inlineReceiptPath(ctx, runId, args.receipt)) ?? optionalString(args, 'answerText');
         return ctx.workflowService().continuePaused(runId, {
-            ...(typeof args.answerText === 'string' ? { answerText: args.answerText } : {}),
+            ...(answerText !== undefined ? { answerText } : {}),
         });
     },
 };
+
+/**
+ * Persist an inline work-item receipt for one run and return its path (G82 1549 R2).
+ * `undefined` means the caller supplied no inline receipt, so the caller's other answer wins.
+ */
+async function inlineReceiptPath(ctx: { cwd: string }, runId: string, receipt: unknown): Promise<string | undefined> {
+    if (receipt === null || typeof receipt !== 'object' || Array.isArray(receipt)) return undefined;
+    const fs = createNodeFileSystem(ctx.cwd);
+    const dir = join(ctx.cwd, '.spur', 'run', runId);
+    await fs.ensureDir(dir);
+    const path = join(dir, 'inline-receipt.json');
+    await fs.writeFile(path, `${JSON.stringify(receipt, null, 2)}\n`);
+    return path;
+}

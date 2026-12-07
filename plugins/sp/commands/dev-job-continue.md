@@ -24,6 +24,7 @@ job-resume. Run it from a session that still has quota.
 | Flag | Description | Default |
 | --- | --- | --- |
 | `--file <path>` | Existing job-dump handoff. When given, recovery reads it instead of rebuilding one. | omitted |
+| `--handoff <path>` | The typed `spur.handoff/v1` twin of the handoff (G82 1549 R4). Read instead of re-parsing the Markdown; written beside `--file` when absent. | derived from `--file` |
 | `--session <path>` | Transcript (JSONL) of the stranded session. When omitted, use the most recent session for this repository. | latest |
 | `--agent <inline\|auto\|name>` | Who finishes the job. `inline` continues in this session; `auto` or a name dispatches the recovered handoff to that agent. | inline |
 | `--auto` | Continue without confirming the recovered handoff. Required approvals stay pending. | off |
@@ -47,5 +48,8 @@ that will continue, or dispatch it from a shell with `spur agent run`.
 Follow [job-continue](../skills/spur-dev/references/dev-operations.md#11c-job-continue): recover the stranded
 job into a job-dump handoff, confirm it unless `--auto`, then continue through job-resume with the
 selected agent.
+
+Every run writes the typed twin and, when `--agent` names a member, dispatches through
+`spur agent run` — the declared member path routes through `A2aTaskService` (G82 1545/1549 R4).
 
 Skill(skill="sp:spur-dev", args="job-continue $ARGUMENTS")

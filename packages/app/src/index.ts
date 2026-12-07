@@ -1671,6 +1671,15 @@ export {
     resolveWorkflowLogRetentionDays,
 } from './workflow/run-record';
 export { splitLaunchCommand } from './workflow/split-launch-command';
+export {
+    readStageHandoff,
+    SPUR_STAGE_HANDOFF_SCHEMA_ID,
+    type StageHandoff,
+    StageHandoffOutcomeSchema,
+    StageHandoffSchema,
+    stageHandoffPath,
+    writeStageHandoff,
+} from './workflow/stage-handoff';
 // Fresh-run start state — app-layer early validation + `--from-run` lineage (1072)
 export {
     assertStartStateStartable,

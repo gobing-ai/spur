@@ -29,3 +29,8 @@ handoff template to capture the current job and its remaining work. Run no quali
 (`spur self exec autofix|check|lint`, typecheck, tests); copy existing gate results or write `not run`.
 
 Skill(skill="sp:spur-dev", args="job-dump $ARGUMENTS")
+
+The Markdown handoff is always written; beside it, write the typed twin `<path>.json` as a
+`spur.handoff/v1` artifact (G82 1549 R4) — same remaining work, machine-readable, with
+`recommendedNext` naming this job's continue command. A continuation dispatched by
+`/sp:dev-job-continue --agent <member>` reads that JSON rather than the Markdown.

@@ -476,7 +476,12 @@ gate commands, pending questions and approval requirements.>
      c. Repository state: branch, HEAD, dirty files, commits since the session started, and
         `wip` tasks through the CLI facade with `--json`.
   2. **Write the handoff.** Fill the job handoff template from that evidence and write it to
-     `.spur/run/continue-<UTC timestamp>.md`. A step the transcript claims but the repository or
+     `.spur/run/continue-<UTC timestamp>.md`, plus its typed twin
+     `.spur/run/continue-<UTC timestamp>.json` — a `spur.handoff/v1` artifact
+     (`packages/app/src/workflow/handoff-schema.ts`) carrying `runId`, `featureId` when one is in
+     play, `ready[]` for the remaining tasks, `recommendedNext` (this operation's continue command),
+     `summary` and `autoEligible`. G82 1549 R4: the JSON is what a dispatched continuation reads, so
+     a receiving agent never re-parses the Markdown. A step the transcript claims but the repository or
      corpus does not confirm is listed as unverified remaining work, never as completed. Name the
      stranded agent and record that it is idle on its limit, not cancelled.
   3. **Confirm.** Show the mission, the reconciled next step and the selected agent. Without
@@ -484,7 +489,10 @@ gate commands, pending questions and approval requirements.>
      execution directory is unknown.
   4. **Continue.** `inline`: continue in this session as job-resume on the handoff. `auto` or a
      name: dispatch `spur agent run --agent <value> --cwd <execution dir> "/sp:dev-job-continue --file
-     <absolute handoff path>"`, report its result, and refresh the handoff from it. Keep one
+     <absolute handoff path> --handoff <absolute .json path>"`, report its result, and refresh the
+     handoff from it. A declared fleet member is reached through `A2aTaskService` (G82 1545), so the
+     dispatch is the same one-dispatch-plane call every other member turn uses; `spur agent run
+     --json` answers with the A2A `state`, `status`, `messageId` and `runId` the record keeps. Keep one
      writer per tree: never resume in the stranded session while the dispatched or inline
      continuation runs.
   5. **Chain.** When the continuing agent stops too, job-resume refreshes the same handoff. A

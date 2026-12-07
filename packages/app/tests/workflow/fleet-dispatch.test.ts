@@ -685,3 +685,69 @@ describe('1547 R3/R4: skill matching and the input-required bridge', () => {
         expect(result.status).toBe('completed');
     });
 });
+
+describe('1549 R3: retriable executor failures fail over to the next eligible member', () => {
+    test('a quota failure steps to the second member; outcome-unknown never does', async () => {
+        const project = tempProject();
+        const { tasks } = dispatcher(completed);
+        const first = member({ instanceId: 'p-first', role: 'coder', executor: '', a2a: 'http://first.test' });
+        const second = member({ instanceId: 'p-second', role: 'coder', executor: '', a2a: 'http://second.test' });
+        let attempt = 0;
+        const depsWithFailover: FleetDispatchDeps = {
+            ...deps(fleetSvc(declaration(), [first, second]), tasks),
+            // The first member reports a quota exhaustion, the second completes.
+            a2a: {
+                runMessage: async (target: ResolvedFleetMember) => {
+                    attempt += 1;
+                    return target.instanceId === 'p-first'
+                        ? {
+                              state: 'TASK_STATE_FAILED',
+                              messageId: 'm-quota',
+                              metadata: { reason: 'quota_exhausted', runId: 'run-quota' },
+                          }
+                        : { state: 'TASK_STATE_COMPLETED', messageId: 'm-ok', metadata: { runId: 'run-ok' } };
+                },
+                supportsWriteFencing: async () => false,
+            } as unknown as A2aMemberTransport,
+        };
+        const result = await dispatchToFleet(
+            { role: 'coder', prompt: 'x', projectPath: project, runId: 'r', state: 's' },
+            depsWithFailover,
+        );
+        expect(result.status).toBe('completed');
+        if (result.status !== 'completed') return;
+        expect(result.memberId).toBe('p-second');
+        expect(attempt).toBe(2);
+    });
+
+    test('an outcome-unknown member is never replayed onto another member', async () => {
+        const project = tempProject();
+        const { tasks } = dispatcher(completed);
+        let attempt = 0;
+        const result = await dispatchToFleet(
+            { role: 'coder', prompt: 'x', projectPath: project, runId: 'r', state: 's' },
+            {
+                ...deps(
+                    fleetSvc(declaration(), [
+                        member({ instanceId: 'p-a', executor: '', a2a: 'http://a.test' }),
+                        member({ instanceId: 'p-b', executor: '', a2a: 'http://b.test' }),
+                    ]),
+                    tasks,
+                ),
+                a2a: {
+                    runMessage: async () => {
+                        attempt += 1;
+                        return {
+                            state: 'TASK_STATE_WORKING',
+                            messageId: 'm-unknown',
+                            metadata: { outcome: 'outcome-unknown' },
+                        };
+                    },
+                    supportsWriteFencing: async () => false,
+                } as unknown as A2aMemberTransport,
+            },
+        );
+        expect(result.status).toBe('outcome-unknown');
+        expect(attempt).toBe(1);
+    });
+});

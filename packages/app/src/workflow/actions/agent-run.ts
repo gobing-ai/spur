@@ -53,6 +53,7 @@ import {
     writeWorkItem,
 } from '../receipt';
 import { splitLaunchCommand } from '../split-launch-command';
+import { writeStageHandoff } from '../stage-handoff';
 import { parseSteeringPolicy, type WorkflowSteeringController } from '../steering';
 import { CAPABILITY_BLOCK_PREFIX, evaluateTripWires, type TripWireSignal } from '../tripwire';
 import { resolveDurableArtifactPath } from './run-path';
@@ -610,6 +611,24 @@ export class AgentRunActionRunner implements ActionRunner {
         };
     }
 
+    /** Settled handoffs this run already wrote, newest first, as work-item inputs (G82 1549 R1). */
+    private async priorStageHandoffs(
+        fs: ReturnType<typeof createNodeFileSystem>,
+        runId: string,
+    ): Promise<Array<{ path: string; kind: 'artifact' }>> {
+        try {
+            const dir = fs.resolve('.spur', 'run', runId, 'handoffs');
+            if (!(await fs.exists(dir))) return [];
+            const names = (await fs.readDir(dir))
+                .filter((name) => name.endsWith('.json'))
+                .sort()
+                .reverse();
+            return names.slice(0, 3).map((name) => ({ path: `${dir}/${name}`, kind: 'artifact' as const }));
+        } catch {
+            return [];
+        }
+    }
+
     /**
      * The answer this stage owes a paused A2A conversation, or null (G82 1547 R4).
      *
@@ -709,12 +728,15 @@ export class AgentRunActionRunner implements ActionRunner {
             'the host work item',
         );
         if (freshnessError !== undefined) return { ok: false, error: freshnessError };
+        // G82 1549 R1: the newest settled stage's handoff rides the work item, so a downstream
+        // stage receives the structured record as an input instead of chasing `.txt` sidecars.
+        const priorHandoffs = await this.priorStageHandoffs(createNodeFileSystem(cwd), context.runId);
         const workItem: WorkItem = {
             runId: context.runId,
             state: context.stateOrNodeId,
             skill,
             prompt: input as string,
-            inputs,
+            inputs: [...inputs, ...priorHandoffs],
             expectFiles,
             ownedSections,
         };
@@ -726,6 +748,16 @@ export class AgentRunActionRunner implements ActionRunner {
                 error: `agent.run: work item for '${context.stateOrNodeId}' could not be written: ${(error as Error).message}`,
             };
         }
+        // G82 1549 R1: a pause is a settle too — the next stage (or the operator) reads it.
+        await writeStageHandoff(createNodeFileSystem(cwd), createNodeFileSystem(cwd).resolve('.spur', 'run'), {
+            runId: context.runId,
+            ...(asOptionalString(context.vars?.wbs) !== undefined ? { wbs: String(context.vars.wbs) } : {}),
+            state: context.stateOrNodeId,
+            outcome: 'paused',
+            filesChanged: [],
+            summary: `stage ${context.stateOrNodeId} paused for the host work item`,
+            openQuestions: [],
+        });
         // The node's own budget rides on the pause so `workflow trace` can label it stalled against
         // that budget rather than the global default (1319 R8).
         return {
@@ -842,6 +874,24 @@ export class AgentRunActionRunner implements ActionRunner {
             reason: result.ok ? null : (result.error ?? null),
             ...(outcome.contract !== undefined ? { contract: outcome.contract } : {}),
         };
+        // G82 1549 R1: the typed stage handoff rides beside the receipt, so a downstream stage
+        // reads outcome/files/verdict/open questions instead of a `.txt` sidecar.
+        await writeStageHandoff(fs, resolveUnder(cwd, '.spur/run'), {
+            runId: context.runId,
+            ...(asOptionalString(context.vars?.wbs) !== undefined ? { wbs: String(context.vars.wbs) } : {}),
+            state: context.stateOrNodeId,
+            outcome:
+                outcome.outcome === 'done'
+                    ? 'done'
+                    : outcome.outcome === 'outcome-unknown'
+                      ? 'outcome-unknown'
+                      : 'failed',
+            filesChanged: (await gitNonCorpusChangedFiles(cwd)).map((change) => change.path),
+            summary: result.ok
+                ? `stage ${context.stateOrNodeId} completed`
+                : `stage ${context.stateOrNodeId} failed: ${result.error ?? 'unknown'}`,
+            openQuestions: [],
+        });
         try {
             await writeReceipt(fs, cwd, receipt);
         } catch (error) {
