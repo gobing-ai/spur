@@ -258,7 +258,7 @@ Returns `0` after handing off up to five queued messages, with `{ id, pending, m
 release for retry if output fails; further queued work stays for the next pull. Returns `1` on timeout
 or when the id is not a joined guest. Every call heartbeats the guest's lease, so a session that keeps
 looping stays joined; the timeout stays under the Bash tool's ~10-minute limit. The
-`fleet-join` skill loops it (wait → work from returned messages → `spur message reply`),
+`fleet-join` skill loops it (wait → work from returned requests → reply through the A2A task plane),
 and the `fleet-guest-stop` plugin hook delivers the same messages at a turn boundary on hosts that
 support a blocking Stop hook.
 
@@ -429,7 +429,7 @@ one never re-sends settled work; only never-started deliveries release and redel
 | **Enhance** | Change one field (executor, model, role) and re-run the same prompt | Compare the two `trace` records |
 
 - The fleet declaration wins on an id clash; do not keep a same-id file "as a backup".
-- Coordinate through `spur message` / `spur agent wait`, never terminal scraping.
+- Coordinate through the A2A task plane (`a2a.threads.send`) / `spur agent wait`, never terminal scraping.
 
 ## What this skill is NOT
 

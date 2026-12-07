@@ -23,7 +23,9 @@ import { parse as parseYaml } from 'yaml';
 // 37 at 1489: the idea-eval gate gains one best-effort settlement shell that records the
 // `idea-recommendation` ground truth from the gate's answer (catalog-wide decision outcomes).
 // Named in the commit; raising the ratchet here IS the change record.
-const IDEA_ACTION_BUDGET = 37;
+// 39 at 1551 R3: the handoff chaining hop adds two actions (the confirm gate and the
+// fleet:auto tagging shell). Named in the commit; raising the ratchet here IS the change record.
+const IDEA_ACTION_BUDGET = 39;
 // 50 at the session finding after 1088: the completion gate needs its own confidence action
 // (the proof-binding stamp must stay the state's last action and under the 800-char shell cap),
 // and `review-fail-triage` adds one decide action — the review-side twin of 0943's failure-class

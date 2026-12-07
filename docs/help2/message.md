@@ -1,4 +1,4 @@
-# spur message
+the legacy message noun retired in G82 1551 — use the A2A `contextId` thread surface (`a2a.threads.send`).
 
 Send and inspect durable inter-agent messages. Messages persist in the project database, so an
 agent that is not running right now still receives them — senders and receivers are decoupled.
@@ -12,13 +12,10 @@ agent that is not running right now still receives them — senders and receiver
 | `reply <msg-id> <body>` | Thread a reply to a message |
 | `watch` | Follow an agent inbox, surfacing new messages as they arrive |
 
-## spur message send
+the legacy message noun retired in G82 1551 — use the A2A `contextId` thread surface (`a2a.threads.send`).
 
 ```bash
-spur message send <body> --to <id> [--from <id>] [--json]
-spur message send <body> --to <id> --wait [--until <state>] [--timeout <ms>]
-spur message send <body> --role <name> [--json]
-spur message send <body> --to <id> --request-key <key> [--json]
+the legacy message noun retired in G82 1551 — use the A2A `contextId` thread surface (`a2a.threads.send`).
 ```
 
 | Flag | Description |
@@ -32,9 +29,7 @@ spur message send <body> --to <id> --request-key <key> [--json]
 | `--timeout <ms>` | Caller deadline in milliseconds |
 
 ```bash
-spur message send "Please review the auth endpoint" --to reviewer
-spur message send "Urgent: tests failing" --to reviewer --from operator
-spur message send "Build the report" --to builder --wait --timeout 60000
+the legacy message noun retired in G82 1551 — use the A2A `contextId` thread surface (`a2a.threads.send`).
 ```
 
 > **Delivery semantics:** `send` enqueues; it does not run the recipient. Pair with
@@ -42,14 +37,10 @@ spur message send "Build the report" --to builder --wait --timeout 60000
 > (`spur agent start`) for actual dispatch. `--wait --until injected` returns once the message is
 > folded into a run; `invoke-exit` waits for the run to exit.
 
-## spur message inbox / show / read / reply / watch
+the legacy message noun retired in G82 1551 — use the A2A `contextId` thread surface (`a2a.threads.send`).
 
 ```bash
-spur message inbox --agent <id> [--unresolved] [--json]
-spur message show <msg-id> [--json]
-spur message read <msg-id> [--reader <id>] [--json]
-spur message reply <msg-id> <body> [--json]
-spur message watch --agent <id> [--interval <ms>] [--json]
+the legacy message noun retired in G82 1551 — use the A2A `contextId` thread surface (`a2a.threads.send`).
 ```
 
 `inbox` lists what an agent has received; `--unresolved` filters to messages the 0834 delivery
@@ -61,9 +52,7 @@ session-side half of team coordination (Ctrl-C to exit). With `--json`, each new
 JSON object, suitable for machine consumption.
 
 ```bash
-spur message inbox --agent reviewer
-spur message reply msg-001 "Looks good, merging"
-spur message watch --agent reviewer
+the legacy message noun retired in G82 1551 — use the A2A `contextId` thread surface (`a2a.threads.send`).
 ```
 
 ## See also

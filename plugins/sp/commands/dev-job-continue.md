@@ -2,7 +2,7 @@
 description: Continue an unfinished job from a handoff, or recover one stranded by an agent usage limit
 requires: [cli:spur, local-fs]
 role: planner
-argument-hint: "[--file <path>] [--session <path>] [--agent <inline|auto|name>] [--auto]"
+argument-hint: "[--file <path>] [--handoff <path>] [--session <path>] [--agent <inline|auto|name>] [--auto]"
 allowed-tools: ["Bash", "Read", "Write", "Edit", "Skill"]
 ---
 

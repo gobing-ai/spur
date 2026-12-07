@@ -84,7 +84,6 @@ export const SHARED_OPTIONS = {
     jsonParsedArtifact: ['--json', 'Emit the parsed artifact as JSON instead of the human report'] as const,
     jsonProjectsArray: ['--json', 'Output JSON array of projects'] as const,
     jsonProjectsResponse: ['--json', 'Output JSON response'] as const,
-    jsonMessageStream: ['--json', 'Output one JSON object per new message (machine-consumable)'] as const,
     jsonServePortUrl: ['--json', 'Output { port, url, pid } and exit'] as const,
     jsonShowBranches: ['--json', 'alias of --format json (prints the raw BranchTopology object)'] as const,
     fromFileOutcomeRows: ['--from-file <path>', 'Path to JSON array of {wbs,outcome[,reason]} rows'] as const,

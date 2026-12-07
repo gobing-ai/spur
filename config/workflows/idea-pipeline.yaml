@@ -435,10 +435,16 @@ states:
     onEnter:
       - kind: hitl.confirm
         options:
-          # No decision-maker may answer this: dispatching a batch is an operator choice, so it
-          # always prompts (1236 R3 binding).
-          decision: { mode: never }
           prompt: "Dispatch this feature's ready tasks into worktree lanes now? (they are tagged fleet:auto; no is a clean stop at the handoff report)"
+          # 1241 R2 binding: an evidence-mode gate whose status var is never written. Interactive
+          # runs answer it; a headless run has no evidence, so the responder default (deny) applies
+          # and nothing is dispatched without an operator — the `--auto` path never reaches here
+          # (it routes straight to handoff-dispatch above).
+          decision:
+            mode: evidence
+            statusVar: ideaHandoffConfirm
+            evidenceNodes:
+              - handoff-finalize
 
   - id: handoff-dispatch
     description: "Chaining hop (G82 1548 R3): tag every READY task `fleet:auto` so the running strategy dispatches it through a worktree lane. UNREADY tasks are left alone — their next step is the refineall command in the handoff report."

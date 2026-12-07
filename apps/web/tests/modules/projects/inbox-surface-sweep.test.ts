@@ -62,12 +62,13 @@ describe('1269 AC4/R4 — the retired inbox surface is gone', () => {
 });
 
 describe('1269 AC3/R2 — the global input sends through the contract', () => {
-    test('it calls api.inbox.send without a `from`, so the server owns the operator identity', async () => {
+    test('it calls api.a2a.threads.send without a `from`, so the server owns the operator identity', async () => {
         const bar = (await sources()).find((file) => file.path.endsWith('GlobalAgentBar.tsx'));
         expect(bar).toBeDefined();
         const text = bar?.text ?? '';
-        const call = text.slice(text.indexOf('await api.inbox.send('), text.indexOf('await api.inbox.send(') + 400);
-        expect(call).toContain('api.inbox.send(');
+        const at = text.indexOf('await api.a2a.threads.send(');
+        const call = text.slice(at, at + 400);
+        expect(call).toContain('api.a2a.threads.send(');
         // The operator identity is the server's default; sending one here would let a stale client
         // impersonate a member.
         expect(call).not.toMatch(/\bfrom:\s/);

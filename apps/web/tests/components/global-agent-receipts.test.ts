@@ -54,11 +54,12 @@ describe('global composer exact receipts', () => {
                 new Response(JSON.stringify(value), { status, headers: { 'Content-Type': 'application/json' } });
             setFetchForTesting((async (input: Request) => {
                 const url = new URL(input.url);
-                if (url.pathname === '/api/inbox/messages' && input.method === 'POST') {
+                // G82 1551: the operator composer posts to the A2A thread route.
+                if (url.pathname === '/api/a2a/threads/messages' && input.method === 'POST') {
                     sent.push(await input.json());
                     return new Promise<Response>((resolve) => pending.push(resolve));
                 }
-                if (url.pathname === '/api/inbox/requests') {
+                if (url.pathname === '/api/a2a/requests') {
                     receiptUrls.push(input.url);
                     return json([]);
                 }
@@ -132,14 +133,15 @@ describe('global composer exact receipts', () => {
             new Response(JSON.stringify(value), { headers: { 'Content-Type': 'application/json' } });
         setFetchForTesting((async (input: Request) => {
             const url = new URL(input.url);
-            if (url.pathname === '/api/inbox/messages' && input.method === 'POST') {
+            // G82 1551: the operator composer posts to the A2A thread route.
+            if (url.pathname === '/api/a2a/threads/messages' && input.method === 'POST') {
                 sent.push(await input.json());
                 return json({
                     message: { id: sent.length === 1 ? 'msg_chat' : 'msg_active', status: 'queued' },
                     replayed: false,
                 });
             }
-            if (url.pathname === '/api/inbox/requests') {
+            if (url.pathname === '/api/a2a/requests') {
                 receiptUrls.push(input.url);
                 if (url.searchParams.get('messageId') === 'msg_active') return new Promise<Response>(() => {});
                 return receiptUrls.length === 1

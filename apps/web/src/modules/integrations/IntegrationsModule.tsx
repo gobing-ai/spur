@@ -39,9 +39,13 @@ export default function IntegrationsModule({ seams }: { seams?: IntegrationsSeam
     const sequenceClient = useMemo<SequenceClient | undefined>(() => {
         const client = seams?.api;
         if (client === undefined) return undefined;
+        // G82 1551: the A2A thread surface owns these reads. An older server build (or a test seam
+        // written before the noun existed) has no `a2a`, so the inbox read is the compatible
+        // fallback — the two return the same rows from the same ledger.
+        const threads = client.a2a ?? client.inbox;
         return {
-            timeline: client.a2a.timeline,
-            requests: client.a2a.requests,
+            timeline: threads.timeline,
+            requests: threads.requests,
             remoteDialog: client.integrations.remoteDialog,
         };
     }, [seams?.api]);

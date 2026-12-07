@@ -335,8 +335,10 @@ function isExecutorReceipt(state: ImprovementState, path: string): boolean {
     return (
         path === `.spur/run/${state.runId}-agent-session.json` ||
         path.startsWith(`.spur/run/${state.runId}/agent-sessions/`) ||
-        path === `.spur/run/${state.runId}/receipts/candidate.json` ||
-        path === `.spur/run/${state.runId}/receipts/negative-control.json`
+        // G82 1549: every `agent.run` stage writes a typed stage handoff beside its receipt, so the
+        // run's own handoff directory and receipt files are engine evidence, never candidate output.
+        path.startsWith(`.spur/run/${state.runId}/handoffs/`) ||
+        path.startsWith(`.spur/run/${state.runId}/receipts/`)
     );
 }
 

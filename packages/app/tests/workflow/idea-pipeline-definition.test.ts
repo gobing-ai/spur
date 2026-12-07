@@ -702,7 +702,7 @@ describe('idea-pipeline definition — 0887 robustness contract', () => {
         expect(gateStates.sort()).toEqual(['design-approval', 'handoff-confirm', 'idea-eval']);
         const handoffGate = DEF.states.find((s) => s.id === 'handoff-confirm');
         const confirm = (handoffGate?.onEnter ?? []).find((a) => a.kind === 'hitl.confirm');
-        expect(confirm?.options).toMatchObject({ decision: { mode: 'never' } });
+        expect(confirm?.options).toMatchObject({ decision: { mode: 'evidence' } });
     });
 
     test('R5: ac-generate prompt carries the verbatim-title rule', () => {

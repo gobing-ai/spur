@@ -209,10 +209,7 @@ spur history   report [path] [--json] [--mode <name>] [--task <wbs>] [--top <n>]
 spur history   daily [--since <iso>] [--until <iso>] [--source-timeout <ms|none>] [--root <path>] [--json] [--mode <name>]
 
 # Inter-agent messaging
-spur message   send <body> [--to <id>] [--role <name>] [--from <id>] [--request-key <key>] [--wait] [--until <state>] [--timeout <ms>] [--json]
-spur message   inbox --agent <id> [--unresolved] [--json]
-spur message   reply <msg-id> <body> [--json]
-spur message   watch --agent <id> [--interval <ms>] [--json]
+the legacy message noun retired in G82 1551 — use the A2A `contextId` thread surface (`a2a.threads.send`).
 
 # Multi-project registry
 spur projects  add <path> [--name <name>] [--json]
@@ -567,15 +564,13 @@ spur task update 0089 --assignee reviewer
 spur agent list --specs
 
 # Send a message to an agent
-spur message send "Please review the auth endpoint" --to reviewer
-spur message send "Urgent: tests failing" --to reviewer --from operator
-spur message send "Review 0042" --to reviewer --wait --until invoke-exit --timeout 30000
+the legacy message noun retired in G82 1551 — use the A2A `contextId` thread surface (`a2a.threads.send`).
 
 # Check an agent's inbox
-spur message inbox --agent reviewer
+the legacy message noun retired in G82 1551 — use the A2A `contextId` thread surface (`a2a.threads.send`).
 
 # Reply to a message (threads the conversation)
-spur message reply msg-001 "Looks good, merging"
+the legacy message noun retired in G82 1551 — use the A2A `contextId` thread surface (`a2a.threads.send`).
 ```
 
 > **Fleet:** `task update <wbs> --assignee <spec-id>` + `message send` + `agent run --spec <id> --drain`
@@ -793,7 +788,7 @@ spur agent doctor --json     # → { agents: [{agent, installed, authenticated, 
 spur agent run ... --json    # → { exitCode, stdout, stderr, durationMs }
 spur self status --json           # → { ok, packageJson, spurConfig, git: {root, branch, dirty}, agentSpecs, path? }
 spur agent list --specs --json   # → { specs: [{id, status, pid?, ...}] }
-spur message inbox --agent X --json   # → { messages: [...], count }
+the legacy message noun retired in G82 1551 — use the A2A `contextId` thread surface (`a2a.threads.send`).
 ```
 
 Use `--json` for scripting, CI integration, and when piping to other tools.

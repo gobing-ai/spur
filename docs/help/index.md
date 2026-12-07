@@ -51,7 +51,6 @@ once rather than repeated per command: `--help` prints any command's usage, and
 | `spur task`     | Manage tasks (WBS-numbered, markdown-backed) — 18 verbs           |
 | `spur feature`  | Manage features (hierarchical IDs) — 9 verbs (incl. `sync`)       |
 | `spur history`  | Import and analyze coding-agent history                           |
-| `spur message`  | Send and inspect durable inter-agent messages                     |
 | `spur projects` | Manage the multi-project registry                                 |
 
 ### Architecture Diagram
@@ -164,7 +163,6 @@ mechanics; the CLI guide points here for the 26-step view.
 | `spur task`     | [cmd_task.md](./cmd_task.md)         |
 | `spur builder`  | [cmd_builder.md](./cmd_builder.md)   |
 | `spur feature`  | [cmd_feature.md](./cmd_feature.md)   |
-| `spur message`  | [cmd_message.md](./cmd_message.md)   |
 | `spur self status`   | [cmd_status.md](./cmd_status.md)     |
 | `spur self migrate`  | [cmd_migrate.md](./cmd_migrate.md)   |
 | `spur self maintain` | [cmd_maintain.md](./cmd_maintain.md) |

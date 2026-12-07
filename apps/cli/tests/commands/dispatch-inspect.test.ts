@@ -43,7 +43,9 @@ describe('CLI dispatch and status', () => {
         expect(output.errors.at(-1)).toMatch(/unknown command/i);
 
         // Commander shows noun names + summaries in top-level help.
-        expect(helpOutput).toContain('message');
+        // G82 1551 retired the message noun; the root help lists only live nouns.
+        expect(helpOutput).toContain('task');
+        expect(helpOutput).not.toContain('message');
         expect(helpOutput).toContain('agent');
     });
 
@@ -68,7 +70,7 @@ describe('CLI dispatch and status', () => {
         const cwd = await createTempProject();
         const output = createCapturedOutput();
         // Task 1388: init/status/migrate live only under `self`, so they are checked there.
-        const commands = ['agent', 'message', 'rule', 'history', 'workflow'];
+        const commands = ['agent', 'rule', 'history', 'workflow'];
 
         for (const command of commands) {
             // --help flag
@@ -83,15 +85,14 @@ describe('CLI dispatch and status', () => {
         }
     });
 
-    test('dispatches message and agent command groups', async () => {
+    test('dispatches task and agent command groups', async () => {
         const cwd = await createTempProject();
         const output = createCapturedOutput();
 
-        // message send → enqueue (routed through dispatch).
-        expect(
-            await main(['message', 'send', '--to', 'planner', 'hi', '--json'], { cwd, output, dbUrl: ':memory:' }),
-        ).toBe(0);
-        expect(JSON.parse(output.messages.at(-1) ?? '{}').toId).toBe('planner');
+        // `spur message` retired with G82 1551, so the dispatch probe uses a live noun: `task list`
+        // routes through dispatch and answers JSON.
+        expect(await main(['task', 'list', '--json'], { cwd, output, dbUrl: ':memory:' })).toBe(0);
+        expect(Array.isArray(JSON.parse(output.messages.at(-1) ?? '[]'))).toBe(true);
 
         // agent list --specs on a specless project routes through dispatch and exits 0.
         expect(await main(['agent', 'list', '--specs'], { cwd, output, dbUrl: ':memory:' })).toBe(0);

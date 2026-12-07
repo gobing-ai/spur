@@ -502,7 +502,7 @@ describe('job-continue — wrapper and recovery obligations', () => {
     test('the wrapper keeps --file optional and dispatches the shared job-continue section', () => {
         const text = wrapperText('dev-job-continue.md');
         expect(text).toContain(
-            'argument-hint: "[--file <path>] [--session <path>] [--agent <inline|auto|name>] [--auto]"',
+            'argument-hint: "[--file <path>] [--handoff <path>] [--session <path>] [--agent <inline|auto|name>] [--auto]"',
         );
         expect(text).toContain('dev-operations.md#11c-job-continue');
         expect(text).toContain('Skill(skill="sp:spur-dev", args="job-continue $ARGUMENTS")');

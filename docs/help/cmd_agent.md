@@ -340,7 +340,7 @@ Guests (`join`/`leave`) are live sessions that occupy a role without being super
 ## See Also
 
 - [Daily Development Guide](./how_to_use_spur_for_daily_software_development.md) — §5.2 Implementing
-- [spur message](./cmd_message.md) — `--drain` folds pending messages into the prompt
+the legacy message noun retired in G82 1551 — use the A2A `contextId` thread surface (`a2a.threads.send`).
 - `docs/04_DESIGN.md` — §1.1 `spur agent` family (canonical surface)
 
 ## spur agent doctor-hosts

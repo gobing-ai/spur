@@ -274,6 +274,54 @@
         },
         {
             "from": "handoff-finalize",
+            "to": "handoff-dispatch",
+            "kind": "shell",
+            "command": "test \"${vars.handoffMode}\" = auto"
+        },
+        {
+            "from": "handoff-finalize",
+            "to": "handoff-dispatch",
+            "kind": "shell",
+            "command": "test -z \"${vars.handoffMode}\" && test \"$profile\" = auto"
+        },
+        {
+            "from": "handoff-finalize",
+            "to": "handoff-confirm",
+            "kind": "shell",
+            "command": "test \"${vars.handoffMode}\" = confirm"
+        },
+        {
+            "from": "handoff-finalize",
+            "to": "handoff-confirm",
+            "kind": "shell",
+            "command": "test -z \"${vars.handoffMode}\" && test \"$profile\" != auto"
+        },
+        {
+            "from": "handoff-confirm",
+            "to": "handoff-dispatch",
+            "kind": "shell",
+            "command": "test \"$__hitlAnswer\" = yes"
+        },
+        {
+            "from": "handoff-confirm",
+            "to": "handoff",
+            "kind": "always",
+            "command": null
+        },
+        {
+            "from": "handoff-dispatch",
+            "to": "handoff",
+            "kind": "always",
+            "command": null
+        },
+        {
+            "from": "handoff-finalize",
+            "to": "handoff",
+            "kind": "always",
+            "command": null
+        },
+        {
+            "from": "handoff-finalize",
             "to": "handoff",
             "kind": "always",
             "command": null
