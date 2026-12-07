@@ -696,6 +696,16 @@ export const AgentFleetSchema = z.object({
     orchestrator: z.string().min(1).optional(),
     members: z.array(FleetMemberEntrySchema).default([]),
     /**
+     * Idle budget for a pooled warm member session (G82 1550 R1): a session with no in-flight turn
+     * is closed after this long, which is what makes the pool "on demand" instead of a daemon.
+     */
+    warmIdleTtlMs: z.number().int().min(30_000).max(86_400_000).default(900_000),
+    /**
+     * Synthesize default local members from healthy `spur agent doctor` probes when `members` is
+     * empty (G82 1550 R1). Opt-in: a project that declares members is never modified.
+     */
+    autoSynthesizeFromDoctor: z.boolean().default(false),
+    /**
      * G76 (ADR-149): concurrent write lanes. PRESENT turns lane mode on (`1` = one lane);
      * absent keeps the in-tree single-writer path unchanged.
      */

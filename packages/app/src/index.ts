@@ -1298,6 +1298,14 @@ export type {
     TokenLedgerWatchListener,
 } from './services/token-ledger-watcher';
 export { TokenLedgerWatcher } from './services/token-ledger-watcher';
+export {
+    type WarmPoolSweep,
+    type WarmSessionKey,
+    type WarmSessionLease,
+    WarmSessionPool,
+    type WarmSessionPoolDeps,
+    warmPoolHolder,
+} from './services/warm-session-pool';
 export { createWarmTurnDispatcher, type TurnSessionBinding } from './services/warm-turn-dispatch';
 export { reapIfWorkerLost } from './services/workflow-clean-ops';
 export type {

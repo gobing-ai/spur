@@ -189,6 +189,8 @@ test('a declared lane cwd is accepted and becomes the turn cwd (G76 1344 R1/R2)'
             fleet: {
                 enabled: true,
                 strategy: 'gtd',
+                warmIdleTtlMs: 900000,
+                autoSynthesizeFromDoctor: false,
                 members: [{ id: 'reviewer', role: 'reviewer' }],
                 maxWriters: 2,
                 laneRoot: join(base, 'repo.spur-lanes'),
@@ -225,7 +227,14 @@ test('a cwd outside the project and its lanes is a malformed envelope (G76 1344)
             cwd: project,
             lane: {
                 projectPath: project,
-                fleet: { enabled: true, strategy: 'gtd', members: [], maxWriters: 1 },
+                fleet: {
+                    enabled: true,
+                    strategy: 'gtd',
+                    warmIdleTtlMs: 900000,
+                    autoSynthesizeFromDoctor: false,
+                    members: [],
+                    maxWriters: 1,
+                },
             },
             recipient: 'repo-reviewer',
             key: 'parent/review',

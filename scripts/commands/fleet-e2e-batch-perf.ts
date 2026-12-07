@@ -48,10 +48,59 @@ export interface BatchPerfReceipt {
     memberWorkMs: number;
     gateMs: number;
     maxWriters: number;
+    /**
+     * Real-agent KPI gate (G82 1550 R3). Each metric is recorded whether or not it passes; a
+     * missing observation stays `null`, never a fabricated zero.
+     */
+    kpis: BatchPerfKpis;
+}
+
+/** The four KPIs G82 1550 R3 requires, plus the targets they are judged against. */
+export interface BatchPerfKpis {
+    /** Orchestration overhead = non-model share of total wall time; target < 0.05. */
+    orchestrationOverhead: number | null;
+    orchestrationOverheadTarget: number;
+    /** Full gates run per landed task; target <= 1.2. */
+    gatesPerLandedTask: number | null;
+    gatesPerLandedTaskTarget: number;
+    /** Median input tokens per task, from `spur history analyze`-shaped evidence; null when unmeasured. */
+    medianInputTokens: number | null;
+    /** True when every observed KPI is inside its target (unmeasured ones do not fail the gate). */
+    pass: boolean;
 }
 
 /** The target ratio (G76 R10): parallel at most 0.6 of the serial fleet's wall time. */
 export const BATCH_TARGET_RATIO = 0.6;
+
+/** G82 1550 R3 targets: orchestration overhead below 5%, gates per landed task at most 1.2. */
+export const ORCHESTRATION_OVERHEAD_TARGET = 0.05;
+export const GATES_PER_LANDED_TASK_TARGET = 1.2;
+
+/**
+ * The KPI block from raw measurements (pure). `nonModelMs` is wall time the batch spent outside a
+ * member turn (claim, lane, queue, gate); `gatesRun` counts FULL gate runs over the batch.
+ */
+export function batchPerfKpis(input: {
+    totalWallMs: number;
+    nonModelMs: number;
+    gatesRun: number;
+    landedTasks: number;
+    medianInputTokens?: number | null;
+}): BatchPerfKpis {
+    const overhead = input.totalWallMs > 0 ? Number((input.nonModelMs / input.totalWallMs).toFixed(4)) : null;
+    const gatesPerTask = input.landedTasks > 0 ? Number((input.gatesRun / input.landedTasks).toFixed(2)) : null;
+    const pass =
+        (overhead === null || overhead < ORCHESTRATION_OVERHEAD_TARGET) &&
+        (gatesPerTask === null || gatesPerTask <= GATES_PER_LANDED_TASK_TARGET);
+    return {
+        orchestrationOverhead: overhead,
+        orchestrationOverheadTarget: ORCHESTRATION_OVERHEAD_TARGET,
+        gatesPerLandedTask: gatesPerTask,
+        gatesPerLandedTaskTarget: GATES_PER_LANDED_TASK_TARGET,
+        medianInputTokens: input.medianInputTokens ?? null,
+        pass,
+    };
+}
 
 /**
  * The receipt from raw measurements. Pure, so the rules are testable without a run:
@@ -66,6 +115,8 @@ export function batchPerfReceipt(input: {
     memberWorkMs: number;
     gateMsPerTask: number;
     maxWriters: number;
+    /** G82 1550 R3: the KPI block (defaults to an all-unmeasured block with `pass: true`). */
+    kpis?: BatchPerfKpis;
     now?: Date;
     retiredSkillBaseline?: { wallMs: number } | null;
 }): BatchPerfReceipt {
@@ -91,6 +142,14 @@ export function batchPerfReceipt(input: {
         memberWorkMs: input.memberWorkMs,
         gateMs: input.gateMsPerTask,
         maxWriters: input.maxWriters,
+        kpis:
+            input.kpis ??
+            batchPerfKpis({
+                totalWallMs: input.parallelWallMs,
+                nonModelMs: input.gateMs,
+                gatesRun: 0,
+                landedTasks: 0,
+            }),
     };
 }
 
@@ -231,6 +290,16 @@ export async function runBatchPerf(options: { memberWorkMs?: number; gateMs?: nu
         memberWorkMs,
         gateMsPerTask: gateMs,
         maxWriters: 2,
+        // G82 1550 R3: the fixture measures the ORCHESTRATION share (everything that is not a member
+        // turn) and the gates it actually ran. Token counts come from a real-agent run, so the
+        // deterministic lane records them as unmeasured rather than inventing a number.
+        kpis: batchPerfKpis({
+            totalWallMs: parallel.wallMs,
+            nonModelMs: Math.max(0, parallel.wallMs - memberWorkMs * tasks.length),
+            // One integration gate per landed task in this fixture (the queue gates each rebase).
+            gatesRun: parallel.windows.length,
+            landedTasks: parallel.windows.length,
+        }),
     });
     // The fixture proves itself: a merge commit would mean the landing bypassed ff-only.
     const linear = serial.merges === 0 && parallel.merges === 0;

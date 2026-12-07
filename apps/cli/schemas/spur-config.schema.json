@@ -396,6 +396,18 @@
                             "minLength": 1,
                             "description": "memberLocalId of the one planner-role member carrying purpose: orchestrator. Absent = no orchestrator declared (never inferred)."
                         },
+                        "warmIdleTtlMs": {
+                            "type": "integer",
+                            "minimum": 30000,
+                            "maximum": 86400000,
+                            "default": 900000,
+                            "description": "Idle budget for a pooled warm member session (G82 1550 R1). A session with no in-flight turn is closed after this long."
+                        },
+                        "autoSynthesizeFromDoctor": {
+                            "type": "boolean",
+                            "default": false,
+                            "description": "Synthesize default local fleet members from healthy `spur agent doctor` probes when agent.fleet.members is empty (G82 1550 R1). Opt-in."
+                        },
                         "members": {
                             "type": "array",
                             "default": [],

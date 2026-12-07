@@ -26,6 +26,7 @@ import { normalizeProjectPath } from './project-registry';
 import type { StrategyRuntime } from './strategy-runtime';
 import { FOLLOW_POLL_INTERVAL_MS } from './system-event-follow';
 import type { SystemEventBus } from './system-event-tap';
+import { warmPoolHolder } from './warm-session-pool';
 import { createWarmTurnDispatcher } from './warm-turn-dispatch';
 import { a2aMemberLane, laneForRequestKey } from './worktree-lane-service';
 import { WRITE_SLOT_TTL_MS } from './write-slot-service';
@@ -181,6 +182,12 @@ export interface AgentLoopDeps {
     /** A2A member turn driver; used only for a spec materialized with type `a2a`. */
     a2aTurn?(claimed: InboxClaim[], options: { timeoutMs?: number; work?: A2aWorkShape }): Promise<A2aTurnOutcome[]>;
     memberSession: MemberSessionDeps;
+    /**
+     * Optional lazy warm-session pool (G82 1550 R2). When supplied, keyed turns take their session
+     * slot from the pool instead of the loop-lifetime member session, so `spur self serve` can hold
+     * sessions across drains and evict them on an idle TTL.
+     */
+    warmPool?: import('./warm-session-pool').WarmSessionPool<import('@gobing-ai/ts-ai-runner').TurnSession>;
 }
 
 /** Already-validated loop input (flag parsing stays in the transport). */
@@ -760,7 +767,23 @@ export async function runAgentLoopCore(deps: AgentLoopDeps, input: AgentLoopRunI
                                           // template-literal refinement of the same runtime string.
                                           return runner.openTurnSession(agent as AgentName, { policy });
                                       },
-                                      holder: memberSession,
+                                      holder:
+                                          deps.warmPool === undefined
+                                              ? memberSession
+                                              : (warmPoolHolder(
+                                                    deps.warmPool,
+                                                    {
+                                                        memberId: recipient,
+                                                        workspace: normalizeProjectPath(deps.cwd),
+                                                        role: 'member',
+                                                        policyDigest: 'loop-default',
+                                                    },
+                                                    {
+                                                        memberId: recipient,
+                                                        ownerEpoch: owner?.ownerEpoch ?? 0,
+                                                        occupantGeneration: turnGeneration,
+                                                    },
+                                                ) as unknown as typeof memberSession),
                                       binding: {
                                           memberId: recipient,
                                           ownerEpoch: owner?.ownerEpoch ?? 0,

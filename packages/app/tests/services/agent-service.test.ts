@@ -4788,7 +4788,13 @@ test('fleet spec execution validates the actual launch context and no longer req
         const fleetConfig: SpurConfig = {
             agent: {
                 executors: [{ name: 'worker', agent: 'pi', disabled: false }],
-                fleet: { enabled: true, strategy: 'rest', members: [{ id: 'worker', executor: 'worker' }] },
+                fleet: {
+                    enabled: true,
+                    strategy: 'rest',
+                    warmIdleTtlMs: 900000,
+                    autoSynthesizeFromDoctor: false,
+                    members: [{ id: 'worker', executor: 'worker' }],
+                },
             },
         };
         await saveAgentSpec(
