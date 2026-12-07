@@ -2,11 +2,11 @@
 schema_version: 1
 id: "I68"
 name: "Workflow evaluation as an improvement scenario"
-status: active
+status: done
 priority: P2
 tags: []
 created_at: "2026-12-04T18:40:04.081Z"
-updated_at: "2026-12-06T17:14:09.517Z"
+updated_at: "2026-12-07T00:06:01.466Z"
 ---
 
 # I68: Workflow evaluation as an improvement scenario
@@ -97,4 +97,6 @@ Feature: Workflow evaluation as a measured improvement scenario
 ## History
 
 - 2026-12-06T17:14:09.517Z backlog → active (system)
+- 2026-12-07T00:06:00.007Z active → verifying (system)
+- 2026-12-07T00:06:01.466Z verifying → done (system)
 

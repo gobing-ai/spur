@@ -2,11 +2,11 @@
 schema_version: 1
 id: "I66"
 name: "Measured improvement proposal and memory lineage"
-status: active
+status: done
 priority: P2
 tags: []
 created_at: "2026-12-04T18:40:03.173Z"
-updated_at: "2026-12-05T17:16:42.478Z"
+updated_at: "2026-12-07T00:03:46.183Z"
 ---
 
 # I66: Measured improvement proposal and memory lineage
@@ -97,4 +97,6 @@ Feature: Measured improvement proposal and memory lineage
 ## History
 
 - 2026-12-05T17:16:42.478Z backlog → active (system)
+- 2026-12-07T00:03:44.600Z active → verifying (system)
+- 2026-12-07T00:03:46.183Z verifying → done (system)
 

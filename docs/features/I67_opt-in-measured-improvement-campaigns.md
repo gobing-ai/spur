@@ -2,11 +2,11 @@
 schema_version: 1
 id: "I67"
 name: "Opt-in measured improvement campaigns"
-status: active
+status: done
 priority: P2
 tags: []
 created_at: "2026-12-04T18:40:03.614Z"
-updated_at: "2026-12-05T18:28:58.240Z"
+updated_at: "2026-12-07T00:05:55.885Z"
 ---
 
 # I67: Opt-in measured improvement campaigns
@@ -106,4 +106,6 @@ Feature: Opt-in bounded measured improvement campaigns
 ## History
 
 - 2026-12-05T18:28:58.240Z backlog → active (system)
+- 2026-12-07T00:05:53.857Z active → verifying (system)
+- 2026-12-07T00:05:55.885Z verifying → done (system)
 

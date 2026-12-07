@@ -2,11 +2,11 @@
 schema_version: 1
 id: "I65"
 name: "Measured improvement evaluator catalog expansion"
-status: active
+status: done
 priority: P2
 tags: []
 created_at: "2026-12-04T18:40:02.658Z"
-updated_at: "2026-12-05T16:50:41.642Z"
+updated_at: "2026-12-07T00:07:05.227Z"
 ---
 
 # I65: Measured improvement evaluator catalog expansion
@@ -90,4 +90,6 @@ Feature: Qualified measured improvement evaluator catalog
 ## History
 
 - 2026-12-05T16:50:41.642Z backlog → active (system)
+- 2026-12-07T00:07:03.816Z active → verifying (system)
+- 2026-12-07T00:07:05.227Z verifying → done (system)
 
