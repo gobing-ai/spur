@@ -30,4 +30,50 @@ describe('1334 R1: A2A fleet member declaration', () => {
             expect(() => FleetMemberSchema.parse({ a2a: './card.json', authEnv })).toThrow();
         }
     });
+
+    test('1546 R1: tokenCommand is an argv array, never a shell string', () => {
+        const member = FleetMemberSchema.parse({
+            id: 'remote',
+            a2a: 'https://a2a.example.test',
+            tokenCommand: ['gcloud', 'auth', 'print-identity-token'],
+        });
+        expect(member.tokenCommand).toEqual(['gcloud', 'auth', 'print-identity-token']);
+        // An empty argv names no credential.
+        expect(() => FleetMemberSchema.parse({ a2a: './card.json', tokenCommand: [] })).toThrow();
+        // A blank element is not an argument.
+        expect(() => FleetMemberSchema.parse({ a2a: './card.json', tokenCommand: [''] })).toThrow();
+        // A single string is not an argv array (no shell parsing anywhere in the path).
+        expect(() =>
+            FleetMemberSchema.parse({ a2a: './card.json', tokenCommand: 'gcloud auth print-identity-token' }),
+        ).toThrow();
+    });
+
+    test('1546 R1: authEnv and tokenCommand are mutually exclusive', () => {
+        expect(() =>
+            AgentFleetSchema.parse({
+                members: [
+                    {
+                        id: 'remote',
+                        a2a: './card.json',
+                        authEnv: 'REMOTE_TOKEN',
+                        tokenCommand: ['mint'],
+                    },
+                ],
+            }),
+        ).toThrow(/mutually exclusive/);
+    });
+
+    test('1546 R1: a project member authenticates by authEnv OR tokenCommand', () => {
+        expect(() => AgentFleetSchema.parse({ members: [{ id: 'peer', project: 'peer', member: 'coder-1' }] })).toThrow(
+            /authEnv or tokenCommand/,
+        );
+        const byCommand = AgentFleetSchema.parse({
+            members: [{ id: 'peer', project: 'peer', member: 'coder-1', tokenCommand: ['gcloud', 'auth'] }],
+        });
+        expect(byCommand.members[0]?.tokenCommand).toEqual(['gcloud', 'auth']);
+        const byEnv = AgentFleetSchema.parse({
+            members: [{ id: 'peer', project: 'peer', member: 'coder-1', authEnv: 'PEER_TOKEN' }],
+        });
+        expect(byEnv.members[0]?.authEnv).toBe('PEER_TOKEN');
+    });
 });

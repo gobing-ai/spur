@@ -294,10 +294,10 @@ export {
 } from './services/a2a-member-address';
 export {
     type A2aCard,
-    type A2aCli,
-    A2aCliService,
-    type A2aCliTask,
+    type A2aClient,
+    type A2aClientTask,
     type A2aDispatchOptions,
+    A2aHttpClient,
     type A2aMemberRef,
     A2aMemberTransport,
     type A2aMemberTransportDeps,

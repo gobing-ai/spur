@@ -426,7 +426,7 @@
                                     "project": {
                                         "type": "string",
                                         "minLength": 1,
-                                        "description": "Registered local project (registry name or gateway prefix) owning the target member (1395 R1). Resolved to the gateway's card URL at dispatch. Requires member and authEnv (the target project A2A token variable); mutually exclusive with a2a and executor."
+                                        "description": "Registered local project (registry name or gateway prefix) owning the target member (1395 R1). Resolved to the gateway's card URL at dispatch. Requires member and either authEnv or tokenCommand (the target project A2A credential); mutually exclusive with a2a and executor."
                                     },
                                     "member": {
                                         "type": "string",
@@ -437,6 +437,12 @@
                                         "type": "string",
                                         "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
                                         "description": "NAME of the environment variable holding the A2A credential. The value is never configuration."
+                                    },
+                                    "tokenCommand": {
+                                        "type": "array",
+                                        "description": "Pluggable credential command: argv executed WITHOUT a shell, whose trimmed stdout is the bearer token (for example [\"gcloud\",\"auth\",\"print-identity-token\"] for Cloud Run OIDC). Mutually exclusive with authEnv; cached in memory and redacted from every error, log and receipt.",
+                                        "items": { "type": "string", "minLength": 1 },
+                                        "minItems": 1
                                     },
                                     "purpose": {
                                         "type": "string",
@@ -459,9 +465,17 @@
                                     },
                                     {
                                         "required": ["project", "member", "authEnv"]
+                                    },
+                                    {
+                                        "required": ["project", "member", "tokenCommand"]
                                     }
                                 ],
                                 "allOf": [
+                                    {
+                                        "not": {
+                                            "required": ["authEnv", "tokenCommand"]
+                                        }
+                                    },
                                     {
                                         "not": {
                                             "required": ["a2a", "executor"]

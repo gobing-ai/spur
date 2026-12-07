@@ -180,8 +180,9 @@ config/
 
 **Delegation workflows (1397).** `delegate-upstream-fix` and `delegate-install-sync` carry no URL,
 project or transport: they name a fleet member (`member`, default `tslibs` / `superskill`) and send one
-`agent.run` to it. The member declaration owns reachability — `{ project, member, authEnv }` resolves
-through the one-port gateway (1395) — and `spur agent trace <runId>` can follow the receipt (1396).
+`agent.run` to it. The member declaration owns reachability — `{ project, member, authEnv }` (or
+`{ project, member, tokenCommand }` for a minted OIDC token, G82 1546) resolves through the one-port
+gateway (1395) — and `spur agent trace <runId>` can follow the receipt (1396).
 The request asks the target to create a task tagged `delegated-from:<senderSlug>:<wbs>` and to reply
 with `WBS: <id>` as its first line; the workflow parses exactly that line and writes
 `delegated-to:<member>:<id>` on the requesting task, so `spur task list --tag …` joins both ends and no
@@ -194,6 +195,11 @@ agent:
     members:
       - { id: tslibs, project: ts-libs, member: coder, authEnv: TSLIBS_A2A_TOKEN }
       - { id: superskill, project: superskill, member: coder, authEnv: SUPERSKILL_A2A_TOKEN }
+      # Or, for a Cloud Run target whose token must be minted (G82 1546): one argv, no shell.
+      - id: cloud-run-peer
+        project: peer
+        member: coder
+        tokenCommand: [gcloud, auth, print-identity-token, "--audiences=https://peer.example"]
 ```
 
 **Build → install → init flow:**

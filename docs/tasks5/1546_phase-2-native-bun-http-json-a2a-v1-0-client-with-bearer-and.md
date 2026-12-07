@@ -1,10 +1,10 @@
 ---
 schema_version: 1
 name: "Phase 2: Native Bun HTTP+JSON A2A v1.0 client with bearer and pluggable OIDC tokenCommand"
-status: todo
+status: done
 template: feature-impl
 created_at: 2026-12-07T00:34:57.428Z
-updated_at: "2026-12-07T02:03:17.720Z"
+updated_at: "2026-12-07T02:14:40.533Z"
 feature_id: G82
 priority: P1
 tags:
@@ -15,6 +15,8 @@ tags:
 estimate_hours: 6
 
 dependencies: ["1545"]
+done_forced: "false"
+done_reason: unforced close
 ---
 
 ## 1546. Phase 2: Native Bun HTTP+JSON A2A v1.0 client with bearer and pluggable OIDC tokenCommand
@@ -29,14 +31,14 @@ Feature G82 Phase 2A (ADR-160). Currently `packages/app/src/services/a2a-member-
 
 ### Requirements
 
-- [ ] R1. Extend FleetMemberSchema in packages/config/src/index.ts with optional tokenCommand (string[] argv, no shell, mutually exclusive with inline secrets) alongside authEnv.
-- [ ] R2. Replace external a2a CLI shelling in packages/app/src/services/a2a-member-transport.ts with native Bun fetch for card get, message:send, tasks/<id>, and tasks/<id>:cancel.
-- [ ] R3. Execute tokenCommand via ProcessExecutor (no shell) with bounded timeout, in-memory short-TTL caching, and strict redaction from all logs, traces, and receipts.
-- [ ] R4. Update spur agent doctor and E2E proofs to verify remote A2A dispatch with no external a2a binary installed.
+- [x] R1. Extend FleetMemberSchema in packages/config/src/index.ts with optional tokenCommand (string[] argv, no shell, mutually exclusive with inline secrets) alongside authEnv.
+- [x] R2. Replace external a2a CLI shelling in packages/app/src/services/a2a-member-transport.ts with native Bun fetch for card get, message:send, tasks/<id>, and tasks/<id>:cancel.
+- [x] R3. Execute tokenCommand via ProcessExecutor (no shell) with bounded timeout, in-memory short-TTL caching, and strict redaction from all logs, traces, and receipts.
+- [x] R4. Update spur agent doctor and E2E proofs to verify remote A2A dispatch with no external a2a binary installed.
 
 ### Acceptance Criteria
 
-- [ ] AC1 — Native Bun HTTP+JSON A2A client replaces external a2a CLI with bearer and pluggable OIDC token auth (req: R1, R2, R3, R4)
+- [x] AC1 — Native Bun HTTP+JSON A2A client replaces external a2a CLI with bearer and pluggable OIDC token auth (req: R1, R2, R3, R4)
 
 ### Q&A
 
@@ -72,8 +74,6 @@ Feature G82 Phase 2A (ADR-160). Currently `packages/app/src/services/a2a-member-
 - `A2aCliService.version()` has exactly one production consumer (that same `doctor()`), so removing the binary dependency also removes the last reason for `version()` to exist; `packages/app/tests/services/a2a-cli.test.ts` is its only test.
 - The `authEnv`-required refinement for `project` members is at `packages/config/src/index.ts:636`; `AgentFleetSchema` starts at `:677`. Both confirmed.
 
-#### Plan
-
 ### Plan
 
 1. Add `tokenCommand` to `FleetMemberSchema` and `FleetMemberEntrySchema` in `packages/config/src/index.ts:540-645`, update `apps/cli/schemas/spur-config.schema.json`, and add config validation tests in `packages/config/tests/fleet-a2a-member.test.ts`.
@@ -84,18 +84,67 @@ Feature G82 Phase 2A (ADR-160). Currently `packages/app/src/services/a2a-member-
 
 ### Solution
 
-<!-- Filled during implementation: file:line change map and concise rationale. -->
+**Outcome:** the A2A transport speaks the protocol natively. No external `a2a` binary is spawned on any send/get/cancel/card path, and credentials can be minted by a pluggable argv command instead of a pre-set environment variable.
+
+**Config (R1).**
+- `packages/config/src/index.ts:567-574` — `FleetMemberSchema` gains `tokenCommand: z.array(z.string().min(1)).min(1).optional()` (argv, never a shell string).
+- `packages/config/src/index.ts:643-658` — `FleetMemberEntrySchema` now rejects `authEnv` + `tokenCommand` together ("mutually exclusive") and requires one of them on a `project` member (message updated from "needs authEnv").
+- `apps/cli/schemas/spur-config.schema.json` — the hand-mirrored schema gains the `tokenCommand` property plus the matching `anyOf` entry (project member authenticates by either mechanism) and the `allOf` mutual-exclusion clause, so IDE validation matches the Zod contract.
+- `packages/app/src/services/fleet-service.ts:142-146,229-232` — `ResolvedFleetMember`/declared-member projections carry `tokenCommand` through to the transport.
+
+**Native client (R2).**
+- `packages/app/src/services/a2a-member-transport.ts:176-397` — `A2aHttpClient` implements the `A2aClient` seam over Bun `fetch`: `GET /.well-known/agent-card.json`, `POST /message:send`, `GET /tasks/<id>`, `POST /tasks/<id>:cancel`, with the A2A error envelope (`error.message`/`error.status`) mapped into a typed failure and non-JSON bodies rejected. Card discovery is unauthenticated (ADR-148 §3.5); every other call carries `Authorization: Bearer <token>`.
+- The seam itself was renamed to what it is: `A2aCli`/`A2aCliTask`/`A2aCliService` → `A2aClient`/`A2aClientTask`/`A2aHttpClient`, the dependency key `cli` → `client`, and `version()` is gone (R4 — nothing versions a binary that no longer exists). `A2aMemberTransport` defaults to `A2aHttpClient`, with an injected `process` seam for the token command.
+
+**Token provider (R3).**
+- `A2aHttpClient.token()` (`:206-260`) — `authEnv` reads the environment variable (fail closed with the variable name, never the value); `tokenCommand` runs the argv through `ProcessExecutor` **without a shell**, buffered, bounded by `TOKEN_COMMAND_TIMEOUT_MS` (10 s), and takes the trimmed stdout. The value is cached in memory per `(member, argv)` for `TOKEN_TTL_MS` (5 min) and re-minted **once** on a 401. A failed or empty command fails closed with its exit code and never echoes its output; `errorText(...)` redacts the env-held secret everywhere else. Nothing is written to disk (the old `.spur/run/a2a-credential-helper` file is gone).
+
+**Doctor (R4).**
+- `A2aMemberTransport.doctor()` (`:592-620`) now reports `{ cardReachable, protocolVersion?, auth: 'bearer'|'token-command'|'none'|'unready', authReady, reason? }` — credential resolution plus HTTP card discovery, with no binary version probe. `apps/cli/src/commands/agent/shared.ts:555-570` renders `bearer credential ready` / `token-command credential ready` / `credential unready (...)` instead of `a2a 0.4.0`.
+
+**Tests and harnesses.**
+- `packages/app/tests/services/a2a-cli.test.ts` retired with the binary adapter; its replacement `packages/app/tests/services/a2a-http-client.test.ts` (11 tests) runs against a **real local HTTP server** and pins the wire shape (paths, bearer header, `message:send` body), the 401 re-mint, the TTL cache, redaction of a leaking token command, an unset `authEnv`, a member with no credential, and a member with no card.
+- `packages/app/tests/services/{a2a-member-transport,a2a-refresh,a2a-member-address,a2a-remote-dialog}.test.ts` migrated to the `client` seam and the new doctor shape; `packages/config/tests/fleet-a2a-member.test.ts` gains the argv-only, mutual-exclusion and project-auth rules; both A2A e2e harnesses build `A2aHttpClient` and count protocol calls.
+
+**Docs (T3).** `docs/design/a2a-member-transport.md:139-152` (native client + credential rules + proof pointer), `:234` (topology line), `docs/design/configuration-contracts.md:183-199` (`tokenCommand` alongside `authEnv`).
+
+**Verification.** `bun run typecheck` clean (all workspaces, `scripts`, `plugins/sp`); `bunx biome check . --error-on-warnings` clean; `spur rule run --preset recommended-pre-check` 49/49; `(cd packages/config && bun test)` 380 pass; `apps/cli` config + agent suites 211 pass; `packages/app` A2A suites 77 pass; the full `packages/app` suite runs in the pipeline gate.
 
 ### Testing
 
-<!-- Filled during verification: commands run, outcomes, coverage claim or N/A. -->
+**Pipeline verify results**
+
+- Verdict: PASS (from verdict artifact)
+
+| Requirement | Status | Evidence |
+|-------------|--------|----------|
+| R1 — `FleetMemberSchema` gains optional `tokenCommand` (argv, no shell), mutually exclusive with inline secrets | MET | `packages/config/src/index.ts:567-574` (field), `:643-658` (mutual exclusion + project-member rule requiring one of `authEnv`/`tokenCommand`); JSON schema mirrors it at `apps/cli/schemas/spur-config.schema.json:441` with the matching `anyOf`/`allOf` clauses; `packages/config/tests/fleet-a2a-member.test.ts` (7 pass) covers argv-only, empty/blank/string rejection, exclusion, and project auth by either mechanism |
+| R2 — external `a2a` CLI shelling replaced by native Bun `fetch` for card/send/get/cancel | MET | `packages/app/src/services/a2a-member-transport.ts:192` (`A2aHttpClient`), `:318` (`GET /.well-known/agent-card.json`), `:273` (`request()` — paths/bearer/error envelope); no `a2a` spawn remains (`rg "A2aCliService\|command: 'a2a'"` → none); `packages/app/tests/services/a2a-http-client.test.ts` drives a REAL local HTTP server (11 pass) |
+| R3 — `tokenCommand` via `ProcessExecutor` (no shell), bounded, cached, strictly redacted | MET | `:218-260` (resolve/cache/`TOKEN_TTL_MS`), `:273-315` (single 401 re-mint), `a2a-http-client.test.ts` cases: argv executed verbatim, cache reuse inside TTL, re-run past TTL, failing command fails closed without echoing its output, unset `authEnv` fails closed |
+| R4 — `spur agent doctor` verifies remote A2A readiness with no external binary | MET | `:590-620` (`doctor()` returns `cardReachable`/`protocolVersion`/`auth`/`authReady`, no `version()`); `apps/cli/src/commands/agent/shared.ts:555-570` renders credential + card state; `a2a-member-transport.test.ts` "R10/1546 R4" asserts the new shape and the redacted card failure |
+
+| Acceptance Criteria | Status | Evidence Type | Evidence |
+|---------------------|--------|---------------|----------|
+| AC1 — native Bun HTTP+JSON client replaces external a2a CLI with bearer and pluggable OIDC token auth (req: R1, R2, R3, R4) | MET | test | `bun test packages/app/tests/services/a2a-http-client.test.ts` 11 pass (wire shape, bearer header, 401 re-mint, TTL cache, redaction, missing credential, missing card); `bun test packages/app/tests/services/a2a-member-transport.test.ts a2a-refresh.test.ts a2a-member-address.test.ts a2a-remote-dialog.test.ts a2a-task-mapping.test.ts` 77 pass; `(cd packages/config && bun test)` 380 pass; `rg "A2aCliService |
+- Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
 
-<!-- Filled during review: P1-P4 findings, residual risk, and final disposition. -->
+<!-- spur:record-review -->
+
+**SECU findings** (pipeline verify step — verdict: PASS)
+
+| Priority | Dimension | Location | Finding |
+|----------|-----------|----------|----------|
+| P4 | — | — | No findings (verify verdict PASS) |
 
 ### References
 
 <!-- Links to the parent feature, design docs, related tasks, or external references. -->
 
 ### History
+
+- 2026-12-07T02:13:51.618Z todo → wip (system)
+- 2026-12-07T02:14:38.350Z wip → testing (system)
+- 2026-12-07T02:14:40.528Z testing → done (system)
+

@@ -13,8 +13,8 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync }
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import type { A2aCli, A2aCliTask, A2aMemberRef } from '@gobing-ai/spur-app';
-import { A2aCliService, A2aMemberTransport, A2aTaskService, FleetService } from '@gobing-ai/spur-app';
+import type { A2aClient, A2aClientTask, A2aMemberRef } from '@gobing-ai/spur-app';
+import { A2aHttpClient, A2aMemberTransport, A2aTaskService, FleetService } from '@gobing-ai/spur-app';
 import { getEnvVars } from '@gobing-ai/spur-config';
 import { loadSpurConfig } from '@gobing-ai/spur-config/loader';
 import { CoordinationRunDao, createMigratedDb } from '@gobing-ai/spur-domain';
@@ -115,14 +115,14 @@ async function waitForHealth(port: number, memberId?: string): Promise<boolean> 
     return false;
 }
 
-/** Count calls while delegating every invocation to the real `a2a` binary. */
-class CountingCli implements A2aCli {
+/** Count protocol calls while delegating to the native HTTP+JSON client. */
+class CountingCli implements A2aClient {
     sends = 0;
     gets = 0;
     cancels = 0;
-    constructor(private readonly inner: A2aCliService) {}
-    version(): Promise<string> {
-        return this.inner.version();
+    constructor(private readonly inner: A2aHttpClient) {}
+    token(member: A2aMemberRef, options?: { refresh?: boolean }): Promise<string | undefined> {
+        return this.inner.token(member, options ?? {});
     }
     card(member: A2aMemberRef): Promise<{ protocolVersion: string }> {
         return this.inner.card(member);
@@ -131,7 +131,7 @@ class CountingCli implements A2aCli {
         this.sends++;
         return this.inner.send(member, text, messageId);
     }
-    async get(member: A2aMemberRef, taskId: string): Promise<A2aCliTask> {
+    async get(member: A2aMemberRef, taskId: string): Promise<A2aClientTask> {
         this.gets++;
         return this.inner.get(member, taskId);
     }
@@ -341,14 +341,12 @@ export async function runA2aMemberE2e(args: string[]): Promise<number> {
         );
 
         // Real timeout → resume: one remote task id, one send, no duplicate execution.
-        const counting = new CountingCli(
-            new A2aCliService({ cwd: scratch, env: { ...getEnvVars(), [TOKEN_ENV]: TOKEN } }),
-        );
+        const counting = new CountingCli(new A2aHttpClient({ env: { ...getEnvVars(), [TOKEN_ENV]: TOKEN } }));
         const transport = new A2aMemberTransport({
             cwd: scratch,
             getDb: async () => db,
             env: { ...getEnvVars(), [TOKEN_ENV]: TOKEN },
-            cli: counting,
+            client: counting,
             pollIntervalMs: 25,
         });
         const fleet = new FleetService({
@@ -385,7 +383,7 @@ export async function runA2aMemberE2e(args: string[]): Promise<number> {
             cwd: scratch,
             getDb: async () => db,
             env: { ...getEnvVars(), [TOKEN_ENV]: TOKEN },
-            cli: counting,
+            client: counting,
             pollIntervalMs: 25,
         });
         const resumed = await restarted.runMessage(member, first.messageId, { timeoutMs: 10_000 });

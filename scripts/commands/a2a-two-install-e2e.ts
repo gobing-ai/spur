@@ -9,9 +9,9 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync }
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { basename, join, resolve } from 'node:path';
-import type { A2aCli, A2aCliTask, A2aMemberRef } from '@gobing-ai/spur-app';
+import type { A2aClient, A2aClientTask, A2aMemberRef } from '@gobing-ai/spur-app';
 import {
-    A2aCliService,
+    A2aHttpClient,
     A2aMemberTransport,
     A2aTaskService,
     type AgentLoopDeps,
@@ -150,11 +150,11 @@ async function stopServe(proc: ReturnType<typeof Bun.spawn> | undefined): Promis
     proc.kill('SIGTERM');
     await proc.exited;
 }
-class CountingCli implements A2aCli {
+class CountingCli implements A2aClient {
     sends = 0;
-    constructor(private readonly inner: A2aCliService) {}
-    version(): Promise<string> {
-        return this.inner.version();
+    constructor(private readonly inner: A2aHttpClient) {}
+    token(member: A2aMemberRef, options?: { refresh?: boolean }): Promise<string | undefined> {
+        return this.inner.token(member, options ?? {});
     }
     card(member: A2aMemberRef): Promise<{ protocolVersion: string }> {
         return this.inner.card(member);
@@ -163,7 +163,7 @@ class CountingCli implements A2aCli {
         this.sends++;
         return this.inner.send(member, text, messageId);
     }
-    get(member: A2aMemberRef, taskId: string): Promise<A2aCliTask> {
+    get(member: A2aMemberRef, taskId: string): Promise<A2aClientTask> {
         return this.inner.get(member, taskId);
     }
     cancel(member: A2aMemberRef, taskId: string): Promise<void> {
@@ -189,7 +189,7 @@ async function transportFor(root: string, env: Record<string, string | undefined
         cwd: root,
         getDb: async () => db,
         env: { ...getEnvVars(), [TOKEN_ENV]: TOKEN, [LISTENER_ENV]: TOKEN, ...env },
-        ...(counting === undefined ? {} : { cli: counting }),
+        ...(counting === undefined ? {} : { client: counting }),
         pollIntervalMs: 25,
     });
     return { db, coordination: fleet, tasks, transport };
@@ -415,9 +415,7 @@ export async function runA2aTwoInstallE2e(args: string[] = []): Promise<number> 
 
         bServe = startServe(bHome, bPort);
         if (!(await healthy(bPort))) throw new Error('install B did not restart');
-        const counting = new CountingCli(
-            new A2aCliService({ cwd: aHome, env: { ...getEnvVars(), [TOKEN_ENV]: TOKEN } }),
-        );
+        const counting = new CountingCli(new A2aHttpClient({ env: { ...getEnvVars(), [TOKEN_ENV]: TOKEN } }));
         const restarted = await transportFor(aHome, {}, counting);
         const restartMember = await memberFor(restarted.coordination, 'remote-b');
         const beforeRestart = existsSync(execLog)

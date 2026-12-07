@@ -25,14 +25,15 @@ export interface A2aMemberRef {
     /** Target member's local id inside {@link project}. */
     member?: string;
     authEnv?: string;
+    /** Credential command (argv, no shell) whose stdout is the bearer token (1546 R1/R3). */
+    tokenCommand?: string[];
 }
 
 /**
- * One parsed `a2a` CLI task (the binary's JSON), a transport detail. The protocol task the service
- * and the wire speak is `A2ATask` in `a2a-task-mapping.ts`; this shape only exists to parse the
- * child's output inside this adapter.
+ * One remote task as this adapter reads it off the wire. The protocol task the service and the wire
+ * speak is `A2ATask` in `a2a-task-mapping.ts`; this shape is the transport's own projection of it.
  */
-export interface A2aCliTask {
+export interface A2aClientTask {
     id: string;
     contextId: string;
     state: string;
@@ -41,19 +42,26 @@ export interface A2aCliTask {
     remoteBranch?: string;
 }
 
-/** Every `a2a` process invocation is behind this seam (R2). */
+/**
+ * One Agent Card, reduced to the facts the transport acts on. `streaming` is the card's own
+ * `capabilities.streaming` (G82 1547 will subscribe when it is true).
+ */
 export interface A2aCard {
     protocolVersion: string;
-    capabilities?: { extensions?: Array<{ uri: string; description?: string }> };
+    capabilities?: { extensions?: Array<{ uri: string; description?: string }>; streaming?: boolean };
 }
 
-/** Every `a2a` process invocation is behind this seam (R2). */
-export interface A2aCli {
-    version(): Promise<string>;
+/**
+ * The A2A v1.0 client seam (R2). One HTTP+JSON implementation ships ({@link A2aHttpClient}); tests
+ * inject their own. Every method takes the member so auth and the card URL stay per-member.
+ */
+export interface A2aClient {
     card(member: A2aMemberRef): Promise<A2aCard>;
     send(member: A2aMemberRef, text: string, messageId: string): Promise<{ taskId: string; contextId: string }>;
-    get(member: A2aMemberRef, taskId: string): Promise<A2aCliTask>;
+    get(member: A2aMemberRef, taskId: string): Promise<A2aClientTask>;
     cancel(member: A2aMemberRef, taskId: string): Promise<void>;
+    /** Resolve the member's bearer token, or undefined when it declares no credential (doctor R4). */
+    token?(member: A2aMemberRef, options?: { refresh?: boolean }): Promise<string | undefined>;
 }
 
 /**
@@ -110,7 +118,7 @@ export interface A2aRefreshResult {
  * the caller to cancel the remote task before reporting a failure.
  */
 export function terminalOf(
-    task: A2aCliTask,
+    task: A2aClientTask,
 ): { state: A2ATaskState; output?: string; reason?: string; cancel: boolean; remoteBranch?: string } | null {
     switch (task.state) {
         case 'TASK_STATE_COMPLETED':
@@ -172,42 +180,89 @@ function unknownTurn(
     };
 }
 
-/** Production adapter for the operator-installed `a2a` binary (R2/R8). */
-export class A2aCliService implements A2aCli {
+/**
+ * The A2A v1.0 HTTP+JSON client (G82 1546). It speaks the protocol directly with Bun's `fetch`, so
+ * no external `a2a` binary is required: card discovery, `message:send`, `tasks/<id>` and
+ * `tasks/<id>:cancel` are plain HTTP calls against the member's Agent Card base URL.
+ *
+ * Auth is per request and never at rest (R3): an `authEnv` variable or a `tokenCommand` argv (run
+ * without a shell) yields a bearer token that lives only in memory, is cached for a short TTL, is
+ * refreshed once on 401, and is redacted from every error string this class produces.
+ */
+export class A2aHttpClient implements A2aClient {
     private readonly process: ProcessExecutor;
-    private readonly fs: FileSystem;
     private readonly env: Record<string, string | undefined>;
-    private readonly chmod: (path: string) => Promise<void>;
+    private readonly fetchImpl: typeof fetch;
+    private readonly now: () => number;
+    private readonly cache = new Map<string, { token: string; expiresAt: number }>();
 
-    constructor(options: {
-        cwd: string;
-        env?: Record<string, string | undefined>;
-        process?: ProcessExecutor;
-        fs?: FileSystem;
-        chmod?: (path: string) => Promise<void>;
-    }) {
+    constructor(
+        options: {
+            env?: Record<string, string | undefined>;
+            process?: ProcessExecutor;
+            fetch?: typeof fetch;
+            now?: () => number;
+        } = {},
+    ) {
         this.process = options.process ?? new NodeProcessExecutor();
-        this.fs = options.fs ?? createNodeFileSystem(options.cwd);
         this.env = options.env ?? getEnvVars();
-        this.chmod =
-            options.chmod ??
-            (async (path) => {
-                const result = await this.process.run({
-                    command: 'chmod',
-                    args: ['700', path],
-                    cwd: this.fs.getProjectRoot(),
-                    timeout: 5_000,
-                    rejectOnError: false,
-                });
-                if (result.exitCode !== 0) throw new Error(`chmod 700 ${path} failed (exit ${result.exitCode})`);
-            });
+        this.fetchImpl = options.fetch ?? fetch;
+        this.now = options.now ?? (() => Date.now());
     }
 
     /**
-     * The card reference handed to `a2a -a`. A project-addressed member (1395) resolves through the
-     * gateway per invocation, so a re-prefixed or restarted target keeps working; everything else
-     * uses its declared `a2a` value unchanged.
+     * The bearer token for one member, or undefined when the member declares no auth. The resolved
+     * secret is cached per (member, credential identity) for {@link TOKEN_TTL_MS}; `refresh` drops
+     * the cached value so a 401 can re-mint it once (R3).
      */
+    async token(member: A2aMemberRef, options: { refresh?: boolean } = {}): Promise<string | undefined> {
+        const command = member.tokenCommand;
+        if (command === undefined) {
+            if (member.authEnv === undefined) return undefined;
+            const value = this.env[member.authEnv];
+            if (value === undefined || value === '') {
+                throw new Error(`member "${member.instanceId}" auth environment variable "${member.authEnv}" is unset`);
+            }
+            return value;
+        }
+        const cacheKey = `${member.instanceId}:${command.join('\u0000')}`;
+        if (options.refresh !== true) {
+            const cached = this.cache.get(cacheKey);
+            if (cached !== undefined && cached.expiresAt > this.now()) return cached.token;
+        }
+        let result: ProcessResult;
+        try {
+            result = await this.process.run({
+                // No shell: the argv is executed exactly as declared (R3 — argv injection is impossible).
+                command: command[0] as string,
+                args: command.slice(1),
+                cwd: process.cwd(),
+                timeout: TOKEN_COMMAND_TIMEOUT_MS,
+                maxOutput: 64 * 1024,
+                rejectOnError: false,
+                forceBuffered: true,
+            });
+        } catch (error) {
+            throw new Error(
+                `member "${member.instanceId}" tokenCommand could not run: ${command[0] ?? '(empty)'} (${errorText(error)})`,
+            );
+        }
+        const token = result.stdout.trim();
+        if (result.exitCode !== 0 || token === '') {
+            // The command's own output may contain the credential; never echo it (R3).
+            throw new Error(`member "${member.instanceId}" tokenCommand produced no token (exit ${result.exitCode})`);
+        }
+        this.cache.set(cacheKey, { token, expiresAt: this.now() + TOKEN_TTL_MS });
+        return token;
+    }
+
+    /** Base URL of a member's Agent Card; a URL with a path keeps its path prefix. */
+    private baseUrl(member: A2aMemberRef): string {
+        const ref = this.cardRef(member).trim();
+        const withScheme = /^[a-z][a-z0-9+.-]*:\/\//i.test(ref) ? ref : `http://${ref}`;
+        return withScheme.replace(/\/+$/, '');
+    }
+
     private cardRef(member: A2aMemberRef): string {
         if (member.a2a === undefined || member.a2a === '') {
             throw new Error(`member "${member.instanceId}" has no a2a Agent Card declaration`);
@@ -215,69 +270,64 @@ export class A2aCliService implements A2aCli {
         return member.a2a;
     }
 
-    private async credential(member: A2aMemberRef): Promise<{ args: string[]; env: Record<string, string> }> {
-        if (member.authEnv === undefined) return { args: [], env: {} };
-        const secret = this.env[member.authEnv];
-        if (secret === undefined || secret === '') {
-            throw new Error(`member "${member.instanceId}" auth environment variable "${member.authEnv}" is unset`);
-        }
-        // The helper contains only the variable NAME. The value enters through the child env and
-        // travels helper→a2a over their private protocol pipe — never argv, a receipt or a log.
-        const helper = this.fs.resolve('.spur/run/a2a-credential-helper');
-        await this.fs.writeFile(
-            helper,
-            '#!/bin/sh\njq -n --arg value "$SPUR_A2A_AUTH_VALUE" \'{headers:{Authorization:[("Bearer " + $value)]}}\'\n',
-        );
-        await this.chmod(helper);
-        return { args: ['--credential-helper', helper], env: { SPUR_A2A_AUTH_VALUE: secret } };
-    }
-
-    private async run(member: A2aMemberRef | undefined, args: string[]): Promise<string> {
-        const credential = member === undefined ? { args: [], env: {} } : await this.credential(member);
-        const fullArgs = member === undefined ? args : [...args, '-a', this.cardRef(member), ...credential.args];
-        let result: ProcessResult;
-        try {
-            result = await this.process.run({
-                command: 'a2a',
-                args: fullArgs,
-                cwd: this.fs.getProjectRoot(),
-                env: credential.env,
-                timeout: 30_000,
-                maxOutput: 2 * 1024 * 1024,
-                rejectOnError: false,
-                forceBuffered: true,
+    private async request(
+        member: A2aMemberRef,
+        path: string,
+        init: { method: 'GET' | 'POST'; body?: unknown; authenticated?: boolean } = { method: 'GET' },
+    ): Promise<unknown> {
+        const send = async (token: string | undefined): Promise<Response> =>
+            await this.fetchImpl(`${this.baseUrl(member)}${path}`, {
+                method: init.method,
+                headers: {
+                    accept: 'application/json',
+                    ...(init.body === undefined ? {} : { 'content-type': 'application/json' }),
+                    ...(token === undefined ? {} : { authorization: `Bearer ${token}` }),
+                },
+                ...(init.body === undefined ? {} : { body: JSON.stringify(init.body) }),
             });
+        // Card discovery is public (ADR-148 §3.5): no credential is minted for it.
+        let token: string | undefined;
+        let response: Response;
+        try {
+            token = init.authenticated === false ? undefined : await this.token(member);
+            response = await send(token);
+            if (response.status === 401 && token !== undefined && member.tokenCommand !== undefined) {
+                // One refresh per request: an OIDC token can expire mid-turn (R3).
+                token = await this.token(member, { refresh: true });
+                response = await send(token);
+            }
         } catch (error) {
-            throw new Error(`a2a invocation failed: ${errorText(error, credential.env.SPUR_A2A_AUTH_VALUE)}`);
+            throw new Error(`A2A ${init.method} ${path} to "${member.instanceId}" failed: ${errorText(error)}`);
         }
-        if (result.exitCode !== 0) {
-            const output = `${result.stderr}\n${result.stdout}`.trim();
+        if (!response.ok) {
+            const body = await response.text().catch(() => '');
+            const message = errorEnvelopeMessage(body);
             throw new Error(
-                `a2a ${args[0] ?? 'call'} failed (exit ${result.exitCode}): ${errorText(output, credential.env.SPUR_A2A_AUTH_VALUE)}`,
+                `A2A ${init.method} ${path} to "${member.instanceId}" answered ${response.status}${
+                    message === undefined ? '' : `: ${message}`
+                }`,
             );
         }
-        return result.stdout;
-    }
-
-    async version(): Promise<string> {
-        const output = await this.run(undefined, ['version']);
-        const line = output
-            .split('\n')
-            .find((entry) => entry.trim().startsWith('a2a '))
-            ?.trim();
-        if (line === undefined) throw new Error(`a2a version returned an unknown shape: ${output.slice(0, 200)}`);
-        return line;
+        try {
+            return (await response.json()) as unknown;
+        } catch {
+            throw new Error(`A2A ${init.method} ${path} to "${member.instanceId}" returned a non-JSON body`);
+        }
     }
 
     async card(member: A2aMemberRef): Promise<A2aCard> {
-        const raw = JSON.parse(await this.run(member, ['card', 'get', '-o', 'json'])) as {
+        const raw = (await this.request(member, '/.well-known/agent-card.json', {
+            method: 'GET',
+            authenticated: false,
+        })) as {
             supportedInterfaces?: Array<{ protocolVersion?: unknown }>;
-            capabilities?: { extensions?: Array<{ uri?: unknown; description?: unknown }> };
+            protocolVersion?: unknown;
+            capabilities?: { extensions?: Array<{ uri?: unknown; description?: unknown }>; streaming?: unknown };
         };
-        const protocolVersion = raw.supportedInterfaces?.find(
-            (entry) => typeof entry.protocolVersion === 'string',
-        )?.protocolVersion;
-        if (typeof protocolVersion !== 'string') throw new Error('a2a card returned no supported protocol version');
+        const protocolVersion =
+            raw.supportedInterfaces?.find((entry) => typeof entry.protocolVersion === 'string')?.protocolVersion ??
+            (typeof raw.protocolVersion === 'string' ? raw.protocolVersion : undefined);
+        if (typeof protocolVersion !== 'string') throw new Error('A2A card returned no supported protocol version');
         const extensions = (raw.capabilities?.extensions ?? []).flatMap((extension) =>
             typeof extension.uri === 'string'
                 ? [
@@ -288,25 +338,31 @@ export class A2aCliService implements A2aCli {
                   ]
                 : [],
         );
-        return { protocolVersion, capabilities: { extensions } };
+        return {
+            protocolVersion,
+            capabilities: {
+                extensions,
+                ...(raw.capabilities?.streaming === true ? { streaming: true } : {}),
+            },
+        };
     }
 
     async send(member: A2aMemberRef, text: string, messageId: string): Promise<{ taskId: string; contextId: string }> {
-        const payload = JSON.stringify({
-            message: { messageId, role: 'user', parts: [{ text }] },
-            configuration: { returnImmediately: true },
-        });
-        const raw = JSON.parse(await this.run(member, ['send', '-o', 'json', '--request-payload', payload])) as {
-            task?: { id?: unknown; contextId?: unknown };
-        };
+        const raw = (await this.request(member, '/message:send', {
+            method: 'POST',
+            body: {
+                message: { messageId, role: 'user', parts: [{ text }] },
+                configuration: { returnImmediately: true },
+            },
+        })) as { task?: { id?: unknown; contextId?: unknown } };
         if (typeof raw.task?.id !== 'string' || typeof raw.task.contextId !== 'string') {
-            throw new Error('a2a send returned no task id/context id');
+            throw new Error('A2A message:send returned no task id/context id');
         }
         return { taskId: raw.task.id, contextId: raw.task.contextId };
     }
 
-    async get(member: A2aMemberRef, taskId: string): Promise<A2aCliTask> {
-        const raw = JSON.parse(await this.run(member, ['task', 'get', taskId, '-o', 'json'])) as {
+    async get(member: A2aMemberRef, taskId: string): Promise<A2aClientTask> {
+        const raw = (await this.request(member, `/tasks/${encodeURIComponent(taskId)}`)) as {
             task?: {
                 id?: unknown;
                 contextId?: unknown;
@@ -322,7 +378,7 @@ export class A2aCliService implements A2aCli {
             typeof task.contextId !== 'string' ||
             typeof task.status?.state !== 'string'
         ) {
-            throw new Error('a2a task get returned an unknown task shape');
+            throw new Error('A2A tasks/<id> returned an unknown task shape');
         }
         return {
             id: task.id,
@@ -337,7 +393,26 @@ export class A2aCliService implements A2aCli {
     }
 
     async cancel(member: A2aMemberRef, taskId: string): Promise<void> {
-        await this.run(member, ['task', 'cancel', taskId, '-o', 'json']);
+        await this.request(member, `/tasks/${encodeURIComponent(taskId)}:cancel`, { method: 'POST', body: {} });
+    }
+}
+
+/** Credential cache TTL: short enough that a rotated OIDC token is picked up, long enough to matter. */
+export const TOKEN_TTL_MS = 5 * 60 * 1000;
+
+/** A `tokenCommand` gets one bounded chance; a hung helper must not stall a dispatch. */
+export const TOKEN_COMMAND_TIMEOUT_MS = 10_000;
+
+/** The `google.rpc.ErrorInfo` message in an A2A error body, when one is present. */
+function errorEnvelopeMessage(body: string): string | undefined {
+    if (body.trim() === '') return undefined;
+    try {
+        const parsed = JSON.parse(body) as { error?: { message?: unknown; status?: unknown } };
+        if (typeof parsed.error?.message === 'string' && parsed.error.message !== '') return parsed.error.message;
+        if (typeof parsed.error?.status === 'string') return parsed.error.status;
+        return undefined;
+    } catch {
+        return undefined;
     }
 }
 
@@ -346,7 +421,9 @@ export interface A2aMemberTransportDeps {
     cwd: string;
     getDb(): Promise<DbAdapter>;
     env?: Record<string, string | undefined>;
-    cli?: A2aCli;
+    client?: A2aClient;
+    /** Process seam for `tokenCommand` (never a shell). */
+    process?: ProcessExecutor;
     fs?: FileSystem;
     now?: () => number;
     sleep?: (ms: number) => Promise<void>;
@@ -377,7 +454,7 @@ export interface A2aDispatchOptions {
  * The durable request is the inbox row; remote identity is on coordination_runs before polling.
  */
 export class A2aMemberTransport {
-    private readonly cli: A2aCli;
+    private readonly client: A2aClient;
     private readonly fs: FileSystem;
     private readonly env: Record<string, string | undefined>;
     private readonly now: () => number;
@@ -385,8 +462,13 @@ export class A2aMemberTransport {
     private readonly pollIntervalMs: number;
 
     constructor(private readonly deps: A2aMemberTransportDeps) {
-        this.cli =
-            deps.cli ?? new A2aCliService({ cwd: deps.cwd, ...(deps.env !== undefined ? { env: deps.env } : {}) });
+        // Native HTTP+JSON by default: no external binary is required (G82 1546).
+        this.client =
+            deps.client ??
+            new A2aHttpClient({
+                env: deps.env ?? getEnvVars(),
+                ...(deps.process !== undefined ? { process: deps.process } : {}),
+            });
         this.fs = deps.fs ?? createNodeFileSystem(deps.cwd);
         this.env = deps.env ?? getEnvVars();
         this.now = deps.now ?? (() => Date.now());
@@ -446,7 +528,7 @@ export class A2aMemberTransport {
         const remoteTaskId = row.remote_task_id;
         try {
             const target = await this.withCardRef(member);
-            const task = await this.cli.get(target, remoteTaskId);
+            const task = await this.client.get(target, remoteTaskId);
             const mapped = terminalOf(task);
             if (mapped === null) return { ...base, remoteState: task.state };
             const refs = JSON.stringify([
@@ -496,29 +578,54 @@ export class A2aMemberTransport {
 
     /** Doctor readiness: binary, card and protocol are observed independently (R10). */
     async supportsWriteFencing(member: ResolvedFleetMember): Promise<boolean> {
-        return a2aWriteFencingSupported(await this.cli.card(await this.withCardRef(member)));
+        return a2aWriteFencingSupported(await this.client.card(await this.withCardRef(member)));
     }
 
     /** Doctor readiness: binary, card and protocol are observed independently (R10). */
+    /**
+     * A2A readiness without any external binary (G82 1546 R4): the card is discovered over HTTP and
+     * the credential is *resolved* (never printed) so an unset variable or a failing `tokenCommand`
+     * is reported before a dispatch is attempted.
+     */
     async doctor(member: ResolvedFleetMember): Promise<{
-        binaryVersion: string;
         cardReachable: boolean;
         protocolVersion?: string;
+        /** `bearer` | `token-command` | `none`, or `unready` when the credential did not resolve. */
+        auth: 'bearer' | 'token-command' | 'none' | 'unready';
+        /** True when the member's credential resolved (or it declares none). */
+        authReady: boolean;
         reason?: string;
     }> {
-        let binaryVersion = 'unavailable';
+        const auth =
+            member.tokenCommand !== undefined ? 'token-command' : member.authEnv !== undefined ? 'bearer' : 'none';
         try {
-            binaryVersion = await this.cli.version();
+            await this.client.token?.(await this.withCardRef(member));
         } catch (error) {
-            binaryVersion = `unavailable (${errorText(error)})`;
+            return {
+                cardReachable: false,
+                auth: 'unready',
+                authReady: false,
+                reason: errorText(error, this.secretOf(member)),
+            };
         }
         try {
-            const card = await this.cli.card(await this.withCardRef(member));
-            return { binaryVersion, cardReachable: true, protocolVersion: card.protocolVersion };
+            const card = await this.client.card(await this.withCardRef(member));
+            return {
+                cardReachable: true,
+                protocolVersion: card.protocolVersion,
+                auth,
+                authReady: true,
+            };
         } catch (error) {
-            const secret = member.authEnv === undefined ? undefined : this.env[member.authEnv];
-            return { binaryVersion, cardReachable: false, reason: errorText(error, secret) };
+            return { cardReachable: false, auth, authReady: true, reason: errorText(error, this.secretOf(member)) };
         }
+    }
+
+    /** The credential value to redact from an error, when the member uses an env variable. */
+    private secretOf(member: A2aMemberRef): string | undefined {
+        if (member.authEnv === undefined) return undefined;
+        const value = this.env[member.authEnv];
+        return value === undefined || value === '' ? undefined : value;
     }
 
     /** Enqueue one keyed request, then complete it in this process (the no-serve path, R3). */
@@ -640,7 +747,7 @@ export class A2aMemberTransport {
         const secret = member.authEnv === undefined ? undefined : this.env[member.authEnv];
         try {
             const target = await this.withCardRef(member);
-            const card = await this.cli.card(target);
+            const card = await this.client.card(target);
             const mutation = a2aMutationReason(options.work, a2aWriteFencingSupported(card));
             if (mutation !== null) {
                 if (claim !== null) await inbox.settle([claim], 'not-started', mutation);
@@ -653,7 +760,7 @@ export class A2aMemberTransport {
                         ? notStartedTurn(messageId, reason)
                         : unknownTurn(messageId, { reason });
                 }
-                const sent = await this.cli.send(target, message.body, message.requestKey ?? message.id);
+                const sent = await this.client.send(target, message.body, message.requestKey ?? message.id);
                 remoteTaskId = sent.taskId;
                 remoteContextId = sent.contextId;
                 runId = randomUUID();
@@ -676,13 +783,13 @@ export class A2aMemberTransport {
             }
             const deadline = this.now() + (options.timeoutMs ?? 600_000);
             for (;;) {
-                const task = await this.cli.get(target, remoteTaskId);
+                const task = await this.client.get(target, remoteTaskId);
                 const mapped = terminalOf(task);
                 if (mapped !== null) {
                     let reason = mapped.reason;
                     if (mapped.cancel) {
                         try {
-                            await this.cli.cancel(target, remoteTaskId);
+                            await this.client.cancel(target, remoteTaskId);
                         } catch (error) {
                             reason = `${reason ?? 'interrupted'} (cancel failed: ${errorText(error, secret)})`;
                         }

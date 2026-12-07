@@ -556,10 +556,17 @@ export async function memberDeliveryRows(context: CliContext): Promise<MemberDel
             const card = readiness.cardReachable
                 ? `card reachable; protocol ${readiness.protocolVersion}`
                 : `card unreachable (${readiness.reason ?? 'unknown'})`;
+            // G82 1546 R4: readiness is native HTTP + the member's own credential — there is no
+            // external `a2a` binary to version-probe anymore.
+            const auth = readiness.authReady
+                ? readiness.auth === 'none'
+                    ? 'no auth declared'
+                    : `${readiness.auth} credential ready`
+                : `credential unready (${readiness.reason ?? 'unknown'})`;
             rows.push({
                 instanceId: member.instanceId,
                 delivery: chosen.route,
-                reason: `${chosen.reason}; ${resolved}${readiness.binaryVersion}; ${card}`,
+                reason: `${chosen.reason}; ${resolved}${auth}; ${card}`,
             });
             continue;
         }

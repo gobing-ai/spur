@@ -142,6 +142,8 @@ export interface ResolvedFleetMember {
     member?: string;
     /** NAME of the environment variable holding the A2A credential. */
     authEnv?: string;
+    /** Credential command (argv, no shell) whose trimmed stdout is the bearer token (G82 1546). */
+    tokenCommand?: string[];
     enabled: boolean;
     /** True iff the resolved executor's `fsWrite` attestation is `enforced`/`available` (R4). */
     writeCapable: boolean;
@@ -227,6 +229,8 @@ export interface RosterMember extends MemberIdentity {
     /** Target member's local id inside {@link project}. */
     member?: string;
     authEnv?: string;
+    /** Credential command (argv, no shell) whose trimmed stdout is the bearer token (G82 1546). */
+    tokenCommand?: string[];
     /** Fleet-only (0835): `false` keeps the derived id but leaves the member out of the derived specs. */
     enabled?: boolean;
 }
@@ -385,6 +389,7 @@ export function materializeRoster(params: MaterializeRosterParams): RosterProjec
                     ...(member.project !== undefined ? { project: member.project } : {}),
                     ...(member.member !== undefined ? { member: member.member } : {}),
                     ...(member.authEnv !== undefined ? { authEnv: member.authEnv } : {}),
+                    ...(member.tokenCommand !== undefined ? { tokenCommand: member.tokenCommand } : {}),
                     ...(member.role !== undefined ? { role: member.role } : {}),
                 },
             });
@@ -573,6 +578,7 @@ export class FleetService {
                     ...(member.project !== undefined ? { project: member.project } : {}),
                     ...(member.member !== undefined ? { member: member.member } : {}),
                     ...(member.authEnv !== undefined ? { authEnv: member.authEnv } : {}),
+                    ...(member.tokenCommand !== undefined ? { tokenCommand: member.tokenCommand } : {}),
                     enabled: false,
                     writeCapable: false,
                     capabilityState: 'unknown',
@@ -591,6 +597,7 @@ export class FleetService {
                     ...(member.project !== undefined ? { project: member.project } : {}),
                     ...(member.member !== undefined ? { member: member.member } : {}),
                     ...(member.authEnv !== undefined ? { authEnv: member.authEnv } : {}),
+                    ...(member.tokenCommand !== undefined ? { tokenCommand: member.tokenCommand } : {}),
                     enabled: true,
                     writeCapable: false,
                     capabilityState: 'unavailable',

@@ -2,8 +2,8 @@ import { describe, expect, test } from 'bun:test';
 import { CoordinationRunDao, createMigratedDb, type DbAdapter } from '@gobing-ai/spur-domain';
 import {
     type A2aCard,
-    type A2aCli,
-    type A2aCliTask,
+    type A2aClient,
+    type A2aClientTask,
     A2aMemberTransport,
     terminalOf,
 } from '../../src/services/a2a-member-transport';
@@ -29,7 +29,7 @@ const MEMBER: ResolvedFleetMember = {
     authEnv: 'REMOTE_TOKEN',
 };
 
-function task(state: string, text = 'answer'): A2aCliTask {
+function task(state: string, text = 'answer'): A2aClientTask {
     return {
         id: 'task-1',
         contextId: 'ctx-1',
@@ -39,15 +39,15 @@ function task(state: string, text = 'answer'): A2aCliTask {
     };
 }
 
-class FakeCli implements A2aCli {
+class FakeClient implements A2aClient {
     readonly calls: string[] = [];
     sendCount = 0;
     cardError: Error | undefined;
     extensions: string[] = [];
     remoteBranch: string | undefined;
-    states: A2aCliTask[] = [task('TASK_STATE_COMPLETED')];
+    states: A2aClientTask[] = [task('TASK_STATE_COMPLETED')];
 
-    async version(): Promise<string> {
+    async token(): Promise<string | undefined> {
         return 'a2a 0.4.0';
     }
     async card(): Promise<A2aCard> {
@@ -67,14 +67,14 @@ class FakeCli implements A2aCli {
         this.sendCount++;
         return { taskId: 'task-1', contextId: 'ctx-1' };
     }
-    async get(): Promise<A2aCliTask> {
+    async get(): Promise<A2aClientTask> {
         this.calls.push('get');
         const next = this.states.length > 1 ? this.states.shift() : this.states[0];
         if (next === undefined) throw new Error('no fake task state');
         return {
             ...next,
             ...(this.remoteBranch === undefined ? {} : { remoteBranch: this.remoteBranch }),
-        } as A2aCliTask;
+        } as A2aClientTask;
     }
     async cancel(): Promise<void> {
         this.calls.push('cancel');
@@ -82,16 +82,21 @@ class FakeCli implements A2aCli {
 }
 
 async function harness(
-    options: { env?: Record<string, string>; cli?: FakeCli; now?: () => number; cardRefs?: () => Promise<string> } = {},
+    options: {
+        env?: Record<string, string>;
+        client?: FakeClient;
+        now?: () => number;
+        cardRefs?: () => Promise<string>;
+    } = {},
 ) {
     let db: DbAdapter | undefined;
     const getDb = async () => (db ??= await createMigratedDb({ url: ':memory:' }));
-    const cli = options.cli ?? new FakeCli();
+    const client = options.client ?? new FakeClient();
     const transport = new A2aMemberTransport({
         cwd: '/tmp/a2a-test',
         getDb,
         env: options.env ?? { REMOTE_TOKEN: 'secret-value' },
-        cli,
+        client,
         pollIntervalMs: 1,
         sleep: async () => undefined,
         ...(options.now !== undefined ? { now: options.now } : {}),
@@ -116,7 +121,7 @@ async function harness(
             return accepted(sent.message.id);
         },
     };
-    return { transport, inbox, tasks, cli, getDb: async () => await getDb() };
+    return { transport, inbox, tasks, client, getDb: async () => await getDb() };
 }
 
 /**
@@ -166,8 +171,8 @@ describe('1334: one keyed inbox request becomes one A2A turn', () => {
             remoteTaskId: 'task-1',
             output: 'answer',
         });
-        expect(h.cli.calls[0]).toBe('card');
-        expect(h.cli.sendCount).toBe(1);
+        expect(h.client.calls[0]).toBe('card');
+        expect(h.client.sendCount).toBe(1);
         const rows = await new CoordinationRunDao(await h.getDb()).listByMessageId(result.messageId);
         expect(rows[0]).toMatchObject({ status: 'exited', remote_task_id: 'task-1', remote_context_id: 'ctx-1' });
         expect(await h.transport.outputForRun(rows[0]?.run_id ?? '')).toBe('answer');
@@ -180,9 +185,9 @@ describe('1334: one keyed inbox request becomes one A2A turn', () => {
 
     test('AC3: a wait deadline is outcome-unknown and a restart re-attaches without a second send', async () => {
         let clock = 0;
-        const cli = new FakeCli();
-        cli.states = [task('TASK_STATE_WORKING'), task('TASK_STATE_WORKING'), task('TASK_STATE_COMPLETED')];
-        const h = await harness({ cli, now: () => (clock += 10) });
+        const client = new FakeClient();
+        client.states = [task('TASK_STATE_WORKING'), task('TASK_STATE_WORKING'), task('TASK_STATE_COMPLETED')];
+        const h = await harness({ client, now: () => (clock += 10) });
         const first = await h.transport.dispatch(MEMBER, 'read only question', {
             tasks: h.tasks,
             fromId: 'operator',
@@ -194,18 +199,18 @@ describe('1334: one keyed inbox request becomes one A2A turn', () => {
         expect(running).toMatchObject({ status: 'running', remote_task_id: 'task-1' });
         const second = await h.transport.runMessage(MEMBER, first.messageId, { timeoutMs: 100 });
         expect(legacyWord(second)).toBe('completed');
-        expect(cli.sendCount).toBe(1);
+        expect(client.sendCount).toBe(1);
         expect((await new CoordinationRunDao(await h.getDb()).getByRunId(first.metadata.runId ?? ''))?.status).toBe(
             'exited',
         );
     });
 
     test('AC4: a transport error after a task id exists is outcome-unknown, never a re-send', async () => {
-        const cli = new FakeCli();
-        cli.get = async () => {
+        const client = new FakeClient();
+        client.get = async () => {
             throw new Error('connection reset');
         };
-        const h = await harness({ cli });
+        const h = await harness({ client });
         const first = await h.transport.dispatch(MEMBER, 'read only question', {
             tasks: h.tasks,
             fromId: 'operator',
@@ -214,7 +219,7 @@ describe('1334: one keyed inbox request becomes one A2A turn', () => {
         expect(legacyWord(first)).toBe('outcome-unknown');
         const second = await h.transport.runMessage(MEMBER, first.messageId);
         expect(legacyWord(second)).toBe('outcome-unknown');
-        expect(cli.sendCount).toBe(1);
+        expect(client.sendCount).toBe(1);
     });
 
     test('input-required and auth-required cancel the remote task and end failed', async () => {
@@ -222,22 +227,22 @@ describe('1334: one keyed inbox request becomes one A2A turn', () => {
             ['TASK_STATE_INPUT_REQUIRED', 'needs-input'],
             ['TASK_STATE_AUTH_REQUIRED', 'needs-auth'],
         ] as const) {
-            const cli = new FakeCli();
-            cli.states = [task(state)];
-            const h = await harness({ cli });
+            const client = new FakeClient();
+            client.states = [task(state)];
+            const h = await harness({ client });
             const result = await h.transport.dispatch(MEMBER, 'read only question', {
                 tasks: h.tasks,
                 fromId: 'operator',
             });
             expect(result).toMatchObject({ state: 'TASK_STATE_FAILED', metadata: { reason } });
-            expect(cli.calls).toContain('cancel');
+            expect(client.calls).toContain('cancel');
         }
     });
 
     test('R6: unreachable card / missing auth is not-started, names the member and stores no secret', async () => {
-        const cli = new FakeCli();
-        cli.cardError = new Error('a2a binary not found');
-        const h = await harness({ cli });
+        const client = new FakeClient();
+        client.cardError = new Error('a2a binary not found');
+        const h = await harness({ client });
         const result = await h.transport.dispatch(MEMBER, 'read only question', {
             tasks: h.tasks,
             fromId: 'operator',
@@ -245,15 +250,15 @@ describe('1334: one keyed inbox request becomes one A2A turn', () => {
         expect(legacyWord(result)).toBe('not-started');
         expect(result.metadata.reason).toContain(MEMBER.instanceId);
         expect(result.metadata.reason).not.toContain('secret-value');
-        expect(cli.sendCount).toBe(0);
+        expect(client.sendCount).toBe(0);
         expect(await new CoordinationRunDao(await h.getDb()).listByMessageId(result.messageId)).toEqual([]);
         expect((await h.inbox.get(result.messageId))?.status).toBe('failed');
     });
 
     test('R8: a transport error is redacted with the environment-held credential', async () => {
-        const cli = new FakeCli();
-        cli.cardError = new Error('server rejected secret-value');
-        const h = await harness({ cli });
+        const client = new FakeClient();
+        client.cardError = new Error('server rejected secret-value');
+        const h = await harness({ client });
         const result = await h.transport.dispatch(MEMBER, 'read only question', {
             tasks: h.tasks,
             fromId: 'operator',
@@ -271,15 +276,15 @@ describe('1334: one keyed inbox request becomes one A2A turn', () => {
         });
         expect(legacyWord(result)).toBe('not-started');
         expect(result.metadata.reason).toContain('read-only');
-        expect(h.cli.calls).toEqual(['card']);
-        expect(h.cli.sendCount).toBe(0);
+        expect(h.client.calls).toEqual(['card']);
+        expect(h.client.sendCount).toBe(0);
     });
 
     test('R7/R4: a write-fenced member accepts mutating work and returns the remote branch', async () => {
-        const cli = new FakeCli();
-        cli.extensions = ['urn:spur:write-fencing:v1'];
-        cli.remoteBranch = 'sp/remote-e2e';
-        const h = await harness({ cli });
+        const client = new FakeClient();
+        client.extensions = ['urn:spur:write-fencing:v1'];
+        client.remoteBranch = 'sp/remote-e2e';
+        const h = await harness({ client });
         const result = await h.transport.dispatch(MEMBER, 'mutate the remote tree', {
             tasks: h.tasks,
             fromId: 'operator',
@@ -287,17 +292,18 @@ describe('1334: one keyed inbox request becomes one A2A turn', () => {
         });
         expect(legacyWord(result)).toBe('completed');
         expect(result.metadata.remoteBranch).toBe('sp/remote-e2e');
-        expect(cli.sendCount).toBe(1);
+        expect(client.sendCount).toBe(1);
     });
 
-    test('R10: doctor reports binary version, card reachability and protocol version', async () => {
+    test('R10/1546 R4: doctor reports native card reachability, protocol version and auth readiness', async () => {
         const h = await harness();
         expect(await h.transport.doctor(MEMBER)).toMatchObject({
-            binaryVersion: 'a2a 0.4.0',
             cardReachable: true,
             protocolVersion: '1.0',
+            auth: 'bearer',
+            authReady: true,
         });
-        h.cli.cardError = new Error('connection refused');
+        h.client.cardError = new Error('connection refused');
         expect(await h.transport.doctor(MEMBER)).toMatchObject({ cardReachable: false });
     });
 
@@ -308,12 +314,12 @@ describe('1334: one keyed inbox request becomes one A2A turn', () => {
             fromId: 'operator',
             requestKey: 'terminal/one',
         });
-        const calls = [...h.cli.calls];
+        const calls = [...h.client.calls];
         expect(await h.transport.runMessage(MEMBER, completed.messageId)).toMatchObject({
             state: 'TASK_STATE_COMPLETED',
             metadata: { runId: completed.metadata.runId },
         });
-        expect(h.cli.calls).toEqual(calls);
+        expect(h.client.calls).toEqual(calls);
         const failed = await h.transport.dispatch(MEMBER, 'read only', {
             tasks: {
                 send: async () => {
@@ -336,19 +342,19 @@ describe('1334: one keyed inbox request becomes one A2A turn', () => {
     });
 
     test('a completed re-attach preserves the remote branch without another remote call', async () => {
-        const cli = new FakeCli();
-        cli.remoteBranch = 'sp/remote-e2e';
-        const h = await harness({ cli });
+        const client = new FakeClient();
+        client.remoteBranch = 'sp/remote-e2e';
+        const h = await harness({ client });
         const completed = await h.transport.dispatch(MEMBER, 'mutate and finish', {
             tasks: h.tasks,
             fromId: 'operator',
         });
-        const calls = [...cli.calls];
+        const calls = [...client.calls];
         expect(await h.transport.runMessage(MEMBER, completed.messageId)).toMatchObject({
             state: 'TASK_STATE_COMPLETED',
             metadata: { remoteBranch: 'sp/remote-e2e' },
         });
-        expect(h.cli.calls).toEqual(calls);
+        expect(h.client.calls).toEqual(calls);
     });
 
     test('a claimed batch and a failed/delivered request with no run keep their distinct outcomes', async () => {
@@ -358,7 +364,7 @@ describe('1334: one keyed inbox request becomes one A2A turn', () => {
         const claims = [first.message.id, second.message.id].map((id) => ({ id, attempts: 1 }));
         const results = await h.transport.runClaimed(MEMBER, claims);
         expect(results.map((result) => legacyWord(result))).toEqual(['completed', 'completed']);
-        expect(h.cli.sendCount).toBe(2);
+        expect(h.client.sendCount).toBe(2);
         const failed = await h.inbox.send({ from: 'operator', to: MEMBER.instanceId, body: 'failed', kind: 'request' });
         const failedClaim = await h.inbox.claimById(failed.message.id);
         expect(failedClaim).not.toBeNull();
@@ -391,11 +397,11 @@ describe('1334: one keyed inbox request becomes one A2A turn', () => {
         expect(ownerClaim).not.toBeNull();
         const direct = await h.transport.runMessage(MEMBER, sent.message.id);
         expect(legacyWord(direct)).toBe('outcome-unknown');
-        expect(h.cli.sendCount).toBe(0);
+        expect(h.client.sendCount).toBe(0);
         if (ownerClaim !== null) {
             const [driven] = await h.transport.runClaimed(MEMBER, [ownerClaim]);
             expect(driven === undefined ? undefined : legacyWord(driven)).toBe('completed');
-            expect(h.cli.sendCount).toBe(1);
+            expect(h.client.sendCount).toBe(1);
         }
     });
 
@@ -416,7 +422,7 @@ describe('1334: one keyed inbox request becomes one A2A turn', () => {
         const receipts = await h.transport.runClaimed(member, [firstClaim, secondClaim]);
         expect(receipts.map((receipt) => legacyWord(receipt))).toEqual(['not-started', 'completed']);
         expect((await h.inbox.get(first.message.id))?.status).toBe('failed');
-        expect(h.cli.sendCount).toBe(1);
+        expect(h.client.sendCount).toBe(1);
     });
 
     test('an unexpected post-enqueue error is outcome-unknown, never a not-started retry', async () => {
@@ -433,16 +439,14 @@ describe('1334: one keyed inbox request becomes one A2A turn', () => {
         expect(result.messageId).not.toBe('');
     });
 
-    test('doctor names an unavailable binary and redacts a card failure', async () => {
-        const cli = new FakeCli();
-        cli.version = async () => {
-            throw new Error('missing binary');
-        };
-        cli.cardError = new Error('secret-value rejected');
-        const h = await harness({ cli });
+    test('doctor resolves the credential natively and redacts a card failure', async () => {
+        const client = new FakeClient();
+        client.cardError = new Error('secret-value rejected');
+        const h = await harness({ client });
         expect(await h.transport.doctor(MEMBER)).toMatchObject({
-            binaryVersion: 'unavailable (missing binary)',
             cardReachable: false,
+            auth: 'bearer',
+            authReady: true,
             reason: '[redacted] rejected',
         });
     });
@@ -468,7 +472,7 @@ describe('1395 R2: project-addressed member resolves its card per dispatch', () 
 
     test('hands the resolved URL to the a2a CLI exactly as a declared a2a value would', async () => {
         const seen: unknown[] = [];
-        const cli = new FakeCli();
+        const client = new FakeClient();
         const cardRefs = async (member: { instanceId: string }) => {
             seen.push(member.instanceId);
             return `http://localhost:3000/tslibs/a2a/members/ts-libs-coder/.well-known/agent-card.json`;
@@ -479,7 +483,7 @@ describe('1395 R2: project-addressed member resolves its card per dispatch', () 
             cwd: '/tmp/a2a-test',
             getDb,
             env: { REMOTE_TOKEN: 'secret-value' },
-            cli,
+            client,
             pollIntervalMs: 1,
             sleep: async () => undefined,
             cardRefs,
@@ -496,7 +500,7 @@ describe('1395 R2: project-addressed member resolves its card per dispatch', () 
                 return accepted(sent.message.id);
             },
         };
-        const card = await cli.card();
+        const card = await client.card();
         expect(card.protocolVersion).toBe('1.0');
         const result = await transport.dispatch(PROJECT_MEMBER, 'ping', { tasks, fromId: 'operator' });
         expect(result).toMatchObject({ state: 'TASK_STATE_COMPLETED' });

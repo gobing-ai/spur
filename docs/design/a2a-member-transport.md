@@ -137,14 +137,23 @@ reported. `spur agent trace` calls it once per delegated row (and on every `--fo
 `member`, `remoteTaskId`, `remoteContextId`, `remoteState`, `remoteBranch` and `refreshError`; raising
 the timeout would only move the cliff, so it stays at 600 s.
 
-The credential variable's VALUE reaches only the spawned environment. A generated helper file contains
-only `SPUR_A2A_AUTH_VALUE`'s name and answers the a2a credential-helper protocol over its private pipe;
-errors are redacted before they reach receipts or logs. Artifact text lands at
-`.spur/run/<runId>/a2a-result.md`, and both warm and in-process commands read it back as the turn output.
+**Native HTTP+JSON client (G82 1546).** The transport speaks A2A v1.0 directly through Bun `fetch` —
+`GET /.well-known/agent-card.json`, `POST /message:send`, `GET /tasks/<id>`,
+`POST /tasks/<id>:cancel` — so no external `a2a` binary and no credential-helper file exist on the
+send path. Auth is per request and per member: `authEnv` names an environment variable, or
+`tokenCommand` is an argv executed WITHOUT a shell (Cloud Run OIDC, AWS STS, Vault — one uniform
+mechanism, zero cloud SDKs). The resolved token is cached in memory for `TOKEN_TTL_MS` (5 min),
+re-minted once on a 401, and redacted from every error string; nothing is written to disk. Card
+discovery stays public, so the first request of a turn carries no credential.
 
-**Proof.** `bun run a2a-member-e2e` drives a real `a2a server --exec`: cold, live loop, real workflow
-`agent.run`, timeout → orphan sweep → fresh-transport re-attach, missing auth, unreachable card, doctor,
-and read-only refusal. Receipt: `docs/reports/a2a-member-e2e-receipt.json` (9/9).
+Artifact text lands at `.spur/run/<runId>/a2a-result.md`, and both warm and in-process commands read it
+back as the turn output.
+
+**Proof.** `bun run a2a-member-e2e` drives a real remote Spur over HTTP+JSON: cold, live loop, real
+workflow `agent.run`, timeout → orphan sweep → fresh-transport re-attach, missing auth, unreachable
+card, doctor, and read-only refusal. Receipt: `docs/reports/a2a-member-e2e-receipt.json`.
+Unit-level proof of the wire shape (paths, bearer header, token cache/refresh, redaction) is
+`packages/app/tests/services/a2a-http-client.test.ts`, which runs against a real local HTTP server.
 
 A restarted loop that finds a stored `taskId` reads that task; it never sends again. The same
 function runs in-process when no `spur self serve` is up.
@@ -231,7 +240,7 @@ caller (StrategyRuntime · agent.run · spur agent run · sp_message)
   └─ A2aTaskService.send(card, message)          packages/app — idempotent on messageId
        ├─ local card  → InboxService keyed request → live member loop   (warm, ADR-145)
        │                                           → ephemeral one-task loop if none live
-       └─ remote card → a2a CLI → remote Spur's A2aTaskService (its own inbox)
+       └─ remote card → A2aHttpClient (native fetch) → remote Spur's A2aTaskService (its own inbox)
   get/cancel → coordination_runs receipt → A2A TaskState (+ runId, outcome-unknown|not-started, remoteBranch)
 ```
 

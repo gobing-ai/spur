@@ -1,0 +1,257 @@
+import { afterEach, describe, expect, test } from 'bun:test';
+import type { ProcessExecutor, ProcessOptions, ProcessResult } from '@gobing-ai/ts-runtime';
+import { A2aHttpClient, TOKEN_TTL_MS } from '../../src/services/a2a-member-transport';
+
+/**
+ * G82 1546: the A2A v1.0 HTTP+JSON client. These tests run against a REAL local HTTP server, so the
+ * wire shape (paths, headers, bodies) is what a remote member would actually see — no external `a2a`
+ * binary is installed or required.
+ */
+
+const MEMBER = {
+    instanceId: 'proj-remote',
+    a2a: 'http://placeholder',
+    authEnv: 'REMOTE_TOKEN',
+};
+
+interface Recorded {
+    method: string;
+    path: string;
+    authorization?: string;
+    body?: unknown;
+}
+
+interface Server {
+    url: string;
+    calls: Recorded[];
+    /** Queue of responses per request path key; the last entry repeats. */
+    respond: (path: string, response: { status?: number; body: unknown }) => void;
+    stop: () => void;
+}
+
+function startServer(): Server {
+    const calls: Recorded[] = [];
+    const responses = new Map<string, Array<{ status: number; body: unknown }>>();
+    const server = Bun.serve({
+        port: 0,
+        async fetch(request) {
+            const url = new URL(request.url);
+            const text = await request.text();
+            calls.push({
+                method: request.method,
+                path: url.pathname,
+                ...(request.headers.get('authorization') === null
+                    ? {}
+                    : { authorization: request.headers.get('authorization') as string }),
+                ...(text === '' ? {} : { body: JSON.parse(text) as unknown }),
+            });
+            const queue = responses.get(url.pathname) ?? [{ status: 404, body: {} }];
+            const next = (queue.length > 1 ? queue.shift() : queue[0]) as { status: number; body: unknown };
+            return new Response(JSON.stringify(next.body), {
+                status: next.status,
+                headers: { 'content-type': 'application/json' },
+            });
+        },
+    });
+    return {
+        url: `http://127.0.0.1:${server.port}`,
+        calls,
+        respond: (path, response) => {
+            const queue = responses.get(path) ?? [];
+            queue.push({ status: response.status ?? 200, body: response.body });
+            responses.set(path, queue);
+        },
+        stop: () => server.stop(true),
+    };
+}
+
+const servers: Server[] = [];
+afterEach(() => {
+    for (const server of servers.splice(0)) server.stop();
+});
+
+function server(): Server {
+    const created = startServer();
+    servers.push(created);
+    return created;
+}
+
+function memberFor(url: string, extra: Record<string, unknown> = {}) {
+    return { ...MEMBER, a2a: url, ...extra };
+}
+
+const CARD = {
+    supportedInterfaces: [{ protocolVersion: '1.0' }],
+    capabilities: { extensions: [{ uri: 'urn:spur:write-fencing:v1' }], streaming: true },
+};
+
+const COMPLETED_TASK = {
+    task: {
+        id: 'task-1',
+        contextId: 'ctx-1',
+        status: { state: 'TASK_STATE_COMPLETED', message: { parts: [{ text: 'ok' }] } },
+        artifacts: [{ parts: [{ text: 'answer' }] }],
+        metadata: { remoteBranch: 'sp/remote-e2e' },
+    },
+};
+
+describe('1546 R2: native HTTP+JSON card and task calls', () => {
+    test('card discovery is a public GET with no credential on the wire', async () => {
+        const s = server();
+        s.respond('/.well-known/agent-card.json', { body: CARD });
+        const client = new A2aHttpClient({ env: { REMOTE_TOKEN: 'secret-value' } });
+        const card = await client.card(memberFor(s.url));
+        expect(card.protocolVersion).toBe('1.0');
+        expect(card.capabilities?.streaming).toBe(true);
+        expect(card.capabilities?.extensions?.[0]?.uri).toBe('urn:spur:write-fencing:v1');
+        expect(s.calls[0]).toEqual({ method: 'GET', path: '/.well-known/agent-card.json' });
+    });
+
+    test('message:send posts the A2A message body with the bearer token', async () => {
+        const s = server();
+        s.respond('/message:send', { body: { task: { id: 'task-1', contextId: 'ctx-1' } } });
+        const client = new A2aHttpClient({ env: { REMOTE_TOKEN: 'secret-value' } });
+        const sent = await client.send(memberFor(s.url), 'read only', 'msg-1');
+        expect(sent).toEqual({ taskId: 'task-1', contextId: 'ctx-1' });
+        expect(s.calls[0]?.method).toBe('POST');
+        expect(s.calls[0]?.authorization).toBe('Bearer secret-value');
+        expect(s.calls[0]?.body).toEqual({
+            message: { messageId: 'msg-1', role: 'user', parts: [{ text: 'read only' }] },
+            configuration: { returnImmediately: true },
+        });
+    });
+
+    test('tasks/<id> and tasks/<id>:cancel use the protocol paths', async () => {
+        const s = server();
+        s.respond('/tasks/task-1', { body: COMPLETED_TASK });
+        s.respond('/tasks/task-1:cancel', { body: {} });
+        const client = new A2aHttpClient({ env: { REMOTE_TOKEN: 'secret-value' } });
+        const task = await client.get(memberFor(s.url), 'task-1');
+        expect(task).toMatchObject({
+            id: 'task-1',
+            state: 'TASK_STATE_COMPLETED',
+            artifactText: 'answer',
+            remoteBranch: 'sp/remote-e2e',
+        });
+        await client.cancel(memberFor(s.url), 'task-1');
+        expect(s.calls.map((call) => `${call.method} ${call.path}`)).toEqual([
+            'GET /tasks/task-1',
+            'POST /tasks/task-1:cancel',
+        ]);
+    });
+
+    test('an error envelope surfaces the member message, never the token', async () => {
+        const s = server();
+        s.respond('/tasks/task-1', {
+            status: 500,
+            body: { error: { status: 'INTERNAL', message: 'member exploded' } },
+        });
+        const client = new A2aHttpClient({ env: { REMOTE_TOKEN: 'secret-value' } });
+        const error = await client.get(memberFor(s.url), 'task-1').catch((caught: Error) => caught);
+        expect(String(error)).toContain('answered 500');
+        expect(String(error)).toContain('member exploded');
+        expect(String(error)).not.toContain('secret-value');
+    });
+
+    test('an unreachable member fails closed with the member named', async () => {
+        const client = new A2aHttpClient({ env: { REMOTE_TOKEN: 'secret-value' } });
+        // Port 1 refuses immediately on this host; the point is the typed failure, not the errno.
+        const error = await client
+            .card({ instanceId: 'proj-remote', a2a: 'http://127.0.0.1:1' })
+            .catch((caught: Error) => caught);
+        expect(String(error)).toContain('failed');
+        expect(String(error)).toContain('proj-remote');
+    });
+});
+
+/** A buffered process result with the required bookkeeping fields filled in. */
+function processResult(overrides: Partial<ProcessResult> = {}): ProcessResult {
+    return { command: 'mint', args: [], exitCode: 0, stdout: '', stderr: '', durationMs: 1, ...overrides };
+}
+
+/** A process seam that answers one argv with a scripted exit/stdout. */
+class FakeProcess implements ProcessExecutor {
+    readonly runs: ProcessOptions[] = [];
+    constructor(private readonly answer: ProcessResult | Error) {}
+    runStreaming(): never {
+        throw new Error('runStreaming is unused: the token command is buffered');
+    }
+    async run(request: ProcessOptions): Promise<ProcessResult> {
+        this.runs.push(request);
+        if (this.answer instanceof Error) throw this.answer;
+        return this.answer;
+    }
+}
+
+describe('1546 R1/R3: pluggable tokenCommand auth', () => {
+    test('the argv runs without a shell and its trimmed stdout is the bearer token', async () => {
+        const s = server();
+        s.respond('/message:send', { body: { task: { id: 'task-1', contextId: 'ctx-1' } } });
+        const process = new FakeProcess(processResult({ stdout: 'oidc-token\n' }));
+        const client = new A2aHttpClient({ env: {}, process });
+        const member = memberFor(s.url, {
+            authEnv: undefined,
+            tokenCommand: ['gcloud', 'auth', 'print-identity-token'],
+        });
+        await client.send(member, 'read only', 'msg-1');
+        // argv exactly as declared: no shell, no interpolation, cwd-independent.
+        expect(process.runs[0]).toMatchObject({ command: 'gcloud', args: ['auth', 'print-identity-token'] });
+        // The trimmed stdout is the bearer token; card discovery stays public (no credential).
+        expect(s.calls[0]?.authorization).toBe('Bearer oidc-token');
+    });
+
+    test('the token is cached for the TTL and refreshed once on a 401', async () => {
+        const s = server();
+        s.respond('/message:send', { status: 401, body: { error: { status: 'UNAUTHENTICATED' } } });
+        s.respond('/message:send', { body: { task: { id: 'task-1', contextId: 'ctx-1' } } });
+        const process = new FakeProcess(processResult({ stdout: 'token-1\n' }));
+        let clock = 0;
+        const client = new A2aHttpClient({ env: {}, process, now: () => clock });
+        const member = memberFor(s.url, { authEnv: undefined, tokenCommand: ['mint'] });
+        await client.send(member, 'read only', 'msg-1');
+        // First request 401'd, so the refresh re-minted once and retried the same call.
+        expect(process.runs).toHaveLength(2);
+        expect(s.calls.map((call) => call.authorization)).toEqual(['Bearer token-1', 'Bearer token-1']);
+        // Inside the TTL a fresh request reuses the cached value instead of re-running the command.
+        await client.send(member, 'again', 'msg-2');
+        expect(process.runs).toHaveLength(2);
+        // Past the TTL the command runs again.
+        clock += TOKEN_TTL_MS + 1;
+        await client.send(member, 'third', 'msg-3');
+        expect(process.runs.length).toBeGreaterThanOrEqual(3);
+    });
+
+    test('a failing or empty tokenCommand fails closed without echoing its output', async () => {
+        const process = new FakeProcess(
+            processResult({ exitCode: 1, stdout: 'secret-value-leaked', stderr: 'denied' }),
+        );
+        const client = new A2aHttpClient({ env: {}, process });
+        const error = await client
+            .token({ instanceId: 'proj-remote', a2a: 'http://127.0.0.1:1', tokenCommand: ['mint'] })
+            .catch((caught: Error) => caught);
+        expect(String(error)).toContain('tokenCommand produced no token');
+        expect(String(error)).not.toContain('secret-value-leaked');
+    });
+
+    test('an unset authEnv variable fails closed', async () => {
+        const client = new A2aHttpClient({ env: {} });
+        const error = await client
+            .token({ instanceId: 'proj-remote', a2a: 'http://127.0.0.1:1', authEnv: 'REMOTE_TOKEN' })
+            .catch((caught: Error) => caught);
+        expect(String(error)).toContain('auth environment variable "REMOTE_TOKEN" is unset');
+    });
+
+    test('a member with no credential resolves to undefined (no Authorization header)', async () => {
+        const s = server();
+        s.respond('/tasks/task-1', { body: COMPLETED_TASK });
+        const client = new A2aHttpClient({ env: {} });
+        await client.get(memberFor(s.url, { authEnv: undefined }), 'task-1');
+        expect(s.calls[0]?.authorization).toBeUndefined();
+    });
+});
+
+test('a member without an a2a declaration is rejected before any network call', async () => {
+    const client = new A2aHttpClient({ env: {} });
+    const error = await client.get({ instanceId: 'proj-local' }, 'task-1').catch((caught: Error) => caught);
+    expect(String(error)).toContain('no a2a Agent Card declaration');
+});

@@ -565,6 +565,13 @@ export const FleetMemberSchema = z.object({
             'authEnv must be an environment variable name (for example REMOTE_A2A_TOKEN)',
         )
         .optional(),
+    /**
+     * Pluggable credential COMMAND (G82 1546): an argv array executed WITHOUT a shell, whose trimmed
+     * stdout is the bearer token — e.g. `["gcloud", "auth", "print-identity-token"]` for Cloud Run
+     * OIDC. Mutually exclusive with `authEnv`; the token is cached in memory only and redacted from
+     * every error, log and receipt.
+     */
+    tokenCommand: z.array(z.string().min(1)).min(1).optional(),
     purpose: z.string().optional(),
     /** Default true. `false` preserves the member's derived id index. */
     enabled: z.boolean().optional(),
@@ -633,11 +640,20 @@ const FleetMemberEntrySchema = FleetMemberSchema.superRefine((member, ctx) => {
             message: 'member is only meaningful with project — declare the project it belongs to',
         });
     }
-    if (member.project !== undefined && member.authEnv === undefined) {
+    if (member.authEnv !== undefined && member.tokenCommand !== undefined) {
+        ctx.addIssue({
+            code: z.ZodIssueCode.custom,
+            path: ['tokenCommand'],
+            message:
+                'authEnv and tokenCommand are mutually exclusive — declare the credential variable name OR the command that prints the token',
+        });
+    }
+    if (member.project !== undefined && member.authEnv === undefined && member.tokenCommand === undefined) {
         ctx.addIssue({
             code: z.ZodIssueCode.custom,
             path: ['authEnv'],
-            message: 'a project member needs authEnv — the name of the variable holding the target project A2A token',
+            message:
+                'a project member needs authEnv or tokenCommand — the credential for the target project A2A endpoint',
         });
     }
     if (

@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { CoordinationRunDao, createMigratedDb, type DbAdapter } from '@gobing-ai/spur-domain';
-import { type A2aCli, type A2aCliTask, A2aMemberTransport } from '../../src/services/a2a-member-transport';
+import { type A2aClient, type A2aClientTask, A2aMemberTransport } from '../../src/services/a2a-member-transport';
 import type { ResolvedFleetMember } from '../../src/services/fleet-service';
 
 const MEMBER: ResolvedFleetMember = {
@@ -14,21 +14,18 @@ const MEMBER: ResolvedFleetMember = {
     authEnv: 'REMOTE_TOKEN',
 };
 
-function task(state: string, extra: Partial<A2aCliTask> = {}): A2aCliTask {
+function task(state: string, extra: Partial<A2aClientTask> = {}): A2aClientTask {
     return { id: 'task-1', contextId: 'ctx-1', state, statusMessage: `remote ${state}`, artifactText: '', ...extra };
 }
 
-/** Records every CLI invocation so "one get, never a send" is provable. */
-class CountingCli implements A2aCli {
+/** Records every protocol call so "one get, never a send" is provable. */
+class CountingClient implements A2aClient {
     readonly calls: string[] = [];
     state: string = 'TASK_STATE_WORKING';
     cardError: Error | undefined;
     getError: Error | undefined;
     remoteBranch: string | undefined;
 
-    async version(): Promise<string> {
-        return 'a2a 0.4.0';
-    }
     async card() {
         this.calls.push('card');
         if (this.cardError !== undefined) throw this.cardError;
@@ -38,7 +35,7 @@ class CountingCli implements A2aCli {
         this.calls.push('send');
         return { taskId: 'task-1', contextId: 'ctx-1' };
     }
-    async get(): Promise<A2aCliTask> {
+    async get(): Promise<A2aClientTask> {
         this.calls.push('get');
         if (this.getError !== undefined) throw this.getError;
         return { ...task(this.state), ...(this.remoteBranch === undefined ? {} : { remoteBranch: this.remoteBranch }) };
@@ -49,21 +46,21 @@ class CountingCli implements A2aCli {
 }
 
 async function harness(
-    options: { cli?: CountingCli; members?: ResolvedFleetMember[]; env?: Record<string, string> } = {},
+    options: { client?: CountingClient; members?: ResolvedFleetMember[]; env?: Record<string, string> } = {},
 ) {
     let db: DbAdapter | undefined;
     const getDb = async () => (db ??= await createMigratedDb({ url: ':memory:' }));
-    const cli = options.cli ?? new CountingCli();
+    const client = options.client ?? new CountingClient();
     const transport = new A2aMemberTransport({
         cwd: '/tmp/a2a-refresh',
         getDb,
         env: options.env ?? { REMOTE_TOKEN: 'secret-value' },
-        cli,
+        client,
         pollIntervalMs: 1,
         sleep: async () => undefined,
         members: async () => options.members ?? [MEMBER],
     });
-    return { transport, cli, getDb };
+    return { transport, client, getDb };
 }
 
 /** One coordination row carrying a remote task id, exactly as `runMessage` leaves it after a timeout. */
@@ -99,31 +96,31 @@ async function seedRow(
  */
 describe('1396 R1: refresh applies one task get and never sends', () => {
     test('a working task refreshes to outcome-unknown with no send', async () => {
-        const { transport, cli, getDb } = await harness();
+        const { transport, client, getDb } = await harness();
         const runId = await seedRow(getDb);
         const refreshed = await transport.refresh(runId);
         expect(refreshed).toMatchObject({ runId, remoteTaskId: 'task-1', member: MEMBER.instanceId });
         expect(refreshed.status).toBe('outcome-unknown');
-        expect(cli.calls.filter((call) => call === 'send')).toHaveLength(0);
-        expect(cli.calls.filter((call) => call === 'get')).toHaveLength(1);
+        expect(client.calls.filter((call: string) => call === 'send')).toHaveLength(0);
+        expect(client.calls.filter((call: string) => call === 'get')).toHaveLength(1);
     });
 
     test('a completed remote task closes the receipt and records the remote branch', async () => {
-        const { transport, cli, getDb } = await harness();
-        cli.state = 'TASK_STATE_COMPLETED';
-        cli.remoteBranch = 'sp/remote-work';
+        const { transport, client, getDb } = await harness();
+        client.state = 'TASK_STATE_COMPLETED';
+        client.remoteBranch = 'sp/remote-work';
         const runId = await seedRow(getDb);
         const refreshed = await transport.refresh(runId);
         expect(refreshed).toMatchObject({ status: 'completed', remoteBranch: 'sp/remote-work' });
         const row = await new CoordinationRunDao(await getDb()).getByRunId(runId);
         expect(row?.status).toBe('exited');
         expect(row?.artifact_refs_json).toContain('sp/remote-work');
-        expect(cli.calls).not.toContain('send');
+        expect(client.calls).not.toContain('send');
     });
 
     test('a failed remote task closes the receipt as failed with the reason', async () => {
-        const { transport, cli, getDb } = await harness();
-        cli.state = 'TASK_STATE_FAILED';
+        const { transport, client, getDb } = await harness();
+        client.state = 'TASK_STATE_FAILED';
         const runId = await seedRow(getDb);
         const refreshed = await transport.refresh(runId);
         expect(refreshed.status).toBe('failed');
@@ -132,20 +129,20 @@ describe('1396 R1: refresh applies one task get and never sends', () => {
     });
 
     test('a terminal row is returned unchanged and makes no network call', async () => {
-        const { transport, cli, getDb } = await harness();
+        const { transport, client, getDb } = await harness();
         const runId = await seedRow(getDb, { status: 'exited' });
         const refreshed = await transport.refresh(runId);
         expect(refreshed.status).toBe('completed');
-        expect(cli.calls).toEqual([]);
+        expect(client.calls).toEqual([]);
     });
 
     test('a row without a remote task id is never refreshed', async () => {
-        const { transport, cli, getDb } = await harness();
+        const { transport, client, getDb } = await harness();
         const runId = await seedRow(getDb, { remoteTaskId: null });
         const refreshed = await transport.refresh(runId);
         expect(refreshed).toMatchObject({ runId });
         expect(refreshed.remoteTaskId).toBeUndefined();
-        expect(cli.calls).toEqual([]);
+        expect(client.calls).toEqual([]);
     });
 
     test('an unknown run id reports it instead of throwing', async () => {
@@ -158,8 +155,8 @@ describe('1396 R1: refresh applies one task get and never sends', () => {
 
 describe('1396 R3: a refresh failure keeps the last known receipt and names the cause', () => {
     test('a target that stopped answering leaves the row running and reports the error', async () => {
-        const { transport, cli, getDb } = await harness();
-        cli.getError = new Error('connection refused');
+        const { transport, client, getDb } = await harness();
+        client.getError = new Error('connection refused');
         const runId = await seedRow(getDb);
         const refreshed = await transport.refresh(runId);
         expect(refreshed.status).toBe('outcome-unknown');
@@ -168,10 +165,10 @@ describe('1396 R3: a refresh failure keeps the last known receipt and names the 
     });
 
     test('an unset credential is reported without echoing its name value', async () => {
-        const { transport, cli, getDb } = await harness({ env: {} });
+        const { transport, client, getDb } = await harness({ env: {} });
         const runId = await seedRow(getDb);
         const refreshed = await transport.refresh(runId);
         expect(refreshed.refreshError).toContain('REMOTE_TOKEN');
-        expect(cli.calls).toEqual([]);
+        expect(client.calls).toEqual([]);
     });
 });
