@@ -910,16 +910,18 @@ still reads `agent.invoke.*` only, so `--until blocked` remains unsupported.
 Task 0685 adds an exact-one selector above this unchanged pin layer: `--role` resolves a configured
 Layer-1 role or executor name over the declared roster (`FleetService.resolve` members; the
 `AgentInstanceStore` over spec files is gone — G72 R1 / 1079); zero or multiple
-matches fail with count + candidates. `agent wait` and `message send --wait` snapshot the resolved
-spec's occupant; an unwaited send queues to the resolved `specId` without requiring an occupant.
+matches fail with count + candidates. `spur message send` queues to the resolved `specId` and
+requires no occupant (`--wait` retired with the `occupant-wait` module, G82 1544); `spur agent wait`
+retired with the guest lifecycle in G81.
 The retired Board Inbox `mergeTimeline` no longer exists (0849 removed it with the Inbox module);
 durable messages and process frames are presented in their own Projects panes, so there is no
 display merge left to un-merge.
 
 Guest occupancy and attached occupants (tasks 1081, 1279, 1281, 1282; feature G75) were **retired by
-feature G81 (task 1512)**: `fleet-guest-service`, `.spur/run/guests/`, `attached-turn-dispatch.ts`,
-and the hidden `spur agent join|leave|wait|report` verbs are removed. Interactive sessions take
-inbox work directly through `sp_message_inbox` / `sp_message_reply`.
+feature G81 (task 1512)**: `fleet-guest-service`, `.spur/run/guests/`, and the hidden
+`spur agent join|leave|wait|report` verbs are removed; the orphaned `attached-turn-dispatch.ts` and
+`occupant-wait.ts` modules and the stale `member-busy` hold reason followed in feature G82 (task
+1544). Interactive sessions take inbox work directly through `sp_message_inbox` / `sp_message_reply`.
 
 **Project-owned supervision (task 1088, feature G67).** A project's loops are reached through the
 serve that owns the project, and a loop never outlives that serve. *Discovery:* the

@@ -653,85 +653,40 @@ describe('defaultSleep', () => {
     });
 });
 
-describe('spur message send --wait (G4 wave 2, R5)', () => {
-    test('--wait with no recipient occupant → exit 1 occupant_gone (--json envelope)', async () => {
+describe('spur message send — retired occupant wait (G82 1544)', () => {
+    test('--wait is no longer a send option (rejected, nothing enqueued)', async () => {
         const { cwd, out, dbUrl, cleanup } = await makeCtx();
         try {
-            const code = await main(
-                ['message', 'send', '--to', 'reviewer', '--wait', '--timeout', '50', '--json', 'hello'],
-                { cwd, output: out, dbUrl },
-            );
-            expect(code).toBe(1);
-            const parsed = JSON.parse(out.messages.join(''));
-            expect(parsed.error.code).toBe('occupant_gone');
-            expect(parsed.error.message).toMatch(/no occupant for specId "reviewer"/);
-        } finally {
-            await cleanup();
-        }
-    });
-
-    test('--wait with no occupant → plain-text error, exit 1', async () => {
-        const { cwd, out, dbUrl, cleanup } = await makeCtx();
-        try {
-            const code = await main(['message', 'send', '--to', 'reviewer', '--wait', '--timeout', '50', 'hi'], {
+            const code = await main(['message', 'send', '--to', 'reviewer', '--wait', 'hi'], {
                 cwd,
                 output: out,
                 dbUrl,
             });
             expect(code).toBe(1);
-            expect(out.errors.join('\n')).toMatch(/occupant_gone/);
+            expect(out.errors.join('\n')).toMatch(/unknown option '--wait'/);
+            const db = await createMigratedDb({ url: dbUrl });
+            expect((await new InboxService({ getDb: async () => db }).list('reviewer', 'in')).messages).toHaveLength(0);
+            db.close();
         } finally {
             await cleanup();
         }
     });
 
-    test('send without --wait still works (no occupant required)', async () => {
+    test('--until is no longer a send option (rejected)', async () => {
         const { cwd, out, dbUrl, cleanup } = await makeCtx();
         try {
-            const code = await main(['message', 'send', '--to', 'reviewer', '--json', 'hi'], {
+            const code = await main(['message', 'send', '--to', 'reviewer', '--until', 'injected', 'hi'], {
                 cwd,
                 output: out,
                 dbUrl,
             });
-            expect(code).toBe(0);
-            const parsed = JSON.parse(out.messages.join(''));
-            expect(parsed.toId).toBe('reviewer');
-            expect(parsed.status).toBe('queued');
+            expect(code).toBe(1);
+            expect(out.errors.join('\n')).toMatch(/unknown option '--until'/);
         } finally {
             await cleanup();
         }
     });
 });
-
-/** Seed an occupant (+ optional invoke events) into a file DB, then close it. */
-async function seedSendOccupant(opts: {
-    dbUrl: string;
-    specId: string;
-    runId: string;
-    events?: { eventName: 'agent.invoke.start' | 'agent.invoke.exit'; sequence: number }[];
-}): Promise<void> {
-    const db = await createMigratedDb({ url: opts.dbUrl });
-    const runDao = new CoordinationRunDao(db);
-    await runDao.insertStart({
-        specId: opts.specId,
-        agentKind: 'claude-code',
-        processId: null,
-        runId: opts.runId,
-        generation: 1,
-        startedAt: new Date().toISOString(),
-    });
-    const eventDao = new SystemEventDao(db);
-    for (const ev of opts.events ?? []) {
-        await eventDao.insert({
-            id: `${opts.runId}-${ev.sequence}`,
-            event_name: ev.eventName,
-            occurred_at: new Date().toISOString(),
-            run_id: opts.runId,
-            sequence: ev.sequence,
-        });
-    }
-    db.close();
-}
 
 describe('spur message send --role (G72 R1)', () => {
     /**
@@ -827,93 +782,6 @@ describe('spur message send --role (G72 R1)', () => {
             expect(payload.error.code).toBe('selector_ambiguous');
             expect(payload.error.message).toContain('count=2');
             expect(payload.error.message).toMatch(/rev-a.*rev-b/s);
-        } finally {
-            await cleanup();
-        }
-    });
-
-    test('--role exact-one resolves to the same pinned send-wait path as --to', async () => {
-        const { cwd, out, dbUrl, cleanup } = await makeCtx();
-        await seedFleet(cwd, [{ id: 'rev-one', executor: 'claude', role: 'reviewer' }]);
-        await seedSendOccupant({
-            dbUrl,
-            specId: 'alpha-rev-one',
-            runId: 'R-role',
-            events: [{ eventName: 'agent.invoke.exit', sequence: 2 }],
-        });
-        try {
-            const code = await main(
-                ['message', 'send', '--role', 'reviewer', '--wait', '--until', 'invoke-exit', '--json', 'hi'],
-                { cwd, output: out, dbUrl },
-            );
-            expect(code).toBe(0);
-            const payload = JSON.parse(out.messages[0] ?? '{}');
-            expect(payload.toId).toBe('alpha-rev-one');
-            expect(payload.wait.satisfied).toBe('invoke-exit');
-        } finally {
-            await cleanup();
-        }
-    });
-});
-
-describe('spur message send --wait — seeded occupant resolves (G4 wave 2, R5)', () => {
-    test('--wait --until invoke-exit resolves when the pinned run already exited', async () => {
-        const { cwd, out, dbUrl, cleanup } = await makeCtx();
-        await seedSendOccupant({
-            dbUrl,
-            specId: 'reviewer',
-            runId: 'R1',
-            events: [{ eventName: 'agent.invoke.exit', sequence: 2 }],
-        });
-        try {
-            const code = await main(
-                [
-                    'message',
-                    'send',
-                    '--to',
-                    'reviewer',
-                    '--wait',
-                    '--until',
-                    'invoke-exit',
-                    '--timeout',
-                    '2000',
-                    '--json',
-                    'hello',
-                ],
-                { cwd, output: out, dbUrl },
-            );
-            expect(code).toBe(0);
-            const parsed = JSON.parse(out.messages.join(''));
-            expect(parsed.msgId).toBeDefined();
-            expect(parsed.wait.satisfied).toBe('invoke-exit');
-        } finally {
-            await cleanup();
-        }
-    });
-
-    test('--wait --until injected blocks when nothing drains, then times out (exit 1)', async () => {
-        const { cwd, out, dbUrl, cleanup } = await makeCtx();
-        await seedSendOccupant({ dbUrl, specId: 'reviewer', runId: 'R1' });
-        try {
-            const code = await main(
-                [
-                    'message',
-                    'send',
-                    '--to',
-                    'reviewer',
-                    '--wait',
-                    '--until',
-                    'injected',
-                    '--timeout',
-                    '1200',
-                    '--json',
-                    'hello',
-                ],
-                { cwd, output: out, dbUrl },
-            );
-            expect(code).toBe(1);
-            const parsed = JSON.parse(out.messages.join(''));
-            expect(parsed.error.code).toBe('timeout');
         } finally {
             await cleanup();
         }
@@ -1173,33 +1041,6 @@ describe('spur message send --json usage errors (0693 envelope adoption)', () =>
                 expect(JSON.parse(out.messages.at(-1) ?? '{}').messages[0].id).toBe(sent.message.id);
             } finally {
                 db.close();
-                await cleanup();
-            }
-        });
-
-        test('--wait --until injected resolves when the sent row is claimed (G11 R2)', async () => {
-            const { cwd, out, dbUrl, cleanup } = await makeCtx();
-            try {
-                await seedSendOccupant({ dbUrl, specId: 'proj-coder', runId: 'run-until' });
-                // A consumer on its own connection claims the row shortly after the send. R2's point is
-                // that the wait keys on THIS row leaving `queued` — not on the inbox being empty, which
-                // another consumer emptying a different row would also satisfy.
-                const claimer = setTimeout(() => {
-                    void (async () => {
-                        const db = await createMigratedDb({ url: dbUrl });
-                        await new InboxService({ getDb: async () => db }).claim('proj-coder', 5);
-                        db.close();
-                    })();
-                }, 150);
-
-                const code = await main(
-                    ['message', 'send', '--json', '--to', 'proj-coder', '--wait', '--until', 'injected', 'work'],
-                    { cwd, dbUrl, output: out },
-                );
-                clearTimeout(claimer);
-                expect(code).toBe(0);
-                expect(JSON.parse(out.messages.at(-1) ?? '{}').wait.satisfied).toBe('injected');
-            } finally {
                 await cleanup();
             }
         });

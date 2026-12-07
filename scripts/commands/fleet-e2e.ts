@@ -51,13 +51,7 @@ import {
 import { tmpdir } from 'node:os';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import {
-    createAttachedTurnDispatcher,
-    FleetDispatcher,
-    InboxService,
-    redactProbeOutput,
-    StrategyRuntime,
-} from '@gobing-ai/spur-app';
+import { InboxService, redactProbeOutput, StrategyRuntime } from '@gobing-ai/spur-app';
 import { getEnvVar, getEnvVars } from '@gobing-ai/spur-config';
 import {
     CoordinationRunDao,
@@ -1498,15 +1492,15 @@ const PERF_AGENTS = ['claude', 'codex', 'pi'] as const;
 
 /**
  * The perf modes (task 1283): `supervised-cold`/`supervised-warm` are 1273/1276's keyed task-turn
- * lanes; `attached-ready` runs the SAME first-batch workload through 1282's attached-turn
- * dispatcher against a bound fixture occupant. `--modes` selects the subset to run.
+ * lanes. `--modes` selects the subset to run. The retired `attached-ready` lane went with the
+ * occupant-wait modules (G82 1544).
  */
 /**
  * G76 1346 adds `batch`: the serial-vs-parallel integration-queue lane. It measures the ORCHESTRATION
  * (real lanes, real queue, deterministic member/gate windows), not an agent, and writes its own
  * `docs/reports/fleet-perf-batch-<date>.json` receipt.
  */
-const ALL_PERF_MODES = ['supervised-cold', 'supervised-warm', 'attached-ready', 'batch'] as const;
+const ALL_PERF_MODES = ['supervised-cold', 'supervised-warm', 'batch'] as const;
 export type PerfMode = (typeof ALL_PERF_MODES)[number];
 /** One trial's deadline. The stub lane settles in seconds; this only bounds a genuinely hung turn. */
 const PERF_TRIAL_TIMEOUT_MS = 90_000;
@@ -1516,10 +1510,6 @@ const PERF_TRIAL_TIMEOUT_MS = 90_000;
  * healthy turn as `timed-out`. 15 minutes keeps a hung turn bounded while letting a real one settle.
  */
 const PERF_REAL_TRIAL_TIMEOUT_MS = 900_000;
-/** The busy wait the attached fixture occupant performs on its first trial (AC1: a visible phase). */
-const PERF_ATTACH_BUSY_MS = 250;
-/** How long the injected-failure attached trial waits before the abort ends it `outcome-unknown`. */
-const PERF_ATTACH_FAIL_MS = 2_000;
 /** The fixed workload every trial runs — identical text, so the digest pins what was measured. */
 const PERF_WORKLOAD = {
     title: 'Fleet perf trial task',
@@ -1540,13 +1530,12 @@ export interface PerfPhaseMark {
 }
 
 /**
- * The perf modes a trial ran under (task 1283). `attached-ready` is the new transport: the
- * workload, model/provider/reasoning columns and trial-status vocabulary stay identical to the
- * supervised lanes so the rows remain comparable (AC1).
+ * The perf modes a trial ran under (task 1283): the workload, model/provider/reasoning columns and
+ * trial-status vocabulary stay identical across lanes so the rows remain comparable (AC1).
  */
 export interface PerfTrial {
     agent: string;
-    mode: 'cold' | 'resume' | 'warm' | 'attached-ready' | 'ephemeral';
+    mode: 'cold' | 'resume' | 'warm' | 'ephemeral';
     model: string;
     provider: string;
     reasoning: string;
@@ -1726,47 +1715,6 @@ const PERF_BATCH2_AGENTS = [
     ['antigravity-cli', 'antigravity'],
 ] as const;
 
-/**
- * The attached-vs-supervised-warm verdict per agent (task 1283 AC2). `materiality` names the
- * plan's provisional thresholds (p50 ≥15% lower AND p95 ≥10% lower); anything under them is
- * reported as convenience, never as a measured speed win.
- */
-export interface PerfModeComparison {
-    materiality: { p50PctLower: number; p95PctLower: number; source: string };
-    rows: Array<{
-        agent: string;
-        attachedP50Ms?: number;
-        attachedP95Ms?: number;
-        warmP50Ms?: number;
-        warmP95Ms?: number;
-        verdict: 'material-gain' | 'convenience-only' | 'no-gain' | 'inconclusive';
-    }>;
-}
-
-/**
- * Verdict for one agent's attached-ready vs supervised-warm pair (task 1283 AC2). Missing
- * measurements on either side are `inconclusive` — never folded into a gain. Under the plan's
- * provisional materiality thresholds the gain is convenience only, and a slower attached lane
- * is `no-gain`.
- */
-export function modeGainVerdict(
-    attached: PerfMeasured,
-    warm: PerfMeasured,
-): 'material-gain' | 'convenience-only' | 'no-gain' | 'inconclusive' {
-    if (
-        attached.p50Ms === undefined ||
-        attached.p95Ms === undefined ||
-        warm.p50Ms === undefined ||
-        warm.p95Ms === undefined
-    ) {
-        return 'inconclusive';
-    }
-    const p50Gain = (warm.p50Ms - attached.p50Ms) / warm.p50Ms;
-    const p95Gain = (warm.p95Ms - attached.p95Ms) / warm.p95Ms;
-    if (p50Gain >= 0.15 && p95Gain >= 0.1) return 'material-gain';
-    return p50Gain > 0 || p95Gain > 0 ? 'convenience-only' : 'no-gain';
-}
-
 export interface PerfReceipt {
     schemaVersion: 1;
     generatedAt: string;
@@ -1785,15 +1733,12 @@ export interface PerfReceipt {
             resume: PerfMeasured;
             warm: PerfWarm;
             warmTurns?: PerfMeasured;
-            'attached-ready'?: PerfMeasured;
         }
     >;
     /** The paired deterministic lane; absent when neither supervised mode was selected. */
     turnComparison?: TurnPerfComparison;
     /** R3 second-batch probes — qualification rows only, excluded from gains. */
     batch2Probes: Array<{ agent: string } & PerfWarm>;
-    /** AC2 attached-ready vs supervised-warm verdict; present when both sides were measured. */
-    attachedComparison?: PerfModeComparison;
 }
 
 /** `--version` of the real host binary (probe targets), or null when absent. */
@@ -2069,39 +2014,6 @@ function writePerfReceipts(receipt: PerfReceipt, repeatCommand: string): void {
             'These agents have no turn-session driver yet; their rows are excluded from every gain computation.',
         );
     }
-    if (receipt.attachedComparison !== undefined) {
-        const materiality = receipt.attachedComparison.materiality;
-        lines.push(
-            '',
-            '## Mode comparison — attached-ready vs supervised-warm (task 1283)',
-            '',
-            `Materiality: attached p50 ≥ ${materiality.p50PctLower}% lower AND p95 ≥ ${materiality.p95PctLower}% lower (${materiality.source});`,
-            'anything under the thresholds is CONVENIENCE, not a measured speed win.',
-            '',
-            '| agent | attached p50Ms | attached p95Ms | warm p50Ms | warm p95Ms | verdict |',
-            '| ----- | -------------- | -------------- | ---------- | ---------- | ------- |',
-        );
-        for (const row of receipt.attachedComparison.rows) {
-            lines.push(
-                `| ${row.agent} | ${row.attachedP50Ms ?? ''} | ${row.attachedP95Ms ?? ''} | ${row.warmP50Ms ?? ''} | ${row.warmP95Ms ?? ''} | ${row.verdict} |`,
-            );
-        }
-        const convenience = receipt.attachedComparison.rows
-            .filter((row) => row.verdict === 'convenience-only' || row.verdict === 'no-gain')
-            .map((row) => row.agent);
-        if (convenience.length > 0) {
-            lines.push(
-                '',
-                `Convenience only (under materiality; AC2): ${convenience.join(', ')} — attached-ready gains ergonomics, not speed.`,
-            );
-        }
-        lines.push(
-            '',
-            'Both columns run the shared fleet workload (one digest above): attached-ready through the bound',
-            'occupant, supervised-warm through the member loop holding one warm turn session. In the stub lane the',
-            'stub speaks the qualified claude stream-json protocol, so the delta is transport, not model speed.',
-        );
-    }
     lines.push(
         '',
         'Notes: durations use UTC wall clock across processes (one host clock domain);',
@@ -2117,300 +2029,6 @@ function writePerfReceipts(receipt: PerfReceipt, repeatCommand: string): void {
     writeFileSync(PERF_RECEIPT_MD, `${lines.join('\n')}\n`);
 }
 
-/**
- * The `attached-ready` lane (task 1283): the SAME first-batch workload (`createPerfTask`) driven
- * through 1282's `createAttachedTurnDispatcher` instead of the member's pull loop. A bound fixture
- * occupant answers the keyed dispatch in-process with the correlated reply, so the turn resolves
- * on the reply — exactly the production contract — while the receipt keeps the supervised rows'
- * columns. Busy waits, attach overhead and the injected failure surface as phases or trial
- * statuses (AC1); the responder is deterministic, so samples stay comparable across modes.
- */
-async function runAttachedTrials(
-    p: Awaited<ReturnType<typeof scaffoldPerfProject>>,
-    context: Pick<PerfTrial, 'model' | 'provider' | 'reasoning' | 'tokens' | 'resources'>,
-    options: {
-        agent: string;
-        trials: number;
-        injectFailure: boolean;
-        binary: { path: string; version: string | null } | null;
-        hostVersion?: string;
-    },
-): Promise<PerfTrial[]> {
-    const inbox = new InboxService({ getDb: async () => await p.openDb() });
-    // Bind the fixture occupant to the roster member (G75 R3) and complete the report handshake —
-    // the attach overhead this lane measures. The binding pin arrives in the join output.
-    const attachStartedAt = Date.now();
-    const joined = jsonOk<{
-        guest: { id: string; memberBinding?: { memberId: string; ownerEpoch: number; occupancyGeneration: number } };
-    }>(['agent', 'join', '--role', 'coder', '--member', p.coderId, '--json'], p.scratch);
-    const binding = joined.guest.memberBinding;
-    if (binding === undefined) {
-        throw new Error(`attached lane: join did not bind member ${p.coderId} (guest ${joined.guest.id})`);
-    }
-    const pin = `${binding.ownerEpoch}:${binding.occupancyGeneration}`;
-    const report = jsonOk<{ accepted: boolean }>(
-        [
-            'agent',
-            'report',
-            '--state',
-            'working',
-            '--seq',
-            String(process.hrtime.bigint()),
-            '--spec',
-            p.coderId,
-            '--pin',
-            pin,
-            '--json',
-        ],
-        p.scratch,
-    );
-    if (!report.accepted) throw new Error(`attached lane: the working report was not accepted for ${p.coderId}`);
-    const attachMs = Date.now() - attachStartedAt;
-    const attachMark: PerfPhaseMark = { phase: 'attach', at: new Date().toISOString(), monotonicMs: attachMs };
-
-    // The single enqueue path (R5): the attached dispatcher's keyed send rides FleetDispatcher,
-    // adapted onto the scratch project's inbox service (the deps are structural picks).
-    const fleetDispatcher = new FleetDispatcher({
-        inbox: {
-            // Forward the keyed columns: the fixture occupant finds its request BY requestKey,
-            // and dropping the extra bag would strand the dispatch as an unkeyed chat message.
-            sendMessage: async (
-                fromId: string | null,
-                toId: string,
-                body: string,
-                replyTo: string | undefined,
-                requestKey: string | undefined,
-                extra: { kind?: string; taskId?: string; parentRunId?: string } | undefined,
-            ) => {
-                const sent = await inbox.send({
-                    from: fromId ?? 'human',
-                    to: toId,
-                    body,
-                    ...(replyTo !== undefined ? { replyTo } : {}),
-                    ...(requestKey !== undefined ? { requestKey } : {}),
-                    ...(extra?.kind !== undefined ? { kind: extra.kind as never } : {}),
-                    ...(extra?.taskId !== undefined ? { taskId: extra.taskId } : {}),
-                    ...(extra?.parentRunId !== undefined ? { parentRunId: extra.parentRunId } : {}),
-                });
-                return { msgId: sent.message.id, toId, status: sent.message.status, injected: false };
-            },
-            getMessage: async (id: string) => await inbox.get(id),
-        } as unknown as Pick<InboxService, 'sendMessage' | 'getMessage'>,
-        // The attached dispatcher reads REPLIES, never coordination_runs rows.
-        runs: { listByMessageId: async () => [] },
-    });
-
-    const trials: PerfTrial[] = [];
-    for (let index = 0; index < options.trials + (options.injectFailure ? 1 : 0); index++) {
-        const failArm = options.injectFailure && index === options.trials; // failure runs LAST (1273 rule)
-        const busyArm = index === 0; // the first trial carries the busy wait (AC1)
-        const wbs = createPerfTask(p.scratch, false);
-        const requestId = `perf-attached-${wbs}`;
-        const correlation = {
-            runId: `perf-attached-${Date.now()}`,
-            executionId: `exec-${requestId}`,
-            requestId,
-            attempt: 1,
-        };
-        const requestKey = `fleet:task:${requestId}:1`;
-        // The handshake happens once per lane, so only the first trial carries its mark.
-        const phases: PerfPhaseMark[] = index === 0 ? [attachMark] : [];
-        const dispatcher = createAttachedTurnDispatcher({
-            dispatcher: fleetDispatcher,
-            replies: async (messageId) =>
-                (await inbox.list(p.coderId, 'out', { limit: 500 })).messages.filter(
-                    (message) => message.inReplyTo === messageId,
-                ),
-            binding: {
-                memberId: p.coderId,
-                ownerEpoch: binding.ownerEpoch,
-                occupantGeneration: binding.occupancyGeneration,
-            },
-            pollMs: 50,
-        });
-
-        // The fixture occupant: read the keyed dispatch, (optionally) sit busy, close the task
-        // through the source-local CLI exactly like the stub lane, then answer with the
-        // correlation + pin. The injected failure never answers; the abort ends the wait. The
-        // loop is bounded so a dispatch that never lands cannot hang the whole perf run.
-        const respondDeadline = Date.now() + PERF_TRIAL_TIMEOUT_MS;
-        let respondError: unknown;
-        const respond = (async () => {
-            for (;;) {
-                if (Date.now() > respondDeadline) return; // the dispatch turn will report its own deadline
-                const queued = (await inbox.list(p.coderId, 'in', { limit: 500 })).messages.find(
-                    (message) => message.requestKey === requestKey && message.status === 'queued',
-                );
-                if (queued !== undefined) {
-                    if (busyArm) {
-                        const busyStart = Date.now();
-                        await sleep(PERF_ATTACH_BUSY_MS);
-                        phases.push({
-                            phase: 'busy-wait',
-                            at: new Date().toISOString(),
-                            monotonicMs: Date.now() - busyStart,
-                        });
-                    }
-                    if (failArm) return; // no reply: the dispatcher's abort ends the turn unknown
-                    cliOk(['task', 'update', wbs, 'wip', '--no-lifecycle'], p.scratch);
-                    cliOk(
-                        ['task', 'update', wbs, '--section', 'Solution', '--from-file', '/dev/stdin', '--no-lifecycle'],
-                        p.scratch,
-                        {
-                            input: 'scripts/commands/fleet-e2e.ts:1 — the attached fixture occupant closed this trial task.\n',
-                        },
-                    );
-                    cliOk(
-                        ['task', 'update', wbs, '--section', 'Testing', '--from-file', '/dev/stdin', '--no-lifecycle'],
-                        p.scratch,
-                        {
-                            input:
-                                'The attached fixture occupant drove ' +
-                                wbs +
-                                ' through the source-local CLI (todo -> wip -> testing -> done).\n',
-                        },
-                    );
-                    cliOk(['task', 'update', wbs, 'testing', '--no-lifecycle'], p.scratch);
-                    cliOk(
-                        [
-                            'task',
-                            'update',
-                            wbs,
-                            'done',
-                            '--force-done',
-                            '--reason',
-                            'fleet-e2e attached fixture',
-                            '--no-lifecycle',
-                            '--json',
-                        ],
-                        p.scratch,
-                    );
-                    await inbox.reply(
-                        queued.id,
-                        p.coderId,
-                        JSON.stringify({
-                            requestId,
-                            attempt: 1,
-                            ownerEpoch: binding.ownerEpoch,
-                            occupancyGeneration: binding.occupancyGeneration,
-                            artifact: 'scripts/commands/fleet-e2e.ts:1',
-                        }),
-                    );
-                    return;
-                }
-                await sleep(50);
-            }
-        })().catch((error: unknown) => {
-            // A crashed responder must surface in the trial's reason, not vanish as an
-            // unhandled rejection while the dispatch polls on.
-            respondError = error;
-        });
-
-        const abort = new AbortController();
-        // Every trial is bounded by the lane's own timeout: the dispatcher's built-in deadline
-        // is one hour (production contract), far past what a perf sample may wait. Abort ends
-        // the turn outcome-unknown (1282), keeping the trial resumable rather than force-failed.
-        const deadlineTimer = setTimeout(() => abort.abort(), PERF_TRIAL_TIMEOUT_MS);
-        const failTimer = failArm ? setTimeout(() => abort.abort(), PERF_ATTACH_FAIL_MS) : undefined;
-        const describe = (base: string): string =>
-            respondError === undefined ? base : `${base}; fixture responder failed: ${errorMessage(respondError)}`;
-        try {
-            const dispatchStartedAt = Date.now();
-            const result = await dispatcher.dispatchTurn({
-                agent: options.agent,
-                prompt: `/sp:dev-run ${wbs} --auto`,
-                cwd: p.scratch,
-                role: 'coder',
-                correlation,
-                signal: abort.signal,
-            });
-            const durationMs = Date.now() - dispatchStartedAt;
-            await respond;
-            if (result.kind !== 'warm') {
-                trials.push({
-                    ...context,
-                    agent: options.agent,
-                    mode: 'attached-ready',
-                    status: 'failed',
-                    phases,
-                    binary: options.binary,
-                    ...(options.hostVersion !== undefined ? { hostBinaryVersion: options.hostVersion } : {}),
-                    reason: `attached dispatch returned ${result.kind}, expected a warm turn`,
-                });
-                continue;
-            }
-            phases.push({
-                phase: result.outcome.kind === 'success' ? 'terminal' : 'deadline',
-                at: result.outcome.terminalAt,
-                monotonicMs: durationMs,
-            });
-            if (result.outcome.kind !== 'success') {
-                trials.push({
-                    ...context,
-                    agent: options.agent,
-                    mode: 'attached-ready',
-                    status: failArm ? 'timed-out' : 'failed',
-                    // The aborted wait still OCCUPIED the member for its wall time, so the
-                    // throughput denominator sees it (same convention as the paired lane's
-                    // injected-failure row).
-                    durationMs,
-                    phases,
-                    binary: options.binary,
-                    ...(options.hostVersion !== undefined ? { hostBinaryVersion: options.hostVersion } : {}),
-                    reason: failArm
-                        ? describe(
-                              `--inject-failure: the occupant never replied; aborted after ${PERF_ATTACH_FAIL_MS}ms; outcome-unknown stays in the denominator`,
-                          )
-                        : describe(`attached turn ended ${result.outcome.kind}: ${result.outcome.reason}`),
-                });
-                continue;
-            }
-            const done = jsonOk<{ status: string }>(['task', 'show', wbs, '--json'], p.scratch);
-            trials.push({
-                ...context,
-                agent: options.agent,
-                mode: 'attached-ready',
-                status: done.status === 'done' ? 'validated' : 'failed',
-                ...(done.status === 'done' ? { durationMs } : {}),
-                phases,
-                binary: options.binary,
-                ...(options.hostVersion !== undefined ? { hostBinaryVersion: options.hostVersion } : {}),
-                ...(done.status !== 'done'
-                    ? { reason: describe(`correlated reply arrived but task status=${done.status}`) }
-                    : {}),
-            });
-        } catch (error) {
-            await respond.catch(() => {});
-            trials.push({
-                ...context,
-                agent: options.agent,
-                mode: 'attached-ready',
-                status: 'failed',
-                phases,
-                binary: options.binary,
-                ...(options.hostVersion !== undefined ? { hostBinaryVersion: options.hostVersion } : {}),
-                reason: describe(errorMessage(error)),
-            });
-        } finally {
-            if (failTimer !== undefined) clearTimeout(failTimer);
-            clearTimeout(deadlineTimer);
-        }
-    }
-    return trials;
-}
-
-/**
- * `--perf` (task 1273): per target agent, scaffold a scratch fleet, drive `--trials` keyed
- * task turns (first = cold, rest = resume), join the `fleet.phase.*` marks from the real
- * ledger, and write paired-trial receipts. The stub lane never compares agent speed — it
- * proves the measurement pipeline and records baseline numbers with provenance.
- *
- * `--agents <csv>` narrows the measured columns; `--real-agents` (task 1276, opt-in) stops
- * shadowing the agent binary with the stub, so the member spawns the INSTALLED binary and a
- * correlated warm turn (task 1275 seam + a ts-ai-runner driver) can be measured for real. The
- * warm row is qualification evidence either way: it names the probed binary path and version and
- * the driver's own verdict, and carries a latency only when the real lane produced trials.
- */
 export async function runFleetPerf(options: {
     trials: number;
     keep: boolean;
@@ -2419,9 +2037,9 @@ export async function runFleetPerf(options: {
     agents: readonly string[];
     modes: readonly PerfMode[];
 }): Promise<number> {
-    // Mode selection (task 1283): the supervised lanes keep 1273's structure; `attached-ready`
-    // adds the 1282 dispatcher lane per agent. The warm QUALIFICATION row is cheap provenance and
-    // stays in every run so the receipt's measured record keeps its shape.
+    // Mode selection (task 1283): the supervised lanes keep 1273's structure. The warm
+    // QUALIFICATION row is cheap provenance and stays in every run so the receipt's measured
+    // record keeps its shape.
     const modes = options.modes;
     // The batch lane is repo-level (no agent column) and cheap: run it first, then continue with
     // the per-agent lanes when they were also selected.
@@ -2438,7 +2056,6 @@ export async function runFleetPerf(options: {
     }
     const supervisedCold = modes.includes('supervised-cold');
     const supervisedWarm = modes.includes('supervised-warm');
-    const attachedReady = modes.includes('attached-ready');
     const revision = Bun.spawnSync(['git', 'rev-parse', 'HEAD'], { cwd: REPO_ROOT });
     if (revision.exitCode !== 0) throw new Error('fleet-perf: cannot record the repository revision');
     const setting = options.realAgents ? 'unavailable (agent default)' : 'not-applicable (deterministic stub)';
@@ -2479,9 +2096,7 @@ export async function runFleetPerf(options: {
             const runs = new CoordinationRunDao(await p.openDb());
             const inbox = new InboxService({ getDb: async () => await p.openDb() });
             // The supervised lanes dispatch through the member's pull loop, so the loops only
-            // exist while a supervised lane runs. `attached-ready` binds a fixture occupant whose
-            // in-process responder answers the keyed dispatch — a live loop would claim the
-            // request message first, so it is killed before the attached trials start.
+            // exist while a supervised lane runs.
             const startLoops = async (suffix: string, env: Record<string, string>): Promise<void> => {
                 for (const specId of [p.plannerId, p.coderId]) {
                     p.loopPids.push(
@@ -2719,20 +2334,6 @@ export async function runFleetPerf(options: {
                     if (index < options.trials - 1) await quietBetweenTrials();
                 }
             }
-            if (attachedReady) {
-                // No loops on the member now: the attached occupant replaces the pull loop as
-                // the executor for this lane (the finally below reaps anything supervised left).
-                await stopLoops();
-                trials.push(
-                    ...(await runAttachedTrials(p, trialContext, {
-                        agent,
-                        trials: options.trials,
-                        injectFailure: options.injectFailure !== null && agent === targets[0],
-                        binary: binaryRow,
-                        ...(hostVersion !== undefined ? { hostVersion } : {}),
-                    })),
-                );
-            }
         } catch (error) {
             failures.push(
                 `${agent}: ${errorMessage(error)}\\n${error instanceof Error ? (error.stack ?? '').split('\n').slice(0, 6).join('\n') : ''}`,
@@ -2772,10 +2373,9 @@ export async function runFleetPerf(options: {
             resume,
             warm: warmRow(agent, warmProbes.get(agent) ?? { driver: null, binary: null, verifiedVersion: null }),
             ...(supervisedWarm ? { warmTurns: perfMeasured(agentTrials, 'warm') } : {}),
-            ...(attachedReady ? { 'attached-ready': perfMeasured(agentTrials, 'attached-ready') } : {}),
         };
     }
-    // The paired deterministic lane belongs to the supervised modes; an attached-only run skips it.
+    // The paired deterministic lane belongs to the supervised modes; a batch-only run skips it.
     const turnComparison =
         supervisedCold || supervisedWarm
             ? await runPairedTurnPerf(targets, options.trials, options.injectFailure !== null)
@@ -2797,32 +2397,6 @@ export async function runFleetPerf(options: {
             verifiedVersion: null,
         }),
     }));
-    // AC2: attach the mode verdict when both sides of the comparison were measured.
-    const attachedComparison: PerfModeComparison | undefined = attachedReady
-        ? {
-              materiality: {
-                  p50PctLower: 15,
-                  p95PctLower: 10,
-                  source: 'docs/plans/2026-10-21-fleet-performance-measurement.md (provisional targets)',
-              },
-              rows: targets.map((agent) => {
-                  const attached = measured[agent]?.['attached-ready'];
-                  // Same workload, same digest: the supervised-warm lane above, never the turn fixture.
-                  const warm = measured[agent]?.warmTurns;
-                  return {
-                      agent,
-                      ...(attached?.p50Ms !== undefined ? { attachedP50Ms: attached.p50Ms } : {}),
-                      ...(attached?.p95Ms !== undefined ? { attachedP95Ms: attached.p95Ms } : {}),
-                      ...(warm?.p50Ms !== undefined ? { warmP50Ms: warm.p50Ms } : {}),
-                      ...(warm?.p95Ms !== undefined ? { warmP95Ms: warm.p95Ms } : {}),
-                      verdict:
-                          attached === undefined || warm === undefined
-                              ? ('inconclusive' as const)
-                              : modeGainVerdict(attached, warm),
-                  };
-              }),
-          }
-        : undefined;
     const receipt: PerfReceipt = {
         schemaVersion: 1,
         generatedAt: new Date().toISOString(),
@@ -2842,7 +2416,6 @@ export async function runFleetPerf(options: {
         measured,
         ...(turnComparison !== undefined ? { turnComparison } : {}),
         batch2Probes,
-        ...(attachedComparison !== undefined ? { attachedComparison } : {}),
     };
     writePerfReceipts(receipt, repeatCommand);
     if (failures.length > 0) {

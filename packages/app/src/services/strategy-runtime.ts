@@ -71,12 +71,6 @@ export type DispatchHoldReason =
      * waiting on a human, so dispatch would queue work behind an operator prompt.
      */
     | 'member-blocked'
-    /**
-     * The member is a bound attached occupant that cannot take fleet stages right now
-     * (task 1282, design §5): mid-human-turn (`working`), never handshook, draining, or
-     * a pull-only host. The detail names the member and the readiness gap.
-     */
-    | 'member-busy'
     | 'rest-after-drain'
     /**
      * A keyed dispatch has no definite receipt yet (G71 R1): the member may still be

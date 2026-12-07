@@ -106,8 +106,13 @@ A ready attached occupant claims one keyed request and starts G74's correlated t
 pin. Preserve native acceptance, progress, validated terminal result and durable receipt separately.
 A returned inbox batch is not completed stage work.
 
-The attached transport is `createAttachedTurnDispatcher`
-(`packages/app/src/services/attached-turn-dispatch.ts`, task 1282): it enqueues through the single
+**Retired (G82 1544).** The described transport — `createAttachedTurnDispatcher`,
+`packages/app/src/services/attached-turn-dispatch.ts`, and the `occupant-wait` module beside it —
+was removed after G81 retired the attached occupants it served. The paragraph below is preserved as
+the historical contract, not as shipped behavior.
+
+The attached transport was `createAttachedTurnDispatcher`
+(`packages/app/src/services/attached-turn-dispatch.ts`, task 1282): it enqueued through the single
 `FleetDispatcher.enqueue` path and resolves only on the inbox reply whose `inReplyTo` links the request
 and whose body parses as `{requestId, attempt, ownerEpoch, occupancyGeneration, artifact?}`. An
 unlinked, foreign, stale or unparseable reply is diagnostic evidence and certifies nothing. Its receipt
@@ -161,9 +166,9 @@ Failure cases are enumerated before implementation and held as repeatable scenar
 PID reuse, foreign identity, competing binders, stale completion, crash after acceptance,
 missing hooks, busy human work, blocked input and detach. The task-1282 matrix covers the attached
 half — busy occupant, blocked input, idle without handshake, reply without a correlated terminal,
-disconnect after acceptance, late completion after generation transfer and detach during work
-(`packages/app/tests/services/attached-turn-dispatch.test.ts`,
-`apps/cli/tests/commands/agent/attached-stage.test.ts`). Both attachment kinds run in the same
+disconnect after acceptance, late completion after generation transfer and detach during work (the
+matrix lived in `packages/app/tests/services/attached-turn-dispatch.test.ts`; both that module and
+the `attached-ready` perf lane went with task 1544). Both attachment kinds run in the same
 receipt driver and compare against supervised-warm, not only cold startup (§6 of
 [fleet task turns](fleet-task-turn-execution.md)).
 

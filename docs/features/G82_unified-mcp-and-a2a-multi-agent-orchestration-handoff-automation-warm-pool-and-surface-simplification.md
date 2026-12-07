@@ -2,11 +2,11 @@
 schema_version: 1
 id: "G82"
 name: "Unified MCP and A2A Multi-Agent Orchestration, Handoff Automation, Warm Pool, and Surface Simplification"
-status: backlog
+status: active
 priority: P2
 tags: []
 created_at: "2026-12-07T00:31:30.838Z"
-updated_at: "2026-12-07T00:32:40.730Z"
+updated_at: "2026-12-07T01:08:30.292Z"
 ---
 
 # G82: Unified MCP and A2A Multi-Agent Orchestration, Handoff Automation, Warm Pool, and Surface Simplification
@@ -132,10 +132,13 @@ Feature: Unified MCP and A2A Multi-Agent Orchestration, Handoff Automation, Warm
 | 1551 | Phase 5: Migrate Board operator chat to A2A contextId threads and remove public spur message surfaces | todo |
 | 1547 | Phase 2: Structured A2A DataPart artifacts, Agent Card skill matching, SSE, and INPUT_REQUIRED HITL bridge | todo |
 | 1548 | Phase 3: Typed spur.handoff/v1 artifact and automated idea-to-task-to-feature pipeline chaining | todo |
-| 1544 | Phase 1: Remove orphaned pre-G81 dispatch modules and stale member-busy hold | todo |
+| 1544 | Phase 1: Remove orphaned pre-G81 dispatch modules and stale member-busy hold | wip |
 | 1545 | Phase 1: Converge fleet-dispatch, strategy-runtime, and member-dispatch onto A2aTaskService | todo |
 <!-- END AUTO-GENERATED -->
 
 ## Notes
 
 ## History
+
+- 2026-12-07T01:08:30.292Z backlog → active (system)
+

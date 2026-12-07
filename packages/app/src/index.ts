@@ -422,15 +422,6 @@ export {
     type UsageSource,
     UsageSourceError,
 } from './services/agent-usage-source';
-export {
-    type AttachedTurnBinding,
-    type AttachedTurnDiagnostic,
-    type AttachedTurnDispatcher,
-    type AttachedTurnDispatcherDeps,
-    type AttachedTurnReceipt,
-    type AttachedTurnReply,
-    createAttachedTurnDispatcher,
-} from './services/attached-turn-dispatch';
 // Project Board module catalog preparation (0989 R3/R4/R6)
 export {
     type BoardModuleAssetRoot,
@@ -816,26 +807,6 @@ export {
     MemberSession,
     selectsPersistentStdinDispatch,
 } from './services/member-session';
-export type {
-    InvokeEventSnapshot,
-    OccupantLifecycle,
-    OccupantPin,
-    OccupantWaitDeps,
-    SendWaitUntil,
-    WaitErrorCode,
-    WaitForOccupantOptions,
-    WaitStartSnapshot,
-    WaitUntil,
-} from './services/occupant-wait';
-export {
-    DEFAULT_STALL_MS,
-    POLL_INTERVAL_MS,
-    projectLifecycle,
-    satisfies,
-    snapshotOccupant,
-    WaitError,
-    waitForOccupant,
-} from './services/occupant-wait';
 export {
     type ParallelSupervisorHandle,
     type ParallelSupervisorOptions,

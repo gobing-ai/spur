@@ -15,7 +15,6 @@ const WORKING_HOLDS: ReadonlySet<DispatchHoldReason> = new Set<DispatchHoldReaso
     'file-overlap',
     'awaiting-integration',
     'integration-conflict',
-    'member-busy',
     'rest-after-drain',
 ]);
 

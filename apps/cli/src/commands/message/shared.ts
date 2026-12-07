@@ -1,8 +1,6 @@
-import type { AgentService, InboxMessage, UnresolvedDelivery } from '@gobing-ai/spur-app';
-import { DEFAULT_STALL_MS, FleetService, InboxService, normalizeProjectPath, WaitError } from '@gobing-ai/spur-app';
-import type { SystemEventDao, SystemEventRow } from '@gobing-ai/spur-domain';
+import type { InboxMessage, UnresolvedDelivery } from '@gobing-ai/spur-app';
+import { FleetService, InboxService, normalizeProjectPath } from '@gobing-ai/spur-app';
 import type { CliContext } from '../../context';
-import { toEnvelopeJson } from '../../output';
 
 /** Default sender used for operator-originated messages. */
 export const DEFAULT_FROM = 'operator';
@@ -68,66 +66,6 @@ export function widenInboxRow(
     };
 }
 
-/**
- * Wait until the SENT message leaves `queued` (G11 R2), bounded by the caller's timeout and a
- * stall check: an occupant that never moves the row is a stall, not a wait.
- */
-export async function waitForMessageClaim(
-    context: CliContext,
-    msgId: string,
-    agentService: AgentService,
-    pin: { specId: string; runId: string; generation: number },
-    timeoutMs: number | undefined,
-    signal?: AbortSignal,
-): Promise<void> {
-    const start = Date.now();
-    const deadline = timeoutMs === undefined ? Number.POSITIVE_INFINITY : start + timeoutMs;
-    const stallMs = Math.min(timeoutMs ?? DEFAULT_STALL_MS, DEFAULT_STALL_MS);
-    let lastPending = -1; // -1 = not yet sampled
-    for (;;) {
-        if (signal?.aborted) throw new WaitError('timeout', 'wait aborted');
-        const clock = Date.now();
-        if (clock >= deadline) throw new WaitError('timeout', `wait timed out after ${timeoutMs}ms`);
-        const occupant = await agentService.getOccupant({ specId: pin.specId });
-        if (occupant === null) throw new WaitError('occupant_gone', `occupant for specId "${pin.specId}" is gone`);
-        if (occupant.runId !== pin.runId) throw new WaitError('run_replaced', `run ${pin.runId} replaced`);
-        if (occupant.generation > pin.generation) throw new WaitError('run_replaced', `generation bumped`);
-        // The sent row's own status is the signal (G11 R2). `queued` means nobody took it yet;
-        // anything else (claimed/delivered/failed) means this message was consumed.
-        const row = await inboxOf(context).get(msgId);
-        if (row === null) throw new WaitError('occupant_gone', `message ${msgId} disappeared`);
-        const pending = row.status === 'queued' ? 1 : 0;
-        // Progress = the row moved (a claim, a delivery, a failure). A row that never moves
-        // from an idle occupant is a stall, not a wait.
-        const progressed = lastPending >= 0 && pending !== lastPending;
-        if (pending === 0) return;
-        if (lastPending >= 0 && !progressed && clock - start >= stallMs) {
-            throw new WaitError('wait_stalled', `inbox not draining within ${stallMs}ms`);
-        }
-        lastPending = pending;
-        await sendSleep(100, signal);
-    }
-}
-
-/** Cancellable sleep for the send wait path; resolves immediately when the signal aborted. */
-export function sendSleep(ms: number, signal?: AbortSignal): Promise<void> {
-    return new Promise((resolve) => {
-        if (signal?.aborted) {
-            resolve();
-            return;
-        }
-        const timer = setTimeout(resolve, ms);
-        signal?.addEventListener(
-            'abort',
-            () => {
-                clearTimeout(timer);
-                resolve();
-            },
-            { once: true },
-        );
-    });
-}
-
 /** Parse a positive integer millisecond interval, or null when the value is not one. */
 export function parseInterval(raw: string): number | null {
     const n = Number.parseInt(raw, 10);
@@ -143,42 +81,4 @@ export function parseTimeout(raw: string | boolean | undefined): number | undefi
         throw new Error(`invalid --timeout "${raw}" (expected a positive integer ms)`);
     }
     return n;
-}
-
-/** Emit a `--wait` failure through the JSON/text seam and return its exit code. */
-export function sendWaitFail(
-    context: CliContext,
-    options: { json?: boolean; jsonEnvelope?: boolean },
-    code: string,
-    message: string,
-): number {
-    if (options.json) {
-        context.output.write(
-            toEnvelopeJson(
-                { error: { code, message } },
-                {
-                    enveloped: options.jsonEnvelope,
-                    error: { code: 'INTERNAL_ERROR', message: message, details: { cliCode: code } },
-                },
-            ),
-        );
-    } else {
-        context.output.error(`${code}: ${message}`);
-    }
-    return 1;
-}
-
-/** The newest invoke lifecycle event for one run, or null when the ledger has none. */
-export async function readLatestInvokeEvent(
-    dao: SystemEventDao,
-    runId: string,
-): Promise<{ eventName: string; sequence: number | null } | null> {
-    const rows: SystemEventRow[] = await dao.query({
-        run_id: runId,
-        names: ['agent.invoke.start', 'agent.invoke.exit'],
-        limit: 1,
-    });
-    const row = rows[0];
-    if (row === undefined) return null;
-    return { eventName: row.event_name, sequence: row.sequence };
 }

@@ -23,7 +23,7 @@ use it well*.
 | `inbox` | List messages addressed to an agent. | `--agent` `--json` `--json-envelope` `--unresolved` |
 | `read` | Mark a message read by its recipient (the operator by default). | `--json` `--json-envelope` `--reader` |
 | `reply` | Thread a reply to a message. | `--json` `--json-envelope` |
-| `send` | Enqueue a message for an agent. Use --wait to block until the recipient reaches a state. | `--from` `--json` `--json-envelope` `--request-key` `--role` `--timeout` `--to` `--until` `--wait` |
+| `send` | Enqueue a message for an agent. | `--from` `--json` `--json-envelope` `--request-key` `--role` `--to` |
 | `show` | Print one message thread: the root and every reply, oldest first, both directions. | `--json` `--json-envelope` |
 | `watch` | Follow an agent inbox — surface new messages as they arrive (Ctrl-C to exit). | `--agent` `--interval` `--json` `--json-envelope` |
 <!-- /generated:inventory:noun:message -->
@@ -37,7 +37,6 @@ All verbs accept `--json` and `--json-envelope`. `watch` applies the envelope pe
 spur message send "Please review PR 42" --to reviewer
 spur message send "Task 0040 is blocked" --to myapp-coder-1 --from operator
 spur message send "Done" --to planner --json
-spur message send "Review 0042" --to reviewer --wait --until invoke-exit --timeout 30000
 spur message send "Done" --to myapp-planner-1 --request-key 0695-report-42      # retry-safe: same key replays the original receipt
 spur message send "Start the pass" --role reviewer          # resolves to exactly one instance
 ```
@@ -45,27 +44,20 @@ spur message send "Start the pass" --role reviewer          # resolves to exactl
 Enqueues a durable message addressed to `--to <id>`. The recipient drains it on its next `agent run
 --drain` or `agent loop` iteration. `--from` defaults to `operator`.
 
-`--wait` snapshots the recipient occupant **before** enqueue, then waits on that pin in the same CLI
-process (G4 wave 2 / ADR-057). Default `--until invoke-exit`. A later occupant cannot satisfy the
-wait; enqueue is **not** rolled back if the wait later fails.
+The occupant wait retired with the occupant-wait modules (G82 1544): `send` enqueues and returns;
+waiting on a recipient's lifecycle is no longer a `send` behavior.
 
 ### Flags
 
 | Flag | Purpose |
 | ------ | --------- |
 | `--to <id>` | Recipient address. Mutually exclusive with `--role`. Omitted = the project's orchestrator member (`FleetService.resolveOrchestrator`); with none bound the verb exits 2 and writes no row. |
-| `--role <name>` | Address by Layer-1 role or executor name. Must resolve to exactly one materialized instance; zero (`count=0`, candidates `none`) or multi (`count=N` + candidates) matches are hard errors (exit 1); unknown name exits 2 naming the accepted vocabulary (`AGENT_ROLE_NAMES` ∪ executor names). Resolution yields the same spec-id path as `--to`; `--wait` snapshots that occupant pin. (0685 R6 / ADR-075 amendment) |
+| `--role <name>` | Address by Layer-1 role or executor name. Must resolve to exactly one materialized instance; zero (`count=0`, candidates `none`) or multi (`count=N` + candidates) matches are hard errors (exit 1); unknown name exits 2 naming the accepted vocabulary (`AGENT_ROLE_NAMES` ∪ executor names). Resolution yields the same spec-id path as `--to`. (0685 R6 / ADR-075 amendment) |
 | `--from <id>` | Sender id (default: `operator`). |
 | `--request-key <key>` | Caller-minted idempotency key. The same key with the same body + recipient replays the original receipt (`replayed: true`, no second row/delivery); the same key with a different payload fails with a request-key-conflict error (0832). |
 | `replayed` receipt field | Present on keyed sends: `true` when this submission was a replay of an earlier accepted send. |
 | `requestKey` receipt field | Present on keyed sends, including replays; echoes the accepted key. Blank keys are rejected. |
-| `--wait` | Block until the recipient reaches `--until` (snapshots occupant before send). |
-| `--until <state>` | Wait target: `injected` \| `invoke-exit` (repeatable OR). Default `invoke-exit`. `injected` is satisfied when THIS message leaves `queued` — claimed, delivered or failed — not when the recipient's inbox is empty. |
-| `--timeout <ms>` | Caller deadline in milliseconds. |
-| `--json` | Output machine-readable JSON (`{ msgId, toId, status, wait: { satisfied } }`). |
-
-`--wait` failures use the same error codes as `agent wait`: `occupant_gone`, `run_replaced`,
-`wait_stalled`, `timeout` (exit 1).
+| `--json` | Output machine-readable JSON (`{ msgId, toId, status }`). |
 
 ## `inbox` - list addressed messages
 

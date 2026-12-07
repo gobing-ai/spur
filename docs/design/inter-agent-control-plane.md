@@ -148,9 +148,10 @@ Another agent “reads output” by reading `artifactRefs[].path` (or a bounded 
 
 No screen-manifest detector. No OSC/spinner matching.
 
-> **Wave 2 (0530):** `projectLifecycle` in `packages/app/src/services/occupant-wait.ts` implements
-> this table as a pure function. `exit` + a non-empty queued inbox is `unknown` (will re-invoke), not
-> `idle`; `idle` requires exit **and** `countQueued===0`.
+> **Wave 2 (0530):** the `occupant-wait` projection implements this table as a pure function. `exit`
+> + a non-empty queued inbox is `unknown` (will re-invoke), not `idle`; `idle` requires exit **and**
+> `countQueued===0`. The module itself retired with G82 1544 (nothing in-process waits on it); the
+> table stays the derived contract.
 
 > **Blocked (1080):** the ledger row is first-class for dispatch and Board — `gtdStrategy` holds the
 > member with the `member-blocked` reason and the snapshot carries `lifecycle` to the `needs human`
@@ -164,10 +165,12 @@ No screen-manifest detector. No OSC/spinner matching.
 
 ```text
 spur agent wait (<specId>|--role <name>) [--run <runId>] --until idle|working|invoke-exit|blocked [--timeout <ms>] [--json]
-spur message send <body> (--to <specId>|--role <name>) [--from <id>] --wait --until injected|invoke-exit [--timeout <ms>] [--json]
+spur message send <body> (--to <specId>|--role <name>) [--from <id>] [--json]
 ```
 
-`until` values are exact. Repeating `--until` is allowed (OR). Default for standalone wait: `idle`. Default for `send --wait`: `invoke-exit`.
+`until` values are exact. Repeating `--until` is allowed (OR). Default for standalone wait: `idle`.
+`send --wait` / `--until` retired with the `occupant-wait` module (G82 1544): a send enqueues and
+returns, and waiting on a recipient's lifecycle is no longer part of the verb.
 
 **Algorithm (both commands):**
 
