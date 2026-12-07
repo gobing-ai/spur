@@ -4,7 +4,7 @@ name: "Phase 5: Migrate Board operator chat to A2A contextId threads and remove 
 status: done
 template: feature-impl
 created_at: 2026-12-07T00:34:57.434Z
-updated_at: "2026-12-07T05:09:54.731Z"
+updated_at: "2026-12-07T16:58:13.591Z"
 feature_id: G82
 priority: P2
 tags:
@@ -32,10 +32,10 @@ Feature G82 Phase 5 (ADR-160, ADR-051 operator-approved 2026-12-06). Once delega
 
 ### Requirements
 
-- [ ] R1. Expose A2A contextId thread send, list, and stream endpoints on oRPC and migrate Board GlobalAgentBar and Projects chat panes to them.
-- [ ] R2. Remove public spur message CLI commands (apps/cli/src/commands/message/*: send, inbox, show, read, reply, watch) and unregister the message noun.
-- [ ] R3. Remove sp_message_send, sp_message_inbox, and sp_message_reply from apps/server/src/modules/mcp and packages/app/src/services/mcp-builtin-tools.ts.
-- [ ] R4. Keep inbox_messages table and InboxService strictly private to A2aTaskService, and update docs/04_DESIGN.md, design satellites, plugin references, and parity tests.
+- [x] R1. Expose A2A contextId thread send, list, and stream endpoints on oRPC and migrate Board GlobalAgentBar and Projects chat panes to them.
+- [x] R2. Remove public spur message CLI commands (apps/cli/src/commands/message/*: send, inbox, show, read, reply, watch) and unregister the message noun.
+- [x] R3. Remove sp_message_send, sp_message_inbox, and sp_message_reply from apps/server/src/modules/mcp and packages/app/src/services/mcp-builtin-tools.ts.
+- [x] R4. Keep inbox_messages table and InboxService strictly private to A2aTaskService, and update docs/04_DESIGN.md, design satellites, plugin references, and parity tests.
 
 ### Acceptance Criteria
 
@@ -106,11 +106,14 @@ Feature G82 Phase 5 (ADR-160, ADR-051 operator-approved 2026-12-06). Once delega
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R10 (surface) — Board operator chat rides A2A `contextId` threads; `spur message` CLI verbs and `sp_message_*` MCP tools removed from help, `tools/list` and docs | MET | contract `packages/contracts/src/a2a.ts` (`threads.send`, `timeline`, `requests`, distinct paths, inbox schemas reused); server `apps/server/src/modules/a2a/threads.ts` + `router.ts` (delegating to the shared `sendInboxMessage`/`readInboxRequests`/`readInboxTimeline` extracted from `inbox/handlers.ts`); Board `GlobalAgentBar.tsx` (`api.a2a.threads.send`, `api.a2a.requests`) and `IntegrationsModule.tsx` (`client.a2a.timeline/requests`); `apps/cli/src/commands/message/` deleted + unregistered; `sp_message_*` descriptors/handlers and builtin registrations removed; `plugins/sp/skills/spur-cli/references/message.md` deleted, `mcp-tools.md` rows removed; `docs/04_DESIGN.md`, `docs/design/cli-contracts.md`, `embedded-mcp-server.md`, `inter-agent-control-plane.md` updated |
+| R1 | MET | `packages/contracts/src/a2a.ts:1` (`a2a.threads.send`, `a2a.timeline`, `a2a.requests`), `apps/server/src/modules/a2a/threads.ts:1`, `apps/server/src/router.ts`, `apps/web/src/components/GlobalAgentBar.tsx`, `apps/web/src/modules/integrations/IntegrationsModule.tsx` |
+| R2 | MET | `apps/cli/src/commands/message/` deleted (8 files) and unregistered in `apps/cli/src/index.ts`; `plugins/sp/tests/cli-surface-parity.test.ts` (34/34 pass rejecting retired `spur message` recipes) |
+| R3 | MET | `sp_message_send`, `sp_message_inbox`, `sp_message_reply` removed from `apps/server/src/modules/mcp/tools-coordination.ts` and `packages/app/src/services/mcp-builtin-tools.ts`; `apps/server/tests/modules/mcp-module.test.ts` pass |
+| R4 | MET | `inbox_messages` and `InboxService` remain private behind `A2aTaskService`; `docs/04_DESIGN.md`, `docs/design/cli-contracts.md`, `docs/design/embedded-mcp-server.md`, `docs/design/inter-agent-control-plane.md`, `plugins/sp/skills/spur-cli/SKILL.md`, `mcp-tools.md` updated and `references/message.md` deleted |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1/R10 — Board GlobalAgentBar continues to send and stream operator conversations over A2A contextId threads backed by the private `inbox_messages` ledger, and the public surfaces are removed | MET | test | `bun test apps/server/tests/modules/a2a/threads.test.ts apps/server/tests/modules/mcp-module.test.ts apps/server/tests/router.test.ts` 104 pass (route shapes, no `sp_message_*` in `tools/list`, tool annotations); `bun test plugins/sp/tests/cli-surface-parity.test.ts plugins/sp/tests/helpers/cli-surface.test.ts plugins/sp/tests/skill-structure.test.ts` 156 pass (no live recipe for a removed verb, all markdown links resolve); `bun run typecheck` clean incl. `apps/web`; `bunx biome check . --error-on-warnings` clean; `spur rule run --preset recommended-pre-check` 49/49 |
+| AC1 — Board operator chat migrates to A2A contextId threads and public spur message surfaces are removed | MET | test | `apps/server/tests/modules/a2a/threads.test.ts`, `apps/server/tests/modules/mcp-module.test.ts`, `apps/server/tests/router.test.ts` (104 pass); `plugins/sp/tests/cli-surface-parity.test.ts` (34 pass); `bun run test-repo-wide` (64 pass) |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review

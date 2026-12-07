@@ -1,9 +1,9 @@
 ---
 kind: design
 title: "Unified MCP and A2A Multi-Agent Orchestration, Handoff Automation, Warm Pool, and Surface Simplification"
-status: accepted
+status: implemented
 created_at: 2026-12-06
-updated_at: 2026-12-06
+updated_at: 2026-12-07
 related:
   - docs/00_ADR.md#adr-160-unified-mcp-and-a2a-multi-agent-orchestration-handoff-automation-and-surface-simplification
   - docs/features/G82_unified-mcp-and-a2a-multi-agent-orchestration-handoff-automation-warm-pool-and-surface-simplification.md
