@@ -57,6 +57,12 @@ export interface FleetIntegrationQueueDeps {
     /** The task's linked feature, so a feature syncs once after its last landing. */
     featureOf: (wbs: string) => Promise<string | null>;
     syncFeature: (featureId: string) => Promise<void>;
+    /**
+     * Optional feature-lifecycle completion trigger (G83 1553 F3 / G82 1548 R4): invoked after
+     * `syncFeature` when the last queued task for `featureId` lands, allowing the host to advance
+     * `feature-lifecycle` (`active -> verifying -> done`) once all non-cancelled tasks are done.
+     */
+    completeFeature?: (featureId: string) => Promise<void>;
     /** The merged task file whose `.spur/run` citations the evidence copy must keep resolvable. */
     taskFileOf?: (wbs: string) => Promise<string | null>;
 }
@@ -195,12 +201,16 @@ export class FleetIntegrationQueue {
             gateReceiptId: receipt.path,
         };
         await this.emit(INTEGRATED_EVENT, { ...outcome });
-        // 5. Sync each feature once, after its last un-landed slice.
+        // 5. Sync each feature once, after its last un-landed slice, then trigger feature-lifecycle
+        // completion hook when wired (G83 1553 F3).
         const feature = await this.deps.featureOf(wbs);
         if (feature !== null) {
             const siblings = queued.filter((other) => other.wbs !== wbs);
             const siblingFeatures = await Promise.all(siblings.map((other) => this.deps.featureOf(other.wbs)));
-            if (!siblingFeatures.includes(feature)) await this.deps.syncFeature(feature);
+            if (!siblingFeatures.includes(feature)) {
+                await this.deps.syncFeature(feature);
+                await this.deps.completeFeature?.(feature);
+            }
         }
         await this.deps.lanes.dispose(wbs, attempt);
         // A fetched remote branch is Spur's own ref, so it goes with the lane; `dispose` only knows

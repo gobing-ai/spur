@@ -247,13 +247,13 @@ function makeSeams(): IntegrationsSeams {
                 return overrides.readiness ?? { available: false, agents: [] };
             },
         },
-        inbox: {
+        a2a: {
             requests: async () => REQUESTS,
-            list: async () => ({ messages: overrides.receipts ?? [], nextCursor: null }),
-            // 1454: the sequence view's only source; empty by default so the drawer tests below see
-            // the same panel they always did.
             timeline: async () =>
                 overrides.timeline === undefined ? { messages: [], nextCursor: null } : overrides.timeline(),
+            threads: {
+                list: async () => ({ messages: overrides.receipts ?? [], nextCursor: null }),
+            },
         },
     };
     /** The card inspector's own seam (1440 R1): the same fake backend, keyed by the card path. */

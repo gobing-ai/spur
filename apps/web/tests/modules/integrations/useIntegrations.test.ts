@@ -92,20 +92,28 @@ function makeSeams(
                     return USAGE;
                 },
             },
-            inbox: {
+            a2a: {
                 requests: async (input?: unknown) => {
                     options.requestsInputs?.push(input);
                     return REQUESTS;
                 },
-                list:
-                    options.list ??
-                    (async () => ({
-                        messages: [
-                            { id: 'm-a2a', kind: 'request', status: 'claimed', requestKey: 'a2a:x:y', taskId: null },
-                            { id: 'm-chat', kind: 'chat', status: 'delivered', requestKey: null, taskId: null },
-                        ],
-                        nextCursor: null,
-                    })),
+                threads: {
+                    list:
+                        options.list ??
+                        (async () => ({
+                            messages: [
+                                {
+                                    id: 'm-a2a',
+                                    kind: 'request',
+                                    status: 'claimed',
+                                    requestKey: 'a2a:x:y',
+                                    taskId: null,
+                                },
+                                { id: 'm-chat', kind: 'chat', status: 'delivered', requestKey: null, taskId: null },
+                            ],
+                            nextCursor: null,
+                        })),
+                },
             },
         } as unknown as IntegrationsSeams['api'],
     };

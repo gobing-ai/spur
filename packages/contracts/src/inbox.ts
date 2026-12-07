@@ -73,7 +73,8 @@ export const inboxRequestSchema = z.object({
     remoteBranch: z.string().nullable().optional(),
 });
 
-const inboxListInputSchema = z.object({
+/** Input schema for listing one inbox address's messages. */
+export const inboxListInputSchema = z.object({
     member: z.string().min(1),
     direction: z.enum(['in', 'out', 'both']).optional(),
     limit: z.coerce.number<number>().int().positive().max(500).optional(),
@@ -150,18 +151,21 @@ export const inboxSendResponseSchema = z.object({
     replayed: z.boolean(),
 });
 
-const inboxReplyInputSchema = z.object({
+/** Input schema for replying to a message thread. */
+export const inboxReplyInputSchema = z.object({
     id: z.string().min(1),
     from: z.string().min(1),
     body: z.string().min(1),
 });
 
-const inboxReadInputSchema = z.object({
+/** Input schema for marking a message read by its recipient. */
+export const inboxReadInputSchema = z.object({
     id: z.string().min(1),
     reader: z.string().min(1),
 });
 
-const inboxReadResponseSchema = z.object({
+/** Response schema for marking a message read. */
+export const inboxReadResponseSchema = z.object({
     /** Epoch ms of the read stamp (the first mark's stamp on a repeat). */
     readAt: z.number().int(),
     /** False when the message was already read — no second event was written. */

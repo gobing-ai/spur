@@ -404,6 +404,11 @@ export interface StrategyRuntimeContext {
      * means this host owns no feature service — the pipeline's own `done` sync still runs.
      */
     syncFeature?: (featureId: string) => Promise<void>;
+    /**
+     * G83 1553 (F3): optional feature-lifecycle completion hook invoked after the final task of a
+     * feature lands and syncs (when all non-cancelled linked tasks are `done`).
+     */
+    completeFeature?: (featureId: string) => Promise<void>;
 }
 
 /** R6: what a restart found and whether the runtime may accept dispatch work. */
@@ -1127,6 +1132,17 @@ export class StrategyRuntime {
                 taskFileOf: async (wbs) => tasks.get(wbs)?.filePath ?? null,
                 syncFeature: async (featureId) => {
                     await this.ctx.syncFeature?.(featureId);
+                },
+                completeFeature: async (featureId) => {
+                    if (this.ctx.completeFeature === undefined) return;
+                    const featureTasks = [...tasks.values()].filter((t) => t.feature_id === featureId);
+                    const allTerminal =
+                        featureTasks.length > 0 &&
+                        featureTasks.every(
+                            (t) =>
+                                t.wbs === landing.unlanded[0]?.wbs || t.status === 'done' || t.status === 'cancelled',
+                        );
+                    if (allTerminal) await this.ctx.completeFeature(featureId);
                 },
             });
             await queue.drainOne(normalized, opts);

@@ -73,8 +73,8 @@ describe('installSelf — seeds', () => {
         const report = await installSelf({ cwd: fx.root, env: fx.env }, { tools: [] });
         expect(report.ok).toBe(true);
         expect(report.changed).toBe(true);
-        expect(report.steps.map((step) => step.name)).toEqual(['rules', 'config', 'zg', 'a2a', 'sp-plugin']);
-        expect(report.steps.filter((step) => step.state === 'skipped')).toHaveLength(3);
+        expect(report.steps.map((step) => step.name)).toEqual(['rules', 'config', 'zg', 'sp-plugin']);
+        expect(report.steps.filter((step) => step.state === 'skipped')).toHaveLength(2);
     });
 
     test('a rerun reports unchanged and changed=false', async () => {
@@ -105,42 +105,7 @@ describe('installSelf — optional tools', () => {
     // Integration failure cases: failed downloads, failed installers, missing executables,
     // thrown process errors and retries must retain seeds and clean temporary scripts.
     // The orchestration uses real files and PATH checks. The runner's shell behavior is tested separately.
-    test('fixture installers converge and report failures without dropping later steps', async () => {
-        const fx = fixture(['curl', 'bash']);
-        const scripts: string[] = [];
-        const scriptBody = '#!/bin/sh\nexit 0\n';
-        let mode = 'download-fails';
-        const run = async (command: string, args: readonly string[]): Promise<CommandResult> => {
-            if (mode === 'throws') throw new Error('fixture process unavailable');
-            if (command === 'curl') {
-                return mode === 'download-fails'
-                    ? { exitCode: 4, stdout: '', stderr: 'offline\n' }
-                    : { exitCode: 0, stdout: scriptBody, stderr: '' };
-            }
-            const script = args.at(-1);
-            if (script === undefined) throw new Error('Installer script argument is missing');
-            expect([command, ...args]).toEqual(['env', `A2A_INSTALL_DIR=${fx.bin}`, 'bash', script]);
-            scripts.push(script);
-            const source = await Bun.file(script).text();
-            expect(source).toBe(scriptBody);
-            if (mode === 'success') writeFileSync(join(fx.bin, 'a2a'), source, { mode: 0o755 });
-            return { exitCode: 0, stdout: '', stderr: '' };
-        };
-        for (mode of ['download-fails', 'off-path', 'throws', 'success']) {
-            const report = await installSelf(
-                { cwd: fx.root, env: { ...fx.env, SPUR_INSTALL: fx.bin }, runCommand: run },
-                { tools: ['a2a'] },
-            );
-            expect(report.steps.find((step) => step.name === 'a2a')?.state).toBe(
-                mode === 'success' ? 'created' : 'failed',
-            );
-            expect(report.steps.at(-1)?.name).toBe('sp-plugin');
-        }
-        for (const script of scripts) expect(await Bun.file(script).exists()).toBe(false);
-        const installed = await installSelf({ cwd: fx.root, env: fx.env }, { tools: ['a2a'] });
-        expect(installed.ok).toBe(true);
-        expect(installed.changed).toBe(false);
-
+    test('fixture installer converges for managed binary tools without dropping later steps', async () => {
         const managed = fixture(['brew']);
         const report = await installSelf(
             {
@@ -154,6 +119,7 @@ describe('installSelf — optional tools', () => {
             { tools: ['zg'] },
         );
         expect(report.steps.find((step) => step.name === 'zg')?.state).toBe('created');
+        expect(report.steps.at(-1)?.name).toBe('sp-plugin');
     });
 
     test('a healthy binary is unchanged and no package manager runs', async () => {
@@ -195,12 +161,12 @@ describe('installSelf — optional tools', () => {
                 env: fx.env,
                 runCommand: recordingRun({ exitCode: 3, stdout: '', stderr: 'boom\nnetwork unreachable' }),
             },
-            { tools: ['a2a'] },
+            { tools: ['zg'] },
         );
-        const a2a = report.steps.find((step) => step.name === 'a2a');
-        expect(a2a?.state).toBe('failed');
-        expect(a2a?.message).toContain('network unreachable');
-        expect(a2a?.message).toContain('brew tap a2aproject/a2a-cli');
+        const zg = report.steps.find((step) => step.name === 'zg');
+        expect(zg?.state).toBe('failed');
+        expect(zg?.message).toContain('network unreachable');
+        expect(zg?.message).toContain('brew install zvec-grep');
     });
 
     test('sp-plugin delegates to superskill and names the delegation', async () => {
@@ -219,6 +185,22 @@ describe('installSelf — optional tools', () => {
         const plugin = report.steps.find((step) => step.name === 'sp-plugin');
         expect(plugin?.state).toBe('unchanged');
         expect(plugin?.message).toContain('Superskill-owned');
+    });
+
+    test('sp-plugin reports a non-zero superskill exit as failed', async () => {
+        const fx = fixture(['superskill']);
+        const report = await installSelf(
+            {
+                cwd: fx.root,
+                env: fx.env,
+                marketplaceDir: '/repo/.claude-plugin',
+                runCommand: recordingRun({ exitCode: 2, stdout: '', stderr: 'adapter error' }),
+            },
+            { tools: ['sp-plugin'] },
+        );
+        const step = report.steps.find((entry) => entry.name === 'sp-plugin');
+        expect(step?.state).toBe('failed');
+        expect(step?.message).toContain('superskill install failed (exit 2)');
     });
 
     test('a missing marketplace asset fails before any installer runs', async () => {

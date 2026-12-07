@@ -1299,6 +1299,7 @@ export type {
 } from './services/token-ledger-watcher';
 export { TokenLedgerWatcher } from './services/token-ledger-watcher';
 export {
+    createLoopWarmPool,
     type WarmPoolSweep,
     type WarmSessionKey,
     type WarmSessionLease,

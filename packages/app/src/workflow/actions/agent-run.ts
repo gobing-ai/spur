@@ -53,7 +53,7 @@ import {
     writeWorkItem,
 } from '../receipt';
 import { splitLaunchCommand } from '../split-launch-command';
-import { writeStageHandoff } from '../stage-handoff';
+import { readStageHandoff, writeStageHandoff } from '../stage-handoff';
 import { parseSteeringPolicy, type WorkflowSteeringController } from '../steering';
 import { CAPABILITY_BLOCK_PREFIX, evaluateTripWires, type TripWireSignal } from '../tripwire';
 import { resolveDurableArtifactPath } from './run-path';
@@ -617,13 +617,22 @@ export class AgentRunActionRunner implements ActionRunner {
         runId: string,
     ): Promise<Array<{ path: string; kind: 'artifact' }>> {
         try {
+            const runDir = fs.resolve('.spur', 'run');
             const dir = fs.resolve('.spur', 'run', runId, 'handoffs');
             if (!(await fs.exists(dir))) return [];
             const names = (await fs.readDir(dir))
                 .filter((name) => name.endsWith('.json'))
                 .sort()
                 .reverse();
-            return names.slice(0, 3).map((name) => ({ path: `${dir}/${name}`, kind: 'artifact' as const }));
+            const valid: Array<{ path: string; kind: 'artifact' }> = [];
+            for (const name of names) {
+                const state = name.slice(0, -'.json'.length);
+                const parsed = await readStageHandoff(fs, runDir, runId, state);
+                if (parsed === null) continue;
+                valid.push({ path: `.spur/run/${runId}/handoffs/${name}`, kind: 'artifact' as const });
+                if (valid.length >= 3) break;
+            }
+            return valid;
         } catch {
             return [];
         }

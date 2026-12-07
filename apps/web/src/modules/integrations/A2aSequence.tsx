@@ -52,8 +52,8 @@ export interface SequenceClient {
  * it inline would hand the data effects a new identity every render — an unbounded refetch loop.
  */
 const SEQUENCE_CLIENT: SequenceClient = {
-    timeline: api.inbox.timeline,
-    requests: api.inbox.requests,
+    timeline: api.a2a.timeline,
+    requests: api.a2a.requests,
     remoteDialog: api.integrations.remoteDialog,
 };
 
@@ -1066,8 +1066,8 @@ export function A2aSequence({
                 </div>
             ) : rows.length === 0 ? (
                 <EmptyState testId="integrations-a2a-sequence-empty">
-                    No agent-to-agent traffic in this window. Send the first message with{' '}
-                    <code className="font-mono">spur message send</code> or <code className="font-mono">a2a send</code>.
+                    No agent-to-agent traffic in this window. Dispatch the first task with{' '}
+                    <code className="font-mono">spur agent run --agent &lt;member&gt;</code> or the Board global bar.
                 </EmptyState>
             ) : compact ? (
                 <div className="flex flex-col gap-1">

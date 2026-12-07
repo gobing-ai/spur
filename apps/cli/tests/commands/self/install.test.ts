@@ -37,7 +37,7 @@ describe('spur self install — usage', () => {
             expect(code).toBe(2);
             const payload = JSON.parse(messages.at(-1) ?? '{}') as { error: { code: string; message: string } };
             expect(payload.error.code).toBe('usage');
-            expect(payload.error.message).toContain('zg, a2a, sp-plugin');
+            expect(payload.error.message).toContain('zg, sp-plugin');
             await expect(
                 readdir(join(fx.cwd)).then((entries) => entries.filter((e) => e === '.spur')),
             ).resolves.toEqual([]);
@@ -63,7 +63,7 @@ describe('spur self install — output', () => {
                 data: { ok: boolean; changed: boolean; steps: unknown[] };
             };
             expect(envelope.data.ok).toBe(true);
-            expect(envelope.data.steps).toHaveLength(5);
+            expect(envelope.data.steps).toHaveLength(4);
         } finally {
             await fx.cleanup();
         }

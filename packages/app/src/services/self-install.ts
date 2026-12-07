@@ -1,5 +1,4 @@
-import { homedir, tmpdir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, join } from 'node:path';
 import { createNodeFileSystem, type FileSystem, NodeProcessExecutor } from '@gobing-ai/ts-runtime';
 import {
     globalRulesRoot,
@@ -17,7 +16,7 @@ import {
  *  - **Machine seeds** (required): the shipped global rules and config layer, copied once and never
  *    overwritten. A seed pass that finds no bundled assets is a *failed* required step — zero files
  *    copied is broken packaging, not success.
- *  - **Optional tools** (`--with zg|a2a|sp-plugin`): network/package-manager work happens only when
+ *  - **Optional tools** (`--with zg|sp-plugin`): network/package-manager work happens only when
  *    explicitly selected. A healthy binary is detected first and reported `unchanged`.
  *  - **Adapters** belong to Superskill: `sp-plugin` shells the supported
  *    `superskill install sp --marketplace <dir>` contract and reports the delegation instead of
@@ -26,7 +25,7 @@ import {
  * Nothing here scaffolds a project, migrates SQL, edits a shell profile or replaces a running
  * binary, and there is no install journal: the filesystem and PATH are the resume authority.
  */
-export const INSTALL_TOOLS = ['zg', 'a2a', 'sp-plugin'] as const;
+export const INSTALL_TOOLS = ['zg', 'sp-plugin'] as const;
 
 /** Optional machine tools `spur self install --with <tool>` can install or verify. */
 export type InstallTool = (typeof INSTALL_TOOLS)[number];
@@ -84,19 +83,6 @@ const RECIPES: Record<Exclude<InstallTool, 'sp-plugin'>, ToolRecipe> = {
             { manager: 'npm', commands: [['install', '-g', '@zvec/zvec-grep', '--allow-scripts=@zvec/zvec-grep']] },
         ],
         manual: 'brew install zvec-grep',
-    },
-    a2a: {
-        binary: 'a2a',
-        managers: [
-            {
-                manager: 'brew',
-                commands: [
-                    ['tap', 'a2aproject/a2a-cli', 'https://github.com/a2aproject/a2a-cli'],
-                    ['install', 'a2a'],
-                ],
-            },
-        ],
-        manual: 'brew tap a2aproject/a2a-cli https://github.com/a2aproject/a2a-cli && brew install a2a',
     },
 };
 
@@ -249,36 +235,6 @@ async function toolStep(
         }
     }
     if (route === undefined) {
-        if (tool === 'a2a' && which('curl', ctx.env) !== null && which('bash', ctx.env) !== null) {
-            const download = await run('curl', [
-                '-fsSL',
-                'https://raw.githubusercontent.com/a2aproject/a2a-cli/main/install.sh',
-            ]);
-            if (download.exitCode !== 0) {
-                return {
-                    name: tool,
-                    state: 'failed',
-                    required,
-                    message: `a2a installer download failed: ${lastLine(download)}`,
-                };
-            }
-            const script = join(tmpdir(), `spur-a2a-${crypto.randomUUID()}.sh`);
-            const target = resolve(ctx.cwd, ctx.env.SPUR_INSTALL ?? join(ctx.env.HOME ?? homedir(), '.local', 'bin'));
-            try {
-                await fs.writeFile(script, download.stdout);
-                const result = await run('env', [`A2A_INSTALL_DIR=${target}`, 'bash', script]);
-                return result.exitCode === 0 && which('a2a', ctx.env) !== null
-                    ? { name: tool, state: 'created', required, message: 'installed through the a2a installer' }
-                    : {
-                          name: tool,
-                          state: 'failed',
-                          required,
-                          message: `a2a installer failed or left a2a off PATH: ${lastLine(result)}`,
-                      };
-            } finally {
-                await fs.deleteFile(script);
-            }
-        }
         return {
             name: tool,
             state: 'failed',

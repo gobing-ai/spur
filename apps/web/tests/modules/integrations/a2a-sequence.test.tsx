@@ -680,8 +680,8 @@ describe('1454 — empty and degraded states (R8)', () => {
         const view = renderTab();
         await waitFor(() => view.getByTestId('integrations-a2a-sequence-empty'));
         const text = view.getByTestId('integrations-a2a-sequence-empty').textContent ?? '';
-        expect(text).toContain('spur message send');
-        expect(text).toContain('a2a send');
+        expect(text).toContain('spur agent run --agent <member>');
+        expect(text).toContain('Board global bar');
     });
 
     test('a timeline failure renders a Diagnostic and the drawer still renders', async () => {

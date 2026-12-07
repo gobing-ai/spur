@@ -157,9 +157,11 @@ async function fixtureApi(distDir: string): Promise<{ origin: string; stop: () =
             if (path === '/api/integrations/usage') return Response.json(USAGE);
             if (path === '/api/integrations/agent-readiness') return Response.json({ available: false, agents: [] });
             if (path === '/api/events/history') return Response.json({ events: [] });
-            if (path === '/api/inbox/requests') return Response.json([]);
-            if (path === '/api/inbox/messages') return Response.json({ messages: [], nextCursor: null });
-            if (path === '/api/inbox/timeline') return Response.json({ messages: ROWS, nextCursor: null });
+            if (path === '/api/a2a/requests' || path === '/api/inbox/requests') return Response.json([]);
+            if (path === '/api/a2a/threads/messages' || path === '/api/inbox/messages')
+                return Response.json({ messages: [], nextCursor: null });
+            if (path === '/api/a2a/timeline' || path === '/api/inbox/timeline')
+                return Response.json({ messages: ROWS, nextCursor: null });
             if (path.endsWith('/.well-known/agent-card.json')) return Response.json(CARD);
             if (path === '/api/events/planning') {
                 // One comment frame keeps the EventSource open for the length of the proof.

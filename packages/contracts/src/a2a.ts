@@ -1,7 +1,13 @@
 import { oc } from '@orpc/contract';
 import { z } from 'zod';
 import {
-    type inboxListResponseSchema,
+    inboxListInputSchema,
+    inboxListResponseSchema,
+    inboxMemberSchema,
+    inboxMessageSchema,
+    inboxReadInputSchema,
+    inboxReadResponseSchema,
+    inboxReplyInputSchema,
     inboxRequestsInputSchema,
     inboxRequestsResponseSchema,
     inboxSendInputSchema,
@@ -32,6 +38,15 @@ const a2aSendInputSchema = inboxSendInputSchema.extend({
 /** The `a2a` procedure set: message a member, read the project timeline, read request receipts. */
 export const a2aContract = {
     threads: {
+        list: oc
+            .route({
+                method: 'GET',
+                path: '/a2a/threads/messages',
+                summary: 'List one member A2A thread messages',
+                tags: ['a2a'],
+            })
+            .input(inboxListInputSchema)
+            .output(inboxListResponseSchema),
         send: oc
             .route({
                 method: 'POST',
@@ -41,6 +56,33 @@ export const a2aContract = {
             })
             .input(a2aSendInputSchema)
             .output(inboxSendResponseSchema),
+        reply: oc
+            .route({
+                method: 'POST',
+                path: '/a2a/threads/messages/{id}/reply',
+                summary: 'Reply on an A2A thread, addressed to the original sender',
+                tags: ['a2a'],
+            })
+            .input(inboxReplyInputSchema)
+            .output(inboxMessageSchema),
+        read: oc
+            .route({
+                method: 'POST',
+                path: '/a2a/threads/messages/{id}/read',
+                summary: 'Mark an A2A thread message read by its recipient',
+                tags: ['a2a'],
+            })
+            .input(inboxReadInputSchema)
+            .output(inboxReadResponseSchema),
+        members: oc
+            .route({
+                method: 'GET',
+                path: '/a2a/threads/members',
+                summary: 'List A2A thread member addresses with queued and unread counts',
+                tags: ['a2a'],
+            })
+            .input(z.object({}))
+            .output(z.array(inboxMemberSchema)),
     },
 
     timeline: oc

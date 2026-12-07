@@ -200,3 +200,36 @@ export function warmPoolHolder<Session>(
         },
     };
 }
+
+/**
+ * Create a self-sweeping {@link WarmSessionPool} for persistent supervised loops (G83 1552 F1).
+ *
+ * Returns the pool and a single `dispose()` callback that clears the unref'd idle sweep timer and
+ * closes every pooled session on shutdown.
+ */
+export function createLoopWarmPool<Session extends { close(): Promise<void> }>(
+    idleTtlMs: number,
+    sweepIntervalMs?: number,
+): { pool: WarmSessionPool<Session>; dispose: () => Promise<void> } {
+    const pool = new WarmSessionPool<Session>({
+        open: async () => {
+            throw new Error('createLoopWarmPool uses put/take via warmPoolHolder, not acquire');
+        },
+        close: async (session) => {
+            await session.close();
+        },
+        idleTtlMs,
+    });
+    const intervalMs = sweepIntervalMs ?? Math.min(30_000, Math.max(1_000, Math.floor(idleTtlMs / 4)));
+    const timer = setInterval(() => {
+        void pool.sweep().catch(() => undefined);
+    }, intervalMs);
+    (timer as { unref?: () => void }).unref?.();
+    return {
+        pool,
+        dispose: async () => {
+            clearInterval(timer);
+            await pool.closeAll();
+        },
+    };
+}

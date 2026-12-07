@@ -20,8 +20,7 @@ that before using `run` for fan-out dispatch.
 ## Verb map
 
 The supervisor-internal `loop` plumbing verb is **hidden from default `spur agent --help`** (1335 /
-ADR-148): interactive sessions that want work read their inbox via MCP `sp_message_inbox` /
-`sp_message_reply` (the legacy guest verbs `join`, `leave`, `wait`, `report` were retired in G81 1512).
+ADR-148): operator conversations flow through A2A `contextId` threads (`a2a.threads.*` / `A2aTaskService`; the legacy guest verbs `join`, `leave`, `wait`, `report` were retired in G81 1512 and `spur message` / `sp_message_*` were retired in G82 1551).
 
 <!-- generated:inventory:noun:agent -->
 | Verb | Purpose | Key flags |

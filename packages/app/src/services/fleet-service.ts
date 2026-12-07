@@ -111,6 +111,11 @@ export interface FleetServiceContext {
      * a cached/shared handle. Required only by {@link FleetService.resolveOrchestrator}.
      */
     openDb?: (projectPath: string) => Promise<DbAdapter>;
+    /**
+     * Optional doctor-backed healthy executor names (G83 1552 F2): consulted when
+     * `agent.fleet.autoSynthesizeFromDoctor` is true and `members` is empty.
+     */
+    healthyExecutors?: () => Promise<readonly string[]>;
 }
 
 /** One fleet member resolved against config (0835). Desired state only — no liveness (R5). */
@@ -559,7 +564,22 @@ export class FleetService {
 
         const config = await this.effectiveConfig();
         const agentConfig: AgentConfig | undefined = config?.agent;
-        const members = declaration.members;
+        let members = declaration.members;
+        // G83 1552 (F2): when `autoSynthesizeFromDoctor` is enabled and no members are declared,
+        // synthesize default local members from healthy enabled executors.
+        if (members.length === 0 && declaration.autoSynthesizeFromDoctor === true) {
+            const enabledExecutors = (agentConfig?.executors ?? []).filter((e) => e.disabled === false);
+            const healthySet =
+                this.ctx.healthyExecutors !== undefined ? new Set(await this.ctx.healthyExecutors()) : null;
+            const candidates =
+                healthySet === null ? enabledExecutors : enabledExecutors.filter((e) => healthySet.has(e.name));
+            members = candidates.map((exec, index) => ({
+                id: exec.name,
+                executor: exec.name,
+                role: index === 0 ? 'coder' : 'reviewer',
+                enabled: true,
+            }));
+        }
         const enabledIndexes = new Set(members.flatMap((m, i) => (m.enabled !== false ? [i] : [])));
         const slug = await this.projectSlug(normalized);
 
@@ -605,7 +625,7 @@ export class FleetService {
                 continue;
             }
             const { executorName, resolved: resolvedExecutor } = resolveMemberExecutor({
-                roster: declaration.members,
+                roster: members,
                 member,
                 index,
                 label: `Fleet "${slug}"`,

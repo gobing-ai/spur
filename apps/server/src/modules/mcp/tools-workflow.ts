@@ -7,7 +7,7 @@
 import { join } from 'node:path';
 import { registeredWorkflowPaths, resolveWorkflowDefinition } from '@gobing-ai/spur-app';
 import { createNodeFileSystem } from '@gobing-ai/ts-runtime';
-import type { McpToolDescriptor } from './protocol';
+import { InvalidArgumentsError, type McpToolDescriptor } from './protocol';
 import { optionalString, READ_TOOL, requiredString, stringRecord, type ToolHandler, WRITE_TOOL } from './tools-shared';
 
 /** Descriptor rows the module entry composes into `TOOL_DESCRIPTORS`. */
@@ -90,8 +90,25 @@ export const descriptors: McpToolDescriptor[] = [
                     type: 'object',
                     description:
                         'Inline work-item receipt (G82 1549 R2): {runId, state, executor, outcome, startedAt, finishedAt, files, reason?}. Persisted under .spur/run/<runId>/ and validated exactly like a receipt file, so no temp path is needed.',
+                    properties: {
+                        runId: { type: 'string' },
+                        state: { type: 'string' },
+                        executor: { type: 'string', enum: ['host', 'subprocess', 'fleet'] },
+                        outcome: {
+                            type: 'string',
+                            enum: ['done', 'failed', 'not-started', 'outcome-unknown', 'contract-violation'],
+                        },
+                        startedAt: { type: 'string' },
+                        finishedAt: { type: ['string', 'null'] },
+                        files: { type: 'array', items: { type: 'string' } },
+                        reason: { type: ['string', 'null'] },
+                        contract: { type: 'string' },
+                    },
+                    required: ['runId', 'state', 'executor', 'outcome', 'startedAt', 'finishedAt', 'files'],
+                    additionalProperties: false,
                 },
             },
+            additionalProperties: false,
         },
     },
 ];
@@ -155,7 +172,32 @@ export const dispatch: Record<string, ToolHandler> = {
  * `undefined` means the caller supplied no inline receipt, so the caller's other answer wins.
  */
 async function inlineReceiptPath(ctx: { cwd: string }, runId: string, receipt: unknown): Promise<string | undefined> {
-    if (receipt === null || typeof receipt !== 'object' || Array.isArray(receipt)) return undefined;
+    if (receipt === undefined) return undefined;
+    if (receipt === null || typeof receipt !== 'object' || Array.isArray(receipt)) {
+        throw new InvalidArgumentsError('sp_workflow_continue receipt must be a work-item receipt object');
+    }
+    const r = receipt as Record<string, unknown>;
+    const validExecutors = new Set(['host', 'subprocess', 'fleet']);
+    const validOutcomes = new Set(['done', 'failed', 'not-started', 'outcome-unknown', 'contract-violation']);
+    if (
+        typeof r.runId !== 'string' ||
+        r.runId === '' ||
+        typeof r.state !== 'string' ||
+        r.state === '' ||
+        typeof r.executor !== 'string' ||
+        !validExecutors.has(r.executor) ||
+        typeof r.outcome !== 'string' ||
+        !validOutcomes.has(r.outcome) ||
+        typeof r.startedAt !== 'string' ||
+        r.startedAt === '' ||
+        (r.finishedAt !== null && typeof r.finishedAt !== 'string') ||
+        !Array.isArray(r.files) ||
+        !r.files.every((f) => typeof f === 'string')
+    ) {
+        throw new InvalidArgumentsError(
+            'sp_workflow_continue receipt must include valid runId, state, executor, outcome, startedAt, finishedAt, and files[]',
+        );
+    }
     const fs = createNodeFileSystem(ctx.cwd);
     const dir = join(ctx.cwd, '.spur', 'run', runId);
     await fs.ensureDir(dir);

@@ -12,9 +12,9 @@ import { api } from '../../lib/rpc-client';
 import { useProjectContext } from './useProjectContext';
 
 /** One inbox row as the contract returns it. */
-type InboxRow = Awaited<ReturnType<typeof api.inbox.list>>['messages'][number];
+type InboxRow = Awaited<ReturnType<typeof api.a2a.threads.list>>['messages'][number];
 /** One address with its counts. */
-type MemberRow = Awaited<ReturnType<typeof api.inbox.members>>[number];
+type MemberRow = Awaited<ReturnType<typeof api.a2a.threads.members>>[number];
 
 /** Operator identity: the human, in both the CLI and this global input. */
 const OPERATOR_ID = 'operator';
@@ -66,22 +66,22 @@ export function statusLabel(row: InboxRow): string {
 
 /** The inbox procedures this tab uses. `api` is the default; tests inject a stub. */
 export interface InboxClient {
-    members: typeof api.inbox.members;
-    list: typeof api.inbox.list;
-    send: typeof api.inbox.send;
-    reply: typeof api.inbox.reply;
-    read: typeof api.inbox.read;
+    members: typeof api.a2a.threads.members;
+    list: typeof api.a2a.threads.list;
+    send: typeof api.a2a.threads.send;
+    reply: typeof api.a2a.threads.reply;
+    read: typeof api.a2a.threads.read;
 }
 
 /**
  * The production client, bound ONCE.
  *
- * `api.inbox` is a proxy whose property access returns a fresh client, so using it directly as a
- * default prop handed the data effects a new identity on every render — and their `setState`
+ * `api.a2a.threads` is a proxy whose property access returns a fresh client, so using it directly
+ * as a default prop handed the data effects a new identity on every render — and their `setState`
  * re-rendered again: an unbounded refetch loop. A module constant is the stable identity the
  * effects need.
  */
-const INBOX_CLIENT: InboxClient = api.inbox;
+const INBOX_CLIENT: InboxClient = api.a2a.threads;
 
 /** The Projects Inbox tab. */
 export default function InboxView({ client = INBOX_CLIENT }: { client?: InboxClient } = {}) {

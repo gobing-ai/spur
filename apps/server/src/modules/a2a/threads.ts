@@ -1,8 +1,8 @@
-import { OPERATOR_INBOX_ID } from '@gobing-ai/spur-app';
+import { MessageNotFoundError, OPERATOR_INBOX_ID } from '@gobing-ai/spur-app';
 import { contract } from '@gobing-ai/spur-contracts';
-import { implement } from '@orpc/server';
+import { implement, ORPCError } from '@orpc/server';
 import type { ServerContext } from '../../context';
-import { readInboxRequests, readInboxTimeline, sendInboxMessage, toOrpcError } from '../inbox/handlers';
+import { readInboxRequests, readInboxTimeline, sendInboxMessage, toMessageDto, toOrpcError } from '../inbox/handlers';
 
 const os = implement(contract);
 
@@ -17,6 +17,17 @@ const os = implement(contract);
 export function createA2aThreadHandlers(ctx: ServerContext) {
     return {
         threads: {
+            list: os.a2a.threads.list.handler(async ({ input }) => {
+                try {
+                    const page = await ctx.inbox().list(input.member, input.direction ?? 'in', {
+                        ...(input.limit !== undefined ? { limit: input.limit } : {}),
+                        ...(input.cursor !== undefined ? { cursor: input.cursor } : {}),
+                    });
+                    return { messages: page.messages.map(toMessageDto), nextCursor: page.nextCursor };
+                } catch (error) {
+                    throw toOrpcError(error, 'BAD_REQUEST');
+                }
+            }),
             send: os.a2a.threads.send.handler(async ({ input }) => {
                 // One writer, one validator: the inbox `send` owns recipient resolution, the
                 // orchestrator default and the request-key conflict mapping.
@@ -28,6 +39,23 @@ export function createA2aThreadHandlers(ctx: ServerContext) {
                     ...(contextId === undefined ? {} : { taskId: contextId }),
                 } as never);
             }),
+            reply: os.a2a.threads.reply.handler(async ({ input }) => {
+                try {
+                    return toMessageDto(await ctx.inbox().reply(input.id, input.from, input.body));
+                } catch (error) {
+                    throw toOrpcError(error, 'NOT_FOUND');
+                }
+            }),
+            read: os.a2a.threads.read.handler(async ({ input }) => {
+                try {
+                    const receipt = await ctx.inbox().markRead(input.id, input.reader);
+                    return { readAt: receipt.readAt, transitioned: receipt.transitioned };
+                } catch (error) {
+                    if (!(error instanceof MessageNotFoundError)) throw toOrpcError(error, 'NOT_FOUND');
+                    throw new ORPCError('NOT_FOUND', { message: 'message not found for this reader' });
+                }
+            }),
+            members: os.a2a.threads.members.handler(async () => ctx.inbox().members()),
         },
         timeline: os.a2a.timeline.handler(async ({ input }) => {
             try {

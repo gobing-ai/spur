@@ -970,4 +970,29 @@ describe('G71 R4 — the legacy id rename guard is retired (ADR-126 A4, task 138
             await db.close();
         }
     });
+
+    test('G83 1552 (F2): autoSynthesizeFromDoctor synthesizes local members from healthy enabled executors when members is empty', async () => {
+        const { project, slug, cleanup } = await makeProject();
+        const db = await createMigratedDb({ url: ':memory:' });
+        try {
+            await writeFleet(project, { enabled: true, autoSynthesizeFromDoctor: true, members: [] });
+            const svc = new FleetService({
+                cwd: project,
+                spurConfig: configFor(parseConfig(EXECUTORS_YAML), project),
+                roles: ROLES,
+                fs: createNodeFileSystem(project),
+                registry: new ProjectRegistry(join(project, '.spur', 'registry.json')),
+                openDb: async () => db,
+                healthyExecutors: async () => ['writer'],
+            });
+            const fleet = await svc.resolve(project);
+            expect(fleet.members).toHaveLength(1);
+            expect(fleet.members[0]?.instanceId).toBe(`${slug}-writer`);
+            expect(fleet.members[0]?.executor).toBe('writer');
+            expect(fleet.members[0]?.role).toBe('coder');
+        } finally {
+            await cleanup();
+            await db.close();
+        }
+    });
 });

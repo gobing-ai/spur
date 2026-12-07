@@ -10,7 +10,7 @@ const lifecycleUrl = (id: string, verb: 'start' | 'stop') =>
     `${resolveApiUrl()}/agents/${encodeURIComponent(id)}/${verb}`;
 
 /** One inbox row as the contract returns it (this pane renders a read-only transcript). */
-type InboxMessageRow = Awaited<ReturnType<typeof api.inbox.list>>['messages'][number];
+type InboxMessageRow = Awaited<ReturnType<typeof api.a2a.threads.list>>['messages'][number];
 
 /**
  * Member detail pane (0842 R3/R4/R6): mounts the EXISTING transports only —

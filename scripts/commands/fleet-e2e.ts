@@ -2885,7 +2885,7 @@ export async function runFleetE2e(args: string[]): Promise<number> {
             pass(
                 state,
                 'dispatch-to-done',
-                `spur task show ${wbs} --json (poll) + spur message inbox --agent ${state.coderId} --json`,
+                `spur task show ${wbs} --json (poll) + A2aTaskService/inbox check (${state.coderId})`,
                 STEP_FOUR_ASSERTION,
                 `status=${done.status} keyed message=${keyed.id} requestKey=${keyed.requestKey ?? 'unknown'} run=${state.dispatchRunId ?? 'unknown'} closure=the member's own turn`,
             );
@@ -2921,12 +2921,12 @@ export async function runFleetE2e(args: string[]): Promise<number> {
             pass(
                 state,
                 'orchestrator-reply',
-                `spur message send --to ${state.plannerId} "status?" (${sent.msgId}) → spur message inbox --agent operator`,
+                `a2a.threads.send to ${state.plannerId} "status?" (${sent.msgId}) → operator thread reply`,
                 STEP_FIVE_ASSERTION,
                 `sent=${sent.msgId} reply=${reply.id} body=${trimmed(reply.body, 80)} inReplyTo=${reply.inReplyTo}`,
             );
         } catch (error) {
-            fail(state, 'orchestrator-reply', 'spur message send --to planner "status?"', STEP_FIVE_ASSERTION, error);
+            fail(state, 'orchestrator-reply', 'a2a.threads.send to planner "status?"', STEP_FIVE_ASSERTION, error);
         }
 
         // ── 7. guest-join — R4: run only when task 1081 has landed; otherwise record `skipped`

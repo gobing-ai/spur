@@ -1,5 +1,10 @@
 import { describe, expect, test } from 'bun:test';
-import { type WarmSessionKey, WarmSessionPool, warmPoolHolder } from '../../src/services/warm-session-pool';
+import {
+    createLoopWarmPool,
+    type WarmSessionKey,
+    WarmSessionPool,
+    warmPoolHolder,
+} from '../../src/services/warm-session-pool';
 
 /** G82 1550 R2: lazy open, compatible reuse, idle-TTL eviction, never interrupting a live turn. */
 
@@ -151,5 +156,30 @@ describe('concurrent acquisition opens one session per key', () => {
         a.release();
         b.release();
         expect(instance.peek(KEY)?.inFlight).toBe(0);
+    });
+});
+
+describe('createLoopWarmPool (G83 1552 F1)', () => {
+    test('sweeps idle sessions and closes all on dispose', async () => {
+        let closed = 0;
+        const { pool, dispose } = createLoopWarmPool<{ close(): Promise<void> }>(10, 5);
+        try {
+            await expect(pool.acquire(KEY)).rejects.toThrow('createLoopWarmPool');
+            pool.put(KEY, {
+                close: async () => {
+                    closed += 1;
+                },
+            });
+            await new Promise((r) => setTimeout(r, 25));
+            expect(closed).toBeGreaterThanOrEqual(1);
+            pool.put(KEY, {
+                close: async () => {
+                    closed += 1;
+                },
+            });
+        } finally {
+            await dispose();
+        }
+        expect(closed).toBeGreaterThanOrEqual(2);
     });
 });

@@ -131,7 +131,7 @@ async function load(
         readEvents('mcp', since, seams),
         readEvents('a2a', since, seams),
         readEvents('auth', since, seams),
-        client.inbox.requests({ limit: 100, scope: 'all' }),
+        client.a2a.requests({ limit: 100, scope: 'all' }),
         readReadiness(seams),
     ]);
     // The OpenAPI client does not validate responses. A project server started before a rebuild
@@ -149,7 +149,7 @@ async function load(
     const receipts = await Promise.all(
         outboundMembers(status).map(async (member) => {
             try {
-                const page = await client.inbox.list({ member: member.member, direction: 'in', limit: 20 });
+                const page = await client.a2a.threads.list({ member: member.member, direction: 'in', limit: 20 });
                 // Only request rows are outbound traffic; plain chat is not a receipt.
                 return {
                     member: member.member,

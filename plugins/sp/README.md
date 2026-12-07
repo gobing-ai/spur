@@ -522,7 +522,7 @@ estimates the token cost of each matched tool call and appends it to `.spur/cont
 (with redaction of sensitive argument fields), `context-session-start` seeds the indexed-context
 hint on first launch, and `context-session-stop` closes out the session record.
 
-**Fleet hooks (1080).** `agent-lifecycle` reports member state in the background when `SPUR_SPEC_ID` is set, so outside a fleet it makes no call. Interactive sessions read/reply to inbox work through `sp_message_inbox` / `sp_message_reply`.
+**Fleet hooks (1080).** `agent-lifecycle` reports member state in the background when `SPUR_SPEC_ID` is set, so outside a fleet it makes no call. Operator and agent conversations flow through A2A `contextId` threads (`a2a.threads.*` / `A2aTaskService`).
 
 **Destructive-command guard.** `careful-guard` (task 0215 R3) fires on every `Bash` tool call and
 asks the operator to confirm destructive shell commands (`rm -rf`, `DROP TABLE`, `git push --force`,

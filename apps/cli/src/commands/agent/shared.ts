@@ -5,6 +5,7 @@ import {
     type AgentLoopDeps,
     type AgentLoopRuntime,
     type AgentRunDeps,
+    createLoopWarmPool,
     DEFAULT_LOOP_POLL_MS,
     DeliveryReconciler,
     envProjectCardRefResolver,
@@ -28,7 +29,7 @@ import {
 import { buildConfigFromEnv, ExecutorDisabledError, getEnvVars, resolveExecutor } from '@gobing-ai/spur-config';
 import { isLocalHost, type ProjectEntry, resolveProjectGatewayUrl } from '@gobing-ai/spur-config/loader';
 import type { MemberSessionObservation } from '@gobing-ai/spur-domain';
-import { type AgentSpec, isAgentName } from '@gobing-ai/ts-ai-runner';
+import { type AgentSpec, isAgentName, type TurnSession } from '@gobing-ai/ts-ai-runner';
 import type { CliContext } from '../../context';
 import { toEnvelopeJson, writeJsonError } from '../../output';
 import { attachSystemEventLedger } from '../../system-event-ledger';
@@ -634,13 +635,18 @@ export async function runAgentLoop(
         return 2;
     }
     const pollMs = parseLoopPoll(flags.poll);
+    const spurConfig = await context.loadAgentConfig(context.cwd);
     const fleet = new FleetService({
         cwd: context.cwd,
         fs: context.fs,
-        spurConfig: await context.loadAgentConfig(context.cwd),
+        spurConfig,
         roles: context.agentRoles,
         openDb: () => context.getDb(),
     });
+    // G83 1552 (F1): persistent supervised loops own a lazy WarmSessionPool bounded by
+    // `agent.fleet.warmIdleTtlMs` (default 15 min) with an unref'd idle sweeper and shutdown close.
+    const idleTtlMs = spurConfig?.agent?.fleet?.warmIdleTtlMs ?? 900_000;
+    const loopPool = messageId === undefined ? createLoopWarmPool<TurnSession>(idleTtlMs) : undefined;
     const loopDeps: AgentLoopDeps = {
         cwd: context.cwd,
         getDb: () => context.getDb(),
@@ -648,6 +654,7 @@ export async function runAgentLoop(
         error: (text) => context.output.error(text),
         agentService: (bus) => context.agentService({ events: bus }),
         fleet,
+        ...(loopPool !== undefined ? { warmPool: loopPool.pool } : {}),
         // 1076 R2: a supervised loop is a child process, so the run tag crosses as a stdout control line.
         setSupervisorRun: (_agentId, runId) => context.output.write(`${SUPERVISOR_RUN_MARKER}${runId ?? ''}`),
         makeStrategyRuntime: (emitPhase) => makeFleetRuntime(context, emitPhase),
@@ -679,12 +686,16 @@ export async function runAgentLoop(
             warn: (message) => context.output.error(message),
         },
     };
-    return runAgentLoopCore(loopDeps, {
-        recipient,
-        pollMs,
-        flags,
-        ...(messageId !== undefined ? { messageId } : {}),
-        runtime,
-        runDeps: deps,
-    });
+    try {
+        return await runAgentLoopCore(loopDeps, {
+            recipient,
+            pollMs,
+            flags,
+            ...(messageId !== undefined ? { messageId } : {}),
+            runtime,
+            runDeps: deps,
+        });
+    } finally {
+        await loopPool?.dispose();
+    }
 }

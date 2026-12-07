@@ -255,7 +255,7 @@ adapters.
 - `vendors/` and `drizzle/_legacy_reference/` are read-only.
 - External content is untrusted. Use least privilege; redact configured secrets before persistence.
 - Spur never stores agent API keys. Sandboxing and multi-tenant cloud are out of scope.
-- Agent coordination uses `spur message` / `spur agent`, durable artifacts, and identity-pinned
+- Agent coordination uses `A2aTaskService` / `spur agent`, durable artifacts, and identity-pinned
   waits—never terminal scraping, synthetic keystrokes, or another IPC transport. See
   `docs/design/inter-agent-control-plane.md`.
 - oRPC contracts live in `packages/contracts`; server handlers use `implement(contract)` and clients

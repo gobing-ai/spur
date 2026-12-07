@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test';
+import { MessageNotFoundError } from '@gobing-ai/spur-app';
 import { createA2aThreadHandlers } from '../../../src/modules/a2a/threads';
 import { createRouter } from '../../../src/router';
 
@@ -76,6 +77,37 @@ function stubThreadCtx() {
             },
             timeline: async () => ({ messages: [], nextCursor: null }),
             requests: async () => [],
+            list: async (member: string) => {
+                if (member === 'bad') throw new Error('invalid member');
+                return { messages: [], nextCursor: null };
+            },
+            reply: async (id: string, from: string, body: string) => {
+                if (id === 'missing') throw new Error('missing');
+                return {
+                    id: 'reply-1',
+                    fromId: from,
+                    toId: 'proj-coder',
+                    body,
+                    kind: 'chat',
+                    status: 'queued',
+                    attempts: 0,
+                    error: null,
+                    claimedAt: null,
+                    deliveredAt: null,
+                    readAt: null,
+                    inReplyTo: id,
+                    threadId: id,
+                    requestKey: null,
+                    taskId: null,
+                    parentRunId: null,
+                    createdAt: new Date(0).toISOString(),
+                };
+            },
+            markRead: async (id: string, _reader: string) => {
+                if (id === 'missing') throw new MessageNotFoundError(id);
+                if (id === 'boom') throw new Error('db error');
+                return { readAt: new Date(0).toISOString(), transitioned: true };
+            },
         }),
     };
     return { ctx, sent };
@@ -105,5 +137,32 @@ describe('A2A thread handlers run against the shared inbox reads', () => {
         }) => Promise<unknown[]>;
         expect(await timeline({ input: {} })).toEqual({ messages: [], nextCursor: null });
         expect(await requests({ input: {} })).toEqual([]);
+    });
+
+    test('G83 1554: threads.list, reply, read, and members delegate to inbox with typed error mapping', async () => {
+        const { ctx } = stubThreadCtx();
+        const handlers = createA2aThreadHandlers(ctx as never);
+        const list = handlers.threads.list['~orpc'].handler as unknown as Handler;
+        const reply = handlers.threads.reply['~orpc'].handler as unknown as Handler;
+        const read = handlers.threads.read['~orpc'].handler as unknown as Handler;
+        const members = handlers.threads.members['~orpc'].handler as unknown as Handler;
+
+        expect(await list({ input: { member: 'proj-coder', direction: 'in', limit: 10 } })).toEqual({
+            messages: [],
+            nextCursor: null,
+        });
+        await expect(list({ input: { member: 'bad' } })).rejects.toThrow();
+
+        const replied = (await reply({ input: { id: 'msg-1', from: 'operator', body: 'ok' } })) as { id: string };
+        expect(replied.id).toBe('reply-1');
+        await expect(reply({ input: { id: 'missing', from: 'operator', body: 'ok' } })).rejects.toThrow();
+
+        expect(await read({ input: { id: 'msg-1', reader: 'operator' } })).toMatchObject({ transitioned: true });
+        await expect(read({ input: { id: 'missing', reader: 'operator' } })).rejects.toThrow(
+            'message not found for this reader',
+        );
+        await expect(read({ input: { id: 'boom', reader: 'operator' } })).rejects.toThrow();
+
+        expect(await members({ input: {} })).toEqual([{ id: 'proj-coder' }]);
     });
 });
