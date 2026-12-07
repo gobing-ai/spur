@@ -99,7 +99,7 @@ describe('A2A thread handlers run against the shared inbox reads', () => {
         const handlers = createA2aThreadHandlers(ctx as never);
         const timeline = handlers.timeline['~orpc'].handler as unknown as (opts: {
             input: Record<string, unknown>;
-        }) => Promise<{ messages: unknown[] }>;
+        }) => Promise<{ messages: unknown[]; nextCursor: string | null }>;
         const requests = handlers.requests['~orpc'].handler as unknown as (opts: {
             input: Record<string, unknown>;
         }) => Promise<unknown[]>;

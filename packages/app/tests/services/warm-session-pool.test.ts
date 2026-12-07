@@ -119,7 +119,11 @@ describe('warmPoolHolder (the member loop adapter)', () => {
         expect(holder.turnSession()).toBeUndefined();
         expect(holder.turnBinding()).toBeUndefined();
         const session = { id: 5 };
-        holder.adoptTurnSession(session as never);
+        holder.adoptTurnSession(session as never, {
+            memberId: 'proj-coder',
+            ownerEpoch: 1,
+            occupantGeneration: 2,
+        });
         expect(holder.turnSession()).toBe(session as never);
         expect(holder.turnBinding()).toEqual({ memberId: 'proj-coder', ownerEpoch: 1, occupantGeneration: 2 });
         await holder.closeTurnSession();
