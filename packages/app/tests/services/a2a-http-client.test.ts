@@ -26,12 +26,15 @@ interface Server {
     calls: Recorded[];
     /** Queue of responses per request path key; the last entry repeats. */
     respond: (path: string, response: { status?: number; body: unknown }) => void;
+    /** Queue of raw SSE bodies (each is the whole event stream for one request). */
+    respondStream: (path: string, body: string) => void;
     stop: () => void;
 }
 
 function startServer(): Server {
     const calls: Recorded[] = [];
     const responses = new Map<string, Array<{ status: number; body: unknown }>>();
+    const streamResponses = new Map<string, string[]>();
     const server = Bun.serve({
         port: 0,
         async fetch(request) {
@@ -45,6 +48,11 @@ function startServer(): Server {
                     : { authorization: request.headers.get('authorization') as string }),
                 ...(text === '' ? {} : { body: JSON.parse(text) as unknown }),
             });
+            const streams = streamResponses.get(url.pathname);
+            if (streams !== undefined && streams.length > 0) {
+                const body = streams.length > 1 ? (streams.shift() as string) : streams[0];
+                return new Response(body, { status: 200, headers: { 'content-type': 'text/event-stream' } });
+            }
             const queue = responses.get(url.pathname) ?? [{ status: 404, body: {} }];
             const next = (queue.length > 1 ? queue.shift() : queue[0]) as { status: number; body: unknown };
             return new Response(JSON.stringify(next.body), {
@@ -60,6 +68,11 @@ function startServer(): Server {
             const queue = responses.get(path) ?? [];
             queue.push({ status: response.status ?? 200, body: response.body });
             responses.set(path, queue);
+        },
+        respondStream: (path, body) => {
+            const queue = streamResponses.get(path) ?? [];
+            queue.push(body);
+            streamResponses.set(path, queue);
         },
         stop: () => server.stop(true),
     };
@@ -161,6 +174,66 @@ describe('1546 R2: native HTTP+JSON card and task calls', () => {
             .catch((caught: Error) => caught);
         expect(String(error)).toContain('failed');
         expect(String(error)).toContain('proj-remote');
+    });
+});
+
+describe('1547 R1/R2/R4: typed artifacts, status stream and context resume', () => {
+    test('a task carries its typed data parts, not just answer text', async () => {
+        const s = server();
+        s.respond('/tasks/task-1', {
+            body: {
+                task: {
+                    id: 'task-1',
+                    contextId: 'ctx-1',
+                    status: { state: 'TASK_STATE_COMPLETED' },
+                    artifacts: [
+                        { artifactId: 'answer', parts: [{ text: 'done' }] },
+                        {
+                            artifactId: 'delegation-result',
+                            parts: [{ data: { schema: 'spur.delegation-result/v1', wbs: '1234' } }],
+                        },
+                    ],
+                },
+            },
+        });
+        const client = new A2aHttpClient({ env: { REMOTE_TOKEN: 'secret-value' } });
+        const task = await client.get(memberFor(s.url), 'task-1');
+        expect(task.artifactText).toBe('done');
+        expect(task.dataArtifacts).toEqual([
+            { artifactId: 'delegation-result', data: { schema: 'spur.delegation-result/v1', wbs: '1234' } },
+        ]);
+    });
+
+    test('a resumed message carries the paused contextId', async () => {
+        const s = server();
+        s.respond('/message:send', { body: { task: { id: 'task-1', contextId: 'ctx-1' } } });
+        const client = new A2aHttpClient({ env: { REMOTE_TOKEN: 'secret-value' } });
+        await client.send(memberFor(s.url), 'the answer', 'task-1:answer', { contextId: 'ctx-1' });
+        expect(s.calls[0]?.body).toMatchObject({
+            message: { messageId: 'task-1:answer', parts: [{ text: 'the answer' }], contextId: 'ctx-1' },
+        });
+    });
+
+    test('the status stream yields task frames until the connection closes', async () => {
+        const s = server();
+        const frame = (state: string) =>
+            `data: ${JSON.stringify({ task: { id: 'task-1', contextId: 'ctx-1', status: { state } } })}\n\n`;
+        s.respondStream('/tasks/task-1:subscribe', `${frame('TASK_STATE_WORKING')}${frame('TASK_STATE_COMPLETED')}`);
+        const client = new A2aHttpClient({ env: { REMOTE_TOKEN: 'secret-value' } });
+        const states: string[] = [];
+        for await (const task of client.subscribe(memberFor(s.url), 'task-1')) states.push(task.state);
+        expect(states).toEqual(['TASK_STATE_WORKING', 'TASK_STATE_COMPLETED']);
+    });
+
+    test('a stream that never opens throws so the caller can fall back to polling', async () => {
+        const s = server();
+        // No stream response registered for this path: the fake answers 404 JSON.
+        const client = new A2aHttpClient({ env: { REMOTE_TOKEN: 'secret-value' } });
+        const error = await (async () => {
+            for await (const _task of client.subscribe(memberFor(s.url), 'task-1')) return null;
+            return null;
+        })().catch((caught: Error) => caught);
+        expect(String(error)).toContain('answered 404');
     });
 });
 

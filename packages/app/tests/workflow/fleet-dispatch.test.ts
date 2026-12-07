@@ -591,3 +591,97 @@ describe('dispatchToFleet — A2A members receive the prompt text (1397 R2)', ()
         expect(ephemeralCalls).toEqual([{ member: 'p-coder', messageId: 'msg-1' }]);
     });
 });
+
+describe('1547 R3/R4: skill matching and the input-required bridge', () => {
+    test('a card skill stands in for a declared role (additive to the role match)', async () => {
+        const project = tempProject();
+        const { tasks } = dispatcher(completed);
+        const result = await dispatchToFleet(
+            { role: 'upstream-fix', prompt: 'x', projectPath: project, runId: 'r', state: 's' },
+            {
+                ...deps(fleetSvc(declaration(), [member({ instanceId: 'p-skill', role: 'coder' })]), tasks),
+                skills: async () => ['upstream-fix'],
+            },
+        );
+        expect(result.status).toBe('completed');
+        if (result.status !== 'completed') return;
+        expect(result.memberId).toBe('p-skill');
+    });
+
+    test('no role match and no skill match stays unavailable (never a silent re-target)', async () => {
+        const { tasks } = dispatcher(completed);
+        const result = await dispatchToFleet(
+            { role: 'upstream-fix', prompt: 'x', projectPath: tempProject(), runId: 'r', state: 's' },
+            { ...deps(fleetSvc(declaration(), [member({ role: 'coder' })]), tasks), skills: async () => [] },
+        );
+        expect(result.status).toBe('unavailable');
+    });
+
+    test('an input-required turn is neither cancelled nor reported failed', async () => {
+        const project = tempProject();
+        const { tasks } = dispatcher(completed);
+        const result = await dispatchToFleet(
+            { role: 'coder', prompt: 'x', projectPath: project, runId: 'r', state: 's' },
+            {
+                ...deps(
+                    fleetSvc(declaration(), [
+                        member({ instanceId: 'p-remote', executor: '', a2a: 'http://peer.test' }),
+                    ]),
+                    tasks,
+                ),
+                a2a: {
+                    runMessage: async () => ({
+                        state: 'TASK_STATE_INPUT_REQUIRED',
+                        messageId: 'm-1',
+                        inputRequired: {
+                            prompt: 'which branch?',
+                            contextId: 'ctx-1',
+                            taskId: 'task-1',
+                            runId: 'remote-run',
+                        },
+                        metadata: { reason: 'which branch?' },
+                    }),
+                    supportsWriteFencing: async () => false,
+                } as unknown as A2aMemberTransport,
+            },
+        );
+        expect(result).toMatchObject({
+            status: 'input-required',
+            prompt: 'which branch?',
+            contextId: 'ctx-1',
+            remoteTaskId: 'task-1',
+        });
+    });
+
+    test('a resume answer goes back to the paused conversation and maps its terminal result', async () => {
+        const calls: Array<{ taskId: string; contextId: string; answer: string }> = [];
+        const remote = member({ instanceId: 'p-remote', a2a: 'http://peer.test' });
+        const { tasks } = dispatcher(completed);
+        const result = await dispatchToFleet(
+            {
+                role: 'coder',
+                prompt: 'x',
+                projectPath: tempProject(),
+                runId: 'r',
+                state: 's',
+                resume: { taskId: 'task-1', contextId: 'ctx-1', answer: 'main' },
+            },
+            {
+                ...deps(fleetSvc(declaration(), [remote]), tasks),
+                a2a: {
+                    resumeInput: async (
+                        _member: unknown,
+                        handle: { taskId: string; contextId: string },
+                        answer: string,
+                    ) => {
+                        calls.push({ ...handle, answer });
+                        return { state: 'TASK_STATE_COMPLETED', messageId: 'task-1:answer', metadata: {} };
+                    },
+                    supportsWriteFencing: async () => false,
+                } as unknown as A2aMemberTransport,
+            },
+        );
+        expect(calls).toEqual([{ taskId: 'task-1', contextId: 'ctx-1', answer: 'main' }]);
+        expect(result.status).toBe('completed');
+    });
+});

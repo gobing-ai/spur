@@ -44,28 +44,46 @@ class FakeClient implements A2aClient {
     sendCount = 0;
     cardError: Error | undefined;
     extensions: string[] = [];
+    skills: Array<{ id?: string; tags?: string[] }> = [];
+    streaming = false;
+    streamStates: string[] = [];
+    lastSend: { text: string; messageId: string; contextId?: string } | undefined;
     remoteBranch: string | undefined;
     states: A2aClientTask[] = [task('TASK_STATE_COMPLETED')];
 
     async token(): Promise<string | undefined> {
-        return 'a2a 0.4.0';
+        return 'secret-value';
     }
     async card(): Promise<A2aCard> {
         this.calls.push('card');
         if (this.cardError !== undefined) throw this.cardError;
         return {
             protocolVersion: '1.0',
-            capabilities: { extensions: this.extensions.map((uri) => ({ uri })) },
+            capabilities: {
+                extensions: this.extensions.map((uri) => ({ uri })),
+                ...(this.streaming ? { streaming: true } : {}),
+            },
+            ...(this.skills.length === 0 ? {} : { skills: this.skills }),
         };
+    }
+    async *subscribe(_member: ResolvedFleetMember, _taskId: string): AsyncGenerator<A2aClientTask> {
+        this.calls.push('subscribe');
+        for (const state of this.streamStates) yield task(state);
     }
     async send(
         _member: ResolvedFleetMember,
         _text: string,
         messageId: string,
+        options?: { contextId?: string },
     ): Promise<{ taskId: string; contextId: string }> {
         this.calls.push(`send:${messageId}`);
         this.sendCount++;
-        return { taskId: 'task-1', contextId: 'ctx-1' };
+        this.lastSend = {
+            text: _text,
+            messageId,
+            ...(options?.contextId === undefined ? {} : { contextId: options.contextId }),
+        };
+        return { taskId: 'task-1', contextId: options?.contextId ?? 'ctx-1' };
     }
     async get(): Promise<A2aClientTask> {
         this.calls.push('get');
@@ -148,10 +166,13 @@ describe('1334 design §4.2: A2A task states map to the existing receipt vocabul
         // through the outcome readers, which is why the state, not the word, is the contract.
         ['TASK_STATE_REJECTED', 'TASK_STATE_FAILED', 'remote TASK_STATE_REJECTED'],
         ['TASK_STATE_CANCELED', 'TASK_STATE_CANCELED', 'canceled'],
-        ['TASK_STATE_INPUT_REQUIRED', 'TASK_STATE_FAILED', 'needs-input'],
         ['TASK_STATE_AUTH_REQUIRED', 'TASK_STATE_FAILED', 'needs-auth'],
     ])('%s is a definite terminal outcome', (state, expectedState, reason) => {
         expect(terminalOf(task(state))).toMatchObject({ state: expectedState, reason });
+    });
+    test('G82 1547 R4: input-required is a pause, never a cancel and never a failure', () => {
+        const paused = terminalOf({ ...task('TASK_STATE_INPUT_REQUIRED'), statusMessage: 'which branch?' });
+        expect(paused).toMatchObject({ state: 'TASK_STATE_INPUT_REQUIRED', reason: 'which branch?', cancel: false });
     });
     test('a nonterminal state has no receipt yet', () => {
         expect(terminalOf(task('TASK_STATE_WORKING'))).toBeNull();
@@ -222,21 +243,26 @@ describe('1334: one keyed inbox request becomes one A2A turn', () => {
         expect(client.sendCount).toBe(1);
     });
 
-    test('input-required and auth-required cancel the remote task and end failed', async () => {
-        for (const [state, reason] of [
-            ['TASK_STATE_INPUT_REQUIRED', 'needs-input'],
-            ['TASK_STATE_AUTH_REQUIRED', 'needs-auth'],
-        ] as const) {
-            const client = new FakeClient();
-            client.states = [task(state)];
-            const h = await harness({ client });
-            const result = await h.transport.dispatch(MEMBER, 'read only question', {
-                tasks: h.tasks,
-                fromId: 'operator',
-            });
-            expect(result).toMatchObject({ state: 'TASK_STATE_FAILED', metadata: { reason } });
-            expect(client.calls).toContain('cancel');
-        }
+    test('1547 R4: input-required pauses the conversation; auth-required still fails closed', async () => {
+        const inputClient = new FakeClient();
+        inputClient.states = [task('TASK_STATE_INPUT_REQUIRED')];
+        const inputHarness = await harness({ client: inputClient });
+        const input = await inputHarness.transport.dispatch(MEMBER, 'read only question', {
+            tasks: inputHarness.tasks,
+            fromId: 'operator',
+        });
+        // Not a failure and NOT cancelled: the member still holds the task and waits for the answer.
+        expect(input.state).toBe('TASK_STATE_INPUT_REQUIRED');
+        expect(inputClient.calls).not.toContain('cancel');
+
+        const authClient = new FakeClient();
+        authClient.states = [task('TASK_STATE_AUTH_REQUIRED')];
+        const authHarness = await harness({ client: authClient });
+        const auth = await authHarness.transport.dispatch(MEMBER, 'read only question', {
+            tasks: authHarness.tasks,
+            fromId: 'operator',
+        });
+        expect(auth).toMatchObject({ state: 'TASK_STATE_FAILED', metadata: { reason: 'needs-auth' } });
     });
 
     test('R6: unreachable card / missing auth is not-started, names the member and stores no secret', async () => {
@@ -506,5 +532,64 @@ describe('1395 R2: project-addressed member resolves its card per dispatch', () 
         expect(result).toMatchObject({ state: 'TASK_STATE_COMPLETED' });
         // The fake CLI records the member it was handed; the resolver ran once per invocation.
         expect(seen).toEqual(['proj-tslibs']);
+    });
+});
+
+describe('1547 R2/R3/R4: streaming, card skills and the input-required bridge', () => {
+    test('skill ids and tags are read once from the card and cached', async () => {
+        const client = new FakeClient();
+        client.skills = [{ id: 'upstream-fix', tags: ['code', 'python'] }];
+        const h = await harness({ client });
+        expect(await h.transport.cardSkills(MEMBER)).toEqual(['upstream-fix', 'code', 'python']);
+        const cardsAfterFirst = client.calls.filter((call) => call === 'card').length;
+        await h.transport.cardSkills(MEMBER);
+        expect(client.calls.filter((call) => call === 'card').length).toBe(cardsAfterFirst);
+    });
+
+    test('a card that advertises streaming drives the wait, not the poll', async () => {
+        const client = new FakeClient();
+        client.streaming = true;
+        client.streamStates = ['TASK_STATE_WORKING', 'TASK_STATE_COMPLETED'];
+        const h = await harness({ client });
+        const result = await h.transport.dispatch(MEMBER, 'read only', {
+            tasks: h.tasks,
+            fromId: 'operator',
+            requestKey: 'stream/one',
+        });
+        expect(legacyWord(result)).toBe('completed');
+        expect(client.calls.filter((call) => call === 'subscribe')).toHaveLength(1);
+    });
+
+    test('an INPUT_REQUIRED task is neither cancelled nor failed, and its handle is persisted', async () => {
+        const client = new FakeClient();
+        client.states = [{ ...task('TASK_STATE_INPUT_REQUIRED'), statusMessage: 'which branch?' }];
+        const h = await harness({ client });
+        const result = await h.transport.dispatch(MEMBER, 'read only', {
+            tasks: h.tasks,
+            fromId: 'operator',
+            requestKey: 'input/one',
+        });
+        expect(result.state).toBe('TASK_STATE_INPUT_REQUIRED');
+        expect(result.inputRequired).toMatchObject({ prompt: 'which branch?', contextId: 'ctx-1' });
+        expect(client.calls).not.toContain('cancel');
+        const handle = await h.transport.inputRequired(result.inputRequired?.runId ?? '');
+        expect(handle).toMatchObject({ taskId: 'task-1', memberId: MEMBER.instanceId });
+    });
+
+    test('resumeInput answers the same contextId and reads the terminal state', async () => {
+        const client = new FakeClient();
+        client.states = [{ ...task('TASK_STATE_INPUT_REQUIRED') }];
+        const h = await harness({ client });
+        const paused = await h.transport.dispatch(MEMBER, 'read only', {
+            tasks: h.tasks,
+            fromId: 'operator',
+            requestKey: 'input/two',
+        });
+        const handle = paused.inputRequired;
+        if (handle === undefined) throw new Error('expected an input-required handle');
+        client.states = [task('TASK_STATE_COMPLETED')];
+        const resumed = await h.transport.resumeInput(MEMBER, handle, 'use main');
+        expect(client.lastSend).toMatchObject({ text: 'use main', contextId: 'ctx-1' });
+        expect(legacyWord(resumed)).toBe('completed');
     });
 });

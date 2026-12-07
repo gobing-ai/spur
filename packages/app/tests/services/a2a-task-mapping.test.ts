@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import {
     completedOutcome,
     failedOutcome,
+    firstTextPart,
     isTerminalTaskState,
     mayRedispatch,
     notStarted,
@@ -129,7 +130,7 @@ describe('a remote task read by the sender', () => {
             state: 'TASK_STATE_COMPLETED',
             metadata: { remoteBranch: 'sp/lane-1' },
         });
-        expect(outcome?.task?.artifacts?.[0]?.parts[0]?.text).toBe('done');
+        expect(firstTextPart(outcome?.task?.artifacts?.[0]?.parts)).toBe('done');
     });
 
     test('a failed task carries its reason; a working one is not terminal yet', () => {

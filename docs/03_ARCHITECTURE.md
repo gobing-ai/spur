@@ -948,8 +948,10 @@ and each surface reads the one outcome vocabulary (`state` + `metadata.outcome`)
 binds HTTP routes (`server.a2a.enabled`, off by default) as a thin facade over `A2aTaskService`.
 A remote card declares whether it fences its own tree through `urn:spur:write-fencing:v1`, and the
 sender consults the card before enqueue and before send: write-shaped work is admitted only for a
-member that fences itself. A completed task returns its answer and the remote branch; the sender
-records the branch and never fetches or merges it. Contract:
+member that fences itself. A completed task returns its answer, its typed `DataPart` artifacts and the
+remote branch; the sender records the branch and never fetches or merges it. A member that answers
+`TASK_STATE_INPUT_REQUIRED` is paused, not cancelled: its question surfaces through the workflow's
+operator gate and the answer resumes the same `contextId` (G82 1547). Contract:
 [A2A member transport](design/a2a-member-transport.md).
 
 ### 17.1 Target topology

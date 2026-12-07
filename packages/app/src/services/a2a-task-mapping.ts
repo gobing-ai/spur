@@ -29,9 +29,27 @@ export const A2A_TASK_STATES = [
 /** One `TaskState`. `CANCELED` is the protocol's own spelling (one L), not a typo. */
 export type A2ATaskState = (typeof A2A_TASK_STATES)[number];
 
-/** A message part. v1 carries text only, so a non-text part never reaches the wire. */
-export interface A2APart {
-    text: string;
+/**
+ * A message part (G82 1547). A2A v1 carries text and typed data: `text` is the human-readable body,
+ * `data` is a structured artifact a workflow reads without scraping the reply.
+ */
+export type A2APart = { text: string } | { data: Record<string, unknown>; mediaType?: string };
+
+/** The first text payload in a parts list; a data part is not a message body. */
+export function firstTextPart(parts: A2APart[] | undefined): string | undefined {
+    for (const part of parts ?? []) if ('text' in part) return part.text;
+    return undefined;
+}
+
+/** Every data part's payload, in artifact order (typed artifacts only — text parts are skipped). */
+export function dataPartsOf(
+    artifacts: A2ATask['artifacts'],
+): Array<{ artifactId: string; data: Record<string, unknown> }> {
+    return (artifacts ?? []).flatMap((artifact) =>
+        artifact.parts.flatMap((part) =>
+            'data' in part ? [{ artifactId: artifact.artifactId, data: part.data }] : [],
+        ),
+    );
 }
 
 /** The `Message` object echoed in a task's history and status. */
@@ -172,7 +190,7 @@ export function outcomeUnknown(state: A2ATaskState = 'TASK_STATE_UNSPECIFIED', m
  */
 export function terminalOutcomeOf(task: A2ATask): A2aTaskOutcome | null {
     const state = task.status.state;
-    const reason = task.status.message?.parts[0]?.text;
+    const reason = firstTextPart(task.status.message?.parts);
     const metadata: A2aTaskMetadata = {
         ...(task.metadata?.runId === undefined ? {} : { runId: task.metadata.runId }),
         ...(task.metadata?.remoteBranch === undefined ? {} : { remoteBranch: task.metadata.remoteBranch }),

@@ -1,6 +1,6 @@
 import type { AgentFleet } from '@gobing-ai/spur-config';
 import { createNodeFileSystem } from '@gobing-ai/ts-runtime';
-import type { A2aMemberTransport } from '../services/a2a-member-transport';
+import type { A2aMemberTransport, A2aTurnOutcome } from '../services/a2a-member-transport';
 import { a2aMemberOf, a2aMutationReason } from '../services/a2a-member-transport';
 import type { A2aTaskOutcome } from '../services/a2a-task-mapping';
 import type { A2aTaskService } from '../services/a2a-task-service';
@@ -40,6 +40,8 @@ export interface FleetDispatchInput {
     timeoutMs?: number;
     runId: string;
     state: string;
+    /** Answer to relay into a paused A2A conversation before this stage waits (R4 resume). */
+    resume?: { taskId: string; contextId: string; answer: string };
 }
 
 /** Deps for {@link dispatchToFleet} — injected so tests and hosts can substitute. */
@@ -53,6 +55,12 @@ export interface FleetDispatchDeps {
     tasks: Pick<A2aTaskService, 'send' | 'awaitOutcome'>;
     /** A2A turn driver; absence is a pre-enqueue refusal for an A2A member, never a local fallback. */
     a2a?: A2aMemberTransport;
+    /**
+     * A member's card-advertised skills (G82 1547 R3). Additive to the declared role: a member whose
+     * card advertises the requested skill is a candidate even when its declared role differs.
+     * Absent means role matching only.
+     */
+    skills?: (member: ResolvedFleetMember) => Promise<string[]>;
     /** Optional liveness check for local members; when false, `runEphemeral` drives the turn. */
     live?: (instanceId: string) => Promise<boolean>;
     /** Ephemeral one-task loop runner for local members when no live loop is running. */
@@ -97,6 +105,21 @@ export type FleetDispatchResult =
      * `--agent` to it; the workflow must do the same, 1333 review P2-2).
      */
     | { status: 'not-started'; memberId: string; messageId: string; member: ResolvedFleetMember }
+    /**
+     * The member asked for input (G82 1547 R4). Not a failure and never cancelled: the caller relays
+     * the operator's answer into the same `contextId` and keeps waiting on the same task.
+     */
+    | {
+          status: 'input-required';
+          memberId: string;
+          messageId: string;
+          prompt: string;
+          remoteTaskId: string;
+          contextId: string;
+          member: ResolvedFleetMember;
+          durationMs: number;
+          promptPath: string;
+      }
     | { status: 'outcome-unknown'; memberId: string; messageId: string }
     /**
      * Nothing was dispatched. `member` is present whenever a member RESOLVED (the failure
@@ -129,6 +152,57 @@ function receiptWord(outcome: A2aTaskOutcome): 'completed' | 'failed' | 'not-sta
     return 'outcome-unknown';
 }
 
+/** Map one A2A turn onto this adapter's result (G82 1547: the resume hop reuses it verbatim). */
+function turnResult(
+    turn: A2aTurnOutcome | undefined,
+    member: ResolvedFleetMember,
+    messageId: string,
+    durationMs: number,
+    promptPath: string,
+): FleetDispatchResult {
+    if (turn === undefined) return { status: 'outcome-unknown', memberId: member.instanceId, messageId };
+    if (turn.inputRequired !== undefined) {
+        return {
+            status: 'input-required',
+            memberId: member.instanceId,
+            messageId,
+            prompt: turn.inputRequired.prompt,
+            remoteTaskId: turn.inputRequired.taskId,
+            contextId: turn.inputRequired.contextId,
+            member,
+            durationMs,
+            promptPath,
+        };
+    }
+    const status = receiptWord(turn);
+    if (status === 'completed') {
+        return {
+            status: 'completed',
+            memberId: member.instanceId,
+            messageId,
+            durationMs,
+            promptPath,
+            member,
+            ...(turn.metadata.runId !== undefined ? { runId: turn.metadata.runId } : {}),
+            ...(turn.metadata.remoteBranch !== undefined ? { remoteBranch: turn.metadata.remoteBranch } : {}),
+        };
+    }
+    if (status === 'failed') {
+        return {
+            status: 'failed',
+            memberId: member.instanceId,
+            messageId,
+            reason: turn.metadata.reason ?? 'a2a-failed',
+            member,
+            ...(turn.metadata.runId !== undefined ? { runId: turn.metadata.runId } : {}),
+        };
+    }
+    if (status === 'not-started') {
+        return { status: 'not-started', memberId: member.instanceId, messageId, member };
+    }
+    return { status: 'outcome-unknown', memberId: member.instanceId, messageId };
+}
+
 function hasReusableSession(member: ResolvedFleetMember): boolean {
     return member.session !== undefined && member.session.mode !== 'one-shot';
 }
@@ -152,13 +226,27 @@ export function fleetUnavailableOutcome(
     return { mode: 'fail', error: `agent.run: fleet executor unavailable — ${reason} (terminal reason: failed-agent)` };
 }
 
-/** Resolve the member for a role, or the reason no usable member exists (R1). */
-function resolveMember(
+/**
+ * Resolve the member for a role or an advertised skill (R1, G82 1547 R3), or the reason no usable
+ * member exists. A declared role match wins on its own; skill matches are the additive set, so a
+ * project that declares no card skills behaves exactly as before.
+ */
+async function resolveMember(
     declaration: AgentFleet,
     resolved: ResolvedFleet,
     role: string,
-): { member: ResolvedFleetMember } | { unavailable: string } {
-    const candidates = resolved.members.filter((member) => member.enabled && member.role === role);
+    skills?: (member: ResolvedFleetMember) => Promise<string[]>,
+): Promise<{ member: ResolvedFleetMember } | { unavailable: string }> {
+    const byRole = resolved.members.filter((member) => member.enabled && member.role === role);
+    let candidates = byRole;
+    if (skills !== undefined) {
+        const bySkill: ResolvedFleetMember[] = [];
+        for (const member of resolved.members) {
+            if (!member.enabled || byRole.includes(member)) continue;
+            if ((await skills(member)).includes(role)) bySkill.push(member);
+        }
+        candidates = [...byRole, ...bySkill];
+    }
     if (candidates.length === 0) {
         const memberIds = resolved.members.map((m) => m.instanceId).join(', ') || 'none';
         const missing = resolved.missing.join(', ') || 'none';
@@ -224,7 +312,7 @@ export async function dispatchToFleet(
     const resolution =
         input.member !== undefined
             ? resolveMemberAddress(resolved.members, input.member)
-            : resolveMember(declaration, resolved, input.role);
+            : await resolveMember(declaration, resolved, input.role, deps.skills);
     if ('unavailable' in resolution) {
         return { status: 'unavailable', reason: resolution.unavailable };
     }
@@ -251,6 +339,17 @@ export async function dispatchToFleet(
 
     const fs = createNodeFileSystem(input.projectPath);
     const promptPath = fs.resolve('.spur', 'run', input.runId, 'prompts', `${input.state}.md`);
+    // G82 1547 R4 resume: answer the paused conversation instead of dispatching a new prompt.
+    if (input.resume !== undefined) {
+        const startedResume = deps.now();
+        const resumed = await deps.a2a?.resumeInput(
+            member,
+            { taskId: input.resume.taskId, contextId: input.resume.contextId },
+            input.resume.answer,
+            { ...(input.timeoutMs !== undefined ? { timeoutMs: input.timeoutMs } : {}) },
+        );
+        return turnResult(resumed, member, input.resume.taskId, deps.now() - startedResume, promptPath);
+    }
     const expectFileAbs = input.expectFile !== undefined ? fs.resolve(input.expectFile) : undefined;
     const startedAt = deps.now();
     // ADR-057 durable artifact: the step prompt itself is persisted under the run;
@@ -329,41 +428,7 @@ export async function dispatchToFleet(
             ...(input.timeoutMs !== undefined ? { timeoutMs: input.timeoutMs } : {}),
             work: input,
         });
-        if (turn === undefined) return { status: 'outcome-unknown', memberId: member.instanceId, messageId };
-        // One vocabulary: the turn's A2A outcome projects onto this adapter's result words, so the
-        // workflow result shape is unchanged while nothing keeps a second status union alive.
-        const status = receiptWord(turn);
-        if (status === 'completed') {
-            return {
-                status: 'completed',
-                memberId: member.instanceId,
-                messageId,
-                durationMs,
-                promptPath,
-                member,
-                ...(turn.metadata.runId !== undefined ? { runId: turn.metadata.runId } : {}),
-                ...(turn.metadata.remoteBranch !== undefined ? { remoteBranch: turn.metadata.remoteBranch } : {}),
-            };
-        }
-        if (status === 'failed') {
-            return {
-                status: 'failed',
-                memberId: member.instanceId,
-                messageId,
-                reason: turn.metadata.reason ?? 'a2a-failed',
-                member,
-                ...(turn.metadata.runId !== undefined ? { runId: turn.metadata.runId } : {}),
-            };
-        }
-        if (status === 'not-started') {
-            return {
-                status: 'not-started',
-                memberId: member.instanceId,
-                messageId,
-                member,
-            };
-        }
-        return { status: 'outcome-unknown', memberId: member.instanceId, messageId };
+        return turnResult(turn, member, messageId, durationMs, promptPath);
     }
     if (deps.runEphemeral !== undefined && !(await deps.live?.(member.instanceId))) {
         await deps.runEphemeral(member, messageId, {
@@ -375,6 +440,21 @@ export async function dispatchToFleet(
         const outcome = await deps.tasks.awaitOutcome(a2aMemberOf(member), messageId, {
             timeoutMs: input.timeoutMs ?? Number.POSITIVE_INFINITY,
         });
+        // A local member can pause for input too (G82 1547 R4): the task stays alive and the
+        // question surfaces instead of being read as an unknown wait.
+        if (outcome.state === 'TASK_STATE_INPUT_REQUIRED') {
+            return {
+                status: 'input-required',
+                memberId: member.instanceId,
+                messageId,
+                prompt: outcome.metadata.reason ?? 'the member needs input',
+                remoteTaskId: outcome.task?.id ?? messageId,
+                contextId: outcome.task?.contextId ?? messageId,
+                member,
+                durationMs: deps.now() - startedAt,
+                promptPath,
+            };
+        }
         receipt = {
             status: receiptWord(outcome),
             messageId,

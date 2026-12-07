@@ -137,6 +137,27 @@ reported. `spur agent trace` calls it once per delegated row (and on every `--fo
 `member`, `remoteTaskId`, `remoteContextId`, `remoteState`, `remoteBranch` and `refreshError`; raising
 the timeout would only move the cliff, so it stays at 600 s.
 
+**Typed artifacts, streaming, skills and the input bridge (G82 1547).**
+- *Typed artifacts.* A completed run's files under `<runDir>/<runId>/artifacts/*.json` ride the task
+  as A2A **data parts** (`{ data, mediaType: 'application/json' }`) beside the text answer, bounded to
+  16 files of ≤256 KB each; a malformed or oversized file is skipped, never fatal. The sender copies
+  a completed remote task's data parts into the DISPATCHING run's `artifacts/` directory
+  (`<runDir>/<parentRunId>/artifacts/<artifactId>.json`), so a workflow reads a structured result
+  instead of scraping a reply.
+- *Streaming.* When a card advertises `capabilities.streaming`, the wait follows
+  `POST /tasks/<id>:subscribe` (SSE); a stream that never opens, closes without a terminal event, or
+  errors falls back to the bounded `GET /tasks/<id>` poll. Streaming is an optimisation — polling is
+  never removed.
+- *Skill matching.* A card's `skills[].id` / `skills[].tags` are an ADDITIVE selector beside the
+  declared `role` (cached for 5 min). A declared-role match still wins on its own; an unreachable card
+  yields no skills, so resolution never silently re-points a role dispatch.
+- *Input bridge.* `TASK_STATE_INPUT_REQUIRED` is a **pause**, not a failure: the task is not
+  cancelled, the question and its `contextId` are persisted at `<runDir>/<runId>/input-required.json`,
+  and `agent.run` writes `.spur/run/<wbs>-question.md` — which is exactly the file `task-pipeline`
+  escalates on. On re-entry the stage relays the operator's answer into the SAME `contextId`
+  (`message:send` with `contextId`) and waits for the terminal state. `TASK_STATE_AUTH_REQUIRED`
+  still fails closed.
+
 **Native HTTP+JSON client (G82 1546).** The transport speaks A2A v1.0 directly through Bun `fetch` —
 `GET /.well-known/agent-card.json`, `POST /message:send`, `GET /tasks/<id>`,
 `POST /tasks/<id>:cancel` — so no external `a2a` binary and no credential-helper file exist on the

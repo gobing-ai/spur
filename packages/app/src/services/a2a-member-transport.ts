@@ -39,6 +39,8 @@ export interface A2aClientTask {
     state: string;
     statusMessage?: string;
     artifactText?: string;
+    /** Typed data parts the remote attached (G82 1547): an artifact id → its JSON payload. */
+    dataArtifacts?: Array<{ artifactId: string; data: Record<string, unknown> }>;
     remoteBranch?: string;
 }
 
@@ -49,6 +51,8 @@ export interface A2aClientTask {
 export interface A2aCard {
     protocolVersion: string;
     capabilities?: { extensions?: Array<{ uri: string; description?: string }>; streaming?: boolean };
+    /** Card-advertised skills (G82 1547 R3): an id or tag can stand in for a declared role. */
+    skills?: Array<{ id?: string; tags?: string[] }>;
 }
 
 /**
@@ -57,11 +61,21 @@ export interface A2aCard {
  */
 export interface A2aClient {
     card(member: A2aMemberRef): Promise<A2aCard>;
-    send(member: A2aMemberRef, text: string, messageId: string): Promise<{ taskId: string; contextId: string }>;
+    send(
+        member: A2aMemberRef,
+        text: string,
+        messageId: string,
+        options?: { contextId?: string },
+    ): Promise<{ taskId: string; contextId: string }>;
     get(member: A2aMemberRef, taskId: string): Promise<A2aClientTask>;
     cancel(member: A2aMemberRef, taskId: string): Promise<void>;
     /** Resolve the member's bearer token, or undefined when it declares no credential (doctor R4). */
     token?(member: A2aMemberRef, options?: { refresh?: boolean }): Promise<string | undefined>;
+    /**
+     * Optional status stream (G82 1547 R2). Yields the task as each status event arrives; a caller
+     * that sees it throw — or a client that does not implement it — falls back to bounded polling.
+     */
+    subscribe?(member: A2aMemberRef, taskId: string, signal?: AbortSignal): AsyncGenerator<A2aClientTask>;
 }
 
 /**
@@ -95,6 +109,8 @@ export interface A2aTurnOutcome extends A2aTaskOutcome {
     output?: string;
     remoteTaskId?: string;
     remoteContextId?: string;
+    /** Present when the member asked for input: the question the caller must relay (G82 1547 R4). */
+    inputRequired?: { prompt: string; contextId: string; taskId: string; runId: string };
 }
 
 /** One refreshed delegated receipt (1396). `refreshError` is set when the remote could not be read. */
@@ -133,13 +149,64 @@ export function terminalOf(
             return { state: 'TASK_STATE_FAILED', reason: task.statusMessage ?? task.state, cancel: false };
         case 'TASK_STATE_CANCELED':
             return { state: 'TASK_STATE_CANCELED', reason: 'canceled', cancel: false };
+        // G82 1547 R4: a member asking for input is NOT a failure and must not be cancelled —
+        // the caller relays the operator's answer into the same contextId and keeps waiting.
         case 'TASK_STATE_INPUT_REQUIRED':
-            return { state: 'TASK_STATE_FAILED', reason: 'needs-input', cancel: true };
+            return {
+                state: 'TASK_STATE_INPUT_REQUIRED',
+                reason: task.statusMessage ?? 'the member needs input',
+                cancel: false,
+            };
         case 'TASK_STATE_AUTH_REQUIRED':
             return { state: 'TASK_STATE_FAILED', reason: 'needs-auth', cancel: true };
         default:
             return null;
     }
+}
+
+/** Parse one wire task (`{ task: {...} }` or a bare task) into the transport's projection. */
+export function parseClientTask(raw: unknown): A2aClientTask {
+    const envelope = raw as { task?: unknown } | null;
+    const task = (envelope?.task ?? raw ?? {}) as {
+        id?: unknown;
+        contextId?: unknown;
+        status?: { state?: unknown; message?: { parts?: unknown } };
+        artifacts?: Array<{ parts?: unknown }>;
+        metadata?: { remoteBranch?: unknown };
+    };
+    if (typeof task.id !== 'string' || typeof task.contextId !== 'string' || typeof task.status?.state !== 'string') {
+        throw new Error('A2A task payload has an unknown shape');
+    }
+    return {
+        id: task.id,
+        contextId: task.contextId,
+        state: task.status.state,
+        ...(task.status.message !== undefined
+            ? { statusMessage: textParts(task.status.message.parts).join('\n') }
+            : {}),
+        artifactText: (task.artifacts ?? []).flatMap((artifact) => textParts(artifact.parts)).join('\n'),
+        ...dataArtifactsOf(task.artifacts),
+        ...(typeof task.metadata?.remoteBranch === 'string' ? { remoteBranch: task.metadata.remoteBranch } : {}),
+    };
+}
+
+/** Typed data parts of a remote task, as `{ dataArtifacts }` or `{}` when there are none. */
+function dataArtifactsOf(artifacts: unknown): {
+    dataArtifacts?: Array<{ artifactId: string; data: Record<string, unknown> }>;
+} {
+    if (!Array.isArray(artifacts)) return {};
+    const found: Array<{ artifactId: string; data: Record<string, unknown> }> = [];
+    for (const artifact of artifacts) {
+        const entry = artifact as { artifactId?: unknown; parts?: unknown };
+        if (typeof entry.artifactId !== 'string' || !Array.isArray(entry.parts)) continue;
+        for (const part of entry.parts) {
+            const candidate = part as { data?: unknown };
+            if (candidate.data !== null && typeof candidate.data === 'object' && !Array.isArray(candidate.data)) {
+                found.push({ artifactId: entry.artifactId, data: candidate.data as Record<string, unknown> });
+            }
+        }
+    }
+    return found.length === 0 ? {} : { dataArtifacts: found };
 }
 
 function textParts(value: unknown): string[] {
@@ -323,6 +390,7 @@ export class A2aHttpClient implements A2aClient {
             supportedInterfaces?: Array<{ protocolVersion?: unknown }>;
             protocolVersion?: unknown;
             capabilities?: { extensions?: Array<{ uri?: unknown; description?: unknown }>; streaming?: unknown };
+            skills?: unknown;
         };
         const protocolVersion =
             raw.supportedInterfaces?.find((entry) => typeof entry.protocolVersion === 'string')?.protocolVersion ??
@@ -338,20 +406,46 @@ export class A2aHttpClient implements A2aClient {
                   ]
                 : [],
         );
+        const rawSkills = Array.isArray(raw.skills) ? raw.skills : [];
+        const skills = rawSkills.flatMap((skill: unknown) => {
+            if (skill === null || typeof skill !== 'object') return [];
+            const entry = skill as { id?: unknown; tags?: unknown };
+            const tags = Array.isArray(entry.tags)
+                ? entry.tags.filter((tag): tag is string => typeof tag === 'string' && tag !== '')
+                : [];
+            return [
+                {
+                    ...(typeof entry.id === 'string' && entry.id !== '' ? { id: entry.id } : {}),
+                    ...(tags.length === 0 ? {} : { tags }),
+                },
+            ];
+        });
         return {
             protocolVersion,
             capabilities: {
                 extensions,
                 ...(raw.capabilities?.streaming === true ? { streaming: true } : {}),
             },
+            ...(skills.length === 0 ? {} : { skills }),
         };
     }
 
-    async send(member: A2aMemberRef, text: string, messageId: string): Promise<{ taskId: string; contextId: string }> {
+    async send(
+        member: A2aMemberRef,
+        text: string,
+        messageId: string,
+        options: { contextId?: string } = {},
+    ): Promise<{ taskId: string; contextId: string }> {
         const raw = (await this.request(member, '/message:send', {
             method: 'POST',
             body: {
-                message: { messageId, role: 'user', parts: [{ text }] },
+                message: {
+                    messageId,
+                    role: 'user',
+                    parts: [{ text }],
+                    // A resume continues the SAME conversation the member asked its question in.
+                    ...(options.contextId === undefined ? {} : { contextId: options.contextId }),
+                },
                 configuration: { returnImmediately: true },
             },
         })) as { task?: { id?: unknown; contextId?: unknown } };
@@ -362,40 +456,63 @@ export class A2aHttpClient implements A2aClient {
     }
 
     async get(member: A2aMemberRef, taskId: string): Promise<A2aClientTask> {
-        const raw = (await this.request(member, `/tasks/${encodeURIComponent(taskId)}`)) as {
-            task?: {
-                id?: unknown;
-                contextId?: unknown;
-                status?: { state?: unknown; message?: { parts?: unknown } };
-                artifacts?: Array<{ parts?: unknown }>;
-                metadata?: { remoteBranch?: unknown };
-            };
-        };
-        const task = raw.task;
-        if (
-            task === undefined ||
-            typeof task.id !== 'string' ||
-            typeof task.contextId !== 'string' ||
-            typeof task.status?.state !== 'string'
-        ) {
-            throw new Error('A2A tasks/<id> returned an unknown task shape');
+        return parseClientTask(await this.request(member, `/tasks/${encodeURIComponent(taskId)}`));
+    }
+
+    /**
+     * Server-Sent-Event status stream (G82 1547 R2). Each `data:` frame carries the task; `[DONE]`
+     * or the connection closing ends the stream. Anything the transport cannot read is thrown so the
+     * caller falls back to polling — a stream is an optimisation, never the only way to observe work.
+     */
+    async *subscribe(member: A2aMemberRef, taskId: string, signal?: AbortSignal): AsyncGenerator<A2aClientTask> {
+        const token = await this.token(member);
+        const response = await this.fetchImpl(`${this.baseUrl(member)}/tasks/${encodeURIComponent(taskId)}:subscribe`, {
+            method: 'POST',
+            headers: {
+                accept: 'text/event-stream',
+                'content-type': 'application/json',
+                ...(token === undefined ? {} : { authorization: `Bearer ${token}` }),
+            },
+            body: JSON.stringify({}),
+            ...(signal === undefined ? {} : { signal }),
+        });
+        if (!response.ok || response.body === null) {
+            throw new Error(`A2A subscribe to "${member.instanceId}" answered ${response.status}`);
         }
-        return {
-            id: task.id,
-            contextId: task.contextId,
-            state: task.status.state,
-            ...(task.status.message !== undefined
-                ? { statusMessage: textParts(task.status.message.parts).join('\n') }
-                : {}),
-            artifactText: (task.artifacts ?? []).flatMap((artifact) => textParts(artifact.parts)).join('\n'),
-            ...(typeof task.metadata?.remoteBranch === 'string' ? { remoteBranch: task.metadata.remoteBranch } : {}),
-        };
+        const reader = response.body.getReader();
+        const decoder = new TextDecoder();
+        let buffer = '';
+        try {
+            for (;;) {
+                const chunk = await reader.read();
+                if (chunk.done) return;
+                buffer += decoder.decode(chunk.value, { stream: true });
+                let boundary = buffer.indexOf('\n\n');
+                while (boundary !== -1) {
+                    const frame = buffer.slice(0, boundary);
+                    buffer = buffer.slice(boundary + 2);
+                    const payload = frame
+                        .split('\n')
+                        .filter((line) => line.startsWith('data:'))
+                        .map((line) => line.slice(5).trim())
+                        .join('\n');
+                    if (payload === '[DONE]') return;
+                    if (payload !== '') yield parseClientTask(JSON.parse(payload) as unknown);
+                    boundary = buffer.indexOf('\n\n');
+                }
+            }
+        } finally {
+            await reader.cancel().catch(() => undefined);
+        }
     }
 
     async cancel(member: A2aMemberRef, taskId: string): Promise<void> {
         await this.request(member, `/tasks/${encodeURIComponent(taskId)}:cancel`, { method: 'POST', body: {} });
     }
 }
+
+/** How long a card's advertised skills stay cached for member resolution (G82 1547 R3). */
+export const CARD_SKILL_TTL_MS = 5 * 60 * 1000;
 
 /** Credential cache TTL: short enough that a rotated OIDC token is picked up, long enough to matter. */
 export const TOKEN_TTL_MS = 5 * 60 * 1000;
@@ -460,6 +577,8 @@ export class A2aMemberTransport {
     private readonly now: () => number;
     private readonly sleep: (ms: number) => Promise<void>;
     private readonly pollIntervalMs: number;
+    private readonly cardSkillCache = new Map<string, { skills: string[]; expiresAt: number }>();
+    private readonly streamingCache = new Map<string, { streaming: boolean; expiresAt: number }>();
 
     constructor(private readonly deps: A2aMemberTransportDeps) {
         // Native HTTP+JSON by default: no external binary is required (G82 1546).
@@ -562,6 +681,153 @@ export class A2aMemberTransport {
         }
     }
 
+    /**
+     * Persist a paused turn's handle under `<runDir>/<runId>/input-required.json` (G82 1547 R4) so the
+     * resumed stage answers the same conversation instead of re-dispatching the prompt.
+     */
+    private async persistInputRequired(
+        runId: string,
+        handle: { prompt: string; contextId: string; taskId: string },
+        memberId: string,
+    ): Promise<void> {
+        try {
+            const path = this.inputRequiredPath(runId);
+            await this.fs.writeFile(path, `${JSON.stringify({ ...handle, memberId }, null, 2)}\n`);
+        } catch {
+            // A missing run dir must not fail the turn: the outcome still carries the handle.
+        }
+    }
+
+    /** The paused-turn handle path for one run. */
+    private inputRequiredPath(runId: string): string {
+        return this.fs.resolve('.spur/run', runId, 'input-required.json');
+    }
+
+    /** Read a paused turn's handle, or null when this run has none. */
+    async inputRequired(
+        runId: string,
+    ): Promise<{ prompt: string; contextId: string; taskId: string; memberId: string } | null> {
+        try {
+            const raw = await this.fs.readFile(this.inputRequiredPath(runId));
+            const parsed = JSON.parse(raw) as Record<string, unknown>;
+            if (
+                typeof parsed.taskId !== 'string' ||
+                typeof parsed.contextId !== 'string' ||
+                typeof parsed.memberId !== 'string'
+            ) {
+                return null;
+            }
+            return {
+                prompt: typeof parsed.prompt === 'string' ? parsed.prompt : '',
+                contextId: parsed.contextId,
+                taskId: parsed.taskId,
+                memberId: parsed.memberId,
+            };
+        } catch {
+            return null;
+        }
+    }
+
+    /** Drop a paused-turn handle once its task is answered (success or terminal failure). */
+    async clearInputRequired(runId: string): Promise<void> {
+        try {
+            await this.fs.deleteFile(this.inputRequiredPath(runId));
+        } catch {
+            // Absent is the normal case.
+        }
+    }
+
+    /**
+     * Relay an operator answer into the paused conversation and wait for the terminal state
+     * (G82 1547 R4). The member keeps its taskId; only the contextId is reused for the resume.
+     */
+    async resumeInput(
+        member: ResolvedFleetMember,
+        handle: { taskId: string; contextId: string },
+        answer: string,
+        options: { timeoutMs?: number } = {},
+    ): Promise<A2aTurnOutcome> {
+        const target = await this.withCardRef(member);
+        const messageId = `${handle.taskId}:answer`;
+        const secret = this.secretOf(member);
+        try {
+            await this.client.send(target, answer, messageId, { contextId: handle.contextId });
+        } catch (error) {
+            return unknownTurn(messageId, {
+                reason: `member "${member.instanceId}" could not resume ${handle.taskId}: ${errorText(error, secret)}`,
+            });
+        }
+        // The resume is a fresh message on the same conversation, so the wait is on the REMOTE task,
+        // not on an inbox row: poll its state to terminal within the caller's budget.
+        const deadline = this.now() + (options.timeoutMs ?? 600_000);
+        for (;;) {
+            let mapped: ReturnType<typeof terminalOf> = null;
+            let contextId = handle.contextId;
+            try {
+                const task = await this.client.get(target, handle.taskId);
+                contextId = task.contextId;
+                mapped = terminalOf(task);
+            } catch (error) {
+                return unknownTurn(messageId, {
+                    reason: `member "${member.instanceId}" could not read ${handle.taskId} after the answer: ${errorText(error, secret)}`,
+                    remoteTaskId: handle.taskId,
+                });
+            }
+            if (mapped !== null) {
+                if (mapped.state === 'TASK_STATE_INPUT_REQUIRED') {
+                    const inputRequired = {
+                        prompt: mapped.reason ?? 'the member needs input',
+                        contextId,
+                        taskId: handle.taskId,
+                        runId: '',
+                    };
+                    return {
+                        state: 'TASK_STATE_INPUT_REQUIRED',
+                        messageId,
+                        remoteTaskId: handle.taskId,
+                        remoteContextId: contextId,
+                        inputRequired,
+                        metadata: { reason: inputRequired.prompt },
+                    };
+                }
+                return {
+                    state: mapped.state,
+                    messageId,
+                    remoteTaskId: handle.taskId,
+                    remoteContextId: contextId,
+                    ...(mapped.output === undefined ? {} : { output: mapped.output }),
+                    metadata: {
+                        ...(mapped.remoteBranch === undefined ? {} : { remoteBranch: mapped.remoteBranch }),
+                        ...(mapped.reason === undefined ? {} : { reason: mapped.reason }),
+                    },
+                };
+            }
+            if (this.now() >= deadline) break;
+            await this.sleep(this.pollIntervalMs);
+        }
+        return unknownTurn(messageId, {
+            reason: 'the resumed task did not reach a terminal state within the wait budget',
+            remoteTaskId: handle.taskId,
+        });
+    }
+
+    /**
+     * Copy a completed remote task's data parts into `<runDir>/<parentRunId>/artifacts/` (G82 1547).
+     * The file stem is the artifact id, sanitized to a single path segment; nothing here throws.
+     */
+    private async persistDataArtifacts(parentRunId: string, task: A2aClientTask): Promise<void> {
+        for (const artifact of task.dataArtifacts ?? []) {
+            const stem = artifact.artifactId.replace(/[^A-Za-z0-9._-]/g, '-').slice(0, 96);
+            if (stem === '') continue;
+            try {
+                const dir = this.fs.resolve('.spur/run', parentRunId, 'artifacts');
+                await this.fs.writeFile(`${dir}/${stem}.json`, `${JSON.stringify(artifact.data, null, 2)}\n`);
+            } catch {
+                // A read-only or missing run dir must not fail a completed turn.
+            }
+        }
+    }
+
     /** Read a completed run's artifact text (the warm-path counterpart of runMessage's output). */
     async outputForRun(runId: string): Promise<string | undefined> {
         const row = await new CoordinationRunDao(await this.deps.getDb()).getByRunId(runId);
@@ -573,6 +839,41 @@ export class A2aMemberTransport {
             return await this.fs.readFile(resultPath);
         } catch {
             return undefined;
+        }
+    }
+
+    /** Whether the member's card advertises `capabilities.streaming` (G82 1547 R2). */
+    private async streamsCard(member: ResolvedFleetMember): Promise<boolean> {
+        const cached = this.streamingCache.get(member.instanceId);
+        if (cached !== undefined && cached.expiresAt > this.now()) return cached.streaming;
+        try {
+            const card = await this.client.card(await this.withCardRef(member));
+            const streaming = card.capabilities?.streaming === true;
+            this.streamingCache.set(member.instanceId, { streaming, expiresAt: this.now() + CARD_SKILL_TTL_MS });
+            return streaming;
+        } catch {
+            return false;
+        }
+    }
+
+    /**
+     * The skill ids and tags a member's card advertises (G82 1547 R3), cached for
+     * {@link CARD_SKILL_TTL_MS}. A card that cannot be read yields an empty list — skill matching is
+     * an ADDITIVE selector, so an unreachable card never silently re-points a role dispatch.
+     */
+    async cardSkills(member: ResolvedFleetMember): Promise<string[]> {
+        const cached = this.cardSkillCache.get(member.instanceId);
+        if (cached !== undefined && cached.expiresAt > this.now()) return cached.skills;
+        try {
+            const card = await this.client.card(await this.withCardRef(member));
+            const skills = (card.skills ?? []).flatMap((skill) => [
+                ...(skill.id === undefined ? [] : [skill.id]),
+                ...(skill.tags ?? []),
+            ]);
+            this.cardSkillCache.set(member.instanceId, { skills, expiresAt: this.now() + CARD_SKILL_TTL_MS });
+            return skills;
+        } catch {
+            return [];
         }
     }
 
@@ -655,7 +956,10 @@ export class A2aMemberTransport {
             }
             const messageId = sent.task.id;
             try {
-                return await this.runMessage(member, messageId, options);
+                return await this.runMessage(member, messageId, {
+                    ...options,
+                    ...(options.parentRunId !== undefined ? { parentRunId: options.parentRunId } : {}),
+                });
             } catch (error) {
                 // The request is durable already; an unexpected post-enqueue error is never proof
                 // that no remote work started, so it cannot become a not-started retry (AC3).
@@ -689,7 +993,7 @@ export class A2aMemberTransport {
     async runMessage(
         member: ResolvedFleetMember,
         messageId: string,
-        options: { timeoutMs?: number; work?: A2aWorkShape; claimed?: boolean } = {},
+        options: { timeoutMs?: number; work?: A2aWorkShape; claimed?: boolean; parentRunId?: string } = {},
     ): Promise<A2aTurnOutcome> {
         // A project-addressed member (1395) has no literal declaration: the resolver supplies its card.
         if (member.a2a === undefined && !(member.project !== undefined && this.deps.cardRefs !== undefined)) {
@@ -782,9 +1086,53 @@ export class A2aMemberTransport {
                 });
             }
             const deadline = this.now() + (options.timeoutMs ?? 600_000);
+            // G82 1547 R2: when the card advertises streaming, follow the status stream; any stream
+            // failure before the first event drops to the bounded poll below (never a failure).
+            let stream: AsyncGenerator<A2aClientTask> | null = null;
+            if (this.client.subscribe !== undefined && (await this.streamsCard(target))) {
+                stream = this.client.subscribe(target, remoteTaskId);
+            }
             for (;;) {
-                const task = await this.client.get(target, remoteTaskId);
+                let task: A2aClientTask;
+                if (stream !== null) {
+                    try {
+                        const next = await stream.next();
+                        if (next.done === true) {
+                            // The stream closed without a terminal event: poll for the final state.
+                            stream = null;
+                            task = await this.client.get(target, remoteTaskId);
+                        } else {
+                            task = next.value;
+                        }
+                    } catch (error) {
+                        if (!(error instanceof Error) || this.now() >= deadline) throw error;
+                        stream = null;
+                        task = await this.client.get(target, remoteTaskId);
+                    }
+                } else {
+                    task = await this.client.get(target, remoteTaskId);
+                }
                 const mapped = terminalOf(task);
+                if (mapped !== null && mapped.state === 'TASK_STATE_INPUT_REQUIRED') {
+                    // G82 1547 R4: keep the remote task alive. The question and its context are
+                    // persisted so the resumed stage can answer the SAME contextId; the inbox row
+                    // stays claimed (the work is not finished, and it is not ours to cancel).
+                    const inputRequired = {
+                        prompt: mapped.reason ?? 'the member needs input',
+                        contextId: remoteContextId ?? task.contextId,
+                        taskId: remoteTaskId,
+                        runId,
+                    };
+                    await this.persistInputRequired(runId, inputRequired, member.instanceId);
+                    return {
+                        state: 'TASK_STATE_INPUT_REQUIRED',
+                        messageId,
+                        remoteTaskId,
+                        remoteContextId: inputRequired.contextId,
+                        inputRequired,
+                        metadata: { runId, reason: inputRequired.prompt },
+                    };
+                }
                 if (mapped !== null) {
                     let reason = mapped.reason;
                     if (mapped.cancel) {
@@ -793,6 +1141,12 @@ export class A2aMemberTransport {
                         } catch (error) {
                             reason = `${reason ?? 'interrupted'} (cancel failed: ${errorText(error, secret)})`;
                         }
+                    }
+                    // G82 1547 R1/R5: the remote's typed artifacts are copied into the DISPATCHING
+                    // run's directory, so a workflow reads a structured result instead of scraping
+                    // the reply text. Bounded and best-effort: a copy failure never fails the turn.
+                    if (mapped.state === 'TASK_STATE_COMPLETED' && options.parentRunId !== undefined) {
+                        await this.persistDataArtifacts(options.parentRunId, task);
                     }
                     let artifactRefs = '[]';
                     if (mapped.state === 'TASK_STATE_COMPLETED') {

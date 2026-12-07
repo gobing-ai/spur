@@ -1,6 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import { type A2aTurnOutcome, type A2aWorkShape, a2aMemberOf } from './a2a-member-transport';
-import { type A2aTaskOutcome, completedOutcome, notStartedOutcome, taskOutcome } from './a2a-task-mapping';
+import {
+    type A2aTaskOutcome,
+    completedOutcome,
+    firstTextPart,
+    notStartedOutcome,
+    taskOutcome,
+} from './a2a-task-mapping';
 import type { A2aTaskService } from './a2a-task-service';
 import type { ResolvedFleetMember } from './fleet-service';
 import { OPERATOR_INBOX_ID } from './inbox-service';
@@ -285,7 +291,7 @@ export async function dispatchToNamedMember(
         timeoutMs: live ? (opts.timeoutMs ?? DEFAULT_MEMBER_WAIT_MS) : 0,
         ...(opts.signal !== undefined ? { signal: opts.signal } : {}),
     });
-    const output = outcome.task?.artifacts?.[0]?.parts[0]?.text;
+    const output = firstTextPart(outcome.task?.artifacts?.[0]?.parts);
     return {
         route: 'local',
         member,

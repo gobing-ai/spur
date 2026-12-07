@@ -8,6 +8,7 @@ import {
 } from '@gobing-ai/spur-domain';
 import { type FileSystem, NodeProcessExecutor, type ProcessExecutor } from '@gobing-ai/ts-runtime';
 import {
+    type A2APart,
     type A2ATask,
     type A2ATaskState,
     type A2aTaskMetadata,
@@ -127,6 +128,12 @@ export interface A2aTaskServiceDeps {
     /** Observation hook: one call per send attempt, naming the recording outcome. */
     onRequest?: (event: A2aRequestEvent) => void;
 }
+
+/** How many typed artifacts one task read projects (G82 1547 R1). */
+const MAX_RUN_ARTIFACTS = 16;
+
+/** One artifact file larger than this is not a task result; it is skipped. */
+const MAX_ARTIFACT_BYTES = 256 * 1024;
 
 /** How long a cancel waits for the run row to leave `running` (1422 R3). */
 const CANCEL_WAIT_MS = 10_000;
@@ -437,6 +444,40 @@ export class A2aTaskService {
     }
 
     /** The member's answer: its newest reply on this thread (cancellation is a separate marker). */
+    /**
+     * Typed artifacts one run wrote under `<runDir>/<runId>/artifacts/*.json` (G82 1547 R1). Bounded
+     * to {@link MAX_RUN_ARTIFACTS} files so one runaway run cannot turn a task read into a directory
+     * walk; a malformed or oversized file is skipped rather than failing the task projection.
+     */
+    private async runArtifacts(runId: string | undefined): Promise<{ artifactId: string; parts: A2APart[] }[]> {
+        if (runId === undefined || runId === '') return [];
+        const dir = join(this.deps.runDir, runId, 'artifacts');
+        let names: string[];
+        try {
+            names = (await this.deps.fs.readDir(dir))
+                .filter((name) => name.endsWith('.json'))
+                .sort()
+                .slice(0, MAX_RUN_ARTIFACTS);
+        } catch {
+            // No artifacts directory is the normal case, not an error.
+            return [];
+        }
+        const artifacts: { artifactId: string; parts: A2APart[] }[] = [];
+        for (const name of names) {
+            try {
+                const raw = await this.deps.fs.readFile(join(dir, name));
+                if (raw.length > MAX_ARTIFACT_BYTES) continue;
+                const parsed = JSON.parse(raw) as unknown;
+                if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) continue;
+                artifacts.push({
+                    artifactId: name.replace(/\.json$/, ''),
+                    parts: [{ data: parsed as Record<string, unknown>, mediaType: 'application/json' }],
+                });
+            } catch {}
+        }
+        return artifacts;
+    }
+
     private async answerText(inbox: InboxService, messageId: string): Promise<string | null> {
         const thread = await inbox.thread(messageId);
         const reply = thread.filter((row) => row.inReplyTo === messageId && row.fromId !== A2A_SENDER).at(-1);
@@ -548,13 +589,21 @@ export class A2aTaskService {
         }
         const answer = state === 'TASK_STATE_COMPLETED' ? await this.answerText(inbox, message.id) : null;
         const branch = state === 'TASK_STATE_COMPLETED' ? await this.remoteBranch(run?.run_id) : null;
+        // G82 1547: a completed run's typed artifacts ride the task as A2A data parts, so a caller
+        // reads `spur.delegation-result/v1` (and any other structured result) instead of scraping
+        // the reply text. A run with no artifact directory contributes nothing.
+        const structured = state === 'TASK_STATE_COMPLETED' ? await this.runArtifacts(run?.run_id) : [];
+        const artifacts = [
+            ...(answer === null
+                ? []
+                : [{ artifactId: `${message.id}-answer`, parts: [{ text: answer }] as A2APart[] }]),
+            ...structured,
+        ];
         return {
             id: message.id,
             contextId: message.threadId,
             status,
-            ...(answer === null
-                ? {}
-                : { artifacts: [{ artifactId: `${message.id}-answer`, parts: [{ text: answer }] }] }),
+            ...(artifacts.length === 0 ? {} : { artifacts }),
             ...(branch === null ? {} : { metadata: { remoteBranch: branch } }),
             history,
         };

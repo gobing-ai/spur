@@ -222,3 +222,69 @@ describe('A2aTaskService — cancel', () => {
         if (!canceled.ok) expect(canceled.refusal.state).toBe('TASK_STATE_UNSPECIFIED');
     });
 });
+
+describe('1547 R1: typed artifacts on the task', () => {
+    test('a completed run exposes its artifact files as A2A data parts', async () => {
+        const files = new Map<string, string>();
+        const fs = {
+            ...createNodeFileSystem(),
+            exists: (path: string) => files.has(path),
+            readFile: (path: string) => {
+                const content = files.get(path);
+                if (content === undefined) throw new Error(`ENOENT ${path}`);
+                return content;
+            },
+            readDir: (path: string) =>
+                [...files.keys()].filter((key) => key.startsWith(`${path}/`)).map((key) => key.slice(path.length + 1)),
+        } as FileSystem;
+        const { service, getDb, inbox } = await harness(fs);
+        const sent = await service.send(MEMBER, { messageId: 'm-art', from: 'a2a', body: 'delegate' });
+        const taskId = sent.task?.id ?? '';
+        const runId = 'run-artifacts';
+        const runDao = new CoordinationRunDao(await getDb());
+        await runDao.insertStart({
+            specId: MEMBER.instanceId,
+            agentKind: 'claude-code',
+            processId: null,
+            runId,
+            generation: 1,
+            startedAt: new Date().toISOString(),
+            messageIds: [taskId],
+        });
+        await runDao.updateExit(runId, 'exited', new Date().toISOString(), '[]', {
+            messageIds: [taskId],
+            outcome: 'run-exit-only',
+        });
+        files.set(
+            `/tmp/a2a-task-service-run/${runId}/artifacts/delegation-result.json`,
+            JSON.stringify({ schema: 'spur.delegation-result/v1', wbs: '1234' }),
+        );
+        // The member's answer reply is what the text artifact carries.
+        await inbox.reply(taskId, MEMBER.instanceId, 'WBS: 1234');
+
+        const read = await service.get(MEMBER, taskId);
+        const artifacts = read?.task?.artifacts ?? [];
+        const typed = artifacts.flatMap((artifact) =>
+            artifact.parts.flatMap((part) => ('data' in part ? [part.data] : [])),
+        );
+        expect(typed).toEqual([{ schema: 'spur.delegation-result/v1', wbs: '1234' }]);
+        // The text answer still rides along as its own artifact.
+        const text = artifacts.flatMap((artifact) =>
+            artifact.parts.flatMap((part) => ('text' in part ? [part.text] : [])),
+        );
+        expect(text).toContain('WBS: 1234');
+    });
+
+    test('an unreadable artifacts directory contributes nothing and never fails the task', async () => {
+        const fs = {
+            ...createNodeFileSystem(),
+            readDir: () => {
+                throw new Error('ENOENT');
+            },
+        } as FileSystem;
+        const { service } = await harness(fs);
+        const sent = await service.send(MEMBER, { messageId: 'm-noart', from: 'a2a', body: 'hi' });
+        const read = await service.get(MEMBER, sent.task?.id ?? '');
+        expect(read?.state).toBe('TASK_STATE_SUBMITTED');
+    });
+});

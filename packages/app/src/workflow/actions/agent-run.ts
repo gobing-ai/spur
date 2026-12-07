@@ -458,9 +458,13 @@ export class AgentRunActionRunner implements ActionRunner {
                 cwd,
             );
         }
+        // G82 1547 R4: a re-entered stage answers the paused A2A conversation it left behind
+        // instead of dispatching a fresh prompt into the member.
+        const pending = await this.pendingInputRequired(cwd, context);
         const dispatch = await dispatchToFleet(
             {
                 role,
+                ...(pending !== null ? { resume: pending } : {}),
                 ...(addressed !== undefined ? { member: addressed } : {}),
                 prompt: input as string,
                 projectPath: cwd,
@@ -511,6 +515,20 @@ export class AgentRunActionRunner implements ActionRunner {
                         durationMs: dispatch.durationMs,
                         promptPath: dispatch.promptPath,
                     },
+                },
+            };
+        }
+        if (dispatch.status === 'input-required') {
+            // The member asked a question. Surface it through the WORKFLOW's own operator pause:
+            // the task pipeline escalates on a non-empty `<wbs>-question.md`, and the answer comes
+            // back on re-entry, where `pendingInputRequired` relays it into the same contextId.
+            await this.writeOperatorQuestion(cwd, context, dispatch.prompt);
+            await this.rememberInputRequired(cwd, context, dispatch);
+            return {
+                result: {
+                    ok: false,
+                    data: fleetDispatchRow(dispatch, 'input-required', expectFile),
+                    error: `agent.run (${dispatch.memberId}) is waiting on operator input — answer the escalated question to resume task ${dispatch.remoteTaskId}`,
                 },
             };
         }
@@ -590,6 +608,82 @@ export class AgentRunActionRunner implements ActionRunner {
                 error: outcome.error,
             },
         };
+    }
+
+    /**
+     * The answer this stage owes a paused A2A conversation, or null (G82 1547 R4).
+     *
+     * A member that asked for input left `.spur/run/<wt>/<runId>/input-required.json` (task-scoped
+     * when `vars.wbs` exists). The operator's answer arrives as `vars.__hitlInput` after the
+     * workflow's escalation hop; when both exist, the stage relays the answer into the SAME
+     * contextId instead of dispatching the prompt again. A handle with no answer stays paused, so
+     * a re-entry before escalation cannot silently drop the member's question.
+     */
+    private async pendingInputRequired(
+        cwd: string,
+        context: ActionRunContext,
+    ): Promise<{ taskId: string; contextId: string; answer: string } | null> {
+        const answer = String(context.vars.__hitlInput ?? '').trim();
+        if (answer === '') return null;
+        const fs = createNodeFileSystem(cwd);
+        const wbs = String(context.vars.wbs ?? '');
+        const candidates = [
+            ...(wbs === '' ? [] : [fs.resolve('.spur', 'run', wbs, 'input-required.json')]),
+            fs.resolve('.spur', 'run', context.runId, 'input-required.json'),
+        ];
+        for (const path of candidates) {
+            try {
+                if (!(await fs.exists(path))) continue;
+                const parsed = JSON.parse(await fs.readFile(path)) as Record<string, unknown>;
+                if (typeof parsed.taskId !== 'string' || typeof parsed.contextId !== 'string') continue;
+                return { taskId: parsed.taskId, contextId: parsed.contextId, answer };
+            } catch {}
+        }
+        return null;
+    }
+
+    /** Remember the paused member task so the re-entry can answer it (G82 1547 R4). */
+    private async rememberInputRequired(
+        cwd: string,
+        context: ActionRunContext,
+        dispatch: { remoteTaskId: string; contextId: string; prompt: string; memberId: string },
+    ): Promise<void> {
+        const fs = createNodeFileSystem(cwd);
+        const wbs = String(context.vars.wbs ?? '');
+        const handle = {
+            taskId: dispatch.remoteTaskId,
+            contextId: dispatch.contextId,
+            prompt: dispatch.prompt,
+            memberId: dispatch.memberId,
+        };
+        for (const path of [
+            ...(wbs === '' ? [] : [fs.resolve('.spur', 'run', wbs, 'input-required.json')]),
+            fs.resolve('.spur', 'run', context.runId, 'input-required.json'),
+        ]) {
+            try {
+                await fs.writeFile(path, `${JSON.stringify(handle, null, 2)}\n`);
+            } catch {
+                // A missing run dir never fails the stage: the outcome text carries the handle.
+            }
+        }
+    }
+
+    /**
+     * Write the member's question where the workflow's operator pause reads it (G82 1547 R4). The
+     * task pipeline escalates on a non-empty `<wbs>-question.md`; other workflows simply keep the
+     * file as evidence.
+     */
+    private async writeOperatorQuestion(cwd: string, context: ActionRunContext, prompt: string): Promise<void> {
+        const wbs = String(context.vars.wbs ?? '');
+        if (wbs === '') return;
+        try {
+            await createNodeFileSystem(cwd).writeFile(
+                createNodeFileSystem(cwd).resolve('.spur', 'run', `${wbs}-question.md`),
+                `${prompt}\n`,
+            );
+        } catch {
+            // Evidence only: the result row already names the paused task.
+        }
     }
 
     /**

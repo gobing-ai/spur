@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { AgentFleet } from '@gobing-ai/spur-config';
@@ -609,5 +609,47 @@ describe('agent.run fleet executor surface (0942/ADR-126, G71 R2/R5)', () => {
         // Wrong-case value is NOT the fleet selector — it falls through to the
         // subprocess path (declaration null is irrelevant there).
         expect(result.ok).toBe(true);
+    });
+});
+
+describe('1547 R4: a member that asks for input escalates instead of failing', () => {
+    test('the question lands in the task-scoped file and the handle is remembered', async () => {
+        const workdir = mkdtempSync(join(tmpdir(), 'agent-run-input-required-'));
+        try {
+            const deps = fleetDeps(workdir, {
+                members: [member({ instanceId: 'p-remote', executor: '', a2a: 'http://peer.test' })],
+            });
+            // The remote turn pauses for input instead of completing.
+            const a2a = {
+                runMessage: async () => ({
+                    state: 'TASK_STATE_INPUT_REQUIRED',
+                    messageId: 'msg-1',
+                    inputRequired: {
+                        prompt: 'which branch should I target?',
+                        contextId: 'ctx-1',
+                        taskId: 'task-1',
+                        runId: 'remote-run',
+                    },
+                    metadata: { reason: 'which branch should I target?' },
+                }),
+                supportsWriteFencing: async () => false,
+            };
+            const { svc } = subprocessSpy();
+            const result = await newRunner(svc, { ...deps, a2a: a2a as never }).execute(
+                { role: 'coder', input: 'hello' },
+                { ...makeCtx({ workdir, vars: { executor: 'fleet', wbs: '1547' } }) },
+            );
+            expect(result.ok).toBe(false);
+            expect(String(result.error)).toContain('waiting on operator input');
+            expect(readFileSync(join(workdir, '.spur/run/1547-question.md'), 'utf8')).toContain(
+                'which branch should I target?',
+            );
+            const handle = JSON.parse(
+                readFileSync(join(workdir, '.spur/run/1547/input-required.json'), 'utf8'),
+            ) as Record<string, unknown>;
+            expect(handle).toMatchObject({ taskId: 'task-1', contextId: 'ctx-1', memberId: 'p-remote' });
+        } finally {
+            rmSync(workdir, { recursive: true, force: true });
+        }
     });
 });

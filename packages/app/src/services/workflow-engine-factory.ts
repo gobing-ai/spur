@@ -210,6 +210,13 @@ export class WorkflowEngineFactory {
         // engine host that never opts in keeps today's dispatch behavior byte-for-byte.
         const fleetFs = createNodeFileSystem(this.ctx.cwd);
         void (bus as unknown as CoordinationEventBus | undefined);
+        const a2aTransport = new A2aMemberTransport({
+            cwd: this.ctx.cwd,
+            getDb: () => this.ctx.getDb(),
+            env: getEnvVars(),
+            // 1395 R2: a project-addressed member resolves through the gateway on every dispatch.
+            cardRefs: envProjectCardRefResolver({ env: getEnvVars() }),
+        });
         return {
             fleet: new FleetService({
                 fs: fleetFs,
@@ -225,13 +232,9 @@ export class WorkflowEngineFactory {
                 runDir: fleetFs.resolve('.spur', 'run'),
                 cwd: this.ctx.cwd,
             }),
-            a2a: new A2aMemberTransport({
-                cwd: this.ctx.cwd,
-                getDb: () => this.ctx.getDb(),
-                env: getEnvVars(),
-                // 1395 R2: a project-addressed member resolves through the gateway on every dispatch.
-                cardRefs: envProjectCardRefResolver({ env: getEnvVars() }),
-            }),
+            // G82 1547 R3: card-advertised skills can stand in for a declared role.
+            skills: async (member) => await a2aTransport.cardSkills(member),
+            a2a: a2aTransport,
             now: () => Date.now(),
         };
     }
