@@ -1299,11 +1299,13 @@ filings) and assert no code, API or version fact._
 - record the agent loop's task-turn receipt in the warm path and gate warm perf rows on it, so a plain keyed turn is provably warm or names its fallback runner (ec8388dc9)
   <!-- src: packages/app/src/services/agent-loop-service.ts:588, packages/app/src/services/agent-loop-service.ts:647, scripts/commands/fleet-e2e.ts:2556 · confidence: HIGH -->
 - add paired cold/resume/warm-turn comparison rows to the perf receipt, measuring supervised-warm on the shared workload while `warm` stays the qualification row (85f98a673)
-  <!-- src: scripts/commands/fleet-e2e.ts:2244, scripts/commands/fleet-e2e.ts:3206 · confidence: HIGH -->
+  <!-- src: scripts/commands/fleet-e2e.ts:2244, scripts/commands/fleet-e2e.ts:3206 · confidence: LOW -->
+  <!-- G82 1544 removed the attached-ready lane these anchors came from; the surviving supervised-warm comparison lives in the same file, but these exact anchors no longer resolve. -->
 - add a `--modes` perf selector with per-mode gain verdicts, batch-2 host probes and the combined supervised/attached receipt (1283) (768e2d318)
   <!-- src: scripts/commands/fleet-e2e.ts:938, scripts/commands/fleet-e2e.ts:2188, scripts/commands/fleet-e2e.ts:2219 · confidence: HIGH -->
 - execute attached-stage occupants with correlated-only completion, so a deadline or operator abort leaves the turn `outcome-unknown` and resumable instead of failed (1282) (0b53ad818)
-  <!-- src: packages/app/src/services/attached-turn-dispatch.ts:13, packages/app/src/services/attached-turn-dispatch.ts:145, packages/app/src/services/attached-turn-dispatch.ts:201 · confidence: HIGH -->
+  <!-- src: packages/app/src/services/attached-turn-dispatch.ts:13, packages/app/src/services/attached-turn-dispatch.ts:145, packages/app/src/services/attached-turn-dispatch.ts:201 · confidence: LOW -->
+  <!-- G82 1544 deleted this module (G81 retired attached occupants), so the entry keeps its history without a resolvable anchor. -->
 - probe installed host wake channels and prove the portable loop with hooks absent, ranking a connection-based wake over one that merely names hooks (1280) (5e08fef78)
   <!-- src: scripts/commands/fleet-e2e.ts:820, scripts/commands/fleet-e2e.ts:1562 · confidence: HIGH -->
 - renew guest leases from a dedicated agent-owned process and bind declared members on `agent join --member`, so a rejoin spawns one renewer, not two (1279, 1281) (2588e2474)
@@ -1446,7 +1448,8 @@ moves) and assert no code, API or version fact._
 - add a typed oRPC `inbox` contract (`list`, `thread`, `send`, `reply`, `requests`) and the server module implementing it, replacing the raw `/api/messages*` routes and the health module's requests block; a server-scoped relay follows `system_events` `message.*` rows so a reply written by an agent CLI process reaches SSE exactly once (61001c457)
   <!-- src: packages/contracts/src/inbox.ts:137, apps/server/src/modules/inbox/handlers.ts:157, apps/server/src/modules/events/index.ts:144 · confidence: HIGH -->
 - split `spur message` into one module per verb on `InboxService` and add `show` (the whole thread, oldest first) and `read` (`--reader`, operator by default) (60b54895c)
-  <!-- src: apps/cli/src/commands/message/index.ts:20, apps/cli/src/commands/message/show.ts:8, apps/cli/src/commands/message/read.ts:9 · confidence: HIGH -->
+  <!-- src: apps/cli/src/commands/message/index.ts:20, apps/cli/src/commands/message/show.ts:8, apps/cli/src/commands/message/read.ts:9 · confidence: LOW -->
+  <!-- G82 1551 retired the `message` noun and deleted these modules; the operator conversation is an A2A contextId thread (`packages/contracts/src/a2a.ts`). -->
 - replace the board Conversation view with a three-pane Projects Inbox tab (member list, both-direction thread, composer) driven by `api.inbox.*`, with the global input sending as operator and reading its receipt from `inbox.requests` (2f1706e52)
   <!-- src: apps/web/src/modules/projects/tabs.tsx:20, apps/web/src/components/GlobalAgentBar.tsx:279, apps/web/src/components/GlobalAgentBar.tsx:423 · confidence: HIGH -->
 - page older inbox history through a cursor, keeping already-loaded older pages across a live refetch of the same member, and refetch only the panes a `message.*` frame touches — the member list always, the open thread only when the frame names the selected member (a90bad268)
@@ -1460,7 +1463,8 @@ moves) and assert no code, API or version fact._
 
 ### Changed
 - finish the G11 consolidation under `InboxService`: the lifecycle probe counts what the service queues (`countQueued`), the superseded `recent`/`listRecent`/`countReplies` paths and the coordination service's send duplicates are deleted, and an expired-claim read no longer requeues anything by itself (0d6781d80)
-  <!-- src: packages/app/src/services/occupant-wait.ts:160, packages/app/src/services/inbox-service.ts:392, packages/domain/src/dao/inbox-dao.ts:367 · confidence: HIGH -->
+  <!-- src: packages/app/src/services/occupant-wait.ts:160, packages/app/src/services/inbox-service.ts:392, packages/domain/src/dao/inbox-dao.ts:367 · confidence: LOW -->
+  <!-- G82 1544 deleted `occupant-wait.ts`; the consolidated `InboxService` behaviour the entry describes is still current. -->
 - retire the SPUR-REQUEST/1 draft refs surface: the draft is text-only, and a stored legacy `refs` key is ignored on load rather than rejected (118cb0fda)
   <!-- src: apps/web/src/modules/projects/drafts.tsx:51 · confidence: HIGH -->
 - document `spur message` send/show/read and the inbox service in the CLI contracts reference (204bd1ef6)
