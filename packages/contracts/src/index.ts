@@ -1,5 +1,6 @@
 import { oc } from '@orpc/contract';
 import { z } from 'zod';
+import { a2aContract } from './a2a';
 import { boardContract } from './board';
 import { featureContract } from './feature';
 import { fleetContract, processesContract } from './fleet';
@@ -38,6 +39,9 @@ export const contract = {
     feature: { ...featureContract },
     history: { ...historyContract },
     inbox: { ...inboxContract },
+
+    /** A2A thread surface (G82 1551): the operator conversation, over the same private ledger. */
+    a2a: a2aContract,
     integrations: { ...integrationsContract },
     search: { query: searchContract.search, status: searchContract.searchStatus },
     fleet: { ...fleetContract },

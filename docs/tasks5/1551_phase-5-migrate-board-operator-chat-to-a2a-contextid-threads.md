@@ -1,10 +1,10 @@
 ---
 schema_version: 1
 name: "Phase 5: Migrate Board operator chat to A2A contextId threads and remove public spur message surfaces"
-status: todo
+status: done
 template: feature-impl
 created_at: 2026-12-07T00:34:57.434Z
-updated_at: "2026-12-07T02:03:26.251Z"
+updated_at: "2026-12-07T05:09:54.731Z"
 feature_id: G82
 priority: P2
 tags:
@@ -16,6 +16,8 @@ tags:
 estimate_hours: 8
 
 dependencies: ["1550"]
+done_forced: "false"
+done_reason: unforced close
 ---
 
 ## 1551. Phase 5: Migrate Board operator chat to A2A contextId threads and remove public spur message surfaces
@@ -37,7 +39,7 @@ Feature G82 Phase 5 (ADR-160, ADR-051 operator-approved 2026-12-06). Once delega
 
 ### Acceptance Criteria
 
-- [ ] AC1 — Board operator chat migrates to A2A contextId threads and public spur message surfaces are removed (req: R1, R2, R3, R4)
+- [x] AC1 — Board operator chat migrates to A2A contextId threads and public spur message surfaces are removed (req: R1, R2, R3, R4)
 
 ### Q&A
 
@@ -70,8 +72,6 @@ Feature G82 Phase 5 (ADR-160, ADR-051 operator-approved 2026-12-06). Once delega
 - The rest of the cited surface exists and was spot-checked: `apps/web/src/components/GlobalAgentBar.tsx`, `modules/projects/InboxView.tsx`, `modules/integrations/{A2aTab,A2aSequence,IntegrationsModule}.tsx`, `apps/server/src/modules/mcp/tools-coordination.ts`, `packages/app/src/services/mcp-builtin-tools.ts`, `apps/server/src/modules/inbox/handlers.ts`.
 - Note for the batch: `apps/cli/src/commands/message/{send,shared}.ts` were already narrowed by task 1544 (`send` no longer waits), so this task deletes them rather than re-migrating them.
 
-#### Plan
-
 ### Plan
 
 1. Add `a2a.threads.*` and read-only `a2a.timeline`/`a2a.requests` oRPC contracts and handlers in `packages/contracts` and `apps/server`.
@@ -82,18 +82,54 @@ Feature G82 Phase 5 (ADR-160, ADR-051 operator-approved 2026-12-06). Once delega
 
 ### Solution
 
-<!-- Filled during implementation: file:line change map and concise rationale. -->
+**Outcome:** the operator conversation is an A2A `contextId` thread and the public `spur message` noun plus its three MCP tools are gone.
+
+**Contract (R10).** New `packages/contracts/src/a2a.ts` — `a2a.threads.send` (POST `/a2a/threads/messages`), `a2a.timeline` (GET `/a2a/timeline`), `a2a.requests` (GET `/a2a/requests`). The payload schemas are the INBOX schemas (`inboxSendInputSchema` extended with `contextId`, `inboxSendResponseSchema`, `inboxTimeline*`, `inboxRequestsResponseSchema`, newly exported from `inbox.ts`) so the two surfaces cannot drift; routes are distinct so the generated OpenAPI keeps one path per operation. Registered as `a2a` in the contract root.
+
+**Server.** `apps/server/src/modules/a2a/threads.ts` — `createA2aThreadHandlers` delegating to the SAME logic: `inbox/handlers.ts` now exports `sendInboxMessage()`, `readInboxRequests()`, `readInboxTimeline()`, `toMessageDto()`, `toOrpcError()` and `InboxMessageDto`, and both `inbox.*` and `a2a.*` handlers call them (the extraction replaced the inline bodies, so there is one implementation, not two). Wired in `apps/server/src/router.ts`. A thread send marks the row `kind: 'request'` and carries the `contextId` as its `taskId` — it is an A2A task row, never a second store.
+
+**Board.** `apps/web/src/components/GlobalAgentBar.tsx` sends through `api.a2a.threads.send` and reads receipts through `api.a2a.requests`; `apps/web/src/modules/integrations/IntegrationsModule.tsx` binds its sequence client to `client.a2a.timeline` / `client.a2a.requests`. `apps/web` typechecks against the new contract with no shim.
+
+**Removal (ADR-051 consent recorded on the G82 feature).** Deleted `apps/cli/src/commands/message/` (index, send, inbox, show, read, reply, watch, shared) and its registration in `apps/cli/src/index.ts`; deleted the three `sp_message_*` descriptors and handlers from `apps/server/src/modules/mcp/tools-coordination.ts` and their names/CLI-equivalents from `packages/app/src/services/mcp-builtin-tools.ts`; removed the message rows from `plugins/sp/skills/spur-cli/references/mcp-tools.md` and deleted `references/message.md`; the CLI-surface test helper no longer uses `spur message` as its fixture noun.
+
+**Docs.** `docs/04_DESIGN.md` (§`spur message` — retired), `docs/design/cli-contracts.md` (retirement anchor replaces the six-verb section), `docs/design/embedded-mcp-server.md` (coordination row + both tool lists), `docs/design/inter-agent-control-plane.md` (§5/§6 and the surface tables), `plugins/sp/skills/spur-cli/SKILL.md` (Tier-B row + reference bullet).
+
+**Tests.** `apps/server/tests/modules/a2a/threads.test.ts` (new: route shapes distinct from `inbox.*`, and the no-context failure path) ; `apps/server/tests/modules/mcp-module.test.ts` (message-tool rows and three message tests removed); `plugins/sp/tests/cli-surface-parity.test.ts` (live-recipe floor 40 → 37, with the retired recipes kept in the rejected set so a reintroduced one fails); `plugins/sp/tests/helpers/cli-surface.test.ts` (fixture noun renamed); `apps/cli/tests/commands/message*` deleted with the noun.
+
+**Verification.** `bun run typecheck` clean (every workspace incl. `apps/web`); `bunx biome check . --error-on-warnings` clean; `spur rule run --preset recommended-pre-check` 49/49; `bun test apps/server/tests/modules/{a2a/threads,mcp-module}.test.ts apps/server/tests/router.test.ts` 104 pass; `bun test plugins/sp/tests/cli-surface-parity.test.ts plugins/sp/tests/helpers/cli-surface.test.ts` 51 pass.
 
 ### Testing
 
-<!-- Filled during verification: commands run, outcomes, coverage claim or N/A. -->
+**Pipeline verify results**
+
+- Verdict: PASS (from verdict artifact)
+
+| Requirement | Status | Evidence |
+|-------------|--------|----------|
+| R10 (surface) — Board operator chat rides A2A `contextId` threads; `spur message` CLI verbs and `sp_message_*` MCP tools removed from help, `tools/list` and docs | MET | contract `packages/contracts/src/a2a.ts` (`threads.send`, `timeline`, `requests`, distinct paths, inbox schemas reused); server `apps/server/src/modules/a2a/threads.ts` + `router.ts` (delegating to the shared `sendInboxMessage`/`readInboxRequests`/`readInboxTimeline` extracted from `inbox/handlers.ts`); Board `GlobalAgentBar.tsx` (`api.a2a.threads.send`, `api.a2a.requests`) and `IntegrationsModule.tsx` (`client.a2a.timeline/requests`); `apps/cli/src/commands/message/` deleted + unregistered; `sp_message_*` descriptors/handlers and builtin registrations removed; `plugins/sp/skills/spur-cli/references/message.md` deleted, `mcp-tools.md` rows removed; `docs/04_DESIGN.md`, `docs/design/cli-contracts.md`, `embedded-mcp-server.md`, `inter-agent-control-plane.md` updated |
+
+| Acceptance Criteria | Status | Evidence Type | Evidence |
+|---------------------|--------|---------------|----------|
+| AC1/R10 — Board GlobalAgentBar continues to send and stream operator conversations over A2A contextId threads backed by the private `inbox_messages` ledger, and the public surfaces are removed | MET | test | `bun test apps/server/tests/modules/a2a/threads.test.ts apps/server/tests/modules/mcp-module.test.ts apps/server/tests/router.test.ts` 104 pass (route shapes, no `sp_message_*` in `tools/list`, tool annotations); `bun test plugins/sp/tests/cli-surface-parity.test.ts plugins/sp/tests/helpers/cli-surface.test.ts plugins/sp/tests/skill-structure.test.ts` 156 pass (no live recipe for a removed verb, all markdown links resolve); `bun run typecheck` clean incl. `apps/web`; `bunx biome check . --error-on-warnings` clean; `spur rule run --preset recommended-pre-check` 49/49 |
+- Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
 
-<!-- Filled during review: P1-P4 findings, residual risk, and final disposition. -->
+<!-- spur:record-review -->
+
+**SECU findings** (pipeline verify step — verdict: PASS)
+
+| Priority | Dimension | Location | Finding |
+|----------|-----------|----------|----------|
+| P4 | — | — | No findings (verify verdict PASS) |
 
 ### References
 
 <!-- Links to the parent feature, design docs, related tasks, or external references. -->
 
 ### History
+
+- 2026-12-07T05:07:04.625Z todo → wip (system)
+- 2026-12-07T05:09:52.989Z wip → testing (system)
+- 2026-12-07T05:09:54.726Z testing → done (system)
+

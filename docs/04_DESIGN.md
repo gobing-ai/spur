@@ -188,13 +188,13 @@ See [contract detail](design/cli-contracts.md#spur-agent-usage---dry-run---sourc
 
 See [contract detail](design/cli-contracts.md#spur-agent-report---state-workingidleblocked---seq-ns---spec-id---json--spur-agent-join---role-name---id-id---session-id-sid---pid-n---executor-name---json--spur-agent-leave-id---session-id-sid---json).
 
-#### `spur agent wait [<specId>] [--role <name>] [--run <runId>] [--until <state>...] [--inbox <id>] [--timeout <ms>] [--json]` · `spur message send [--to <id>|--role <name>] <body> [--from <id>] [--json]`
+#### `spur message` — retired (G82 1551)
 
-See [contract detail](design/cli-contracts.md#spur-agent-wait-specid---role-name---run-runid---until-state---timeout-ms---json--spur-message-send---to-id--role-name-body---from-id---json).
+The public `spur message` noun is gone: `send`, `inbox`, `show`, `read`, `reply` and `watch` no
+longer exist on the CLI, and the operator conversation is an A2A `contextId` thread
+(`a2a.threads.*` in `@gobing-ai/spur-contracts`) over the private `inbox_messages` ledger. Historical
+contract detail: [cli-contracts.md](design/cli-contracts.md#spur-message-retired-g82-1551).
 
-#### `spur message send [--to <id>] <body> [--from <id>] [--json]` · `spur message inbox --agent <id> [--json]` · `spur message show <msg-id> [--json]` · `spur message read <msg-id> [--reader <id>] [--json]` · `spur message reply <msg-id> <body> [--json]` · `spur message watch --agent <id> [--interval <ms>] [--json]`
-
-See [contract detail](design/cli-contracts.md#spur-message-send---to-id-body---from-id---json--spur-message-inbox---agent-id---json--spur-message-reply-msg-id-body---json--spur-message-watch---agent-id---interval-ms---json).
 
 #### `spur agent start <spec-id> [--server <url>] [--json]` · `spur agent stop <spec-id> [--server <url>] [--json]`
 

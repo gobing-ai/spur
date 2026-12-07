@@ -52,11 +52,11 @@ Options:
     });
 
     test('wrapped description lines do not inject phantom commands (0517 regression)', () => {
-        const { commands } = parseCommanderHelp(`Usage: spur message [options] [command]
+        const { commands } = parseCommanderHelp(`Usage: spur example [options] [command]
 
 Commands:
-  send [options] <body>            Enqueue a message for an agent.
-  watch [options]                  Follow an agent inbox - surface new messages
+  send [options] <body>            Enqueue a work item.
+  watch [options]                  Follow the run ledger - surface new rows
                                    as they arrive (Ctrl-C to exit).
   help [command]                   display help for command
 

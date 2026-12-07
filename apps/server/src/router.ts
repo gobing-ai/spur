@@ -3,6 +3,7 @@ import { contract } from '@gobing-ai/spur-contracts';
 import { implement } from '@orpc/server';
 import { version } from '../package.json';
 import type { ServerContext } from './context';
+import { createA2aThreadHandlers } from './modules/a2a/threads';
 import { createFeatureHandlers } from './modules/feature';
 import { createHistoryHandlers } from './modules/history';
 import { createInboxHandlers } from './modules/inbox/handlers';
@@ -47,6 +48,9 @@ export function createRouter(ctx?: ServerContext) {
         integrations: createIntegrationsHandlers(ctx ?? stubCtx),
 
         inbox: createInboxHandlers(ctx ?? stubCtx),
+
+        // G82 1551: the operator conversation as A2A contextId threads (same private ledger).
+        a2a: createA2aThreadHandlers(ctx ?? stubCtx),
 
         search: createSearchHandlers(ctx ?? stubCtx),
 

@@ -65,7 +65,7 @@ export async function agentRunPreflight(
             const runCwd = stringFlag(flags, 'cwd', ctx.cwd);
             if (!isProjectLane(ctx.cwd, declared, runCwd)) await fleet.assertLaunchGroundTruth(runCwd);
             // G71 R2: the `beforeDispatch` refusal is GONE. Operator resume is an inbox
-            // message to the member (`spur message send --to <member> "/sp:dev-run <wbs>
+            // message to the member (`spur agent run --agent <member> "/sp:dev-run <wbs>
             // --continue"`), and a drained run physically cannot carry `beforeDispatch` — the
             // guard made every fleet member unaddressable by the operator. The spec lookup
             // and the ground-truth assertions above stay: they are the launch safety, not the

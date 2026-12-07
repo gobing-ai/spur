@@ -26,7 +26,6 @@ import { registerDecisionCommand } from './commands/decision';
 import { registerFeatureCommand } from './commands/feature';
 import { registerHistoryCommand } from './commands/history';
 import { MCP_COMMAND_NAME, registerMcpCommand } from './commands/mcp';
-import { registerMessageCommand } from './commands/message';
 import { registerProjectsCommand } from './commands/projects';
 import { registerRuleCommand } from './commands/rule';
 import { registerSelfCommand } from './commands/self';
@@ -234,7 +233,6 @@ export function buildProgram(
     registerFeatureCommand(program, context);
     registerHistoryCommand(program, context);
     registerMcpCommand(program, context);
-    registerMessageCommand(program, context);
     registerProjectsCommand(program, context);
     registerRuleCommand(program, context);
 

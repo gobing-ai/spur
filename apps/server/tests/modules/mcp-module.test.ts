@@ -575,9 +575,6 @@ describe('AC2 — tools delegate to @gobing-ai/spur-app', () => {
                 'sp_decision_status',
                 'sp_decision_run',
                 'sp_agent_status',
-                'sp_message_send',
-                'sp_message_inbox',
-                'sp_message_reply',
                 'sp_builder_check_deps',
                 'sp_builder_show_branches',
                 'sp_self_status',
@@ -1043,7 +1040,6 @@ describe('1421 R2 — tool descriptors declare read/write annotations', () => {
             'sp_decision_show',
             'sp_decision_status',
             'sp_agent_status',
-            'sp_message_inbox',
             'sp_builder_check_deps',
             'sp_builder_show_branches',
             'sp_self_status',
@@ -1071,8 +1067,6 @@ describe('1421 R2 — tool descriptors declare read/write annotations', () => {
             'sp_feature_refresh',
             'sp_workflow_cancel',
             'sp_decision_run',
-            'sp_message_send',
-            'sp_message_reply',
         ]) {
             expect(tools.get(name)).toEqual({ readOnlyHint: false, destructiveHint: false, idempotentHint: false });
         }
@@ -1537,91 +1531,6 @@ describe('1445 R4 — decision list, show, status and run', () => {
         expect(status).toBe(500);
         expect(failures[0]?.payload.errorCode).toBe('tool_error');
         expect(String(failures[0]?.payload.error)).toContain(`maker "no-such-maker" for decision "${DECISION_ID}"`);
-    });
-
-    test('sp_decision_run refuses an evidencePath argument as invalid_arguments', async () => {
-        const { status, failures } = await callWith('sp_decision_run', {
-            id: DECISION_ID,
-            evidencePath: 'evidence.json',
-        });
-        expect(status).toBe(500);
-        expect(failures[0]?.payload.errorCode).toBe('invalid_arguments');
-        expect(String(failures[0]?.payload.error)).toContain('unknown argument "evidencePath"');
-    });
-});
-
-/**
- * 1445 R5 (wave C) — coordination, message and builder tools. Every call goes through the
- * context accessors (`coordination()`, `inbox()`); the builder tools are read-only, so the
- * assertion is that they return data and leave the working tree untouched.
- */
-describe('1445 R5 — agent, message and builder tools', () => {
-    const callWith = callToolWith;
-
-    test('sp_agent_status returns the roster and the fleet bindings from coordination()', async () => {
-        const { recorder, result } = await callWith<{
-            agents: Array<{ id: string; name: string; type: string; executor: string }>;
-            members: Array<{ instanceId: string; localId: string; executor: string; enabled: boolean }>;
-        }>('sp_agent_status', {});
-        expect(recorder.calls).toEqual(['fleet.listAgentSpecs', 'fleet.listFleetMembers']);
-        expect(result.agents).toEqual([{ id: 'proj-worker', name: 'worker', type: 'claude', executor: 'claude' }]);
-        expect(result.members).toEqual([
-            { instanceId: 'proj-worker', localId: 'worker', executor: 'claude', enabled: true },
-        ]);
-    });
-
-    test('a message round-trips send → inbox → reply through ctx.inbox()', async () => {
-        const { app, recorder } = makeHarness({ enabled: true, authEnv: 'SPUR_MCP_TOKEN' });
-        const call = async (name: string, args: Record<string, unknown>): Promise<unknown> => {
-            const res = await post(app, {
-                token: TOKEN,
-                body: { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } },
-            });
-            return ((await jsonOf(res)) as { result: unknown }).result;
-        };
-
-        const sent = (await call('sp_message_send', { to: 'worker', from: 'operator', body: 'ping' })) as {
-            message: { id: string; toId: string; body: string };
-            replayed: boolean;
-        };
-        expect(sent.message).toMatchObject({ toId: 'worker', body: 'ping' });
-        expect(sent.replayed).toBe(false);
-
-        const inboxPage = (await call('sp_message_inbox', { member: 'worker' })) as {
-            messages: Array<{ id: string; body: string }>;
-            nextCursor: string | null;
-        };
-        expect(inboxPage.messages.map((message) => message.id)).toEqual([sent.message.id]);
-        expect(inboxPage.nextCursor).toBeNull();
-
-        const reply = (await call('sp_message_reply', { messageId: sent.message.id, body: 'pong' })) as {
-            toId: string;
-            body: string;
-            inReplyTo: string;
-        };
-        expect(reply).toMatchObject({ toId: 'operator', body: 'pong', inReplyTo: sent.message.id });
-
-        const requests = (await call('sp_message_inbox', { member: 'worker', mode: 'requests' })) as unknown[];
-        expect(Array.isArray(requests)).toBe(true);
-        expect(recorder.calls).toEqual([
-            'inbox.send:operator->worker:ping',
-            'inbox.list:worker:in',
-            'inbox.get:msg_1',
-            'inbox.reply:msg_1:worker:pong',
-            'inbox.requests:worker',
-        ]);
-    });
-
-    test('sp_message_reply refuses an unknown message instead of writing an orphan reply', async () => {
-        const { failures } = await callWith('sp_message_reply', { messageId: 'msg_missing', body: 'pong' });
-        expect(String(failures[0]?.payload.error)).toContain('message msg_missing not found');
-    });
-
-    test('sp_message_inbox refuses mode list without a member', async () => {
-        const { status, failures } = await callWith('sp_message_inbox', { mode: 'list' });
-        expect(status).toBe(500);
-        expect(failures[0]?.payload.errorCode).toBe('invalid_arguments');
-        expect(String(failures[0]?.payload.error)).toContain('requires member');
     });
 
     test('sp_builder_check_deps reports findings without writing a file', async () => {

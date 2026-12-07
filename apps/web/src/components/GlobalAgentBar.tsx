@@ -301,7 +301,7 @@ export default function GlobalAgentBar({ activeModule: _activeModule }: GlobalAg
         let cancelled = false;
         void (async () => {
             try {
-                const rows = await api.inbox.requests({ messageId: lastMessageId });
+                const rows = await api.a2a.requests({ messageId: lastMessageId });
                 if (cancelled) return;
                 const row = rows.find((row) => row.messageId === lastMessageId);
                 if (row !== undefined) setReceipt({ status: row.status, reason: row.reason, runStatus: row.runStatus });
@@ -452,7 +452,7 @@ export default function GlobalAgentBar({ activeModule: _activeModule }: GlobalAg
             // G11 R2: the typed contract. No `from` (the server defaults to `operator`) and no body
             // envelope: the operator's text travels verbatim. The `SPUR-REQUEST/1` refs scheme is
             // retired with the envelope (R4), so attached references no longer ride the body.
-            const sent = await api.inbox.send({
+            const sent = await api.a2a.threads.send({
                 ...(targetInstance !== null ? { to: targetInstance } : {}),
                 body: submitted.text,
                 requestKey,

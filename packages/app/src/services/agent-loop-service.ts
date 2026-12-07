@@ -119,7 +119,7 @@ export function startCancelPoll(input: {
  * deterministic strategy tick. Appended to the orchestrator's drained prompt only.
  */
 export const ORCHESTRATOR_REPLY_INSTRUCTION =
-    'Answer each message with `spur message reply <id> <answer>`; do not dispatch or edit tasks.';
+    'Answer each request through the A2A task plane (`a2a.threads.send` over the private ledger); do not dispatch or edit tasks.';
 
 /** Injectable knobs for {@link runAgentLoopCore} — tests pass maxIterations/signal to bound runs. */
 export interface AgentLoopRuntime {

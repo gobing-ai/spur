@@ -28,7 +28,7 @@ Shapes + Wave-1/2 implementation notes. Rationale: `00` ADR-057 and `03` §17. W
 
 | Surface | Role after this design | Must not become |
 | --- | --- | --- |
-| `spur message send\|inbox\|reply\|watch` | Durable command plane (`queued → injected`) | Live TUI prompt |
+| `spur message send\|inbox\|reply\|watch` | **retired (G82 1551)** — the operator conversation is an A2A `contextId` thread | Live TUI prompt |
 | `spur agent run` / `spur agent loop` | Occupant invoke; loop drains inbox | Peer socket |
 | `POST /api/processes/:id/stdin` + process SSE | Operator attach / process pipe | Agent-to-agent command bus |
 | `system_events` + EventBus | Wait follow-set after a snapshot sequence | A second EventHub ring |
@@ -161,11 +161,11 @@ No screen-manifest detector. No OSC/spinner matching.
 ## 6. Wait / send-wait surface
 
 **Shipped (task 0530).** Command signatures are documented in `04_DESIGN.md` §1.x and
-`sp:spur-cli` (`agent.md` / `message.md`).
+`sp:spur-cli` (`agent.md`; `message.md` retired with G82 1551).
 
 ```text
 spur agent wait (<specId>|--role <name>) [--run <runId>] --until idle|working|invoke-exit|blocked [--timeout <ms>] [--json]
-spur message send <body> (--to <specId>|--role <name>) [--from <id>] [--json]
+spur message send <body> (--to <specId>|--role <name>) [--from <id>] [--json]   # retired (G82 1551)
 ```
 
 `until` values are exact. Repeating `--until` is allowed (OR). Default for standalone wait: `idle`.
@@ -239,10 +239,10 @@ Board SSE (roadmap S6/W6) is **not** a prerequisite. CLI wait may poll the ledge
 - `packages/app/src/services/agent-coordination-service.ts` — send-wait snapshot; do not add a third store
 - `packages/app/src/services/supervisor-service.ts` — env injection; generation bump on replace
 - `apps/cli/src/commands/agent/` — drain rewrite (`shared.ts`); wait verb (`wait.ts`, Wave 2)
-- `apps/cli/src/commands/message/send.ts` — `--wait`, and `--until injected` keyed on the sent row (G11 R2)
+- `apps/cli/src/commands/message/send.ts` — removed with the noun (G82 1551); `--wait` retired in 1544
 - `packages/domain/src/migrations.ts` — coordination-run table
 - `packages/contracts/src/` — oRPC DTOs only when Board/server expose the record
-- `plugins/sp/skills/spur-cli/references/agent.md` + `message.md` — Wave 2, same commit as verbs
+- `plugins/sp/skills/spur-cli/references/agent.md` — Wave 2, same commit as the verbs (`message.md` deleted in G82 1551)
 
 ## 11. Durable request correlation (G61)
 
@@ -336,7 +336,7 @@ the same stored-envelope path as the history endpoint, so live and history agree
 | Surface | Calls |
 | --- | --- |
 | oRPC inbox contract | `list(member, direction)`, `timeline(members?, direction, kind, status, threadId, since, until)`, `thread(id)`, `send`, `reply`, `read`, `requests(scope)`. `timeline` is the one project-scoped read: oldest-first across every address, keyset-paged forward, bodies cut to `TIMELINE_EXCERPT_CHARS` (280) so the full body stays in `thread`. Optional `messageId` on requests reads the exact any-kind/any-recipient receipt instead; the default feed remains request-only. `scope` is `orchestrator` (default — the GlobalAgentBar feed, and empty when no orchestrator is bound) or `all` (every inbox address, so non-orchestrator A2A tasks and outbound receipts stay queryable; `all` needs no bound orchestrator). Reads are side-effect free; guest expiry and the claim sweep run in the server reconciler pass. |
-| CLI | `spur message send` (defaults to the orchestrator, sender `operator`), `inbox` (read-only), `show <id>`, `read <id>`, `reply`, `watch`. |
+| CLI | retired (G82 1551). The A2A thread surface (`a2a.threads.send`, `a2a.timeline`, `a2a.requests`) is the read/write path. |
 | `spur agent run` | Claims its inbox into the prompt and settles via the service on exit. |
 | Board Projects → Inbox | Member list → two-direction thread → composer, with reply and mark-read. Declared members appear before their first message. Updates refresh through the oldest loaded row; page responses cannot cross member selection or outlive their refresh. |
 | Board global input | Sends chat as `operator` to the selected member through `inbox.send` — no body envelope; the returned row seeds delivery status, then `inbox.requests({messageId})` refreshes its exact delivery/run receipt on SSE. Active receipts also refresh every two seconds because a CLI run can finish without an inbox mutation; polling stops on terminal delivery/run states and clears on project/message change or unmount. |

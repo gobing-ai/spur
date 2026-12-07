@@ -111,7 +111,7 @@ live once in `tools-shared.ts`. `BUILTIN_TOOL_NAMES` and `MCP_BUILTIN_TOOL_NAMES
 | Workflow | `sp_workflow_status`, `sp_workflow_run`, `sp_workflow_continue`, `sp_workflow_list`, `sp_workflow_show`, `sp_workflow_validate`, `sp_workflow_cancel` |
 | Rule | `sp_rule_run`, `sp_rule_list`, `sp_rule_validate` |
 | Decision | `sp_decision_list`, `sp_decision_show`, `sp_decision_status`, `sp_decision_run` |
-| Coordination | `sp_agent_status`, `sp_message_send`, `sp_message_inbox`, `sp_message_reply` |
+| Coordination | `sp_agent_status` (the `sp_message_*` tools retired with G82 1551: the operator conversation is an A2A `contextId` thread) |
 | Builder | `sp_builder_check_deps`, `sp_builder_show_branches` |
 | Self | `sp_self_status`, `sp_self_search`, `sp_self_actions` |
 
@@ -180,10 +180,10 @@ search/resolve tools (`sp_task_show`, `sp_task_list`, `sp_task_check`, `sp_task_
 `sp_task_batch_plan`, `sp_feature_check`, `sp_feature_show`, `sp_feature_list`, `sp_rule_run`,
 `sp_rule_list`, `sp_rule_validate`, `sp_workflow_status`, `sp_workflow_list`, `sp_workflow_show`,
 `sp_workflow_validate`, `sp_decision_list`, `sp_decision_show`, `sp_decision_status`,
-`sp_agent_status`, `sp_message_inbox`, `sp_builder_check_deps`, `sp_builder_show_branches`,
+`sp_agent_status`, `sp_builder_check_deps`, `sp_builder_show_branches`,
 `sp_self_status`, `sp_self_search`, `sp_self_actions`); writes
 (`sp_task_create`/`update`/`transition`/`sections`/`deps`, `sp_feature_create`/`update`/`transition`/
-`sync`/`refresh`, `sp_workflow_run`/`cancel`/`continue`, `sp_decision_run`, `sp_message_send`/`reply`)
+`sync`/`refresh`, `sp_workflow_run`/`cancel`/`continue`, `sp_decision_run`)
 and workflow-derived tools are `{false, false, false}` — cancel stops a run but deletes nothing, so
 the pair stays two-valued. No tool deletes, so `destructiveHint` is always `false` but always
 present — a client renderer never has to guess a missing hint.

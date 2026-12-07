@@ -40,8 +40,8 @@ export default function IntegrationsModule({ seams }: { seams?: IntegrationsSeam
         const client = seams?.api;
         if (client === undefined) return undefined;
         return {
-            timeline: client.inbox.timeline,
-            requests: client.inbox.requests,
+            timeline: client.a2a.timeline,
+            requests: client.a2a.requests,
             remoteDialog: client.integrations.remoteDialog,
         };
     }, [seams?.api]);

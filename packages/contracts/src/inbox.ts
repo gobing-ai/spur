@@ -101,7 +101,7 @@ const inboxThreadInputSchema = z.object({
  * `direction` is relative to `members` and ignored when they are absent, which is what lets the
  * Board's sequence view ask for the whole project or for one agent's side of it.
  */
-const inboxTimelineInputSchema = z.object({
+export const inboxTimelineInputSchema = z.object({
     members: z.array(z.string().min(1)).optional(),
     direction: z.enum(['in', 'out', 'both']).optional(),
     kind: z.enum(INBOX_MESSAGE_KINDS).optional(),
@@ -122,7 +122,7 @@ export const inboxTimelineResponseSchema = z.object({
     nextCursor: z.string().nullable(),
 });
 
-const inboxSendInputSchema = z.object({
+export const inboxSendInputSchema = z.object({
     /**
      * Recipient. Omitted = the project's orchestrator member. `operator` and `spur` are valid
      * addresses (they own an inbox each) but are refused as agent ids elsewhere.
@@ -142,7 +142,7 @@ const inboxSendInputSchema = z.object({
     projectPath: z.string().optional(),
 });
 
-const inboxSendResponseSchema = z.object({
+export const inboxSendResponseSchema = z.object({
     message: inboxMessageSchema,
     /** True when the request key already named this message — no second row was written. */
     replayed: z.boolean(),
@@ -166,7 +166,10 @@ const inboxReadResponseSchema = z.object({
     transitioned: z.boolean(),
 });
 
-const inboxRequestsInputSchema = z.object({
+/** The request-receipt feed (G82 1551: shared by the inbox and A2A thread surfaces). */
+export const inboxRequestsResponseSchema = z.array(inboxRequestSchema);
+
+export const inboxRequestsInputSchema = z.object({
     limit: z.coerce.number<number>().int().positive().max(200).optional(),
     /** Exact receipt for a sent message, including chat and non-orchestrator recipients. */
     messageId: z.string().min(1).optional(),
@@ -244,7 +247,7 @@ export const inboxContract = {
             tags: ['inbox'],
         })
         .input(inboxRequestsInputSchema)
-        .output(z.array(inboxRequestSchema)),
+        .output(inboxRequestsResponseSchema),
 
     members: oc
         .route({

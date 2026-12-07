@@ -445,7 +445,7 @@ one never re-sends settled work; only never-started deliveries release and redel
 
 - **[dispatch-surface.md](../../parallel-execution/references/dispatch-surface.md)** - native
   subagent vs `spur agent run` decision rule. `--model` and `--agent` are its escalation levers.
-- **`spur message` (see [message.md](message.md))** - the inbox `--drain` reads from.
+- **`spur message`** - retired with G82 1551; the drain reads A2A `contextId` threads through `A2aTaskService`.
 - **`sp:spur-cli`** SKILL.md - the facade that routes to this reference.
 
 > **Shared option declarations (0618):** options shared across command modules resolve from

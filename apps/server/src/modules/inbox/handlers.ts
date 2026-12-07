@@ -16,7 +16,10 @@ import type { ServerContext } from '../../context';
 const os = implement(contract);
 
 /** Project one inbox message onto the transport DTO (never the domain shape). */
-function toMessageDto(row: InboxMessage) {
+/** One inbox row as the transport DTO the shared contracts type (G82 1551 exports it for A2A). */
+export type InboxMessageDto = ReturnType<typeof toMessageDto>;
+
+export function toMessageDto(row: InboxMessage) {
     return {
         id: row.id,
         fromId: row.fromId,
@@ -45,7 +48,7 @@ function toMessageDto(row: InboxMessage) {
  * generic message, because echoing an internal string (a locked DB, a broken adapter) as a 400
  * tells the client its request was wrong when it was not.
  */
-function toOrpcError(error: unknown, fallback: 'NOT_FOUND' | 'BAD_REQUEST'): Error {
+export function toOrpcError(error: unknown, fallback: 'NOT_FOUND' | 'BAD_REQUEST'): Error {
     if (error instanceof MessageNotFoundError) return new ORPCError('NOT_FOUND', { message: error.message });
     if (error instanceof RequestKeyConflictError) return new ORPCError('CONFLICT', { message: error.message });
     const message = error instanceof Error ? error.message : String(error);
@@ -156,6 +159,125 @@ async function orchestratorAddress(ctx: ServerContext): Promise<string> {
  * never reconcile and never expire a guest. Those writes live on the orchestrator's
  * non-readonly strategy tick.
  */
+/** One project timeline page (G82 1551: the A2A thread surface reads the SAME page). */
+export async function readInboxTimeline(
+    ctx: ServerContext,
+    input: Parameters<Parameters<typeof os.inbox.timeline.handler>[0]>[0]['input'],
+) {
+    const page = await ctx.inbox().timeline(
+        {
+            ...(input.members !== undefined ? { members: input.members } : {}),
+            ...(input.direction !== undefined ? { direction: input.direction } : {}),
+            ...(input.kind !== undefined ? { kind: input.kind } : {}),
+            ...(input.status !== undefined ? { status: input.status } : {}),
+            ...(input.threadId !== undefined ? { threadId: input.threadId } : {}),
+            ...(input.since !== undefined ? { since: input.since } : {}),
+            ...(input.until !== undefined ? { until: input.until } : {}),
+        },
+        {
+            ...(input.limit !== undefined ? { limit: input.limit } : {}),
+            ...(input.cursor !== undefined ? { cursor: input.cursor } : {}),
+        },
+    );
+    return { messages: page.messages.map(toMessageDto), nextCursor: page.nextCursor };
+}
+
+/** One inbox send shared by the inbox and A2A thread surfaces (G82 1551). */
+export async function sendInboxMessage(
+    ctx: ServerContext,
+    input: Parameters<Parameters<typeof os.inbox.send.handler>[0]>[0]['input'],
+) {
+    assertServedProject(ctx, input.projectPath);
+    let to = input.to;
+    if (to === undefined) {
+        // Default recipient is the orchestrator; a project without one has no inbox to
+        // deliver to, so the caller is told instead of believing the message went out.
+        to = await orchestratorAddress(ctx);
+        if (to === '') {
+            throw new ORPCError('BAD_REQUEST', {
+                message: 'no orchestrator member is bound for this project — pass `to` explicitly',
+            });
+        }
+    }
+    if (!(await addressableRecipients(ctx)).has(to)) {
+        throw new ORPCError('BAD_REQUEST', {
+            message: `unknown recipient "${to}" — no agent spec, fleet member, guest or inbox owns that address`,
+        });
+    }
+    try {
+        const result = await ctx.inbox().send({
+            from: input.from ?? OPERATOR_INBOX_ID,
+            to,
+            body: input.body,
+            ...(input.kind !== undefined ? { kind: input.kind } : {}),
+            ...(input.requestKey !== undefined ? { requestKey: input.requestKey } : {}),
+            ...(input.taskId !== undefined ? { taskId: input.taskId } : {}),
+            ...(input.parentRunId !== undefined ? { parentRunId: input.parentRunId } : {}),
+        });
+        return { message: toMessageDto(result.message), replayed: result.replayed };
+    } catch (error) {
+        if (error instanceof ORPCError) throw error;
+        throw toOrpcError(error, 'BAD_REQUEST');
+    }
+}
+
+/** One request-receipt projection shared by the inbox and A2A thread surfaces (G82 1551). */
+export async function readInboxRequests(
+    ctx: ServerContext,
+    input: Parameters<Parameters<typeof os.inbox.requests.handler>[0]>[0]['input'],
+) {
+    const allScope = input.scope === 'all' && input.messageId === undefined;
+    // Degraded states are named values, never an error: no bound orchestrator means this
+    // project has no request feed to show, not that the read failed.
+    const orchestratorId = allScope || input.messageId !== undefined ? '' : await orchestratorAddress(ctx);
+    if (!allScope && orchestratorId === '' && input.messageId === undefined) return [];
+
+    const limit = input.limit ?? 50;
+    const memberScope = allScope || input.messageId !== undefined ? undefined : orchestratorId;
+    const rows = await ctx.inbox().requests(memberScope, input.messageId);
+    const reconciler = new DeliveryReconciler({ getDb: () => ctx.getDb() });
+    const classified = await reconciler.classify(
+        memberScope,
+        input.messageId === undefined ? undefined : rows.filter((row) => row.kind === 'request'),
+    );
+    const reasonByMessage = new Map(classified.map((item) => [item.messageId, item.reason]));
+
+    // Strategy holds name why a dispatch is stuck; a failure to read them leaves `hold`
+    // null rather than failing the feed.
+    const holdByTask = new Map<string, string>();
+    try {
+        const runtime = new StrategyRuntime({
+            openDb: () => ctx.getDb(),
+            tasks: ctx.taskService(),
+            fleet: fleetOver(ctx),
+            dependencyBlocked: async () => null,
+        });
+        const selected = await runtime.selectNext(normalizeProjectPath(ctx.cwd), { readOnly: true });
+        for (const hold of selected.holds) holdByTask.set(hold.wbs, hold.reason);
+    } catch {
+        // holds stay empty
+    }
+
+    return rows.slice(0, limit).map((row) => ({
+        messageId: row.id,
+        requestKey: row.requestKey,
+        status: row.status,
+        attempts: row.attempts,
+        error: row.error,
+        runId: row.runId ?? null,
+        runStatus: row.runStatus ?? null,
+        taskId: row.runTaskId ?? row.taskId,
+        outcome: row.runOutcome ?? null,
+        reason: reasonByMessage.get(row.id) ?? null,
+        hold: holdByTask.get(row.runTaskId ?? row.taskId ?? '') ?? null,
+        // 1440 R2: the remote refs THIS run persisted. Malformed or absent artifacts read as
+        // absent — a receipt that never reached a remote task has nothing to show.
+        remoteTaskId: row.runRemoteTaskId ?? null,
+        remoteContextId: row.runContextId ?? null,
+        remoteBranch: remoteBranchOf(row.runArtifactRefsJson),
+    }));
+}
+
 export function createInboxHandlers(ctx: ServerContext) {
     return {
         list: os.inbox.list.handler(async ({ input }) => {
@@ -173,22 +295,7 @@ export function createInboxHandlers(ctx: ServerContext) {
         /** A821 R4: a malformed cursor is the caller's error, mapped exactly as `list` maps it. */
         timeline: os.inbox.timeline.handler(async ({ input }) => {
             try {
-                const page = await ctx.inbox().timeline(
-                    {
-                        ...(input.members !== undefined ? { members: input.members } : {}),
-                        ...(input.direction !== undefined ? { direction: input.direction } : {}),
-                        ...(input.kind !== undefined ? { kind: input.kind } : {}),
-                        ...(input.status !== undefined ? { status: input.status } : {}),
-                        ...(input.threadId !== undefined ? { threadId: input.threadId } : {}),
-                        ...(input.since !== undefined ? { since: input.since } : {}),
-                        ...(input.until !== undefined ? { until: input.until } : {}),
-                    },
-                    {
-                        ...(input.limit !== undefined ? { limit: input.limit } : {}),
-                        ...(input.cursor !== undefined ? { cursor: input.cursor } : {}),
-                    },
-                );
-                return { messages: page.messages.map(toMessageDto), nextCursor: page.nextCursor };
+                return await readInboxTimeline(ctx, input);
             } catch (error) {
                 throw toOrpcError(error, 'BAD_REQUEST');
             }
@@ -201,38 +308,7 @@ export function createInboxHandlers(ctx: ServerContext) {
         }),
 
         send: os.inbox.send.handler(async ({ input }) => {
-            assertServedProject(ctx, input.projectPath);
-            let to = input.to;
-            if (to === undefined) {
-                // Default recipient is the orchestrator; a project without one has no inbox to
-                // deliver to, so the caller is told instead of believing the message went out.
-                to = await orchestratorAddress(ctx);
-                if (to === '') {
-                    throw new ORPCError('BAD_REQUEST', {
-                        message: 'no orchestrator member is bound for this project — pass `to` explicitly',
-                    });
-                }
-            }
-            if (!(await addressableRecipients(ctx)).has(to)) {
-                throw new ORPCError('BAD_REQUEST', {
-                    message: `unknown recipient "${to}" — no agent spec, fleet member, guest or inbox owns that address`,
-                });
-            }
-            try {
-                const result = await ctx.inbox().send({
-                    from: input.from ?? OPERATOR_INBOX_ID,
-                    to,
-                    body: input.body,
-                    ...(input.kind !== undefined ? { kind: input.kind } : {}),
-                    ...(input.requestKey !== undefined ? { requestKey: input.requestKey } : {}),
-                    ...(input.taskId !== undefined ? { taskId: input.taskId } : {}),
-                    ...(input.parentRunId !== undefined ? { parentRunId: input.parentRunId } : {}),
-                });
-                return { message: toMessageDto(result.message), replayed: result.replayed };
-            } catch (error) {
-                if (error instanceof ORPCError) throw error;
-                throw toOrpcError(error, 'BAD_REQUEST');
-            }
+            return await sendInboxMessage(ctx, input);
         }),
 
         reply: os.inbox.reply.handler(async ({ input }) => {
@@ -259,56 +335,7 @@ export function createInboxHandlers(ctx: ServerContext) {
         }),
 
         requests: os.inbox.requests.handler(async ({ input }) => {
-            const allScope = input.scope === 'all' && input.messageId === undefined;
-            // Degraded states are named values, never an error: no bound orchestrator means this
-            // project has no request feed to show, not that the read failed.
-            const orchestratorId = allScope || input.messageId !== undefined ? '' : await orchestratorAddress(ctx);
-            if (!allScope && orchestratorId === '' && input.messageId === undefined) return [];
-
-            const limit = input.limit ?? 50;
-            const memberScope = allScope || input.messageId !== undefined ? undefined : orchestratorId;
-            const rows = await ctx.inbox().requests(memberScope, input.messageId);
-            const reconciler = new DeliveryReconciler({ getDb: () => ctx.getDb() });
-            const classified = await reconciler.classify(
-                memberScope,
-                input.messageId === undefined ? undefined : rows.filter((row) => row.kind === 'request'),
-            );
-            const reasonByMessage = new Map(classified.map((item) => [item.messageId, item.reason]));
-
-            // Strategy holds name why a dispatch is stuck; a failure to read them leaves `hold`
-            // null rather than failing the feed.
-            const holdByTask = new Map<string, string>();
-            try {
-                const runtime = new StrategyRuntime({
-                    openDb: () => ctx.getDb(),
-                    tasks: ctx.taskService(),
-                    fleet: fleetOver(ctx),
-                    dependencyBlocked: async () => null,
-                });
-                const selected = await runtime.selectNext(normalizeProjectPath(ctx.cwd), { readOnly: true });
-                for (const hold of selected.holds) holdByTask.set(hold.wbs, hold.reason);
-            } catch {
-                // holds stay empty
-            }
-
-            return rows.slice(0, limit).map((row) => ({
-                messageId: row.id,
-                requestKey: row.requestKey,
-                status: row.status,
-                attempts: row.attempts,
-                error: row.error,
-                runId: row.runId ?? null,
-                runStatus: row.runStatus ?? null,
-                taskId: row.runTaskId ?? row.taskId,
-                outcome: row.runOutcome ?? null,
-                reason: reasonByMessage.get(row.id) ?? null,
-                hold: holdByTask.get(row.runTaskId ?? row.taskId ?? '') ?? null,
-                // 1440 R2: the remote refs THIS run persisted. Malformed or absent artifacts read as
-                // absent — a receipt that never reached a remote task has nothing to show.
-                remoteTaskId: row.runRemoteTaskId ?? null,
-                remoteContextId: row.runContextId ?? null,
-                remoteBranch: remoteBranchOf(row.runArtifactRefsJson),
-            }));
+            return await readInboxRequests(ctx, input);
         }),
 
         members: os.inbox.members.handler(async () => ctx.inbox().members()),

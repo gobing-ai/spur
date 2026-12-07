@@ -103,7 +103,8 @@ describe('explicit MCP and wayfinder recipes replace the retired surface crawler
     test('all MCP map rows use live command paths, flags and positional forms', () => {
         const markdown = readFileSync(join(REFERENCES_DIR, 'mcp-tools.md'), 'utf8');
         const recipes = [...markdown.matchAll(/^\| `sp_[^`]+` \| `(spur [^`]+)`/gm)].map((match) => match[1] ?? '');
-        expect(recipes.length).toBeGreaterThanOrEqual(40);
+        // G82 1551 removed the three `sp_message_*` rows, so the live map is three entries smaller.
+        expect(recipes.length).toBeGreaterThanOrEqual(37);
         expect(recipes.flatMap((recipe) => recipeFindings(recipe).map((finding) => ({ recipe, finding })))).toEqual([]);
     });
 
@@ -112,6 +113,8 @@ describe('explicit MCP and wayfinder recipes replace the retired surface crawler
         'spur task refine <wbs>',
         'spur decision run <id> --params <json>',
         'spur feature update <id> --priority P1',
+        // G82 1551 removed the `spur message` noun; these stay in the rejected-recipe set so a
+        // reintroduced recipe fails here instead of teaching a dead verb.
         'spur message send --to <member> --body <body>',
         'spur message inbox <member>',
         'spur message reply <messageId> --body <body>',

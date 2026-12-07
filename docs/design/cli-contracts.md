@@ -842,7 +842,7 @@ member's inbox address. Boundary shapes: [verified attached occupants](fleet-att
 
 <a id="spur-agent-wait-specid---role-name---run-runid---until-state---timeout-ms---json--spur-message-send---to-id--role-name-body---from-id---json"></a>
 
-#### `spur agent wait [<specId>] [--role <name>] [--run <runId>] [--until <state>...] [--inbox <id>] [--timeout <ms>] [--json]` · `spur message send [--to <id>|--role <name>] <body> [--from <id>] [--json]`
+#### `spur agent wait [<specId>] [--role <name>] [--run <runId>] [--until <state>...] [--inbox <id>] [--timeout <ms>] [--json]`
 
 Identity-pinned wait on an occupant run (ADR-057 wave 2 / G4 R4–R5; role-addressed selector per the
 ADR-075 amendment, 0685). Addressing is by spec id **or** `--role` — never both: `--role` resolves
@@ -873,30 +873,15 @@ wait_stalled | timeout` (exit 1); `--inbox` adds `not-joined | lease-released | 
 projector derives from `agent.invoke.*` only, so `--until blocked` still exits 2 (wave-2 contract
 unchanged). No oRPC wait path.
 
-<a id="spur-message-send---to-id-body---from-id---json--spur-message-inbox---agent-id---json--spur-message-reply-msg-id-body---json--spur-message-watch---agent-id---interval-ms---json"></a>
+<a id="spur-message-retired-g82-1551"></a>
 
-#### `spur message send [--to <id>] <body> [--from <id>] [--json]` · `spur message inbox --agent <id> [--json]` · `spur message show <msg-id> [--json]` · `spur message read <msg-id> [--reader <id>] [--json]` · `spur message reply <msg-id> <body> [--json]` · `spur message watch --agent <id> [--interval <ms>] [--json]`
+#### `spur message` — retired (G82 1551)
 
-Durable inter-agent messaging over the SQLite `inbox_messages` table. Every verb goes through
-`InboxService` (`packages/app`) — the only reader and writer of the inbox plane — and never through the
-retired `AgentCoordinationService` message wrappers or the ts-db DAO.
-
-- `send` — store a message and its `message.sent` event in one transaction. `--to` is optional: without
-  it the message goes to the project's orchestrator member, and a project with none exits 2 writing no
-  row. `--from` defaults to `operator`; both addresses are syntax-checked before the write. Prints
-  `queued <id> → <to>`, or `replayed <id> → <to>` for a repeated `--request-key`. The verb no longer
-  waits on the recipient's lifecycle (G82 1544): `--wait` / `--until` / `--timeout` are gone with the
-  `occupant-wait` module, and an unknown one is rejected as an unknown option.
-- `inbox` — list messages addressed to `--agent` (`<id> <status> <from> <body> <createdAt>`) and write
-  nothing: `--unresolved` classifies through the pure reconciler pass. Reports "No messages" when empty.
-- `show` — print the thread the id belongs to (root plus replies, oldest first, both directions); an
-  unknown id exits 1.
-- `read` — stamp the read receipt for `--reader` (default `operator`), idempotently: only the first mark
-  transitions and writes `message.read`. A missing or mis-addressed message exits 1.
-- `reply` — address the reply to the original sender and thread it via `in_reply_to`; an unknown id
-  exits 1.
-
-<a id="spur-agent-start-spec-id---server-url---json--spur-agent-stop-spec-id---server-url---json"></a>
+The noun and its six verbs are removed from the CLI (ADR-051 consent recorded in the G82 feature):
+`send`, `inbox`, `show`, `read`, `reply`, `watch`. The operator conversation is an A2A `contextId`
+thread — `a2a.threads.send` / `a2a.timeline` / `a2a.requests` over oRPC (`packages/contracts/src/a2a.ts`),
+backed by the same private `inbox_messages` ledger `A2aTaskService` owns. The three `sp_message_*` MCP
+tools retired with it.
 
 #### `spur agent start <spec-id> [--server <url>] [--json]` · `spur agent stop <spec-id> [--server <url>] [--json]`
 
