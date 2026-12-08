@@ -4,9 +4,12 @@
  * Task 1445 R7 split: the descriptors and handlers that used to sit in `index.ts`, moved here
  * verbatim so each domain owns one file.
  */
-import { join } from 'node:path';
-import { registeredWorkflowPaths, resolveWorkflowDefinition } from '@gobing-ai/spur-app';
-import { createNodeFileSystem } from '@gobing-ai/ts-runtime';
+import {
+    parseReceiptStrict,
+    registeredWorkflowPaths,
+    resolveWorkflowDefinition,
+    type WorkItemReceipt,
+} from '@gobing-ai/spur-app';
 import { InvalidArgumentsError, type McpToolDescriptor } from './protocol';
 import { optionalString, READ_TOOL, requiredString, stringRecord, type ToolHandler, WRITE_TOOL } from './tools-shared';
 
@@ -158,50 +161,35 @@ export const dispatch: Record<string, ToolHandler> = {
         if (runId === undefined) {
             throw new Error('no paused workflow run to continue; pass a runId');
         }
-        // G82 1549 R2: an inline receipt is written to the run's own directory and then validated by
-        // the SAME resume path a receipt FILE goes through — one validator, no temp-path round trip.
-        const answerText = (await inlineReceiptPath(ctx, runId, args.receipt)) ?? optionalString(args, 'answerText');
+        // G82 1549 R2, strict since 1555 R12: an inline receipt is validated as an OBJECT and handed
+        // to the resume, which persists it under the run's own directory after the checks pass. No
+        // intermediate file is written, so a refused submission leaves the tree untouched.
+        const receipt = inlineReceipt(args.receipt);
+        const answerText = optionalString(args, 'answerText');
+        if (receipt !== undefined && answerText !== undefined) {
+            throw new InvalidArgumentsError('sp_workflow_continue takes either receipt or answerText, not both');
+        }
         return ctx.workflowService().continuePaused(runId, {
+            ...(receipt !== undefined ? { receipt } : {}),
             ...(answerText !== undefined ? { answerText } : {}),
         });
     },
 };
 
 /**
- * Persist an inline work-item receipt for one run and return its path (G82 1549 R2).
- * `undefined` means the caller supplied no inline receipt, so the caller's other answer wins.
+ * Validate an inline work-item receipt (1555 R12) and return it for the resume to persist.
+ *
+ * `parseReceiptStrict` is the canonical validator: unknown keys, missing required fields, malformed
+ * timestamps, non-`host`-shaped ids and contradictory answer forms are all refusals. Coercing a
+ * malformed object into a plausible one would persist fabricated completion evidence.
  */
-async function inlineReceiptPath(ctx: { cwd: string }, runId: string, receipt: unknown): Promise<string | undefined> {
+function inlineReceipt(receipt: unknown): WorkItemReceipt | undefined {
     if (receipt === undefined) return undefined;
-    if (receipt === null || typeof receipt !== 'object' || Array.isArray(receipt)) {
-        throw new InvalidArgumentsError('sp_workflow_continue receipt must be a work-item receipt object');
-    }
-    const r = receipt as Record<string, unknown>;
-    const validExecutors = new Set(['host', 'subprocess', 'fleet']);
-    const validOutcomes = new Set(['done', 'failed', 'not-started', 'outcome-unknown', 'contract-violation']);
-    if (
-        typeof r.runId !== 'string' ||
-        r.runId === '' ||
-        typeof r.state !== 'string' ||
-        r.state === '' ||
-        typeof r.executor !== 'string' ||
-        !validExecutors.has(r.executor) ||
-        typeof r.outcome !== 'string' ||
-        !validOutcomes.has(r.outcome) ||
-        typeof r.startedAt !== 'string' ||
-        r.startedAt === '' ||
-        (r.finishedAt !== null && typeof r.finishedAt !== 'string') ||
-        !Array.isArray(r.files) ||
-        !r.files.every((f) => typeof f === 'string')
-    ) {
+    const parsed = parseReceiptStrict(receipt);
+    if (parsed === null) {
         throw new InvalidArgumentsError(
-            'sp_workflow_continue receipt must include valid runId, state, executor, outcome, startedAt, finishedAt, and files[]',
+            'sp_workflow_continue receipt must be a canonical work-item receipt: runId, state (single path segments), executor, outcome, ISO startedAt, finishedAt (null only for a non-done outcome, >= startedAt when done), files[] of non-empty paths, and optional reason/contract strings — with no unknown keys',
         );
     }
-    const fs = createNodeFileSystem(ctx.cwd);
-    const dir = join(ctx.cwd, '.spur', 'run', runId);
-    await fs.ensureDir(dir);
-    const path = join(dir, 'inline-receipt.json');
-    await fs.writeFile(path, `${JSON.stringify(receipt, null, 2)}\n`);
-    return path;
+    return parsed;
 }

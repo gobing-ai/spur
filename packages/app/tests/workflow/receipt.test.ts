@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { createNodeFileSystem } from '@gobing-ai/ts-runtime';
 import {
+    parseReceiptStrict,
     readReceipt,
     readWorkItem,
     receiptPath,
@@ -202,5 +203,93 @@ describe('host receipt validation', () => {
         const check = await validateWorkItemReceipt(fs(), dir, workItem(), receipt());
         expect(check.ok).toBe(false);
         expect(check.ok ? '' : check.error).toMatch(/owned section\(s\) empty/);
+    });
+});
+
+// 1555 R12: the inline MCP boundary must not coerce. `parseReceipt` keeps legacy files readable; this
+// strict parser is the only validator for an object that arrived from outside the process, so every
+// refusal below is a case where a lenient parse would have persisted fabricated completion evidence.
+describe('strict receipt parsing (1555 R12)', () => {
+    const raw = () => JSON.parse(JSON.stringify(receipt())) as Record<string, unknown>;
+
+    test('accepts a canonical receipt and normalizes an absent reason to null', () => {
+        expect(parseReceiptStrict(raw())).toEqual(receipt());
+        const noReason = raw();
+        delete noReason.reason;
+        expect(parseReceiptStrict(noReason)).toEqual(receipt());
+        expect(parseReceiptStrict({ ...raw(), contract: 'spur.stage/v1' })).toEqual(
+            receipt({ contract: 'spur.stage/v1' }),
+        );
+    });
+
+    test('refuses anything that is not a plain object', () => {
+        for (const value of [null, undefined, 'receipt', 42, [], [{ ...receipt() }]]) {
+            expect(parseReceiptStrict(value)).toBeNull();
+        }
+    });
+
+    test('refuses an unknown key instead of dropping it', () => {
+        expect(parseReceiptStrict({ ...raw(), extra: true })).toBeNull();
+        expect(parseReceiptStrict({ ...raw(), finished_at: '2026-10-17T10:05:00.000Z' })).toBeNull();
+    });
+
+    test('refuses a missing required field', () => {
+        for (const key of ['runId', 'state', 'executor', 'outcome', 'startedAt', 'finishedAt', 'files']) {
+            const value = raw();
+            delete value[key];
+            expect(parseReceiptStrict(value)).toBeNull();
+        }
+    });
+
+    test('refuses ids that are not a single non-traversable path segment', () => {
+        for (const value of ['', '../escape', 'a/b', 'a\\b', '..']) {
+            expect(parseReceiptStrict({ ...raw(), runId: value })).toBeNull();
+            expect(parseReceiptStrict({ ...raw(), state: value })).toBeNull();
+        }
+    });
+
+    test('refuses an executor or outcome outside the declared vocabulary', () => {
+        expect(parseReceiptStrict({ ...raw(), executor: 'daemon' })).toBeNull();
+        expect(parseReceiptStrict({ ...raw(), outcome: 'success' })).toBeNull();
+        expect(parseReceiptStrict({ ...raw(), executor: 1 })).toBeNull();
+    });
+
+    test('refuses malformed timestamps and a done receipt with no finish instant', () => {
+        expect(parseReceiptStrict({ ...raw(), startedAt: 'yesterday' })).toBeNull();
+        expect(parseReceiptStrict({ ...raw(), startedAt: 1_700_000_000_000 })).toBeNull();
+        expect(parseReceiptStrict({ ...raw(), finishedAt: '10:05' })).toBeNull();
+        expect(parseReceiptStrict({ ...raw(), finishedAt: null })).toBeNull();
+    });
+
+    test('refuses a done receipt whose finish precedes its start', () => {
+        expect(
+            parseReceiptStrict({
+                ...raw(),
+                startedAt: '2026-10-17T10:05:00.000Z',
+                finishedAt: '2026-10-17T10:00:00.000Z',
+            }),
+        ).toBeNull();
+    });
+
+    test('accepts a null finishedAt only for a non-done outcome', () => {
+        for (const outcome of ['failed', 'not-started', 'outcome-unknown', 'contract-violation']) {
+            expect(parseReceiptStrict({ ...raw(), outcome, finishedAt: null })).toEqual(
+                receipt({ outcome: outcome as WorkItemReceipt['outcome'], finishedAt: null }),
+            );
+        }
+    });
+
+    test('refuses a files list that is not an array of non-empty paths', () => {
+        for (const files of ['x', [''], [1], [null], [{ path: 'x' }]]) {
+            expect(parseReceiptStrict({ ...raw(), files })).toBeNull();
+        }
+        expect(parseReceiptStrict({ ...raw(), files: [] })).toEqual(receipt({ files: [] }));
+    });
+
+    test('refuses a non-string reason and an empty contract', () => {
+        expect(parseReceiptStrict({ ...raw(), reason: 42 })).toBeNull();
+        expect(parseReceiptStrict({ ...raw(), reason: { note: 'x' } })).toBeNull();
+        expect(parseReceiptStrict({ ...raw(), contract: '' })).toBeNull();
+        expect(parseReceiptStrict({ ...raw(), contract: null })).toBeNull();
     });
 });

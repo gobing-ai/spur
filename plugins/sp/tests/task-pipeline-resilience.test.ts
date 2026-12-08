@@ -467,16 +467,20 @@ describe('0933 operator-question escalation', () => {
         const escalate = PIPELINE.states.find((s) => s.id === 'escalate');
         expect(escalate).toBeDefined();
         const kinds = escalate?.onEnter?.map((a) => a.kind) ?? [];
-        // Counter first, then the question read, then the pause.
-        expect(kinds).toEqual(['shell', 'file.read.into-var', 'hitl.input']);
+        // Counter first, then the question read and the asking-stage read (1555 R6: the answer returns
+        // to the stage that asked), then the pause.
+        expect(kinds).toEqual(['shell', 'file.read.into-var', 'file.read.into-var', 'hitl.input']);
         const counter = commandFor('escalate', 0);
         expect(counter).toContain('.spur/run/$wbs-escalation-count');
-        const read = escalate?.onEnter?.find((a) => a.kind === 'file.read.into-var');
+        const reads = escalate?.onEnter?.filter((a) => a.kind === 'file.read.into-var') ?? [];
         // 0426 session finding: the action contract reads `options.path`; this state used to pass
         // `file:`, so every escalation failed with "path is required" instead of pausing.
-        expect(read?.options?.path).toBe(`.spur/run/${tpl('wbs')}-question.md`);
-        expect(read?.options?.file).toBeUndefined();
-        expect(read?.options?.var).toBe('escalationQuestion');
+        // 1555 R6 adds the second read: which stage asked, so the answer returns there.
+        expect(reads[0]?.options?.path).toBe(`.spur/run/${tpl('wbs')}-question-from`);
+        expect(reads[1]?.options?.path).toBe(`.spur/run/${tpl('wbs')}-question.md`);
+        expect(reads[0]?.options?.file).toBeUndefined();
+        expect(reads[0]?.options?.var).toBe('__escalateReturn');
+        expect(reads[1]?.options?.var).toBe('escalationQuestion');
         const pause = escalate?.onEnter?.find((a) => a.kind === 'hitl.input');
         expect(pause?.options?.prompt).toBe(tpl('escalationQuestion'));
     });

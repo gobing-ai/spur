@@ -48,15 +48,30 @@ function workspace(): string {
 }
 
 /** In-memory member slot: the same minimal surface `MemberSession` implements. */
-function fakeHolder(): WarmTurnSessionHolder & {
+function fakeHolder(
+    leases: { acquired: number; released: number } = { acquired: 0, released: 0 },
+): WarmTurnSessionHolder & {
     closed: number;
+    leases: { acquired: number; released: number };
 } {
     let session: WarmTurnSessionHolder['turnSession'] extends () => infer S ? S : never;
     let binding: Parameters<WarmTurnSessionHolder['adoptTurnSession']>[1] | undefined;
     return {
         closed: 0,
+        leases,
         turnSession: () => session,
         turnBinding: () => binding,
+        leaseTurnSession: () => {
+            leases.acquired += 1;
+            let released = false;
+            return {
+                release: () => {
+                    if (released) return;
+                    released = true;
+                    leases.released += 1;
+                },
+            };
+        },
         adoptTurnSession(opened, adopted) {
             session = opened;
             binding = adopted;
@@ -69,7 +84,7 @@ function fakeHolder(): WarmTurnSessionHolder & {
             }
             this.closed++;
         },
-    } as WarmTurnSessionHolder & { closed: number };
+    } as WarmTurnSessionHolder & { closed: number; leases: { acquired: number; released: number } };
 }
 
 interface Rig {
@@ -368,5 +383,35 @@ describe('warm-turn-dispatch (task 1275)', () => {
         const result = await rig.dispatch();
         expect(result).toMatchObject({ kind: 'fallback', reason: 'not-started' });
         expect(rig.dispatcher.lastTurn()).toMatchObject({ mode: 'one-shot', fallbackReason: 'not-started' });
+    }, 60_000);
+});
+
+// 1555 R1: a pooled session reports `inFlight > 0` only while a turn holds a lease. Without the
+// lease the sweeper could not tell an executing turn from an idle session (the production
+// `inFlight: 0` observation in the post-release review), and closed it mid-turn.
+describe('warm-turn-dispatch lease (1555 R1)', () => {
+    test('a warm turn leases the adopted session and releases it on settlement', async () => {
+        const holder = fakeHolder();
+        const rig = makeDispatcher([{ op: 'accept' }, { op: 'terminal', kind: 'success', finalText: 'done' }], {
+            holder,
+        });
+        const result = await rig.dispatch();
+        expect(result.kind).toBe('warm');
+        expect(holder.leases.acquired).toBe(1);
+        expect(holder.leases.released).toBe(1);
+    }, 60_000);
+
+    test('a fresh-role fallback never reaches startTurn, so it leases nothing', async () => {
+        const holder = fakeHolder();
+        const rig = makeDispatcher([{ op: 'exit', code: 0 }], { holder, role: FRESH_SESSION_ROLES[0] });
+        await rig.dispatch();
+        expect(holder.leases).toEqual({ acquired: 0, released: 0 });
+    }, 60_000);
+
+    test('a session that never starts releases its lease before the named fallback', async () => {
+        const holder = fakeHolder();
+        const rig = makeDispatcher([{ op: 'exit', code: 0 }], { holder, withDriver: false });
+        expect(await rig.dispatch()).toMatchObject({ kind: 'fallback' });
+        expect(holder.leases).toEqual({ acquired: 0, released: 0 });
     }, 60_000);
 });

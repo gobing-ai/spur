@@ -328,3 +328,136 @@ test('a member without an a2a declaration is rejected before any network call', 
     const error = await client.get({ instanceId: 'proj-local' }, 'task-1').catch((caught: Error) => caught);
     expect(String(error)).toContain('no a2a Agent Card declaration');
 });
+
+// 1555 R9 (F10): the transport used to await an unbounded `reader.read()` on a silent stream and an
+// unbounded response body, so a hung remote could hold a dispatch past every declared budget. These
+// tests use a REAL loopback server that never answers, and assert the bound holds on the wall clock.
+describe('1555 R9: one bounded dispatch budget', () => {
+    /** A loopback server whose listed paths never produce a body (a hung remote). */
+    function hangingServer(paths: { sse?: string[]; json?: string[] }): { url: string; stop: () => void } {
+        const sse = new Set(paths.sse ?? []);
+        const json = new Set(paths.json ?? []);
+        const server = Bun.serve({
+            port: 0,
+            idleTimeout: 0,
+            fetch(request) {
+                const path = new URL(request.url).pathname;
+                if (sse.has(path)) {
+                    // Headers arrive, then nothing — the shape that used to park `reader.read()`.
+                    return new Response(
+                        new ReadableStream({
+                            start(controller) {
+                                controller.enqueue(new TextEncoder().encode(': open\n\n'));
+                                // Deliberately never closes and never enqueues a data frame.
+                            },
+                        }),
+                        { headers: { 'content-type': 'text/event-stream' } },
+                    );
+                }
+                if (json.has(path)) {
+                    return new Response(
+                        new ReadableStream({
+                            start(controller) {
+                                controller.enqueue(new TextEncoder().encode('{"task":'));
+                                // Body never completes: `response.json()` used to wait forever.
+                            },
+                        }),
+                        { headers: { 'content-type': 'application/json' } },
+                    );
+                }
+                return new Response('{}', { headers: { 'content-type': 'application/json' } });
+            },
+        });
+        return { url: `http://127.0.0.1:${server.port}`, stop: () => server.stop(true) };
+    }
+
+    async function within<T>(ms: number, run: Promise<T>): Promise<T> {
+        return await Promise.race([
+            run,
+            new Promise<T>((_resolve, reject) => setTimeout(() => reject(new Error(`exceeded ${ms}ms`)), ms)),
+        ]);
+    }
+
+    test('a hanging task body rejects through the call signal instead of parking forever', async () => {
+        const hang = hangingServer({ json: ['/tasks/task-1'] });
+        try {
+            const client = new A2aHttpClient({ env: {} });
+            const controller = new AbortController();
+            setTimeout(() => controller.abort(), 50);
+            const started = Date.now();
+            const error = await within(
+                2_000,
+                client
+                    .get(memberFor(hang.url, { authEnv: undefined }), 'task-1', {
+                        signal: controller.signal,
+                        timeoutMs: 50,
+                    })
+                    .catch((caught: Error) => caught),
+            );
+            expect(String(error)).toContain('A2A GET /tasks/task-1');
+            expect(Date.now() - started).toBeLessThan(2_000);
+        } finally {
+            hang.stop();
+        }
+    });
+
+    test('a silent SSE stream releases its pending read on abort — never a resubscribe', async () => {
+        const hang = hangingServer({ sse: ['/tasks/task-1:subscribe'] });
+        try {
+            const client = new A2aHttpClient({ env: {} });
+            const controller = new AbortController();
+            const frames: unknown[] = [];
+            const drained = (async () => {
+                for await (const frame of client.subscribe(
+                    memberFor(hang.url, { authEnv: undefined }),
+                    'task-1',
+                    controller.signal,
+                )) {
+                    frames.push(frame);
+                }
+            })();
+            setTimeout(() => controller.abort(), 50);
+            const error = await within(
+                2_000,
+                drained.catch((caught: Error) => caught),
+            );
+            expect(error).toBeInstanceOf(Error);
+            expect(frames).toEqual([]);
+        } finally {
+            hang.stop();
+        }
+    });
+
+    test('a spent budget mints no credential and names the reason', async () => {
+        const process = {
+            run: async () => {
+                throw new Error('the token command must not run on a spent budget');
+            },
+        } as unknown as ProcessExecutor;
+        const client = new A2aHttpClient({ env: {}, process });
+        const error = await client
+            .token({ instanceId: 'proj-remote', a2a: 'http://127.0.0.1:1', tokenCommand: ['mint'] }, { timeoutMs: 0 })
+            .catch((caught: Error) => caught);
+        expect(String(error)).toContain('the dispatch budget is spent');
+    });
+
+    test('the credential command cannot outlive the remaining budget', async () => {
+        const sawTimeout: number[] = [];
+        const process = {
+            run: async (options: ProcessOptions) => {
+                sawTimeout.push(options.timeout ?? -1);
+                return {
+                    exitCode: 1,
+                    stdout: '',
+                    stderr: 'timed out',
+                    durationMs: 1,
+                } as unknown as ProcessResult;
+            },
+        } as unknown as ProcessExecutor;
+        const client = new A2aHttpClient({ env: {}, process });
+        await client
+            .token({ instanceId: 'proj-remote', a2a: 'http://127.0.0.1:1', tokenCommand: ['mint'] }, { timeoutMs: 120 })
+            .catch(() => undefined);
+        expect(sawTimeout).toEqual([120]);
+    });
+});

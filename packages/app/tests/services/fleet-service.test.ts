@@ -996,3 +996,71 @@ describe('G71 R4 — the legacy id rename guard is retired (ADR-126 A4, task 138
         }
     });
 });
+
+// 1555 R2 (F2): the review found synthesis reaching `resolve` only — `memberAddresses` and the
+// generated specs still projected the EMPTY declaration, so an advertised automatic roster had no
+// servable addresses and no startable specs. All three read paths now share one effective roster.
+describe('1555 R2: one effective roster across resolution, addresses and specs (F2)', () => {
+    test('resolution, served addresses and generated specs agree on the synthesized roster', async () => {
+        const { project, slug, cleanup } = await makeProject();
+        const db = await createMigratedDb({ url: ':memory:' });
+        try {
+            await writeFleet(project, { enabled: true, autoSynthesizeFromDoctor: true, members: [] });
+            const svc = new FleetService({
+                cwd: project,
+                spurConfig: configFor(parseConfig(EXECUTORS_YAML), project),
+                roles: ROLES,
+                fs: createNodeFileSystem(project),
+                registry: new ProjectRegistry(join(project, '.spur', 'registry.json')),
+                openDb: async () => db,
+                healthyExecutors: async () => ['writer', 'enforced-writer'],
+            });
+            const resolved = await svc.resolve(project);
+            const addresses = await svc.memberAddresses(project);
+            const specs = await svc.specs(project);
+            const resolvedIds = resolved.members.map((member) => member.instanceId).sort();
+            expect(resolvedIds).toEqual([`${slug}-enforced-writer`, `${slug}-writer`].sort());
+            expect(addresses.map((row) => row.instanceId).sort()).toEqual(resolvedIds);
+            expect(specs.map((spec) => spec.id).sort()).toEqual(resolvedIds);
+        } finally {
+            await cleanup();
+            await db.close();
+        }
+    });
+
+    test('an unhealthy enabled executor is never synthesized; explicit members are untouched', async () => {
+        const { project, slug, cleanup } = await makeProject();
+        try {
+            await writeFleet(project, { enabled: true, autoSynthesizeFromDoctor: true, members: [] });
+            const svc = new FleetService({
+                cwd: project,
+                spurConfig: configFor(parseConfig(EXECUTORS_YAML), project),
+                roles: ROLES,
+                fs: createNodeFileSystem(project),
+                registry: new ProjectRegistry(join(project, '.spur', 'registry.json')),
+                healthyExecutors: async () => ['writer'],
+            });
+            expect((await svc.resolve(project)).members.map((member) => member.executor)).toEqual(['writer']);
+            expect((await svc.memberAddresses(project)).map((row) => row.executor)).toEqual(['writer']);
+
+            // An explicit roster ignores liveness entirely: the operator declared it.
+            await writeFleet(project, {
+                enabled: true,
+                autoSynthesizeFromDoctor: true,
+                members: [{ role: 'coder', executor: 'enforced-writer' }],
+            });
+            const explicit = new FleetService({
+                cwd: project,
+                spurConfig: configFor(parseConfig(EXECUTORS_YAML), project),
+                roles: ROLES,
+                fs: createNodeFileSystem(project),
+                registry: new ProjectRegistry(join(project, '.spur', 'registry.json')),
+                healthyExecutors: async () => [],
+            });
+            expect((await explicit.resolve(project)).members[0]?.instanceId).toBe(`${slug}-coder-1`);
+            expect((await explicit.memberAddresses(project)).map((row) => row.executor)).toEqual(['enforced-writer']);
+        } finally {
+            await cleanup();
+        }
+    });
+});

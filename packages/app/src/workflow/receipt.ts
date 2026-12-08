@@ -82,6 +82,18 @@ const RECEIPT_OUTCOMES: readonly ReceiptOutcome[] = [
     'contract-violation',
 ];
 const RECEIPT_EXECUTORS: readonly WorkItemExecutor[] = ['host', 'subprocess', 'fleet'];
+/** The declared receipt keys — the strict parser accepts nothing outside this set (1555 R12). */
+const RECEIPT_KEYS: ReadonlySet<string> = new Set([
+    'runId',
+    'state',
+    'executor',
+    'outcome',
+    'startedAt',
+    'finishedAt',
+    'files',
+    'reason',
+    'contract',
+]);
 
 /** Run ids and state ids name one directory/file level — never a traversable path. */
 function segment(value: string, label: string): string {
@@ -174,6 +186,62 @@ export function parseReceipt(raw: unknown): WorkItemReceipt | null {
         reason: typeof value.reason === 'string' ? value.reason : null,
         ...(typeof value.contract === 'string' ? { contract: value.contract } : {}),
     };
+}
+
+/**
+ * The declared receipt surface (G82 1549 R2, strict since 1555 R12).
+ *
+ * `parseReceipt` stays lenient because legacy receipt FILES are already on disk and a strict read
+ * would strand them. The inline MCP path is the one boundary that must not coerce: an object arrives
+ * from outside the process, so an unknown key, a missing required field or a malformed timestamp is
+ * a refusal, never a normalized value.
+ */
+export function parseReceiptStrict(raw: unknown): WorkItemReceipt | null {
+    if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) return null;
+    const value = raw as Record<string, unknown>;
+    for (const key of Object.keys(value)) {
+        if (!RECEIPT_KEYS.has(key)) return null;
+    }
+    if (typeof value.runId !== 'string' || !isSegmentValue(value.runId)) return null;
+    if (typeof value.state !== 'string' || !isSegmentValue(value.state)) return null;
+    if (!RECEIPT_EXECUTORS.includes(value.executor as WorkItemExecutor)) return null;
+    if (!RECEIPT_OUTCOMES.includes(value.outcome as ReceiptOutcome)) return null;
+    const executor = value.executor as WorkItemExecutor;
+    const outcome = value.outcome as ReceiptOutcome;
+    const startedAt = isoInstant(value.startedAt);
+    if (startedAt === null) return null;
+    if (!('finishedAt' in value)) return null;
+    const finishedAt = value.finishedAt === null ? null : isoInstant(value.finishedAt);
+    if (finishedAt === null && value.finishedAt !== null) return null;
+    if (outcome === 'done' && (finishedAt === null || Date.parse(finishedAt) < Date.parse(startedAt))) return null;
+    if (!Array.isArray(value.files)) return null;
+    if (!value.files.every((entry) => typeof entry === 'string' && entry !== '')) return null;
+    const reason = value.reason === undefined || value.reason === null ? null : value.reason;
+    if (reason !== null && typeof reason !== 'string') return null;
+    const contract = value.contract;
+    if (contract !== undefined && (typeof contract !== 'string' || contract === '')) return null;
+    return {
+        runId: value.runId,
+        state: value.state,
+        executor,
+        outcome,
+        startedAt,
+        finishedAt,
+        files: value.files as string[],
+        reason,
+        ...(contract !== undefined ? { contract: contract as string } : {}),
+    };
+}
+
+/** One path/name segment: no separators, no traversal (mirrors {@link segment}). */
+function isSegmentValue(value: string): boolean {
+    return value !== '' && !value.includes('/') && !value.includes('\\') && !value.includes('..');
+}
+
+/** A parseable instant, returned as written; `null` for anything that is not an ISO timestamp. */
+function isoInstant(value: unknown): string | null {
+    if (typeof value !== 'string' || value === '') return null;
+    return Number.isNaN(Date.parse(value)) ? null : value;
 }
 
 /**

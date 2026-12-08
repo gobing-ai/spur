@@ -53,7 +53,13 @@ import {
     writeWorkItem,
 } from '../receipt';
 import { splitLaunchCommand } from '../split-launch-command';
-import { readStageHandoff, writeStageHandoff } from '../stage-handoff';
+import {
+    describePredecessors,
+    readStageHandoff,
+    type StageHandoff,
+    selectPredecessors,
+    writeStageHandoff,
+} from '../stage-handoff';
 import { parseSteeringPolicy, type WorkflowSteeringController } from '../steering';
 import { CAPABILITY_BLOCK_PREFIX, evaluateTripWires, type TripWireSignal } from '../tripwire';
 import { resolveDurableArtifactPath } from './run-path';
@@ -461,13 +467,18 @@ export class AgentRunActionRunner implements ActionRunner {
         }
         // G82 1547 R4: a re-entered stage answers the paused A2A conversation it left behind
         // instead of dispatching a fresh prompt into the member.
+        // 1555 R5: the fleet member runs in another install, so it cannot read this run's work-item
+        // inputs — its prompt carries the settled predecessor signposts instead.
+        const fleetPredecessors = describePredecessors(
+            await this.settledPredecessors(createNodeFileSystem(cwd), context.runId, context.stateOrNodeId),
+        );
         const pending = await this.pendingInputRequired(cwd, context);
         const dispatch = await dispatchToFleet(
             {
                 role,
                 ...(pending !== null ? { resume: pending } : {}),
                 ...(addressed !== undefined ? { member: addressed } : {}),
-                prompt: input as string,
+                prompt: `${input as string}${fleetPredecessors}`,
                 projectPath: cwd,
                 ...(expectFile !== undefined ? { expectFile } : {}),
                 ...(expectFiles.length > 0 ? { expectFiles } : {}),
@@ -525,11 +536,21 @@ export class AgentRunActionRunner implements ActionRunner {
             // back on re-entry, where `pendingInputRequired` relays it into the same contextId.
             await this.writeOperatorQuestion(cwd, context, dispatch.prompt);
             await this.rememberInputRequired(cwd, context, dispatch);
+            // 1555 R6 (F6): a member's question is a PAUSE, not a failed stage. Returning ok:false
+            // made the engine fail the state before the pipeline's escalate edge could ever run, so
+            // the operator never saw the question and the stage could not resume. It now reports the
+            // same `escalated` outcome the subprocess surface produces (ok + data.escalated), which
+            // routes implement -> escalate through the real engine and keeps the lane held.
             return {
                 result: {
-                    ok: false,
-                    data: fleetDispatchRow(dispatch, 'input-required', expectFile),
-                    error: `agent.run (${dispatch.memberId}) is waiting on operator input — answer the escalated question to resume task ${dispatch.remoteTaskId}`,
+                    ok: true,
+                    data: {
+                        ...fleetDispatchRow(dispatch, 'operator-question', expectFile),
+                        escalated: true,
+                        // The question itself: the stage handoff's open questions, the escalated
+                        // transcript and the run log all read it from here.
+                        prompt: dispatch.prompt,
+                    },
                 },
             };
         }
@@ -611,28 +632,43 @@ export class AgentRunActionRunner implements ActionRunner {
         };
     }
 
-    /** Settled handoffs this run already wrote, newest first, as work-item inputs (G82 1549 R1). */
+    /** Settled handoffs this run already wrote, newest settlement first, as work-item inputs (G82 1549 R1). */
     private async priorStageHandoffs(
         fs: ReturnType<typeof createNodeFileSystem>,
         runId: string,
+        currentState: string,
     ): Promise<Array<{ path: string; kind: 'artifact' }>> {
+        return (await this.settledPredecessors(fs, runId, currentState)).map((handoff) => ({
+            path: `.spur/run/${runId}/handoffs/${handoff.state}.json`,
+            kind: 'artifact' as const,
+        }));
+    }
+
+    /**
+     * The validated settled predecessors of this stage, newest settlement first (1555 R5/R14).
+     * Shared by the host work-item inputs and the fleet/subprocess prompt section, so every executor
+     * surface sees the same records — a surface that re-derives state from `.txt` sidecars is exactly
+     * the gap the post-release review found.
+     */
+    private async settledPredecessors(
+        fs: ReturnType<typeof createNodeFileSystem>,
+        runId: string,
+        currentState: string,
+    ): Promise<StageHandoff[]> {
         try {
             const runDir = fs.resolve('.spur', 'run');
             const dir = fs.resolve('.spur', 'run', runId, 'handoffs');
             if (!(await fs.exists(dir))) return [];
-            const names = (await fs.readDir(dir))
-                .filter((name) => name.endsWith('.json'))
-                .sort()
-                .reverse();
-            const valid: Array<{ path: string; kind: 'artifact' }> = [];
+            const names = (await fs.readDir(dir)).filter((name) => name.endsWith('.json'));
+            const settled: StageHandoff[] = [];
             for (const name of names) {
                 const state = name.slice(0, -'.json'.length);
                 const parsed = await readStageHandoff(fs, runDir, runId, state);
-                if (parsed === null) continue;
-                valid.push({ path: `.spur/run/${runId}/handoffs/${name}`, kind: 'artifact' as const });
-                if (valid.length >= 3) break;
+                if (parsed !== null) settled.push(parsed);
             }
-            return valid;
+            // 1555 R14: order by SETTLEMENT, never by file name — alphabetical order made a review
+            // stage read whatever sorted last rather than what actually ran last.
+            return selectPredecessors(settled, { currentState });
         } catch {
             return [];
         }
@@ -704,11 +740,12 @@ export class AgentRunActionRunner implements ActionRunner {
     private async writeOperatorQuestion(cwd: string, context: ActionRunContext, prompt: string): Promise<void> {
         const wbs = String(context.vars.wbs ?? '');
         if (wbs === '') return;
+        const fs = createNodeFileSystem(cwd);
         try {
-            await createNodeFileSystem(cwd).writeFile(
-                createNodeFileSystem(cwd).resolve('.spur', 'run', `${wbs}-question.md`),
-                `${prompt}\n`,
-            );
+            await fs.writeFile(fs.resolve('.spur', 'run', `${wbs}-question.md`), `${prompt}\n`);
+            // 1555 R6: which stage asked. The pipeline's escalate state reads this and returns the
+            // answer to THAT stage, so a review or remediation question never resumes implement.
+            await fs.writeFile(fs.resolve('.spur', 'run', `${wbs}-question-from`), `${context.stateOrNodeId}\n`);
         } catch {
             // Evidence only: the result row already names the paused task.
         }
@@ -739,7 +776,11 @@ export class AgentRunActionRunner implements ActionRunner {
         if (freshnessError !== undefined) return { ok: false, error: freshnessError };
         // G82 1549 R1: the newest settled stage's handoff rides the work item, so a downstream
         // stage receives the structured record as an input instead of chasing `.txt` sidecars.
-        const priorHandoffs = await this.priorStageHandoffs(createNodeFileSystem(cwd), context.runId);
+        const priorHandoffs = await this.priorStageHandoffs(
+            createNodeFileSystem(cwd),
+            context.runId,
+            context.stateOrNodeId,
+        );
         const workItem: WorkItem = {
             runId: context.runId,
             state: context.stateOrNodeId,
@@ -885,21 +926,29 @@ export class AgentRunActionRunner implements ActionRunner {
         };
         // G82 1549 R1: the typed stage handoff rides beside the receipt, so a downstream stage
         // reads outcome/files/verdict/open questions instead of a `.txt` sidecar.
+        // 1555 R5/R6: an escalated stage is a PAUSE, not a completion — writing `done` here would
+        // offer the next stage an unfinished result as settled evidence.
+        const escalated = result.data?.escalated === true;
         await writeStageHandoff(fs, resolveUnder(cwd, '.spur/run'), {
             runId: context.runId,
             ...(asOptionalString(context.vars?.wbs) !== undefined ? { wbs: String(context.vars.wbs) } : {}),
             state: context.stateOrNodeId,
-            outcome:
-                outcome.outcome === 'done'
-                    ? 'done'
-                    : outcome.outcome === 'outcome-unknown'
-                      ? 'outcome-unknown'
-                      : 'failed',
+            outcome: escalated
+                ? 'paused'
+                : outcome.outcome === 'done'
+                  ? 'done'
+                  : outcome.outcome === 'outcome-unknown'
+                    ? 'outcome-unknown'
+                    : 'failed',
             filesChanged: (await gitNonCorpusChangedFiles(cwd)).map((change) => change.path),
-            summary: result.ok
-                ? `stage ${context.stateOrNodeId} completed`
-                : `stage ${context.stateOrNodeId} failed: ${result.error ?? 'unknown'}`,
-            openQuestions: [],
+            summary: escalated
+                ? `stage ${context.stateOrNodeId} paused for operator input`
+                : result.ok
+                  ? `stage ${context.stateOrNodeId} completed`
+                  : `stage ${context.stateOrNodeId} failed: ${result.error ?? 'unknown'}`,
+            openQuestions: escalated
+                ? [asOptionalString(result.data?.prompt) ?? 'the stage paused for operator input']
+                : [],
         });
         try {
             await writeReceipt(fs, cwd, receipt);
@@ -1354,6 +1403,12 @@ export class AgentRunActionRunner implements ActionRunner {
         })();
         const dispatchInput =
             input === undefined || absoluteArtifactHint === undefined ? input : `${input}${absoluteArtifactHint}`;
+        // 1555 R5: a subprocess stage gets the same settled-predecessor signposts a host work item
+        // carries as inputs; without them it re-derives state the run already proved.
+        const predecessorHint = describePredecessors(
+            await this.settledPredecessors(createNodeFileSystem(cwd), context.runId, context.stateOrNodeId),
+        );
+        const briefedInput = predecessorHint === '' ? dispatchInput : `${dispatchInput ?? ''}${predecessorHint}`;
 
         // Always dispatch via runTraced: forces non-interactive pipe-no-TTY
         // output (H83 R5 / task 0295+0448) so onOutput streams live without a
@@ -1399,7 +1454,7 @@ export class AgentRunActionRunner implements ActionRunner {
                             ? AbortSignal.any([context.signal, steeringSignal])
                             : (context.signal ?? steeringSignal);
                     try {
-                        traced = await this.agentService.runTraced(dispatchInput, flags, execution?.deps, {
+                        traced = await this.agentService.runTraced(briefedInput, flags, execution?.deps, {
                             beforeDispatch: independenceHook,
                             // Task 1275: the per-drain warm-turn dispatcher the keyed drain built
                             // rides the deps bag; the executor branches on it at its dispatch point.

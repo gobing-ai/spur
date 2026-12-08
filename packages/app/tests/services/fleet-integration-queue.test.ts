@@ -55,7 +55,11 @@ interface Rig {
     candidates: IntegrationCandidate[];
     gate: { verdict: IntegrationGateVerdict; calls: Array<{ wbs: string; cwd: string }> };
     synced: string[];
+    /** Feature ids whose lifecycle completion hook ran (1555 R4). */
+    completed: string[];
     drain: (ownerEpoch?: number) => Promise<Awaited<ReturnType<FleetIntegrationQueue['drainOne']>>>;
+    /** A second queue over the same project/db/lanes, for crash-recovery scenarios. */
+    buildQueue: (extra?: { completeFeature?: (featureId: string) => Promise<void> }) => FleetIntegrationQueue;
     cleanup: () => Promise<void>;
 }
 
@@ -79,21 +83,25 @@ async function makeRig(): Promise<Rig> {
     const lanes = new WorktreeLaneService({ projectPath: project, laneRoot, getDb: async () => db });
     const gate: Rig['gate'] = { verdict: 'PASS', calls: [] };
     const synced: string[] = [];
+    const completed: string[] = [];
     const candidates: IntegrationCandidate[] = [];
-    const queue = new FleetIntegrationQueue({
-        baseBranch: 'main',
-        lanes,
-        getDb: async () => db,
-        candidates: async () => candidates,
-        runGate: async (wbs, cwd) => {
-            gate.calls.push({ wbs, cwd });
-            return gate.verdict;
-        },
-        featureOf: async (wbs) => (wbs === '0601' || wbs === '0602' ? 'G76' : null),
-        syncFeature: async (featureId) => {
-            synced.push(featureId);
-        },
-    });
+    const buildQueue = (extra: { completeFeature?: (featureId: string) => Promise<void> } = {}) =>
+        new FleetIntegrationQueue({
+            baseBranch: 'main',
+            lanes,
+            getDb: async () => db,
+            candidates: async () => candidates,
+            runGate: async (wbs, cwd) => {
+                gate.calls.push({ wbs, cwd });
+                return gate.verdict;
+            },
+            featureOf: async (wbs) => (wbs === '0601' || wbs === '0602' ? 'G76' : null),
+            syncFeature: async (featureId) => {
+                synced.push(featureId);
+            },
+            ...extra,
+        });
+    const queue = buildQueue();
     const cleanup = async () => {
         await rm(base, { recursive: true, force: true });
     };
@@ -106,6 +114,8 @@ async function makeRig(): Promise<Rig> {
         candidates,
         gate,
         synced,
+        completed,
+        buildQueue,
         drain: (ownerEpoch = 1) => queue.drainOne(project, { ownerEpoch }),
         cleanup,
     };
@@ -352,5 +362,62 @@ describe('remote writer branches (G76 1345)', () => {
         expect(outcome).toMatchObject({ kind: 'not-started' });
         if (outcome?.kind !== 'not-started') throw new Error('expected not-started');
         expect(outcome.reason).toContain("remote 'upstream' is not configured");
+    });
+});
+
+// 1555 R4 (F4): landing and feature completion are two durable steps. Before the completion marker, a
+// crash between them left the feature permanently un-completed — the integration marker already said
+// "landed", so the queue would never look at that task again.
+describe('1555 R4: feature completion survives a crash after the landing marker', () => {
+    test('the completing tick marks the feature, and a second tick does not repeat it', async () => {
+        const rig = await makeRig();
+        await commitInLane(rig, '0601', 1, 'src/b.ts', 'export const b = 2;\n');
+        const completing = rig.buildQueue({
+            completeFeature: async (featureId) => {
+                rig.completed.push(featureId);
+            },
+        });
+        expect((await completing.drainOne(rig.project, { ownerEpoch: 1 }))?.kind).toBe('landed');
+        expect(rig.completed).toEqual(['G76']);
+        // Nothing to land now, but the completion marker exists — so the recovery pass is a no-op.
+        expect(await completing.drainOne(rig.project, { ownerEpoch: 1 })).toBeNull();
+        expect(rig.completed).toEqual(['G76']);
+        expect(rig.synced).toEqual(['G76']);
+    });
+
+    test('a landing written before the hook was wired is completed by the next tick', async () => {
+        const rig = await makeRig();
+        await commitInLane(rig, '0601', 1, 'src/b.ts', 'export const b = 2;\n');
+        // No completion hook on this queue: the landing succeeds and the lifecycle step is lost.
+        expect((await rig.drain())?.kind).toBe('landed');
+        expect(rig.completed).toEqual([]);
+
+        const completing = rig.buildQueue({
+            completeFeature: async (featureId) => {
+                rig.completed.push(featureId);
+            },
+        });
+        // The tick has nothing to land, and still heals the feature it owed.
+        expect(await completing.drainOne(rig.project, { ownerEpoch: 1 })).toBeNull();
+        expect(rig.completed).toEqual(['G76']);
+        // Idempotent: the marker stops a second completion pass.
+        expect(await completing.drainOne(rig.project, { ownerEpoch: 1 })).toBeNull();
+        expect(rig.completed).toEqual(['G76']);
+    });
+
+    test('a sibling still waiting to land keeps the completion trigger', async () => {
+        const rig = await makeRig();
+        await commitInLane(rig, '0601', 1, 'src/b.ts', 'export const b = 2;\n');
+        await commitInLane(rig, '0602', 1, 'src/c.ts', 'export const c = 3;\n');
+        const completing = rig.buildQueue({
+            completeFeature: async (featureId) => {
+                rig.completed.push(featureId);
+            },
+        });
+        expect((await completing.drainOne(rig.project, { ownerEpoch: 1 }))?.kind).toBe('landed');
+        // A sibling of the same feature is still queued: nothing completes yet.
+        expect(rig.completed).toEqual([]);
+        expect(await completing.drainOne(rig.project, { ownerEpoch: 1 })).not.toBeNull();
+        expect(rig.completed).toEqual(['G76']);
     });
 });

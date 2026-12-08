@@ -18,7 +18,7 @@ import type { HostPause } from '../workflow/host-pause';
 import type { MeasurementPause } from '../workflow/improvement/workflow-eval/pause';
 import type { WorkflowObservabilityBus } from '../workflow/observability';
 import type { WorkflowExternalJobView } from '../workflow/progress-projection';
-import type { WorkItem } from '../workflow/receipt';
+import type { WorkItem, WorkItemReceipt } from '../workflow/receipt';
 import type {
     CheckpointReclamationResult,
     RunLogReclamationResult,
@@ -642,6 +642,13 @@ export interface ContinuePausedOptions {
     readonly hitlAnswer?: 'yes' | 'no' | 'cancel';
     /** 0932 R1: free-text answer for a pending hitl.input gate, stored verbatim. */
     readonly answerText?: string;
+    /**
+     * 1555 R11: an already-parsed work-item receipt for a host pause (the inline MCP path). The
+     * resume validates it and persists it itself, so no temp file path round-trips through the
+     * filesystem before the check. Mutually exclusive with `answerText`; only a `host` executor
+     * receipt is accepted.
+     */
+    readonly receipt?: WorkItemReceipt;
     /** Explicit var override for tests; names the var and skips the gate-kind check. */
     readonly hitlVar?: string;
     readonly allowDigestMismatch?: boolean;

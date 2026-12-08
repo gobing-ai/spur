@@ -109,6 +109,9 @@ export class WorkflowEngineFactory {
             ...(opts.steeringController !== undefined ? { steeringController: opts.steeringController } : {}),
             agentConfig: agentSlice,
             getDb: () => this.ctx.getDb(),
+            // 1555 R8: the handoff dispatch hop reads the live `write` claim (the running GTD
+            // consumer) and the inbox acceptance from the SAME project db the run uses.
+            handoffDispatch: { getDb: () => this.ctx.getDb() },
             // D95: resource limits come from the merged config, so a workflow cannot disagree with
             // the project; absent config means every resource is undeclared and refused.
             externalJobResources: this.ctx.spurConfig?.externalJobs?.resources ?? {},

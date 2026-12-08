@@ -37,6 +37,7 @@ import type { FileSystem } from '@gobing-ai/ts-runtime';
 import { resolveAgentRoles } from './agent-roles';
 import type { AgentRoleDefinition } from './agent-service';
 import { cheapestEligibleExecutors, getExecutorTier } from './executor-tier';
+import { FleetExecutorHealth } from './fleet-executor-health';
 import { isReservedInboxId, type MessageEventPayload } from './inbox-service';
 import { normalizeProjectPath, ProjectRegistry } from './project-registry';
 import type { TaskService } from './task-service';
@@ -114,8 +115,14 @@ export interface FleetServiceContext {
     /**
      * Optional doctor-backed healthy executor names (G83 1552 F2): consulted when
      * `agent.fleet.autoSynthesizeFromDoctor` is true and `members` is empty.
+     *
+     * 1555 R3: when this override is ABSENT the service uses real liveness evidence
+     * ({@link FleetExecutorHealth}) instead of every enabled executor — the override exists for
+     * deterministic unit boundaries, not as the production default.
      */
     healthyExecutors?: () => Promise<readonly string[]>;
+    /** Explicit liveness provider (tests / a caller that owns the doctor cache). */
+    executorHealth?: FleetExecutorHealth;
 }
 
 /** One fleet member resolved against config (0835). Desired state only — no liveness (R5). */
@@ -488,6 +495,8 @@ export class FleetService {
     private readonly ctx: FleetServiceContext;
     private readonly fs: FileSystem;
     private readonly registry: ProjectRegistry;
+    /** Service-lifetime liveness evidence for a synthesized roster (1555 R3). */
+    private executorHealth: FleetExecutorHealth | undefined;
 
     constructor(ctx: FleetServiceContext) {
         this.ctx = ctx;
@@ -533,15 +542,60 @@ export class FleetService {
         const declaration = await this.load(normalized);
         if (declaration === null) return [];
         const slug = await this.projectSlug(normalized);
-        return declaration.members.map((member, index) => ({
-            instanceId: `${slug}-${memberLocalId(member, declaration.members, index)}`,
-            localId: memberLocalId(member, declaration.members, index),
+        // 1555 R2: a synthesized roster must be SERVED, not only resolved — the served address/card
+        // set is what a remote caller and the A2A listener read.
+        // 1555 R2: no config read on this path unless synthesis is actually required — an explicit
+        // roster must project exactly as declared, and a config load must not become a new way for
+        // the served addresses to fail.
+        const members = await this.effectiveMembers(declaration);
+        return members.map((member, index) => ({
+            instanceId: `${slug}-${memberLocalId(member, members, index)}`,
+            localId: memberLocalId(member, members, index),
             executor: member.executor ?? '',
             enabled: member.enabled !== false,
             // 1421 R4: the A2A card's skill derives from the declaration, so the address carries
             // the declared role and purpose the card projects.
             ...(member.role === undefined ? {} : { role: member.role }),
             ...(member.purpose === undefined ? {} : { purpose: member.purpose }),
+        }));
+    }
+
+    /**
+     * The roster every read path must use (1555 R2, F2).
+     *
+     * The post-release review found `resolve` synthesizing members from doctor while `memberAddresses`
+     * and the generated specs still projected the EMPTY declaration — so an advertised automatic roster
+     * had no startable specs and no servable addresses. One helper, three callers, one answer.
+     *
+     * Explicit declarations win unchanged (including disabled-member index preservation); synthesis
+     * happens only for an empty `members` with `autoSynthesizeFromDoctor: true`, and it never rewrites
+     * config or materializes agent files.
+     */
+    private async effectiveMembers(
+        declaration: AgentFleet,
+        loadedAgentConfig?: AgentConfig,
+    ): Promise<AgentFleet['members']> {
+        if (declaration.members.length > 0 || declaration.autoSynthesizeFromDoctor !== true) {
+            return declaration.members;
+        }
+        // Synthesis is the only path that needs config, so it is the only path that loads it.
+        const agentConfig = loadedAgentConfig ?? (await this.effectiveConfig())?.agent;
+        const enabledExecutors = (agentConfig?.executors ?? []).filter((executor) => executor.disabled === false);
+        if (enabledExecutors.length === 0) return [];
+        let healthy: readonly string[];
+        if (this.ctx.healthyExecutors !== undefined) {
+            healthy = await this.ctx.healthyExecutors();
+        } else {
+            this.executorHealth ??= this.ctx.executorHealth ?? new FleetExecutorHealth({ fileSystem: this.fs });
+            healthy = await this.executorHealth.healthy(agentConfig?.executors);
+        }
+        const healthySet = new Set(healthy);
+        const candidates = enabledExecutors.filter((executor) => healthySet.has(executor.name));
+        return candidates.map((executor, index) => ({
+            id: executor.name,
+            executor: executor.name,
+            role: index === 0 ? 'coder' : 'reviewer',
+            enabled: true,
         }));
     }
 
@@ -564,22 +618,9 @@ export class FleetService {
 
         const config = await this.effectiveConfig();
         const agentConfig: AgentConfig | undefined = config?.agent;
-        let members = declaration.members;
-        // G83 1552 (F2): when `autoSynthesizeFromDoctor` is enabled and no members are declared,
-        // synthesize default local members from healthy enabled executors.
-        if (members.length === 0 && declaration.autoSynthesizeFromDoctor === true) {
-            const enabledExecutors = (agentConfig?.executors ?? []).filter((e) => e.disabled === false);
-            const healthySet =
-                this.ctx.healthyExecutors !== undefined ? new Set(await this.ctx.healthyExecutors()) : null;
-            const candidates =
-                healthySet === null ? enabledExecutors : enabledExecutors.filter((e) => healthySet.has(e.name));
-            members = candidates.map((exec, index) => ({
-                id: exec.name,
-                executor: exec.name,
-                role: index === 0 ? 'coder' : 'reviewer',
-                enabled: true,
-            }));
-        }
+        // 1555 R2: ONE effective roster — the explicit declaration, or the synthesized one — shared
+        // by resolution, the served addresses and the generated specs.
+        const members = await this.effectiveMembers(declaration, agentConfig);
         const enabledIndexes = new Set(members.flatMap((m, i) => (m.enabled !== false ? [i] : [])));
         const slug = await this.projectSlug(normalized);
 
@@ -797,7 +838,7 @@ export class FleetService {
         const projection = materializeRoster({
             slug,
             label: `Fleet "${slug}"`,
-            members: declaration.members,
+            members: await this.effectiveMembers(declaration, config?.agent),
             defaultWorkspace: normalized,
             agentConfig: config?.agent,
             roles: this.ctx.roles ?? resolveAgentRoles(config?.agent),

@@ -758,3 +758,105 @@ describe('1549 R3: retriable executor failures fail over to the next eligible me
         expect(attempt).toBe(1);
     });
 });
+
+// 1555 R15 (F18): every candidate used to send under the SAME request key, so failing over to a second
+// member collided with the first member's recorded request — the failover either lost with a keyed
+// conflict or re-attached to the wrong member. The logical stage identity stays `${runId}/${state}`.
+describe('1555 R15: failover uses member-scoped request keys (F18)', () => {
+    test('a quota-exhausted first member hands off to the second under its own stable key', async () => {
+        const project = tempProject();
+        const keys: Array<{ member: string; key: string | undefined }> = [];
+        const quotaThenOk: FakeTasks = {
+            send: async (member, message, options = {}) => {
+                keys.push({ member: member.instanceId, key: options.requestKey });
+                void message;
+                return accepted(member.instanceId === 'proj-coder' ? 'msg-1' : 'msg-2');
+            },
+            get: async () => null,
+            awaitOutcome: async (member) =>
+                member.instanceId === 'proj-coder'
+                    ? failed('msg-1', { runId: 'run-1', reason: 'executor quota exhausted' })
+                    : completedTask('msg-2', { runId: 'run-2' }),
+        };
+        const fleet = fleetSvc(
+            declaration(),
+            [
+                member({ instanceId: 'proj-coder', localId: 'coder', executor: 'writer', role: 'coder' }),
+                member({ instanceId: 'proj-backup', localId: 'backup', executor: 'backup', role: 'coder' }),
+            ],
+            [],
+            project,
+        );
+        const result = await dispatchToFleet(
+            { role: 'coder', prompt: 'do it', projectPath: project, runId: 'run-2', state: 'implement' },
+            { fleet, tasks: quotaThenOk, now: () => 1 },
+        );
+        expect(result).toMatchObject({ status: 'completed', memberId: 'proj-backup' });
+        expect(keys).toEqual([
+            { member: 'proj-coder', key: 'run-2/implement' },
+            { member: 'proj-backup', key: 'run-2/implement/failover/proj-backup' },
+        ]);
+    });
+
+    test('a replay after failover re-attaches to the member that accepted, with no third key', async () => {
+        const project = tempProject();
+        const keys: string[] = [];
+        const replayed: FakeTasks = {
+            send: async (memberRef, _message, options = {}) => {
+                keys.push(options.requestKey ?? '');
+                // The first candidate's request was never recorded, so nothing ran there.
+                return memberRef.instanceId === 'proj-coder'
+                    ? ({ metadata: { reason: 'request was not recorded' } } as A2aTaskOutcome)
+                    : accepted('msg-2');
+            },
+            get: async () => null,
+            awaitOutcome: async () => completedTask('msg-2', { runId: 'run-2' }),
+        };
+        const fleet = fleetSvc(
+            declaration(),
+            [
+                member({ instanceId: 'proj-coder', localId: 'coder', executor: 'writer', role: 'coder' }),
+                member({ instanceId: 'proj-backup', localId: 'backup', executor: 'backup', role: 'coder' }),
+            ],
+            [],
+            project,
+        );
+        // The first candidate is not-started (nothing was recorded), so the second accepts.
+        const input = {
+            role: 'coder' as const,
+            prompt: 'do it',
+            projectPath: project,
+            runId: 'run-2',
+            state: 'implement',
+        };
+        await dispatchToFleet(input, { fleet, tasks: replayed, now: () => 1 });
+        expect(keys).toEqual(['run-2/implement', 'run-2/implement/failover/proj-backup']);
+    });
+
+    test('an uncertainty outcome stops the ladder — no second member, no extra key', async () => {
+        const project = tempProject();
+        const keys: string[] = [];
+        const uncertain: FakeTasks = {
+            send: async (_member, _message, options = {}) => {
+                keys.push(options.requestKey ?? '');
+                return accepted('msg-1');
+            },
+            get: async () => null,
+            awaitOutcome: async () => ({ ...completedTask('msg-1', {}), outcome: 'outcome-unknown' }) as A2aTaskOutcome,
+        };
+        const fleet = fleetSvc(
+            declaration(),
+            [
+                member({ instanceId: 'proj-coder', localId: 'coder', executor: 'writer', role: 'coder' }),
+                member({ instanceId: 'proj-backup', localId: 'backup', executor: 'backup', role: 'coder' }),
+            ],
+            [],
+            project,
+        );
+        await dispatchToFleet(
+            { role: 'coder', prompt: 'do it', projectPath: project, runId: 'run-3', state: 'implement' },
+            { fleet, tasks: uncertain, now: () => 1 },
+        );
+        expect(keys).toEqual(['run-3/implement']);
+    });
+});

@@ -4,7 +4,7 @@ name: Close remaining G82/G83 post-release runtime and orchestration findings
 status: todo
 template: standard
 created_at: 2026-12-08T02:12:21.372Z
-updated_at: "2026-12-08T02:48:03.343Z"
+updated_at: "2026-12-08T04:50:14.957Z"
 feature_id: G83
 
 ac_altitude: task-local
@@ -403,7 +403,55 @@ Before the final gate, freeze all tracked/untracked project inputs; write transi
 
 ### Solution
 
-<!-- Filled during implementation: file:line change map and concise rationale. -->
+**ALL FIFTEEN REQUIREMENTS IMPLEMENTED.** Executed in-session over three passes because the precheck
+size gate (15 R-items vs the fixed maximum of 10) blocks `/sp-dev-run`, not because the work was
+optional. Two protected workflow definitions were edited (`task-pipeline.yaml`, `idea-pipeline.yaml`)
+under the operator's explicit "go ahead" — the task text put those behind authorization, and the
+authorization was given for this batch.
+
+Verification status per requirement: R13's real-agent qualification run is the ONE thing not executed
+(it needs an authorized paid real-agent run on installed executors). Its gate is implemented and a
+fixture can no longer claim it; the task says to leave it unmet rather than waive it.
+
+| Req | Change |
+| --- | --- |
+| R11, R12 | `receipt.ts:190` `parseReceiptStrict` (declared keys only, single-segment ids, ISO instants, `finishedAt` null only for non-done, `done` requires `finishedAt >= startedAt`, non-empty paths, optional `reason`/`contract`); legacy `parseReceipt` untouched for files on disk. `ContinuePausedOptions.receipt` + `workflow-resume-ops.ts:452` refuses `receipt`+`answerText`, a receipt on a non-host run, a non-`host` executor, no pending work item, and re-checks the pause at the resume claim; a refused submission writes nothing. MCP (`tools-workflow.ts:150`) validates the object and stops writing `inline-receipt.json` first. |
+| R1 | `warm-session-pool.ts:200` `leaseExisting` (entry-bound, idempotent release, `lastUsedAt` at settlement, never decrements a replacement entry); `warm-turn-dispatch.ts:96` `leaseTurnSession?`; the dispatcher leases after open/adoption and releases in `finally` on every settlement/failure/cancel/thrown path. |
+| R9 | `a2a-member-transport.ts:265` one absolute dispatch deadline shared by card, credential, send, poll and cancel; `tokenCommand` timeout clamped to the remainder; subscription gets its own `min(5s, remaining)` budget and aborts the pending read; a dropped stream polls on the same budget instead of resubscribing; a spent budget is `outcome-unknown`. |
+| R2 | `fleet-service.ts:557` `effectiveMembers` — ONE roster for `resolve`, `memberAddresses` and `specs`. |
+| R3 | New `fleet-executor-health.ts`: doctor cache (fingerprint + 60 s TTL) → one model-stripped `probeAuth:false` pass; config order, profile↔binary mapping, disabled/unusable excluded, coalesced refreshes, failed probes never cached; the default for every `FleetService`. |
+| R15 | `fleet-dispatch.ts:317` `requestKeyFor`: first candidate keeps `${runId}/${state}`, later ones `${runId}/${state}/failover/<member>`; `unavailable` advances the ladder; the executor's failure text now reaches the classifier. |
+| R14 | `stage-handoff.ts` `selectPredecessors` — settlement time, then attempt, then state (was file name); `paused` and the starting stage's own attempt excluded; `attempt` defaults to 1 for legacy artifacts. |
+| R5 | `describePredecessors` + `actions/agent-run.ts` wiring: fleet and subprocess prompts carry the same validated settled-predecessor signposts a host work item carries as inputs; an escalated stage's handoff records `paused`, never `done`. |
+| R7 | `resumeInput` re-reads the paused task first (wrong/terminal/unknown task or moved `contextId` → no request, no write); answer key per ROUND (`<taskId>:answer:<n>`, round persisted), so a replay re-attaches and a second question stays answerable. |
+| R10 | `inbox_messages.context_id` — migration `0063` (guarded, mirrored drizzle file, `0054` file converged), DAO/service/DTO/contract wiring, `a2a.threads.send` carries `contextId` instead of overloading `taskId`, replies inherit their thread's context. |
+| R4 | `fleet-integration-queue.ts`: a landing writes a `fleet.feature.completed` marker and an empty-queue tick runs the same serialized claim to finish an owed completion (crash between landing and completion heals, idempotently, without replaying the landing); `strategy-runtime.ts` no longer returns early when nothing is unlanded and claims completion from FRESH task state. |
+| R6 | `agent.run`'s input-required outcome is `ok + data.escalated` (it returned `ok:false`, failing the state before any guard could run); the action records which stage asked (`<wbs>-question-from`); `task-pipeline.yaml` gains `remediate → escalate`, `review → escalate` (declared ahead of certification/repair), answered returns to the ASKING stage (`__escalateReturn`), the escalate bound/default preserved. |
+| R8 | New registered action `handoff.dispatch` (`actions/handoff-dispatch.ts`, registered in `builtins.ts`, wired in `workflow-engine-factory.ts`) replaces the blind `fleet:auto` shell hop in `idea-pipeline.yaml`: it validates the `spur.handoff/v1` artifact, refuses to dispatch in manual mode or with an offline GTD consumer (no live `write` claim), tags the ready set only then, and OBSERVES acceptance per task inside a bounded wait — reporting `dispatched` / `partial` / `dispatched-unobserved` / `consumer-offline` / `manual` / `nothing-ready`, starting no daemon and sending no duplicate request. |
+| R13 | `fleet-e2e-batch-perf.ts` gains `provenance`, `linearLandings` and a `qualification` verdict separate from the measured `pass`: a deterministic fixture is unqualified by construction, and a real-agent run is unqualified when overhead, gates-per-landing, the ratio, `maxWriters >= 2`, linear landings or a finite positive median input-token count is missing — each unmet condition named. The CLI prints the qualification state instead of a bare PASS/MISS. No paid run was executed. |
+
+Verification (this session):
+
+- `packages/domain`, `packages/app`, `apps/server` and root typecheck clean; `biome check` clean on all
+  50 changed files; both workflow definitions pass `spur workflow validate`.
+- Suites green: receipt (25), workflow-resume-ops (13), tools-workflow (14), warm pool/dispatch/member
+  session (38), a2a transport + http client (57), fleet-service/fleet-executor-health/agent-doctor-ops
+  (52), fleet-dispatch (35), stage-handoff (10), inbox-service (34), fleet-integration-queue (13),
+  strategy-runtime (41), agent-run-fleet (24), handoff-dispatch (6), task-pipeline escalation routing
+  (7), task-pipeline triage/proof-chain/proportional/action-budget (70), idea-pipeline definition and
+  routing + idea-handoff (82), batch-perf (13), fleet-e2e-perf (21), spur-domain migrations + inbox DAO
+  (94 + 86), a2a threads + mcp tools (92).
+- Pre-existing and environmental (fail identically with this change set stashed): `mcp-module.test.ts`
+  AC4 and the `wrapup-pipeline` / `code-latency` timing tests.
+
+Known limits stated rather than waived:
+
+- R13's real qualification has no receipt: `docs/reports/1555-runtime-e2e-receipt.json` is not written,
+  and `qualified` stays false until an authorized real-agent run produces the evidence.
+- The adaptive `review`/`remediate` escalation path was proven against the live definition's guards and
+  the action's result contract, not an end-to-end engine run of those two stages.
+- No public noun/verb, dependency, authentication gate or breaking schema change was added; migration
+  0063 is additive with a guard.
 
 ### Testing
 

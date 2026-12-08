@@ -552,6 +552,7 @@ export {
     type FindingCode,
     isFindingCode,
 } from './services/finding-codes';
+export { FleetExecutorHealth, healthyFleetExecutors } from './services/fleet-executor-health';
 // Fleet foreground loop (G76 1343): the parallel batch client plus its refusal and report seams
 export {
     type FleetReportRow,
@@ -1673,6 +1674,10 @@ export {
     readProofInputContents,
     type TaskProofData,
 } from './workflow/proof-input-fingerprint';
+export {
+    parseReceiptStrict,
+    type WorkItemReceipt,
+} from './workflow/receipt';
 export type { WorkflowRunRecordRead } from './workflow/run-record';
 export {
     readWorkflowRunRecord,
@@ -1686,6 +1691,7 @@ export {
     type StageHandoff,
     StageHandoffOutcomeSchema,
     StageHandoffSchema,
+    selectPredecessors,
     stageHandoffPath,
     writeStageHandoff,
 } from './workflow/stage-handoff';

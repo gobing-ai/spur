@@ -34,9 +34,11 @@ export function createA2aThreadHandlers(ctx: ServerContext) {
                 const { contextId, ...send } = input;
                 return await sendInboxMessage(ctx, {
                     ...send,
-                    // A thread message is an A2A task row: `kind: request` and the context as taskId.
+                    // A thread message is an A2A request row. 1555 R10: the conversation rides its OWN
+                    // column — storing it in `taskId` conflated an A2A context with a planning-task
+                    // linkage, so a context-only follow-up wrote a "task" that was really a thread.
                     kind: 'request',
-                    ...(contextId === undefined ? {} : { taskId: contextId }),
+                    ...(contextId === undefined ? {} : { contextId }),
                 } as never);
             }),
             reply: os.a2a.threads.reply.handler(async ({ input }) => {

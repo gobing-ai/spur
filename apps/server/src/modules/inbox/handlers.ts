@@ -36,6 +36,7 @@ export function toMessageDto(row: InboxMessage) {
         inReplyTo: row.inReplyTo,
         threadId: row.threadId,
         requestKey: row.requestKey,
+        contextId: row.contextId,
         taskId: row.taskId,
         parentRunId: row.parentRunId,
         createdAt: row.createdAt,
@@ -212,6 +213,8 @@ export async function sendInboxMessage(
             body: input.body,
             ...(input.kind !== undefined ? { kind: input.kind } : {}),
             ...(input.requestKey !== undefined ? { requestKey: input.requestKey } : {}),
+            // 1555 R10: conversation context and planning-task linkage are separate columns.
+            ...(input.contextId === undefined ? {} : { contextId: input.contextId }),
             ...(input.taskId !== undefined ? { taskId: input.taskId } : {}),
             ...(input.parentRunId !== undefined ? { parentRunId: input.parentRunId } : {}),
         });

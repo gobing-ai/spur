@@ -58,24 +58,36 @@ export interface A2aCard {
 /**
  * The A2A v1.0 client seam (R2). One HTTP+JSON implementation ships ({@link A2aHttpClient}); tests
  * inject their own. Every method takes the member so auth and the card URL stay per-member.
+ *
+ * 1555 R9: every call takes an optional abort signal and budget, because a dispatch deadline is one
+ * absolute instant — a client that could outlive it turned a bounded wait into an unbounded one.
  */
 export interface A2aClient {
-    card(member: A2aMemberRef): Promise<A2aCard>;
+    card(member: A2aMemberRef, options?: A2aCallBudget): Promise<A2aCard>;
     send(
         member: A2aMemberRef,
         text: string,
         messageId: string,
-        options?: { contextId?: string },
+        options?: { contextId?: string } & A2aCallBudget,
     ): Promise<{ taskId: string; contextId: string }>;
-    get(member: A2aMemberRef, taskId: string): Promise<A2aClientTask>;
-    cancel(member: A2aMemberRef, taskId: string): Promise<void>;
+    get(member: A2aMemberRef, taskId: string, options?: A2aCallBudget): Promise<A2aClientTask>;
+    cancel(member: A2aMemberRef, taskId: string, options?: A2aCallBudget): Promise<void>;
     /** Resolve the member's bearer token, or undefined when it declares no credential (doctor R4). */
-    token?(member: A2aMemberRef, options?: { refresh?: boolean }): Promise<string | undefined>;
+    token?(member: A2aMemberRef, options?: { refresh?: boolean } & A2aCallBudget): Promise<string | undefined>;
     /**
      * Optional status stream (G82 1547 R2). Yields the task as each status event arrives; a caller
      * that sees it throw — or a client that does not implement it — falls back to bounded polling.
      */
     subscribe?(member: A2aMemberRef, taskId: string, signal?: AbortSignal): AsyncGenerator<A2aClientTask>;
+}
+
+/**
+ * The remaining dispatch budget one call may spend (1555 R9). `signal` aborts in-flight fetch/body
+ * reads, `timeoutMs` bounds work that cannot observe a signal (a `tokenCommand` process).
+ */
+export interface A2aCallBudget {
+    signal?: AbortSignal;
+    timeoutMs?: number;
 }
 
 /**
@@ -223,6 +235,14 @@ function errorText(error: unknown, secret?: string): string {
     return secret !== undefined && secret !== '' ? raw.split(secret).join('[redacted]') : raw;
 }
 
+/** The bounded part of a call's options, without the caller's own fields (1555 R9). */
+function budgetOf(budget: A2aCallBudget): A2aCallBudget {
+    return {
+        ...(budget.signal === undefined ? {} : { signal: budget.signal }),
+        ...(budget.timeoutMs === undefined ? {} : { timeoutMs: budget.timeoutMs }),
+    };
+}
+
 /**
  * One dispatch outcome for a not-started send: nothing reached the member, so another member may be
  * chosen (ADR-126 A4). No task is attached — there is nothing durable to read.
@@ -282,7 +302,10 @@ export class A2aHttpClient implements A2aClient {
      * secret is cached per (member, credential identity) for {@link TOKEN_TTL_MS}; `refresh` drops
      * the cached value so a 401 can re-mint it once (R3).
      */
-    async token(member: A2aMemberRef, options: { refresh?: boolean } = {}): Promise<string | undefined> {
+    async token(
+        member: A2aMemberRef,
+        options: { refresh?: boolean } & A2aCallBudget = {},
+    ): Promise<string | undefined> {
         const command = member.tokenCommand;
         if (command === undefined) {
             if (member.authEnv === undefined) return undefined;
@@ -297,6 +320,12 @@ export class A2aHttpClient implements A2aClient {
             const cached = this.cache.get(cacheKey);
             if (cached !== undefined && cached.expiresAt > this.now()) return cached.token;
         }
+        // 1555 R9: a credential helper is part of the dispatch, not outside it — its own timeout can
+        // never exceed the budget that is left.
+        const budgetMs = Math.min(TOKEN_COMMAND_TIMEOUT_MS, options.timeoutMs ?? TOKEN_COMMAND_TIMEOUT_MS);
+        if (budgetMs <= 0) {
+            throw new Error(`member "${member.instanceId}" tokenCommand was not run: the dispatch budget is spent`);
+        }
         let result: ProcessResult;
         try {
             result = await this.process.run({
@@ -304,7 +333,7 @@ export class A2aHttpClient implements A2aClient {
                 command: command[0] as string,
                 args: command.slice(1),
                 cwd: process.cwd(),
-                timeout: TOKEN_COMMAND_TIMEOUT_MS,
+                timeout: budgetMs,
                 maxOutput: 64 * 1024,
                 rejectOnError: false,
                 forceBuffered: true,
@@ -340,7 +369,13 @@ export class A2aHttpClient implements A2aClient {
     private async request(
         member: A2aMemberRef,
         path: string,
-        init: { method: 'GET' | 'POST'; body?: unknown; authenticated?: boolean } = { method: 'GET' },
+        init: {
+            method: 'GET' | 'POST';
+            body?: unknown;
+            authenticated?: boolean;
+            signal?: AbortSignal;
+            timeoutMs?: number;
+        } = { method: 'GET' },
     ): Promise<unknown> {
         const send = async (token: string | undefined): Promise<Response> =>
             await this.fetchImpl(`${this.baseUrl(member)}${path}`, {
@@ -351,16 +386,18 @@ export class A2aHttpClient implements A2aClient {
                     ...(token === undefined ? {} : { authorization: `Bearer ${token}` }),
                 },
                 ...(init.body === undefined ? {} : { body: JSON.stringify(init.body) }),
+                // 1555 R9: a silent response body is aborted by the same signal that bounds the call.
+                ...(init.signal === undefined ? {} : { signal: init.signal }),
             });
         // Card discovery is public (ADR-148 §3.5): no credential is minted for it.
         let token: string | undefined;
         let response: Response;
         try {
-            token = init.authenticated === false ? undefined : await this.token(member);
+            token = init.authenticated === false ? undefined : await this.token(member, budgetOf(init));
             response = await send(token);
             if (response.status === 401 && token !== undefined && member.tokenCommand !== undefined) {
                 // One refresh per request: an OIDC token can expire mid-turn (R3).
-                token = await this.token(member, { refresh: true });
+                token = await this.token(member, { ...budgetOf(init), refresh: true });
                 response = await send(token);
             }
         } catch (error) {
@@ -382,10 +419,11 @@ export class A2aHttpClient implements A2aClient {
         }
     }
 
-    async card(member: A2aMemberRef): Promise<A2aCard> {
+    async card(member: A2aMemberRef, budget: A2aCallBudget = {}): Promise<A2aCard> {
         const raw = (await this.request(member, '/.well-known/agent-card.json', {
             method: 'GET',
             authenticated: false,
+            ...budget,
         })) as {
             supportedInterfaces?: Array<{ protocolVersion?: unknown }>;
             protocolVersion?: unknown;
@@ -434,10 +472,11 @@ export class A2aHttpClient implements A2aClient {
         member: A2aMemberRef,
         text: string,
         messageId: string,
-        options: { contextId?: string } = {},
+        options: { contextId?: string } & A2aCallBudget = {},
     ): Promise<{ taskId: string; contextId: string }> {
         const raw = (await this.request(member, '/message:send', {
             method: 'POST',
+            ...budgetOf(options),
             body: {
                 message: {
                     messageId,
@@ -455,8 +494,10 @@ export class A2aHttpClient implements A2aClient {
         return { taskId: raw.task.id, contextId: raw.task.contextId };
     }
 
-    async get(member: A2aMemberRef, taskId: string): Promise<A2aClientTask> {
-        return parseClientTask(await this.request(member, `/tasks/${encodeURIComponent(taskId)}`));
+    async get(member: A2aMemberRef, taskId: string, budget: A2aCallBudget = {}): Promise<A2aClientTask> {
+        return parseClientTask(
+            await this.request(member, `/tasks/${encodeURIComponent(taskId)}`, { method: 'GET', ...budget }),
+        );
     }
 
     /**
@@ -465,7 +506,7 @@ export class A2aHttpClient implements A2aClient {
      * caller falls back to polling — a stream is an optimisation, never the only way to observe work.
      */
     async *subscribe(member: A2aMemberRef, taskId: string, signal?: AbortSignal): AsyncGenerator<A2aClientTask> {
-        const token = await this.token(member);
+        const token = await this.token(member, signal === undefined ? {} : { signal });
         const response = await this.fetchImpl(`${this.baseUrl(member)}/tasks/${encodeURIComponent(taskId)}:subscribe`, {
             method: 'POST',
             headers: {
@@ -482,6 +523,12 @@ export class A2aHttpClient implements A2aClient {
         const reader = response.body.getReader();
         const decoder = new TextDecoder();
         let buffer = '';
+        // 1555 R9: aborting the call must release the PENDING read, not wait for the next chunk — a
+        // silent stream that is merely signalled keeps `reader.read()` parked forever.
+        const cancelRead = (): void => {
+            void reader.cancel().catch(() => undefined);
+        };
+        signal?.addEventListener('abort', cancelRead, { once: true });
         try {
             for (;;) {
                 const chunk = await reader.read();
@@ -502,12 +549,17 @@ export class A2aHttpClient implements A2aClient {
                 }
             }
         } finally {
+            signal?.removeEventListener('abort', cancelRead);
             await reader.cancel().catch(() => undefined);
         }
     }
 
-    async cancel(member: A2aMemberRef, taskId: string): Promise<void> {
-        await this.request(member, `/tasks/${encodeURIComponent(taskId)}:cancel`, { method: 'POST', body: {} });
+    async cancel(member: A2aMemberRef, taskId: string, budget: A2aCallBudget = {}): Promise<void> {
+        await this.request(member, `/tasks/${encodeURIComponent(taskId)}:cancel`, {
+            method: 'POST',
+            body: {},
+            ...budget,
+        });
     }
 }
 
@@ -519,6 +571,12 @@ export const TOKEN_TTL_MS = 5 * 60 * 1000;
 
 /** A `tokenCommand` gets one bounded chance; a hung helper must not stall a dispatch. */
 export const TOKEN_COMMAND_TIMEOUT_MS = 10_000;
+
+/**
+ * 1555 R9: a subscription's own cancellable budget — min(this, remaining dispatch budget). A stream
+ * that stays silent past it aborts alone and the turn continues polling within its original budget.
+ */
+export const SUBSCRIBE_BUDGET_MS = 5_000;
 
 /** The `google.rpc.ErrorInfo` message in an A2A error body, when one is present. */
 function errorEnvelopeMessage(body: string): string | undefined {
@@ -692,10 +750,29 @@ export class A2aMemberTransport {
     ): Promise<void> {
         try {
             const path = this.inputRequiredPath(runId);
-            await this.fs.writeFile(path, `${JSON.stringify({ ...handle, memberId }, null, 2)}\n`);
+            // 1555 R7: the round is what makes a replayed answer idempotent WITHOUT swallowing a
+            // second, different answer to the same conversation — the key is per round, not per task.
+            await this.fs.writeFile(
+                path,
+                `${JSON.stringify({ ...handle, memberId, round: await this.nextAnswerRound(runId, handle.taskId) }, null, 2)}\n`,
+            );
         } catch {
             // A missing run dir must not fail the turn: the outcome still carries the handle.
         }
+    }
+
+    /**
+     * The answer round a handle is written under (1555 R7).
+     *
+     * A member may ask twice in the same conversation: the first answer settles round 1, and the next
+     * question must be answerable without the previous answer's key suppressing it. The previous
+     * handle's round is the only persisted evidence, so a new question continues the sequence; a
+     * missing or unreadable handle starts at 1.
+     */
+    private async nextAnswerRound(runId: string, taskId: string): Promise<number> {
+        const previous = await this.inputRequired(runId);
+        if (previous === null || previous.taskId !== taskId) return 1;
+        return Math.max(1, previous.round) + 1;
     }
 
     /** The paused-turn handle path for one run. */
@@ -706,7 +783,7 @@ export class A2aMemberTransport {
     /** Read a paused turn's handle, or null when this run has none. */
     async inputRequired(
         runId: string,
-    ): Promise<{ prompt: string; contextId: string; taskId: string; memberId: string } | null> {
+    ): Promise<{ prompt: string; contextId: string; taskId: string; memberId: string; round: number } | null> {
         try {
             const raw = await this.fs.readFile(this.inputRequiredPath(runId));
             const parsed = JSON.parse(raw) as Record<string, unknown>;
@@ -722,6 +799,10 @@ export class A2aMemberTransport {
                 contextId: parsed.contextId,
                 taskId: parsed.taskId,
                 memberId: parsed.memberId,
+                round:
+                    typeof parsed.round === 'number' && Number.isInteger(parsed.round) && parsed.round > 0
+                        ? parsed.round
+                        : 1,
             };
         } catch {
             return null;
@@ -740,18 +821,55 @@ export class A2aMemberTransport {
     /**
      * Relay an operator answer into the paused conversation and wait for the terminal state
      * (G82 1547 R4). The member keeps its taskId; only the contextId is reused for the resume.
+     *
+     * 1555 R7 — before anything is sent or written, the paused task is re-read and must still be the
+     * same conversation: an answer addressed to a wrong/terminal/unknown task, or one whose context
+     * moved, never reaches the member. The answer key is per ROUND, so replaying the same answer
+     * re-attaches to that round's request while a second question is still answerable.
      */
     async resumeInput(
         member: ResolvedFleetMember,
-        handle: { taskId: string; contextId: string },
+        handle: { taskId: string; contextId: string; round?: number },
         answer: string,
         options: { timeoutMs?: number } = {},
     ): Promise<A2aTurnOutcome> {
         const target = await this.withCardRef(member);
-        const messageId = `${handle.taskId}:answer`;
+        const round = handle.round ?? 1;
+        const messageId = `${handle.taskId}:answer:${round}`;
         const secret = this.secretOf(member);
+        // 1555 R9: the resume wait is bounded by the same single deadline as a dispatch.
+        const deadline = this.now() + (options.timeoutMs ?? 600_000);
+        // 1555 R7: read the paused task first. A mismatch (unknown task, another conversation, an
+        // already-terminal task) produces NO request and NO write — the answer would otherwise be
+        // delivered into a conversation that is not the one that asked.
+        let pausedContext: string;
         try {
-            await this.client.send(target, answer, messageId, { contextId: handle.contextId });
+            const current = await this.withinBudget(deadline, (budget) =>
+                this.client.get(target, handle.taskId, budget),
+            );
+            if (current.state !== 'TASK_STATE_INPUT_REQUIRED') {
+                return unknownTurn(messageId, {
+                    reason: `member "${member.instanceId}" task ${handle.taskId} is not waiting for input (state ${current.state}); the answer was not sent`,
+                    remoteTaskId: handle.taskId,
+                });
+            }
+            if (current.contextId !== handle.contextId) {
+                return unknownTurn(messageId, {
+                    reason: `member "${member.instanceId}" task ${handle.taskId} belongs to another conversation (context ${current.contextId}, expected ${handle.contextId}); the answer was not sent`,
+                    remoteTaskId: handle.taskId,
+                });
+            }
+            pausedContext = current.contextId;
+        } catch (error) {
+            return unknownTurn(messageId, {
+                reason: `member "${member.instanceId}" could not confirm ${handle.taskId} is waiting for input: ${errorText(error, secret)}`,
+                remoteTaskId: handle.taskId,
+            });
+        }
+        try {
+            await this.withinBudget(deadline, (budget) =>
+                this.client.send(target, answer, messageId, { contextId: pausedContext, ...budget }),
+            );
         } catch (error) {
             return unknownTurn(messageId, {
                 reason: `member "${member.instanceId}" could not resume ${handle.taskId}: ${errorText(error, secret)}`,
@@ -759,12 +877,13 @@ export class A2aMemberTransport {
         }
         // The resume is a fresh message on the same conversation, so the wait is on the REMOTE task,
         // not on an inbox row: poll its state to terminal within the caller's budget.
-        const deadline = this.now() + (options.timeoutMs ?? 600_000);
         for (;;) {
             let mapped: ReturnType<typeof terminalOf> = null;
             let contextId = handle.contextId;
             try {
-                const task = await this.client.get(target, handle.taskId);
+                const task = await this.withinBudget(deadline, (budget) =>
+                    this.client.get(target, handle.taskId, budget),
+                );
                 contextId = task.contextId;
                 mapped = terminalOf(task);
             } catch (error) {
@@ -842,12 +961,54 @@ export class A2aMemberTransport {
         }
     }
 
+    /**
+     * Run one client call inside the remaining dispatch budget (1555 R9).
+     *
+     * The deadline is ONE absolute instant for the whole turn: card, credential, send, poll and
+     * cancel all draw from it, so a hung endpoint cannot extend the wait past it. The abort timer is
+     * unref'd so a pending dispatch never keeps the process alive.
+     */
+    private async withinBudget<T>(deadline: number, call: (budget: A2aCallBudget) => Promise<T>): Promise<T> {
+        const remaining = deadline - this.now();
+        if (remaining <= 0) throw new Error('the A2A dispatch budget is spent');
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), remaining);
+        (timer as { unref?: () => void }).unref?.();
+        try {
+            return await call({ signal: controller.signal, timeoutMs: remaining });
+        } finally {
+            clearTimeout(timer);
+        }
+    }
+
+    /**
+     * A status stream with its OWN cancellable budget (1555 R9): min(5s, what is left). A silent or
+     * malformed stream aborts alone — it is an optimisation, so it may never spend the turn's budget
+     * nor license a resubscribe loop.
+     */
+    private async *subscription(target: A2aMemberRef, taskId: string, budgetMs: number): AsyncGenerator<A2aClientTask> {
+        const subscribe = this.client.subscribe;
+        if (subscribe === undefined || budgetMs <= 0) return;
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), budgetMs);
+        (timer as { unref?: () => void }).unref?.();
+        try {
+            yield* subscribe.call(this.client, target, taskId, controller.signal);
+        } finally {
+            clearTimeout(timer);
+        }
+    }
+
     /** Whether the member's card advertises `capabilities.streaming` (G82 1547 R2). */
-    private async streamsCard(member: ResolvedFleetMember): Promise<boolean> {
+    private async streamsCard(member: ResolvedFleetMember, deadline?: number): Promise<boolean> {
         const cached = this.streamingCache.get(member.instanceId);
         if (cached !== undefined && cached.expiresAt > this.now()) return cached.streaming;
         try {
-            const card = await this.client.card(await this.withCardRef(member));
+            const target = await this.withCardRef(member);
+            const card =
+                deadline === undefined
+                    ? await this.client.card(target)
+                    : await this.withinBudget(deadline, (budget) => this.client.card(target, budget));
             const streaming = card.capabilities?.streaming === true;
             this.streamingCache.set(member.instanceId, { streaming, expiresAt: this.now() + CARD_SKILL_TTL_MS });
             return streaming;
@@ -1049,9 +1210,13 @@ export class A2aMemberTransport {
         let remoteTaskId = existing?.remote_task_id ?? undefined;
         let remoteContextId = existing?.remote_context_id ?? undefined;
         const secret = member.authEnv === undefined ? undefined : this.env[member.authEnv];
+        // 1555 R9: ONE absolute deadline for the whole turn, computed before the first call — card
+        // preflight, credential, send and every poll draw from it, so a silent endpoint on any hop
+        // cannot extend the wait past the caller's budget.
+        const deadline = this.now() + (options.timeoutMs ?? 600_000);
         try {
             const target = await this.withCardRef(member);
-            const card = await this.client.card(target);
+            const card = await this.withinBudget(deadline, (budget) => this.client.card(target, budget));
             const mutation = a2aMutationReason(options.work, a2aWriteFencingSupported(card));
             if (mutation !== null) {
                 if (claim !== null) await inbox.settle([claim], 'not-started', mutation);
@@ -1064,7 +1229,9 @@ export class A2aMemberTransport {
                         ? notStartedTurn(messageId, reason)
                         : unknownTurn(messageId, { reason });
                 }
-                const sent = await this.client.send(target, message.body, message.requestKey ?? message.id);
+                const sent = await this.withinBudget(deadline, (budget) =>
+                    this.client.send(target, message.body, message.requestKey ?? message.id, budget),
+                );
                 remoteTaskId = sent.taskId;
                 remoteContextId = sent.contextId;
                 runId = randomUUID();
@@ -1085,32 +1252,42 @@ export class A2aMemberTransport {
                     remoteContextId,
                 });
             }
-            const deadline = this.now() + (options.timeoutMs ?? 600_000);
+            // 1555 R9: closures below read these bindings, so the post-send identity is narrowed once.
+            if (remoteTaskId === undefined || runId === undefined) {
+                throw new Error('A2A remote task identity is missing after the send');
+            }
+            const remoteId: string = remoteTaskId;
             // G82 1547 R2: when the card advertises streaming, follow the status stream; any stream
             // failure before the first event drops to the bounded poll below (never a failure).
+            // 1555 R9: the stream gets its own min(5s, remaining) budget and is aborted alone.
             let stream: AsyncGenerator<A2aClientTask> | null = null;
-            if (this.client.subscribe !== undefined && (await this.streamsCard(target))) {
-                stream = this.client.subscribe(target, remoteTaskId);
+            if (this.client.subscribe !== undefined && (await this.streamsCard(target, deadline))) {
+                stream = this.subscription(target, remoteId, Math.min(SUBSCRIBE_BUDGET_MS, deadline - this.now()));
             }
             for (;;) {
                 let task: A2aClientTask;
                 if (stream !== null) {
+                    const open = stream;
                     try {
-                        const next = await stream.next();
+                        const next = await open.next();
                         if (next.done === true) {
                             // The stream closed without a terminal event: poll for the final state.
                             stream = null;
-                            task = await this.client.get(target, remoteTaskId);
+                            task = await this.withinBudget(deadline, (budget) =>
+                                this.client.get(target, remoteId, budget),
+                            );
                         } else {
                             task = next.value;
                         }
-                    } catch (error) {
-                        if (!(error instanceof Error) || this.now() >= deadline) throw error;
+                    } catch {
+                        // A silent, malformed or aborted stream is advisory evidence only. Drop it and
+                        // continue on the SAME remaining dispatch budget — never a resubscribe loop.
+                        void open.return(undefined);
                         stream = null;
-                        task = await this.client.get(target, remoteTaskId);
+                        task = await this.withinBudget(deadline, (budget) => this.client.get(target, remoteId, budget));
                     }
                 } else {
-                    task = await this.client.get(target, remoteTaskId);
+                    task = await this.withinBudget(deadline, (budget) => this.client.get(target, remoteId, budget));
                 }
                 const mapped = terminalOf(task);
                 if (mapped !== null && mapped.state === 'TASK_STATE_INPUT_REQUIRED') {
@@ -1137,7 +1314,7 @@ export class A2aMemberTransport {
                     let reason = mapped.reason;
                     if (mapped.cancel) {
                         try {
-                            await this.client.cancel(target, remoteTaskId);
+                            await this.withinBudget(deadline, (budget) => this.client.cancel(target, remoteId, budget));
                         } catch (error) {
                             reason = `${reason ?? 'interrupted'} (cancel failed: ${errorText(error, secret)})`;
                         }

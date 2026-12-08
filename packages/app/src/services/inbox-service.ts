@@ -82,6 +82,8 @@ export interface InboxSendInput {
     body: string;
     kind?: InboxMessageKind;
     requestKey?: string;
+    /** The A2A conversation this message belongs to (1555 R10) — never the planning-task linkage. */
+    contextId?: string;
     taskId?: string;
     parentRunId?: string;
 }
@@ -117,6 +119,7 @@ function assertSameRequest(existing: InboxMessage, input: InboxSendInput): Inbox
         existing.body === input.body &&
         existing.kind === (input.kind ?? 'chat') &&
         existing.taskId === (input.taskId ?? null) &&
+        existing.contextId === (input.contextId ?? null) &&
         existing.parentRunId === (input.parentRunId ?? null);
     if (!sameRequest) throw new RequestKeyConflictError(input.requestKey ?? '');
     return existing;
@@ -291,6 +294,7 @@ export class InboxService {
                     kind: input.kind ?? 'chat',
                     status: 'queued',
                     requestKey: input.requestKey ?? null,
+                    contextId: input.contextId ?? null,
                     taskId: input.taskId ?? null,
                     parentRunId: input.parentRunId ?? null,
                     inReplyTo: null,
@@ -338,6 +342,8 @@ export class InboxService {
                 kind: original.kind,
                 status: 'queued',
                 requestKey: null,
+                // 1555 R10: a reply stays in its thread's conversation.
+                contextId: original.contextId,
                 taskId: original.taskId,
                 parentRunId: original.parentRunId,
                 inReplyTo: original.id,

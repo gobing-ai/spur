@@ -592,6 +592,8 @@ export interface InboxRow {
     inReplyTo: string | null;
     threadId: string;
     requestKey: string | null;
+    /** The A2A conversation this message belongs to (1555 R10), never the planning-task linkage. */
+    contextId: string | null;
     taskId: string | null;
     parentRunId: string | null;
     createdAt: number;

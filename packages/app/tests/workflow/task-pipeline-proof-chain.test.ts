@@ -706,7 +706,9 @@ describe('task-pipeline evidence chain — the approval is a decision point (123
 
 describe('task-pipeline evidence chain — escalation still resumes implement (0933)', () => {
     test('the escalation hop asks through the responder and resumes on a non-empty answer', () => {
-        expect(kindsOf('escalate')).toEqual(['shell', 'file.read.into-var', 'hitl.input']);
+        // 1555 R6 adds the origin read: the answer returns to the stage that asked, not always to
+        // implement, so escalate reads the question AND the stage that wrote it.
+        expect(kindsOf('escalate')).toEqual(['shell', 'file.read.into-var', 'file.read.into-var', 'hitl.input']);
         const dir = mkdtempSync(join(tmpdir(), 'tp-escalate-'));
         try {
             mkdirSync(join(dir, '.spur/run'), { recursive: true });

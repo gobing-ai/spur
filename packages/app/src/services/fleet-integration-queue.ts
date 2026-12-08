@@ -75,6 +75,14 @@ const INTEGRATE_TTL_MS = 5 * 60_000;
 const INTEGRATED_EVENT = 'fleet.task.integrated';
 
 /**
+ * The feature-completion marker (1555 R4). Landing and feature completion are two durable steps;
+ * the marker records the second, so a crash between them is recovered by a later tick instead of
+ * leaving the feature permanently un-completed (the integration marker already says "landed", so
+ * the queue would never retry that task).
+ */
+const FEATURE_COMPLETED_EVENT = 'fleet.feature.completed';
+
+/**
  * The serialized landing consumer (G76 1342). One `drainOne` call lands at most one finished
  * lane, under the `integrate` claim, so landings never overlap — and the queue itself is derived
  * from receipts plus events, so a crash costs no bookkeeping.
@@ -93,14 +101,102 @@ export class FleetIntegrationQueue {
         if ((await claims.get(base, 'integrate')) !== null) return null;
         const queued = await this.pending(db);
         const candidate = queued[0];
-        if (candidate === undefined) return null;
+        if (candidate === undefined) {
+            // 1555 R4: a tick with nothing to land still heals a feature whose last task landed
+            // before a crash took the completion step with it.
+            await this.underClaim(base, claims, opts, async () => await this.reconcileFeatureCompletion(db));
+            return null;
+        }
         const claim = await claims.claim(base, 'integrate', INTEGRATE_HOLDER, INTEGRATE_TTL_MS, opts.ownerEpoch);
         if (claim === null) return null;
         try {
+            await this.reconcileFeatureCompletion(db);
             return await this.land(base, candidate, queued);
         } finally {
             await claims.release(base, 'integrate', INTEGRATE_HOLDER, claim.ownerEpoch);
         }
+    }
+
+    /** Run one recovery pass under the same serialized claim a landing takes. */
+    private async underClaim(
+        base: string,
+        claims: ProjectClaimDao,
+        opts: { ownerEpoch: number },
+        run: () => Promise<void>,
+    ): Promise<void> {
+        const claim = await claims.claim(base, 'integrate', INTEGRATE_HOLDER, INTEGRATE_TTL_MS, opts.ownerEpoch);
+        if (claim === null) return;
+        try {
+            await run();
+        } finally {
+            await claims.release(base, 'integrate', INTEGRATE_HOLDER, claim.ownerEpoch);
+        }
+    }
+
+    /**
+     * Finish the feature lifecycle for a landing whose completion step never ran (1555 R4).
+     *
+     * Both inputs are read fresh: the marker set says which tasks landed, and `candidates()` plus the
+     * task's feature still open says whether a sibling is waiting to land. Nothing is replayed — a
+     * landing is never re-run, only the completion it owed is written, and the completion marker makes
+     * a second tick a no-op.
+     */
+    private async reconcileFeatureCompletion(db: DbAdapter): Promise<void> {
+        if (this.deps.completeFeature === undefined) return;
+        const landed = await this.markerTasks(db, INTEGRATED_EVENT);
+        if (landed.length === 0) return;
+        const completed = new Set(
+            (await new SystemEventDao(db).query({ name: FEATURE_COMPLETED_EVENT, limit: 500 })).flatMap((row) => {
+                const payload = JSON.parse(row.payload_json ?? '{}') as { featureId?: unknown };
+                return typeof payload.featureId === 'string' ? [payload.featureId] : [];
+            }),
+        );
+        const pendingWbs = new Set((await this.deps.candidates()).map((candidate) => candidate.wbs));
+        const featureCache = new Map<string, string | null>();
+        const featureFor = async (wbs: string): Promise<string | null> => {
+            if (!featureCache.has(wbs)) featureCache.set(wbs, await this.deps.featureOf(wbs));
+            return featureCache.get(wbs) ?? null;
+        };
+        for (const wbs of landed) {
+            const feature = await featureFor(wbs);
+            if (feature === null || completed.has(feature)) continue;
+            // Fresh state: a sibling of this feature that has not landed yet still owns the trigger.
+            let siblingWaiting = false;
+            for (const other of pendingWbs) {
+                if (other === wbs) continue;
+                if ((await featureFor(other)) === feature) {
+                    siblingWaiting = true;
+                    break;
+                }
+            }
+            if (siblingWaiting) continue;
+            await this.deps.syncFeature(feature);
+            await this.deps.completeFeature(feature);
+            await this.emit(FEATURE_COMPLETED_EVENT, { featureId: feature, wbs, recovered: true });
+            completed.add(feature);
+            // The landing already disposed this lane; a second dispose is a harmless no-op (the
+            // service prunes by path) and keeps a crash mid-dispose recoverable.
+            await this.deps.lanes.dispose(wbs, await this.markerAttempt(db, wbs)).catch(() => undefined);
+        }
+    }
+
+    /** The wbs list carried by one marker event, deduplicated. */
+    private async markerTasks(db: DbAdapter, name: string): Promise<string[]> {
+        const seen = new Set<string>();
+        for (const row of await new SystemEventDao(db).query({ name, limit: 500 })) {
+            const payload = JSON.parse(row.payload_json ?? '{}') as { wbs?: unknown };
+            if (typeof payload.wbs === 'string') seen.add(payload.wbs);
+        }
+        return [...seen];
+    }
+
+    /** The attempt a wbs's integrated marker recorded, so a recovered completion can dispose its lane. */
+    private async markerAttempt(db: DbAdapter, wbs: string): Promise<number> {
+        for (const row of await new SystemEventDao(db).query({ name: INTEGRATED_EVENT, limit: 500 })) {
+            const payload = JSON.parse(row.payload_json ?? '{}') as { wbs?: unknown; attempt?: unknown };
+            if (payload.wbs === wbs && typeof payload.attempt === 'number') return payload.attempt;
+        }
+        return 1;
     }
 
     /** Candidates minus the attempts already marked integrated (derived each tick, no queue table). */
@@ -209,7 +305,12 @@ export class FleetIntegrationQueue {
             const siblingFeatures = await Promise.all(siblings.map((other) => this.deps.featureOf(other.wbs)));
             if (!siblingFeatures.includes(feature)) {
                 await this.deps.syncFeature(feature);
-                await this.deps.completeFeature?.(feature);
+                // 1555 R4: the marker records that the LIFECYCLE step ran, not that a sync did — a
+                // queue with no completion hook must leave the trigger available for the next tick.
+                if (this.deps.completeFeature !== undefined) {
+                    await this.deps.completeFeature(feature);
+                    await this.emit(FEATURE_COMPLETED_EVENT, { featureId: feature, wbs });
+                }
             }
         }
         await this.deps.lanes.dispose(wbs, attempt);

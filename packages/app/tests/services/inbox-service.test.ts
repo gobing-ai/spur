@@ -452,3 +452,41 @@ describe('A821 R2/R3 — the project-scoped timeline read', () => {
         await expect(service.timeline({}, { cursor: 'not-a-cursor' })).rejects.toThrow('malformed list cursor');
     });
 });
+
+// 1555 R10 (F11): a Board thread is an A2A conversation. It used to be stored in `task_id`, the
+// planning-task linkage column, so a context-only follow-up wrote a "task" that was really a thread and
+// a task-linked message had nowhere to keep its conversation.
+describe('inbox conversation context is its own column (1555 R10)', () => {
+    test('a context-only send keeps the context and no task linkage', async () => {
+        const { message } = await service.send({ from: OPERATOR, to: MEMBER, body: 'hi', contextId: 'ctx-9' });
+        expect(message.contextId).toBe('ctx-9');
+        expect(message.taskId).toBeNull();
+    });
+
+    test('two follow-ups share a context but get distinct protocol messages', async () => {
+        const first = await service.send({ from: OPERATOR, to: MEMBER, body: 'one', contextId: 'ctx-9' });
+        const second = await service.send({ from: OPERATOR, to: MEMBER, body: 'two', contextId: 'ctx-9' });
+        expect(first.message.id).not.toBe(second.message.id);
+        expect([first.message.contextId, second.message.contextId]).toEqual(['ctx-9', 'ctx-9']);
+        // A separate conversation stays separate.
+        const other = await service.send({ from: OPERATOR, to: MEMBER, body: 'other', contextId: 'ctx-10' });
+        expect(other.message.contextId).toBe('ctx-10');
+    });
+
+    test('a task-linked message and its conversation are independent', async () => {
+        const { message } = await service.send({
+            from: OPERATOR,
+            to: MEMBER,
+            body: 'planning',
+            taskId: '1555',
+            contextId: 'ctx-9',
+        });
+        expect([message.taskId, message.contextId]).toEqual(['1555', 'ctx-9']);
+    });
+
+    test('a reply stays in its thread conversation', async () => {
+        const { message } = await service.send({ from: OPERATOR, to: MEMBER, body: 'ask', contextId: 'ctx-9' });
+        const reply = await service.reply(message.id, MEMBER, 'answer');
+        expect(reply.contextId).toBe('ctx-9');
+    });
+});

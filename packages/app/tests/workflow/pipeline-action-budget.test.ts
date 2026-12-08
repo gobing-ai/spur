@@ -45,7 +45,10 @@ const IDEA_ACTION_BUDGET = 39;
 // answer's `path:line` anchors, so a PARTIAL review off a first-pass-green gate reaches the repair
 // hop with anchors instead of an empty file. Named in the commit; raising the ratchet here IS the
 // change record.
-const TASK_ACTION_BUDGET = 43;
+// 44 at 1555 R6: the escalate state gains the origin read (`file.read.into-var` of
+// `<wbs>-question-from`) so an answered pause returns to the stage that asked instead of always to
+// implement. Named in the commit; raising the ratchet here IS the change record.
+const TASK_ACTION_BUDGET = 44;
 
 const WORKFLOWS_DIR = join(import.meta.dir, '../../../../config', 'workflows');
 

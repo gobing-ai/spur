@@ -43,6 +43,13 @@ export interface WarmTurnSessionHolder {
     /** Adopt a freshly opened session under this identity. */
     adoptTurnSession(session: TurnSession, binding: TurnSessionBinding): void;
     /**
+     * Lease the open session for the turn that is about to start (1555 R1). A holder that pools
+     * sessions returns a lease whose `release` marks the turn settled; a holder that owns its
+     * session outright (MemberSession) omits this and needs nothing. Reading `turnSession` is NOT
+     * a lease — a pool's sweeper must not see an executing turn as idle.
+     */
+    leaseTurnSession?(): { release(): void } | undefined;
+    /**
      * The resume id the fallback dispatch will actually use, if any (R2: the receipt's `mode`
      * must name the path taken, not the path the dispatcher guessed).
      */
@@ -215,6 +222,9 @@ export function createWarmTurnDispatcher(deps: WarmTurnDispatcherDeps): WarmTurn
         }
 
         let handle: TurnHandle;
+        // 1555 R1: lease after open/adoption and before startTurn — a failed open acquires nothing
+        // (the fallback below returns before this point).
+        const lease = deps.holder.leaseTurnSession?.();
         try {
             handle = active.startTurn({
                 prompt: context.prompt,
@@ -222,55 +232,66 @@ export function createWarmTurnDispatcher(deps: WarmTurnDispatcherDeps): WarmTurn
                 ...(context.signal !== undefined ? { signal: context.signal } : {}),
             });
         } catch (error) {
+            lease?.release();
             // A stdin that is already gone never accepted the turn — a named, non-retried fallback.
             await deps.holder.closeTurnSession();
             return fallback(context, 'not-started', error instanceof Error ? error.message : String(error));
         }
 
-        const turn = record(context, { mode: 'warm', policyDigest: active.policyDigest });
-        void pumpEvents(handle, context, turn);
-        const outcome = await handle.outcome;
-        if (outcome.acceptedAt !== undefined) turn.acceptedAt = outcome.acceptedAt;
-        turn.nativeOutcome = outcome.kind;
-        if (outcome.nativeSessionId !== undefined) turn.nativeSessionId = outcome.nativeSessionId;
-        if (outcome.nativeTurnId !== undefined) turn.nativeTurnId = outcome.nativeTurnId;
-        // The terminal is tagged with the correlation the turn was started under; a mismatched
-        // tag means the answer belongs to another attempt, so the turn stays uncertified.
-        const foreign = fence(turn, outcome.correlation, context.correlation);
-        const currentBinding = deps.holder.turnBinding();
-        const superseded =
-            deps.holder.turnSession() !== active ||
-            currentBinding?.memberId !== deps.binding.memberId ||
-            currentBinding?.ownerEpoch !== deps.binding.ownerEpoch ||
-            currentBinding?.occupantGeneration !== deps.binding.occupantGeneration;
-        if (foreign || superseded) {
-            if (superseded) {
-                deps.diagnose?.({ event: 'fleet.turn.stale', reason: 'worker binding changed during the turn', turn });
+        try {
+            const turn = record(context, { mode: 'warm', policyDigest: active.policyDigest });
+            void pumpEvents(handle, context, turn);
+            const outcome = await handle.outcome;
+            if (outcome.acceptedAt !== undefined) turn.acceptedAt = outcome.acceptedAt;
+            turn.nativeOutcome = outcome.kind;
+            if (outcome.nativeSessionId !== undefined) turn.nativeSessionId = outcome.nativeSessionId;
+            if (outcome.nativeTurnId !== undefined) turn.nativeTurnId = outcome.nativeTurnId;
+            // The terminal is tagged with the correlation the turn was started under; a mismatched
+            // tag means the answer belongs to another attempt, so the turn stays uncertified.
+            const foreign = fence(turn, outcome.correlation, context.correlation);
+            const currentBinding = deps.holder.turnBinding();
+            const superseded =
+                deps.holder.turnSession() !== active ||
+                currentBinding?.memberId !== deps.binding.memberId ||
+                currentBinding?.ownerEpoch !== deps.binding.ownerEpoch ||
+                currentBinding?.occupantGeneration !== deps.binding.occupantGeneration;
+            if (foreign || superseded) {
+                if (superseded) {
+                    deps.diagnose?.({
+                        event: 'fleet.turn.stale',
+                        reason: 'worker binding changed during the turn',
+                        turn,
+                    });
+                }
+                if (deps.holder.turnSession() === active) await deps.holder.closeTurnSession();
+                else await active.close();
+                return {
+                    kind: 'warm',
+                    outcome: {
+                        kind: 'outcome-unknown',
+                        turnId: handle.turnId,
+                        correlation: context.correlation,
+                        startedAt: outcome.startedAt,
+                        ...(outcome.acceptedAt !== undefined ? { acceptedAt: outcome.acceptedAt } : {}),
+                        terminalAt: outcome.terminalAt,
+                        reason: 'warm turn identity changed before terminal settlement',
+                    },
+                };
             }
-            if (deps.holder.turnSession() === active) await deps.holder.closeTurnSession();
-            else await active.close();
-            return {
-                kind: 'warm',
-                outcome: {
-                    kind: 'outcome-unknown',
-                    turnId: handle.turnId,
-                    correlation: context.correlation,
-                    startedAt: outcome.startedAt,
-                    ...(outcome.acceptedAt !== undefined ? { acceptedAt: outcome.acceptedAt } : {}),
-                    terminalAt: outcome.terminalAt,
-                    reason: 'warm turn identity changed before terminal settlement',
-                },
-            };
-        }
 
-        // A turn that never started is the one post-`startTurn` fallback the contract allows (R5):
-        // nothing was accepted, so resume/one-shot cannot double-execute.
-        if (outcome.kind === 'not-started') {
-            return fallback(context, 'not-started', outcome.reason, outcome.kind);
+            // A turn that never started is the one post-`startTurn` fallback the contract allows (R5):
+            // nothing was accepted, so resume/one-shot cannot double-execute.
+            if (outcome.kind === 'not-started') {
+                return fallback(context, 'not-started', outcome.reason, outcome.kind);
+            }
+            // Everything else — including outcome-unknown and contract-violation — is this turn's
+            // answer; there is no fallback after acceptance.
+            return { kind: 'warm', outcome };
+        } finally {
+            // Settlement, failure, cancellation and a thrown outcome reader all release here; the
+            // release is idempotent and sets lastUsedAt to this instant, so the idle TTL starts now.
+            lease?.release();
         }
-        // Everything else — including outcome-unknown and contract-violation — is this turn's
-        // answer; there is no fallback after acceptance.
-        return { kind: 'warm', outcome };
     };
 
     /** Forward live output and route foreign/stale frames to the diagnostic sink (AC4). */

@@ -123,7 +123,26 @@ describe('A2A thread handlers run against the shared inbox reads', () => {
         const result = await handler({ input: { to: 'proj-coder', body: 'hi', contextId: 'ctx-9' } });
         // The send echoes the inbox receipt shape: `{ message, replayed }`.
         expect(result.message.id).toBe('msg-1');
-        expect(sent[0]).toMatchObject({ to: 'proj-coder', body: 'hi', kind: 'request', taskId: 'ctx-9' });
+        // 1555 R10: the conversation rides `contextId` — `taskId` is the planning-task linkage and is
+        // only set when the caller actually names a task.
+        expect(sent[0]).toMatchObject({ to: 'proj-coder', body: 'hi', kind: 'request', contextId: 'ctx-9' });
+        expect(sent[0]?.taskId).toBeUndefined();
+    });
+
+    test('1555 R10: a context-only follow-up and a task-linked send stay distinguishable', async () => {
+        const { ctx, sent } = stubThreadCtx();
+        const handlers = createA2aThreadHandlers(ctx as never);
+        const handler = handlers.threads.send['~orpc'].handler as unknown as (opts: {
+            input: Record<string, unknown>;
+        }) => Promise<{ message: { id: string } }>;
+        await handler({ input: { to: 'proj-coder', body: 'first', contextId: 'ctx-9' } });
+        await handler({ input: { to: 'proj-coder', body: 'follow up', contextId: 'ctx-9' } });
+        await handler({ input: { to: 'proj-coder', body: 'planning', taskId: '1555' } });
+        expect(sent.map((row) => [row.contextId ?? null, row.taskId ?? null])).toEqual([
+            ['ctx-9', null],
+            ['ctx-9', null],
+            [null, '1555'],
+        ]);
     });
 
     test('timeline and requests project the inbox page unchanged', async () => {

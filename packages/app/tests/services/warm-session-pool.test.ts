@@ -183,3 +183,77 @@ describe('createLoopWarmPool (G83 1552 F1)', () => {
         expect(closed).toBeGreaterThanOrEqual(2);
     });
 });
+
+// 1555 R1 (F1): the pool's read path (`take`) never marks the entry busy, so a sweeper running
+// while a turn executes saw `inFlight: 0` and closed the session underneath it. A caller that
+// starts work must lease.
+describe('warm session pool lease (1555 R1)', () => {
+    test('an adopted session leased for a turn is retained by a sweep past its TTL', async () => {
+        const p = pool({ idleTtlMs: 1_000 });
+        const acquired = await p.instance.acquire(KEY);
+        acquired.release();
+        await p.instance.evict(KEY);
+        p.instance.put(KEY, { id: 99 });
+
+        const lease = p.instance.leaseExisting(KEY);
+        expect(lease?.session).toEqual({ id: 99 });
+        expect(p.instance.peek(KEY)?.inFlight).toBe(1);
+        p.tick(5_000);
+        const sweep = await p.instance.sweep();
+        expect(sweep.closed).toEqual([]);
+        expect(sweep.retained.map((key) => key.memberId)).toEqual(['proj-coder']);
+        expect(p.instance.size()).toBe(1);
+    });
+
+    test('release is idempotent and the idle TTL starts at settlement, not at turn start', async () => {
+        const p = pool({ idleTtlMs: 1_000 });
+        p.instance.put(KEY, { id: 1 });
+        const lease = p.instance.leaseExisting(KEY);
+        if (lease === null) throw new Error('lease missing');
+        p.tick(2_000);
+        lease.release();
+        lease.release();
+        expect(p.instance.peek(KEY)?.inFlight).toBe(0);
+        // The sweep at settlement time sees a session that was just used.
+        expect((await p.instance.sweep()).closed).toEqual([]);
+        p.tick(1_001);
+        expect((await p.instance.sweep()).closed.map((entry) => entry.key.memberId)).toEqual(['proj-coder']);
+    });
+
+    test('a stale lease cannot decrement a replacement entry', async () => {
+        const p = pool({ idleTtlMs: 1_000 });
+        p.instance.put(KEY, { id: 1 });
+        const stale = p.instance.leaseExisting(KEY);
+        if (stale === null) throw new Error('lease missing');
+        await p.instance.evict(KEY);
+        p.instance.put(KEY, { id: 2 });
+        const current = p.instance.leaseExisting(KEY);
+        if (current === null) throw new Error('lease missing');
+        stale.release();
+        expect(p.instance.peek(KEY)?.inFlight).toBe(1);
+        current.release();
+        expect(p.instance.peek(KEY)?.inFlight).toBe(0);
+    });
+
+    test('leasing a key the pool does not hold leases nothing', () => {
+        const p = pool();
+        expect(p.instance.leaseExisting(KEY)).toBeNull();
+    });
+
+    test('the member-loop holder leases the pooled session it hands out', async () => {
+        const p = pool({ idleTtlMs: 1_000 });
+        p.instance.put(KEY, { id: 7 });
+        const holder = warmPoolHolder(p.instance, KEY, {
+            memberId: KEY.memberId,
+            ownerEpoch: 1,
+            occupantGeneration: 1,
+        });
+        const lease = holder.leaseTurnSession?.();
+        expect(lease).toBeDefined();
+        expect(p.instance.peek(KEY)?.inFlight).toBe(1);
+        p.tick(5_000);
+        expect((await p.instance.sweep()).retained).toHaveLength(1);
+        lease?.release();
+        expect(p.instance.peek(KEY)?.inFlight).toBe(0);
+    });
+});

@@ -32,6 +32,8 @@ export const inboxMessageSchema = z.object({
     /** Root message id; a reply carries the root's id. */
     threadId: z.string(),
     requestKey: z.string().nullable(),
+    /** The A2A conversation this message belongs to (1555 R10), distinct from `taskId`. */
+    contextId: z.string().nullable(),
     taskId: z.string().nullable(),
     parentRunId: z.string().nullable(),
     createdAt: z.number().int(),
@@ -135,6 +137,11 @@ export const inboxSendInputSchema = z.object({
     body: z.string().min(1),
     kind: z.enum(INBOX_MESSAGE_KINDS).optional(),
     requestKey: z.string().min(1).optional(),
+    /**
+     * The A2A conversation this message belongs to (1555 R10). Never the planning-task linkage:
+     * a conversation outlives individual protocol tasks and the two used to share `taskId`.
+     */
+    contextId: z.string().min(1).optional(),
     taskId: z.string().min(1).optional(),
     parentRunId: z.string().min(1).optional(),
     /**

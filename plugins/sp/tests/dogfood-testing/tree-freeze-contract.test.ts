@@ -39,9 +39,17 @@ describe('implement-probe and post-gate freeze contract (task 1135)', () => {
         expect(intoReview.length).toBeGreaterThan(0);
         for (const t of intoReview) {
             const cmd = String((t.guard?.options as Record<string, unknown> | undefined)?.command ?? '');
-            expect(t.from).toBe('gate');
-            expect(cmd).toContain('-gate.status');
-            expect(cmd).toContain('-test-gate.status');
+            if (t.from === 'gate') {
+                // A FRESH entry must carry both tokens.
+                expect(cmd).toContain('-gate.status');
+                expect(cmd).toContain('-test-gate.status');
+                continue;
+            }
+            // 1555 R6: the only other way in is a RESUME of a review stage that paused on an
+            // operator question. That review already entered through the gate in this run, and the
+            // edge cannot fire without an answer, so it never introduces an ungated certification.
+            expect(t.from).toBe('escalate');
+            expect(cmd).toContain('__hitlInput');
         }
         // (2) nothing runs between gate and review that could move the tree: the reviewer
         // dispatches first, so the tree it reads is the tree the receipt is keyed to. 1319 R5: the

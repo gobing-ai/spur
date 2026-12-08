@@ -323,10 +323,18 @@ export async function dispatchToFleet(
     // G82 1549 R3: a retriable executor failure (quota, rate limit, executor unavailable) steps to
     // the NEXT eligible member in the same lane. `outcome-unknown` and `contract-violation` are
     // terminal for this attempt — the work may have run, so it is never replayed (ADR-126 A4).
+    // 1555 R15 (F18): each candidate sends under its OWN stable request key. Reusing the stage key
+    // for a second member collided with the first member's recorded request, so failover failed with
+    // a keyed conflict instead of executing anywhere. The logical stage identity stays
+    // `${runId}/${state}` (message id and parentRunId unchanged), and the first candidate keeps the
+    // original key so existing recorded requests stay addressable.
     let last: FleetDispatchResult | undefined;
-    for (const member of candidates) {
-        const result = await dispatchToMember(input, deps, resolved, member);
-        if (result.status === 'not-started') {
+    for (const [index, member] of candidates.entries()) {
+        const result = await dispatchToMember(input, deps, resolved, member, requestKeyFor(input, member, index));
+        // `unavailable` from a member attempt means nothing was recorded for THIS member (no request
+        // row, admission refusal, unwired transport) — definite not-started, so the next candidate may
+        // take the work. `outcome-unknown` and `contract-violation` still stop the ladder.
+        if (result.status === 'not-started' || result.status === 'unavailable') {
             last = result;
             continue;
         }
@@ -344,12 +352,26 @@ export async function dispatchToFleet(
     );
 }
 
+/**
+ * The durable request key one candidate sends under (1555 R15).
+ *
+ * The first candidate keeps the historical stage key `${runId}/${state}` — a request recorded before
+ * this change stays addressable, and a replay re-attaches to it instead of sending again. Every later
+ * candidate is member-scoped, so failover cannot collide with the first member's row and a replay of
+ * the same stage re-attaches to the member that actually accepted the work.
+ */
+function requestKeyFor(input: FleetDispatchInput, member: ResolvedFleetMember, index: number): string {
+    const stage = `${input.runId}/${input.state}`;
+    return index === 0 ? stage : `${stage}/failover/${member.instanceId}`;
+}
+
 /** One member's dispatch attempt; the failover loop above owns candidate selection (R3). */
 async function dispatchToMember(
     input: FleetDispatchInput,
     deps: FleetDispatchDeps,
     resolved: ResolvedFleet,
     member: ResolvedFleetMember,
+    requestKey: string,
 ): Promise<FleetDispatchResult> {
     void resolved;
     // Both A2A shapes go through the same admission: a project-addressed member (1395) advertises its
@@ -428,14 +450,14 @@ async function dispatchToMember(
           ].join('\n');
     let messageId: string;
     try {
-        // The request identity is the run+state pair, so a resumed stage replays instead of
-        // re-dispatching (0832). `fromId` is `spur` — the system address: a workflow has no
-        // member identity, and `validateAgentId` rejects a colon, so the run id rides
-        // `parentRunId` rather than faking an address (G11 R7).
+        // The request identity is the stage's candidate-scoped key (1555 R15), so a resumed stage
+        // replays instead of re-dispatching (0832). `fromId` is `spur` — the system address: a
+        // workflow has no member identity, and `validateAgentId` rejects a colon, so the run id
+        // rides `parentRunId` rather than faking an address (G11 R7).
         const sent = await deps.tasks.send(
             a2aMemberOf(member),
             { messageId: `${input.runId}/${input.state}`, from: 'spur', body },
-            { requestKey: `${input.runId}/${input.state}`, parentRunId: input.runId },
+            { requestKey, parentRunId: input.runId },
         );
         if (sent.task === undefined) {
             // Nothing was recorded, so a declared `executorFallback: traditional` may safely
@@ -470,7 +492,7 @@ async function dispatchToMember(
             ...(input.timeoutMs !== undefined ? { timeoutMs: input.timeoutMs } : {}),
         });
     }
-    let receipt: { status: ReturnType<typeof receiptWord>; messageId: string; runId?: string };
+    let receipt: { status: ReturnType<typeof receiptWord>; messageId: string; runId?: string; reason?: string };
     try {
         const outcome = await deps.tasks.awaitOutcome(a2aMemberOf(member), messageId, {
             timeoutMs: input.timeoutMs ?? Number.POSITIVE_INFINITY,
@@ -494,6 +516,10 @@ async function dispatchToMember(
             status: receiptWord(outcome),
             messageId,
             ...(outcome.metadata.runId !== undefined ? { runId: outcome.metadata.runId } : {}),
+            // 1555 R15: the executor's own failure text is what the failover classifier reads. A
+            // local member used to report a bare `errored`, so a quota exhaustion could never step
+            // to the next candidate — the classification saw a word that carries no cause.
+            ...(outcome.metadata.reason !== undefined ? { reason: outcome.metadata.reason } : {}),
         };
     } catch (error) {
         // The message IS queued: the member may already be working. This is
@@ -528,7 +554,7 @@ async function dispatchToMember(
                 status: 'failed',
                 memberId: member.instanceId,
                 messageId: receipt.messageId,
-                reason: 'errored',
+                reason: receipt.reason ?? 'errored',
                 ...(receipt.runId !== undefined ? { runId: receipt.runId } : {}),
             };
         case 'not-started':

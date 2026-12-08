@@ -131,6 +131,9 @@ vars:
     # Operator answer captured by the escalate hop's hitl.input (0933). Empty by
     # default; read by the escalate→implement / escalate→failed guards. Non-empty = answered.
     __hitlInput: ""
+    # 1555 R6: the stage that asked the question, read by the escalate state before asking. The
+    # answered pause returns HERE, so a review or remediation question never resumes implement.
+    __escalateReturn: ""
     # Project quality gate for the `gate` hop, overridable per project:
     # `--vars '{"qualityGateCmd":"bun run lint && bun run test"}'`.
     # INVARIANT (ADR-124, clarified 2026-10-07 by task 1111 R5): only the FULL tier writes PASS.
@@ -383,7 +386,12 @@ states:
           - kind: shell
             options:
                 command: >-
-                    mkdir -p .spur/run; n="$(cat .spur/run/$wbs-escalation-count 2>/dev/null || echo 0)"; echo $((n + 1)) > .spur/run/$wbs-escalation-count; exit 0
+                    mkdir -p .spur/run; n="$(cat .spur/run/$wbs-escalation-count 2>/dev/null || echo 0)"; echo $((n + 1)) > .spur/run/$wbs-escalation-count; [ -s .spur/run/$wbs-question-from ] || echo implement > .spur/run/$wbs-question-from; exit 0
+          # 1555 R6: which stage asked — the answer returns THERE, not to a hard-coded implement.
+          - kind: file.read.into-var
+            options:
+                path: .spur/run/${vars.wbs}-question-from
+                var: __escalateReturn
           # The agent's question, verbatim, becomes the prompt.
           - kind: file.read.into-var
             options:
@@ -880,8 +888,22 @@ transitions:
     # under ADR-115 guard-lines caps); an empty answer is an operator give-up → failed
     # (question + transcript preserved as evidence).
     - from: escalate
+      to: review
+      description: Answered pause that came from the review stage — re-enter review, which relays the answer into the same member conversation.
+      guard:
+          kind: shell
+          options:
+              command: 'test -n "$__hitlInput" -a "$__escalateReturn" = review'
+    - from: escalate
+      to: remediate
+      description: "Answered pause that came from the remediation stage — re-enter remediate, never the implement stage."
+      guard:
+          kind: shell
+          options:
+              command: 'test -n "$__hitlInput" -a "$__escalateReturn" = remediate'
+    - from: escalate
       to: implement
-      description: Operator answered — re-enter implement, which records the Q/A transcript and consumes the question.
+      description: Operator answered — re-enter implement, which records the Q/A transcript and consumes the question. The default return stage for a legacy escalation with no recorded origin.
       guard:
           kind: shell
           options:
@@ -968,12 +990,28 @@ transitions:
       guard:
           kind: always
     - from: remediate
+      to: escalate
+      description: "1555 R6 (F6): a repair stage paused on an operator question — surface it instead of re-entering the gate on an unfinished tree."
+      guard:
+          kind: shell
+          options:
+              command: 'test -s .spur/run/$wbs-question.md'
+    - from: remediate
       to: gate
       description: Repair finished — re-enter the gate, whose visit counter selects the recheck mode.
       guard:
           kind: always
 
     # ── review routing (D65 1239 R2/R3): certification, approval, bounded repair ──
+    # First edge: 1555 R6 (F6) — a reviewer that asked the operator a question pauses the stage, so
+    # neither a certification nor a repair lane may read an unfinished review as a verdict.
+    - from: review
+      to: escalate
+      description: "The review stage paused on an operator question — escalate instead of certifying or repairing."
+      guard:
+          kind: shell
+          options:
+              command: 'test -s .spur/run/$wbs-question.md'
     # Declaration order is the contract. `done` demands the certified review status AND the
     # approval answer: under `profile=auto` a recorded maker denial (`__hitlAnswer = no`) blocks
     # it, while a deferred answer (no maker configured) is not a denial — `--auto` runs do not

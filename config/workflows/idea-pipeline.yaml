@@ -447,13 +447,13 @@ states:
               - handoff-finalize
 
   - id: handoff-dispatch
-    description: "Chaining hop (G82 1548 R3): tag every READY task `fleet:auto` so the running strategy dispatches it through a worktree lane. UNREADY tasks are left alone — their next step is the refineall command in the handoff report."
+    description: "Chaining hop (G82 1548 R3, 1555 R8): dispatch the ready set through the registered `handoff.dispatch` action instead of a blind tag. A manual mode, an offline GTD consumer or a handoff with no ready task tags NOTHING and says so; with a live consumer the hop tags the ready set and observes acceptance per task inside a bounded wait, so the pipeline never claims a dispatch nobody picked up. UNREADY tasks are left alone — their next step is the refineall command in the handoff report."
     onEnter:
-      - kind: shell
+      - kind: handoff.dispatch
         options:
-          command: >-
-            for wbs in $(jq -r '.ready[] | select(.ready) | .wbs' .spur/run/$__runId-idea-handoff.json);
-            do $spurBin task update "$wbs" --add-tag fleet:auto --no-lifecycle; done
+          artifact: .spur/run/${vars.__runId}-idea-handoff.json
+          dispatch: ${vars.handoffMode}
+          waitMs: "30000"
 
   - id: handoff
     description: "Terminal — idea pipeline complete. Ordering applied, roster refreshed, and the handoff report written at .spur/run/${vars.__runId}-idea-handoff.md: feature id, task WBS list, per-task readiness, and exactly one recommended next command (ready-depth refineall when any task is unready, else auto runall). No task execution — the pipeline stops here."

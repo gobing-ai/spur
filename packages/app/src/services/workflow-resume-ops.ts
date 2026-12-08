@@ -240,6 +240,19 @@ export class WorkflowResumeOps {
         if (persistedDigest !== null && persistedDigest !== resolved.digest && 'resumeDefinitionDigest' in rawMeta) {
             resumeVars.__definitionDigest = resolved.digest;
         }
+        // 1555 R11: recheck the pause at the resume claim. A competing continuation may have consumed
+        // the work item (or advanced the state) since the receipt was validated above; the engine's
+        // ownership CAS decides that race, but a receipt written against a pause that already moved
+        // would be evidence of a stage the run no longer waits on.
+        if (hostPause.receipt !== undefined) {
+            const claimItem = await readWorkItem(createNodeFileSystem(launchWorkdir), launchWorkdir, runId);
+            const claimState = await new DbWorkflowPersistenceAdapter(await this.ctx.getDb()).loadCurrentState(runId);
+            if (claimItem === null || claimItem.state !== hostPause.receipt.state || claimState !== claimItem.state) {
+                throw new ValidationError(
+                    `Cannot resume run "${runId}": the host work item at '${hostPause.receipt.state}' is no longer the pending pause (a competing continuation claimed it). Resume refused; nothing was mutated.`,
+                );
+            }
+        }
         // D65 1232: the run's durable evidence is the canonical receipt, not the path the
         // operator passed — persisted once the resume is known to proceed.
         // 1319 R7: measure the pause BEFORE the receipt lands, so a host receipt that never measured
@@ -437,7 +450,21 @@ export class WorkflowResumeOps {
         workflow: ResolvedWorkflowDefinition['workflow'],
     ): Promise<{ hostExecutor: boolean; receipt?: WorkItemReceipt }> {
         const db = await this.ctx.getDb();
-        if (!(await hostExecutorPersisted(db, runId))) return { hostExecutor: false };
+        // 1555 R11: an inline receipt is the same evidence a receipt FILE carries, so the two answer
+        // forms are mutually exclusive and validated before any write.
+        if (opts?.receipt !== undefined && opts.answerText !== undefined) {
+            throw new ValidationError(
+                `Cannot resume run "${runId}": pass either a work-item receipt or --answer-text, not both. Resume refused; nothing was mutated.`,
+            );
+        }
+        if (!(await hostExecutorPersisted(db, runId))) {
+            if (opts?.receipt !== undefined) {
+                throw new ValidationError(
+                    `Cannot resume run "${runId}": an inline work-item receipt is only accepted for a run launched with the host executor. Resume refused; nothing was mutated.`,
+                );
+            }
+            return { hostExecutor: false };
+        }
         const snapshot = await new DbWorkflowPersistenceAdapter(db).loadLatestStateSnapshot(runId);
         const gate = snapshot !== undefined ? operatorPauseAt(workflow, snapshot.state, snapshot.data) : null;
         if (gate !== null) {
@@ -454,16 +481,42 @@ export class WorkflowResumeOps {
             return { hostExecutor: true };
         const fs = createNodeFileSystem(workdir);
         const workItem = await readWorkItem(fs, workdir, runId);
-        if (workItem === null) return { hostExecutor: true };
+        if (workItem === null) {
+            if (opts?.receipt !== undefined) {
+                throw new ValidationError(
+                    `Cannot resume run "${runId}": no host work item is paused, so an inline receipt has nothing to complete. Resume refused; nothing was mutated.`,
+                );
+            }
+            return { hostExecutor: true };
+        }
         const currentState = await new DbWorkflowPersistenceAdapter(db).loadCurrentState(runId);
         if (currentState !== workItem.state) return { hostExecutor: true };
-        const answerText = opts?.answerText;
-        if (answerText === undefined) {
+        const inline = opts?.receipt;
+        if (inline === undefined && opts?.answerText === undefined) {
             throw new ValidationError(
                 `Cannot resume run "${runId}": state '${workItem.state}' paused on a host work item, so --answer-text must name its receipt path.`,
             );
         }
-        const receipt = await readReceipt(fs, workdir, answerText);
+        // 1555 R11: an inline receipt must be a `host` receipt for THIS work item — the pause is a
+        // host stage's, so a subprocess/fleet word on it cannot complete the run.
+        if (inline !== undefined && inline.executor !== 'host') {
+            throw new ValidationError(
+                `Cannot resume run "${runId}": receipt executor '${inline.executor}' does not complete a host work item (expected 'host'). Resume refused; nothing was mutated.`,
+            );
+        }
+        const receipt = inline ?? (await readReceipt(fs, workdir, opts?.answerText ?? ''));
+        // 1555 R11: a matching receipt that is malformed is refused here, not silently re-read as
+        // absent — the two failures need different operator responses.
+        if (inline === undefined && opts?.answerText !== undefined && receipt === null) {
+            const exists = await fs.exists(
+                isAbsolute(opts.answerText) ? opts.answerText : join(workdir, opts.answerText),
+            );
+            if (exists) {
+                throw new ValidationError(
+                    `Cannot resume run "${runId}": receipt '${opts.answerText}' is malformed. Resume refused; nothing was mutated.`,
+                );
+            }
+        }
         const check = await validateWorkItemReceipt(fs, workdir, workItem, receipt);
         if (receipt === null || !check.ok) {
             const reason = check.ok ? 'work-item receipt could not be read' : check.error;

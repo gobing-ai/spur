@@ -29,6 +29,13 @@ export const inboxMessagesTable = defineTable('inbox_messages', {
     threadId: text('thread_id'),
     /** Idempotency only — never parsed. */
     requestKey: text('request_key'),
+    /**
+     * The A2A conversation this message belongs to (1555 R10). Distinct from `taskId` on purpose: a
+     * conversation outlives any one protocol task, and a planning-task linkage is not a conversation.
+     * Reusing `taskId` for the context conflated the two, so a context-only follow-up lost either its
+     * conversation or its task linkage.
+     */
+    contextId: text('context_id'),
     taskId: text('task_id'),
     parentRunId: text('parent_run_id'),
     createdAt: integer('created_at').notNull(),

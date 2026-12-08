@@ -4,8 +4,12 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createNodeFileSystem } from '@gobing-ai/ts-runtime';
 import {
+    describePredecessors,
     readStageHandoff,
     SPUR_STAGE_HANDOFF_SCHEMA_ID,
+    type StageHandoff,
+    StageHandoffSchema,
+    selectPredecessors,
     stageHandoffPath,
     writeStageHandoff,
 } from '../../src/workflow/stage-handoff';
@@ -62,5 +66,128 @@ describe('stage handoff artifact', () => {
         } finally {
             rmSync(root, { recursive: true, force: true });
         }
+    });
+});
+
+// 1555 R14 (F15): predecessor order used to come from the FILE NAME, so a review stage offering
+// "prior handoffs" handed over `review.json` before `implement.json` regardless of what ran. Order is
+// now settlement time, then attempt, then state — paused and the current stage are never predecessors.
+describe('selectPredecessors (1555 R14)', () => {
+    const handoff = (overrides: Partial<StageHandoff>): StageHandoff => ({
+        schema: SPUR_STAGE_HANDOFF_SCHEMA_ID,
+        runId: 'run-1',
+        state: 'implement',
+        outcome: 'done',
+        filesChanged: [],
+        summary: 'settled',
+        openQuestions: [],
+        attempt: 1,
+        at: '2026-12-07T10:00:00.000Z',
+        ...overrides,
+    });
+
+    test('settlement order wins over the alphabetical order a file listing used to give', () => {
+        const selected = selectPredecessors([
+            handoff({ state: 'review', at: '2026-12-07T10:00:00.000Z' }),
+            handoff({ state: 'implement', at: '2026-12-07T12:00:00.000Z' }),
+            handoff({ state: 'precheck', at: '2026-12-07T09:00:00.000Z' }),
+        ]);
+        expect(selected.map((entry) => entry.state)).toEqual(['implement', 'review', 'precheck']);
+    });
+
+    test('a paused stage is not a settled predecessor', () => {
+        const selected = selectPredecessors([
+            handoff({ state: 'implement', outcome: 'paused', at: '2026-12-07T12:00:00.000Z' }),
+            handoff({ state: 'precheck', at: '2026-12-07T09:00:00.000Z' }),
+        ]);
+        expect(selected.map((entry) => entry.state)).toEqual(['precheck']);
+    });
+
+    test('the stage that is starting never receives its own earlier attempt', () => {
+        const selected = selectPredecessors(
+            [
+                handoff({ state: 'review', at: '2026-12-07T11:00:00.000Z' }),
+                handoff({ state: 'implement', at: '2026-12-07T12:00:00.000Z' }),
+            ],
+            { currentState: 'review' },
+        );
+        expect(selected.map((entry) => entry.state)).toEqual(['implement']);
+    });
+
+    test('a retry breaks an equal timestamp by attempt, then by state', () => {
+        const selected = selectPredecessors([
+            handoff({ state: 'implement', attempt: 1 }),
+            handoff({ state: 'implement', attempt: 2 }),
+            handoff({ state: 'precheck', attempt: 1 }),
+        ]);
+        expect(selected.map((entry) => [entry.state, entry.attempt])).toEqual([
+            ['implement', 2],
+            ['implement', 1],
+            ['precheck', 1],
+        ]);
+    });
+
+    test('more than three stages never displace the three most recent settlements', () => {
+        const selected = selectPredecessors([
+            handoff({ state: 'a', at: '2026-12-07T01:00:00.000Z' }),
+            handoff({ state: 'b', at: '2026-12-07T02:00:00.000Z' }),
+            handoff({ state: 'c', at: '2026-12-07T03:00:00.000Z' }),
+            handoff({ state: 'd', at: '2026-12-07T04:00:00.000Z' }),
+            handoff({ state: 'e', at: '2026-12-07T05:00:00.000Z' }),
+        ]);
+        expect(selected.map((entry) => entry.state)).toEqual(['e', 'd', 'c']);
+    });
+
+    test('a legacy artifact without an attempt reads as attempt 1', () => {
+        const legacy = StageHandoffSchema.parse({
+            schema: SPUR_STAGE_HANDOFF_SCHEMA_ID,
+            runId: 'run-1',
+            state: 'implement',
+            outcome: 'done',
+            filesChanged: [],
+            summary: 'settled',
+            openQuestions: [],
+            at: '2026-12-07T10:00:00.000Z',
+        });
+        expect(legacy.attempt).toBe(1);
+    });
+});
+
+// 1555 R5: fleet and subprocess stages cannot read the run's work-item inputs, so their prompt carries
+// a bounded signpost of what the prior stages settled. Bounded on purpose: the record on disk stays the
+// contract, and a long summary must not crowd out the stage's own instructions.
+describe('describePredecessors (1555 R5)', () => {
+    const settled = (overrides: Partial<StageHandoff> = {}): StageHandoff => ({
+        schema: SPUR_STAGE_HANDOFF_SCHEMA_ID,
+        runId: 'run-1',
+        state: 'implement',
+        outcome: 'done',
+        filesChanged: ['packages/app/src/a.ts'],
+        summary: 'stage implement completed',
+        openQuestions: [],
+        attempt: 2,
+        at: '2026-12-07T10:00:00.000Z',
+        ...overrides,
+    });
+
+    test('renders outcome, attempt, files, verdict, questions and the on-disk contract', () => {
+        const text = describePredecessors([
+            settled({ verdict: 'PASS', openQuestions: ['which branch?'] }),
+            settled({ state: 'review', outcome: 'failed', summary: 'review failed: 2 P2 findings' }),
+        ]);
+        expect(text).toContain('## Settled predecessor stages (newest settlement first)');
+        expect(text).toContain('**implement** — done, attempt 2, settled 2026-12-07T10:00:00.000Z');
+        expect(text).toContain('verdict: PASS');
+        expect(text).toContain('files changed: packages/app/src/a.ts');
+        expect(text).toContain('open questions: which branch?');
+        expect(text).toContain('contract: .spur/run/run-1/handoffs/implement.json');
+        expect(text).toContain('**review** — failed');
+    });
+
+    test('bounds each field and stays empty when nothing settled', () => {
+        expect(describePredecessors([])).toBe('');
+        const text = describePredecessors([settled({ summary: 'x'.repeat(5_000) })]);
+        expect(text.length).toBeLessThan(1_000);
+        expect(text).toContain('…');
     });
 });

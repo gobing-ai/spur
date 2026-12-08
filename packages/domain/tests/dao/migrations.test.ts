@@ -138,7 +138,7 @@ describe('db migrations', () => {
         });
 
         test('has foundation through History Board indexes, rollups, checkpoint identity, the history-refresh single-flight index, the 0722 task↔session attribution table, the 0817 queue-jobs deadline/lease columns, the 0832 inbox request key, the 0833 coordination-runs receipt columns, the 0836 project_claims table, the 0838 project_strategy table, the 0863 scheduler-custom single-flight index, and the 0890 executor-update owner columns, the 0058 resource-lease mirror, the 0059 evolution ledger, and the 0060 improvement campaigns', () => {
-            expect(CLI_MIGRATIONS).toHaveLength(63);
+            expect(CLI_MIGRATIONS).toHaveLength(64);
             expect(CLI_MIGRATIONS[0]?.id).toBe('0000_spur_cli_foundation');
             expect(CLI_MIGRATIONS[1]?.id).toBe('0001_spur_cli_team_inbox');
             expect(CLI_MIGRATIONS[2]?.id).toBe('0002_spur_cli_rule_history');
@@ -389,7 +389,7 @@ describe('db migrations', () => {
         });
 
         test('AC4 (I622 1490): the evolution ledger byte-matches its drizzle file', async () => {
-            expect(CLI_MIGRATIONS).toHaveLength(63);
+            expect(CLI_MIGRATIONS).toHaveLength(64);
             expect(CLI_MIGRATIONS[59]?.id).toBe('0059_spur_cli_evolution_ledger');
             expect(CLI_MIGRATIONS[59]?.sql).toBe(EVOLUTION_LEDGER_SCHEMA_SQL);
             expect(CLI_MIGRATIONS[60]?.id).toBe('0060_spur_cli_improvement_campaigns');
@@ -412,7 +412,7 @@ describe('db migrations', () => {
         });
 
         test('R2/R3 (I67 1539): the improvement-campaign migration byte-matches its drizzle file and is idempotent', async () => {
-            expect(CLI_MIGRATIONS).toHaveLength(63);
+            expect(CLI_MIGRATIONS).toHaveLength(64);
             expect(CLI_MIGRATIONS[60]?.id).toBe('0060_spur_cli_improvement_campaigns');
             expect(CLI_MIGRATIONS[60]?.sql).toBe(IMPROVEMENT_CAMPAIGN_SCHEMA_SQL);
 
@@ -546,7 +546,7 @@ describe('db migrations', () => {
             // applies behind the column guard.
             // 0059 creates the evolution ledger tables (standalone, no guard needed).
             // 0061 drops the redundant history indexes (standalone, IF EXISTS — no guard needed).
-            expect(applied).toBe(59);
+            expect(applied).toBe(60);
             // 0005 and 0007 backfilled columns on the legacy runs table.
             const cols = await adapter.queryAll<{ name: string }>('PRAGMA table_info(runs)');
             expect(cols.some((c) => c.name === 'pid')).toBe(true);
@@ -604,7 +604,7 @@ describe('db migrations', () => {
             // 0057 adds decision_logs.served_model — journaled; applied where the table exists.
             // 0059 creates the evolution ledger — journaled and applied (standalone CREATE).
             // 0061 drops redundant history indexes — journaled and applied (DROP IF EXISTS).
-            expect(applied).toBe(62);
+            expect(applied).toBe(63);
             await adapter.run(
                 'INSERT INTO inbox_messages (id, from_id, to_id, body, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)',
                 'm1',
@@ -877,7 +877,7 @@ describe('db migrations', () => {
             // + 0059 evolution ledger (journaled and applied: standalone CREATE TABLE IF NOT EXISTS).
             // + 0061 redundant history index drops (journaled and applied: DROP INDEX IF EXISTS,
             //   no guard needed — the 0054 precedent).
-            expect(await applyCliMigrations(adapter)).toBe(54);
+            expect(await applyCliMigrations(adapter)).toBe(55);
             // 0061 removed the (provenance, run_id) index this journal's 0009 created.
             const indexes = await adapter.queryAll<{ name: string }>('PRAGMA index_list(history_message)');
             expect(indexes.map((index) => index.name)).not.toContain('idx_history_message_provenance_run');
@@ -933,10 +933,10 @@ describe('db migrations', () => {
             adapter.close();
         });
 
-        test('upgraded DB journaled through 0021 receives 0022-0062 and converges with a fresh DB', async () => {
+        test('upgraded DB journaled through 0021 receives 0022-0063 and converges with a fresh DB', async () => {
             const upgraded = await createDbAdapter({ driver: 'bun-sqlite', url: ':memory:' });
             await applyCliMigrations(upgraded, CLI_MIGRATIONS.slice(0, 22));
-            expect(await applyCliMigrations(upgraded)).toBe(41);
+            expect(await applyCliMigrations(upgraded)).toBe(42);
 
             const fresh = await createDbAdapter({ driver: 'bun-sqlite', url: ':memory:' });
             await applyCliMigrations(fresh);

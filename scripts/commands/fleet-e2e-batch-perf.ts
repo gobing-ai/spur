@@ -48,6 +48,12 @@ export interface BatchPerfReceipt {
     memberWorkMs: number;
     gateMs: number;
     maxWriters: number;
+    /** Who measured it (1555 R13). Defaulted to `fixture`: the lane that runs here is simulated. */
+    provenance: BatchPerfProvenance;
+    /** The queue's landings were fast-forward only (no merge commit). */
+    linearLandings: boolean;
+    /** The shipping verdict and every reason it is not met (1555 R13). */
+    qualification: BatchPerfQualification;
     /**
      * Real-agent KPI gate (G82 1550 R3). Each metric is recorded whether or not it passes; a
      * missing observation stays `null`, never a fabricated zero.
@@ -67,6 +73,58 @@ export interface BatchPerfKpis {
     medianInputTokens: number | null;
     /** True when every observed KPI is inside its target (unmeasured ones do not fail the gate). */
     pass: boolean;
+}
+
+/** Who produced the measurement. A fixture is a measurement, never a qualification (1555 R13). */
+export type BatchPerfProvenance = 'real-agent' | 'fixture';
+
+/**
+ * Qualification is a separate verdict from `pass` (1555 R13, F14).
+ *
+ * `pass` says "every MEASURED metric is inside its target" — useful while iterating, and true for an
+ * all-unmeasured block. Qualification is what the release gate needs, and the post-release review found
+ * it could be claimed by a fixture that measured nothing: overhead `null`, no token evidence, and a
+ * ratio from a simulated 2 s turn.
+ *
+ * Qualification therefore requires ALL of: a real-agent run, every KPI measured (a finite median
+ * input-token count included), the ratio inside target, at least two writers, and linear landings.
+ * Each unmet condition is named, so a non-PASS receipt says exactly what evidence is missing.
+ */
+export interface BatchPerfQualification {
+    qualified: boolean;
+    reasons: string[];
+}
+
+export function batchQualification(input: {
+    provenance: BatchPerfProvenance;
+    ratio: number | null;
+    maxWriters: number;
+    linearLandings: boolean;
+    kpis: BatchPerfKpis;
+}): BatchPerfQualification {
+    const reasons: string[] = [];
+    if (input.provenance !== 'real-agent') reasons.push('provenance is a deterministic fixture, not installed agents');
+    if (input.ratio === null) reasons.push('no ratio: the serial run did not complete');
+    else if (input.ratio > BATCH_TARGET_RATIO)
+        reasons.push(`ratio ${input.ratio.toFixed(3)} exceeds ${BATCH_TARGET_RATIO}`);
+    if (input.maxWriters < 2) reasons.push(`maxWriters ${input.maxWriters} < 2: parallelism was never exercised`);
+    if (!input.linearLandings) reasons.push('landings were not linear (a merge commit bypassed ff-only)');
+    if (input.kpis.orchestrationOverhead === null) reasons.push('orchestration overhead is unmeasured');
+    else if (input.kpis.orchestrationOverhead >= ORCHESTRATION_OVERHEAD_TARGET) {
+        reasons.push(
+            `orchestration overhead ${input.kpis.orchestrationOverhead} is not below ${ORCHESTRATION_OVERHEAD_TARGET}`,
+        );
+    }
+    if (input.kpis.gatesPerLandedTask === null) reasons.push('gates per landed task is unmeasured');
+    else if (input.kpis.gatesPerLandedTask > GATES_PER_LANDED_TASK_TARGET) {
+        reasons.push(`gates per landed task ${input.kpis.gatesPerLandedTask} exceeds ${GATES_PER_LANDED_TASK_TARGET}`);
+    }
+    if (input.kpis.medianInputTokens === null) {
+        reasons.push('median input tokens are unmeasured (no real-agent token evidence)');
+    } else if (!Number.isFinite(input.kpis.medianInputTokens) || input.kpis.medianInputTokens <= 0) {
+        reasons.push(`median input tokens ${input.kpis.medianInputTokens} is not a measured positive count`);
+    }
+    return { qualified: reasons.length === 0, reasons };
 }
 
 /** The target ratio (G76 R10): parallel at most 0.6 of the serial fleet's wall time. */
@@ -117,11 +175,26 @@ export function batchPerfReceipt(input: {
     maxWriters: number;
     /** G82 1550 R3: the KPI block (defaults to an all-unmeasured block with `pass: true`). */
     kpis?: BatchPerfKpis;
+    /** 1555 R13: who measured it. Defaults to `fixture` — the conservative answer. */
+    provenance?: BatchPerfProvenance;
+    /** 1555 R13: fast-forward-only landings; defaults to true (the queue's own invariant). */
+    linearLandings?: boolean;
     now?: Date;
     retiredSkillBaseline?: { wallMs: number } | null;
 }): BatchPerfReceipt {
     const ratio = input.serialWallMs > 0 ? input.parallelWallMs / input.serialWallMs : null;
     const gateShare = input.parallelWallMs > 0 ? input.gateMs / input.parallelWallMs : 0;
+    const kpis =
+        input.kpis ??
+        batchPerfKpis({
+            totalWallMs: input.parallelWallMs,
+            nonModelMs: input.gateMs,
+            gatesRun: 0,
+            landedTasks: 0,
+        });
+    const provenance = input.provenance ?? 'fixture';
+    const linearLandings = input.linearLandings ?? true;
+    const ratioVerdict = ratio !== null && ratio <= BATCH_TARGET_RATIO;
     return {
         generatedAt: (input.now ?? new Date()).toISOString(),
         serialWallMs: input.serialWallMs,
@@ -130,7 +203,7 @@ export function batchPerfReceipt(input: {
         gateShare: Number(gateShare.toFixed(4)),
         tasks: input.tasks,
         target: BATCH_TARGET_RATIO,
-        pass: ratio !== null && ratio <= BATCH_TARGET_RATIO,
+        pass: ratioVerdict,
         // A gate that dominates the wall time is a SHARDING question for the operator — recording
         // it never weakens the gate itself.
         gateShardingFlag: gateShare > 0.5,
@@ -142,14 +215,10 @@ export function batchPerfReceipt(input: {
         memberWorkMs: input.memberWorkMs,
         gateMs: input.gateMsPerTask,
         maxWriters: input.maxWriters,
-        kpis:
-            input.kpis ??
-            batchPerfKpis({
-                totalWallMs: input.parallelWallMs,
-                nonModelMs: input.gateMs,
-                gatesRun: 0,
-                landedTasks: 0,
-            }),
+        provenance,
+        linearLandings,
+        qualification: batchQualification({ provenance, ratio, maxWriters: input.maxWriters, linearLandings, kpis }),
+        kpis,
     };
 }
 
@@ -290,6 +359,9 @@ export async function runBatchPerf(options: { memberWorkMs?: number; gateMs?: nu
         memberWorkMs,
         gateMsPerTask: gateMs,
         maxWriters: 2,
+        // 1555 R13: an explicit fixture provenance, and the landings this run actually produced.
+        provenance: 'fixture',
+        linearLandings: serial.merges === 0 && parallel.merges === 0,
         // G82 1550 R3: the fixture measures the ORCHESTRATION share (everything that is not a member
         // turn) and the gates it actually ran. Token counts come from a real-agent run, so the
         // deterministic lane records them as unmeasured rather than inventing a number.
@@ -309,7 +381,9 @@ export async function runBatchPerf(options: { memberWorkMs?: number; gateMs?: nu
     mkdirSync(join(outDir, 'docs', 'reports'), { recursive: true });
     writeFileSync(receiptPath, `${JSON.stringify({ ...receipt, linearLandings: linear }, null, 4)}\n`);
     // A failing ratio is reported, not asserted away: the lane exits 0 when it MEASURED, and the
-    // receipt carries the verdict.
+    // receipt carries the verdict. 1555 R13: this lane is a DETERMINISTIC FIXTURE, so its receipt is
+    // `qualified: false` by construction — a fixture measurement can never certify the real-agent KPI
+    // gate, and only a real-agent run missing evidence turns a non-zero exit.
     return { receipt, receiptPath, exitCode: linear ? 0 : 1 };
 }
 

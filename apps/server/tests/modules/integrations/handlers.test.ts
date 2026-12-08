@@ -554,6 +554,7 @@ const REMOTE_THREAD = [
         inReplyTo: null,
         threadId: 'ctx-1',
         requestKey: null,
+        contextId: null,
         taskId: null,
         parentRunId: null,
         createdAt: 1_000,

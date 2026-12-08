@@ -157,6 +157,35 @@ export class WarmSessionPool<Session> {
         return pooled.session;
     }
 
+    /**
+     * Lease an ALREADY pooled session for one active turn (1555 R1).
+     *
+     * `take` is a read: it never marks the entry busy, so a sweeper running while a turn executes
+     * saw `inFlight: 0` and closed the session underneath the turn. A caller that starts work on the
+     * session must lease it instead. `release` is idempotent and bound to the exact entry it leased —
+     * a replacement entry (re-adopted after eviction) is never decremented by a stale lease, and
+     * `lastUsedAt` moves to settlement time, so the idle TTL starts at release.
+     */
+    leaseExisting(key: WarmSessionKey): WarmSessionLease<Session> | null {
+        const id = this.id(key);
+        const pooled = this.sessions.get(id);
+        if (pooled === undefined) return null;
+        pooled.inFlight += 1;
+        pooled.lastUsedAt = this.now();
+        let released = false;
+        return {
+            session: pooled.session,
+            key,
+            release: () => {
+                if (released) return;
+                released = true;
+                if (this.sessions.get(id) !== pooled) return;
+                pooled.inFlight = Math.max(0, pooled.inFlight - 1);
+                pooled.lastUsedAt = this.now();
+            },
+        };
+    }
+
     /** Remove one session from the pool and close it. */
     async evict(key: WarmSessionKey): Promise<void> {
         const id = this.id(key);
@@ -198,6 +227,9 @@ export function warmPoolHolder<Session>(
         adoptTurnSession: (session) => {
             pool.put(key, session as unknown as Session);
         },
+        // 1555 R1: the adopted session is only lent to the turn once it is LEASED — otherwise the
+        // sweeper cannot tell an idle session from one whose turn is still executing.
+        leaseTurnSession: () => pool.leaseExisting(key) ?? undefined,
     };
 }
 

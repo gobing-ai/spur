@@ -30,6 +30,7 @@ import {
 import { FileExistsActionRunner } from './actions/file-exists';
 import { FileReadActionRunner } from './actions/file-read';
 import { FileReadIntoVarActionRunner } from './actions/file-read-into-var';
+import { HandoffDispatchActionRunner, type HandoffDispatchDeps } from './actions/handoff-dispatch';
 import { HitlConfirmActionRunner } from './actions/hitl-confirm';
 import { HitlInputActionRunner } from './actions/hitl-input';
 import { HitlSelectActionRunner } from './actions/hitl-select';
@@ -98,6 +99,12 @@ export interface SpurWorkflowBuiltinsOptions {
      * validation or dry run without an evolution stack.
      */
     evolution?: EvolutionActionsDeps;
+    /**
+     * 1555 R8: the idea handoff's dispatch hop. Absent = the action is registered with no db seam, so
+     * it reports `consumer-offline` and tags nothing (a project without the seam must not claim a
+     * dispatch it cannot observe).
+     */
+    handoffDispatch?: HandoffDispatchDeps;
 }
 
 /** Register all spur-specific built-in action runners on a workflow host. */
@@ -132,6 +139,17 @@ export function registerSpurBuiltins(host: WorkflowEngineHost, options: SpurWork
     // outcome to a distinct repair edge. Opt-in per definition — absent an edge
     // the outcome keeps today's behaviour.
     host.registerGuard(new ContractViolationGuardRunner(), 'builtin');
+    host.registerAction(
+        new HandoffDispatchActionRunner(
+            options.handoffDispatch ?? {
+                getDb: async () => {
+                    throw new Error('handoff.dispatch is not wired: the composition root supplied no db seam');
+                },
+                ...(options.processExecutor !== undefined ? { processExecutor: options.processExecutor } : {}),
+            },
+        ),
+        'builtin',
+    );
     if (options.evolution !== undefined) {
         host.registerAction(new EvolutionLeaseActionRunner(options.evolution), 'builtin');
         host.registerAction(new EvolutionCanarySettleActionRunner(options.evolution), 'builtin');

@@ -138,7 +138,9 @@ describe('task-pipeline proportional routing (task 0759, S5; re-keyed by D65 123
     });
 
     test('R1/R2: remediation re-enters the same gate (mode by visit), never a second gate state', () => {
-        expect(def.transitions.filter((t) => t.from === 'remediate').map((t) => t.to)).toEqual(['gate']);
+        // 1555 R6 adds the escalation edge ahead of it: a repair stage that paused on an operator
+        // question must not re-enter the gate on an unfinished tree. Its normal route is unchanged.
+        expect(def.transitions.filter((t) => t.from === 'remediate').map((t) => t.to)).toEqual(['escalate', 'gate']);
         // The old test-recheck fork is gone; the one gate state owns both visits.
         expect(def.states.find((s) => s.id === 'test-recheck')).toBeUndefined();
         const modeShells = (def.states.find((s) => s.id === 'gate')?.onEnter ?? []).filter(

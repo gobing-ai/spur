@@ -1,4 +1,7 @@
 import { describe, expect, test } from 'bun:test';
+import { existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { batchPerfKpis, batchPerfReceipt } from './fleet-e2e-batch-perf';
 
 describe('G76 1346 — batch perf lane', () => {
@@ -86,5 +89,96 @@ describe('G82 1550 R3: the real-agent KPI block', () => {
             medianInputTokens: 12_345,
         });
         expect(kpis.medianInputTokens).toBe(12345);
+    });
+});
+
+// 1555 R13 (F14): the qualification verdict is deliberately NOT `pass`. The post-release review found
+// a fixture that measured nothing could read as PASS — overhead `null`, no token evidence — while the
+// release gate needs installed-agent evidence. Each test pins one unmet condition.
+describe('1555 R13: qualification cannot be claimed by a fixture or by missing evidence', () => {
+    const measured = (overrides: Partial<Parameters<typeof batchPerfKpis>[0]> = {}) =>
+        batchPerfKpis({
+            totalWallMs: 10_000,
+            nonModelMs: 300,
+            gatesRun: 4,
+            landedTasks: 4,
+            medianInputTokens: 1_200,
+            ...overrides,
+        });
+
+    const qualifying = (overrides: Record<string, unknown> = {}) =>
+        batchPerfReceipt({
+            serialWallMs: 2_000,
+            parallelWallMs: 1_000,
+            gateMs: 200,
+            tasks: [],
+            memberWorkMs: 400,
+            gateMsPerTask: 50,
+            maxWriters: 2,
+            provenance: 'real-agent',
+            linearLandings: true,
+            kpis: measured(),
+            ...overrides,
+        });
+
+    test('a complete real-agent measurement qualifies', () => {
+        const receipt = qualifying();
+        expect(receipt.provenance).toBe('real-agent');
+        expect(receipt.qualification).toEqual({ qualified: true, reasons: [] });
+        expect(receipt.pass).toBe(true);
+    });
+
+    test('a fixture is unqualified however good its numbers look', () => {
+        const receipt = qualifying({ provenance: 'fixture' });
+        expect(receipt.qualification.qualified).toBe(false);
+        expect(receipt.qualification.reasons.join(' ')).toContain('deterministic fixture');
+        // The measured-ratio verdict is untouched: the numbers are real, the claim is not.
+        expect(receipt.pass).toBe(true);
+    });
+
+    test('a real-agent run with unmeasured token evidence is unqualified', () => {
+        const receipt = qualifying({ kpis: measured({ medianInputTokens: null }) });
+        expect(receipt.qualification.qualified).toBe(false);
+        expect(receipt.qualification.reasons.join(' ')).toContain('median input tokens are unmeasured');
+    });
+
+    test('a zero or non-finite token count is evidence of nothing', () => {
+        for (const tokens of [0, Number.NaN, Number.POSITIVE_INFINITY]) {
+            const receipt = qualifying({ kpis: measured({ medianInputTokens: tokens }) });
+            expect(receipt.qualification.qualified).toBe(false);
+        }
+    });
+
+    test('serial-only measurement, a failing ratio and non-linear landings each block qualification', () => {
+        expect(qualifying({ maxWriters: 1 }).qualification.reasons.join(' ')).toContain('maxWriters 1');
+        expect(qualifying({ parallelWallMs: 1_900 }).qualification.reasons.join(' ')).toContain('exceeds 0.6');
+        expect(qualifying({ linearLandings: false }).qualification.reasons.join(' ')).toContain('not linear');
+        expect(qualifying({ serialWallMs: 0 }).qualification.reasons.join(' ')).toContain('no ratio');
+    });
+
+    test('an unmeasured overhead or gate share blocks qualification even when the ratio is green', () => {
+        const receipt = qualifying({
+            kpis: batchPerfKpis({ totalWallMs: 0, nonModelMs: 0, gatesRun: 0, landedTasks: 0, medianInputTokens: 5 }),
+        });
+        expect(receipt.qualification.qualified).toBe(false);
+        expect(receipt.qualification.reasons.join(' ')).toContain('orchestration overhead is unmeasured');
+        expect(receipt.qualification.reasons.join(' ')).toContain('gates per landed task is unmeasured');
+    });
+
+    test('the deterministic lane records fixture provenance in its own receipt', async () => {
+        // `outDir`: a test must never write into the tracked `docs/reports` folder.
+        const { runBatchPerf } = await import('./fleet-e2e-batch-perf');
+        const outDir = mkdtempSync(join(tmpdir(), 'batch-perf-receipt-'));
+        try {
+            const run = await runBatchPerf({ memberWorkMs: 20, gateMs: 5, outDir });
+            expect(run.receipt.provenance).toBe('fixture');
+            expect(run.receipt.qualification.qualified).toBe(false);
+            expect(run.receipt.linearLandings).toBe(true);
+            // A measurement run still exits 0: it MEASURED, it just cannot certify.
+            expect(run.exitCode).toBe(0);
+            expect(existsSync(run.receiptPath)).toBe(true);
+        } finally {
+            rmSync(outDir, { recursive: true, force: true });
+        }
     });
 });

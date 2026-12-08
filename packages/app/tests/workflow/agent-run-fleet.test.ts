@@ -639,8 +639,13 @@ describe('1547 R4: a member that asks for input escalates instead of failing', (
                 { role: 'coder', input: 'hello' },
                 { ...makeCtx({ workdir, vars: { executor: 'fleet', wbs: '1547' } }) },
             );
-            expect(result.ok).toBe(false);
-            expect(String(result.error)).toContain('waiting on operator input');
+            // 1555 R6 (F6): the question is a PAUSE. `ok: false` failed the state before the
+            // pipeline's escalate edge could run, so the operator never saw it and the stage could
+            // not resume; the escalated outcome is what makes implement -> escalate reachable.
+            expect(result.ok).toBe(true);
+            expect(result.pause).not.toBe(true);
+            expect(result.data?.escalated).toBe(true);
+            expect(result.data?.reason).toBe('operator-question');
             expect(readFileSync(join(workdir, '.spur/run/1547-question.md'), 'utf8')).toContain(
                 'which branch should I target?',
             );
@@ -648,6 +653,60 @@ describe('1547 R4: a member that asks for input escalates instead of failing', (
                 readFileSync(join(workdir, '.spur/run/1547/input-required.json'), 'utf8'),
             ) as Record<string, unknown>;
             expect(handle).toMatchObject({ taskId: 'task-1', contextId: 'ctx-1', memberId: 'p-remote' });
+        } finally {
+            rmSync(workdir, { recursive: true, force: true });
+        }
+    });
+});
+
+// 1555 R6 (F6): the escalated outcome is what the task pipeline's `implement -> escalate` edge keys
+// on. These assertions pin the contract the YAML guard (`test -s .spur/run/<wbs>-question.md`) and the
+// resume hop (relay the answer into the SAME contextId) both depend on.
+describe('1555 R6: a member question is a pause the engine can escalate', () => {
+    test('the escalated row is not a failure, not a host work item, and keeps the answer handle', async () => {
+        const workdir = mkdtempSync(join(tmpdir(), 'agent-run-r6-'));
+        try {
+            const deps = fleetDeps(workdir, {
+                members: [member({ instanceId: 'p-remote', executor: '', a2a: 'http://peer.test' })],
+            });
+            const a2a = {
+                runMessage: async () => ({
+                    state: 'TASK_STATE_INPUT_REQUIRED',
+                    messageId: 'msg-1',
+                    inputRequired: {
+                        prompt: 'which branch should I target?',
+                        contextId: 'ctx-1',
+                        taskId: 'task-1',
+                        runId: 'remote-run',
+                    },
+                    metadata: { reason: 'which branch should I target?' },
+                }),
+                supportsWriteFencing: async () => false,
+            };
+            const { svc } = subprocessSpy();
+            const result = await newRunner(svc, { ...deps, a2a: a2a as never }).execute(
+                { role: 'coder', input: 'hello' },
+                { ...makeCtx({ workdir, vars: { executor: 'fleet', wbs: '1555' } }) },
+            );
+            // The escalated outcome the engine reads: success + data.escalated, never a pause flag
+            // (a host work item would demand a receipt the member cannot produce).
+            expect(result).toMatchObject({ ok: true, data: { escalated: true, reason: 'operator-question' } });
+            expect(result.pause).not.toBe(true);
+            // The question the escalate guard tests for, and the handle the resume hop relays into.
+            expect(readFileSync(join(workdir, '.spur/run/1555-question.md'), 'utf8')).toContain(
+                'which branch should I target?',
+            );
+            const handle = JSON.parse(
+                readFileSync(join(workdir, '.spur/run/1555/input-required.json'), 'utf8'),
+            ) as Record<string, unknown>;
+            expect(handle).toMatchObject({ taskId: 'task-1', contextId: 'ctx-1', memberId: 'p-remote' });
+            // The stage handoff records a PAUSE, so a downstream stage cannot read it as settled.
+            const handoff = JSON.parse(readFileSync(join(workdir, '.spur/run/test-1/handoffs/s1.json'), 'utf8')) as {
+                outcome: string;
+                openQuestions: string[];
+            };
+            expect(handoff.outcome).toBe('paused');
+            expect(handoff.openQuestions.join(' ')).toContain('which branch should I target?');
         } finally {
             rmSync(workdir, { recursive: true, force: true });
         }

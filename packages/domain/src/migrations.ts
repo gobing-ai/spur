@@ -82,6 +82,16 @@ ALTER TABLE inbox_messages ADD COLUMN read_at INTEGER;
 `;
 
 /**
+ * 1555 R10: the A2A conversation id, separate from the planning-task linkage in `task_id`. Kept out
+ * of {@link INBOX_MESSAGES_SCHEMA_SQL} so the ts-db mirror DDL stays byte-compatible;
+ * addColumnIfMissing guards both fresh and legacy DBs. Mirrored in
+ * `drizzle/0063_spur_cli_inbox_messages_context_id.sql`.
+ */
+export const INBOX_MESSAGES_CONTEXT_ID_SCHEMA_SQL = `
+ALTER TABLE inbox_messages ADD COLUMN context_id TEXT;
+`;
+
+/**
  * 1266 R1 (G11, ADR-143): drop and recreate `inbox_messages` as a Spur-owned table.
  *
  * The ts-db shape could not express routing (`kind`), dispatch linkage (`task_id`,
@@ -1883,6 +1893,13 @@ export const CLI_MIGRATIONS: CliMigration[] = [
         id: '0062_spur_cli_restore_history_session_model_index',
         sql: RESTORE_HISTORY_SESSION_MODEL_INDEX_SQL,
     },
+    {
+        // 1555 R10: conversation context gets its own column — a Board thread is an A2A context that
+        // outlives individual protocol tasks and is not a planning-task linkage.
+        id: '0063_spur_cli_inbox_messages_context_id',
+        sql: INBOX_MESSAGES_CONTEXT_ID_SCHEMA_SQL,
+        addColumnIfMissing: { table: 'inbox_messages', column: 'context_id' },
+    },
 ];
 
 /** Filename marker for regenerated CLI-owned migrations. */
@@ -2127,7 +2144,8 @@ export async function applyCliMigrations(adapter: DbAdapter, migrations = CLI_MI
         // 0043 and 0053 ALTER inbox_messages — same table-absence shape as 0041/0027.
         const inboxColumnSkip =
             (migration.id === '0043_spur_cli_inbox_messages_request_key' ||
-                migration.id === '0053_spur_cli_inbox_messages_read_at') &&
+                migration.id === '0053_spur_cli_inbox_messages_read_at' ||
+                migration.id === '0063_spur_cli_inbox_messages_context_id') &&
             !(await tableExists(adapter, 'inbox_messages'));
 
         // 0044 ALTERs coordination_runs — same table-absence shape as 0041/0043

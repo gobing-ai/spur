@@ -32,6 +32,18 @@
         },
         {
             "from": "escalate",
+            "to": "review",
+            "kind": "shell",
+            "command": "test -n \"$__hitlInput\" -a \"$__escalateReturn\" = review"
+        },
+        {
+            "from": "escalate",
+            "to": "remediate",
+            "kind": "shell",
+            "command": "test -n \"$__hitlInput\" -a \"$__escalateReturn\" = remediate"
+        },
+        {
+            "from": "escalate",
             "to": "implement",
             "kind": "shell",
             "command": "test -n \"$__hitlInput\""
@@ -86,9 +98,21 @@
         },
         {
             "from": "remediate",
+            "to": "escalate",
+            "kind": "shell",
+            "command": "test -s .spur/run/$wbs-question.md"
+        },
+        {
+            "from": "remediate",
             "to": "gate",
             "kind": "always",
             "command": null
+        },
+        {
+            "from": "review",
+            "to": "escalate",
+            "kind": "shell",
+            "command": "test -s .spur/run/$wbs-question.md"
         },
         {
             "from": "review",

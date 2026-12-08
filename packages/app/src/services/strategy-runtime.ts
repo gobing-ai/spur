@@ -1120,7 +1120,10 @@ export class StrategyRuntime {
                 ...(await this.ctx.tasks.list({ status: 'wip' })),
             ];
             const landing = await this.integrationState(normalized, lanes, dispatchable);
-            if (landing.unlanded.length === 0) return;
+            // 1555 R4 (F4): an empty queue still gets a tick. Feature completion is a separate durable
+            // step from the landing, so skipping the queue whenever nothing is left to land meant a
+            // crash between them never healed — the tick now always runs and the queue's own recovery
+            // pass finishes what the landing owed.
             const tasks = new Map((await this.ctx.tasks.list()).map((task) => [task.wbs, task]));
             const queue = new FleetIntegrationQueue({
                 baseBranch: await this.currentBranch(normalized),
@@ -1135,13 +1138,15 @@ export class StrategyRuntime {
                 },
                 completeFeature: async (featureId) => {
                     if (this.ctx.completeFeature === undefined) return;
-                    const featureTasks = [...tasks.values()].filter((t) => t.feature_id === featureId);
+                    // Fresh state, read now: the snapshot above predates this landing, so the task
+                    // that just landed would still read `testing` from it. Completion is claimed only
+                    // when every task of the feature is terminal — the guarded FeatureService path
+                    // still has the final word, and an early claim simply writes no marker and retries.
+                    const fresh = await this.ctx.tasks.list();
+                    const featureTasks = fresh.filter((task) => task.feature_id === featureId);
                     const allTerminal =
                         featureTasks.length > 0 &&
-                        featureTasks.every(
-                            (t) =>
-                                t.wbs === landing.unlanded[0]?.wbs || t.status === 'done' || t.status === 'cancelled',
-                        );
+                        featureTasks.every((task) => task.status === 'done' || task.status === 'cancelled');
                     if (allTerminal) await this.ctx.completeFeature(featureId);
                 },
             });

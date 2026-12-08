@@ -4,6 +4,7 @@ import {
     type A2aCard,
     type A2aClient,
     type A2aClientTask,
+    A2aHttpClient,
     A2aMemberTransport,
     terminalOf,
 } from '../../src/services/a2a-member-transport';
@@ -104,7 +105,10 @@ async function harness(
         env?: Record<string, string>;
         client?: FakeClient;
         now?: () => number;
+        sleep?: () => Promise<void>;
         cardRefs?: () => Promise<string>;
+        /** A real client (loopback HTTP) instead of the fake; `client` keeps the call recorder. */
+        transportClient?: A2aClient;
     } = {},
 ) {
     let db: DbAdapter | undefined;
@@ -114,9 +118,9 @@ async function harness(
         cwd: '/tmp/a2a-test',
         getDb,
         env: options.env ?? { REMOTE_TOKEN: 'secret-value' },
-        client,
+        client: options.transportClient ?? client,
         pollIntervalMs: 1,
-        sleep: async () => undefined,
+        sleep: options.sleep ?? (async () => undefined),
         ...(options.now !== undefined ? { now: options.now } : {}),
         ...(options.cardRefs !== undefined ? { cardRefs: options.cardRefs } : {}),
     });
@@ -205,10 +209,18 @@ describe('1334: one keyed inbox request becomes one A2A turn', () => {
     });
 
     test('AC3: a wait deadline is outcome-unknown and a restart re-attaches without a second send', async () => {
-        let clock = 0;
         const client = new FakeClient();
         client.states = [task('TASK_STATE_WORKING'), task('TASK_STATE_WORKING'), task('TASK_STATE_COMPLETED')];
-        const h = await harness({ client, now: () => (clock += 10) });
+        // 1555 R9: the budget is one absolute deadline, so time must advance where a turn waits —
+        // the poll sleep — not on every clock read.
+        let clock = 0;
+        const h = await harness({
+            client,
+            now: () => clock,
+            sleep: async () => {
+                clock += 10;
+            },
+        });
         const first = await h.transport.dispatch(MEMBER, 'read only question', {
             tasks: h.tasks,
             fromId: 'operator',
@@ -587,9 +599,148 @@ describe('1547 R2/R3/R4: streaming, card skills and the input-required bridge', 
         });
         const handle = paused.inputRequired;
         if (handle === undefined) throw new Error('expected an input-required handle');
-        client.states = [task('TASK_STATE_COMPLETED')];
+        // 1555 R7 re-reads the paused task before answering, so the pause is still INPUT_REQUIRED
+        // at answer time and the terminal state arrives after the send.
+        client.states = [task('TASK_STATE_INPUT_REQUIRED'), task('TASK_STATE_COMPLETED')];
         const resumed = await h.transport.resumeInput(MEMBER, handle, 'use main');
         expect(client.lastSend).toMatchObject({ text: 'use main', contextId: 'ctx-1' });
         expect(legacyWord(resumed)).toBe('completed');
+    });
+});
+
+// 1555 R9 (F10): a remote that accepts the message and then goes silent used to hold the dispatch
+// past its declared budget — the stream's `read()` and the task body were both unbounded. The bound
+// is now one absolute deadline shared by preflight, send, subscribe and every poll.
+describe('1555 R9: a silent remote cannot hold a dispatch past its budget', () => {
+    test('a hung status stream falls back to bounded polling and ends outcome-unknown in time', async () => {
+        const ssePaths = new Set(['/tasks/remote-1:subscribe', '/tasks/remote-1']);
+        const server = Bun.serve({
+            port: 0,
+            idleTimeout: 0,
+            fetch(request) {
+                const path = new URL(request.url).pathname;
+                if (path === '/.well-known/agent-card.json') {
+                    return Response.json({
+                        supportedInterfaces: [{ protocolVersion: '1.0' }],
+                        capabilities: { streaming: true },
+                    });
+                }
+                if (path === '/message:send') {
+                    return Response.json({ task: { id: 'remote-1', contextId: 'ctx-1' } });
+                }
+                if (ssePaths.has(path)) {
+                    return new Response(
+                        new ReadableStream({
+                            start(controller) {
+                                controller.enqueue(new TextEncoder().encode(': open\n\n'));
+                                // Never a data frame, never a close.
+                            },
+                        }),
+                        { headers: { 'content-type': 'text/event-stream' } },
+                    );
+                }
+                return Response.json({});
+            },
+        });
+        try {
+            const transportClient = new A2aHttpClient({ env: {} });
+            const h = await harness({ transportClient });
+            // The real loopback peer is the member's card origin; no credential is declared.
+            const remote = { ...MEMBER, a2a: `http://127.0.0.1:${server.port}`, authEnv: undefined };
+            const started = Date.now();
+            const outcome = await h.transport.dispatch(remote, 'read only question', {
+                tasks: h.tasks,
+                fromId: 'operator',
+                requestKey: 'run-9/review',
+                timeoutMs: 400,
+            });
+            const elapsed = Date.now() - started;
+            expect(legacyWord(outcome)).toBe('outcome-unknown');
+            // The stream's own budget is min(5s, remaining); the whole dispatch stays inside its own.
+            expect(elapsed).toBeLessThan(4_000);
+        } finally {
+            server.stop(true);
+        }
+    }, 15_000);
+});
+
+// 1555 R7 (F7): an answer must reach the conversation that asked, exactly once per question. Before
+// this, `resumeInput` sent into whatever task id it was handed: an answer for another conversation, an
+// already-terminal task or a wrong member still produced a request, and a member asking twice used the
+// same message key for both answers, so the second could be suppressed as a duplicate.
+describe('1555 R7: an answer reaches the conversation that asked', () => {
+    const paused = (overrides: Partial<A2aClientTask> = {}): A2aClientTask => ({
+        ...task('TASK_STATE_INPUT_REQUIRED'),
+        ...overrides,
+    });
+
+    async function pausedHandle(): Promise<{
+        h: Awaited<ReturnType<typeof harness>>;
+        handle: { taskId: string; contextId: string; round?: number };
+    }> {
+        const client = new FakeClient();
+        client.states = [paused()];
+        const h = await harness({ client });
+        const result = await h.transport.dispatch(MEMBER, 'read only', {
+            tasks: h.tasks,
+            fromId: 'operator',
+            requestKey: 'input/r7',
+        });
+        const handle = result.inputRequired;
+        if (handle === undefined) throw new Error('expected an input-required handle');
+        return { h, handle };
+    }
+
+    test('a terminal task is never answered', async () => {
+        const { h, handle } = await pausedHandle();
+        h.client.states = [task('TASK_STATE_COMPLETED')];
+        const outcome = await h.transport.resumeInput(MEMBER, handle, 'use main');
+        expect(legacyWord(outcome)).toBe('outcome-unknown');
+        expect(outcome.metadata.reason).toContain('is not waiting for input');
+        expect(h.client.sendCount).toBe(1); // the original dispatch only
+        expect(h.client.calls.filter((call) => call.startsWith('send:'))).toHaveLength(1);
+    });
+
+    test('an answer whose context moved is never sent', async () => {
+        const { h, handle } = await pausedHandle();
+        h.client.states = [paused({ contextId: 'ctx-other' })];
+        const outcome = await h.transport.resumeInput(MEMBER, handle, 'use main');
+        expect(outcome.metadata.reason).toContain('belongs to another conversation');
+        expect(h.client.sendCount).toBe(1);
+    });
+
+    test('the answer key is per round, so a second question is still answerable', async () => {
+        const { h, handle } = await pausedHandle();
+        h.client.states = [paused(), task('TASK_STATE_COMPLETED')];
+        await h.transport.resumeInput(MEMBER, { ...handle, round: 1 }, 'first answer');
+        h.client.states = [paused(), task('TASK_STATE_COMPLETED')];
+        await h.transport.resumeInput(MEMBER, { ...handle, round: 2 }, 'second answer');
+        const sends = h.client.calls.filter((call) => call.startsWith('send:'));
+        expect(sends).toEqual(['send:input/r7', 'send:task-1:answer:1', 'send:task-1:answer:2']);
+    });
+
+    test('replaying the same answer reuses its round key instead of minting a new one', async () => {
+        const { h, handle } = await pausedHandle();
+        h.client.states = [paused(), task('TASK_STATE_COMPLETED')];
+        await h.transport.resumeInput(MEMBER, { ...handle, round: 1 }, 'use main');
+        h.client.states = [paused(), task('TASK_STATE_COMPLETED')];
+        await h.transport.resumeInput(MEMBER, { ...handle, round: 1 }, 'use main');
+        const answers = h.client.calls.filter((call) => call.startsWith('send:task-1:answer'));
+        expect(answers).toEqual(['send:task-1:answer:1', 'send:task-1:answer:1']);
+    });
+
+    test('a persisted handle carries the round a second question continues from', async () => {
+        const client = new FakeClient();
+        client.states = [paused(), paused()];
+        const h = await harness({ client });
+        const first = await h.transport.dispatch(MEMBER, 'read only', {
+            tasks: h.tasks,
+            fromId: 'operator',
+            requestKey: 'input/r7-rounds',
+        });
+        const runId = first.inputRequired?.runId ?? '';
+        expect((await h.transport.inputRequired(runId))?.round).toBe(1);
+        await h.transport.clearInputRequired(runId);
+        expect(await h.transport.inputRequired(runId)).toBeNull();
     });
 });

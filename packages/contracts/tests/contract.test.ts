@@ -433,6 +433,8 @@ describe('contract composition', () => {
             inReplyTo: null,
             threadId: 'msg_1',
             requestKey: null,
+            // 1555 R10: the A2A conversation column, nullable like the planning-task linkage.
+            contextId: null,
             taskId: null,
             parentRunId: null,
             createdAt: 1,

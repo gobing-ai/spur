@@ -2049,6 +2049,8 @@ export async function runFleetPerf(options: {
             `fleet-perf batch: serial ${batch.receipt.serialWallMs}ms, parallel ${batch.receipt.parallelWallMs}ms, ` +
                 `ratio ${batch.receipt.ratio?.toFixed(3) ?? 'n/a'} (target ${batch.receipt.target}) — ` +
                 `${batch.receipt.pass ? 'PASS' : 'MISS'}${batch.receipt.gateShardingFlag ? ', gate sharding flagged' : ''}; ` +
+                // 1555 R13: a measured ratio is not a qualification — say which one this is.
+                `${batch.receipt.qualification.qualified ? 'QUALIFIED' : `unqualified (${batch.receipt.provenance}): ${batch.receipt.qualification.reasons.join('; ')}`}; ` +
                 `receipt at ${batch.receiptPath}\n`,
         );
         if (batch.exitCode !== 0) return batch.exitCode;

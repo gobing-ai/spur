@@ -359,6 +359,7 @@ function row(over: Partial<InboxRow> & { id: string }): InboxRow {
         inReplyTo: null,
         threadId: over.id,
         requestKey: null,
+        contextId: null,
         taskId: null,
         parentRunId: null,
         createdAt: 1_000,
