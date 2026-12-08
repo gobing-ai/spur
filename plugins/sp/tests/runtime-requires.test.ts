@@ -10,7 +10,7 @@
  *   R2a/AC1 — every entity has a valid 0162 `requires` list, sorted, deduped,
  *             containing `local-fs`; no `hooks`/`subagents` (explicit allow-list).
  *   R2b/R2c/AC2 — declared ⊇ derived and declared ⊆ derived ∪ {local-fs}; the
- *             group snapshot matches the 2026-11-04 scan (AC2).
+ *             group snapshot matches the scan plus the explicit 1557 review additions (AC2).
  *   AC3     — the pure check functions report undeclared use on mutated fixtures,
  *             including a command that inherits through a dispatched skill.
  *
@@ -180,9 +180,9 @@ function checkRequires(list: Entity[]): string[] {
 }
 
 describe('runtime-requires (task 1291 / feature I14 R1, R2)', () => {
-    test('85 sp entities are collected (42 skills, 39 commands, 4 agents)', () => {
-        expect(entities.length).toBe(85);
-        expect(byPath.size).toBe(85);
+    test('87 sp entities are collected (43 skills, 40 commands, 4 agents)', () => {
+        expect(entities.length).toBe(87);
+        expect(byPath.size).toBe(87);
     });
 
     test('R2a/AC1: every entity declares a valid, sorted, deduped requires list containing local-fs', () => {
@@ -209,7 +209,7 @@ describe('runtime-requires (task 1291 / feature I14 R1, R2)', () => {
         expect(bad).toEqual([]);
     });
 
-    test('R2b/R2c/AC2: declared equals the derived closure and the group snapshot matches 2026-11-04 (local-fs +1 since 1292 sp-bot-bootstrap)', () => {
+    test('R2b/R2c/AC2: declared equals the derived closure with the two 1557 improvement-review additions', () => {
         expect(checkRequires(entities)).toEqual([]);
 
         const groups: Record<string, number> = {};
@@ -221,7 +221,7 @@ describe('runtime-requires (task 1291 / feature I14 R1, R2)', () => {
         // dev-find-issue was local-fs only.
         // dev-job-continue and dev-rsi each add one cli:spur,local-fs command.
         expect(groups).toEqual({
-            'cli:spur,local-fs': 66,
+            'cli:spur,local-fs': 68,
             'cli:gh,local-fs': 2,
             'cli:gh,cli:spur,local-fs': 3,
             'local-fs': 14,

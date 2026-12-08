@@ -1,8 +1,8 @@
 ---
 name: improvement-review
 description: >-
-  Coordinate an evidence-backed improvement review with stable finding identities,
-  explicit operator approvals, bounded direct fixes, and one task handoff.
+  Coordinate evidence-backed improvement review: freeze exact edit plans and native
+  checks, collect explicit operator decisions, and route accepted work once.
 requires: [cli:spur, local-fs]
 license: Apache-2.0
 version: 1.0.0
@@ -20,93 +20,82 @@ see_also:
 
 # sp:improvement-review — evidence-backed improvement triage
 
-Turn a validated report into an operator-reviewable set of stable actions. The skill is a
-coordinator: it consumes a supplied report and optional typed proposal sidecar, preserves evidence
-and decisions, and routes approved actions through their existing owner. During collection and
-review it never interprets raw history or mutates a source; after explicit approval it delegates
-an eligible direct edit through the owning lifecycle. It never starts RSI, activates a
-measured-improvement campaign, or treats a model completion as approval.
+Consume a validated report and optional typed proposal sidecar, retain evidence and decisions,
+and coordinate approved work. Collection never interprets raw history or changes source files.
+The history producer remains sp:history-anatomy. Missing, absent or malformed proposal data is an
+ingestion gap requiring visible reconciliation; it never proves that the report has no findings.
+Reuse the existing proposal ledger/SIM, workflow transport and CLI-gated task writer.
 
-## Inputs and identity
+## Dispatch
 
-Require an explicit report path (or a workflow receipt naming one), its source producer and source
-revision. For history, the producer is `sp:history-anatomy`; raw session/history files are outside
-this skill. Read the report's stable finding key, evidence anchor and remediation fields. If a typed
-sidecar exists, validate every item against `evolutionProposalInputSchema`; absent or malformed
-sidecars are an ingestion gap, never an empty finding set. Reuse SIM/proposal-ingest results rather
-than creating a second memory or proposal store.
+A new review requires report-path and source; translate optional sidecar and feature arguments into
+`spur workflow run improvement-review.yaml --vars <JSON> --json`. This workflow enforces executor=host.
+For a supplied audit with typed proposals, start it with:
 
-Every action gets an identity tuple:
-
-```text
-(findingKey, actionKey, sourceRevision, evidenceRef, targetPath, targetHash)
+```bash
+spur workflow run improvement-review.yaml --vars '{"reportPath":".spur/reports/audit.md","source":"spur-doctor","sidecarPath":".spur/run/proposals.json"}' --json
 ```
 
-`actionKey` is stable for the remediation, not its prose title. Persist this tuple in the review
-receipt and use it to reconcile retries. A changed source revision or target hash makes a prior
-approval stale; preserve the approval and require a new review.
+An existing run-id is inspected and continued, never replaced. Internal `--stage triage|plan|approval`
+uses the supplied `--receipt` and `--run-id` to perform only the corresponding
+[host work item](references/stages.md).
+
+Public decisions require all of `--run-id`, `--review` and `--decisions`. Inspect that exact run,
+verify its paused approval work item belongs to the review, validate the operator-selected decision
+JSON, and continue through the existing host receipt transport. Reject unsupported shorthand,
+missing identities and ambiguous runs; never choose the newest matching action.
+The public review value is the persisted reviewId; internal receipt paths use a separate argument.
+
+## Evidence and identity
+
+Every action retains `(findingKey, actionKey, sourceRevision, evidenceRef, targetPath, targetHash)`.
+The action key distinguishes remediation hypotheses. A sealed direct plan additionally binds exact
+replacement content, its digest, owner kind/path and native check argv into the approval fingerprint.
+An action key by itself never binds approval. A changed source revision or target hash makes a prior
+approval stale. Persisted JSON is strictly validated, including its shape, state and derived hashes;
+corrupt state needs explicit reconciliation.
 
 ## Triage and approval
 
-Produce one table with finding, evidence, owner, impact, verification, reversibility, existing task
-or proposal link, recommended route and current disposition. Allowed dispositions are
-`proposed`, `approved`, `rejected`, `deferred`, `applied`, `tasked`, `linked`, `stale` and
-`blocked`.
+Show finding, evidence, owner, proposed exact change, impact, verification, reversibility, existing
+active task and disposition. Approval is explicit per action and follows plan sealing. Present the
+sealed content or diff and fingerprint before asking; wait for the operator's actual response.
+Workflow profile=auto, DecisionMaker, a previous task approval, report publication or model completion
+cannot answer. Rejected, deferred, stale and completed outcomes remain visible on retries.
 
-Approval is explicit per action. It must be an operator response bound to the full identity tuple;
-workflow `profile=auto`, DecisionMaker approval, report publication, a prior task-pipeline approval,
-or a successful child run cannot answer it. Rejected and deferred actions remain visible on retries.
-Before applying or filing, re-read the source revision, target bytes and active task set. Any drift
-becomes `stale` and performs no write.
+## Routing
 
-## Routing after approval
+A direct plan requires a bounded low-impact edit, including a simple
+code correction or ordinary documentation/skill Markdown edit, plus an exact owner and check argv.
+File type does not decide risk; human review must still judge semantic impact. Permissions, policy,
+workflow, security, schema, runtime or public API changes remain task-routed; complex code is also
+task-routed. Native protected-target checks conservatively route harness/corpus/configuration owners
+through tasks. Never claim that a machine proves every code change harmless.
 
-Apply directly only when all of these are true:
+Use the owning documentation or Superskill authoring procedure while preparing proposed content.
+Owners are documentation, project-checks, superskill-skill or superskill-command. Skill/command
+Markdown requires its actual capability owner; freeform lifecycle strings are invalid. After approval,
+the native service writes only the exact approved content and executes the owner validator and
+approved check argv through ProcessExecutor. It records actual exit codes and bounded redacted
+outputs. A host-authored pass file or arbitrary afterHash cannot certify a change.
 
-- the operator approved this exact action;
-- the target is a bounded low-impact edit (including pure documentation/skill Markdown or a simple
-  code correction such as displayed-text/typo cleanup) with no consequential behavior, permission,
-  workflow, policy, schema, security, runtime or API change;
-- the owning authoring/capability lifecycle and focused checks are known; and
-- the target hash still matches the approval.
+The service checks source/target freshness immediately before effects and exact content again after
+native checks. These are cooperative checks, not atomic CAS against unrelated external editors.
+Observed drift, failed checks or uncertain effects retain application ownership for reconciliation.
+Never relaunch to replay an uncertain write or expand the approved edit.
 
-File type does not decide risk. Agent instructions, workflow text, rules, contracts and
-architecture docs are task-routed when they can change behavior or authority; complex code is also
-task-routed. Use the owning
-`sp:doc-evolve`, Superskill, or other native process for direct edits and record its evidence.
+For accepted remaining work, link an existing active task when it owns the finding and target.
+Otherwise create exactly one CLI-gated meta task, with stable keys, evidence and verification scope.
+Do not create a blank task: an empty accepted complex set writes a no-action receipt. No per-finding
+task is needed for a successfully verified approved direct edit.
 
-For approved work that needs implementation, investigation or coordination, first link an existing
-active task when its finding key and target are covered. Otherwise create exactly one CLI-gated
-`spur task create --template meta` task (add `--feature <feature>` when a feature owner exists)
-containing the accepted action rows, stable finding keys, evidence, acceptance criteria and
-verification plan. Do not create a blank task; if the accepted complex set is empty, write only a
-no-action receipt.
+Do not activate RSI, measured-improvement campaigns, source adoption or external publication as a
+side effect. Those require separate explicit operator decisions.
 
-An approval is addressable only through the persisted review receipt: callers must supply its
-`reviewId` and the complete identity tuple (or its persisted fingerprint) together with the
-`actionKey`. An `--approve <action-key>` value by itself never binds to the latest or an arbitrary
-matching action.
+## Completion
 
-Do not invoke `/sp:dev-improve`, `rsi-loop`, `improvement-campaign activate`, source adoption or
-external publication automatically. Those are separate explicit operator decisions.
-
-## Durable workflow handoff
-
-The `improvement-review` workflow owns sequencing and run-scoped receipts:
-
-```bash
-spur workflow run improvement-review.yaml \
-  --vars '{"reportPath":".spur/reports/<report>.md","source":"history-anatomy"}' --json
-```
-
-The workflow may pause for an approval work item. Continue the same run with the receipt or explicit
-answer; never relaunch to bypass a pause. A completed report with no actionable findings still emits
-a receipt. The daily schedule is a source adapter and must retain the literal `history import`
-chain so the existing history-refresh exclusion remains effective.
-
-## Verification
-
-Before reporting completion, verify the report path and source revision, inspect the receipt, run the
-owning checks for any direct edit, and run `spur task check` for any created task. Record malformed
-sidecar gaps, stale targets, skipped actions and untested paths explicitly. Use JSON CLI output for
-machine decisions; never raw-write task/feature corpus files.
+Inspect native receipts and actual check outcomes. The existing workflow handles one-task routing
+and finalization. Interrupted ownership has no TTL takeover; reconcile native run state, source
+bytes, task markers and output records before recovery. Report untested paths and missing tools.
+The daily scheduler preserves the literal history import/report chain and asynchronously dispatches
+the review; successful dispatch proves neither operator approval nor application.

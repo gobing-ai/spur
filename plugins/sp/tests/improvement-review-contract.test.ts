@@ -39,5 +39,7 @@ test('the command remains a thin reusable adapter', () => {
     expect(command).toContain('history-anatomy');
     expect(command).toMatch(/never approves, mutates,\s+starts an experiment or creates a task/);
     expect(command).toContain('persisted `--review`');
-    expect(command).toMatch(/`--approve <action-key>`\s+alone must fail/);
+    expect(command).toContain('--decisions <path>');
+    expect(command).toContain('--run-id <run-id>');
+    expect(command).not.toMatch(/\|\s*`--(?:approve|reject)\b/);
 });

@@ -1,47 +1,47 @@
 ---
-description: "Run a reusable Improvement Review over a supplied evidence report; require explicit per-action approval before direct fixes or task handoff"
+description: "Review supplied evidence, freeze exact bounded edits and native checks, and require explicit operator decisions before routing work"
 requires: [cli:spur, local-fs]
 role: planner
-argument-hint: "<report-path> [--source <history-anatomy|spur-doctor|other>] [--sidecar <path>] [--feature <id>] [--review <review-id>] [--approve <action-key>] [--reject <action-key>] [--json]"
+argument-hint: "[<report-path> --source <producer>] [--sidecar <path>] [--feature <id>] [--run-id <run-id> --review <review-id> --decisions <path>] [--json]"
 allowed-tools: ["Bash", "Read", "Write", "Grep", "Glob", "Edit", "Skill", "AskUserQuestion"]
 ---
 
 # Dev Improvement Review
 
-`/sp:dev-improvement-review` routes a supplied evidence report through
-`sp:improvement-review`. It is reusable for daily history-anatomy reports, artifact audits,
-session reviews and other evidence producers that can provide stable finding keys and anchors.
+`/sp:dev-improvement-review` delegates to `sp:improvement-review` for daily history reports,
+artifact audits, session reviews and other named evidence producers with stable finding anchors.
 
-## Arguments
+## Argument Flags
 
-| Argument | Description | Default |
+| Flag | Description | Default |
 | --- | --- | --- |
-| `<report-path>` | Validated report or workflow receipt naming the report. | required |
-| `--source` | Producer identity (`history-anatomy`, `spur-doctor`, or another named producer). | required |
-| `--sidecar` | Optional typed proposal sidecar; malformed/absent input is recorded as an ingestion gap. | none |
-| `--feature` | Existing feature for one accepted complex-work meta task. | none |
-| `--review <review-id>` | Persisted review receipt that owns the approval/rejection identity. Required with an action decision. | none |
-| `--approve <action-key>` | Explicitly approve one exact action identity. Repeatable. | none |
-| `--reject <action-key>` | Explicitly reject one exact action identity. Repeatable. | none |
-| `--json` | Emit the review receipt as JSON. | off |
+| `<report-path>` | Validated evidence report. Required when starting a review. | none |
+| `--source <producer>` | Named producer, such as history-anatomy or spur-doctor. Required when starting. | none |
+| `--sidecar <path>` | Optional typed proposals; absent/malformed data remains a visible ingestion gap. | none |
+| `--feature <id>` | Existing feature for accepted complex work's one meta task. | none |
+| `--run-id <run-id>` | Exact existing workflow to inspect/continue; required with decisions. | none |
+| `--review <review-id>` | Exact persisted `--review` identity matching that run; required with decisions. | none |
+| `--decisions <path>` | Operator-selected JSON containing reviewId and every actionKey, sealed fingerprint and approved/rejected/deferred disposition. Requires run-id and review. | none |
+| `--json` | Emit the review/continuation result as JSON. | off |
+
+See the [shared flag glossary](../skills/spur-dev/references/flag-glossary.md).
 
 ## Usage
 
 ```text
-/sp:dev-improvement-review .spur/reports/2026-12-08-history-anatomy.md --source history-anatomy
-/sp:dev-improvement-review .spur/reports/audit.md --source spur-doctor --sidecar .spur/run/a-proposals.json --json
+/sp:dev-improvement-review .spur/reports/audit.md --source spur-doctor --sidecar .spur/run/proposals.json
+/sp:dev-improvement-review --run-id <run-id> --review <review-id> --decisions .spur/run/decisions.json
 ```
 
 ## Implementation
 
-Invoke `Skill(skill="sp:improvement-review", args="$ARGUMENTS")`. The skill owns evidence
-validation, stable-key reconciliation, explicit approval, stale-target checks, bounded direct-fix
-routing and the single-task handoff. Every approval/rejection must name a persisted `--review`
-receipt and the complete identity tuple (or fingerprint) for the action; `--approve <action-key>`
-alone must fail rather than bind the latest matching action. This command never approves, mutates,
-starts an experiment or creates a task on its own. It does not reinterpret raw history; for a
-history source, run the existing `sp:history-anatomy` producer first.
+Invoke `Skill(skill="sp:improvement-review", args="$ARGUMENTS")`. The skill owns stage routing,
+operator interaction and the existing workflow transport. This thin command never approves, mutates,
+starts an experiment or creates a task on its own. Unsupported decision shorthand is rejected;
+there is one decision transport, using run-id, review and the fingerprint-bearing decisions file.
 
-The daily scheduler invokes the durable `improvement-review` workflow after the literal history
-import chain. A scheduled run may prepare a review and pause; it must not inherit task-pipeline
-`profile=auto` or DecisionMaker consent.
+The [host stage procedure](../skills/improvement-review/references/stages.md) defines exact JSON
+and continuation steps. Internal dispatch uses `--stage triage|plan|approval --receipt <path> --run-id <id>`;
+these private work-item arguments use receipt paths. Public review always means reviewId.
+A supplied decisions file is processed only for its exact paused approval work item, never the latest
+matching review. A scheduled job or automatic profile supplies no operator decision.

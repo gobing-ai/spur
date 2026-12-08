@@ -35,6 +35,7 @@ import { HitlInputActionRunner } from './actions/hitl-input';
 import { HitlSelectActionRunner } from './actions/hitl-select';
 import { type HostAllowlist, HttpRequestActionRunner, type HttpRequester } from './actions/http-request';
 import { ImprovementCampaignActionRunner } from './actions/improvement-campaign';
+import { ImprovementReviewActionRunner } from './actions/improvement-review';
 import { JobAwaitActionRunner } from './actions/job-await';
 import { MeasuredImprovementActionRunner } from './actions/measured-improvement';
 import { ProofFingerprintActionRunner } from './actions/proof-fingerprint';
@@ -175,6 +176,9 @@ export function registerSpurBuiltins(host: WorkflowEngineHost, options: SpurWork
         }),
         'builtin',
     );
+    // I627: deterministic report/approval receipt coordination. The action never edits a target;
+    // approved direct edits remain an explicit owner-lifecycle agent step in the workflow.
+    host.registerAction(new ImprovementReviewActionRunner(), 'builtin');
     host.registerAction(new RuleCheckActionRunner(options.ruleService), 'builtin');
     host.registerAction(new FileExistsActionRunner(fileSystem), 'builtin');
     host.registerAction(new FileReadActionRunner(fileSystem), 'builtin');

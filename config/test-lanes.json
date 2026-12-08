@@ -660,6 +660,12 @@
             "reason": "CLI children drive an improvement campaign in its own temp project (apps/cli/tests/workflow/improvement-campaign-cli-e2e.heavy.test.ts:67,72) and poll the async child to a terminal state with a 60 s cap (…:104-105); each run owns its DB, and no duration is asserted."
         },
         {
+            "path": "apps/cli/tests/workflow/improvement-review-cli-e2e.heavy.test.ts",
+            "lane": "concurrent",
+            "shares": ["cli-spawn"],
+            "reason": "Runs the real review workflow and task CLI in isolated temporary projects, resumes host work items and records a repeatable receipt; each case owns its database and asserts outcomes rather than duration."
+        },
+        {
             "path": "apps/cli/tests/workflow/idea-followup-ledger-e2e.heavy.test.ts",
             "lane": "concurrent",
             "shares": ["cli-spawn"],
@@ -778,6 +784,12 @@
             "lane": "serial",
             "shares": ["operator-env", "timing-sensitive"],
             "reason": "Spawns detached real Bun sleepers, SIGKILLs their owners and asserts refreshProjects() sweeps the orphans within a 1 s kill timeout (packages/app/tests/services/supervisor-orphans.heavy.test.ts:29-108); it also sets the process-global SPUR_PROJECTS_FILE (line 35), so it must not share a worker with another registry reader."
+        },
+        {
+            "path": "packages/app/tests/services/improvement-review-effects.heavy.test.ts",
+            "lane": "concurrent",
+            "shares": ["cli-spawn"],
+            "reason": "Runs installed Superskill skill validation in an isolated temporary project; the bounded native effect and drift proofs run in the regular integration lane."
         },
         {
             "path": "packages/app/tests/workflow/improvement-code-latency-e2e.heavy.test.ts",

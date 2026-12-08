@@ -3,7 +3,7 @@ kind: design
 title: "Workflow composition contract"
 status: implemented
 created_at: 2026-08-19
-updated_at: 2026-11-14
+updated_at: 2026-12-07
 related: [D9, F96, "0603", "0604", "0606", "0608", "0610", "0703"]
 tags: [contract, D9, F96, workflow]
 ---
@@ -31,6 +31,7 @@ residual-completeness scan and answer-lint machinery were retired with the slim-
 | `wrapup-pipeline.yaml` | completed-task wrap-up | keep separate |
 | ~~`pr-review.yaml`~~ | *(deleted 2026-10-18)* | **removed under task 1251 (feature D66, ADR-142)** — the 0866 retention rested entirely on its caller half: the declared callers were the SSOT claim, not real traffic (still zero real completions). D66 removed the claim instead of the evidence — `spur builder pr-check → pr-open → pr-review → pr-status` already own the sequencing in `runPrVerb`, and `sp:pr-reviewing` calls them directly |
 | `history-anatomy.yaml` | daily/ad-hoc diagnostic report | keep separate; real completions in the window (7 `done`, last 2026-09-13) |
+| `improvement-review.yaml` | evidence-backed review and operator-approved routing | keep separate; host-executor coordinator dispatched from the daily history job (I627) |
 | ~~`wayfinder-resolution.yaml`~~ | *(deleted 2026-10-18)* | **removed under task 1251 (feature D66, ADR-142)** — the single real completion that carried the 0866 retention was 2026-07-19 and never repeated; the investigate hop is a `sp:wayfinder` skill procedure, which is where a free-form research loop belongs |
 | `task-lifecycle.yaml` | TaskStatus FSM | **retained (task 0866)**: 545 non-dry runs / 40 real `done` (last 2026-09-16), externally driven by `requestTransition`; zero `action_runs` is correct for a pure status FSM, never evidence of absent traffic |
 | `feature-lifecycle.yaml` | FeatureStatus FSM | **retained (task 0866)**: 118 non-dry runs / 29 real `done` (last 2026-09-15); same externally driven shape as `task-lifecycle` |
