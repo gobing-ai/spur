@@ -1,0 +1,175 @@
+# Generic evidence triage and operator-led routing; the daily history job is its first adapter.
+# executor=host is enforced by the builtin, independently of profile or agent configuration.
+"$schema": "@gobing-ai/spur/schemas/state-machine-workflow.schema.json"
+kind: state-machine
+name: improvement-review
+version: "1"
+description: "Prepare an evidence-backed review, require explicit operator decisions, and route accepted work once"
+iterationBound: 14
+initialState: prepare
+terminalStates: [done, failed]
+failureStates: [failed]
+vars:
+  executor: host
+  agent: auto
+  source: history-anatomy
+  reportPath: ""
+  sidecarPath: ""
+  feature: ""
+  reviewId: ""
+  spurBin: spur
+  __runId: ""
+  reviewReceiptPath: ""
+  reviewStatus: ""
+  reviewActionCount: "0"
+  reviewDirectCount: "0"
+  reviewTaskCount: "0"
+  reviewApprovedCount: "0"
+  reviewStaleCount: "0"
+  reviewIngestionGap: ""
+states:
+  - id: prepare
+    description: "Freeze supplied evidence and identities; history defaults to the existing daily report path."
+    onEnter:
+      - kind: improvement-review
+        options:
+          operation: prepare
+          reportPath: "${vars.reportPath}"
+          source: "${vars.source}"
+          sidecarPath: "${vars.sidecarPath}"
+          reviewId: "${vars.reviewId}"
+  - id: triage
+    description: "Host-only reconciliation of report findings when typed proposal data is unavailable."
+    onEnter:
+      - kind: agent.run
+        options:
+          agent: "${vars.agent}"
+          role: planner
+          input: "/sp:dev-improvement-review --stage triage --receipt \"${vars.reviewReceiptPath}\" --run-id ${vars.__runId}"
+          expectFile: .spur/run/${vars.__runId}-review-proposals.json
+  - id: reconcile
+    description: "Validate the host's reconciled proposals against the same frozen evidence identity."
+    onEnter:
+      - kind: improvement-review
+        options:
+          operation: prepare
+          reportPath: "${vars.reportPath}"
+          source: "${vars.source}"
+          sidecarPath: .spur/run/${vars.__runId}-review-proposals.json
+          reviewId: "${vars.reviewId}"
+  - id: approval
+    description: "Host work item: present exact actions and wait for explicit end-user decisions."
+    onEnter:
+      - kind: agent.run
+        options:
+          agent: "${vars.agent}"
+          role: planner
+          input: "/sp:dev-improvement-review --stage approval --receipt \"${vars.reviewReceiptPath}\" --run-id ${vars.__runId}"
+          expectFile: .spur/run/${vars.__runId}-review-approval.json
+  - id: plan
+    description: "Host prepares exact bounded edits and native check argv before any operator approval."
+    onEnter:
+      - kind: agent.run
+        options:
+          agent: "${vars.agent}"
+          role: planner
+          input: "/sp:dev-improvement-review --stage plan --receipt \"${vars.reviewReceiptPath}\" --run-id ${vars.__runId}"
+          expectFile: .spur/run/${vars.__runId}-review-plan.json
+  - id: seal
+    description: "Freeze exact content, owner process and check argv into the approval fingerprint."
+    onEnter:
+      - kind: improvement-review
+        options:
+          operation: seal-plan
+          reviewId: "${vars.reviewId}"
+          planPath: .spur/run/${vars.__runId}-review-plan.json
+  - id: decide
+    description: "Validate and retain operator decisions; changed evidence makes the action stale."
+    onEnter:
+      - kind: improvement-review
+        options:
+          operation: approve
+          reviewId: "${vars.reviewId}"
+          approvalPath: .spur/run/${vars.__runId}-review-approval.json
+  - id: claim
+    description: "Recheck approved identities and exclusively claim application across processes."
+    onEnter:
+      - kind: improvement-review
+        options: {operation: claim, reviewId: "${vars.reviewId}"}
+  - id: apply
+    description: "Apply only exact approved bytes and execute mandatory lifecycle and approved argv checks natively."
+    onEnter:
+      - kind: improvement-review
+        options:
+          operation: apply-direct
+          reviewId: "${vars.reviewId}"
+  - id: file-task
+    description: "Link existing active work, then CLI-create one meta task only for uncovered accepted work."
+    onEnter:
+      - kind: improvement-review
+        options:
+          operation: file-task
+          reviewId: "${vars.reviewId}"
+          spurBin: "${vars.spurBin}"
+          feature: "${vars.feature}"
+  - id: done
+    description: "Retain outcomes and release only this review's completed application claim."
+    onEnter:
+      - kind: improvement-review
+        options: {operation: finalize, reviewId: "${vars.reviewId}"}
+  - id: failed
+    description: "Retain evidence and any uncertain application claim; never infer success or replay writes."
+transitions:
+  - from: prepare
+    to: triage
+    guard: {kind: shell, options: {command: 'test -n "$reviewIngestionGap"'}}
+  - from: prepare
+    to: done
+    guard: {kind: shell, options: {command: 'test "$reviewStatus" = done || test "$reviewStatus" = no-action'}}
+  - from: prepare
+    to: plan
+    guard: {kind: always}
+  - from: triage
+    to: reconcile
+    guard: {kind: always}
+  - from: reconcile
+    to: failed
+    terminalReason: failed-check
+    guard: {kind: shell, options: {command: 'test -n "$reviewIngestionGap"'}}
+  - from: reconcile
+    to: done
+    guard: {kind: shell, options: {command: 'test "$reviewActionCount" = 0'}}
+  - from: reconcile
+    to: plan
+    guard: {kind: always}
+  - from: plan
+    to: seal
+    guard: {kind: always}
+  - from: seal
+    to: approval
+    guard: {kind: always}
+  - from: approval
+    to: decide
+    guard: {kind: always}
+  - from: decide
+    to: failed
+    terminalReason: failed-check
+    guard: {kind: shell, options: {command: 'test "$reviewStaleCount" != 0'}}
+  - from: decide
+    to: done
+    guard: {kind: shell, options: {command: 'test "$reviewApprovedCount" = 0'}}
+  - from: decide
+    to: claim
+    guard: {kind: always}
+  - from: claim
+    to: apply
+    guard: {kind: shell, options: {command: 'test "$reviewDirectCount" != 0'}}
+  - from: claim
+    to: file-task
+    guard: {kind: always}
+  - from: apply
+    to: file-task
+    guard: {kind: always}
+  - from: file-task
+    to: done
+    guard: {kind: always}

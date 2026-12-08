@@ -2,7 +2,7 @@
 doc: 03_ARCHITECTURE
 owns: HOW — module boundaries, data flow, runtime model, invariants
 authority: derived
-version: 1.93.0
+version: 1.94.0
 derived_from: [01_PRD, 00_ADR]
 owner: Robin Min
 updated_at: 2026-12-07
@@ -1553,3 +1553,37 @@ on the server. The gateway
 treats `/<prefix>/mcp` like `/<prefix>/a2a`: CSRF-exempt (bearer-authenticated), host allowlist
 still first. Exact protocol, tools, resource confinement and bridge URL resolution:
 [embedded MCP server](design/embedded-mcp-server.md).
+
+## 34. Improvement Review — evidence triage and operator-approved routing (I627)
+
+One coordinator turns a validated evidence report (history-anatomy first) into an identity-bound
+operator decision; it never reinterprets raw history and never approves its own work.
+`ImprovementReviewService` (`packages/app/src/services/improvement-review.ts`) owns receipt identity,
+strict receipt/action/plan/result validation and native effects; the `improvement-review` builtin is a
+thin transport. `config/workflows/improvement-review.yaml` is a host-executor-only graph (prepare →
+optional gap reconciliation → plan → seal → approval → decide → claim → apply → task handoff →
+finalize); an unattended override fails before agent dispatch.
+
+Enforceable invariants:
+
+- Receipts under `.spur/memory/improvement-reviews/` retain the report snapshot and its hash, action
+  identities, decisions, sealed plans and native results; retries preserve rejected, deferred, stale
+  and completed outcomes, and an uncertain application cannot be replaced.
+- Approval is explicit per action and bound to `(reviewId, actionKey, fingerprint, sourceRevision,
+  targetHash)`. Workflow profile, DecisionMaker, report publication and model completion supply no
+  approval; changed source or target evidence makes a prior approval stale.
+- Bounded low-impact code, documentation and Superskill-owned skill/command Markdown are eligible for
+  a direct fix, written as exactly the approved bytes through the owner lifecycle. Protected harness,
+  workflow, schema, migration, security and configured-corpus targets require the task route; file
+  type alone is not the impact judgment.
+- Approved checks run as executable plus argv through `ProcessExecutor`; native exit codes and
+  bounded redacted output are the only certification.
+- One FileSystem claim serializes application across processes. There is no TTL takeover or automatic
+  replay, so an interrupted claim needs explicit reconciliation.
+- Accepted complex work links an existing active task or becomes one CLI-created non-empty meta
+  intake task; nothing is auto-adopted or auto-activated.
+
+The scheduler job `daily-improvement-review` keeps the literal history import and the synchronous
+`history-anatomy` report, then dispatches only the review asynchronously; importer exclusion and the
+timeout are unchanged. No public noun, dependency or database table is added. Contract:
+[improvement review](design/improvement-review.md).

@@ -2,7 +2,7 @@
 doc: 04_DESIGN
 owns: SURFACE — index of non-UI CLI, API, config, schema and boundary contracts
 authority: derived
-version: 1.111.0
+version: 1.112.0
 derived_from: [03_ARCHITECTURE, codebase]
 owner: Robin Min
 updated_at: 2026-12-07
@@ -133,6 +133,7 @@ Root [DESIGN.md](../DESIGN.md) owns visual and interaction design;
 | RSI Phase 2 — typed proposal queue and Self-Improvement Memory (I622) | [rsi-proposal-queue-and-sim.md](design/rsi-proposal-queue-and-sim.md) |
 | RSI Phase 3 — Tier 0–3 autonomy, worktree-lane ratchet and canary rollback (I623) | [rsi-worktree-ratchet-and-canary-rollback.md](design/rsi-worktree-ratchet-and-canary-rollback.md) |
 | RSI Phase 4 — cross-project failure signals (`spur projects signals`), Tier-2 upstream delivery and GEPA skill tuning (I624, ADR-157) | [rsi-cross-project-compounding-and-gepa.md](design/rsi-cross-project-compounding-and-gepa.md) |
+| Improvement Review — generic evidence triage, explicit approval, bounded direct fixes and one task handoff (I627) | [improvement-review.md](design/improvement-review.md) |
 
 Existing section headings below forward to their detailed owners so historical references remain valid.
 

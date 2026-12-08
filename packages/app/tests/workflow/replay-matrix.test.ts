@@ -65,6 +65,10 @@ const MATRIX: Record<string, StateMatrixRow> = {
     // `tick` dedupes on the deterministic admission id (reconcile-before-admit), so an interrupted
     // entry replay resolves to the existing identity instead of a second lifetime or child.
     'improvement-campaign': { resumeRerunStates: [], pauseGates: [], entryClass: 'identity-deduplicated' },
+    // I627 / 1557: prepare freezes stable report/action identities and dedupes the receipt. The engine
+    // refuses interrupted-entry replay by default; host pauses resume skip-enter. An interrupted
+    // immutable application claim requires reconciliation, never a replacement effect.
+    'improvement-review': { resumeRerunStates: [], pauseGates: [], entryClass: 'identity-deduplicated' },
 };
 
 interface CanonicalDoc {

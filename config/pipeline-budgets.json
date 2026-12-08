@@ -60,6 +60,13 @@
             "source": "1530: two model-bearing edit sites (negative control and candidate); repetition is bounded by the experiment contract. Representative model-run timing and spend are unmeasured, so regression ceilings remain null. Per-run attempt and time limits are enforced by the frozen experiment contract.",
             "decision": null
         },
+        "improvement-review": {
+            "modelQueries": 3,
+            "wallClockMs": null,
+            "tokenCostUsd": null,
+            "source": "1557: host stages triage, plan and approval are bounded by the acyclic graph; triage runs only on an ingestion gap. Exact-content application and native lifecycle/check execution occur after explicit approval without another model stage. Representative timing and model spend remain unmeasured.",
+            "decision": null
+        },
         "rsi-loop": {
             "modelQueries": 0,
             "wallClockMs": null,
