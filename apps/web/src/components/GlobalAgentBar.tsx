@@ -267,9 +267,27 @@ export default function GlobalAgentBar({ activeModule: _activeModule }: GlobalAg
     }, [commands]);
 
     const project = useProjectContext();
-    const submission = useRef({ path: project.path, generation: 0, inFlight: false });
-    if (submission.current.path !== project.path) {
-        submission.current = { path: project.path, generation: submission.current.generation + 1, inFlight: false };
+    const orchestratorInstanceId = project.fleet?.orchestrator?.instanceId;
+    const resolvedTarget =
+        selectedRole === 'auto'
+            ? orchestratorInstanceId
+            : (project.fleet?.members?.find(
+                  (member) => member.role === selectedRole || member.instanceId === selectedRole,
+              )?.instanceId ?? orchestratorInstanceId);
+    const submission = useRef({ path: project.path, target: resolvedTarget, generation: 0, inFlight: false });
+    const conversation = useRef<{ path: string | null; target: string | undefined; contextId: string | null }>({
+        path: project.path,
+        target: resolvedTarget,
+        contextId: null,
+    });
+    if (submission.current.path !== project.path || submission.current.target !== resolvedTarget) {
+        submission.current = {
+            path: project.path,
+            target: resolvedTarget,
+            generation: submission.current.generation + 1,
+            inFlight: false,
+        };
+        conversation.current = { path: project.path, target: resolvedTarget, contextId: null };
     }
     useEffect(
         () => () => {
@@ -278,7 +296,6 @@ export default function GlobalAgentBar({ activeModule: _activeModule }: GlobalAg
         [],
     );
     const { draft, setText, persistPending, clearSubmitted } = useConversationDraft();
-    const orchestratorInstanceId = project.fleet?.orchestrator?.instanceId;
     const unbound = orchestratorUnbound(project.fleet);
     // Receipts come from the typed contract feed, refetched whenever a `message.*` frame lands.
     const [receipt, setReceipt] = useState<{ status: string; reason: string | null; runStatus?: string | null } | null>(
@@ -289,12 +306,13 @@ export default function GlobalAgentBar({ activeModule: _activeModule }: GlobalAg
     const [feedTick, setFeedTick] = useState(0);
     useEffect(() => {
         void project.path;
+        void resolvedTarget;
         setInFlight(false);
         setLastMessageId(null);
         setReceipt(null);
         setFeedFailed(false);
         setSendError(null);
-    }, [project.path]);
+    }, [project.path, resolvedTarget]);
     useEffect(() => {
         void feedTick; // refetch trigger, bumped by the SSE effect below
         if (lastMessageId === null) return;
@@ -415,21 +433,15 @@ export default function GlobalAgentBar({ activeModule: _activeModule }: GlobalAg
         input?.focus();
     };
 
-    // Determine destination instance based on selected role
-    const resolvedReceiver = (): string | undefined => {
-        if (selectedRole === 'auto') {
-            return orchestratorInstanceId;
-        }
-        const member = project.fleet?.members?.find((m) => m.role === selectedRole || m.instanceId === selectedRole);
-        return member?.instanceId ?? orchestratorInstanceId;
-    };
-
     const handleSubmit = async () => {
         const path = project.path;
-        const targetInstance = resolvedReceiver();
+        const targetInstance = resolvedTarget;
         if (path === null || draft.path !== path || targetInstance === undefined || submission.current.inFlight) return;
         const generation = ++submission.current.generation;
-        const isCurrent = () => submission.current.path === path && submission.current.generation === generation;
+        const isCurrent = () =>
+            submission.current.path === path &&
+            submission.current.target === targetInstance &&
+            submission.current.generation === generation;
         const text = draft.text;
         if (text.trim().length === 0) return;
         submission.current.inFlight = true;
@@ -438,11 +450,13 @@ export default function GlobalAgentBar({ activeModule: _activeModule }: GlobalAg
             draft.pending !== undefined &&
             typeof draft.pending.requestKey === 'string' &&
             draft.pending.requestKey.length > 0 &&
+            (draft.pending.targetId === undefined || draft.pending.targetId === targetInstance) &&
             draft.pending.revision === draft.revision
                 ? draft.pending
                 : undefined;
         const requestKey = pending !== undefined ? pending.requestKey : crypto.randomUUID();
-        persistPending(requestKey);
+        const contextId = pending?.contextId ?? conversation.current.contextId ?? undefined;
+        persistPending(requestKey, { targetId: targetInstance, ...(contextId === undefined ? {} : { contextId }) });
         setSendError(null);
         setInFlight(true);
         setLastMessageId(null);
@@ -456,9 +470,11 @@ export default function GlobalAgentBar({ activeModule: _activeModule }: GlobalAg
                 ...(targetInstance !== null ? { to: targetInstance } : {}),
                 body: submitted.text,
                 requestKey,
+                ...(contextId === undefined ? {} : { contextId }),
                 ...(path !== null ? { projectPath: path } : {}),
             });
             if (!isCurrent()) return;
+            conversation.current.contextId = sent.message.contextId ?? sent.message.threadId ?? sent.message.id;
             setReceipt({ status: sent.message.status, reason: null });
             setLastMessageId(sent.message.id);
             clearSubmitted(submitted.revision, path);
@@ -746,6 +762,19 @@ export default function GlobalAgentBar({ activeModule: _activeModule }: GlobalAg
                     )}
                 </div>
 
+                <button
+                    type="button"
+                    aria-label="New conversation"
+                    title="Start a new conversation"
+                    disabled={inFlight}
+                    className="shrink-0 text-xs text-spur-text-muted hover:text-spur-text"
+                    onClick={() => {
+                        conversation.current.contextId = null;
+                        setText(draft.text);
+                    }}
+                >
+                    New
+                </button>
                 <Textarea
                     variant="ghost"
                     rows={1}

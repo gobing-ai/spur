@@ -21,8 +21,8 @@ const olderRow = {
     fromId: 'operator',
     toId: 'proj-coder',
     body: 'older question',
-    kind: 'chat',
-    status: 'delivered',
+    kind: 'chat' as const,
+    status: 'delivered' as const,
     attempts: 1,
     error: null,
     claimedAt: null,
@@ -98,7 +98,7 @@ const stubApi = {
         },
         send: async (input: unknown) => {
             sendCalls.push(input);
-            return { message: { id: 'msg_new' }, replayed: false };
+            return { message: { id: 'msg_new', threadId: 'confirmed-thread' }, replayed: false };
         },
         reply: async (input: unknown) => {
             replyCalls.push(input);
@@ -161,6 +161,24 @@ function renderView(client: unknown = stubApi.inbox, context = projectValue) {
 }
 
 describe('Projects Inbox tab (G11 R1)', () => {
+    test('successive sends keep their conversation and explicitly starting a new one resets it', async () => {
+        const view = renderView();
+        await waitFor(() => expect(view.getByText('question')).toBeDefined());
+        const send = async (text: string, count: number) => {
+            const box = view.getByRole('textbox');
+            type(box as HTMLTextAreaElement, text);
+            fireEvent.click(view.getByRole('button', { name: 'Send' }));
+            await waitFor(() => expect(sendCalls).toHaveLength(count));
+            await waitFor(() => expect((box as HTMLTextAreaElement).value).toBe(''));
+        };
+        await send('one', 1);
+        await send('two', 2);
+        expect(sendCalls[1]).toMatchObject({ contextId: 'confirmed-thread' });
+        fireEvent.click(view.getByRole('button', { name: 'New conversation' }));
+        await send('three', 3);
+        expect((sendCalls[2] as { contextId?: string }).contextId).toBeUndefined();
+    });
+
     test('lists members, then that member\u2019s two-direction thread oldest first', async () => {
         const view = renderView();
         await waitFor(() => expect(view.getByText('proj-coder')).toBeDefined());
@@ -367,6 +385,11 @@ describe('Projects Inbox tab actions reach the contract (G11 R1/R2)', () => {
         await waitFor(() => expect(replyCalls).toHaveLength(1));
         expect(replyCalls[0]).toEqual({ id: 'msg_2', from: 'operator', body: 'got it' });
         expect(sendCalls).toHaveLength(0);
+        await waitFor(() => expect(box.value).toBe(''));
+        type(box, 'a follow-up after replying');
+        fireEvent.submit(box.closest('form') as HTMLFormElement);
+        await waitFor(() => expect(sendCalls).toHaveLength(1));
+        expect(sendCalls[0]).toMatchObject({ contextId: 'msg_1' });
     });
 
     test('Mark read marks the inbound row read as the operator', async () => {
@@ -421,6 +444,14 @@ describe('Projects Inbox tab default wiring (G11 R1)', () => {
 });
 
 describe('Projects Inbox tab helpers (G11 R1/R2)', () => {
+    test('protocol tasks sharing a context stay in one conversation', () => {
+        const grouped = groupThreads([
+            { ...olderRow, id: 'one', threadId: 'task-one', contextId: 'conversation' },
+            { ...olderRow, id: 'two', threadId: 'task-two', contextId: 'conversation' },
+        ]);
+        expect(grouped).toHaveLength(1);
+        expect(grouped[0]?.map((row) => row.id)).toEqual(['one', 'two']);
+    });
     const row = (over: Record<string, unknown>) =>
         ({
             id: 'm',

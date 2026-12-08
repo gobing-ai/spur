@@ -28,6 +28,8 @@ export const DRAFT_STORAGE_KEY = 'spur.board.projects.draft.v1';
 export interface DraftPending {
     requestKey: string;
     revision: number;
+    targetId?: string;
+    contextId?: string;
 }
 
 export interface DraftRecord {
@@ -96,7 +98,7 @@ export interface ConversationDraft {
      * the key. The revision is intentionally unchanged — pending rides on the
      * revision it was minted for.
      */
-    persistPending(requestKey: string): void;
+    persistPending(requestKey: string, scope?: { targetId: string; contextId?: string }): void;
     /**
      * Clear exactly the submitted revision (0844 R2): a no-op when any newer
      * edit has landed since submission or the served project changed —
@@ -147,10 +149,10 @@ export function ConversationDraftProvider({ children }: { children: ReactNode })
                     saveDraft(next);
                     return next;
                 }),
-            persistPending: (requestKey) =>
+            persistPending: (requestKey, scope) =>
                 setDraft((prev) => {
                     if (prev.path !== draft.path || prev.revision !== draft.revision) return prev;
-                    const next = { ...prev, pending: { requestKey, revision: prev.revision } };
+                    const next = { ...prev, pending: { requestKey, revision: prev.revision, ...scope } };
                     saveDraft(next);
                     return next;
                 }),

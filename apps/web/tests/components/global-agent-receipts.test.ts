@@ -19,6 +19,60 @@ afterEach(() => {
 });
 
 describe('global composer exact receipts', () => {
+    test('conversation identity follows confirmed sends and resets for project, target and new conversation', async () => {
+        const sent: Array<Record<string, unknown>> = [];
+        setFetchForTesting((async (input: Request) => {
+            const url = new URL(input.url);
+            let body: unknown = [];
+            if (input.method === 'POST' && url.pathname === '/api/a2a/threads/messages') {
+                sent.push(await input.json());
+                body = {
+                    message: { id: `m-${sent.length}`, threadId: `thread-${sent.length}`, status: 'queued' },
+                    replayed: false,
+                };
+            }
+            return Response.json(body);
+        }) as typeof fetch);
+        const tree = (path: string, member = 'planner') =>
+            createElement(
+                ProjectContext.Provider,
+                {
+                    value: {
+                        path,
+                        name: path,
+                        state: 'ready',
+                        fleet: {
+                            orchestrator: { state: 'bound-online', instanceId: member },
+                            members: [],
+                        },
+                    } as never,
+                },
+                createElement(ConversationDraftProvider, null, createElement(GlobalAgentBar)),
+            );
+        const view = render(tree('/project/A'));
+        fireEvent.click(view.getByRole('button', { name: 'Open agent prompt bar' }));
+        const send = async (text: string) => {
+            const box = view.getByRole('textbox', { name: 'Agent prompt' });
+            fireEvent.focusIn(box);
+            fireEvent.change(box, { target: { value: text } });
+            fireEvent.keyUp(box);
+            fireEvent.keyDown(box, { key: 'Enter' });
+            await waitFor(() => expect((box as HTMLTextAreaElement).value).toBe(''));
+        };
+        await send('first');
+        await send('follow up');
+        expect(sent[1]?.contextId).toBe('thread-1');
+        fireEvent.click(view.getByRole('button', { name: 'New conversation' }));
+        await send('fresh');
+        expect(sent[2]?.contextId).toBeUndefined();
+        view.rerender(tree('/project/A', 'other-planner'));
+        await send('new target');
+        expect(sent[3]?.contextId).toBeUndefined();
+        view.rerender(tree('/project/B', 'other-planner'));
+        await send('new project');
+        expect(sent[4]?.contextId).toBeUndefined();
+    });
+
     test('a captured draft clear cannot erase an equal-revision draft from another project', async () => {
         let path = '/project/A';
         const wrapper = ({ children }: Parameters<typeof ConversationDraftProvider>[0]) =>

@@ -24,11 +24,11 @@ export function memberRank(member: MemberRow, fleetIds: readonly string[]): numb
     return fleetIds.includes(member.id) ? 0 : 1;
 }
 
-/** Group rows into threads by their root id, oldest thread first. */
+/** Group protocol tasks by conversation, retaining legacy thread roots. */
 export function groupThreads(rows: readonly InboxRow[]): InboxRow[][] {
     const byThread = new Map<string, InboxRow[]>();
     for (const row of rows) {
-        const key = row.threadId || row.id;
+        const key = row.contextId || row.threadId || row.id;
         const bucket = byThread.get(key);
         if (bucket === undefined) byThread.set(key, [row]);
         else bucket.push(row);
@@ -94,6 +94,7 @@ export default function InboxView({ client = INBOX_CLIENT }: { client?: InboxCli
     const [loadingOlder, setLoadingOlder] = useState(false);
     const [replyTo, setReplyTo] = useState<InboxRow | null>(null);
     const [draft, setDraft] = useState('');
+    const [sendingGeneration, setSendingGeneration] = useState<number | null>(null);
     const [error, setError] = useState<string | null>(null);
     // Separate refetch keys so a frame about another member refreshes the counts, not this thread.
     const [membersTick, setMembersTick] = useState(0);
@@ -119,8 +120,10 @@ export default function InboxView({ client = INBOX_CLIENT }: { client?: InboxCli
         threadVersion.current += 1;
     }
     const selection = useRef({ project: project.path, member: selected, generation: 0 });
+    const conversation = useRef<string | null>(null);
     if (selection.current.project !== project.path || selection.current.member !== selected) {
         selection.current = { project: project.path, member: selected, generation: selection.current.generation + 1 };
+        conversation.current = null;
     }
     useEffect(
         () => () => {
@@ -267,17 +270,26 @@ export default function InboxView({ client = INBOX_CLIENT }: { client?: InboxCli
 
     const send = useCallback(async () => {
         const body = draft.trim();
-        if (body === '' || selected === null) return;
+        if (body === '' || selected === null || sendingGeneration === selection.current.generation) return;
         const generation = selection.current.generation;
+        setSendingGeneration(generation);
         try {
             if (replyTo !== null) {
-                await client.reply({ id: replyTo.id, from: OPERATOR_ID, body });
+                const replied = await client.reply({ id: replyTo.id, from: OPERATOR_ID, body });
+                if (selection.current.generation === generation) {
+                    conversation.current =
+                        replied.contextId ?? replied.threadId ?? replyTo.contextId ?? replyTo.threadId;
+                }
             } else {
-                await client.send({
+                const sent = await client.send({
                     to: selected,
                     ...(project.path !== null ? { projectPath: project.path } : {}),
                     body,
+                    ...(conversation.current === null ? {} : { contextId: conversation.current }),
                 });
+                if (selection.current.generation === generation) {
+                    conversation.current = sent.message.contextId ?? sent.message.threadId ?? sent.message.id;
+                }
             }
             if (selection.current.generation !== generation) return;
             setDraft((current) => (current === draft ? '' : current));
@@ -286,8 +298,10 @@ export default function InboxView({ client = INBOX_CLIENT }: { client?: InboxCli
         } catch (cause) {
             if (selection.current.generation === generation)
                 setError(cause instanceof Error ? cause.message : 'the message was not sent');
+        } finally {
+            setSendingGeneration((current) => (current === generation ? null : current));
         }
-    }, [client, draft, replyTo, selected, project.path, refresh]);
+    }, [client, draft, replyTo, selected, project.path, refresh, sendingGeneration]);
 
     const markRead = useCallback(
         async (row: InboxRow) => {
@@ -446,8 +460,26 @@ export default function InboxView({ client = INBOX_CLIENT }: { client?: InboxCli
                         rows={3}
                         style={{ width: '100%' }}
                     />
-                    <button type="submit" disabled={selected === null || draft.trim() === ''}>
+                    <button
+                        type="submit"
+                        disabled={
+                            selected === null ||
+                            draft.trim() === '' ||
+                            sendingGeneration === selection.current.generation
+                        }
+                    >
                         {replyTo === null ? 'Send' : 'Reply'}
+                    </button>
+                    <button
+                        type="button"
+                        onClick={() => {
+                            selection.current.generation += 1;
+                            conversation.current = null;
+                            setReplyTo(null);
+                            setDraft('');
+                        }}
+                    >
+                        New conversation
                     </button>
                 </form>
             </section>
