@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { createNodeFileSystem } from '@gobing-ai/ts-runtime';
@@ -123,6 +123,18 @@ describe('receipt', () => {
 
         expect(await readReceipt(fs, dir, '.spur/run/host-receipt.json')).toEqual(receipt());
     });
+
+    test('refuses canonical receipt writes through a run-directory symlink', async () => {
+        const dir = workdir();
+        const outside = mkdtempSync(join(tmpdir(), 'spur-receipt-write-outside-'));
+        try {
+            mkdirSync(join(dir, '.spur'), { recursive: true });
+            symlinkSync(outside, join(dir, '.spur', 'run'));
+            await expect(writeReceipt(createNodeFileSystem(dir), dir, receipt())).rejects.toThrow(/escapes/);
+        } finally {
+            rmSync(outside, { recursive: true, force: true });
+        }
+    });
 });
 
 describe('host receipt validation', () => {
@@ -188,6 +200,40 @@ describe('host receipt validation', () => {
         expect(check.ok ? '' : check.error).toMatch(
             /owned section\(s\) empty in docs\/tasks5\/1232_task\.md: Solution/,
         );
+    });
+
+    test('refuses expectFiles and task inputs that escape or cross a symlink', async () => {
+        const dir = seeded();
+        const outside = mkdtempSync(join(tmpdir(), 'spur-receipt-outside-'));
+        writeFileSync(join(outside, 'secret.md'), '### Solution\n\nsecret\n', 'utf8');
+        const outsideFile = join(outside, 'secret.md');
+        const escaped = await validateWorkItemReceipt(fs(), dir, workItem({ expectFiles: [outsideFile] }), receipt());
+        expect(escaped.ok).toBe(false);
+        expect(escaped.ok ? '' : escaped.error).toMatch(/outside|confined|workspace|expected file/);
+
+        const linked = join(dir, 'linked-task.md');
+        symlinkSync(outsideFile, linked);
+        const linkedInput = await validateWorkItemReceipt(
+            fs(),
+            dir,
+            workItem({ inputs: [{ path: 'linked-task.md', kind: 'task' }], expectFiles: [] }),
+            receipt({ files: [] }),
+        );
+        expect(linkedInput.ok).toBe(false);
+        expect(linkedInput.ok ? '' : linkedInput.error).toMatch(/outside|confined|symlink|unreadable/);
+    });
+
+    test('allows a dotfile whose name starts with two dots when it remains physically confined', async () => {
+        const dir = seeded();
+        const dotfile = join(dir, '..notes');
+        writeFileSync(dotfile, 'notes', 'utf8');
+        const check = await validateWorkItemReceipt(
+            fs(),
+            dir,
+            workItem({ expectFiles: ['..notes'], inputs: [], ownedSections: [] }),
+            receipt({ files: ['..notes'] }),
+        );
+        expect(check).toEqual({ ok: true });
     });
 
     test('refuses owned sections with no task input to prove them against', async () => {

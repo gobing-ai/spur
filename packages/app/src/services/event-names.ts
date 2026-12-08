@@ -1079,6 +1079,15 @@ export const SYSTEM_EVENT_PRESENTERS: Record<SystemEventName, SystemEventPresent
             field('turn.requestId', 'Request'),
             field('turn.attempt', 'Attempt'),
         ],
+        retain: [
+            field('turn.acceptedAt', 'Accepted at'),
+            field('turn.nativeSessionId', 'Native session'),
+            field('turn.nativeTurnId', 'Native turn'),
+            field('turn.policyDigest', 'Policy digest'),
+            field('turn.memberId', 'Member'),
+            field('turn.ownerEpoch', 'Owner epoch'),
+            field('turn.occupantGeneration', 'Occupant generation'),
+        ],
         summary: ({ data }) => {
             const mode = s(data, 'turn.mode');
             const outcome = s(data, 'turn.nativeOutcome');

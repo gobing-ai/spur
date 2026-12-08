@@ -1,11 +1,17 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createMigratedDb, RunDao } from '@gobing-ai/spur-domain';
+import { CoordinationRunDao, createMigratedDb, RunDao } from '@gobing-ai/spur-domain';
 import { createNodeFileSystem } from '@gobing-ai/ts-runtime';
 import { ValidationError } from '@gobing-ai/ts-utils';
+import {
+    createA2aContinuationReceiver,
+    createA2aLocalContinuationReceiver,
+} from '../../src/services/a2a-member-transport';
+import { A2aTaskService } from '../../src/services/a2a-task-service';
 import type { AgentService } from '../../src/services/agent-service';
+import { InboxService } from '../../src/services/inbox-service';
 import type { RuleService } from '../../src/services/rule-service';
 import { WorkflowEngineFactory } from '../../src/services/workflow-engine-factory';
 import { WorkflowResumeOps } from '../../src/services/workflow-resume-ops';
@@ -66,6 +72,81 @@ states:
   - id: done
 transitions:
   - from: start
+    to: done
+    guard: { kind: always }
+terminalStates:
+  - done
+`;
+
+const TWO_HOST_STAGES = `name: two-host-stages
+kind: state-machine
+initialState: start
+states:
+  - id: start
+    onEnter:
+      - kind: agent.run
+        options:
+          role: coder
+          input: implement the task
+  - id: review
+    onEnter:
+      - kind: agent.run
+        options:
+          role: reviewer
+          input: review the implementation
+  - id: done
+transitions:
+  - from: start
+    to: review
+    guard: { kind: always }
+  - from: review
+    to: done
+    guard: { kind: always }
+terminalStates:
+  - done
+`;
+
+const LOCAL_INPUT_GATE = `name: local-input-gate
+kind: state-machine
+initialState: ask
+states:
+  - id: ask
+    pause: true
+    onEnter:
+      - kind: hitl.input
+        options:
+          prompt: "Which branch?"
+  - id: done
+transitions:
+  - from: ask
+    to: done
+    guard: { kind: always }
+terminalStates:
+  - done
+`;
+
+const LOCAL_TWO_INPUT_GATES = `name: local-two-input-gates
+kind: state-machine
+initialState: first
+states:
+  - id: first
+    pause: true
+    onEnter:
+      - kind: hitl.input
+        options:
+          prompt: "First answer?"
+  - id: second
+    pause: true
+    onEnter:
+      - kind: hitl.input
+        options:
+          prompt: "Second answer?"
+  - id: done
+transitions:
+  - from: first
+    to: second
+    guard: { kind: always }
+  - from: second
     to: done
     guard: { kind: always }
 terminalStates:
@@ -256,6 +337,274 @@ describe('inline work-item receipt at the resume boundary (1555 R11)', () => {
         expect(existsSync(persisted)).toBe(true);
         const body = JSON.parse(readFileSync(persisted, 'utf8')) as WorkItemReceipt;
         expect(body).toMatchObject({ runId: 'rs-h', state: 'start', executor: 'host', outcome: 'done' });
+    });
+
+    test('a real engine resume settles action-correlated evidence before the next host stage', async () => {
+        const path = join(dir, '.spur', 'workflows', 'two-host-stages.yaml');
+        writeFileSync(path, TWO_HOST_STAGES);
+        const first = await runOps.run(path, { runId: 'rs-host-chain', vars: { executor: 'host' } });
+        expect(first.status).toBe('paused');
+        const evidence = join(dir, 'evidence', 'start-review.md');
+        mkdirSync(join(dir, 'evidence'), { recursive: true });
+        writeFileSync(evidence, 'Verdict: PASS\n');
+        const resumed = await resume.continuePaused('rs-host-chain', {
+            receipt: hostReceipt({ runId: 'rs-host-chain', files: ['evidence/start-review.md'] }),
+        });
+        expect(resumed.status).toBe('paused');
+        const next = await readWorkItem(createNodeFileSystem(), dir, 'rs-host-chain');
+        expect(next?.state).toBe('review');
+        const handoffDir = join(dir, '.spur', 'run', 'rs-host-chain', 'handoffs');
+        const settledName = readdirSync(handoffDir).find((name) => name.endsWith('.settled.json'));
+        expect(settledName).toBeString();
+        const settledPath = join(handoffDir, settledName as string);
+        const settled = JSON.parse(readFileSync(settledPath, 'utf8')) as Record<string, unknown>;
+        expect(settled).toMatchObject({ state: 'start', outcome: 'done', verdict: 'PASS' });
+        expect(typeof settled.actionId).toBe('string');
+        expect(next?.inputs.some((input) => input.path.endsWith(settledName as string))).toBe(true);
+    });
+
+    test('a local A2A answer resumes the real engine without card/HTTP transport', async () => {
+        const path = join(dir, '.spur', 'workflows', 'local-input-gate.yaml');
+        writeFileSync(path, LOCAL_INPUT_GATE);
+        const first = await runOps.run(path, { runId: 'rs-local-engine' });
+        expect(first.status).toBe('paused');
+        const local = {
+            instanceId: 'proj-local',
+            localId: 'local',
+            executor: 'codex',
+            enabled: true,
+            writeCapable: false,
+            capabilityState: 'unavailable' as const,
+        };
+        const inbox = new InboxService({ getDb });
+        const original = (
+            await inbox.send({
+                from: 'spur',
+                to: local.instanceId,
+                body: 'Which branch?',
+                requestKey: 'local-engine/original',
+            })
+        ).message;
+        const localContext = original.contextId;
+        if (localContext === null) throw new Error('local protocol send did not create a context');
+        const coordination = new CoordinationRunDao(await getDb());
+        await coordination.insertStart({
+            specId: local.instanceId,
+            agentKind: 'local',
+            processId: null,
+            runId: 'local-coordination-run',
+            generation: 1,
+            startedAt: new Date().toISOString(),
+            messageIds: [original.id],
+        });
+        await createNodeFileSystem(dir).writeFile(
+            join(dir, '.spur', 'run', 'local-coordination-run', 'input-required.json'),
+            JSON.stringify({
+                prompt: 'Which branch?',
+                contextId: localContext,
+                taskId: original.id,
+                memberId: local.instanceId,
+                round: 1,
+                runId: 'local-coordination-run',
+                workflowRunId: 'rs-local-engine',
+            }),
+        );
+        const answer = await inbox.reply(original.id, local.instanceId, 'main');
+        const localReceiver = createA2aLocalContinuationReceiver({
+            fs: createNodeFileSystem(dir),
+            runDir: join(dir, '.spur', 'run'),
+            getDb,
+            workflow: {
+                continuePaused: (workflowRunId, options) => resume.continuePaused(workflowRunId, options),
+            },
+        });
+        const receiver = createA2aContinuationReceiver({
+            getDb,
+            members: async () => [local],
+            transport: {
+                resumeInputForMessage: async () => {
+                    throw new Error('local path used HTTP');
+                },
+            },
+            local: localReceiver,
+        });
+        await receiver({
+            member: local,
+            original,
+            answer,
+            answerText: answer.body,
+            contextId: localContext,
+            round: 1,
+            handle: {
+                prompt: 'Which branch?',
+                contextId: localContext,
+                taskId: original.id,
+                memberId: local.instanceId,
+                round: 1,
+                runId: 'local-coordination-run',
+                workflowRunId: 'rs-local-engine',
+            },
+        });
+        expect((await coordination.getByRunId('local-coordination-run'))?.status).toBe('exited');
+        expect(await resume.pendingGate('rs-local-engine')).toBeNull();
+        expect((await inbox.get(answer.id))?.status).toBe('delivered');
+        expect((await inbox.thread(original.id)).some((row) => row.fromId === local.instanceId)).toBe(true);
+    });
+
+    test('a local A2A answer keeps the same task/context across two engine questions and restart replay', async () => {
+        const path = join(dir, '.spur', 'workflows', 'local-two-input-gates.yaml');
+        writeFileSync(path, LOCAL_TWO_INPUT_GATES);
+        const first = await runOps.run(path, { runId: 'rs-local-two' });
+        expect(first.status).toBe('paused');
+        const local = {
+            instanceId: 'proj-local-two',
+            localId: 'local-two',
+            executor: 'codex',
+            enabled: true,
+            writeCapable: false,
+            capabilityState: 'unavailable' as const,
+        };
+        const inbox = new InboxService({ getDb });
+        const original = (
+            await inbox.send({
+                from: 'spur',
+                to: local.instanceId,
+                body: 'First answer?',
+                requestKey: 'local-two/original',
+            })
+        ).message;
+        const contextId = original.contextId;
+        if (contextId === null) throw new Error('local protocol send did not create a context');
+        const coordinationRunId = 'local-two-coordination';
+        await new CoordinationRunDao(await getDb()).insertStart({
+            specId: local.instanceId,
+            agentKind: 'local',
+            processId: null,
+            runId: coordinationRunId,
+            generation: 1,
+            startedAt: new Date().toISOString(),
+            messageIds: [original.id],
+        });
+        const handlePath = join(dir, '.spur', 'run', coordinationRunId, 'input-required.json');
+        await createNodeFileSystem(dir).writeFile(
+            handlePath,
+            JSON.stringify({
+                prompt: 'First answer?',
+                contextId,
+                taskId: original.id,
+                memberId: local.instanceId,
+                round: 1,
+                runId: coordinationRunId,
+                workflowRunId: 'rs-local-two',
+            }),
+        );
+        const localReceiver = createA2aLocalContinuationReceiver({
+            fs: createNodeFileSystem(dir),
+            runDir: join(dir, '.spur', 'run'),
+            getDb,
+            workflow: {
+                continuePaused: (workflowRunId, options) => resume.continuePaused(workflowRunId, options),
+                pendingGate: (workflowRunId) => resume.pendingGate(workflowRunId),
+            },
+        });
+        const tasks = new A2aTaskService({
+            getDb,
+            fs: createNodeFileSystem(dir),
+            runDir: join(dir, '.spur', 'run'),
+            cwd: dir,
+            members: async () => [local],
+            continueTask: localReceiver,
+        });
+        const firstAnswer = await tasks.send(local, {
+            messageId: 'local-two/answer-one',
+            from: 'spur',
+            body: 'main',
+            taskId: original.id,
+            contextId,
+        });
+        expect(firstAnswer.state).toBe('TASK_STATE_INPUT_REQUIRED');
+        expect(firstAnswer.task).toMatchObject({ id: original.id, contextId });
+        expect(JSON.parse(readFileSync(handlePath, 'utf8'))).toMatchObject({
+            round: 2,
+            prompt: 'the member needs input',
+        });
+
+        const restarted = new A2aTaskService({
+            getDb,
+            fs: createNodeFileSystem(dir),
+            runDir: join(dir, '.spur', 'run'),
+            cwd: dir,
+            members: async () => [local],
+            continueTask: localReceiver,
+        });
+        const duplicate = await restarted.send(local, {
+            messageId: 'local-two/answer-one',
+            from: 'spur',
+            body: 'main',
+            taskId: original.id,
+            contextId,
+        });
+        expect(duplicate.state).toBe('TASK_STATE_INPUT_REQUIRED');
+        expect(JSON.parse(readFileSync(handlePath, 'utf8'))).toMatchObject({ round: 2 });
+
+        const secondAnswer = await restarted.send(local, {
+            messageId: 'local-two/answer-two',
+            from: 'spur',
+            body: 'release',
+            taskId: original.id,
+            contextId,
+        });
+        expect(secondAnswer.state).toBe('TASK_STATE_COMPLETED');
+        expect(secondAnswer.task).toMatchObject({ id: original.id, contextId });
+        expect(await new InboxService({ getDb }).thread(original.id)).toHaveLength(4);
+    });
+
+    test('a receipt file outside the pinned launch workspace is refused before it is read or persisted', async () => {
+        await pausedHostRun('rs-foreign');
+        const foreign = mkdtempSync(join(tmpdir(), 'spur-foreign-receipt-'));
+        try {
+            const path = join(foreign, 'receipt.json');
+            writeFileSync(path, JSON.stringify(hostReceipt({ runId: 'rs-foreign' })));
+            await expect(resume.continuePaused('rs-foreign', { answerText: path })).rejects.toThrow(
+                /outside the pinned launch workspace/,
+            );
+            expect(existsSync(receiptPath(dir, 'rs-foreign', 'start'))).toBe(false);
+            expect((await resume.pendingGate('rs-foreign'))?.stateId).toBe('start');
+        } finally {
+            rmSync(foreign, { recursive: true, force: true });
+        }
+    });
+
+    test('an inline receipt artifact outside the pinned launch workspace is refused before CAS', async () => {
+        await pausedHostRun('rs-inline-foreign');
+        const before = await new RunDao(await getDb()).traceRowById('rs-inline-foreign');
+        if (before === undefined) throw new Error('run row missing');
+        await expect(
+            resume.continuePaused('rs-inline-foreign', {
+                receipt: hostReceipt({ runId: 'rs-inline-foreign', files: ['../outside'] }),
+            }),
+        ).rejects.toThrow(/receipt artifact.*outside the pinned launch workspace/);
+        expect(existsSync(receiptPath(dir, 'rs-inline-foreign', 'start'))).toBe(false);
+        expect((await resume.pendingGate('rs-inline-foreign'))?.stateId).toBe('start');
+        const after = await new RunDao(await getDb()).traceRowById('rs-inline-foreign');
+        expect(after?.status).toBe(before.status);
+        expect(after?.metadata_json).toBe(before.metadata_json);
+    });
+
+    test('concurrent inline continuations persist receipt metadata only for the CAS winner', async () => {
+        await pausedHostRun('rs-race');
+        const receipt = hostReceipt({ runId: 'rs-race' });
+        const results = await Promise.allSettled([
+            resume.continuePaused('rs-race', { receipt }),
+            resume.continuePaused('rs-race', { receipt }),
+        ]);
+        expect(results.filter((result) => result.status === 'fulfilled')).toHaveLength(1);
+        expect(results.filter((result) => result.status === 'rejected')).toHaveLength(1);
+        expect(existsSync(receiptPath(dir, 'rs-race', 'start'))).toBe(true);
+        const row = await new RunDao(await getDb()).traceRowById('rs-race');
+        if (row === undefined) throw new Error('run row missing');
+        const metadata = JSON.parse(row.metadata_json) as { hostPauses?: unknown[] };
+        expect(metadata.hostPauses).toHaveLength(1);
     });
 
     test('receipt and answerText together are refused before any write', async () => {

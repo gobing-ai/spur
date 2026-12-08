@@ -460,4 +460,34 @@ describe('1555 R9: one bounded dispatch budget', () => {
             .catch(() => undefined);
         expect(sawTimeout).toEqual([120]);
     });
+
+    test('the token helper receives the caller signal and a 401 refresh consumes the same deadline', async () => {
+        const process = new FakeProcess(processResult({ stdout: 'token\n' }));
+        let now = 0;
+        let sends = 0;
+        const fetcher = async () => {
+            sends += 1;
+            if (sends === 1) {
+                now = 40;
+                return new Response(JSON.stringify({ error: { status: 'UNAUTHENTICATED' } }), { status: 401 });
+            }
+            return new Response(JSON.stringify({ task: { id: 'task-1', contextId: 'ctx-1' } }), { status: 200 });
+        };
+        const client = new A2aHttpClient({
+            env: {},
+            process,
+            now: () => now,
+            fetch: fetcher as unknown as typeof fetch,
+        });
+        const controller = new AbortController();
+        await client.send(
+            memberFor('http://member.test', { authEnv: undefined, tokenCommand: ['mint'] }),
+            'answer',
+            'm-budget',
+            { signal: controller.signal, timeoutMs: 120 },
+        );
+        expect(process.runs.map((run) => run.timeout)).toEqual([120, 80]);
+        expect(process.runs[0]?.signal).toBe(controller.signal);
+        expect(process.runs[1]?.signal).toBe(controller.signal);
+    });
 });

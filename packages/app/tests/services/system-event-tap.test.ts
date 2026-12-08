@@ -61,6 +61,31 @@ function requireEntry(name: string) {
 }
 
 describe('registerSystemEventTap', () => {
+    test('persists native warm-turn timing and identity without retaining prompt content', async () => {
+        const dao = fakeDao();
+        const bus = new EventBus<Record<string, (event: unknown) => void>>();
+        const tap = registerSystemEventTap(bus, dao, new CapturingLogger());
+        const evidence = {
+            acceptedAt: '2026-12-08T16:28:17.325Z',
+            nativeSessionId: 'session-1555',
+            nativeTurnId: 'turn-1555',
+            policyDigest: 'sha256:policy',
+            memberId: 'writer',
+            ownerEpoch: 2,
+            occupantGeneration: 3,
+        };
+        await bus.emit('fleet.phase.turn-settled', {
+            runId: 'run-1555',
+            executionId: 'execution-1555',
+            turn: { mode: 'warm', nativeOutcome: 'success', ...evidence, prompt: 'private prompt' },
+        });
+        await tap.flush();
+        const saved = JSON.parse((dao as unknown as FakeSystemEventDao).inserted[0]?.payload_json ?? '{}');
+        expect(saved.data.turn).toMatchObject(evidence);
+        expect(JSON.stringify(saved)).not.toContain('private prompt');
+        tap.unsubscribe();
+    });
+
     test('persists emitted planning events to the DAO', async () => {
         const dao = fakeDao();
         const bus = new EventBus<Record<string, (event: unknown) => void>>();

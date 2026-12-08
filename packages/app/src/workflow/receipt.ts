@@ -1,6 +1,7 @@
-import { isAbsolute, join } from 'node:path';
+import { join } from 'node:path';
 import type { FileSystem } from '@gobing-ai/ts-runtime';
 import { z } from 'zod';
+import { resolveConfinedPath } from './physical-path';
 
 /**
  * Work item and receipt — the one dispatch value and the one completion evidence
@@ -117,15 +118,16 @@ export function receiptPath(workdir: string, runId: string, state: string): stri
 /** Persist the work item a host pause is about to surface. */
 export async function writeWorkItem(fs: FileSystem, workdir: string, workItem: WorkItem): Promise<string> {
     const target = workItemPath(workdir, workItem.runId);
-    await fs.writeFile(target, `${JSON.stringify(workItem, null, 2)}\n`);
-    return target;
+    const confined = await resolveConfinedPath(fs, workdir, target);
+    await fs.writeFile(confined, `${JSON.stringify(workItem, null, 2)}\n`);
+    return confined;
 }
 
 /** Read the run's work item; absent or malformed reads as `null` (no host pause to resume). */
 export async function readWorkItem(fs: FileSystem, workdir: string, runId: string): Promise<WorkItem | null> {
-    const target = workItemPath(workdir, runId);
-    if (!(await fs.exists(target))) return null;
     try {
+        const target = await resolveConfinedPath(fs, workdir, workItemPath(workdir, runId));
+        if (!(await fs.exists(target))) return null;
         return parseWorkItem(JSON.parse(await fs.readFile(target)));
     } catch {
         return null;
@@ -135,15 +137,16 @@ export async function readWorkItem(fs: FileSystem, workdir: string, runId: strin
 /** Persist a receipt as the run's durable completion evidence for one stage. */
 export async function writeReceipt(fs: FileSystem, workdir: string, receipt: WorkItemReceipt): Promise<string> {
     const target = receiptPath(workdir, receipt.runId, receipt.state);
-    await fs.writeFile(target, `${JSON.stringify(receipt, null, 2)}\n`);
-    return target;
+    const confined = await resolveConfinedPath(fs, workdir, target);
+    await fs.writeFile(confined, `${JSON.stringify(receipt, null, 2)}\n`);
+    return confined;
 }
 
 /** Read a receipt from any path the executor wrote (the host owns its own file). */
 export async function readReceipt(fs: FileSystem, workdir: string, path: string): Promise<WorkItemReceipt | null> {
-    const target = isAbsolute(path) ? path : join(workdir, path);
-    if (!(await fs.exists(target))) return null;
     try {
+        const target = await resolveConfinedPath(fs, workdir, path);
+        if (!(await fs.exists(target))) return null;
         return parseReceipt(JSON.parse(await fs.readFile(target)));
     } catch {
         return null;
@@ -281,9 +284,30 @@ export async function validateWorkItemReceipt(
         };
     }
 
+    // Receipt.files are the executor's claimed outputs, not display labels. Resolve each before
+    // continuation admission so an outside or dangling path cannot become stage evidence later.
+    for (const path of receipt.files) {
+        try {
+            await resolveConfinedPath(fs, workdir, path);
+        } catch (error) {
+            return {
+                ok: false,
+                error: `receipt artifact '${path}' is outside the pinned launch workspace or uses an unsafe symlink (${error instanceof Error ? error.message : String(error)})`,
+            };
+        }
+    }
+
     const missing: string[] = [];
     for (const path of workItem.expectFiles) {
-        const resolved = isAbsolute(path) ? path : join(workdir, path);
+        let resolved: string;
+        try {
+            resolved = await resolveConfinedPath(fs, workdir, path);
+        } catch (error) {
+            return {
+                ok: false,
+                error: `expected file '${path}' is outside the host workdir or uses an unsafe symlink (${error instanceof Error ? error.message : String(error)})`,
+            };
+        }
         if (!(await fs.exists(resolved))) missing.push(`${path} (looked in ${resolved})`);
     }
     if (missing.length > 0) {
@@ -306,7 +330,15 @@ export async function validateWorkItemReceipt(
     }
     const empty: string[] = [];
     for (const input of taskInputs) {
-        const target = isAbsolute(input.path) ? input.path : join(workdir, input.path);
+        let target: string;
+        try {
+            target = await resolveConfinedPath(fs, workdir, input.path);
+        } catch (error) {
+            return {
+                ok: false,
+                error: `owned section(s) cannot be verified: task input ${input.path} is outside the host workdir or uses an unsafe symlink (${error instanceof Error ? error.message : String(error)})`,
+            };
+        }
         let body: string;
         try {
             body = await fs.readFile(target);

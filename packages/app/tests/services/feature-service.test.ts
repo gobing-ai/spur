@@ -15,13 +15,11 @@ import {
     DEFAULT_FEATURE_VERIFICATION_CMD,
     startFeatureVerificationReceipt,
 } from '../../src/workflow/feature-verification-receipt';
-import { ProofInputFingerprint } from '../../src/workflow/proof-input-fingerprint';
 import { resolveWorkflowDefinition } from '../../src/workflow/workflow-resolver';
 
 let featuresDir: string;
 let tasksDir: string;
 let root: string;
-let restoreReceiptFingerprint: (() => void) | undefined;
 const F_SECTION_MATRIX: SectionMatrix = {
     variants: {
         standard: {
@@ -52,14 +50,12 @@ const receiptFs = createNodeFileSystem();
 async function recordVerificationReceipt(featureId: string, status: 'PASS' | 'FAIL' = 'PASS'): Promise<void> {
     const feature = await svc.show(featureId);
     if (!feature) throw new Error(`feature ${featureId} not found`);
-    const selected = await resolveWorkflowDefinition(process.cwd(), 'feature-lifecycle');
+    const selected = await resolveWorkflowDefinition(root, 'feature-lifecycle');
     const cmd = DEFAULT_FEATURE_VERIFICATION_CMD;
     const runDir = defaultVerdictRunDir(tasksDir);
-    // Fold learnings exactly as validation does (feature-check.ts) — the repo root carries
-    // `.spur/context/learnings.md`, so omitting it made the receipt stale from the root.
-    const learningsPath = join(process.cwd(), '.spur', 'context', 'learnings.md');
+    const learningsPath = join(root, '.spur', 'context', 'learnings.md');
     const learnings = existsSync(learningsPath) ? readFileSync(learningsPath, 'utf8') : undefined;
-    const inputDigest = await captureFeatureReceiptDigest(process.cwd(), feature.content, learnings);
+    const inputDigest = await captureFeatureReceiptDigest(root, feature.content, learnings);
     const running = await startFeatureVerificationReceipt(receiptFs, runDir, {
         featureId,
         runId: `receipt-${featureId.toLowerCase()}`,
@@ -175,18 +171,11 @@ beforeAll(async () => {
         const result = Bun.spawnSync(['git', ...args], { cwd: root, stdout: 'pipe', stderr: 'pipe' });
         if (result.exitCode !== 0) throw new Error(result.stderr.toString());
     }
-    // Keep real receipt hashing, but isolate its Git input from concurrent checkout writes.
-    const compute = ProofInputFingerprint.compute;
-    const fingerprint = spyOn(ProofInputFingerprint, 'compute').mockImplementation((options = {}) =>
-        compute({ ...options, cwd: root }),
-    );
-    restoreReceiptFingerprint = () => fingerprint.mockRestore();
     const writeService = new PlanningWriteService({ fs });
     svc = new FeatureService({ fs, featuresDir, tasksDir, writeService });
 });
 
 afterAll(() => {
-    restoreReceiptFingerprint?.();
     rmSync(root, { recursive: true, force: true });
 });
 

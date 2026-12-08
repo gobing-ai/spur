@@ -11,6 +11,7 @@ import {
     type WorkflowDef,
     type WorkflowEngineHost,
     type WorkflowPersistenceAdapter,
+    type WorkflowRunRecord,
 } from '@gobing-ai/ts-dual-workflow-engine';
 import type { EventBus } from '@gobing-ai/ts-infra';
 import { createNodeFileSystem } from '@gobing-ai/ts-runtime';
@@ -29,11 +30,19 @@ import { ObservableWorkflowAdapter, type WorkflowObservabilityBus } from '../wor
 import { loadRunCorrelation } from '../workflow/run-correlation';
 import type { WorkflowSteeringController } from '../workflow/steering';
 import { envProjectCardRefResolver } from './a2a-member-address';
-import { A2aMemberTransport } from './a2a-member-transport';
+import { type A2aContinuationRequest, A2aMemberTransport, createA2aContinuationReceiver } from './a2a-member-transport';
 import { A2aTaskService } from './a2a-task-service';
 import { withWorkflowIdentity } from './event-bridge';
 import { type CoordinationEventBus, FleetService } from './fleet-service';
-import { withRunIdentityRecording, withSelfPidRecording, workflowVersionLiteral } from './workflow-run-recording';
+import { createWorkflowHandoffDispatchDeps } from './workflow-handoff-dispatch';
+import {
+    type ResumeClaimCursor,
+    withResumeClaimCursor,
+    withResumeClaimHook,
+    withRunIdentityRecording,
+    withSelfPidRecording,
+    workflowVersionLiteral,
+} from './workflow-run-recording';
 import type { WorkflowAppServiceContext } from './workflow-service';
 
 /**
@@ -42,7 +51,10 @@ import type { WorkflowAppServiceContext } from './workflow-service';
  * `workflow run`, `workflow continue`, `workflow validate` and the paused-run lookup.
  */
 export class WorkflowEngineFactory {
-    constructor(private readonly ctx: WorkflowAppServiceContext) {}
+    constructor(
+        private readonly ctx: WorkflowAppServiceContext,
+        private readonly localContinuation?: (request: A2aContinuationRequest) => Promise<void>,
+    ) {}
 
     async createEngineService(
         opts: {
@@ -55,6 +67,10 @@ export class WorkflowEngineFactory {
             definitionSource?: RunDefinitionSource;
             /** Stamp `dryRun: true` into metadata_json at run creation so probes are recognizable immediately. */
             dryRun?: boolean;
+            /** Persist resume-boundary evidence after ownership CAS and before the engine driver. */
+            onResumeClaim?: (claim: WorkflowRunRecord) => Promise<void>;
+            /** Atomically require the host receipt's observed owner epoch before the native CAS. */
+            resumeClaimCursor?: ResumeClaimCursor;
         } = {},
     ): Promise<EngineWorkflowService> {
         const processExec = this.ctx.processExecutor?.();
@@ -109,9 +125,9 @@ export class WorkflowEngineFactory {
             ...(opts.steeringController !== undefined ? { steeringController: opts.steeringController } : {}),
             agentConfig: agentSlice,
             getDb: () => this.ctx.getDb(),
-            // 1555 R8: the handoff dispatch hop reads the live orchestrator claim and GTD strategy
-            // consumer) and the inbox acceptance from the SAME project db the run uses.
-            handoffDispatch: { getDb: () => this.ctx.getDb() },
+            // 1555 R8: use the production TaskService/readiness/consumer ports so a handoff only
+            // claims dispatch after fresh task checks and an exact authorized Inbox acceptance.
+            handoffDispatch: createWorkflowHandoffDispatchDeps(this.ctx),
             // D95: resource limits come from the merged config, so a workflow cannot disagree with
             // the project; absent config means every resource is undeclared and refused.
             externalJobResources: this.ctx.spurConfig?.externalJobs?.resources ?? {},
@@ -173,6 +189,12 @@ export class WorkflowEngineFactory {
             new DbWorkflowPersistenceAdapter(db),
             createRunLogTraceFailureRecorder(this.ctx.cwd),
         );
+        if (opts.resumeClaimCursor !== undefined) {
+            // Keep the cursor guard below the post-CAS hook so a losing claim cannot run any
+            // receipt, lease, host-pause, or stage-handoff side effect. It is installed before
+            // self-pid recording so the worker stamp still observes the winning claim.
+            persistence = withResumeClaimCursor(persistence, db, opts.resumeClaimCursor);
+        }
         // Async worker: stamp this process's pid onto the run row at creation so
         // `spur workflow cancel` can SIGTERM the live process group.
         if (opts.recordSelfPid === true) {
@@ -189,6 +211,9 @@ export class WorkflowEngineFactory {
                 ...(opts.definitionSource !== undefined ? { source: opts.definitionSource } : {}),
                 ...(opts.dryRun === true ? { dryRun: true } : {}),
             });
+        }
+        if (opts.onResumeClaim !== undefined) {
+            persistence = withResumeClaimHook(persistence, opts.onResumeClaim);
         }
         const adapter = bus
             ? new ObservableWorkflowAdapter(
@@ -220,13 +245,24 @@ export class WorkflowEngineFactory {
             // 1395 R2: a project-addressed member resolves through the gateway on every dispatch.
             cardRefs: envProjectCardRefResolver({ env: getEnvVars() }),
         });
+        const fleet = new FleetService({
+            output: {
+                write: (message) => this.ctx.warn?.(message),
+                error: (message) => this.ctx.warn?.(message),
+            },
+            fs: fleetFs,
+            ...(this.ctx.spurConfig !== undefined ? { spurConfig: this.ctx.spurConfig } : {}),
+            ...(this.ctx.reloadAgentConfig !== undefined ? { reloadAgentConfig: this.ctx.reloadAgentConfig } : {}),
+            openDb: () => this.ctx.getDb(),
+        });
+        const continueTask = createA2aContinuationReceiver({
+            getDb: () => this.ctx.getDb(),
+            members: () => fleet.listFleetMembers(this.ctx.cwd),
+            transport: a2aTransport,
+            ...(this.localContinuation === undefined ? {} : { local: this.localContinuation }),
+        });
         return {
-            fleet: new FleetService({
-                fs: fleetFs,
-                ...(this.ctx.spurConfig !== undefined ? { spurConfig: this.ctx.spurConfig } : {}),
-                ...(this.ctx.reloadAgentConfig !== undefined ? { reloadAgentConfig: this.ctx.reloadAgentConfig } : {}),
-                openDb: () => this.ctx.getDb(),
-            }),
+            fleet,
             // G71 R1/R5 + G82 1545: the one dispatch plane — the stage adapter resolves
             // the role + prompt and hands the send and the outcome wait to this.
             tasks: new A2aTaskService({
@@ -234,6 +270,7 @@ export class WorkflowEngineFactory {
                 fs: fleetFs,
                 runDir: fleetFs.resolve('.spur', 'run'),
                 cwd: this.ctx.cwd,
+                continueTask,
             }),
             // G82 1547 R3: card-advertised skills can stand in for a declared role.
             skills: async (member) => await a2aTransport.cardSkills(member),

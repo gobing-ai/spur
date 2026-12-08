@@ -296,13 +296,18 @@ export {
     type A2aCard,
     type A2aClient,
     type A2aClientTask,
+    type A2aContinuationReceiverDeps,
     type A2aDispatchOptions,
     A2aHttpClient,
+    type A2aLocalContinuationPort,
+    type A2aLocalContinuationReceiverDeps,
     type A2aMemberRef,
     A2aMemberTransport,
     type A2aMemberTransportDeps,
     type A2aTurnOutcome,
     a2aWriteFencingSupported,
+    createA2aContinuationReceiver,
+    createA2aLocalContinuationReceiver,
     terminalOf,
 } from './services/a2a-member-transport';
 export {
@@ -316,6 +321,7 @@ export {
     type A2APart,
     type A2ATask,
     type A2ATaskState,
+    type A2aInputRequiredMetadata,
     type A2aOutcomeUncertainty,
     type A2aTaskMetadata,
     type A2aTaskOutcome,
@@ -339,6 +345,8 @@ export {
     type A2aCancelRefusal,
     type A2aCancelResult,
     type A2aCardInput,
+    type A2aContinuationRequest,
+    type A2aInputRequiredHandle,
     type A2aMember,
     type A2aRequestEvent,
     type A2aSendMessage,
@@ -1310,6 +1318,12 @@ export {
 } from './services/warm-session-pool';
 export { createWarmTurnDispatcher, type TurnSessionBinding } from './services/warm-turn-dispatch';
 export { reapIfWorkerLost } from './services/workflow-clean-ops';
+export {
+    type WorkflowMemberContinuationPort,
+    WorkflowMemberRunner,
+    type WorkflowMemberStageInput,
+    type WorkflowMemberStageResult,
+} from './services/workflow-member-runner';
 export type {
     CleanedRun,
     PausedRun,

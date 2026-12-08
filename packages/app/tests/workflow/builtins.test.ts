@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, test } from 'bun:test';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
@@ -12,20 +12,18 @@ import type { AgentService } from '../../src/services/agent-service';
 import type { RuleService } from '../../src/services/rule-service';
 import { registerSpurBuiltins } from '../../src/workflow/builtins';
 
+const workspaces: string[] = [];
+function freshWorkspace(): string {
+    const root = mkdtempSync(join(tmpdir(), 'spur-builtins-'));
+    mkdirSync(join(root, '.spur', 'run'), { recursive: true });
+    workspaces.push(root);
+    return root;
+}
+
 describe('registerSpurBuiltins', () => {
-    // 0485 R6 e2e debris sweep: the failed-output run leaves a durable partial-work artifact
-    // (`.spur/memory/runs/<runId>/artifacts/…-partial.md`) plus the `.spur/run/` scratch mirror,
-    // with live `git diff --stat` content that can cite `config/…` paths and trip the repo's
-    // sp-runtime-path pre-check. Sweep both in afterAll (runs even when a test fails) so the
-    // gate is deterministic — not mid-test, where a thrown assertion would strand the mirror.
+    // Durable handoffs must never be inherited from another execution of a fixed fixture run id.
     afterAll(() => {
-        rmSync(join(process.cwd(), '.spur', 'memory', 'runs', 'failed-agent-output-e2e-1'), {
-            recursive: true,
-            force: true,
-        });
-        rmSync(join(process.cwd(), '.spur', 'run', 'failed-agent-output-e2e-1-invoke-partial.md'), {
-            force: true,
-        });
+        for (const root of workspaces.splice(0)) rmSync(root, { recursive: true, force: true });
     });
     test('registers all action kinds including http.request when requester provided', () => {
         const host = new WorkflowEngineHost();
@@ -150,7 +148,7 @@ describe('registerSpurBuiltins', () => {
             {
                 runId: 'r1',
                 stateOrNodeId: 's1',
-                workdir: '/tmp',
+                workdir: freshWorkspace(),
                 vars: {},
                 env: {},
             },
@@ -196,7 +194,7 @@ describe('registerSpurBuiltins', () => {
                     { from: 'second', to: 'done' },
                 ],
             },
-            { runId: 'latch-e2e-1' },
+            { runId: 'latch-e2e-1', workdir: freshWorkspace() },
         );
 
         expect(result.status).toBe('done');
@@ -251,7 +249,7 @@ describe('registerSpurBuiltins', () => {
                 ],
                 transitions: [{ from: 'invoke', to: 'done' }],
             },
-            { runId: 'invocation-trace-e2e-1' },
+            { runId: 'invocation-trace-e2e-1', workdir: freshWorkspace() },
         );
         await Promise.resolve();
 
@@ -299,7 +297,7 @@ describe('registerSpurBuiltins', () => {
                 ],
                 transitions: [{ from: 'invoke', to: 'done' }],
             },
-            { runId: 'failed-agent-output-e2e-1' },
+            { runId: 'failed-agent-output-e2e-1', workdir: freshWorkspace() },
         );
         await Promise.resolve();
 

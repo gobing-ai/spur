@@ -45,6 +45,7 @@ export async function agentRunPreflight(
         const fs = ctx.fs ?? createNodeFileSystem(ctx.cwd);
         const fleet = new FleetService({
             fs,
+            output: ctx.output,
             ...(ctx.reloadAgentConfig !== undefined ? { reloadAgentConfig: ctx.reloadAgentConfig } : {}),
             openDb: ctx.getDb,
         });

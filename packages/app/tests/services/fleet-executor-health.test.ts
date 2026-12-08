@@ -169,6 +169,40 @@ describe('FleetExecutorHealth (1555 R3)', () => {
         }
     });
 
+    test('a failed refresh keeps an actionable diagnostic for the roster caller', async () => {
+        const dir = workdir();
+        const service = new FleetExecutorHealth({
+            fileSystem: createNodeFileSystem(dir),
+            probe: {
+                runAll: async () => {
+                    throw new Error('doctor binary missing: codex');
+                },
+            },
+        });
+        try {
+            expect(await service.healthy([executor('writer', 'codex')])).toEqual([]);
+            expect(service.lastDiagnostic).toContain('doctor refresh failed');
+            expect(service.lastDiagnostic).toContain('doctor binary missing: codex');
+        } finally {
+            rmSync(dir, { recursive: true, force: true });
+        }
+    });
+
+    test('a hanging refresh is bounded and names the timeout', async () => {
+        const dir = workdir();
+        const service = new FleetExecutorHealth({
+            fileSystem: createNodeFileSystem(dir),
+            refreshTimeoutMs: 10,
+            probe: { runAll: async () => await new Promise<DoctorResult[]>(() => {}) },
+        });
+        try {
+            expect(await service.healthy([executor('writer', 'codex')])).toEqual([]);
+            expect(service.lastDiagnostic).toContain('timed out after 10ms');
+        } finally {
+            rmSync(dir, { recursive: true, force: true });
+        }
+    });
+
     test('concurrent refreshes for one fingerprint share a single probe; a config change re-probes', async () => {
         const dir = workdir();
         let probes = 0;

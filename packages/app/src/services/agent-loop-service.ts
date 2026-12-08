@@ -13,7 +13,7 @@ import { createNodeFileSystem } from '@gobing-ai/ts-runtime';
 import type { WorkflowAgentService } from '../workflow/actions/agent-run';
 import { FRESH_SESSION_ROLES } from '../workflow/fleet-dispatch';
 import type { FleetPhaseEmit } from '../workflow/fleet-work-item';
-import { runFleetWorkItem } from '../workflow/fleet-work-item';
+import { type FleetMemberWorkflowRunner, runFleetWorkItem } from '../workflow/fleet-work-item';
 import type { A2aTurnOutcome, A2aWorkShape } from './a2a-member-transport';
 import { failedOutcome, notStartedOutcome } from './a2a-task-mapping';
 import type { AgentRunDeps, AgentService } from './agent-service';
@@ -159,6 +159,8 @@ export interface AgentLoopDeps {
     /** Per-loop bus-bound agent service. */
     agentService(bus: SystemEventBus): WorkflowAgentService & Pick<AgentService, 'run'>;
     fleet: FleetService;
+    /** In-process member workflow runner; local fleet rows must use the durable engine path. */
+    memberWorkflow?: FleetMemberWorkflowRunner;
     /** Strategy runtime factory (the CLI builds one bound to its `./task` services). The
      * emitter argument carries the loop's bus so strategy enqueues leave phase marks. */
     makeStrategyRuntime(emitPhase?: FleetPhaseEmit): Promise<StrategyRuntime>;
@@ -688,6 +690,11 @@ export async function runAgentLoopCore(deps: AgentLoopDeps, input: AgentLoopRunI
                         lane !== null && (await createNodeFileSystem(lane).exists(lane))
                             ? normalizeProjectPath(lane)
                             : null;
+                    if (taskLane !== null && laneCwd === null) {
+                        deps.error(`member ${recipient}: write lane ${taskLane} is missing; request not started`);
+                        drainFailed = true;
+                        return false;
+                    }
                     if (keyed) {
                         stopHeartbeat = createWriteSlotHeartbeat({
                             projectPath: isA2a ? projectPath : (laneCwd ?? projectPath),
@@ -824,6 +831,9 @@ export async function runAgentLoopCore(deps: AgentLoopDeps, input: AgentLoopRunI
                                       service: svc,
                                       runDeps,
                                       getDb: deps.getDb,
+                                      ...(deps.memberWorkflow === undefined
+                                          ? {}
+                                          : { memberWorkflow: deps.memberWorkflow }),
                                       emitPhase,
                                       ...(turn !== undefined ? { turn } : {}),
                                   })

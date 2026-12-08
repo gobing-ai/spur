@@ -995,6 +995,28 @@ describe('G71 R4 — the legacy id rename guard is retired (ADR-126 A4, task 138
             await db.close();
         }
     });
+
+    test('a doctor refresh failure is visible on the resolved fleet with an actionable diagnosis', async () => {
+        const { project, cleanup } = await makeProject();
+        try {
+            await writeFleet(project, { enabled: true, autoSynthesizeFromDoctor: true, members: [] });
+            const svc = new FleetService({
+                cwd: project,
+                spurConfig: configFor(parseConfig(EXECUTORS_YAML), project),
+                roles: ROLES,
+                fs: createNodeFileSystem(project),
+                healthyExecutors: async () => {
+                    throw new Error('doctor binary missing: codex');
+                },
+            });
+            const fleet = await svc.resolve(project);
+            expect(fleet.members).toEqual([]);
+            expect(fleet.diagnostics?.join(' ')).toContain('doctor refresh failed');
+            expect(fleet.diagnostics?.join(' ')).toContain('doctor binary missing: codex');
+        } finally {
+            await cleanup();
+        }
+    });
 });
 
 // 1555 R2 (F2): the review found synthesis reaching `resolve` only — `memberAddresses` and the

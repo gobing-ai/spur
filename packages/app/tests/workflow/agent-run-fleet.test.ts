@@ -248,6 +248,48 @@ describe('agent.run fleet executor surface (0942/ADR-126, G71 R2/R5)', () => {
         }
     });
 
+    test('a resumed accepted fleet answer never falls back to a traditional duplicate writer', async () => {
+        const workdir = mkdtempSync(join(tmpdir(), 'agent-run-fleet-resume-fallback-'));
+        try {
+            const wbs = '1555-resume-fallback';
+            mkdirSync(join(workdir, '.spur', 'run', wbs), { recursive: true });
+            writeFileSync(
+                join(workdir, '.spur', 'run', wbs, 'input-required.json'),
+                `${JSON.stringify({
+                    taskId: 'remote-task-1',
+                    contextId: 'remote-context-1',
+                    prompt: 'Which branch?',
+                    memberId: 'p-remote',
+                    round: 1,
+                    runId: 'remote-run-1',
+                })}\n`,
+            );
+            const { svc, calls } = subprocessSpy();
+            const result = await newRunner(svc, fleetDeps(workdir, { declaration: null })).execute(
+                { role: 'coder', input: 'hello' },
+                makeCtx({
+                    workdir,
+                    vars: {
+                        executor: 'fleet',
+                        executorFallback: 'traditional',
+                        wbs,
+                        __hitlInput: 'main',
+                    },
+                }),
+            );
+            expect(result.ok).toBe(false);
+            expect(result.error).toContain('traditional fallback is refused');
+            expect(result.data).toMatchObject({
+                surface: 'fleet',
+                outcome: 'outcome-unknown',
+                reason: 'accepted-unknown',
+            });
+            expect(calls()).toBe(0);
+        } finally {
+            rmSync(workdir, { recursive: true, force: true });
+        }
+    });
+
     test('R3: a fleet-fallback contract violation carries both the terminal outcome and the fallback reason', async () => {
         const workdir = mkdtempSync(join(tmpdir(), 'agent-run-fleet-'));
         try {
@@ -701,7 +743,9 @@ describe('1555 R6: a member question is a pause the engine can escalate', () => 
             ) as Record<string, unknown>;
             expect(handle).toMatchObject({ taskId: 'task-1', contextId: 'ctx-1', memberId: 'p-remote' });
             // The stage handoff records a PAUSE, so a downstream stage cannot read it as settled.
-            const handoff = JSON.parse(readFileSync(join(workdir, '.spur/run/test-1/handoffs/s1.json'), 'utf8')) as {
+            const handoff = JSON.parse(
+                readFileSync(join(workdir, '.spur/run/test-1/handoffs/s1.pending.json'), 'utf8'),
+            ) as {
                 outcome: string;
                 openQuestions: string[];
             };

@@ -14,6 +14,7 @@ import {
 } from '@gobing-ai/spur-domain';
 import { validateAgentId } from '@gobing-ai/ts-ai-runner';
 import type { EventBus } from '@gobing-ai/ts-infra';
+import { ValidationError } from '@gobing-ai/ts-utils';
 import { ensureRetentionQuotaForPrefix } from './system-event-catch-all';
 import { DEFAULT_SYSTEM_EVENT_RETENTION_QUOTA, resolveRetentionQuotas } from './system-event-retention';
 
@@ -86,6 +87,8 @@ export interface InboxSendInput {
     contextId?: string;
     taskId?: string;
     parentRunId?: string;
+    /** Existing message this request answers; keeps the same thread and context. */
+    inReplyTo?: string;
 }
 
 /** A send's result. `replayed` is true when the request key already named a message. */
@@ -119,8 +122,9 @@ function assertSameRequest(existing: InboxMessage, input: InboxSendInput): Inbox
         existing.body === input.body &&
         existing.kind === (input.kind ?? 'chat') &&
         existing.taskId === (input.taskId ?? null) &&
-        existing.contextId === (input.contextId ?? null) &&
-        existing.parentRunId === (input.parentRunId ?? null);
+        (input.contextId === undefined || existing.contextId === input.contextId) &&
+        existing.parentRunId === (input.parentRunId ?? null) &&
+        existing.inReplyTo === (input.inReplyTo ?? null);
     if (!sameRequest) throw new RequestKeyConflictError(input.requestKey ?? '');
     return existing;
 }
@@ -276,6 +280,22 @@ export class InboxService {
         const db = await this.deps.getDb();
         const dao = new InboxDao(db);
 
+        // A supplied context must already exist for these participants. A first send leaves the
+        // context absent and receives its generated message id as the reusable context id below;
+        // arbitrary caller-provided context ids would let unrelated participants join a dialog
+        // before any durable evidence exists (1555 R7/R10).
+        if (input.contextId !== undefined) {
+            await this.assertContextWithDao(dao, input.contextId, input.from, input.to);
+        }
+        const parent = input.inReplyTo === undefined ? null : await dao.get(input.inReplyTo);
+        if (input.inReplyTo !== undefined && parent === null) {
+            throw new ValidationError(`inbox reply target "${input.inReplyTo}" does not exist`);
+        }
+        if (parent !== null) {
+            const contextId = input.contextId ?? parent.contextId ?? parent.threadId;
+            await this.assertContextWithDao(dao, contextId, input.from, input.to);
+        }
+
         if (input.requestKey !== undefined) {
             const existing = await dao.findByRequestKey(input.requestKey);
             if (existing !== null) return { message: assertSameRequest(existing, input), replayed: true };
@@ -283,6 +303,7 @@ export class InboxService {
 
         const now = this.clock();
         const id = `msg_${crypto.randomUUID()}`;
+        const contextId = input.contextId ?? parent?.contextId ?? parent?.threadId ?? id;
         let message: InboxMessage;
         try {
             message = await dao.insert(
@@ -294,12 +315,12 @@ export class InboxService {
                     kind: input.kind ?? 'chat',
                     status: 'queued',
                     requestKey: input.requestKey ?? null,
-                    contextId: input.contextId ?? null,
+                    contextId,
                     taskId: input.taskId ?? null,
                     parentRunId: input.parentRunId ?? null,
-                    inReplyTo: null,
+                    inReplyTo: input.inReplyTo ?? null,
                     // A root message is its own thread root, so a thread read needs no extra query.
-                    threadId: id,
+                    threadId: parent?.threadId ?? id,
                     createdAt: now,
                     updatedAt: now,
                 },
@@ -318,6 +339,36 @@ export class InboxService {
         }
         await this.pruneEvents(db);
         return { message, replayed: false };
+    }
+
+    /**
+     * Validate an A2A context before a write. The participant pair is unordered so agent replies
+     * and caller follow-ups can share a context, but unrelated addresses cannot.
+     */
+    async assertContext(contextId: string, from: string, to: string): Promise<InboxMessage> {
+        const dao = new InboxDao(await this.deps.getDb());
+        return this.assertContextWithDao(dao, contextId, from, to);
+    }
+
+    private async assertContextWithDao(
+        dao: InboxDao,
+        contextId: string,
+        from: string,
+        to: string,
+    ): Promise<InboxMessage> {
+        const rows = await dao.context(contextId);
+        if (rows.length === 0) {
+            throw new ValidationError(`inbox context "${contextId}" is unknown`);
+        }
+        const participantMatch = rows.some(
+            (row) => (row.fromId === from && row.toId === to) || (row.fromId === to && row.toId === from),
+        );
+        if (!participantMatch) {
+            throw new ValidationError(
+                `inbox context "${contextId}" does not belong to participants "${from}" and "${to}"`,
+            );
+        }
+        return rows[0] as InboxMessage;
     }
 
     /**
@@ -343,7 +394,7 @@ export class InboxService {
                 status: 'queued',
                 requestKey: null,
                 // 1555 R10: a reply stays in its thread's conversation.
-                contextId: original.contextId,
+                contextId: original.contextId ?? original.threadId,
                 taskId: original.taskId,
                 parentRunId: original.parentRunId,
                 inReplyTo: original.id,
@@ -360,6 +411,13 @@ export class InboxService {
     /** One message by id, or null. */
     async get(id: string): Promise<InboxMessage | null> {
         return new InboxDao(await this.deps.getDb()).get(id);
+    }
+
+    /** Return an idempotent request replay without running admission or writing a new row. */
+    async replay(input: InboxSendInput): Promise<InboxMessage | null> {
+        if (input.requestKey === undefined) return null;
+        const existing = await new InboxDao(await this.deps.getDb()).findByRequestKey(input.requestKey);
+        return existing === null ? null : assertSameRequest(existing, input);
     }
 
     /** Claim up to `limit` queued messages for one member address (oldest first). */
@@ -504,6 +562,11 @@ export class InboxService {
         };
     }
 
+    /** Task-linked messages used to observe exact fleet dispatch acceptance. */
+    async messagesByTask(taskId: string): Promise<InboxMessage[]> {
+        return new InboxDao(await this.deps.getDb()).listByTask(taskId);
+    }
+
     /** Every message in one thread, oldest first (root plus replies). */
     async thread(id: string): Promise<InboxMessage[]> {
         const dao = new InboxDao(await this.deps.getDb());
@@ -527,7 +590,7 @@ export class InboxService {
         body: string,
         replyTo?: string,
         requestKey?: string,
-        extra?: { kind?: InboxMessageKind; taskId?: string; parentRunId?: string },
+        extra?: { kind?: InboxMessageKind; taskId?: string; parentRunId?: string; contextId?: string },
     ): Promise<SendResult> {
         validateAgentId(toId);
         if (fromId !== null) validateAgentId(fromId);
@@ -547,6 +610,7 @@ export class InboxService {
             ...(requestKey !== undefined ? { requestKey } : {}),
             ...(extra?.taskId !== undefined ? { taskId: extra.taskId } : {}),
             ...(extra?.parentRunId !== undefined ? { parentRunId: extra.parentRunId } : {}),
+            ...(extra?.contextId !== undefined ? { contextId: extra.contextId } : {}),
         });
         return requestKey === undefined
             ? { msgId: message.id, toId: message.toId, status: message.status, injected: false }

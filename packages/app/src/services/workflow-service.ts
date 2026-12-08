@@ -34,6 +34,7 @@ import type { SystemEventAction, SystemEventProjectContext } from './system-even
 import { reapIfWorkerLost, WorkflowCleanOps } from './workflow-clean-ops';
 import { WorkflowEngineFactory } from './workflow-engine-factory';
 import { WorkflowInspectOps } from './workflow-inspect-ops';
+import { type WorkflowMemberContinuationPort, WorkflowMemberRunner } from './workflow-member-runner';
 import { WorkflowResumeOps } from './workflow-resume-ops';
 import { WorkflowRunOps } from './workflow-run-ops';
 
@@ -317,6 +318,8 @@ export interface WorkflowAppServiceContext {
     secretValues?: readonly string[];
     /** Optional operational warning sink (CLI stderr / server logger). */
     warn?(message: string): void;
+    /** Optional in-process A2A continuation port supplied by a composition root. */
+    a2aContinueTask?: (request: import('./a2a-task-service').A2aContinuationRequest) => Promise<void>;
     getDb(): Promise<DbAdapter>;
     agentService(): AgentService;
     ruleService(): RuleService;
@@ -373,14 +376,25 @@ export class WorkflowAppService {
     private readonly resumeOps: WorkflowResumeOps;
     private readonly cleanOps: WorkflowCleanOps;
     private readonly inspectOps: WorkflowInspectOps;
+    private readonly memberRunner: WorkflowMemberRunner;
 
     constructor(ctx: WorkflowAppServiceContext) {
         this.ctx = ctx;
-        this.engine = new WorkflowEngineFactory(this.ctx);
+        this.engine = new WorkflowEngineFactory(this.ctx, this.ctx.a2aContinueTask);
         this.runOps = new WorkflowRunOps(this.ctx, this.engine);
         this.resumeOps = new WorkflowResumeOps(this, this.ctx, this.engine, this.runOps);
         this.cleanOps = new WorkflowCleanOps(this.ctx);
         this.inspectOps = new WorkflowInspectOps(this.ctx, this.engine);
+        this.memberRunner = new WorkflowMemberRunner(this.ctx);
+    }
+
+    /**
+     * Production member-side engine continuation. This port deliberately bypasses the outer
+     * worktree lease: the caller's workflow owns that lease while the nested member run owns only
+     * its own persisted engine row and resume CAS.
+     */
+    memberContinuation(): WorkflowMemberContinuationPort {
+        return this.memberRunner;
     }
 
     /** Validate a workflow YAML file. Returns a structured result instead of throwing. */

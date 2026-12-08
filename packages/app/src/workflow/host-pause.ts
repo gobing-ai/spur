@@ -13,6 +13,8 @@ import { getEnvVar } from '@gobing-ai/spur-config';
 
 /** One measured host pause: the paused action's start, the resume instant, and the elapsed wall clock. */
 export interface HostPause {
+    /** Native action identity makes a retry of the same pause idempotent. */
+    actionId?: string;
     node: string;
     action: string;
     pausedAt: string;
@@ -43,6 +45,7 @@ export function readHostPauses(metadata: unknown): HostPause[] {
         if (typeof node !== 'string' || typeof pausedAt !== 'string' || typeof resumedAt !== 'string') continue;
         if (typeof hostDurationMs !== 'number' || !Number.isFinite(hostDurationMs)) continue;
         out.push({
+            ...(typeof row.actionId === 'string' && row.actionId !== '' ? { actionId: row.actionId } : {}),
             node,
             action: typeof action === 'string' ? action : 'agent.run',
             pausedAt,
@@ -56,7 +59,9 @@ export function readHostPauses(metadata: unknown): HostPause[] {
 
 /** Append one pause to the metadata list without mutating the input. */
 export function appendHostPause(metadata: unknown, pause: HostPause): HostPause[] {
-    return [...readHostPauses(metadata), pause];
+    const existing = readHostPauses(metadata);
+    if (pause.actionId !== undefined && existing.some((entry) => entry.actionId === pause.actionId)) return existing;
+    return [...existing, pause];
 }
 
 /** Total host-pause milliseconds per node (the number the profile/cost projections report). */

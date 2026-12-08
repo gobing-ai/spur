@@ -1,4 +1,5 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
+import { dirname } from 'node:path';
 import { getEnvVars } from '@gobing-ai/spur-config';
 import { CoordinationRunDao, type DbAdapter, type InboxClaim } from '@gobing-ai/spur-domain';
 import {
@@ -9,9 +10,19 @@ import {
     type ProcessResult,
 } from '@gobing-ai/ts-runtime';
 import { type A2ATaskState, type A2aTaskOutcome, notStarted, outcomeUnknown } from './a2a-task-mapping';
-import { A2A_WRITE_FENCING_EXTENSION, type A2aWorkShape, a2aMutationReason } from './a2a-task-service';
+import {
+    A2A_WRITE_FENCING_EXTENSION,
+    type A2aContinuationRequest,
+    type A2aWorkShape,
+    a2aMutationReason,
+} from './a2a-task-service';
 
-export { A2A_WRITE_FENCING_EXTENSION, type A2aWorkShape, a2aMutationReason } from './a2a-task-service';
+export {
+    A2A_WRITE_FENCING_EXTENSION,
+    type A2aContinuationRequest,
+    type A2aWorkShape,
+    a2aMutationReason,
+} from './a2a-task-service';
 
 import type { ResolvedFleetMember } from './fleet-service';
 import { InboxService } from './inbox-service';
@@ -122,7 +133,22 @@ export interface A2aTurnOutcome extends A2aTaskOutcome {
     remoteTaskId?: string;
     remoteContextId?: string;
     /** Present when the member asked for input: the question the caller must relay (G82 1547 R4). */
-    inputRequired?: { prompt: string; contextId: string; taskId: string; runId: string };
+    inputRequired?: {
+        prompt: string;
+        contextId: string;
+        taskId: string;
+        runId: string;
+        workflowRunId?: string;
+        round?: number;
+    };
+}
+
+interface A2aAnswerRoundEvidence {
+    taskId: string;
+    contextId: string;
+    round: number;
+    answerDigest: string;
+    answerMessageId?: string;
 }
 
 /** One refreshed delegated receipt (1396). `refreshError` is set when the remote could not be read. */
@@ -235,6 +261,10 @@ function errorText(error: unknown, secret?: string): string {
     return secret !== undefined && secret !== '' ? raw.split(secret).join('[redacted]') : raw;
 }
 
+function digestAnswer(answer: string): string {
+    return createHash('sha256').update(answer, 'utf8').digest('hex');
+}
+
 /** The bounded part of a call's options, without the caller's own fields (1555 R9). */
 function budgetOf(budget: A2aCallBudget): A2aCallBudget {
     return {
@@ -334,6 +364,7 @@ export class A2aHttpClient implements A2aClient {
                 args: command.slice(1),
                 cwd: process.cwd(),
                 timeout: budgetMs,
+                ...(options.signal === undefined ? {} : { signal: options.signal }),
                 maxOutput: 64 * 1024,
                 rejectOnError: false,
                 forceBuffered: true,
@@ -377,45 +408,67 @@ export class A2aHttpClient implements A2aClient {
             timeoutMs?: number;
         } = { method: 'GET' },
     ): Promise<unknown> {
-        const send = async (token: string | undefined): Promise<Response> =>
-            await this.fetchImpl(`${this.baseUrl(member)}${path}`, {
-                method: init.method,
-                headers: {
-                    accept: 'application/json',
-                    ...(init.body === undefined ? {} : { 'content-type': 'application/json' }),
-                    ...(token === undefined ? {} : { authorization: `Bearer ${token}` }),
-                },
-                ...(init.body === undefined ? {} : { body: JSON.stringify(init.body) }),
-                // 1555 R9: a silent response body is aborted by the same signal that bounds the call.
-                ...(init.signal === undefined ? {} : { signal: init.signal }),
-            });
-        // Card discovery is public (ADR-148 §3.5): no credential is minted for it.
-        let token: string | undefined;
-        let response: Response;
+        const localController =
+            init.signal === undefined && init.timeoutMs !== undefined && Number.isFinite(init.timeoutMs)
+                ? new AbortController()
+                : undefined;
+        const signal = init.signal ?? localController?.signal;
+        const startedAt = this.now();
+        const deadline =
+            init.timeoutMs === undefined || !Number.isFinite(init.timeoutMs)
+                ? Number.POSITIVE_INFINITY
+                : startedAt + Math.max(0, init.timeoutMs);
+        const remaining = (): A2aCallBudget => ({
+            ...(signal === undefined ? {} : { signal }),
+            ...(deadline === Number.POSITIVE_INFINITY ? {} : { timeoutMs: Math.max(0, deadline - this.now()) }),
+        });
+        const timer =
+            localController === undefined || deadline === Number.POSITIVE_INFINITY
+                ? undefined
+                : setTimeout(() => localController.abort(), Math.max(0, deadline - this.now()));
         try {
-            token = init.authenticated === false ? undefined : await this.token(member, budgetOf(init));
-            response = await send(token);
-            if (response.status === 401 && token !== undefined && member.tokenCommand !== undefined) {
-                // One refresh per request: an OIDC token can expire mid-turn (R3).
-                token = await this.token(member, { ...budgetOf(init), refresh: true });
+            const send = async (token: string | undefined): Promise<Response> =>
+                await this.fetchImpl(`${this.baseUrl(member)}${path}`, {
+                    method: init.method,
+                    headers: {
+                        accept: 'application/json',
+                        ...(init.body === undefined ? {} : { 'content-type': 'application/json' }),
+                        ...(token === undefined ? {} : { authorization: `Bearer ${token}` }),
+                    },
+                    ...(init.body === undefined ? {} : { body: JSON.stringify(init.body) }),
+                    // 1555 R9: a silent response body is aborted by the same signal that bounds the call.
+                    ...(signal === undefined ? {} : { signal }),
+                });
+            // Card discovery is public (ADR-148 §3.5): no credential is minted for it.
+            let token: string | undefined;
+            let response: Response;
+            try {
+                token = init.authenticated === false ? undefined : await this.token(member, remaining());
                 response = await send(token);
+                if (response.status === 401 && token !== undefined && member.tokenCommand !== undefined) {
+                    // One refresh per request: an OIDC token can expire mid-turn (R3).
+                    token = await this.token(member, { ...remaining(), refresh: true });
+                    response = await send(token);
+                }
+            } catch (error) {
+                throw new Error(`A2A ${init.method} ${path} to "${member.instanceId}" failed: ${errorText(error)}`);
             }
-        } catch (error) {
-            throw new Error(`A2A ${init.method} ${path} to "${member.instanceId}" failed: ${errorText(error)}`);
-        }
-        if (!response.ok) {
-            const body = await response.text().catch(() => '');
-            const message = errorEnvelopeMessage(body);
-            throw new Error(
-                `A2A ${init.method} ${path} to "${member.instanceId}" answered ${response.status}${
-                    message === undefined ? '' : `: ${message}`
-                }`,
-            );
-        }
-        try {
-            return (await response.json()) as unknown;
-        } catch {
-            throw new Error(`A2A ${init.method} ${path} to "${member.instanceId}" returned a non-JSON body`);
+            if (!response.ok) {
+                const body = await response.text().catch(() => '');
+                const message = errorEnvelopeMessage(body);
+                throw new Error(
+                    `A2A ${init.method} ${path} to "${member.instanceId}" answered ${response.status}${
+                        message === undefined ? '' : `: ${message}`
+                    }`,
+                );
+            }
+            try {
+                return (await response.json()) as unknown;
+            } catch {
+                throw new Error(`A2A ${init.method} ${path} to "${member.instanceId}" returned a non-JSON body`);
+            }
+        } finally {
+            if (timer !== undefined) clearTimeout(timer);
         }
     }
 
@@ -781,10 +834,80 @@ export class A2aMemberTransport {
         return this.fs.resolve('.spur/run', runId, 'input-required.json');
     }
 
-    /** Read a paused turn's handle, or null when this run has none. */
-    async inputRequired(
+    /** The durable answer identity for one task round (1555 R7 accepted uncertainty). */
+    private answerRoundPath(runId: string, round: number): string {
+        if (runId === '' || runId === '.' || runId === '..' || /[\\/]/.test(runId)) {
+            throw new Error(`invalid A2A continuation run id "${runId}"`);
+        }
+        if (!Number.isInteger(round) || round < 1) throw new Error(`invalid A2A answer round ${round}`);
+        return this.fs.resolve('.spur/run', runId, `a2a-answer-round-${round}.json`);
+    }
+
+    private async readAnswerRound(
         runId: string,
-    ): Promise<{ prompt: string; contextId: string; taskId: string; memberId: string; round: number } | null> {
+        taskId: string,
+        round: number,
+    ): Promise<A2aAnswerRoundEvidence | null> {
+        try {
+            const raw = await this.fs.readFile(this.answerRoundPath(runId, round));
+            const parsed = JSON.parse(raw) as Record<string, unknown>;
+            if (
+                parsed.taskId !== taskId ||
+                typeof parsed.contextId !== 'string' ||
+                parsed.round !== round ||
+                typeof parsed.answerDigest !== 'string' ||
+                !/^[a-f0-9]{64}$/.test(parsed.answerDigest)
+            ) {
+                return null;
+            }
+            return {
+                taskId,
+                contextId: parsed.contextId,
+                round,
+                answerDigest: parsed.answerDigest,
+                ...(typeof parsed.answerMessageId === 'string' ? { answerMessageId: parsed.answerMessageId } : {}),
+            };
+        } catch {
+            return null;
+        }
+    }
+
+    private async writeAnswerRound(
+        runId: string,
+        taskId: string,
+        contextId: string,
+        round: number,
+        answerDigest: string,
+        answerMessageId?: string,
+    ): Promise<void> {
+        const path = this.answerRoundPath(runId, round);
+        await this.fs.writeFile(
+            path,
+            `${JSON.stringify(
+                {
+                    schema: 'spur.a2a-answer-round/v1',
+                    taskId,
+                    contextId,
+                    round,
+                    answerDigest,
+                    ...(answerMessageId === undefined ? {} : { answerMessageId }),
+                    recordedAt: new Date(this.now()).toISOString(),
+                },
+                null,
+                2,
+            )}\n`,
+        );
+    }
+
+    /** Read a paused turn's handle, or null when this run has none. */
+    async inputRequired(runId: string): Promise<{
+        prompt: string;
+        contextId: string;
+        taskId: string;
+        memberId: string;
+        round: number;
+        runId: string;
+    } | null> {
         try {
             const raw = await this.fs.readFile(this.inputRequiredPath(runId));
             const parsed = JSON.parse(raw) as Record<string, unknown>;
@@ -804,6 +927,7 @@ export class A2aMemberTransport {
                     typeof parsed.round === 'number' && Number.isInteger(parsed.round) && parsed.round > 0
                         ? parsed.round
                         : 1,
+                runId,
             };
         } catch {
             return null;
@@ -830,13 +954,14 @@ export class A2aMemberTransport {
      */
     async resumeInput(
         member: ResolvedFleetMember,
-        handle: { taskId: string; contextId: string; round?: number },
+        handle: { taskId: string; contextId: string; round?: number; runId?: string; prompt?: string },
         answer: string,
-        options: { timeoutMs?: number } = {},
+        options: { timeoutMs?: number; answerMessageId?: string } = {},
     ): Promise<A2aTurnOutcome> {
         const target = await this.withCardRef(member);
         const round = handle.round ?? 1;
         const messageId = `${handle.taskId}:answer:${round}`;
+        const answerDigest = digestAnswer(answer);
         const secret = this.secretOf(member);
         // 1555 R9: the resume wait is bounded by the same single deadline as a dispatch.
         const deadline = this.now() + (options.timeoutMs ?? 600_000);
@@ -848,9 +973,11 @@ export class A2aMemberTransport {
             const current = await this.withinBudget(deadline, (budget) =>
                 this.client.get(target, handle.taskId, budget),
             );
-            if (current.state !== 'TASK_STATE_INPUT_REQUIRED') {
+            const evidence =
+                handle.runId === undefined ? null : await this.readAnswerRound(handle.runId, handle.taskId, round);
+            if (evidence !== null && evidence.answerDigest !== answerDigest) {
                 return unknownTurn(messageId, {
-                    reason: `member "${member.instanceId}" task ${handle.taskId} is not waiting for input (state ${current.state}); the answer was not sent`,
+                    reason: `member "${member.instanceId}" already has a different answer recorded for task ${handle.taskId} round ${round}; the new answer was not sent`,
                     remoteTaskId: handle.taskId,
                 });
             }
@@ -860,12 +987,90 @@ export class A2aMemberTransport {
                     remoteTaskId: handle.taskId,
                 });
             }
+            if (current.state !== 'TASK_STATE_INPUT_REQUIRED') {
+                // A POST can succeed while its response is lost.  The round marker is written before
+                // that POST, so a rebuilt transport can safely re-attach to the terminal task for
+                // the same answer.  Without matching durable evidence a terminal task is never
+                // treated as permission to send a new answer.
+                if (evidence !== null && evidence.answerDigest === answerDigest) {
+                    const mapped = terminalOf(current);
+                    if (mapped !== null && mapped.state !== 'TASK_STATE_INPUT_REQUIRED') {
+                        return {
+                            state: mapped.state,
+                            messageId,
+                            remoteTaskId: handle.taskId,
+                            remoteContextId: current.contextId,
+                            ...(mapped.output === undefined ? {} : { output: mapped.output }),
+                            metadata: {
+                                ...(mapped.remoteBranch === undefined ? {} : { remoteBranch: mapped.remoteBranch }),
+                                ...(mapped.reason === undefined ? {} : { reason: mapped.reason }),
+                            },
+                        };
+                    }
+                }
+                return unknownTurn(messageId, {
+                    reason: `member "${member.instanceId}" task ${handle.taskId} is not waiting for input (state ${current.state}); the answer was not sent`,
+                    remoteTaskId: handle.taskId,
+                });
+            }
             pausedContext = current.contextId;
+
+            // If the original answer was accepted and the remote has already advanced to another
+            // question, do not deliver the old round into that question again.  The status message
+            // is the only protocol-level prompt identity available over A2A; when a peer omits it,
+            // replaying the deterministic round key remains safe because the receiver's inbox
+            // deduplicates the same key.
+            if (
+                evidence !== null &&
+                evidence.answerDigest === answerDigest &&
+                current.statusMessage !== undefined &&
+                (handle.prompt ?? '') !== '' &&
+                current.statusMessage !== handle.prompt
+            ) {
+                const inputRequired = {
+                    prompt: current.statusMessage,
+                    contextId: current.contextId,
+                    taskId: handle.taskId,
+                    runId: handle.runId ?? '',
+                    round: round + 1,
+                };
+                if (handle.runId !== undefined) {
+                    await this.persistInputRequired(handle.runId, inputRequired, member.instanceId);
+                }
+                return {
+                    state: 'TASK_STATE_INPUT_REQUIRED',
+                    messageId,
+                    remoteTaskId: handle.taskId,
+                    remoteContextId: current.contextId,
+                    inputRequired,
+                    metadata: { reason: inputRequired.prompt },
+                };
+            }
         } catch (error) {
             return unknownTurn(messageId, {
                 reason: `member "${member.instanceId}" could not confirm ${handle.taskId} is waiting for input: ${errorText(error, secret)}`,
                 remoteTaskId: handle.taskId,
             });
+        }
+        if (handle.runId !== undefined) {
+            try {
+                // Persist the round before sending.  A lost POST response is therefore an honest
+                // accepted-uncertainty marker that a restarted transport can reconcile by GET;
+                // the marker never authorizes a different answer body for this round.
+                await this.writeAnswerRound(
+                    handle.runId,
+                    handle.taskId,
+                    handle.contextId,
+                    round,
+                    answerDigest,
+                    options.answerMessageId,
+                );
+            } catch (error) {
+                return unknownTurn(messageId, {
+                    reason: `member "${member.instanceId}" could not persist answer round ${round}: ${errorText(error, secret)}; the answer was not sent`,
+                    remoteTaskId: handle.taskId,
+                });
+            }
         }
         try {
             await this.withinBudget(deadline, (budget) =>
@@ -878,6 +1083,7 @@ export class A2aMemberTransport {
         } catch (error) {
             return unknownTurn(messageId, {
                 reason: `member "${member.instanceId}" could not resume ${handle.taskId}: ${errorText(error, secret)}`,
+                remoteTaskId: handle.taskId,
             });
         }
         // The resume is a fresh message on the same conversation, so the wait is on the REMOTE task,
@@ -903,8 +1109,12 @@ export class A2aMemberTransport {
                         prompt: mapped.reason ?? 'the member needs input',
                         contextId,
                         taskId: handle.taskId,
-                        runId: '',
+                        runId: handle.runId ?? '',
+                        round: round + 1,
                     };
+                    if (handle.runId !== undefined) {
+                        await this.persistInputRequired(handle.runId, inputRequired, member.instanceId);
+                    }
                     return {
                         state: 'TASK_STATE_INPUT_REQUIRED',
                         messageId,
@@ -933,6 +1143,79 @@ export class A2aMemberTransport {
             reason: 'the resumed task did not reach a terminal state within the wait budget',
             remoteTaskId: handle.taskId,
         });
+    }
+
+    /**
+     * Resume one nested task and settle the receiver's original Inbox/coordination row.
+     *
+     * `resumeInput` owns the wire identity and deadline. This boundary owns the durable receiver
+     * receipt because only it has the originating message id; keeping both operations here prevents
+     * an HTTP continuation from returning a terminal task while its claimed Inbox row remains stuck.
+     */
+    async resumeInputForMessage(
+        member: ResolvedFleetMember,
+        messageId: string,
+        handle: { taskId: string; contextId: string; round?: number; runId: string; prompt?: string },
+        answer: string,
+        options: { timeoutMs?: number; answerMessageId?: string } = {},
+    ): Promise<A2aTurnOutcome> {
+        const outcome = await this.resumeInput(member, handle, answer, options);
+        if (outcome.state === 'TASK_STATE_INPUT_REQUIRED') return outcome;
+        if (
+            outcome.state !== 'TASK_STATE_COMPLETED' &&
+            outcome.state !== 'TASK_STATE_FAILED' &&
+            outcome.state !== 'TASK_STATE_CANCELED' &&
+            outcome.state !== 'TASK_STATE_REJECTED'
+        ) {
+            // A deadline or transport error is not terminal evidence. Keep the receiver's
+            // coordination row and input handle live so a later retry can re-attach safely.
+            return { ...outcome, metadata: { ...outcome.metadata, runId: handle.runId } };
+        }
+
+        const db = await this.deps.getDb();
+        const runs = new CoordinationRunDao(db);
+        const row = await runs.getByRunId(handle.runId);
+        if (row === null || row.status !== 'running' || !messageIdsOf(row.message_ids_json).includes(messageId)) {
+            return { ...outcome, metadata: { ...outcome.metadata, runId: handle.runId } };
+        }
+        const inbox = new InboxService({ getDb: this.deps.getDb });
+        const message = await inbox.get(messageId);
+        if (message === null) {
+            throw new Error(`A2A continuation receiver message ${messageId} disappeared before settlement`);
+        }
+        const completed = outcome.state === 'TASK_STATE_COMPLETED';
+        let artifactRefs = '[]';
+        if (completed) {
+            const outputPath = this.fs.resolve('.spur/run', handle.runId, 'a2a-result.md');
+            await this.fs.writeFile(outputPath, outcome.output ?? '');
+            artifactRefs = JSON.stringify([
+                {
+                    kind: 'result',
+                    path: outputPath,
+                    mediaType: 'text/markdown',
+                    ...(outcome.metadata.remoteBranch === undefined
+                        ? {}
+                        : { remoteBranch: outcome.metadata.remoteBranch }),
+                },
+            ]);
+        }
+        await runs.updateExit(
+            handle.runId,
+            completed ? 'exited' : 'errored',
+            new Date(this.now()).toISOString(),
+            artifactRefs,
+            {
+                messageIds: [messageId],
+                ...(message.taskId === null ? {} : { taskId: message.taskId }),
+                outcome: completed ? 'run-exit-only' : 'errored',
+            },
+        );
+        if (message.status === 'claimed') {
+            await inbox.settle([{ id: message.id, attempts: message.attempts }], 'accepted');
+        }
+        if (completed) await inbox.reply(messageId, member.instanceId, outcome.output ?? '');
+        await this.clearInputRequired(handle.runId);
+        return { ...outcome, metadata: { ...outcome.metadata, runId: handle.runId } };
     }
 
     /**
@@ -1391,6 +1674,213 @@ export class A2aMemberTransport {
             return notStartedTurn(messageId, reason);
         }
     }
+}
+
+/** Ports needed by the production receiver that owns nested A2A continuation settlement. */
+export interface A2aContinuationReceiverDeps {
+    getDb: () => Promise<DbAdapter>;
+    members: () => Promise<ResolvedFleetMember[]>;
+    transport: Pick<A2aMemberTransport, 'resumeInputForMessage'>;
+    /** In-process continuation for a member with no A2A/project address. */
+    local?: (request: A2aContinuationRequest) => Promise<void>;
+}
+
+/**
+ * The app-side port used when an A2A task targets a member in this install.  Keeping the port
+ * narrower than WorkflowAppService avoids making the protocol service depend on the workflow
+ * implementation, while still making the continuation a real engine resume rather than an HTTP
+ * or card-shaped fake.
+ */
+export interface A2aLocalContinuationPort {
+    continuePaused(workflowRunId: string, options: { answerText: string; hitlVar?: string }): Promise<unknown>;
+    /** Member-side nested engine resume; unlike the public workflow path it does not take a lane lease. */
+    continueMember?(workflowRunId: string, options: { answerText: string; hitlVar?: string }): Promise<unknown>;
+    /** Read the next operator-input gate when a local answer advances to another question. */
+    pendingGate?(workflowRunId: string): Promise<{ kind: string; prompt?: string } | null>;
+    /** Resolve the durable workspace pinned to the nested workflow run. */
+    workspacePath?(workflowRunId: string): Promise<string | null>;
+}
+
+/** Project persistence and the lane-pinned member engine used for local answers. */
+export interface A2aLocalContinuationReceiverDeps {
+    getDb: () => Promise<DbAdapter>;
+    fs: FileSystem;
+    runDir: string;
+    workflow: A2aLocalContinuationPort;
+}
+
+/**
+ * Bind a local member to the app's workflow resume port.  This path deliberately never resolves a
+ * card and never calls `withCardRef`: local rows have no remote task/context columns, and the
+ * coordination receipt is completed here only after the real engine continuation returns.
+ */
+export function createA2aLocalContinuationReceiver(
+    deps: A2aLocalContinuationReceiverDeps,
+): (request: A2aContinuationRequest) => Promise<void> {
+    return async (request) => {
+        if (request.handle.memberId !== request.member.instanceId) {
+            throw new Error(`A2A local continuation member ${request.member.instanceId} does not own its handle`);
+        }
+        const workflowRunId = request.handle.workflowRunId;
+        if (workflowRunId === undefined || workflowRunId === '') {
+            throw new Error(
+                `A2A local continuation run ${request.handle.runId} has no persisted workflowRunId; refusing to infer it from the coordination row`,
+            );
+        }
+        const result =
+            deps.workflow.continueMember === undefined
+                ? await deps.workflow.continuePaused(workflowRunId, {
+                      answerText: request.answerText,
+                      hitlVar: '__hitlInput',
+                  })
+                : await deps.workflow.continueMember(workflowRunId, {
+                      answerText: request.answerText,
+                      hitlVar: '__hitlInput',
+                  });
+        const status =
+            result !== null && typeof result === 'object' && 'status' in result
+                ? String((result as { status?: unknown }).status)
+                : '';
+        const completed = status === 'done' || status === 'completed';
+        const terminal = completed || status === 'failed' || status === 'errored' || status === 'interrupted';
+        const inbox = new InboxService({ getDb: deps.getDb });
+        const answerClaim = await inbox.claimById(request.answer.id);
+        const workspace = (await deps.workflow.workspacePath?.(workflowRunId)) ?? dirname(dirname(deps.runDir));
+        const handlePaths = [
+            deps.fs.resolve(workspace, '.spur', 'run', request.handle.runId, 'input-required.json'),
+            deps.fs.resolve(workspace, '.spur', 'run', workflowRunId, 'input-required.json'),
+        ].filter((path, index, paths) => paths.indexOf(path) === index);
+        if (!terminal) {
+            const nextGate = await deps.workflow.pendingGate?.(workflowRunId);
+            if (nextGate?.kind === 'hitl.input') {
+                const nextHandle = {
+                    ...request.handle,
+                    prompt: nextGate.prompt ?? 'the member needs input',
+                    round: Math.max(1, request.handle.round ?? 1) + 1,
+                    workflowRunId,
+                };
+                for (const handlePath of handlePaths) {
+                    await deps.fs.writeFile(handlePath, `${JSON.stringify(nextHandle, null, 2)}\n`);
+                }
+            }
+            if (answerClaim !== null) await inbox.settle([answerClaim], 'accepted');
+            return;
+        }
+
+        const runId = request.handle.runId;
+        const completedAt = new Date().toISOString();
+        const output =
+            result !== null && typeof result === 'object' && 'output' in result && typeof result.output === 'string'
+                ? result.output
+                : '';
+        const outputPath = deps.fs.resolve(workspace, '.spur', 'run', workflowRunId, 'a2a-result.md');
+        await deps.fs.writeFile(outputPath, output);
+        await new CoordinationRunDao(await deps.getDb()).updateExit(
+            runId,
+            completed ? 'exited' : 'errored',
+            completedAt,
+            JSON.stringify([{ kind: 'result', path: outputPath, mediaType: 'text/markdown' }]),
+            {
+                messageIds: [request.original.id],
+                ...(request.original.taskId === null ? {} : { taskId: request.original.taskId }),
+                outcome: completed ? 'run-exit-only' : 'errored',
+            },
+        );
+        if (answerClaim !== null) await inbox.settle([answerClaim], 'accepted');
+        if (completed) {
+            await inbox.reply(request.original.id, request.member.instanceId, output);
+        }
+        for (const handlePath of handlePaths) {
+            try {
+                await deps.fs.deleteFile(handlePath);
+            } catch {
+                // A terminal task is authoritative even when a stale recovery handle cannot be removed.
+            }
+        }
+    };
+}
+
+/**
+ * Bind the task-service continuation seam to the durable A2A receiver path.
+ *
+ * A task's `runId` is the receiver-side coordination row, while its nested remote task/context
+ * identity is persisted on that row before the first poll. The binding re-resolves the declared
+ * member on every answer, verifies all three identities, and lets the transport settle the original
+ * claim only after the nested task reaches a terminal state.
+ */
+export function createA2aContinuationReceiver(
+    deps: A2aContinuationReceiverDeps,
+): (request: A2aContinuationRequest) => Promise<void> {
+    return async (request) => {
+        const runId = request.handle.runId;
+        const row = await new CoordinationRunDao(await deps.getDb()).getByRunId(runId);
+        if (row === null || row.spec_id !== request.member.instanceId) {
+            throw new Error(`A2A continuation run ${runId} does not match member ${request.member.instanceId}`);
+        }
+        const member = (await deps.members()).find((candidate) => candidate.instanceId === row.spec_id);
+        if (member === undefined) {
+            throw new Error(`A2A continuation member ${row.spec_id} is no longer declared`);
+        }
+        // A local member resumes through the in-process workflow/engine port. Calling this
+        // transport for it would invoke withCardRef and turn a local answer into a bogus remote
+        // HTTP continuation; the composition root must bind its local receiver explicitly.
+        if (member.a2a === undefined && member.project === undefined) {
+            if (deps.local === undefined) {
+                throw new Error(`A2A continuation member ${row.spec_id} is local; an in-process receiver is required`);
+            }
+            if (row.remote_task_id !== null || row.remote_context_id !== null) {
+                throw new Error(`A2A local continuation run ${runId} unexpectedly carries remote task identity`);
+            }
+            await deps.local(request);
+            return;
+        }
+        const publicContextId = request.original.contextId ?? request.original.threadId;
+        const localIdentity =
+            request.handle.taskId === request.original.id && request.handle.contextId === publicContextId;
+        // Older callers persisted the remote identity directly in the handle. Keep accepting that
+        // shape for restart compatibility, but transport using it still comes from the verified
+        // coordination row below; new task projections always expose the local identity.
+        const legacyRemoteIdentity =
+            request.handle.taskId === row.remote_task_id && request.handle.contextId === row.remote_context_id;
+        if (
+            row.remote_task_id === null ||
+            row.remote_task_id === undefined ||
+            row.remote_context_id === null ||
+            row.remote_context_id === undefined ||
+            (!localIdentity && !legacyRemoteIdentity)
+        ) {
+            throw new Error(
+                `A2A continuation run ${runId} does not match member ${request.member.instanceId} and its persisted local task/context`,
+            );
+        }
+        const outcome = await deps.transport.resumeInputForMessage(
+            member,
+            request.original.id,
+            {
+                taskId: row.remote_task_id,
+                contextId: row.remote_context_id,
+                round: request.round,
+                runId,
+                prompt: request.handle.prompt,
+            },
+            request.answerText,
+            { answerMessageId: request.answer.id },
+        );
+        // A terminal or second INPUT_REQUIRED observation proves the answer was consumed by the
+        // remote task. Settle the answer row so a restart replay is read-only; an outcome-unknown
+        // transport failure deliberately keeps it queued for recovery.
+        const consumed =
+            outcome.state === 'TASK_STATE_INPUT_REQUIRED' ||
+            outcome.state === 'TASK_STATE_COMPLETED' ||
+            outcome.state === 'TASK_STATE_FAILED' ||
+            outcome.state === 'TASK_STATE_CANCELED' ||
+            outcome.state === 'TASK_STATE_REJECTED';
+        if (consumed) {
+            const inbox = new InboxService({ getDb: deps.getDb });
+            const answerClaim = await inbox.claimById(request.answer.id);
+            if (answerClaim !== null) await inbox.settle([answerClaim], 'accepted');
+        }
+    };
 }
 
 /** The remote branch recorded on a row's artifact refs, when it has one. */

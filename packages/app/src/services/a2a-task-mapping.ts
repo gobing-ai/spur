@@ -66,6 +66,18 @@ export interface A2AMessage {
  */
 export type A2aOutcomeUncertainty = 'not-started' | 'outcome-unknown';
 
+/** The durable handle projected when a task is waiting for input. */
+export interface A2aInputRequiredMetadata {
+    prompt: string;
+    contextId: string;
+    taskId: string;
+    memberId: string;
+    round: number;
+    /** The workflow/engine run to resume; distinct from the coordination row id. */
+    workflowRunId?: string;
+    workflowState?: string;
+}
+
 /** Spur metadata on a task or outcome. Absent information stays absent — never a placeholder. */
 export interface A2aTaskMetadata {
     /** The member run behind this task, when one was started. */
@@ -80,6 +92,8 @@ export interface A2aTaskMetadata {
     exitCode?: number;
     /** Set by the cancel route: intent recorded vs. the child actually stopped. */
     runStopped?: boolean;
+    /** The persisted input-required handle, when the task is waiting for an answer. */
+    inputRequired?: A2aInputRequiredMetadata;
 }
 
 /** The `Task` object `SendMessage`/`GetTask` answer with. */
@@ -153,10 +167,12 @@ export function projectTaskState(input: {
     canceled: boolean;
     runStatus: 'running' | 'exited' | 'errored' | null;
     messageStatus: string;
+    inputRequired?: boolean;
 }): A2ATaskState {
     if (input.canceled) return 'TASK_STATE_CANCELED';
     if (input.runStatus === 'exited') return 'TASK_STATE_COMPLETED';
     if (input.runStatus === 'errored') return 'TASK_STATE_FAILED';
+    if (input.inputRequired === true) return 'TASK_STATE_INPUT_REQUIRED';
     if (input.runStatus === 'running') return 'TASK_STATE_WORKING';
     if (input.messageStatus === 'failed') return 'TASK_STATE_FAILED';
     if (input.messageStatus === 'claimed') return 'TASK_STATE_WORKING';
@@ -194,6 +210,7 @@ export function terminalOutcomeOf(task: A2ATask): A2aTaskOutcome | null {
     const metadata: A2aTaskMetadata = {
         ...(task.metadata?.runId === undefined ? {} : { runId: task.metadata.runId }),
         ...(task.metadata?.remoteBranch === undefined ? {} : { remoteBranch: task.metadata.remoteBranch }),
+        ...(task.metadata?.inputRequired === undefined ? {} : { inputRequired: task.metadata.inputRequired }),
     };
     if (state === 'TASK_STATE_COMPLETED') return taskOutcome(state, metadata, task);
     if (state === 'TASK_STATE_FAILED' || state === 'TASK_STATE_REJECTED' || state === 'TASK_STATE_CANCELED') {

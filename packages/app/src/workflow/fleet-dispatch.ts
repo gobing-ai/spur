@@ -2,10 +2,19 @@ import type { AgentFleet } from '@gobing-ai/spur-config';
 import { createNodeFileSystem } from '@gobing-ai/ts-runtime';
 import type { A2aMemberTransport, A2aTurnOutcome } from '../services/a2a-member-transport';
 import { a2aMemberOf, a2aMutationReason } from '../services/a2a-member-transport';
-import type { A2aTaskOutcome } from '../services/a2a-task-mapping';
+import { type A2aTaskOutcome, firstTextPart } from '../services/a2a-task-mapping';
 import type { A2aTaskService } from '../services/a2a-task-service';
 import type { FleetService, ResolvedFleet, ResolvedFleetMember } from '../services/fleet-service';
 import { resolveMemberAddress } from '../services/member-dispatch';
+import {
+    type FleetDeliveryIdentity,
+    fleetDeliveryRoutingState,
+    fleetDeliveryToken,
+    fleetPromptPath,
+    fleetRoutingPath,
+    readFleetDeliveryRouting,
+    writeFleetDeliveryRouting,
+} from './fleet-work-item';
 
 /**
  * One `agent.run` stage dispatched to a declared fleet member (task 0942, ADR-126).
@@ -40,8 +49,24 @@ export interface FleetDispatchInput {
     timeoutMs?: number;
     runId: string;
     state: string;
+    /** Native action identity for same-state retries; logical run/state remain unchanged. */
+    actionId?: string;
+    /** Native attempt ordinal, used when an action id is unavailable. */
+    attempt?: number;
     /** Answer to relay into a paused A2A conversation before this stage waits (R4 resume). */
-    resume?: { taskId: string; contextId: string; answer: string };
+    resume?: {
+        taskId: string;
+        contextId: string;
+        answer: string;
+        memberId?: string;
+        round?: number;
+        /** Coordination row id; never substitute it for workflowRunId. */
+        runId?: string;
+        workflowRunId?: string;
+        /** Preserve the original accepted delivery identity across a workflow restart. */
+        actionId?: string;
+        attempt?: number;
+    };
 }
 
 /** Deps for {@link dispatchToFleet} — injected so tests and hosts can substitute. */
@@ -85,6 +110,8 @@ export type FleetDispatchResult =
           durationMs: number;
           promptPath: string;
           runId?: string;
+          actionId?: string;
+          attempt?: number;
           /** Present when the completed remote task advertised its working branch. */
           remoteBranch?: string;
           /** Present when the turn was A2A-driven; local work-item post-processing is then skipped. */
@@ -96,6 +123,8 @@ export type FleetDispatchResult =
           messageId: string;
           reason: string;
           runId?: string;
+          actionId?: string;
+          attempt?: number;
           member?: ResolvedFleetMember;
       }
     /**
@@ -119,6 +148,11 @@ export type FleetDispatchResult =
           member: ResolvedFleetMember;
           durationMs: number;
           promptPath: string;
+          runId?: string;
+          workflowRunId?: string;
+          round?: number;
+          actionId?: string;
+          attempt?: number;
       }
     | { status: 'outcome-unknown'; memberId: string; messageId: string }
     /**
@@ -159,6 +193,7 @@ function turnResult(
     messageId: string,
     durationMs: number,
     promptPath: string,
+    identity?: FleetDeliveryIdentity,
 ): FleetDispatchResult {
     if (turn === undefined) return { status: 'outcome-unknown', memberId: member.instanceId, messageId };
     if (turn.inputRequired !== undefined) {
@@ -172,6 +207,13 @@ function turnResult(
             member,
             durationMs,
             promptPath,
+            ...(turn.inputRequired.runId === '' ? {} : { runId: turn.inputRequired.runId }),
+            ...(turn.inputRequired.workflowRunId === undefined
+                ? {}
+                : { workflowRunId: turn.inputRequired.workflowRunId }),
+            ...(turn.inputRequired.round === undefined ? {} : { round: turn.inputRequired.round }),
+            ...(identity?.actionId === undefined ? {} : { actionId: identity.actionId }),
+            ...(identity?.attempt === undefined ? {} : { attempt: identity.attempt }),
         };
     }
     const status = receiptWord(turn);
@@ -184,6 +226,8 @@ function turnResult(
             promptPath,
             member,
             ...(turn.metadata.runId !== undefined ? { runId: turn.metadata.runId } : {}),
+            ...(identity?.actionId === undefined ? {} : { actionId: identity.actionId }),
+            ...(identity?.attempt === undefined ? {} : { attempt: identity.attempt }),
             ...(turn.metadata.remoteBranch !== undefined ? { remoteBranch: turn.metadata.remoteBranch } : {}),
         };
     }
@@ -309,17 +353,41 @@ export async function dispatchToFleet(
             reason: `no agent.fleet declaration at ${input.projectPath} (agent.fleet.enabled is false by default)`,
         };
     }
-    if (!declaration.enabled && input.member === undefined) {
+    // A persisted input-required handle is an explicit member address just like
+    // `agent: <member>`. It remains addressable when the fleet autostart switch
+    // is off, but it must still pass the enabled-member admission below.
+    if (!declaration.enabled && input.member === undefined && input.resume?.memberId === undefined) {
         return { status: 'unavailable', reason: 'fleet is disabled (agent.fleet.enabled: false)' };
     }
-    const resolution =
-        input.member !== undefined
-            ? resolveMemberAddress(resolved.members, input.member)
-            : await resolveMembers(declaration, resolved, input.role, deps.skills);
-    if ('unavailable' in resolution) {
-        return { status: 'unavailable', reason: resolution.unavailable };
+    const pinnedResumeId = input.resume?.memberId;
+    let candidates: ResolvedFleetMember[];
+    if (pinnedResumeId !== undefined) {
+        // Resume identity is stronger than the current role pool. A role may have
+        // been reordered, changed, or otherwise resolved to a different member
+        // since the question was recorded; answering that question must stay on
+        // the member that owns its task/context.
+        const pinned = resolveMemberAddress(resolved.members, pinnedResumeId);
+        if ('unavailable' in pinned) return { status: 'unavailable', reason: pinned.unavailable };
+        if (input.member !== undefined) {
+            const addressed = resolveMemberAddress(resolved.members, input.member);
+            if ('unavailable' in addressed || addressed.member.instanceId !== pinned.member.instanceId) {
+                return {
+                    status: 'unavailable',
+                    reason: `resumed fleet handle member '${pinned.member.instanceId}' conflicts with requested member '${input.member}'`,
+                };
+            }
+        }
+        candidates = [pinned.member];
+    } else {
+        const resolution =
+            input.member !== undefined
+                ? resolveMemberAddress(resolved.members, input.member)
+                : await resolveMembers(declaration, resolved, input.role, deps.skills);
+        if ('unavailable' in resolution) {
+            return { status: 'unavailable', reason: resolution.unavailable };
+        }
+        candidates = 'member' in resolution ? [resolution.member] : resolution.members;
     }
-    const candidates = 'member' in resolution ? [resolution.member] : resolution.members;
     // G82 1549 R3: a retriable executor failure (quota, rate limit, executor unavailable) steps to
     // the NEXT eligible member in the same lane. `outcome-unknown` and `contract-violation` are
     // terminal for this attempt — the work may have run, so it is never replayed (ADR-126 A4).
@@ -328,9 +396,65 @@ export async function dispatchToFleet(
     // a keyed conflict instead of executing anywhere. The logical stage identity stays
     // `${runId}/${state}` (message id and parentRunId unchanged), and the first candidate keeps the
     // original key so existing recorded requests stay addressable.
+    const identity = deliveryIdentity(input);
+    const routePath = fleetRoutingPath(input.projectPath, input.runId, input.state, identity);
+    const persisted = await readFleetDeliveryRouting(input.projectPath, input.runId, input.state, identity);
+    if (
+        routePath !== null &&
+        (await fleetDeliveryRoutingState(input.projectPath, input.runId, input.state, identity)) === 'malformed'
+    ) {
+        return {
+            status: 'unavailable',
+            reason: `fleet stage routing evidence is malformed at ${routePath}; refusing to guess a member or replay work`,
+        };
+    }
+    if (pinnedResumeId !== undefined && persisted !== null) {
+        const pinnedMember = candidates[0];
+        if (pinnedMember === undefined || persisted.memberId !== pinnedMember.instanceId) {
+            return {
+                status: 'unavailable',
+                reason: `resumed fleet handle member '${pinnedMember?.instanceId ?? pinnedResumeId}' conflicts with persisted route member '${persisted.memberId}'; refusing to reroute`,
+            };
+        }
+    }
+    const selected =
+        persisted === null ? undefined : candidates.find((member) => member.instanceId === persisted.memberId);
+    if (persisted !== null && selected === undefined) {
+        return {
+            status: 'unavailable',
+            reason: `fleet stage was durably selected for member '${persisted.memberId}', which is not in the current roster; refusing replay`,
+        };
+    }
+    const attempts =
+        persisted === null || selected === undefined
+            ? candidates.map((member, index) => ({ member, requestKey: requestKeyFor(input, member, index) }))
+            : [
+                  { member: selected, requestKey: persisted.requestKey },
+                  ...candidates
+                      // Once a selection is restored, every fallback candidate gets a member-scoped
+                      // key. Recomputing index zero after roster reorder would reuse the selected
+                      // member's historical stage key and create a cross-recipient conflict.
+                      .map((member) => ({ member, requestKey: memberScopedRequestKey(input, member) }))
+                      .filter(({ member }) => member.instanceId !== selected.instanceId),
+              ];
     let last: FleetDispatchResult | undefined;
-    for (const [index, member] of candidates.entries()) {
-        const result = await dispatchToMember(input, deps, resolved, member, requestKeyFor(input, member, index));
+    for (const { member, requestKey } of attempts) {
+        const result = await dispatchToMember(input, deps, resolved, member, requestKey, async () => {
+            await writeFleetDeliveryRouting(input.projectPath, {
+                schema: 'spur.fleet-routing/v1',
+                runId: input.runId,
+                state: input.state,
+                memberId: member.instanceId,
+                requestKey,
+                ...(identity?.actionId === undefined ? {} : { actionId: identity.actionId }),
+                ...(identity?.attempt === undefined ? {} : { attempt: identity.attempt }),
+            });
+        });
+        // An input-required handle is a live conversation, not a new role
+        // dispatch. Even a definite not-started/unavailable/quota result must
+        // surface to the caller; trying another member would answer the wrong
+        // task/context and could execute a duplicate turn.
+        if (input.resume !== undefined) return result;
         // `unavailable` from a member attempt means nothing was recorded for THIS member (no request
         // row, admission refusal, unwired transport) — definite not-started, so the next candidate may
         // take the work. `outcome-unknown` and `contract-violation` still stop the ladder.
@@ -342,6 +466,9 @@ export async function dispatchToFleet(
             last = result;
             continue;
         }
+        // A persisted selection is an identity pin. Once that member has been read and its request
+        // is not a definite retriable/not-started outcome, never fall through to a different member.
+        if (persisted !== null) return result;
         return result;
     }
     return (
@@ -361,8 +488,24 @@ export async function dispatchToFleet(
  * the same stage re-attaches to the member that actually accepted the work.
  */
 function requestKeyFor(input: FleetDispatchInput, member: ResolvedFleetMember, index: number): string {
-    const stage = `${input.runId}/${input.state}`;
+    const identity = deliveryIdentity(input);
+    const token = fleetDeliveryToken(identity);
+    const stage = `${input.runId}/${input.state}${token === undefined ? '' : `/attempt/${token}`}`;
     return index === 0 ? stage : `${stage}/failover/${member.instanceId}`;
+}
+
+/** Stable fallback identity when a prior selected member is restored after roster reorder. */
+function memberScopedRequestKey(input: FleetDispatchInput, member: ResolvedFleetMember): string {
+    const identity = deliveryIdentity(input);
+    const token = fleetDeliveryToken(identity);
+    return `${input.runId}/${input.state}${token === undefined ? '' : `/attempt/${token}`}/failover/${member.instanceId}`;
+}
+
+/** The original accepted delivery identity wins over the current retry action identity. */
+function deliveryIdentity(input: FleetDispatchInput): FleetDeliveryIdentity | undefined {
+    const actionId = input.resume?.actionId ?? input.actionId;
+    const attempt = input.resume?.attempt ?? input.attempt;
+    return actionId === undefined && attempt === undefined ? undefined : { actionId, attempt };
 }
 
 /** One member's dispatch attempt; the failover loop above owns candidate selection (R3). */
@@ -372,6 +515,7 @@ async function dispatchToMember(
     resolved: ResolvedFleet,
     member: ResolvedFleetMember,
     requestKey: string,
+    onAccepted?: () => Promise<void>,
 ): Promise<FleetDispatchResult> {
     void resolved;
     // Both A2A shapes go through the same admission: a project-addressed member (1395) advertises its
@@ -394,17 +538,88 @@ async function dispatchToMember(
         }
     }
     const fs = createNodeFileSystem(input.projectPath);
-    const promptPath = fs.resolve('.spur', 'run', input.runId, 'prompts', `${input.state}.md`);
+    const identity = deliveryIdentity(input);
+    const promptPath =
+        fleetPromptPath(input.projectPath, input.runId, input.state, identity) ??
+        fs.resolve('.spur', 'run', input.runId, 'prompts', `${input.state}.md`);
     // G82 1547 R4 resume: answer the paused conversation instead of dispatching a new prompt.
     if (input.resume !== undefined) {
         const startedResume = deps.now();
-        const resumed = await deps.a2a?.resumeInput(
-            member,
-            { taskId: input.resume.taskId, contextId: input.resume.contextId },
-            input.resume.answer,
-            { ...(input.timeoutMs !== undefined ? { timeoutMs: input.timeoutMs } : {}) },
-        );
-        return turnResult(resumed, member, input.resume.taskId, deps.now() - startedResume, promptPath);
+        let resumed: A2aTurnOutcome | undefined;
+        if (deps.a2a !== undefined && (member.a2a !== undefined || member.project !== undefined)) {
+            try {
+                resumed = await deps.a2a.resumeInput(
+                    member,
+                    {
+                        taskId: input.resume.taskId,
+                        contextId: input.resume.contextId,
+                        ...(input.resume.round === undefined ? {} : { round: input.resume.round }),
+                        ...(input.resume.runId === undefined ? {} : { runId: input.resume.runId }),
+                    },
+                    input.resume.answer,
+                    { ...(input.timeoutMs !== undefined ? { timeoutMs: input.timeoutMs } : {}) },
+                );
+            } catch (error) {
+                return {
+                    status: 'unavailable',
+                    reason: `message answer to member '${member.instanceId}' failed: ${(error as Error).message}`,
+                    member,
+                };
+            }
+        } else {
+            const answerRound = input.resume.round ?? 1;
+            let answer: A2aTaskOutcome;
+            try {
+                answer = await deps.tasks.send(
+                    a2aMemberOf(member),
+                    {
+                        messageId: `${input.resume.taskId}:answer:${answerRound}`,
+                        from: 'spur',
+                        body: input.resume.answer,
+                        taskId: input.resume.taskId,
+                        contextId: input.resume.contextId,
+                    },
+                    {
+                        requestKey: `a2a:${member.instanceId}:${input.resume.taskId}:answer:${answerRound}`,
+                        parentRunId: input.runId,
+                    },
+                );
+            } catch (error) {
+                return {
+                    status: 'unavailable',
+                    reason: `message answer to member '${member.instanceId}' failed: ${(error as Error).message}`,
+                    member,
+                };
+            }
+            resumed = {
+                ...answer,
+                messageId: input.resume.taskId,
+                ...(answer.state === 'TASK_STATE_INPUT_REQUIRED'
+                    ? {
+                          inputRequired: {
+                              prompt:
+                                  answer.metadata.inputRequired?.prompt ??
+                                  firstTextPart(answer.task?.status.message?.parts) ??
+                                  answer.metadata.reason ??
+                                  'the member needs input',
+                              contextId:
+                                  answer.metadata.inputRequired?.contextId ??
+                                  answer.task?.contextId ??
+                                  input.resume.contextId,
+                              taskId: answer.metadata.inputRequired?.taskId ?? answer.task?.id ?? input.resume.taskId,
+                              runId: answer.metadata.runId ?? input.resume.runId ?? '',
+                              ...(answer.metadata.inputRequired?.workflowRunId === undefined
+                                  ? input.resume.workflowRunId === undefined
+                                      ? {}
+                                      : { workflowRunId: input.resume.workflowRunId }
+                                  : { workflowRunId: answer.metadata.inputRequired.workflowRunId }),
+                              round: answer.metadata.inputRequired?.round ?? answerRound + 1,
+                          },
+                      }
+                    : {}),
+            };
+        }
+        return turnResult(resumed, member, input.resume.taskId, deps.now() - startedResume, promptPath, identity);
     }
     const expectFileAbs = input.expectFile !== undefined ? fs.resolve(input.expectFile) : undefined;
     const startedAt = deps.now();
@@ -456,7 +671,11 @@ async function dispatchToMember(
         // rides `parentRunId` rather than faking an address (G11 R7).
         const sent = await deps.tasks.send(
             a2aMemberOf(member),
-            { messageId: `${input.runId}/${input.state}`, from: 'spur', body },
+            {
+                messageId: requestKey,
+                from: 'spur',
+                body,
+            },
             { requestKey, parentRunId: input.runId },
         );
         if (sent.task === undefined) {
@@ -469,6 +688,17 @@ async function dispatchToMember(
             };
         }
         messageId = sent.task.id;
+        try {
+            // Persist the selected member BEFORE waiting on the remote/local outcome. A process
+            // crash after acceptance must reattach by member + key, never restart at roster index 0.
+            await onAccepted?.();
+        } catch (_error) {
+            return {
+                status: 'outcome-unknown',
+                memberId: member.instanceId,
+                messageId,
+            };
+        }
     } catch (error) {
         return {
             status: 'unavailable',
@@ -485,7 +715,7 @@ async function dispatchToMember(
             ...(input.timeoutMs !== undefined ? { timeoutMs: input.timeoutMs } : {}),
             work: input,
         });
-        return turnResult(turn, member, messageId, durationMs, promptPath);
+        return turnResult(turn, member, messageId, durationMs, promptPath, identity);
     }
     if (deps.runEphemeral !== undefined && !(await deps.live?.(member.instanceId))) {
         await deps.runEphemeral(member, messageId, {
@@ -500,16 +730,26 @@ async function dispatchToMember(
         // A local member can pause for input too (G82 1547 R4): the task stays alive and the
         // question surfaces instead of being read as an unknown wait.
         if (outcome.state === 'TASK_STATE_INPUT_REQUIRED') {
+            const handle = outcome.metadata.inputRequired;
             return {
                 status: 'input-required',
                 memberId: member.instanceId,
                 messageId,
-                prompt: outcome.metadata.reason ?? 'the member needs input',
-                remoteTaskId: outcome.task?.id ?? messageId,
-                contextId: outcome.task?.contextId ?? messageId,
+                prompt:
+                    handle?.prompt ??
+                    firstTextPart(outcome.task?.status.message?.parts) ??
+                    outcome.metadata.reason ??
+                    'the member needs input',
+                remoteTaskId: handle?.taskId ?? outcome.task?.id ?? messageId,
+                contextId: handle?.contextId ?? outcome.task?.contextId ?? messageId,
                 member,
                 durationMs: deps.now() - startedAt,
                 promptPath,
+                ...(outcome.metadata.runId === undefined ? {} : { runId: outcome.metadata.runId }),
+                ...(handle?.workflowRunId === undefined ? {} : { workflowRunId: handle.workflowRunId }),
+                round: handle?.round ?? 1,
+                ...(identity?.actionId === undefined ? {} : { actionId: identity.actionId }),
+                ...(identity?.attempt === undefined ? {} : { attempt: identity.attempt }),
             };
         }
         receipt = {

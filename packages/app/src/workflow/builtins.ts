@@ -118,6 +118,7 @@ export function registerSpurBuiltins(host: WorkflowEngineHost, options: SpurWork
             options.steeringController,
             options.agentConfig,
             options.fleetDispatchDeps,
+            options.getDb,
         ),
         'builtin',
     );

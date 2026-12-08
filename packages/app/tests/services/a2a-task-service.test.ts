@@ -1,7 +1,8 @@
 import { describe, expect, test } from 'bun:test';
-import { CoordinationRunDao, createMigratedDb, type DbAdapter, InboxDao } from '@gobing-ai/spur-domain';
+import { join } from 'node:path';
+import { CoordinationRunDao, createMigratedDb, type DbAdapter, InboxDao, RunDao } from '@gobing-ai/spur-domain';
 import { createNodeFileSystem, type FileSystem } from '@gobing-ai/ts-runtime';
-import { type A2aMember, A2aTaskService } from '../../src/services/a2a-task-service';
+import { type A2aContinuationRequest, type A2aMember, A2aTaskService } from '../../src/services/a2a-task-service';
 import { InboxService } from '../../src/services/inbox-service';
 
 /**
@@ -34,27 +35,43 @@ async function harness(
         ...(clock.now === undefined ? {} : { now: clock.now }),
         sleep: clock.sleep ?? (async () => undefined),
     });
-    return { service, getDb, inbox: new InboxService({ getDb }) };
+    return { service, getDb, fs, inbox: new InboxService({ getDb }) };
 }
 
 describe('A2aTaskService — send/get/card (AC1)', () => {
-    test('context-only follow-ups create distinct tasks in the supplied conversation', async () => {
+    test('context-only follow-ups reuse the first task context and create distinct tasks', async () => {
         const { service } = await harness();
         const first = await service.send(MEMBER, {
             messageId: 'ctx-first',
             from: 'a2a',
             body: 'one',
-            contextId: 'conversation',
         });
         const next = await service.send(MEMBER, {
             messageId: 'ctx-next',
             from: 'a2a',
             body: 'two',
-            contextId: 'conversation',
+            contextId: first.task?.contextId,
         });
-        expect(first.task?.contextId).toBe('conversation');
-        expect(next.task?.contextId).toBe('conversation');
+        expect(first.task?.contextId).toBe(first.task?.id);
+        expect(next.task?.contextId).toBe(first.task?.contextId);
         expect(first.task?.id).not.toBe(next.task?.id);
+        // Context grouping is a read projection; task identity still addresses exactly one
+        // protocol message rather than every message sharing that context.
+        expect((await service.get(MEMBER, first.task?.id ?? ''))?.task?.id).toBe(first.task?.id);
+        expect((await service.get(MEMBER, next.task?.id ?? ''))?.task?.id).toBe(next.task?.id);
+    });
+
+    test('an unknown context is refused before it can enqueue a context-only task', async () => {
+        const { service, inbox } = await harness();
+        await expect(
+            service.send(MEMBER, {
+                messageId: 'unknown-context',
+                from: 'a2a',
+                body: 'should not write',
+                contextId: 'conversation-that-does-not-exist',
+            }),
+        ).rejects.toThrow(/context/i);
+        expect(await inbox.countPending(MEMBER.instanceId)).toBe(0);
     });
 
     test('an unknown protocol continuation cannot enqueue a new task', async () => {
@@ -65,7 +82,7 @@ describe('A2aTaskService — send/get/card (AC1)', () => {
                 from: 'a2a',
                 body: 'answer',
                 taskId: 'missing-task',
-                contextId: 'conversation',
+                contextId: 'missing-context',
             }),
         ).rejects.toThrow(/continuation/);
         expect(await inbox.countPending(MEMBER.instanceId)).toBe(0);
@@ -183,6 +200,211 @@ describe('A2aTaskService — idempotency, conflicts and admissions (AC3/AC4)', (
         const stored = await inbox.get(outcome.task?.id ?? '');
         expect(stored?.status).toBe('queued');
         expect((await service.get(MEMBER, outcome.task?.id ?? ''))?.state).toBe('TASK_STATE_SUBMITTED');
+    });
+
+    test('an input-required run projects promptly and remains non-terminal while awaiting an answer', async () => {
+        const files = new Map<string, string>();
+        const fs = {
+            ...createNodeFileSystem(),
+            exists: async (path: string) => files.has(path),
+            readFile: async (path: string) => {
+                const value = files.get(path);
+                if (value === undefined) throw new Error(`ENOENT ${path}`);
+                return value;
+            },
+        } as FileSystem;
+        const { service, getDb } = await harness(fs);
+        const sent = await service.send(MEMBER, { messageId: 'm-input', from: 'a2a', body: 'choose a branch' });
+        const taskId = sent.task?.id ?? '';
+        const runId = 'phase:review';
+        const claim = await new InboxService({ getDb }).claimById(taskId);
+        if (claim !== null) await new InboxService({ getDb }).settle([claim], 'accepted');
+        await new CoordinationRunDao(await getDb()).insertStart({
+            specId: MEMBER.instanceId,
+            agentKind: 'a2a',
+            processId: null,
+            runId,
+            generation: 1,
+            startedAt: new Date().toISOString(),
+            messageIds: [taskId],
+        });
+        files.set(
+            `/tmp/a2a-task-service-run/${runId}/input-required.json`,
+            JSON.stringify({
+                prompt: 'Which branch?',
+                contextId: sent.task?.contextId,
+                taskId,
+                memberId: MEMBER.instanceId,
+            }),
+        );
+        // The artifact is task-scoped, so the task id must be the inbox id, not the coordination run id.
+        files.set(
+            `/tmp/a2a-task-service-run/${runId}/input-required.json`,
+            JSON.stringify({
+                prompt: 'Which branch?',
+                contextId: sent.task?.contextId,
+                taskId,
+                memberId: MEMBER.instanceId,
+            }),
+        );
+        const read = await service.get(MEMBER, taskId);
+        expect(read?.state).toBe('TASK_STATE_INPUT_REQUIRED');
+        expect(read?.task?.status.message?.parts).toEqual([{ text: 'Which branch?' }]);
+        expect((await service.awaitOutcome(MEMBER, taskId, { timeoutMs: 0 })).state).toBe('TASK_STATE_INPUT_REQUIRED');
+    });
+
+    test('a same-task answer is admitted once, preserves context, and invokes the local continuation port', async () => {
+        const files = new Map<string, string>();
+        const fs = {
+            ...createNodeFileSystem(),
+            exists: async (path: string) => files.has(path),
+            readFile: async (path: string) => {
+                const value = files.get(path);
+                if (value === undefined) throw new Error(`ENOENT ${path}`);
+                return value;
+            },
+        } as FileSystem;
+        const calls: A2aContinuationRequest[] = [];
+        let db: DbAdapter | undefined;
+        const getDb = async () => (db ??= await createMigratedDb({ url: ':memory:' }));
+        const service = new A2aTaskService({
+            getDb,
+            fs,
+            runDir: '/tmp/a2a-task-service-run',
+            cwd: '/tmp/a2a-task-service',
+            members: async () => [MEMBER],
+            continueTask: async (request) => {
+                calls.push(request);
+            },
+        });
+        const first = await service.send(MEMBER, { messageId: 'm-question', from: 'a2a', body: 'choose' });
+        const taskId = first.task?.id ?? '';
+        const runId = 'run-question';
+        const inbox = new InboxService({ getDb });
+        const claim = await inbox.claimById(taskId);
+        if (claim !== null) await inbox.settle([claim], 'accepted');
+        await new CoordinationRunDao(await getDb()).insertStart({
+            specId: MEMBER.instanceId,
+            agentKind: 'a2a',
+            processId: null,
+            runId,
+            generation: 1,
+            startedAt: new Date().toISOString(),
+            messageIds: [taskId],
+        });
+        files.set(
+            `/tmp/a2a-task-service-run/${runId}/input-required.json`,
+            JSON.stringify({
+                prompt: 'Which branch?',
+                contextId: first.task?.contextId,
+                taskId,
+                memberId: MEMBER.instanceId,
+                round: 1,
+            }),
+        );
+        const answer = await service.send(
+            MEMBER,
+            {
+                messageId: 'm-answer-1',
+                from: 'a2a',
+                body: 'main',
+                taskId,
+                contextId: first.task?.contextId,
+            },
+            { requestKey: 'a2a:proj-coder:m-answer-1' },
+        );
+        expect(answer.task?.id).toBe(taskId);
+        expect(answer.state).toBe('TASK_STATE_INPUT_REQUIRED');
+        expect(calls).toHaveLength(1);
+        expect(calls[0]).toMatchObject({
+            contextId: first.task?.contextId,
+            answerText: 'main',
+            round: 1,
+            original: { id: taskId },
+        });
+        const thread = await inbox.thread(taskId);
+        expect(thread).toHaveLength(2);
+        expect(thread[1]).toMatchObject({
+            fromId: 'a2a',
+            toId: MEMBER.instanceId,
+            body: 'main',
+            inReplyTo: taskId,
+            contextId: first.task?.contextId,
+        });
+        files.delete(`/tmp/a2a-task-service-run/${runId}/input-required.json`);
+        const restarted = new A2aTaskService({
+            getDb,
+            fs,
+            runDir: '/tmp/a2a-task-service-run',
+            cwd: '/tmp/a2a-task-service',
+            members: async () => [MEMBER],
+        });
+        const replay = await restarted.send(
+            MEMBER,
+            {
+                messageId: 'm-answer-1',
+                from: 'a2a',
+                body: 'main',
+                taskId,
+                contextId: first.task?.contextId,
+            },
+            { requestKey: 'a2a:proj-coder:m-answer-1' },
+        );
+        expect(replay.task?.id).toBe(taskId);
+        expect(calls).toHaveLength(1);
+        expect(await inbox.thread(taskId)).toHaveLength(2);
+    });
+
+    test('cancelling a paused local child stops its real workflow row and removes its recovery handle', async () => {
+        const { service, getDb, fs, inbox } = await harness();
+        const sent = await service.send(MEMBER, { messageId: 'm-local-cancel', from: 'a2a', body: 'choose' });
+        const taskId = sent.task?.id ?? '';
+        const runId = 'run-local-cancel';
+        const claim = await inbox.claimById(taskId);
+        if (claim !== null) await inbox.settle([claim], 'accepted');
+        const db = await getDb();
+        const coordination = new CoordinationRunDao(db);
+        await coordination.insertStart({
+            specId: MEMBER.instanceId,
+            agentKind: 'local',
+            processId: null,
+            runId,
+            generation: 1,
+            startedAt: new Date().toISOString(),
+            messageIds: [taskId],
+        });
+        await db.run(
+            `INSERT INTO runs
+                (id, workflow_name, mode, status, started_at, metadata_json, created_at, updated_at)
+             VALUES (?, 'member-workflow', 'state-machine', 'paused', ?, '{}', 0, 0)`,
+            runId,
+            new Date().toISOString(),
+        );
+        await coordination.updateInputRequired(runId, '[]', { messageIds: [taskId] });
+        const handlePath = join('/tmp/a2a-task-service-run', runId, 'input-required.json');
+        await fs.ensureDir(join('/tmp/a2a-task-service-run', runId));
+        await fs.writeFile(
+            handlePath,
+            `${JSON.stringify({
+                prompt: 'Which branch?',
+                contextId: sent.task?.contextId,
+                taskId,
+                memberId: MEMBER.instanceId,
+                round: 1,
+                workflowRunId: runId,
+            })}\n`,
+        );
+
+        const canceled = await service.cancel(MEMBER, taskId);
+
+        expect(canceled.ok).toBe(true);
+        if (canceled.ok) {
+            expect(canceled.outcome.state).toBe('TASK_STATE_CANCELED');
+            expect(canceled.outcome.metadata.runStopped).toBe(true);
+        }
+        expect((await new RunDao(db).traceRowById(runId))?.status).toBe('failed');
+        expect((await coordination.getByRunId(runId))?.status).toBe('errored');
+        expect(await fs.exists(handlePath)).toBe(false);
     });
 });
 

@@ -1,4 +1,7 @@
-import { describe, expect, test } from 'bun:test';
+import { afterEach, describe, expect, test } from 'bun:test';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { CoordinationRunDao, createMigratedDb, type DbAdapter } from '@gobing-ai/spur-domain';
 import {
     type A2aCard,
@@ -6,6 +9,7 @@ import {
     type A2aClientTask,
     A2aHttpClient,
     A2aMemberTransport,
+    createA2aContinuationReceiver,
     terminalOf,
 } from '../../src/services/a2a-member-transport';
 import {
@@ -18,6 +22,11 @@ import {
 import type { ResolvedFleetMember } from '../../src/services/fleet-service';
 import { InboxService } from '../../src/services/inbox-service';
 import { accepted } from '../support/a2a-fakes';
+
+const workspaces: string[] = [];
+afterEach(() => {
+    for (const workspace of workspaces.splice(0)) rmSync(workspace, { recursive: true, force: true });
+});
 
 const MEMBER: ResolvedFleetMember = {
     instanceId: 'proj-remote',
@@ -114,8 +123,10 @@ async function harness(
     let db: DbAdapter | undefined;
     const getDb = async () => (db ??= await createMigratedDb({ url: ':memory:' }));
     const client = options.client ?? new FakeClient();
+    const cwd = mkdtempSync(join(tmpdir(), 'spur-a2a-transport-'));
+    workspaces.push(cwd);
     const transport = new A2aMemberTransport({
-        cwd: '/tmp/a2a-test',
+        cwd,
         getDb,
         env: options.env ?? { REMOTE_TOKEN: 'secret-value' },
         client: options.transportClient ?? client,
@@ -775,5 +786,62 @@ describe('1555 R7: an answer reaches the conversation that asked', () => {
         expect((await h.transport.inputRequired(runId))?.round).toBe(1);
         await h.transport.clearInputRequired(runId);
         expect(await h.transport.inputRequired(runId)).toBeNull();
+    });
+
+    test('the production receiver binding resumes and settles the original Inbox row in SQLite', async () => {
+        const h = await harness();
+        h.client.states = [paused(), task('TASK_STATE_COMPLETED', 'finished')];
+        const original = (
+            await h.inbox.send({
+                from: 'caller',
+                to: MEMBER.instanceId,
+                body: 'question',
+                requestKey: 'receiver/original',
+            })
+        ).message;
+        const claim = await h.inbox.claimById(original.id);
+        expect(claim).not.toBeNull();
+        const runId = 'receiver-run';
+        await new CoordinationRunDao(await h.getDb()).insertStart({
+            specId: MEMBER.instanceId,
+            agentKind: 'a2a',
+            processId: null,
+            runId,
+            generation: 1,
+            startedAt: new Date().toISOString(),
+            messageIds: [original.id],
+            remoteTaskId: 'task-1',
+            remoteContextId: 'ctx-1',
+        });
+        const answer = await h.inbox.reply(original.id, MEMBER.instanceId, 'answer');
+        const receiver = createA2aContinuationReceiver({
+            getDb: h.getDb,
+            members: async () => [MEMBER],
+            transport: h.transport,
+        });
+        await receiver({
+            member: MEMBER,
+            original,
+            answer,
+            answerText: answer.body,
+            contextId: 'ctx-1',
+            round: 1,
+            handle: {
+                prompt: 'Which branch?',
+                contextId: 'ctx-1',
+                taskId: 'task-1',
+                memberId: MEMBER.instanceId,
+                round: 1,
+                runId,
+            },
+        });
+        expect(h.client.lastSend).toMatchObject({
+            messageId: 'task-1:answer:1',
+            contextId: 'ctx-1',
+        });
+        expect((await new CoordinationRunDao(await h.getDb()).getByRunId(runId))?.status).toBe('exited');
+        expect((await h.inbox.get(original.id))?.status).toBe('delivered');
+        expect(await h.transport.outputForRun(runId)).toBe('finished');
+        expect((await h.inbox.thread(original.id)).some((row) => row.body === 'finished')).toBe(true);
     });
 });

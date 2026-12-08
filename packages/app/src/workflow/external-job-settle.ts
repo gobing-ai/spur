@@ -2,7 +2,7 @@ import type { ExternalJobRecord, JobStatusResult } from '@gobing-ai/spur-contrac
 import { jobStatusResultSchema } from '@gobing-ai/spur-contracts';
 import type { DbAdapter, ResourceLeaseDao } from '@gobing-ai/spur-domain';
 import { createJobQueue, RunDao } from '@gobing-ai/spur-domain';
-import type { ActionDef, WorkflowDef } from '@gobing-ai/ts-dual-workflow-engine';
+import { type ActionDef, DbWorkflowPersistenceAdapter, type WorkflowDef } from '@gobing-ai/ts-dual-workflow-engine';
 import type { ProcessExecutor } from '@gobing-ai/ts-runtime';
 import { redactAndBound } from '../observability/agent-execution';
 import { childProcessEnv } from './actions/child-env';
@@ -77,6 +77,23 @@ export interface SettleExternalPauseOptions {
     key?: string;
     /** Cancellation for `mode: 'wait'` polling. */
     signal?: AbortSignal;
+}
+
+/** Read-only result used by manual resume before the engine's ownership CAS. */
+export interface ExternalPausePreparation extends ExternalPauseSettlement {
+    /** The exact bound record revalidated by the post-CAS commit. */
+    record?: ExternalJobRecord;
+    /** Terminal outcome that the winning owner may commit. */
+    terminal?: 'succeeded' | 'failed';
+}
+
+/** Post-CAS commit options for a prepared external settle. */
+export interface CommitPreparedExternalPauseOptions {
+    ownerAttempt: string;
+    /** Owner-fenced validation supplied by the workflow engine adapter. */
+    validateOwner?: (runId: string, ownerAttempt: string) => Promise<boolean>;
+    /** Owner-fenced terminal failure transition for a failed external job. */
+    failRunning?: (runId: string, reason: string, ownerAttempt: string) => Promise<boolean>;
 }
 
 const DEFAULT_CLOCK = {
@@ -259,6 +276,206 @@ export async function settleExternalPause(
         }
         delay = Math.min(Math.round(delay * (record.poll?.backoff ?? 1.5)), record.poll?.maxIntervalMs ?? 60_000);
     }
+}
+
+/**
+ * Inspect one external pause without writing run metadata, admission state, or terminal status.
+ * Manual resume uses this phase before the engine CAS so a pending/losing continuation is entirely
+ * side-effect free. Terminal results carry the exact record and outputs for the winning commit.
+ */
+export async function prepareExternalPause(
+    deps: SettleExternalPauseDeps,
+    runId: string,
+    options: SettleExternalPauseOptions,
+): Promise<ExternalPausePreparation> {
+    const clock = deps.clock ?? DEFAULT_CLOCK;
+    const bound = (value: string): string => redactAndBound(value, deps.secretValues ?? [], 2_000);
+    const row = await new RunDao(await deps.getDb()).traceRowById(runId);
+    if (row === undefined) return { outcome: 'stale', message: `run ${runId} not found` };
+
+    let metadata: Record<string, unknown> = {};
+    try {
+        metadata = JSON.parse(row.metadata_json || '{}') as Record<string, unknown>;
+    } catch {
+        metadata = {};
+    }
+    const [key, initial] = daemonRecordToSettle(metadata, options.key);
+    if (key === undefined || initial === undefined) return { outcome: 'stale', message: 'no external job to settle' };
+    if (row.status !== 'paused') return { outcome: 'stale', key, message: `run is ${row.status}, not paused` };
+
+    if (initial.state === 'succeeded') {
+        const poll = await pollOnce(deps, initial);
+        if (typeof poll === 'string') return { outcome: 'stale', key, message: bound(poll) };
+        const outputs = mapOutputs(initial, poll.outputs ?? {});
+        if (typeof outputs === 'string') {
+            return { outcome: 'failed', key, message: bound(outputs), record: initial, terminal: 'failed' };
+        }
+        return { outcome: 'succeeded', key, outputs, record: initial, terminal: 'succeeded' };
+    }
+
+    let record = initial;
+    let delay = record.poll?.intervalMs ?? 5_000;
+    for (;;) {
+        const deadlineAt =
+            record.poll?.deadlineMs == null ? null : Date.parse(record.submittedAt) + record.poll.deadlineMs;
+        if (deadlineAt !== null && clock.now() >= deadlineAt) {
+            return {
+                outcome: 'failed',
+                key,
+                message: `deadline exceeded: deadlineMs=${String(record.poll?.deadlineMs)}`,
+                record,
+                terminal: 'failed',
+            };
+        }
+        if (options.signal?.aborted === true) return { outcome: 'pending', key, message: 'aborted' };
+
+        const poll = await pollOnce(deps, record);
+        if (typeof poll === 'string') {
+            const failures = (record.statusFailures ?? 0) + 1;
+            record = { ...record, statusFailures: failures, lastPolledAt: new Date(clock.now()).toISOString() };
+            if (failures >= 3) {
+                return {
+                    outcome: 'failed',
+                    key,
+                    message: `${failures} consecutive status failures: ${bound(poll)}`,
+                    record,
+                    terminal: 'failed',
+                };
+            }
+            if (options.mode === 'once') return { outcome: 'pending', key, message: bound(poll) };
+        } else {
+            record = {
+                ...record,
+                statusFailures: 0,
+                state: poll.state,
+                progress: poll.progress ?? null,
+                message: poll.message === undefined ? record.message : bound(poll.message),
+                lastPolledAt: new Date(clock.now()).toISOString(),
+                terminalAt:
+                    poll.state === 'succeeded' || poll.state === 'failed'
+                        ? new Date(clock.now()).toISOString()
+                        : record.terminalAt,
+            };
+            if (poll.state === 'succeeded') {
+                const outputs = mapOutputs(record, poll.outputs ?? {});
+                if (typeof outputs === 'string') {
+                    return { outcome: 'failed', key, message: bound(outputs), record, terminal: 'failed' };
+                }
+                return { outcome: 'succeeded', key, outputs, record, terminal: 'succeeded' };
+            }
+            if (poll.state === 'failed') {
+                const reason = poll.error ?? poll.message ?? 'no reason reported';
+                return {
+                    outcome: 'failed',
+                    key,
+                    message: bound(`job ${record.jobId} failed: ${reason}`),
+                    record,
+                    terminal: 'failed',
+                };
+            }
+            if (options.mode === 'once') return { outcome: 'pending', key };
+        }
+
+        try {
+            await clock.sleep(delay, options.signal);
+        } catch {
+            return { outcome: 'pending', key, message: 'aborted' };
+        }
+        delay = Math.min(Math.round(delay * (record.poll?.backoff ?? 1.5)), record.poll?.maxIntervalMs ?? 60_000);
+    }
+}
+
+/**
+ * Revalidate and commit a terminal preparation after the workflow engine's native ownership CAS.
+ * The provider is checked again against the same bound job before any metadata/admission write;
+ * stale owners therefore cannot commit pre-CAS observations.
+ */
+export async function commitPreparedExternalPause(
+    deps: SettleExternalPauseDeps,
+    runId: string,
+    prepared: ExternalPausePreparation,
+    options: CommitPreparedExternalPauseOptions,
+): Promise<ExternalPauseSettlement> {
+    if (prepared.outcome === 'pending' || prepared.outcome === 'stale' || prepared.terminal === undefined) {
+        return prepared;
+    }
+    const db = await deps.getDb();
+    const owner = await new DbWorkflowPersistenceAdapter(db).loadRun(runId);
+    if (owner?.status !== 'running' || owner.owner_attempt !== options.ownerAttempt) {
+        throw new Error(`external pause owner lost for run ${runId}`);
+    }
+    if (options.validateOwner !== undefined && !(await options.validateOwner(runId, options.ownerAttempt))) {
+        throw new Error(`external pause owner lost for run ${runId}`);
+    }
+
+    const row = await new RunDao(db).traceRowById(runId);
+    if (row === undefined) throw new Error(`run ${runId} disappeared while settling external job`);
+    let metadata: Record<string, unknown> = {};
+    try {
+        metadata = JSON.parse(row.metadata_json || '{}') as Record<string, unknown>;
+    } catch {
+        metadata = {};
+    }
+    const [key, current] = daemonRecordToSettle(metadata, prepared.key);
+    const expected = prepared.record;
+    if (
+        key === undefined ||
+        current === undefined ||
+        expected === undefined ||
+        current.key !== expected.key ||
+        current.jobId !== expected.jobId ||
+        current.node !== expected.node ||
+        current.id !== expected.id
+    ) {
+        throw new Error(`external job binding changed while settling run ${runId}`);
+    }
+
+    const bound = (value: string): string => redactAndBound(value, deps.secretValues ?? [], 2_000);
+    let terminal = expected;
+    if (prepared.terminal === 'succeeded') {
+        const poll = await pollOnce(deps, current);
+        if (typeof poll === 'string' || poll.state !== 'succeeded') {
+            throw new Error(`external job ${current.jobId} is no longer succeeded`);
+        }
+        const outputs = mapOutputs(current, poll.outputs ?? {});
+        if (typeof outputs === 'string' || JSON.stringify(outputs) !== JSON.stringify(prepared.outputs ?? {})) {
+            throw new Error(`external job ${current.jobId} outputs changed while settling run ${runId}`);
+        }
+        terminal = {
+            ...current,
+            state: 'succeeded',
+            progress: poll.progress ?? current.progress,
+            message: poll.message === undefined ? current.message : bound(poll.message),
+            lastPolledAt: new Date().toISOString(),
+            terminalAt: current.terminalAt ?? new Date().toISOString(),
+        };
+        terminal = await releaseSettledAdmission(deps, terminal);
+        await new ExternalJobStore(deps.getDb).put(runId, terminal);
+        return { outcome: 'succeeded', key, outputs };
+    }
+
+    const failure = prepared.message ?? 'external job failed';
+    const poll = await pollOnce(deps, current);
+    if (typeof poll !== 'string' && poll.state === 'succeeded') {
+        const outputs = mapOutputs(current, poll.outputs ?? {});
+        if (typeof outputs !== 'string') {
+            throw new Error(`external job ${current.jobId} recovered while settling run ${runId}`);
+        }
+    }
+    if (options.failRunning === undefined)
+        throw new Error(`owner-fenced failure transition is unavailable for run ${runId}`);
+    if (!(await options.failRunning(runId, failure, options.ownerAttempt))) {
+        return { outcome: 'stale', key, message: 'run owner was lost before external failure commit' };
+    }
+    terminal = {
+        ...current,
+        state: 'failed',
+        message: failure,
+        terminalAt: new Date().toISOString(),
+    };
+    terminal = await releaseSettledAdmission(deps, terminal);
+    await new ExternalJobStore(deps.getDb).put(runId, terminal);
+    return { outcome: 'failed', key, message: failure };
 }
 
 /** Run the stored status argv once; a string return is the failure reason. */

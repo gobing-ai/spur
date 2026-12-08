@@ -1,8 +1,14 @@
 import { afterEach, describe, expect, mock, spyOn, test } from 'bun:test';
 import { type DbAdapter, RunDao } from '@gobing-ai/spur-domain';
-import type { WorkflowPersistenceAdapter } from '@gobing-ai/ts-dual-workflow-engine';
+import {
+    createDefaultWorkflowEngineHost,
+    MemoryWorkflowPersistenceAdapter,
+    type WorkflowPersistenceAdapter,
+    WorkflowService,
+} from '@gobing-ai/ts-dual-workflow-engine';
 import {
     signalSubprocess,
+    withResumeClaimHook,
     withRunIdentityRecording,
     withSelfPidRecording,
 } from '../../src/services/workflow-run-recording';
@@ -77,6 +83,85 @@ describe('withSelfPidRecording', () => {
         spyOn(RunDao.prototype, 'setPid').mockRejectedValue(new Error('db locked'));
         const wrapped = withSelfPidRecording(fakeAdapter(), db);
         await expect(wrapped.createRun({ id: 'a' } as never)).resolves.toBeUndefined();
+    });
+});
+
+describe('withResumeClaimHook', () => {
+    test('a real engine cannot advance after cancellation wins behind the resume CAS', async () => {
+        const inner = new MemoryWorkflowPersistenceAdapter();
+        await inner.createRun({
+            id: 'cancel-race',
+            workflow_name: 'cancel-race',
+            mode: 'state-machine',
+            status: 'paused',
+            started_at: new Date().toISOString(),
+            completed_at: null,
+            metadata_json: '{}',
+            owner_attempt: null,
+            owner_pid: null,
+            external_key: null,
+            interrupt_reason: null,
+            terminal_reason: null,
+        });
+        await inner.saveWorkflowState('cancel-race', 'start', {});
+        let claimed = false;
+        let release!: () => void;
+        const blocked = new Promise<void>((resolve) => {
+            release = resolve;
+        });
+        const wrapped = withResumeClaimHook(inner, async () => {
+            claimed = true;
+            await blocked;
+        });
+        const service = new WorkflowService(createDefaultWorkflowEngineHost(), wrapped);
+        const workflow = {
+            name: 'cancel-race',
+            kind: 'state-machine',
+            initialState: 'start',
+            states: [{ id: 'start' }, { id: 'done' }],
+            transitions: [{ from: 'start', to: 'done', guard: { kind: 'always' } }],
+            terminalStates: ['done'],
+        } as never;
+        const resuming = service.resumeRun(workflow, 'cancel-race', { resumeOwner: { attemptId: 'attempt-1' } });
+        while (!claimed) await Promise.resolve();
+        const current = inner.runs.get('cancel-race');
+        if (current === undefined) throw new Error('race run missing');
+        inner.runs.set('cancel-race', { ...current, status: 'failed' });
+        release();
+
+        await expect(resuming).rejects.toThrow();
+        expect(inner.runs.get('cancel-race')?.status).toBe('failed');
+        expect(inner.states.map((entry) => entry.state)).not.toContain('done');
+        expect(inner.transitions).toHaveLength(0);
+    });
+
+    test('keeps independent owner fences when two runs resume through one adapter', async () => {
+        const inner = new MemoryWorkflowPersistenceAdapter();
+        for (const id of ['run-1', 'run-2']) {
+            await inner.createRun({
+                id,
+                workflow_name: 'concurrent-resume',
+                mode: 'state-machine',
+                status: 'paused',
+                started_at: new Date().toISOString(),
+                completed_at: null,
+                metadata_json: '{}',
+                owner_attempt: null,
+                owner_pid: null,
+                external_key: null,
+                interrupt_reason: null,
+                terminal_reason: null,
+            });
+        }
+        const wrapped = withResumeClaimHook(inner, async () => {});
+        await wrapped.claimRunOwnership('run-1', { attemptId: 'attempt-1' }, ['paused']);
+        await wrapped.claimRunOwnership('run-2', { attemptId: 'attempt-2' }, ['paused']);
+
+        const first = inner.runs.get('run-1');
+        if (first === undefined) throw new Error('first concurrent run missing');
+        inner.runs.set('run-1', { ...first, status: 'failed' });
+        await expect(wrapped.saveWorkflowState('run-1', 'should-not-write', {})).rejects.toThrow(/ownership was lost/);
+        expect(inner.states.map((entry) => entry.state)).not.toContain('should-not-write');
     });
 });
 

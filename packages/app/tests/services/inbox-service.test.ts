@@ -458,35 +458,66 @@ describe('A821 R2/R3 — the project-scoped timeline read', () => {
 // a task-linked message had nowhere to keep its conversation.
 describe('inbox conversation context is its own column (1555 R10)', () => {
     test('a context-only send keeps the context and no task linkage', async () => {
-        const { message } = await service.send({ from: OPERATOR, to: MEMBER, body: 'hi', contextId: 'ctx-9' });
-        expect(message.contextId).toBe('ctx-9');
+        const first = await service.send({ from: OPERATOR, to: MEMBER, body: 'first' });
+        const { message } = await service.send({
+            from: OPERATOR,
+            to: MEMBER,
+            body: 'hi',
+            contextId: first.message.id,
+        });
+        expect(message.contextId).toBe(first.message.id);
         expect(message.taskId).toBeNull();
     });
 
     test('two follow-ups share a context but get distinct protocol messages', async () => {
-        const first = await service.send({ from: OPERATOR, to: MEMBER, body: 'one', contextId: 'ctx-9' });
-        const second = await service.send({ from: OPERATOR, to: MEMBER, body: 'two', contextId: 'ctx-9' });
+        const root = await service.send({ from: OPERATOR, to: MEMBER, body: 'root' });
+        const first = await service.send({
+            from: OPERATOR,
+            to: MEMBER,
+            body: 'one',
+            contextId: root.message.id,
+        });
+        const second = await service.send({
+            from: OPERATOR,
+            to: MEMBER,
+            body: 'two',
+            contextId: root.message.id,
+        });
         expect(first.message.id).not.toBe(second.message.id);
-        expect([first.message.contextId, second.message.contextId]).toEqual(['ctx-9', 'ctx-9']);
+        expect([first.message.contextId, second.message.contextId]).toEqual([root.message.id, root.message.id]);
         // A separate conversation stays separate.
-        const other = await service.send({ from: OPERATOR, to: MEMBER, body: 'other', contextId: 'ctx-10' });
-        expect(other.message.contextId).toBe('ctx-10');
+        const other = await service.send({ from: OPERATOR, to: MEMBER, body: 'other' });
+        expect(other.message.contextId).toBe(other.message.id);
+    });
+
+    test('unknown and wrong-participant contexts are refused before a row is written', async () => {
+        await expect(
+            service.send({ from: OPERATOR, to: MEMBER, body: 'unknown', contextId: 'ctx-unknown' }),
+        ).rejects.toThrow(/context/i);
+        const root = await service.send({ from: OPERATOR, to: MEMBER, body: 'known' });
+        await expect(
+            service.send({ from: 'other-agent', to: 'other-member', body: 'wrong', contextId: root.message.id }),
+        ).rejects.toThrow(/participant/i);
+        expect(await service.timeline({ contextId: root.message.id })).toMatchObject({
+            messages: [expect.objectContaining({ id: root.message.id })],
+        });
     });
 
     test('a task-linked message and its conversation are independent', async () => {
+        const root = await service.send({ from: OPERATOR, to: MEMBER, body: 'root' });
         const { message } = await service.send({
             from: OPERATOR,
             to: MEMBER,
             body: 'planning',
             taskId: '1555',
-            contextId: 'ctx-9',
+            contextId: root.message.id,
         });
-        expect([message.taskId, message.contextId]).toEqual(['1555', 'ctx-9']);
+        expect([message.taskId, message.contextId]).toEqual(['1555', root.message.id]);
     });
 
     test('a reply stays in its thread conversation', async () => {
-        const { message } = await service.send({ from: OPERATOR, to: MEMBER, body: 'ask', contextId: 'ctx-9' });
+        const { message } = await service.send({ from: OPERATOR, to: MEMBER, body: 'ask' });
         const reply = await service.reply(message.id, MEMBER, 'answer');
-        expect(reply.contextId).toBe('ctx-9');
+        expect(reply.contextId).toBe(message.id);
     });
 });

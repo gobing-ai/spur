@@ -1,10 +1,11 @@
-import { join } from 'node:path';
+import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import {
     CoordinationRunDao,
     type CoordinationRunRow,
     type DbAdapter,
     type InboxMessage,
     type InboxMessageKind,
+    RunDao,
 } from '@gobing-ai/spur-domain';
 import { type FileSystem, NodeProcessExecutor, type ProcessExecutor } from '@gobing-ai/ts-runtime';
 import { ValidationError } from '@gobing-ai/ts-utils';
@@ -12,10 +13,12 @@ import {
     type A2APart,
     type A2ATask,
     type A2ATaskState,
+    type A2aInputRequiredMetadata,
     type A2aTaskMetadata,
     type A2aTaskOutcome,
     isTerminalTaskState,
     notStarted,
+    outcomeUnknown,
     projectTaskState,
     taskOutcome,
 } from './a2a-task-mapping';
@@ -115,6 +118,36 @@ export interface A2aRequestEvent {
     inboxMessageId?: string;
 }
 
+/** Durable handle the local receiver must continue when a task asks for input. */
+export interface A2aInputRequiredHandle {
+    prompt: string;
+    contextId: string;
+    taskId: string;
+    memberId: string;
+    round: number;
+    /** Local coordination run that owns the paused remote task. */
+    runId: string;
+    /** Workflow run to resume for an in-process member (usually the coordination run id). */
+    workflowRunId?: string;
+    /** Workflow state/action that asked the question; retained for restart diagnostics. */
+    workflowState?: string;
+}
+
+/**
+ * The receiver seam for a same-task answer. Admission and answer persistence stay in this service;
+ * the composition root supplies the real workflow/engine continuation, so HTTP and local callers
+ * share the same identity checks without making this domain service depend on an engine.
+ */
+export interface A2aContinuationRequest {
+    member: A2aMember;
+    original: InboxMessage;
+    answer: InboxMessage;
+    answerText: string;
+    contextId: string;
+    round: number;
+    handle: A2aInputRequiredHandle;
+}
+
 /** Injected seams. Nothing here resolves a config layer or opens its own database. */
 export interface A2aTaskServiceDeps {
     /** The project database (inbox + coordination runs). */
@@ -131,6 +164,8 @@ export interface A2aTaskServiceDeps {
     process?: ProcessExecutor;
     /** Observation hook: one call per send attempt, naming the recording outcome. */
     onRequest?: (event: A2aRequestEvent) => void;
+    /** Real local continuation receiver; absence is a configuration refusal before answer write. */
+    continueTask?: (request: A2aContinuationRequest) => Promise<void>;
 }
 
 /** How many typed artifacts one task read projects (G82 1547 R1). */
@@ -144,6 +179,16 @@ const CANCEL_WAIT_MS = 10_000;
 
 /** How often that wait re-reads the coordination row (1422 R3; the member polls at 1s). */
 const CANCEL_POLL_MS = 250;
+
+/** Decode the path-only inbox correlation list without letting malformed evidence abort cleanup. */
+function messageIdsOf(value: string): string[] {
+    try {
+        const parsed = JSON.parse(value) as unknown;
+        return Array.isArray(parsed) ? parsed.filter((id): id is string => typeof id === 'string') : [];
+    } catch {
+        return [];
+    }
+}
 
 /** Why a cancel was refused: only a WORKING task with a running row can be stopped (1422 R1). */
 export interface A2aCancelRefusal {
@@ -222,19 +267,16 @@ export class A2aTaskService {
             }
         }
         if (message.taskId !== undefined) {
-            const original = await this.get(member, message.taskId);
-            if (original === null || message.contextId !== original.task?.contextId) {
-                throw new ValidationError(
-                    'A2A continuation task/member/context identity does not match an existing task',
-                );
-            }
-            // shortcut: local pause resumption has no receiver port yet; refuse until same-task resume is wired.
-            throw new ValidationError('A2A continuation cannot resume this local task; no answer was enqueued');
+            return await this.continueInput(member, message, options);
         }
         const refusal = await options.admit?.(member, message, options.work);
         if (refusal != null && refusal !== '') return notStarted(refusal);
         const requestKey = options.requestKey ?? this.requestKey(member, message.messageId);
         const inbox = new InboxService({ getDb: this.deps.getDb });
+        // Keep the committed row outside the try's local scope. Once inbox.send has returned,
+        // every later failure is an observation failure, not a refusal: callers must retain the
+        // task id and avoid authorizing a second member to execute the same request (R15).
+        let accepted: InboxMessage | undefined;
         try {
             const sent = await inbox.send({
                 from: message.from,
@@ -246,6 +288,7 @@ export class A2aTaskService {
                 ...(options.taskId === undefined ? {} : { taskId: options.taskId }),
                 ...(options.parentRunId === undefined ? {} : { parentRunId: options.parentRunId }),
             });
+            accepted = sent.message;
             this.deps.onRequest?.({
                 member: member.instanceId,
                 messageId: message.messageId,
@@ -257,6 +300,20 @@ export class A2aTaskService {
         } catch (error) {
             // A keyed conflict is a caller bug, not a delivery outcome: it is rethrown so the
             // adapter can answer 409 instead of inventing a task state (AC3).
+            if (accepted !== undefined) {
+                const task: A2ATask = {
+                    id: accepted.id,
+                    contextId: accepted.contextId ?? accepted.threadId ?? accepted.id,
+                    status: { state: 'TASK_STATE_WORKING' },
+                };
+                return {
+                    ...outcomeUnknown('TASK_STATE_WORKING', {
+                        reason: `request accepted but its outcome could not be projected: ${text(error)}`,
+                    }),
+                    task,
+                };
+            }
+            if (error instanceof ValidationError) throw error;
             if (isRequestKeyConflict(error)) {
                 this.deps.onRequest?.({
                     member: member.instanceId,
@@ -267,6 +324,121 @@ export class A2aTaskService {
                 throw error;
             }
             return notStarted(`member "${member.instanceId}" request could not be recorded: ${text(error)}`);
+        }
+    }
+
+    /** Admit and persist one answer for a paused task, then hand it to the real local receiver. */
+    private async continueInput(
+        member: A2aMember,
+        message: A2aSendMessage,
+        options: A2aSendOptions,
+    ): Promise<A2aTaskOutcome> {
+        const taskId = message.taskId as string;
+        const originalMessage = await this.message(taskId);
+        if (originalMessage === null || originalMessage.toId !== member.instanceId) {
+            throw new ValidationError('A2A continuation task/member/context identity does not match an existing task');
+        }
+        const original = await this.get(member, taskId);
+        if (original === null || message.contextId !== original.task?.contextId) {
+            throw new ValidationError('A2A continuation task/member/context identity does not match an existing task');
+        }
+        const requestKey = options.requestKey ?? this.requestKey(member, message.messageId);
+        const inbox = new InboxService({ getDb: this.deps.getDb });
+        const replayed = await inbox.replay({
+            from: message.from,
+            to: member.instanceId,
+            body: message.body,
+            kind: message.kind ?? 'request',
+            requestKey,
+            contextId: message.contextId,
+            ...(originalMessage.taskId === null ? {} : { taskId: originalMessage.taskId }),
+            ...(originalMessage.parentRunId === null ? {} : { parentRunId: originalMessage.parentRunId }),
+            inReplyTo: originalMessage.id,
+        });
+        // A retry after a completed continuation is a read-only replay. If the task is still
+        // INPUT_REQUIRED, however, keep going with the persisted answer row: this is the restart
+        // recovery path when the process died after writing the answer but before invoking the
+        // workflow receiver.
+        if (replayed === null && original.state !== 'TASK_STATE_INPUT_REQUIRED') {
+            throw new ValidationError(
+                `A2A continuation task "${taskId}" is not waiting for input (state ${original.state})`,
+            );
+        }
+        // A delivered answer already reached the receiver. When the task remains input-required,
+        // only queued/claimed answer rows are restart-recovery candidates; replaying a delivered
+        // round would send the same answer into the next question and break round sequencing.
+        if (replayed !== null && (original.state !== 'TASK_STATE_INPUT_REQUIRED' || replayed.status === 'delivered'))
+            return await this.task(member, originalMessage);
+        if (this.deps.continueTask === undefined) {
+            throw new ValidationError('A2A continuation receiver is not configured');
+        }
+        const runId = original.metadata.runId;
+        if (runId === undefined) {
+            throw new ValidationError(`A2A continuation task "${taskId}" has no resumable local run`);
+        }
+        const handle = await this.readInputRequired(runId, taskId, member.instanceId, message.contextId);
+        if (handle === null || handle.contextId !== message.contextId) {
+            throw new ValidationError(
+                'A2A continuation task/member/context identity does not match the persisted input-required handle',
+            );
+        }
+        const refusal = await options.admit?.(member, message, options.work);
+        if (refusal != null && refusal !== '') return notStarted(refusal);
+        const sent =
+            replayed === null
+                ? await inbox.send({
+                      from: message.from,
+                      to: member.instanceId,
+                      body: message.body,
+                      kind: message.kind ?? 'request',
+                      requestKey,
+                      contextId: message.contextId,
+                      ...(originalMessage.taskId === null ? {} : { taskId: originalMessage.taskId }),
+                      ...(originalMessage.parentRunId === null ? {} : { parentRunId: originalMessage.parentRunId }),
+                      inReplyTo: originalMessage.id,
+                  })
+                : { message: replayed, replayed: true };
+        try {
+            this.deps.onRequest?.({
+                member: member.instanceId,
+                messageId: message.messageId,
+                requestKey,
+                outcome: sent.replayed ? 'replayed' : 'accepted',
+                inboxMessageId: sent.message.id,
+            });
+            await this.deps.continueTask({
+                member,
+                original: originalMessage,
+                answer: sent.message,
+                answerText: message.body,
+                contextId: message.contextId as string,
+                round: handle.round,
+                handle,
+            });
+            return await this.task(member, (await this.message(taskId)) ?? originalMessage);
+        } catch (error) {
+            // The answer row is durable at this point. A receiver/observer/projection failure is
+            // therefore an accepted-but-uncertain continuation, never a refusal that may be sent
+            // to a backup member or replayed into a second engine turn.
+            let latest: A2aTaskOutcome | null = null;
+            try {
+                latest = await this.task(member, (await this.message(taskId)) ?? originalMessage);
+            } catch {
+                // Keep the conservative input-required projection below when the read itself is
+                // the post-commit failure.
+            }
+            const task: A2ATask = latest?.task ?? {
+                id: originalMessage.id,
+                contextId: originalMessage.contextId ?? originalMessage.threadId,
+                status: { state: latest?.state ?? 'TASK_STATE_INPUT_REQUIRED' },
+            };
+            return {
+                ...outcomeUnknown(latest?.state ?? 'TASK_STATE_INPUT_REQUIRED', {
+                    ...(latest?.metadata ?? {}),
+                    reason: `answer accepted but its outcome could not be projected: ${text(error)}`,
+                }),
+                task,
+            };
         }
     }
 
@@ -281,18 +453,38 @@ export class A2aTaskService {
      * Project one stored message onto a task. Exposed because a member loop and an HTTP route both
      * need it and must agree byte for byte.
      */
-    async task(_member: A2aMember, message: InboxMessage): Promise<A2aTaskOutcome> {
+    async task(member: A2aMember, message: InboxMessage): Promise<A2aTaskOutcome> {
         const inbox = new InboxService({ getDb: this.deps.getDb });
-        const run = await this.latestRun(message.id);
+        const selected = await this.runForTask(message.id, member.instanceId, message.contextId ?? message.threadId);
+        const run = selected?.run ?? null;
+        const inputRequired = selected?.handle ?? null;
         const state = projectTaskState({
             canceled: await this.readCanceled(message.id),
             runStatus: (run?.status as 'running' | 'exited' | 'errored' | undefined) ?? null,
             messageStatus: message.status,
+            inputRequired: inputRequired !== null,
         });
-        const task = await this.projectTask(inbox, message, run, state);
+        const task = await this.projectTask(inbox, message, run, state, inputRequired);
         const exitMeta = run === null ? null : await this.readExitMeta(run.run_id);
         const metadata: A2aTaskMetadata = {
             ...(run === null ? {} : { runId: run.run_id }),
+            ...(inputRequired === null
+                ? {}
+                : {
+                      inputRequired: {
+                          prompt: inputRequired.prompt,
+                          contextId: inputRequired.contextId,
+                          taskId: inputRequired.taskId,
+                          memberId: inputRequired.memberId,
+                          round: inputRequired.round,
+                          ...(inputRequired.workflowRunId === undefined
+                              ? {}
+                              : { workflowRunId: inputRequired.workflowRunId }),
+                          ...(inputRequired.workflowState === undefined
+                              ? {}
+                              : { workflowState: inputRequired.workflowState }),
+                      } satisfies A2aInputRequiredMetadata,
+                  }),
             ...(task.metadata?.remoteBranch === undefined ? {} : { remoteBranch: task.metadata.remoteBranch }),
             ...(exitMeta?.exitCode === undefined ? {} : { exitCode: exitMeta.exitCode }),
             ...(exitMeta?.reason === undefined ? {} : { reason: exitMeta.reason }),
@@ -318,6 +510,7 @@ export class A2aTaskService {
                 : this.now() + options.timeoutMs;
         for (;;) {
             const current = await this.get(member, taskId);
+            if (current !== null && current.state === 'TASK_STATE_INPUT_REQUIRED') return current;
             if (current !== null && isTerminalTaskState(current.state)) return current;
             if (options.signal?.aborted === true || this.now() >= deadline) {
                 const message = await this.message(taskId);
@@ -385,6 +578,60 @@ export class A2aTaskService {
         }
         const latest = await this.task(member, (await this.message(taskId)) ?? message);
         const latestRun = await this.latestRun(taskId);
+        // A local member's input-required row owns a real nested workflow run. Treating it as
+        // merely "not cancelable" leaves that child resumable after the outer task is abandoned,
+        // especially when the outer lane is released and later reused. Cancel through the public
+        // RunDao CAS, then close the coordination receipt and recovery handles before projecting
+        // the task. Remote rows keep using the peer transport path below because their child is
+        // owned by the remote project.
+        if (latest.state === 'TASK_STATE_INPUT_REQUIRED' && latestRun !== null && latestRun.remote_task_id == null) {
+            const owner = await this.runForTask(taskId, member.instanceId);
+            const workflowRunId = owner?.handle?.workflowRunId;
+            if (owner?.handle !== null && workflowRunId !== undefined && workflowRunId !== '') {
+                await this.deps.fs.ensureDir(this.deps.runDir);
+                await this.deps.fs.writeFile(
+                    this.cancelMarkerPath(taskId),
+                    `${new Date(this.now()).toISOString()} ${member.instanceId}\n`,
+                );
+                const db = await this.deps.getDb();
+                const workflow = new RunDao(db);
+                await workflow.cancelRun(workflowRunId);
+                const child = await workflow.traceRowById(workflowRunId);
+                const original = (await this.message(taskId)) ?? message;
+                await new CoordinationRunDao(db).updateExit(
+                    latestRun.run_id,
+                    'errored',
+                    new Date(this.now()).toISOString(),
+                    '[]',
+                    {
+                        messageIds: messageIdsOf(latestRun.message_ids_json),
+                        ...(original.taskId === null ? {} : { taskId: original.taskId }),
+                        outcome: 'errored',
+                    },
+                );
+                await this.clearInputRequired(latestRun.run_id, await this.workspaceForRun(workflowRunId));
+                const after = await this.task(member, (await this.message(taskId)) ?? message);
+                const task: A2ATask | undefined =
+                    after.task === undefined
+                        ? undefined
+                        : {
+                              ...after.task,
+                              metadata: { ...after.task.metadata, runStopped: child?.status === 'failed' },
+                          };
+                return {
+                    ok: true,
+                    outcome: {
+                        state: after.state,
+                        metadata: {
+                            ...after.metadata,
+                            runId: latestRun.run_id,
+                            runStopped: child?.status === 'failed',
+                        },
+                        ...(task === undefined ? {} : { task }),
+                    },
+                };
+            }
+        }
         if (latest.state !== 'TASK_STATE_WORKING' || latestRun === null || latestRun.status !== 'running') {
             return { ok: false, refusal: { taskId, state: latest.state } };
         }
@@ -459,6 +706,24 @@ export class A2aTaskService {
         return sorted[0] ?? null;
     }
 
+    /** Prefer the live input-required owner over a newer child action row sharing the message id. */
+    private async runForTask(
+        messageId: string,
+        memberId: string,
+        publicContextId?: string,
+    ): Promise<{ run: CoordinationRunRow; handle: A2aInputRequiredHandle | null } | null> {
+        const rows = await new CoordinationRunDao(await this.deps.getDb()).listByMessageId(messageId);
+        const sorted = [...rows].sort((a, b) =>
+            a.started_at === b.started_at ? b.generation - a.generation : a.started_at < b.started_at ? 1 : -1,
+        );
+        for (const run of sorted) {
+            const handle = await this.readInputRequired(run.run_id, messageId, memberId, publicContextId);
+            if (handle !== null) return { run, handle };
+        }
+        const latest = sorted[0];
+        return latest === undefined ? null : { run: latest, handle: null };
+    }
+
     private async message(id: string): Promise<InboxMessage | null> {
         return await new InboxService({ getDb: this.deps.getDb }).get(id);
     }
@@ -509,11 +774,142 @@ export class A2aTaskService {
         return join(this.deps.runDir, `a2a-canceled-${messageId}`);
     }
 
+    /** The project-side alias for a local input-required handle. */
+    private inputRequiredPath(runId: string): string {
+        return join(this.deps.runDir, runId, 'input-required.json');
+    }
+
     private async readCanceled(messageId: string): Promise<boolean> {
         try {
             return (await this.deps.fs.exists(this.cancelMarkerPath(messageId))) === true;
         } catch {
             return false;
+        }
+    }
+
+    /** Read the durable local pause handle and bind it to the task/member that owns the run. */
+    private async readInputRequired(
+        runId: string,
+        publicTaskId: string,
+        memberId: string,
+        publicContextId?: string,
+    ): Promise<A2aInputRequiredHandle | null> {
+        try {
+            // Run ids are generated identities, never path expressions. Reject a tampered row
+            // before any filesystem read so metadata cannot turn a task projection into a
+            // traversal (the lane path is loaded from the persisted definition source below).
+            // Keep safe legacy ids such as `phase:review`; only path expressions are refused.
+            if (runId.trim() === '' || runId === '.' || runId === '..' || /[\\/]/.test(runId)) return null;
+            const run = await new CoordinationRunDao(await this.deps.getDb()).getByRunId(runId);
+            const persistedTaskId = run?.remote_task_id ?? publicTaskId;
+            const persistedContextId = run?.remote_context_id ?? publicContextId;
+            const paths = [
+                { path: join(this.deps.runDir, runId, 'input-required.json'), root: dirname(this.deps.runDir) },
+            ];
+            const sourceWorkspace = await this.workspaceForRun(runId);
+            if (sourceWorkspace !== null) {
+                paths.push({
+                    path: join(sourceWorkspace, '.spur', 'run', runId, 'input-required.json'),
+                    root: sourceWorkspace,
+                });
+            }
+            let raw: string | undefined;
+            for (const candidate of paths) {
+                if (await this.pathIsConfined(candidate.path, candidate.root)) {
+                    raw = await this.deps.fs.readFile(candidate.path);
+                    break;
+                }
+            }
+            if (raw === undefined) return null;
+            const parsed = JSON.parse(raw) as Record<string, unknown>;
+            if (
+                typeof parsed.prompt !== 'string' ||
+                typeof parsed.contextId !== 'string' ||
+                parsed.taskId !== persistedTaskId ||
+                parsed.memberId !== memberId ||
+                (persistedContextId !== undefined && parsed.contextId !== persistedContextId)
+            ) {
+                return null;
+            }
+            const round =
+                parsed.round === undefined
+                    ? 1
+                    : typeof parsed.round === 'number' && Number.isInteger(parsed.round) && parsed.round > 0
+                      ? parsed.round
+                      : null;
+            if (round === null) return null;
+            return {
+                prompt: parsed.prompt,
+                contextId: publicContextId ?? parsed.contextId,
+                taskId: publicTaskId,
+                memberId,
+                round,
+                runId,
+                ...(typeof parsed.workflowRunId === 'string' ? { workflowRunId: parsed.workflowRunId } : {}),
+                ...(typeof parsed.workflowState === 'string' ? { workflowState: parsed.workflowState } : {}),
+            };
+        } catch {
+            return null;
+        }
+    }
+
+    /** Read the workflow's pinned lane from durable run metadata, never from a caller-supplied cwd. */
+    private async workspaceForRun(runId: string): Promise<string | null> {
+        try {
+            const row = await new RunDao(await this.deps.getDb()).traceRowById(runId);
+            if (row === undefined) return null;
+            const metadata = JSON.parse(row.metadata_json) as Record<string, unknown>;
+            const source = metadata.definitionSource;
+            if (source === null || typeof source !== 'object' || Array.isArray(source)) return null;
+            const workdir = (source as { workdir?: unknown }).workdir;
+            if (typeof workdir !== 'string' || workdir === '') return null;
+            const root = resolve(workdir);
+            const sourcePath = (source as { path?: unknown }).path;
+            if (typeof sourcePath !== 'string' || sourcePath === '') return null;
+            const definition = isAbsolute(sourcePath) ? resolve(sourcePath) : resolve(root, sourcePath);
+            const lexical = relative(root, definition);
+            if (lexical === '..' || lexical.startsWith(`..${sep}`) || isAbsolute(lexical)) return null;
+            if (!(await this.deps.fs.exists(definition))) return null;
+            const realRoot = this.deps.fs.realPath?.(root) ?? root;
+            const realDefinition = this.deps.fs.realPath?.(definition) ?? definition;
+            const physical = relative(realRoot, realDefinition);
+            if (physical === '..' || physical.startsWith(`..${sep}`) || isAbsolute(physical)) return null;
+            return root;
+        } catch {
+            return null;
+        }
+    }
+
+    /** Remove both the project alias and the lane-pinned recovery handle for a local child. */
+    private async clearInputRequired(runId: string, workspace: string | null): Promise<void> {
+        const paths = [
+            this.inputRequiredPath(runId),
+            ...(workspace === null ? [] : [join(workspace, '.spur', 'run', runId, 'input-required.json')]),
+        ];
+        for (const path of paths.filter((candidate, index) => paths.indexOf(candidate) === index)) {
+            try {
+                await this.deps.fs.deleteFile(path);
+            } catch {
+                // An already removed recovery alias does not weaken the authoritative cancellation.
+            }
+        }
+    }
+
+    /** Read only an input handle physically contained by its pinned workspace. */
+    private async pathIsConfined(path: string, workspace: string): Promise<boolean> {
+        if (!(await this.deps.fs.exists(path))) return false;
+        const root = resolve(workspace);
+        const lexical = relative(root, resolve(path));
+        if (lexical === '..' || lexical.startsWith(`..${sep}`) || isAbsolute(lexical)) return false;
+        try {
+            const realRoot = this.deps.fs.realPath?.(root) ?? root;
+            const realPath = this.deps.fs.realPath?.(path) ?? path;
+            const physical = relative(realRoot, realPath);
+            return physical !== '..' && !physical.startsWith(`..${sep}`) && !isAbsolute(physical);
+        } catch {
+            // Virtual FileSystem adapters may report an in-memory file without a host inode. The
+            // lexical guard still applies; real Node filesystems take the physical branch above.
+            return true;
         }
     }
 
@@ -588,6 +984,7 @@ export class A2aTaskService {
         message: InboxMessage,
         run: CoordinationRunRow | null,
         state: A2ATaskState,
+        inputRequired: A2aInputRequiredHandle | null = null,
     ): Promise<A2ATask> {
         const history = [
             {
@@ -597,6 +994,13 @@ export class A2aTaskService {
             },
         ];
         const status: A2ATask['status'] = { state };
+        if (state === 'TASK_STATE_INPUT_REQUIRED' && inputRequired !== null) {
+            status.message = {
+                messageId: message.id,
+                role: 'ROLE_AGENT',
+                parts: [{ text: inputRequired.prompt }],
+            };
+        }
         if (state === 'TASK_STATE_FAILED') {
             const reason =
                 message.error ??

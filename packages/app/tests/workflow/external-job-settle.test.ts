@@ -2,12 +2,14 @@ import { describe, expect, test } from 'bun:test';
 import type { ExternalJobRecord } from '@gobing-ai/spur-contracts';
 import { applyCliMigrations, ResourceLeaseDao, RunDao } from '@gobing-ai/spur-domain';
 import { createDbAdapter } from '@gobing-ai/ts-db';
-import type { WorkflowDef } from '@gobing-ai/ts-dual-workflow-engine';
+import { DbWorkflowPersistenceAdapter, type WorkflowDef } from '@gobing-ai/ts-dual-workflow-engine';
 import type { PipeProcess, ProcessExecutor, ProcessOptions, ProcessResult } from '@gobing-ai/ts-runtime';
 import {
+    commitPreparedExternalPause,
     EXTERNAL_JOB_POLL_JOB,
     externalJobPauseAt,
     handleExternalJobPoll,
+    prepareExternalPause,
     rearmDelayMs,
     type SettleExternalPauseDeps,
     settleExternalPause,
@@ -90,6 +92,100 @@ async function setup(record: ExternalJobRecord | null, status: 'paused' | 'runni
 }
 
 describe('settleExternalPause (D94 R2, AC2-AC5)', () => {
+    test('preparing a pending job writes no poll fields before ownership CAS', async () => {
+        const { db, runId, deps, store } = await setup(daemonRecord());
+        const executor = new ScriptedStatus([{ json: { state: 'running', progress: 0.9, message: 'still running' } }]);
+        try {
+            const prepared = await prepareExternalPause(
+                { ...deps(async () => undefined), processExecutor: executor },
+                runId,
+                { mode: 'once' },
+            );
+            expect(prepared).toMatchObject({ outcome: 'pending', key: 'render:job' });
+            expect(await store.get(runId, 'render:job')).toMatchObject({ state: 'running', progress: 0.4 });
+            expect((await new RunDao(db).traceRowById(runId))?.status).toBe('paused');
+        } finally {
+            db.close();
+        }
+    });
+
+    test('prepares a terminal job without mutating external metadata or the paused run', async () => {
+        const { db, runId, deps, store } = await setup(daemonRecord());
+        const executor = new ScriptedStatus([{ json: { state: 'succeeded', outputs: { path: 'prepared.mp4' } } }]);
+        try {
+            const prepared = await prepareExternalPause(
+                { ...deps(async () => undefined), processExecutor: executor },
+                runId,
+                { mode: 'once' },
+            );
+            expect(prepared).toMatchObject({ outcome: 'succeeded', outputs: { video: 'prepared.mp4' } });
+            expect(await store.get(runId, 'render:job')).toMatchObject({ state: 'running', progress: 0.4 });
+            expect((await new RunDao(db).traceRowById(runId))?.status).toBe('paused');
+        } finally {
+            db.close();
+        }
+    });
+
+    test('commits a prepared terminal job only after the native owner claim', async () => {
+        const { db, runId, deps, store } = await setup(daemonRecord());
+        const executor = new ScriptedStatus([
+            { json: { state: 'succeeded', outputs: { path: 'prepared.mp4' } } },
+            { json: { state: 'succeeded', outputs: { path: 'prepared.mp4' } } },
+        ]);
+        try {
+            const prepared = await prepareExternalPause(
+                { ...deps(async () => undefined), processExecutor: executor },
+                runId,
+                { mode: 'once' },
+            );
+            const persistence = new DbWorkflowPersistenceAdapter(db);
+            await persistence.claimRunOwnership(runId, { attemptId: 'owner-1' }, ['paused']);
+            const committed = await commitPreparedExternalPause(
+                { ...deps(async () => undefined), processExecutor: executor },
+                runId,
+                prepared,
+                { ownerAttempt: 'owner-1' },
+            );
+            expect(committed).toMatchObject({ outcome: 'succeeded', outputs: { video: 'prepared.mp4' } });
+            expect(await store.get(runId, 'render:job')).toMatchObject({ state: 'succeeded' });
+            expect((await new RunDao(db).traceRowById(runId))?.status).toBe('running');
+        } finally {
+            db.close();
+        }
+    });
+
+    test('commits a prepared external failure through the winning owner fence', async () => {
+        const { db, runId, deps, store } = await setup(daemonRecord());
+        const executor = new ScriptedStatus([
+            { json: { state: 'failed', error: 'quota exceeded' } },
+            { json: { state: 'failed', error: 'quota exceeded' } },
+        ]);
+        try {
+            const prepared = await prepareExternalPause(
+                { ...deps(async () => undefined), processExecutor: executor },
+                runId,
+                { mode: 'once' },
+            );
+            const persistence = new DbWorkflowPersistenceAdapter(db);
+            await persistence.claimRunOwnership(runId, { attemptId: 'owner-fail' }, ['paused']);
+            const committed = await commitPreparedExternalPause(
+                { ...deps(async () => undefined), processExecutor: executor },
+                runId,
+                prepared,
+                {
+                    ownerAttempt: 'owner-fail',
+                    failRunning: async (id, reason, ownerAttempt) =>
+                        await persistence.finalizeRun(id, 'failed', new Date().toISOString(), { ownerAttempt }, reason),
+                },
+            );
+            expect(committed).toMatchObject({ outcome: 'failed' });
+            expect((await new RunDao(db).traceRowById(runId))?.status).toBe('failed');
+            expect(await store.get(runId, 'render:job')).toMatchObject({ state: 'failed' });
+        } finally {
+            db.close();
+        }
+    });
+
     test('a pending job keeps the run paused and writes nothing but poll fields', async () => {
         const { db, runId, deps, store } = await setup(daemonRecord());
         const executor = new ScriptedStatus([{ json: { state: 'running', progress: 0.6, message: 'still going' } }]);

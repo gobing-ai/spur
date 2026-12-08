@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { isAbsolute, join } from 'node:path';
 import {
     ActionRunDao,
@@ -14,7 +15,12 @@ import {
     parseCheckpointMetadata,
 } from '../workflow/checkpoint-contract';
 import { gateSitesForState, hitlAnswerVar } from '../workflow/composition-lint';
-import { externalJobPauseAt, settleExternalPause } from '../workflow/external-job-settle';
+import {
+    commitPreparedExternalPause,
+    type ExternalPausePreparation,
+    externalJobPauseAt,
+    prepareExternalPause,
+} from '../workflow/external-job-settle';
 import { readExternalJob } from '../workflow/external-job-store';
 import {
     attachHostPause,
@@ -22,9 +28,16 @@ import {
     operatorPauseAt,
     withHostExecutorPause,
 } from '../workflow/host-executor';
-import { appendHostPause, HOST_PAUSES_KEY, hostDurationMs, isDegenerateReceiptInterval } from '../workflow/host-pause';
+import {
+    appendHostPause,
+    HOST_PAUSES_KEY,
+    hostDurationMs,
+    isDegenerateReceiptInterval,
+    readHostPauses,
+} from '../workflow/host-pause';
 import { assertMeasurementReceiptReady, readPendingMeasurement } from '../workflow/improvement/workflow-eval/pause';
 import { WorkflowEvalRequestRefusal } from '../workflow/improvement/workflow-eval/request';
+import { resolveConfinedPath } from '../workflow/physical-path';
 import { projectWorkflowProgress } from '../workflow/progress-projection';
 import {
     parseReceiptStrict,
@@ -34,6 +47,7 @@ import {
     type WorkItemReceipt,
     writeReceipt,
 } from '../workflow/receipt';
+import { settleStageHandoff } from '../workflow/stage-handoff';
 import {
     type ResolvedWorkflowDefinition,
     registeredWorkflowPaths,
@@ -96,12 +110,17 @@ export class WorkflowResumeOps {
         // 0901 R2: interrupted runs are resumable too (engine 0.5.0 reclaims
         // ownership via CAS; paused defaults to skip-enter, interrupted to
         // rerun-enter) — the engine is the authority on resumability.
-        const row = await new RunDao(await this.ctx.getDb()).traceRowById(runId);
+        const row = await new RunDao(await this.ctx.getDb()).traceRowById(runId, true);
         if (row?.status !== 'paused' && row?.status !== 'interrupted') {
             throw new Error(
                 `Run "${runId}" is not resumable (status: ${row?.status ?? 'missing'}) - only paused or interrupted runs can be continued.`,
             );
         }
+
+        // Capture the owner epoch together with the initial resumability check. Every async
+        // receipt/provider/definition validation below may yield to another continuation; using
+        // a later read would let a stale A caller adopt B's newer epoch and pass the native CAS.
+        const previousOwnerAttempt = row.owner_attempt ?? null;
 
         // Parse persisted metadata FIRST (0784 R1): the recorded launch source
         // decides how the definition is resolved, before any name-based lookup.
@@ -180,15 +199,21 @@ export class WorkflowResumeOps {
             }
         }
         const hostPause = await this.resolveHostPauseReceipt(runId, launchWorkdir, opts, resolved.workflow);
-        const externalOutputs = await this.settleExternalPauseOnContinue(runId, resolved.workflow, opts, launchWorkdir);
+        const externalPreparation = await this.prepareExternalPauseOnContinue(
+            runId,
+            resolved.workflow,
+            opts,
+            launchWorkdir,
+        );
         const resumeVars: Record<string, string> = {
             ...(await this.resolveResumeAnswerVars(runId, opts)),
-            ...externalOutputs,
+            ...(externalPreparation?.outputs ?? {}),
         };
         // D65 1232: a host-executor pause resumes on a work-item receipt, validated HERE —
         // before the drift-consent and stale-consent metadata writes below — so a refused
         // receipt mutates nothing. `hostExecutor` also keeps the pause transform on for the
         // rest of the host chain.
+        let resumeIdentityMetadata: Record<string, unknown> | undefined;
         if (persistedDigest !== null && persistedDigest !== resolved.digest) {
             if (opts?.allowDigestMismatch !== true && opts?.force !== true) {
                 const prompt = `Workflow definition drift detected for run "${runId}": launched with ${persistedDigest}, currently ${resolved.digest}. Continue with modified definition?`;
@@ -208,11 +233,10 @@ export class WorkflowResumeOps {
             // identity stays immutable, the executed identity is stamped alongside
             // it and carried into proof vars so mixed-definition execution cannot
             // masquerade as single-definition evidence.
-            const db = await this.ctx.getDb();
-            await new RunDao(db).mergeMetadata(runId, {
+            resumeIdentityMetadata = {
                 resumeDefinitionDigest: resolved.digest,
                 resumeWorkflowVersion: workflowVersionLiteral(resolved.workflow),
-            });
+            };
             emitWarning(
                 `Consented definition drift on resume of run "${runId}": launched ${persistedDigest}, executing ${resolved.digest}; launch identity preserved, proof vars carry the executed digest.`,
             );
@@ -222,18 +246,11 @@ export class WorkflowResumeOps {
         ) {
             // 0784 R2: an earlier consented drift no longer applies — clear the
             // stale resume identity so diagnostics stay truthful.
-            const db = await this.ctx.getDb();
-            await new RunDao(db).mergeMetadata(runId, {
+            resumeIdentityMetadata = {
                 resumeDefinitionDigest: null,
                 resumeWorkflowVersion: null,
-            });
+            };
         }
-
-        const svc = await this.engine.createEngineService({
-            events: eventsBus,
-            extensions: { workflow: resolved.workflow, file: resolved.path },
-            ...(opts?.recordSelfPid === true ? { recordSelfPid: true } : {}),
-        });
         const workflow = hostPause.hostExecutor ? withHostExecutorPause(resolved.workflow) : resolved.workflow;
         // 0784 R2: on consented drift the executed digest overrides the proof
         // binding var (__definitionDigest) for this resume only. (Answer vars were
@@ -254,14 +271,89 @@ export class WorkflowResumeOps {
                 );
             }
         }
-        // D65 1232: the run's durable evidence is the canonical receipt, not the path the
-        // operator passed — persisted once the resume is known to proceed.
-        // 1319 R7: measure the pause BEFORE the receipt lands, so a host receipt that never measured
-        // its own interval is stamped with the real one instead of persisting startedAt == finishedAt.
-        const stamped = await this.recordHostPause(runId, hostPause.receipt, opts?.now);
-        if (stamped !== undefined) {
-            await writeReceipt(createNodeFileSystem(launchWorkdir), launchWorkdir, stamped);
+        const boundaryFs = createNodeFileSystem(launchWorkdir);
+        const wbs = typeof rawMeta.wbs === 'string' && rawMeta.wbs !== '' ? rawMeta.wbs : undefined;
+        const resumeOwner = opts?.resumeOwner ?? { attemptId: randomUUID() };
+        if (opts?.resumeOwner?.attemptId === previousOwnerAttempt && previousOwnerAttempt !== null) {
+            throw new ValidationError(
+                `Cannot resume run "${runId}": resume owner token "${previousOwnerAttempt}" was already consumed; use a fresh attempt token. Resume refused; nothing was mutated.`,
+            );
         }
+        const resumeClaimCursor =
+            hostPause.receipt === undefined
+                ? undefined
+                : {
+                      runId,
+                      previousOwnerAttempt,
+                  };
+        let settledReceipt: WorkItemReceipt | undefined;
+        // The task-pipeline worktree lease is activated by the same post-CAS
+        // boundary hook as receipt/handoff persistence. A losing continuation
+        // therefore cannot heartbeat or replace the project claim.
+        let activateWorktreeLease: () => Promise<void> = async () => {};
+        const onResumeClaim = async (claim: { owner_attempt?: string | null }): Promise<void> => {
+            // This hook runs immediately after the engine's public ownership CAS and before the
+            // transition driver. Downstream host/fleet stages therefore read the receipt and its
+            // immutable action-correlated handoff, while a losing continuation writes nothing.
+            if (externalPreparation?.terminal !== undefined) {
+                const ownerAttempt = claim.owner_attempt;
+                if (typeof ownerAttempt !== 'string' || ownerAttempt === '') {
+                    throw new Error(`Cannot commit external pause for run "${runId}": owner attempt is missing`);
+                }
+                const external = await commitPreparedExternalPause(
+                    {
+                        getDb: () => this.ctx.getDb(),
+                        processExecutor: this.ctx.processExecutor?.() ?? new NodeProcessExecutor(),
+                        cwd: launchWorkdir,
+                        ...(this.ctx.secretValues !== undefined ? { secretValues: this.ctx.secretValues } : {}),
+                        resume: async () => undefined,
+                    },
+                    runId,
+                    externalPreparation,
+                    {
+                        ownerAttempt,
+                        failRunning: async (id, reason, attempt) =>
+                            await new DbWorkflowPersistenceAdapter(await this.ctx.getDb()).finalizeRun(
+                                id,
+                                'failed',
+                                new Date().toISOString(),
+                                { ownerAttempt: attempt },
+                                reason,
+                            ),
+                    },
+                );
+                if (external.outcome === 'failed') {
+                    throw new ValidationError(
+                        `Cannot resume run "${runId}": external job settle reported failed${external.message === undefined ? '' : ` (${external.message})`}. The run was failed by the settle, not resumed.`,
+                    );
+                }
+            }
+            await activateWorktreeLease();
+            if (resumeIdentityMetadata !== undefined) {
+                await new RunDao(await this.ctx.getDb()).mergeMetadata(runId, resumeIdentityMetadata);
+            }
+            const stamped = await this.recordHostPause(runId, hostPause.receipt, opts?.now);
+            settledReceipt = stamped;
+            if (stamped === undefined) return;
+            await writeReceipt(boundaryFs, launchWorkdir, stamped);
+            const handoff = await this.hostHandoffDetails(runId, stamped.state);
+            await settleStageHandoff(boundaryFs, join(launchWorkdir, '.spur', 'run'), stamped, {
+                ...(handoff.actionId !== undefined ? { actionId: handoff.actionId } : {}),
+                ...(handoff.attempt !== undefined ? { attempt: handoff.attempt } : {}),
+                ...(wbs !== undefined ? { wbs } : {}),
+                summary: `stage ${stamped.state} completed by host receipt`,
+                openQuestions: [],
+            });
+        };
+        const svc = await this.engine.createEngineService({
+            events: eventsBus,
+            extensions: { workflow: resolved.workflow, file: resolved.path },
+            ...(opts?.recordSelfPid === true ? { recordSelfPid: true } : {}),
+            ...(resumeClaimCursor === undefined ? {} : { resumeClaimCursor }),
+            onResumeClaim,
+        });
+        // The engine's CAS is the sole resume admission fence. Host pause metadata and the
+        // canonical receipt are persisted by onResumeClaim before this attempt's driver runs.
         const result = await withWorktreeRunLease(
             await this.ctx.getDb(),
             launchWorkdir,
@@ -276,7 +368,7 @@ export class WorkflowResumeOps {
                     ...(measurementPending !== null ? { resumeMode: 'rerun-enter' as const } : {}),
                     ...(Object.keys(resumeVars).length > 0 ? { vars: resumeVars } : {}),
                     ...(opts?.redactor !== undefined ? { redactor: opts.redactor } : {}),
-                    ...(opts?.resumeOwner !== undefined ? { resumeOwner: opts.resumeOwner } : {}),
+                    resumeOwner,
                     ...(eventsBus !== undefined
                         ? {
                               // R3 (0601): engine-native resume events carry workflow identity;
@@ -288,7 +380,20 @@ export class WorkflowResumeOps {
                           }
                         : {}),
                 }),
+            {
+                deferUntilClaim: (activate) => {
+                    activateWorktreeLease = activate;
+                },
+            },
         );
+        if (!(await this.ownsResume(runId, resumeOwner.attemptId))) {
+            throw new ValidationError(
+                `Cannot resume run "${runId}": the resume ownership claim was not held by this attempt. Resume refused; no host receipt was persisted.`,
+            );
+        }
+        // D65 1232: the run's durable evidence is the canonical receipt written by the claim hook.
+        // Keep the local value only for diagnostics/tests; downstream stages already consumed it.
+        void settledReceipt;
         await this.runOps.stampFailureReason(runId, result);
         const runResult = result as WorkflowRunResult;
         // 0768 R1: echo the run's PERSISTED identity (not the re-resolved one) so
@@ -361,7 +466,9 @@ export class WorkflowResumeOps {
         } catch {
             metadata = {};
         }
+        const existingPauses = readHostPauses(metadata);
         const pauses = appendHostPause(metadata, {
+            ...(paused?.id === undefined ? {} : { actionId: paused.id }),
             node: paused?.node ?? 'unknown',
             action: paused?.kind ?? 'agent.run',
             pausedAt,
@@ -369,11 +476,34 @@ export class WorkflowResumeOps {
             hostDurationMs: pauseMs,
             executor: receipt?.executor ?? 'host',
         });
-        await new RunDao(db).mergeMetadata(runId, { [HOST_PAUSES_KEY]: pauses });
+        if (JSON.stringify(existingPauses) !== JSON.stringify(pauses)) {
+            await new RunDao(db).mergeMetadata(runId, { [HOST_PAUSES_KEY]: pauses });
+        }
 
         if (receipt === undefined) return undefined;
         if (!isDegenerateReceiptInterval(receipt.startedAt, receipt.finishedAt ?? undefined)) return receipt;
         return { ...receipt, startedAt: pausedAt, finishedAt: resumedAt };
+    }
+
+    /** Read the engine's durable owner stamp; metadata/receipt writes require this exact winner. */
+    private async ownsResume(runId: string, attemptId: string): Promise<boolean> {
+        const row = await new RunDao(await this.ctx.getDb()).traceRowById(runId, true);
+        return row?.owner_attempt === attemptId;
+    }
+
+    /** Correlate an accepted host receipt with the native agent.run row and persisted retry order. */
+    private async hostHandoffDetails(
+        runId: string,
+        state: string,
+    ): Promise<{
+        actionId?: string;
+        attempt?: number;
+    }> {
+        const rows = await new ActionRunDao(await this.ctx.getDb()).actionRowsByRunId(runId);
+        const matching = rows.filter((row) => row.node === state && row.kind === 'agent.run');
+        const action = matching.at(-1);
+        if (action === undefined) return {};
+        return { actionId: action.id, attempt: matching.length };
     }
 
     /**
@@ -385,18 +515,18 @@ export class WorkflowResumeOps {
      * terminal state and returns the bound outputs; a failed/stale settle throws or refuses. A refusal
      * writes nothing — the check precedes every metadata mutation in `continuePaused`.
      */
-    private async settleExternalPauseOnContinue(
+    private async prepareExternalPauseOnContinue(
         runId: string,
         workflow: ResolvedWorkflowDefinition['workflow'],
         opts: ContinuePausedOptions | undefined,
         launchWorkdir: string,
-    ): Promise<Record<string, string>> {
+    ): Promise<ExternalPausePreparation | null> {
         const db = await this.ctx.getDb();
         const snapshot = await new DbWorkflowPersistenceAdapter(db).loadLatestStateSnapshot(runId);
         const pause = snapshot === undefined ? null : externalJobPauseAt(workflow, snapshot.state, snapshot.data);
-        if (pause === null) return {};
+        if (pause === null) return null;
 
-        const settle = await settleExternalPause(
+        const prepared = await prepareExternalPause(
             {
                 getDb: () => this.ctx.getDb(),
                 processExecutor: this.ctx.processExecutor?.() ?? new NodeProcessExecutor(),
@@ -409,22 +539,18 @@ export class WorkflowResumeOps {
             runId,
             { mode: opts?.externalWait === true ? 'wait' : 'once', key: pause.key },
         );
-        if (settle.outcome === 'pending') {
+        if (prepared.outcome === 'pending') {
             const record = await this.externalJobIdentity(runId, pause.key);
             throw new ValidationError(
                 `Cannot resume run "${runId}": it waits on external job ${record ?? pause.key}; the daemon settle owns this pause. Use --wait to poll it here, or let the poller finish. Nothing was mutated.`,
             );
         }
-        if (settle.outcome === 'succeeded') return settle.outputs ?? {};
-        if (settle.outcome === 'failed' || settle.outcome === 'stale') {
-            // A failed settle already failed the run through the CAS; a stale one mutated nothing.
-            const note =
-                settle.outcome === 'failed' ? 'The run was failed by the settle, not resumed.' : 'Nothing was mutated.';
+        if (prepared.outcome === 'stale') {
             throw new ValidationError(
-                `Cannot resume run "${runId}": external job settle reported ${settle.outcome}${settle.message === undefined ? '' : ` (${settle.message})`}. ${note}`,
+                `Cannot resume run "${runId}": external job settle reported stale${prepared.message === undefined ? '' : ` (${prepared.message})`}. Nothing was mutated.`,
             );
         }
-        return {};
+        return prepared;
     }
 
     /** Best-effort job identity for the refusal message (`<jobId> via <provider>`). */
@@ -506,6 +632,11 @@ export class WorkflowResumeOps {
             }
             return { hostExecutor: true };
         }
+        if (workItem.runId !== runId) {
+            throw new ValidationError(
+                `Cannot resume run "${runId}": the paused work item belongs to run "${workItem.runId}". Resume refused; nothing was mutated.`,
+            );
+        }
         const currentState = await new DbWorkflowPersistenceAdapter(db).loadCurrentState(runId);
         if (currentState !== workItem.state) {
             if (opts?.receipt !== undefined) {
@@ -528,13 +659,25 @@ export class WorkflowResumeOps {
                 `Cannot resume run "${runId}": receipt executor '${inline.executor}' does not complete a host work item (expected 'host'). Resume refused; nothing was mutated.`,
             );
         }
+        if (inline === undefined && opts?.answerText !== undefined) {
+            try {
+                await resolveConfinedPath(fs, workdir, opts.answerText);
+            } catch {
+                throw new ValidationError(
+                    `Cannot resume run "${runId}": receipt '${opts.answerText}' is outside the pinned launch workspace. Resume refused; nothing was mutated.`,
+                );
+            }
+        }
         const receipt = inline ?? (await readReceipt(fs, workdir, opts?.answerText ?? ''));
         // 1555 R11: a matching receipt that is malformed is refused here, not silently re-read as
         // absent — the two failures need different operator responses.
         if (inline === undefined && opts?.answerText !== undefined && receipt === null) {
-            const exists = await fs.exists(
-                isAbsolute(opts.answerText) ? opts.answerText : join(workdir, opts.answerText),
-            );
+            let exists = false;
+            try {
+                exists = await fs.exists(await resolveConfinedPath(fs, workdir, opts.answerText));
+            } catch {
+                exists = false;
+            }
             if (exists) {
                 throw new ValidationError(
                     `Cannot resume run "${runId}": receipt '${opts.answerText}' is malformed. Resume refused; nothing was mutated.`,

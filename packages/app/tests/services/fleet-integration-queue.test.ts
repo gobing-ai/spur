@@ -61,6 +61,7 @@ interface Rig {
     /** A second queue over the same project/db/lanes, for crash-recovery scenarios. */
     buildQueue: (extra?: {
         completeFeature?: (featureId: string) => Promise<boolean | undefined>;
+        featureGenerationOf?: (featureId: string) => Promise<string | null>;
     }) => FleetIntegrationQueue;
     cleanup: () => Promise<void>;
 }
@@ -87,7 +88,12 @@ async function makeRig(): Promise<Rig> {
     const synced: string[] = [];
     const completed: string[] = [];
     const candidates: IntegrationCandidate[] = [];
-    const buildQueue = (extra: { completeFeature?: (featureId: string) => Promise<boolean | undefined> } = {}) =>
+    const buildQueue = (
+        extra: {
+            completeFeature?: (featureId: string) => Promise<boolean | undefined>;
+            featureGenerationOf?: (featureId: string) => Promise<string | null>;
+        } = {},
+    ) =>
         new FleetIntegrationQueue({
             baseBranch: 'main',
             lanes,
@@ -441,5 +447,28 @@ describe('1555 R4: feature completion survives a crash after the landing marker'
         expect(rig.completed).toEqual([]);
         expect(await completing.drainOne(rig.project, { ownerEpoch: 1 })).not.toBeNull();
         expect(rig.completed).toEqual(['G76']);
+    });
+
+    test('a reopened feature generation is not suppressed by the prior completion marker', async () => {
+        const rig = await makeRig();
+        await commitInLane(rig, '0601', 1, 'src/b.ts', 'export const b = 2;\n');
+        let generation = 'active:landing-1';
+        const completing = rig.buildQueue({
+            featureGenerationOf: async () => generation,
+            completeFeature: async (featureId) => {
+                rig.completed.push(featureId);
+                return true;
+            },
+        });
+        expect((await completing.drainOne(rig.project, { ownerEpoch: 1 }))?.kind).toBe('landed');
+        expect(rig.completed).toEqual(['G76']);
+        const first = await new SystemEventDao(rig.db).query({ name: 'fleet.feature.completed', limit: 10 });
+        expect(JSON.parse(first[0]?.payload_json ?? '{}')).toMatchObject({ generation: 'active:landing-1' });
+
+        // Reopening creates a new lifecycle generation; the same landed task must be reconciled once
+        // for that generation, without replaying the landing itself.
+        generation = 'active:reopen-2';
+        expect(await completing.drainOne(rig.project, { ownerEpoch: 1 })).toBeNull();
+        expect(rig.completed).toEqual(['G76', 'G76']);
     });
 });

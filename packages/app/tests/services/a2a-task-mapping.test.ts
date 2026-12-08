@@ -38,6 +38,14 @@ describe('A2A state projection from the durable record', () => {
         expect(projectTaskState({ canceled: false, runStatus: 'running', messageStatus: 'claimed' })).toBe(
             'TASK_STATE_WORKING',
         );
+        expect(
+            projectTaskState({
+                canceled: false,
+                runStatus: 'running',
+                messageStatus: 'claimed',
+                inputRequired: true,
+            }),
+        ).toBe('TASK_STATE_INPUT_REQUIRED');
     });
 
     test('with no run row the inbox status decides', () => {

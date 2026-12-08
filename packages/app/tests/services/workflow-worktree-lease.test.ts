@@ -1,7 +1,7 @@
 import { describe, expect, spyOn, test, vi } from 'bun:test';
 import { existsSync, realpathSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { ProjectClaimDao, RunDao } from '@gobing-ai/spur-domain';
+import { CLAIM_TTL_MS, ProjectClaimDao, RunDao } from '@gobing-ai/spur-domain';
 import { HOST_FLOW, harness, writeArtifact, writeHostReceipt } from '../fixtures/workflow-host';
 
 // Worktree failures: a paused owner loses exclusivity, another run steals it,
@@ -96,6 +96,56 @@ describe('engine worktree ownership (D65 1235 R3)', () => {
         });
         expect(done.status).toBe('done');
         expect(await claims.get(realpathSync(dir), 'worktree')).toBeNull();
+    });
+
+    test('a losing concurrent resume does not mutate project_claims before native CAS', async () => {
+        const { svc, db, dir, file } = await harness();
+        writeFileSync(join(dir, '.git'), 'gitdir: fixture\n');
+        writeFileSync(file, HOST_FLOW.replace('name: host-executor-flow', 'name: task-pipeline'));
+        const first = await svc.run(file, { runId: 'worktree-resume-race', vars: { executor: 'host' } });
+        expect(first.status).toBe('paused');
+        const project = realpathSync(dir);
+        const claims = new ProjectClaimDao(db);
+        const before = await claims.get(project, 'worktree');
+        expect(before?.holderId).toBe(first.runId);
+        let heartbeatCalls = 0;
+        const heartbeatTtls: number[] = [];
+        const originalHeartbeat = ProjectClaimDao.prototype.heartbeat;
+        const heartbeatSpy = spyOn(ProjectClaimDao.prototype, 'heartbeat').mockImplementation(async function (
+            this: ProjectClaimDao,
+            projectPath,
+            slot,
+            holderId,
+            ttlMs,
+            ownerEpoch,
+        ) {
+            heartbeatCalls += 1;
+            heartbeatTtls.push(ttlMs);
+            return originalHeartbeat.call(this, projectPath, slot, holderId, ttlMs, ownerEpoch);
+        });
+        try {
+            writeArtifact(dir, '.spur/run/host-artifact.txt');
+            const receipt = writeHostReceipt(dir, { runId: first.runId, state: 'work' });
+            const results = await Promise.allSettled([
+                svc.continuePaused(first.runId, { answerText: receipt }),
+                svc.continuePaused(first.runId, { answerText: receipt }),
+            ]);
+            expect(results.filter((result) => result.status === 'fulfilled')).toHaveLength(1);
+            expect(results.filter((result) => result.status === 'rejected')).toHaveLength(1);
+            const after = await claims.get(project, 'worktree');
+            // The winner refreshes the existing paused lease once and then extends
+            // it for the next host stage. A loser must not perform a second normal
+            // heartbeat or replace the claim before the engine's ownership CAS
+            // rejects it.
+            expect(after?.holderId).toBe(first.runId);
+            expect(after?.ownerEpoch).toBe(before?.ownerEpoch);
+            expect(after?.heartbeatAt).toBeGreaterThanOrEqual(before?.heartbeatAt ?? 0);
+            expect(heartbeatCalls).toBe(2);
+            expect(heartbeatTtls.filter((ttl) => ttl === CLAIM_TTL_MS)).toHaveLength(1);
+        } finally {
+            heartbeatSpy.mockRestore();
+            await svc.cancel(first.runId);
+        }
     });
 
     test('cancel releases only the cancelled run and an expired owner can be reclaimed', async () => {

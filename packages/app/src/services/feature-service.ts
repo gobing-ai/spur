@@ -523,7 +523,7 @@ export class FeatureService {
 
         // Shared check inputs for both probes: the L4 AC gate and the 1119 receipt probe
         // must see identical dirs so a receipt finding can only come from the receipt itself.
-        const checkSvc = new FeatureCheckService(this.ctx.fs);
+        const checkSvc = new FeatureCheckService(this.ctx.fs, undefined, this.ctx.fs.getProjectRoot());
         // Multi-folder scan (parity with collectTasksByFeature / feature check CLI).
         const tasksDirs = this.ctx.foldersConfig
             ? Object.keys(this.ctx.foldersConfig.folders).map((p) => this.ctx.fs.resolve(p))

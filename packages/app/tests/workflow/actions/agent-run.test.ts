@@ -173,19 +173,23 @@ describe('AgentRunActionRunner', () => {
     });
 
     test('passes flags through to AgentService.runTraced', async () => {
+        const ctx = makeCtx();
+        if (ctx.workdir === undefined) throw new Error('fixture workdir missing');
+        const cwd = join(ctx.workdir, 'explicit');
+        mkdirSync(cwd);
         let capturedFlags: Record<string, string | boolean> = {};
         const svc = svcCapturingFlags((f) => {
             capturedFlags = f;
         });
         const runner = new AgentRunActionRunner(svc);
         await runner.execute(
-            { role: 'coder', input: 'test', agent: 'claude', model: 'sonnet', mode: 'json', cwd: '/app' },
-            makeCtx(),
+            { role: 'coder', input: 'test', agent: 'claude', model: 'sonnet', mode: 'json', cwd },
+            ctx,
         );
         expect(capturedFlags.agent).toBe('claude');
         expect(capturedFlags.model).toBe('sonnet');
         expect(capturedFlags.mode).toBe('json');
-        expect(capturedFlags.cwd).toBe('/app');
+        expect(capturedFlags.cwd).toBe(cwd);
     });
 
     test('0538 R2: threads the declared step role onto the underlying agent run', async () => {
@@ -255,13 +259,14 @@ describe('AgentRunActionRunner', () => {
     });
 
     test('cwd falls back to context.workdir', async () => {
+        const ctx = makeCtx();
         let capturedFlags: Record<string, string | boolean> = {};
         const svc = svcCapturingFlags((f) => {
             capturedFlags = f;
         });
         const runner = new AgentRunActionRunner(svc);
-        await runner.execute({ role: 'coder', input: 'hi' }, makeCtx({ workdir: '/fallback' }));
-        expect(capturedFlags.cwd).toBe('/fallback');
+        await runner.execute({ role: 'coder', input: 'hi' }, ctx);
+        expect(capturedFlags.cwd).toBe(ctx.workdir);
     });
 });
 

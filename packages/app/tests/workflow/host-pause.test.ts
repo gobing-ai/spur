@@ -37,6 +37,12 @@ test('appendHostPause appends without mutating and readHostPauses tolerates junk
     expect(readHostPauses({ [HOST_PAUSES_KEY]: [{ node: 'x' }, 7, null] })).toEqual([]);
 });
 
+test('retrying the same paused action is idempotent', () => {
+    const first = appendHostPause({}, { ...pause, actionId: 'action-1' });
+    const retry = appendHostPause({ [HOST_PAUSES_KEY]: first }, { ...pause, actionId: 'action-1' });
+    expect(retry).toEqual(first);
+});
+
 test('hostPauseMsByNode totals per node', () => {
     const totals = hostPauseMsByNode([pause, { ...pause, hostDurationMs: 1_000 }, { ...pause, node: 'gate' }]);
 

@@ -1,15 +1,17 @@
 import { describe, expect, test } from 'bun:test';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createNodeFileSystem } from '@gobing-ai/ts-runtime';
 import {
     describePredecessors,
+    loadStagePredecessors,
     readStageHandoff,
     SPUR_STAGE_HANDOFF_SCHEMA_ID,
     type StageHandoff,
     StageHandoffSchema,
     selectPredecessors,
+    settleStageHandoff,
     stageHandoffPath,
     writeStageHandoff,
 } from '../../src/workflow/stage-handoff';
@@ -17,6 +19,160 @@ import {
 /** G82 1549 R1: the typed stage handoff a settled `agent.run` stage leaves behind. */
 
 describe('stage handoff artifact', () => {
+    test('a missing native predecessor is reported even when an older settled artifact exists', async () => {
+        const root = mkdtempSync(join(tmpdir(), 'stage-handoff-missing-'));
+        try {
+            const fs = createNodeFileSystem(root);
+            const runDir = join(root, '.spur/run');
+            const actions = ['implement', 'review', 'remediate'].map((node, index) => ({
+                id: `action-${index}`,
+                node,
+                kind: 'agent.run',
+                status: 'done',
+                started_at: '2026-12-07T10:00:00.000Z',
+                completed_at: '2026-12-07T10:01:00.000Z',
+            }));
+            const options = { actions, currentActionId: 'action-2' };
+            await expect(loadStagePredecessors(fs, runDir, 'run-1', options)).rejects.toThrow(/missing.*handoff/i);
+            await writeStageHandoff(fs, runDir, {
+                runId: 'run-1',
+                state: 'implement',
+                actionId: 'action-0',
+                outcome: 'done',
+                filesChanged: [],
+                summary: 'older',
+                openQuestions: [],
+            });
+            await expect(loadStagePredecessors(fs, runDir, 'run-1', options)).rejects.toThrow(/missing.*handoff/i);
+            await writeStageHandoff(fs, runDir, {
+                runId: 'run-1',
+                state: 'review',
+                actionId: 'action-1',
+                outcome: 'input-required',
+                filesChanged: [],
+                summary: 'waiting',
+                openQuestions: ['answer?'],
+            });
+            expect((await loadStagePredecessors(fs, runDir, 'run-1', options)).map((entry) => entry.state)).toEqual([
+                'implement',
+            ]);
+        } finally {
+            rmSync(root, { recursive: true, force: true });
+        }
+    });
+
+    test('a dot-prefixed filename inside the workspace is not a parent traversal', async () => {
+        const root = mkdtempSync(join(tmpdir(), 'stage-handoff-dotfile-'));
+        try {
+            const fs = createNodeFileSystem(root);
+            await fs.writeFile(join(root, '..notes'), 'Verdict: PASS\n');
+            await expect(
+                settleStageHandoff(fs, join(root, '.spur/run'), {
+                    runId: 'r1',
+                    state: 'review',
+                    executor: 'host',
+                    outcome: 'done',
+                    startedAt: '2026-12-07T10:00:00.000Z',
+                    finishedAt: '2026-12-07T10:01:00.000Z',
+                    files: ['..notes'],
+                    reason: null,
+                }),
+            ).resolves.toBeString();
+        } finally {
+            rmSync(root, { recursive: true, force: true });
+        }
+    });
+
+    test('required settlement rejects an output symlink that escapes the launch workspace', async () => {
+        const root = mkdtempSync(join(tmpdir(), 'stage-handoff-symlink-'));
+        const outside = mkdtempSync(join(tmpdir(), 'stage-handoff-outside-'));
+        try {
+            const fs = createNodeFileSystem(root);
+            writeFileSync(join(outside, 'secret.md'), 'Verdict: PASS\n');
+            symlinkSync(join(outside, 'secret.md'), join(root, 'escape.md'));
+            await expect(
+                settleStageHandoff(fs, join(root, '.spur/run'), {
+                    runId: 'r1',
+                    state: 'review',
+                    executor: 'host',
+                    outcome: 'done',
+                    startedAt: '2026-12-07T10:00:00.000Z',
+                    finishedAt: '2026-12-07T10:01:00.000Z',
+                    files: ['escape.md'],
+                    reason: null,
+                }),
+            ).rejects.toThrow(/escapes/i);
+        } finally {
+            rmSync(root, { recursive: true, force: true });
+            rmSync(outside, { recursive: true, force: true });
+        }
+    });
+
+    test('shared settlement carries a real verdict from a confirmed artifact', async () => {
+        const root = mkdtempSync(join(tmpdir(), 'stage-handoff-verdict-'));
+        try {
+            const fs = createNodeFileSystem(root);
+            await fs.writeFile(join(root, 'review.txt'), 'Verdict: FAIL\nA finding remains.\n');
+            await settleStageHandoff(
+                fs,
+                join(root, '.spur/run'),
+                {
+                    runId: 'r1',
+                    state: 'review',
+                    executor: 'host',
+                    outcome: 'done',
+                    startedAt: '2026-12-07T10:00:00.000Z',
+                    finishedAt: '2026-12-07T10:01:00.000Z',
+                    files: ['review.txt'],
+                    reason: null,
+                },
+                { actionId: 'review-action' },
+            );
+            expect(await readStageHandoff(fs, join(root, '.spur/run'), 'r1', 'review')).toMatchObject({
+                verdict: 'FAIL',
+                actionId: 'review-action',
+                filesChanged: ['review.txt'],
+            });
+        } finally {
+            rmSync(root, { recursive: true, force: true });
+        }
+    });
+
+    test('progress cannot overwrite a settled predecessor and required settlement failures are visible', async () => {
+        const root = mkdtempSync(join(tmpdir(), 'stage-handoff-progress-'));
+        try {
+            const fs = createNodeFileSystem(root);
+            const runDir = join(root, '.spur/run');
+            const record = { runId: 'r1', state: 'review', filesChanged: [], summary: 'settled', openQuestions: [] };
+            await writeStageHandoff(fs, runDir, { ...record, outcome: 'done' });
+            await writeStageHandoff(fs, runDir, { ...record, outcome: 'paused' });
+            expect((await readStageHandoff(fs, runDir, 'r1', 'review'))?.outcome).toBe('done');
+            await expect(
+                settleStageHandoff(
+                    {
+                        ...fs,
+                        writeFile: async () => {
+                            throw new Error('disk full');
+                        },
+                    },
+                    runDir,
+                    {
+                        runId: 'r1',
+                        state: 'review',
+                        executor: 'host',
+                        outcome: 'done',
+                        startedAt: '2026-12-07T10:00:00.000Z',
+                        finishedAt: '2026-12-07T10:01:00.000Z',
+                        files: [],
+                        reason: null,
+                    },
+                ),
+            ).rejects.toThrow(/handoff/i);
+        } finally {
+            rmSync(root, { recursive: true, force: true });
+        }
+    });
+
     test('writes and reads back one settled stage under <runDir>/<runId>/handoffs/', async () => {
         const root = mkdtempSync(join(tmpdir(), 'stage-handoff-'));
         try {
@@ -114,17 +270,42 @@ describe('selectPredecessors (1555 R14)', () => {
         expect(selected.map((entry) => entry.state)).toEqual(['implement']);
     });
 
-    test('a retry breaks an equal timestamp by attempt, then by state', () => {
-        const selected = selectPredecessors([
-            handoff({ state: 'implement', attempt: 1 }),
-            handoff({ state: 'implement', attempt: 2 }),
-            handoff({ state: 'precheck', attempt: 1 }),
-        ]);
-        expect(selected.map((entry) => [entry.state, entry.attempt])).toEqual([
-            ['implement', 2],
-            ['implement', 1],
-            ['precheck', 1],
-        ]);
+    test('ambiguous legacy timestamps fail visibly instead of guessing by filename', () => {
+        expect(() =>
+            selectPredecessors([
+                handoff({ state: 'implement', attempt: 1 }),
+                handoff({ state: 'implement', attempt: 2 }),
+                handoff({ state: 'precheck', attempt: 1 }),
+            ]),
+        ).toThrow(/ambiguous/i);
+    });
+
+    test('native action order includes a prior attempt of this state and excludes current/future actions', () => {
+        const actions = ['implement', 'review', 'review', 'remediate', 'review'].map((node, index) => ({
+            id: `action-${index}`,
+            node,
+            kind: 'agent.run',
+            status: 'done',
+            started_at: '2026-12-07T10:00:00.000Z',
+            completed_at: '2026-12-07T10:00:00.000Z',
+        }));
+        const selected = selectPredecessors(
+            actions.map((action) =>
+                handoff({
+                    state: action.node,
+                    actionId: action.id,
+                }),
+            ),
+            { currentState: 'review', currentActionId: 'action-4', actions },
+        );
+        expect(selected.map((entry) => entry.actionId)).toEqual(['action-3', 'action-2', 'action-1']);
+    });
+
+    test('malformed legacy instants and uncorrelated native identities cannot become predecessors', () => {
+        expect(() => StageHandoffSchema.parse(handoff({ at: '1' }))).toThrow();
+        expect(() => selectPredecessors([handoff({ actionId: 'foreign-action' })], { actions: [] })).toThrow(
+            /correlat/i,
+        );
     });
 
     test('more than three stages never displace the three most recent settlements', () => {
@@ -182,6 +363,14 @@ describe('describePredecessors (1555 R5)', () => {
         expect(text).toContain('open questions: which branch?');
         expect(text).toContain('contract: .spur/run/run-1/handoffs/implement.json');
         expect(text).toContain('**review** — failed');
+        const payload = text.split('\n').find((line) => line.includes('payload: '));
+        expect(payload).toBeDefined();
+        const decoded = JSON.parse((payload as string).split('payload: ')[1] as string) as { handoff: unknown };
+        expect(StageHandoffSchema.parse(decoded.handoff)).toMatchObject({
+            runId: 'run-1',
+            state: 'implement',
+            verdict: 'PASS',
+        });
     });
 
     test('bounds each field and stays empty when nothing settled', () => {

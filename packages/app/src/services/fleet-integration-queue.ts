@@ -56,13 +56,15 @@ export interface FleetIntegrationQueueDeps {
     runGate: (wbs: string, cwd: string) => Promise<IntegrationGateVerdict>;
     /** The task's linked feature, so a feature syncs once after its last landing. */
     featureOf: (wbs: string) => Promise<string | null>;
-    syncFeature: (featureId: string) => Promise<void>;
+    syncFeature: (featureId: string, landedWbs?: string) => Promise<void>;
     /**
      * Optional feature-lifecycle completion trigger (G83 1553 F3 / G82 1548 R4): invoked after
      * `syncFeature` when the last queued task for `featureId` lands, allowing the host to advance
      * `feature-lifecycle` (`active -> verifying -> done`) once all non-cancelled tasks are done.
      */
-    completeFeature?: (featureId: string) => Promise<boolean | undefined>;
+    completeFeature?: (featureId: string, landedWbs?: string) => Promise<boolean | undefined>;
+    /** Stable lifecycle/landing generation; a reopened feature must not inherit an old completion marker. */
+    featureGenerationOf?: (featureId: string) => Promise<string | null>;
     /** The merged task file whose `.spur/run` citations the evidence copy must keep resolvable. */
     taskFileOf?: (wbs: string) => Promise<string | null>;
 }
@@ -145,10 +147,17 @@ export class FleetIntegrationQueue {
         if (this.deps.completeFeature === undefined) return;
         const landed = await this.markerTasks(db, INTEGRATED_EVENT);
         if (landed.length === 0) return;
-        const completed = new Set(
+        const completed = new Map<string, string>(
             (await new SystemEventDao(db).query({ name: FEATURE_COMPLETED_EVENT, limit: 500 })).flatMap((row) => {
-                const payload = JSON.parse(row.payload_json ?? '{}') as { featureId?: unknown };
-                return typeof payload.featureId === 'string' ? [payload.featureId] : [];
+                const payload = JSON.parse(row.payload_json ?? '{}') as { featureId?: unknown; generation?: unknown };
+                return typeof payload.featureId === 'string'
+                    ? [
+                          [
+                              payload.featureId,
+                              typeof payload.generation === 'string' ? payload.generation : 'legacy',
+                          ] as const,
+                      ]
+                    : [];
             }),
         );
         const pendingWbs = new Set((await this.deps.candidates()).map((candidate) => candidate.wbs));
@@ -159,7 +168,9 @@ export class FleetIntegrationQueue {
         };
         for (const wbs of landed) {
             const feature = await featureFor(wbs);
-            if (feature === null || completed.has(feature)) continue;
+            if (feature === null) continue;
+            const generation = await this.featureGeneration(feature);
+            if (completed.get(feature) === generation) continue;
             // Fresh state: a sibling of this feature that has not landed yet still owns the trigger.
             let siblingWaiting = false;
             for (const other of pendingWbs) {
@@ -170,10 +181,19 @@ export class FleetIntegrationQueue {
                 }
             }
             if (siblingWaiting) continue;
-            await this.deps.syncFeature(feature);
-            if ((await this.deps.completeFeature(feature)) === false) continue;
-            await this.emit(FEATURE_COMPLETED_EVENT, { featureId: feature, wbs, recovered: true });
-            completed.add(feature);
+            // A crash may leave the just-landed lane mounted after its integration marker. Pass
+            // its WBS so recovery can dispose that expected lane while still blocking on live
+            // sibling lanes for the same feature.
+            await this.deps.syncFeature(feature, wbs);
+            if ((await this.deps.completeFeature(feature, wbs)) === false) continue;
+            const completedGeneration = await this.featureGeneration(feature);
+            await this.emit(FEATURE_COMPLETED_EVENT, {
+                featureId: feature,
+                wbs,
+                generation: completedGeneration,
+                recovered: true,
+            });
+            completed.set(feature, completedGeneration);
             // The landing already disposed this lane; a second dispose is a harmless no-op (the
             // service prunes by path) and keeps a crash mid-dispose recoverable.
             await this.deps.lanes.dispose(wbs, await this.markerAttempt(db, wbs)).catch(() => undefined);
@@ -304,12 +324,19 @@ export class FleetIntegrationQueue {
             const siblings = queued.filter((other) => other.wbs !== wbs);
             const siblingFeatures = await Promise.all(siblings.map((other) => this.deps.featureOf(other.wbs)));
             if (!siblingFeatures.includes(feature)) {
-                await this.deps.syncFeature(feature);
+                // The lane being landed is still listed until evidence is persisted and the
+                // worktree is disposed below. Pass its WBS so the runtime can distinguish that
+                // expected lane from an active/conflicted sibling that must block completion.
+                await this.deps.syncFeature(feature, wbs);
                 // 1555 R4: the marker records that the LIFECYCLE step ran, not that a sync did — a
                 // queue with no completion hook must leave the trigger available for the next tick.
                 if (this.deps.completeFeature !== undefined) {
-                    if ((await this.deps.completeFeature(feature)) !== false) {
-                        await this.emit(FEATURE_COMPLETED_EVENT, { featureId: feature, wbs });
+                    if ((await this.deps.completeFeature(feature, wbs)) !== false) {
+                        await this.emit(FEATURE_COMPLETED_EVENT, {
+                            featureId: feature,
+                            wbs,
+                            generation: await this.featureGeneration(feature),
+                        });
                     }
                 }
             }
@@ -375,6 +402,12 @@ export class FleetIntegrationQueue {
             entity_kind: 'task',
             entity_id: typeof payload.wbs === 'string' ? payload.wbs : null,
         });
+    }
+
+    /** A missing generation port is the legacy single-generation behavior. */
+    private async featureGeneration(featureId: string): Promise<string> {
+        const generation = await this.deps.featureGenerationOf?.(featureId);
+        return generation ?? 'legacy';
     }
 
     /** Every landing git call goes through one argv-only executor (no shell, no `child_process`). */

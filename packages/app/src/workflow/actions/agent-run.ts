@@ -1,8 +1,8 @@
 import { tmpdir } from 'node:os';
-import { dirname, isAbsolute, join } from 'node:path';
+import { dirname, isAbsolute, join, relative } from 'node:path';
 import type { ExecutorAvailability } from '@gobing-ai/spur-config';
 import { AGENT_ROLE_NAMES, getEnvVars } from '@gobing-ai/spur-config';
-import { atomicWriteAsync } from '@gobing-ai/spur-domain';
+import { ActionRunDao, atomicWriteAsync, type DbAdapter } from '@gobing-ai/spur-domain';
 import { getAgentSessionCapability, resolveAgentName } from '@gobing-ai/ts-ai-runner';
 import type { ActionResult, ActionRunContext, ActionRunner } from '@gobing-ai/ts-dual-workflow-engine';
 import { createNodeFileSystem, NodeProcessExecutor } from '@gobing-ai/ts-runtime';
@@ -39,7 +39,7 @@ import {
 import { ensureDurablePlaneIgnored, runArtifactsDir, runSessionsDir } from '../../services/run-storage';
 import { TaskLocator } from '../../services/task-locator';
 import { dispatchToFleet, type FleetDispatchDeps, fleetUnavailableOutcome } from '../fleet-dispatch';
-import { readFleetWorkItemResult, writeFleetWorkItem } from '../fleet-work-item';
+import { type FleetDeliveryIdentity, readFleetWorkItemResult, writeFleetWorkItem } from '../fleet-work-item';
 import { selectsHostExecutor } from '../host-executor';
 import type { WorkflowAgentBudgetEvent, WorkflowObservabilityBus, WorkflowTripwireFiredEvent } from '../observability';
 import {
@@ -55,9 +55,11 @@ import {
 import { splitLaunchCommand } from '../split-launch-command';
 import {
     describePredecessors,
-    readStageHandoff,
+    type HandoffAction,
+    loadStagePredecessors,
     type StageHandoff,
-    selectPredecessors,
+    settledStageHandoffPath,
+    settleStageHandoff,
     writeStageHandoff,
 } from '../stage-handoff';
 import { parseSteeringPolicy, type WorkflowSteeringController } from '../steering';
@@ -345,6 +347,7 @@ export class AgentRunActionRunner implements ActionRunner {
         private readonly steeringController?: WorkflowSteeringController,
         private readonly agentConfig: AgentRunAgentConfig = {},
         private readonly fleetDeps?: FleetDispatchDeps,
+        private readonly getDb?: () => Promise<DbAdapter>,
     ) {
         this.agentService = agentService;
     }
@@ -443,16 +446,25 @@ export class AgentRunActionRunner implements ActionRunner {
         if (promptError !== undefined) return { result: { ok: false, error: promptError } };
         const timeoutError = invocationTimeoutError(timeoutMs);
         if (timeoutError !== undefined) return { result: { ok: false, error: timeoutError } };
-        // Delete-before-invoke (same contract as the subprocess path): a stale
-        // expectFile from a PRIOR run must not satisfy this dispatch's wait —
-        // presence after dispatch is the proof THIS member produced it.
-        const freshnessError = await removeStaleArtifacts(
-            cwd,
-            expectFile !== undefined ? [{ kind: 'expectFile', path: expectFile }] : [],
-            'dispatch',
-        );
-        if (freshnessError !== undefined) return { result: { ok: false, error: freshnessError } };
-        if (delegated.length > 0) {
+        // Read the durable continuation handle before deleting any declared artifact or work-item
+        // result. A resumed accepted task is the same delivery attempt; deleting its partial
+        // artifact would destroy the evidence needed by the continuation and make a restart
+        // non-idempotent.
+        const pending = await this.pendingInputRequired(cwd, context);
+        const deliveryIdentity: FleetDeliveryIdentity | undefined =
+            pending !== null
+                ? pending.actionId === undefined && pending.attempt === undefined
+                    ? undefined
+                    : { actionId: pending.actionId, attempt: pending.attempt }
+                : this.stageActionId(context.actionId) !== undefined || this.getDb !== undefined
+                  ? {
+                        ...(this.stageActionId(context.actionId) === undefined
+                            ? {}
+                            : { actionId: this.stageActionId(context.actionId) }),
+                        attempt: await this.actionAttempt(context.runId, context.stateOrNodeId, context.actionId),
+                    }
+                  : undefined;
+        if (delegated.length > 0 && pending === null) {
             await writeFleetWorkItem(
                 cwd,
                 context.runId,
@@ -463,6 +475,7 @@ export class AgentRunActionRunner implements ActionRunner {
                 // G76 1344: name the tree the turn must run in, so a pipeline running in a lane
                 // is judged in that lane — and the member can prove the tree before it runs.
                 cwd,
+                deliveryIdentity,
             );
         }
         // G82 1547 R4: a re-entered stage answers the paused A2A conversation it left behind
@@ -470,14 +483,30 @@ export class AgentRunActionRunner implements ActionRunner {
         // 1555 R5: the fleet member runs in another install, so it cannot read this run's work-item
         // inputs — its prompt carries the settled predecessor signposts instead.
         const fleetPredecessors = describePredecessors(
-            await this.settledPredecessors(createNodeFileSystem(cwd), context.runId, context.stateOrNodeId),
+            await this.settledPredecessors(
+                createNodeFileSystem(cwd),
+                context.runId,
+                context.stateOrNodeId,
+                context.actionId,
+            ),
         );
-        const pending = await this.pendingInputRequired(cwd, context);
+        if (pending === null) {
+            const freshnessError = await removeStaleArtifacts(
+                cwd,
+                expectFile !== undefined ? [{ kind: 'expectFile', path: expectFile }] : [],
+                'dispatch',
+            );
+            if (freshnessError !== undefined) return { result: { ok: false, error: freshnessError } };
+        }
         const dispatch = await dispatchToFleet(
             {
                 role,
                 ...(pending !== null ? { resume: pending } : {}),
-                ...(addressed !== undefined ? { member: addressed } : {}),
+                ...(pending?.memberId !== undefined
+                    ? { member: pending.memberId }
+                    : addressed !== undefined
+                      ? { member: addressed }
+                      : {}),
                 prompt: `${input as string}${fleetPredecessors}`,
                 projectPath: cwd,
                 ...(expectFile !== undefined ? { expectFile } : {}),
@@ -487,15 +516,38 @@ export class AgentRunActionRunner implements ActionRunner {
                 ...(timeoutMs !== undefined ? { timeoutMs } : {}),
                 runId: context.runId,
                 state: context.stateOrNodeId,
+                ...(deliveryIdentity?.actionId === undefined ? {} : { actionId: deliveryIdentity.actionId }),
+                ...(deliveryIdentity?.attempt === undefined ? {} : { attempt: deliveryIdentity.attempt }),
             },
             this.fleetDeps,
         );
+        if (pending !== null && (dispatch.status === 'unavailable' || dispatch.status === 'not-started')) {
+            // The original fleet request was already accepted before this answer arrived.  A
+            // member-resolution/admission refusal therefore says nothing about whether the
+            // answer reached the pinned task; dropping to the traditional subprocess would create
+            // a second writer for the same stage.  Keep the lane and handle recoverable and expose
+            // accepted uncertainty to the engine instead of returning a fallback reason.
+            const memberId = dispatch.status === 'not-started' ? dispatch.memberId : dispatch.member?.instanceId;
+            return {
+                result: {
+                    ok: false,
+                    data: {
+                        surface: 'fleet',
+                        outcome: 'outcome-unknown',
+                        reason: 'accepted-unknown',
+                        memberId: memberId ?? pending.memberId ?? role,
+                        messageId: pending.taskId,
+                    },
+                    error: `agent.run: resumed fleet answer could not be delivered without proving it was not accepted (${dispatch.status === 'unavailable' ? dispatch.reason : 'not-started'}); traditional fallback is refused`,
+                },
+            };
+        }
         if (
             delegated.length > 0 &&
             (dispatch.status === 'completed' || dispatch.status === 'failed') &&
             dispatch.member?.a2a === undefined
         ) {
-            const result = await readFleetWorkItemResult(cwd, context.runId, context.stateOrNodeId);
+            const result = await readFleetWorkItemResult(cwd, context.runId, context.stateOrNodeId, deliveryIdentity);
             return {
                 result:
                     result === null
@@ -637,9 +689,12 @@ export class AgentRunActionRunner implements ActionRunner {
         fs: ReturnType<typeof createNodeFileSystem>,
         runId: string,
         currentState: string,
+        currentActionId?: string,
     ): Promise<Array<{ path: string; kind: 'artifact' }>> {
-        return (await this.settledPredecessors(fs, runId, currentState)).map((handoff) => ({
-            path: `.spur/run/${runId}/handoffs/${handoff.state}.json`,
+        return (await this.settledPredecessors(fs, runId, currentState, currentActionId)).map((handoff) => ({
+            // Action-correlated settlements are immutable records. The mutable state alias is
+            // deliberately not fed back into a later stage after a retry.
+            path: settledStageHandoffPath('.spur/run', handoff),
             kind: 'artifact' as const,
         }));
     }
@@ -654,24 +709,50 @@ export class AgentRunActionRunner implements ActionRunner {
         fs: ReturnType<typeof createNodeFileSystem>,
         runId: string,
         currentState: string,
+        currentActionId?: string,
     ): Promise<StageHandoff[]> {
-        try {
-            const runDir = fs.resolve('.spur', 'run');
-            const dir = fs.resolve('.spur', 'run', runId, 'handoffs');
-            if (!(await fs.exists(dir))) return [];
-            const names = (await fs.readDir(dir)).filter((name) => name.endsWith('.json'));
-            const settled: StageHandoff[] = [];
-            for (const name of names) {
-                const state = name.slice(0, -'.json'.length);
-                const parsed = await readStageHandoff(fs, runDir, runId, state);
-                if (parsed !== null) settled.push(parsed);
-            }
-            // 1555 R14: order by SETTLEMENT, never by file name — alphabetical order made a review
-            // stage read whatever sorted last rather than what actually ran last.
-            return selectPredecessors(settled, { currentState });
-        } catch {
-            return [];
+        const runDir = fs.resolve('.spur', 'run');
+        const actions = await this.handoffActions(runId);
+        const correlatedActionId = this.getDb === undefined ? undefined : currentActionId;
+        // Direct unit runners without a DB cannot provide native action rows; production wiring
+        // always does, and only that path applies action-id correlation.
+        return loadStagePredecessors(fs, runDir, runId, {
+            currentState,
+            ...(correlatedActionId === undefined || actions.length === 0
+                ? {}
+                : { currentActionId: correlatedActionId, actions }),
+            ...(correlatedActionId === undefined && actions.length > 0 ? { actions } : {}),
+        });
+    }
+
+    /** Correlation is a production-only guarantee; direct runners without a DB retain legacy aliases. */
+    private stageActionId(actionId: string | undefined): string | undefined {
+        return this.getDb === undefined ? undefined : actionId;
+    }
+
+    /** Native action ledger rows are the only trustworthy source for stage attempt ordering. */
+    private async handoffActions(runId: string): Promise<HandoffAction[]> {
+        if (this.getDb === undefined) return [];
+        const rows = await new ActionRunDao(await this.getDb()).actionRowsByRunId(runId);
+        return rows.map((row) => ({
+            id: row.id,
+            node: row.node,
+            kind: row.kind,
+            status: row.status,
+            started_at: row.started_at,
+            completed_at: row.completed_at,
+        }));
+    }
+
+    /** Count native agent.run rows through this action: retries are later attempts of one state. */
+    private async actionAttempt(runId: string, state: string, actionId?: string): Promise<number> {
+        const actions = await this.handoffActions(runId);
+        const matching = actions.filter((action) => action.node === state && action.kind === KIND);
+        if (actionId !== undefined) {
+            const index = matching.findIndex((action) => action.id === actionId);
+            if (index >= 0) return index + 1;
         }
+        return Math.max(1, matching.length);
     }
 
     /**
@@ -686,7 +767,17 @@ export class AgentRunActionRunner implements ActionRunner {
     private async pendingInputRequired(
         cwd: string,
         context: ActionRunContext,
-    ): Promise<{ taskId: string; contextId: string; answer: string } | null> {
+    ): Promise<{
+        taskId: string;
+        contextId: string;
+        answer: string;
+        memberId?: string;
+        round?: number;
+        workflowRunId?: string;
+        runId?: string;
+        actionId?: string;
+        attempt?: number;
+    } | null> {
         const answer = String(context.vars.__hitlInput ?? '').trim();
         if (answer === '') return null;
         const fs = createNodeFileSystem(cwd);
@@ -700,7 +791,25 @@ export class AgentRunActionRunner implements ActionRunner {
                 if (!(await fs.exists(path))) continue;
                 const parsed = JSON.parse(await fs.readFile(path)) as Record<string, unknown>;
                 if (typeof parsed.taskId !== 'string' || typeof parsed.contextId !== 'string') continue;
-                return { taskId: parsed.taskId, contextId: parsed.contextId, answer };
+                return {
+                    taskId: parsed.taskId,
+                    contextId: parsed.contextId,
+                    answer,
+                    ...(typeof parsed.memberId === 'string' ? { memberId: parsed.memberId } : {}),
+                    ...(typeof parsed.round === 'number' && Number.isInteger(parsed.round) && parsed.round > 0
+                        ? { round: parsed.round }
+                        : {}),
+                    ...(typeof parsed.workflowRunId === 'string' && parsed.workflowRunId !== ''
+                        ? { workflowRunId: parsed.workflowRunId }
+                        : {}),
+                    ...(typeof parsed.runId === 'string' ? { runId: parsed.runId } : {}),
+                    ...(typeof parsed.actionId === 'string' && parsed.actionId !== ''
+                        ? { actionId: parsed.actionId }
+                        : {}),
+                    ...(typeof parsed.attempt === 'number' && Number.isInteger(parsed.attempt) && parsed.attempt > 0
+                        ? { attempt: parsed.attempt }
+                        : {}),
+                };
             } catch {}
         }
         return null;
@@ -710,7 +819,17 @@ export class AgentRunActionRunner implements ActionRunner {
     private async rememberInputRequired(
         cwd: string,
         context: ActionRunContext,
-        dispatch: { remoteTaskId: string; contextId: string; prompt: string; memberId: string },
+        dispatch: {
+            remoteTaskId: string;
+            contextId: string;
+            prompt: string;
+            memberId: string;
+            runId?: string;
+            workflowRunId?: string;
+            round?: number;
+            actionId?: string;
+            attempt?: number;
+        },
     ): Promise<void> {
         const fs = createNodeFileSystem(cwd);
         const wbs = String(context.vars.wbs ?? '');
@@ -719,11 +838,21 @@ export class AgentRunActionRunner implements ActionRunner {
             contextId: dispatch.contextId,
             prompt: dispatch.prompt,
             memberId: dispatch.memberId,
+            round: dispatch.round ?? 1,
+            ...(dispatch.runId === undefined ? {} : { runId: dispatch.runId }),
+            ...(dispatch.workflowRunId === undefined ? {} : { workflowRunId: dispatch.workflowRunId }),
+            ...(dispatch.actionId === undefined ? {} : { actionId: dispatch.actionId }),
+            ...(dispatch.attempt === undefined ? {} : { attempt: dispatch.attempt }),
+            workflowState: context.stateOrNodeId,
         };
-        for (const path of [
+        const paths = [
             ...(wbs === '' ? [] : [fs.resolve('.spur', 'run', wbs, 'input-required.json')]),
             fs.resolve('.spur', 'run', context.runId, 'input-required.json'),
-        ]) {
+            ...(dispatch.runId === undefined
+                ? []
+                : [fs.resolve('.spur', 'run', dispatch.runId, 'input-required.json')]),
+        ];
+        for (const path of paths) {
             try {
                 await fs.writeFile(path, `${JSON.stringify(handle, null, 2)}\n`);
             } catch {
@@ -780,6 +909,7 @@ export class AgentRunActionRunner implements ActionRunner {
             createNodeFileSystem(cwd),
             context.runId,
             context.stateOrNodeId,
+            context.actionId,
         );
         const workItem: WorkItem = {
             runId: context.runId,
@@ -798,16 +928,29 @@ export class AgentRunActionRunner implements ActionRunner {
                 error: `agent.run: work item for '${context.stateOrNodeId}' could not be written: ${(error as Error).message}`,
             };
         }
-        // G82 1549 R1: a pause is a settle too — the next stage (or the operator) reads it.
-        await writeStageHandoff(createNodeFileSystem(cwd), createNodeFileSystem(cwd).resolve('.spur', 'run'), {
+        // G82 1549 R1: a pause is a pending handoff, not settled evidence. The stage helper
+        // writes the sidecar so a later receipt can replace it without overwriting an earlier
+        // action-correlated settlement.
+        const pauseFs = createNodeFileSystem(cwd);
+        const pauseHandoff = await writeStageHandoff(pauseFs, pauseFs.resolve('.spur', 'run'), {
             runId: context.runId,
             ...(asOptionalString(context.vars?.wbs) !== undefined ? { wbs: String(context.vars.wbs) } : {}),
             state: context.stateOrNodeId,
+            ...(this.stageActionId(context.actionId) !== undefined
+                ? { actionId: this.stageActionId(context.actionId) }
+                : {}),
             outcome: 'paused',
             filesChanged: [],
             summary: `stage ${context.stateOrNodeId} paused for the host work item`,
             openQuestions: [],
+            attempt: await this.actionAttempt(context.runId, context.stateOrNodeId, context.actionId),
         });
+        if (pauseHandoff === null) {
+            return {
+                ok: false,
+                error: `agent.run: pending stage handoff for '${context.stateOrNodeId}' could not be persisted`,
+            };
+        }
         // The node's own budget rides on the pause so `workflow trace` can label it stalled against
         // that budget rather than the global default (1319 R8).
         return {
@@ -910,7 +1053,10 @@ export class AgentRunActionRunner implements ActionRunner {
         const fs = createNodeFileSystem(cwd);
         const outcome = receiptOutcomeOf(result);
         const files: string[] = [];
-        for (const path of declaredExpectFiles(options)) {
+        const declaredFiles = [...declaredExpectFiles(options)];
+        const answerFile = asOptionalString(options.answerFile);
+        if (answerFile !== undefined) declaredFiles.push(answerFile);
+        for (const path of new Set(declaredFiles)) {
             if (await fs.exists(resolveUnder(cwd, path))) files.push(path);
         }
         const receipt: WorkItemReceipt = {
@@ -924,32 +1070,14 @@ export class AgentRunActionRunner implements ActionRunner {
             reason: result.ok ? null : (result.error ?? null),
             ...(outcome.contract !== undefined ? { contract: outcome.contract } : {}),
         };
+        const handoffFs = fs;
+        const handoffRunDir = resolveUnder(cwd, '.spur/run');
+        const handoffAttempt = await this.actionAttempt(context.runId, context.stateOrNodeId, context.actionId);
         // G82 1549 R1: the typed stage handoff rides beside the receipt, so a downstream stage
         // reads outcome/files/verdict/open questions instead of a `.txt` sidecar.
         // 1555 R5/R6: an escalated stage is a PAUSE, not a completion — writing `done` here would
         // offer the next stage an unfinished result as settled evidence.
         const escalated = result.data?.escalated === true;
-        await writeStageHandoff(fs, resolveUnder(cwd, '.spur/run'), {
-            runId: context.runId,
-            ...(asOptionalString(context.vars?.wbs) !== undefined ? { wbs: String(context.vars.wbs) } : {}),
-            state: context.stateOrNodeId,
-            outcome: escalated
-                ? 'paused'
-                : outcome.outcome === 'done'
-                  ? 'done'
-                  : outcome.outcome === 'outcome-unknown'
-                    ? 'outcome-unknown'
-                    : 'failed',
-            filesChanged: (await gitNonCorpusChangedFiles(cwd)).map((change) => change.path),
-            summary: escalated
-                ? `stage ${context.stateOrNodeId} paused for operator input`
-                : result.ok
-                  ? `stage ${context.stateOrNodeId} completed`
-                  : `stage ${context.stateOrNodeId} failed: ${result.error ?? 'unknown'}`,
-            openQuestions: escalated
-                ? [asOptionalString(result.data?.prompt) ?? 'the stage paused for operator input']
-                : [],
-        });
         try {
             await writeReceipt(fs, cwd, receipt);
         } catch (error) {
@@ -961,6 +1089,51 @@ export class AgentRunActionRunner implements ActionRunner {
                 data: result.data,
                 error: `agent.run: durable receipt for '${context.stateOrNodeId}' could not be written (${executor}): ${(error as Error).message}`,
             };
+        }
+        const handoffDetails = {
+            ...(this.stageActionId(context.actionId) !== undefined
+                ? { actionId: this.stageActionId(context.actionId) }
+                : {}),
+            attempt: handoffAttempt,
+            ...(asOptionalString(context.vars?.wbs) !== undefined ? { wbs: String(context.vars.wbs) } : {}),
+        };
+        if (escalated) {
+            const pendingHandoff = await writeStageHandoff(handoffFs, handoffRunDir, {
+                runId: context.runId,
+                ...handoffDetails,
+                state: context.stateOrNodeId,
+                outcome: 'paused',
+                filesChanged: (await gitNonCorpusChangedFiles(cwd)).map((change) => change.path),
+                summary: `stage ${context.stateOrNodeId} paused for operator input`,
+                openQuestions: [asOptionalString(result.data?.prompt) ?? 'the stage paused for operator input'],
+            });
+            if (pendingHandoff === null) {
+                throw new Error(`stage handoff for '${context.stateOrNodeId}' could not be persisted`);
+            }
+        } else {
+            // A normal subprocess/fleet receipt is a required settlement. The helper writes the
+            // immutable action-correlated archive before refreshing the mutable state alias, and
+            // throws on persistence failure so a successful action cannot report unproven evidence.
+            // Canonical receipts preserve the caller's declared paths (including legacy absolute
+            // answerFile paths). The structured handoff is a workspace-local contract, so only
+            // artifacts physically under this dispatch cwd are offered to its bounded verdict
+            // reader; a foreign path remains receipt evidence but cannot be dereferenced here.
+            const handoffFiles = receipt.files.filter((path) => {
+                const rel = relative(cwd, resolveUnder(cwd, path));
+                return rel !== '' && !rel.startsWith('..') && !isAbsolute(rel);
+            });
+            await settleStageHandoff(
+                handoffFs,
+                handoffRunDir,
+                { ...receipt, files: handoffFiles },
+                {
+                    ...handoffDetails,
+                    summary: result.ok
+                        ? `stage ${context.stateOrNodeId} completed`
+                        : `stage ${context.stateOrNodeId} failed: ${result.error ?? 'unknown'}`,
+                    openQuestions: [],
+                },
+            );
         }
         return result;
     }
@@ -1406,7 +1579,12 @@ export class AgentRunActionRunner implements ActionRunner {
         // 1555 R5: a subprocess stage gets the same settled-predecessor signposts a host work item
         // carries as inputs; without them it re-derives state the run already proved.
         const predecessorHint = describePredecessors(
-            await this.settledPredecessors(createNodeFileSystem(cwd), context.runId, context.stateOrNodeId),
+            await this.settledPredecessors(
+                createNodeFileSystem(cwd),
+                context.runId,
+                context.stateOrNodeId,
+                context.actionId,
+            ),
         );
         const briefedInput = predecessorHint === '' ? dispatchInput : `${dispatchInput ?? ''}${predecessorHint}`;
 

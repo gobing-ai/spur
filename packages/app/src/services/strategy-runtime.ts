@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
-import type { FleetStrategy } from '@gobing-ai/spur-config';
+import { type FleetStrategy, getEnvVar } from '@gobing-ai/spur-config';
 import {
     CoordinationRunDao,
     type DbAdapter,
@@ -409,6 +409,8 @@ export interface StrategyRuntimeContext {
      * feature lands and syncs (when all non-cancelled linked tasks are `done`).
      */
     completeFeature?: (featureId: string) => Promise<boolean | undefined>;
+    /** Stable lifecycle generation used to scope crash-recovery completion markers. */
+    featureGeneration?: (featureId: string) => Promise<string | null>;
 }
 
 /** R6: what a restart found and whether the runtime may accept dispatch work. */
@@ -539,15 +541,22 @@ export class StrategyRuntime {
         // G76 1341 R4 (design §4.5): lane crash reconciliation, write side only — a
         // read-only resume (Board) never touches git.
         if (!options.readOnly) {
-            try {
-                await (await this.laneMode(normalized))?.service.reconcile((wbs, attempt) =>
-                    this.attemptState(normalized, wbs, attempt),
-                );
-            } catch (error) {
-                this.ctx.logger?.warn('strategy resume: lane reconcile failed', {
-                    error: error instanceof Error ? error.message : String(error),
-                });
+            let recovery = this.laneReconciliations.get(normalized);
+            if (recovery === undefined) {
+                recovery = (async () => {
+                    try {
+                        await (await this.laneMode(normalized))?.service.reconcile((wbs, attempt) =>
+                            this.attemptState(normalized, wbs, attempt),
+                        );
+                    } catch (error) {
+                        this.ctx.logger?.warn('strategy resume: lane reconcile failed', {
+                            error: error instanceof Error ? error.message : String(error),
+                        });
+                    }
+                })();
+                this.laneReconciliations.set(normalized, recovery);
             }
+            await recovery;
         }
         return { strategy, version, orchestrator, unresolved, reconciled: true };
     }
@@ -653,7 +662,11 @@ export class StrategyRuntime {
                         // G71 R1: interrupted work resumes. A wip task, or one that already has a
                         // keyed attempt, is re-entered with `--continue` so the pipeline picks the
                         // partial work up instead of starting over.
-                        body: `/sp:dev-run ${wbs} --auto${resumeHint ? ' --continue' : ''}`,
+                        body:
+                            `/sp:dev-run ${wbs} --auto${resumeHint ? ' --continue' : ''}` +
+                            (lanes === null
+                                ? ''
+                                : '\nFleet write lane: set workflow vars {deferFeatureSync: "true"}. Do not sync the shared feature in this lane; the serialized integration queue owns feature sync after landing.'),
                     },
                     { requestKey, taskId: wbs },
                 );
@@ -800,10 +813,14 @@ export class StrategyRuntime {
     /** Stop every standby heartbeat (loop shutdown). */
     stop(): void {
         for (const projectPath of [...this.heartbeats.keys()]) this.stopHeartbeat(projectPath);
+        this.laneReconciliations.clear();
     }
 
     /** Standby write-slot heartbeats, one per project path. */
     private readonly heartbeats = new Map<string, { timer: ReturnType<typeof setInterval> }>();
+
+    /** Concurrent first calls share startup recovery; later polls must not prune an enqueueing lane. */
+    private readonly laneReconciliations = new Map<string, Promise<void>>();
 
     /**
      * Ask the active strategy for dispatch decisions over the current corpus (the pure half
@@ -1125,6 +1142,13 @@ export class StrategyRuntime {
             // crash between them never healed — the tick now always runs and the queue's own recovery
             // pass finishes what the landing owed.
             const tasks = new Map((await this.ctx.tasks.list()).map((task) => [task.wbs, task]));
+            const hasLiveSiblingLane = async (featureId: string, landedWbs?: string): Promise<boolean> => {
+                const freshTasks = await this.ctx.tasks.list();
+                const linked = new Set(
+                    freshTasks.filter((task) => task.feature_id === featureId).map((task) => task.wbs),
+                );
+                return (await lanes.service.list()).some((lane) => lane.wbs !== landedWbs && linked.has(lane.wbs));
+            };
             const queue = new FleetIntegrationQueue({
                 baseBranch: await this.currentBranch(normalized),
                 lanes: lanes.service,
@@ -1133,11 +1157,16 @@ export class StrategyRuntime {
                 runGate: this.ctx.integrationGate ?? ((wbs, cwd) => this.defaultGate(wbs, cwd)),
                 featureOf: async (wbs) => tasks.get(wbs)?.feature_id ?? null,
                 taskFileOf: async (wbs) => tasks.get(wbs)?.filePath ?? null,
-                syncFeature: async (featureId) => {
+                syncFeature: async (featureId, landedWbs) => {
+                    // A completion recovery must not let FeatureService advance a feature while a
+                    // sibling still owns a live/conflicted lane. The lane being landed is explicitly
+                    // excluded; queue disposal follows the sync/marker step for crash recovery.
+                    if (await hasLiveSiblingLane(featureId, landedWbs)) return;
                     await this.ctx.syncFeature?.(featureId);
                 },
-                completeFeature: async (featureId) => {
+                completeFeature: async (featureId, landedWbs) => {
                     if (this.ctx.completeFeature === undefined) return false;
+                    if (await hasLiveSiblingLane(featureId, landedWbs)) return false;
                     // Fresh state, read now: the snapshot above predates this landing, so the task
                     // that just landed would still read `testing` from it. Completion is claimed only
                     // when every task of the feature is terminal — the guarded FeatureService path
@@ -1146,10 +1175,14 @@ export class StrategyRuntime {
                     const featureTasks = fresh.filter((task) => task.feature_id === featureId);
                     const allTerminal =
                         featureTasks.length > 0 &&
-                        featureTasks.every((task) => task.status === 'done' || task.status === 'cancelled');
+                        featureTasks.every(
+                            (task) =>
+                                task.status === 'done' || task.status === 'cancelled' || task.status === 'deprecated',
+                        );
                     if (!allTerminal) return false;
                     return await this.ctx.completeFeature(featureId);
                 },
+                featureGenerationOf: this.ctx.featureGeneration,
             });
             await queue.drainOne(normalized, opts);
         } catch (error) {
@@ -1172,9 +1205,11 @@ export class StrategyRuntime {
 
     /** Default pre-landing gate: the pipeline's own command, run in the lane (`recheck`). */
     private async defaultGate(wbs: string, cwd: string): Promise<'PASS' | 'FAIL'> {
+        const configured = getEnvVar('qualityGateCmd');
+        const command = configured?.trim() ? configured : 'spur self exec check';
         const res = await new NodeProcessExecutor().run({
             command: 'spur',
-            args: ['task', 'gate', wbs, 'recheck'],
+            args: ['task', 'gate', wbs, 'recheck', '--cmd', command],
             cwd,
             rejectOnError: false,
         });

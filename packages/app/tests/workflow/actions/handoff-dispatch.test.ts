@@ -12,6 +12,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { CoordinationRunDao, createMigratedDb, ProjectClaimDao, ProjectStrategyDao } from '@gobing-ai/spur-domain';
 import { createNodeFileSystem } from '@gobing-ai/ts-runtime';
+import { InboxService } from '../../../src/services/inbox-service';
 import { HandoffDispatchActionRunner } from '../../../src/workflow/actions/handoff-dispatch';
 import { SPUR_HANDOFF_SCHEMA_ID } from '../../../src/workflow/handoff-schema';
 
@@ -24,6 +25,7 @@ function afterEachCleanup(): void {
 
 async function stage(
     ready: Array<{ wbs: string; ready: boolean }>,
+    autoEligible = true,
 ): Promise<{ cwd: string; artifact: string; cleanup: () => void }> {
     const cwd = mkdtempSync(join(tmpdir(), 'handoff-dispatch-'));
     dirs.push(cwd);
@@ -40,7 +42,7 @@ async function stage(
             ready,
             recommendedNext: { workflow: 'task-pipeline', vars: { featureId: 'G83' }, command: '/sp:dev-run --all' },
             summary: 'x',
-            autoEligible: true,
+            autoEligible,
         })}\n`,
     );
     return { cwd, artifact, cleanup: () => rmSync(cwd, { recursive: true, force: true }) };
@@ -203,6 +205,142 @@ describe('1555 R8: the dispatch hop never claims an unobserved dispatch', () => 
                 accepted: ['0601', '0602'],
                 unobserved: [],
             });
+        } finally {
+            await db.close();
+            staged.cleanup();
+        }
+    });
+
+    test('automatic mode refuses a handoff that is not auto-eligible before reading or tagging', async () => {
+        const staged = await stage([{ wbs: '0601', ready: true }], false);
+        const db = await createMigratedDb({ url: ':memory:' });
+        let tagged = false;
+        await new ProjectClaimDao(db).claim(staged.cwd, 'orchestrator', 'proj-orchestrator', 60_000, 1);
+        await new ProjectStrategyDao(db).set(staged.cwd, 'gtd');
+        const runner = new HandoffDispatchActionRunner({
+            getDb: async () => db,
+            tag: async () => {
+                tagged = true;
+            },
+        });
+        try {
+            const result = await runner.execute(
+                { dispatch: 'auto', artifact: staged.artifact },
+                ctx(staged.cwd) as never,
+            );
+            expect(result.data).toMatchObject({ state: 'not-auto-eligible', tagged: [], accepted: [] });
+            expect(tagged).toBe(false);
+        } finally {
+            await db.close();
+            staged.cleanup();
+        }
+    });
+
+    test('automatic mode rechecks the exact ready set and refuses stale task/dependency readiness', async () => {
+        const staged = await stage([
+            { wbs: '0601', ready: true },
+            { wbs: '0602', ready: true },
+        ]);
+        const db = await createMigratedDb({ url: ':memory:' });
+        const tagged: string[] = [];
+        await new ProjectClaimDao(db).claim(staged.cwd, 'orchestrator', 'proj-orchestrator', 60_000, 1);
+        await new ProjectStrategyDao(db).set(staged.cwd, 'gtd');
+        const runner = new HandoffDispatchActionRunner({
+            getDb: async () => db,
+            readiness: async () => ({ ready: ['0601'], reasons: { '0602': 'dependency 0600 is not done' } }),
+            tag: async (wbs: string) => {
+                tagged.push(wbs);
+            },
+        });
+        try {
+            const result = await runner.execute({ artifact: staged.artifact }, ctx(staged.cwd) as never);
+            expect(result.data).toMatchObject({ state: 'not-ready', tagged: [], accepted: [] });
+            expect(String((result.data as { reason?: string }).reason)).toContain('0602');
+            expect(tagged).toEqual([]);
+        } finally {
+            await db.close();
+            staged.cleanup();
+        }
+    });
+
+    test('a live claim is not enough when the declared GTD consumer is not admitted', async () => {
+        const staged = await stage([{ wbs: '0601', ready: true }]);
+        const db = await createMigratedDb({ url: ':memory:' });
+        let tagged = false;
+        await new ProjectClaimDao(db).claim(staged.cwd, 'orchestrator', 'wrong-holder', 60_000, 1);
+        await new ProjectStrategyDao(db).set(staged.cwd, 'gtd');
+        const runner = new HandoffDispatchActionRunner({
+            getDb: async () => db,
+            admitConsumer: async () => ({ online: false, reason: 'declared orchestrator is not the live holder' }),
+            tag: async () => {
+                tagged = true;
+            },
+        });
+        try {
+            const result = await runner.execute({ artifact: staged.artifact }, ctx(staged.cwd) as never);
+            expect(result.data).toMatchObject({ state: 'consumer-offline', tagged: [], accepted: [] });
+            expect(String((result.data as { reason?: string }).reason)).toContain('not the live holder');
+            expect(tagged).toBe(false);
+        } finally {
+            await db.close();
+            staged.cleanup();
+        }
+    });
+
+    test('acceptance reports the exact request identity returned by the consumer', async () => {
+        const staged = await stage([{ wbs: '0601', ready: true }]);
+        const db = await createMigratedDb({ url: ':memory:' });
+        await new ProjectClaimDao(db).claim(staged.cwd, 'orchestrator', 'proj-orchestrator', 60_000, 1);
+        await new ProjectStrategyDao(db).set(staged.cwd, 'gtd');
+        const runner = new HandoffDispatchActionRunner({
+            getDb: async () => db,
+            tag: async () => {},
+            acceptedRequest: async (request) => ({
+                accepted: request.wbs === '0601',
+                requestId: 'msg_exact_1',
+                requestKey: 'fleet:task:0601:1',
+            }),
+            sleep: async () => undefined,
+        });
+        try {
+            const result = await runner.execute({ artifact: staged.artifact }, ctx(staged.cwd) as never);
+            expect(result.data).toMatchObject({ state: 'dispatched', accepted: ['0601'] });
+            expect((result.data as { acceptedRequests?: unknown[] }).acceptedRequests).toEqual([
+                { wbs: '0601', requestId: 'msg_exact_1', requestKey: 'fleet:task:0601:1' },
+            ]);
+        } finally {
+            await db.close();
+            staged.cleanup();
+        }
+    });
+
+    test('the default observer proves a fresh request through the real InboxService, not a run timestamp', async () => {
+        const staged = await stage([{ wbs: '0601', ready: true }]);
+        const db = await createMigratedDb({ url: ':memory:' });
+        await new ProjectClaimDao(db).claim(staged.cwd, 'orchestrator', 'proj-orchestrator', 60_000, 1);
+        await new ProjectStrategyDao(db).set(staged.cwd, 'gtd');
+        let clock = 10_000;
+        const inbox = new InboxService({ getDb: async () => db, now: () => clock });
+        const runner = new HandoffDispatchActionRunner({
+            getDb: async () => db,
+            now: () => clock,
+            tag: async () => {
+                await inbox.send({
+                    from: 'spur',
+                    to: 'proj-orchestrator',
+                    body: 'handoff task',
+                    kind: 'request',
+                    requestKey: 'fleet:task:0601:1',
+                    taskId: '0601',
+                });
+            },
+            sleep: async () => {
+                clock += 1;
+            },
+        });
+        try {
+            const result = await runner.execute({ artifact: staged.artifact, waitMs: 10 }, ctx(staged.cwd) as never);
+            expect(result.data).toMatchObject({ state: 'dispatched', accepted: ['0601'] });
         } finally {
             await db.close();
             staged.cleanup();

@@ -1,6 +1,11 @@
 import type { DbAdapter } from '@gobing-ai/spur-domain';
 import { RunDao, type RunDefinitionSource } from '@gobing-ai/spur-domain';
-import type { WorkflowDef, WorkflowPersistenceAdapter } from '@gobing-ai/ts-dual-workflow-engine';
+import {
+    type WorkflowDef,
+    type WorkflowPersistenceAdapter,
+    WorkflowResumeError,
+    type WorkflowRunRecord,
+} from '@gobing-ai/ts-dual-workflow-engine';
 
 /**
  * Send SIGTERM to an async run's worker and the agent subprocess it spawned.
@@ -92,6 +97,143 @@ export function withSelfPidRecording(inner: WorkflowPersistenceAdapter, db: DbAd
                     const claimed = await target.claimRunOwnership(runId, owner, expectedStatuses);
                     if (claimed !== undefined) await stamp(runId);
                     return claimed;
+                };
+            }
+            const value = Reflect.get(target, prop, receiver);
+            return typeof value === 'function' ? value.bind(target) : value;
+        },
+    });
+}
+
+/**
+ * Native resume cursor expected by the host receipt boundary. The engine's generic status CAS is
+ * intentionally epoch-agnostic; this guard routes host resumes through Spur's atomic DAO claim
+ * so a stale receipt cannot claim a later pause in the same run.
+ */
+export interface ResumeClaimCursor {
+    runId: string;
+    previousOwnerAttempt: string | null;
+}
+
+/**
+ * Decorate the public persistence adapter with the Spur-specific paused-cursor CAS. This stays
+ * below `withResumeClaimHook`: the hook runs only after this atomic claim succeeds, so a loser
+ * performs no host metadata, receipt, lease, or handoff write.
+ */
+export function withResumeClaimCursor(
+    inner: WorkflowPersistenceAdapter,
+    db: DbAdapter,
+    cursor: ResumeClaimCursor,
+): WorkflowPersistenceAdapter {
+    return new Proxy(inner, {
+        get(target, prop, receiver) {
+            if (prop === 'claimRunOwnership') {
+                return async (
+                    runId: string,
+                    owner: Parameters<WorkflowPersistenceAdapter['claimRunOwnership']>[1],
+                    expectedStatuses: Parameters<WorkflowPersistenceAdapter['claimRunOwnership']>[2],
+                ): Promise<WorkflowRunRecord | undefined> => {
+                    if (runId !== cursor.runId) return await target.claimRunOwnership(runId, owner, expectedStatuses);
+                    const claimed = await new RunDao(db).claimResumeOwnership(
+                        runId,
+                        { attemptId: owner.attemptId, ...(owner.pid === undefined ? {} : { pid: owner.pid }) },
+                        expectedStatuses,
+                        { previousOwnerAttempt: cursor.previousOwnerAttempt },
+                    );
+                    if (!claimed) return undefined;
+                    return await target.loadRun(runId);
+                };
+            }
+            const value = Reflect.get(target, prop, receiver);
+            return typeof value === 'function' ? value.bind(target) : value;
+        },
+    });
+}
+
+/**
+ * Run a resume-boundary persistence hook immediately after the adapter's public ownership CAS and
+ * before the engine constructs its downstream driver.  The hook is intentionally an adapter
+ * decorator: `resumeRun` owns the claim race, while app policy (validated receipt, host pause and
+ * stage handoff evidence) owns the writes that the next action must be able to read.
+ *
+ * A losing CAS returns `undefined` and never calls the hook.  If the winner cannot persist its
+ * boundary evidence, interrupt the claimed row before surfacing the error so a later operator
+ * can recover instead of leaving a falsely resumable `running` row.
+ */
+export function withResumeClaimHook(
+    inner: WorkflowPersistenceAdapter,
+    hook: (claim: WorkflowRunRecord) => Promise<void>,
+): WorkflowPersistenceAdapter {
+    const fences = new Map<string, string>();
+    const actionRuns = new Map<string, string>();
+    const assertOwner = async (runId: string): Promise<void> => {
+        const ownerAttempt = fences.get(runId);
+        if (ownerAttempt === undefined) return;
+        const current = await inner.loadRun(runId);
+        if (current?.status !== 'running' || current.owner_attempt !== ownerAttempt) {
+            throw new WorkflowResumeError(
+                `stale owner "${ownerAttempt}" cannot mutate run "${runId}": ownership was lost`,
+            );
+        }
+    };
+    const runIdMutators = new Set([
+        'savePhase',
+        'saveTransition',
+        'saveWorkflowState',
+        'commitTransition',
+        'saveBranchStart',
+        'saveBranchFinalize',
+        'commitJoin',
+    ]);
+    return new Proxy(inner, {
+        get(target, prop, receiver) {
+            if (prop === 'claimRunOwnership') {
+                return async (
+                    runId: string,
+                    owner: Parameters<WorkflowPersistenceAdapter['claimRunOwnership']>[1],
+                    expectedStatuses: Parameters<WorkflowPersistenceAdapter['claimRunOwnership']>[2],
+                ): Promise<WorkflowRunRecord | undefined> => {
+                    const claimed = await target.claimRunOwnership(runId, owner, expectedStatuses);
+                    if (claimed === undefined) return undefined;
+                    try {
+                        await hook(claimed);
+                    } catch (error) {
+                        try {
+                            await target.interruptRun(
+                                runId,
+                                `resume boundary persistence failed: ${error instanceof Error ? error.message : String(error)}`,
+                            );
+                        } catch {
+                            // Preserve the original persistence error; the row remains recoverable
+                            // through the engine's interrupted-run cleanup if interrupt itself fails.
+                        }
+                        throw error;
+                    }
+                    fences.set(runId, owner.attemptId);
+                    return claimed;
+                };
+            }
+            if (prop === 'saveActionStart') {
+                return async (...args: Parameters<WorkflowPersistenceAdapter['saveActionStart']>) => {
+                    await assertOwner(args[0]);
+                    const actionId = await target.saveActionStart(...args);
+                    actionRuns.set(actionId, args[0]);
+                    return actionId;
+                };
+            }
+            if (prop === 'saveActionFinalize') {
+                return async (...args: Parameters<WorkflowPersistenceAdapter['saveActionFinalize']>) => {
+                    const runId = actionRuns.get(args[0]);
+                    if (runId !== undefined) await assertOwner(runId);
+                    return await target.saveActionFinalize(...args);
+                };
+            }
+            if (typeof prop === 'string' && runIdMutators.has(prop)) {
+                return async (...args: unknown[]) => {
+                    const runId = args[0];
+                    if (typeof runId === 'string') await assertOwner(runId);
+                    const method = Reflect.get(target, prop, target) as (...values: unknown[]) => unknown;
+                    return await method.apply(target, args);
                 };
             }
             const value = Reflect.get(target, prop, receiver);

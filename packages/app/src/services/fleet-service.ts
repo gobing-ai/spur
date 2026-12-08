@@ -192,6 +192,8 @@ export interface ResolvedFleet {
     members: ResolvedFleetMember[];
     /** `'no-declaration'` | `'fleet-disabled'` | `'no-enabled-members'`. */
     missing: string[];
+    /** Actionable liveness evidence when doctor refresh could not establish a synthesized roster. */
+    diagnostics?: string[];
 }
 
 /**
@@ -547,7 +549,9 @@ export class FleetService {
         // 1555 R2: no config read on this path unless synthesis is actually required — an explicit
         // roster must project exactly as declared, and a config load must not become a new way for
         // the served addresses to fail.
-        const members = await this.effectiveMembers(declaration);
+        const effective = await this.effectiveMembers(declaration);
+        if (effective.diagnostic !== undefined) this.ctx.output?.error(effective.diagnostic);
+        const members = effective.members;
         return members.map((member, index) => ({
             instanceId: `${slug}-${memberLocalId(member, members, index)}`,
             localId: memberLocalId(member, members, index),
@@ -574,29 +578,39 @@ export class FleetService {
     private async effectiveMembers(
         declaration: AgentFleet,
         loadedAgentConfig?: AgentConfig,
-    ): Promise<AgentFleet['members']> {
+    ): Promise<{ members: AgentFleet['members']; diagnostic?: string }> {
         if (declaration.members.length > 0 || declaration.autoSynthesizeFromDoctor !== true) {
-            return declaration.members;
+            return { members: declaration.members };
         }
         // Synthesis is the only path that needs config, so it is the only path that loads it.
         const agentConfig = loadedAgentConfig ?? (await this.effectiveConfig())?.agent;
         const enabledExecutors = (agentConfig?.executors ?? []).filter((executor) => executor.disabled === false);
-        if (enabledExecutors.length === 0) return [];
+        if (enabledExecutors.length === 0) return { members: [] };
         let healthy: readonly string[];
+        let diagnostic: string | undefined;
         if (this.ctx.healthyExecutors !== undefined) {
-            healthy = await this.ctx.healthyExecutors();
+            try {
+                healthy = await this.ctx.healthyExecutors();
+            } catch (error) {
+                diagnostic = `doctor refresh failed for configured executors: ${error instanceof Error ? error.message : String(error)}`;
+                return { members: [], diagnostic };
+            }
         } else {
             this.executorHealth ??= this.ctx.executorHealth ?? new FleetExecutorHealth({ fileSystem: this.fs });
             healthy = await this.executorHealth.healthy(agentConfig?.executors);
+            if (this.executorHealth.lastDiagnostic !== null) diagnostic = this.executorHealth.lastDiagnostic;
         }
         const healthySet = new Set(healthy);
         const candidates = enabledExecutors.filter((executor) => healthySet.has(executor.name));
-        return candidates.map((executor, index) => ({
-            id: executor.name,
-            executor: executor.name,
-            role: index === 0 ? 'coder' : 'reviewer',
-            enabled: true,
-        }));
+        return {
+            members: candidates.map((executor, index) => ({
+                id: executor.name,
+                executor: executor.name,
+                role: index === 0 ? 'coder' : 'reviewer',
+                enabled: true,
+            })),
+            ...(diagnostic === undefined ? {} : { diagnostic }),
+        };
     }
 
     /**
@@ -620,7 +634,9 @@ export class FleetService {
         const agentConfig: AgentConfig | undefined = config?.agent;
         // 1555 R2: ONE effective roster — the explicit declaration, or the synthesized one — shared
         // by resolution, the served addresses and the generated specs.
-        const members = await this.effectiveMembers(declaration, agentConfig);
+        const effective = await this.effectiveMembers(declaration, agentConfig);
+        if (effective.diagnostic !== undefined) this.ctx.output?.error(effective.diagnostic);
+        const members = effective.members;
         const enabledIndexes = new Set(members.flatMap((m, i) => (m.enabled !== false ? [i] : [])));
         const slug = await this.projectSlug(normalized);
 
@@ -731,7 +747,13 @@ export class FleetService {
         // different state from an empty roster.
         if (!fleetEnabled) missing.push('fleet-disabled');
         if (!members.some((m) => m.enabled !== false)) missing.push('no-enabled-members');
-        return { projectPath: normalized, enabled: fleetEnabled, members: resolvedMembers, missing };
+        return {
+            projectPath: normalized,
+            enabled: fleetEnabled,
+            members: resolvedMembers,
+            missing,
+            ...(effective.diagnostic === undefined ? {} : { diagnostics: [effective.diagnostic] }),
+        };
     }
 
     /**
@@ -838,7 +860,7 @@ export class FleetService {
         const projection = materializeRoster({
             slug,
             label: `Fleet "${slug}"`,
-            members: await this.effectiveMembers(declaration, config?.agent),
+            members: (await this.effectiveMembers(declaration, config?.agent)).members,
             defaultWorkspace: normalized,
             agentConfig: config?.agent,
             roles: this.ctx.roles ?? resolveAgentRoles(config?.agent),

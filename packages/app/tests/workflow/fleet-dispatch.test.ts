@@ -3,9 +3,12 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { AgentFleet } from '@gobing-ai/spur-config';
+import { createMigratedDb } from '@gobing-ai/spur-domain';
 import { validateAgentId } from '@gobing-ai/ts-ai-runner';
+import { createNodeFileSystem } from '@gobing-ai/ts-runtime';
 import type { A2aMemberTransport } from '../../src/services/a2a-member-transport';
 import type { A2aTaskOutcome } from '../../src/services/a2a-task-mapping';
+import { A2aTaskService } from '../../src/services/a2a-task-service';
 import type { FleetService, ResolvedFleet, ResolvedFleetMember } from '../../src/services/fleet-service';
 import { dispatchToFleet, type FleetDispatchDeps, fleetUnavailableOutcome } from '../../src/workflow/fleet-dispatch';
 import {
@@ -756,6 +759,75 @@ describe('1549 R3: retriable executor failures fail over to the next eligible me
         );
         expect(result.status).toBe('outcome-unknown');
         expect(attempt).toBe(1);
+    });
+
+    test('R15: a real inbox request reattaches to the selected failover member after roster reorder', async () => {
+        const project = tempProject();
+        const db = await createMigratedDb({ url: ':memory:' });
+        const first = member({ instanceId: 'p-first', role: 'coder', executor: '', a2a: 'http://first.test' });
+        const second = member({ instanceId: 'p-second', role: 'coder', executor: '', a2a: 'http://second.test' });
+        const requests: Array<{ member: string; outcome: string; requestKey: string }> = [];
+        const taskService = new A2aTaskService({
+            getDb: async () => db,
+            fs: createNodeFileSystem(project),
+            runDir: join(project, '.spur', 'run'),
+            cwd: project,
+            onRequest: (event) =>
+                requests.push({ member: event.member, outcome: event.outcome, requestKey: event.requestKey }),
+        });
+        let firstRun = true;
+        let runMessages = 0;
+        const transport = {
+            supportsWriteFencing: async () => false,
+            runMessage: async (target: ResolvedFleetMember, messageId: string) => {
+                runMessages += 1;
+                if (target.instanceId === first.instanceId && firstRun) {
+                    firstRun = false;
+                    return {
+                        state: 'TASK_STATE_FAILED' as const,
+                        messageId,
+                        metadata: { reason: 'quota_exhausted', runId: 'run-first' },
+                    };
+                }
+                return { state: 'TASK_STATE_COMPLETED' as const, messageId, metadata: { runId: 'run-second' } };
+            },
+        } as unknown as A2aMemberTransport;
+        const realTasks = {
+            send: taskService.send.bind(taskService),
+            get: async () => null,
+            awaitOutcome: taskService.awaitOutcome.bind(taskService),
+        };
+        try {
+            const initial = await dispatchToFleet(
+                { role: 'coder', prompt: 'x', projectPath: project, runId: 'r15', state: 's' },
+                {
+                    ...deps(fleetSvc(declaration(), [first, second], [], project), realTasks),
+                    a2a: transport,
+                },
+            );
+            expect(initial).toMatchObject({ status: 'completed', memberId: second.instanceId });
+            expect(requests.map((request) => [request.member, request.outcome])).toEqual([
+                [first.instanceId, 'accepted'],
+                [second.instanceId, 'accepted'],
+            ]);
+
+            const replay = await dispatchToFleet(
+                { role: 'coder', prompt: 'x', projectPath: project, runId: 'r15', state: 's' },
+                {
+                    ...deps(fleetSvc(declaration(), [second, first], [], project), realTasks),
+                    a2a: transport,
+                },
+            );
+            expect(replay).toMatchObject({ status: 'completed', memberId: second.instanceId });
+            expect(requests.map((request) => [request.member, request.outcome])).toEqual([
+                [first.instanceId, 'accepted'],
+                [second.instanceId, 'accepted'],
+                [second.instanceId, 'replayed'],
+            ]);
+            expect(runMessages).toBe(3);
+        } finally {
+            await db.close();
+        }
     });
 });
 

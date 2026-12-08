@@ -247,6 +247,7 @@ describe('host pause attribution (1319 R7)', () => {
         const meta = JSON.parse((await new RunDao(db).traceRowById('run-attr'))?.metadata_json ?? '{}');
         expect(meta.hostPauses).toEqual([
             {
+                actionId: paused.id,
                 node: 'work',
                 action: 'agent.run',
                 pausedAt: paused.started_at,

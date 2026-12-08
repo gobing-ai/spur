@@ -1,7 +1,8 @@
 import type { DbAdapter } from '@gobing-ai/spur-domain';
-import { CoordinationRunDao, ProjectClaimDao, ProjectStrategyDao } from '@gobing-ai/spur-domain';
+import { ProjectClaimDao, ProjectStrategyDao } from '@gobing-ai/spur-domain';
 import type { ActionResult, ActionRunContext, ActionRunner } from '@gobing-ai/ts-dual-workflow-engine';
 import { createNodeFileSystem, NodeProcessExecutor, type ProcessExecutor } from '@gobing-ai/ts-runtime';
+import { InboxService } from '../../services/inbox-service';
 import { parseSpurHandoff, type SpurHandoffV1 } from '../handoff-schema';
 
 /**
@@ -25,13 +26,49 @@ const CONSUMER_SLOT = 'orchestrator';
 const DEFAULT_WAIT_MS = 30_000;
 const DEFAULT_POLL_MS = 1_000;
 
+/** Fresh task/dependency evidence supplied by the composition root immediately before tagging. */
+export interface HandoffReadiness {
+    ready: readonly string[];
+    reasons?: Readonly<Record<string, string>>;
+}
+
+/** The authorized consumer identity check owned by the production composition root. */
+export interface HandoffConsumerAdmission {
+    online: boolean;
+    consumerId?: string;
+    reason?: string;
+}
+
+/** Exact request identity observed after the GTD consumer accepted a tagged task. */
+export interface HandoffAcceptedRequest {
+    accepted: boolean;
+    requestId?: string;
+    requestKey?: string;
+}
+
+/** Correlation and freshness bounds for observing the exact accepted fleet request. */
+export interface HandoffAcceptanceRequest {
+    projectPath: string;
+    runId: string;
+    featureId: string;
+    wbs: string;
+    dispatchStartedAt: number;
+    requestKeyPrefix: string;
+}
+
 /** Injected seams: the db, the tag hop and the acceptance read. */
 export interface HandoffDispatchDeps {
     getDb: () => Promise<DbAdapter>;
     /** Tag one ready task for the fleet (`task update --add-tag fleet:auto`), idempotent. */
     tag?: (wbs: string, projectPath: string) => Promise<void>;
-    /** True when a member actually took this task (a coordination run exists for it). */
+    /** Legacy boolean acceptance seam; production should use `acceptedRequest` for exact identity. */
     accepted?: (wbs: string) => Promise<boolean>;
+    /** Fresh task-check/dependency evidence; the artifact's ready bit is never trusted alone. */
+    readiness?: (projectPath: string, taskIds: readonly string[]) => Promise<HandoffReadiness>;
+    /** Declared fleet/lane admission, including the authorized GTD consumer identity. */
+    admitConsumer?: (projectPath: string, taskIds: readonly string[]) => Promise<HandoffConsumerAdmission>;
+    /** Exact inbox/request identity observed by the authorized consumer. */
+    acceptedRequest?: (request: HandoffAcceptanceRequest) => Promise<HandoffAcceptedRequest>;
     now?: () => number;
     sleep?: (ms: number) => Promise<void>;
     processExecutor?: ProcessExecutor;
@@ -44,6 +81,8 @@ export type HandoffDispatchState =
     | 'nothing-ready'
     | 'manual'
     | 'consumer-offline'
+    | 'not-auto-eligible'
+    | 'not-ready'
     | 'dispatched'
     | 'partial'
     | 'dispatched-unobserved'
@@ -52,6 +91,7 @@ export type HandoffDispatchState =
 
 interface Options {
     artifact?: string;
+    handoffFile?: string;
     dispatch?: string;
     waitMs?: number;
     pollMs?: number;
@@ -66,6 +106,7 @@ function asNumber(value: unknown): number | undefined {
     return Number.isFinite(parsed) && parsed > 0 ? parsed : undefined;
 }
 
+/** Tags ready work and reports only dispatch acceptance observed from the authorized consumer. */
 export class HandoffDispatchActionRunner implements ActionRunner {
     readonly kind = KIND;
 
@@ -74,9 +115,12 @@ export class HandoffDispatchActionRunner implements ActionRunner {
     async execute(options: Record<string, unknown>, context: ActionRunContext): Promise<ActionResult> {
         const opts = options as Options;
         const cwd = asString(context.workdir) ?? '.';
-        const artifact = asString(opts.artifact);
+        const artifact = asString(opts.handoffFile) ?? asString(opts.artifact);
         if (artifact === undefined) {
-            return { ok: false, error: 'handoff.dispatch requires `artifact`: the typed spur.handoff/v1 path' };
+            return {
+                ok: false,
+                error: 'handoff.dispatch requires `handoffFile` (or legacy `artifact`): the typed spur.handoff/v1 path',
+            };
         }
         const fs = createNodeFileSystem(cwd);
         const path = artifact.startsWith('/') ? artifact : fs.resolve(artifact);
@@ -94,13 +138,73 @@ export class HandoffDispatchActionRunner implements ActionRunner {
         }
         const ready = handoff.ready.filter((row) => row.ready).map((row) => row.wbs);
         if (ready.length === 0) return this.report('nothing-ready', [], [], 'the handoff has no ready task');
+        if (new Set(ready).size !== ready.length) {
+            return this.report('not-ready', [], ready, 'the handoff ready set contains duplicate task identities');
+        }
         if (asString(opts.dispatch) === 'manual') {
             return this.report('manual', [], ready, 'dispatch mode is manual — nothing was tagged');
+        }
+        if (!handoff.autoEligible) {
+            return this.report(
+                'not-auto-eligible',
+                [],
+                ready,
+                'the handoff is not auto-eligible — resolve its readiness findings or choose manual mode',
+            );
         }
 
         const consumer = await this.consumer(cwd);
         if (!consumer.online) {
             return this.report('consumer-offline', [], ready, consumer.reason);
+        }
+        if (this.deps.admitConsumer !== undefined) {
+            let admission: HandoffConsumerAdmission;
+            try {
+                admission = await this.deps.admitConsumer(cwd, ready);
+            } catch (error) {
+                return this.report(
+                    'consumer-offline',
+                    [],
+                    ready,
+                    `declared GTD consumer admission failed: ${error instanceof Error ? error.message : String(error)}`,
+                );
+            }
+            if (!admission.online) {
+                return this.report(
+                    'consumer-offline',
+                    [],
+                    ready,
+                    admission.reason ?? 'the declared GTD consumer is not admitted',
+                );
+            }
+        }
+        if (this.deps.readiness !== undefined) {
+            let fresh: HandoffReadiness;
+            try {
+                fresh = await this.deps.readiness(cwd, ready);
+            } catch (error) {
+                return this.report(
+                    'not-ready',
+                    [],
+                    ready,
+                    `fresh task/dependency readiness could not be established: ${error instanceof Error ? error.message : String(error)}`,
+                );
+            }
+            const expected = new Set(ready);
+            const actual = new Set(fresh.ready);
+            const exact = actual.size === expected.size && [...expected].every((wbs) => actual.has(wbs));
+            if (!exact) {
+                const stale = ready.filter((wbs) => !actual.has(wbs));
+                const details = stale
+                    .map((wbs) => fresh.reasons?.[wbs] ?? 'fresh readiness check did not pass')
+                    .join('; ');
+                return this.report(
+                    'not-ready',
+                    [],
+                    ready,
+                    `fresh readiness changed for ${stale.join(', ')}: ${details}`,
+                );
+            }
         }
 
         const dispatchStartedAt = this.deps.now?.() ?? Date.now();
@@ -116,12 +220,22 @@ export class HandoffDispatchActionRunner implements ActionRunner {
                 failed.push({ wbs, reason: error instanceof Error ? error.message : String(error) });
             }
         }
-        const accepted = await this.observe(
+        const observed = await this.observe(
             tagged,
             dispatchStartedAt,
             asNumber(opts.waitMs) ?? DEFAULT_WAIT_MS,
             asNumber(opts.pollMs) ?? DEFAULT_POLL_MS,
+            cwd,
+            handoff,
         );
+        const accepted = [...observed.keys()];
+        const acceptedRequests = [...observed.entries()]
+            .filter(([, request]) => request.requestId !== undefined || request.requestKey !== undefined)
+            .map(([wbs, request]) => ({
+                wbs,
+                ...(request.requestId === undefined ? {} : { requestId: request.requestId }),
+                ...(request.requestKey === undefined ? {} : { requestKey: request.requestKey }),
+            }));
         const unobserved = [...tagged.filter((wbs) => !accepted.includes(wbs)), ...failed.map((row) => row.wbs)];
         const state: HandoffDispatchState =
             tagged.length === 0 && failed.length > 0
@@ -131,7 +245,7 @@ export class HandoffDispatchActionRunner implements ActionRunner {
                   : accepted.length === 0
                     ? 'dispatched-unobserved'
                     : 'partial';
-        return this.report(state, accepted, unobserved, undefined, tagged, failed);
+        return this.report(state, accepted, unobserved, undefined, tagged, failed, acceptedRequests);
     }
 
     /** One report shape for every state: the sets are evidence, never a claim about them. */
@@ -142,6 +256,7 @@ export class HandoffDispatchActionRunner implements ActionRunner {
         reason: string | undefined,
         tagged: string[] = [],
         failed: Array<{ wbs: string; reason: string }> = [],
+        acceptedRequests: Array<{ wbs: string; requestId?: string; requestKey?: string }> = [],
     ): ActionResult {
         return {
             ok: true,
@@ -151,6 +266,7 @@ export class HandoffDispatchActionRunner implements ActionRunner {
                 accepted,
                 unobserved,
                 failed,
+                acceptedRequests,
                 // A run reading this row must not treat an empty `accepted` as a transport failure:
                 // the state says what was observed, and `reason` says why nothing was.
                 ...(reason === undefined ? {} : { reason }),
@@ -211,39 +327,77 @@ export class HandoffDispatchActionRunner implements ActionRunner {
         }
     }
 
-    /** Bounded observation: an accepted inbox request per ready task, polled until the wait ends. */
+    /** Bounded observation: an accepted, identified inbox request per ready task, polled until the wait ends. */
     private async observe(
         tagged: string[],
         dispatchStartedAt: number,
         waitMs: number,
         pollMs: number,
-    ): Promise<string[]> {
+        projectPath: string,
+        handoff: SpurHandoffV1,
+    ): Promise<Map<string, HandoffAcceptedRequest>> {
         const deadline = (this.deps.now?.() ?? Date.now()) + waitMs;
         const sleep = this.deps.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
-        const accepted = new Set<string>();
+        const accepted = new Map<string, HandoffAcceptedRequest>();
+        let polls = 0;
+        const maxPolls = Math.max(1, Math.ceil(waitMs / pollMs) + 1);
         for (;;) {
             for (const wbs of tagged) {
                 if (accepted.has(wbs)) continue;
-                if (await this.accepted(wbs, dispatchStartedAt)) accepted.add(wbs);
+                const request = await this.accepted({
+                    projectPath,
+                    runId: handoff.runId,
+                    featureId: handoff.featureId,
+                    wbs,
+                    dispatchStartedAt,
+                    requestKeyPrefix: `fleet:task:${wbs}:`,
+                });
+                if (request.accepted) accepted.set(wbs, request);
             }
             if (accepted.size === tagged.length) break;
-            if ((this.deps.now?.() ?? Date.now()) >= deadline) break;
+            if ((this.deps.now?.() ?? Date.now()) >= deadline || polls >= maxPolls) break;
+            polls += 1;
             await sleep(pollMs);
         }
-        return [...accepted];
+        return accepted;
     }
 
     /**
-     * Acceptance evidence: a coordination run recorded for the task. A tagged-but-unclaimed task has
-     * no run row, so it stays unobserved — which is exactly what the report must say.
+     * Acceptance evidence: a fresh request row for the exact task namespace. A tagged-but-unclaimed
+     * task has no request row, so it stays unobserved — historical coordination runs do not count.
      */
-    private async accepted(wbs: string, dispatchStartedAt: number): Promise<boolean> {
-        if (this.deps.accepted !== undefined) return await this.deps.accepted(wbs);
+    private async accepted(request: HandoffAcceptanceRequest): Promise<HandoffAcceptedRequest> {
+        if (this.deps.acceptedRequest !== undefined) {
+            try {
+                const observed = await this.deps.acceptedRequest(request);
+                if (!observed.accepted) return observed;
+                // An acceptance without a stable identity is not proof of this request.  A key,
+                // when supplied, must name this task's fleet request namespace exactly.
+                if (observed.requestId === undefined || observed.requestId === '') return { accepted: false };
+                if (observed.requestKey !== undefined && !observed.requestKey.startsWith(request.requestKeyPrefix)) {
+                    return { accepted: false };
+                }
+                return observed;
+            } catch {
+                return { accepted: false };
+            }
+        }
+        // Compatibility seam for existing hosts/tests. New production composition should use the
+        // exact acceptedRequest port above, which carries the inbox identity into the receipt.
+        if (this.deps.accepted !== undefined) return { accepted: await this.deps.accepted(request.wbs) };
         try {
-            const rows = await new CoordinationRunDao(await this.deps.getDb()).listByTaskId(wbs);
-            return rows.some((row) => Date.parse(row.started_at) >= dispatchStartedAt);
+            const rows = await new InboxService({ getDb: this.deps.getDb }).messagesByTask(request.wbs);
+            const row = rows.find(
+                (candidate) =>
+                    candidate.kind === 'request' &&
+                    candidate.createdAt >= request.dispatchStartedAt &&
+                    candidate.requestKey?.startsWith(request.requestKeyPrefix),
+            );
+            return row === undefined
+                ? { accepted: false }
+                : { accepted: true, requestId: row.id, requestKey: row.requestKey ?? undefined };
         } catch {
-            return false;
+            return { accepted: false };
         }
     }
 }

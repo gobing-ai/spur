@@ -162,6 +162,62 @@ function memberDeps(db: DbAdapter, overrides: Partial<AgentLoopDeps>): AgentLoop
 }
 
 describe('0968 runAgentLoopCore', () => {
+    test('a missing keyed write lane refuses execution instead of writing in the project root', async () => {
+        const db = await memDb();
+        const scratch = mkdtempSync(join(tmpdir(), 'loop-missing-lane-'));
+        const cwd = join(scratch, 'project');
+        const laneRoot = join(scratch, 'lanes');
+        mkdirSync(cwd);
+        mkdirSync(laneRoot);
+        const errors: string[] = [];
+        const settlements: string[] = [];
+        let invoked = 0;
+        const deps = memberDeps(db, {
+            cwd,
+            error: (message) => {
+                errors.push(message);
+            },
+            fleet: {
+                load: async () => ({ enabled: true, maxWriters: 1, laneRoot }),
+                resolveOrchestrator: async () => null,
+                assertLaunchGroundTruth: async () => {},
+            } as unknown as FleetService,
+            drain: async () => ({
+                prompt: '/sp:dev-run 0001 --auto',
+                flags: {},
+                claimed: [{ id: 'missing-lane', attempts: 1 }],
+                requestKeys: ['fleet:task:0001:1'],
+            }),
+            agentService: () =>
+                ({
+                    run: async () => {
+                        invoked += 1;
+                        writeFileSync(join(cwd, 'unsafe-write'), 'root');
+                        return 0;
+                    },
+                    runTraced: async () => ({}),
+                }) as unknown as ReturnType<AgentLoopDeps['agentService']>,
+            settle: async (_claimed, outcome) => {
+                settlements.push(outcome);
+            },
+        });
+        try {
+            expect(
+                await runAgentLoopCore(deps, {
+                    recipient: 'member-1',
+                    pollMs: 10,
+                    flags: {},
+                    runtime: { maxIterations: 1 },
+                }),
+            ).toBe(0);
+            expect(invoked).toBe(0);
+            expect(settlements).toEqual(['not-started']);
+            expect(errors.join('\n')).toContain(lanePath(cwd, laneRoot, '0001', 1));
+        } finally {
+            rmSync(scratch, { recursive: true, force: true });
+        }
+    });
+
     test('a not-accepted persistent send settles the claimed rows not-started', async () => {
         const db = await memDb();
         const deps = memberDeps(db, {});
