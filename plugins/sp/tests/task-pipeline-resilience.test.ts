@@ -504,10 +504,13 @@ describe('0933 operator-question escalation', () => {
         expect(boundCmd).toContain('-s .spur/run/$wbs-question.md');
         expect(boundCmd).not.toContain('$wbs-report.md');
         expect(guardFor('implement', 'escalate')?.options?.command).toContain('test -s .spur/run/$wbs-question.md');
-        // The Q/A transcript append + question consumption live in implement's onEnter
-        // first action, not in the escalate→implement guard.
-        const implement = PIPELINE.states.find((s) => s.id === 'implement');
-        const append = implement?.onEnter?.[0];
+        // 1555 R6: the Q/A transcript append + question consumption live in escalate's onExit —
+        // the one hop every answered pause leaves through — not in a guard and not in implement's
+        // onEnter, which could only disarm implement's own question edge.
+        const escalateState = PIPELINE.states.find((s) => s.id === 'escalate') as
+            | { onExit?: Array<{ kind: string; options?: { command?: string } }> }
+            | undefined;
+        const append = escalateState?.onExit?.[0];
         expect(append?.kind).toBe('shell');
         const appendCmd = append?.options?.command ?? '';
         expect(appendCmd).toContain('.spur/run/$wbs-escalation.md');
@@ -572,16 +575,20 @@ describe('0933 operator-question escalation', () => {
         }
     });
 
-    test('implement onEnter records the Q/A transcript and consumes the question on a resume entry', () => {
+    test('escalate onExit records the Q/A transcript and consumes the question', () => {
         const dir = mkdtempSync(join(tmpdir(), 'pipeline-esc-resume-'));
         try {
             mkdirSync(join(dir, '.spur', 'run'), { recursive: true });
-            // First entry (no pending question, empty answer) → no-op, no transcript.
-            const cmd = commandFor('implement', 0);
+            // First departure (no pending question, empty answer) → no-op, no transcript.
+            const escalateState = PIPELINE.states.find((s) => s.id === 'escalate') as
+                | { onExit?: Array<{ kind: string; options?: { command?: string } }> }
+                | undefined;
+            const cmd = escalateState?.onExit?.[0]?.options?.command ?? '';
+            expect(cmd).not.toBe('');
             expect(runShell(cmd, dir, { wbs: '0933', __hitlInput: '' }).exitCode).toBe(0);
             expect(existsSync(join(dir, '.spur/run/0933-escalation.md'))).toBe(false);
-            // Resume entry → guard already passed (non-empty answer + fresh question);
-            // onEnter appends Q1/A1 and consumes the question file.
+            // Answered departure → the guard already passed (non-empty answer + fresh question);
+            // onExit appends Q1/A1 and consumes the question file.
             writeFileSync(join(dir, '.spur/run/0933-question.md'), 'which auth scheme?');
             writeFileSync(join(dir, '.spur/run/0933-escalation-count'), '1');
             expect(guardFor('escalate', 'implement')?.options?.command).toContain('test -n "$__hitlInput"');

@@ -272,20 +272,11 @@ states:
           that command DRIVES this pipeline, so calling it here recurses.
           --mode implement is the single-step implement entry.
       onEnter:
-          # 0933 R27 (guard-lines compression): the transcript append lives HERE, on
-          # (re-)entry, not in the escalate→implement guard. On first entry there is no
-          # pending question (no-op); on a resume entry the guard already confirmed a
-          # non-empty $__hitlInput and a fresh question file, so this shell records the
-          # Q/A pair (## Q<n>/## A<n>, R3) and consumes the question file before the
-          # agent.run re-dispatches — which also disarms the implement→escalate edge.
-          - kind: shell
-            options:
-                command: >-
-                    test -n "$__hitlInput" -a -s .spur/run/$wbs-question.md || exit 0;
-                    qn="$(cat .spur/run/$wbs-escalation-count 2>/dev/null || echo 0)";
-                    printf '## Q%s\n%s\n\n## A%s\n%s\n' "$qn" "$(cat .spur/run/$wbs-question.md 2>/dev/null)" "$qn" "$__hitlInput" >> .spur/run/$wbs-escalation.md;
-                    rm -f .spur/run/$wbs-question.md;
-                    exit 0
+          # 0933 R27 / 1555 R6: the Q/A transcript append and the question consumption used to
+          # live here. They moved to the escalate state's onExit, because escalation can now
+          # return to review or remediate as well, and a stage that did not consume the question
+          # re-triggered its own question edge until the iteration bound. One consumption point,
+          # on the hop every answer passes through.
           - kind: agent.run
             options:
                 agent: ${vars.implementAgent}
@@ -402,6 +393,19 @@ states:
           - kind: hitl.input
             options:
                 prompt: "${vars.escalationQuestion}"
+      # 1555 R6 — the answer is consumed HERE, on the one hop every answered pause leaves through,
+      # so it does not matter which stage asked. Records the Q/A pair (## Q<n>/## A<n>, R3), then
+      # deletes the question and its origin marker: without that, the returning stage would match
+      # its own question edge again and re-escalate until the iteration bound.
+      onExit:
+          - kind: shell
+            options:
+                command: >-
+                    test -n "$__hitlInput" -a -s .spur/run/$wbs-question.md || exit 0;
+                    qn="$(cat .spur/run/$wbs-escalation-count 2>/dev/null || echo 0)";
+                    printf '## Q%s\n%s\n\n## A%s\n%s\n' "$qn" "$(cat .spur/run/$wbs-question.md 2>/dev/null)" "$qn" "$__hitlInput" >> .spur/run/$wbs-escalation.md;
+                    rm -f .spur/run/$wbs-question.md .spur/run/$wbs-question-from;
+                    exit 0
 
     # ── gate hop (typed quality gate, one state for run/recheck visits) ───────────
     # NOT /sp:dev-unit. That command (sp:code-testing) *extends/generates* tests toward

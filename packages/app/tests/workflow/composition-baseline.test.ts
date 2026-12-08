@@ -44,10 +44,10 @@ describe('Workflow composition digest', () => {
         // verify's certification moved into review.
         expect(facts.terminalStates).toEqual(['done', 'failed']);
         expect(facts.modelQueries).toEqual(['implement', 'remediate', 'review']);
-        expect(facts.actions['implement:onEnter:1']?.kind).toBe('agent.run');
+        expect(facts.actions['implement:onEnter:0']?.kind).toBe('agent.run');
     });
 
-    test('extractResolvedWorkflowFacts walks onExit actions (0775: no live onExit fixture remains)', () => {
+    test('extractResolvedWorkflowFacts walks mixed onExit actions', () => {
         // The retired workflow-composition-baseline.json fixtures covered this branch;
         // the synthetic def keeps the onExit walker under the per-file coverage gate.
         const def = {

@@ -44,6 +44,8 @@ interface StateDef {
     description?: string;
     pause?: boolean;
     onEnter?: Action[];
+    /** 1555 R6: escalate consumes the answered question here, on the way out. */
+    onExit?: Action[];
 }
 interface WorkflowDef {
     name: string;
@@ -77,6 +79,14 @@ const actionOf = (id: string, kind: string, needle?: string): Action | undefined
 const cmdOf = (id: string, needle: string): string => {
     const action = actionOf(id, 'shell', needle);
     if (action === undefined) throw new Error(`no shell in ${id} mentioning ${needle}`);
+    return String(action.options?.command ?? '');
+};
+/** One shell from a state's onExit (1555 R6: the answer is consumed on the way out of escalate). */
+const exitCmdOf = (id: string, needle: string): string => {
+    const action = (stateOf(id)?.onExit ?? []).find(
+        (a) => a.kind === 'shell' && JSON.stringify(a.options ?? {}).includes(needle),
+    );
+    if (action === undefined) throw new Error(`no onExit shell in ${id} mentioning ${needle}`);
     return String(action.options?.command ?? '');
 };
 const guardOf = (from: string, to: string, index = 0): string => {
@@ -716,9 +726,10 @@ describe('task-pipeline evidence chain — escalation still resumes implement (0
             const vars = { wbs: '1239' };
             expect(firstPassingEdge('escalate', dir, { ...vars, __hitlInput: 'redis' })).toBe('implement');
             expect(firstPassingEdge('escalate', dir, { ...vars, __hitlInput: '' })).toBe('failed');
-            // implement's onEnter records the Q/A pair and consumes the question file, so the
-            // answered attempt can never re-trigger the hop.
-            expect(runSh(cmdOf('implement', 'escalation.md'), dir, { ...vars, __hitlInput: 'redis' }).code).toBe(0);
+            // 1555 R6: the Q/A pair is recorded and the question consumed on escalate's onExit —
+            // the one hop every answered pause leaves through — so no returning stage (implement,
+            // review or remediate) can re-trigger its own question edge.
+            expect(runSh(exitCmdOf('escalate', 'escalation.md'), dir, { ...vars, __hitlInput: 'redis' }).code).toBe(0);
             const transcript = readFileSync(join(dir, '.spur/run', '1239-escalation.md'), 'utf8');
             expect(transcript).toContain('## Q0');
             expect(transcript).toContain('Which store should the cache use?');

@@ -30,7 +30,7 @@ interface TransitionDef {
 }
 interface TaskPipelineDef {
     vars?: Record<string, string>;
-    states: { id: string; onEnter?: ActionDef[] }[];
+    states: { id: string; onEnter?: ActionDef[]; onExit?: ActionDef[] }[];
     transitions: TransitionDef[];
 }
 
@@ -138,5 +138,45 @@ describe('1555 R6: every stage that can ask a question escalates', () => {
 
     test('cleanup', () => {
         for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
+    });
+});
+
+// 1555 R6 follow-up: consuming the question is what stops a returning stage from re-matching its
+// own question edge. It used to live in implement's onEnter, so a review or remediation answer
+// re-escalated until the iteration bound (there is no per-stage escalation bound outside implement).
+describe('1555 R6: one consumption point for an answered question', () => {
+    const exits = (id: string): ActionDef[] =>
+        (DEF.states.find((s) => s.id === id) as { onExit?: ActionDef[] } | undefined)?.onExit ?? [];
+
+    test('escalate consumes the question, its origin marker and records the Q/A pair', () => {
+        const shell = exits('escalate').find((a) => a.kind === 'shell');
+        expect(shell).toBeDefined();
+        const command = shell?.options?.command ?? '';
+        expect(command).toContain('$wbs-escalation.md');
+        expect(command).toContain('rm -f .spur/run/$wbs-question.md');
+        expect(command).toContain('$wbs-question-from');
+    });
+
+    test('no stage other than escalate consumes it, so the hop owns exactly one writer', () => {
+        for (const stageId of ['implement', 'remediate', 'review']) {
+            const stages = DEF.states.find((s) => s.id === stageId) as { onEnter?: ActionDef[] } | undefined;
+            const consumers = (stages?.onEnter ?? []).filter((a) =>
+                String(a.options?.command ?? '').includes('rm -f .spur/run/$wbs-question.md'),
+            );
+            expect(consumers).toHaveLength(0);
+        }
+    });
+
+    test('after the hop consumes it, no stage routes to escalate again', () => {
+        const staged = stage('which branch should I target?', { __hitlInput: 'use main', __escalateReturn: 'review' });
+        const shell = exits('escalate').find((a) => a.kind === 'shell');
+        const run = spawnSync('/bin/sh', ['-c', shell?.options?.command ?? ''], {
+            cwd: staged.cwd,
+            env: { ...getEnvVars(), ...staged.vars },
+            encoding: 'utf8',
+        });
+        expect(run.status).toBe(0);
+        // The question is gone, so review's first edge is no longer the escalation edge.
+        expect(firstPassingEdge('review', staged.cwd, staged.vars).to).not.toBe('escalate');
     });
 });
