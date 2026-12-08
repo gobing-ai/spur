@@ -19,7 +19,6 @@ CREATE TABLE IF NOT EXISTS "inbox_messages" (
   "in_reply_to" text,
   "thread_id" text,
   "request_key" text,
-  "context_id" text,
   "task_id" text,
   "parent_run_id" text,
   "created_at" integer NOT NULL,

@@ -29,20 +29,19 @@ export const inboxMessagesTable = defineTable('inbox_messages', {
     threadId: text('thread_id'),
     /** Idempotency only — never parsed. */
     requestKey: text('request_key'),
-    /**
-     * The A2A conversation this message belongs to (1555 R10). Distinct from `taskId` on purpose: a
-     * conversation outlives any one protocol task, and a planning-task linkage is not a conversation.
-     * Reusing `taskId` for the context conflated the two, so a context-only follow-up lost either its
-     * conversation or its task linkage.
-     */
-    contextId: text('context_id'),
     taskId: text('task_id'),
     parentRunId: text('parent_run_id'),
     createdAt: integer('created_at').notNull(),
     updatedAt: integer('updated_at').notNull(),
 });
 
-/** The Drizzle table for DAOs/queries. */
+/**
+ * The Drizzle table for DAOs/queries.
+ *
+ * 1555 R10: `context_id` is NOT declared here — like `read_at`, it is added by its own guarded
+ * migration (`0063`), so this DDL keeps mirroring the released table byte-for-byte and an already
+ * applied migration file never has to change.
+ */
 export const inboxMessages = inboxMessagesTable.table;
 
 /**
