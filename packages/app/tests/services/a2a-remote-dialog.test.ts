@@ -32,6 +32,8 @@ function message(id: string, createdAt: number, inReplyTo: string | null = null,
         inReplyTo,
         threadId,
         requestKey: null,
+        // 1555 R10: the wire DTO carries the conversation column; the remote peer's rows have one too.
+        contextId: null,
         taskId: null,
         parentRunId: null,
         createdAt,
