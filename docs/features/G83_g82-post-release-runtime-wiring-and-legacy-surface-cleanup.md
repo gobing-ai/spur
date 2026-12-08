@@ -2,11 +2,11 @@
 schema_version: 1
 id: "G83"
 name: "G82 Post-Release Runtime Wiring and Legacy Surface Cleanup"
-status: done
+status: active
 priority: P2
 tags: []
 created_at: "2026-12-07T19:41:54.487Z"
-updated_at: "2026-12-07T23:14:37.565Z"
+updated_at: "2026-12-08T02:12:19.922Z"
 ---
 
 # G83: G82 Post-Release Runtime Wiring and Legacy Surface Cleanup
@@ -61,6 +61,7 @@ Feature: G82 Post-Release Runtime Wiring and Legacy Surface Cleanup
 | WBS | Task | Status |
 | --- | ---- | ------ |
 | 1553 | Wire final-task feature-lifecycle trigger, downstream readStageHandoff inputs, and strict sp_workflow_continue schema | done |
+| 1555 | Close remaining G82/G83 post-release runtime and orchestration findings | todo |
 | 1554 | Finish Board a2a migration, drop a2a-cli from self-install, and clean stale spur message residue | done |
 | 1552 | Wire WarmSessionPool with warmIdleTtlMs in agent loop and autoSynthesizeFromDoctor in FleetService | done |
 <!-- END AUTO-GENERATED -->
@@ -72,4 +73,5 @@ Feature: G82 Post-Release Runtime Wiring and Legacy Surface Cleanup
 - 2026-12-07T19:51:36.294Z backlog → active (system)
 - 2026-12-07T20:42:11.368Z active → verifying (system)
 - 2026-12-07T23:14:37.565Z verifying → done (system)
+- 2026-12-08T02:12:19.922Z done → active (system)
 
