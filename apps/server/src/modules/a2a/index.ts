@@ -199,12 +199,21 @@ export const a2aModule: ServerModule = {
             try {
                 const outcome = await tasks.send(
                     member,
-                    { messageId, from: 'a2a', body: text },
+                    {
+                        messageId,
+                        from: 'a2a',
+                        body: text,
+                        ...(message?.taskId === undefined ? {} : { taskId: message.taskId as string }),
+                        ...(message?.contextId === undefined ? {} : { contextId: message.contextId as string }),
+                    },
                     { requestKey: tasks.requestKey(member, messageId) },
                 );
                 // 1377 R2/R4: ids and the inbox's own dedup truth only — never the body text.
                 return c.json({ task: outcome.task ?? null });
             } catch (error) {
+                if (error instanceof Error && error.name === 'ValidationError') {
+                    return c.json(a2aError(400, 'INVALID_ARGUMENT', error.message), 400);
+                }
                 if (error instanceof Error && error.name === 'RequestKeyConflictError') {
                     // A replay is a benign client retry; a conflict is a client bug — distinct signals.
                     return c.json(

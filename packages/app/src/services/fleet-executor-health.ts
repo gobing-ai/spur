@@ -38,7 +38,7 @@ export interface FleetExecutorHealthDeps {
 export class FleetExecutorHealth {
     private readonly fs: FileSystem;
     private readonly now: () => number;
-    private cache: { fingerprint: string; healthy: readonly string[] } | null = null;
+    private cache: { fingerprint: string; healthy: readonly string[]; capturedAt: number } | null = null;
     private inFlight: { fingerprint: string; promise: Promise<readonly string[]> } | null = null;
 
     constructor(private readonly deps: FleetExecutorHealthDeps = {}) {
@@ -56,14 +56,19 @@ export class FleetExecutorHealth {
         const enabled = all.filter((executor) => !executorDisabled(executor));
         if (enabled.length === 0) return [];
         const fingerprint = executorFingerprint(all);
-        if (this.cache?.fingerprint === fingerprint) return this.cache.healthy;
+        if (
+            this.cache?.fingerprint === fingerprint &&
+            this.now() >= this.cache.capturedAt &&
+            this.now() - this.cache.capturedAt < 60_000
+        )
+            return this.cache.healthy;
         if (this.inFlight?.fingerprint === fingerprint) return await this.inFlight.promise;
 
         const promise = this.resolve(enabled, fingerprint);
         this.inFlight = { fingerprint, promise };
         try {
             const healthy = await promise;
-            this.cache = { fingerprint, healthy };
+            this.cache = { fingerprint, healthy, capturedAt: this.now() };
             return healthy;
         } catch {
             // A failed observation is NOT health and is never cached: the next call retries instead of

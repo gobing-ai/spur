@@ -612,7 +612,31 @@ describe('1547 R2/R3/R4: streaming, card skills and the input-required bridge', 
 // past its declared budget — the stream's `read()` and the task body were both unbounded. The bound
 // is now one absolute deadline shared by preflight, send, subscribe and every poll.
 describe('1555 R9: a silent remote cannot hold a dispatch past its budget', () => {
+    test('a native continuation sends the original task and conversation identities', async () => {
+        let received: Record<string, unknown> = {};
+        const server = Bun.serve({
+            port: 0,
+            async fetch(request) {
+                received = ((await request.json()) as { message: Record<string, unknown> }).message;
+                return Response.json({ task: { id: 'original-task', contextId: 'original-context' } });
+            },
+        });
+        try {
+            const client = new A2aHttpClient({ env: {} });
+            await client.send(
+                { ...MEMBER, a2a: `http://127.0.0.1:${server.port}`, authEnv: undefined },
+                'answer',
+                'answer-1',
+                { taskId: 'original-task', contextId: 'original-context' },
+            );
+            expect(received).toMatchObject({ taskId: 'original-task', contextId: 'original-context' });
+        } finally {
+            server.stop(true);
+        }
+    });
+
     test('a hung status stream falls back to bounded polling and ends outcome-unknown in time', async () => {
+        let polls = 0;
         const ssePaths = new Set(['/tasks/remote-1:subscribe', '/tasks/remote-1']);
         const server = Bun.serve({
             port: 0,
@@ -627,6 +651,14 @@ describe('1555 R9: a silent remote cannot hold a dispatch past its budget', () =
                 }
                 if (path === '/message:send') {
                     return Response.json({ task: { id: 'remote-1', contextId: 'ctx-1' } });
+                }
+                if (path === '/tasks/remote-1') {
+                    polls += 1;
+                    return Response.json({
+                        id: 'remote-1',
+                        contextId: 'ctx-1',
+                        status: { state: 'TASK_STATE_WORKING' },
+                    });
                 }
                 if (ssePaths.has(path)) {
                     return new Response(
@@ -656,7 +688,8 @@ describe('1555 R9: a silent remote cannot hold a dispatch past its budget', () =
             });
             const elapsed = Date.now() - started;
             expect(legacyWord(outcome)).toBe('outcome-unknown');
-            // The stream's own budget is min(5s, remaining); the whole dispatch stays inside its own.
+            expect(polls).toBeGreaterThan(0);
+            // The stream reserves time for polling; the whole dispatch stays inside its own budget.
             expect(elapsed).toBeLessThan(4_000);
         } finally {
             server.stop(true);

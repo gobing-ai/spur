@@ -21,7 +21,8 @@ interface FleetWorkItem {
 }
 
 function paths(cwd: string, key: string): { input: string; result: string; state: string } | null {
-    const match = /^([A-Za-z0-9_-]+)\/([A-Za-z0-9_-]+)$/.exec(key);
+    // A member-scoped delivery still executes the original stage contract.
+    const match = /^([A-Za-z0-9_-]+)\/([A-Za-z0-9_-]+)(?:\/failover\/[A-Za-z0-9_-]+)?$/.exec(key);
     if (match === null) return null;
     const base = join(cwd, '.spur/run', match[1] as string, 'prompts', match[2] as string);
     return { input: `${base}.execution.json`, result: `${base}.result.json`, state: match[2] as string };

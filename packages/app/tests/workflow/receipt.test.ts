@@ -255,6 +255,9 @@ describe('strict receipt parsing (1555 R12)', () => {
     });
 
     test('refuses malformed timestamps and a done receipt with no finish instant', () => {
+        for (const startedAt of ['1', 'October 17, 2026', '2026-02-30T10:00:00.000Z']) {
+            expect(parseReceiptStrict({ ...raw(), startedAt })).toBeNull();
+        }
         expect(parseReceiptStrict({ ...raw(), startedAt: 'yesterday' })).toBeNull();
         expect(parseReceiptStrict({ ...raw(), startedAt: 1_700_000_000_000 })).toBeNull();
         expect(parseReceiptStrict({ ...raw(), finishedAt: '10:05' })).toBeNull();

@@ -267,6 +267,28 @@ describe('inline work-item receipt at the resume boundary (1555 R11)', () => {
         expect(existsSync(receiptPath(dir, 'rs-h2', 'start'))).toBe(false);
     });
 
+    test('malformed inline evidence is refused before persisting a receipt', async () => {
+        await pausedHostRun('rs-invalid');
+        await expect(
+            resume.continuePaused('rs-invalid', {
+                receipt: hostReceipt({ runId: 'rs-invalid', startedAt: '1' }),
+            }),
+        ).rejects.toThrow(/malformed/);
+        expect((await resume.pendingGate('rs-invalid'))?.stateId).toBe('start');
+        expect(existsSync(receiptPath(dir, 'rs-invalid', 'start'))).toBe(false);
+    });
+
+    test('receipt and operator answer together are refused before any write', async () => {
+        await pausedHostRun('rs-conflict');
+        await expect(
+            resume.continuePaused('rs-conflict', {
+                receipt: hostReceipt({ runId: 'rs-conflict' }),
+                hitlAnswer: 'yes',
+            }),
+        ).rejects.toThrow(/not both/);
+        expect(existsSync(receiptPath(dir, 'rs-conflict', 'start'))).toBe(false);
+    });
+
     test('a receipt for another state is refused and writes no receipt', async () => {
         await pausedHostRun('rs-h3');
         await expect(

@@ -7,6 +7,7 @@ import {
     type InboxMessageKind,
 } from '@gobing-ai/spur-domain';
 import { type FileSystem, NodeProcessExecutor, type ProcessExecutor } from '@gobing-ai/ts-runtime';
+import { ValidationError } from '@gobing-ai/ts-utils';
 import {
     type A2APart,
     type A2ATask,
@@ -82,6 +83,9 @@ export interface A2aSendMessage {
     from: string;
     body: string;
     kind?: InboxMessageKind;
+    /** Protocol identity, separate from the planning task carried by send options. */
+    taskId?: string;
+    contextId?: string;
 }
 
 /** Per-send options. `admit` is the only hook that may refuse a request before it is written. */
@@ -212,6 +216,21 @@ export class A2aTaskService {
      * card, a missing credential or an unfenced write leaves no inbox request and no run row.
      */
     async send(member: A2aMember, message: A2aSendMessage, options: A2aSendOptions = {}): Promise<A2aTaskOutcome> {
+        for (const value of [message.taskId, message.contextId]) {
+            if (value !== undefined && (typeof value !== 'string' || value.trim() === '')) {
+                throw new ValidationError('A2A taskId/contextId must be non-empty strings');
+            }
+        }
+        if (message.taskId !== undefined) {
+            const original = await this.get(member, message.taskId);
+            if (original === null || message.contextId !== original.task?.contextId) {
+                throw new ValidationError(
+                    'A2A continuation task/member/context identity does not match an existing task',
+                );
+            }
+            // shortcut: local pause resumption has no receiver port yet; refuse until same-task resume is wired.
+            throw new ValidationError('A2A continuation cannot resume this local task; no answer was enqueued');
+        }
         const refusal = await options.admit?.(member, message, options.work);
         if (refusal != null && refusal !== '') return notStarted(refusal);
         const requestKey = options.requestKey ?? this.requestKey(member, message.messageId);
@@ -223,6 +242,7 @@ export class A2aTaskService {
                 body: message.body,
                 kind: message.kind ?? 'request',
                 requestKey,
+                ...(message.contextId === undefined ? {} : { contextId: message.contextId }),
                 ...(options.taskId === undefined ? {} : { taskId: options.taskId }),
                 ...(options.parentRunId === undefined ? {} : { parentRunId: options.parentRunId }),
             });
@@ -601,7 +621,7 @@ export class A2aTaskService {
         ];
         return {
             id: message.id,
-            contextId: message.threadId,
+            contextId: message.contextId ?? message.threadId,
             status,
             ...(artifacts.length === 0 ? {} : { artifacts }),
             ...(branch === null ? {} : { metadata: { remoteBranch: branch } }),

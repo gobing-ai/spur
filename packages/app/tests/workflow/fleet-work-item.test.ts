@@ -34,40 +34,43 @@ function service(stdout: string) {
     return { svc, invocations };
 }
 
-test('fleet member captures the answer through the shared action contract', async () => {
-    const cwd = mkdtempSync(join(tmpdir(), 'fleet-contract-'));
-    const db = await createMigratedDb({ url: ':memory:' });
-    await writeFleetWorkItem(
-        cwd,
-        'parent',
-        'review',
-        {
-            role: 'coder',
-            session: 'reuse',
-            input: 'Review the task',
-            answerFile: '.spur/run/answer.txt',
-            requiresCapabilities: { fsWrite: 'available' },
-        },
-        { wbs: '1232', sessionAffinity: 'true', '__session.coder.dir': join(cwd, 'existing-session') },
-    );
-    const { svc, invocations } = service('Verdict: PASS');
-    const result = await runFleetWorkItem({
-        cwd,
-        recipient: 'member-1',
-        key: 'parent/review',
-        messageId: 'msg-1',
-        flags: { agent: 'claude', 'run-id': 'child' },
-        service: svc,
-        getDb: async () => db,
-    });
-    expect(result?.ok).toBe(true);
-    expect(readFileSync(join(cwd, '.spur/run/answer.txt'), 'utf8')).toContain('Verdict: PASS');
-    expect(invocations[0]?.requiresCapabilities).toContain('fsWrite');
-    expect(invocations[0]?.['run-id']).toBe('child');
-    expect(invocations[0]?.['request-message']).toBeUndefined();
-    expect(invocations[0]?.sessionDir).toBe(join(cwd, 'existing-session'));
-    expect(result?.setVars?.['__session.coder.dir']).toBe(join(cwd, 'existing-session'));
-});
+test.each(['parent/review', 'parent/review/failover/member-2'])(
+    'fleet member captures the answer through the shared action contract (%s)',
+    async (key) => {
+        const cwd = mkdtempSync(join(tmpdir(), 'fleet-contract-'));
+        const db = await createMigratedDb({ url: ':memory:' });
+        await writeFleetWorkItem(
+            cwd,
+            'parent',
+            'review',
+            {
+                role: 'coder',
+                session: 'reuse',
+                input: 'Review the task',
+                answerFile: '.spur/run/answer.txt',
+                requiresCapabilities: { fsWrite: 'available' },
+            },
+            { wbs: '1232', sessionAffinity: 'true', '__session.coder.dir': join(cwd, 'existing-session') },
+        );
+        const { svc, invocations } = service('Verdict: PASS');
+        const result = await runFleetWorkItem({
+            cwd,
+            recipient: 'member-1',
+            key,
+            messageId: 'msg-1',
+            flags: { agent: 'claude', 'run-id': 'child' },
+            service: svc,
+            getDb: async () => db,
+        });
+        expect(result?.ok).toBe(true);
+        expect(readFileSync(join(cwd, '.spur/run/answer.txt'), 'utf8')).toContain('Verdict: PASS');
+        expect(invocations[0]?.requiresCapabilities).toContain('fsWrite');
+        expect(invocations[0]?.['run-id']).toBe('child');
+        expect(invocations[0]?.['request-message']).toBeUndefined();
+        expect(invocations[0]?.sessionDir).toBe(join(cwd, 'existing-session'));
+        expect(result?.setVars?.['__session.coder.dir']).toBe(join(cwd, 'existing-session'));
+    },
+);
 
 test('fleet member enforces requireDiff instead of treating exit zero as completion', async () => {
     const cwd = mkdtempSync(join(tmpdir(), 'fleet-contract-diff-'));

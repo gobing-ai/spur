@@ -1,5 +1,6 @@
 import { isAbsolute, join } from 'node:path';
 import type { FileSystem } from '@gobing-ai/ts-runtime';
+import { z } from 'zod';
 
 /**
  * Work item and receipt — the one dispatch value and the one completion evidence
@@ -239,9 +240,11 @@ function isSegmentValue(value: string): boolean {
 }
 
 /** A parseable instant, returned as written; `null` for anything that is not an ISO timestamp. */
+const receiptInstant = z.iso.datetime({ offset: true });
+
 function isoInstant(value: unknown): string | null {
-    if (typeof value !== 'string' || value === '') return null;
-    return Number.isNaN(Date.parse(value)) ? null : value;
+    const parsed = receiptInstant.safeParse(value);
+    return parsed.success ? parsed.data : null;
 }
 
 /**

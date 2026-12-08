@@ -1,5 +1,5 @@
 import type { DbAdapter } from '@gobing-ai/spur-domain';
-import { CoordinationRunDao, ProjectClaimDao } from '@gobing-ai/spur-domain';
+import { CoordinationRunDao, ProjectClaimDao, ProjectStrategyDao } from '@gobing-ai/spur-domain';
 import type { ActionResult, ActionRunContext, ActionRunner } from '@gobing-ai/ts-dual-workflow-engine';
 import { createNodeFileSystem, NodeProcessExecutor, type ProcessExecutor } from '@gobing-ai/ts-runtime';
 import { parseSpurHandoff, type SpurHandoffV1 } from '../handoff-schema';
@@ -13,8 +13,7 @@ import { parseSpurHandoff, type SpurHandoffV1 } from '../handoff-schema';
  * action replaces it and reports exactly what it observed:
  *
  * - a MANUAL mode (or a handoff with no ready task) dispatches nothing and says so;
- * - an OFFLINE consumer — no live `write` claim, which is what the running strategy runtime
- *   heartbeats — tags nothing and says so, rather than starting a daemon or pretending;
+ * - an OFFLINE consumer — no live orchestrator claim with the GTD strategy — tags nothing;
  * - with a live consumer it tags the ready set and then OBSERVES acceptance per task inside a bounded
  *   wait, so `dispatched` never covers work nobody picked up (`partial` / `dispatched-unobserved`).
  *
@@ -22,8 +21,7 @@ import { parseSpurHandoff, type SpurHandoffV1 } from '../handoff-schema';
  */
 export const KIND = 'handoff.dispatch';
 
-/** The claim slot a running GTD consumer heartbeats (strategy-runtime, `WRITE_SLOT_TTL_MS`). */
-const CONSUMER_SLOT = 'write';
+const CONSUMER_SLOT = 'orchestrator';
 const DEFAULT_WAIT_MS = 30_000;
 const DEFAULT_POLL_MS = 1_000;
 
@@ -48,7 +46,9 @@ export type HandoffDispatchState =
     | 'consumer-offline'
     | 'dispatched'
     | 'partial'
-    | 'dispatched-unobserved';
+    | 'dispatched-unobserved'
+    /** No task could be tagged at all — a broken tag hop, reported rather than thrown. */
+    | 'dispatch-failed';
 
 interface Options {
     artifact?: string;
@@ -103,20 +103,35 @@ export class HandoffDispatchActionRunner implements ActionRunner {
             return this.report('consumer-offline', [], ready, consumer.reason);
         }
 
+        const dispatchStartedAt = this.deps.now?.() ?? Date.now();
         const tagged: string[] = [];
+        const failed: Array<{ wbs: string; reason: string }> = [];
         for (const wbs of ready) {
-            await this.tag(wbs, cwd);
-            tagged.push(wbs);
+            // A broken tag hop is an OBSERVED outcome, not a thrown one: the pipeline must still be
+            // able to report which tasks were dispatched and which never were.
+            try {
+                await this.tag(wbs, cwd);
+                tagged.push(wbs);
+            } catch (error) {
+                failed.push({ wbs, reason: error instanceof Error ? error.message : String(error) });
+            }
         }
         const accepted = await this.observe(
             tagged,
+            dispatchStartedAt,
             asNumber(opts.waitMs) ?? DEFAULT_WAIT_MS,
             asNumber(opts.pollMs) ?? DEFAULT_POLL_MS,
         );
-        const unobserved = tagged.filter((wbs) => !accepted.includes(wbs));
+        const unobserved = [...tagged.filter((wbs) => !accepted.includes(wbs)), ...failed.map((row) => row.wbs)];
         const state: HandoffDispatchState =
-            unobserved.length === 0 ? 'dispatched' : accepted.length === 0 ? 'dispatched-unobserved' : 'partial';
-        return this.report(state, accepted, unobserved, undefined, tagged);
+            tagged.length === 0 && failed.length > 0
+                ? 'dispatch-failed'
+                : unobserved.length === 0
+                  ? 'dispatched'
+                  : accepted.length === 0
+                    ? 'dispatched-unobserved'
+                    : 'partial';
+        return this.report(state, accepted, unobserved, undefined, tagged, failed);
     }
 
     /** One report shape for every state: the sets are evidence, never a claim about them. */
@@ -126,6 +141,7 @@ export class HandoffDispatchActionRunner implements ActionRunner {
         unobserved: string[],
         reason: string | undefined,
         tagged: string[] = [],
+        failed: Array<{ wbs: string; reason: string }> = [],
     ): ActionResult {
         return {
             ok: true,
@@ -134,6 +150,7 @@ export class HandoffDispatchActionRunner implements ActionRunner {
                 tagged,
                 accepted,
                 unobserved,
+                failed,
                 // A run reading this row must not treat an empty `accepted` as a transport failure:
                 // the state says what was observed, and `reason` says why nothing was.
                 ...(reason === undefined ? {} : { reason }),
@@ -158,6 +175,12 @@ export class HandoffDispatchActionRunner implements ActionRunner {
                 return {
                     online: false,
                     reason: `the '${CONSUMER_SLOT}' claim is stale — the consumer stopped heartbeating`,
+                };
+            }
+            if ((await new ProjectStrategyDao(db).get(cwd))?.strategy !== 'gtd') {
+                return {
+                    online: false,
+                    reason: 'the project strategy is not GTD — no automatic consumer is authorized',
                 };
             }
             return { online: true };
@@ -189,14 +212,19 @@ export class HandoffDispatchActionRunner implements ActionRunner {
     }
 
     /** Bounded observation: an accepted inbox request per ready task, polled until the wait ends. */
-    private async observe(tagged: string[], waitMs: number, pollMs: number): Promise<string[]> {
+    private async observe(
+        tagged: string[],
+        dispatchStartedAt: number,
+        waitMs: number,
+        pollMs: number,
+    ): Promise<string[]> {
         const deadline = (this.deps.now?.() ?? Date.now()) + waitMs;
         const sleep = this.deps.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
         const accepted = new Set<string>();
         for (;;) {
             for (const wbs of tagged) {
                 if (accepted.has(wbs)) continue;
-                if (await this.accepted(wbs)) accepted.add(wbs);
+                if (await this.accepted(wbs, dispatchStartedAt)) accepted.add(wbs);
             }
             if (accepted.size === tagged.length) break;
             if ((this.deps.now?.() ?? Date.now()) >= deadline) break;
@@ -209,11 +237,11 @@ export class HandoffDispatchActionRunner implements ActionRunner {
      * Acceptance evidence: a coordination run recorded for the task. A tagged-but-unclaimed task has
      * no run row, so it stays unobserved — which is exactly what the report must say.
      */
-    private async accepted(wbs: string): Promise<boolean> {
+    private async accepted(wbs: string, dispatchStartedAt: number): Promise<boolean> {
         if (this.deps.accepted !== undefined) return await this.deps.accepted(wbs);
         try {
             const rows = await new CoordinationRunDao(await this.deps.getDb()).listByTaskId(wbs);
-            return rows.length > 0;
+            return rows.some((row) => Date.parse(row.started_at) >= dispatchStartedAt);
         } catch {
             return false;
         }

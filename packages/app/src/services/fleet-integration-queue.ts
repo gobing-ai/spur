@@ -62,7 +62,7 @@ export interface FleetIntegrationQueueDeps {
      * `syncFeature` when the last queued task for `featureId` lands, allowing the host to advance
      * `feature-lifecycle` (`active -> verifying -> done`) once all non-cancelled tasks are done.
      */
-    completeFeature?: (featureId: string) => Promise<void>;
+    completeFeature?: (featureId: string) => Promise<boolean | undefined>;
     /** The merged task file whose `.spur/run` citations the evidence copy must keep resolvable. */
     taskFileOf?: (wbs: string) => Promise<string | null>;
 }
@@ -171,7 +171,7 @@ export class FleetIntegrationQueue {
             }
             if (siblingWaiting) continue;
             await this.deps.syncFeature(feature);
-            await this.deps.completeFeature(feature);
+            if ((await this.deps.completeFeature(feature)) === false) continue;
             await this.emit(FEATURE_COMPLETED_EVENT, { featureId: feature, wbs, recovered: true });
             completed.add(feature);
             // The landing already disposed this lane; a second dispose is a harmless no-op (the
@@ -308,8 +308,9 @@ export class FleetIntegrationQueue {
                 // 1555 R4: the marker records that the LIFECYCLE step ran, not that a sync did — a
                 // queue with no completion hook must leave the trigger available for the next tick.
                 if (this.deps.completeFeature !== undefined) {
-                    await this.deps.completeFeature(feature);
-                    await this.emit(FEATURE_COMPLETED_EVENT, { featureId: feature, wbs });
+                    if ((await this.deps.completeFeature(feature)) !== false) {
+                        await this.emit(FEATURE_COMPLETED_EVENT, { featureId: feature, wbs });
+                    }
                 }
             }
         }

@@ -38,6 +38,39 @@ async function harness(
 }
 
 describe('A2aTaskService — send/get/card (AC1)', () => {
+    test('context-only follow-ups create distinct tasks in the supplied conversation', async () => {
+        const { service } = await harness();
+        const first = await service.send(MEMBER, {
+            messageId: 'ctx-first',
+            from: 'a2a',
+            body: 'one',
+            contextId: 'conversation',
+        });
+        const next = await service.send(MEMBER, {
+            messageId: 'ctx-next',
+            from: 'a2a',
+            body: 'two',
+            contextId: 'conversation',
+        });
+        expect(first.task?.contextId).toBe('conversation');
+        expect(next.task?.contextId).toBe('conversation');
+        expect(first.task?.id).not.toBe(next.task?.id);
+    });
+
+    test('an unknown protocol continuation cannot enqueue a new task', async () => {
+        const { service, inbox } = await harness();
+        await expect(
+            service.send(MEMBER, {
+                messageId: 'unknown-answer',
+                from: 'a2a',
+                body: 'answer',
+                taskId: 'missing-task',
+                contextId: 'conversation',
+            }),
+        ).rejects.toThrow(/continuation/);
+        expect(await inbox.countPending(MEMBER.instanceId)).toBe(0);
+    });
+
     test('send writes exactly one keyed request and reads it back as a task', async () => {
         const { service, inbox } = await harness();
         const outcome = await service.send(MEMBER, { messageId: 'm-1', from: 'a2a', body: 'read only question' });

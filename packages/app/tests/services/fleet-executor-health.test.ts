@@ -36,6 +36,26 @@ function workdir(): string {
 }
 
 describe('FleetExecutorHealth (1555 R3)', () => {
+    test('a long-lived provider refreshes expired liveness evidence', async () => {
+        const dir = workdir();
+        let now = Date.now();
+        let probes = 0;
+        const service = new FleetExecutorHealth({
+            fileSystem: createNodeFileSystem(dir),
+            now: () => now,
+            probe: { runAll: async () => [doctorRow('claude', ++probes === 1)] },
+        });
+        try {
+            const executors = [executor('writer', 'claude')];
+            expect(await service.healthy(executors)).toEqual(['writer']);
+            now += 60_001;
+            expect(await service.healthy(executors)).toEqual([]);
+            expect(probes).toBe(2);
+        } finally {
+            rmSync(dir, { recursive: true, force: true });
+        }
+    });
+
     test('a recent doctor cache is reused instead of re-probing', async () => {
         const dir = workdir();
         const fs = createNodeFileSystem(dir);

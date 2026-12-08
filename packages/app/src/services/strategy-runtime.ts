@@ -408,7 +408,7 @@ export interface StrategyRuntimeContext {
      * G83 1553 (F3): optional feature-lifecycle completion hook invoked after the final task of a
      * feature lands and syncs (when all non-cancelled linked tasks are `done`).
      */
-    completeFeature?: (featureId: string) => Promise<void>;
+    completeFeature?: (featureId: string) => Promise<boolean | undefined>;
 }
 
 /** R6: what a restart found and whether the runtime may accept dispatch work. */
@@ -1137,7 +1137,7 @@ export class StrategyRuntime {
                     await this.ctx.syncFeature?.(featureId);
                 },
                 completeFeature: async (featureId) => {
-                    if (this.ctx.completeFeature === undefined) return;
+                    if (this.ctx.completeFeature === undefined) return false;
                     // Fresh state, read now: the snapshot above predates this landing, so the task
                     // that just landed would still read `testing` from it. Completion is claimed only
                     // when every task of the feature is terminal — the guarded FeatureService path
@@ -1147,7 +1147,8 @@ export class StrategyRuntime {
                     const allTerminal =
                         featureTasks.length > 0 &&
                         featureTasks.every((task) => task.status === 'done' || task.status === 'cancelled');
-                    if (allTerminal) await this.ctx.completeFeature(featureId);
+                    if (!allTerminal) return false;
+                    return await this.ctx.completeFeature(featureId);
                 },
             });
             await queue.drainOne(normalized, opts);

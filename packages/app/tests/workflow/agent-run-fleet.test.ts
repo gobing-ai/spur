@@ -707,6 +707,10 @@ describe('1555 R6: a member question is a pause the engine can escalate', () => 
             };
             expect(handoff.outcome).toBe('paused');
             expect(handoff.openQuestions.join(' ')).toContain('which branch should I target?');
+            const receipt = JSON.parse(readFileSync(join(workdir, '.spur/run/test-1/receipts/s1.json'), 'utf8')) as {
+                outcome: string;
+            };
+            expect(receipt.outcome).not.toBe('done');
         } finally {
             rmSync(workdir, { recursive: true, force: true });
         }

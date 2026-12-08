@@ -27,6 +27,7 @@ import { assertMeasurementReceiptReady, readPendingMeasurement } from '../workfl
 import { WorkflowEvalRequestRefusal } from '../workflow/improvement/workflow-eval/request';
 import { projectWorkflowProgress } from '../workflow/progress-projection';
 import {
+    parseReceiptStrict,
     readReceipt,
     readWorkItem,
     validateWorkItemReceipt,
@@ -178,6 +179,7 @@ export class WorkflowResumeOps {
                 throw error;
             }
         }
+        const hostPause = await this.resolveHostPauseReceipt(runId, launchWorkdir, opts, resolved.workflow);
         const externalOutputs = await this.settleExternalPauseOnContinue(runId, resolved.workflow, opts, launchWorkdir);
         const resumeVars: Record<string, string> = {
             ...(await this.resolveResumeAnswerVars(runId, opts)),
@@ -187,7 +189,6 @@ export class WorkflowResumeOps {
         // before the drift-consent and stale-consent metadata writes below — so a refused
         // receipt mutates nothing. `hostExecutor` also keeps the pause transform on for the
         // rest of the host chain.
-        const hostPause = await this.resolveHostPauseReceipt(runId, launchWorkdir, opts, resolved.workflow);
         if (persistedDigest !== null && persistedDigest !== resolved.digest) {
             if (opts?.allowDigestMismatch !== true && opts?.force !== true) {
                 const prompt = `Workflow definition drift detected for run "${runId}": launched with ${persistedDigest}, currently ${resolved.digest}. Continue with modified definition?`;
@@ -452,9 +453,14 @@ export class WorkflowResumeOps {
         const db = await this.ctx.getDb();
         // 1555 R11: an inline receipt is the same evidence a receipt FILE carries, so the two answer
         // forms are mutually exclusive and validated before any write.
-        if (opts?.receipt !== undefined && opts.answerText !== undefined) {
+        if (opts?.receipt !== undefined && (opts.answerText !== undefined || opts.hitlAnswer !== undefined)) {
             throw new ValidationError(
                 `Cannot resume run "${runId}": pass either a work-item receipt or --answer-text, not both. Resume refused; nothing was mutated.`,
+            );
+        }
+        if (opts?.receipt !== undefined && parseReceiptStrict(opts.receipt) === null) {
+            throw new ValidationError(
+                `Cannot resume run "${runId}": malformed inline work-item receipt. Resume refused; nothing was mutated.`,
             );
         }
         if (!(await hostExecutorPersisted(db, runId))) {
@@ -468,6 +474,11 @@ export class WorkflowResumeOps {
         const snapshot = await new DbWorkflowPersistenceAdapter(db).loadLatestStateSnapshot(runId);
         const gate = snapshot !== undefined ? operatorPauseAt(workflow, snapshot.state, snapshot.data) : null;
         if (gate !== null) {
+            if (opts?.receipt !== undefined) {
+                throw new ValidationError(
+                    `Cannot resume run "${runId}": an operator gate does not accept a work-item receipt. Resume refused; nothing was mutated.`,
+                );
+            }
             const answer = gate.kind === 'hitl.input' ? opts?.answerText : opts?.hitlAnswer;
             if (answer === undefined || answer === '') {
                 const flag = gate.kind === 'hitl.input' ? '--answer-text <text>' : '--answer yes|no|cancel';
@@ -477,8 +488,14 @@ export class WorkflowResumeOps {
             }
             return { hostExecutor: true };
         }
-        if (workflow.kind === 'state-machine' && snapshot?.data.actionResume === undefined)
+        if (workflow.kind === 'state-machine' && snapshot?.data.actionResume === undefined) {
+            if (opts?.receipt !== undefined) {
+                throw new ValidationError(
+                    `Cannot resume run "${runId}": no host action is paused. Resume refused; nothing was mutated.`,
+                );
+            }
             return { hostExecutor: true };
+        }
         const fs = createNodeFileSystem(workdir);
         const workItem = await readWorkItem(fs, workdir, runId);
         if (workItem === null) {
@@ -490,7 +507,14 @@ export class WorkflowResumeOps {
             return { hostExecutor: true };
         }
         const currentState = await new DbWorkflowPersistenceAdapter(db).loadCurrentState(runId);
-        if (currentState !== workItem.state) return { hostExecutor: true };
+        if (currentState !== workItem.state) {
+            if (opts?.receipt !== undefined) {
+                throw new ValidationError(
+                    `Cannot resume run "${runId}": the host work item is no longer pending. Resume refused; nothing was mutated.`,
+                );
+            }
+            return { hostExecutor: true };
+        }
         const inline = opts?.receipt;
         if (inline === undefined && opts?.answerText === undefined) {
             throw new ValidationError(

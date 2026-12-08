@@ -68,7 +68,7 @@ export interface A2aClient {
         member: A2aMemberRef,
         text: string,
         messageId: string,
-        options?: { contextId?: string } & A2aCallBudget,
+        options?: { taskId?: string; contextId?: string } & A2aCallBudget,
     ): Promise<{ taskId: string; contextId: string }>;
     get(member: A2aMemberRef, taskId: string, options?: A2aCallBudget): Promise<A2aClientTask>;
     cancel(member: A2aMemberRef, taskId: string, options?: A2aCallBudget): Promise<void>;
@@ -472,7 +472,7 @@ export class A2aHttpClient implements A2aClient {
         member: A2aMemberRef,
         text: string,
         messageId: string,
-        options: { contextId?: string } & A2aCallBudget = {},
+        options: { taskId?: string; contextId?: string } & A2aCallBudget = {},
     ): Promise<{ taskId: string; contextId: string }> {
         const raw = (await this.request(member, '/message:send', {
             method: 'POST',
@@ -484,6 +484,7 @@ export class A2aHttpClient implements A2aClient {
                     parts: [{ text }],
                     // A resume continues the SAME conversation the member asked its question in.
                     ...(options.contextId === undefined ? {} : { contextId: options.contextId }),
+                    ...(options.taskId === undefined ? {} : { taskId: options.taskId }),
                 },
                 configuration: { returnImmediately: true },
             },
@@ -868,7 +869,11 @@ export class A2aMemberTransport {
         }
         try {
             await this.withinBudget(deadline, (budget) =>
-                this.client.send(target, answer, messageId, { contextId: pausedContext, ...budget }),
+                this.client.send(target, answer, messageId, {
+                    taskId: handle.taskId,
+                    contextId: pausedContext,
+                    ...budget,
+                }),
             );
         } catch (error) {
             return unknownTurn(messageId, {
@@ -982,7 +987,7 @@ export class A2aMemberTransport {
     }
 
     /**
-     * A status stream with its OWN cancellable budget (1555 R9): min(5s, what is left). A silent or
+     * A status stream with its OWN cancellable budget (1555 R9): min(5s, half the remaining budget). A silent or
      * malformed stream aborts alone — it is an optimisation, so it may never spend the turn's budget
      * nor license a resubscribe loop.
      */
@@ -1262,7 +1267,11 @@ export class A2aMemberTransport {
             // 1555 R9: the stream gets its own min(5s, remaining) budget and is aborted alone.
             let stream: AsyncGenerator<A2aClientTask> | null = null;
             if (this.client.subscribe !== undefined && (await this.streamsCard(target, deadline))) {
-                stream = this.subscription(target, remoteId, Math.min(SUBSCRIBE_BUDGET_MS, deadline - this.now()));
+                stream = this.subscription(
+                    target,
+                    remoteId,
+                    Math.min(SUBSCRIBE_BUDGET_MS, (deadline - this.now()) / 2),
+                );
             }
             for (;;) {
                 let task: A2aClientTask;

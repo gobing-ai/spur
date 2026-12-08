@@ -2219,6 +2219,7 @@ function declaredExpectFiles(options: Record<string, unknown>): string[] {
  */
 function receiptOutcomeOf(result: ActionResult): { outcome: ReceiptOutcome; contract?: string } {
     const data = result.data ?? {};
+    if (data.escalated === true) return { outcome: 'outcome-unknown' };
     const contract = asOptionalString(data.contract);
     if (data.outcome === 'contract-violation') {
         return { outcome: 'contract-violation', ...(contract !== undefined ? { contract } : {}) };

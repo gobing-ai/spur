@@ -59,7 +59,9 @@ interface Rig {
     completed: string[];
     drain: (ownerEpoch?: number) => Promise<Awaited<ReturnType<FleetIntegrationQueue['drainOne']>>>;
     /** A second queue over the same project/db/lanes, for crash-recovery scenarios. */
-    buildQueue: (extra?: { completeFeature?: (featureId: string) => Promise<void> }) => FleetIntegrationQueue;
+    buildQueue: (extra?: {
+        completeFeature?: (featureId: string) => Promise<boolean | undefined>;
+    }) => FleetIntegrationQueue;
     cleanup: () => Promise<void>;
 }
 
@@ -85,7 +87,7 @@ async function makeRig(): Promise<Rig> {
     const synced: string[] = [];
     const completed: string[] = [];
     const candidates: IntegrationCandidate[] = [];
-    const buildQueue = (extra: { completeFeature?: (featureId: string) => Promise<void> } = {}) =>
+    const buildQueue = (extra: { completeFeature?: (featureId: string) => Promise<boolean | undefined> } = {}) =>
         new FleetIntegrationQueue({
             baseBranch: 'main',
             lanes,
@@ -369,6 +371,26 @@ describe('remote writer branches (G76 1345)', () => {
 // crash between them left the feature permanently un-completed — the integration marker already said
 // "landed", so the queue would never look at that task again.
 describe('1555 R4: feature completion survives a crash after the landing marker', () => {
+    test('a completion guard that declines leaves the recovery trigger available', async () => {
+        const rig = await makeRig();
+        await commitInLane(rig, '0601', 1, 'src/b.ts', 'export const b = 2;\n');
+        let ready = false;
+        const completing = rig.buildQueue({
+            completeFeature: async (featureId) => {
+                if (!ready) return false;
+                rig.completed.push(featureId);
+                return true;
+            },
+        });
+        expect((await completing.drainOne(rig.project, { ownerEpoch: 1 }))?.kind).toBe('landed');
+        expect(rig.completed).toEqual([]);
+        ready = true;
+        expect(await completing.drainOne(rig.project, { ownerEpoch: 1 })).toBeNull();
+        expect(rig.completed).toEqual(['G76']);
+        expect(await completing.drainOne(rig.project, { ownerEpoch: 1 })).toBeNull();
+        expect(rig.completed).toEqual(['G76']);
+    });
+
     test('the completing tick marks the feature, and a second tick does not repeat it', async () => {
         const rig = await makeRig();
         await commitInLane(rig, '0601', 1, 'src/b.ts', 'export const b = 2;\n');
