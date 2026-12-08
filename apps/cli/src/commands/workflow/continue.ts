@@ -57,7 +57,9 @@ export async function waitForResumeClaim(
 export function registerWorkflowContinueCommand(workflow: Command, context: CliContext): void {
     workflow
         .command('continue')
-        .description('Resume a paused (HITL) workflow run. Omit run-id to resume the most recent paused run.')
+        .description(
+            'Resume a paused workflow run, including HITL and host work items. Omit run-id for the most recent paused run.',
+        )
         .argument('[run-id]', 'Run ID to resume (default: the most recent paused run)')
         .option('--yes', 'Skip the CLI resume confirmation (does not set the persisted HITL answer)')
         .option(...SHARED_OPTIONS.forceWorkflowContinue)
@@ -67,7 +69,7 @@ export function registerWorkflowContinueCommand(workflow: Command, context: CliC
         )
         .option(
             '--answer-text <text>',
-            'Answer a pending input-gate action gate with free text (H1 R27). Does not imply --yes.',
+            'Supply input-gate text or a host work-item JSON receipt path. Does not imply --yes.',
         )
         .option('--async', 'Detach: resume in a background worker and report started/failed (0901 R4).')
         .option(

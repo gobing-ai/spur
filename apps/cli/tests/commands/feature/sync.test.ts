@@ -80,20 +80,18 @@ const receiptGate = {
  * 1119 AC2 fixture: record a valid feature-verification receipt (both copies) bound to the
  * feature's current on-disk content, plus the backing run-store rows the CLI receipt port
  * validates (terminal done run, persisted definition digest, registered artifact).
- * The verifier contract and proof digest are captured from `process.cwd()` — the same root
- * `feature check` resolves them against at validation time.
+ * The verifier contract and proof digest belong to the served fixture project, even when the
+ * CLI process runs from another checkout.
  */
 async function fixturePassReceipt(featureId: string, featureContent: string): Promise<void> {
-    const selected = await resolveWorkflowDefinition(process.cwd(), 'feature-lifecycle');
+    const selected = await resolveWorkflowDefinition(cwd, 'feature-lifecycle');
     const cmd = DEFAULT_FEATURE_VERIFICATION_CMD;
     // defaultVerdictRunDir(<cwd>/docs/tasks): the fixture uses the default docs/ layout.
     const runDir = join(cwd, '.spur', 'run');
     const fs = createNodeFileSystem();
-    // Fold learnings exactly as validation does (feature-check.ts) — from the repo root
-    // `.spur/context/learnings.md` exists, and omitting it made the receipt stale.
-    const learningsPath = join(process.cwd(), '.spur', 'context', 'learnings.md');
+    const learningsPath = join(cwd, '.spur', 'context', 'learnings.md');
     const learnings = existsSync(learningsPath) ? readFileSync(learningsPath, 'utf8') : undefined;
-    const inputDigest = await captureFeatureReceiptDigest(process.cwd(), featureContent, learnings);
+    const inputDigest = await captureFeatureReceiptDigest(cwd, featureContent, learnings);
     const runId = `receipt-${featureId.toLowerCase()}`;
     const running = await startFeatureVerificationReceipt(fs, runDir, {
         featureId,

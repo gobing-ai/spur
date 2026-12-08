@@ -5,6 +5,8 @@ import {
     type AgentLoopDeps,
     type AgentLoopRuntime,
     type AgentRunDeps,
+    createA2aContinuationReceiver,
+    createA2aLocalContinuationReceiver,
     createLoopWarmPool,
     DEFAULT_LOOP_POLL_MS,
     DeliveryReconciler,
@@ -33,7 +35,9 @@ import { type AgentSpec, isAgentName, type TurnSession } from '@gobing-ai/ts-ai-
 import type { CliContext } from '../../context';
 import { toEnvelopeJson, writeJsonError } from '../../output';
 import { attachSystemEventLedger } from '../../system-event-ledger';
+import { makeService as makeFeatureService, makeReceiptRunPort } from '../feature/shared';
 import { makeCheckService, makeService } from '../task';
+import { makeWorkflowService } from '../workflow/shared';
 
 /**
  * Default `--follow` budget for `agent trace` (1076 R4): the same 10 minutes
@@ -475,11 +479,23 @@ export function projectCardRefs(
  */
 export async function memberDispatchDeps(context: CliContext): Promise<MemberDispatchDeps> {
     const fleet = new FleetService({ ...context, openDb: () => context.getDb() });
+    const workflow = makeWorkflowService(context, true);
     const a2aTransport = new A2aMemberTransport({
         cwd: context.cwd,
         getDb: () => context.getDb(),
         env: context.env,
         cardRefs: projectCardRefs(context),
+    });
+    const continuation = createA2aContinuationReceiver({
+        getDb: () => context.getDb(),
+        members: () => fleet.listFleetMembers(context.cwd),
+        transport: a2aTransport,
+        local: createA2aLocalContinuationReceiver({
+            fs: context.fs,
+            runDir: join(context.cwd, '.spur', 'run'),
+            getDb: () => context.getDb(),
+            workflow: workflow.memberContinuation(),
+        }),
     });
     // One probe per deps instance: `spur agent doctor` classifies N members off ONE server
     // resolution and ONE /processes read (a per-member probe repeats both, and its warning,
@@ -501,6 +517,7 @@ export async function memberDispatchDeps(context: CliContext): Promise<MemberDis
             runDir: join(context.cwd, '.spur', 'run'),
             cwd: context.cwd,
             members: () => fleet.listFleetMembers(),
+            continueTask: continuation,
         }),
         runEphemeral: async (member, messageId, opts) => {
             await runAgentLoop(
@@ -581,24 +598,50 @@ export async function makeFleetRuntime(
     context: CliContext,
     emitPhase?: import('@gobing-ai/spur-app').FleetPhaseEmit,
 ): Promise<StrategyRuntime> {
+    const getDb = () => context.getDb();
+    const featureService = await makeFeatureService(context);
+    const receiptRunPort = await makeReceiptRunPort(context);
+    const taskService = await makeService(context, undefined, true);
+    const workflow = makeWorkflowService(context, true);
     const fleet = new FleetService({
+        output: context.output,
         spurConfig: await context.loadAgentConfig(context.cwd),
         roles: context.agentRoles,
         fs: context.fs,
-        openDb: () => context.getDb(),
+        openDb: getDb,
+    });
+    const a2aTransport = new A2aMemberTransport({
+        cwd: context.cwd,
+        fs: context.fs,
+        getDb,
+        env: context.env,
+        cardRefs: projectCardRefs(context),
+    });
+    const localContinuation = createA2aLocalContinuationReceiver({
+        fs: context.fs,
+        runDir: join(context.cwd, '.spur', 'run'),
+        getDb,
+        workflow: workflow.memberContinuation(),
+    });
+    const continuation = createA2aContinuationReceiver({
+        getDb,
+        members: () => fleet.listFleetMembers(context.cwd),
+        transport: a2aTransport,
+        local: localContinuation,
     });
     return new StrategyRuntime({
-        openDb: () => context.getDb(),
-        tasks: await makeService(context, undefined, true),
+        openDb: getDb,
+        tasks: taskService,
         fleet,
         // G71 R1 / G82 1545: the one dispatch plane the strategy sends through — without it a
         // tick has decisions but no dispatch path, so it refuses loudly.
         dispatch: new A2aTaskService({
-            getDb: () => context.getDb(),
+            getDb,
             fs: context.fs,
             runDir: join(context.cwd, '.spur', 'run'),
             cwd: context.cwd,
             members: () => fleet.listFleetMembers(),
+            continueTask: continuation,
         }),
         ...(emitPhase ? { emitPhase } : {}),
         ready: async (candidate) => {
@@ -612,6 +655,24 @@ export async function makeFleetRuntime(
             const { foldersConfig } = await resolvePlanningFolders(context.fs);
             const check = await makeCheckService(context);
             return await check.firstBlockingPrerequisite(context.fs.resolve(foldersConfig.active_folder), wbs);
+        },
+        // The integration queue owns landing order, but FeatureService owns the guarded lifecycle
+        // transition and its receipt-backed `verifying -> done` boundary. Bind both callbacks here
+        // so a final landing and a post-crash recovery use the same production validation path.
+        syncFeature: async (featureId) => {
+            await featureService.syncFeature(featureId, { receiptRunPort });
+        },
+        completeFeature: async (featureId) => {
+            await featureService.syncFeature(featureId, { receiptRunPort });
+            return (await featureService.show(featureId))?.status === 'done';
+        },
+        featureGeneration: async (featureId) => {
+            const feature = await featureService.show(featureId);
+            const linked = await taskService.list({ featureId });
+            return JSON.stringify({
+                feature: feature?.status ?? null,
+                tasks: linked.map((task) => [task.wbs, task.status] as const).sort(([a], [b]) => a.localeCompare(b)),
+            });
         },
     });
 }
@@ -637,12 +698,14 @@ export async function runAgentLoop(
     const pollMs = parseLoopPoll(flags.poll);
     const spurConfig = await context.loadAgentConfig(context.cwd);
     const fleet = new FleetService({
+        output: context.output,
         cwd: context.cwd,
         fs: context.fs,
         spurConfig,
         roles: context.agentRoles,
         openDb: () => context.getDb(),
     });
+    const workflow = makeWorkflowService(context, true);
     // G83 1552 (F1): persistent supervised loops own a lazy WarmSessionPool bounded by
     // `agent.fleet.warmIdleTtlMs` (default 15 min) with an unref'd idle sweeper and shutdown close.
     const idleTtlMs = spurConfig?.agent?.fleet?.warmIdleTtlMs ?? 900_000;
@@ -654,6 +717,7 @@ export async function runAgentLoop(
         error: (text) => context.output.error(text),
         agentService: (bus) => context.agentService({ events: bus }),
         fleet,
+        memberWorkflow: workflow.memberContinuation(),
         ...(loopPool !== undefined ? { warmPool: loopPool.pool } : {}),
         // 1076 R2: a supervised loop is a child process, so the run tag crosses as a stdout control line.
         setSupervisorRun: (_agentId, runId) => context.output.write(`${SUPERVISOR_RUN_MARKER}${runId ?? ''}`),

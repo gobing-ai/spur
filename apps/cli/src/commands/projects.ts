@@ -315,6 +315,7 @@ export function registerProjectsCommand(program: Command, context: CliContext): 
                               // instead of aborting the whole listing (0858 R2/R5).
                               const loadStrict = context.loadAgentConfigStrict ?? context.loadAgentConfig;
                               const fleetCtx = async (): Promise<FleetServiceContext> => ({
+                                  output: context.output,
                                   spurConfig: (await loadStrict(p.path)) ?? undefined,
                                   roles: context.agentRoles,
                                   fs: context.fs,

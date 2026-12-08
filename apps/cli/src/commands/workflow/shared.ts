@@ -1,6 +1,7 @@
 import { join } from 'node:path';
 import {
     configuredSecretValues,
+    createA2aLocalContinuationReceiver,
     EscalationPacketSink,
     registeredWorkflowPaths,
     resolveAgentRoles,
@@ -192,7 +193,31 @@ export function makeWorkflowService(context: CliContext, json?: boolean, bus?: W
     // ledger consumes; the branded nominal types only differ by name (ADR-044 event bridge),
     // so workflow-dispatch agent events can ride it without double-emission.
     const dispatchBus = bus as unknown as SystemEventBus | undefined;
-    return new WorkflowAppService({
+    let service: WorkflowAppService | undefined;
+    const localContinuation = createA2aLocalContinuationReceiver({
+        fs: context.fs,
+        runDir: join(context.cwd, '.spur', 'run'),
+        getDb: () => context.getDb(),
+        workflow: {
+            continuePaused: (runId, options) => {
+                if (service === undefined) throw new Error('workflow service is not initialized for A2A continuation');
+                return service.continuePaused(runId, options);
+            },
+            pendingGate: (runId) => {
+                if (service === undefined) throw new Error('workflow service is not initialized for A2A continuation');
+                return service.memberContinuation().pendingGate(runId);
+            },
+            continueMember: (runId, options) => {
+                if (service === undefined) throw new Error('workflow service is not initialized for A2A continuation');
+                return service.memberContinuation().continuePaused(runId, options);
+            },
+            workspacePath: (runId) => {
+                if (service === undefined) throw new Error('workflow service is not initialized for A2A continuation');
+                return service.memberContinuation().workspacePath(runId);
+            },
+        },
+    });
+    service = new WorkflowAppService({
         cwd: context.cwd,
         spurConfig: context.spurConfig ?? null,
         // 0799 R3: the launch boundary prefers a fresh merged config so a quota
@@ -201,6 +226,7 @@ export function makeWorkflowService(context: CliContext, json?: boolean, bus?: W
         reloadAgentConfig: () => context.loadAgentConfig(context.cwd),
         secretValues: configuredSecretValues(context.env),
         warn: (message) => context.output.error(`Warning: ${message}`),
+        a2aContinueTask: localContinuation,
         getDb: () => context.getDb(),
         // Task 0687 R10: thread the ledger bus into AgentService so workflow-dispatched
         // agents write `agent.invoke.*` like the `spur agent run` path does
@@ -228,6 +254,7 @@ export function makeWorkflowService(context: CliContext, json?: boolean, bus?: W
               }
             : {}),
     });
+    return service;
 }
 
 /**

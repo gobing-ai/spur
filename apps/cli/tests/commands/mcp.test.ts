@@ -16,11 +16,16 @@ interface CapturedRequest {
     body: string;
 }
 
+const upstreamStops = new Set<() => Promise<void>>();
+afterEach(async () => {
+    await Promise.all([...upstreamStops].map((stop) => stop()));
+});
+
 /** Mock `/mcp` upstream recording every request and answering with one canned body. */
 function mockMcpUpstream(respond: () => { status: number; body: string }): {
     url: string;
     requests: CapturedRequest[];
-    stop: () => void;
+    stop: () => Promise<void>;
 } {
     const requests: CapturedRequest[] = [];
     const server = Bun.serve({
@@ -34,7 +39,12 @@ function mockMcpUpstream(respond: () => { status: number; body: string }): {
             });
         },
     });
-    return { url: `http://127.0.0.1:${server.port}/mcp`, requests, stop: () => server.stop(true) };
+    const stop = async () => {
+        await server.stop(true);
+        upstreamStops.delete(stop);
+    };
+    upstreamStops.add(stop);
+    return { url: `http://127.0.0.1:${server.port}/mcp`, requests, stop };
 }
 
 function captureOutput(): { output: CommandOutput; stdout: string[]; stderr: string[] } {
@@ -44,6 +54,53 @@ function captureOutput(): { output: CommandOutput; stdout: string[]; stderr: str
 }
 
 describe('runMcpStdioBridge (task 1373 R1/R2)', () => {
+    test('does not lose buffered requests when the input starts flowing during subscription', async () => {
+        const upstream = mockMcpUpstream(() => ({ status: 200, body: '{"result":{}}' }));
+        const body = '{"jsonrpc":"2.0","id":1,"method":"tools/list"}';
+        const input = new Readable({ read() {} });
+        input.push(`${body}\n`);
+        input.push(null);
+        const on = input.on.bind(input);
+        let started = false;
+        input.on = (...args: Parameters<Readable['on']>) => {
+            const result = on(...args);
+            if (args[0] === 'data' && !started) {
+                started = true;
+                input.read();
+            }
+            return result;
+        };
+        const { output, stdout } = captureOutput();
+        expect(await runMcpStdioBridge({ url: upstream.url, token: null, input, output })).toBe(0);
+        expect(upstream.requests.map((request) => request.body)).toEqual([body]);
+        expect(stdout).toEqual(['{"result":{}}']);
+    });
+
+    test('forwards before EOF and preserves split UTF-8, CRLF and an unterminated final request', async () => {
+        const upstream = mockMcpUpstream(() => ({ status: 200, body: '{"result":{}}' }));
+        const first = '{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{"text":"龙"}}';
+        const last = '{"jsonrpc":"2.0","id":2,"method":"tools/list"}';
+        const bytes = Buffer.from(first);
+        const split = bytes.indexOf(Buffer.from('龙')) + 1;
+        const { output, stdout } = captureOutput();
+        const input = new Readable({ read() {} });
+        input.push(bytes.subarray(0, split));
+        input.push(bytes.subarray(split));
+        input.push(Buffer.from('\r'));
+        input.push(Buffer.from('\n'));
+        const write = output.write;
+        output.write = (message) => {
+            write(message);
+            if (stdout.length === 1) {
+                // The next request and EOF arrive only after the first response.
+                input.push(Buffer.from(last));
+                input.push(null);
+            }
+        };
+        expect(await runMcpStdioBridge({ url: upstream.url, token: null, input, output })).toBe(0);
+        expect(upstream.requests.map((request) => request.body)).toEqual([first, last]);
+    });
+
     test('forwards NDJSON stdin lines to POST /mcp with protocol and bearer headers', async () => {
         const upstream = mockMcpUpstream(() => ({
             status: 200,
@@ -73,7 +130,7 @@ describe('runMcpStdioBridge (task 1373 R1/R2)', () => {
             '{"jsonrpc":"2.0","id":1,"result":{"tools":[]}}',
             '{"jsonrpc":"2.0","id":1,"result":{"tools":[]}}',
         ]);
-        upstream.stop();
+        await upstream.stop();
     });
 
     test('forwards X-Spur-Mcp-Via: stdio and the client name as X-Spur-Actor after initialize (1446 AC3)', async () => {
@@ -81,7 +138,7 @@ describe('runMcpStdioBridge (task 1373 R1/R2)', () => {
             status: 200,
             body: '{"jsonrpc":"2.0","id":1,"result":{}}',
         }));
-        const { output } = captureOutput();
+        const { output, stdout } = captureOutput();
         const init =
             '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","clientInfo":{"name":"codex","version":"1.0.0"}}}';
         const call =
@@ -95,13 +152,15 @@ describe('runMcpStdioBridge (task 1373 R1/R2)', () => {
         });
 
         expect(exit).toBe(0);
+        expect(stdout).toHaveLength(2);
+        expect(upstream.requests).toHaveLength(2);
         expect(upstream.requests[0]?.headers.get('X-Spur-Mcp-Via')).toBe('stdio');
         expect(upstream.requests[0]?.headers.get('X-Spur-Actor')).toBe('codex');
         // The cached name survives the initialize: the forwarded call keeps both headers.
         expect(upstream.requests[1]?.headers.get('X-Spur-Mcp-Via')).toBe('stdio');
         expect(upstream.requests[1]?.headers.get('X-Spur-Actor')).toBe('codex');
         expect(upstream.requests[1]?.body).toBe(call);
-        upstream.stop();
+        await upstream.stop();
     });
 
     test('drops a client name that cannot be a header value instead of killing the session (1446 P3)', async () => {
@@ -128,7 +187,7 @@ describe('runMcpStdioBridge (task 1373 R1/R2)', () => {
         expect(upstream.requests[0]?.headers.get('X-Spur-Mcp-Via')).toBe('stdio');
         expect(upstream.requests[0]?.headers.get('X-Spur-Actor')).toBeNull();
         expect(upstream.requests[1]?.headers.get('X-Spur-Actor')).toBeNull();
-        upstream.stop();
+        await upstream.stop();
     });
 
     test('sends no Authorization header when no token is configured', async () => {
@@ -142,7 +201,7 @@ describe('runMcpStdioBridge (task 1373 R1/R2)', () => {
 
         expect(exit).toBe(0);
         expect(upstream.requests[0]?.headers.get('Authorization')).toBeNull();
-        upstream.stop();
+        await upstream.stop();
     });
 
     test('forwards non-2xx bodies verbatim without failing', async () => {
@@ -159,7 +218,7 @@ describe('runMcpStdioBridge (task 1373 R1/R2)', () => {
 
         expect(exit).toBe(0);
         expect(stdout).toEqual([body]);
-        upstream.stop();
+        await upstream.stop();
     });
 
     test('reports an unreachable upstream on stderr and exits 1', async () => {
@@ -305,7 +364,7 @@ describe('probe: spur mcp end-to-end over the real CLI dispatch (task 1373 AC1)'
         expect(upstream.requests[0]?.headers.get('X-Spur-Actor')).toBeNull();
         // Boot-free dispatch: a full boot would have created the project DB at <cwd>/.spur/spur.db.
         expect(existsSync(join(tempDir, '.spur', 'spur.db'))).toBe(false);
-        upstream.stop();
+        await upstream.stop();
         rmSync(tempDir, { recursive: true, force: true });
     }, 60_000);
 });

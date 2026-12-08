@@ -1,4 +1,3 @@
-import { createInterface } from 'node:readline';
 import type { Readable } from 'node:stream';
 import type { Command } from '@commander-js/extra-typings';
 import { isGatewayAnswering, normalizeProjectPath, ProjectRegistry } from '@gobing-ai/spur-app';
@@ -11,6 +10,22 @@ import { CommandError, errorMessage } from '../errors';
 import type { CommandOutput } from '../output';
 import { resolveServeCwd } from './self/serve';
 import { SHARED_OPTIONS } from './shared-options';
+
+// Consume stdin lazily: readline can start emitting before its async iterator subscribes.
+async function* inputLines(input: Readable): AsyncGenerator<string> {
+    let pending = '';
+    for await (const chunk of input.setEncoding('utf8')) {
+        pending += chunk as string;
+        let end = pending.search(/[\r\n]/);
+        while (end !== -1) {
+            const line = pending.slice(0, end);
+            pending = pending.slice(end + 1);
+            yield line;
+            end = pending.search(/[\r\n]/);
+        }
+    }
+    if (pending !== '') yield pending;
+}
 
 /**
  * `spur mcp` — thin stdio-to-HTTP bridge (feature B9, task 1373) so stdio-only MCP clients can
@@ -75,7 +90,7 @@ export interface McpStdioBridgeOptions {
  * their JSON bodies are forwarded like any other response.
  */
 export async function runMcpStdioBridge(options: McpStdioBridgeOptions): Promise<number> {
-    const reader = createInterface({ input: options.input });
+    const reader = inputLines(options.input);
     let legacy = false;
     // 1446 R1/AC3: the standard client identity is `initialize.params.clientInfo.name`, which only
     // this bridge sees — cache it and forward it as `X-Spur-Actor` (sanitized server-side).
@@ -152,7 +167,7 @@ export async function runMcpStdioBridge(options: McpStdioBridgeOptions): Promise
         }
         return 0;
     } finally {
-        reader.close();
+        await reader.return(undefined);
     }
 }
 

@@ -166,6 +166,18 @@ test('a daemon-wait run pauses without a worker and the poll chain resumes it on
             await Bun.sleep(60);
             await consumer.processOnce();
         }
+        if (!outcomes.some((o) => o.settlement === 'succeeded')) {
+            await appendReceipt('chain-failure', {
+                runId,
+                outcomes,
+                run: await readRecord(db, runId),
+                downstream: await fakeState(cwd),
+                queue: await (await createJobQueue(db)).stats(),
+                error: await db.queryFirst<{ last_error: string }>(
+                    'SELECT last_error FROM queue_jobs WHERE last_error IS NOT NULL LIMIT 1',
+                ),
+            });
+        }
         // Two `running` answers re-armed on the backoff curve, then success handed off to the child.
         expect(outcomes.map((o) => o.settlement)).toEqual(['pending', 'pending', 'succeeded']);
         expect(outcomes.slice(0, 2).map((o) => o.delayMs)).toEqual([40, 50]);
