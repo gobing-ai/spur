@@ -3,7 +3,7 @@ kind: design
 title: Named-agent dispatch with A2A as a hidden member transport
 status: accepted
 created_at: 2026-11-14
-updated_at: 2026-12-07
+updated_at: 2026-12-08
 related:
   - docs/features/G8_a2a-outbound-executor-edge-for-workflow-agent-run.md
   - docs/features/G9_cross-machine-fleet-spur-serve-speaks-a2a.md
@@ -36,7 +36,7 @@ How the work travels — warm inbox turn, Agent2Agent
 (A2A) v1.0, or a cold subprocess — is Spur's choice and is never selected by the user.
 
 Out of scope: replacing the inbox or the fleet dispatcher; routing same-machine members over A2A;
-push notifications, gRPC/JSON-RPC bindings; multi-turn input round trips; new `spur` nouns or verbs
+push notifications, gRPC/JSON-RPC bindings; new `spur` nouns or verbs
 (four plumbing verbs are hidden from default help, none removed);
 pipeline performance work (done in 0.4.34–0.4.35; the real-agent baseline is task 1331, P3, and
 blocks nothing here).
@@ -155,16 +155,23 @@ receipt passes.
   instead of scraping a reply.
 - *Streaming.* When a card advertises `capabilities.streaming`, the wait follows
   `POST /tasks/<id>:subscribe` (SSE); a closed or errored stream can fall back to polling.
-  Silent stream/network reads are not yet constrained by the dispatch deadline (review F10).
+  Preflight, credential helpers, fetch, response bodies and stream reads share the dispatch's
+  absolute deadline and cancellation signal. A silent stream reserves time for polling; neither
+  fallback nor a 401 token refresh resets the remaining budget. Expiry after acceptance preserves
+  the task identity as `outcome-unknown`.
 - *Skill matching.* A card's `skills[].id` / `skills[].tags` are an ADDITIVE selector beside the
   declared `role` (cached for 5 min). A declared-role match still wins on its own; an unreachable card
   yields no skills, so resolution never silently re-points a role dispatch.
 - *Input bridge.* The transport does not cancel `TASK_STATE_INPUT_REQUIRED`; it persists the
-  question/context and `agent.run` writes `.spur/run/<wbs>-question.md`. The engine pause and
-  same-task remote continuation are incomplete (review F6/F7); do not treat the question file
-  alone as evidence that escalation/resume works. `TASK_STATE_AUTH_REQUIRED` still fails closed.
+  question/context and `agent.run` writes `.spur/run/<wbs>-question.md`, then enters the workflow's
+  bounded escalation path while retaining the original writing lane. An answer carries the
+  original protocol task/context, member, run and question round. The receiver validates those
+  identities before enqueueing, and duplicate answers replay their durable request across restart.
+  Local members use the nested member workflow's in-process resume port, preserving captured
+  output and artifacts across repeated questions; only persisted remote members use HTTP.
+  `TASK_STATE_AUTH_REQUIRED` still fails closed.
 
-Runtime limitations and follow-up: [G82/G83 review](../reports/2026-12-07-g82-g83-post-release-review.md).
+Historical findings: [G82/G83 review](../reports/2026-12-07-g82-g83-post-release-review.md).
 
 **Native HTTP+JSON client (G82 1546).** The transport speaks A2A v1.0 directly through Bun `fetch` —
 `GET /.well-known/agent-card.json`, `POST /message:send`, `GET /tasks/<id>`,
@@ -323,14 +330,16 @@ defaults and are not needed for manual dispatch.
 | `TASK_STATE_COMPLETED` | `completed` | artifact text parts, joined, are the turn output |
 | `TASK_STATE_FAILED`, `TASK_STATE_REJECTED` | `failed` | remote state + status message |
 | `TASK_STATE_CANCELED` | `failed` | `canceled` |
-| `TASK_STATE_INPUT_REQUIRED`, `TASK_STATE_AUTH_REQUIRED` | `failed` | `needs-input` / `needs-auth`; the remote task is then canceled |
+| `TASK_STATE_INPUT_REQUIRED` | `input-required` | retain task/context, question round and writing lane for correlated continuation |
+| `TASK_STATE_AUTH_REQUIRED` | `failed` | `needs-auth`; fail closed |
 | deadline or transport error after a task id exists | `outcome-unknown` | carries the task id |
 | no task id obtained (card unreachable, binary missing, auth variable unset) | `not-started` | actionable message |
 
 ### 4.3 Invariants
 
 1. **Transport is never user-selected.** No flag, step option or run variable names A2A.
-2. **Never auto-resend.** After a task id exists the only way forward is reading that task.
+2. **Never auto-resend work.** After a task id exists, poll or reattach to that task. A validated
+   input answer continues that same identity; it never dispatches the original work again.
 3. **A2A work is read-only unless the card declares write fencing.** Work that declares
    `expectFile(s)`, `requireDiff` or owned sections is refused before anything is sent unless the
    card's `capabilities.extensions` contains `urn:spur:write-fencing:v1`. Without the extension,

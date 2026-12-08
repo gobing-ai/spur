@@ -1355,8 +1355,8 @@ filings) and assert no code, API or version fact._
 - record the agent loop's task-turn receipt in the warm path and gate warm perf rows on it, so a plain keyed turn is provably warm or names its fallback runner (ec8388dc9)
   <!-- src: packages/app/src/services/agent-loop-service.ts:588, packages/app/src/services/agent-loop-service.ts:647, scripts/commands/fleet-e2e.ts:2556 · confidence: HIGH -->
 - add paired cold/resume/warm-turn comparison rows to the perf receipt, measuring supervised-warm on the shared workload while `warm` stays the qualification row (85f98a673)
-  <!-- src: scripts/commands/fleet-e2e.ts:2244, scripts/commands/fleet-e2e.ts:3206 · confidence: LOW -->
-  <!-- G82 1544 removed the attached-ready lane these anchors came from; the surviving supervised-warm comparison lives in the same file, but these exact anchors no longer resolve. -->
+  <!-- src: https://github.com/gobing-ai/spur/blob/85f98a673be864f9d6646076571c132798a44cd4/scripts/commands/fleet-e2e.ts#L2299, https://github.com/gobing-ai/spur/blob/85f98a673be864f9d6646076571c132798a44cd4/scripts/commands/fleet-e2e.ts#L2589 · confidence: MEDIUM -->
+  <!-- Historical comparison evidence is pinned to its implementing commit; G82 1544 retired the attached-ready lane, and later file growth must not make retired line numbers appear current again. -->
 - add a `--modes` perf selector with per-mode gain verdicts, batch-2 host probes and the combined supervised/attached receipt (1283) (768e2d318)
   <!-- src: scripts/commands/fleet-e2e.ts:938, scripts/commands/fleet-e2e.ts:2188, scripts/commands/fleet-e2e.ts:2219 · confidence: HIGH -->
 - execute attached-stage occupants with correlated-only completion, so a deadline or operator abort leaves the turn `outcome-unknown` and resumable instead of failed (1282) (0b53ad818)

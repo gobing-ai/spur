@@ -3,7 +3,7 @@ kind: design
 title: "Inter-agent control plane"
 status: accepted
 created_at: 2026-08-12
-updated_at: 2026-12-07
+updated_at: 2026-12-08
 related: [G4, "0529", "0530", "0531", "0599", "0685", "0820", "1080", "1081", "1271"]
 tags: [system, G4, agent]
 ---
@@ -321,9 +321,17 @@ process, run or generation id. `InboxService` (`packages/app`) is the only reade
 | `status` | `queued` → `claimed` → `delivered` \| `failed`. `release` and the sweeper move a row back to `queued`. Settlement/release require the original `{id, attempts}` claim, so a stale consumer cannot mutate a later claim. |
 | `claimed_at`, `attempts`, `error` | Claim lease (default 10 min), with `attempts` as the claim generation. The sweeper requeues expired claims and fails a row at `MAX_ATTEMPTS`. |
 | `in_reply_to`, `thread_id` | `thread_id` is the root message id. A reply inherits it and is addressed to the original `from_id`. |
+| `context_id` | Conversation identity, separate from planning `task_id`. Context-only follow-ups retain this identity while creating distinct protocol tasks; legacy reads also accept `thread_id`. |
 | `request_key` | Idempotency (partial unique index): replay requires matching sender, recipient, body, kind, task and parent-run linkage. |
 | `task_id`, `parent_run_id` | Request linkage (formerly regex-parsed from `request_key`). |
 | `read_at` | Set by `markRead`. |
+
+A new conversation receives a generated context. A supplied context must already exist for the
+same participants; unknown or wrong-participant references are rejected before a write. Board
+composers retain only confirmed contexts, scoped to project and recipient. Starting a new
+conversation also invalidates late responses from the previous one. Same-task input continuation
+additionally requires its original protocol task and question-round handle; a context-only send
+cannot resume that task.
 
 **Atomicity:** each service mutation writes its row and one `system_events` row in one
 native synchronous transaction through the database facade, with no await between its statements;

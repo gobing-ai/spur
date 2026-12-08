@@ -947,10 +947,13 @@ A remote card declares whether it fences its own tree through `urn:spur:write-fe
 sender consults the card before enqueue and before send: write-shaped work is admitted only for a
 member that fences itself. A completed task returns its answer, its typed `DataPart` artifacts and the
 remote branch; the sender records the branch and never fetches or merges it. A member that answers
-`TASK_STATE_INPUT_REQUIRED` is not cancelled by the transport. Its intended operator-gate and
-same-task/context resume path remains incomplete; the post-release review records the runtime
-gaps, along with warm-pool, chaining, failover, and KPI limitations:
-[G82/G83 review](reports/2026-12-07-g82-g83-post-release-review.md). Contract:
+`TASK_STATE_INPUT_REQUIRED` retains its task, context, member, answer round and child workflow
+identity. Local members pause a lane-pinned nested workflow; remote continuations use the verified
+remote identity persisted on the coordination row while the proxy retains its local identity.
+Answers resume the accepted delivery without member or subprocess fallback. Durable answer digests
+allow the same answer to reattach after a lost terminal response. The
+[G82/G83 review](reports/2026-12-07-g82-g83-post-release-review.md) preserves the original findings;
+task 1555 owns implementation and current verification evidence. Contract:
 [A2A member transport](design/a2a-member-transport.md).
 
 ### 17.1 Target topology

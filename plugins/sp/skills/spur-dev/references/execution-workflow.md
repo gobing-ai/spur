@@ -127,10 +127,15 @@ omit/`--agent inline` selects the host executor. Start the run with `spur workfl
 a named executor, an explicit `vars.agent`/`vars.implementAgent`, or a headless caller selects the
 workflow subprocess path below. Never fall back silently from inline to `agent.default`.
 
+For a GTD write-lane dispatch, carry `deferFeatureSync: "true"` into the pipeline vars. Feature
+sync belongs to the serialized integration queue after landing, including when only one writer
+is currently executing; the next lane may already have branched from the prior base.
+
 **`<receipt>` is a PATH, not prose.** For a paused host work item the CLI reads the executor's receipt
 file (`readReceipt(fs, workdir, answerText)` in `packages/app/src/services/workflow-resume-ops.ts`), so
 pass the file the stage wrote — conventionally `.spur/run/<run-id>/receipts/<state>.json` with
-`{ runId, state, executor: "host", outcome: "done", … }`. A sentence is read as a missing file and the
+the [complete JSON receipt shape](../../spur-cli/references/workflows.md#host-work-item-receipt).
+A Markdown progress note is malformed; a sentence is read as a missing file and the
 resume is refused; `--answer` answers a `hitl.confirm`/`hitl.select` gate instead, and the `receipts/`
 directory is not created for you.
 

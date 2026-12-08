@@ -103,6 +103,8 @@ in the worktree copy; the invoking tree keeps the pre-run statuses until the FF-
   `spur workflow continue <run-id> --answer-text <receipt-path>` advances the run; `--agent auto` or a
   named executor runs the same definition as a child process. Both go through
   `Skill(skill="sp:spur-dev", args="run $ARGUMENTS")`.
+- Host stages write the [complete JSON receipt](../skills/spur-cli/references/workflows.md#host-work-item-receipt)
+  before continuing; a Markdown completion note is refused.
 - Implement step only (`--mode implement`): `Skill(skill="sp:code-implementation", args="$ARGUMENTS")`
 - After a full-mode run settles (done, failed or paused), print the
   [execution summary](../skills/spur-dev/references/dev-operations.md#execution-summary) unless `--no-summary`.

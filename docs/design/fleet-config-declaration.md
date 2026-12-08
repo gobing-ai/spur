@@ -3,7 +3,7 @@ kind: design
 title: "Fleet declaration in spur config — system design (feature G65)"
 status: accepted
 created_at: 2026-09-14
-updated_at: 2026-12-07
+updated_at: 2026-12-08
 related: [G65, "0856", "0857", "0858", "0859", "0860", "0861"]
 tags: [contract, G65, config, agent]
 ---
@@ -147,6 +147,30 @@ Reviewer stages never dispatch to a member holding a reusable session (ADR-121, 
 send).
 
 ## 5. Runtime vocabulary (R6)
+
+### Runtime admission and recovery
+
+An empty roster with doctor synthesis enabled uses the same effective members for resolution,
+launch specs and A2A addresses. Doctor evidence is fingerprinted, expires after 60 seconds and
+refreshes within a bounded non-model probe. A failed refresh advertises no healthy members and
+surfaces its diagnostic; authentication remains informational.
+Address lookup and the local continuation receiver share one fleet service per task-service
+instance. Healthy evidence remains cached in memory when the disk cache is read-only; failed
+probes remain visible and are retried.
+
+Final landing invokes the guarded `FeatureService` sync/completion path with receipt ports.
+Receipt checks resolve verifier identity and input fingerprints from the service's project root,
+including when a serve or CLI process has a different working directory.
+Recovery markers include the feature/task generation, so reopening a feature or adding work does
+not let a previous completion marker suppress the new lifecycle step. A declined completion keeps
+its recovery trigger available.
+
+Automatic handoff checks the exact fresh task/dependency readiness set and the declared enabled
+GTD fleet's live orchestrator before tagging through `TaskService`. Acceptance identifies the
+actual canonical `fleet:task:<wbs>:<attempt>` Inbox request, its authorized sender and declared
+recipient. Manual, unready, rest, offline and partial outcomes do not assert unobserved dispatch.
+Member failover preserves a durable selected member and delivery key across roster reorder or
+restart; uncertain work does not authorize another member to replay it.
 
 ### Routes — `apps/server/src/modules/team/` → `modules/processes/`
 

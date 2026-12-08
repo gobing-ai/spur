@@ -715,7 +715,7 @@ pipeline owns one lifecycle phase:
 > 1251 (D66): the PR-review and wayfinder-investigate spines were retired — the PR sequencing
 > lives in the `spur builder pr-status | pr-check | pr-open | pr-review` verbs, and the wayfinder
 > investigate hop is a skill procedure in `sp:wayfinder`. 1246 retired the feature-verification
-> wrapper the same way: `feature-lifecycle`'s `verifying` entry calls `spur feature verify`.
+> wrapper the same way: `feature-lifecycle`'s `verifying` entry calls `spur feature check <id> --verify`.
 
 > 0946 (D64): the `decision-routing-example.yaml` authoring sample was retired from the catalogue
 > (zero runs, example-only — `docs/design/workflow-catalogue-refactor.md` §10); the pattern lives on

@@ -125,6 +125,10 @@ advances the run. `auto` or a named executor is merged into per-task `vars.agent
 `vars.implementAgent`, and the workflow's `agent.run` steps run under that subprocess executor (see
 `execution-batch.md` § 3.2). The loop itself continues in the current session.
 
+The host receipt is JSON, not Markdown or a progress note. Follow the
+[complete host receipt contract](../../spur-cli/references/workflows.md#host-work-item-receipt)
+before the first model stage; create its directory and preserve the current work item's run/state.
+
 This is **the same rule, not an exception**: `--agent` names who does the thinking, and in a pipeline
 the thinking happens in the stages. Selecting an executor for a loop that runs no prompts would be
 meaningless.
@@ -136,6 +140,11 @@ surface instead of spawning a subprocess; a subprocess fallback happens only whe
 `executorFallback: 'traditional'`, and an unavailable fleet otherwise fails the stage explicitly
 (0937 `failed-agent`). This is an additional `agent.run` transport — it does not change the
 `--agent` selector semantics documented above, and the interactive driver never resolves to it.
+
+**GTD write lanes.** A keyed GTD task dispatch names the existing pipeline variable
+`deferFeatureSync: "true"`. Preserve it when starting or continuing that task pipeline. The
+serialized integration queue syncs the shared feature after landing; a member must not refresh
+the feature file in its lane, where independent task tables and timestamps would conflict.
 
 **Interactive task pipelines invert control into the host session (ADR-047 amendment).**
 `dev-run --mode full` and sequential `dev-run --all` with omitted `--agent` or explicit `--agent

@@ -3,7 +3,7 @@ kind: design
 title: "Workflow execution foundation — one interpreter and executor-agnostic agent.run dispatch"
 status: implemented
 created_at: 2026-10-17
-updated_at: 2026-12-02
+updated_at: 2026-12-08
 related: [D65, A92, E73, "1231", "1232", "1233", "1234", "1235", "1236", "1237", "1238", "1239", "1240", "1241", "1242"]
 tags: [contract, workflow, execution, design, D65]
 ---
@@ -360,6 +360,42 @@ the closed list (D65 R15).
   artifacts are not read.
 - Task-corpus evidence (verdict artifacts, `.spur/run/<wbs>-*.json`) keeps its filenames so
   `spur task record` and run summaries keep resolving prior runs.
+
+### 4.9 Settled stage handoffs
+
+`spur.stage-handoff/v1` carries run/state identity, optional native `actionId`, attempt, settled
+outcome, available files, verdict and open questions. The state alias remains
+`.spur/run/<runId>/handoffs/<state>.json`; action-correlated settlements also have immutable
+`<state>.<encoded-actionId>.settled.json` records. Paused/input-required progress uses
+`<state>.pending.json` and preserves the previous settled record. Required settlement failures
+stop the consumer instead of silently selecting older evidence.
+
+Predecessor selection uses `ActionRunDao` execution order (`created_at`, then SQLite insertion
+order), excludes the current/future action and progress records, and includes a prior attempt of
+the same state. Legacy records require a valid, unambiguous ISO instant; when action rows exist,
+the instant must correlate to one matching native action interval. At most three predecessors
+are attached. Host inputs use immutable contract paths; fleet/subprocess briefs also carry a
+bounded validated payload, with omission counts, so a remote recipient need not read a sender-local
+path. The receipt's real artifact can supply its review verdict; an absent verdict stays absent.
+
+### 4.10 Host receipt continuation
+
+Inline MCP receipts and legacy receipt files share the strict receipt validator. Continuation
+first resolves the existing resumable host work item and its pinned launch workspace, then
+validates receipt identity, timestamps, file paths and exclusive answer forms. Rejected
+submissions leave files, metadata and ownership unchanged.
+
+The native persistence adapter's ownership claim atomically checks resumable status and the owner
+epoch observed at initial eligibility. A stale continuation cannot claim a later pause, including
+when the same state repeats. Only the winning claim persists accepted receipt metadata and the settled stage handoff, before the
+engine executes the next action. A losing claim performs none of those writes. Required
+settlement errors interrupt continuation rather than allowing downstream work to consume stale
+evidence.
+
+Declared inputs and canonical work-item, receipt and handoff paths must stay physically beneath
+the pinned launch workspace, including existing and dangling symlinks. Repeated delivery of the
+same host pause does not consume another turn. Cancellation can release its exact recorded
+worktree claim even when the launch directory was deleted.
 
 ## 5. Tradeoffs and open questions
 

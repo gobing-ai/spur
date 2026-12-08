@@ -17,7 +17,7 @@ Which agents expose these tools: [mcp-agent-adoption](../../../../../docs/design
 | `sp_task_list` | `spur task list` | — |
 | `sp_workflow_status` | `spur workflow trace [run-id]` | Show persisted workflow run history. |
 | `sp_workflow_run` | `spur workflow run <file>` | Execute a workflow definition. |
-| `sp_workflow_continue` | `spur workflow continue [run-id]` | Resume a paused (HITL) workflow run. Omit run-id to resume the most recent paused run. |
+| `sp_workflow_continue` | `spur workflow continue [run-id]` | Resume a paused workflow run, including HITL and host work items. Omit run-id for the most recent paused run. |
 | `sp_task_create` | `spur task create <title>` | — |
 | `sp_task_update` | `spur task update <wbs> [status]` | — |
 | `sp_task_transition` | `spur task update <wbs> [status]` | — |
@@ -60,7 +60,7 @@ construction rather than by discipline. Run the CLI verb for them:
 
 - **force-done / `--force-done` / `--provenance-bypass`** — an operator override; an agent gets the `GUARD_DENIED` refusal and escalates.
 - **task `migrate` / `record` / `verdict`** — corpus repairs and pipeline evidence bookkeeping stay operator commands.
-- **`spur feature move` / `spur feature verify`** — a subtree cascade rename and a bound PASS/FAIL receipt.
+- **`spur feature move` / `spur feature check --verify`** — a subtree cascade rename and a bound PASS/FAIL receipt.
 - **`spur workflow clean` / `spur workflow promote-*`** — bulk reclamation and release promotion.
 - **rule files (`--file`) and the auto-fix mode (`--fix-mode auto`)** — presets and project-confined files only, so a remote caller cannot point the engine at an arbitrary path or rewrite a source; `suggest` exists, `auto` does not.
 - **decision evidence paths** — `evidence` is an inline instructions string; a caller-named file is never read.

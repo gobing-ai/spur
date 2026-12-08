@@ -3,7 +3,7 @@ kind: design
 title: Fleet task turns and measured warm execution
 status: implemented
 created_at: 2026-10-21
-updated_at: 2026-10-26
+updated_at: 2026-12-08
 related: [G74, G75]
 tags: [contract, G74, agent, workflow]
 ---
@@ -36,6 +36,12 @@ separate completion boundaries.
 - The durable inbox remains the sole coordination transport. Native stdio is the final executor
   adapter, not a second agent-to-agent message plane.
 - One scheduling owner, one active task turn per worker and one writer per worktree remain invariant.
+- GTD write-lane dispatch carries `deferFeatureSync: "true"` into the task pipeline. Members leave
+  the shared feature file to the serialized integration queue, which syncs it after landing;
+  lane-local task tables and timestamps must not compete across independent branches.
+- Startup resume reconciles orphan lanes before dispatch begins. Scheduling ticks and selection
+  preserve lanes whose dispatch may still be enqueueing. A keyed receiver refuses a missing
+  write lane as not-started; it never substitutes the project root as its writing workspace.
 
 ## 3. Scheduling and execution flow
 
@@ -148,6 +154,21 @@ upstream contract/release prerequisite and leave that task blocked; do not fabri
 edit ts-libs without separate authorization. Baseline and scheduling work can proceed independently.
 
 ## 6. Performance evidence and roll-out
+
+`fleet-e2e --perf --modes batch --real-agents --agents <agent> --trials <n>` selects genuine
+installed-agent serial/parallel batches. The default batch lane remains a deterministic fixture
+and cannot qualify a real-agent release. Native version qualification, source-local CLI provenance,
+dirty-source/settings/workload digests, correlated task/run/attempt IDs, actual gate receipts and
+exact history-token observations accompany the real receipt. Gate timing records its source;
+missing or mismatched evidence stays unqualified.
+
+Orchestration share subtracts the clipped union of native accepted-to-terminal execution intervals
+from total batch wall time. This boundary is accepted agent execution, including its tool work;
+it is not provider-only inference latency. Parallel durations are never summed before subtraction.
+Real `qualificationPass` and exit status require every target: positive complete measurements,
+at least two writers, overhead below 5%, parallel/serial at most 0.60, full gates per landed task
+at most 1.2, finite measured input tokens for the full workload and valid linear landings.
+Fixture measurement/ratio results retain their existing exit semantics with null real qualification.
 
 Extend the existing fleet E2E driver; reuse trace/output observers rather than a new telemetry service.
 Record queue/capacity wait separately from preparation, first useful output, agent work, required

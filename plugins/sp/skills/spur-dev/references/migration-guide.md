@@ -168,8 +168,8 @@ spur feature refresh --all --json
 ```
 
 A missing, stale, running, or failed feature-verification receipt is unfinished work, not something
-to hide by forcing a transition. Run `spur feature verify <id>` after the applicable full project
-gate passes. Ordinary warnings can remain visible; do not manufacture a clean report by editing
+to hide by forcing a transition. Run `spur feature check <id> --verify` to execute the verification
+pass and record its receipt. Ordinary warnings can remain visible; do not manufacture a clean report by editing
 history or suppressing findings.
 
 ## 7. Final acceptance and rollback

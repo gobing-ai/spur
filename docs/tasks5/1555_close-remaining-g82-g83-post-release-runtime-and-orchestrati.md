@@ -4,7 +4,7 @@ name: Close remaining G82/G83 post-release runtime and orchestration findings
 status: testing
 template: standard
 created_at: 2026-12-08T02:12:21.372Z
-updated_at: "2026-12-08T08:06:23.334Z"
+updated_at: "2026-12-08T19:27:38.109Z"
 feature_id: G83
 
 ac_altitude: task-local
@@ -403,57 +403,35 @@ Before the final gate, freeze all tracked/untracked project inputs; write transi
 
 ### Solution
 
-Verification correction (2026-12-08): FAIL; the earlier statement that all fifteen requirements are implemented is not accepted. See docs/reports/1555-verification.md for the complete R1-R15 disposition and remaining implementation. The bounded fix pass corrected health expiry, strict timestamps/inline validation, declined-completion recovery, SSE fallback time, failover contract routing, GTD consumer checks, false done receipts, protocol context plumbing and interval-union measurement. Same-task local continuation is explicitly refused until its receiver resume port exists. Workflow YAML changes that appeared concurrently were preserved; this verifier did not edit them. Real-agent qualification was not executed.
+The accepted worker implementations are consolidated in the main working tree. The three detached worker snapshots have no separate commits or missing implementation; patches, untracked files and dispositions are preserved under `.spur/run/1555-build/consolidation-archive/` and `worktree-consolidation.json`. The relocated continuation test is byte-identical to its canonical services test. All further work uses main.
 
-**ALL FIFTEEN REQUIREMENTS IMPLEMENTED.** Executed in-session over three passes because the precheck
-size gate (15 R-items vs the fixed maximum of 10) blocks `/sp-dev-run`, not because the work was
-optional. Two protected workflow definitions were edited (`task-pipeline.yaml`, `idea-pipeline.yaml`)
-under the operator's explicit "go ahead" — the task text put those behind authorization, and the
-authorization was given for this batch.
+- R1: warm sessions hold entry-bound turn leases through settlement/cancellation and release them on every outcome.
+- R2: fleet resolution, launch specifications and addresses use the same effective roster.
+- R3: production CLI/server composition binds doctor synthesis, unknown-auth admission, shared health evidence and visible probe failures.
+- R4: production integration uses receipt-gated feature completion and generation markers, preserves explicitly configured full gate commands and supplies the canonical command when unconfigured, and defers shared feature synchronization to serialized landing. Recurring scheduling preserves an in-flight lane; explicit startup resume retains crash reconciliation.
+- R5: native host settlement is recorded before downstream actions, preserving immutable action handoffs.
+- R6: local members execute durable nested workflows in their writing lane, retain task/context through repeated questions, and return captured output/artifacts after restart. A missing keyed write lane refuses invocation instead of falling back to the project root.
+- R7: direct/proxy HTTP continuation preserves local and remote identities, pins answer rounds, and reattaches repeated answers after lost terminal responses without replaying accepted work.
+- R8: the registered handoff action uses real task readiness, the GTD consumer, Inbox and lane execution.
+- R9: remaining deadlines cover token helpers, refresh retries, silent SSE and stalled bodies; cancellation reaches the helper.
+- R10: the Board reuses only scoped confirmed contexts and isolates late responses, reset state and duplicate sends.
+- R11: host resume uses an atomic owner/action cursor and the initial eligibility snapshot; losing submissions write nothing. Physical confinement, cancellation and external settlement retain the winning lane lease and action evidence.
+- R12: inline MCP receipts reject malformed data before writes; valid inline and legacy file receipts remain supported. The CLI/reference contract now gives the complete host JSON receipt shape and continuation semantics.
+- R13: real batch mode runs installed qualified agents, checked result artifacts, exact token/session joins, native interval unions, full gate receipts and linear landings. Qualification requires every original target. Real native runs exposed and verified the gate, feature ownership, telemetry retention and lane safety repairs. A complete qualifying serial/parallel run is still UNMET: Claude Code 2.1.308 now reports an exhausted session quota, resetting at 1:10 p.m. Los Angeles time. All live retries are stopped; no fixture or waiver substitutes for this acceptance.
+- R14: handoffs follow persisted native action order, including equal timestamps and same-state retries; missing evidence is explicit.
+- R15: native HTTP/SQLite failover preserves the selected route after restart and never replays unknown accepted outcomes.
 
-Verification status per requirement: R13's real-agent qualification run is the ONE thing not executed
-(it needs an authorized paid real-agent run on installed executors). Its gate is implemented and a
-fixture can no longer claim it; the task says to leave it unmet rather than waive it.
+Current focused lane/strategy/loop suite: 83 PASS / 267 assertions. Benchmark regressions: 46 PASS / 171 assertions. Host event retention/catalog suite: 61 PASS / 2756 assertions. CLI continuation production suite: 2 PASS / 23 assertions. Current build:all/bundle, full typecheck, Cloudflare test, plugin-install smoke, Biome, diff checks and affected skill validations pass. Final whole-tree gate results belong to Testing/Review and the canonical verdict, not these focused counts.
 
-| Req | Change |
-| --- | --- |
-| R11, R12 | `receipt.ts:190` `parseReceiptStrict` (declared keys only, single-segment ids, ISO instants, `finishedAt` null only for non-done, `done` requires `finishedAt >= startedAt`, non-empty paths, optional `reason`/`contract`); legacy `parseReceipt` untouched for files on disk. `ContinuePausedOptions.receipt` + `workflow-resume-ops.ts:452` refuses `receipt`+`answerText`, a receipt on a non-host run, a non-`host` executor, no pending work item, and re-checks the pause at the resume claim; a refused submission writes nothing. MCP (`tools-workflow.ts:150`) validates the object and stops writing `inline-receipt.json` first. |
-| R1 | `warm-session-pool.ts:200` `leaseExisting` (entry-bound, idempotent release, `lastUsedAt` at settlement, never decrements a replacement entry); `warm-turn-dispatch.ts:96` `leaseTurnSession?`; the dispatcher leases after open/adoption and releases in `finally` on every settlement/failure/cancel/thrown path. |
-| R9 | `a2a-member-transport.ts:265` one absolute dispatch deadline shared by card, credential, send, poll and cancel; `tokenCommand` timeout clamped to the remainder; subscription gets its own `min(5s, remaining)` budget and aborts the pending read; a dropped stream polls on the same budget instead of resubscribing; a spent budget is `outcome-unknown`. |
-| R2 | `fleet-service.ts:557` `effectiveMembers` — ONE roster for `resolve`, `memberAddresses` and `specs`. |
-| R3 | New `fleet-executor-health.ts`: doctor cache (fingerprint + 60 s TTL) → one model-stripped `probeAuth:false` pass; config order, profile↔binary mapping, disabled/unusable excluded, coalesced refreshes, failed probes never cached; the default for every `FleetService`. |
-| R15 | `fleet-dispatch.ts:317` `requestKeyFor`: first candidate keeps `${runId}/${state}`, later ones `${runId}/${state}/failover/<member>`; `unavailable` advances the ladder; the executor's failure text now reaches the classifier. |
-| R14 | `stage-handoff.ts` `selectPredecessors` — settlement time, then attempt, then state (was file name); `paused` and the starting stage's own attempt excluded; `attempt` defaults to 1 for legacy artifacts. |
-| R5 | `describePredecessors` + `actions/agent-run.ts` wiring: fleet and subprocess prompts carry the same validated settled-predecessor signposts a host work item carries as inputs; an escalated stage's handoff records `paused`, never `done`. |
-| R7 | `resumeInput` re-reads the paused task first (wrong/terminal/unknown task or moved `contextId` → no request, no write); answer key per ROUND (`<taskId>:answer:<n>`, round persisted), so a replay re-attaches and a second question stays answerable. |
-| R10 | `inbox_messages.context_id` — migration `0063` (guarded, mirrored drizzle file, `0054` file converged), DAO/service/DTO/contract wiring, `a2a.threads.send` carries `contextId` instead of overloading `taskId`, replies inherit their thread's context. |
-| R4 | `fleet-integration-queue.ts`: a landing writes a `fleet.feature.completed` marker and an empty-queue tick runs the same serialized claim to finish an owed completion (crash between landing and completion heals, idempotently, without replaying the landing); `strategy-runtime.ts` no longer returns early when nothing is unlanded and claims completion from FRESH task state. |
-| R6 | `agent.run`'s input-required outcome is `ok + data.escalated` (it returned `ok:false`, failing the state before any guard could run); the action records which stage asked (`<wbs>-question-from`); `task-pipeline.yaml` gains `remediate → escalate`, `review → escalate` (declared ahead of certification/repair), answered returns to the ASKING stage (`__escalateReturn`), the escalate bound/default preserved. |
-| R8 | New registered action `handoff.dispatch` (`actions/handoff-dispatch.ts`, registered in `builtins.ts`, wired in `workflow-engine-factory.ts`) replaces the blind `fleet:auto` shell hop in `idea-pipeline.yaml`: it validates the `spur.handoff/v1` artifact, refuses to dispatch in manual mode or with an offline GTD consumer (no live `write` claim), tags the ready set only then, and OBSERVES acceptance per task inside a bounded wait — reporting `dispatched` / `partial` / `dispatched-unobserved` / `consumer-offline` / `manual` / `nothing-ready`, starting no daemon and sending no duplicate request. |
-| R13 | `fleet-e2e-batch-perf.ts` gains `provenance`, `linearLandings` and a `qualification` verdict separate from the measured `pass`: a deterministic fixture is unqualified by construction, and a real-agent run is unqualified when overhead, gates-per-landing, the ratio, `maxWriters >= 2`, linear landings or a finite positive median input-token count is missing — each unmet condition named. The CLI prints the qualification state instead of a bare PASS/MISS. No paid run was executed. |
+Detailed traceability and source/log hashes: `docs/reports/1555-verification.md` and `docs/reports/1555-runtime-e2e-receipt.json`. Actual live diagnostics, including the quota message and reproducible lane/feature conflicts, are retained under `.spur/run/1555-build/`. No root commit, staging, push, release or snapshot deletion has been performed. Task 1555 must remain testing until R13 has a qualifying receipt and the final harness gates pass.
 
-Verification (this session):
+Final-local verification caught and corrected an explicit qualityGateCmd compatibility regression in the default fallback. Existing CLI assertions are unchanged: all 7 production cases / 95 assertions pass, alongside 46 strategy cases / 158 assertions. Project checks use the repository-pinned Biome 2.5.15; earlier global-formatter differences were corrected without changing assertions.
 
-- `packages/domain`, `packages/app`, `apps/server` and root typecheck clean; `biome check` clean on all
-  50 changed files; both workflow definitions pass `spur workflow validate`.
-- Suites green: receipt (25), workflow-resume-ops (13), tools-workflow (14), warm pool/dispatch/member
-  session (38), a2a transport + http client (57), fleet-service/fleet-executor-health/agent-doctor-ops
-  (52), fleet-dispatch (35), stage-handoff (10), inbox-service (34), fleet-integration-queue (13),
-  strategy-runtime (41), agent-run-fleet (24), handoff-dispatch (6), task-pipeline escalation routing
-  (7), task-pipeline triage/proof-chain/proportional/action-budget (70), idea-pipeline definition and
-  routing + idea-handoff (82), batch-perf (13), fleet-e2e-perf (21), spur-domain migrations + inbox DAO
-  (94 + 86), a2a threads + mcp tools (92).
-- Pre-existing and environmental (fail identically with this change set stashed): `mcp-module.test.ts`
-  AC4 and the `wrapup-pipeline` / `code-latency` timing tests.
+Broader integration checks preserved the original first-tick restart/orphan contracts: startup reconciliation is shared once per project/runtime rather than requiring callers to explicitly resume first. The unchanged fleet lane E2Es and the new enqueue race checks pass together (58 tests / 203 assertions). The MCP test fixture now awaits actual asynchronous upstream shutdown and cleans failed cases; actor forwarding assertions were strengthened. No production MCP parser or timeout was changed.
 
-Known limits stated rather than waived:
+Final local gate found intermittent stdio MCP input loss (zero upstream requests with clean EOF). Failure-first eager-input regression reproduced the reader failure. The bridge now consumes UTF-8 stdin lazily, including split characters, CRLF and an unterminated final request, while forwarding before EOF. Focused bridge/gateway/real CLI interop: 31 PASS, 0 FAIL, 106 assertions (`.spur/run/1555-build/mcp-input-green.log`). Build all and Cloudflare checks PASS. Final whole-tree gate follows; R13 remains UNMET because the real Claude session quota is exhausted.
 
-- R13's real qualification has no receipt: `docs/reports/1555-runtime-e2e-receipt.json` is not written,
-  and `qualified` stays false until an authorized real-agent run produces the evidence.
-- The adaptive `review`/`remediate` escalation path was proven against the live definition's guards and
-  the action's result contract, not an end-to-end engine run of those two stages.
-- No public noun/verb, dependency, authentication gate or breaking schema change was added; migration
-  0063 is additive with a guard.
+Consolidation is complete: all accepted detached worktree changes are integrated into main; zero unique implementation remains. Snapshot archives retained; no worker is active. Final regular suite14157 PASS/0 FAIL; coverage and49pre/3post rules PASS. Generated MCP help inventory refreshed; reference, dependency, script, promotion, budget, importer, repo-wide64, build:all, CF and plugin checks PASS. Heavy run175 PASS/2 FAIL/1 SKIP. Daemon chain missed90s only in4x phase; existing serial classification now preserves both original scenarios, focused2 PASS/19 assertions with failure artifact capture. Native Dsh remained open beyond test budget and owned subprocess was terminated; no external SDK patch. R13 native Claude quota remains exhausted. Full final feature/heavy PASS remains unavailable; no shippable claim or commit.
 
 ### Testing
 
@@ -463,56 +441,67 @@ Known limits stated rather than waived:
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | packages/app/tests/services/warm-session-pool.test.ts and warm-turn-dispatch.test.ts; apps/cli/tests/commands/agent/loop-member-session.test.ts (10 pass). |
-| R2 | MET | packages/app/tests/services/fleet-service.test.ts; production effectiveMembers is shared by resolution/specs/addresses. |
-| R3 | PARTIAL | packages/app/src/services/fleet-executor-health.ts:73; expiry regression passes, failed refresh still silently returns an empty roster. |
-| R4 | PARTIAL | apps/cli/src/commands/agent/shared.ts:580; guarded completion callbacks remain unbound in production despite queue recovery fixes. |
-| R5 | PARTIAL | packages/app/src/services/workflow-resume-ops.ts:263 and packages/app/src/workflow/actions/agent-run.ts:806; no settled host handoff on receipt acceptance; paused per-state artifact can overwrite prior evidence. |
-| R6 | PARTIAL | packages/app/src/services/a2a-task-service.ts:284; local projection cannot expose input-required. Escalated receipt regression now prevents false done, but no real service/engine resume round trip. |
-| R7 | PARTIAL | packages/app/src/services/a2a-task-service.ts:218; receiver explicitly refuses same-task continuation. Real HTTP probe returns 400; native client now carries both IDs. |
-| R8 | PARTIAL | packages/app/src/workflow/actions/handoff-dispatch.ts:95; orchestrator/GTD and historical-row checks fixed, but automatic eligibility/fresh readiness/exact acceptance identity incomplete. |
-| R9 | PARTIAL | packages/app/src/services/a2a-member-transport.ts:329; token subprocess never receives options.signal; subscription passes signal only. Real token-budget-probe.json records 315 ms after a 20 ms abort; a 401 refresh reuses the original relative helper timeout. |
-| R10 | PARTIAL | apps/web/src/components/GlobalAgentBar.tsx:455; backend context probe passes, Board does not retain/send the conversation context. |
-| R11 | PARTIAL | packages/app/src/services/workflow-resume-ops.ts:261; receipt and pause metadata still land before the resume engine ownership claim at line 271. |
-| R12 | MET | packages/app/tests/workflow/receipt.test.ts and packages/app/tests/services/workflow-resume-ops.test.ts; strict schema/timestamp/answer-form regression tests pass. |
-| R13 | UNMET | scripts/commands/fleet-e2e.ts:2047; batch mode still fixture-only. Interval union fixed, but heavy ratio 0.639485 exceeds 0.6, overhead 0.3296 exceeds 0.05, tokens unmeasured, no real-agent receipt. |
-| R14 | PARTIAL | packages/app/src/workflow/stage-handoff.ts:38 and :61; timestamp ordering without persisted action identity; same-state retries excluded. |
-| R15 | PARTIAL | packages/app/src/workflow/fleet-dispatch.ts:332 and :363; failover envelope regression passes, durable selected-member/order-independent restart identity remains absent. |
+| R1 | MET | `packages/app/tests/services/warm-turn-dispatch.test.ts:154` — entry-bound active-turn lease and settlement paths |
+| R2 | MET | `packages/app/tests/services/fleet-service.test.ts:135` — same effective roster for resolution, launch specs and addresses |
+| R3 | MET | `apps/cli/tests/commands/agent/fleet-synthesis.test.ts:9` — actual CLI doctor composition, unknown-auth eligibility and visible failure; server context regressions |
+| R4 | MET | `packages/app/tests/services/strategy-runtime-feature-production.test.ts:332` — real Git landing and guarded FeatureService; receipt-gated completion and restart reconciliation |
+| R5 | MET | `packages/app/tests/services/workflow-resume-ops.test.ts:190` — real host settlement before downstream action; immutable native action handoffs across surfaces |
+| R6 | MET | `packages/app/tests/services/workflow-member-runner.test.ts:102` — natural lane-pinned nested workflow, two questions, restarted service and cancellation |
+| R7 | MET | `packages/app/tests/services/a2a-remote-continuation.test.ts:323` — real native HTTP direct and proxy continuation, distinct identities, answer replay and lost terminal response |
+| R8 | MET | `packages/app/tests/services/workflow-handoff-production.test.ts:288` — registered engine action through real task readiness, GTD consumer, Inbox and lane execution |
+| R9 | MET | `packages/app/tests/services/a2a-deadline.heavy.test.ts:183` — real token child cancellation, remaining-budget 401 refresh, silent SSE and hanging body |
+| R10 | MET | `apps/web/tests/conversation-context.heavy.test.ts:1` — built Board in Chromium: confirmed context reuse/reset, late-response isolation and duplicate-send guard; real server SQLite threads |
+| R11 | MET | `packages/app/tests/services/workflow-receipt-claim-race.test.ts:89` — actual ownership CAS, same-token winner and stale A-to-B rejection; physical confinement, cancellation and external settlement |
+| R12 | MET | `apps/server/tests/modules/mcp/tools-workflow.test.ts:60` — real MCP/application boundary refuses malformed inline receipts before writes; valid inline and legacy receipt continuation |
+| R13 | UNMET | `scripts/commands/fleet-e2e-batch-perf.test.ts:13` — real native Claude runs exposed verified runtime/fixture repairs; 46 deterministic tests pass; all-target qualification is blocked by the native CLI session quota |
+| R14 | MET | `packages/app/tests/workflow/stage-handoff.test.ts:21` — native persisted action order, equal timestamps, same-state retries, strict legacy correlation and visible missing evidence |
+| R15 | MET | `packages/app/tests/workflow/fleet-dispatch-native-loopback.test.ts:237` — real HTTP and SQLite failover, selected-route restart and unknown-outcome no replay |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 | MET | test | packages/app/tests/services/warm-session-pool.test.ts and warm-turn-dispatch.test.ts; apps/cli/tests/commands/agent/loop-member-session.test.ts (10 pass). |
-| AC2 | MET | test | packages/app/tests/services/fleet-service.test.ts; production effectiveMembers is shared by resolution/specs/addresses. |
-| AC3 | PARTIAL | test | packages/app/src/services/fleet-executor-health.ts:73; expiry regression passes, failed refresh still silently returns an empty roster. Executable partial evidence: packages/app/tests/services/fleet-executor-health.test.ts; cache/error regressions passed, diagnostics remain incomplete. |
-| AC4 | UNMET | manual-review | apps/cli/src/commands/agent/shared.ts:580; guarded completion callbacks remain unbound in production despite queue recovery fixes. |
-| AC5 | PARTIAL | test | packages/app/src/services/workflow-resume-ops.ts:263 and packages/app/src/workflow/actions/agent-run.ts:806; no settled host handoff on receipt acceptance; paused per-state artifact can overwrite prior evidence. Executable partial evidence: packages/app/tests/workflow/stage-handoff.test.ts; schema/selection tests passed, host settlement production path remains incomplete. |
-| AC6 | UNMET | manual-review | packages/app/src/services/a2a-task-service.ts:284; local projection cannot expose input-required. Escalated receipt regression now prevents false done, but no real service/engine resume round trip. |
-| AC7 | PARTIAL | command | packages/app/src/services/a2a-task-service.ts:218; receiver explicitly refuses same-task continuation. Real HTTP probe returns 400; native client now carries both IDs. Command: bun .spur/run/1555-verify/protocol-probe.ts; .spur/run/1555-verify/protocol-probe.json. |
-| AC8 | PARTIAL | test | packages/app/src/workflow/actions/handoff-dispatch.ts:95; orchestrator/GTD and historical-row checks fixed, but automatic eligibility/fresh readiness/exact acceptance identity incomplete. Executable partial evidence: packages/app/tests/workflow/actions/handoff-dispatch.test.ts; 10 tests passed including rest and historical-run refusals, actual exact-request dispatch remains incomplete. |
-| AC9 | PARTIAL | command | packages/app/src/services/a2a-member-transport.ts:329; token subprocess never receives options.signal; subscription passes signal only. Real token-budget-probe.json records 315 ms after a 20 ms abort; a 401 refresh reuses the original relative helper timeout. Executable partial evidence: bun .spur/run/1555-verify/token-budget-probe.ts; failed: 315 ms elapsed after 20 ms abort. Native HTTP body/SSE tests passed in full suite. |
-| AC10 | PARTIAL | command | apps/web/src/components/GlobalAgentBar.tsx:455; backend context probe passes, Board does not retain/send the conversation context. Command: bun .spur/run/1555-verify/protocol-probe.ts; .spur/run/1555-verify/protocol-probe.json. |
-| AC11 | PARTIAL | test | packages/app/src/services/workflow-resume-ops.ts:261; receipt and pause metadata still land before the resume engine ownership claim at line 271. Executable partial evidence: packages/app/tests/services/workflow-resume-ops.test.ts; 15 tests passed, no successful losing-concurrent-resume no-write proof. |
-| AC12 | MET | test | packages/app/tests/workflow/receipt.test.ts and packages/app/tests/services/workflow-resume-ops.test.ts; strict schema/timestamp/answer-form regression tests pass. |
-| AC13 | UNMET | command | scripts/commands/fleet-e2e.ts:2047; batch mode still fixture-only. Interval union fixed, but heavy ratio 0.639485 exceeds 0.6, overhead 0.3296 exceeds 0.05, tokens unmeasured, no real-agent receipt. Command: bun test --config=bunfig.heavy.toml --timeout=20000 ./scripts/commands/fleet-e2e-batch-perf.heavy.test.ts (1 pass, 1 fail). |
-| AC14 | UNMET | manual-review | packages/app/src/workflow/stage-handoff.ts:38 and :61; timestamp ordering without persisted action identity; same-state retries excluded. |
-| AC15 | PARTIAL | test | packages/app/src/workflow/fleet-dispatch.ts:332 and :363; failover envelope regression passes, durable selected-member/order-independent restart identity remains absent. Executable partial evidence: packages/app/tests/workflow/fleet-work-item.test.ts; 7 tests passed including failover-key contract routing, selected-member restart persistence remains absent. |
+| AC1 | MET | test | `packages/app/tests/services/warm-turn-dispatch.test.ts:154` — entry-bound active-turn lease and settlement paths |
+| AC2 | MET | test | `packages/app/tests/services/fleet-service.test.ts:135` — same effective roster for resolution, launch specs and addresses |
+| AC3 | MET | test | `apps/cli/tests/commands/agent/fleet-synthesis.test.ts:9` — actual CLI doctor composition, unknown-auth eligibility and visible failure; server context regressions |
+| AC4 | MET | test | `packages/app/tests/services/strategy-runtime-feature-production.test.ts:332` — real Git landing and guarded FeatureService; receipt-gated completion and restart reconciliation |
+| AC5 | MET | test | `packages/app/tests/services/workflow-resume-ops.test.ts:190` — real host settlement before downstream action; immutable native action handoffs across surfaces |
+| AC6 | MET | test | `packages/app/tests/services/workflow-member-runner.test.ts:102` — natural lane-pinned nested workflow, two questions, restarted service and cancellation |
+| AC7 | MET | test | `packages/app/tests/services/a2a-remote-continuation.test.ts:323` — real native HTTP direct and proxy continuation, distinct identities, answer replay and lost terminal response |
+| AC8 | MET | test | `packages/app/tests/services/workflow-handoff-production.test.ts:288` — registered engine action through real task readiness, GTD consumer, Inbox and lane execution |
+| AC9 | MET | test | `packages/app/tests/services/a2a-deadline.heavy.test.ts:183` — real token child cancellation, remaining-budget 401 refresh, silent SSE and hanging body |
+| AC10 | MET | test | `apps/web/tests/conversation-context.heavy.test.ts:1` — built Board in Chromium: confirmed context reuse/reset, late-response isolation and duplicate-send guard; real server SQLite threads |
+| AC11 | MET | test | `packages/app/tests/services/workflow-receipt-claim-race.test.ts:89` — actual ownership CAS, same-token winner and stale A-to-B rejection; physical confinement, cancellation and external settlement |
+| AC12 | MET | test | `apps/server/tests/modules/mcp/tools-workflow.test.ts:60` — real MCP/application boundary refuses malformed inline receipts before writes; valid inline and legacy receipt continuation |
+| AC13 | UNMET | command | `scripts/commands/fleet-e2e-batch-perf.test.ts:13` — real native Claude runs exposed verified runtime/fixture repairs; 46 deterministic tests pass; all-target qualification is blocked by the native CLI session quota |
+| AC14 | MET | test | `packages/app/tests/workflow/stage-handoff.test.ts:21` — native persisted action order, equal timestamps, same-state retries, strict legacy correlation and visible missing evidence |
+| AC15 | MET | test | `packages/app/tests/workflow/fleet-dispatch-native-loopback.test.ts:237` — real HTTP and SQLite failover, selected-route restart and unknown-outcome no replay |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
 
-<!-- spur:record-review -->
+#### Completion review checkpoint — task 1555
 
-**SECU findings** (pipeline verify step — verdict: FAIL)
+Scope: consolidated main working tree on 907ea234c372b254ba60ea1f8347ef1d768cdd03. All accepted detached worktree changes are present; no separate commit or unique implementation remains to merge. Snapshot patches/untracked archives are preserved under `.spur/run/1555-build/consolidation-archive/`. This checkpoint supersedes older implementation-gap and installation-approval dispositions.
 
-| Priority | Dimension | Location | Finding |
-|----------|-----------|----------|----------|
-| P1 | design-conformance | — | Runtime receiver resume, guarded completion binding, persisted handoff action order and real batch mode are incomplete. Additive 0063 migration is a documented design change; no completion waiver inferred. |
-| P1 | heavy-perf | — | .spur/run/1555-verify/perf-heavy-final.log: 1 pass, 1 fail; failed-batch-perf-receipt.json contains ratio 0.639485 and measured overhead 0.3296. |
-| P1 | protocol-round-trip | — | .spur/run/1555-verify/protocol-probe.json: same-task continuation HTTP 400, supplied contexts preserved. |
-| P1 | runtime-receipt | — | docs/reports/1555-runtime-e2e-receipt.json explicitly records complete=false, qualification=false and all fifteen dispositions. |
-| P1 | project-gate | — | .spur/run/1555-verify/spur-check-retry.log: lint/typecheck and 49 pre-rules pass; 13989 tests pass, 2 fail. Composition fixture corrected (5 isolated pass); gateway scenario isolated pass does not erase full-run failure. Post-check rules did not run. |
-| P4 | coverage | — | Coverage: raw full-run 99.07% functions, 98.90% lines in spur-check-retry.log. Failed tests mean no successful whole-tree coverage certificate is claimed. |
-| P1 | deadline-token-probe | — | bun .spur/run/1555-verify/token-budget-probe.ts: real credential helper delayed subscription rejection to 315 ms despite a 20 ms abort. |
+Functional traceability: all R1–R15 and AC1–AC15 remain in scope. R1–R12/R14/R15 have executable service/engine/SQLite/HTTP/browser evidence in `docs/reports/1555-runtime-e2e-receipt.json`. R13/AC13 remains UNMET. Real qualified Claude Code 2.1.308 attempts executed and one native task landed through the full gate; the session quota prevented full serial/parallel KPI qualification. Installation approval is already resolved. A single landing or fixture measurements cannot certify the complete benchmark.
+
+Security/correctness: host ownership CAS precedes evidence/settlement writes; losing submissions, stale A-to-B continuations, physically escaping paths and uncertain remote outcomes are covered. Member identities, persisted attempts and lanes remain pinned across restart, multiple questions and cancellation. Startup reconciliation is shared before dispatch and later polls preserve in-flight lanes; missing keyed lanes refuse execution. Explicit gate overrides are preserved and the default gate is supplied when absent. Shared feature synchronization is deferred to serialized integration.
+
+Architecture/efficiency: the implementation reuses the workflow interpreter, A2aTaskService/InboxService, Domain DAOs and existing integration queue. No new public CLI noun/verb, dependency, alternate IPC transport or external SDK patch. MCP now consumes stdin lazily instead of eager readline subscription; actual failure-first buffered-input regression and real CLI/gateway interoperability pass. Streaming preserves split UTF-8, CRLF and EOF-tail requests.
+
+Usability: Doctor failures are visible, Board confirmed conversation context stays scoped, and stale responses cannot overwrite a new thread. Host continuation docs/help describe the complete receipt contract. Existing permission policy and all benchmark targets remain enforced.
+
+| Severity | Dimension | Location | Remaining finding |
+| --- | --- | --- | --- |
+| P1 | release acceptance | `scripts/commands/fleet-e2e.ts` | R13/AC13 lacks the required all-target real-agent serial/parallel qualification receipt. Native Claude session quota is exhausted; evidence: `.spur/run/1555-build/claude-session-limit.json`. Resume the existing benchmark after quota availability. Task stays testing and G83 is not shippable. |
+
+Verification: focused MCP/gateway/installed CLI 31 PASS/106 assertions; build:all and Cloudflare PASS. Regular suite finished:14157 PASS/0 FAIL; coverage and pre/post rules PASS. Generated reference drift was refreshed and checks PASS. Repo-wide64 PASS. Heavy175 PASS/2 FAIL/1 SKIP; corrected daemon serial E2E2 PASS. Full final bound feature PASS is unavailable. No assertions, timeouts, coverage thresholds, gate rules or performance targets were weakened. No root commit, staging, push or release performed.
+
+Additional unresolved findings:
+
+| Severity | Dimension | Location | Finding |
+| --- | --- | --- | --- |
+| P1 | native-integration | `apps/cli/tests/workflow/dsh-executor-e2e.heavy.test.ts:182` | Installed Dsh native executor did not exit; owned over-budget child terminated, actual test FAIL. Prior direct-native and SDK lifecycle probes independently retained ready output with an open process. Requires native executor lifecycle resolution/qualification; no external package patched. |
+| P2 | final-verification | `config/test-lanes.json:647` | Full heavy and bound feature PASS remain unavailable. Daemon test serial correction passes both cases separately; generated MCP reference check passes after refresh. Preserve original failed receipts and rerun the complete gate after external blockers are resolved. |
 
 ### References
 

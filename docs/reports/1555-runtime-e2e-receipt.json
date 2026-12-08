@@ -2,89 +2,90 @@
     "schema": "spur.task-verification-evidence/v1",
     "wbs": "1555",
     "feature": "G83",
-    "baselineCommit": "66e448a8d075b426bd3dc02c1189668650e49607",
+    "baselineCommit": "907ea234c372b254ba60ea1f8347ef1d768cdd03",
     "verdict": "FAIL",
     "complete": false,
     "qualification": {
-        "realAgentsExecuted": false,
+        "realAgentsExecuted": true,
         "qualified": false,
-        "reason": "No real-agent batch mode/qualification receipt; fixture measurements cannot qualify"
+        "reason": "R13/AC13: qualified Claude Code 2.1.308 native attempts executed, but the CLI session quota is exhausted; no all-target PASS receipt",
+        "repeatCommand": "bun run fleet-e2e --perf --modes batch --real-agents --agents claude --trials 1 --keep"
     },
     "requirements": [
         {
             "id": "R1",
             "status": "MET",
-            "evidence": "packages/app/tests/services/warm-session-pool.test.ts and warm-turn-dispatch.test.ts; apps/cli/tests/commands/agent/loop-member-session.test.ts (10 pass)."
+            "evidence": "`packages/app/tests/services/warm-turn-dispatch.test.ts:154` \u2014 entry-bound active-turn lease and settlement paths"
         },
         {
             "id": "R2",
             "status": "MET",
-            "evidence": "packages/app/tests/services/fleet-service.test.ts; production effectiveMembers is shared by resolution/specs/addresses."
+            "evidence": "`packages/app/tests/services/fleet-service.test.ts:135` \u2014 same effective roster for resolution, launch specs and addresses"
         },
         {
             "id": "R3",
-            "status": "PARTIAL",
-            "evidence": "packages/app/src/services/fleet-executor-health.ts:73; expiry regression passes, failed refresh still silently returns an empty roster."
+            "status": "MET",
+            "evidence": "`apps/cli/tests/commands/agent/fleet-synthesis.test.ts:9` \u2014 actual CLI doctor composition, unknown-auth eligibility and visible failure; server context regressions"
         },
         {
             "id": "R4",
-            "status": "PARTIAL",
-            "evidence": "apps/cli/src/commands/agent/shared.ts:580; guarded completion callbacks remain unbound in production despite queue recovery fixes."
+            "status": "MET",
+            "evidence": "`packages/app/tests/services/strategy-runtime-feature-production.test.ts:332` \u2014 real Git landing and guarded FeatureService; receipt-gated completion and restart reconciliation"
         },
         {
             "id": "R5",
-            "status": "PARTIAL",
-            "evidence": "packages/app/src/services/workflow-resume-ops.ts:263 and packages/app/src/workflow/actions/agent-run.ts:806; no settled host handoff on receipt acceptance; paused per-state artifact can overwrite prior evidence."
+            "status": "MET",
+            "evidence": "`packages/app/tests/services/workflow-resume-ops.test.ts:190` \u2014 real host settlement before downstream action; immutable native action handoffs across surfaces"
         },
         {
             "id": "R6",
-            "status": "PARTIAL",
-            "evidence": "packages/app/src/services/a2a-task-service.ts:284; local projection cannot expose input-required. Escalated receipt regression now prevents false done, but no real service/engine resume round trip."
+            "status": "MET",
+            "evidence": "`packages/app/tests/services/workflow-member-runner.test.ts:102` \u2014 natural lane-pinned nested workflow, two questions, restarted service and cancellation"
         },
         {
             "id": "R7",
-            "status": "PARTIAL",
-            "evidence": "packages/app/src/services/a2a-task-service.ts:218; receiver explicitly refuses same-task continuation. Real HTTP probe returns 400; native client now carries both IDs."
+            "status": "MET",
+            "evidence": "`packages/app/tests/services/a2a-remote-continuation.test.ts:323` \u2014 real native HTTP direct and proxy continuation, distinct identities, answer replay and lost terminal response"
         },
         {
             "id": "R8",
-            "status": "PARTIAL",
-            "evidence": "packages/app/src/workflow/actions/handoff-dispatch.ts:95; orchestrator/GTD and historical-row checks fixed, but automatic eligibility/fresh readiness/exact acceptance identity incomplete."
+            "status": "MET",
+            "evidence": "`packages/app/tests/services/workflow-handoff-production.test.ts:288` \u2014 registered engine action through real task readiness, GTD consumer, Inbox and lane execution"
         },
         {
             "id": "R9",
-            "status": "PARTIAL",
-            "evidence": "packages/app/src/services/a2a-member-transport.ts:329; token subprocess never receives options.signal; subscription passes signal only. Real token-budget-probe.json records 315 ms after a 20 ms abort; a 401 refresh reuses the original relative helper timeout."
+            "status": "MET",
+            "evidence": "`packages/app/tests/services/a2a-deadline.heavy.test.ts:183` \u2014 real token child cancellation, remaining-budget 401 refresh, silent SSE and hanging body"
         },
         {
             "id": "R10",
-            "status": "PARTIAL",
-            "evidence": "apps/web/src/components/GlobalAgentBar.tsx:455; backend context probe passes, Board does not retain/send the conversation context."
+            "status": "MET",
+            "evidence": "`apps/web/tests/conversation-context.heavy.test.ts:1` \u2014 built Board in Chromium: confirmed context reuse/reset, late-response isolation and duplicate-send guard; real server SQLite threads"
         },
         {
             "id": "R11",
-            "status": "PARTIAL",
-            "evidence": "packages/app/src/services/workflow-resume-ops.ts:261; receipt and pause metadata still land before the resume engine ownership claim at line 271."
+            "status": "MET",
+            "evidence": "`packages/app/tests/services/workflow-receipt-claim-race.test.ts:89` \u2014 actual ownership CAS, same-token winner and stale A-to-B rejection; physical confinement, cancellation and external settlement"
         },
         {
             "id": "R12",
             "status": "MET",
-            "evidence": "packages/app/tests/workflow/receipt.test.ts and packages/app/tests/services/workflow-resume-ops.test.ts; strict schema/timestamp/answer-form regression tests pass."
+            "evidence": "`apps/server/tests/modules/mcp/tools-workflow.test.ts:60` \u2014 real MCP/application boundary refuses malformed inline receipts before writes; valid inline and legacy receipt continuation"
         },
         {
             "id": "R13",
             "status": "UNMET",
-            "evidence": "scripts/commands/fleet-e2e.ts:2047; batch mode still fixture-only. Interval union fixed, but heavy ratio 0.639485 exceeds 0.6, overhead 0.3296 exceeds 0.05, tokens unmeasured, no real-agent receipt."
+            "evidence": "`scripts/commands/fleet-e2e-batch-perf.test.ts:13` \u2014 real native Claude runs exposed verified runtime/fixture repairs; 46 deterministic tests pass; all-target qualification is blocked by the native CLI session quota"
         },
         {
             "id": "R14",
-            "status": "PARTIAL",
-            "evidence": "packages/app/src/workflow/stage-handoff.ts:38 and :61; timestamp ordering without persisted action identity; same-state retries excluded."
+            "status": "MET",
+            "evidence": "`packages/app/tests/workflow/stage-handoff.test.ts:21` \u2014 native persisted action order, equal timestamps, same-state retries, strict legacy correlation and visible missing evidence"
         },
         {
             "id": "R15",
-            "status": "PARTIAL",
-            "evidence": "packages/app/src/workflow/fleet-dispatch.ts:332 and :363; failover envelope regression passes, durable selected-member/order-independent restart identity remains absent."
+            "status": "MET",
+            "evidence": "`packages/app/tests/workflow/fleet-dispatch-native-loopback.test.ts:237` \u2014 real HTTP and SQLite failover, selected-route restart and unknown-outcome no replay"
         }
     ],
     "acceptanceCriteria": [
@@ -92,386 +93,489 @@
             "id": "AC1",
             "status": "MET",
             "evidenceType": "test",
-            "evidence": "packages/app/tests/services/warm-session-pool.test.ts and warm-turn-dispatch.test.ts; apps/cli/tests/commands/agent/loop-member-session.test.ts (10 pass)."
+            "evidence": "`packages/app/tests/services/warm-turn-dispatch.test.ts:154` \u2014 entry-bound active-turn lease and settlement paths"
         },
         {
             "id": "AC2",
             "status": "MET",
             "evidenceType": "test",
-            "evidence": "packages/app/tests/services/fleet-service.test.ts; production effectiveMembers is shared by resolution/specs/addresses."
+            "evidence": "`packages/app/tests/services/fleet-service.test.ts:135` \u2014 same effective roster for resolution, launch specs and addresses"
         },
         {
             "id": "AC3",
-            "status": "PARTIAL",
+            "status": "MET",
             "evidenceType": "test",
-            "evidence": "packages/app/src/services/fleet-executor-health.ts:73; expiry regression passes, failed refresh still silently returns an empty roster. Executable partial evidence: packages/app/tests/services/fleet-executor-health.test.ts; cache/error regressions passed, diagnostics remain incomplete."
+            "evidence": "`apps/cli/tests/commands/agent/fleet-synthesis.test.ts:9` \u2014 actual CLI doctor composition, unknown-auth eligibility and visible failure; server context regressions"
         },
         {
             "id": "AC4",
-            "status": "UNMET",
-            "evidenceType": "manual-review",
-            "evidence": "apps/cli/src/commands/agent/shared.ts:580; guarded completion callbacks remain unbound in production despite queue recovery fixes."
+            "status": "MET",
+            "evidenceType": "test",
+            "evidence": "`packages/app/tests/services/strategy-runtime-feature-production.test.ts:332` \u2014 real Git landing and guarded FeatureService; receipt-gated completion and restart reconciliation"
         },
         {
             "id": "AC5",
-            "status": "PARTIAL",
+            "status": "MET",
             "evidenceType": "test",
-            "evidence": "packages/app/src/services/workflow-resume-ops.ts:263 and packages/app/src/workflow/actions/agent-run.ts:806; no settled host handoff on receipt acceptance; paused per-state artifact can overwrite prior evidence. Executable partial evidence: packages/app/tests/workflow/stage-handoff.test.ts; schema/selection tests passed, host settlement production path remains incomplete."
+            "evidence": "`packages/app/tests/services/workflow-resume-ops.test.ts:190` \u2014 real host settlement before downstream action; immutable native action handoffs across surfaces"
         },
         {
             "id": "AC6",
-            "status": "UNMET",
-            "evidenceType": "manual-review",
-            "evidence": "packages/app/src/services/a2a-task-service.ts:284; local projection cannot expose input-required. Escalated receipt regression now prevents false done, but no real service/engine resume round trip."
+            "status": "MET",
+            "evidenceType": "test",
+            "evidence": "`packages/app/tests/services/workflow-member-runner.test.ts:102` \u2014 natural lane-pinned nested workflow, two questions, restarted service and cancellation"
         },
         {
             "id": "AC7",
-            "status": "PARTIAL",
-            "evidenceType": "command",
-            "evidence": "packages/app/src/services/a2a-task-service.ts:218; receiver explicitly refuses same-task continuation. Real HTTP probe returns 400; native client now carries both IDs. Command: bun .spur/run/1555-verify/protocol-probe.ts; .spur/run/1555-verify/protocol-probe.json."
+            "status": "MET",
+            "evidenceType": "test",
+            "evidence": "`packages/app/tests/services/a2a-remote-continuation.test.ts:323` \u2014 real native HTTP direct and proxy continuation, distinct identities, answer replay and lost terminal response"
         },
         {
             "id": "AC8",
-            "status": "PARTIAL",
+            "status": "MET",
             "evidenceType": "test",
-            "evidence": "packages/app/src/workflow/actions/handoff-dispatch.ts:95; orchestrator/GTD and historical-row checks fixed, but automatic eligibility/fresh readiness/exact acceptance identity incomplete. Executable partial evidence: packages/app/tests/workflow/actions/handoff-dispatch.test.ts; 10 tests passed including rest and historical-run refusals, actual exact-request dispatch remains incomplete."
+            "evidence": "`packages/app/tests/services/workflow-handoff-production.test.ts:288` \u2014 registered engine action through real task readiness, GTD consumer, Inbox and lane execution"
         },
         {
             "id": "AC9",
-            "status": "PARTIAL",
-            "evidenceType": "command",
-            "evidence": "packages/app/src/services/a2a-member-transport.ts:329; token subprocess never receives options.signal; subscription passes signal only. Real token-budget-probe.json records 315 ms after a 20 ms abort; a 401 refresh reuses the original relative helper timeout. Executable partial evidence: bun .spur/run/1555-verify/token-budget-probe.ts; failed: 315 ms elapsed after 20 ms abort. Native HTTP body/SSE tests passed in full suite."
+            "status": "MET",
+            "evidenceType": "test",
+            "evidence": "`packages/app/tests/services/a2a-deadline.heavy.test.ts:183` \u2014 real token child cancellation, remaining-budget 401 refresh, silent SSE and hanging body"
         },
         {
             "id": "AC10",
-            "status": "PARTIAL",
-            "evidenceType": "command",
-            "evidence": "apps/web/src/components/GlobalAgentBar.tsx:455; backend context probe passes, Board does not retain/send the conversation context. Command: bun .spur/run/1555-verify/protocol-probe.ts; .spur/run/1555-verify/protocol-probe.json."
+            "status": "MET",
+            "evidenceType": "test",
+            "evidence": "`apps/web/tests/conversation-context.heavy.test.ts:1` \u2014 built Board in Chromium: confirmed context reuse/reset, late-response isolation and duplicate-send guard; real server SQLite threads"
         },
         {
             "id": "AC11",
-            "status": "PARTIAL",
+            "status": "MET",
             "evidenceType": "test",
-            "evidence": "packages/app/src/services/workflow-resume-ops.ts:261; receipt and pause metadata still land before the resume engine ownership claim at line 271. Executable partial evidence: packages/app/tests/services/workflow-resume-ops.test.ts; 15 tests passed, no successful losing-concurrent-resume no-write proof."
+            "evidence": "`packages/app/tests/services/workflow-receipt-claim-race.test.ts:89` \u2014 actual ownership CAS, same-token winner and stale A-to-B rejection; physical confinement, cancellation and external settlement"
         },
         {
             "id": "AC12",
             "status": "MET",
             "evidenceType": "test",
-            "evidence": "packages/app/tests/workflow/receipt.test.ts and packages/app/tests/services/workflow-resume-ops.test.ts; strict schema/timestamp/answer-form regression tests pass."
+            "evidence": "`apps/server/tests/modules/mcp/tools-workflow.test.ts:60` \u2014 real MCP/application boundary refuses malformed inline receipts before writes; valid inline and legacy receipt continuation"
         },
         {
             "id": "AC13",
             "status": "UNMET",
             "evidenceType": "command",
-            "evidence": "scripts/commands/fleet-e2e.ts:2047; batch mode still fixture-only. Interval union fixed, but heavy ratio 0.639485 exceeds 0.6, overhead 0.3296 exceeds 0.05, tokens unmeasured, no real-agent receipt. Command: bun test --config=bunfig.heavy.toml --timeout=20000 ./scripts/commands/fleet-e2e-batch-perf.heavy.test.ts (1 pass, 1 fail)."
+            "evidence": "`scripts/commands/fleet-e2e-batch-perf.test.ts:13` \u2014 real native Claude runs exposed verified runtime/fixture repairs; 46 deterministic tests pass; all-target qualification is blocked by the native CLI session quota"
         },
         {
             "id": "AC14",
-            "status": "UNMET",
-            "evidenceType": "manual-review",
-            "evidence": "packages/app/src/workflow/stage-handoff.ts:38 and :61; timestamp ordering without persisted action identity; same-state retries excluded."
+            "status": "MET",
+            "evidenceType": "test",
+            "evidence": "`packages/app/tests/workflow/stage-handoff.test.ts:21` \u2014 native persisted action order, equal timestamps, same-state retries, strict legacy correlation and visible missing evidence"
         },
         {
             "id": "AC15",
-            "status": "PARTIAL",
+            "status": "MET",
             "evidenceType": "test",
-            "evidence": "packages/app/src/workflow/fleet-dispatch.ts:332 and :363; failover envelope regression passes, durable selected-member/order-independent restart identity remains absent. Executable partial evidence: packages/app/tests/workflow/fleet-work-item.test.ts; 7 tests passed including failover-key contract routing, selected-member restart persistence remains absent."
+            "evidence": "`packages/app/tests/workflow/fleet-dispatch-native-loopback.test.ts:237` \u2014 real HTTP and SQLite failover, selected-route restart and unknown-outcome no replay"
         }
     ],
     "executions": [
         {
-            "command": "(cd packages/app && bun test tests/services/{warm-session-pool,warm-turn-dispatch,fleet-service,fleet-executor-health,fleet-integration-queue,strategy-runtime,workflow-resume-ops,a2a-task-service,a2a-member-transport}.test.ts tests/workflow/{receipt,stage-handoff,fleet-dispatch,fleet-work-item,agent-run-fleet,task-pipeline-escalation-routing,task-pipeline-proof-chain}.test.ts tests/workflow/actions/handoff-dispatch.test.ts)",
-            "log": ".spur/run/1555-verify/focused-app-final.log",
-            "sha256": "2612a674c0e3b58d4633b19d8d2ae7a8f9109adb1d2a52f26b1dcbd27319c5dd",
-            "summary": [" 348 pass", " 0 fail", " 1215 expect() calls", "Ran 348 tests across 17 files. [76.16s]"]
+            "command": "(cd apps/cli && bun test --timeout 20000 --coverage tests/commands/agent/ tests/commands/workflow/) \u2014 focused coverage only; full canonical gate owns certification",
+            "log": ".spur/run/1555-build/cli-final-composition-coverage.log",
+            "sha256": "54729371eb3476bc3dbd2828537a9f80a1c6198bc49bf362d2308f8d0482954e",
+            "summary": ["466 pass", "0 fail", "1828 expect() calls", "Ran 466 tests across 47 files. [248.03s]"]
         },
         {
-            "command": "(cd apps/server && bun test tests/modules/a2a/routes.test.ts tests/modules/a2a/threads.test.ts tests/context.test.ts)",
-            "log": ".spur/run/1555-verify/focused-server.log",
-            "sha256": "d70ba3e501757de2492b10cee021834cf90a3ef38cba70e46ace0d6d2ccc89e7",
-            "summary": [" 92 pass", " 0 fail", " 238 expect() calls", "Ran 92 tests across 3 files. [17.14s]"]
+            "command": "(cd apps/cli && bun test tests/commands/agent/remote-loop-production.test.ts tests/commands/agent/member-continuation-production.test.ts tests/commands/agent/fleet-runtime-production.test.ts tests/commands/workflow/continuation-production.test.ts)",
+            "log": ".spur/run/1555-build/cli-production-final.log",
+            "sha256": "1d68bf1b51bf7be4a16ada21ac4a10b81ea7e42bb4309a710559ac2437f2ff78",
+            "summary": ["7 pass", "0 fail", "95 expect() calls", "Ran 7 tests across 4 files. [3.21s]"]
         },
         {
-            "command": "(cd apps/cli && bun test tests/commands/agent/loop-member-session.test.ts)",
-            "log": ".spur/run/1555-verify/focused-cli.log",
-            "sha256": "eec35cc45f8594763d478ead69420a558516b367e5ac546a18daaf6840e6d857",
-            "summary": [" 10 pass", " 0 fail", " 60 expect() calls", "Ran 10 tests across 1 file. [2.21s]"]
+            "command": "CLI agent suite \u2014 changed composition clears 90/90; canonical whole-tree gate owns certification",
+            "log": ".spur/run/1555-build/cli-agent-coverage-final.log",
+            "sha256": "7921f420104588e4a8892b176eec2eaf001ad790ccf1fa37629f8d9c907c1ebb",
+            "summary": ["152 pass", "0 fail", "602 expect() calls", "Ran 152 tests across 22 files. [15.52s]"]
         },
         {
-            "command": "bun test --config=bunfig.heavy.toml ./scripts/commands/fleet-e2e-batch-perf.test.ts",
-            "log": ".spur/run/1555-verify/interval-union-green.log",
-            "sha256": "d46e81a8876230c9950873cbfe7b9169c48f24e8d77f0ff86083bc4405a625cf",
-            "summary": [" 15 pass", " 0 fail", " 50 expect() calls", "Ran 15 tests across 1 file. [3.23s]"]
+            "command": "Application workflow suite \u2014 factory clears 90/90; canonical whole-tree gate owns certification",
+            "log": ".spur/run/1555-build/app-workflow-coverage-final.log",
+            "sha256": "37e3dd9fec7bbf99fdb97fdc75e2a721e1be915a3b55e5a3f82d5d0a70dc7d75",
+            "summary": ["346 pass", "0 fail", "1215 expect() calls", "Ran 346 tests across 21 files. [6.55s]"]
         },
         {
-            "command": "bun test --config=bunfig.heavy.toml --timeout=20000 ./scripts/commands/fleet-e2e-batch-perf.heavy.test.ts",
-            "log": ".spur/run/1555-verify/perf-heavy-final.log",
-            "sha256": "5f6895e3a976fc869527ca091bb1978225b7fcb38ea993eaa26f2cc9459f89f6",
-            "exitCode": 1,
-            "summary": [" 1 pass", " 1 fail", " 9 expect() calls", "Ran 2 tests across 1 file. [82.33s]"]
+            "command": "bun test --config=bunfig.heavy.toml apps/cli/tests/workflow/improvement-review-cli-e2e.heavy.test.ts",
+            "log": ".spur/run/1555-build/improvement-review-heavy-green.log",
+            "sha256": "1479b1cfcf9a531ec95465db1411cdf422e9b023dd621731786d9542bffd8608",
+            "summary": ["10 pass", "0 fail", "58 expect() calls", "Ran 10 tests across 1 file. [49.62s]"]
         },
         {
-            "command": "bun run spur-check (first attempt; SQLite writer blocked pre-check)",
-            "log": ".spur/run/1555-verify/spur-check.log",
-            "sha256": "8d959268ce6462481a42a6ba9198a70caf26171ff86c0d2e9902877cbab6ff74",
-            "exitCode": 1,
-            "summary": [
-                "SQLite database .spur/spur.db is busy (a writer holds the lock). identify the holder (lsof .spur/spur.db), let active work finish or retry, and decide to stop a process only after that inspection.",
-                "error: script \"test-pre-check\" exited with code 1",
-                "error: script \"spur-check:tests\" exited with code 1",
-                "error: script \"spur-check\" exited with code 1"
-            ]
+            "command": "bun test --config=bunfig.heavy.toml scripts/commands/fleet-e2e-turn-perf.heavy.test.ts \u2014 isolated serial proof, unchanged <=1.10 threshold",
+            "log": ".spur/run/1555-build/turn-perf-serial-green.log",
+            "sha256": "d343416dff7de79f45e28b697889aa58ee60a0c42cbb670ab7b35e164371e9cf",
+            "summary": ["2 pass", "0 fail", "202 expect() calls", "Ran 2 tests across 1 file. [16.45s]"]
         },
         {
-            "command": "bun run spur-check (retry)",
-            "log": ".spur/run/1555-verify/spur-check-retry.log",
-            "sha256": "8b04fea10c41d9e83c4c4ce742aec517634ed6d7912ba9224dcd4c6ef57d1398",
-            "exitCode": 1,
-            "summary": [
-                "Ran 13991 tests across 963 files. [724.64s]",
-                "error: script \"test\" exited with code 1",
-                "error: script \"spur-check:tests\" exited with code 1",
-                "error: script \"spur-check\" exited with code 1"
-            ]
+            "command": "bun run test-repo-wide",
+            "log": ".spur/run/1555-build/repo-wide-final.log",
+            "sha256": "896deb830b43720f36c9f00ee67f32719ab0b4fde6022acf5df2cc2829467d59",
+            "summary": ["64 pass", "0 fail", "805 expect() calls", "Ran 64 tests across 6 files. [3.20s]"]
         },
         {
-            "command": "bun run build",
-            "log": ".spur/run/1555-verify/build.log",
-            "sha256": "30b9d1521183592f0ab636974bf99a6e67582d9743743e4719d65a9743e24bc5",
-            "exitCode": 0,
-            "summary": [
-                "@gobing-ai/spur-web build: 23:45:46 [spur:board-runtime] ../../dist/web/board-runtime.json: react 19.2.1, react-dom 19.2.1, react-router 7.11.0, 12 reserved identities",
-                "@gobing-ai/spur-web build: 23:45:46 [build] 1 page(s) built in 8.95s",
-                "@gobing-ai/spur-web build: 23:45:46 [build] Complete!",
-                "@gobing-ai/spur-web build: Exited with code 0"
-            ]
+            "command": "(cd packages/app && bun test tests/services/workflow-engine-continuation-production.test.ts tests/services/workflow-engine-factory.test.ts)",
+            "log": ".spur/run/1555-build/factory-production-final.log",
+            "sha256": "7b7d87ba80ebbdcf0fd5824b87529cbac4ef56e2f8749759b9217bcca2e11067",
+            "summary": ["8 pass", "0 fail", "43 expect() calls", "Ran 8 tests across 2 files. [634.00ms]"]
         },
         {
-            "command": "bun run test-cf",
-            "log": ".spur/run/1555-verify/test-cf.log",
-            "sha256": "0b1605619181d3839891de00331311d03eeb16e99a6109a447a4cf1edf61b8b2",
-            "exitCode": 0,
-            "summary": [
-                "@gobing-ai/spur-server test-cf:    Start at  23:45:35",
-                "@gobing-ai/spur-server test-cf:    Duration  2.48s (transform 538ms, setup 0ms, import 1.15s, tests 16ms, environment 0ms)",
-                "@gobing-ai/spur-server test-cf: ",
-                "@gobing-ai/spur-server test-cf: Exited with code 0"
-            ]
+            "command": "server continuation and A2A production boundary suite",
+            "log": ".spur/run/1555-build/server-continuation-production-root.log",
+            "sha256": "21ad1a36b77b8cbdecdcbe2dbb455f357b0aa31f6d099bb2de7b2b07a1f3c257",
+            "summary": ["42 pass", "0 fail", "144 expect() calls", "Ran 42 tests across 2 files. [12.01s]"]
         },
         {
-            "command": "(cd packages/app && bun test tests/workflow/composition-baseline.test.ts)",
-            "log": ".spur/run/1555-verify/composition-fixture-green.log",
-            "sha256": "03bca187429931ceadb38b408be79ee7df3e5d719a2dc38d1385ce53ec3518f9",
-            "exitCode": 0,
-            "summary": [" 5 pass", " 0 fail", " 45 expect() calls", "Ran 5 tests across 1 file. [353.00ms]"]
+            "command": "(cd apps/cli && bun test tests/commands/agent/member-continuation-production.test.ts)",
+            "log": ".spur/run/1555-build/member-cli-continuation-green.log",
+            "sha256": "0bbf724487f34230692220cbdd43d9645833b6c450d84c5e6d86362fcc5525bc",
+            "summary": ["1 pass", "0 fail", "31 expect() calls"]
         },
         {
-            "command": "(cd apps/server && bun test tests/modules/integrations/handlers.test.ts --test-name-pattern 'same-gateway project member')",
-            "log": ".spur/run/1555-verify/remote-dialog-isolated.log",
-            "sha256": "10b83512b5f22d6c039ec0f4b5a2d36d1d9a0f156c56fd015d7b24db6d79fe28",
-            "exitCode": 0,
-            "summary": [" 31 filtered out", " 0 fail", " 7 expect() calls", "Ran 1 test across 1 file. [596.00ms]"]
+            "command": "(cd apps/cli && bun test tests/commands/agent/fleet-runtime-production.test.ts)",
+            "log": ".spur/run/1555-build/cli-generation-green.log",
+            "sha256": "d129cbd79a4887a3acd6f062639c5d3c98dc3432f2ed82cb29d942a15f8dd014",
+            "summary": ["2 pass", "0 fail", "21 expect() calls", "Ran 2 tests across 1 file. [1.98s]"]
+        },
+        {
+            "command": "production handoff service and engine action suite",
+            "log": ".spur/run/1555-build/handoff-production-coverage-root.log",
+            "sha256": "2c6ee48845d2968fcf604b26dc04e3920cee6a1f415e4030dec91dc7e528606f",
+            "summary": ["28 pass", "0 fail", "69 expect() calls", "Ran 28 tests across 3 files. [743.00ms]"]
+        },
+        {
+            "command": "production external-job continuation and settlement suite",
+            "log": ".spur/run/1555-build/external-job-production-root.log",
+            "sha256": "95f775a46b0c97b5716d5e853adb4453e8130c392a42c5cddf416d5e908d0f2c",
+            "summary": ["42 pass", "0 fail", "136 expect() calls", "Ran 42 tests across 2 files. [27.68s]"]
+        },
+        {
+            "command": "(cd apps/server && bun test tests/serve.test.ts)",
+            "log": ".spur/run/1555-build/serve-doctor-production.log",
+            "sha256": "ced075da1d66ee489f39c948bb45496a5df12ce61f9391d35695f8846942f42b",
+            "summary": ["1 pass", "0 fail", "3 expect() calls"]
+        },
+        {
+            "command": "focused protocol/production suite (packages/app; 10 files)",
+            "log": ".spur/run/1555-build/protocol-final-root.log",
+            "sha256": "6296432a9d6d81b2c19176f2f491e40dad0eae8c7734ca70138e844e4852cb11",
+            "summary": ["72 pass", "0 fail", "338 expect() calls", "Ran 72 tests across 10 files. [2.53s]"]
+        },
+        {
+            "command": "focused warm/fleet/transport/handoff suite (packages/app; 14 files)",
+            "log": ".spur/run/1555-build/remaining-focused-root-green.log",
+            "sha256": "70f16f18c4c949607c984b767d1e121771243cc2c3d6f3b57839862510892c51",
+            "summary": ["297 pass", "0 fail", "833 expect() calls", "Ran 297 tests across 14 files. [16.60s]"]
+        },
+        {
+            "command": "server A2A, thread, context and actual MCP continuation suite",
+            "log": ".spur/run/1555-build/server-final-root.log",
+            "sha256": "a69dd3d020233e750e54f392364508d608045437bb8375d68423b9b401fd9b8f",
+            "summary": ["109 pass", "0 fail", "308 expect() calls", "Ran 109 tests across 4 files. [12.22s]"]
+        },
+        {
+            "command": "actual CLI synthesis and member session suite",
+            "log": ".spur/run/1555-build/cli-final-root.log",
+            "sha256": "b1d4140ce2cf89770faaf77d3a5492aed97c38dcdfe32c3b3d0548360172b41a",
+            "summary": ["12 pass", "0 fail", "70 expect() calls", "Ran 12 tests across 2 files. [1425.00ms]"]
+        },
+        {
+            "command": "domain action order and Inbox DAO suite",
+            "log": ".spur/run/1555-build/domain-final-root.log",
+            "sha256": "1f2f78203a4bb3367a9af4a5ce5c629d45fa7c093c25d1bf6640bf4ed5959961",
+            "summary": ["29 pass", "0 fail", "104 expect() calls", "Ran 29 tests across 2 files. [386.00ms]"]
+        },
+        {
+            "command": "bun test --config=bunfig.heavy.toml scripts/commands/fleet-e2e-batch-perf.test.ts scripts/commands/fleet-e2e-perf.test.ts",
+            "log": ".spur/run/1555-build/perf-deterministic-final.log",
+            "sha256": "e1ea30eb29d639a2f7ee422b22aea5385cb3b5315d48c405def6e99b8b2d849f",
+            "summary": ["44 pass", "0 fail", "146 expect() calls", "Ran 44 tests across 2 files. [14.14s]"]
+        },
+        {
+            "command": "focused receipt, CAS, external settlement, worktree lease, host pause and physical path suite",
+            "log": ".spur/run/1555-build/security-final-root.log",
+            "sha256": "c6e2de00d389c17a306632a2862e3a51066b9a59e726c16cf51f3baaedf73772",
+            "summary": ["125 pass", "0 fail", "425 expect() calls", "Ran 125 tests across 9 files. [888.00ms]"]
+        },
+        {
+            "command": "focused host executor, AgentRun and real FeatureService project-root binding regressions",
+            "log": ".spur/run/1555-build/full-gate-regressions-green.log",
+            "sha256": "dc1ea3b4acbdb0a12d5c868cf4e088066a35b86a3d71988d7a9d2da189e55a42",
+            "summary": ["182 pass", "0 fail", "577 expect() calls", "Ran 182 tests across 3 files. [5.99s]"]
+        },
+        {
+            "command": "feature service and feature checker suites",
+            "log": ".spur/run/1555-build/feature-service-root-final.log",
+            "sha256": "78df5ce101d9fd09b02cc6f8e2a793c50a7cb630a92c3a244c59304c0f5af64a",
+            "summary": ["144 pass", "0 fail", "1934 expect() calls", "Ran 144 tests across 2 files. [1188.00ms]"]
+        },
+        {
+            "command": "real project-bound CLI/service receipt fixtures from repository cwd",
+            "log": ".spur/run/1555-build/feature-receipts-root-green.log",
+            "sha256": "90a5f28615af27c7bf32ab41198f45b550393050b782f8844a551480c2ed5f54",
+            "summary": ["81 pass", "0 fail", "1328 expect() calls", "Ran 81 tests across 2 files. [10.96s]"]
+        },
+        {
+            "command": "repeated builtins engine suite with fresh owned workspaces",
+            "log": ".spur/run/1555-build/builtins-root-repeat-green.log",
+            "sha256": "81f93993d562152719f0d3367fbf237665770dc840be07395e441e2a7d523604",
+            "summary": ["13 pass", "0 fail", "52 expect() calls", "Ran 13 tests across 1 file. [164.00ms]"]
+        },
+        {
+            "command": "real FeatureService project-root binding from repository cwd",
+            "log": ".spur/run/1555-build/feature-project-binding-root.log",
+            "sha256": "2c54b0c2f1270eb57dda83f76a4baf3c2f1a746ebf12a9eca83dde315ce58888",
+            "summary": ["2 pass", "0 fail", "24 expect() calls", "Ran 2 tests across 1 file. [1364.00ms]"]
+        },
+        {
+            "command": "bun test --config=bunfig.heavy.toml ./scripts/commands/fleet-e2e-batch-perf.heavy.test.ts",
+            "log": ".spur/run/1555-build/batch-heavy.log",
+            "sha256": "68fd081108aa4440d9537cff5f28d23e375fbe4b6a296e5bd4ec7850c8f0c402",
+            "summary": ["2 pass", "0 fail", "17 expect() calls", "Ran 2 tests across 1 file. [67.17s]"]
+        },
+        {
+            "command": "bun test --config=bunfig.heavy.toml packages/app/tests/services/a2a-deadline.heavy.test.ts",
+            "log": ".spur/run/1555-build/deadline-heavy.log",
+            "sha256": "cafe6af9e91fef6ffcb8966a688af2255567dae4e3fe72d675f9826707cd47f8",
+            "summary": ["3 pass", "0 fail", "15 expect() calls", "Ran 3 tests across 1 file. [2.56s]"]
+        },
+        {
+            "command": "bun test --config=bunfig.heavy.toml scripts/commands/fleet-e2e-perf.test.ts scripts/commands/fleet-e2e-batch-perf.test.ts",
+            "log": ".spur/run/1555-build/perf-receipt-guidance-green.log",
+            "sha256": "8a90fbc23c69682bc970c615b33a8d8f586b637f440f60cfd62cee4968c0713f",
+            "summary": ["46 pass", "0 fail", "171 expect() calls", "Ran 46 tests across 2 files. [25.95s]"]
+        },
+        {
+            "command": "(cd packages/app && bun test tests/services/system-event-tap.test.ts tests/services/event-names.test.ts)",
+            "log": ".spur/run/1555-build/turn-timing-retention-green.log",
+            "sha256": "acda3303f04e4a2e9a972ee732041d83a20ebc9b42f2208d05155df53e15cdb8",
+            "summary": ["61 pass", "0 fail", "2756 expect() calls", "Ran 61 tests across 2 files. [290.00ms]"]
+        },
+        {
+            "command": "(cd packages/app && bun test tests/services/strategy-runtime-feature-production.test.ts) \u2014 actual default gate through source CLI",
+            "log": ".spur/run/1555-build/default-integration-gate-green.log",
+            "sha256": "dad50ce861c02fb7b9a97faed4a24bfdaa38a1ee3f05a712fc96ae4b0aaaf291",
+            "summary": ["3 pass", "0 fail", "27 expect() calls", "Ran 3 tests across 1 file. [4.27s]"]
+        },
+        {
+            "command": "(cd apps/cli && bun test tests/commands/workflow/continuation-production.test.ts)",
+            "log": ".spur/run/1555-build/cli-receipt-guidance-green.log",
+            "sha256": "3ddb1381b79e48f33464db720814e31cb91863b0dc183b36bac926e294e813d4",
+            "summary": ["2 pass", "0 fail", "23 expect() calls", "Ran 2 tests across 1 file. [404.00ms]"]
+        },
+        {
+            "command": "actual Inbox producer/default gate and strategy suite \u2014 shared feature defers to integration",
+            "log": ".spur/run/1555-build/deferred-feature-dispatch-green.log",
+            "sha256": "37e7e90bae0d0eb3c811502c45e34c67a8c09641c349691b1e5b45f8f33b4514",
+            "summary": ["44 pass", "0 fail", "154 expect() calls", "Ran 44 tests across 2 files. [5.17s]"]
+        },
+        {
+            "command": "strategy/loop/worktree production regressions \u2014 in-flight lanes preserved, missing lane refuses model invocation",
+            "log": ".spur/run/1555-build/inflight-lane-race-green.log",
+            "sha256": "c87469b6c046c7f085a0e0756132e129df9713e4f013b3313b9cc8c2d55def36",
+            "summary": ["83 pass", "0 fail", "267 expect() calls", "Ran 83 tests across 4 files. [19.72s]"]
+        },
+        {
+            "command": "CLI production composition \u2014 configured full gate command preserved",
+            "log": ".spur/run/1555-build/cli-gate-override-green.log",
+            "sha256": "69e9fb0617ed69c167a7681de0ca29b88a4914086984de90d49f6920e2eac5a2",
+            "summary": ["7 pass", "0 fail", "95 expect() calls", "Ran 7 tests across 4 files. [5.79s]"]
+        },
+        {
+            "command": "strategy production/default gate and custom-command compatibility suites",
+            "log": ".spur/run/1555-build/default-gate-override-green.log",
+            "sha256": "ed452f288cbe02d56aed1dfa485c20fe103799975ce1baf026dc115ece1e1ae5",
+            "summary": ["46 pass", "0 fail", "158 expect() calls", "Ran 46 tests across 2 files. [8.64s]"]
+        },
+        {
+            "command": "unchanged fleet lane startup/restart/orphan E2Es plus in-flight enqueue race, strategy and lane helper suite",
+            "log": ".spur/run/1555-build/startup-reconciliation-quiet.log",
+            "sha256": "048f7003f0585e26c6f1ff887bdcfd06ea9eead9454b7dec427480357f7bee5f",
+            "summary": ["58 pass", "0 fail", "203 expect() calls", "Ran 58 tests across 4 files. [12.40s]"]
+        },
+        {
+            "command": "31 MCP bridge/gateway/real CLI interop tests; failure-first eager stdin, split UTF-8, streaming before EOF and final request without newline",
+            "log": ".spur/run/1555-build/mcp-input-green.log",
+            "sha256": "92cb6a10145e4d41763bc54f50e8e4767bb73df7768c2a6176be573867436dd7",
+            "summary": ["31 pass", "0 fail", "106 expect() calls", "Ran 31 tests across 3 files. [5.05s]"]
+        },
+        {
+            "command": "CLI production factory/continuation callers with startup recovery and configured-gate compatibility",
+            "log": ".spur/run/1555-build/cli-startup-recovery-green.log",
+            "sha256": "973029ff7eaa803a836c96a19c3b43eb1669256197d3b9ed9a864349e57bbbe2",
+            "summary": ["7 pass", "0 fail", "95 expect() calls", "Ran 7 tests across 4 files. [3.03s]"]
         }
     ],
-    "protocolProbe": {
-        "command": "bun .spur/run/1555-verify/protocol-probe.ts",
-        "generatedAt": "2026-12-08T07:35:32.542Z",
-        "checks": [
-            {
-                "id": "R7-http-task-identity",
-                "expected": "msg_e73503fa-eab8-4c34-bd43-bc59b58fbb3c",
-                "actual": null,
-                "status": 400,
-                "pass": false
-            },
-            {
-                "id": "R10-http-context",
-                "expected": "conversation-a",
-                "actual": "conversation-a",
-                "pass": true
-            },
-            {
-                "id": "R10-stored-context-projection",
-                "expected": "conversation-b",
-                "actual": "conversation-b",
-                "pass": true
-            }
-        ]
-    },
     "sourceSha256": {
-        "apps/server/src/modules/a2a/index.ts": "381240cc91468d8ce8a3691928747a88b5e3b1110e73b962432ad441d9cd4fbc",
-        "config/workflows/task-pipeline.yaml": "5ef68e695312881b4b88a6cd78689942b253729864ac916a1a18e9d959e4d6b4",
-        "packages/app/src/services/a2a-member-transport.ts": "6b8e09ee74705df5732af81f234454ecb1c563aaf05cbdea4a75dfe301be6dd9",
-        "packages/app/src/services/a2a-task-service.ts": "4e61e9cfbf547d6757ee661c5d28b2b3f407c8961fb06e439c15f77cb5f0a206",
-        "packages/app/src/services/fleet-executor-health.ts": "f6644737203f015f7eae75bc645bcee2dd2e73c627eb31e02e05f4961dceb95f",
-        "packages/app/src/services/fleet-integration-queue.ts": "bff19595c9a3db60cea1884c6bcc799eaf0a1f84411e70a66a494e494cdc9365",
-        "packages/app/src/services/strategy-runtime.ts": "9b8fe40c670f410d0912d398d60d21a256aa0ed3069aeb5da9987755c82b8fd2",
-        "packages/app/src/services/workflow-engine-factory.ts": "6c965f24080b5fe8800559f4d2ab2bb3753573c863dd1695f448ea51b3fc6b06",
-        "packages/app/src/services/workflow-resume-ops.ts": "fe2e5e6dc0e38cb97dc3c16e45cdeccf0ada0f2608d8c6de59e66564d60a9550",
-        "packages/app/src/workflow/actions/agent-run.ts": "3ba50439c12c464a58291f6d4c910160d209156705f3694fd3b5591053409c0d",
-        "packages/app/src/workflow/actions/handoff-dispatch.ts": "2fe9e5a2833861aac98a82facf5becaa05afba64b7c9e4659c3245dc5e289fc2",
-        "packages/app/src/workflow/fleet-work-item.ts": "2b91201148d784312103977089103ba211b993463cd775d272654affe769bcf8",
-        "packages/app/src/workflow/receipt.ts": "678c8eb8eb0c3da5fc410eccf62dcecc6ddfe306c3fddc621b65bf914eec67e5",
-        "packages/app/tests/services/a2a-member-transport.test.ts": "e9905482043ad9e7e5fc17e1369d297ae2cff89bf6ff3813086e9c8e5e4b2baa",
-        "packages/app/tests/services/a2a-task-service.test.ts": "0c946452fc3060b9f4ceb1ae2c7cbccfc7ec5160564ff21d74ce8f1f25fa17b4",
-        "packages/app/tests/services/fleet-executor-health.test.ts": "e935efb853f7fc6b602fa77898b43b9ecfb41b68170598ab2b11b847b7ccdec4",
-        "packages/app/tests/services/fleet-integration-queue.test.ts": "4c7ef470046ed1700d5c4c6f67bffe4829e22e109052f139996add3e038cdc65",
-        "packages/app/tests/services/workflow-resume-ops.test.ts": "bde97dd04afe650c94169adc89a7182ec4c3ff643a06cbca6131f8d5710f7c0f",
-        "packages/app/tests/workflow/actions/handoff-dispatch.test.ts": "3aac0bd73e248a6b552b2fc7ff6dedf910ed67f814bff26f0e14e0e6c78aa6b3",
-        "packages/app/tests/workflow/agent-run-fleet.test.ts": "0c722175b99e6a71bc99eb97c31fcdcd07a2bf933dbd7e0d95ff02d918d34a8c",
-        "packages/app/tests/workflow/composition-baseline.test.ts": "5d766ff8e9f915fc6778fec11813dbd3782df4cec60bd1a76b1cccfa4ff0a070",
-        "packages/app/tests/workflow/fleet-work-item.test.ts": "2a3ad4070726fae3564301582ae4d9aaebb34ee25522d45ee639b0c54285b7d1",
-        "packages/app/tests/workflow/receipt.test.ts": "09e658a4a4e8ebf0b8d35591bff509d1c1c05ff3a4c0bb43f37c514eca20613a",
-        "packages/app/tests/workflow/task-pipeline-escalation-routing.test.ts": "6e1db5992ab7f05de44f3baf0df850d6b43fb12d5b8a9955115287ed3096507c",
-        "packages/app/tests/workflow/task-pipeline-proof-chain.test.ts": "a3b9e8531131dd91eece1740e425d363491737d55470a120601ef2465b909eee",
-        "plugins/sp/tests/task-pipeline-resilience.test.ts": "3e63e13c8453421bdae1d1b8c098c251e4a535cbb7a35be0888efa030e624733",
-        "scripts/commands/fleet-e2e-batch-perf.test.ts": "ddc4c9f27b30a9608c8177914d13407f2945897eaadacf3d6c71882a42c5d76c",
-        "scripts/commands/fleet-e2e-batch-perf.ts": "38e14170e0f2c08beef1294f97f4cd4c81f96edb43a48828ae4f09a1d9852af5"
+        "AGENTS.md": "d9e7d32eaeef83f88e14e5a4890cb7236b89f447a83b1ff8b522617ed1fa895e",
+        "CHANGELOG.md": "59644b60d6e03c6502e8b03e4bf4ef7fb6d93b24bbc0c51adb35584e12fc0b49",
+        "apps/cli/src/commands/agent/shared.ts": "727eaea66090b7416b1bd2bc17c8d1db1277050764ed3094da9c6be095175cfa",
+        "apps/cli/src/commands/mcp.ts": "563218e798f8c1220c71030bcd0e5dfdc86e5611cc24aac211cef4db6b561f45",
+        "apps/cli/src/commands/projects.ts": "fe4e6ed25e0eee0ebade0b6a874db928bbbd172f89db0216b29c7ec2f2327971",
+        "apps/cli/src/commands/workflow/continue.ts": "5a930b9b8ddac9594ff8dc727184da0d72b7654399fe181a99b1e88b58c0b2eb",
+        "apps/cli/src/commands/workflow/shared.ts": "c285c8126572584434093969b14ef4af3bd0c2a14e26d68ab3a2aaf893126c51",
+        "apps/cli/tests/commands/agent/fleet-runtime-production.test.ts": "199c76b1c0f30edd8facec13fce99cd4c9a7a960b1179b8d21f494351cf9ea49",
+        "apps/cli/tests/commands/agent/fleet-synthesis.test.ts": "267f7aec09ef707c372071d2674b778fa4668eb9b601b13473a2511f4da30493",
+        "apps/cli/tests/commands/agent/member-continuation-production.test.ts": "cf8c8654bae85c5294436a5d12ab69d77224c4ac97fcd5c47da469b2251a22d7",
+        "apps/cli/tests/commands/agent/remote-loop-production.test.ts": "bbc90f93a835e4f6b37bb835493fbe557e126f428be584539612375543d67857",
+        "apps/cli/tests/commands/feature/sync.test.ts": "36b2855dc07888854e9c153a56bae3f73fcdc91359290148860d5e80da6affd0",
+        "apps/cli/tests/commands/mcp.test.ts": "cf5abc4ce7846a57e57cdbcc5dd2e51cf4aba65e38819b5f31be9dac035b5db4",
+        "apps/cli/tests/commands/workflow/continuation-production.test.ts": "7ee16535fe2bb0f9b77aca4b8329a75453d163acb9fbb63785bd675650751980",
+        "apps/server/src/context.ts": "de9db92a1912d0066100e4d0c70d3b6cd61be92a2e0f4d67dcc5fee87562fa4e",
+        "apps/server/src/modules/a2a/index.ts": "b989ca84e707a4f5077b6ec35bc3f2b63df8160618d079cc55b4c6ddf5fdcd77",
+        "apps/server/src/modules/health/index.ts": "5722b5f40aea7abddc1adb64ebc1545982af2cebc74850e31264ce816334744a",
+        "apps/server/src/modules/inbox/handlers.ts": "63701b989d6bb9b430983cb7ffbcbfa8c8c62f6a71c9309d7ae5633186941691",
+        "apps/server/src/modules/integrations/handlers.ts": "0c7913908ea1abd65f2e6661718eacf4179c754d8c86d06a3ef4e01460d48b8c",
+        "apps/server/src/serve.ts": "88cf8614c5534c1f9c06061bb87fe5c12216062c05519fe19ac2fc929594eb47",
+        "apps/server/tests/context.test.ts": "e516cd0e343651b014f336267af834de34cf6ff31cf0a81066f5b9c62eab86bd",
+        "apps/server/tests/modules/a2a/continuation-production.test.ts": "ef6961ad998671050564adaf3d29c7a56469609bd7119e371323764f86a4454b",
+        "apps/server/tests/modules/a2a/routes.test.ts": "4e830bf96df3150344ccab03a0d4d3732d193110e8c83a3eefee470b7bde0a84",
+        "apps/server/tests/modules/mcp/tools-workflow.test.ts": "62b9aeb7bb8a380a331f57c56d5d2eaa71bab0b92310a3bc6b9e12cf6e3b8406",
+        "apps/server/tests/serve.test.ts": "fa562d5afeab7a4e880392665782ca4d994a01e126b9d20799b8b7bba72f75fd",
+        "apps/web/src/components/GlobalAgentBar.tsx": "9c8608b8b13e53ce440baf180355a0e05ddcb8f910d4337cdb724c1c423d3b2b",
+        "apps/web/src/modules/projects/InboxView.tsx": "f9468267bd92503577ff6bfc7f6eb61041648d27bc13d8ef16c6ef88943b8208",
+        "apps/web/src/modules/projects/drafts.tsx": "6b79e3751efc6e3c1c0553d0d7b957de1824d4cc84529b0490b61cc4e41138cc",
+        "apps/web/tests/components/global-agent-receipts.test.ts": "69849768c683e5e3401a56073dcd53f6fdcea13d8bd482ae2d115c5cdbbe6f22",
+        "apps/web/tests/conversation-context.heavy.test.ts": "2e50c3a81d8c029683f40d0111e5087e036b55288cfed84725712502f89fb221",
+        "apps/web/tests/modules/projects/inbox-view.test.ts": "fd15f347be9252c7fc6f389e77d921187ac6f6442b9428af63498e14b114d3df",
+        "config/test-lanes.json": "7d0cbc0f5376abf88774dcb4a6151a502c81bc4e43247d043eaf597cd5e7d0ed",
+        "docs/03_ARCHITECTURE.md": "a97506f6ec835ad3eed0c680d8749094775c7d30eae001ad3f657c94d457f9a0",
+        "docs/design/a2a-member-transport.md": "79201145fda7958c9ead234ba5dd767d479dc1c846b6ff808750fa2f1b8c02e7",
+        "docs/design/external-jobs.md": "7affb877e015c4f23fee056ef01c65362f4a361cf721ca0d93fb7fe3b0c378c9",
+        "docs/design/fleet-config-declaration.md": "c6fd77a84dd23158e7259be2e01a961325bb4e3922ee52eeb4ac602e34e161c4",
+        "docs/design/fleet-task-turn-execution.md": "bc6f98ae24720cc5b65878ff19034003910adcb5342d9092c7f2dde1e2b90c34",
+        "docs/design/inter-agent-control-plane.md": "e573cd5f6cd4ea7ffe106ea797d3bc5cc6783513beb40178fbf8c76c1f10d9cb",
+        "docs/design/workflow-execution-foundation.md": "eb1d7df8ed76edc60d5a29d8aa796fc07fdb0538336138ac36ea85463ce76694",
+        "packages/app/src/index.ts": "c26d1ac294c4b8cfae9922ffff91bb48cf50071e65ce95ee40d84a5fe6785eeb",
+        "packages/app/src/services/a2a-member-transport.ts": "470da4fd13d634c963163a8db63f841711382332b2aa613193fe07a844a58aa3",
+        "packages/app/src/services/a2a-task-mapping.ts": "5d61600df1ae0e9115a03b26ecafbb36b91559af0e097c2ff63eba88fbe3bbc8",
+        "packages/app/src/services/a2a-task-service.ts": "f271d00e2f97bddde8014a2590f27f9873b01b476ac02feffafae20f0b1b0680",
+        "packages/app/src/services/agent-loop-service.ts": "0b91109f22843bb1392d9133bbeb9618a86f96498f72269020ed5df7b9e59b9d",
+        "packages/app/src/services/agent-run-preflight.ts": "62b54f69ff57dd8958ea912e8b164725473bef296efc70824bd91093822e6e2e",
+        "packages/app/src/services/event-names.ts": "20e281d0c805541d203e9b62ac0f64affb640701e7c0f768ec4328435acd6b82",
+        "packages/app/src/services/feature-service.ts": "a7fae8c24c5732fc165b4f37aafe6dc0b99fb66705bd4a972efc97b459fe1593",
+        "packages/app/src/services/fleet-executor-health.ts": "8f21b5aebb7912bd5dedad2799ef91e304eada7d5fc8fbeebbcf127cb4a90300",
+        "packages/app/src/services/fleet-integration-queue.ts": "a5b4a032fb037ad7d196e6c74eb7dc5fc440c57a8aa4e9a5d7d1b905c92d8a01",
+        "packages/app/src/services/fleet-service.ts": "8fb9643d0776fe58e6ba046947df186a3e5a1a88d78d56c7aa037380ea42c2d9",
+        "packages/app/src/services/inbox-service.ts": "084148280622b3e2f34f921d2c9171af5669ec027a80cd7078a835a7d59ab234",
+        "packages/app/src/services/strategy-runtime.ts": "db8d30baa24d0373a59b225c4c38499873f02b97a4922bd71f7b6fc5ce6e6669",
+        "packages/app/src/services/workflow-engine-factory.ts": "2eba4dcf484c1d9ce2fd046934764f0d247c7f6beff3237d01da5c5d15eedbcb",
+        "packages/app/src/services/workflow-handoff-dispatch.ts": "a38c174c99f45ef08f8c5077444c3488af225549e619bdd98b63bb03494d00e3",
+        "packages/app/src/services/workflow-member-runner.ts": "dca609b920001a861b33143b323e7510269033dae280c4b5d318b100edbe66b2",
+        "packages/app/src/services/workflow-resume-ops.ts": "c2084c14e6df4da51527f805ee639a781b731a99fa0a030f2585d833ca3236d5",
+        "packages/app/src/services/workflow-run-recording.ts": "a387637ec69c4e79e1db8306e4164cb9a606ebff678ee4b68103ae9f72ef40a3",
+        "packages/app/src/services/workflow-service.ts": "8928843b560ca680b775c2b637ff46a7eeac6dddd6ae4fddd050e3d195e5897b",
+        "packages/app/src/services/workflow-worktree-lease.ts": "a34165c876d4de1176bcce6309e496104967999ac43484c234abe608fef5a8e0",
+        "packages/app/src/workflow/actions/agent-run.ts": "39e4d9b0db5406a3047a42046e3c7f0c1c274e13ed416a3dc07356e7d7a12f10",
+        "packages/app/src/workflow/actions/handoff-dispatch.ts": "de81bc15409cdb309ad7517edaefabb5b03c3836d3d2888b00376a201c038089",
+        "packages/app/src/workflow/builtins.ts": "bc8d2566d4e49361358293c05965bc8f412ef0514b00072786e8bc5e75fb483d",
+        "packages/app/src/workflow/external-job-settle.ts": "6abcf0ab16c3508577daa541c134c4a1b00b0e42976c60b5579903411f4cc9a5",
+        "packages/app/src/workflow/fleet-dispatch.ts": "84edec9a823150683838a488ce82395d73008aa30b0bbcd21c46d4894e6c0d49",
+        "packages/app/src/workflow/fleet-work-item.ts": "b43b633b004c3be9883577b5676d2afb8cb79af31c7ee1354d86a4c2ed5583a8",
+        "packages/app/src/workflow/host-pause.ts": "3e49bad9d579b10e3a2e7335bcb423ace2d5a38571841bf777a3d950555e5b6a",
+        "packages/app/src/workflow/physical-path.ts": "b2352a42ca93c99388ffce94a98dc12620b3d89be5ac584d9cc81ddbcbadb9fe",
+        "packages/app/src/workflow/receipt.ts": "e5eb380c5d3528d17d79b7c471a218c9af25891cb8cdefff4b6e8e29795c92ee",
+        "packages/app/src/workflow/stage-handoff.ts": "3c3e25f235a053d4961d7d3290cbcb8def0193adcf1f9b97a40d27072f91894a",
+        "packages/app/tests/services/a2a-accepted-uncertainty.test.ts": "04d08a8025c561f2c3d0d06c15ddb6b9f940c735ba700fa61a733f281cfd2fed",
+        "packages/app/tests/services/a2a-deadline.heavy.test.ts": "6faf8b29af6dae100817b90c46a0bae162e7b3236da9c62547aae97ce3d1cb75",
+        "packages/app/tests/services/a2a-http-client.test.ts": "391f8a76c18316f84ec4e55a12bcf690df491c876fd46f088ca453dc2a8d7a8d",
+        "packages/app/tests/services/a2a-member-transport.test.ts": "7f8722e141bcfd31a910c33c38ac93f32230b4267e82f4ea5b562c20a34f3229",
+        "packages/app/tests/services/a2a-remote-continuation.test.ts": "8d9d7db87e5a9003454d1ce276d815bab307662a9604e10062cbcd2874672097",
+        "packages/app/tests/services/a2a-task-mapping.test.ts": "247caaca3a3feffe9f1d66a4f5161289b979718f9df0ec9a42c9bdc4684cbf31",
+        "packages/app/tests/services/a2a-task-service.test.ts": "2a189050eba7ce18387a5139eb23a25ba782290c5bcf46bd3552f1076e8797f1",
+        "packages/app/tests/services/agent-loop-service.test.ts": "e869929c6d069ff52b2f70fbaca4e9cd59917c0a28ce2678b4ab3fe4e1ddca25",
+        "packages/app/tests/services/external-job-continuation-production.test.ts": "eec7c24d4862f86d488d50ce50cac82a322488d539f619790e04731404907baf",
+        "packages/app/tests/services/feature-service.test.ts": "d96cd9dd4e4d6e5734116e912e5888cbbcbc7eb4ac07f461d69e57d76c084862",
+        "packages/app/tests/services/fleet-executor-health.test.ts": "84d7670af66783c8921eab4ab43c55e007a11d62bc9b93e1312309265f4c7ddf",
+        "packages/app/tests/services/fleet-integration-queue.test.ts": "4520afcf2876b946d883780b8939d3262a491b361525526d1a3141b9beeb9ab8",
+        "packages/app/tests/services/fleet-service.test.ts": "d76207440a5b76b2af3cee234d7d1f8802886ce02e35e65fca98f7a44d84c6f4",
+        "packages/app/tests/services/inbox-service.test.ts": "d8ea73a26b4d0fcd4e23884e7dd2cd4e2a617ea5edf60a22ab5d4b3b5ad31900",
+        "packages/app/tests/services/strategy-runtime-feature-production.test.ts": "0aeca76b9eb19f6279efcfbc3ed1985b3352c49fb61808064e71d40e2202e2f5",
+        "packages/app/tests/services/system-event-tap.test.ts": "cf1d747c8fa17007aefb8121a49464012f90411e96511db29f3eb8e792fefc89",
+        "packages/app/tests/services/workflow-engine-continuation-production.test.ts": "65484ea0012be02f2fc8ca7a7e422834af2b291ff3a5a8a85980ba9958de9fde",
+        "packages/app/tests/services/workflow-handoff-dispatch.test.ts": "261b5fa97f58f0ffe5c9aa1fe0d608afd959d329fa378b202ab3385d4cb41fad",
+        "packages/app/tests/services/workflow-handoff-production.test.ts": "1b6bd702a57ce8b150c778e5f479c9806d05d1d162fa75136e9e4096e1af4b11",
+        "packages/app/tests/services/workflow-host-executor.test.ts": "4bdfb3a7d744f5bc9888ea931c6032d603b330af0d295c73ceb1b882e9875311",
+        "packages/app/tests/services/workflow-member-runner.test.ts": "384fc306507f02e2fc3d8da5ddd861f816e173f2ce31f3feecee81a4765ccf2c",
+        "packages/app/tests/services/workflow-receipt-claim-race.test.ts": "76195e24d7aac8013d28df2e7755f90cfd52346097e2d18cb33590df20821e87",
+        "packages/app/tests/services/workflow-resume-ops.test.ts": "8798a697ce09f7df28e8e4e0def4ae7cf8e3ff03e0def3c869506a3f46aa32db",
+        "packages/app/tests/services/workflow-run-recording.test.ts": "8d8579fd3ee74e1a272cb9ec9cf212c5c03260a162c1a73c173bb403507c76a3",
+        "packages/app/tests/services/workflow-worktree-lease.test.ts": "2aa2e411008409f4faefc459df79d9b6e6b2cc2cb00b5b0623d270de1e2adadf",
+        "packages/app/tests/workflow/actions/agent-run.test.ts": "2bfa2feacd39554e52f3f84a1d8b3db63509837d9a17a448e52b355409b116fb",
+        "packages/app/tests/workflow/actions/handoff-dispatch.test.ts": "f0cad11b45ae638ea4f1a50881a7434d6ced77da34e8b2f4cba2420afcd4049b",
+        "packages/app/tests/workflow/agent-run-fleet.test.ts": "9d03e1f8ddf3a95ed416c772502cd65d766feec67f6df3e548bceb1929453cd1",
+        "packages/app/tests/workflow/builtins.test.ts": "577a59e100b17ca00a6d9f1afef585d2aff3015e9722fccd22923442792413ce",
+        "packages/app/tests/workflow/external-job-settle.test.ts": "df059df27af2c81bce7bc4c2b69a6f2ee66b99c377d6215415aebeb28416bb68",
+        "packages/app/tests/workflow/fleet-dispatch-native-loopback.test.ts": "b08eed3b9135917591eb0253b9a42a90763130ece1a2da3c9060e5caf048f0c3",
+        "packages/app/tests/workflow/fleet-dispatch.test.ts": "2025817ab0612eb82bb2aa1a0199fe361eab4033019f5f2a7c36a1763d1ff60e",
+        "packages/app/tests/workflow/host-pause.test.ts": "b9222d1ffecf2a474829a1be2e30fa7f13d878b603f6628d06a28ac2ef000206",
+        "packages/app/tests/workflow/physical-path.test.ts": "6c73e4824dcf98f1462121b36a10e6722b408ec407a96c2dcf825a92a6a35325",
+        "packages/app/tests/workflow/receipt.test.ts": "f51e5c0fb6d765f39c01de255548580d763c2523c3b2bb75edb63dc40e465ed1",
+        "packages/app/tests/workflow/stage-handoff.test.ts": "6a2c5463c5f8ab88cba078e67af6e2de9f22a5937c0688761501170a34a501b6",
+        "packages/domain/src/dao/action-run-dao.ts": "93768d8a9d73cbe838e9ec9a87acc435cd3303b4b6101dec11d72a9f5c4e4505",
+        "packages/domain/src/dao/coordination-run-dao.ts": "3c31b43142547c2d9f00cf2651352aac2895ae8e6083d482500e8dfa07a87dbc",
+        "packages/domain/src/dao/inbox-dao.ts": "caf89e7513551a1111e13bee9d6801216dc74554781809e525c806135eada852",
+        "packages/domain/src/dao/run-dao.ts": "da534d6e756641ef78b6f5496c47074822f284f6cd667548a75a2496d4bee027",
+        "packages/domain/tests/dao/action-run-dao.test.ts": "9c70b90770d4270376f05f107de49b7ae54f91e0908a2e07e6d720ddf0b160ca",
+        "packages/domain/tests/dao/inbox-dao.test.ts": "3772f8365f41a0b6415a6a5979c786f95e279017d666093b658e7eb1bfc36fa8",
+        "plugins/sp/README.md": "21f362697fb497c83fbe183f6f8a038cbe34ac3df4e2f95490175990bd8206fb",
+        "plugins/sp/commands/dev-run.md": "e2999c87a949fba876af2fe81e92c816ed0ac5769c0fd28d7f3055b52ccc4b99",
+        "plugins/sp/skills/spur-cli/references/mcp-tools.md": "d5e5308318a36d1a1cb7bf88cfb1198c2332ff0f618b23b8553d05a2c7f046df",
+        "plugins/sp/skills/spur-cli/references/workflows.md": "d493988892cc3abd80a0d62b540c62104fbe76e6cb69b68cc93be6ca763e2f42",
+        "plugins/sp/skills/spur-cli/references/workflows/operations.md": "4a6d7ceac5a3c8376e06deea9769d34d942341266aeb1a988b58c15f28a45134",
+        "plugins/sp/skills/spur-dev/references/cross-cutting.md": "26bf5a267efc143cba0521dd0c131277a5019da51a9e9d56da6463c3817233a5",
+        "plugins/sp/skills/spur-dev/references/execution-workflow.md": "6adf8056971b960a4b545ce5ec54d38fc9f30964fd5e3563998db9e394173571",
+        "plugins/sp/skills/spur-dev/references/migration-guide.md": "c3f832dcb665a5f549c8285830f8e77b48024eb96cd6388339badd99a110451d",
+        "scripts/commands/fleet-e2e-batch-perf.test.ts": "29ee2b70825b2dfffbd4ec8d9b367272fb6a536c0c2aeb1fd8b01656a33757a9",
+        "scripts/commands/fleet-e2e-batch-perf.ts": "8390f1a087cd645cad746df10179cc124ec0c2bbdccc99e27915c0e7b314329e",
+        "scripts/commands/fleet-e2e-perf.test.ts": "aed6c78655e7625b98a61173f37267801928de9ab9b1f4006dbacd438cb18d62",
+        "scripts/commands/fleet-e2e.ts": "5347f34bd3c93077703805fdf9dc9158e36440aec1785a793636ff26db464b19"
     },
-    "finalGateEvidenceOwner": "task 1555 Testing/Review; .spur/run/1555-verdict.json",
+    "finalGateEvidenceOwner": "task 1555 Testing/Review; .spur/run/1555-verdict.json; .spur/run/1555-build/spur-check-final.log; .spur/run/1555-build/feature-verify-final.json",
+    "historicalEvidence": ".spur/run/1555-verify/ preserves the previous FAIL; this receipt supersedes its implementation dispositions",
     "limitations": [
-        "Partial evidence receipt, not a completion or real-agent qualification receipt",
-        "Board/browser isolation and losing concurrent-resume no-write behavior remain unproved",
-        "Concurrent workflow and test edits preserved; no workflow YAML was edited by this verifier"
+        "Deterministic fixture measurements do not qualify real-agent performance",
+        "Earlier Dsh timeout diagnostics are historical intermittent failures; the later complete feature gate passed its Dsh integration without an external patch",
+        "No root commit, staging, push or release performed"
     ],
-    "generatedAt": "2026-12-08T08:08:16.892819+00:00",
-    "checks": [
+    "generatedAt": "2026-12-08T19:01:32.423365+00:00",
+    "runtimeDiagnostics": [
         {
-            "name": "spur task check",
-            "status": "pass",
-            "evidence": "task check passed"
+            "api": "AiRunner.runPromptCommand",
+            "elapsedMs": 35047,
+            "exitCode": null,
+            "signal": "Forced termination",
+            "stdoutBytes": 5,
+            "containsReady": true,
+            "stderrBytes": 109
         },
         {
-            "name": "design-conformance",
-            "status": "fail",
-            "evidence": "Runtime receiver resume, guarded completion binding, persisted handoff action order and real batch mode are incomplete. Additive 0063 migration is a documented design change; no completion waiver inferred."
+            "mode": "sdk-json",
+            "elapsedMs": 35045,
+            "exitCode": null,
+            "signal": "Forced termination",
+            "stdoutBytes": 815,
+            "containsReady": true,
+            "stderrBytes": 109
         },
         {
-            "name": "focused-tests",
-            "status": "pass",
-            "evidence": ".spur/run/1555-verify/focused-app-final.log: 348 pass; focused-server.log: 92 pass; focused-cli.log: 10 pass; interval-union-green.log: 15 pass."
-        },
-        {
-            "name": "heavy-perf",
-            "status": "fail",
-            "evidence": ".spur/run/1555-verify/perf-heavy-final.log: 1 pass, 1 fail; failed-batch-perf-receipt.json contains ratio 0.639485 and measured overhead 0.3296."
-        },
-        {
-            "name": "protocol-round-trip",
-            "status": "fail",
-            "evidence": ".spur/run/1555-verify/protocol-probe.json: same-task continuation HTTP 400, supplied contexts preserved."
-        },
-        {
-            "name": "typecheck",
-            "status": "pass",
-            "evidence": ".spur/run/1555-verify/typecheck.log: all workspaces/scripts/plugin typechecks exited 0."
-        },
-        {
-            "name": "task-structure",
-            "status": "pass",
-            "evidence": ".spur/run/1555-verify/task-structural.json: task check --as testing, zero findings."
-        },
-        {
-            "name": "runtime-receipt",
-            "status": "fail",
-            "evidence": "docs/reports/1555-runtime-e2e-receipt.json explicitly records complete=false, qualification=false and all fifteen dispositions."
-        },
-        {
-            "name": "project-gate",
-            "status": "fail",
-            "evidence": ".spur/run/1555-verify/spur-check-retry.log: lint/typecheck and 49 pre-rules pass; 13989 tests pass, 2 fail. Composition fixture corrected (5 isolated pass); gateway scenario isolated pass does not erase full-run failure. Post-check rules did not run."
-        },
-        {
-            "name": "coverage",
-            "status": "warn",
-            "evidence": "Coverage: raw full-run 99.07% functions, 98.90% lines in spur-check-retry.log. Failed tests mean no successful whole-tree coverage certificate is claimed."
-        },
-        {
-            "name": "build",
-            "status": "pass",
-            "evidence": ".spur/run/1555-verify/build.log: bun run build, all transports exited 0."
-        },
-        {
-            "name": "cloudflare",
-            "status": "pass",
-            "evidence": ".spur/run/1555-verify/test-cf.log: bun run test-cf, 1 test pass."
-        },
-        {
-            "name": "deadline-token-probe",
-            "status": "fail",
-            "evidence": "bun .spur/run/1555-verify/token-budget-probe.ts: real credential helper delayed subscription rejection to 315 ms despite a 20 ms abort."
-        },
-        {
-            "name": "corrected-fixture",
-            "status": "pass",
-            "evidence": ".spur/run/1555-verify/composition-fixture-green.log: 5 pass; remote-dialog-isolated.log: 1 pass, 31 filtered. Full gate remains failed."
-        },
-        {
-            "name": "evidence-rule-pass",
-            "status": "pass",
-            "evidence": "All behavior-bearing AC rows have executable evidence or are explicitly non-behavioral."
+            "mode": "direct-text",
+            "elapsedMs": 35014,
+            "exitCode": 137,
+            "expired": true,
+            "stdoutBytes": 6,
+            "containsReady": true,
+            "stderrBytes": 110
         }
-    ],
-    "tokenBudgetProbe": {
-        "command": "bun .spur/run/1555-verify/token-budget-probe.ts",
-        "requiredAbortMs": 20,
-        "helperDelayMs": 300,
-        "elapsedMs": 315,
-        "rejected": true,
-        "passed": false
-    },
-    "shippable": {
-        "verdict": "FAIL",
-        "featureActualStatus": "active",
-        "incompleteTasks": ["1555"],
-        "featureCheck": [
-            {
-                "id": "G83",
-                "status": "done",
-                "findings": [
-                    {
-                        "layer": "L4",
-                        "code": "L4.feature-receipt-stale",
-                        "severity": "error",
-                        "section": "",
-                        "message": "Feature \"G83\" completion evidence rejected (stale): receipt digest sha256:da666f3f3db4509991029669131de2eb8d3653575099cdad7809d28244b50157 \u2260 current inputs sha256:789cec016176e88bfac8424b142bea534203820b111a1bc41168524b1845d838 \u2014 tree, spec, learnings or check contract changed after the pass. Re-run the feature-scoped verification pass to record current evidence: spur feature check G83 --verify."
-                    },
-                    {
-                        "layer": "L4",
-                        "code": "L4.verifying-incomplete-tasks",
-                        "severity": "error",
-                        "section": "",
-                        "message": "Feature \"G83\" is done but 1 linked task(s) are not done/cancelled: 1555"
-                    }
-                ],
-                "requiredSections": [],
-                "missingSections": [],
-                "pass": false,
-                "notes": [],
-                "repairs": []
-            }
-        ]
-    },
-    "taskStatus": "testing",
-    "fullGate": {
-        "verdict": "FAIL",
-        "passed": 13989,
-        "failed": 2,
-        "total": 13991,
-        "files": 963,
-        "durationSeconds": 724.64,
-        "rawCoverage": {
-            "functions": 99.07,
-            "lines": 98.9
-        },
-        "postCheckRulesRun": false,
-        "successfulCoverageCertificate": false,
-        "note": "Composition fixture subsequently corrected and 5 focused tests passed; gateway failure did not reproduce in isolation. No green full-gate result claimed."
-    },
-    "sourceSha256Scope": "Final tree. The full gate preceded the composition test fixture correction; the production source stayed unchanged and the corrected fixture was checked separately.",
-    "failedFixtureReceipt": {
-        "path": ".spur/run/1555-verify/failed-batch-perf-receipt.json",
-        "sha256": "8307b3a4308a71ab22b70a6dcd9b699325262112f7d7ee481d38199b91cfc1f3"
-    }
+    ]
 }

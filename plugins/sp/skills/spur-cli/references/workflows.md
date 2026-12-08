@@ -111,7 +111,7 @@ The skill's logic divides by **whether the LLM adds value**:
 | `validate` | `spur workflow validate` (CLI) | `<file> [--no-schema]` | Schema + semantic verdict |
 | `show` | `spur workflow show` (CLI) | `<file> [--format <mermaid\|todo>] [--json]` | Rendered definition: the FSM diagram or the declared-step checklist |
 | `run` | `spur workflow run` (CLI) | `<file> [--run-id <id>] [--vars <json>] [--dry-run] [--async] [--no-plan] [--quiet/--silent/--verbose] [--detail <level>] [--trace-file] [--no-log] [--no-summary] [--steer]` | Terminal state reached (sync) or run started (async); trace readable |
-| `continue` | `spur workflow continue` (CLI) | `[run-id] [--yes] [--answer <yes\|no\|cancel>] [--answer-text <text>] [--async] [--no-log] [--no-summary]` | Resume a paused or interrupted run (omit id -> most recent resumable); `--answer` injects a confirm/select gate answer and `--answer-text` answers an input gate with free text (H1 R27), both before guard re-evaluation; one of them is required headless (0901 R3) and each is validated against the pending gate kind; `--async` detaches the resume (0901 R4) |
+| `continue` | `spur workflow continue` (CLI) | `[run-id] [--yes] [--answer <yes\|no\|cancel>] [--answer-text <text>] [--async] [--no-log] [--no-summary]` | Resume a paused or interrupted run (omit id -> most recent resumable); `--answer` injects a confirm/select gate answer and `--answer-text` supplies input-gate text (H1 R27) or a host-work-item JSON receipt path, both before guard re-evaluation; one of them is required headless (0901 R3) and each is validated against the pending gate kind; `--async` detaches the resume (0901 R4) |
 | `cancel` | `spur workflow cancel` (CLI) | `<run-id>` | Single non-terminal run marked failed (SIGTERM async worker when live) |
 | `clean` | `spur workflow clean` (CLI) | `[--older-than <min>] [--force] [--logs] [--dry-run]` | Bulk-finalize stale `running`/`pending` runs as failed **and** reclaim retained run logs older than `workflows.logRetentionDays` (30d default) |
 | `list` | `spur workflow list` (CLI) | — | Available workflow **YAML definition files** (not run records) |
@@ -339,7 +339,7 @@ use `--answer yes|no|cancel` to inject the operator's gate answer before guard r
 or `--answer-text <text>` to answer an input gate with free text (H1 R27). `--answer` is distinct from
 `--yes`: `--yes` skips the CLI resume prompt, the answer flags set the HITL gate answer. Answer flags
 are validated against the pending gate kind (`--answer` requires a confirm/select gate,
-`--answer-text` an input gate; both together are rejected; a mismatch exits 2 with the run still
+`--answer-text` an input gate or a host-work-item receipt; both together are rejected; a mismatch exits 2 with the run still
 paused), and `--answer`/`--answer-text` honor the gate's `options.var` instead of assuming the
 default var. 0901: resumes accept interrupted runs too (rerun-enter re-executes the interrupted
 node and needs `resumeRerun: true` on the target state); a headless (`--json`/non-TTY) continue
@@ -348,6 +348,34 @@ after the worker claims the run; resumed runs write the consolidated run log and
 streams through the secret redactor + 64 KiB tail unless `--no-log`. Cancel one live/paused run
 with `cancel <run-id>`; bulk-finalize orphans stuck in
 `running`/`pending` with `clean` (`--older-than` default 30 minutes, or `--force`).
+
+### Host work-item receipt
+
+When `executor=host` pauses at an `agent.run` stage, perform the returned work item in its launch
+workspace, then write a **JSON** receipt file there. Markdown and free-text progress notes are
+not receipts. Read the current work item at every pause; use its exact `runId` and `state`, actual
+stage timestamps, and paths to the files produced by that stage. Create the receipt directory
+before writing the file. A complete example shape is:
+
+```json
+{
+  "runId": "<current-work-item-runId>",
+  "state": "implement",
+  "executor": "host",
+  "outcome": "done",
+  "startedAt": "2026-12-08T17:00:00.000Z",
+  "finishedAt": "2026-12-08T17:01:00.000Z",
+  "files": ["results/0001.json"],
+  "reason": null
+}
+```
+
+Replace the example values with observed values; do not copy its identity, timestamps or artifact.
+Save it under `.spur/run/<run-id>/receipts/<state>.json`, then run
+`spur workflow continue <run-id> --answer-text <receipt-path> --json` from the same workspace.
+For a human approval pause use `--answer yes|no|cancel` instead. A malformed or foreign receipt
+is refused without advancing the workflow. The receipt contract is
+`packages/app/src/workflow/receipt.ts` (`WorkItemReceipt`, `parseReceipt`, `validateWorkItemReceipt`).
 
 Replay posture (0916): no canonical workflow opts into rerun-enter today — every state relies on
 the engine's refusal default, so an interrupted resume into an unmarked state is refused and the

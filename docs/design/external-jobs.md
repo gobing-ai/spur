@@ -209,15 +209,19 @@ A missing mapped output key on `succeeded` is treated as `failed` naming the key
   command failures count like §3.2 step 4 (three consecutive → `failed`), tracked in the record.
 - **Manual continue:** `continuePaused` detects an external pause — the snapshot's
   `actionResume.nextAction - 1` points at a `job.await` with `wait: daemon` (`externalJobPauseAt`,
-  mirroring `operatorPauseAt` in `workflow-resume-ops.ts:349`) — *before* any resume, and calls
-  `settleExternalPause`. `pending` refuses with "external job still running (progress p); the serve
+  mirroring `operatorPauseAt` in `workflow-resume-ops.ts`) — *before* any resume, and calls
+  `prepareExternalPauseOnContinue`. This read-only preflight obtains mapped outputs without changing
+  job records, run status or admission leases. The winning engine ownership claim revalidates and
+  commits the prepared settlement before executing the next action. `pending` refuses with
+  "external job still running (progress p); the serve
   daemon will resume it" and mutates nothing; `--wait` uses `mode: 'wait'` (inline backoff poll
   until terminal). A plain skip-enter that would bypass the action is therefore impossible.
 
 ### 6.4 Exactly-once resume
 
-Both callers end in `continuePaused` → engine `resumeRun` → `claimRunOwnership` CAS: one wins,
-the loser gets `WorkflowResumeError` and reports "already claimed". Duplicate poll chains (a re-arm
+Both callers end in `continuePaused` → engine `resumeRun` → `claimRunOwnership` CAS. One wins;
+a losing continuation commits no prepared settlement. The winner revalidates the external job
+record against its prepared identity before committing. Duplicate poll chains (a re-arm
 after a lease expiry, a re-entry re-enqueue) are harmless — every poll ends `stale` once the run is
 no longer paused.
 

@@ -127,8 +127,10 @@ Deterministic single-verb CLI calls. Run them straight; the skill interprets res
 - `spur workflow trace [run-id] [--workflow <n>] [--status <s>] [--since <iso>] [--last <n>] --json` —
   persisted run history (list filters) or a single-run timeline when `run-id` is given. Use this to
   inspect prior outcomes; do **not** use `list` for that.
-- `spur workflow continue [run-id] [--yes] --json` — resume a paused HITL run (omit id → most recent
-  paused).
+- `spur workflow continue [run-id] [--yes] --json` — resume a paused run (omit id → most recent
+  resumable). Supply `--answer yes|no|cancel` for approval/select gates, `--answer-text <text>` for
+  input gates, or `--answer-text <receipt-path>` for a host work item. Host receipts must follow
+  the [JSON receipt contract](../workflows.md#host-work-item-receipt).
 - `spur workflow cancel <run-id> --json` — mark one non-terminal run failed (SIGTERM async worker
   process group when live).
 - `spur workflow clean [--older-than <min>] [--force] [--dry-run] --json` — bulk-finalize stale
