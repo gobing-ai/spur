@@ -459,6 +459,7 @@ async function dispatchToMember(
         // With no serve this completes the claimed request in-process; a live member uses the
         // same transport in its loop. A stored remote task id makes a replay re-attach, not resend.
         const turn = await deps.a2a?.runMessage(member, messageId, {
+            parentRunId: input.runId,
             ...(input.timeoutMs !== undefined ? { timeoutMs: input.timeoutMs } : {}),
             work: input,
         });

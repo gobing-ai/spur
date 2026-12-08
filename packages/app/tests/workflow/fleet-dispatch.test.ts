@@ -379,6 +379,13 @@ describe('1334: A2A member dispatch under the fleet surface', () => {
 
     test('an A2A turn ends in the existing completed fleet receipt, without a receipt poll', async () => {
         const project = tempProject();
+        const dispatchDeps = a2aDeps(project, { state: 'TASK_STATE_COMPLETED' });
+        const runMessage = dispatchDeps.a2a?.runMessage.bind(dispatchDeps.a2a);
+        if (dispatchDeps.a2a === undefined || runMessage === undefined) throw new Error('missing A2A fixture');
+        dispatchDeps.a2a.runMessage = async (target, messageId, options) => {
+            expect(options?.parentRunId).toBe('run-1');
+            return runMessage(target, messageId, options);
+        };
         const result = await dispatchToFleet(
             {
                 role: 'coder',
@@ -388,7 +395,7 @@ describe('1334: A2A member dispatch under the fleet surface', () => {
                 runId: 'run-1',
                 state: 'review',
             },
-            a2aDeps(project, { state: 'TASK_STATE_COMPLETED' }),
+            dispatchDeps,
         );
         expect(result).toMatchObject({
             status: 'completed',
