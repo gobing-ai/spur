@@ -1,8 +1,9 @@
-import { describe, expect, test } from 'bun:test';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { describe, expect, spyOn, test } from 'bun:test';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { PlanningEventBus } from '@gobing-ai/spur-app';
+import { DoctorRunner } from '@gobing-ai/ts-ai-runner';
 import { createNodeFileSystem } from '@gobing-ai/ts-runtime';
 import { createServerContext, NOOP_OUTPUT } from '../src/context';
 import { mockRuntime } from './middleware/helpers';
@@ -27,6 +28,29 @@ function makeAppRt() {
 }
 
 describe('createServerContext', () => {
+    test('production fleet address synthesis reports a doctor failure through the server logger', async () => {
+        const root = mkdtempSync(join(tmpdir(), 'server-fleet-doctor-'));
+        const appRt = makeAppRt();
+        const warning = spyOn(appRt.logger, 'warn');
+        const probe = spyOn(DoctorRunner.prototype, 'runAll').mockRejectedValue(new Error('fixture doctor offline'));
+        try {
+            mkdirSync(join(root, '.spur'));
+            writeFileSync(
+                join(root, '.spur/config.yaml'),
+                'agent:\n  executors:\n    - name: fixture-writer\n      agent: claude\n      disabled: false\n  fleet:\n    enabled: true\n    autoSynthesizeFromDoctor: true\n    members: []\n',
+            );
+            const ctx = createServerContext(appRt, { cwd: root, fs: createNodeFileSystem(root), dbUrl: ':memory:' });
+            expect(await ctx.fleet().memberAddresses(root)).toEqual([]);
+            expect(warning.mock.calls.some(([message]) => String(message).includes('fixture doctor offline'))).toBe(
+                true,
+            );
+        } finally {
+            probe.mockRestore();
+            warning.mockRestore();
+            rmSync(root, { recursive: true, force: true });
+        }
+    });
+
     test('builds with cwd and fs', () => {
         const appRt = makeAppRt();
         const ctx = createServerContext(appRt, { cwd: '/tmp/test', fs: testFs });

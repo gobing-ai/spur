@@ -1108,6 +1108,10 @@ export async function startServer(options: StartServerOptions, deps: StartServer
                     const fleetSection = fleetConfig?.agent?.fleet;
                     const fleetService = new FleetService({
                         fs,
+                        output: {
+                            write: (message) => ctx.logger.info(message),
+                            error: (message) => ctx.logger.warn(message),
+                        },
                         spurConfig: fleetConfig,
                         roles: resolveAgentRoles(fleetConfig?.agent),
                         openDb: () => ctx.getDb(),

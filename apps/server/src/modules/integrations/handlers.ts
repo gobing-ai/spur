@@ -175,6 +175,7 @@ export function createIntegrationsHandlers(ctx: ServerContext) {
     const service = () => {
         const fleet = new FleetService({
             fs: ctx.fs,
+            output: { write: (message) => ctx.logger.info(message), error: (message) => ctx.logger.warn(message) },
             reloadAgentConfig: () => ctx.reloadAgentConfig(),
             openDb: () => ctx.getDb(),
         });

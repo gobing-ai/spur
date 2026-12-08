@@ -7,12 +7,16 @@
  * outside the process), so its strict validation is asserted here.
  */
 import { afterEach, describe, expect, test } from 'bun:test';
-import { existsSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { WorkItemReceipt } from '@gobing-ai/spur-app';
+import { RunDao } from '@gobing-ai/spur-domain';
+import { createNodeFileSystem } from '@gobing-ai/ts-runtime';
+import { createServerContext } from '../../../src/context';
 import { InvalidArgumentsError } from '../../../src/modules/mcp/protocol';
 import { descriptors, dispatch } from '../../../src/modules/mcp/tools-workflow';
+import { mockRuntime } from '../../middleware/helpers';
 
 const dirs: string[] = [];
 
@@ -54,6 +58,79 @@ function ctx(cwd: string): { calls: unknown[]; ctx: never } {
 }
 
 describe('mcp tools-workflow', () => {
+    test('real MCP continuation rejects invalid receipts without writes and completes valid inline and file receipts', async () => {
+        const dir = workdir();
+        const workflow = join(dir, 'host.yaml');
+        writeFileSync(
+            workflow,
+            `name: mcp-receipt-proof
+kind: state-machine
+initialState: implement
+states:
+  - id: implement
+    onEnter:
+      - kind: agent.run
+        options: { role: coder, input: implement }
+  - id: done
+transitions:
+  - from: implement
+    to: done
+    guard: { kind: always }
+terminalStates: [done]
+`,
+        );
+        const server = createServerContext(mockRuntime(), {
+            cwd: dir,
+            fs: createNodeFileSystem(dir),
+            dbUrl: ':memory:',
+        });
+        const service = server.workflowService();
+        const db = await server.getDb();
+        try {
+            expect((await service.run(workflow, { runId: 'mcp-inline', vars: { executor: 'host' } })).status).toBe(
+                'paused',
+            );
+            const before = await new RunDao(db).traceRowById('mcp-inline');
+            const invalid = [
+                { ...receipt({ runId: 'mcp-inline' }), extra: true },
+                receipt({ runId: 'mcp-inline', reason: 42 as never }),
+                receipt({ runId: 'mcp-inline', contract: { extra: true } as never }),
+                receipt({ runId: 'mcp-inline', files: ['../outside'] }),
+                receipt({ runId: 'mcp-inline', executor: 'subprocess' }),
+                receipt({ runId: 'other-run' }),
+                receipt({ runId: 'mcp-inline', state: 'review' }),
+            ];
+            const canonical = join(dir, '.spur/run/mcp-inline/receipts/implement.json');
+            for (const value of invalid) {
+                await expect(
+                    dispatch.sp_workflow_continue?.(server, { runId: 'mcp-inline', receipt: value }),
+                ).rejects.toThrow();
+                expect(await new RunDao(db).traceRowById('mcp-inline')).toEqual(before);
+                expect(existsSync(canonical)).toBe(false);
+            }
+            const result = await dispatch.sp_workflow_continue?.(server, {
+                runId: 'mcp-inline',
+                receipt: receipt({ runId: 'mcp-inline' }),
+            });
+            expect(result).toMatchObject({ status: 'done' });
+            expect(JSON.parse(readFileSync(canonical, 'utf8'))).toMatchObject({ runId: 'mcp-inline', outcome: 'done' });
+
+            expect((await service.run(workflow, { runId: 'mcp-file', vars: { executor: 'host' } })).status).toBe(
+                'paused',
+            );
+            const fileReceipt = join(dir, '.spur/run/mcp-file/receipts/implement.json');
+            mkdirSync(join(dir, '.spur/run/mcp-file/receipts'), { recursive: true });
+            writeFileSync(fileReceipt, JSON.stringify(receipt({ runId: 'mcp-file' })));
+            expect(
+                await dispatch.sp_workflow_continue?.(server, { runId: 'mcp-file', answerText: fileReceipt }),
+            ).toMatchObject({
+                status: 'done',
+            });
+        } finally {
+            await db.close();
+        }
+    });
+
     test('descriptors and dispatch name the same tools', () => {
         expect(descriptors.length).toBeGreaterThan(0);
         expect(descriptors.map((tool) => tool.name).sort()).toEqual(Object.keys(dispatch).sort());

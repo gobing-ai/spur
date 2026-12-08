@@ -7,7 +7,7 @@
  * state held in memory that dies with the process, and a token that leaks into a response.
  */
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
-import { existsSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { lanePath, ProjectRegistry, registerSystemEventTap, resolveLaneRoot } from '@gobing-ai/spur-app';
@@ -61,6 +61,7 @@ async function makeHarness(
         purpose?: string;
         /** 1421 R5: lane mode is on, which is what `agent.fleet.maxWriters` presence means. */
         laneMode?: boolean;
+        continueTask?: (request: unknown) => Promise<void>;
     } = {},
 ): Promise<Harness> {
     const db = await createMigratedDb({ url: ':memory:' });
@@ -99,6 +100,7 @@ async function makeHarness(
                 })),
             ...(options.laneMode === true ? { load: async () => ({ maxWriters: 2 }) } : {}),
         }),
+        ...(options.continueTask === undefined ? {} : { a2aContinueTask: options.continueTask }),
         env: options.tokenVarUnset === true ? {} : { SPUR_A2A_TOKEN: TOKEN },
         // 1376 R4 / 1377 R1-R3: the module emits onto the canonical bus; the recording handler
         // keeps the raw payload for the direct assertions while the tap persists the ledger rows.
@@ -400,6 +402,64 @@ describe('a2a module — GetTask reads the receipt (R4)', () => {
         const res = await harness.app.request(memberUrl(`tasks/${sent.task.id}`), authed());
         const task = (await res.json()) as { status: { state: string } };
         expect(task.status.state).toBe('TASK_STATE_SUBMITTED');
+    });
+
+    test('an HTTP answer resumes the same input-required task through the real inbox and receiver seam', async () => {
+        const calls: unknown[] = [];
+        harness = await makeHarness({
+            continueTask: async (request) => {
+                calls.push(request);
+            },
+        });
+        const sent = (await (await sendMessage('m-http-input')).json()) as {
+            task: { id: string; contextId: string };
+        };
+        const runId = `run-${sent.task.id}`;
+        const { CoordinationRunDao } = await import('@gobing-ai/spur-domain');
+        await new CoordinationRunDao(harness.db as never).insertStart({
+            specId: MEMBER,
+            agentKind: 'a2a',
+            processId: null,
+            runId,
+            generation: 1,
+            startedAt: new Date().toISOString(),
+            messageIds: [sent.task.id],
+        });
+        mkdirSync(join(tempDir, '.spur', 'run', runId), { recursive: true });
+        writeFileSync(
+            join(tempDir, '.spur', 'run', runId, 'input-required.json'),
+            JSON.stringify({
+                prompt: 'Which branch?',
+                contextId: sent.task.contextId,
+                taskId: sent.task.id,
+                memberId: MEMBER,
+                round: 1,
+            }),
+        );
+        const response = await harness.app.request(
+            memberUrl('message:send'),
+            authed({
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    message: {
+                        messageId: 'm-http-answer',
+                        role: 'ROLE_USER',
+                        parts: [{ text: 'main' }],
+                        taskId: sent.task.id,
+                        contextId: sent.task.contextId,
+                    },
+                }),
+            }),
+        );
+        expect(response.status).toBe(200);
+        const answerBody = (await response.json()) as { task: { id: string; contextId: string } };
+        expect(answerBody.task).toMatchObject({
+            id: sent.task.id,
+            contextId: sent.task.contextId,
+        });
+        expect(calls).toHaveLength(1);
+        expect(await harness.inbox.thread(sent.task.id)).toHaveLength(2);
     });
 
     test('a running receipt is working', async () => {

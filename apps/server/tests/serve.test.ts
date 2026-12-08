@@ -18,6 +18,7 @@ import {
     RunDao,
     SystemEventDao,
 } from '@gobing-ai/spur-domain';
+import { DoctorRunner } from '@gobing-ai/ts-ai-runner';
 import { createDbAdapter } from '@gobing-ai/ts-db';
 import { EventBus, type ExecutionContext, type ScheduledAction } from '@gobing-ai/ts-infra';
 import type { ApplicationRuntime, ApplicationStopReason, SchedulerJobConfig } from '@gobing-ai/ts-infra/application';
@@ -304,6 +305,68 @@ describe('startServer', () => {
         if (origOff) {
             process.off = origOff;
             origOff = undefined;
+        }
+    });
+
+    test('1555 R3: serve boot visibly refuses doctor synthesis when liveness refresh fails', async () => {
+        const { sigHandlers, exitCalled } = installProcessMocks();
+        const originalCwd = process.cwd();
+        const root = mkdtempSync(join(tmpdir(), 'spur-boot-doctor-'));
+        const oldRegistry = getEnvVar('SPUR_PROJECTS_FILE');
+        const oldSkipGlobal = getEnvVar('SPUR_SKIP_GLOBAL_CONFIG');
+        const logs: Array<{ msg: string; data?: Record<string, unknown> }> = [];
+        const runtime = capturingRuntime(logs);
+        const db = await createDbAdapter({ driver: 'bun-sqlite', url: ':memory:' });
+        await applyCliMigrations(db);
+        const bus = new EventBus<Record<string, (event: unknown) => void>>();
+        const registered: string[] = [];
+        const probe = spyOn(DoctorRunner.prototype, 'runAll').mockRejectedValue(
+            new Error('fixture boot doctor offline'),
+        );
+        try {
+            mkdirSync(join(root, '.spur'));
+            writeFileSync(
+                join(root, '.spur', 'config.yaml'),
+                'agent:\n  executors:\n    - name: fixture-writer\n      agent: claude\n      disabled: false\n  fleet:\n    enabled: true\n    autoSynthesizeFromDoctor: true\n    members: []\n',
+            );
+            setEnvVar('SPUR_PROJECTS_FILE', join(root, '.spur', 'registry.json'));
+            setEnvVar('SPUR_SKIP_GLOBAL_CONFIG', 'true');
+            process.chdir(root);
+            await startServer(
+                { cwd: root, port: 5009, host: '127.0.0.1', openBrowser: false, keepAlive: false },
+                makeDeps({
+                    createNodeFileSystem,
+                    runNodeApplication: runNodeApplicationWith(() => runtime),
+                    createServerContext: (() => ({
+                        cwd: root,
+                        logger: runtime.logger,
+                        getDb: async () => db,
+                        eventBus: () => bus,
+                        taskService: () => ({ list: async () => [] }),
+                        supervisor: () => ({
+                            stopAll: async () => {},
+                            registerAgentSpecs: (specs: readonly { id: string }[]) => {
+                                registered.push(...specs.map((spec) => spec.id));
+                            },
+                            startAutostart: async () => {},
+                        }),
+                    })) as unknown as StartServerDeps['createServerContext'],
+                }),
+            );
+            expect(probe).toHaveBeenCalled();
+            expect(registered).toEqual([]);
+            expect(logs.some((entry) => entry.msg.includes('fixture boot doctor offline'))).toBe(true);
+            await sigHandlers.SIGINT?.();
+            await exitCalled;
+        } finally {
+            process.chdir(originalCwd);
+            probe.mockRestore();
+            if (oldRegistry === undefined) removeEnvVar('SPUR_PROJECTS_FILE');
+            else setEnvVar('SPUR_PROJECTS_FILE', oldRegistry);
+            if (oldSkipGlobal === undefined) removeEnvVar('SPUR_SKIP_GLOBAL_CONFIG');
+            else setEnvVar('SPUR_SKIP_GLOBAL_CONFIG', oldSkipGlobal);
+            db.close();
+            rmSync(root, { recursive: true, force: true });
         }
     });
 

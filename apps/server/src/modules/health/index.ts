@@ -122,6 +122,7 @@ export const healthModule: ServerModule = {
             const openDb = () => ctx.getDb();
             const fleet = new FleetService({
                 fs: ctx.fs,
+                output: { write: (message) => ctx.logger.info(message), error: (message) => ctx.logger.warn(message) },
                 // 0799 R3 parity with the CLI's --fleet: resolve against a fresh
                 // merged config of THIS project; a load failure degrades to null.
                 // Loader lives at the composition root (ServerContext) by gate rule.

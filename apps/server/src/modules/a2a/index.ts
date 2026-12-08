@@ -1,6 +1,11 @@
 import {
+    type A2aContinuationRequest,
     type A2aMember,
+    A2aMemberTransport,
     A2aTaskService,
+    createA2aContinuationReceiver,
+    createA2aLocalContinuationReceiver,
+    envProjectCardRefResolver,
     FleetService,
     normalizeProjectPath,
     ProjectRegistry,
@@ -58,14 +63,10 @@ interface FleetSeams {
     >;
 }
 
-function fleetOver(ctx: ServerContext): FleetSeams {
+function fleetOver(ctx: ServerContext, fallback: FleetSeams): FleetSeams {
     const injected = (ctx as unknown as { fleetService?: () => FleetSeams }).fleetService;
     if (typeof injected === 'function') return injected.call(ctx);
-    return new FleetService({
-        fs: ctx.fs,
-        reloadAgentConfig: () => ctx.reloadAgentConfig(),
-        openDb: () => ctx.getDb(),
-    });
+    return fallback;
 }
 
 /** The listener switch and the NAME of the variable holding its token (never the value). */
@@ -88,13 +89,51 @@ function a2aSettings(ctx: ServerContext): {
  * keeps only enabled members, so a disabled member is not addressable over the wire.
  */
 function taskService(ctx: ServerContext): A2aTaskService {
+    const continuation = (
+        ctx as unknown as {
+            a2aContinueTask?: (request: A2aContinuationRequest) => Promise<void>;
+        }
+    ).a2aContinueTask;
+    const fleet = new FleetService({
+        output: {
+            write: (message) => ctx.logger.info(message),
+            error: (message) => ctx.logger.warn(message),
+        },
+        fs: ctx.fs,
+        reloadAgentConfig: () => ctx.reloadAgentConfig(),
+        openDb: () => ctx.getDb(),
+    });
+    const transport = new A2aMemberTransport({
+        cwd: ctx.cwd,
+        fs: ctx.fs,
+        getDb: () => ctx.getDb(),
+        env: bearerEnv(ctx),
+        cardRefs: envProjectCardRefResolver({ env: bearerEnv(ctx) }),
+    });
+    const productionContinuation = createA2aContinuationReceiver({
+        getDb: () => ctx.getDb(),
+        members: () => fleet.listFleetMembers(ctx.cwd),
+        transport,
+        local: createA2aLocalContinuationReceiver({
+            fs: ctx.fs,
+            runDir: ctx.runDir,
+            getDb: () => ctx.getDb(),
+            workflow: {
+                continuePaused: (runId, options) => ctx.workflowService().continuePaused(runId, options),
+                continueMember: (runId, options) =>
+                    ctx.workflowService().memberContinuation().continuePaused(runId, options),
+                pendingGate: (runId) => ctx.workflowService().memberContinuation().pendingGate(runId),
+                workspacePath: (runId) => ctx.workflowService().memberContinuation().workspacePath(runId),
+            },
+        }),
+    });
     return new A2aTaskService({
         getDb: () => ctx.getDb(),
         fs: ctx.fs,
         runDir: ctx.runDir,
         cwd: ctx.cwd,
         members: async () =>
-            (await fleetOver(ctx).memberAddresses(ctx.cwd))
+            (await fleetOver(ctx, fleet).memberAddresses(ctx.cwd))
                 .filter((member) => member.enabled)
                 .map(
                     (member): A2aMember => ({
@@ -106,6 +145,9 @@ function taskService(ctx: ServerContext): A2aTaskService {
                 ),
         // One shared refusal/accept/replay/conflict event across the CLI and the wire (1376 R4).
         onRequest: (event) => ctx.eventBus().emit('a2a.message.received', event),
+        // Tests/embedders may override the receiver, but the real server always binds the
+        // persisted coordination row to the nested A2A transport before answering a task.
+        continueTask: continuation ?? productionContinuation,
     });
 }
 

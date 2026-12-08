@@ -718,6 +718,10 @@ export function createServerContext(appRt: ApplicationRuntime, options: CreateSe
                 fleetSvc = new FleetServiceImpl({
                     cwd,
                     fs,
+                    output: {
+                        write: (message) => appRt.logger.info(message),
+                        error: (message) => appRt.logger.warn(message),
+                    },
                     getDb: this.getDb.bind(this),
                     eventBus: bridgeEventBus(eventsBus),
                     ...(options.spurConfig !== undefined ? { spurConfig: options.spurConfig } : {}),
