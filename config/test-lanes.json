@@ -7,6 +7,10 @@
                 "reason": "direct"
             },
             {
+                "path": "apps/cli/tests/commands/agent/fleet-runtime-production.test.ts",
+                "reason": "direct"
+            },
+            {
                 "path": "apps/cli/tests/commands/builder/artifacts.e2e.test.ts",
                 "reason": "direct"
             },
@@ -275,6 +279,10 @@
                 "reason": "direct"
             },
             {
+                "path": "packages/app/tests/services/external-job-continuation-production.test.ts",
+                "reason": "direct"
+            },
+            {
                 "path": "packages/app/tests/services/external-job-continue.test.ts",
                 "reason": "direct"
             },
@@ -335,11 +343,19 @@
                 "reason": "direct"
             },
             {
+                "path": "packages/app/tests/services/strategy-runtime-feature-production.test.ts",
+                "reason": "direct"
+            },
+            {
                 "path": "packages/app/tests/services/task-record.test.ts",
                 "reason": "direct"
             },
             {
                 "path": "packages/app/tests/services/workflow-clean-ops.test.ts",
+                "reason": "direct"
+            },
+            {
+                "path": "packages/app/tests/services/workflow-handoff-production.test.ts",
                 "reason": "direct"
             },
             {
@@ -440,6 +456,10 @@
             },
             {
                 "path": "packages/app/tests/workflow/task-diffstat.test.ts",
+                "reason": "direct"
+            },
+            {
+                "path": "packages/app/tests/workflow/task-pipeline-escalation-routing.test.ts",
                 "reason": "direct"
             },
             {
@@ -625,9 +645,9 @@
         },
         {
             "path": "apps/cli/tests/commands/workflow/job-await-daemon.heavy.test.ts",
-            "lane": "concurrent",
-            "shares": ["cli-spawn"],
-            "reason": "Spawns `workflow run`/`continue` and a child `continue --async` resumer against its own temp project and db (apps/cli/tests/commands/workflow/job-await-daemon.heavy.test.ts:91-135); sleeps only pace due poll rows, no port, no elapsed assertion."
+            "lane": "serial",
+            "shares": ["cli-spawn", "timing-sensitive"],
+            "reason": "Real poll/status/resume children must complete within the unchanged 90 s chain deadline (apps/cli/tests/commands/workflow/job-await-daemon.heavy.test.ts:164-168). The 4x phase missed success at 91.6 s while the same case passed separately in 11.6 s; serialize host process contention while retaining the internal poll/manual-continue race."
         },
         {
             "path": "apps/cli/tests/commands/workflow/job-await-admission.heavy.test.ts",
@@ -657,7 +677,7 @@
             "path": "apps/cli/tests/workflow/improvement-campaign-cli-e2e.heavy.test.ts",
             "lane": "concurrent",
             "shares": ["cli-spawn"],
-            "reason": "CLI children drive an improvement campaign in its own temp project (apps/cli/tests/workflow/improvement-campaign-cli-e2e.heavy.test.ts:67,72) and poll the async child to a terminal state with a 60 s cap (…:104-105); each run owns its DB, and no duration is asserted."
+            "reason": "CLI children drive an improvement campaign in its own temp project (apps/cli/tests/workflow/improvement-campaign-cli-e2e.heavy.test.ts:67,72) and poll the async child to a terminal state with a 60 s cap (\u2026:104-105); each run owns its DB, and no duration is asserted."
         },
         {
             "path": "apps/cli/tests/workflow/improvement-review-cli-e2e.heavy.test.ts",
@@ -775,9 +795,9 @@
         },
         {
             "path": "scripts/commands/fleet-e2e-turn-perf.heavy.test.ts",
-            "lane": "concurrent",
-            "shares": ["cli-spawn"],
-            "reason": "Spawns 15 real Bun subprocesses (12 cold/resume fixtures + 3 warm fake-driver children) across 3 agents with in-memory DBs and isolated temp dirs (scripts/commands/fleet-e2e-turn-perf.heavy.test.ts:7); exceeds 30 s under root --parallel=2 contention, and asserts math on measured durations rather than wall-clock ratios."
+            "lane": "serial",
+            "shares": ["cli-spawn", "timing-sensitive"],
+            "reason": "Measures real subprocess latency and asserts cold/ephemeral p50 ratio <=1.10 (scripts/commands/fleet-e2e-turn-perf.heavy.test.ts:44-52); concurrent suites distort that wall-clock proof, so run it serially."
         },
         {
             "path": "packages/app/tests/services/supervisor-orphans.heavy.test.ts",
@@ -808,6 +828,18 @@
             "lane": "serial",
             "shares": ["timing-sensitive", "cli-spawn"],
             "reason": "Real `spur workflow run` children over git worktrees time each fixture repetition and the comparator refuses a sample spread above maxRelativeSpread (packages/app/tests/workflow/workflow-eval-fixture.ts:122); one case waits out a child timeout (packages/app/tests/workflow/improvement/workflow-eval/service.heavy.test.ts:120), so it must not share a worker with another timing-sensitive suite."
+        },
+        {
+            "path": "apps/web/tests/conversation-context.heavy.test.ts",
+            "lane": "serial",
+            "shares": ["browser", "board-build", "cli-spawn"],
+            "reason": "Builds the Board and launches Chromium to exercise confirmed conversation contexts (apps/web/tests/conversation-context.heavy.test.ts:9); serialize browser and build resource use."
+        },
+        {
+            "path": "packages/app/tests/services/a2a-deadline.heavy.test.ts",
+            "lane": "serial",
+            "shares": ["cli-spawn", "timing-sensitive"],
+            "reason": "Measures real helper interruption and shared HTTP/body/stream deadlines (packages/app/tests/services/a2a-deadline.heavy.test.ts:14); concurrent work can distort the timing bounds."
         }
     ]
 }

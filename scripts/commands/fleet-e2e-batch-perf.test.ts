@@ -2,7 +2,13 @@ import { describe, expect, test } from 'bun:test';
 import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { activeMemberWallMs, batchPerfKpis, batchPerfReceipt } from './fleet-e2e-batch-perf';
+import {
+    acceptedAgentIntervalMs,
+    activeMemberWallMs,
+    batchPerfKpis,
+    batchPerfReceipt,
+    runBatchPerf,
+} from './fleet-e2e-batch-perf';
 
 describe('1555 R13: parallel member time is a wall-clock union', () => {
     test('overlap and duplicate windows count once, with input order irrelevant', () => {
@@ -154,6 +160,8 @@ describe('1555 R13: qualification cannot be claimed by a fixture or by missing e
     test('a complete real-agent measurement qualifies', () => {
         const receipt = qualifying();
         expect(receipt.provenance).toBe('real-agent');
+        expect(receipt.lane).toBe('real-agent');
+        expect(receipt.qualificationPass).toBe(true);
         expect(receipt.qualification).toEqual({ qualified: true, reasons: [] });
         expect(receipt.pass).toBe(true);
     });
@@ -161,6 +169,7 @@ describe('1555 R13: qualification cannot be claimed by a fixture or by missing e
     test('a fixture is unqualified however good its numbers look', () => {
         const receipt = qualifying({ provenance: 'fixture' });
         expect(receipt.qualification.qualified).toBe(false);
+        expect(receipt.qualificationPass).toBeNull();
         expect(receipt.qualification.reasons.join(' ')).toContain('deterministic fixture');
         // The measured-ratio verdict is untouched: the numbers are real, the claim is not.
         expect(receipt.pass).toBe(true);
@@ -195,9 +204,166 @@ describe('1555 R13: qualification cannot be claimed by a fixture or by missing e
         expect(receipt.qualification.reasons.join(' ')).toContain('gates per landed task is unmeasured');
     });
 
+    test('a contradictory KPI verdict cannot be laundered by good raw numbers', () => {
+        const receipt = qualifying({ kpis: { ...measured(), pass: false } });
+        expect(receipt.pass).toBe(false);
+        expect(receipt.qualification.qualified).toBe(false);
+        expect(receipt.qualification.reasons.join(' ')).toContain('KPI block reports a failed target');
+    });
+
+    test('accepted-agent intervals are clipped and unioned, and unavailable intervals stay unmeasured', () => {
+        expect(
+            acceptedAgentIntervalMs(
+                [
+                    { startedAt: 100, finishedAt: 500 },
+                    { startedAt: 300, finishedAt: 700 },
+                ],
+                200,
+                600,
+            ),
+        ).toBe(400);
+        expect(acceptedAgentIntervalMs(null, 0, 1_000)).toBeNull();
+        expect(() => acceptedAgentIntervalMs([{ startedAt: 2, finishedAt: 1 }], 0, 10)).toThrow();
+    });
+
+    test('real mode without the installed-agent runner fails closed instead of simulating', async () => {
+        const outDir = mkdtempSync(join(tmpdir(), 'batch-perf-real-required-'));
+        try {
+            const run = await runBatchPerf({ realAgents: true, outDir });
+            expect(run.receipt.lane).toBe('real-agent');
+            expect(run.receipt.qualificationPass).toBe(false);
+            expect(run.receipt.provenance).toBe('real-agent');
+            expect(run.exitCode).not.toBe(0);
+        } finally {
+            rmSync(outDir, { recursive: true, force: true });
+        }
+    });
+
+    test('the installed-agent runner contract preserves correlated raw evidence and qualification', async () => {
+        const outDir = mkdtempSync(join(tmpdir(), 'batch-perf-real-runner-'));
+        const task = {
+            wbs: '0601',
+            dispatchedAt: '2026-12-08T00:00:00.000Z',
+            receiptAt: '2026-12-08T00:00:10.000Z',
+            integratedAt: '2026-12-08T00:00:10.000Z',
+            runId: 'run-0601',
+            executionId: 'exec-0601',
+            inputTokens: 2_000,
+        };
+        try {
+            const run = await runBatchPerf({
+                realAgents: true,
+                outDir,
+                repeatCommand: 'bun run fleet-e2e --perf --modes batch --real-agents',
+                workloadDigest: 'sha256:workload',
+                runRealAgents: async () => ({
+                    provenance: [
+                        {
+                            agent: 'claude',
+                            binary: { path: 'claude', version: '1.2.3' },
+                            model: null,
+                            provider: null,
+                            reasoning: null,
+                            settingsDigest: 'sha256:settings',
+                            sourceTreeHash: 'sha256:tree',
+                            commandHashes: ['sha256:command'],
+                        },
+                    ],
+                    measurements: [
+                        {
+                            agent: 'claude',
+                            trial: 1,
+                            maxWriters: 2,
+                            serialStartMs: 0,
+                            serialEndMs: 10_000,
+                            parallelStartMs: 20_000,
+                            parallelEndMs: 25_000,
+                            serialWallMs: 10_000,
+                            parallelWallMs: 5_000,
+                            serialTasks: [task],
+                            parallelTasks: [task],
+                            serialIntervals: [
+                                {
+                                    taskId: '0601',
+                                    runId: 'run-0601',
+                                    executionId: 'exec-0601',
+                                    acceptedAt: task.dispatchedAt,
+                                    terminalAt: task.receiptAt,
+                                    startedAtMs: 20_000,
+                                    finishedAtMs: 24_900,
+                                },
+                            ],
+                            parallelIntervals: [
+                                {
+                                    taskId: '0601',
+                                    runId: 'run-0601',
+                                    executionId: 'exec-0601',
+                                    acceptedAt: task.dispatchedAt,
+                                    terminalAt: task.receiptAt,
+                                    startedAtMs: 20_000,
+                                    finishedAtMs: 24_900,
+                                },
+                            ],
+                            serialGates: [
+                                {
+                                    taskId: '0601',
+                                    status: 'PASS',
+                                    startedAt: '2026-12-08T00:00:09.750Z',
+                                    finishedAt: '2026-12-08T00:00:10.000Z',
+                                    durationMs: 250,
+                                    queueWaitMs: 0,
+                                    timingSource: 'gate-runtime',
+                                    reused: false,
+                                    receiptPath: '.spur/run/0601-check-receipt.json',
+                                    treeHash: 'sha256:gate',
+                                },
+                            ],
+                            parallelGates: [
+                                {
+                                    taskId: '0601',
+                                    status: 'PASS',
+                                    startedAt: '2026-12-08T00:00:09.750Z',
+                                    finishedAt: '2026-12-08T00:00:10.000Z',
+                                    durationMs: 250,
+                                    queueWaitMs: 0,
+                                    timingSource: 'gate-runtime',
+                                    reused: false,
+                                    receiptPath: '.spur/run/0601-check-receipt.json',
+                                    treeHash: 'sha256:gate',
+                                },
+                            ],
+                            serialLandedTasks: 1,
+                            parallelLandedTasks: 1,
+                            linearLandings: true,
+                            provenance: {
+                                agent: 'claude',
+                                binary: { path: 'claude', version: '1.2.3' },
+                                model: null,
+                                provider: null,
+                                reasoning: null,
+                                settingsDigest: 'sha256:settings',
+                                sourceTreeHash: 'sha256:tree',
+                                commandHashes: ['sha256:command'],
+                            },
+                        },
+                    ],
+                }),
+            });
+            expect(run.receipt.lane).toBe('real-agent');
+            expect(run.receipt.qualificationPass).toBe(true);
+            expect(run.receipt.gateRuntimeMs).toBe(250);
+            expect(run.receipt.gateMs).toBe(250);
+            expect(run.receipt.rawMeasurements).toHaveLength(1);
+            expect(run.receipt.rawMeasurements[0]?.parallelTasks[0]?.runId).toBe('run-0601');
+            expect(run.receipt.repeatCommand).toContain('--real-agents');
+            expect(run.exitCode).toBe(0);
+        } finally {
+            rmSync(outDir, { recursive: true, force: true });
+        }
+    });
+
     test('the deterministic lane records fixture provenance in its own receipt', async () => {
         // `outDir`: a test must never write into the tracked `docs/reports` folder.
-        const { runBatchPerf } = await import('./fleet-e2e-batch-perf');
         const outDir = mkdtempSync(join(tmpdir(), 'batch-perf-receipt-'));
         try {
             const run = await runBatchPerf({ memberWorkMs: 20, gateMs: 5, outDir });

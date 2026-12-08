@@ -1,11 +1,13 @@
 /**
  * `fleet-e2e --perf --modes batch` (G76 task 1346, ADR-149 R10): measure the integration queue's
- * throughput instead of asserting it. The same four-task fixture runs twice over the REAL lane
- * service and the REAL integration queue — once with one writer (serial fleet) and once with two —
- * and the receipt records wall time, the gate's share of it, and every task's window.
+ * throughput instead of asserting it. The default fixture lane runs the same four-task workload
+ * twice over the REAL lane service and REAL integration queue — once with one writer (serial fleet)
+ * and once with two — while the opt-in `--real-agents` lane drives installed agent binaries and
+ * retains native turn, history, gate and landing evidence.
  *
- * The member's thinking time and the project gate are deterministic sleeps: this lane measures the
- * orchestration, never a model, and says so in the receipt (`memberWorkMs`, `gateMs`).
+ * Fixture member thinking time and gate time are deterministic sleeps, so that lane measures
+ * orchestration only and says so in the receipt (`memberWorkMs`, `gateMs`). A real-agent receipt is
+ * never synthesized from those sleeps.
  */
 
 import { createHash } from 'node:crypto';
@@ -29,7 +31,102 @@ export interface BatchTaskWindow {
     integratedAt: string;
     memberStartedAt?: string;
     memberFinishedAt?: string;
+    attempt?: number;
+    runId?: string;
+    executionId?: string;
+    key?: string;
+    /** Correlated native-agent input tokens; null means the history evidence was unavailable. */
+    inputTokens?: number | null;
+    /** Native history/turn metadata; null means that source did not expose the field. */
+    model?: string | null;
+    provider?: string | null;
+    reasoning?: string | null;
 }
+
+/** One accepted native-agent interval, retained as raw evidence for the KPI calculation. */
+export interface BatchAgentInterval {
+    taskId: string;
+    runId?: string;
+    executionId?: string;
+    acceptedAt: string;
+    terminalAt: string;
+    startedAtMs: number;
+    finishedAtMs: number;
+    model?: string | null;
+    provider?: string | null;
+    reasoning?: string | null;
+}
+
+/** One real full-gate observation. Reused PASS receipts are not executions. */
+export interface BatchGateEvidence {
+    taskId: string;
+    status: 'PASS' | 'FAIL' | 'BLOCKED';
+    startedAt: string | null;
+    finishedAt: string | null;
+    /** Gate runtime copied from check-receipt/v1; absent means this older raw fixture is unmeasured. */
+    durationMs?: number | null;
+    /** Host-wide lock wait recorded by check-receipt/v1, when present. */
+    queueWaitMs?: number | null;
+    /** Which receipt field supplied durationMs. */
+    timingSource?: 'gate-runtime' | 'check-row' | null;
+    reused: boolean;
+    receiptPath: string | null;
+    treeHash: string | null;
+}
+
+/** Installed executable/settings identity for one real-agent measurement. */
+export interface BatchAgentProvenance {
+    agent: string;
+    binary: { path: string; version: string | null } | null;
+    model: string | null;
+    provider: string | null;
+    reasoning: string | null;
+    settingsDigest: string;
+    sourceTreeHash: string | null;
+    commandHashes: string[];
+}
+
+/** Raw serial and parallel observations returned by the existing real-agent scaffold. */
+export interface BatchRealMeasurement {
+    agent: string;
+    trial: number;
+    maxWriters: number;
+    serialStartMs: number;
+    serialEndMs: number;
+    parallelStartMs: number;
+    parallelEndMs: number;
+    serialWallMs: number;
+    parallelWallMs: number;
+    serialTasks: BatchTaskWindow[];
+    parallelTasks: BatchTaskWindow[];
+    serialIntervals: BatchAgentInterval[] | null;
+    parallelIntervals: BatchAgentInterval[] | null;
+    serialGates: BatchGateEvidence[];
+    parallelGates: BatchGateEvidence[];
+    serialLandedTasks: number;
+    parallelLandedTasks: number;
+    linearLandings: boolean;
+    provenance: BatchAgentProvenance;
+}
+
+export interface BatchRealRunnerInput {
+    tasks: readonly string[];
+    maxWriters: number;
+    agents: readonly string[];
+    trials: number;
+    workloadDigest: string;
+    repeatCommand: string;
+    keep?: boolean;
+}
+
+export interface BatchRealRunnerOutput {
+    measurements: BatchRealMeasurement[];
+    provenance: BatchAgentProvenance[];
+}
+
+export type BatchRealRunner = (input: BatchRealRunnerInput) => Promise<BatchRealRunnerOutput>;
+
+export type BatchPerfLane = 'deterministic-fixture' | 'real-agent';
 
 /** Parallel member work occupies the union of its measured intervals, never their sum. */
 export function activeMemberWallMs(intervals: readonly (readonly [number, number])[]): number {
@@ -62,10 +159,17 @@ export interface BatchPerfReceipt {
     retiredSkillBaseline: { wallMs: number } | null;
     retiredSkillBaselineNote: string | null;
     memberWorkMs: number;
+    /** Aggregate gate runtime in milliseconds; null when real gate evidence is incomplete. */
+    gateRuntimeMs: number | null;
+    /** Legacy per-task gate duration field; real mode uses the observed average when complete. */
     gateMs: number;
     maxWriters: number;
     /** Who measured it (1555 R13). Defaulted to `fixture`: the lane that runs here is simulated. */
     provenance: BatchPerfProvenance;
+    /** Explicit lane label; a real-agent label is only emitted by the installed-agent runner. */
+    lane: BatchPerfLane;
+    /** Qualification is nullable for fixture measurements, never an implicit fixture PASS. */
+    qualificationPass: boolean | null;
     /** The queue's landings were fast-forward only (no merge commit). */
     linearLandings: boolean;
     /** The shipping verdict and every reason it is not met (1555 R13). */
@@ -75,6 +179,11 @@ export interface BatchPerfReceipt {
      * missing observation stays `null`, never a fabricated zero.
      */
     kpis: BatchPerfKpis;
+    repeatCommand: string | null;
+    workloadDigest: string | null;
+    provenanceDetails: BatchAgentProvenance[];
+    rawMeasurements: BatchRealMeasurement[];
+    measurementError: string | null;
 }
 
 /** The four KPIs G82 1550 R3 requires, plus the targets they are judged against. */
@@ -87,6 +196,8 @@ export interface BatchPerfKpis {
     gatesPerLandedTaskTarget: number;
     /** Median input tokens per task, from `spur history analyze`-shaped evidence; null when unmeasured. */
     medianInputTokens: number | null;
+    /** Number of successful landed tasks represented by the denominator; null when unmeasured. */
+    successfulTasks: number | null;
     /** True when every observed KPI is inside its target (unmeasured ones do not fail the gate). */
     pass: boolean;
 }
@@ -121,18 +232,25 @@ export function batchQualification(input: {
     const reasons: string[] = [];
     if (input.provenance !== 'real-agent') reasons.push('provenance is a deterministic fixture, not installed agents');
     if (input.ratio === null) reasons.push('no ratio: the serial run did not complete');
+    else if (!Number.isFinite(input.ratio)) reasons.push(`ratio ${input.ratio} is not finite`);
     else if (input.ratio > BATCH_TARGET_RATIO)
         reasons.push(`ratio ${input.ratio.toFixed(3)} exceeds ${BATCH_TARGET_RATIO}`);
-    if (input.maxWriters < 2) reasons.push(`maxWriters ${input.maxWriters} < 2: parallelism was never exercised`);
+    if (!Number.isInteger(input.maxWriters) || input.maxWriters < 2) {
+        reasons.push(`maxWriters ${input.maxWriters} < 2: parallelism was never exercised`);
+    }
     if (!input.linearLandings) reasons.push('landings were not linear (a merge commit bypassed ff-only)');
     if (input.kpis.orchestrationOverhead === null) reasons.push('orchestration overhead is unmeasured');
-    else if (input.kpis.orchestrationOverhead >= ORCHESTRATION_OVERHEAD_TARGET) {
+    else if (!Number.isFinite(input.kpis.orchestrationOverhead)) {
+        reasons.push(`orchestration overhead ${input.kpis.orchestrationOverhead} is not finite`);
+    } else if (input.kpis.orchestrationOverhead >= ORCHESTRATION_OVERHEAD_TARGET) {
         reasons.push(
             `orchestration overhead ${input.kpis.orchestrationOverhead} is not below ${ORCHESTRATION_OVERHEAD_TARGET}`,
         );
     }
     if (input.kpis.gatesPerLandedTask === null) reasons.push('gates per landed task is unmeasured');
-    else if (input.kpis.gatesPerLandedTask > GATES_PER_LANDED_TASK_TARGET) {
+    else if (!Number.isFinite(input.kpis.gatesPerLandedTask)) {
+        reasons.push(`gates per landed task ${input.kpis.gatesPerLandedTask} is not finite`);
+    } else if (input.kpis.gatesPerLandedTask > GATES_PER_LANDED_TASK_TARGET) {
         reasons.push(`gates per landed task ${input.kpis.gatesPerLandedTask} exceeds ${GATES_PER_LANDED_TASK_TARGET}`);
     }
     if (input.kpis.medianInputTokens === null) {
@@ -140,6 +258,14 @@ export function batchQualification(input: {
     } else if (!Number.isFinite(input.kpis.medianInputTokens) || input.kpis.medianInputTokens <= 0) {
         reasons.push(`median input tokens ${input.kpis.medianInputTokens} is not a measured positive count`);
     }
+    if (
+        input.kpis.successfulTasks === null ||
+        !Number.isFinite(input.kpis.successfulTasks) ||
+        input.kpis.successfulTasks <= 0
+    ) {
+        reasons.push('successful landed tasks are unmeasured or zero');
+    }
+    if (!input.kpis.pass) reasons.push('KPI block reports a failed target');
     return { qualified: reasons.length === 0, reasons };
 }
 
@@ -156,12 +282,21 @@ export const GATES_PER_LANDED_TASK_TARGET = 1.2;
  */
 export function batchPerfKpis(input: {
     totalWallMs: number;
-    nonModelMs: number;
+    nonModelMs: number | null;
     gatesRun: number;
     landedTasks: number;
     medianInputTokens?: number | null;
+    successfulTasks?: number | null;
 }): BatchPerfKpis {
-    const overhead = input.totalWallMs > 0 ? Number((input.nonModelMs / input.totalWallMs).toFixed(4)) : null;
+    if (!Number.isFinite(input.totalWallMs) || input.totalWallMs < 0)
+        throw new Error('batch perf: invalid total wall time');
+    if (input.nonModelMs !== null && (!Number.isFinite(input.nonModelMs) || input.nonModelMs < 0)) {
+        throw new Error('batch perf: invalid non-model wall time');
+    }
+    const overhead =
+        input.totalWallMs > 0 && input.nonModelMs !== null
+            ? Number((input.nonModelMs / input.totalWallMs).toFixed(4))
+            : null;
     const gatesPerTask = input.landedTasks > 0 ? Number((input.gatesRun / input.landedTasks).toFixed(2)) : null;
     const pass =
         (overhead === null || overhead < ORCHESTRATION_OVERHEAD_TARGET) &&
@@ -172,8 +307,45 @@ export function batchPerfKpis(input: {
         gatesPerLandedTask: gatesPerTask,
         gatesPerLandedTaskTarget: GATES_PER_LANDED_TASK_TARGET,
         medianInputTokens: input.medianInputTokens ?? null,
+        successfulTasks:
+            input.successfulTasks === undefined
+                ? input.landedTasks > 0
+                    ? input.landedTasks
+                    : null
+                : input.successfulTasks,
         pass,
     };
+}
+
+/**
+ * Union accepted native-agent intervals after clipping them to the measured batch. A missing
+ * observation is `null`, not zero: zero is a measured interval and would incorrectly certify
+ * orchestration overhead.
+ */
+export function acceptedAgentIntervalMs(
+    intervals:
+        | readonly Pick<BatchAgentInterval, 'startedAtMs' | 'finishedAtMs'>[]
+        | readonly { startedAt: number; finishedAt: number }[]
+        | null,
+    batchStartMs: number,
+    batchEndMs: number,
+): number | null {
+    if (intervals === null || intervals.length === 0) return null;
+    if (!Number.isFinite(batchStartMs) || !Number.isFinite(batchEndMs) || batchEndMs < batchStartMs) {
+        throw new Error('batch perf: invalid batch interval');
+    }
+    const clipped: Array<[number, number]> = [];
+    for (const interval of intervals) {
+        const startedAtMs = 'startedAtMs' in interval ? interval.startedAtMs : interval.startedAt;
+        const finishedAtMs = 'finishedAtMs' in interval ? interval.finishedAtMs : interval.finishedAt;
+        if (!Number.isFinite(startedAtMs) || !Number.isFinite(finishedAtMs) || finishedAtMs < startedAtMs) {
+            throw new Error('batch perf: invalid accepted-agent interval');
+        }
+        const start = Math.max(batchStartMs, startedAtMs);
+        const end = Math.min(batchEndMs, finishedAtMs);
+        if (end > start) clipped.push([start, end]);
+    }
+    return activeMemberWallMs(clipped);
 }
 
 /**
@@ -193,8 +365,15 @@ export function batchPerfReceipt(input: {
     kpis?: BatchPerfKpis;
     /** 1555 R13: who measured it. Defaults to `fixture` — the conservative answer. */
     provenance?: BatchPerfProvenance;
+    lane?: BatchPerfLane;
     /** 1555 R13: fast-forward-only landings; defaults to true (the queue's own invariant). */
     linearLandings?: boolean;
+    repeatCommand?: string | null;
+    workloadDigest?: string | null;
+    provenanceDetails?: BatchAgentProvenance[];
+    rawMeasurements?: BatchRealMeasurement[];
+    measurementError?: string | null;
+    gateRuntimeMs?: number | null;
     now?: Date;
     retiredSkillBaseline?: { wallMs: number } | null;
 }): BatchPerfReceipt {
@@ -209,8 +388,10 @@ export function batchPerfReceipt(input: {
             landedTasks: 0,
         });
     const provenance = input.provenance ?? 'fixture';
+    const lane = input.lane ?? (provenance === 'real-agent' ? 'real-agent' : 'deterministic-fixture');
     const linearLandings = input.linearLandings ?? true;
-    const ratioVerdict = ratio !== null && ratio <= BATCH_TARGET_RATIO;
+    const ratioVerdict = ratio !== null && Number.isFinite(ratio) && ratio <= BATCH_TARGET_RATIO;
+    const qualification = batchQualification({ provenance, ratio, maxWriters: input.maxWriters, linearLandings, kpis });
     return {
         generatedAt: (input.now ?? new Date()).toISOString(),
         serialWallMs: input.serialWallMs,
@@ -219,7 +400,9 @@ export function batchPerfReceipt(input: {
         gateShare: Number(gateShare.toFixed(4)),
         tasks: input.tasks,
         target: BATCH_TARGET_RATIO,
-        pass: ratioVerdict,
+        // Fixture `pass` retains its measured-ratio semantics. Real mode cannot claim PASS unless
+        // the complete qualification contract passes, including provenance and every KPI.
+        pass: lane === 'real-agent' ? qualification.qualified : ratioVerdict,
         // A gate that dominates the wall time is a SHARDING question for the operator — recording
         // it never weakens the gate itself.
         gateShardingFlag: gateShare > 0.5,
@@ -229,12 +412,20 @@ export function batchPerfReceipt(input: {
                 ? 'not measured: the skill-owned worktree path was retired by G76 1343 before this lane ran'
                 : null,
         memberWorkMs: input.memberWorkMs,
+        gateRuntimeMs: input.gateRuntimeMs ?? input.gateMs,
         gateMs: input.gateMsPerTask,
         maxWriters: input.maxWriters,
         provenance,
+        lane,
+        qualificationPass: lane === 'real-agent' ? qualification.qualified : null,
         linearLandings,
-        qualification: batchQualification({ provenance, ratio, maxWriters: input.maxWriters, linearLandings, kpis }),
+        qualification,
         kpis,
+        repeatCommand: input.repeatCommand ?? null,
+        workloadDigest: input.workloadDigest ?? null,
+        provenanceDetails: input.provenanceDetails ?? [],
+        rawMeasurements: input.rawMeasurements ?? [],
+        measurementError: input.measurementError ?? null,
     };
 }
 
@@ -362,16 +553,206 @@ async function runFixture(tasks: string[], maxWriters: number, memberWorkMs: num
  * Run the batch lane and write its receipt. Serial first (one writer), then parallel
  * (`maxWriters: 2`), so both runs share the fixture definition and the machine state.
  */
-export async function runBatchPerf(options: { memberWorkMs?: number; gateMs?: number; outDir?: string } = {}): Promise<{
+export interface RunBatchPerfOptions {
+    memberWorkMs?: number;
+    gateMs?: number;
+    outDir?: string;
+    realAgents?: boolean;
+    agents?: readonly string[];
+    trials?: number;
+    repeatCommand?: string;
+    workloadDigest?: string;
+    keep?: boolean;
+    runRealAgents?: BatchRealRunner;
+}
+
+function realBatchReceipt(
+    options: RunBatchPerfOptions,
+    tasks: readonly string[],
+    repeatCommand: string | null,
+    workloadDigest: string | null,
+    measurementError: string,
+): BatchPerfReceipt {
+    const kpis = batchPerfKpis({
+        totalWallMs: 0,
+        nonModelMs: null,
+        gatesRun: 0,
+        landedTasks: 0,
+        successfulTasks: 0,
+        medianInputTokens: null,
+    });
+    return batchPerfReceipt({
+        serialWallMs: 0,
+        parallelWallMs: 0,
+        gateMs: 0,
+        gateRuntimeMs: null,
+        tasks: [],
+        memberWorkMs: 0,
+        gateMsPerTask: 0,
+        maxWriters: 0,
+        provenance: 'real-agent',
+        lane: 'real-agent',
+        linearLandings: false,
+        kpis,
+        repeatCommand,
+        workloadDigest,
+        measurementError: `${measurementError}; tasks=${tasks.join(',')}; trials=${options.trials ?? 1}`,
+    });
+}
+
+function aggregateRealMeasurements(
+    output: BatchRealRunnerOutput,
+    options: RunBatchPerfOptions,
+    tasks: readonly string[],
+    repeatCommand: string,
+    workloadDigest: string,
+): BatchPerfReceipt {
+    const measurements = output.measurements;
+    if (measurements.length === 0) {
+        return realBatchReceipt(
+            options,
+            tasks,
+            repeatCommand,
+            workloadDigest,
+            'real-agent runner returned no measurements',
+        );
+    }
+    const serialWallMs = median(measurements.map((measurement) => measurement.serialWallMs));
+    const parallelWallMs = median(measurements.map((measurement) => measurement.parallelWallMs));
+    const parallelIntervals = measurements.map((measurement) =>
+        acceptedAgentIntervalMs(measurement.parallelIntervals, measurement.parallelStartMs, measurement.parallelEndMs),
+    );
+    const nonModelMs = median(
+        parallelIntervals
+            .map((activeMs, index) => {
+                const measurement = measurements[index];
+                return activeMs === null || measurement === undefined
+                    ? null
+                    : Math.max(0, measurement.parallelWallMs - activeMs);
+            })
+            .filter((value): value is number => value !== null),
+    );
+    const allParallelTasks = measurements.flatMap((measurement) => measurement.parallelTasks);
+    const tokenValues = allParallelTasks
+        .map((task) => task.inputTokens)
+        .filter(
+            (value): value is number => value !== null && value !== undefined && Number.isFinite(value) && value > 0,
+        );
+    const expectedTokens = allParallelTasks.length;
+    const medianInputTokens =
+        tokenValues.length === expectedTokens && tokenValues.length > 0 ? median(tokenValues) : null;
+    const parallelGates = measurements.flatMap((measurement) => measurement.parallelGates);
+    const parallelLandedTasks = measurements.reduce((total, measurement) => total + measurement.parallelLandedTasks, 0);
+    const completeGateEvidence =
+        parallelLandedTasks > 0 &&
+        parallelGates.length === parallelLandedTasks &&
+        parallelGates.every(
+            (gate) =>
+                gate.status === 'PASS' &&
+                !gate.reused &&
+                gate.receiptPath !== null &&
+                gate.treeHash !== null &&
+                gate.startedAt !== null &&
+                gate.finishedAt !== null &&
+                Number.isFinite(gate.durationMs) &&
+                (gate.durationMs ?? -1) >= 0,
+        );
+    const gateRuntimeMs = parallelGates.reduce((total, gate) => {
+        const duration = gate.durationMs;
+        return typeof duration === 'number' && Number.isFinite(duration) && duration >= 0 ? total + duration : total;
+    }, 0);
+    const fullGateCount = parallelGates.filter((gate) => gate.status === 'PASS' && !gate.reused).length;
+    const kpis = batchPerfKpis({
+        totalWallMs: parallelWallMs,
+        nonModelMs: parallelIntervals.every((value) => value !== null) ? nonModelMs : null,
+        gatesRun: completeGateEvidence ? fullGateCount : 0,
+        // A missing gate receipt is not zero gates: leave the ratio unmeasured so qualification
+        // fails closed instead of certifying an incomplete real run.
+        landedTasks: completeGateEvidence ? parallelLandedTasks : 0,
+        successfulTasks: parallelLandedTasks > 0 ? parallelLandedTasks : null,
+        medianInputTokens,
+    });
+    const first = measurements[0];
+    if (first === undefined) throw new Error('batch perf: aggregate received no measurements');
+    return batchPerfReceipt({
+        serialWallMs,
+        parallelWallMs,
+        gateMs: completeGateEvidence ? gateRuntimeMs : 0,
+        gateRuntimeMs: completeGateEvidence ? gateRuntimeMs : null,
+        tasks: first.parallelTasks,
+        memberWorkMs: nonModelMs === null ? 0 : Math.max(0, parallelWallMs - nonModelMs),
+        gateMsPerTask: completeGateEvidence && parallelLandedTasks > 0 ? gateRuntimeMs / parallelLandedTasks : 0,
+        maxWriters: Math.max(...measurements.map((measurement) => measurement.maxWriters)),
+        provenance: 'real-agent',
+        lane: 'real-agent',
+        linearLandings: measurements.every((measurement) => measurement.linearLandings),
+        kpis,
+        repeatCommand,
+        workloadDigest,
+        provenanceDetails: output.provenance,
+        rawMeasurements: measurements,
+    });
+}
+
+export async function runBatchPerf(options: RunBatchPerfOptions = {}): Promise<{
     receipt: BatchPerfReceipt;
     receiptPath: string;
     exitCode: number;
 }> {
+    const tasks = ['0601', '0602', '0603', '0604'];
+    const outDir = options.outDir ?? process.cwd();
+    const repeatCommand = options.repeatCommand ?? null;
+    const workloadDigest = options.workloadDigest ?? null;
+    if (options.realAgents === true) {
+        const receipt =
+            options.runRealAgents === undefined
+                ? realBatchReceipt(
+                      options,
+                      tasks,
+                      repeatCommand,
+                      workloadDigest,
+                      'real-agent mode was selected without the installed-agent runner',
+                  )
+                : await (async () => {
+                      try {
+                          const runner = options.runRealAgents;
+                          if (runner === undefined) throw new Error('real-agent runner disappeared');
+                          const digest = workloadDigest ?? batchFixtureDigest([...tasks], 0, 0);
+                          const command = repeatCommand ?? 'fleet-e2e --perf --modes batch --real-agents';
+                          const output = await runner({
+                              tasks,
+                              maxWriters: 2,
+                              agents: options.agents ?? [],
+                              trials: options.trials ?? 1,
+                              workloadDigest: digest,
+                              repeatCommand: command,
+                              keep: options.keep,
+                          });
+                          return aggregateRealMeasurements(output, options, tasks, command, digest);
+                      } catch (error) {
+                          return realBatchReceipt(
+                              options,
+                              tasks,
+                              repeatCommand,
+                              workloadDigest,
+                              `real-agent runner failed: ${error instanceof Error ? error.message : String(error)}`,
+                          );
+                      }
+                  })();
+        const receiptPath = join(
+            outDir,
+            'docs',
+            'reports',
+            `fleet-perf-batch-${receipt.generatedAt.slice(0, 10)}.json`,
+        );
+        mkdirSync(join(outDir, 'docs', 'reports'), { recursive: true });
+        writeFileSync(receiptPath, `${JSON.stringify(receipt, null, 4)}\n`);
+        return { receipt, receiptPath, exitCode: receipt.qualificationPass === true ? 0 : 1 };
+    }
     // Representative windows: a real pipeline turn is minutes, not milliseconds. At 2 s of member
     // work the fixture still spends >5% of its wall time in git + gate, so the ratio is conservative.
     const memberWorkMs = options.memberWorkMs ?? 2_000;
     const gateMs = options.gateMs ?? 120;
-    const tasks = ['0601', '0602', '0603', '0604'];
     const serial = await runFixture(tasks, 1, memberWorkMs, gateMs);
     const parallel = await runFixture(tasks, 2, memberWorkMs, gateMs);
     const receipt = batchPerfReceipt({
@@ -394,12 +775,15 @@ export async function runBatchPerf(options: { memberWorkMs?: number; gateMs?: nu
             // One integration gate per landed task in this fixture (the queue gates each rebase).
             gatesRun: parallel.windows.length,
             landedTasks: parallel.windows.length,
+            successfulTasks: parallel.windows.length,
         }),
+        lane: 'deterministic-fixture',
+        repeatCommand,
+        workloadDigest,
     });
     // The fixture proves itself: a merge commit would mean the landing bypassed ff-only.
     const linear = serial.merges === 0 && parallel.merges === 0;
     // `outDir` keeps the TEST off the tracked report: a test must not rewrite a committed receipt.
-    const outDir = options.outDir ?? process.cwd();
     const receiptPath = join(outDir, 'docs', 'reports', `fleet-perf-batch-${receipt.generatedAt.slice(0, 10)}.json`);
     mkdirSync(join(outDir, 'docs', 'reports'), { recursive: true });
     writeFileSync(receiptPath, `${JSON.stringify({ ...receipt, linearLandings: linear }, null, 4)}\n`);

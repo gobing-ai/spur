@@ -15,6 +15,7 @@ import { spawnSync } from 'node:child_process';
 import {
     chmodSync,
     existsSync,
+    mkdirSync,
     mkdtempSync,
     readFileSync,
     rmdirSync,
@@ -27,7 +28,40 @@ import { basename, join, resolve } from 'node:path';
 import { redactProbeOutput } from '@gobing-ai/spur-app';
 import { getEnvVar, setEnvVar } from '@gobing-ai/spur-config';
 import { getAgentShim, type TurnSessionDriver } from '@gobing-ai/ts-ai-runner';
-import { parsePerfArgs, perfModesOf, probeWarm, scaffoldPerfProject, warmRow } from './fleet-e2e';
+import {
+    commitFinishedBatchLane,
+    gateTimingFromReceipt,
+    parsePerfArgs,
+    perfModesOf,
+    probeWarm,
+    scaffoldPerfProject,
+    sourceTreeDigest,
+    warmRow,
+} from './fleet-e2e';
+
+test('batch harness commits only a finished native lane, leaving unfinished writes alone', async () => {
+    const directory = mkdtempSync(join(tmpdir(), 'spur-batch-commit-'));
+    const git = (...args: string[]) => {
+        const result = spawnSync('git', args, { cwd: directory, encoding: 'utf8' });
+        if (result.status !== 0) throw new Error(result.stderr);
+        return result.stdout.trim();
+    };
+    try {
+        git('init', '-q');
+        git('config', 'user.name', 'fleet-e2e');
+        git('config', 'user.email', 'fleet-e2e@example.invalid');
+        writeFileSync(join(directory, 'artifact.json'), '{"result":"ready"}\n');
+        expect(await commitFinishedBatchLane(directory, '0001', false)).toBe(false);
+        expect(git('status', '--porcelain')).toContain('artifact.json');
+        expect(await commitFinishedBatchLane(directory, '0001', true)).toBe(true);
+        expect(git('show', 'HEAD:artifact.json')).toBe('{"result":"ready"}');
+        expect(git('status', '--porcelain')).toBe('');
+        expect(await commitFinishedBatchLane(directory, '0001', true)).toBe(false);
+        expect(git('rev-list', '--count', 'HEAD')).toBe('1');
+    } finally {
+        rmSync(directory, { recursive: true, force: true });
+    }
+});
 
 /** A driver that refuses every binary — the shape `TURN_SESSION_DRIVERS` has for 1277/1278. */
 function refusingDriver(reason: string): TurnSessionDriver {
@@ -250,6 +284,63 @@ describe('1277 AC1: Pi executable provenance and actual perf executor', () => {
         }
     });
 
+    test('a real Claude column permits only the shell commands needed by its scratch lifecycle', async () => {
+        const skip = getEnvVar('SPUR_SKIP_PROJECT_CONFIG');
+        const originalWhich = Bun.which;
+        const which = spyOn(Bun, 'which').mockImplementation((name) =>
+            name === 'claude' ? '/fixture/real-claude' : originalWhich(name),
+        );
+        let project: Awaited<ReturnType<typeof scaffoldPerfProject>> | undefined;
+        try {
+            setEnvVar('SPUR_SKIP_PROJECT_CONFIG', 'false');
+            project = await scaffoldPerfProject('claude', { realAgents: true, batchWorkload: true });
+            const settings = JSON.parse(readFileSync(join(project.scratch, '.claude/settings.json'), 'utf8'));
+            expect(settings.permissions.allow).toEqual(['Bash(spur *)', 'Bash(git *)', 'Bash(bun *)', 'Skill(sp:*)']);
+            expect(settings.permissions.defaultMode).toBe('acceptEdits');
+            const launcher = readFileSync(project.stubPath, 'utf8');
+            expect(launcher).toContain("exec '/fixture/real-claude'");
+            expect(launcher).toContain('--settings');
+            expect(launcher).toContain('.claude/settings.json');
+            expect(launcher).toContain('--append-system-prompt');
+            expect(launcher).toContain('The benchmark harness commits completed lanes');
+            expect(launcher).toContain('Receipts are JSON');
+            expect(launcher).toContain('workflow variable wbs');
+            expect(launcher).toContain(project.scratch);
+            expect(JSON.stringify(settings)).not.toContain('bypassPermissions');
+            expect(JSON.stringify(settings)).not.toContain('Bash(*)');
+            const manifest = JSON.parse(readFileSync(join(project.scratch, 'package.json'), 'utf8'));
+            expect(manifest.scripts.check).toBe('bun test tests/benchmark-workload.test.ts');
+            expect(
+                spawnSync('git', ['ls-files', '.spur/spur.db'], {
+                    cwd: project.scratch,
+                    encoding: 'utf8',
+                }).stdout.trim(),
+            ).toBe('');
+            expect(
+                spawnSync('git', ['ls-files', '.spur/config.yaml'], {
+                    cwd: project.scratch,
+                    encoding: 'utf8',
+                }).stdout.trim(),
+            ).toBe('.spur/config.yaml');
+            const empty = spawnSync(process.execPath, ['run', 'check'], { cwd: project.scratch });
+            expect(empty.status).toBe(1);
+            mkdirSync(join(project.scratch, 'results'), { recursive: true });
+            const resultPath = join(project.scratch, 'results/0001.json');
+            writeFileSync(resultPath, JSON.stringify({ task: '0001', result: 'ready', digest: 'invalid' }));
+            expect(spawnSync(process.execPath, ['run', 'check'], { cwd: project.scratch }).status).toBe(1);
+            const digest = new Bun.CryptoHasher('sha256').update('0001:ready').digest('hex');
+            writeFileSync(resultPath, JSON.stringify({ task: '0001', result: 'ready', digest }));
+            expect(spawnSync(process.execPath, ['run', 'check'], { cwd: project.scratch }).status).toBe(0);
+        } finally {
+            which.mockRestore();
+            setEnvVar('SPUR_SKIP_PROJECT_CONFIG', skip ?? 'true');
+            if (project !== undefined) {
+                (await project.openDb()).close();
+                rmSync(project.scratch, { recursive: true, force: true });
+            }
+        }
+    }, 20_000);
+
     test('a real Pi column configures Pi and leaves no Claude stub', async () => {
         const skip = getEnvVar('SPUR_SKIP_PROJECT_CONFIG');
         let project: Awaited<ReturnType<typeof scaffoldPerfProject>> | undefined;
@@ -262,6 +353,8 @@ describe('1277 AC1: Pi executable provenance and actual perf executor', () => {
             expect(config).not.toContain('      agent: claude\n');
             // `Bun.file(...).size` is 0 for a MISSING path too, so the old assertion proved nothing.
             expect(existsSync(project.stubPath)).toBe(false);
+            expect(existsSync(join(project.binDir, 'spur'))).toBe(true);
+            expect(readFileSync(join(project.binDir, 'spur'), 'utf8')).toContain('apps/cli/src/index.ts');
         } finally {
             setEnvVar('SPUR_SKIP_PROJECT_CONFIG', skip ?? 'true');
             if (project !== undefined) {
@@ -301,4 +394,150 @@ describe('1331: a real-agent trial starts from a committed scaffold', () => {
             }
         }
     }, 40_000);
+});
+
+describe('1555 R13: gate timing and provenance are receipt-backed', () => {
+    test('uses the gate runtime and completed timestamp from the copied check receipt', () => {
+        expect(
+            gateTimingFromReceipt(
+                {
+                    schemaVersion: 'check-receipt/v1',
+                    status: 'PASS',
+                    inputDigest: 'sha256:gate-tree',
+                    completedAt: '2026-12-08T00:01:10.000Z',
+                    queueWaitMs: 75,
+                    gateRuntimeMs: 250,
+                    checks: [{ id: 'test', status: 'PASS', durationMs: 300 }],
+                },
+                '.spur/run/0601-check-receipt.json',
+                null,
+            ),
+        ).toEqual({
+            status: 'PASS',
+            startedAt: '2026-12-08T00:01:09.750Z',
+            finishedAt: '2026-12-08T00:01:10.000Z',
+            durationMs: 250,
+            queueWaitMs: 75,
+            timingSource: 'gate-runtime',
+            receiptPath: '.spur/run/0601-check-receipt.json',
+            treeHash: 'sha256:gate-tree',
+        });
+    });
+
+    test('falls back to a check row duration and never invents timing for a malformed receipt', () => {
+        expect(
+            gateTimingFromReceipt(
+                {
+                    schemaVersion: 'check-receipt/v1',
+                    status: 'PASS',
+                    inputDigest: 'sha256:gate-tree',
+                    completedAt: '2026-12-08T00:01:10.000Z',
+                    checks: [{ id: 'test', status: 'PASS', durationMs: 125 }],
+                },
+                '.spur/run/0601-check-receipt.json',
+                'sha256:gate-tree',
+            ),
+        ).toMatchObject({
+            status: 'PASS',
+            startedAt: '2026-12-08T00:01:09.875Z',
+            finishedAt: '2026-12-08T00:01:10.000Z',
+            durationMs: 125,
+            queueWaitMs: null,
+            timingSource: 'check-row',
+            treeHash: 'sha256:gate-tree',
+        });
+        expect(
+            gateTimingFromReceipt(
+                { schemaVersion: 'check-receipt/v1', status: 'PASS', completedAt: 'not-a-date', checks: [] },
+                '.spur/run/0601-check-receipt.json',
+                'sha256:event-tree',
+            ),
+        ).toMatchObject({
+            status: 'BLOCKED',
+            startedAt: null,
+            finishedAt: null,
+            durationMs: null,
+            queueWaitMs: null,
+            timingSource: null,
+            treeHash: 'sha256:event-tree',
+        });
+    });
+
+    test('keeps measurable timing as raw evidence while blocking a digest-mismatched landing', () => {
+        expect(
+            gateTimingFromReceipt(
+                {
+                    schemaVersion: 'check-receipt/v1',
+                    status: 'PASS',
+                    inputDigest: 'sha256:receipt-tree',
+                    completedAt: '2026-12-08T00:01:10.000Z',
+                    gateRuntimeMs: 125,
+                    checks: [{ id: 'test', status: 'PASS', durationMs: 125 }],
+                },
+                '.spur/run/0601-check-receipt.json',
+                'sha256:event-tree',
+            ),
+        ).toMatchObject({
+            status: 'BLOCKED',
+            startedAt: '2026-12-08T00:01:09.875Z',
+            finishedAt: '2026-12-08T00:01:10.000Z',
+            durationMs: 125,
+            timingSource: 'gate-runtime',
+            treeHash: 'sha256:receipt-tree',
+        });
+    });
+
+    test('source provenance changes when a relevant source file is dirty after HEAD', async () => {
+        const directory = mkdtempSync(join(tmpdir(), 'spur-source-digest-'));
+        try {
+            const sourceDir = join(directory, 'scripts/commands');
+            const runtimeDir = join(directory, 'packages/app/src');
+            mkdirSync(sourceDir, { recursive: true });
+            mkdirSync(runtimeDir, { recursive: true });
+            for (const name of [
+                'fleet-e2e.ts',
+                'fleet-e2e-batch-perf.ts',
+                'fleet-e2e-batch-perf.test.ts',
+                'fleet-e2e-perf.test.ts',
+            ]) {
+                writeFileSync(join(sourceDir, name), `${name}\nclean\n`);
+            }
+            writeFileSync(join(runtimeDir, 'runtime.ts'), 'runtime.ts\nclean\n');
+            for (const args of [
+                ['git', 'init', '-q'],
+                ['git', 'config', 'user.name', 'source-digest-test'],
+                ['git', 'config', 'user.email', 'source-digest-test@example.invalid'],
+                ['git', 'add', 'scripts/commands', 'packages/app/src'],
+                ['git', 'commit', '-qm', 'initial'],
+            ]) {
+                const command = args[0];
+                if (command === undefined) throw new Error('source digest test command is empty');
+                const result = spawnSync(command, args.slice(1), { cwd: directory, encoding: 'utf8' });
+                expect(result.status).toBe(0);
+            }
+            const clean = await sourceTreeDigest(directory);
+            writeFileSync(join(sourceDir, 'fleet-e2e.ts'), 'fleet-e2e.ts\ndirty\n');
+            const dirty = await sourceTreeDigest(directory);
+            expect(clean).toMatch(/^sha256:[0-9a-f]{64}$/);
+            expect(dirty).toMatch(/^sha256:[0-9a-f]{64}$/);
+            expect(dirty).not.toBe(clean);
+            writeFileSync(join(sourceDir, 'fleet-e2e-perf.test.ts'), 'fleet-e2e-perf.test.ts\ndirty\n');
+            const dirtyTest = await sourceTreeDigest(directory);
+            expect(dirtyTest).toMatch(/^sha256:[0-9a-f]{64}$/);
+            expect(dirtyTest).not.toBe(dirty);
+            writeFileSync(join(runtimeDir, 'runtime.ts'), 'runtime.ts\nruntime dirty\n');
+            const dirtyRuntime = await sourceTreeDigest(directory);
+            expect(dirtyRuntime).toMatch(/^sha256:[0-9a-f]{64}$/);
+            expect(dirtyRuntime).not.toBe(dirtyTest);
+            writeFileSync(join(runtimeDir, 'workflow-handoff-dispatch.ts'), 'untracked runtime source\n');
+            const untrackedRuntime = await sourceTreeDigest(directory);
+            expect(untrackedRuntime).toMatch(/^sha256:[0-9a-f]{64}$/);
+            expect(untrackedRuntime).not.toBe(dirtyRuntime);
+            mkdirSync(join(directory, '.spur/run'), { recursive: true });
+            writeFileSync(join(directory, '.spur/run', 'ignored-output.json'), 'transient output\n');
+            expect(await sourceTreeDigest(directory)).toBe(untrackedRuntime);
+        } finally {
+            rmSync(directory, { recursive: true, force: true });
+        }
+    });
 });

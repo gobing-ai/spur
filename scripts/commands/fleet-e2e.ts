@@ -51,8 +51,9 @@ import {
 import { tmpdir } from 'node:os';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { InboxService, redactProbeOutput, StrategyRuntime } from '@gobing-ai/spur-app';
+import { InboxService, laneForRequestKey, redactProbeOutput, StrategyRuntime } from '@gobing-ai/spur-app';
 import { getEnvVar, getEnvVars } from '@gobing-ai/spur-config';
+import { parseConfigYaml } from '@gobing-ai/spur-config/loader';
 import {
     CoordinationRunDao,
     createMigratedDb,
@@ -68,7 +69,17 @@ import {
     type TurnBinary,
     type TurnSessionDriver,
 } from '@gobing-ai/ts-ai-runner';
-import { runBatchPerf } from './fleet-e2e-batch-perf';
+import {
+    type BatchAgentInterval,
+    type BatchAgentProvenance,
+    type BatchGateEvidence,
+    type BatchRealMeasurement,
+    type BatchRealRunner,
+    type BatchRealRunnerInput,
+    type BatchRealRunnerOutput,
+    type BatchTaskWindow,
+    runBatchPerf,
+} from './fleet-e2e-batch-perf';
 import { type PerfMeasured, perfMeasured, runPairedTurnPerf, type TurnPerfComparison } from './fleet-e2e-turn-perf';
 
 const REPO_ROOT = fileURLToPath(new URL('../../', import.meta.url));
@@ -330,13 +341,18 @@ function trimmed(text: string, max = 400): string {
     return flat.length > max ? `${flat.slice(0, max)}…` : flat;
 }
 
+function shellQuote(value: string): string {
+    return `'${value.replaceAll("'", "'\\''")}'`;
+}
+
 function sleep(ms: number): Promise<void> {
     return new Promise((done) => setTimeout(done, ms));
 }
 
 /**
- * Start one member loop as a background process with the scratch `bin/` first on PATH, so
- * the loop's real spawn path resolves the stub. Output goes to two files under
+ * Start one member loop as a background process with the scratch `bin/` first on PATH. In the
+ * fixture lane this resolves the stub; in the real lane it resolves only the source-local `spur`
+ * shim while the installed agent binary remains the next PATH entry. Output goes to two files under
  * `.spur/logs/` (one stream each, so neither truncates the other).
  */
 function spawnLoop(
@@ -649,18 +665,25 @@ process.exit(1);
 `;
 }
 
-/** `agent.fleet` for the scratch project: a planner orchestrator and one stub-executor coder. */
-function fleetConfigSection(agent = AGENT_TYPE): string {
+/** `agent.fleet` for the scratch project: a planner orchestrator and one or more coders. */
+function fleetConfigSection(agent = AGENT_TYPE, options: { maxWriters?: number; writerCount?: number } = {}): string {
+    const writerCount = Math.max(1, options.writerCount ?? 1);
+    const maxWriters = options.maxWriters === undefined ? null : Math.max(1, options.maxWriters);
+    const members = Array.from({ length: writerCount }, (_, index) => {
+        const id = `coder-${index + 1}`;
+        return `      - { id: ${id}, role: coder, executor: ${EXECUTOR_NAME} }`;
+    });
     return [
         '',
         'agent:',
         '  fleet:',
         '    enabled: true',
         '    strategy: gtd',
+        ...(maxWriters === null ? [] : [`    maxWriters: ${maxWriters}`]),
         `    orchestrator: ${PLANNER_LOCAL_ID}`,
         '    members:',
         `      - { id: ${PLANNER_LOCAL_ID}, role: planner, purpose: orchestrator, executor: ${EXECUTOR_NAME} }`,
-        `      - { id: ${CODER_LOCAL_ID}, role: coder, executor: ${EXECUTOR_NAME} }`,
+        ...members,
         '  executors:',
         `    - name: ${EXECUTOR_NAME}`,
         `      agent: ${agent}`,
@@ -1517,6 +1540,13 @@ const PERF_WORKLOAD = {
     design: 'The inbox-only GTD fleet dispatches this task to coder-1; the member process closes it.\n',
 } as const;
 
+const PERF_BATCH_WORKLOAD = {
+    requirements:
+        '- [ ] R1. Create results/{task}.json with task `{task}`, result `ready`, and digest equal to the lowercase SHA-256 of `{task}:ready`; validate it with the existing check.\n',
+    ac: 'Scenario: AC1 - this task has a valid result artifact and passes the existing workload check (req: R1)\n',
+    design: 'Write results/{task}.json using the exact fields in R1. Do not change tests or gate configuration. Run bun run check. Complete this task through the normal Spur pipeline. The benchmark harness commits completed lanes after the native worker exits and the task passes the done check. Do not commit or wait for commit approval. The generated feature INDEX is ignored to avoid derived-index conflicts between independent writers.\n',
+} as const;
+
 export type PerfTrialStatus = 'validated' | 'failed' | 'timed-out' | 'cancelled';
 
 /** One observed phase mark, joined from the system_events ledger (`fleet.phase.*`). */
@@ -1751,7 +1781,9 @@ function hostBinaryVersion(bin: string): string | undefined {
 /** One agent column's scratch project: the E2E leg-1 scaffold, verbatim primitives. */
 export async function scaffoldPerfProject(
     agent: string,
-    options: { realAgents: boolean } = { realAgents: false },
+    options: { realAgents: boolean; maxWriters?: number; writerCount?: number; batchWorkload?: boolean } = {
+        realAgents: false,
+    },
 ): Promise<{
     scratch: string;
     binDir: string;
@@ -1759,23 +1791,29 @@ export async function scaffoldPerfProject(
     stubLog: string;
     plannerId: string;
     coderId: string;
+    coderIds: string[];
     loopPids: number[];
     openDb(): Promise<Awaited<ReturnType<typeof createMigratedDb>>>;
 }> {
     const scratch = join(realpathSync(tmpdir()), `spur-fleet-perf-${agent}-${Date.now()}`);
     const binDir = join(scratch, 'bin');
     const stubPath = join(binDir, AGENT_TYPE);
+    const sourceSpurPath = join(binDir, 'spur');
     const stubLog = join(scratch, 'stub-prompts.jsonl');
     rmSync(scratch, { recursive: true, force: true });
     mkdirSync(binDir, { recursive: true });
     Bun.spawnSync(['git', 'init', '-q', '.'], { cwd: scratch });
+    // Real members commit their work in scratch lanes. Keep the benchmark independent of the
+    // operator's global Git identity so a clean CI/host installation cannot fail at commit time.
+    Bun.spawnSync(['git', 'config', 'user.name', 'fleet-e2e'], { cwd: scratch });
+    Bun.spawnSync(['git', 'config', 'user.email', 'fleet-e2e@example.invalid'], { cwd: scratch });
     cliOk(['self', 'init', '--json'], scratch);
     // The planner loop scans docs/tasks at startup — leg 1 creates the task before its loops
     // start, but the perf trials spawn loops first, so the dir must exist up front.
     mkdirSync(join(scratch, 'docs/tasks'), { recursive: true });
     writeFileSync(
         join(scratch, '.spur/config.yaml'),
-        `${readFileSync(join(scratch, '.spur/config.yaml'), 'utf8')}${fleetConfigSection(options.realAgents ? agent : AGENT_TYPE)}`,
+        `${readFileSync(join(scratch, '.spur/config.yaml'), 'utf8')}${fleetConfigSection(options.realAgents ? agent : AGENT_TYPE, options)}`,
     );
     // The real-agent lane must NOT leave a fake binary named after the agent in the scratch tree:
     // the member resolves `claude` from PATH, and a stray stub would shadow the installed binary
@@ -1783,6 +1821,79 @@ export async function scaffoldPerfProject(
     if (!options.realAgents) {
         writeFileSync(stubPath, stubSource());
         chmodSync(stubPath, 0o755);
+    } else {
+        // The loop and any agent child must resolve this checkout's CLI, not a globally installed
+        // `spur` (which may be an older release). Only the real agent binary is left for PATH
+        // lookup, so this shim cannot accidentally act as the model.
+        writeFileSync(
+            sourceSpurPath,
+            `#!/bin/sh\nexec ${shellQuote(process.execPath)} run ${shellQuote(CLI_ENTRY)} "$@"\n`,
+        );
+        chmodSync(sourceSpurPath, 0o755);
+        if (agent === 'claude') {
+            // The SDK grants edits only; the scratch lifecycle also needs its CLI and quality gate.
+            mkdirSync(join(scratch, '.claude'), { recursive: true });
+            writeFileSync(
+                join(scratch, '.claude/settings.json'),
+                `${JSON.stringify({ permissions: { defaultMode: 'acceptEdits', allow: ['Bash(spur *)', 'Bash(git *)', 'Bash(bun *)', 'Skill(sp:*)'] } }, null, 4)}\n`,
+            );
+            const binary = Bun.which('claude');
+            if (binary === null) throw new Error('real Claude benchmark requires an installed Claude binary');
+            const policy = options.batchWorkload
+                ? `The benchmark harness commits completed lanes in the disposable project ${scratch} and its ${scratch}.spur-lanes worktrees. Complete the normal Spur task pipeline using workflow variable wbs, not taskId. Receipts are JSON, never Markdown: use the current work item's runId and state, executor "host", outcome "done", actual ISO startedAt/finishedAt, actual files, and reason null. Create the receipt directory and pass its path to workflow continue --answer-text. The complete contract is in ${join(REPO_ROOT, 'plugins/sp/skills/spur-cli/references/workflows.md')} under Host work-item receipt; read that file directly if needed. Keep every mutation in the launch worktree; use absolute paths for source reads instead of changing into the Spur checkout or searching the whole filesystem. Report the verified result. Do not commit or request commit approval; the harness checks task completion and commits after the native worker exits. Never push or release.`
+                : undefined;
+            // Explicit caller settings also apply to fresh, not-yet-trusted scratch worktrees.
+            writeFileSync(
+                stubPath,
+                `#!/bin/sh\nexec ${shellQuote(binary)} "$@" --settings ${shellQuote(join(scratch, '.claude/settings.json'))}${policy === undefined ? '' : ` --append-system-prompt ${shellQuote(policy)}`}\n`,
+            );
+            chmodSync(stubPath, 0o755);
+        }
+    }
+    if (options.realAgents && options.batchWorkload) {
+        mkdirSync(join(scratch, 'tests'), { recursive: true });
+        writeFileSync(
+            join(scratch, 'package.json'),
+            `${JSON.stringify({ name: 'fleet-batch-workload', private: true, scripts: { check: 'bun test tests/benchmark-workload.test.ts' } }, null, 4)}\n`,
+        );
+        writeFileSync(
+            join(scratch, 'tests/benchmark-workload.test.ts'),
+            `import { expect, test } from 'bun:test';
+import { createHash } from 'node:crypto';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
+const files = existsSync('results') ? readdirSync('results').filter((name) => name.endsWith('.json')) : [];
+test('at least one task result exists', () => expect(files.length).toBeGreaterThan(0));
+for (const file of files) test('valid result ' + file, () => {
+    const value = JSON.parse(readFileSync('results/' + file, 'utf8'));
+    expect(value.task).toMatch(/^[0-9]{4}$/);
+    expect(file).toBe(value.task + '.json');
+    expect(value.result).toBe('ready');
+    expect(value.digest).toBe(createHash('sha256').update(value.task + ':ready').digest('hex'));
+});
+for (const file of readdirSync('docs/tasks').filter((name) => name.endsWith('.md'))) {
+    const body = readFileSync('docs/tasks/' + file, 'utf8');
+    if (/^status: (wip|testing|done)$/m.test(body)) test('active or completed task has a result ' + file, () => {
+        expect(existsSync('results/' + file.slice(0, 4) + '.json')).toBe(true);
+    });
+}
+`,
+        );
+        const configPath = join(scratch, '.spur/config.yaml');
+        const config = parseConfigYaml(readFileSync(configPath, 'utf8'));
+        config.builder = {
+            preset: 'none',
+            actions: {
+                check: 'bun run check',
+                'check-full': 'bun run check',
+                'check-feature': 'bun run check',
+                test: 'bun run check',
+            },
+        };
+        writeFileSync(configPath, `${JSON.stringify(config, null, 4)}\n`);
+        writeFileSync(
+            join(scratch, '.gitignore'),
+            `${readFileSync(join(scratch, '.gitignore'), 'utf8')}\n.spur/*\n!.spur/config.yaml\n!.spur/rules/\n!.spur/workflows/\ndocs/features/INDEX.md\n`,
+        );
     }
     // A real member runs the project's quality gate, and the gate's tree capture fails closed on an
     // unborn HEAD: every scaffold file reads as changed and the light gate can never pass. The stub
@@ -1814,6 +1925,8 @@ export async function scaffoldPerfProject(
         if (found === undefined) throw new Error(`fleet did not resolve member ${suffix}: ${ids.join(', ')}`);
         return found;
     };
+    const coderIds = ids.filter((candidate) => /^.+-coder-[0-9]+$/.test(candidate)).sort((a, b) => a.localeCompare(b));
+    if (coderIds.length === 0) throw new Error(`fleet did not resolve any coder members: ${ids.join(', ')}`);
     return {
         scratch,
         binDir,
@@ -1821,32 +1934,44 @@ export async function scaffoldPerfProject(
         stubLog,
         plannerId: localId(PLANNER_LOCAL_ID),
         coderId: localId(CODER_LOCAL_ID),
+        coderIds,
         loopPids: [],
         openDb: async () => db,
     };
 }
 
 /** Create + prepare one perf-trial task (same readiness shape as the E2E done-task). */
-function createPerfTask(scratch: string, hang: boolean): string {
-    const feature = jsonOk<{ ref: { id: string } }>(
-        ['feature', 'create', `Fleet perf ${Date.now()}`, '--json'],
-        scratch,
-    );
+function createPerfTask(scratch: string, hang: boolean, batchFeatureId?: string): string {
+    const feature =
+        batchFeatureId === undefined
+            ? jsonOk<{ ref: { id: string } }>(['feature', 'create', `Fleet perf ${Date.now()}`, '--json'], scratch)
+            : { ref: { id: batchFeatureId } };
     const created = jsonOk<{ wbs: string }>(
         ['task', 'create', hang ? `${PERF_WORKLOAD.title} (hang)` : PERF_WORKLOAD.title, '--skip-ready', '--json'],
         scratch,
     );
     const wbs = created.wbs;
+    const batch = batchFeatureId !== undefined;
+    if (batch)
+        cliOk(
+            ['task', 'update', wbs, '--section', 'Requirements', '--from-file', '/dev/stdin', '--no-lifecycle'],
+            scratch,
+            {
+                input: PERF_BATCH_WORKLOAD.requirements.replaceAll('{task}', wbs),
+            },
+        );
     cliOk(['task', 'update', wbs, '--ac-altitude', 'task-local', '--no-lifecycle'], scratch);
     cliOk(['task', 'update', wbs, '--ac-numbering', 'task-local', '--no-lifecycle'], scratch);
     cliOk(['task', 'update', wbs, '--feature', feature.ref.id, '--no-lifecycle'], scratch);
     cliOk(
         ['task', 'update', wbs, '--section', 'Acceptance Criteria', '--from-file', '/dev/stdin', '--no-lifecycle'],
         scratch,
-        { input: PERF_WORKLOAD.ac },
+        {
+            input: batch ? PERF_BATCH_WORKLOAD.ac : PERF_WORKLOAD.ac,
+        },
     );
     cliOk(['task', 'update', wbs, '--section', 'Design', '--from-file', '/dev/stdin', '--no-lifecycle'], scratch, {
-        input: PERF_WORKLOAD.design,
+        input: batch ? PERF_BATCH_WORKLOAD.design.replaceAll('{task}', wbs) : PERF_WORKLOAD.design,
     });
     cliOk(
         [
@@ -1872,8 +1997,18 @@ interface PerfPhaseRowPayload {
     key?: string;
     ok?: boolean;
     monotonicMs?: number;
-    /** `turn-settled` only: the warm-turn receipt — `mode` says whether the turn really ran warm. */
-    turn?: { mode?: string; fallbackReason?: string };
+    /** `turn-settled` only: the native receipt; acceptance is the model interval start. */
+    turn?: {
+        mode?: string;
+        fallbackReason?: string;
+        acceptedAt?: string;
+        nativeOutcome?: string;
+        nativeSessionId?: string;
+        nativeTurnId?: string;
+        model?: string;
+        provider?: string;
+        reasoning?: string;
+    };
 }
 
 /** Every `fleet.phase.*` row in this scratch project, payload decoded. */
@@ -1899,6 +2034,661 @@ async function readPerfPhaseRows(
             };
         });
 }
+
+interface RealBatchLaneObservation {
+    startMs: number;
+    endMs: number;
+    tasks: BatchTaskWindow[];
+    intervals: BatchAgentInterval[] | null;
+    gates: BatchGateEvidence[];
+    landedTasks: number;
+    linearLandings: boolean;
+    commandHashes: string[];
+}
+
+interface RealBatchTaskIdentity {
+    wbs: string;
+    attempt: number;
+    runId: string;
+    key: string | undefined;
+}
+
+interface IntegratedBatchEvent {
+    wbs: string;
+    at: string;
+    treeHash: string | null;
+    gateReceiptId: string | null;
+}
+
+export interface GateTimingEvidence {
+    status: BatchGateEvidence['status'];
+    startedAt: string | null;
+    finishedAt: string | null;
+    durationMs: number | null;
+    queueWaitMs: number | null;
+    timingSource: 'gate-runtime' | 'check-row' | null;
+    receiptPath: string | null;
+    treeHash: string | null;
+}
+
+function recordOf(value: unknown): Record<string, unknown> | null {
+    return typeof value === 'object' && value !== null ? (value as Record<string, unknown>) : null;
+}
+
+/**
+ * Convert the quality-gate's persisted check-receipt/v1 into timing evidence.
+ *
+ * `gateRuntimeMs` is the authoritative gate duration. Older receipts may omit it, so the sum of
+ * their check-row durations is an explicit fallback. A missing/invalid duration or completion
+ * timestamp stays unmeasured. A missing or mismatched receipt identity blocks the landing but
+ * preserves otherwise valid timing as raw evidence; this helper never turns an absent receipt into
+ * a zero-duration gate.
+ */
+export function gateTimingFromReceipt(
+    receipt: unknown,
+    receiptPath: string | null,
+    eventTreeHash: string | null,
+): GateTimingEvidence {
+    const parsed = recordOf(receipt);
+    const schemaValid = parsed?.schemaVersion === 'check-receipt/v1';
+    const inputDigest =
+        typeof parsed?.inputDigest === 'string' && parsed.inputDigest !== '' ? parsed.inputDigest : null;
+    const treeHash = inputDigest ?? eventTreeHash;
+    const treeMatchesIntegration = eventTreeHash === null || inputDigest === eventTreeHash;
+    const status = parsed?.status === 'PASS' || parsed?.status === 'FAIL' ? parsed.status : 'BLOCKED';
+    const completedAtValue = typeof parsed?.completedAt === 'string' ? Date.parse(parsed.completedAt) : Number.NaN;
+    const finishedAt = Number.isFinite(completedAtValue) ? new Date(completedAtValue).toISOString() : null;
+    const gateRuntimeMs = typeof parsed?.gateRuntimeMs === 'number' ? parsed.gateRuntimeMs : Number.NaN;
+    const checks = Array.isArray(parsed?.checks) ? parsed.checks : [];
+    const checkRuntimeMs = checks.reduce((total, row) => {
+        const duration = recordOf(row)?.durationMs;
+        return typeof duration === 'number' && Number.isFinite(duration) && duration >= 0 ? total + duration : total;
+    }, 0);
+    const hasCheckRuntime =
+        checks.length > 0 &&
+        Number.isFinite(checkRuntimeMs) &&
+        checkRuntimeMs >= 0 &&
+        checks.every((row) => {
+            const duration = recordOf(row)?.durationMs;
+            return typeof duration === 'number' && Number.isFinite(duration) && duration >= 0;
+        });
+    const durationMs =
+        Number.isFinite(gateRuntimeMs) && gateRuntimeMs >= 0 ? gateRuntimeMs : hasCheckRuntime ? checkRuntimeMs : null;
+    const timingSource =
+        durationMs === null
+            ? null
+            : Number.isFinite(gateRuntimeMs) && gateRuntimeMs >= 0
+              ? 'gate-runtime'
+              : 'check-row';
+    const queueWaitValue = typeof parsed?.queueWaitMs === 'number' ? parsed.queueWaitMs : Number.NaN;
+    const queueWaitMs = Number.isFinite(queueWaitValue) && queueWaitValue >= 0 ? queueWaitValue : null;
+    const timingValid = schemaValid && status !== 'BLOCKED' && finishedAt !== null && durationMs !== null;
+    const identityValid = receiptPath !== null && inputDigest !== null && treeMatchesIntegration;
+    const valid = timingValid && identityValid;
+    return {
+        status: valid ? status : 'BLOCKED',
+        startedAt: timingValid ? new Date(completedAtValue - durationMs).toISOString() : null,
+        finishedAt: timingValid ? finishedAt : null,
+        durationMs: timingValid ? durationMs : null,
+        queueWaitMs,
+        timingSource: timingValid ? timingSource : null,
+        receiptPath,
+        treeHash,
+    };
+}
+
+async function perfGit(cwd: string, ...args: string[]): Promise<string> {
+    const proc = Bun.spawn(['git', ...args], { cwd, stdout: 'pipe', stderr: 'pipe' });
+    const [stdout, stderr, exitCode] = await Promise.all([
+        new Response(proc.stdout).text(),
+        new Response(proc.stderr).text(),
+        proc.exited,
+    ]);
+    if (exitCode !== 0) throw new Error(`git ${args.join(' ')} failed in ${cwd}: ${trimmed(stderr)}`);
+    return stdout.trim();
+}
+
+/** Scratch Git belongs to the benchmark; native agent permission policy stays intact. */
+export async function commitFinishedBatchLane(cwd: string, wbs: string, finished: boolean): Promise<boolean> {
+    if (!finished || (await perfGit(cwd, 'status', '--porcelain')) === '') return false;
+    await perfGit(cwd, 'add', '-A');
+    await perfGit(cwd, 'commit', '-qm', `fleet-perf task ${wbs}`);
+    return true;
+}
+
+const RUNTIME_SOURCE_PREFIXES = ['apps/', 'packages/', 'plugins/sp/', 'scripts/', 'config/'] as const;
+const RUNTIME_ROOT_FILES = new Set(['biome.json', 'bun.lock', 'bunfig.toml', 'package.json', 'tsconfig.json']);
+
+function isRuntimeSourcePath(path: string): boolean {
+    const segments = path.split('/');
+    if (segments.includes('.spur') || segments.includes('node_modules')) return false;
+    return RUNTIME_ROOT_FILES.has(path) || RUNTIME_SOURCE_PREFIXES.some((prefix) => path.startsWith(prefix));
+}
+
+/**
+ * Hash the source actually available to the local runner, including staged/unstaged tracked bytes and
+ * non-ignored source files that are not in the index yet. Gitignored `.spur` run outputs are excluded.
+ */
+export async function sourceTreeDigest(cwd: string): Promise<string> {
+    const revision = await perfGit(cwd, 'rev-parse', 'HEAD');
+    const hash = createHash('sha256').update(revision).update('\0');
+    const paths = (await perfGit(cwd, 'ls-files', '--cached', '--others', '--exclude-standard', '-z'))
+        .split('\0')
+        .filter((path) => path !== '' && isRuntimeSourcePath(path))
+        .sort();
+    for (const path of paths) {
+        hash.update(path).update('\0');
+        try {
+            hash.update(readFileSync(join(cwd, path)));
+        } catch {
+            hash.update('<missing>');
+        }
+        hash.update('\0');
+    }
+    return `sha256:${hash.digest('hex')}`;
+}
+
+function commandDigest(command: string): string {
+    return `sha256:${createHash('sha256').update(command).digest('hex')}`;
+}
+
+function eventData(row: { payload_json: string | null }): Record<string, unknown> {
+    if (row.payload_json === null) return {};
+    try {
+        const parsed = JSON.parse(row.payload_json) as Record<string, unknown>;
+        const data = parsed.data;
+        return typeof data === 'object' && data !== null ? (data as Record<string, unknown>) : parsed;
+    } catch {
+        return {};
+    }
+}
+
+async function integratedBatchEvents(dao: SystemEventDao): Promise<Map<string, IntegratedBatchEvent>> {
+    const rows = await dao.query({ name: 'fleet.task.integrated', limit: 100_000 });
+    const events = new Map<string, IntegratedBatchEvent>();
+    for (const row of rows) {
+        const data = eventData(row);
+        const wbs = typeof data.wbs === 'string' ? data.wbs : row.entity_id;
+        if (wbs === null || wbs === undefined || wbs === '') continue;
+        events.set(wbs, {
+            wbs,
+            at: row.occurred_at,
+            treeHash: typeof data.treeHash === 'string' && data.treeHash !== '' ? data.treeHash : null,
+            gateReceiptId:
+                typeof data.gateReceiptId === 'string' && data.gateReceiptId !== '' ? data.gateReceiptId : null,
+        });
+    }
+    return events;
+}
+
+function gateEvidenceFromProject(
+    scratch: string,
+    taskId: string,
+    integratedEvent: IntegratedBatchEvent,
+): BatchGateEvidence {
+    const receiptPath = `.spur/run/${taskId}-check-receipt.json`;
+    const absoluteReceiptPath = join(scratch, receiptPath);
+    let receipt: unknown = null;
+    try {
+        receipt = JSON.parse(readFileSync(absoluteReceiptPath, 'utf8')) as unknown;
+    } catch {
+        /* The integrated event is retained as raw evidence; absent receipt keeps the gate blocked. */
+    }
+    const timing = gateTimingFromReceipt(receipt, receiptPath, integratedEvent.treeHash);
+    let reused = false;
+    try {
+        reused = readFileSync(join(scratch, '.spur', 'run', `${taskId}-test-gate.log`), 'utf8').includes(
+            'check.reused',
+        );
+    } catch {
+        /* A missing log is a fresh/unknown execution, not proof of reuse. */
+    }
+    return { taskId, ...timing, reused };
+}
+
+interface HistoryBatchMetadata {
+    inputTokens: number | null;
+    model: string | null;
+}
+
+async function historyInputTokens(
+    project: Awaited<ReturnType<typeof createMigratedDb>>,
+    agent: string,
+    scratch: string,
+    runIds: readonly string[],
+): Promise<Map<string, HistoryBatchMetadata>> {
+    if (runIds.length === 0) return new Map();
+    // The importer is the only source of token facts. A failed import is evidence-unavailable,
+    // never a zero-token estimate, so the qualification gate remains closed.
+    const imported = cli(['history', 'import', '--source', agent, '--json', '--source-timeout', 'none'], scratch);
+    if (imported.exitCode !== 0) return new Map();
+    try {
+        const placeholders = runIds.map(() => '?').join(', ');
+        const rows = await project.queryAll<{
+            run_id: string;
+            input_tokens: number | string | null;
+            model: string | null;
+            model_count: number | string | null;
+        }>(
+            `SELECT hrs.run_id AS run_id, SUM(m.input_tokens) AS input_tokens,
+                    MIN(NULLIF(m.model, '')) AS model,
+                    COUNT(DISTINCT NULLIF(m.model, '')) AS model_count
+             FROM history_run_session hrs
+             JOIN history_message m ON m.source = hrs.source AND m.session_id = hrs.session_id
+             WHERE hrs.exactness = 'exact' AND hrs.session_id IS NOT NULL AND hrs.run_id IN (${placeholders})
+             GROUP BY hrs.run_id`,
+            ...runIds,
+        );
+        const tokens = new Map<string, HistoryBatchMetadata>();
+        for (const row of rows) {
+            const value = Number(row.input_tokens);
+            const modelCount = Number(row.model_count);
+            tokens.set(row.run_id, {
+                inputTokens: Number.isFinite(value) && value > 0 ? value : null,
+                model: modelCount === 1 && typeof row.model === 'string' && row.model !== '' ? row.model : null,
+            });
+        }
+        return tokens;
+    } catch {
+        return new Map();
+    }
+}
+
+function nativeIntervalForTask(
+    rows: Awaited<ReturnType<typeof readPerfPhaseRows>>,
+    identity: RealBatchTaskIdentity,
+): BatchAgentInterval | null {
+    const runRows = rows.filter((row) => row.runId === identity.runId || row.payload.runId === identity.runId);
+    const relevant = (runRows.length > 0 ? runRows : rows).filter(
+        (row) =>
+            row.payload.taskId === identity.wbs ||
+            (identity.key !== undefined && row.payload.key === identity.key) ||
+            row.payload.key?.includes(identity.wbs) === true ||
+            row.runId === identity.runId ||
+            row.payload.runId === identity.runId,
+    );
+    const claim = relevant.find((row) => row.name === 'claim');
+    const executionId =
+        typeof claim?.payload.executionId === 'string' && claim.payload.executionId !== ''
+            ? claim.payload.executionId
+            : undefined;
+    if (claim === undefined || executionId === undefined) return null;
+    const settled = relevant
+        .filter(
+            (row) =>
+                row.name === 'turn-settled' && (executionId === undefined || row.payload.executionId === executionId),
+        )
+        .sort((a, b) => Date.parse(a.at) - Date.parse(b.at))
+        .at(-1);
+    const terminal = relevant
+        .filter(
+            (row) => row.name === 'terminal' && (executionId === undefined || row.payload.executionId === executionId),
+        )
+        .sort((a, b) => Date.parse(a.at) - Date.parse(b.at))
+        .at(-1);
+    const acceptedAt =
+        typeof settled?.payload.turn?.acceptedAt === 'string' ? settled.payload.turn.acceptedAt : undefined;
+    const terminalAt = terminal?.at;
+    if (acceptedAt === undefined || terminalAt === undefined) return null;
+    const startedAtMs = Date.parse(acceptedAt);
+    const finishedAtMs = Date.parse(terminalAt);
+    if (!Number.isFinite(startedAtMs) || !Number.isFinite(finishedAtMs) || finishedAtMs < startedAtMs) return null;
+    const turnText = (value: unknown): string | undefined =>
+        typeof value === 'string' && value !== '' ? value : undefined;
+    return {
+        taskId: identity.wbs,
+        runId: identity.runId,
+        ...(executionId === undefined ? {} : { executionId }),
+        acceptedAt,
+        terminalAt,
+        startedAtMs,
+        finishedAtMs,
+        ...(turnText(settled?.payload.turn?.model) === undefined
+            ? {}
+            : { model: turnText(settled?.payload.turn?.model) }),
+        ...(turnText(settled?.payload.turn?.provider) === undefined
+            ? {}
+            : { provider: turnText(settled?.payload.turn?.provider) }),
+        ...(turnText(settled?.payload.turn?.reasoning) === undefined
+            ? {}
+            : { reasoning: turnText(settled?.payload.turn?.reasoning) }),
+    };
+}
+
+async function runRealBatchLane(input: {
+    agent: string;
+    tasks: readonly string[];
+    writerCount: number;
+    maxWriters: number;
+    trial: number;
+    keep: boolean;
+}): Promise<RealBatchLaneObservation> {
+    const project = await scaffoldPerfProject(input.agent, {
+        realAgents: true,
+        maxWriters: input.maxWriters,
+        writerCount: input.writerCount,
+        batchWorkload: true,
+    });
+    const db = await project.openDb();
+    const dao = new SystemEventDao(db);
+    const runs = new CoordinationRunDao(db);
+    const inbox = new InboxService({ getDb: async () => db });
+    const claims = new ProjectClaimDao(db);
+    const commandHashes = [
+        commandDigest(
+            `spur agent loop --spec ${project.plannerId} --poll ${LOOP_POLL_MS} | ${project.coderIds.slice(0, input.writerCount).join(',')}`,
+        ),
+        commandDigest(`spur task create ${PERF_WORKLOAD.title}`),
+        commandDigest('spur task show <wbs> --json'),
+    ];
+    const stopLoops = async (): Promise<void> => {
+        for (const pid of project.loopPids) {
+            try {
+                process.kill(pid, 'SIGTERM');
+            } catch {
+                /* already exited */
+            }
+        }
+        project.loopPids = [];
+        await sleep(1_000);
+    };
+    const startLoops = async (): Promise<void> => {
+        for (const specId of [project.plannerId, ...project.coderIds.slice(0, input.writerCount)]) {
+            project.loopPids.push(
+                spawnLoop(
+                    project.scratch,
+                    { binDir: project.binDir, stubLog: project.stubLog },
+                    specId,
+                    `-batch-${input.trial}`,
+                    {},
+                ),
+            );
+        }
+        await pollUntil(
+            `${input.agent}: batch orchestrator claim`,
+            async () => {
+                const claim = await claims.get(project.scratch, 'orchestrator');
+                return claim !== null && claim.expiresAt > Date.now() ? claim : undefined;
+            },
+            BOUNDS.loops,
+        );
+    };
+    try {
+        const feature = jsonOk<{ ref: { id: string } }>(
+            ['feature', 'create', `Batch workload ${Date.now()}`, '--json'],
+            project.scratch,
+        );
+        const wbsList = input.tasks.map(() => createPerfTask(project.scratch, false, feature.ref.id));
+        // Lane worktrees branch from HEAD, so make the generated workload visible to every lane
+        // before the real loops dispatch it. This commit is scratch-only provenance, not a corpus
+        // write in the operator's checkout.
+        await perfGit(project.scratch, 'add', 'docs/tasks', 'docs/features');
+        await perfGit(
+            project.scratch,
+            '-c',
+            'user.name=fleet-e2e',
+            '-c',
+            'user.email=fleet-e2e@example.invalid',
+            'commit',
+            '-qm',
+            'fleet-perf workload',
+        );
+        const startMs = Date.now();
+        await startLoops();
+        const identities = new Map<string, RealBatchTaskIdentity>();
+        // Queued tasks need a wait budget for each wave of native executions.
+        const batchTimeoutMs = PERF_REAL_TRIAL_TIMEOUT_MS * Math.ceil(wbsList.length / input.writerCount);
+        await Promise.all(
+            wbsList.map(async (wbs) => {
+                await pollUntil(
+                    `${input.agent}: batch task ${wbs} done`,
+                    async () => {
+                        const status = jsonOk<{ status: string }>(['task', 'show', wbs, '--json'], project.scratch);
+                        const attempts = await inbox.taskAttempts(wbs);
+                        const attempt = attempts[0];
+                        if (attempt === undefined) return undefined;
+                        const runRows = await runs.listByMessageId(attempt.id);
+                        const run = runRows[0];
+                        if (run === undefined) return undefined;
+                        if (status.status !== 'done') {
+                            const lane = laneForRequestKey(
+                                project.scratch,
+                                { maxWriters: input.maxWriters },
+                                attempt.requestKey ?? '',
+                            );
+                            if (run.status === 'exited' && lane !== null && existsSync(lane)) {
+                                const laneTask = jsonOk<{ status: string }>(['task', 'show', wbs, '--json'], lane);
+                                if (laneTask.status === 'done') {
+                                    cliOk(['task', 'check', wbs, '--as', 'done', '--strict', '--json'], lane);
+                                    await commitFinishedBatchLane(lane, wbs, true);
+                                }
+                            }
+                            return undefined;
+                        }
+                        const identity = {
+                            wbs,
+                            attempt: attempt.attempts,
+                            runId: run.run_id,
+                            key: attempt.requestKey ?? undefined,
+                        } satisfies RealBatchTaskIdentity;
+                        identities.set(wbs, identity);
+                        return identity;
+                    },
+                    batchTimeoutMs,
+                );
+            }),
+        );
+        // The task status can settle before the serialized integration queue writes its marker.
+        // Wait for the marker when it is observable, but retain missing evidence as an explicit
+        // non-qualification rather than fabricating a landing or gate.
+        let integrated = await integratedBatchEvents(dao);
+        try {
+            integrated = await pollUntil(
+                `${input.agent}: batch integrations`,
+                async () => {
+                    const current = await integratedBatchEvents(dao);
+                    return wbsList.every((wbs) => current.has(wbs)) ? current : undefined;
+                },
+                PERF_REAL_TRIAL_TIMEOUT_MS,
+            );
+        } catch {
+            /* leave the partial map as raw evidence */
+        }
+        const endMs = Date.now();
+        await stopLoops();
+        const rows = await readPerfPhaseRows(dao);
+        const tokenMap = await historyInputTokens(
+            db,
+            input.agent,
+            project.scratch,
+            [...identities.values()].map((v) => v.runId),
+        );
+        const taskRows: BatchTaskWindow[] = [];
+        const intervals: BatchAgentInterval[] = [];
+        const gates: BatchGateEvidence[] = [];
+        for (const wbs of wbsList) {
+            const identity = identities.get(wbs);
+            const relevant = rows.filter(
+                (row) =>
+                    row.payload.taskId === wbs ||
+                    row.payload.key?.includes(wbs) === true ||
+                    (identity !== undefined && (row.runId === identity.runId || row.payload.runId === identity.runId)),
+            );
+            const enqueue = relevant.find((row) => row.name === 'enqueue');
+            const terminal = relevant
+                .filter((row) => row.name === 'terminal')
+                .sort((a, b) => Date.parse(a.at) - Date.parse(b.at))
+                .at(-1);
+            const integratedEvent = integrated.get(wbs);
+            const interval = identity === undefined ? null : nativeIntervalForTask(rows, identity);
+            if (interval !== null) intervals.push(interval);
+            const dispatchedAt = enqueue?.at ?? new Date(startMs).toISOString();
+            const receiptAt = terminal?.at ?? new Date(endMs).toISOString();
+            const history = identity === undefined ? undefined : tokenMap.get(identity.runId);
+            const inputTokens = history?.inputTokens ?? null;
+            const model = interval?.model ?? history?.model ?? null;
+            const provider = interval?.provider ?? null;
+            const reasoning = interval?.reasoning ?? null;
+            taskRows.push({
+                wbs,
+                dispatchedAt,
+                receiptAt,
+                integratedAt: integratedEvent?.at ?? receiptAt,
+                ...(identity === undefined
+                    ? {}
+                    : { attempt: identity.attempt, runId: identity.runId, key: identity.key }),
+                ...(interval?.executionId === undefined ? {} : { executionId: interval.executionId }),
+                inputTokens,
+                model,
+                provider,
+                reasoning,
+            });
+            if (integratedEvent !== undefined) {
+                const gate = gateEvidenceFromProject(project.scratch, wbs, integratedEvent);
+                gates.push(gate);
+            }
+        }
+        const landedTasks = gates.filter(
+            (gate) =>
+                gate.status === 'PASS' &&
+                !gate.reused &&
+                gate.receiptPath !== null &&
+                gate.treeHash !== null &&
+                gate.durationMs !== null &&
+                gate.durationMs !== undefined,
+        ).length;
+        const allIntervals = intervals.length === wbsList.length ? intervals : null;
+        const merges = Number(await perfGit(project.scratch, 'rev-list', '--count', '--merges', 'HEAD'));
+        return {
+            startMs,
+            endMs,
+            tasks: taskRows,
+            intervals: allIntervals,
+            gates,
+            landedTasks,
+            linearLandings: merges === 0,
+            commandHashes,
+        };
+    } finally {
+        await stopLoops();
+        try {
+            db.close();
+        } catch {
+            /* cleanup owns the scratch DB */
+        }
+        if (!input.keep) {
+            const resolvedScratch = resolve(project.scratch);
+            const resolvedTmp = realpathSync(tmpdir());
+            if (resolvedScratch.startsWith(`${resolvedTmp}/`))
+                rmSync(resolvedScratch, { recursive: true, force: true });
+        }
+    }
+}
+
+/** Existing real-agent scaffold, now used by the batch lane as a source of actual turn/gate evidence. */
+export const runRealBatchPerf: BatchRealRunner = async (
+    input: BatchRealRunnerInput,
+): Promise<BatchRealRunnerOutput> => {
+    const agents = input.agents.length > 0 ? input.agents : [AGENT_TYPE];
+    const sourceTreeHash = await sourceTreeDigest(REPO_ROOT);
+    const measurements: BatchRealMeasurement[] = [];
+    const provenance: BatchAgentProvenance[] = [];
+    for (const agent of agents) {
+        const probe = probeWarm(agent);
+        const qualification = warmRow(agent, probe);
+        if (!qualification.qualified || probe.binary === null || probe.binary.version === null) {
+            throw new Error(
+                `${agent}: installed-agent qualification unavailable (${qualification.reason ?? 'driver qualification failed'})`,
+            );
+        }
+        const binary = receiptBinary(probe.binary);
+        const settingsDigest = `sha256:${createHash('sha256')
+            .update(`${agent}\n${input.maxWriters}\n${input.workloadDigest}`)
+            .digest('hex')}`;
+        const agentProvenance: BatchAgentProvenance = {
+            agent,
+            binary,
+            model: null,
+            provider: null,
+            reasoning: null,
+            settingsDigest,
+            sourceTreeHash,
+            commandHashes: [commandDigest(input.repeatCommand)],
+        };
+        const agentMeasurements: BatchRealMeasurement[] = [];
+        const trials = Math.max(1, input.trials);
+        for (let trial = 1; trial <= trials; trial += 1) {
+            const serial = await runRealBatchLane({
+                agent,
+                tasks: input.tasks,
+                writerCount: 1,
+                maxWriters: input.maxWriters,
+                trial,
+                keep: input.keep === true,
+            });
+            const parallel = await runRealBatchLane({
+                agent,
+                tasks: input.tasks,
+                writerCount: input.maxWriters,
+                maxWriters: input.maxWriters,
+                trial,
+                keep: input.keep === true,
+            });
+            agentMeasurements.push({
+                agent,
+                trial,
+                maxWriters: input.maxWriters,
+                serialStartMs: serial.startMs,
+                serialEndMs: serial.endMs,
+                parallelStartMs: parallel.startMs,
+                parallelEndMs: parallel.endMs,
+                serialWallMs: serial.endMs - serial.startMs,
+                parallelWallMs: parallel.endMs - parallel.startMs,
+                serialTasks: serial.tasks,
+                parallelTasks: parallel.tasks,
+                serialIntervals: serial.intervals,
+                parallelIntervals: parallel.intervals,
+                serialGates: serial.gates,
+                parallelGates: parallel.gates,
+                serialLandedTasks: serial.landedTasks,
+                parallelLandedTasks: parallel.landedTasks,
+                linearLandings: serial.linearLandings && parallel.linearLandings,
+                provenance: {
+                    ...agentProvenance,
+                    commandHashes: [
+                        ...agentProvenance.commandHashes,
+                        ...serial.commandHashes,
+                        ...parallel.commandHashes,
+                    ],
+                },
+            });
+        }
+        const observedValue = (field: 'model' | 'provider' | 'reasoning'): string | null => {
+            const values = new Set(
+                agentMeasurements
+                    .flatMap((measurement) => measurement.parallelTasks)
+                    .map((task) => task[field])
+                    .filter((value): value is string => typeof value === 'string' && value !== ''),
+            );
+            return values.size === 1 ? ([...values][0] ?? null) : null;
+        };
+        const observedProvenance: BatchAgentProvenance = {
+            ...agentProvenance,
+            model: observedValue('model'),
+            provider: observedValue('provider'),
+            reasoning: observedValue('reasoning'),
+        };
+        for (const measurement of agentMeasurements) {
+            measurement.provenance = {
+                ...observedProvenance,
+                commandHashes: measurement.provenance.commandHashes,
+            };
+        }
+        provenance.push(observedProvenance);
+        measurements.push(...agentMeasurements);
+    }
+    return { measurements, provenance };
+};
 
 // Biome format check is content-sensitive on JSON (short-array collapse at lineWidth 120), so
 // hand-rolled stringify intermittently fails the repo gate; route the receipt through the repo's
@@ -2041,10 +2831,26 @@ export async function runFleetPerf(options: {
     // QUALIFICATION row is cheap provenance and stays in every run so the receipt's measured
     // record keeps its shape.
     const modes = options.modes;
+    const repeatCommand = `bun run fleet-e2e --perf --trials ${options.trials}${options.realAgents ? ' --real-agents' : ''}${options.agents.length === PERF_AGENTS.length ? '' : ` --agents ${options.agents.join(',')}`}${modes.length === ALL_PERF_MODES.length ? '' : ` --modes ${modes.join(',')}`}${options.injectFailure !== null ? ` --inject-failure ${options.injectFailure}` : ''}${options.keep ? ' --keep' : ''}`;
+    const workloadDigest = `sha256:${createHash('sha256')
+        .update(
+            options.realAgents && modes.includes('batch')
+                ? JSON.stringify(PERF_BATCH_WORKLOAD)
+                : `${PERF_WORKLOAD.title}\n${PERF_WORKLOAD.ac}${PERF_WORKLOAD.design}`,
+        )
+        .digest('hex')}`;
     // The batch lane is repo-level (no agent column) and cheap: run it first, then continue with
     // the per-agent lanes when they were also selected.
     if (modes.includes('batch')) {
-        const batch = await runBatchPerf();
+        const batch = await runBatchPerf({
+            realAgents: options.realAgents,
+            agents: options.agents,
+            trials: options.trials,
+            keep: options.keep,
+            repeatCommand,
+            workloadDigest,
+            runRealAgents: runRealBatchPerf,
+        });
         process.stdout.write(
             `fleet-perf batch: serial ${batch.receipt.serialWallMs}ms, parallel ${batch.receipt.parallelWallMs}ms, ` +
                 `ratio ${batch.receipt.ratio?.toFixed(3) ?? 'n/a'} (target ${batch.receipt.target}) — ` +
@@ -2071,10 +2877,6 @@ export async function runFleetPerf(options: {
     const targets = PERF_AGENTS.filter((agent) => options.agents.includes(agent));
     const warmProbes = new Map<string, WarmProbe>();
     for (const agent of targets) warmProbes.set(agent, probeWarm(agent));
-    const repeatCommand = `bun run fleet-e2e --perf --trials ${options.trials}${options.realAgents ? ' --real-agents' : ''}${options.agents.length === PERF_AGENTS.length ? '' : ` --agents ${options.agents.join(',')}`}${modes.length === ALL_PERF_MODES.length ? '' : ` --modes ${modes.join(',')}`}${options.injectFailure !== null ? ` --inject-failure ${options.injectFailure}` : ''}${options.keep ? ' --keep' : ''}`;
-    const workloadDigest = `sha256:${createHash('sha256')
-        .update(`${PERF_WORKLOAD.title}\n${PERF_WORKLOAD.ac}${PERF_WORKLOAD.design}`)
-        .digest('hex')}`;
     const trials: PerfTrial[] = [];
     const failures: string[] = [];
 
@@ -2102,13 +2904,7 @@ export async function runFleetPerf(options: {
             const startLoops = async (suffix: string, env: Record<string, string>): Promise<void> => {
                 for (const specId of [p.plannerId, p.coderId]) {
                     p.loopPids.push(
-                        spawnLoop(
-                            p.scratch,
-                            { binDir: options.realAgents ? '' : p.binDir, stubLog: p.stubLog },
-                            specId,
-                            suffix,
-                            env,
-                        ),
+                        spawnLoop(p.scratch, { binDir: p.binDir, stubLog: p.stubLog }, specId, suffix, env),
                     );
                 }
                 // Wait for the orchestrator claim so the first trial's dispatch has an owner.
