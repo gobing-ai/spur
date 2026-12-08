@@ -27,6 +27,22 @@ export interface BatchTaskWindow {
     dispatchedAt: string;
     receiptAt: string;
     integratedAt: string;
+    memberStartedAt?: string;
+    memberFinishedAt?: string;
+}
+
+/** Parallel member work occupies the union of its measured intervals, never their sum. */
+export function activeMemberWallMs(intervals: readonly (readonly [number, number])[]): number {
+    let end = Number.NEGATIVE_INFINITY;
+    let total = 0;
+    for (const [startedAt, finishedAt] of [...intervals].sort((a, b) => a[0] - b[0])) {
+        if (!Number.isFinite(startedAt) || !Number.isFinite(finishedAt) || finishedAt < startedAt) {
+            throw new Error('batch perf: invalid member interval');
+        }
+        total += Math.max(0, finishedAt - Math.max(startedAt, end));
+        end = Math.max(end, finishedAt);
+    }
+    return total;
 }
 
 /** The batch lane's receipt (design §"Receipt"); the shape is the contract. */
@@ -256,6 +272,7 @@ async function runFixture(tasks: string[], maxWriters: number, memberWorkMs: num
     const db = await createMigratedDb({ url: ':memory:' });
     const lanes = new WorktreeLaneService({ projectPath: repo, laneRoot: join(base, 'lanes'), getDb: async () => db });
     const candidates: IntegrationCandidate[] = [];
+    const memberIntervals: Array<[number, number]> = [];
     let gateTotalMs = 0;
     const queue = new FleetIntegrationQueue({
         baseBranch: 'main',
@@ -305,7 +322,10 @@ async function runFixture(tasks: string[], maxWriters: number, memberWorkMs: num
                     const attempt = 1;
                     const lane = await openLane(wbs, attempt);
                     const dispatchedAt = new Date().toISOString();
+                    const memberStartedAt = Date.now();
                     await sleep(memberWorkMs);
+                    const memberFinishedAt = Date.now();
+                    memberIntervals.push([memberStartedAt, memberFinishedAt]);
                     await mkdir(join(lane.path, 'src'), { recursive: true });
                     await writeFile(join(lane.path, 'src', `${wbs}.ts`), `export const task${wbs} = ${wbs};\n`);
                     await git(lane.path, 'add', '-A');
@@ -314,6 +334,8 @@ async function runFixture(tasks: string[], maxWriters: number, memberWorkMs: num
                     windows.set(wbs, {
                         wbs,
                         dispatchedAt,
+                        memberStartedAt: new Date(memberStartedAt).toISOString(),
+                        memberFinishedAt: new Date(memberFinishedAt).toISOString(),
                         receiptAt: new Date().toISOString(),
                         integratedAt: new Date().toISOString(),
                     });
@@ -327,6 +349,7 @@ async function runFixture(tasks: string[], maxWriters: number, memberWorkMs: num
         return {
             wallMs,
             gateTotalMs,
+            memberActiveMs: activeMemberWallMs(memberIntervals),
             windows: [...windows.values()].sort((a, b) => a.wbs.localeCompare(b.wbs)),
             merges,
         };
@@ -367,7 +390,7 @@ export async function runBatchPerf(options: { memberWorkMs?: number; gateMs?: nu
         // deterministic lane records them as unmeasured rather than inventing a number.
         kpis: batchPerfKpis({
             totalWallMs: parallel.wallMs,
-            nonModelMs: Math.max(0, parallel.wallMs - memberWorkMs * tasks.length),
+            nonModelMs: Math.max(0, parallel.wallMs - parallel.memberActiveMs),
             // One integration gate per landed task in this fixture (the queue gates each rebase).
             gatesRun: parallel.windows.length,
             landedTasks: parallel.windows.length,

@@ -2,7 +2,37 @@ import { describe, expect, test } from 'bun:test';
 import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { batchPerfKpis, batchPerfReceipt } from './fleet-e2e-batch-perf';
+import { activeMemberWallMs, batchPerfKpis, batchPerfReceipt } from './fleet-e2e-batch-perf';
+
+describe('1555 R13: parallel member time is a wall-clock union', () => {
+    test('overlap and duplicate windows count once, with input order irrelevant', () => {
+        expect(
+            activeMemberWallMs([
+                [100, 300],
+                [0, 200],
+                [100, 300],
+                [400, 450],
+            ]),
+        ).toBe(350);
+        expect(activeMemberWallMs([])).toBe(0);
+        expect(
+            activeMemberWallMs([
+                [0, 100],
+                [100, 200],
+            ]),
+        ).toBe(200);
+    });
+
+    test('invalid observations cannot manufacture measured zero overhead', () => {
+        for (const window of [
+            [100, 0],
+            [Number.NaN, 100],
+            [0, Number.POSITIVE_INFINITY],
+        ]) {
+            expect(() => activeMemberWallMs([window as [number, number]])).toThrow();
+        }
+    });
+});
 
 describe('G76 1346 — batch perf lane', () => {
     test('the receipt applies the rules: pass at ratio <= 0.6, gate share flags sharding', () => {
