@@ -2,7 +2,7 @@
  * Projects → Inbox (G11 R1, ADR-143 §13).
  *
  * Three panes over the typed inbox contract: the member list, the selected member's two-direction
- * thread, and a composer. Everything reads and writes through `api.inbox.*`; the browser holds no
+ * thread, and a composer. Everything reads and writes through `api.a2a.threads.*`; the browser holds no
  * message store of its own. Live updates ride the SSE `message.*` frames the server relays from the
  * ledger, so a reply written by an agent CLI process shows up here without a reload.
  */

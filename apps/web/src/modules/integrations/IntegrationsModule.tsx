@@ -33,7 +33,7 @@ function boardOrigin(): string | undefined {
 export default function IntegrationsModule({ seams }: { seams?: IntegrationsSeams } = {}) {
     const data = useIntegrations(seams);
     const [activeId, setActiveId] = useState<string>(INTEGRATIONS_TABS[0]?.id ?? 'summary');
-    // The A2A sequence's client seam, memoized: `api.inbox` is a proxy rebuilt per property access, so
+    // The A2A sequence's client seam, memoized: `api.a2a` is a proxy rebuilt per property access, so
     // an inline read would hand its effects a new identity every render and refetch in a loop. The
     // remote dialog lives on another noun, so the seam is built field by field (1469 R3).
     const sequenceClient = useMemo<SequenceClient | undefined>(() => {

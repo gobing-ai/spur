@@ -26,7 +26,7 @@ import {
  *
  * The A2A tab's primary content: one lifeline per participating inbox address, one arrow per message
  * in `(createdAt, id)` order, replies indented under their thread and self-messages drawn as loops.
- * A CSS grid, never a chart dependency. `inbox.timeline` is the only source, read through the typed
+ * A CSS grid, never a chart dependency. `a2a.timeline` is the only source, read through the typed
  * client so `members` serializes as the deepObject the contract declares; filters are pushed into
  * that read and mirrored into the URL under `a2a.`-prefixed keys.
  *
@@ -36,19 +36,19 @@ import {
  */
 
 /**
- * The procedures the sequence reads: two `inbox` reads plus the remote dialog (1469 R3).
+ * The procedures the sequence reads: two A2A reads plus the remote dialog (1469 R3).
  *
- * An explicit interface, not a `Pick` over `api.inbox`: `integrations.remoteDialog` lives on another
+ * An explicit interface, not a `Pick` over `api.a2a`: `integrations.remoteDialog` lives on another
  * noun, and spreading the oRPC proxy would hand the effects a new identity every render.
  */
 export interface SequenceClient {
-    timeline: ApiClient['inbox']['timeline'];
-    requests: ApiClient['inbox']['requests'];
+    timeline: ApiClient['a2a']['timeline'];
+    requests: ApiClient['a2a']['requests'];
     remoteDialog: ApiClient['integrations']['remoteDialog'];
 }
 
 /**
- * The production client, bound ONCE. `api.inbox` is a proxy rebuilt per property access, so reading
+ * The production client, bound ONCE. `api.a2a` is a proxy rebuilt per property access, so reading
  * it inline would hand the data effects a new identity every render — an unbounded refetch loop.
  */
 const SEQUENCE_CLIENT: SequenceClient = {

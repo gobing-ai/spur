@@ -95,7 +95,7 @@ export default function MemberDetail({
     useEffect(() => {
         let cancelled = false;
         setMessages(null);
-        api.inbox
+        api.a2a.threads
             .list({ member: entry.instanceId, direction: 'in' })
             .then((page) => {
                 if (!cancelled) setMessages(page.messages);
