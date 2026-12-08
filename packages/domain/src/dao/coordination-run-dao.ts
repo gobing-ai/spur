@@ -68,7 +68,7 @@ export interface CoordinationRunRow {
 export interface CoordinationRunReceipt {
     messageIds: string[];
     taskId?: string;
-    outcome: 'run-exit-only' | 'errored' | 'verified';
+    outcome: 'run-exit-only' | 'errored' | 'verified' | 'input-required';
 }
 
 /** Input for inserting a run at invoke start (status=running). */
@@ -145,6 +145,30 @@ export class CoordinationRunDao {
             JSON.stringify(receipt.messageIds),
             receipt.taskId ?? null,
             receipt.outcome,
+            runId,
+        );
+    }
+
+    /**
+     * Keep a claimed member request live while its nested workflow is paused on input.
+     *
+     * `status=running` is deliberate: the A2A task projection treats the row as the live
+     * owner of its lane, while the `input-required` outcome lets restart reconciliation and
+     * orphan reaping distinguish an intentional pause from a crashed worker.  This is not a
+     * terminal receipt and therefore never stamps `completed_at`.
+     */
+    async updateInputRequired(
+        runId: string,
+        artifactRefsJson: string,
+        receipt: Omit<CoordinationRunReceipt, 'outcome'>,
+    ): Promise<void> {
+        await this.db.run(
+            `UPDATE coordination_runs
+             SET status = 'running', completed_at = NULL, artifact_refs_json = ?, message_ids_json = ?, task_id = ?, outcome = 'input-required'
+             WHERE run_id = ?`,
+            artifactRefsJson,
+            JSON.stringify(receipt.messageIds),
+            receipt.taskId ?? null,
             runId,
         );
     }
@@ -248,7 +272,7 @@ export class CoordinationRunDao {
                 (await this.db.queryAll<CoordinationRunRow>(
                     `SELECT spec_id, agent_kind, process_id, run_id, generation, status, started_at, completed_at, artifact_refs_json, message_ids_json, task_id, outcome, parent_run_id, remote_task_id, remote_context_id
                      FROM coordination_runs
-                     WHERE spec_id = ? AND status = 'running' AND remote_task_id IS NULL`,
+                     WHERE spec_id = ? AND status = 'running' AND remote_task_id IS NULL AND outcome <> 'input-required'`,
                     specId,
                 )) ?? [];
             if (rows.length === 0) return [];

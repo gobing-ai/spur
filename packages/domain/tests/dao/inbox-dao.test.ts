@@ -377,6 +377,20 @@ describe('A821 R2/R5 — the project-scoped timeline read', () => {
         const threaded = await dao.timeline({ threadId: inbound.threadId }, 10);
         expect(threaded.map((row) => row.id)).toEqual([inbound.id]);
 
+        const contextRoot = await seed({ fromId: 'operator', toId: 'proj-coder', createdAt: 60 });
+        const contextFollowUp = await seed({
+            fromId: 'operator',
+            toId: 'proj-coder',
+            contextId: contextRoot.id,
+            createdAt: 70,
+        });
+        const contextRows = await dao.timeline({ contextId: contextRoot.id }, 10);
+        expect(contextRows.map((row) => row.id)).toEqual([contextRoot.id, contextFollowUp.id]);
+        // A legacy thread filter is also the Board/A2A conversation lookup: rows written with
+        // an explicit context keep their own thread id, so both columns must select the dialog.
+        const contextThreadRows = await dao.timeline({ threadId: contextRoot.id }, 10);
+        expect(contextThreadRows.map((row) => row.id)).toEqual([contextRoot.id, contextFollowUp.id]);
+
         const reply = await seed({ inReplyTo: request.id, threadId: request.id, createdAt: 50 });
         expect((await dao.timeline({ threadId: request.id }, 10)).map((row) => row.id)).toEqual([request.id, reply.id]);
     });

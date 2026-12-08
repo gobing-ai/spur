@@ -4,6 +4,24 @@ import { ActionRunDao, type ActionRunRow } from '../../src/dao/action-run-dao';
 import { applyCliMigrations } from '../../src/migrations';
 
 describe('ActionRunDao', () => {
+    test('equal timestamps retain insertion order even when an index orders ids differently', async () => {
+        const db = await setup();
+        try {
+            await insertRunRow(db, 'tie-run');
+            await db.run('CREATE INDEX action_ties ON action_runs (run_id, created_at, id DESC)');
+            for (const id of ['a-first', 'z-second', 'm-third']) {
+                await insertActionRow(db, { id, run_id: 'tie-run', created_at: 123 });
+            }
+            expect((await new ActionRunDao(db).actionRowsByRunId('tie-run')).map((row) => row.id)).toEqual([
+                'a-first',
+                'z-second',
+                'm-third',
+            ]);
+        } finally {
+            await db.close();
+        }
+    });
+
     /** Create an in-memory database with migrations applied. */
     async function setup() {
         const adapter = await createDbAdapter({ driver: 'bun-sqlite', url: ':memory:' });

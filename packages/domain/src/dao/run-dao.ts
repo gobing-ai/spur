@@ -62,6 +62,19 @@ export interface RunTraceRow {
     terminal_reason: string | null;
     metadata_json: string;
     pid: number | null;
+    /** Included for resume eligibility after the engine has initialized its ownership columns. */
+    owner_attempt?: string | null;
+}
+
+/** Native resume owner identity used by the Spur-specific paused-cursor CAS. */
+export interface ResumeClaimOwner {
+    attemptId: string;
+    pid?: number;
+}
+
+/** Owner epoch a host receipt was validated against before entering the engine. */
+export interface ResumeClaimCursor {
+    previousOwnerAttempt: string | null;
 }
 
 /** DAO for workflow run persistence owned by Spur. */
@@ -130,11 +143,56 @@ export class RunDao extends EntityDao<typeof runs, typeof runs.id> {
     }
 
     /** Fetch a single run row by id for trace timeline / run-store detail. */
-    traceRowById(runId: string): Promise<RunTraceRow | undefined> {
+    traceRowById(runId: string, includeResumeOwner = false): Promise<RunTraceRow | undefined> {
+        // Ownership columns are initialized by the engine. SELECT * keeps unknown/legacy-run
+        // rejection read-only when those columns do not exist yet, without splitting the snapshot.
         return this.adapter.queryFirst(
-            'SELECT id, workflow_name, mode, status, agent, started_at, completed_at, updated_at, terminal_reason, metadata_json, pid FROM runs WHERE id = ?',
+            includeResumeOwner
+                ? 'SELECT * FROM runs WHERE id = ?'
+                : 'SELECT id, workflow_name, mode, status, agent, started_at, completed_at, updated_at, terminal_reason, metadata_json, pid FROM runs WHERE id = ?',
             runId,
         );
+    }
+
+    /**
+     * Claim a resume only while the native paused cursor is still the one the host validated.
+     *
+     * The workflow engine's generic claim CAS fences only the run status, but a second pause can
+     * be created between that caller's precheck and the generic CAS. The owner attempt is a
+     * monotonic resume epoch: this statement extends the same atomic mutation with the epoch the
+     * caller observed before preflight. A false result is a lost claim and performs no mutation.
+     */
+    async claimResumeOwnership(
+        runId: string,
+        owner: ResumeClaimOwner,
+        expectedStatuses: readonly string[],
+        cursor: ResumeClaimCursor,
+    ): Promise<boolean> {
+        if (owner.attemptId === '' || expectedStatuses.length === 0) return false;
+        const statusPlaceholders = expectedStatuses.map(() => '?').join(', ');
+        const params: unknown[] = [
+            owner.attemptId,
+            owner.pid ?? null,
+            Date.now(),
+            runId,
+            ...expectedStatuses,
+            cursor.previousOwnerAttempt,
+        ];
+        // `RETURNING` is deliberately the claim result. A read after a write can observe a
+        // later winner (especially when callers reuse an explicit token), falsely attributing
+        // that row to this call. SQLite and D1 both execute this single guarded statement
+        // atomically and return a row only when THIS update matched.
+        const claimed = await this.adapter.queryFirst<{ id: string; status: string; owner_attempt: string | null }>(
+            `UPDATE runs
+             SET status = 'running', completed_at = NULL, terminal_reason = NULL,
+                 owner_attempt = ?, owner_pid = ?, updated_at = ?
+             WHERE id = ?
+               AND status IN (${statusPlaceholders})
+               AND owner_attempt IS ?
+             RETURNING id, status, owner_attempt`,
+            ...params,
+        );
+        return claimed?.id === runId && claimed.status === 'running' && claimed.owner_attempt === owner.attemptId;
     }
 
     /**

@@ -36,7 +36,7 @@ export class ActionRunDao {
     async actionRowsByRunId(runId: string): Promise<ActionRunRow[]> {
         try {
             return await this.db.queryAll<ActionRunRow>(
-                'SELECT id, node, kind, status, duration_ms, ok, result_json, started_at, completed_at, created_at FROM action_runs WHERE run_id = ? ORDER BY created_at',
+                'SELECT id, node, kind, status, duration_ms, ok, result_json, started_at, completed_at, created_at FROM action_runs WHERE run_id = ? ORDER BY created_at, rowid',
                 runId,
             );
         } catch (error) {

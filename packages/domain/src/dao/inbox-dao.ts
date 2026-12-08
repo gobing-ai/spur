@@ -63,6 +63,8 @@ export interface InboxTimelineFilter {
     kind?: InboxMessageKind;
     status?: InboxMessageStatus;
     threadId?: string;
+    /** A2A conversation identity; legacy roots are addressed by their thread id. */
+    contextId?: string;
     since?: number;
     until?: number;
 }
@@ -526,8 +528,13 @@ export class InboxDao extends BaseDao {
             conditions.push(`status = ?${params.length}`);
         }
         if (filter.threadId !== undefined) {
-            params.push(filter.threadId);
-            conditions.push(`thread_id = ?${params.length}`);
+            const threadParam = params.length + 1;
+            params.push(filter.threadId, filter.threadId);
+            conditions.push(`(thread_id = ?${threadParam} OR context_id = ?${threadParam + 1})`);
+        }
+        if (filter.contextId !== undefined) {
+            params.push(filter.contextId);
+            conditions.push(`COALESCE(context_id, thread_id) = ?${params.length}`);
         }
         if (filter.since !== undefined) {
             params.push(filter.since);
@@ -550,6 +557,19 @@ export class InboxDao extends BaseDao {
              ORDER BY created_at ASC, id ASC
              LIMIT ?${params.length}`,
             ...params,
+        );
+        return rows.map(toMessage);
+    }
+
+    /** Every row in one A2A context, including legacy rows whose context column was NULL. */
+    async context(contextId: string, limit = 1_000): Promise<InboxMessage[]> {
+        const rows = await this.adapter.queryAll<InboxRow>(
+            `SELECT ${COLUMNS} FROM inbox_messages
+             WHERE COALESCE(context_id, thread_id) = ?1
+             ORDER BY created_at ASC, rowid ASC
+             LIMIT ?2`,
+            contextId,
+            Math.max(1, limit),
         );
         return rows.map(toMessage);
     }
