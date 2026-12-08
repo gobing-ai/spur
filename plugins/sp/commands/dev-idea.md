@@ -94,4 +94,6 @@ Flag → vars: `--auto` sets `profile=auto`, `idea_approved=true`, `design_appro
   treats that file as the authoritative ask, and the precheck fails the run when it is empty or missing.
 - Stage contract (discovery → idea-eval → feature-create → ac-generate → system-design
   (conditional) → design-approval → decompose → batch-create-run → ready-prepare →
-  handoff-finalize → handoff): `plugins/sp/skills/spur-dev/references/dev-operations.md` § idea.
+  handoff-finalize → optional confirm/dispatch → handoff): `plugins/sp/skills/spur-dev/references/dev-operations.md` § idea.
+  The current dispatch hop tags tasks for a running GTD consumer; it does not start execution on a
+  rest/offline fleet. Report authorization separately from actual dispatch.

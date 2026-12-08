@@ -32,7 +32,7 @@ idea → feature + task specs → constraint rules → workflow orchestration
 - **Workflow Engine (`spur workflow`)** — FSM and transition-flow YAML workflows backed by
   [`@gobing-ai/ts-dual-workflow-engine`][wf] with guards, HITL gates, decision points, and bounded
   remediation loops.
-- **Agent Runner & Fleet Coordination (`spur agent`, `spur message`, `spur decision`)** — Detect,
+- **Agent Runner & Fleet Coordination (`spur agent`, `spur decision`)** — Detect,
   health-check, and invoke installed coding agents via [`@gobing-ai/ts-ai-runner`][ai], coordinate
   project-scoped fleets with durable inter-agent messages, and route structured decisions. Spur
   never stores agent API keys.
@@ -86,7 +86,6 @@ flag details (contracts are indexed in [`docs/04_DESIGN.md`](docs/04_DESIGN.md))
 | `spur rule`     | Run, validate, list, and trace YAML constraint rules and presets                 |
 | `spur workflow` | Validate, run, list, and trace FSM / transition-flow workflow YAML files         |
 | `spur agent`    | Detect, health-check (`doctor`), run, and manage coding agents and fleets        |
-| `spur message`  | Send, receive, and reply to durable inter-agent messages                         |
 | `spur decision` | Inspect and run configured decision makers (hosted or local MLX)                 |
 | `spur history`  | Import agent JSONL transcripts, analyze cost/usage, and render forensics reports |
 | `spur projects` | Register, list, start/stop, and clean local Spur projects                        |

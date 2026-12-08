@@ -2,10 +2,10 @@
 doc: 04_DESIGN
 owns: SURFACE — index of non-UI CLI, API, config, schema and boundary contracts
 authority: derived
-version: 1.110.0
+version: 1.111.0
 derived_from: [03_ARCHITECTURE, codebase]
 owner: Robin Min
-updated_at: 2026-12-05
+updated_at: 2026-12-07
 read_before: changing a command, flag, env var, or schema
 edit_rules: 99 §6.5
 sync: [T3, T9]
@@ -98,7 +98,7 @@ Root [DESIGN.md](../DESIGN.md) owns visual and interaction design;
 | Inter-agent control plane | [inter-agent-control-plane.md](design/inter-agent-control-plane.md) |
 | Fleet task turns and measured warm execution (G74, ADR-145; implemented — `fleet-e2e --perf --modes` lane comparison) | [fleet-task-turn-execution.md](design/fleet-task-turn-execution.md) |
 | Named-agent dispatch with A2A as a hidden member transport (G8 sender 1333–1335; G9 listener 1336; two-install dispatch and write fencing 1337); project-addressed members through the gateway, refresh-on-read receipts and the shipped delegation workflows (1395–1397; ADR-148) | [a2a-member-transport.md](design/a2a-member-transport.md) |
-| Unified MCP + A2A multi-agent orchestration, native HTTP+JSON client with OIDC tokenCommand, typed `spur.handoff/v1` automation + quota failover, lazy idle-TTL warm pool, and `spur message` surface retirement (G82, ADR-160; implemented by 1544–1551) | [unified-mcp-a2a-orchestration.md](design/unified-mcp-a2a-orchestration.md) |
+| Unified MCP + A2A orchestration, native client, handoff and warm-pool contracts, and message surface retirement (G82/G83, ADR-160; remaining runtime gaps tracked in the linked design's review) | [unified-mcp-a2a-orchestration.md](design/unified-mcp-a2a-orchestration.md) |
 | Embedded MCP 2.0+ server in spur self serve — stateless Streamable HTTP `POST /mcp`, bearer auth, 41 built-in `sp_*` tools over eight domains, `spur://` resources, tool-call telemetry with hop/caller headers, `spur mcp` stdio bridge (B9, ADR-152; implemented by 1370–1374, 1445–1446) | [embedded-mcp-server](design/embedded-mcp-server.md) |
 | Which agents can consume the embedded MCP server, over which transport, with sources and verdicts (B92, task 1393) | [mcp-agent-adoption](design/mcp-agent-adoption.md) |
 | Verified attached fleet occupants (G75, ADR-146; §3 guest renewal + §4 `join --member` implemented by 1279/1281, §5 attached stages + drain by 1282, probe report `docs/reports/fleet-host-capabilities.json` by 1280) | [fleet-attached-occupants.md](design/fleet-attached-occupants.md) |

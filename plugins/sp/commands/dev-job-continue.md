@@ -24,7 +24,7 @@ job-resume. Run it from a session that still has quota.
 | Flag | Description | Default |
 | --- | --- | --- |
 | `--file <path>` | Existing job-dump handoff. When given, recovery reads it instead of rebuilding one. | omitted |
-| `--handoff <path>` | The typed `spur.handoff/v1` twin of the handoff (G82 1549 R4). Read instead of re-parsing the Markdown; written beside `--file` when absent. | derived from `--file` |
+| `--handoff <path>` | Optional validated `spur.handoff/v1` twin for task routing. Read alongside the Markdown snapshot; create only when real feature/task context satisfies the schema. | `<file>.json` when present |
 | `--session <path>` | Transcript (JSONL) of the stranded session. When omitted, use the most recent session for this repository. | latest |
 | `--agent <inline\|auto\|name>` | Who finishes the job. `inline` continues in this session; `auto` or a name dispatches the recovered handoff to that agent. | inline |
 | `--auto` | Continue without confirming the recovered handoff. Required approvals stay pending. | off |
@@ -49,7 +49,8 @@ Follow [job-continue](../skills/spur-dev/references/dev-operations.md#11c-job-co
 job into a job-dump handoff, confirm it unless `--auto`, then continue through job-resume with the
 selected agent.
 
-Every run writes the typed twin and, when `--agent` names a member, dispatches through
-`spur agent run` — the declared member path routes through `A2aTaskService` (G82 1545/1549 R4).
+Preserve the Markdown snapshot and validate any typed twin against the owning job-dump rules.
+When `--agent` names a member, dispatch through `spur agent run`; the declared member path
+routes through `A2aTaskService` (G82 1545/1549 R4). Pass `--handoff` only when a valid twin exists.
 
 Skill(skill="sp:spur-dev", args="job-continue $ARGUMENTS")

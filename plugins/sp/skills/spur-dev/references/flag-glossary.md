@@ -44,6 +44,11 @@ job-dump writes/refreshes Markdown, job-resume reads Markdown, job-continue opti
 and feature-change reads its mapping file. Required for job-dump and job-resume; neither has a
 default path.
 
+For job handoffs, `<file>.json` is the optional typed twin, including the `.md` suffix when present
+(`job.md.json`). Job-continue accepts `--handoff <path>` to select a different twin. Validate it
+using the [job-dump contract](dev-operations.md#11a-job-dump); it supplements the Markdown context
+and is unavailable when the required real feature/task identity is missing.
+
 ### `--agent <inline|auto|name>` — name who does the model-bearing work
 
 **Anchor:** `#flag-agent`.

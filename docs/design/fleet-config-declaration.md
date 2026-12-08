@@ -3,7 +3,7 @@ kind: design
 title: "Fleet declaration in spur config — system design (feature G65)"
 status: accepted
 created_at: 2026-09-14
-updated_at: 2026-11-15
+updated_at: 2026-12-07
 related: [G65, "0856", "0857", "0858", "0859", "0860", "0861"]
 tags: [contract, G65, config, agent]
 ---
@@ -67,7 +67,7 @@ agent:
 ### Member id rule (1075 R3/R4, ADR-126 A4)
 
 The member id IS the member's address: `ResolvedFleetMember.instanceId` is `<slug>-<memberLocalId>`, it is what
-`spur message send --to` targets, and occupancy (`fleet.member-session` rows, `coordination_runs.spec_id`) is
+`spur agent run --agent` resolves, and occupancy (`fleet.member-session` rows, `coordination_runs.spec_id`) is
 recorded against it. `memberLocalId` derives, in order:
 
 1. `id` — wins outright.

@@ -2,10 +2,10 @@
 doc: 03_ARCHITECTURE
 owns: HOW — module boundaries, data flow, runtime model, invariants
 authority: derived
-version: 1.92.0
+version: 1.93.0
 derived_from: [01_PRD, 00_ADR]
 owner: Robin Min
-updated_at: 2026-12-05
+updated_at: 2026-12-07
 read_before: cross-module, seam, or schema work
 edit_rules: 99 §6.4
 sync: [T1]
@@ -702,7 +702,7 @@ module presents each channel where it is consumed: durable messages in the Proje
 | | Durable message queue | Process pipe |
 | --- | --- | --- |
 | Write path | `InboxService` (the only writer) → `InboxDao`; each mutation commits its row with one `system_events` row | `POST /api/processes/:id/stdin` |
-| Read path | `InboxService.list` / `thread` / `requests` (typed oRPC `inbox` namespace); `spur message inbox` | `GET /api/processes/:id/stream` (SSE) |
+| Read path | `InboxService.list` / `thread` / `requests` behind typed oRPC `a2a.threads`, `a2a.timeline`, and `a2a.requests` | `GET /api/processes/:id/stream` (SSE) |
 | Delivery to agent | `InboxService.claim` in `agent loop` / `agent run`; fleets use the dispatch gate below | written straight to `PipeProcess` stdin |
 | Storage | SQLite (`inbox_messages`), durable, `queued → claimed → delivered \| failed` lifecycle with requeue | in-memory ring buffer, bounded (default 500), lost on restart |
 | Live to the Board | one server relay follows `system_events` rows with prefix `message` and re-emits them on the bus | the process stream itself |
@@ -894,25 +894,21 @@ spec id (`flags['spec-id']` is set before `--drain` rewrites `--agent` to the sp
 name**; a spec without an `executor` field fails at drain naming the field to add — the
 `spec-without-executor-field` fallback was removed; `--spec <id>` is the canonical carrier since 0542)
 and injects `SPUR_SPEC_ID` / `SPUR_RUN_ID` / `SPUR_SERVE_URL` on supervised spawn.
-Wave 2 (task 0530) ships the identity-pinned wait surface: `spur agent wait <specId>` (pins
+Historically, Wave 2 (task 0530) shipped the identity-pinned wait surface: `spur agent wait <specId>` (pins
 `specId+runId+generation`, typed errors `occupant_gone|run_replaced|wait_stalled|timeout`)
-and atomic `spur message send --wait` (snapshots the occupant before enqueue, waits on that
-pin in the same process). Wave 3 (task 0531) replaced the 100 ms `system_events` poll with
+and atomic `spur message send --wait` (both retired by G81/G82). Wave 3 (task 0531) replaced the 100 ms `system_events` poll with
 `followSystemEventsAfter` (snapshot sequence, then follow `sequence > snapshot`; identity /
 stall / timeout still heartbeat at 100 ms). Lifecycle is derived by a pure projector
 (`working` = latest `agent.invoke.start`; `idle` = latest `agent.invoke.exit` + empty queued
-inbox). Member `blocked` is now first-class (task 1080): a host hook calls
-`spur agent report --state working|idle|blocked --seq <ns>` only when `SPUR_SPEC_ID` is set, which
-`AgentService` now stamps on every spec-id-addressed run; the highest-seq accepted
+inbox). Member `blocked` became first-class in task 1080 through the now-retired guest report
+command. The highest-seq accepted
 `agent.lifecycle.changed` ledger row is the member's state, the strategy holds a blocked member
-with the `member-blocked` reason, and the Board shows `needs human`. The occupancy wait projector
-still reads `agent.invoke.*` only, so `--until blocked` remains unsupported.
+with the `member-blocked` reason, and the Board shows `needs human`.
 Task 0685 adds an exact-one selector above this unchanged pin layer: `--role` resolves a configured
 Layer-1 role or executor name over the declared roster (`FleetService.resolve` members; the
 `AgentInstanceStore` over spec files is gone — G72 R1 / 1079); zero or multiple
-matches fail with count + candidates. `spur message send` queues to the resolved `specId` and
-requires no occupant (`--wait` retired with the `occupant-wait` module, G82 1544); `spur agent wait`
-retired with the guest lifecycle in G81.
+matches fail with count + candidates. Named-member dispatch uses `spur agent run --agent <member>`
+and `A2aTaskService`; the guest wait and public message commands retired in G81/G82.
 The retired Board Inbox `mergeTimeline` no longer exists (0849 removed it with the Inbox module);
 durable messages and process frames are presented in their own Projects panes, so there is no
 display merge left to un-merge.
@@ -921,7 +917,8 @@ Guest occupancy and attached occupants (tasks 1081, 1279, 1281, 1282; feature G7
 feature G81 (task 1512)**: `fleet-guest-service`, `.spur/run/guests/`, and the hidden
 `spur agent join|leave|wait|report` verbs are removed; the orphaned `attached-turn-dispatch.ts` and
 `occupant-wait.ts` modules and the stale `member-busy` hold reason followed in feature G82 (task
-1544). Interactive sessions take inbox work directly through `sp_message_inbox` / `sp_message_reply`.
+1544). Board conversations use `a2a.threads.*`; coding-agent dispatch uses `spur agent run` or the
+workflow executor. The `sp_message_*` tools retired in G82 1551.
 
 **Project-owned supervision (task 1088, feature G67).** A project's loops are reached through the
 serve that owns the project, and a loop never outlives that serve. *Discovery:* the
@@ -950,22 +947,24 @@ A remote card declares whether it fences its own tree through `urn:spur:write-fe
 sender consults the card before enqueue and before send: write-shaped work is admitted only for a
 member that fences itself. A completed task returns its answer, its typed `DataPart` artifacts and the
 remote branch; the sender records the branch and never fetches or merges it. A member that answers
-`TASK_STATE_INPUT_REQUIRED` is paused, not cancelled: its question surfaces through the workflow's
-operator gate and the answer resumes the same `contextId` (G82 1547). Contract:
+`TASK_STATE_INPUT_REQUIRED` is not cancelled by the transport. Its intended operator-gate and
+same-task/context resume path remains incomplete; the post-release review records the runtime
+gaps, along with warm-pool, chaining, failover, and KPI limitations:
+[G82/G83 review](reports/2026-12-07-g82-g83-post-release-review.md). Contract:
 [A2A member transport](design/a2a-member-transport.md).
 
 ### 17.1 Target topology
 
 ```text
-Agent A (spec reviewer)
-  → spur message send --to implementer
-  → InboxService.send → inbox_messages (queued)
+Agent A (reviewer)
+  → spur agent run --agent implementer "<prompt>"
+  → A2aTaskService.send → private inbox_messages (queued)
   → implementer agent loop claim
   → OccupantRef { specId, agentKind, processId, runId, generation }
   → CoordinationRun + artifact paths
 Agent A
-  → spur agent wait implementer --run <runId> --until invoke-exit
-  → snapshot system_events seq → follow cataloged events → re-probe occupant
+  → A2aTaskService.awaitOutcome(member, taskId)
+  → read the task state and coordination receipt
   → read artifactRefs (files), never a PTY
 ```
 
@@ -977,17 +976,18 @@ The process pipe stays the operator attach path. It is not the agent-to-agent co
 2. No production module may read another pane's terminal buffer, screen manifest, or OSC title
    to decide agent lifecycle or to return “the other agent's output.”
 3. No production module may write synthetic keystrokes to another agent's stdin as a substitute
-   for `spur message send`.
+   for A2A task dispatch.
 4. `POST /api/processes/:id/stdin` remains operator/process-pipe only; `agent loop` delivery
    stays `drainPending` → prepend until a later accepted design replaces it.
-5. Wait and send-wait pin `specId` + `runId` + `generation`. A replacement occupant cannot
+5. Outcome waits retain task/member identity. A replacement occupant or unrelated request cannot
    satisfy an in-flight wait.
 6. `InboxService` / `FleetService` / `AgentService` mutation methods return without blocking on wait. Waits live
    on the CLI or connection side and follow `system_events` / EventBus after a snapshot sequence.
-7. New coordination verbs land on `agent` or `message` only (ADR-051). A new noun is a new ADR.
+7. Coordination commands live under `agent`; the public message noun retired under ADR-160.
+   New public nouns or verbs require operator consent under the surface governance contract.
 8. Semantic wait targets (`idle`, `working`, `blocked`) are derived only from cataloged events
-   or an explicit report API — `spur agent report` is that API for member `blocked` (the occupancy
-   wait projector stays `agent.invoke.*`-derived). Presentation fields (titles, tokens, Board
+   or an explicit lifecycle reporting API. The guest `spur agent report` command is retired.
+   Presentation fields (titles, tokens, Board
    timeline rows) never satisfy a wait.
 9. Coordination-run rows store artifact **paths**, not stdout/stderr bodies. Redaction runs
    before persist.

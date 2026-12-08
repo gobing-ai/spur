@@ -3,7 +3,7 @@ kind: design
 title: Named-agent dispatch with A2A as a hidden member transport
 status: accepted
 created_at: 2026-11-14
-updated_at: 2026-12-02
+updated_at: 2026-12-07
 related:
   - docs/features/G8_a2a-outbound-executor-edge-for-workflow-agent-run.md
   - docs/features/G9_cross-machine-fleet-spur-serve-speaks-a2a.md
@@ -54,15 +54,15 @@ blocks nothing here).
   a delivery hop, not beside it.
 - **A member turn is already pluggable.** The member loop drains the inbox and runs one turn through
   `ts-ai-runner` (`packages/app/src/services/agent-loop-service.ts`, ADR-145).
-- **A fallback already exists but is opt-in.** An unavailable fleet drops to the subprocess surface
-  only when the run declares `executorFallback: traditional`
+- **Local cold fallback is the default.** A definitely unavailable local member can drop to its
+  subprocess executor unless the run explicitly selects a different fallback policy
   (`packages/app/src/workflow/actions/agent-run.ts`).
 - **`a2a server --exec` cannot front a local agent well.** It spawns `sh -c` per request with the
   message on stdin, keeps tasks in memory, has no session reuse and listens on TCP only
   (`vendors/a2a-cli/internal/localsrv/serve_exec.go`). For same-machine members it is strictly worse
   than the warm inbox turn, so local members stay on the inbox.
-- **Prerequisite, not dependency.** The operator-installed `a2a` binary (a2a-cli ≥ 0.4.0) is
-  resolved on PATH and needed only when a member declares `a2a`.
+- **Native client.** Remote members use `A2aHttpClient` over Bun fetch; Spur does not require an
+  external `a2a` binary. Independent interoperability tests may use an external client.
 
 ## 3. Solution
 
@@ -106,22 +106,20 @@ A member with `a2a` is an ordinary fleet member whose turn driver is A2A instead
 
 ```text
 claimed inbox message (request_key K)
-  │  a2a send -o json --request-payload
+  │  native HTTP POST message:send
   │    {message:{messageId: K, role:'user', parts:[{text}]},
   │     configuration:{returnImmediately:true}}
   │  → taskId, contextId   ── stored on the coordination run BEFORE any wait
-  │  a2a task get <taskId> -o json   every pollMs until terminal or deadline
+  │  native HTTP GET tasks/<taskId>   every pollMs until terminal or deadline
   ▼
 task state → run receipt (§4.2)
 ```
 
-`returnImmediately` is the v1 async send: a2a-cli 0.4.0 rejects the literal combination
-`send --async --request-payload`, so the service carries the async policy in the payload instead of
-letting the CLI synthesize a different message id. The keyed inbox id and the A2A message id therefore
-stay identical.
+The native request carries `configuration.returnImmediately: true` and the caller's message ID.
+The transport does not shell out or delegate message identity generation to an external CLI.
 
 `A2aMemberTransport` (`packages/app/src/services/a2a-member-transport.ts`) is the only module that
-owns `card get`, `send`, `task get` and `task cancel`. With no `spur self serve`, the dispatch command
+owns card fetch, message send, task get and task cancel. With no `spur self serve`, the dispatch command
 claims the just-enqueued message by id and runs that function in-process; a live member runs the same
 function for its claimed messages. A stored `remote_task_id`/`remote_context_id` on the existing
 `coordination_runs` row (migrations 0055/0056) suppresses `send` on every restart, and the loop's local
@@ -156,18 +154,17 @@ receipt passes.
   (`<runDir>/<parentRunId>/artifacts/<artifactId>.json`), so a workflow reads a structured result
   instead of scraping a reply.
 - *Streaming.* When a card advertises `capabilities.streaming`, the wait follows
-  `POST /tasks/<id>:subscribe` (SSE); a stream that never opens, closes without a terminal event, or
-  errors falls back to the bounded `GET /tasks/<id>` poll. Streaming is an optimisation — polling is
-  never removed.
+  `POST /tasks/<id>:subscribe` (SSE); a closed or errored stream can fall back to polling.
+  Silent stream/network reads are not yet constrained by the dispatch deadline (review F10).
 - *Skill matching.* A card's `skills[].id` / `skills[].tags` are an ADDITIVE selector beside the
   declared `role` (cached for 5 min). A declared-role match still wins on its own; an unreachable card
   yields no skills, so resolution never silently re-points a role dispatch.
-- *Input bridge.* `TASK_STATE_INPUT_REQUIRED` is a **pause**, not a failure: the task is not
-  cancelled, the question and its `contextId` are persisted at `<runDir>/<runId>/input-required.json`,
-  and `agent.run` writes `.spur/run/<wbs>-question.md` — which is exactly the file `task-pipeline`
-  escalates on. On re-entry the stage relays the operator's answer into the SAME `contextId`
-  (`message:send` with `contextId`) and waits for the terminal state. `TASK_STATE_AUTH_REQUIRED`
-  still fails closed.
+- *Input bridge.* The transport does not cancel `TASK_STATE_INPUT_REQUIRED`; it persists the
+  question/context and `agent.run` writes `.spur/run/<wbs>-question.md`. The engine pause and
+  same-task remote continuation are incomplete (review F6/F7); do not treat the question file
+  alone as evidence that escalation/resume works. `TASK_STATE_AUTH_REQUIRED` still fails closed.
+
+Runtime limitations and follow-up: [G82/G83 review](../reports/2026-12-07-g82-g83-post-release-review.md).
 
 **Native HTTP+JSON client (G82 1546).** The transport speaks A2A v1.0 directly through Bun `fetch` —
 `GET /.well-known/agent-card.json`, `POST /message:send`, `GET /tasks/<id>`,
@@ -197,10 +194,10 @@ function runs in-process when no `spur self serve` is up.
 | Member declaration | `FleetMemberSchema` in `packages/config` | gains `a2a` and `authEnv`; `a2a` and `executor` are mutually exclusive |
 | Name resolution | existing `--agent` resolution | a member id resolves before role/executor/binary |
 | Ladder | The dispatch callers' unavailable-fleet branch | fallback to subprocess becomes the default for local members |
-| A2A turn (`a2a` calls + JSON parsing) | `A2aMemberTransport` in `packages/app/src/services/a2a-member-transport.ts` | the only module that knows the CLI grammar |
+| A2A turn (HTTP calls + JSON parsing) | `A2aMemberTransport` and its native `A2aHttpClient` in `packages/app/src/services/a2a-member-transport.ts` | owns the HTTP binding and credential resolution |
 | Write admission | the same transport (card extension) + `packages/app/src/workflow/fleet-dispatch.ts` (pre-enqueue gate) | mutating work is admitted only for a card declaring `urn:spur:write-fencing:v1`; an unreachable card is `unavailable`, never an exception |
 | Remote task identity | existing `coordination_runs` row | `remote_task_id`, `remote_context_id` (0055/0056) |
-| Readiness | `spur agent doctor` | per member: which rung it will take and why; for A2A also binary version, card reachability and protocol version |
+| Readiness | `spur agent doctor` | per member: selected route, credential readiness, card reachability and protocol version; no external A2A binary probe |
 
 No new table, verb, executor surface or contract DTO. `ExecutorDispatchSurface` keeps its three
 values.
@@ -268,7 +265,7 @@ process trees (§5). One contract replaces the four member-facing ones: warm inb
 subprocess and guest occupant.
 
 ```text
-caller (StrategyRuntime · agent.run · spur agent run · sp_message)
+caller (StrategyRuntime · agent.run · spur agent run · Board A2A thread APIs)
   └─ A2aTaskService.send(card, message)          packages/app — idempotent on messageId
        ├─ local card  → InboxService keyed request → live member loop   (warm, ADR-145)
        │                                           → ephemeral one-task loop if none live
@@ -284,7 +281,7 @@ caller (StrategyRuntime · agent.run · spur agent run · sp_message)
 | Cost gate | Ephemeral p50 ≤ 1.10× cold p50 on `fleet-e2e-turn-perf`. Above that bound, the ephemeral loop runs the subprocess executor as an adapter behind the same contract |
 | Removed | `fleet-guest-service`, the guest paths of `occupant-wait`, the hidden `agent join\|leave\|wait\|report` verbs, `agent-coordination-service` (folded into `InboxService`/`FleetService`), and the worktree batch prose |
 | Kept | Inbox keyed requests and leases (ADR-143), warm turns (ADR-145), StrategyRuntime, lanes, the integration queue, write fencing (`urn:spur:write-fencing:v1`), and the public card / bearer-only routes |
-| Interactive sessions | Take inbox work through `sp_message_inbox` / `sp_message_reply` instead of joining as guests |
+| Interactive sessions | Use `spur agent run` or workflow dispatch for member work; the Board uses `a2a.threads.*`. Public message MCP tools and guest verbs are retired |
 | Proof | The existing stub E2Es, `docs/reports/g81-ephemeral-turn-perf.json` (ephemeral p50 ratio `1.0337 <= 1.10`), and `docs/reports/g81-real-agent-a2a-receipt.json` (real `codex-cli` round trip: send, get, queued-cancel, replay) |
 
 Failure modes:

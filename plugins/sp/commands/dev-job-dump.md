@@ -30,7 +30,10 @@ handoff template to capture the current job and its remaining work. Run no quali
 
 Skill(skill="sp:spur-dev", args="job-dump $ARGUMENTS")
 
-The Markdown handoff is always written; beside it, write the typed twin `<path>.json` as a
-`spur.handoff/v1` artifact (G82 1549 R4) — same remaining work, machine-readable, with
-`recommendedNext` naming this job's continue command. A continuation dispatched by
-`/sp:dev-job-continue --agent <member>` reads that JSON rather than the Markdown.
+Always write the Markdown snapshot. When the job has a real feature ID and task context, also
+write `<path>.json` using the schema and validation rules in the owning job-dump reference.
+The `spur.handoff/v1` schema requires `runId`, `featureId`, `ready[]`, `recommendedNext`
+(`workflow`, string-valued `vars`, and `command`), `summary`, and `autoEligible`.
+Without that context, report that the typed twin is unavailable; never fabricate IDs. The
+receiving continuation reads the Markdown for authorization and execution context as well as
+any validated JSON twin for task routing.

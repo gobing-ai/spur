@@ -2,7 +2,7 @@
 kind: design
 title: "Integrations Board Module and MCP/A2A Protocol Fixes (A82)"
 created_at: 2026-11-21
-updated_at: 2026-11-26
+updated_at: 2026-12-07
 related: [A82, A8, B9, G9, G91, I61, J94, K42, A81]
 tags: [system, A82, web, mcp, a2a]
 doc: design/integrations-module
@@ -305,7 +305,7 @@ list, receipt lists and the event rows. The collapsed state is the default, so t
 the view. The no-inbound-member warning is the one exception: it stays visible **above** the
 sequence, because a listener that serves no inbound member is unusable and an operator must not
 have to open a disclosure to learn that. When the window has no traffic, the empty state names
-`spur message send` or `a2a send` as the first step.
+`spur agent run --agent <member> "<prompt>"` as the first step.
 
 The boundary with Projects › Inbox: Inbox is where you act (compose, reply, mark read) on one
 member's mail. The A2A sequence is where you observe cooperation across members, so it is

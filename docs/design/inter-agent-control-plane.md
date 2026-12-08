@@ -3,7 +3,7 @@ kind: design
 title: "Inter-agent control plane"
 status: accepted
 created_at: 2026-08-12
-updated_at: 2026-11-22
+updated_at: 2026-12-07
 related: [G4, "0529", "0530", "0531", "0599", "0685", "0820", "1080", "1081", "1271"]
 tags: [system, G4, agent]
 ---
@@ -270,6 +270,10 @@ members for addressing, with the declaration winning an id clash.
 
 ## 12. Guest occupancy (task 1081, ADR-121 A2)
 
+Historical protocol: guest occupancy and its join/leave/wait/report commands were retired in
+G81. The following records the old design; current member dispatch uses A2aTaskService and
+`spur agent run`, with Board conversations under `a2a.threads.*`.
+
 A live interactive session may join as a **guest occupant** (`spur agent join`) to *pull* work
 instead of being driven by Spur. Three facts, no new table:
 
@@ -289,7 +293,9 @@ crash mid-retire leaves a leaseless guest (retired by the next pass) rather than
 Guests sit structurally outside the fleet declaration: role/executor selectors resolve over declared
 members only, so a guest never makes `--role` ambiguous, and `spur agent run --spec <guest>` is
 refused because a guest carries no executor attestation for a `requiresCapabilities` stage. The pull
-loop is `spur agent wait --inbox <id> --json` (heartbeating the lease) → work → `spur message reply`.
+loop historically used `spur agent wait --inbox <id> --json` → work → `spur message reply`.
+Those guest and message commands are retired in G81/G82; this paragraph preserves the old protocol,
+not an executable recipe. Current dispatch uses `spur agent run` and A2A task outcomes.
 The wait claims a batch of at most five messages and returns `{ id, pending, messages }`; a successful
 output handoff settles those exact claim generations as delivered, while a failed output releases
 them. Further queued work stays for the next pull. Inbox listing never consumes work. The loop is

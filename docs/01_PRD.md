@@ -2,9 +2,9 @@
 doc: 01_PRD
 owns: WHAT — product vision, users, scope (in / out / deferred)
 authority: authoritative-on-scope
-version: 1.14.0
+version: 1.15.0
 owner: Robin Min
-updated_at: 2026-11-30
+updated_at: 2026-12-07
 read_before: adding a command or feature
 edit_rules: 99 §6.2
 sync: [T1, T4, T6]
@@ -62,7 +62,7 @@ around them.
 | Enforce project constraints (imports, secrets, structure) | `spur rule run`                                                  |
 | Run a multi-step agent workflow / dev loop                | `spur workflow run <file>.yaml`                                  |
 | Import and analyze agent conversation history & cost      | `spur history import` / `spur history analyze`                   |
-| Coordinate team agents and durable messages               | `spur message ...` / `spur agent ...` / `spur task update --assignee` |
+| Coordinate fleet agents and durable tasks                 | `spur agent run` / A2A task APIs / `spur task update --assignee` |
 | Inspect rule/workflow run history                         | `spur rule trace` / `spur workflow trace`                        |
 | Scaffold a Spur project                                   | `spur self init`                                                      |
 | Manage markdown task files (WBS, sections, status)        | `spur task ...` _(ADR-020)_                                      |
@@ -93,9 +93,9 @@ SQLite lock cause. Delivery depends on compatible released upstream capabilities
 | Agent run execution                                        | `spur agent run`                                   | `ts-ai-runner` (`AiRunner`)                |
 | Executor availability and quota-driven project updates      | Existing executor config, routing, and `spur agent doctor` | B5/B6 (ownership-scoped recovery; account-wide fan-out deferred) |
 | Agent spec management                                      | `spur agent list --specs` (fleet-derived)           | `ts-ai-runner` spec helpers                |
-| Inter-agent durable messages                               | `spur message send\|inbox\|reply`                  | `AgentCoordinationService` + ts-db                   |
+| Inter-agent durable tasks                                  | `spur agent run` / A2A task APIs                  | `A2aTaskService` + private inbox/coordination ledger |
 | Team coordination                                          | `spur task update --assignee`, `spur agent list --specs\|start\|stop` | `AgentCoordinationService` + `SupervisorService` (`spur self serve`) |
-| Inter-agent control plane (occupant identity, coordination artifacts, pinned wait) | existing `spur agent` / `spur message` (no new noun) | ADR-057; feature G4 |
+| Inter-agent control plane (task identity, coordination artifacts, outcome wait) | `spur agent` / MCP and A2A task APIs (no new noun) | ADR-057, ADR-160; G4, G82 |
 | Project-scoped fleet composition                              | Spur Board Projects (Conversation / Agents / Processes); `agent.fleet` in the project config | `FleetService` (`spur self serve`); ADR-116 as amended by G65 |
 | Constraint rule evaluation / discovery / validation        | `spur rule run\|list\|validate`                    | `ts-rule-engine`                           |
 | Rule / workflow run history                                | `spur rule trace` / `spur workflow trace`          | engine persistence via ts-db               |

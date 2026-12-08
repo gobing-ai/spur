@@ -394,6 +394,7 @@ check receipt (`receipt.runId === runId`), otherwise `n/a (<reason>)`. Any value
   3. Fill every template section for this job; use `N/A` where inapplicable. Include uncommitted work and ownership, gate commands/results already on record (never run a gate to fill this — write `not run`), pending questions, approvals given or still required, discovery maps, evidence paths, and wrap/merge/cleanup success conditions. Keep confirmed lessons and rejected approaches with anchors. Link authoritative specifications instead of copying them; never turn task-specific bypasses into general instructions.
   4. Redact credentials, tokens and sensitive personal data. Link large logs/artifacts by path and note their durability and availability to the recipient; the Markdown file does not transfer referenced files. Include essential continuation context directly so missing optional scratch notes do not erase the plan.
   5. Construct the complete snapshot before writing or refreshing `--file`. Read it back to verify the mission, execution directory, ordered remaining work and first actions. Report the absolute path and unresolved facts. Dumping only saves context: it does not stop an active executor, execute remaining work, change lifecycle state, commit, merge, or remove a worktree; record any executor still running.
+  6. When the job has real feature/task context, write `<file>.json` as a `spur.handoff/v1` twin and validate it against `packages/app/src/workflow/handoff-schema.ts` when that source is available. Required fields are `schema`, nonempty `runId` and `featureId`, `ready[]` containing four-digit `wbs`, boolean `ready` and optional `reason`, `recommendedNext` containing nonempty `workflow`, string-valued `vars` and nonempty `command`, plus `summary` and boolean `autoEligible`. Mark readiness only from current evidence; `autoEligible` is true only when all remaining tasks are ready. Without feature/task context, preserve the Markdown and report the twin unavailable; never invent a feature ID or omit a required schema field. The JSON routes work; it does not replace the Markdown's mission, approvals, blockers, and execution ownership.
 
 ### 11b. job-resume
 
@@ -456,13 +457,14 @@ gate commands, pending questions and approval requirements.>
   operation recovers the handoff from durable evidence and continues it through job-resume.
   It is also the single entry point for resuming a job-dump handoff (`--file`).
 - **Inputs:** Optional `--file <path>` (an existing job-dump handoff; job-resume path validation),
+  optional `--handoff <path>` (a typed twin; default `<file>.json` when that file exists),
   optional `--session <path>` (the stranded session's JSONL transcript), `--agent` per the
   [flag glossary](flag-glossary.md#flag-agent) (default `inline`), optional `--auto`. Reject unknown
   flags and positional arguments with usage.
 - **Backing:** `sp:spur-dev`, in the current session; recovery uses the
   [handoff template](#job-handoff-template) and continuation follows [job-resume](#11b-job-resume).
 - **Behavior:**
-  1. **Recover.** With `--file`, read it and go to step 3. Otherwise collect evidence in this
+  1. **Recover.** With `--file`, read it, validate any explicit or existing derived twin using step 2, and go to step 3. Otherwise collect evidence in this
      order, recording the source of every fact:
      a. Workflow runs in the repository that are paused or still running (`spur workflow trace
         --json`, `spur workflow progress <run-id> --json`). A paused host work item under
@@ -477,11 +479,11 @@ gate commands, pending questions and approval requirements.>
         `wip` tasks through the CLI facade with `--json`.
   2. **Write the handoff.** Fill the job handoff template from that evidence and write it to
      `.spur/run/continue-<UTC timestamp>.md`, plus its typed twin
-     `.spur/run/continue-<UTC timestamp>.json` — a `spur.handoff/v1` artifact
-     (`packages/app/src/workflow/handoff-schema.ts`) carrying `runId`, `featureId` when one is in
-     play, `ready[]` for the remaining tasks, `recommendedNext` (this operation's continue command),
-     `summary` and `autoEligible`. G82 1549 R4: the JSON is what a dispatched continuation reads, so
-     a receiving agent never re-parses the Markdown. A step the transcript claims but the repository or
+     `.spur/run/continue-<UTC timestamp>.md.json` when real feature/task context permits the schema
+     in job-dump step 6. For an existing snapshot, validate an explicit `--handoff` or the existing
+     `<file>.json`; an invalid explicit twin is an error, not a reason to silently substitute one.
+     The receiving agent reads the Markdown for mission/approvals and the validated twin for routing.
+     A step the transcript claims but the repository or
      corpus does not confirm is listed as unverified remaining work, never as completed. Name the
      stranded agent and record that it is idle on its limit, not cancelled.
   3. **Confirm.** Show the mission, the reconciled next step and the selected agent. Without
@@ -489,7 +491,7 @@ gate commands, pending questions and approval requirements.>
      execution directory is unknown.
   4. **Continue.** `inline`: continue in this session as job-resume on the handoff. `auto` or a
      name: dispatch `spur agent run --agent <value> --cwd <execution dir> "/sp:dev-job-continue --file
-     <absolute handoff path> --handoff <absolute .json path>"`, report its result, and refresh the
+     <absolute handoff path> --handoff <absolute .json path>"` (omit `--handoff` without a valid twin), report its result, and refresh the
      handoff from it. A declared fleet member is reached through `A2aTaskService` (G82 1545), so the
      dispatch is the same one-dispatch-plane call every other member turn uses; `spur agent run
      --json` answers with the A2A `state`, `status`, `messageId` and `runId` the record keeps. Keep one
@@ -591,7 +593,7 @@ gate commands, pending questions and approval requirements.>
   fails the run when that file is empty or missing, and every model-bearing stage prompt treats
   it as the authoritative ask (R2).
 - **Backing:** `idea-pipeline.yaml` on the host executor (`vars.executor: host`, advanced by `spur workflow continue`) for omitted/`inline`, or `spur workflow run idea-pipeline.yaml --async` for `auto`/name.
-- **Behavior:** Builds vars from the table above and drives the idea pipeline. Flow: discovery → **idea-eval** (taste; reject → cancelled) → feature-create → ac-generate → system-design (conditional) → design-approval (taste) → decompose → batch-create-run (`--skip-ready`) → ready-prepare (ready checklist per created task + ready-evidence sidecar, 0788) → handoff-finalize → handoff. STOPS at handoff — no task execution, no pipeline nesting. Headless runs use one `trace --follow`; cancellation is reported stopped only when `workflow cancel --json` returns `killed: true`.
+- **Behavior:** Builds vars from the table above and drives the idea pipeline. Flow: discovery → **idea-eval** (taste; reject → cancelled) → feature-create → ac-generate → system-design (conditional) → design-approval (taste) → decompose → batch-create-run (`--skip-ready`) → ready-prepare → handoff-finalize → optional handoff-confirm/handoff-dispatch → handoff. The workflow var `handoffMode` accepts `manual`, `confirm`, or `auto`; unset selects auto for `profile=auto`, confirm otherwise. The current dispatch hop only tags ready tasks `fleet:auto`: it requires an independently running GTD consumer and does not start one. On a rest/offline fleet, report tasks as authorized but not dispatched; continue through the existing batch owner when execution is requested. Claim final-feature completion or quota failover only from actual lifecycle/dispatch evidence, never from the handoff artifact alone. Headless runs use one `trace --follow`; cancellation is reported stopped only when `workflow cancel --json` returns `killed: true`.
 - **Delegation:** Host executor (this session answers each work item) by default; explicit executor selection uses the async workflow worker.
 - **Idea-evaluation gate:** After discovery, operator reviews `.spur/run/idea-eval-report.md` ([idea-evaluation.md](idea-evaluation.md)). Approve continues; reject/cancel → no feature. Under `--auto`, follows the report's recommendation (`drop` → cancelled; missing recommendation → pauses). Enhanced idea is a sidecar — `vars.idea` is not overwritten.
 - **Design package (`--skip-design` only):**

@@ -1,7 +1,7 @@
 ---
 kind: design
 title: "Unified MCP and A2A Multi-Agent Orchestration, Handoff Automation, Warm Pool, and Surface Simplification"
-status: implemented
+status: accepted
 created_at: 2026-12-06
 updated_at: 2026-12-07
 related:
@@ -21,11 +21,11 @@ Accepted under [ADR-160](../00_ADR.md#adr-160-unified-mcp-and-a2a-multi-agent-or
 
 ## 1. Issue and scope
 
-After G8, G9, G76, G81, B9, and D65, Spur has all core primitives for MCP + A2A orchestration, but four structural frictions remain:
+G82 addressed four structural frictions left by G8, G9, G76, G81, B9, and D65. Current status:
 1. **Split dispatch stacks (resolved by Phase 1, tasks 1544/1545):** CLI, inbound A2A, workflow `agent.run` (`fleet-dispatch.ts`), `strategy-runtime.ts` and `member-dispatch.ts` now all route through `A2aTaskService`; the orphaned pre-G81 services (`attached-turn-dispatch.ts`, `occupant-wait.ts`) and the retired `FleetDispatcher` + `LegacyReceiptStatus` bridge are gone.
-2. **External A2A CLI & text scraping:** `a2a-member-transport.ts` shells out to the external `a2a` Go binary per call, `TASK_STATE_INPUT_REQUIRED` is hard-canceled as `failed`, and delegation workflows scrape `spur message inbox` with `grep`.
-3. **Manual handoff seams:** `idea-pipeline` stops at a Markdown text recommendation, `task-pipeline` passes stage state via ad-hoc `.spur/run/*.txt` files, and quota exhaustion mid-pipeline has no automatic member failover.
-4. **Warm-session boilerplate & redundant `spur message` surface:** Warm `TurnSession`s require manual `agent.fleet.enabled` + `spur agent start`, and public `spur message` / `sp_message_*` duplicate A2A Task and thread contracts.
+2. **External A2A CLI & text scraping (original problem):** G82 replaced external CLI spawns with native fetch and delegation inbox scraping with typed artifacts. Input-required is no longer cancelled by the transport, but workflow escalation and same-task continuation still need repair.
+3. **Handoff seams (partially resolved):** The idea pipeline emits a typed twin and can tag ready tasks, but execution requires a running GTD consumer. Stage-handoff delivery/settlement, final-feature completion and quota failover still have production gaps.
+4. **Warm sessions and surface cleanup (partially resolved):** Warm pooling is wired, but active-turn retention and doctor-synthesized roster projections need repair. Public message CLI/MCP surfaces are removed; conversation context preservation remains incomplete.
 
 ## 2. Two-Layer Architecture & Invariants
 
@@ -49,6 +49,12 @@ Layer 2 — Runtime Execution Plane (A2A Task Plane; SQLite + .spur/run)
 
 ## 3. Five-Phase Solution Design
 
+The phases below specify the intended contract. The 0.4.58 review found remaining runtime gaps
+in busy-session protection, doctor synthesis, automatic chaining, handoff settlement, input
+recovery, failover, conversation identity, receipt validation, and performance qualification.
+Do not infer end-to-end completion from a helper or a feature's done status; see the
+[post-release review and triage](../reports/2026-12-07-g82-g83-post-release-review.md).
+
 ### Phase 1 — Immediate Cleanup & A2A Kernel Convergence (landed: 1544, 1545)
 - Deleted `packages/app/src/services/attached-turn-dispatch.ts`, `packages/app/src/services/occupant-wait.ts`, their unit tests, their barrel exports in `packages/app/src/index.ts`, the stale `'member-busy'` hold reason, and `spur message send`'s occupant wait (the last live consumer; task 1544).
 - Routed `packages/app/src/workflow/fleet-dispatch.ts`, `packages/app/src/services/strategy-runtime.ts`, `packages/app/src/services/member-dispatch.ts`, `packages/app/src/services/a2a-member-transport.ts`, `packages/app/src/services/workflow-engine-factory.ts` and `apps/cli/src/commands/agent/shared.ts` exclusively through `A2aTaskService` (task 1545).
@@ -61,7 +67,7 @@ Layer 2 — Runtime Execution Plane (A2A Task Plane; SQLite + .spur/run)
 - **Card skill matching & `INPUT_REQUIRED`:** Allow role/skill dispatch to match cached Agent Card `skills` + `capabilities.extensions`. Bridge `TASK_STATE_INPUT_REQUIRED` to workflow HITL escalation (`hitl.input` / decision catalog) and resume the same `taskId`/`contextId` instead of cancelling.
 
 ### Phase 3 — First-Class Handoff Automation
-- **`spur.handoff/v1` artifact schema:** `{ schema: "spur.handoff/v1", sourceRunId, featureId?, tasks: [{ wbs, ready }], recommendedNext: { workflow, vars }, summary, autoEligible }`.
+- **`spur.handoff/v1` artifact schema:** `{ schema: "spur.handoff/v1", runId, featureId, ready: [{ wbs, ready, reason? }], recommendedNext: { workflow, vars, command }, summary, autoEligible }`. The executable schema is `packages/app/src/workflow/handoff-schema.ts`; `featureId` is required and task IDs are four digits. A generic job without that context retains its Markdown snapshot rather than inventing identities.
 - **Pipeline chaining (`handoffMode: manual | confirm | auto`):** Default `confirm` interactively, `auto` when `--auto` is passed. `idea-pipeline` `handoff-finalize` emits `spur.handoff/v1`; `confirm` prompts once, `auto` dispatches ready tasks into `StrategyRuntime` worktree lanes. On final `fleet.task.integrated` for a feature, auto-trigger `feature-lifecycle` (`active → verifying → done`).
 - **Stage handoffs & failover in `task-pipeline.yaml`:** Emit typed Stage Handoff Artifacts per `agent.run` stage; allow `sp_workflow_continue` MCP tool to accept inline structured receipt JSON. Classify `quota_exhausted`, `rate_limited`, and `executor_unavailable` as retriable-on-fallback so the engine automatically routes the paused stage in the same worktree lane to the next eligible A2A member (preserving `outcome-unknown` non-replay).
 - **Interactive job handoff:** Upgrade `dev-job-dump` and `dev-job-continue` to emit and dispatch `spur.handoff/v1` directly through `A2aTaskService`.
