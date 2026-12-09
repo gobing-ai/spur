@@ -3,7 +3,7 @@ kind: design
 title: Fleet task turns and measured warm execution
 status: implemented
 created_at: 2026-10-21
-updated_at: 2026-12-08
+updated_at: 2026-12-09
 related: [G74, G75]
 tags: [contract, G74, agent, workflow]
 ---
@@ -90,7 +90,7 @@ diagram above. Explicit in-process callers own pool disposal; the public CLI has
 | Native identity | Observed CLI session id; resume by that id | Driver-observed session/turn ids, when available |
 | Artifact input-required answers | Durable A2A task/run/context identity; existing member continuation receiver | Same coordination receiver; warm transport does not own the answer lifecycle |
 | Fresh review | Existing fresh-role session reset | Fresh-role fallback; no implementation conversation reused |
-| Cancellation/deadline | Existing executor/process cancellation and timeout | Explicit handle cancellation; SDK 0.9.1 ignores automatic turn deadline/abort options, so injected deadline support is blocked. Accepted uncertainty stays unknown and is not replayed |
+| Cancellation/deadline | Existing executor/process cancellation and timeout | Handle cancellation and automatic turn deadline/abort use native cancellation with bounded grace. Spur carries the upstream SDK repair in `patches/@gobing-ai%2Fts-ai-runner@0.9.1.patch` until a released SDK includes it. Accepted uncertainty stays unknown and is not replayed |
 | Live native approvals or streaming user input | No claim of equivalence to a native interactive session; configured CLI policy applies | Driver-specific support requires native evidence; artifact continuation is not that proof |
 | Unknown or unqualified adapter | CLI behavior and failures remain visible | Named fallback before acceptance; never a fabricated warm success |
 

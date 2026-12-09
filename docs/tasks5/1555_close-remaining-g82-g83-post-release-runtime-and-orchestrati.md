@@ -4,7 +4,7 @@ name: Close remaining G82/G83 post-release runtime and orchestration findings
 status: done
 template: standard
 created_at: 2026-12-08T02:12:21.372Z
-updated_at: "2026-12-08T23:30:41.994Z"
+updated_at: "2026-12-09T18:49:27.502Z"
 feature_id: G83
 
 ac_altitude: task-local
@@ -510,6 +510,20 @@ Robin explicitly accepted the CLI-first/optional-native recommendation and reque
 Canonical verification now records15 MET requirements /15 MET ACs and PASS; normal `spur task record 1555 --transition done --no-lifecycle` completed the task without a forced-done override. Strict checks pass for1555 done and follow-up1558 backlog. Runtime sources are byte-identical under the recorded runtime digest to the complete13-stage code PASS; only scope/corpus/reports changed in this closure. Final checks: `.spur/run/1555-resume/approved-split-checks.json`.
 
 Task1558 is P1 backlog under G83, depends on1555, and owns CLI-first execution, optional native protocols, removal of unnecessary warm machinery, current-installed-Codex E2E preservation, SDK/control-plane boundaries, doc/skill synchronization and unresolved performance/promise disposition. G83 remains active for that follow-up. The actual native report remains qualificationPass=false and exit1 for its missed ratio/overhead targets; both complete failed runs are retained. The older-Codex trial is withdrawn, with no installation, simplification implementation, root commit, push or release in this closure.
+
+**2026-12-09 P2 feature-gate fixture cleanup.** The full repository run (`run_fdb18858-dddd-4b0b-8188-e69fb28c8e60`) completed 14,234 pass/1 fail: the native continuation identity test received an unexpected401. Its suite passes36/36 alone, and the HTTP client + member transport suites pass1,120/1,120 cases in20 repetitions before and after repair. This does not establish a production authentication defect.
+
+Verified lifecycle gap: the shared HTTP fixture typed `stop` as void and discarded Bun's asynchronous shutdown promise; two member-transport fixtures likewise returned before shutdown completed. Installed Bun's `serve.d.ts:945` states that the promise resolves once every connection is closed. `packages/app/tests/services/a2a-http-client.test.ts` now exposes and awaits that promise in afterEach; `a2a-member-transport.test.ts` awaits both force-stop calls in finally. Production authentication, deadlines, identity assertions and test thresholds are unchanged. Awaiting closure removes an actual cross-test resource lifetime gap; the final feature gate must prove whether the full-suite failure is resolved.
+
+Evidence: `.spur/run/P2-a2a-transport-isolated.log`; `.spur/run/P2-a2a-pair-repeat.log` and `.spur/run/P2-a2a-pair-final.log` (1,120 passes and2,820 assertions each); `.spur/run/P2-http-rebind-proof.json` (a separate200-trial port-rebind hypothesis did NOT reproduce stale responses, so no port/pooling production workaround was made). Final feature receipt is recorded separately.
+
+**2026-12-09 verified cause of the intermittent HTTP fixture failures.** Native Bun's default hostname is localhost. On macOS that listener can share a port with a separate127.0.0.1 listener. Fixtures advertised hard-coded IPv4 URLs despite using the default listener, so requests could reach another IPv4 service. This reproduced deterministically with two controlled listeners on the same port: the nominal fixture request received the other listener's401 and outside-fixture body (`.spur/run/P2-loopback-binding-red.json`:1). An existing project-process regression already documents the IPv6/IPv4 mismatch (`packages/app/tests/services/project-process.test.ts:142`). A combined request/response assertion also captured an HTTPS-server rejection body while the expected fixture recorded no request (`.spur/run/P2-mcp-wire-diagnostic.log`).
+
+All26 affected ephemeral Bun listeners across16 test files now bind hostname127.0.0.1, matching their advertised request URLs. The file inventory is `.spur/run/P2-loopback-changed.json`; the AST audit `.spur/run/P2-loopback-inventory.ts` reports no remaining omitted hostname on direct test-file Bun.serve object literals. Shared web fixture helpers already bind explicitly. Intentional IPv6 coverage is preserved. The controlled IPv4 proof returns200/fixture on a distinct owned port (`.spur/run/P2-loopback-binding-green.json`).
+
+No production MCP transport change was needed: experimental reader variants were removed and apps/cli/src/commands/mcp.ts matches its original source. Existing buffered-input and UTF-8 assertions retain request checks and now report the corresponding stdout together; the latter also checks both replies. With matching fixture bindings and the original reader,2,000 repetitions produce4,000 pass/0 fail/8,000 assertions (`.spur/run/P2-loopback-mcp-repeat.log`). The complete MCP/gateway suites pass21/21, including real CLI dispatch and installed stdio/gateway (`.spur/run/P2-loopback-mcp-final.log`). Production auth, budgets, protocol and parser behavior are unchanged. The earlier fixture-shutdown cleanup is retained for correct resource ownership; address binding is the now-proven routing cause.
+
+Full build, CLI bundle, source/bundle/compiled decision schema/fallback proofs, compiled human/JSON status, and full Biome all pass on this final source. All SDK work remains verified and normally closed upstream. The complete P2 feature gate is rerun after this addendum; focused results do not assert shippability.
 
 ### Testing
 

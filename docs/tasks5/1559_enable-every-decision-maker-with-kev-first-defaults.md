@@ -4,7 +4,7 @@ name: Enable every decision maker with Kev-first defaults
 status: done
 template: feature-impl
 created_at: 2026-12-09T05:38:33.771Z
-updated_at: "2026-12-09T06:50:11.548Z"
+updated_at: "2026-12-09T19:30:52.234Z"
 feature_id: P2
 priority: P2
 estimate_hours: 6
@@ -124,6 +124,44 @@ regenerated `apps/cli/config/config.global.yaml` carrying `maker: kev-local`.
 outcome-backed evaluation (1561). No dependency change was needed: the installed `ts-ai-decision`
 0.9.1 exposes `defaultMaker`, the full `MakerRef` chain and `builtins.only` as assumed.
 
+**Forced inline verification, P2**
+
+Current focused proofs: app decision suite 114 pass; CLI decision/evaluation suites 45 pass; workspace typechecks and focused Biome passed. Six source/built registry/hub/schema hashes match installed ts-ai-decision 0.9.1 and upstream. Bundle/compiled offline fallback proofs pass. No dependency change, model installation or live-superiority claim.
+
+1559 adds all-eight lazy success/construction-failure boundary proofs and actual low-confidence chain-stop coverage; no vendor/hardware capability is inferred. 1561 fixes exported backend availability, unknown-label denominators, attempts, installed-version provenance, shadow latency/model attribution and primary-only percentile populations. It adds same-available-case baseline scores and real wire shadow disagreement/failure invariance. Existing fallback baselines and authored labels remain intact; unknowns stay unknown.
+
+Fix-pass artifacts (gitignored, retained): .spur/run/P2-verify-provenance.json:1-60; .spur/run/P2-verify-evaluation/report.json:1-398; .spur/run/P2-verify-evaluation/report.md:1-18; .spur/run/P2-verify-evaluation/shadow-invariance.json:1-72; .spur/run/1559-verify-answer.txt:1-28; .spur/run/1560-verify-answer.txt:1-27; .spur/run/1561-verify-answer.txt:1-27. Per-task verdict JSON and record results are retained beside these answer files. Final feature gate is evaluated once after the batch; focused PASS does not assert feature shippability.
+
+**Compiled parity re-audit supersedes initial focused PASS.**
+
+The fresh compiled CLI exits 1 on ordinary status because all six shipped catalogs cannot resolve their package schema from /$bunfs. The source/bundle and custom-catalog fallback proofs are green, but the custom catalog omitted the schema directive and did not cover shipped catalog parity. Task1559 is PARTIAL (compiled schema-resolution blocker); task1560 is PARTIAL pending the same loader dependency;1561 fixture/report proof remains PASS. No task was advanced by --next.
+
+The feature pass run_704346ca-64df-422b-9321-2f50d41a9375 was intentionally stopped at its owned test process group after the compiled blocker appeared. Its receipt is FAIL, not a completed test suite: stages1–3 PASS, stage4 interrupted, stages5–13 NOT_RUN. No validation was bypassed. A small upstream CatalogLoadOptions resolver passthrough plus Spur embedded-schema wiring is proposed in P2-compiled-schema-blocker.md; scope/dependency approval is pending. No ts-libs write, package upgrade, publish or commit occurred.
+
+Ignored fix-pass evidence: .spur/run/P2-compiled-schema-blocker.md:1-47; .spur/run/P2-status-proof.ts:1-26; .spur/run/P2-verify-status.log:1-13; .spur/run/P2-verify-evaluation/report.json:1-398; .spur/run/P2-verify-evaluation/shadow-invariance.json:1-72; .spur/run/1559-verdict.json:1-78; .spur/run/1560-verdict.json:1-73; .spur/run/1561-verdict.json:1-68.
+
+**Forced inline verification, P2**
+
+Current focused proofs: app decision suite 115 pass; CLI decision/evaluation suites 47 pass; workspace typechecks and focused Biome passed. Nine source/dist/type hashes match patched ts-ai-decision 0.9.1 and repaired upstream. Bundle/compiled offline fallback proofs pass. A tracked Bun patch carries the additive SDK schema resolver; frozen offline installation passes. No model installation or live-superiority claim.
+
+1559 adds all-eight lazy success/construction-failure boundary proofs and actual low-confidence chain-stop coverage; no vendor/hardware capability is inferred. 1561 fixes exported backend availability, unknown-label denominators, attempts, installed-version provenance, shadow latency/model attribution and primary-only percentile populations. It adds same-available-case baseline scores and real wire shadow disagreement/failure invariance. Existing fallback baselines and authored labels remain intact; unknowns stay unknown.
+
+Fix-pass artifacts (gitignored, retained): .spur/run/P2-verify-provenance.json:1-89; .spur/run/P2-verify-evaluation/report.json:1-398; .spur/run/P2-verify-evaluation/report.md:1-18; .spur/run/P2-verify-evaluation/shadow-invariance.json:1-72; .spur/run/1559-verify-answer.txt:1-28; .spur/run/1560-verify-answer.txt:1-27; .spur/run/1561-verify-answer.txt:1-27. Per-task verdict JSON and record results are retained beside these answer files. Final feature gate is evaluated once after the batch; focused PASS does not assert feature shippability.
+
+**2026-12-09 full feature-gate coverage repair.** Run `run_2295a2b3-ebe9-4a1d-8327-d110e5d20996` completed all14,235 tests with0 failures and55,318 assertions, including the repaired A2A fixture flow, but correctly exited1 because apps/server/src/serve.ts measured89.34% functions against the unchanged90% per-file gate. No coverage policy, ignore, threshold or assertion was changed.
+
+The existing server-worker integration in `apps/server/tests/serve.test.ts` now dispatches a valid configured scheduler job through the registered worker handler and real process executor. It verifies the generated `queued-command-proof.txt` contents and the correlated queue.job.started event, exercising successful command execution and configured timeout resolution rather than only malformed payload rejection. The artifact is created in the test's hermetic temporary project. Focused server composition suite:76 pass; complete server workspace:934 pass/0 fail/3,322 assertions, with serve.ts90.16% functions/96.82% lines. Server typecheck and Biome PASS.
+
+Evidence: `.spur/run/P2-serve-coverage-final.log`, `.spur/run/P2-server-coverage-final.log`, `.spur/run/P2-server-typecheck-final.log`; final whole-feature receipt follows in the batch report. This extends an integration proof only; production server code, command/auth behavior and deadlines are unchanged by this gate repair.
+
+**2026-12-09 verified cause of the intermittent HTTP fixture failures.** Native Bun's default hostname is localhost. On macOS that listener can share a port with a separate127.0.0.1 listener. Fixtures advertised hard-coded IPv4 URLs despite using the default listener, so requests could reach another IPv4 service. This reproduced deterministically with two controlled listeners on the same port: the nominal fixture request received the other listener's401 and outside-fixture body (`.spur/run/P2-loopback-binding-red.json`:1). An existing project-process regression already documents the IPv6/IPv4 mismatch (`packages/app/tests/services/project-process.test.ts:142`). A combined request/response assertion also captured an HTTPS-server rejection body while the expected fixture recorded no request (`.spur/run/P2-mcp-wire-diagnostic.log`).
+
+All26 affected ephemeral Bun listeners across16 test files now bind hostname127.0.0.1, matching their advertised request URLs. The file inventory is `.spur/run/P2-loopback-changed.json`; the AST audit `.spur/run/P2-loopback-inventory.ts` reports no remaining omitted hostname on direct test-file Bun.serve object literals. Shared web fixture helpers already bind explicitly. Intentional IPv6 coverage is preserved. The controlled IPv4 proof returns200/fixture on a distinct owned port (`.spur/run/P2-loopback-binding-green.json`).
+
+No production MCP transport change was needed: experimental reader variants were removed and apps/cli/src/commands/mcp.ts matches its original source. Existing buffered-input and UTF-8 assertions retain request checks and now report the corresponding stdout together; the latter also checks both replies. With matching fixture bindings and the original reader,2,000 repetitions produce4,000 pass/0 fail/8,000 assertions (`.spur/run/P2-loopback-mcp-repeat.log`). The complete MCP/gateway suites pass21/21, including real CLI dispatch and installed stdio/gateway (`.spur/run/P2-loopback-mcp-final.log`). Production auth, budgets, protocol and parser behavior are unchanged. The earlier fixture-shutdown cleanup is retained for correct resource ownership; address binding is the now-proven routing cause.
+
+Full build, CLI bundle, source/bundle/compiled decision schema/fallback proofs, compiled human/JSON status, and full Biome all pass on this final source. All SDK work remains verified and normally closed upstream. The complete P2 feature gate is rerun after this addendum; focused results do not assert shippability.
+
 ### Testing
 
 **Pipeline verify results**
@@ -132,16 +170,18 @@ outcome-backed evaluation (1561). No dependency change was needed: the installed
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 — all eight built-ins register lazily; missing prerequisites fall back; unknown names reject before calls | MET | `packages/app/src/decision/decision-service.ts:652`; `packages/app/tests/decision/decision-service.test.ts:360` (8-name inventory, gemini fallback, `not-a-maker` rejection) |
-| R2 — implicit default `kev-local` with flag > per-decision > global > catalog decision > catalog defaults preserved | MET | `packages/app/src/decision/decision-service.ts:50,214,320,596`; `packages/app/tests/decision/decision-service.test.ts:470`; `apps/cli/tests/commands/decision.test.ts:183`; `config/config.global.yaml:185` |
-| R3 — caller-managed Kev via `KEV_BASE_URL`/loopback default; outage serves the declared fallback; no provisioning or hosted escalation | MET | `packages/app/tests/decision/decision-service.test.ts:505` (real local Kev-wire HTTP server: accepted answer, then closed-port outage → declared fallback with `no-backend`); no server start, model download or hosted call exists in the diff |
-| R4 — installed API/schema provenance without a version bump; upstream lifecycle and `CLOUDFLARE_AUTH_TOKEN` policy reused; source, bundle and compiled behaviour verified | MET | no dependency change (`package.json:33` still `0.9.1`); `packages/app/src/decision/decision-service.ts:652` keeps the `AUTH_TOKEN ?? ''` policy; `bun run --filter @gobing-ai/spur build:bundle` regenerated `apps/cli/config/config.global.yaml:185`; `apps/cli/dist/cli/spur` embeds `maker: kev-local` (1 occurrence) and serves `source: default, reason: no-backend, error: DecisionConnectionError` for an absent Kev |
-| R5 — catalog MakerRef chains preserved, backend-failure-only advancement, singleton overrides, terminal attribution, nested errors redacted | MET | `packages/app/src/decision/decision-service.ts:469,676`; `packages/app/tests/decision/decision-service.test.ts:540,600` (chain order `['typesafe','gemini']` with terminal `gemini`; single-name result has no `attempts`; nested attempt/shadow messages `[REDACTED]` and bounded) |
+| R1 | MET | `packages/app/src/decision/decision-service.ts:710`; eight controlled lazy-factory success/missing-backend pairs at `packages/app/tests/decision/decision-service.test.ts:361` pass through the real hub/registry; unknown names reject before a factory. Full app decision suite: 115 pass. |
+| R2 | MET | `packages/app/src/decision/decision-service.ts:50`, `:246`, `:352`, `:665`; precedence/chain tests and CLI default test pass; shipped `config/config.global.yaml:185` retains explicit configuration precedence. |
+| R3 | MET | `packages/app/tests/decision/decision-service.test.ts:624` (real Kev HTTP/outage proof); no provisioning or hosted escalation code added; full app/CLI decision suites passed. |
+| R4 | MET | `.spur/run/P2-verify-provenance.json` records nine matching installed/upstream source/dist/type hashes, source/bundle/compiled schema-bearing fallback success and invalid-schema refusal. The tracked Bun SDK patch forwards schema resolution; `.spur/run/P2-verify-status.log` proves compiled shipped-catalog human/JSON status. Frozen offline installation succeeds. Embedded schema/semantic rejection and cache isolation pass in `packages/app/tests/decision/decision-catalog-resolver.test.ts:33`. |
+| R5 | MET | `packages/app/src/decision/decision-service.ts:665`, `:750`; real chain advancement, low-confidence stop at `packages/app/tests/decision/decision-service.test.ts:512`, singleton overrides and nested redaction passed. Upstream preserves omission of attempts after a single actual ask. |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 | MET | test | `packages/app/tests/decision/decision-service.test.ts:360-640` + `apps/cli/tests/commands/decision.test.ts:183` + `spur task gate 1559 light` PASS (36 CLI / 105 app decision tests) |
+| AC1 | MET | test | `packages/app/src/decision/decision-service.ts:710`; eight controlled lazy-factory success/missing-backend pairs at `packages/app/tests/decision/decision-service.test.ts:361` pass through the real hub/registry; unknown names reject before a factory. Full app decision suite: 115 pass. `packages/app/src/decision/decision-service.ts:50`, `:246`, `:352`, `:665`; precedence/chain tests and CLI default test pass; shipped `config/config.global.yaml:185` retains explicit configuration precedence. `packages/app/tests/decision/decision-service.test.ts:624` (real Kev HTTP/outage proof); no provisioning or hosted escalation code added; full app/CLI decision suites passed. `.spur/run/P2-verify-provenance.json` records nine matching installed/upstream source/dist/type hashes, source/bundle/compiled schema-bearing fallback success and invalid-schema refusal. The tracked Bun SDK patch forwards schema resolution; `.spur/run/P2-verify-status.log` proves compiled shipped-catalog human/JSON status. Frozen offline installation succeeds. Embedded schema/semantic rejection and cache isolation pass in `packages/app/tests/decision/decision-catalog-resolver.test.ts:33`. `packages/app/src/decision/decision-service.ts:665`, `:750`; real chain advancement, low-confidence stop at `packages/app/tests/decision/decision-service.test.ts:512`, singleton overrides and nested redaction passed. Upstream preserves omission of attempts after a single actual ask. |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
+
+Final P2 certification (2026-12-09): PASS. Native feature run `run_cd6d8865-f389-4dfb-b9a4-528e032bc2ed` completed all 13 stages on the final source tree: lint/pre-rules, 14,235 repository tests with coverage (zero failures), post-rules, dependency/script/reference/workflow/budget/importer contracts, 64 repository-wide tests, and 181 heavy tests (zero failures; one existing conditional skip). Receipt: `.spur/memory/evidence/P2-feature-verification.json`; full log: `.spur/run/run_cd6d8865-f389-4dfb-b9a4-528e032bc2ed-feature-verification.log`. Final Cloudflare check PASS: `.spur/run/P2-verify-cf.log`. Build, bundle and compiled shipped-catalog proofs PASS. Strict task completion, strict feature completion and deterministic batch aggregate PASS: `.spur/run/P2-verify-batch.md`, `.spur/run/P2-verify-shippable.json`, `.spur/run/P2-verify-aggregate.json`. Tasks1559–1561 were already done, so --next is a no-op. Changes remain uncommitted. Live vendor/model quality remains unmeasured; SDK repairs are consumed through reproducible tracked Bun patches pending an upstream release.
 
 ### Review
 

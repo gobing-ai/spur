@@ -4,7 +4,7 @@ name: Simplify agent execution with CLI-first dispatch and optional warm adapter
 status: wip
 template: standard
 created_at: 2026-12-08T23:21:45.011Z
-updated_at: "2026-12-09T08:02:26.358Z"
+updated_at: "2026-12-09T17:40:44.695Z"
 
 priority: P1
 ac_numbering: task-local
@@ -175,6 +175,12 @@ incomplete, so the verification chain cannot advance the task to done.
 
 Task remains open. Neither a feature completion nor an all-PASS shipping claim is authorized
 by the current evidence. No commit has been made during this follow-up.
+
+**2026-12-09 P2 shipping-gate repair (supersedes the pending SDK approval/deadline finding).**
+
+The operator's instruction to complete the remaining work authorized the owning SDK repair and Spur dependency wiring. Upstream ts-libs task 0134 implements the already-declared `TurnSession.startTurn` deadline and AbortSignal inputs through native cancellation with the existing bounded grace; pre-abort sends no prompt, and settlement clears timers/listeners. Spur carries the repaired source/runtime through `patches/@gobing-ai%2Fts-ai-runner@0.9.1.patch`, with manifest and lockfile binding. No SDK release, tag, commit or publication occurred.
+
+The unchanged consuming regression first failed at its 20 s test bound (`.spur/run/P2-runner-deadline-proof.log`), then all nine scenarios passed after the SDK patch (`.spur/run/P2-runner-consumer-green.log`:1-17, 125 assertions), including real replay subprocess native cancellation and deadline terminal attribution. SDK tests cover signal, deadline, pre-abort, reuse, cleanup and invalid budgets. Owning design: `docs/design/fleet-task-turn-execution.md` §3.1. This closes the specific deadline defect; it does not by itself replace the complete task-1558 verdict or certify its unrelated performance requirement. P2's final full feature gate is recorded separately.
 
 ### Testing
 

@@ -3,7 +3,7 @@ kind: design
 title: Decision observability and staged workflow adoption
 status: accepted
 created_at: 2026-10-06
-updated_at: 2026-12-08
+updated_at: 2026-12-09
 related: [ADR-134, ADR-125, feature P, feature P1, decision-catalog.md]
 tags: [decision, events, workflow, observability]
 ---
@@ -403,8 +403,15 @@ Extend existing DecisionService, readiness overlay, CLI renderer and outcome/rel
 Keep existing JSON keys, their meanings and exit semantics. `configuredBy` still means selected by
 config; add separate prerequisite readiness rather than reinterpreting that field.
 
-**§7.1 is implemented by task 1560** — the shipped behaviour is documented in §3.4.1. §7.2 remains
-the 1561 scope.
+Catalog loading receives the composition root's embedded schema map through DecisionService,
+including CLI, server MCP, workflow and self-status callers. The config loader owns schema
+resolution; both JSON-schema and SDK semantic validation remain enabled in standalone binaries.
+The service cache includes schema-map identity. `patches/@gobing-ai%2Fts-ai-decision@0.9.1.patch`
+reproducibly carries the upstream catalog resolver passthrough until a released SDK includes it;
+remove the patch when adopting that release. No SDK publication is required to build Spur.
+
+**§7.1 is implemented by task 1560** — the shipped behaviour is documented in §3.4.1. Task 1561
+implements the bounded fixture evaluation in §7.2.
 
 ### 7.1 Actionable status
 
@@ -431,11 +438,19 @@ declared-fallback baseline on the same cases and an exported `schemaVersion: 1`
 [The evidence report](../reports/P2-decision-evaluation.md) records the current run and the
 unmeasured live candidates. Report fields: `provenance {libraryVersion, fixtureDigest, mode}`,
 `cases[]` (`role`, served value/source/reason/confidence/duration, `primaryInvocationId` for primary
-rows only), `summaries[]` (attempted/available/labeled, accepted and fallback correctness with
-explicit denominators, p50/p95, baseline, shadow calls, missing data) and `recommendations[]`
+rows only, nullable attempt metadata and shadow-specific latency with unknown shadow model),
+`summaries[]` (attempted/available/labeled, accepted and fallback correctness with
+explicit denominators, p50/p95 of primary end-to-end calls, same-case fallback baselines, common
+available-case comparisons, shadow calls, missing data) and `recommendations[]`
 (`further-trial` \| `reject` \| `insufficient-evidence`, each citing cases). Zero denominators are
 `null`; fixture or unavailable candidates can never support a live-superiority claim, and no run
 edits config, thresholds, switches or rules.
+
+Backend availability is independent of served fallback correctness: accepted and low-confidence
+answers establish availability; backend errors do not. Unknown labels are excluded from accuracy
+denominators. A missing shadow model or attempt list stays unknown instead of inheriting primary
+metadata. A separate bounded wire comparison checks unchanged primary answers with a disagreeing
+or failed shadow and records its additional calls outside the twelve-case report.
 
 Start with existing decisions, redacted labeled replay cases and the declared-fallback baseline.
 Use existing `decision run`, `decision outcome` and reliability seams to produce a repeatable report

@@ -4,7 +4,7 @@ name: Make decision status operationally clear and actionable
 status: done
 template: feature-impl
 created_at: 2026-12-09T05:38:33.775Z
-updated_at: "2026-12-09T07:01:40.502Z"
+updated_at: "2026-12-09T19:30:52.908Z"
 feature_id: P2
 priority: P2
 estimate_hours: 6
@@ -114,6 +114,22 @@ Verification: `spur task gate 1560 light` PASS; `apps/cli/tests/commands/decisio
 Not in this task: the isolated evaluation fixtures, labelled replay corpus and adoption report —
 those are 1561's scope.
 
+**Compiled parity re-audit supersedes initial focused PASS.**
+
+The fresh compiled CLI exits 1 on ordinary status because all six shipped catalogs cannot resolve their package schema from /$bunfs. The source/bundle and custom-catalog fallback proofs are green, but the custom catalog omitted the schema directive and did not cover shipped catalog parity. Task1559 is PARTIAL (compiled schema-resolution blocker); task1560 is PARTIAL pending the same loader dependency;1561 fixture/report proof remains PASS. No task was advanced by --next.
+
+The feature pass run_704346ca-64df-422b-9321-2f50d41a9375 was intentionally stopped at its owned test process group after the compiled blocker appeared. Its receipt is FAIL, not a completed test suite: stages1–3 PASS, stage4 interrupted, stages5–13 NOT_RUN. No validation was bypassed. A small upstream CatalogLoadOptions resolver passthrough plus Spur embedded-schema wiring is proposed in P2-compiled-schema-blocker.md; scope/dependency approval is pending. No ts-libs write, package upgrade, publish or commit occurred.
+
+Ignored fix-pass evidence: .spur/run/P2-compiled-schema-blocker.md:1-47; .spur/run/P2-status-proof.ts:1-26; .spur/run/P2-verify-status.log:1-13; .spur/run/P2-verify-evaluation/report.json:1-398; .spur/run/P2-verify-evaluation/shadow-invariance.json:1-72; .spur/run/1559-verdict.json:1-78; .spur/run/1560-verdict.json:1-73; .spur/run/1561-verdict.json:1-68.
+
+**Forced inline verification, P2**
+
+Current focused proofs: app decision suite 115 pass; CLI decision/evaluation suites 47 pass; workspace typechecks and focused Biome passed. Nine source/dist/type hashes match patched ts-ai-decision 0.9.1 and repaired upstream. Bundle/compiled offline fallback proofs pass. A tracked Bun patch carries the additive SDK schema resolver; frozen offline installation passes. No model installation or live-superiority claim.
+
+1559 adds all-eight lazy success/construction-failure boundary proofs and actual low-confidence chain-stop coverage; no vendor/hardware capability is inferred. 1561 fixes exported backend availability, unknown-label denominators, attempts, installed-version provenance, shadow latency/model attribution and primary-only percentile populations. It adds same-available-case baseline scores and real wire shadow disagreement/failure invariance. Existing fallback baselines and authored labels remain intact; unknowns stay unknown.
+
+Fix-pass artifacts (gitignored, retained): .spur/run/P2-verify-provenance.json:1-89; .spur/run/P2-verify-evaluation/report.json:1-398; .spur/run/P2-verify-evaluation/report.md:1-18; .spur/run/P2-verify-evaluation/shadow-invariance.json:1-72; .spur/run/1559-verify-answer.txt:1-28; .spur/run/1560-verify-answer.txt:1-27; .spur/run/1561-verify-answer.txt:1-27. Per-task verdict JSON and record results are retained beside these answer files. Final feature gate is evaluated once after the batch; focused PASS does not assert feature shippability.
+
 ### Testing
 
 **Pipeline verify results**
@@ -122,15 +138,17 @@ those are 1561's scope.
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 — eight makers, effective default/source, selected count, static prerequisites and next actions, no credential values | MET | `packages/app/src/decision/decision-service.ts:640,655,700`; `apps/cli/src/commands/decision.ts:487` (Readiness block + Advisories); `apps/cli/tests/commands/decision.test.ts:846` |
-| R2 — catalog validity, selected/configured keys, static configuration, opt-in liveness and outcome-backed quality distinguished; stale overrides and disabled switches advisory | MET | `packages/app/src/decision/decision-service.ts:150,660`; `apps/cli/tests/commands/decision.test.ts:846,868` (stale override + disabled switch leave `ok: true`, `errors: []`) |
-| R3 — ordinary status constructs no maker, starts no process, makes no network call; probes bounded, effective-maker-only, unlogged; JSON keys and per-mode exits preserved | MET | `apps/cli/tests/commands/decision.test.ts:873` — a counting local Kev server records **0** hits during `decision status`, and `probes` stays absent; existing probe/exit tests still pass |
-| R4 — default evidence labelled retained-ledger; `--since` reliability-only; coverage, acceptance, accuracy, fallback accuracy and latency distinct with unknown represented honestly | MET | `packages/app/src/decision/decision-status-readiness.ts:57,205`; `apps/cli/src/commands/decision.ts:611,392`; `apps/cli/tests/commands/decision.test.ts:889,925` (accuracy null with no accepted sample, `fb` figure shown, no `quality` block for an unserved pair, `evidenceWindow` in both modes) |
+| R1 | MET | `packages/app/src/decision/decision-service.ts:625`, `:645`; capability/default/switch projection, prerequisites/advisories and human/JSON status tests at `apps/cli/tests/commands/decision.test.ts:792` pass. No credential values added. |
+| R2 | MET | `packages/app/src/decision/decision-service.ts:633`; `packages/app/src/decision/decision-status-readiness.ts:136`; separate catalog/configuration/liveness/outcome quality and advisory-only stale keys/switches verified in 47 passing CLI tests. |
+| R3 | MET | `apps/cli/tests/commands/decision.test.ts:866` proves zero ordinary backend calls; installed registry configured() is static env/options-only. Bounded probes, no ledger writes, invalid-catalog/envelope contracts pass. Compiled human/JSON status with shipped catalogs passes (`.spur/run/P2-verify-status.log`); source/bundle/compiled invalid-schema rejection passes (`P2-verify-provenance.json`). |
+| R4 | MET | `packages/app/src/decision/decision-status-readiness.ts:197`, `:213`; `apps/cli/tests/commands/decision.test.ts:897`, `:927` verify retained-ledger windows, acceptance versus accuracy/fallback accuracy and unknown labels/maps. --since remains reliability-only. |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 | MET | test | `apps/cli/tests/commands/decision.test.ts:842-950` + `spur task gate 1560 light` PASS |
+| AC1 | MET | test | `packages/app/src/decision/decision-service.ts:625`, `:645`; capability/default/switch projection, prerequisites/advisories and human/JSON status tests at `apps/cli/tests/commands/decision.test.ts:792` pass. No credential values added. `packages/app/src/decision/decision-service.ts:633`; `packages/app/src/decision/decision-status-readiness.ts:136`; separate catalog/configuration/liveness/outcome quality and advisory-only stale keys/switches verified in 47 passing CLI tests. `apps/cli/tests/commands/decision.test.ts:866` proves zero ordinary backend calls; installed registry configured() is static env/options-only. Bounded probes, no ledger writes, invalid-catalog/envelope contracts pass. Compiled human/JSON status with shipped catalogs passes (`.spur/run/P2-verify-status.log`); source/bundle/compiled invalid-schema rejection passes (`P2-verify-provenance.json`). `packages/app/src/decision/decision-status-readiness.ts:197`, `:213`; `apps/cli/tests/commands/decision.test.ts:897`, `:927` verify retained-ledger windows, acceptance versus accuracy/fallback accuracy and unknown labels/maps. --since remains reliability-only. |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
+
+Final P2 certification (2026-12-09): PASS. Native feature run `run_cd6d8865-f389-4dfb-b9a4-528e032bc2ed` completed all 13 stages on the final source tree: lint/pre-rules, 14,235 repository tests with coverage (zero failures), post-rules, dependency/script/reference/workflow/budget/importer contracts, 64 repository-wide tests, and 181 heavy tests (zero failures; one existing conditional skip). Receipt: `.spur/memory/evidence/P2-feature-verification.json`; full log: `.spur/run/run_cd6d8865-f389-4dfb-b9a4-528e032bc2ed-feature-verification.log`. Final Cloudflare check PASS: `.spur/run/P2-verify-cf.log`. Build, bundle and compiled shipped-catalog proofs PASS. Strict task completion, strict feature completion and deterministic batch aggregate PASS: `.spur/run/P2-verify-batch.md`, `.spur/run/P2-verify-shippable.json`, `.spur/run/P2-verify-aggregate.json`. Tasks1559–1561 were already done, so --next is a no-op. Changes remain uncommitted. Live vendor/model quality remains unmeasured; SDK repairs are consumed through reproducible tracked Bun patches pending an upstream release.
 
 ### Review
 

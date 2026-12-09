@@ -4,7 +4,7 @@ name: Establish outcome-backed decision evaluation and adoption evidence
 status: done
 template: feature-impl
 created_at: 2026-12-09T05:38:33.776Z
-updated_at: "2026-12-09T07:27:23.241Z"
+updated_at: "2026-12-09T19:30:53.449Z"
 feature_id: P2
 priority: P2
 estimate_hours: 8
@@ -126,6 +126,14 @@ measured — those need credentials or local model files absent here, and remain
 `decision run --maker …` + `status --reliability` comparison. Nothing installed, probed, downloaded or
 configured; no threshold, switch, rule or policy was changed.
 
+**Forced inline verification, P2**
+
+Current focused proofs: app decision suite 114 pass; CLI decision/evaluation suites 45 pass; workspace typechecks and focused Biome passed. Six source/built registry/hub/schema hashes match installed ts-ai-decision 0.9.1 and upstream. Bundle/compiled offline fallback proofs pass. No dependency change, model installation or live-superiority claim.
+
+1559 adds all-eight lazy success/construction-failure boundary proofs and actual low-confidence chain-stop coverage; no vendor/hardware capability is inferred. 1561 fixes exported backend availability, unknown-label denominators, attempts, installed-version provenance, shadow latency/model attribution and primary-only percentile populations. It adds same-available-case baseline scores and real wire shadow disagreement/failure invariance. Existing fallback baselines and authored labels remain intact; unknowns stay unknown.
+
+Fix-pass artifacts (gitignored, retained): .spur/run/P2-verify-provenance.json:1-60; .spur/run/P2-verify-evaluation/report.json:1-398; .spur/run/P2-verify-evaluation/report.md:1-18; .spur/run/P2-verify-evaluation/shadow-invariance.json:1-72; .spur/run/1559-verify-answer.txt:1-28; .spur/run/1560-verify-answer.txt:1-27; .spur/run/1561-verify-answer.txt:1-27. Per-task verdict JSON and record results are retained beside these answer files. Final feature gate is evaluated once after the batch; focused PASS does not assert feature shippability.
+
 ### Testing
 
 **Pipeline verify results**
@@ -134,15 +142,17 @@ configured; no threshold, switch, rule or policy was changed.
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 — twelve redacted labelled cases across both decisions, declared-fallback baseline, repeatable existing-CLI commands, exported artifact | MET | `apps/cli/tests/fixtures/decision-evaluation.json:1` (12 cases, no secrets or raw logs); `apps/cli/tests/commands/decision-evaluation.e2e.test.ts:383`; export at `:489` (`report.json` schemaVersion 1 + `report.md`); `docs/reports/P2-decision-evaluation.md:1` |
-| R2 — coverage, label/outcome denominators, provenance, accepted and fallback correctness, latency, attempts, unavailable candidates; fixture labels distinct from live outcomes | MET | `apps/cli/tests/commands/decision-evaluation.e2e.test.ts:269` (summaries with explicit denominators and `null` on empty, p50/p95, missing-data list, per-case `attempts`/`servedModel`); measured run: failure-class 3/4 accepted · 2/2 fallback · baseline 5/6; executor-failure-class 3/4 · 1/2 · baseline 3/6 |
-| R3 — existing opt-in catalog shadow exercised with bounded calls, separate role/case attribution, unchanged primary results, temp-project isolation | MET | `apps/cli/tests/commands/decision-evaluation.e2e.test.ts:136` (real TypeSafe wire for both roles); shadow rows carry `role: 'shadow'` and `primaryInvocationId: null`; 12 primary + 2 shadow calls asserted as bounds; the invoking `.spur/spur.db` mtime is unchanged and no shadow `decision.end` row is written |
-| R4 — evidence-linked recommendations with no config/threshold/switch/authority/rule/API change | MET | `apps/cli/tests/commands/decision-evaluation.e2e.test.ts:308` (`reject`/`further-trial`/`insufficient-evidence` citing cases, fixture-ceiling wording); `:552` asserts `.spur/config.yaml` is byte-identical after a run; no product verb, schema or dependency added (diff) |
+| R1 | MET | `apps/cli/tests/fixtures/decision-evaluation.json:1`; twelve labeled wire cases and existing CLI/outcome flow at `apps/cli/tests/commands/decision-evaluation.e2e.test.ts:545` pass. P2 verification artifacts `.spur/run/P2-verify-evaluation/report.json` and report.md retain fixture digest, cases and commands; no live-quality claim. |
+| R2 | MET | `apps/cli/tests/commands/decision-evaluation.e2e.test.ts:217`, `:296`, `:403`, `:510`: unavailable backends distinct from fallback correctness, unknown labels excluded, attempts preserved, actual installed library version, shadow-specific latency/unknown model, primary-only percentiles and common available-case baseline. Both decisions: 6 attempted/5 available/6 labeled. Four evaluation tests pass. |
+| R3 | MET | `apps/cli/tests/commands/decision-evaluation.e2e.test.ts:419` compares real wire primary answers with no shadow, disagreement and failure; `.spur/run/P2-verify-evaluation/shadow-invariance.json` records 3 primary/2 shadow calls. Main twelve-case report has 12 primary/2 shadow calls; role attribution and isolated temp DB/outcomes remain intact. |
+| R4 | MET | `apps/cli/tests/commands/decision-evaluation.e2e.test.ts:703`; `docs/reports/P2-decision-evaluation.md:1`; fixture-only recommendations cite outcomes and baseline, unknowns remain unknown, and config/threshold/switch byte equality passes. No product API, policy, dependency or runtime configuration changed. |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 | MET | test | `apps/cli/tests/commands/decision-evaluation.e2e.test.ts:383` (2 pass) + `docs/reports/P2-decision-evaluation.md` + `spur task gate 1561 light` PASS |
+| AC1 | MET | test | `apps/cli/tests/fixtures/decision-evaluation.json:1`; twelve labeled wire cases and existing CLI/outcome flow at `apps/cli/tests/commands/decision-evaluation.e2e.test.ts:545` pass. P2 verification artifacts `.spur/run/P2-verify-evaluation/report.json` and report.md retain fixture digest, cases and commands; no live-quality claim. `apps/cli/tests/commands/decision-evaluation.e2e.test.ts:217`, `:296`, `:403`, `:510`: unavailable backends distinct from fallback correctness, unknown labels excluded, attempts preserved, actual installed library version, shadow-specific latency/unknown model, primary-only percentiles and common available-case baseline. Both decisions: 6 attempted/5 available/6 labeled. Four evaluation tests pass. `apps/cli/tests/commands/decision-evaluation.e2e.test.ts:419` compares real wire primary answers with no shadow, disagreement and failure; `.spur/run/P2-verify-evaluation/shadow-invariance.json` records 3 primary/2 shadow calls. Main twelve-case report has 12 primary/2 shadow calls; role attribution and isolated temp DB/outcomes remain intact. `apps/cli/tests/commands/decision-evaluation.e2e.test.ts:703`; `docs/reports/P2-decision-evaluation.md:1`; fixture-only recommendations cite outcomes and baseline, unknowns remain unknown, and config/threshold/switch byte equality passes. No product API, policy, dependency or runtime configuration changed. |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
+
+Final P2 certification (2026-12-09): PASS. Native feature run `run_cd6d8865-f389-4dfb-b9a4-528e032bc2ed` completed all 13 stages on the final source tree: lint/pre-rules, 14,235 repository tests with coverage (zero failures), post-rules, dependency/script/reference/workflow/budget/importer contracts, 64 repository-wide tests, and 181 heavy tests (zero failures; one existing conditional skip). Receipt: `.spur/memory/evidence/P2-feature-verification.json`; full log: `.spur/run/run_cd6d8865-f389-4dfb-b9a4-528e032bc2ed-feature-verification.log`. Final Cloudflare check PASS: `.spur/run/P2-verify-cf.log`. Build, bundle and compiled shipped-catalog proofs PASS. Strict task completion, strict feature completion and deterministic batch aggregate PASS: `.spur/run/P2-verify-batch.md`, `.spur/run/P2-verify-shippable.json`, `.spur/run/P2-verify-aggregate.json`. Tasks1559–1561 were already done, so --next is a no-op. Changes remain uncommitted. Live vendor/model quality remains unmeasured; SDK repairs are consumed through reproducible tracked Bun patches pending an upstream release.
 
 ### Review
 
