@@ -13,7 +13,14 @@ describe('G76 1346 — batch perf lane (real run)', () => {
     test('the lane measures a real serial and parallel run and writes the receipt', async () => {
         // A temp out dir: the measurement writes a receipt, and a test must not rewrite the
         // committed report in docs/reports.
-        const { receipt, exitCode } = await runBatchPerf({ outDir: mkdtempSync(join(tmpdir(), 'batch-perf-')) });
+        // A 2 s turn leaves the fixture's fixed git+gate overhead (~1 s) competing with the 0.6
+        // margin, so a contended CI runner crossed the target while the writers still overlapped
+        // (run 48198903258). 4 s per turn — still far below a real pipeline turn of minutes —
+        // makes that fixed cost a small share, so the ratio measures concurrency, not runner speed.
+        const { receipt, exitCode } = await runBatchPerf({
+            outDir: mkdtempSync(join(tmpdir(), 'batch-perf-')),
+            memberWorkMs: 4_000,
+        });
         expect(exitCode).toBe(0);
         // Four tasks in waves of two land in half the serial wall time, plus orchestration overhead.
         expect(receipt.serialWallMs).toBeGreaterThan(receipt.parallelWallMs);
