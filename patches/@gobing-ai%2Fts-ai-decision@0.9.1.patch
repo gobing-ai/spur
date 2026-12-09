@@ -1,0 +1,58 @@
+diff --git a/dist/catalog.d.ts b/dist/catalog.d.ts
+index 7a453813e839ce7f1df93cc4fb3fa183cc141aa9..72c48a67d979e3e5f1b9f21d08b7205d4f0fa364 100644
+--- a/dist/catalog.d.ts
++++ b/dist/catalog.d.ts
+@@ -1,4 +1,4 @@
+-import type { FileSystem } from '@gobing-ai/ts-runtime';
++import type { FileSystem, StructuredConfigLoadOptions } from '@gobing-ai/ts-runtime';
+ import type { DecisionCatalog } from './types';
+ /**
+  * Options for {@link loadDecisionCatalog} and {@link parseDecisionCatalog}.
+@@ -8,6 +8,8 @@ export interface CatalogLoadOptions {
+     validateSchema?: boolean;
+     /** ts-runtime FileSystem used to read the catalog; defaults to `createNodeFileSystem()`. */
+     fileSystem?: Pick<FileSystem, 'readFile'>;
++    /** Package resolver for embedded schemas; uses ts-runtime's default when absent. */
++    resolve?: StructuredConfigLoadOptions['resolve'];
+ }
+ /** Load and parse a YAML catalog file, returning typed decision definitions. */
+ export declare function loadDecisionCatalog(path: string, options?: CatalogLoadOptions): Promise<DecisionCatalog>;
+diff --git a/dist/catalog.js b/dist/catalog.js
+index 1e47ea46110e47e5f5a1a607bc4c75b668645626..6188ea8b8253a0c8bdfd1b94821cbc0a3533deeb 100644
+--- a/dist/catalog.js
++++ b/dist/catalog.js
+@@ -37,6 +37,7 @@ export async function parseDecisionCatalog(content, source, options = {}) {
+         raw = await parseStructuredConfig(content, source, {
+             validateSchema: options.validateSchema ?? true,
+             fileSystem: options.fileSystem,
++            resolve: options.resolve,
+         });
+     }
+     catch (error) {
+diff --git a/src/catalog.ts b/src/catalog.ts
+index 3ea60f415e295a15ba59d15bc031bd6cb5725ab9..d43e1120b1ce7a050eed4d1aab802277a9bb4a26 100644
+--- a/src/catalog.ts
++++ b/src/catalog.ts
+@@ -1,4 +1,4 @@
+-import type { FileSystem } from '@gobing-ai/ts-runtime';
++import type { FileSystem, StructuredConfigLoadOptions } from '@gobing-ai/ts-runtime';
+ import { createNodeFileSystem, parseStructuredConfig } from '@gobing-ai/ts-runtime';
+ import type { Json } from './contract/types';
+ import { DecisionCatalogError } from './errors';
+@@ -32,6 +32,8 @@ export interface CatalogLoadOptions {
+     validateSchema?: boolean;
+     /** ts-runtime FileSystem used to read the catalog; defaults to `createNodeFileSystem()`. */
+     fileSystem?: Pick<FileSystem, 'readFile'>;
++    /** Package resolver for embedded schemas; uses ts-runtime's default when absent. */
++    resolve?: StructuredConfigLoadOptions['resolve'];
+ }
+ 
+ const YAML_SOURCE_PATTERN = /\.(yaml|yml)$/;
+@@ -73,6 +75,7 @@ export async function parseDecisionCatalog(
+         raw = await parseStructuredConfig(content, source, {
+             validateSchema: options.validateSchema ?? true,
+             fileSystem: options.fileSystem,
++            resolve: options.resolve,
+         });
+     } catch (error) {
+         // YAML syntax (including duplicate keys) and $schema failures are load failures:

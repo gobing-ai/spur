@@ -41,7 +41,7 @@
     },
     "apps/cli": {
       "name": "@gobing-ai/spur",
-      "version": "0.4.54",
+      "version": "0.4.59",
       "bin": {
         "spur": "spur.js",
       },
@@ -77,7 +77,7 @@
     },
     "apps/server": {
       "name": "@gobing-ai/spur-server",
-      "version": "0.4.54",
+      "version": "0.4.59",
       "dependencies": {
         "@gobing-ai/spur-app": "workspace:*",
         "@gobing-ai/spur-config": "workspace:*",
@@ -145,7 +145,7 @@
     },
     "packages/app": {
       "name": "@gobing-ai/spur-app",
-      "version": "0.4.54",
+      "version": "0.4.59",
       "dependencies": {
         "@gobing-ai/spur-config": "workspace:0.4.59",
         "@gobing-ai/spur-contracts": "workspace:*",
@@ -171,7 +171,7 @@
     },
     "packages/config": {
       "name": "@gobing-ai/spur-config",
-      "version": "0.4.54",
+      "version": "0.4.59",
       "dependencies": {
         "@gobing-ai/ts-runtime": "catalog:",
         "@gobing-ai/ts-utils": "catalog:",
@@ -185,7 +185,7 @@
     },
     "packages/contracts": {
       "name": "@gobing-ai/spur-contracts",
-      "version": "0.4.54",
+      "version": "0.4.59",
       "dependencies": {
         "@gobing-ai/spur-domain": "workspace:0.4.59",
         "@orpc/contract": "catalog:",
@@ -198,7 +198,7 @@
     },
     "packages/domain": {
       "name": "@gobing-ai/spur-domain",
-      "version": "0.4.54",
+      "version": "0.4.59",
       "dependencies": {
         "@gobing-ai/ts-db": "catalog:",
         "@gobing-ai/ts-dual-workflow-engine": "catalog:",
@@ -214,6 +214,10 @@
         "typescript": "catalog:",
       },
     },
+  },
+  "patchedDependencies": {
+    "@gobing-ai/ts-ai-decision@0.9.1": "patches/@gobing-ai%2Fts-ai-decision@0.9.1.patch",
+    "@gobing-ai/ts-ai-runner@0.9.1": "patches/@gobing-ai%2Fts-ai-runner@0.9.1.patch",
   },
   "catalog": {
     "@commander-js/extra-typings": "14.0.0",

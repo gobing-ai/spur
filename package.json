@@ -141,5 +141,9 @@
         "typescript": "catalog:",
         "yaml": "2.9.0",
         "zod": "4.4.3"
+    },
+    "patchedDependencies": {
+        "@gobing-ai/ts-ai-decision@0.9.1": "patches/@gobing-ai%2Fts-ai-decision@0.9.1.patch",
+        "@gobing-ai/ts-ai-runner@0.9.1": "patches/@gobing-ai%2Fts-ai-runner@0.9.1.patch"
     }
 }

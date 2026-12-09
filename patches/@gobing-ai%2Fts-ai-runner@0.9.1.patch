@@ -1,0 +1,98 @@
+diff --git a/dist/turn-session.js b/dist/turn-session.js
+index 41b199245e10b3b1ac01ab64265c96319b3384e3..4135f80e8c76fb1dc553ced0de1049e2e474bbba 100644
+--- a/dist/turn-session.js
++++ b/dist/turn-session.js
+@@ -246,6 +246,9 @@ class TurnSessionImpl {
+             throw new TurnSessionClosedError();
+         if (this.active !== undefined)
+             throw new TurnSessionBusyError(this.active.turnId);
++        if (input.timeoutMs !== undefined && (!Number.isFinite(input.timeoutMs) || input.timeoutMs < 0)) {
++            throw new RangeError('turn timeoutMs must be a finite non-negative number');
++        }
+         const turnId = randomUUID();
+         const turn = new ActiveTurn({
+             turnId,
+@@ -253,6 +256,10 @@ class TurnSessionImpl {
+             nativeSessionId: this.nativeSessionId,
+         });
+         turn.cancelHook = (reason, graceMs) => this.cancelTurn(turn, reason, graceMs);
++        if (input.signal?.aborted) {
++            turn.settle({ kind: 'not-started', reason: 'turn aborted before start' });
++            return turn;
++        }
+         this.active = turn;
+         this.state = 'busy';
+         if (this.protocolViolation !== undefined) {
+@@ -273,6 +280,22 @@ class TurnSessionImpl {
+             // already wrote, so settle behind the drain instead of claiming the turn never arrived.
+             void this.settleGone(turn, error instanceof Error ? error.message : String(error));
+         }
++        const cancel = (reason) => {
++            if (!turn.outcomeResolved && !turn.cancelRequested)
++                void turn.cancel(reason);
++        };
++        const onAbort = () => cancel('turn aborted');
++        input.signal?.addEventListener('abort', onAbort, { once: true });
++        const timer = input.timeoutMs === undefined
++            ? undefined
++            : setTimeout(() => cancel('turn deadline exceeded'), input.timeoutMs);
++        void turn.settled.then(() => {
++            if (timer !== undefined)
++                clearTimeout(timer);
++            input.signal?.removeEventListener('abort', onAbort);
++        });
++        if (input.signal?.aborted)
++            onAbort();
+         return turn;
+     }
+     /** Send the cancel frame; wait at most `graceMs` for native terminal evidence, else leave it to the exit path. */
+diff --git a/src/turn-session.ts b/src/turn-session.ts
+index af49edd1ec51229d58427fbffe1d60c2e83dde6a..fbd527fab89d2ad666ed55d0931dab85ebb77cf6 100644
+--- a/src/turn-session.ts
++++ b/src/turn-session.ts
+@@ -468,9 +468,12 @@ class TurnSessionImpl implements TurnSession {
+         });
+     }
+ 
+-    startTurn(input: { prompt: string; correlation: TurnCorrelation }): TurnHandle {
++    startTurn(input: Parameters<TurnSession['startTurn']>[0]): TurnHandle {
+         if (this.state === 'closed') throw new TurnSessionClosedError();
+         if (this.active !== undefined) throw new TurnSessionBusyError(this.active.turnId);
++        if (input.timeoutMs !== undefined && (!Number.isFinite(input.timeoutMs) || input.timeoutMs < 0)) {
++            throw new RangeError('turn timeoutMs must be a finite non-negative number');
++        }
+         const turnId = randomUUID();
+         const turn = new ActiveTurn({
+             turnId,
+@@ -478,6 +481,10 @@ class TurnSessionImpl implements TurnSession {
+             nativeSessionId: this.nativeSessionId,
+         });
+         turn.cancelHook = (reason, graceMs) => this.cancelTurn(turn, reason, graceMs);
++        if (input.signal?.aborted) {
++            turn.settle({ kind: 'not-started', reason: 'turn aborted before start' });
++            return turn;
++        }
+         this.active = turn;
+         this.state = 'busy';
+         if (this.protocolViolation !== undefined) {
+@@ -499,6 +506,20 @@ class TurnSessionImpl implements TurnSession {
+             // already wrote, so settle behind the drain instead of claiming the turn never arrived.
+             void this.settleGone(turn, error instanceof Error ? error.message : String(error));
+         }
++        const cancel = (reason: string): void => {
++            if (!turn.outcomeResolved && !turn.cancelRequested) void turn.cancel(reason);
++        };
++        const onAbort = (): void => cancel('turn aborted');
++        input.signal?.addEventListener('abort', onAbort, { once: true });
++        const timer =
++            input.timeoutMs === undefined
++                ? undefined
++                : setTimeout(() => cancel('turn deadline exceeded'), input.timeoutMs);
++        void turn.settled.then(() => {
++            if (timer !== undefined) clearTimeout(timer);
++            input.signal?.removeEventListener('abort', onAbort);
++        });
++        if (input.signal?.aborted) onAbort();
+         return turn;
+     }
+ 
