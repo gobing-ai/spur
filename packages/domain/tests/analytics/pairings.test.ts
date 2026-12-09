@@ -295,6 +295,52 @@ describe('pairingSummary (feature J8 / task 0573)', () => {
     });
 
     // -----------------------------------------------------------------------
+    // Fold shape (2026-12-08) — the cost fold pre-aggregates each session before
+    // the run join, because joining raw history_message fanned 686 mappings out to
+    // 9.9M rows and spilled ~31 GiB of temp (SQLITE_FULL on the scheduled refresh).
+    // The whole-session-per-mapping semantics must not move with it: two runs that
+    // map to ONE session still fold that session's total once per mapping.
+    // -----------------------------------------------------------------------
+
+    test('fold: two runs mapping to one session fold it once per mapping', async () => {
+        const db = await setupDb();
+        await insertStart(db, 's1', '2026-08-13T01:00:00.000Z', {
+            role: 'coder',
+            executor: 'shared-exec',
+            runId: 'run-a',
+            executionId: 'exec-a',
+        });
+        await insertStart(db, 's2', '2026-08-13T02:00:00.000Z', {
+            role: 'coder',
+            executor: 'shared-exec',
+            runId: 'run-b',
+            executionId: 'exec-b',
+        });
+        await insertMapping(db, { runId: 'run-a', source: 'pi', sessionId: 'sess-shared', exactness: 'exact' });
+        await insertMapping(db, { runId: 'run-b', source: 'pi', sessionId: 'sess-shared', exactness: 'exact' });
+        // The shared session's measured total is 0.06 (0.02 + 0.04).
+        await insertMessage(db, {
+            record_hash: 'm-a',
+            session_id: 'sess-shared',
+            seq: 1,
+            ts: '2026-08-13T01:30:00.000Z',
+            cost: 0.02,
+        });
+        await insertMessage(db, {
+            record_hash: 'm-b',
+            session_id: 'sess-shared',
+            seq: 2,
+            ts: '2026-08-13T02:30:00.000Z',
+            cost: 0.04,
+        });
+
+        const pairings = await pairingSummary(db, WINDOW);
+
+        // Two mappings over one 0.06 session = 0.12, not 0.06 (one per mapping).
+        expect(byPairing(pairings, 'shared-exec', 'coder').totalCostUsd).toBeCloseTo(0.12);
+    });
+
+    // -----------------------------------------------------------------------
     // P1 regression — one (executor, role) spanning multiple model values
     // -----------------------------------------------------------------------
 

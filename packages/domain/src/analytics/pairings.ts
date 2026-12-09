@@ -351,12 +351,24 @@ async function loadFolds(db: DbAdapter, spec: PairingSummaryOptions): Promise<Fo
                  FROM routed r
                  JOIN history_run_session m ON m.run_id = r.run_id
                  WHERE m.session_id IS NOT NULL
+             ),
+             -- Fold each session's cost BEFORE the run join (2026-12-08). Joining raw
+             -- history_message here fanned 686 run->session mappings out to 9.9M rows and
+             -- made SQLite sort/group that whole intermediate: one query consumed ~31 GiB of
+             -- temp and failed with SQLITE_FULL ("database or disk is full") on every
+             -- scheduled refresh. The per-session fold is the same number - a mapped session
+             -- still contributes its own total cost once per mapping, the documented
+             -- whole-session fold - but the join is now one row per session.
+             session_cost AS (
+                 SELECT source, session_id, SUM(cost_usd) AS costUsd
+                 FROM history_message
+                 GROUP BY source, session_id
              )
              SELECT m.executor AS executor, m.role AS role,
-                    SUM(h.cost_usd) AS totalCostUsd
+                    SUM(sc.costUsd) AS totalCostUsd
              FROM mapped m
-             LEFT JOIN history_message h
-               ON h.source = m.source AND h.session_id = m.session_id
+             LEFT JOIN session_cost sc
+               ON sc.source = m.source AND sc.session_id = m.session_id
              GROUP BY m.executor, m.role`,
             ...params,
         );
