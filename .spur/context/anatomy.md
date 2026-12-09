@@ -2096,3 +2096,9 @@ Transactional exact-path redirection for retained artifact, workflow metadata an
 
 ### `scripts/commands/run-storage-census.ts`
 Read-only equality check for the reviewed E71 candidate locations and source-line hashes; rejects drift or unclassified owners. Token estimate: 500.
+
+### `packages/app/src/services/agent-identity.ts`
+Spur-owned identity presentation and released AiRunner facade. Expands purpose/system/task/peer facts before SDK command building so the SDK cannot inject retired CLI guidance; dispatch/events/protocols remain SDK-owned. Token estimate: ~750.
+
+### `packages/app/tests/services/agent-identity.test.ts`
+Failure-first cold-dispatch regression moved from agent-run-executor.test.ts. Drives actual AgentService/AiRunner command composition with only the bottom process stub; asserts identity facts and absence of retired communication commands. Token estimate: ~850.

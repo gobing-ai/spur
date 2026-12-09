@@ -294,3 +294,10 @@ Root bunfig `coverageThreshold = {lines: 0.9, functions: 0.9}` is a PER-FILE gat
   reason; rewording is only possible when the literal is not the deliverable.
 - **Biome's `a11y/noSvgWithoutTitle` counts a JSX comment before `<title>` as an empty title.** Put
   the rationale above the `case`, not inside the `<svg>`.
+
+## Do-Not-Repeat: native identity and performance acceptance (2026-12-08, task 1555)
+
+- Do not supply a warm native session before the executor's escalation loop settles; a later cold attempt otherwise retains the failed session's exact binding.
+- Do not infer full-gate executions from final landing receipts or reject a valid landing merely because its PASS was reused. Audit actual checks independently.
+- Do not qualify a subset of the frozen workload, missing serial native intervals, missing executable/source/model provenance, or differing serial/parallel models.
+- If Dsh prints its result and then hangs, inspect watcher shutdown. Native FSEvents close can block the event loop so JavaScript deadlines cannot fire; use the supported process-scoped polling backend and preserve the original failure evidence rather than increasing deadlines or skipping the test.

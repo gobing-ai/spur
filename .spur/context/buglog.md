@@ -7018,3 +7018,12 @@ spur workflow run config/workflows/task-pipe
   to resolved registered folders, runDir and severity policy. Test-first queue and actual HTTP
   fixtures reproduced the failures. Task 1507 pipeline verdict PASS; focused integrated rerun 166/0.
 - **Tags:** feature-actions, command-contracts, archive-folders, traceability, task-1507
+
+## bug-1555-resume: native history binding and benchmark qualification gaps
+
+- **Date:** 2026-12-08
+- **Files:** packages/app/src/services/{agent-run-executor,run-session-observer}.ts; scripts/commands/fleet-e2e{,-batch-perf}.ts
+- **Root cause:** warm native identity did not reach the history observer; eager supply then blocked cold escalation observation. Benchmark acceptance counted final receipts, rejected reused landings, used wall-clock batch deltas, and allowed incomplete provenance/workloads.
+- **Fix:** bind the final warm result only and release the observation lease; audit actual full gates, accept reused PASS landing evidence, measure monotonic time, and reject incomplete real observations without discarding raw metrics.
+- **Verification:** final dispatch/history/D3/warm suites 59 PASS; regular benchmark suites 57 PASS; focused heavy benchmark 3 PASS. Native R13 qualification remains pending external quota availability. Logs under .spur/run/1555-resume/.
+- **Tags:** warm-session, history-correlation, escalation, benchmark, provenance, gate-reuse
