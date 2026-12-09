@@ -31,6 +31,7 @@ test('supervised and direct CLI remote dispatch use native HTTP and settle corre
     let sends = 0;
     const requests: unknown[] = [];
     const server = Bun.serve({
+        hostname: '127.0.0.1',
         port: 0,
         async fetch(request) {
             const path = new URL(request.url).pathname;

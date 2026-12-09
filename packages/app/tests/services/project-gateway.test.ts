@@ -26,6 +26,7 @@ interface Upstream {
 function startUpstream(id: string): Upstream {
     let sawAbort = false;
     const server = Bun.serve({
+        hostname: '127.0.0.1',
         port: 0,
         idleTimeout: 0,
         fetch(req) {
@@ -428,7 +429,7 @@ describe('isGatewayAnswering (K4 R7)', () => {
     it('is true only for a real gateway health answer', async () => {
         const servers: Array<ReturnType<typeof Bun.serve>> = [];
         const serve = (handler: () => Response): number => {
-            const server = Bun.serve({ port: 0, fetch: handler });
+            const server = Bun.serve({ hostname: '127.0.0.1', port: 0, fetch: handler });
             servers.push(server);
             return server.port ?? 0;
         };
@@ -437,7 +438,7 @@ describe('isGatewayAnswering (K4 R7)', () => {
             expect(await isGatewayAnswering(serve(() => Response.json({ ok: true })))).toBe(false);
             expect(await isGatewayAnswering(serve(() => new Response('nope', { status: 500 })))).toBe(false);
             // Nothing listening: the probe answers false and never throws.
-            const closed = Bun.serve({ port: 0, fetch: () => new Response('') });
+            const closed = Bun.serve({ hostname: '127.0.0.1', port: 0, fetch: () => new Response('') });
             const closedPort = closed.port ?? 0;
             closed.stop(true);
             expect(await isGatewayAnswering(closedPort)).toBe(false);
@@ -450,6 +451,7 @@ describe('isGatewayAnswering (K4 R7)', () => {
         // A loaded host delayed a live gateway's health answer past a 200 ms probe, so `spur mcp
         // --gateway` refused a gateway that had just served a request (apps/cli/tests/commands/mcp-gateway.test.ts).
         const slow = Bun.serve({
+            hostname: '127.0.0.1',
             port: 0,
             fetch: async () => {
                 await Bun.sleep(500);

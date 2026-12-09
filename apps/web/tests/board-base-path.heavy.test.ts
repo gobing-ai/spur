@@ -73,7 +73,7 @@ beforeAll(async () => {
         }) as typeof fetch,
     };
     const handler = createGatewayHandler(deps);
-    gateway = Bun.serve({ port: 0, idleTimeout: 0, fetch: handler });
+    gateway = Bun.serve({ hostname: '127.0.0.1', port: 0, idleTimeout: 0, fetch: handler });
     gatewayPort = gateway.port ?? 0;
 
     browser = await launchBrowser();

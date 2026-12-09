@@ -306,7 +306,11 @@ describe('module API bundle loading (R5/AC5)', () => {
 describe('module API through the gateway (R6/AC6)', () => {
     test('GET and POST reach the module handler same-origin with no CORS setup', async () => {
         const { root, cleanup } = await projectTree();
-        const upstream = Bun.serve({ port: 0, fetch: appWith(root, await prepare(root, [declaration()])).fetch });
+        const upstream = Bun.serve({
+            hostname: '127.0.0.1',
+            port: 0,
+            fetch: appWith(root, await prepare(root, [declaration()])).fetch,
+        });
         shutdown.push(() => upstream.stop(true));
         try {
             const project = projectEntrySchema.parse({ name: 'proj', path: root });

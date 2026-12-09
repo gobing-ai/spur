@@ -30,6 +30,7 @@ function remote(mode: RemoteMode): Remote {
     let gets = 0;
     const tasks = new Map<string, string>();
     const server = Bun.serve({
+        hostname: '127.0.0.1',
         port: 0,
         idleTimeout: 0,
         async fetch(request) {

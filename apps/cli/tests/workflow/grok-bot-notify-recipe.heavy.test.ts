@@ -38,6 +38,7 @@ interface SeenRequest {
 let seen: SeenRequest[] = [];
 
 const server = Bun.serve({
+    hostname: '127.0.0.1',
     port: 0,
     async fetch(req) {
         seen.push({

@@ -203,6 +203,7 @@ async function setupRemotePeer(): Promise<RemotePeer> {
     } as TaskServiceDeps);
 
     const server = Bun.serve({
+        hostname: '127.0.0.1',
         port: 0,
         idleTimeout: 0,
         async fetch(request) {

@@ -29,6 +29,7 @@ function mockMcpUpstream(respond: () => { status: number; body: string }): {
 } {
     const requests: CapturedRequest[] = [];
     const server = Bun.serve({
+        hostname: '127.0.0.1',
         port: 0,
         fetch: async (req) => {
             requests.push({ headers: req.headers, body: await req.text() });
@@ -72,8 +73,10 @@ describe('runMcpStdioBridge (task 1373 R1/R2)', () => {
         };
         const { output, stdout } = captureOutput();
         expect(await runMcpStdioBridge({ url: upstream.url, token: null, input, output })).toBe(0);
-        expect(upstream.requests.map((request) => request.body)).toEqual([body]);
-        expect(stdout).toEqual(['{"result":{}}']);
+        expect({ requests: upstream.requests.map((request) => request.body), stdout }).toEqual({
+            requests: [body],
+            stdout: ['{"result":{}}'],
+        });
     });
 
     test('forwards before EOF and preserves split UTF-8, CRLF and an unterminated final request', async () => {
@@ -98,7 +101,10 @@ describe('runMcpStdioBridge (task 1373 R1/R2)', () => {
             }
         };
         expect(await runMcpStdioBridge({ url: upstream.url, token: null, input, output })).toBe(0);
-        expect(upstream.requests.map((request) => request.body)).toEqual([first, last]);
+        expect({ requests: upstream.requests.map((request) => request.body), stdout }).toEqual({
+            requests: [first, last],
+            stdout: ['{"result":{}}', '{"result":{}}'],
+        });
     });
 
     test('forwards NDJSON stdin lines to POST /mcp with protocol and bearer headers', async () => {

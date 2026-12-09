@@ -32,6 +32,7 @@ app.get('/legacy', (c) => c.redirect('/api/health'));
 
 const upstreamRequests: string[] = [];
 const upstream = Bun.serve({
+    hostname: '127.0.0.1',
     port: 0,
     fetch: (req) => {
         upstreamRequests.push(`${req.method} ${new URL(req.url).pathname}`);

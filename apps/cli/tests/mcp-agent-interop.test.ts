@@ -62,6 +62,7 @@ afterEach(() => {
 
 test('the proxy does not forward stale compression headers after decoding the upstream body', async () => {
     const upstream = Bun.serve({
+        hostname: '127.0.0.1',
         port: 0,
         fetch: () =>
             new Response(Bun.gzipSync(JSON.stringify({ tools: [] })), {
@@ -79,7 +80,11 @@ test('the proxy does not forward stale compression headers after decoding the up
 });
 
 test('the proxy preserves the HTTP method rather than fabricating a POST for legacy GET', async () => {
-    const upstream = Bun.serve({ port: 0, fetch: (request) => new Response(request.method, { status: 405 }) });
+    const upstream = Bun.serve({
+        hostname: '127.0.0.1',
+        port: 0,
+        fetch: (request) => new Response(request.method, { status: 405 }),
+    });
     servers.push(upstream);
     const proxy = startProxy(`http://127.0.0.1:${upstream.port}`, []);
     servers.push(proxy);
@@ -109,6 +114,7 @@ test('Codex supports isolated HTTP and stdio configurations with valid TOML over
 
 test('the recording proxy preserves MCP header routing and protocol error codes', async () => {
     const upstream = Bun.serve({
+        hostname: '127.0.0.1',
         port: 0,
         fetch(request) {
             expect(request.headers.get('Mcp-Method')).toBe('tools/call');
@@ -136,7 +142,7 @@ test('the recording proxy preserves MCP header routing and protocol error codes'
 
 test('HTTP 200 with a tool error or a different tool cannot pass interoperability', async () => {
     for (const result of [{ isError: true, content: [] }, { error: { code: -32603, message: 'failure' } }]) {
-        const upstream = Bun.serve({ port: 0, fetch: () => Response.json(result) });
+        const upstream = Bun.serve({ hostname: '127.0.0.1', port: 0, fetch: () => Response.json(result) });
         servers.push(upstream);
         const log: Parameters<typeof classify>[0] = [];
         const proxy = startProxy(`http://127.0.0.1:${upstream.port}`, log);
@@ -151,6 +157,7 @@ test('HTTP 200 with a tool error or a different tool cannot pass interoperabilit
 
 test('a successful list plus sp_task_list call reports the actual tool count', async () => {
     const upstream = Bun.serve({
+        hostname: '127.0.0.1',
         port: 0,
         async fetch(request) {
             const body = (await request.json()) as { method: string };

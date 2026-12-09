@@ -626,6 +626,7 @@ describe('1555 R9: a silent remote cannot hold a dispatch past its budget', () =
     test('a native continuation sends the original task and conversation identities', async () => {
         let received: Record<string, unknown> = {};
         const server = Bun.serve({
+            hostname: '127.0.0.1',
             port: 0,
             async fetch(request) {
                 received = ((await request.json()) as { message: Record<string, unknown> }).message;
@@ -642,7 +643,7 @@ describe('1555 R9: a silent remote cannot hold a dispatch past its budget', () =
             );
             expect(received).toMatchObject({ taskId: 'original-task', contextId: 'original-context' });
         } finally {
-            server.stop(true);
+            await server.stop(true);
         }
     });
 
@@ -650,6 +651,7 @@ describe('1555 R9: a silent remote cannot hold a dispatch past its budget', () =
         let polls = 0;
         const ssePaths = new Set(['/tasks/remote-1:subscribe', '/tasks/remote-1']);
         const server = Bun.serve({
+            hostname: '127.0.0.1',
             port: 0,
             idleTimeout: 0,
             fetch(request) {
@@ -703,7 +705,7 @@ describe('1555 R9: a silent remote cannot hold a dispatch past its budget', () =
             // The stream reserves time for polling; the whole dispatch stays inside its own budget.
             expect(elapsed).toBeLessThan(4_000);
         } finally {
-            server.stop(true);
+            await server.stop(true);
         }
     }, 15_000);
 });

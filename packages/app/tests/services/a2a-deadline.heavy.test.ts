@@ -70,6 +70,7 @@ function startLoopbackProbe(): LoopbackProbe {
     let stopped = false;
     const encoder = new TextEncoder();
     const server = Bun.serve({
+        hostname: '127.0.0.1',
         port: 0,
         idleTimeout: 0,
         async fetch(request) {
@@ -245,6 +246,7 @@ describe('1555 AC9 heavy: real token helper and loopback deadline cleanup', () =
         ].join('');
         let sends = 0;
         const server = Bun.serve({
+            hostname: '127.0.0.1',
             port: 0,
             idleTimeout: 0,
             async fetch(request) {

@@ -28,7 +28,7 @@ interface Server {
     respond: (path: string, response: { status?: number; body: unknown }) => void;
     /** Queue of raw SSE bodies (each is the whole event stream for one request). */
     respondStream: (path: string, body: string) => void;
-    stop: () => void;
+    stop: () => Promise<void>;
 }
 
 function startServer(): Server {
@@ -36,6 +36,7 @@ function startServer(): Server {
     const responses = new Map<string, Array<{ status: number; body: unknown }>>();
     const streamResponses = new Map<string, string[]>();
     const server = Bun.serve({
+        hostname: '127.0.0.1',
         port: 0,
         async fetch(request) {
             const url = new URL(request.url);
@@ -79,8 +80,8 @@ function startServer(): Server {
 }
 
 const servers: Server[] = [];
-afterEach(() => {
-    for (const server of servers.splice(0)) server.stop();
+afterEach(async () => {
+    for (const server of servers.splice(0)) await server.stop();
 });
 
 function server(): Server {
@@ -338,6 +339,7 @@ describe('1555 R9: one bounded dispatch budget', () => {
         const sse = new Set(paths.sse ?? []);
         const json = new Set(paths.json ?? []);
         const server = Bun.serve({
+            hostname: '127.0.0.1',
             port: 0,
             idleTimeout: 0,
             fetch(request) {

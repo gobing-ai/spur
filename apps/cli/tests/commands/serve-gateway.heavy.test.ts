@@ -17,7 +17,7 @@ import { getEnvVars } from '@gobing-ai/spur-config';
 const cliEntry = join(import.meta.dir, '../../src/index.ts');
 
 function freePort(): number {
-    const server = Bun.serve({ port: 0, fetch: () => new Response('') });
+    const server = Bun.serve({ hostname: '127.0.0.1', port: 0, fetch: () => new Response('') });
     const port = server.port ?? 0;
     server.stop(true);
     return port;
