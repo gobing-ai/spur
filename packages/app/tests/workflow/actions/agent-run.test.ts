@@ -42,6 +42,16 @@ function makeCtx(overrides: Partial<ActionRunContext> = {}): ActionRunContext {
 }
 
 /**
+ * Fixture worktrees for the cases that need their own storage root must physically exist:
+ * dispatch proves the workspace root's real path before reading stage handoffs
+ * (`physical-path.ts`), so a hardcoded `/tmp/wN` only passes on a machine where it was
+ * left behind by an earlier run.
+ */
+function fixtureWorkdir(): string {
+    return mkdtempSync(join(tmpdir(), 'agent-run-fixture-'));
+}
+
+/**
  * Minimal non-interactive invocation fixture — mirrors what
  * `AgentService.runTraced` returns under the R3 contract (buffered output,
  * stdin ignored, prompt-bearing argv redacted before tracing).
@@ -2239,7 +2249,7 @@ describe('Task 0448 — run-scoped session affinity and host protection', () => 
             capturedFlags = f;
         });
         const runner = new AgentRunActionRunner(svc);
-        const ctx = makeCtx({ runId: 'run-123', workdir: '/tmp/w1' });
+        const ctx = makeCtx({ runId: 'run-123', workdir: fixtureWorkdir() });
         const result = await runner.execute({ role: 'coder', input: 'hello', agent: 'omp' }, ctx);
 
         expect(result.ok).toBe(true);
@@ -2309,7 +2319,7 @@ describe('R1 — config injection (task 0451)', () => {
             sessionAffinity: false,
             default: 'claude',
         });
-        const ctx = makeCtx({ runId: 'run-123', workdir: '/tmp/w1' });
+        const ctx = makeCtx({ runId: 'run-123', workdir: fixtureWorkdir() });
         const result = await runner.execute({ role: 'coder', input: 'hello' }, ctx);
 
         expect(result.ok).toBe(true);
@@ -2331,7 +2341,7 @@ describe('R1 — config injection (task 0451)', () => {
             sessionAffinity: true,
             default: 'my-agent',
         });
-        const ctx = makeCtx({ runId: 'run-456', workdir: '/tmp/w2' });
+        const ctx = makeCtx({ runId: 'run-456', workdir: fixtureWorkdir() });
         const result = await runner.execute({ role: 'coder', input: 'hello', agent: 'inline' }, ctx);
 
         // 0687 R3: a workflow agent.run action is a headless dispatch surface; the
@@ -2350,7 +2360,7 @@ describe('R1 — config injection (task 0451)', () => {
             sessionAffinity: true,
             default: 'claude',
         });
-        const ctx = makeCtx({ runId: 'run-789', workdir: '/tmp/w3' });
+        const ctx = makeCtx({ runId: 'run-789', workdir: fixtureWorkdir() });
         const result = await runner.execute({ role: 'coder', input: 'hello' }, ctx);
 
         // omit path unchanged (0508 eligibility is omit-only): no agent flag is
@@ -2378,7 +2388,7 @@ describe('R2 — resolved-agent session keying (task 0451)', () => {
             sessionAffinity: true,
             default: 'default-agent',
         });
-        const ctx = makeCtx({ runId: 'run-321', workdir: '/tmp/w4' });
+        const ctx = makeCtx({ runId: 'run-321', workdir: fixtureWorkdir() });
         const result = await runner.execute({ role: 'coder', input: 'hello' }, ctx);
 
         expect(result.ok).toBe(true);
@@ -2388,12 +2398,13 @@ describe('R2 — resolved-agent session keying (task 0451)', () => {
     });
 
     test('second hop reuses resolved session dir when agent matches', async () => {
+        const workdir = fixtureWorkdir();
         const ctx = makeCtx({
             runId: 'run-321',
-            workdir: '/tmp/w4',
+            workdir,
             vars: {
                 __agentSession: 'open',
-                '__session.coder.dir': '/tmp/w4/.spur/run/run-321/agent-sessions/codex',
+                '__session.coder.dir': `${workdir}/.spur/run/run-321/agent-sessions/codex`,
                 __agentSessionAgent: 'codex',
                 '__session.coder.id': 'sess-abc',
             },
@@ -2411,7 +2422,7 @@ describe('R2 — resolved-agent session keying (task 0451)', () => {
         const result = await runner.execute({ role: 'coder', input: 'continue', agent: 'codex' }, ctx);
 
         expect(result.ok).toBe(true);
-        expect(capturedFlags.sessionDir).toBe('/tmp/w4/.spur/run/run-321/agent-sessions/codex');
+        expect(capturedFlags.sessionDir).toBe(`${workdir}/.spur/run/run-321/agent-sessions/codex`);
         expect(capturedFlags.sessionId).toBe('sess-abc');
     });
 
@@ -2426,12 +2437,13 @@ describe('R2 — resolved-agent session keying (task 0451)', () => {
         });
         // Second hop: prev agent is 'codex', but the new step explicitly selects 'claude'
         // so targetAgentDir ('claude') doesn't match prevAgent ('codex') → new dir created
+        const workdir = fixtureWorkdir();
         const ctx = makeCtx({
             runId: 'run-321',
-            workdir: '/tmp/w4',
+            workdir,
             vars: {
                 __agentSession: 'open',
-                '__session.coder.dir': '/tmp/w4/.spur/run/run-321/agent-sessions/codex',
+                '__session.coder.dir': `${workdir}/.spur/run/run-321/agent-sessions/codex`,
                 __agentSessionAgent: 'codex',
                 '__session.coder.id': 'sess-abc',
             },
@@ -3154,15 +3166,17 @@ describe('AgentRunActionRunner session capability gating (B8 / task 0889)', () =
         return { bus, events };
     }
 
+    const b8Workdir = fixtureWorkdir();
+
     /** Inherited affinity vars simulating a mid-workflow session for the named agent. */
     function affinityCtx(agent: string): ActionRunContext {
         return makeCtx({
             runId: 'run-b8',
-            workdir: '/tmp/wb8',
+            workdir: b8Workdir,
             vars: {
                 __agentSession: 'open',
                 // 0894 R2: coder role slots replaced the legacy __agentSessionDir/Id keys.
-                '__session.coder.dir': `/tmp/wb8/.spur/run/run-b8/agent-sessions/${agent}`,
+                '__session.coder.dir': `${b8Workdir}/.spur/run/run-b8/agent-sessions/${agent}`,
                 __agentSessionAgent: agent,
                 '__session.coder.id': 'sess-inherited',
             },
@@ -3182,7 +3196,7 @@ describe('AgentRunActionRunner session capability gating (B8 / task 0889)', () =
 
         expect(result.ok).toBe(true);
         // The dir stays (Spur-side log capture); every resume-style flag goes.
-        expect(capturedFlags.sessionDir).toBe('/tmp/wb8/.spur/run/run-b8/agent-sessions/gemini');
+        expect(capturedFlags.sessionDir).toBe(`${b8Workdir}/.spur/run/run-b8/agent-sessions/gemini`);
         expect(capturedFlags.sessionId).toBeUndefined();
         expect(capturedFlags.continue).toBeUndefined();
         expect(result.data).toMatchObject({ session: 'fresh' });
