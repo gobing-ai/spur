@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { getEnvVar, removeEnvVar, setEnvVar } from '@gobing-ai/spur-config';
 import { type MainOptions, main as runMain } from '../../src/index';
 
@@ -107,7 +108,7 @@ function shadowCatalog(decisionId: string): string {
         `    ${decisionId}:`,
         '        type: choice',
         '        shadow: typesafe',
-        parameter + '        criteria:',
+        `${parameter}        criteria:`,
         criteria,
         `        fallback: ${vocabulary.fallback}`,
         '',
@@ -182,7 +183,13 @@ interface ServedResult {
     invocationId: string;
     servedModel?: string;
     attempts?: Array<{ maker: string; reason: string; durationMs: number }>;
-    shadow?: { maker: string; value?: string | number | boolean; reason: string; confidence: number | null };
+    shadow?: {
+        maker: string;
+        value?: string | number | boolean;
+        reason: string;
+        confidence: number | null;
+        durationMs: number;
+    };
 }
 
 interface CaseRow {
@@ -191,7 +198,7 @@ interface CaseRow {
     decisionId: string;
     maker: string;
     primaryInvocationId: string | null;
-    expectedValue: string;
+    expectedValue: string | null;
     observedOutcome: string;
     served: {
         value: string | number | boolean | null;
@@ -202,18 +209,29 @@ interface CaseRow {
         servedModel: string | null;
     };
     correctness: 'correct' | 'incorrect' | 'unavailable' | 'unknown';
-    availability: 'answered' | 'fell-back';
+    availability: 'available' | 'unavailable' | 'unknown';
+    attempts: ServedResult['attempts'] | null;
 }
 
 /** Score one served result against the case's authored label. */
-function score(caseSpec: EvalCase, served: ServedResult, role: 'primary' | 'shadow'): CaseRow {
+function score(
+    caseSpec: Omit<EvalCase, 'expectedValue'> & { expectedValue: string | null },
+    served: ServedResult,
+    role: 'primary' | 'shadow',
+): CaseRow {
     const fresh = role === 'shadow';
     const value = fresh ? (served.shadow?.value ?? null) : served.value;
     const reason = fresh ? (served.shadow?.reason ?? null) : served.reason;
     const confidence = fresh ? (served.shadow?.confidence ?? null) : served.confidence;
     const maker = fresh ? (served.shadow?.maker ?? null) : served.maker;
     const correctness: CaseRow['correctness'] =
-        value === null ? 'unavailable' : String(value) === caseSpec.expectedValue ? 'correct' : 'incorrect';
+        caseSpec.expectedValue === null
+            ? 'unknown'
+            : value === null
+              ? 'unavailable'
+              : String(value) === caseSpec.expectedValue
+                ? 'correct'
+                : 'incorrect';
     return {
         caseId: caseSpec.caseId,
         role,
@@ -227,11 +245,19 @@ function score(caseSpec: EvalCase, served: ServedResult, role: 'primary' | 'shad
             source: fresh ? null : served.source,
             reason,
             confidence,
-            durationMs: fresh ? (served.shadow ? served.durationMs : null) : served.durationMs,
-            servedModel: served.servedModel ?? null,
+            durationMs: fresh ? (served.shadow?.durationMs ?? null) : served.durationMs,
+            servedModel: fresh ? null : (served.servedModel ?? null),
         },
         correctness,
-        availability: reason === 'accepted' ? 'answered' : 'fell-back',
+        availability:
+            reason === null
+                ? 'unknown'
+                : reason === 'accepted' || reason === 'low-confidence'
+                  ? 'available'
+                  : 'unavailable',
+        attempts: fresh
+            ? null
+            : (served.attempts?.map(({ maker, reason, durationMs }) => ({ maker, reason, durationMs })) ?? null),
     };
 }
 
@@ -263,24 +289,23 @@ interface Summary {
     baselineCorrect: number;
     baselineTotal: number;
     shadowCalls: number;
+    commonAvailable: { caseIds: string[]; labeled: number; candidateCorrect: number; baselineCorrect: number };
     missingData: string[];
 }
 
 function summarise(decisionId: string, rows: CaseRow[]): Summary {
     const cases = new Set(rows.map((row) => row.caseId));
     const primary = rows.filter((row) => row.role === 'primary');
-    const accepted = primary.filter((row) => row.served.source === 'model');
-    const fallback = primary.filter((row) => row.served.source === 'default');
     const labeled = primary.filter((row) => row.correctness === 'correct' || row.correctness === 'incorrect');
-    const done = rows.filter((row) => row.served.durationMs !== null).map((row) => row.served.durationMs as number);
+    const accepted = labeled.filter((row) => row.served.source === 'model');
+    const fallback = labeled.filter((row) => row.served.source === 'default');
+    const available = labeled.filter((row) => row.availability === 'available');
+    const done = primary.filter((row) => row.served.durationMs !== null).map((row) => row.served.durationMs as number);
     const vocab = VOCABULARY[decisionId] as TaskVocabulary;
-    const expected = FIXTURE.cases.filter(
-        (caseSpec) => caseSpec.decisionId === decisionId && cases.has(caseSpec.caseId),
-    );
     return {
         decisionId,
         attempted: cases.size,
-        available: labeled.length,
+        available: primary.filter((row) => row.availability === 'available').length,
         labeled: labeled.length,
         acceptedCorrect: accepted.filter((row) => row.correctness === 'correct').length,
         acceptedLabeled: accepted.length,
@@ -292,14 +317,20 @@ function summarise(decisionId: string, rows: CaseRow[]): Summary {
         p95DurationMs: percentile(done, 0.95),
         // The declared-fallback baseline is scored on the SAME cases, so a candidate that never
         // answers cannot look better by covering fewer of them.
-        baselineCorrect: expected.filter((caseSpec) => vocab.fallback === caseSpec.expectedValue).length,
-        baselineTotal: expected.length,
+        baselineCorrect: labeled.filter((row) => vocab.fallback === row.expectedValue).length,
+        baselineTotal: labeled.length,
         shadowCalls: rows.filter((row) => row.role === 'shadow').length,
+        commonAvailable: {
+            caseIds: available.map((row) => row.caseId),
+            labeled: available.length,
+            candidateCorrect: available.filter((row) => row.correctness === 'correct').length,
+            baselineCorrect: available.filter((row) => vocab.fallback === row.expectedValue).length,
+        },
         missingData: [
             ...new Set(
                 rows
-                    .filter((row) => row.served.servedModel === null && row.role === 'primary')
-                    .map((row) => `${row.maker}: no servedModel reported`),
+                    .filter((row) => row.served.servedModel === null)
+                    .map((row) => `${row.role}/${row.maker}: no servedModel reported`),
             ),
         ],
     };
@@ -353,11 +384,11 @@ function humanReport(report: {
         '',
         '## Summaries',
         '',
-        '| decision | attempted | accepted correct | fallback correct | baseline | p50 | p95 | shadow calls |',
+        '| decision | attempted / available / labeled | accepted correct | fallback correct | baseline | p50 | p95 | shadow calls |',
         '| --- | --- | --- | --- | --- | --- | --- | --- |',
         ...report.summaries.map(
             (summary) =>
-                `| ${summary.decisionId} | ${summary.attempted} | ${summary.acceptedCorrect}/${summary.acceptedLabeled} | ${summary.fallbackCorrect}/${summary.fallbackLabeled} | ${summary.baselineCorrect}/${summary.baselineTotal} | ${summary.p50DurationMs ?? '—'} | ${summary.p95DurationMs ?? '—'} | ${summary.shadowCalls} |`,
+                `| ${summary.decisionId} | ${summary.attempted} / ${summary.available} / ${summary.labeled} | ${summary.acceptedCorrect}/${summary.acceptedLabeled} | ${summary.fallbackCorrect}/${summary.fallbackLabeled} | ${summary.baselineCorrect}/${summary.baselineTotal} | ${summary.p50DurationMs ?? '—'} | ${summary.p95DurationMs ?? '—'} | ${summary.shadowCalls} |`,
         ),
         '',
         '## Recommendations',
@@ -370,10 +401,14 @@ function humanReport(report: {
 }
 
 const LIBRARY_VERSION = ((): string => {
-    const manifest = JSON.parse(readFileSync(resolve(import.meta.dir, '../../../../package.json'), 'utf8')) as {
-        workspaces?: { catalog?: Record<string, string> };
+    const entry = Bun.resolveSync(
+        '@gobing-ai/ts-ai-decision',
+        fileURLToPath(new URL('.', import.meta.resolve('@gobing-ai/spur-app'))),
+    );
+    const manifest = JSON.parse(readFileSync(resolve(entry, '../../package.json'), 'utf8')) as {
+        version: string;
     };
-    return manifest.workspaces?.catalog?.['@gobing-ai/ts-ai-decision'] ?? 'unknown';
+    return manifest.version;
 })();
 
 const FIXTURE_DIGEST = `sha256:${createHash('sha256')
@@ -381,11 +416,137 @@ const FIXTURE_DIGEST = `sha256:${createHash('sha256')
     .digest('hex')}`;
 
 describe('decision evaluation (P2 1561)', () => {
+    test('shadow disagreement or failure cannot change the primary answer', async () => {
+        const fixture = FIXTURE.cases[1] as EvalCase;
+        const primary = wireServer(fixture, 'primary');
+        const previousKev = getEnvVar('KEV_BASE_URL');
+        const previousKey = getEnvVar('TYPESAFE_API_KEY');
+        const previousBase = getEnvVar('TYPESAFE_BASE_URL');
+        const results: ServedResult[] = [];
+        const shadowHits: number[] = [];
+        setEnvVar('KEV_BASE_URL', primary.baseURL);
+        try {
+            for (const mode of ['none', 'disagreement', 'failure']) {
+                const project = tempProject();
+                writeFileSync(
+                    join(project, '.spur/decisions/task-pipeline.yaml'),
+                    mode === 'none'
+                        ? shadowCatalog(fixture.decisionId).replace('        shadow: typesafe\n', '')
+                        : shadowCatalog(fixture.decisionId),
+                );
+                const shadow =
+                    mode === 'none'
+                        ? undefined
+                        : wireServer(
+                              {
+                                  ...fixture,
+                                  backend: { ...fixture.backend, unavailable: mode === 'failure' },
+                              },
+                              'shadow',
+                          );
+                if (shadow) {
+                    setEnvVar('TYPESAFE_API_KEY', 'fixture-key');
+                    setEnvVar('TYPESAFE_BASE_URL', shadow.baseURL);
+                }
+                try {
+                    const path = join(project, 'evidence.txt');
+                    writeFileSync(path, fixture.evidence);
+                    const run = await main(
+                        [
+                            'decision',
+                            'run',
+                            fixture.decisionId,
+                            '--maker',
+                            'kev-local',
+                            '--param',
+                            'wbs=9001',
+                            '--evidence',
+                            path,
+                            '--json',
+                        ],
+                        project,
+                    );
+                    expect(run.code).toBe(0);
+                    results.push(JSON.parse(run.stdout) as ServedResult);
+                    if (shadow) shadowHits.push(shadow.hits);
+                } finally {
+                    shadow?.stop();
+                }
+            }
+            const baseline = results[0];
+            if (baseline === undefined) throw new Error('The baseline decision did not run');
+            for (const served of results) {
+                expect(served).toMatchObject({
+                    value: 'stop',
+                    source: 'model',
+                    reason: 'accepted',
+                    maker: 'kev-local',
+                });
+                expect(served.confidence).toBe(baseline.confidence);
+            }
+            expect(results[1]?.shadow?.value).toBe('fix');
+            expect(results[2]?.shadow?.reason).toBe('error');
+            expect(primary.hits).toBe(3);
+            expect(shadowHits).toEqual([1, 1]);
+            const exportDir = getEnvVar('P2_DECISION_EVAL_DIR');
+            if (exportDir) {
+                mkdirSync(exportDir, { recursive: true });
+                writeFileSync(
+                    join(exportDir, 'shadow-invariance.json'),
+                    JSON.stringify({ mode: 'fixture', primaryCalls: primary.hits, shadowHits, results }, null, 2),
+                );
+            }
+        } finally {
+            primary.stop();
+            if (previousKev === undefined) removeEnvVar('KEV_BASE_URL');
+            else setEnvVar('KEV_BASE_URL', previousKev);
+            if (previousKey === undefined) removeEnvVar('TYPESAFE_API_KEY');
+            else setEnvVar('TYPESAFE_API_KEY', previousKey);
+            if (previousBase === undefined) removeEnvVar('TYPESAFE_BASE_URL');
+            else setEnvVar('TYPESAFE_BASE_URL', previousBase);
+        }
+    });
+
+    test('report scoring keeps availability, labels, attempts and shadow provenance separate', () => {
+        const fixture = FIXTURE.cases[0] as EvalCase;
+        const served: ServedResult = {
+            value: fixture.expectedValue,
+            source: 'default',
+            reason: 'error',
+            confidence: null,
+            durationMs: 19,
+            maker: 'kev-local',
+            invocationId: 'fixture-invocation',
+            servedModel: 'primary-model',
+            attempts: [{ maker: 'kev-local', reason: 'error', durationMs: 12 }],
+            shadow: {
+                maker: 'typesafe',
+                value: fixture.expectedValue,
+                reason: 'accepted',
+                confidence: 0.9,
+                durationMs: 7,
+            },
+        };
+        const primary = score(fixture, served, 'primary');
+        expect(primary.availability).toBe('unavailable');
+        expect(primary.correctness).toBe('correct');
+        expect(primary.attempts).toEqual(served.attempts);
+        const shadow = score(fixture, served, 'shadow');
+        expect(shadow.served.durationMs).toBe(7);
+        expect(shadow.served.servedModel).toBeNull();
+        const unlabeled = score({ ...fixture, expectedValue: null }, served, 'primary');
+        expect(unlabeled.correctness).toBe('unknown');
+        const summary = summarise(fixture.decisionId, [unlabeled]);
+        expect(summary.labeled).toBe(0);
+        expect(summary.fallbackLabeled).toBe(0);
+        expect(summary.accuracyFallback).toBeNull();
+    });
+
     test('twelve labeled cases produce a repeatable, isolated, outcome-backed report', async () => {
         expect(FIXTURE.cases).toHaveLength(12);
         // The invoking project's database is the production evidence plane; a replay must not touch it.
         const sourceDb = resolve(import.meta.dir, '../../../../.spur/spur.db');
-        const sourceDbBefore = statSync(sourceDb).mtimeMs;
+        const sourceDbBefore = statSync(sourceDb, { throwIfNoEntry: false })?.mtimeMs ?? null;
 
         const rows: CaseRow[] = [];
         const calls = { primary: 0, shadow: 0 };
@@ -517,6 +678,7 @@ describe('decision evaluation (P2 1561)', () => {
         // Denominator honesty: no accepted samples ⇒ null accuracy, never 0 or 1.
         for (const summary of summaries) {
             expect(summary.attempted).toBe(6);
+            expect(summary.available).toBe(5);
             expect(summary.acceptedLabeled + summary.fallbackLabeled).toBe(6);
             expect(summary.accuracyAccepted === null).toBe(summary.acceptedLabeled === 0);
             expect(summary.accuracyFallback === null).toBe(summary.fallbackLabeled === 0);
@@ -532,7 +694,7 @@ describe('decision evaluation (P2 1561)', () => {
         expect(calls.shadow).toBeLessThanOrEqual(2);
 
         // --- isolation: production evidence untouched, no fabricated shadow rows ---
-        expect(statSync(sourceDb).mtimeMs).toBe(sourceDbBefore);
+        expect(statSync(sourceDb, { throwIfNoEntry: false })?.mtimeMs ?? null).toBe(sourceDbBefore);
         expect(JSON.stringify(report.cases)).not.toContain(
             '"role":"shadow","decisionId":"failure-class","maker":"unknown"',
         );
