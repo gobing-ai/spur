@@ -8,7 +8,7 @@ import { spurConfigSchema } from '@gobing-ai/spur-config';
 import { ActionRunDao, CoordinationRunDao, createMigratedDb, RunDao } from '@gobing-ai/spur-domain';
 import type { WorkflowDef } from '@gobing-ai/ts-dual-workflow-engine';
 import { makeWorkflowService, withCloseSummary } from '../../../src/commands/workflow/shared';
-import { createCliContext } from '../../../src/context';
+import { type CliContext, createCliContext } from '../../../src/context';
 import { createCapturedOutput } from '../../helpers';
 
 /**
@@ -17,6 +17,7 @@ import { createCapturedOutput } from '../../helpers';
  * and write the normal terminal close summary from the same SQLite run row. AgentService is the
  * external execution boundary; engine, persistence, filesystem, lane, and summary projection are
  * production implementations.
+ * JSON mode keeps these automatic continuations noninteractive even when bun test has a TTY.
  */
 
 const roots: string[] = [];
@@ -52,8 +53,15 @@ describe('CLI workflow continuation production composition (1555)', () => {
                 return { exitCode: 0, stdout: '' };
             },
         } as unknown as AgentService;
-        const productionContext = { ...context, agentService: () => memberAgent };
-        const service = makeWorkflowService(productionContext);
+        const productionContext: CliContext = {
+            ...context,
+            agentService: () => memberAgent,
+            hitlResponder: (json) => {
+                expect(json).toBe(true);
+                return context.hitlResponder(json);
+            },
+        };
+        const service = makeWorkflowService(productionContext, true);
         const first = await service.memberContinuation().runStage({
             runId: 'cli-member',
             workdir: lane,
@@ -72,7 +80,7 @@ describe('CLI workflow continuation production composition (1555)', () => {
 
         // Recreate the app service to prove the persisted child definition, not a closure, carries
         // the continuation identity through the CLI composition root.
-        const restarted = makeWorkflowService(productionContext);
+        const restarted = makeWorkflowService(productionContext, true);
         const resumed = await restarted.memberContinuation().continuePaused('cli-member', {
             answerText: 'main',
             hitlVar: '__hitlInput',
@@ -122,12 +130,16 @@ describe('CLI workflow continuation production composition (1555)', () => {
             spurConfig,
             output: createCapturedOutput(),
         });
-        const context = {
+        const context: CliContext = {
             ...baseContext,
             agentService: () => memberAgent,
             loadAgentConfig: async () => spurConfig,
+            hitlResponder: (json) => {
+                expect(json).toBe(true);
+                return baseContext.hitlResponder(json);
+            },
         };
-        const service = makeWorkflowService(context);
+        const service = makeWorkflowService(context, true);
         const memberId = `${basename(project)}-coder`;
         const member = await service.memberContinuation().runStage({
             runId: 'member-run',
