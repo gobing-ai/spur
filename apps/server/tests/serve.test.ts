@@ -23,6 +23,7 @@ import { createDbAdapter } from '@gobing-ai/ts-db';
 import { EventBus, type ExecutionContext, type ScheduledAction } from '@gobing-ai/ts-infra';
 import type { ApplicationRuntime, ApplicationStopReason, SchedulerJobConfig } from '@gobing-ai/ts-infra/application';
 import { createNodeFileSystem, type FileSystem, NodeProcessExecutor } from '@gobing-ai/ts-runtime';
+import { $ } from 'bun';
 import { serverBootstrapConfig } from '../src/bootstrap';
 
 // Unlimited execution context stub for invoking registered ScheduledActions in tests.
@@ -1683,6 +1684,9 @@ describe('startServer', () => {
     test('starts the queue worker when jobqueue is enabled and stops it before server close', async () => {
         const { sigHandlers, exitCalled } = installProcessMocks();
         const order: string[] = [];
+        const artifact = join(HERMETIC_ROOT, 'queued-command-proof.txt');
+        const command = `printf queue-proof > ${$.escape(artifact)}`;
+        const queueEvents: Array<{ name: string; payload: unknown }> = [];
 
         Bun.serve = (() => ({
             stop: () => {
@@ -1718,6 +1722,7 @@ describe('startServer', () => {
             }),
             createServerContext: (() =>
                 ({
+                    cwd: HERMETIC_ROOT,
                     queueConsumer: async () => queueConsumer,
                     getDb: async () => pollDb,
                     systemEventDao: async () => ({
@@ -1725,10 +1730,18 @@ describe('startServer', () => {
                             pruneCallCount = 10_000;
                         },
                     }),
-                    eventBus: () => ({ emit: () => {}, on: () => {}, off: () => {} }),
+                    eventBus: () => ({
+                        emit: (name: string, payload: unknown) => queueEvents.push({ name, payload }),
+                        on: () => {},
+                        off: () => {},
+                    }),
                 }) as unknown as ServerContext) as unknown as StartServerDeps['createServerContext'],
             runNodeApplication: runNodeApplicationWith(() => {
-                const rt = fakeRuntime(undefined, { enabled: true, adapter: recordingScheduler(order).adapter });
+                const rt = fakeRuntime(undefined, {
+                    enabled: true,
+                    adapter: recordingScheduler(order).adapter,
+                    jobs: [{ name: 'queue-proof', command, intervalMinutes: 5, timeoutMs: 5_000 }],
+                });
                 rt.stop = (async () => {
                     order.push('runtime.stop');
                 }) as ApplicationRuntime['stop'];
@@ -1856,6 +1869,22 @@ describe('startServer', () => {
         await expect(registeredHandlers[SCHEDULER_CUSTOM_JOB]?.({ payload: { name: 'x' } })).rejects.toThrow(
             'scheduler.custom payload for "x" must carry a non-empty command string',
         );
+        await registeredHandlers[SCHEDULER_CUSTOM_JOB]?.({
+            id: 'queue-proof-job',
+            type: SCHEDULER_CUSTOM_JOB,
+            payload: { name: 'queue-proof', command },
+        });
+        expect(readFileSync(artifact, 'utf8')).toBe('queue-proof');
+        expect(queueEvents).toContainEqual({
+            name: 'queue.job.started',
+            payload: {
+                jobId: 'queue-proof-job',
+                type: SCHEDULER_CUSTOM_JOB,
+                entityId: 'queue-proof-job',
+                name: 'queue-proof',
+                severity: 'info',
+            },
+        });
         const sigint = sigHandlers.SIGINT;
         if (!sigint) throw new Error('SIGINT handler not registered');
         sigint();
