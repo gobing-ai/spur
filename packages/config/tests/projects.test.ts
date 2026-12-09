@@ -6,6 +6,7 @@ import {
     findRegistryFindings,
     findRegistrySuspects,
     getProjectsFilePath,
+    isEphemeralProjectPath,
     projectEntrySchema,
     projectsFileSchema,
     resolveProjectHost,
@@ -138,6 +139,23 @@ describe('findRegistryFindings (Q R6)', () => {
                 { name: 'b', path: '/tmp/b', host: '10.0.0.2', port: 3003 },
             ]),
         ).toEqual([]);
+    });
+});
+
+describe('isEphemeralProjectPath', () => {
+    it('returns true for system ephemeral roots and custom tmpdir with or without trailing slash', () => {
+        expect(isEphemeralProjectPath('/tmp/kk-project')).toBe(true);
+        expect(isEphemeralProjectPath('/private/tmp/kk-project')).toBe(true);
+        expect(isEphemeralProjectPath('/var/folders/xx/123/T/kk-project')).toBe(true);
+        expect(isEphemeralProjectPath('/private/var/folders/xx/123/T/kk-project')).toBe(true);
+        expect(isEphemeralProjectPath('/custom/tmp/proj', '/custom/tmp/')).toBe(true);
+        expect(isEphemeralProjectPath('/custom/tmp/proj', '/custom/tmp')).toBe(true);
+    });
+
+    it('returns false for long-lived project paths', () => {
+        expect(isEphemeralProjectPath('/Users/robin/xprojects/knowledge-kit')).toBe(false);
+        expect(isEphemeralProjectPath('~/xprojects/knowledge-kit')).toBe(false);
+        expect(isEphemeralProjectPath('/tmp-archive/project')).toBe(false);
     });
 });
 

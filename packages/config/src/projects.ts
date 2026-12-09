@@ -233,7 +233,19 @@ const EPHEMERAL_ROOTS = ['/tmp', '/private/tmp', '/var/folders', '/private/var/f
 
 /** Test-visible override for the ephemeral roots (`TMPDIR` is machine-specific). */
 function ephemeralRoots(tmpdir?: string): string[] {
-    return tmpdir && tmpdir !== '' ? [...EPHEMERAL_ROOTS, tmpdir] : EPHEMERAL_ROOTS;
+    if (!tmpdir || tmpdir === '') return EPHEMERAL_ROOTS;
+    const normalized = canonicalPath(tmpdir).replace(/\/+$/, '') || '/';
+    return [...EPHEMERAL_ROOTS, normalized];
+}
+
+/**
+ * True when `path` is under an ephemeral directory (`/tmp`, `/private/tmp`, `/var/folders`,
+ * `/private/var/folders`, or `tmpdir`).
+ */
+export function isEphemeralProjectPath(path: string, tmpdir?: string): boolean {
+    const roots = ephemeralRoots(tmpdir);
+    const canonical = canonicalPath(path);
+    return roots.some((root) => canonical === root || canonical.startsWith(`${root}/`));
 }
 
 /**
@@ -249,7 +261,6 @@ export function findRegistrySuspects(
         portOwners?: ReadonlyMap<string, number>;
     } = {},
 ): RegistrySuspect[] {
-    const roots = ephemeralRoots(options.tmpdir);
     const canonicalize = canonicalPath;
     const portOwners = options.portOwners;
     const byPath = new Map<string, number>();
@@ -263,7 +274,7 @@ export function findRegistrySuspects(
         // A remote entry's path is a path on THAT host; this machine's roots say nothing about it.
         if (isLocalHost(entry.host)) {
             const canonical = canonicalize(entry.path);
-            if (roots.some((root) => canonical === root || canonical.startsWith(`${root}/`))) {
+            if (isEphemeralProjectPath(entry.path, options.tmpdir)) {
                 reasons.push('ephemeral-path');
             }
             if ((byPath.get(hostScopedPathKey(entry)) ?? 0) > 1) reasons.push('duplicate-path');

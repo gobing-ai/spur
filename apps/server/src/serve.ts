@@ -1,4 +1,4 @@
-import { homedir } from 'node:os';
+import { homedir, tmpdir } from 'node:os';
 import { basename, dirname, isAbsolute, join } from 'node:path';
 import type { TimeoutPolicyMs } from '@gobing-ai/spur-app';
 import {
@@ -57,6 +57,7 @@ import {
     validateBoardModuleDeclarations,
 } from '@gobing-ai/spur-config';
 import {
+    isEphemeralProjectPath,
     isLocalHost,
     loadSpurConfig,
     resolveConfigFile,
@@ -1464,16 +1465,33 @@ export async function startServer(options: StartServerOptions, deps: StartServer
                     });
 
                     const projectName = basename(projectCwd);
-                    try {
-                        const existingProject = await projectRegistry.getByPath(projectCwd);
-                        await projectRegistry.upsert({
-                            path: projectCwd,
-                            name: existingProject?.name ?? projectName,
-                            port: server.port,
+                    const hasExplicitProjectsFile = Boolean(env.SPUR_PROJECTS_FILE?.trim());
+                    const skipEphemeralAutoRegister =
+                        !hasExplicitProjectsFile &&
+                        isEphemeralProjectPath(projectCwd, tmpdir()) &&
+                        !projectRegistry
+                            .peek()
+                            .projects.some(
+                                (entry) =>
+                                    isLocalHost(entry.host) &&
+                                    normalizeProjectPath(entry.path) === normalizeProjectPath(projectCwd),
+                            );
+                    if (skipEphemeralAutoRegister) {
+                        appRt.logger.info('Skipping ProjectRegistry auto-registration for ephemeral directory', {
+                            cwd: projectCwd,
                         });
-                        registered = true;
-                    } catch (err) {
-                        appRt.logger.warn('Failed to register project in ProjectRegistry', { error: String(err) });
+                    } else {
+                        try {
+                            const existingProject = await projectRegistry.getByPath(projectCwd);
+                            await projectRegistry.upsert({
+                                path: projectCwd,
+                                name: existingProject?.name ?? projectName,
+                                port: server.port,
+                            });
+                            registered = true;
+                        } catch (err) {
+                            appRt.logger.warn('Failed to register project in ProjectRegistry', { error: String(err) });
+                        }
                     }
 
                     // The listener is open: only now arm the job worker (and its startup

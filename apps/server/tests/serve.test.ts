@@ -3061,6 +3061,54 @@ describe('startServer', () => {
         }
     });
 
+    test('skips auto-registering ephemeral cwd when SPUR_PROJECTS_FILE is unset', async () => {
+        const { sigHandlers, exitCalled } = installProcessMocks();
+
+        const tempHome = mkdtempSync(join(tmpdir(), 'spur-serve-ephemeral-home-'));
+        const projectDir = mkdtempSync(join(tmpdir(), 'kk-ephemeral-project-'));
+        mkdirSync(join(projectDir, '.spur'), { recursive: true });
+        const prevProjectsFile = getEnvVar('SPUR_PROJECTS_FILE');
+        const prevHome = getEnvVar('HOME');
+        removeEnvVar('SPUR_PROJECTS_FILE');
+        setEnvVar('HOME', tempHome);
+
+        const listenPort = 5557;
+        Bun.serve = (() => ({
+            port: listenPort,
+            stop: () => {},
+        })) as unknown as typeof Bun.serve;
+
+        try {
+            await startServer(
+                { port: listenPort, host: '127.0.0.1', openBrowser: false, keepAlive: false, cwd: projectDir },
+                makeDeps(),
+            );
+            await new Promise((r) => setTimeout(r, 20));
+
+            expect(existsSync(join(tempHome, '.config', 'spur', 'projects.json'))).toBe(false);
+
+            const sigint = sigHandlers.SIGINT;
+            if (!sigint) throw new Error('SIGINT handler not registered');
+            sigint();
+            await exitCalled;
+
+            expect(existsSync(join(tempHome, '.config', 'spur', 'projects.json'))).toBe(false);
+        } finally {
+            if (prevHome === undefined) {
+                removeEnvVar('HOME');
+            } else {
+                setEnvVar('HOME', prevHome);
+            }
+            if (prevProjectsFile === undefined) {
+                removeEnvVar('SPUR_PROJECTS_FILE');
+            } else {
+                setEnvVar('SPUR_PROJECTS_FILE', prevProjectsFile);
+            }
+            rmSync(projectDir, { recursive: true, force: true });
+            rmSync(tempHome, { recursive: true, force: true });
+        }
+    });
+
     test('createTaskActionAgentService builds the real task action runner facade', () => {
         const service = createTaskActionAgentService({
             cwd: process.cwd(),
