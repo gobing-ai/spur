@@ -11,7 +11,8 @@
  *   R1 (docs → CLI): every `spur <noun> [<verb>] [--flag…]` invocation inside fenced code
  *     blocks or inline code spans must name a noun, verb, and flag that exist on the live
  *     surface. The five hidden top-level aliases (`init|maintain|migrate|serve|status`) map
- *     onto their `self` verbs; the hidden `agent loop` is allow-listed.
+ *     onto their `self` verbs; the hidden `agent loop` is allow-listed, and a hidden noun
+ *     (`spur mcp`) is referenced by name in prose but has no public surface to gate.
  *   R2 (CLI → docs): every live verb and every live flag must appear in the noun's owning
  *     page(s) in EACH tree (`docs/help/cmd_<noun>.md`, `docs/help2/<noun>.md`; `self` maps
  *     to its five verb pages). `--help`/`-h` and `--json-envelope` are exempt.
@@ -35,6 +36,15 @@ const HELP2_DIR = join(REPO_ROOT, 'docs', 'help2');
 const HELP_NOUN = 'help';
 /** Former standalone nouns, now hidden top-level aliases over `spur self <verb>`. */
 const HIDDEN_ALIASES = ['init', 'maintain', 'migrate', 'serve', 'status'] as const;
+/**
+ * Hidden top-level nouns (`spur mcp` is a stdio bridge, `{ hidden: true }`) — never in the
+ * `--help` surface, so prose that names one cannot be gated against nouns/verbs/flags.
+ */
+const HIDDEN_NOUNS = new Set(
+    captureCommandSurface()
+        .filter((row) => row.hidden && row.verb === '')
+        .map((row) => row.noun),
+);
 /** Help plumbing flags exempt from R2 documentation coverage. */
 const FLAG_EXEMPT = new Set(['--help', '-h', '--json-envelope']);
 /** Hidden verbs and their registered flags from the command-surface snapshot (task 1516 R3). */
@@ -299,6 +309,7 @@ describe('help-docs parity', () => {
         const documentedNotOnCli: string[] = [];
         for (const inv of scanInvocations()) {
             if (inv.noun === HELP_NOUN) continue; // generated `spur help` is documented but not gated (matches cli-surface-parity)
+            if (HIDDEN_NOUNS.has(inv.noun)) continue; // hidden noun — no public surface to gate
             if (!surface.has(inv.noun)) {
                 documentedNotOnCli.push(`${inv.file}: unknown noun \`spur ${inv.noun}\``);
                 continue;
