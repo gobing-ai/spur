@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
 import { setGatewayProbeForTests } from '@gobing-ai/spur-app';
-import { buildConfigFromEnv, removeEnvVar, setEnvVar } from '@gobing-ai/spur-config';
+import { buildConfigFromEnv, getEnvVars, removeEnvVar, setEnvVar } from '@gobing-ai/spur-config';
 import { MCP_PROTOCOL_VERSION, registerMcpCommand, resolveMcpUrl, runMcpStdioBridge } from '../../src/commands/mcp';
 import type { CliContext } from '../../src/context';
 import type { CommandOutput } from '../../src/output';
@@ -337,9 +337,17 @@ describe('probe: spur mcp end-to-end over the real CLI dispatch (task 1373 AC1)'
         const upstream = mockMcpUpstream(() => ({ status: 200, body: canned }));
         const tempDir = mkdtempSync(join(tmpdir(), 'spur-mcp-probe-'));
         const entry = join(import.meta.dir, '..', '..', 'src', 'index.ts');
+        // This anonymous fixture must not inherit the host's MCP auth selection or global .env.
+        const env: Record<string, string | undefined> = {
+            ...getEnvVars(),
+            NODE_ENV: 'test',
+            SPUR_SKIP_GLOBAL_CONFIG: 'true',
+        };
+        delete env.SPUR_MCP_AUTH_ENV;
 
         const proc = Bun.spawn(['bun', entry, 'mcp', '--url', upstream.url, '--cwd', tempDir], {
             cwd: tempDir,
+            env,
             stdin: 'pipe',
             stdout: 'pipe',
             stderr: 'pipe',

@@ -646,7 +646,7 @@ describe('1468 — integrations.remoteDialog (R3/R4)', () => {
             const { status, body } = await remoteDialogOf(ctx, `member=${outbound[0]?.member}&remoteContextId=ctx-1`);
             expect(status).toBe(200);
             const result = body as { status: string; messages?: Array<{ id: string }> };
-            expect(result.status).toBe('remote');
+            expect(result).toMatchObject({ status: 'remote' });
             expect(result.messages?.map((m) => m.id)).toEqual(['msg-root']);
             expect(requested).toEqual(['GET /tslibs/api/inbox/messages/ctx-1/thread']);
         } finally {
