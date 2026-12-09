@@ -1,0 +1,102 @@
+import { describe, expect, test } from 'bun:test';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { spurConfigSchema } from '@gobing-ai/spur-config';
+import { validateJsonSchema } from '@gobing-ai/ts-runtime';
+import { parse as parseYaml } from 'yaml';
+import { z } from 'zod';
+
+// Both shipped config files are projections of the Zod SSOT that an operator reads as the key
+// reference, so silent drift is invisible until someone copies a retired key. Two failures are
+// gated here: a value the schema rejects, and a key zod would STRIP at load (a plain zod object is
+// closed at runtime, so a retired block is accepted by the YAML and then ignored).
+const REPO_ROOT = join(import.meta.dir, '../../../..');
+const SHIPPED = ['config/config.global.yaml', 'config/config.example.yaml'];
+
+type JsonNode = Record<string, unknown>;
+
+const schema = z.toJSONSchema(spurConfigSchema, { io: 'input', unrepresentable: 'any' }) as JsonNode;
+
+const deref = (node: unknown): JsonNode | undefined => {
+    const n = node as JsonNode | undefined;
+    if (typeof n?.$ref !== 'string') return n;
+    return n.$ref
+        .split('/')
+        .slice(1)
+        .reduce<unknown>((o, k) => (o as JsonNode)[k], schema) as JsonNode;
+};
+
+const branches = (n: JsonNode): JsonNode[] =>
+    ['anyOf', 'oneOf', 'allOf'].flatMap((k) => ((n[k] as JsonNode[] | undefined) ?? []).map((b) => deref(b) ?? {}));
+
+function properties(n: JsonNode | undefined): Map<string, JsonNode> {
+    const out = new Map<string, JsonNode>();
+    const add = (node: JsonNode | undefined): void => {
+        const d = deref(node);
+        if (d === undefined) return;
+        for (const [k, v] of Object.entries((d.properties as JsonNode | undefined) ?? {})) out.set(k, v as JsonNode);
+        for (const b of branches(d)) add(b);
+    };
+    add(n);
+    return out;
+}
+
+/** zod keeps unknown keys only where it emitted `additionalProperties` (`{}` from looseObject, or true). */
+function openObject(n: JsonNode | undefined): boolean {
+    const d = deref(n);
+    if (d === undefined) return false;
+    if (d.additionalProperties === true || typeof d.additionalProperties === 'object') return true;
+    return branches(d).some(openObject);
+}
+
+/** Key paths zod would drop. `bootstrap` is ts-infra's own block (logging/telemetry/database/scheduler). */
+function strippedKeys(value: unknown, node: JsonNode | undefined, path: string, out: string[]): void {
+    const n = deref(node);
+    if (n === undefined || value === null || typeof value !== 'object') return;
+    if (Array.isArray(value)) {
+        value.forEach((v, i) => {
+            strippedKeys(v, n.items as JsonNode, `${path}[${i}]`, out);
+        });
+        return;
+    }
+    const known = properties(n);
+    const open = openObject(n);
+    for (const [key, child] of Object.entries(value as JsonNode)) {
+        if (path === '' && (key === '$schema' || key === 'bootstrap')) continue;
+        const childSchema = known.get(key);
+        if (childSchema === undefined) {
+            if (!open) out.push(`${path}.${key}`);
+            continue;
+        }
+        strippedKeys(child, childSchema, `${path}.${key}`, out);
+    }
+}
+
+function load(rel: string): JsonNode {
+    return (parseYaml(readFileSync(join(REPO_ROOT, rel), 'utf8')) ?? {}) as JsonNode;
+}
+
+describe('shipped config files match the latest config schema', () => {
+    for (const rel of SHIPPED) {
+        test(`${rel} validates against the schema`, () => {
+            expect(validateJsonSchema(load(rel), schema as never)).toEqual([]);
+        });
+
+        test(`${rel} declares no key that zod would strip`, () => {
+            const stripped: string[] = [];
+            strippedKeys(load(rel), schema, '', stripped);
+            expect(stripped).toEqual([]);
+        });
+
+        test(`${rel} executor entries pin a model, and every enabled one a tier`, () => {
+            const executors = (load(rel).agent as { executors?: Record<string, unknown>[] } | undefined)?.executors;
+            const gaps: string[] = [];
+            for (const entry of executors ?? []) {
+                const name = String(entry.name);
+                if (typeof entry.model !== 'string' || entry.model === '') gaps.push(`${name}: no model`);
+                if (entry.tier === undefined && entry.disabled !== true) gaps.push(`${name}: no tier`);
+            }
+            expect(gaps).toEqual([]);
+        });
+    }
+});

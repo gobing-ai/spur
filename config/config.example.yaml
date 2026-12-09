@@ -1,13 +1,12 @@
 # Spur project configuration example
-# Seeded by `spur self init` as ~/.config/spur/config.yaml on first run
-# (never overwritten).
-# Copy / adapt into a project as `.spur/config.yaml`.
+# Reference for a project's `.spur/config.yaml` — every key below is legal at the
+# project layer. The GLOBAL default layer is `config/config.global.yaml`, which
+# `spur self init` seeds as `~/.config/spur/config.yaml` on first run (never
+# overwritten); this file is a reference, never seeded anywhere.
 
 $schema: "@gobing-ai/spur/schemas/spur-config.schema.json"
 # Config schema version (string). Current recommended: "1.2".
-# "1" remains accepted; there is no hard migrator yet. Prefer "1.1" for
-# new projects so editors and operators know the file targets the ADR-033
-# + planning shape.
+# "1" remains accepted; there is no hard migrator yet.
 version: "1.2"
 name: my-project
 
@@ -160,7 +159,8 @@ agent:
     #   disabled: { owner: quota, since: 2026-02-14T09:30:00.000Z, reason: agent.quota.exhausted quota-limited }
     - name: pi-dsv4-flash-volc
       agent: pi
-    #   tier: standard
+      model: volc/deepseek-v4-1-flash-261017
+      tier: standard
       executionCapabilities:
         version: 1
         axes:
@@ -179,7 +179,7 @@ agent:
     #   tier: standard
     - name: pi
       agent: pi
-      model: "k3"
+      model: kimi/k3.1-pro-highspeed
       tier: capable-1
     - name: grok
       agent: grok
@@ -187,7 +187,7 @@ agent:
       tier: capable-2
     - name: claude
       agent: claude
-      model: k3
+      model: claude-opus-5-5
       tier: capable-3
     - name: codex
       agent: codex
@@ -202,13 +202,9 @@ agent:
       model: deepseek-chat
       disabled: true
 
-  # `default-by-phase` is a REMOVED (0452). Prefer
-  # executor `tier` + stage-registry model_policy. When present, a matching
-  # phase mapping is still authoritative (fail-fast; no fall back to default)
-  # and shadows stage routing for that phase.
-  # default-by-phase:
-  #   dev-run: omp
-  #   dev-review: claude
+  # `default-by-phase` was REMOVED in 0452 and is NOT read — a leftover block is
+  # silently stripped at config load. Route by executor `tier` + stage-registry
+  # model_policy instead.
 
   # A project's agent roster is a **fleet** declared in the project's own
   # `.spur/config.yaml` under `agent.fleet` — never in this global file, and never

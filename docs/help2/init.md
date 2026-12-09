@@ -42,7 +42,7 @@ spur self init [options]
 | Path | Purpose |
 | --- | --- |
 | `.spur/config.yaml` | Project config (single config surface) |
-| `~/.config/spur/config.yaml` | Global user config (seeded from the bundled `config.example.yaml` on first run; never overwritten once it exists) |
+| `~/.config/spur/config.yaml` | Global user config (seeded from the bundled `config.global.yaml` on first run; never overwritten once it exists) |
 | `.spur/agents/` | Team agent specs directory |
 | `.spur/rules/` | Constraint rule presets (project layer) |
 | `.spur/tasks/` | Task corpus directory (planning/feature/task files) |
