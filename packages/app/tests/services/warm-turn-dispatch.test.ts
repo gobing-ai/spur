@@ -224,6 +224,7 @@ describe('warm-turn-dispatch (task 1275)', () => {
             occupantGeneration: 7,
         });
         expect(receipt?.acceptedAt).toBeDefined();
+        if (first.kind === 'warm') expect(receipt).toHaveProperty('terminalAt', first.outcome.terminalAt);
         expect(rig.openCalls).toBe(1);
 
         // The second keyed request reuses the SAME session — no second open, no re-handshake.

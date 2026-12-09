@@ -162,6 +162,7 @@ export class RunSessionObserver {
     supply(agent: AgentName, sessionId: string): void {
         const source = AGENT_SESSION_SOURCES[agent];
         if (source === undefined) return;
+        if (this.watermark_ !== undefined) this.release(this.watermark_);
         this.supplied_ = { source, sessionId };
     }
 

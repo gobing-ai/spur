@@ -1081,6 +1081,7 @@ export const SYSTEM_EVENT_PRESENTERS: Record<SystemEventName, SystemEventPresent
         ],
         retain: [
             field('turn.acceptedAt', 'Accepted at'),
+            field('turn.terminalAt', 'Native terminal at'),
             field('turn.nativeSessionId', 'Native session'),
             field('turn.nativeTurnId', 'Native turn'),
             field('turn.policyDigest', 'Policy digest'),

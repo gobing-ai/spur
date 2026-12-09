@@ -300,6 +300,7 @@ describe('MemberSession process lifecycle (G66 R2/R4)', () => {
         await h.session.start(spec({ type: 'claude' }));
         await h.session.ensureProcess(spec({ type: 'claude' }));
         expect(h.processes[0]?.options.cwd).toBe('/tmp/member-workspace');
+        expect(h.processes[0]?.options.command.join(' ')).not.toContain('spur message');
         // An `undefined` environment entry is dropped, not stringified (G66 R2).
         expect(h.processes[0]?.options.env).toEqual({ MEMBER_TOKEN: 'abc' });
         // The stdin framer is part of the persistent protocol — without it the

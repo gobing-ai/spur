@@ -66,6 +66,7 @@ export interface TurnReceipt {
     fallbackReason?: WarmFallbackReason;
     policyDigest?: string;
     acceptedAt?: string;
+    terminalAt?: string;
     nativeOutcome?: TurnOutcomeKind;
     nativeSessionId?: string;
     nativeTurnId?: string;
@@ -243,6 +244,7 @@ export function createWarmTurnDispatcher(deps: WarmTurnDispatcherDeps): WarmTurn
             void pumpEvents(handle, context, turn);
             const outcome = await handle.outcome;
             if (outcome.acceptedAt !== undefined) turn.acceptedAt = outcome.acceptedAt;
+            turn.terminalAt = outcome.terminalAt;
             turn.nativeOutcome = outcome.kind;
             if (outcome.nativeSessionId !== undefined) turn.nativeSessionId = outcome.nativeSessionId;
             if (outcome.nativeTurnId !== undefined) turn.nativeTurnId = outcome.nativeTurnId;

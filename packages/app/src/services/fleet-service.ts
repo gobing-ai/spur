@@ -25,15 +25,10 @@ import {
     readMemberSessions,
     recordLifecycle,
 } from '@gobing-ai/spur-domain';
-import {
-    type AgentSpec,
-    buildIdentityPreamble,
-    loadAgentSpecs,
-    saveAgentSpec,
-    validateAgentId,
-} from '@gobing-ai/ts-ai-runner';
+import { type AgentSpec, loadAgentSpecs, saveAgentSpec, validateAgentId } from '@gobing-ai/ts-ai-runner';
 import type { EventBus } from '@gobing-ai/ts-infra';
 import type { FileSystem } from '@gobing-ai/ts-runtime';
+import { renderAgentIdentity } from './agent-identity';
 import { resolveAgentRoles } from './agent-roles';
 import type { AgentRoleDefinition } from './agent-service';
 import { cheapestEligibleExecutors, getExecutorTier } from './executor-tier';
@@ -995,13 +990,13 @@ export class FleetService {
         const peers = (await loadAgentSpecs(configDir))
             .filter((peer) => peer.workspace === spec.workspace && peer.id !== spec.id)
             .map((peer) => ({ id: peer.id, type: peer.type, purpose: peer.purpose }));
-        return buildIdentityPreamble({
+        return renderAgentIdentity({
             agentId: spec.id,
             agentType: spec.type,
             workspace: spec.workspace,
             purpose: spec.purpose,
-            ...(taskId !== undefined ? { taskId } : {}),
-            ...(taskTitle !== undefined ? { taskTitle } : {}),
+            taskId,
+            taskTitle,
             peers,
         });
     }

@@ -13,7 +13,6 @@ import {
     type AgentName,
     type AgentRunCorrelation,
     type AgentRunResult,
-    AiRunner,
     DoctorRunner,
     getAgentSessionCapability,
     getAgentShim,
@@ -44,6 +43,7 @@ import { AgentRunLog } from '../observability/agent-run-log';
 import { FRESH_SESSION_ROLES } from '../workflow/fleet-dispatch';
 import { readWorkflowRunRecord } from '../workflow/run-record';
 import { loadExecutorLatency, resolveAdaptiveTimeoutMs } from './adaptive-timeout';
+import { SpurAiRunner } from './agent-identity';
 import { sanitizeInvocationArgv, traceSafePrompt } from './agent-invocation-sanitize';
 import type { AgentResolver } from './agent-resolver';
 import { buildRoutingAttribution, classifyObjectiveFailure } from './agent-routing-attribution';
@@ -334,7 +334,7 @@ export class AgentRunExecutor {
         };
         const runner =
             deps?.runner ??
-            new AiRunner({
+            new SpurAiRunner({
                 processExecutor: dispatchExecutor,
                 ...(invokeBridge !== undefined
                     ? {
@@ -544,6 +544,7 @@ export class AgentRunExecutor {
 
         let result: AgentRunResult | undefined;
         let invocation: AgentRunInvocation | undefined;
+        let warmSession: { agent: AgentName; sessionId: string } | undefined;
         let dispatchStartedAt = Date.now();
         // 1327: start-once flag, not `attempt === 0` — the 1323 R2 timeout-exhausted-skip can
         // `continue` past attempt 0 without dispatching, which must not suppress the run's
@@ -880,7 +881,9 @@ export class AgentRunExecutor {
                             agentLog.append('stdout', chunk);
                         },
                     });
-                    if (dispatched.kind === 'warm') warmOutcome = dispatched.outcome;
+                    if (dispatched.kind === 'warm') {
+                        warmOutcome = dispatched.outcome;
+                    }
                 }
 
                 // Dispatch
@@ -938,6 +941,10 @@ export class AgentRunExecutor {
                     break;
                 }
                 invocation = attemptInvocation;
+                warmSession =
+                    warmOutcome?.nativeSessionId === undefined
+                        ? undefined
+                        : { agent, sessionId: warmOutcome.nativeSessionId };
 
                 // Settle the previous classification before this result can bypass rescue or serve a new one.
                 await this.ctx
@@ -1188,6 +1195,8 @@ export class AgentRunExecutor {
 
         // Record the run→session mapping (E6) after the agent has exited — the
         // outcome is already decided, so resolution failure cannot affect it (R5).
+        // Bind only the final result: escalation may replace a failed warm turn with a cold executor.
+        if (warmSession !== undefined) sessionObserver?.supply(warmSession.agent, warmSession.sessionId);
         await sessionObserver?.resolve();
 
         return {

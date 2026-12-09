@@ -1,11 +1,11 @@
 import { afterEach, describe, expect, mock, test } from 'bun:test';
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { CoordinationRunDao, createMigratedDb, RunSessionDao } from '@gobing-ai/spur-domain';
 import type { TurnOutcome } from '@gobing-ai/ts-ai-runner';
 import { NodeProcessExecutor, type ProcessOptions, type ProcessResult } from '@gobing-ai/ts-runtime';
-import { type AgentExecutionEvent, type AgentRunDeps, AgentService } from '../../src/index';
+import { type AgentExecutionEvent, type AgentRunDeps, AgentService, RunSessionObserver } from '../../src/index';
 import {
     PidObservingProcessExecutor,
     RolePropagatingProcessExecutor,
@@ -106,6 +106,153 @@ function ok(options: ProcessOptions, stdout = ''): ProcessResult {
 }
 
 describe('AgentRunExecutor dispatch wiring', () => {
+    test('a failed warm attempt does not bind the later cold executor to its session', async () => {
+        const db = await createMigratedDb({ url: ':memory:' });
+        const cwd = mkdtempSync(join(tmpdir(), 'spur-warm-escalation-history-'));
+        const registry = { active: new Map<string, number>(), overlapped: new Set<string>() };
+        const runId = '11111111-1111-4111-8111-000000001556';
+        const nativeId = '22222222-2222-4222-8222-000000001555';
+        const output = { write: () => {}, error: () => {} };
+        try {
+            const seen = stubSpawn(async (options) => {
+                const root = join(cwd, '.codex/sessions');
+                mkdirSync(root, { recursive: true });
+                writeFileSync(
+                    join(root, `rollout-2026-12-08-${nativeId}.jsonl`),
+                    `${JSON.stringify({ type: 'session_meta', payload: { id: nativeId } })}\n`,
+                );
+                return ok(options, 'cold work done');
+            });
+            const service = new AgentService({
+                cwd,
+                env: {},
+                getDb: async () => db,
+                output,
+                agentConfig: {
+                    executors: [
+                        { name: 'warm-first', agent: 'pi', tier: 'standard', disabled: false },
+                        { name: 'cold-next', agent: 'codex', tier: 'capable-1', disabled: false },
+                    ],
+                },
+            });
+            const dispatched: string[] = [];
+            const result = await service.runTraced(
+                'work',
+                { agent: 'auto', stage: 'implement' },
+                {
+                    ...resolutionDeps(),
+                    sessionObserverFactory: (observedRunId) =>
+                        new RunSessionObserver({
+                            runId: observedRunId,
+                            getDb: async () => db,
+                            output,
+                            registry,
+                            home: cwd,
+                            cwd,
+                        }),
+                },
+                {
+                    correlation: { runId, executionId: 'warm-to-cold' },
+                    heartbeatMs: 0,
+                    dispatchTurn: async (context) => {
+                        dispatched.push(context.agent);
+                        if (context.agent !== 'pi') return { kind: 'fallback', reason: 'unsupported-agent' };
+                        return {
+                            kind: 'warm',
+                            outcome: {
+                                kind: 'failure',
+                                turnId: 'failed-warm',
+                                nativeSessionId: 'failed-pi-session',
+                                correlation: context.correlation,
+                                startedAt: new Date().toISOString(),
+                                terminalAt: new Date().toISOString(),
+                                reason: 'Error: rate limit exceeded (429)',
+                                finalText: 'Error: rate limit exceeded (429)',
+                            },
+                        };
+                    },
+                },
+            );
+            expect(result.exitCode).toBe(0);
+            expect(dispatched).toEqual(['pi', 'codex']);
+            expect(seen).toHaveLength(1);
+            expect(await new RunSessionDao(db).getByRunId(runId)).toMatchObject([
+                { source: 'codex', session_id: nativeId, exactness: 'exact', mechanism: 'observed' },
+            ]);
+            expect(registry.active.size).toBe(0);
+        } finally {
+            await db.close();
+            rmSync(cwd, { recursive: true, force: true });
+        }
+    });
+
+    test.each(['success', 'outcome-unknown'] as const)(
+        'binds the native warm session exactly after %s without filesystem inference',
+        async (kind) => {
+            const db = await createMigratedDb({ url: ':memory:' });
+            const cwd = mkdtempSync(join(tmpdir(), 'spur-warm-history-'));
+            const registry = { active: new Map<string, number>(), overlapped: new Set<string>() };
+            const runId = '11111111-1111-4111-8111-000000001555';
+            const output = { write: () => {}, error: () => {} };
+            try {
+                const seen = stubSpawn(async () => {
+                    throw new Error('warm work must not spawn');
+                });
+                const service = new AgentService({ cwd, env: {}, getDb: async () => db, output });
+                const result = await service.runTraced(
+                    'work',
+                    { agent: 'pi', 'run-id': runId, 'session-dir': join(cwd, 'native-history') },
+                    {
+                        ...resolutionDeps(),
+                        sessionObserverFactory: (observedRunId) =>
+                            new RunSessionObserver({
+                                runId: observedRunId,
+                                getDb: async () => db,
+                                output,
+                                registry,
+                                home: cwd,
+                                cwd,
+                            }),
+                    },
+                    {
+                        correlation: { runId, executionId: 'execution-1555' },
+                        heartbeatMs: 0,
+                        dispatchTurn: async (context) => {
+                            const common = {
+                                turnId: 'warm-turn',
+                                nativeSessionId: 'sdk-native-session-1555',
+                                correlation: context.correlation,
+                                startedAt: new Date().toISOString(),
+                                terminalAt: new Date().toISOString(),
+                            };
+                            return {
+                                kind: 'warm',
+                                outcome:
+                                    kind === 'success'
+                                        ? { ...common, kind, finalText: 'done' }
+                                        : { ...common, kind, reason: 'connection lost after acceptance' },
+                            };
+                        },
+                    },
+                );
+                expect(result.exitCode).toBe(kind === 'success' ? 0 : 3);
+                expect(seen).toHaveLength(0);
+                const rows = await new RunSessionDao(db).getByRunId(runId);
+                expect(rows).toHaveLength(1);
+                expect(rows[0]).toMatchObject({
+                    source: 'pi',
+                    session_id: 'sdk-native-session-1555',
+                    exactness: 'exact',
+                    mechanism: 'supplied',
+                });
+                expect(registry.active.size).toBe(0);
+            } finally {
+                await db.close();
+                rmSync(cwd, { recursive: true, force: true });
+            }
+        },
+    );
+
     test('the spawned pid and streamed output reach the execution observer', async () => {
         const seen = stubSpawn(async (options) => {
             options.onSpawn?.(4242);

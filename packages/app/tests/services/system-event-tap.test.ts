@@ -67,6 +67,7 @@ describe('registerSystemEventTap', () => {
         const tap = registerSystemEventTap(bus, dao, new CapturingLogger());
         const evidence = {
             acceptedAt: '2026-12-08T16:28:17.325Z',
+            terminalAt: '2026-12-08T16:29:17.325Z',
             nativeSessionId: 'session-1555',
             nativeTurnId: 'turn-1555',
             policyDigest: 'sha256:policy',

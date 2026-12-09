@@ -17,6 +17,7 @@ import {
     TeamAgentProcess,
     type TurnSession,
 } from '@gobing-ai/ts-ai-runner';
+import { withAgentIdentity } from './agent-identity';
 import type { SessionCapabilityRecord } from './capability-attestation';
 import type { TurnSessionBinding, WarmTurnSessionHolder } from './warm-turn-dispatch';
 
@@ -119,17 +120,21 @@ function memberDispatchCommand(
 ) {
     return buildAgentCommand(
         canonical,
-        {
-            // The persistent candidate argv (`--mode rpc` / stream-json input):
-            // both the argv-shape gate (below) and the actual member spawn must
-            // probe/drive the stdin-listener dispatch, never the one-shot print
-            // argv the shim falls back to without this flag.
-            ...(persistentStdin ? { persistentStdin: true } : {}),
-            purpose: spec.purpose,
-            ...(typeof spec.config.systemPrompt === 'string' && spec.config.systemPrompt.length > 0
-                ? { systemPrompt: spec.config.systemPrompt }
-                : {}),
-        },
+        withAgentIdentity(
+            canonical,
+            {
+                // The persistent candidate argv (`--mode rpc` / stream-json input):
+                // both the argv-shape gate (below) and the actual member spawn must
+                // probe/drive the stdin-listener dispatch, never the one-shot print
+                // argv the shim falls back to without this flag.
+                ...(persistentStdin ? { persistentStdin: true } : {}),
+                purpose: spec.purpose,
+                ...(typeof spec.config.systemPrompt === 'string' && spec.config.systemPrompt.length > 0
+                    ? { systemPrompt: spec.config.systemPrompt }
+                    : {}),
+            },
+            spec.workspace,
+        ),
         { workspace: spec.workspace },
     );
 }

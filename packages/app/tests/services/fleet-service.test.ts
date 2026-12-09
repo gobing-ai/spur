@@ -132,6 +132,37 @@ async function seedSpec(configDir: string, id: string, tags: string[], type = 'c
 // load / resolve (R1, R3, R4, R7)
 // ---------------------------------------------------------------------------
 
+describe('FleetService identity guidance', () => {
+    test('preserves identity/task/peer facts without retired SDK message commands', async () => {
+        const { project, cleanup } = await makeProject();
+        try {
+            const spec: AgentSpec = {
+                id: 'coder-1',
+                name: 'Coder',
+                type: 'claude',
+                workspace: project,
+                purpose: 'Implement ready work',
+                tags: [],
+                config: {},
+            };
+            await saveAgentSpec(spec, join(project, '.spur/agents'));
+            await saveAgentSpec(
+                { ...spec, id: 'reviewer-1', type: 'codex', purpose: 'Review results' },
+                join(project, '.spur/agents'),
+            );
+            const identity = await makeService(null, project).buildIdentity(spec, '0001', 'Frozen task', project);
+            expect(identity).toContain('agent `coder-1` (claude)');
+            expect(identity).toContain(project);
+            expect(identity).toContain('Your current task: #0001 — Frozen task.');
+            expect(identity).toContain('Your purpose: Implement ready work.');
+            expect(identity).toContain('`reviewer-1` (codex) — Review results');
+            expect(identity).not.toContain('spur message');
+        } finally {
+            await cleanup();
+        }
+    });
+});
+
 describe('FleetService load (0835 R1/R7, 0858 R3)', () => {
     test('returns null when no declaration exists (R7)', async () => {
         const { project, cleanup } = await makeProject();
