@@ -218,7 +218,7 @@ The `decide` options become a union.
 # ~/.config/spur/config.yaml (documented in the shipped config/config.global.yaml)
 decisions:
     paths: []                # optional extra catalog folders (registered layer)
-    maker: typesafe          # default DecisionMaker for every decision point
+    maker: kev-local         # default DecisionMaker for every decision point (1559)
     makers:                  # per-decision-point overrides
         failure-class: laya-local
 ```
@@ -245,25 +245,26 @@ The effective maker is resolved per call. The first source that is set wins:
 
 ### 3.7 Registered makers
 
-Spur registers a subset of the `@gobing-ai/ts-ai-decision` 0.9.1 built-ins through
-`builtins.providerOptions` + `builtins.env` + `builtins.only`; Spur owns no factory of its own.
-One helper (`buildRegistry` in `packages/app/src/decision/decision-service.ts`) builds both the
-serving registry and the probe registry, so registration and readiness cannot drift apart.
+Spur registers **every** `@gobing-ai/ts-ai-decision` 0.9.1 built-in lazily through
+`builtins.providerOptions` + `builtins.env`; Spur owns no factory of its own. `builtins.only` is
+deliberately omitted (1559 R1), so the inventory never shrinks with credentials. One helper
+(`buildRegistry` in `packages/app/src/decision/decision-service.ts`) builds both the serving
+registry and the probe registry, so registration and readiness cannot drift apart.
 
-- **Always on:** `typesafe`, `llm-agent` and `fm-local`. `typesafe` is the ADR-123 implicit
-  default, so a missing `TYPESAFE_API_KEY` must read as `no-backend` (the hub reports the factory's
-  `DecisionConfigError` that way) rather than as an unknown-maker config error.
-- **Registered only when statically ready** — `configured()` decides, and it is a pure query (no
-  factory run, no network, no filesystem): `laya-local` (`LAYA_MODEL_DIR` or a `laya-local`
-  `modelDir`), `clef` (`CLOUDFLARE_ACCOUNT_ID` + `CLOUDFLARE_AUTH_TOKEN`), `gemini`
-  (`GEMINI_API_KEY`) and `openai` (`OPENAI_API_KEY`).
-- **Never registered:** `kev-local` (plan C3).
+- **Registered:** `typesafe`, `kev-local`, `llm-agent`, `fm-local`, `laya-local`, `clef`, `gemini`,
+  `openai`. Registration is static and lazy — no factory runs, no network, no filesystem read — so a
+  built-in stays discoverable and selectable even when its prerequisites are missing.
+- **Registration is not readiness.** A maker whose prerequisites are absent fails at construction and
+  the hub reports `no-backend`; the decision serves its declared fallback. `status` reports the
+  static prerequisites separately (1560 owns that surface).
+- **Implicit floor:** `kev-local` (1559 R2). It applies only when no flag, config or catalog source
+  names a maker; `typesafe` is no longer an implicit default and nothing special-cases it.
 - **Credentials are environment-only**, read by the upstream built-ins from the injected `env`.
   Spur passes `clef.apiToken: CLOUDFLARE_AUTH_TOKEN ?? ''` so the upstream `CLOUDFLARE_API_TOKEN`
   fallback cannot silently enable `clef`: `''` is not nullish, so it reads as missing.
 - **Model:** the driver defaults to `clef-flash`; a catalog `model` (or an `ask({ model })` call)
   selects `clef` instead. Per-decision model selection in config stays out of scope (§1).
-- **`typesafe`** (built-in, the shipped default) reads its key from `TYPESAFE_API_KEY` and the model
+- **`typesafe`** reads its key from `TYPESAFE_API_KEY` and the model
   it serves from the SDK's `TYPESAFE_DEFAULT_MODEL` (absent, `jev-latest`;
   `node_modules/@typesafe-ai/sdk/dist/index.mjs:552`) — both process env, never config. Do not pin it
   with a catalog `model:` field: the hub forwards that field to whichever maker runs as the per-call
@@ -339,10 +340,12 @@ serving registry and the probe registry, so registration and readiness cannot dr
   shape. Per-file params are deferred until a decision needs them.
 - **Outcome history** for drift and calibration analytics is deferred to a follow-up feature.
 
-## 6. Proposed P2 maker adoption (2026-12-08; not implemented)
+## 6. P2 maker adoption (implemented 2026-12-08 by task 1559)
 
-P2 extends this service and registry; preceding sections describe the current implementation.
-See [the plan](../plans/2026-12-08-decision-adoption-brainstorm.md).
+P2 extends this service and registry; §3.7 above states the implemented behaviour and the sections
+before it describe the surface as it ships. See
+[the plan](../plans/2026-12-08-decision-adoption-brainstorm.md). Tasks 1560 (operational status) and
+1561 (outcome-backed evaluation) carry the rest of P2.
 
 - Register all eight upstream built-ins lazily: `typesafe`, `kev-local`, `llm-agent`, `fm-local`,
   `laya-local`, `clef`, `gemini`, `openai`. Registration is not live readiness. Known makers missing

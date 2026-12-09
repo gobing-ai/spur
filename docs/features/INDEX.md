@@ -265,6 +265,6 @@
     ├── [done] **P1**: Spur decision production readiness: events and workflow adoption ([P1_workflow-decision-points-adopt-spur-decision-catalogs.md](./P1_workflow-decision-points-adopt-spur-decision-catalogs.md))
         ├── [done] **P11**: Decision status readiness surface: maker registration, configuration and proof of work ([P11_decision-status-readiness-surface-maker-registration-configuration-and-proof-of-work.md](./P11_decision-status-readiness-surface-maker-registration-configuration-and-proof-of-work.md))
         └── [active] **P12**: Record the TypeSafe model that served each decision ([P12_record-the-typesafe-model-that-served-each-decision.md](./P12_record-the-typesafe-model-that-served-each-decision.md))
-    └── [backlog] **P2**: Complete decision maker support and measured adoption ([P2_complete-decision-maker-support-and-measured-adoption.md](./P2_complete-decision-maker-support-and-measured-adoption.md))
+    └── [active] **P2**: Complete decision maker support and measured adoption ([P2_complete-decision-maker-support-and-measured-adoption.md](./P2_complete-decision-maker-support-and-measured-adoption.md))
 [done] **Q**: Gateway and Board surfaces honor the project switcher registry ([Q_gateway-and-board-surfaces-honor-the-project-switcher-registry.md](./Q_gateway-and-board-surfaces-honor-the-project-switcher-registry.md))
 <!-- END AUTO-GENERATED -->

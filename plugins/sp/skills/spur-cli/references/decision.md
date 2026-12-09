@@ -33,9 +33,11 @@ whole); the same id in two winning files of different basenames is a `duplicateI
 
 **Config keys** (under `decisions:` in the global `~/.config/spur/config.yaml` or project `.spur/config.yaml`):
 `paths` (extra catalog folders forming the `registered` layer), `maker` (default DecisionMaker
-for every decision point), `makers` (per-decision-id overrides), `log` (`full` | `metadata` | `off`,
-how much of each served decision the ledger keeps). An unregistered maker name is a
-config error, never a silent fallback (design §3.6).
+for every decision point — shipped as `kev-local`; set it to any built-in to override), `makers`
+(per-decision-id overrides), `log` (`full` | `metadata` | `off`, how much of each served decision the
+ledger keeps). Precedence is flag > per-decision config > global config > catalog decision > catalog
+defaults > the implicit `kev-local` floor. An unknown maker name is a config error, never a silent
+fallback (design §3.6); a built-in whose prerequisites are missing is a `no-backend` fallback instead.
 
 ## Verb map
 
@@ -46,12 +48,21 @@ config error, never a silent fallback (design §3.6).
 | `outcome` | Record the outcome of one served decision invocation (task 1263 R2): whether the answer turned out to be right, as later observed by the caller. The invocation id is the one a decide step now writes into its result row (invocationId) and that keys the decision.* events and the decision_logs row. The outcome must match ^[a-z0-9-]{1,32}$; --review-severity <wbs> derives it from the worst finding in that task's Review table instead (p1-p4, or none). First write wins: a second outcome for the same invocation exits 0 and reports recorded: false with the outcome that already stands. An unknown invocation id exits 1 (there is no decision to score); a malformed outcome exits 2. The row lands in system_events beside decision.end, on the same run id, so `spur decision status --reliability` can score accuracy against `decisions.outcomeMap`. | `--gate-status` `--json` `--json-envelope` `--review-severity` `--source` |
 | `run` | Validate params and evidence, resolve the effective maker and print the result. Exits 0 for every backend outcome (accepted, low-confidence, no-backend, timeout, error — all resolve to the declared fallback); exits 1 only for caller mistakes before any backend call: unknown id, missing/invalid parameter, unknown or unregistered maker, unreadable evidence file. Evidence is redacted and bounded before it leaves the process and rides the implicit instructions channel of the rendered question. Never writes a workflow resultFile. | `--evidence` `--json` `--json-envelope` `--maker` `--param` |
 | `show` | Full entry for one decision id: type, choices/criteria, parameters, fallback, minConfidence, catalog and layer, plus the effective maker and the source that selected it (flag > config-decision > config-default > catalog-decision > catalog-default). Never constructs a maker. | `--json` `--json-envelope` |
-| `status` | Readiness report in labelled sections: one status line, then errors, the makers with their registration, configuration source, served decisions and recorded evidence, the served decisions with their effective maker and evidence, and the catalog layer counts. Three marks stay separate per row: registered (the registry holds the maker), configured (a config key names it), and recorded (the ledger holds outcomes). A maker can be registered and configured and still have never succeeded: that is what the recorded/accepted counts show. With --probe, each distinct registered effective maker is asked one liveness decision (maker-liveness) through the real resolution, validation and fallback seam, and reports whether it answered. A failing probe never changes the exit code, writes no decision_logs row and emits no decision event, so recorded evidence stays uncontaminated. Without --probe no maker is constructed. With --reliability, reports recorded decision outcomes per decision and maker from the `decision.end` ledger instead (task 1096): samples, acceptedRate, fallbacks by reason, medianConfidence, p50/p95 durationMs and firstSeen/lastSeen. Catalog ids with no recorded rows report evidence: 'none'. Reads recorded rows only and never calls a maker. Exits 0 when clean; exits 1 on any catalog or maker-config error. | `--json` `--json-envelope` `--probe` `--reliability` `--since` |
+| `status` | Readiness report in labelled sections: one status line, a readiness block (catalog validity, selection, static configuration, whether this invocation probed, and the evidence window), advisories for unconfigured built-ins, stale overrides and switched-off decision points, then the makers with their registration/static configuration/configuration source/served decisions/recorded evidence, the served decisions with their effective maker, evidence and outcome-backed `ACCURACY` (`unknown` until labelled outcomes exist), and the catalog layer counts. Three marks stay separate per row: registered (the registry holds the maker), configured (a config key names it), and recorded (the ledger holds outcomes). A maker can be registered and configured and still have never succeeded: that is what the recorded/accepted counts show. With --probe, each distinct registered effective maker is asked one liveness decision (maker-liveness) through the real resolution, validation and fallback seam, and reports whether it answered. A failing probe never changes the exit code, writes no decision_logs row and emits no decision event, so recorded evidence stays uncontaminated. Without --probe no maker is constructed. With --reliability, reports recorded decision outcomes per decision and maker from the `decision.end` ledger instead (task 1096): samples, acceptedRate, fallbacks by reason, medianConfidence, p50/p95 durationMs and firstSeen/lastSeen, plus the same `evidenceWindow`. Catalog ids with no recorded rows report evidence: 'none'. Reads recorded rows only and never calls a maker. Exits 0 when clean; exits 1 on any catalog or maker-config error. | `--json` `--json-envelope` `--probe` `--reliability` `--since` |
 <!-- /generated:inventory:noun:decision -->
 
 All verbs support `--json` (bare payload) and `--json-envelope` (`{ok, data|error}` envelope,
 ADR-091). Failure output for `--json` commands uses the canonical error envelope only under
 `--json-envelope`; plain `--json` keeps the human message on stderr.
+
+**Evaluation (task 1561, fixture mode).** `apps/cli/tests/commands/decision-evaluation.e2e.test.ts`
+runs twelve authored labels through `decision run`/`outcome`/`reliability` against isolated temp
+projects and a local TypeSafe/Kev wire, then exports `report.json` + `report.md` (set
+`P2_DECISION_EVAL_DIR` to keep them). It reports per-case correctness, accepted/fallback denominators,
+latency, baseline, shadow attribution and evidence-linked recommendations. Fixture labels are authored
+truth: the report never claims model quality, and it changes no config, threshold, switch or rule. Live
+comparison stays an operator-invoked `decision run --maker … --evidence <file> --param …` +
+`status --reliability` run.
 
 **Exit codes:** `status` exits 1 on any catalog load error or maker-config error; `show` exits 1 on unknown id; `list` exits 0
 (design §3.4 — load errors surface via `status`) except for an invalid `--layer` value (exit 1).

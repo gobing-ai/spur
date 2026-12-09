@@ -1,10 +1,10 @@
 ---
 schema_version: 1
 name: Make decision status operationally clear and actionable
-status: todo
+status: done
 template: feature-impl
 created_at: 2026-12-09T05:38:33.775Z
-updated_at: "2026-12-09T05:59:04.334Z"
+updated_at: "2026-12-09T07:01:40.502Z"
 feature_id: P2
 priority: P2
 estimate_hours: 6
@@ -12,6 +12,8 @@ estimate_hours: 6
 dependencies: ["1559"]
 ac_altitude: task-local
 ac_numbering: task-local
+done_forced: "false"
+done_reason: unforced close
 ---
 
 ## 1560. Make decision status operationally clear and actionable
@@ -35,10 +37,10 @@ Verified premises: apps/cli/src/commands/decision.ts:479 renders status; package
 
 ### Requirements
 
-- [ ] R1. Show eight supported makers, effective default/source, selected decision count, static prerequisites and next actions without credential values.
-- [ ] R2. Distinguish catalog validity, selected/configured keys, static configuration, opt-in liveness and outcome-backed quality; stale decision overrides and disabled switches are advisory.
-- [ ] R3. Ordinary status never constructs/resolves a maker or starts network/process work; probes remain bounded, effective-maker-only and unlogged; preserve JSON keys and each mode's exit behavior.
-- [ ] R4. Label default evidence as retained-ledger history; retain --since as reliability-only. Show outcome coverage, acceptance, accuracy, fallback accuracy and latency distinctly with missing labels/maps represented as unknown.
+- [x] R1. Show eight supported makers, effective default/source, selected decision count, static prerequisites and next actions without credential values.
+- [x] R2. Distinguish catalog validity, selected/configured keys, static configuration, opt-in liveness and outcome-backed quality; stale decision overrides and disabled switches are advisory.
+- [x] R3. Ordinary status never constructs/resolves a maker or starts network/process work; probes remain bounded, effective-maker-only and unlogged; preserve JSON keys and each mode's exit behavior.
+- [x] R4. Label default evidence as retained-ledger history; retain --since as reliability-only. Show outcome coverage, acceptance, accuracy, fallback accuracy and latency distinctly with missing labels/maps represented as unknown.
 
 ### Acceptance Criteria
 
@@ -93,15 +95,51 @@ Owned files: packages/app/src/decision/decision-service.ts, decision-status-read
 
 ### Solution
 
-<!-- Filled during implementation: file:line change map and concise rationale. -->
+`spur decision status` now separates four facts it previously blurred — selection, static
+configuration, liveness and outcome-backed quality — and labels its evidence window.
+
+| File | Change |
+| --- | --- |
+| `packages/app/src/decision/decision-service.ts:88,150,640,655` | `status()` gains `makerCapabilities` (per built-in: `staticConfigured` from the registry's own `configured()`, plus `requirements` guidance), `effectiveDefaultMaker` (`config-default` \| `implicit-default`), `workflowSwitches` (normalized to `false`) and `staleOverrides`; `DecisionStatusRow.makers` surfaces a catalog chain. Advisories never enter `errors`. |
+| `packages/app/src/decision/decision-service.ts:700` | `MAKER_REQUIREMENTS` — credential/option names or one setup sentence per built-in; no credential value is ever read or printed. |
+| `packages/app/src/decision/decision-status-readiness.ts:57,105,145,205` | `DecisionQualityEvidence` per (decision × maker) pair with the reliability aggregation's own accuracy, fallbackAccuracy, confidence and latency; `evidenceWindow`; `readDecisionStatusReadiness` passes the merged `outcomeMap` into one existing aggregation and skips the `quality` block for a pair with no recorded rows. |
+| `apps/cli/src/commands/decision.ts:380,392,420,487,611` | Status gets the outcome map, emits `evidenceWindow`, and renders a `Readiness` block (catalog validity · selection · static configuration · probed · evidence window), `Advisories` (unconfigured built-ins, stale overrides, switched-off decision points), `STATIC` and `ACCURACY` columns, plus a chain-aware MAKER cell. `--reliability` keeps `{generatedAt, groups}` and adds the same window. |
+| `apps/cli/tests/commands/decision.test.ts:842` | New operational-clarity suite: capability/default/switch/override projection, config-default source, a wire-level proof that ordinary status never reaches a maker (a counting local Kev server records zero hits), pair quality with and without an outcome map, and the reliability window. Human-output expectations updated for the new columns. |
+| `docs/design/decision-observability-and-adoption.md:168,387` | §3.4.1 documents the extended marks and the additive contract; §7 records §7.1 as implemented. |
+| `plugins/sp/skills/spur-cli/references/decision.md:49` | `status` reference rewritten for the readiness block, advisories, `STATIC`/`ACCURACY` and the reliability window. |
+
+Verification: `spur task gate 1560 light` PASS; `apps/cli/tests/commands/decision.test.ts` 41 pass;
+`packages/app/tests/decision` 105 pass.
+
+Not in this task: the isolated evaluation fixtures, labelled replay corpus and adoption report —
+those are 1561's scope.
 
 ### Testing
 
-<!-- Filled during verification: commands run, outcomes, coverage claim or N/A. -->
+**Pipeline verify results**
+
+- Verdict: PASS (from verdict artifact)
+
+| Requirement | Status | Evidence |
+|-------------|--------|----------|
+| R1 — eight makers, effective default/source, selected count, static prerequisites and next actions, no credential values | MET | `packages/app/src/decision/decision-service.ts:640,655,700`; `apps/cli/src/commands/decision.ts:487` (Readiness block + Advisories); `apps/cli/tests/commands/decision.test.ts:846` |
+| R2 — catalog validity, selected/configured keys, static configuration, opt-in liveness and outcome-backed quality distinguished; stale overrides and disabled switches advisory | MET | `packages/app/src/decision/decision-service.ts:150,660`; `apps/cli/tests/commands/decision.test.ts:846,868` (stale override + disabled switch leave `ok: true`, `errors: []`) |
+| R3 — ordinary status constructs no maker, starts no process, makes no network call; probes bounded, effective-maker-only, unlogged; JSON keys and per-mode exits preserved | MET | `apps/cli/tests/commands/decision.test.ts:873` — a counting local Kev server records **0** hits during `decision status`, and `probes` stays absent; existing probe/exit tests still pass |
+| R4 — default evidence labelled retained-ledger; `--since` reliability-only; coverage, acceptance, accuracy, fallback accuracy and latency distinct with unknown represented honestly | MET | `packages/app/src/decision/decision-status-readiness.ts:57,205`; `apps/cli/src/commands/decision.ts:611,392`; `apps/cli/tests/commands/decision.test.ts:889,925` (accuracy null with no accepted sample, `fb` figure shown, no `quality` block for an unserved pair, `evidenceWindow` in both modes) |
+
+| Acceptance Criteria | Status | Evidence Type | Evidence |
+|---------------------|--------|---------------|----------|
+| AC1 | MET | test | `apps/cli/tests/commands/decision.test.ts:842-950` + `spur task gate 1560 light` PASS |
+- Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
 
-<!-- Filled during review: P1-P4 findings, residual risk, and final disposition. -->
+Verdict: PASS (cert: `.spur/run/dev-runall-1560-6be3-review-cert.md`).
+
+R1–R4 MET, AC1 MET. No open findings.
+
+Handoff note for 1561: quality is reported per (decision × maker) pair and no maker-level average is
+computed, so adoption evidence must aggregate pairs explicitly rather than read a maker total.
 
 ### References
 
@@ -111,3 +149,8 @@ Owned files: packages/app/src/decision/decision-service.ts, decision-status-read
 - Concurrent unrelated server/config-project edits and run-1558 worktree preserved; implement after 1559 in a clean lane.
 
 ### History
+
+- 2026-12-09T07:00:21.701Z todo → wip (system)
+- 2026-12-09T07:01:36.417Z wip → testing (system)
+- 2026-12-09T07:01:40.494Z testing → done (system)
+

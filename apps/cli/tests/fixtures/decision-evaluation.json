@@ -1,0 +1,114 @@
+{
+    "schemaVersion": 1,
+    "note": "Fixture truth for the P2 decision evaluation (task 1561). `expectedValue` is the authored label for this case — it is never a production outcome and never a model-quality claim. `observedOutcome` is the label recorded through `spur decision outcome` for the real primary invocation, so accepted and fallback correctness are measured against the same truth.",
+    "cases": [
+        {
+            "caseId": "fc-01-fixable-test",
+            "decisionId": "failure-class",
+            "params": { "wbs": "9001" },
+            "evidence": "FAIL packages/app/tests/a.test.ts > adds two numbers: expected 4, received 5",
+            "expectedValue": "fix",
+            "observedOutcome": "fixed",
+            "backend": { "answer": "fix", "confidence": 0.94 }
+        },
+        {
+            "caseId": "fc-02-unfixable-tool",
+            "decisionId": "failure-class",
+            "params": { "wbs": "9002" },
+            "evidence": "error: command not found: protoc (toolchain missing from PATH)",
+            "expectedValue": "stop",
+            "observedOutcome": "not-fixed",
+            "backend": { "answer": "stop", "confidence": 0.9 }
+        },
+        {
+            "caseId": "fc-03-confidently-wrong",
+            "decisionId": "failure-class",
+            "params": { "wbs": "9003" },
+            "evidence": "src/retry.ts:41:9 - error TS2322: Type 'string' is not assignable to type 'number'",
+            "expectedValue": "fix",
+            "observedOutcome": "not-fixed",
+            "backend": { "answer": "stop", "confidence": 0.97 }
+        },
+        {
+            "caseId": "fc-04-low-confidence",
+            "decisionId": "failure-class",
+            "params": { "wbs": "9004" },
+            "evidence": "gate exited 1 with output that names no in-tree file",
+            "expectedValue": "fix",
+            "observedOutcome": "fixed",
+            "backend": { "answer": "fix", "confidence": 0.41 }
+        },
+        {
+            "caseId": "fc-05-unavailable",
+            "decisionId": "failure-class",
+            "params": { "wbs": "9005" },
+            "evidence": "network error: registry lookup failed",
+            "expectedValue": "fix",
+            "observedOutcome": "fixed",
+            "backend": { "unavailable": true }
+        },
+        {
+            "caseId": "fc-06-fixable-lint",
+            "decisionId": "failure-class",
+            "params": { "wbs": "9006" },
+            "evidence": "packages/app/src/x.ts:12:5 lint/complexity/noExcessiveCognitiveComplexity",
+            "expectedValue": "fix",
+            "observedOutcome": "fixed",
+            "backend": { "answer": "fix", "confidence": 0.88, "shadow": true }
+        },
+        {
+            "caseId": "ef-01-resource",
+            "decisionId": "executor-failure-class",
+            "params": { "wbs": "9011" },
+            "evidence": "429 rate limit exceeded: token budget for this period is exhausted",
+            "expectedValue": "resource-exhaustion",
+            "observedOutcome": "resource",
+            "backend": { "answer": "resource-exhaustion", "confidence": 0.92 }
+        },
+        {
+            "caseId": "ef-02-auth",
+            "decisionId": "executor-failure-class",
+            "params": { "wbs": "9012" },
+            "evidence": "401 invalid api key: token expired",
+            "expectedValue": "auth",
+            "observedOutcome": "auth",
+            "backend": { "answer": "auth", "confidence": 0.93 }
+        },
+        {
+            "caseId": "ef-03-task-defect",
+            "decisionId": "executor-failure-class",
+            "params": { "wbs": "9013" },
+            "evidence": "tsc: src/broken.ts(3,1): error TS1005: ';' expected",
+            "expectedValue": "task-defect",
+            "observedOutcome": "task-defect",
+            "backend": { "answer": "task-defect", "confidence": 0.9 }
+        },
+        {
+            "caseId": "ef-04-wrong-auth",
+            "decisionId": "executor-failure-class",
+            "params": { "wbs": "9014" },
+            "evidence": "socket hang up while connecting to the model proxy",
+            "expectedValue": "task-defect",
+            "observedOutcome": "task-defect",
+            "backend": { "answer": "auth", "confidence": 0.81 }
+        },
+        {
+            "caseId": "ef-05-low-confidence",
+            "decisionId": "executor-failure-class",
+            "params": { "wbs": "9015" },
+            "evidence": "unrecognised exit 1 with no output",
+            "expectedValue": "task-defect",
+            "observedOutcome": "task-defect",
+            "backend": { "answer": "resource-exhaustion", "confidence": 0.35 }
+        },
+        {
+            "caseId": "ef-06-unavailable",
+            "decisionId": "executor-failure-class",
+            "params": { "wbs": "9016" },
+            "evidence": "403 forbidden: missing credential for the provider",
+            "expectedValue": "auth",
+            "observedOutcome": "auth",
+            "backend": { "unavailable": true, "shadow": true }
+        }
+    ]
+}

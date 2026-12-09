@@ -7,6 +7,7 @@ import {
     DecisionInputError,
     type DecisionProbeOutcome,
     type DecisionStatus,
+    type DecisionStatusEvidenceRow,
     type DecisionStatusReadiness,
     decisionCorrelationFromVars,
     decisionLogSink,
@@ -394,8 +395,14 @@ export function registerDecisionCommand(program: Command, context: CliContext): 
                         // 1263 R5: what "right" means for each decision comes from config.
                         ...(outcomeMap !== undefined ? { outcomeMap } : {}),
                     });
+                    // 1560 R4: the window rides beside the unchanged {generatedAt, groups} report, so a
+                    // reader can tell retained history from a filtered slice without new group keys.
+                    const withWindow = {
+                        ...report,
+                        evidenceWindow: { since: options.since ?? null, basis: 'retained-ledger' as const },
+                    };
                     if (options.json === true) {
-                        context.output.write(toEnvelopeJson(report, { enveloped: options.jsonEnvelope === true }));
+                        context.output.write(toEnvelopeJson(withWindow, { enveloped: options.jsonEnvelope === true }));
                     } else {
                         for (const group of report.groups) {
                             context.output.write(
@@ -427,6 +434,7 @@ export function registerDecisionCommand(program: Command, context: CliContext): 
                 const readiness: DecisionStatusReadiness = await readDecisionStatusReadiness(
                     new SystemEventDao(await context.getDb()),
                     status,
+                    context.spurConfig?.decisions?.outcomeMap,
                 );
                 if (options.probe === true) {
                     // Progress goes to stderr: stdout stays the report (and, with --json, one
@@ -443,6 +451,7 @@ export function registerDecisionCommand(program: Command, context: CliContext): 
                                 ...status,
                                 perDecision: readiness.perDecision,
                                 makers: readiness.makers,
+                                evidenceWindow: readiness.evidenceWindow,
                                 ...(readiness.probes !== undefined ? { probes: readiness.probes } : {}),
                             },
                             { enveloped: options.jsonEnvelope === true },
@@ -479,11 +488,43 @@ function isDecisionLayer(value: string): value is (typeof DECISION_LAYERS)[numbe
 function renderDecisionStatus(status: DecisionStatus, readiness: DecisionStatusReadiness): string {
     const makers = readiness.makers;
     const probes = new Map((readiness.probes ?? []).map((probe) => [probe.maker, probe]));
+    const unconfigured = status.makerCapabilities.filter((capability) => !capability.staticConfigured);
+    const switchNames = Object.entries(status.workflowSwitches)
+        .filter(([, enabled]) => !enabled)
+        .map(([name]) => name);
     const lines: string[] = [
         `decision status — ${status.ok ? 'OK' : `FAILED (${status.errors.length} error${status.errors.length === 1 ? '' : 's'})`}` +
             ` · ${status.perDecision.length} decisions · ${makers.length} makers · default maker` +
-            ` ${status.configDefaultMaker ?? '(unset)'} · ${makers.reduce((total, m) => total + m.evidence.recorded, 0)} recorded`,
+            ` ${status.effectiveDefaultMaker.name} (${status.effectiveDefaultMaker.source})` +
+            ` · ${makers.reduce((total, m) => total + m.evidence.recorded, 0)} recorded`,
     ];
+    // 1560 R1/R2: catalog validity, then the three facts an operator must not confuse — selected,
+    // statically configured, and actually probed. Reachability is never claimed here.
+    lines.push(
+        '',
+        'Readiness',
+        `  catalog     ${status.ok ? 'valid' : `invalid (${status.errors.length})`} · ${status.layers.project + status.layers.registered + status.layers.shared} files`,
+        `  selected    ${makers.length} effective maker${makers.length === 1 ? '' : 's'} · ${status.perDecision.length} decisions`,
+        `  configured  ${status.makerCapabilities.filter((c) => c.staticConfigured).length}/${status.makerCapabilities.length} built-ins statically configured — configuration only, never reachability`,
+        `  probed      ${readiness.probes === undefined ? 'no (static report; run --probe to ask each effective maker once)' : `${readiness.probes.length} maker${readiness.probes.length === 1 ? '' : 's'} this invocation`}`,
+        `  evidence    retained ledger${readiness.evidenceWindow.since === null ? ' (whole retained window)' : ` since ${readiness.evidenceWindow.since}`}`,
+    );
+    if (unconfigured.length > 0 || status.staleOverrides.length > 0 || switchNames.length > 0) {
+        lines.push('', 'Advisories');
+        for (const capability of unconfigured) {
+            lines.push(
+                `  ${capability.name} is not statically configured — needs ${capability.requirements.join(', ') || 'setup'}`,
+            );
+        }
+        for (const id of status.staleOverrides) {
+            lines.push(`  decisions.makers.${id} names no served decision (stale override, advisory only)`);
+        }
+        for (const name of switchNames) {
+            lines.push(
+                `  workflows.${name} is off — that decision point keeps its catalog fallback instead of calling a maker`,
+            );
+        }
+    }
     if (status.errors.length > 0) {
         lines.push('', `Errors (${status.errors.length})`, ...status.errors.map((error) => `  ${error}`));
     }
@@ -494,20 +535,26 @@ function renderDecisionStatus(status: DecisionStatus, readiness: DecisionStatusR
             [
                 'ST',
                 'MAKER',
+                'STATIC',
                 'CONFIGURED BY',
                 'SERVES',
                 'RECORDED',
                 'ACCEPTED',
+                'ACCURACY',
                 'LAST SEEN',
                 ...(readiness.probes !== undefined ? ['PROBE'] : []),
             ],
             makers.map((maker) => [
                 maker.registered ? '✓' : '✗',
                 maker.name,
+                status.makerCapabilities.find((c) => c.name === maker.name)?.staticConfigured === true ? '✓' : '—',
                 maker.configuredBy.join(', ') || '—',
                 String(maker.serves.length),
                 String(maker.evidence.recorded),
                 String(maker.evidence.accepted),
+                // A maker's accuracy is never averaged across pairs: it stays unknown here and the
+                // Decisions table below carries the per-pair figure (1560 R4).
+                '—',
                 maker.evidence.lastSeen ?? '—',
                 ...(readiness.probes !== undefined
                     ? [probes.has(maker.name) ? renderProbe(probes.get(maker.name) as DecisionProbeOutcome) : '—']
@@ -517,17 +564,31 @@ function renderDecisionStatus(status: DecisionStatus, readiness: DecisionStatusR
         '',
         `Decisions (${status.perDecision.length})`,
         ...alignTable(
-            ['ST', 'DECISION', 'TYPE', 'MAKER', 'SOURCE', 'MIN', 'LAYER', 'RECORDED', 'ACCEPTED', 'LAST SEEN'],
+            [
+                'ST',
+                'DECISION',
+                'TYPE',
+                'MAKER',
+                'SOURCE',
+                'MIN',
+                'LAYER',
+                'RECORDED',
+                'ACCEPTED',
+                'ACCURACY',
+                'LAST SEEN',
+            ],
             readiness.perDecision.map((row) => [
                 row.registered ? '✓' : '✗',
                 row.id,
                 row.type,
-                row.maker,
+                // A chain shows its whole order so an operator can see the advancement policy.
+                row.makers !== undefined ? row.makers.join('→') : row.maker,
                 row.source,
                 String(row.minConfidence),
                 row.layer,
                 String(row.evidence.recorded),
                 String(row.evidence.accepted),
+                renderQuality(row),
                 row.evidence.lastSeen ?? '—',
             ]),
         ),
@@ -542,6 +603,22 @@ function renderDecisionStatus(status: DecisionStatus, readiness: DecisionStatusR
         }`,
     );
     return lines.join('\n');
+}
+
+/**
+ * One pair's outcome-backed quality as `accuracy (n=… outcomes)`; `unknown` until the ledger has
+ * labelled outcomes and an outcome map, which is the state that must never read as "wrong".
+ */
+function renderQuality(row: DecisionStatusEvidenceRow): string {
+    const quality = row.quality;
+    if (quality === undefined) return 'unknown';
+    const figures: string[] = [];
+    if (quality.accuracy !== null) figures.push(quality.accuracy.toFixed(4));
+    // A pair whose samples all fell back has no accepted-sample accuracy; its fallback correctness
+    // is still measured, and an operator must see which of the two they are reading.
+    if (quality.fallbackAccuracy !== null) figures.push(`fb ${quality.fallbackAccuracy.toFixed(4)}`);
+    if (figures.length === 0) return 'unknown';
+    return `${figures.join(' · ')} (n=${quality.observedOutcomes})`;
 }
 
 /**

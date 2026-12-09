@@ -1,16 +1,18 @@
 ---
 schema_version: 1
 name: Enable every decision maker with Kev-first defaults
-status: todo
+status: done
 template: feature-impl
 created_at: 2026-12-09T05:38:33.771Z
-updated_at: "2026-12-09T05:58:59.674Z"
+updated_at: "2026-12-09T06:50:11.548Z"
 feature_id: P2
 priority: P2
 estimate_hours: 6
 
 ac_altitude: task-local
 ac_numbering: task-local
+done_forced: "false"
+done_reason: unforced close
 ---
 
 ## 1559. Enable every decision maker with Kev-first defaults
@@ -34,11 +36,11 @@ Verified premises: packages/app/src/decision/decision-service.ts:638 excludes Ke
 
 ### Requirements
 
-- [ ] R1. Register typesafe, kev-local, llm-agent, fm-local, laya-local, clef, gemini and openai as lazy built-ins; known missing prerequisites produce backend fallbacks, while unknown names reject before calls.
-- [ ] R2. Set catalog-backed DecisionService's implicit/fresh-scaffold default to kev-local, preserving flag > merged config per-decision > merged config global > catalog entry > catalog defaults > implicit floor; preserve project/global merge semantics and existing machine config.
-- [ ] R3. Use caller-managed Kev via KEV_BASE_URL or its upstream loopback default; outage serves the declared fallback. Do not provision models/toolchains, start servers or synthesize hosted escalation.
-- [ ] R4. Confirm installed built API/schema provenance without an assumed version bump; reuse upstream lifecycle and Cloudflare AUTH_TOKEN policy; verify source, bundle and compiled fallback behavior.
-- [ ] R5. Preserve explicit catalog MakerRef chains, backend-failure-only advancement, singleton explicit overrides and actual terminal maker/attempt attribution; redact nested attempt/shadow errors before existing JSON exposes them.
+- [x] R1. Register typesafe, kev-local, llm-agent, fm-local, laya-local, clef, gemini and openai as lazy built-ins; known missing prerequisites produce backend fallbacks, while unknown names reject before calls.
+- [x] R2. Set catalog-backed DecisionService's implicit/fresh-scaffold default to kev-local, preserving flag > merged config per-decision > merged config global > catalog entry > catalog defaults > implicit floor; preserve project/global merge semantics and existing machine config.
+- [x] R3. Use caller-managed Kev via KEV_BASE_URL or its upstream loopback default; outage serves the declared fallback. Do not provision models/toolchains, start servers or synthesize hosted escalation.
+- [x] R4. Confirm installed built API/schema provenance without an assumed version bump; reuse upstream lifecycle and Cloudflare AUTH_TOKEN policy; verify source, bundle and compiled fallback behavior.
+- [x] R5. Preserve explicit catalog MakerRef chains, backend-failure-only advancement, singleton explicit overrides and actual terminal maker/attempt attribution; redact nested attempt/shadow errors before existing JSON exposes them.
 
 ### Acceptance Criteria
 
@@ -96,15 +98,62 @@ Handoff to 1560: all eight registered, explicit chain names discoverable, select
 
 ### Solution
 
-<!-- Filled during implementation: file:line change map and concise rationale. -->
+Catalog-backed decisions now default to the caller's own Kev, register the whole built-in inventory
+lazily, pass catalog maker chains through as one ordered ref, and redact nested attempt/shadow errors.
+
+| File | Change |
+| --- | --- |
+| `packages/app/src/decision/decision-service.ts:50` | `IMPLICIT_MAKER = 'kev-local'` — the documented implicit floor, applied only when no flag, config or catalog source names a maker. |
+| `packages/app/src/decision/decision-service.ts:214,320` | Both hubs (serving and probe) are constructed with `defaultMaker: IMPLICIT_MAKER`, so selection and liveness probe cannot disagree. |
+| `packages/app/src/decision/decision-service.ts:652` | `buildRegistry` omits `builtins.only`: all eight built-ins register lazily and a missing prerequisite becomes a `no-backend` fallback instead of an unregistered maker. The `clef` `CLOUDFLARE_AUTH_TOKEN ?? ''` policy is unchanged. |
+| `packages/app/src/decision/decision-service.ts:596,664,693` | `effectiveMaker` keeps the documented precedence and now reports a catalog chain's order in `EffectiveMaker.makers`, preserving `name` as the first entry for existing consumers. |
+| `packages/app/src/decision/decision-service.ts:469` | `decide` passes the ordered `MakerRef` to the hub, so upstream ADR-040 advancement (backend failure advances, low confidence stops) actually runs; previously only the first name was sent. |
+| `packages/app/src/decision/decision-service.ts:676` | `redactNestedErrors` bounds and redacts `attempts[].error` and `shadow.error` with the same secret set the primary cause uses; the primary value, reason and numeric metadata are untouched. |
+| `config/config.global.yaml:185` | Shipped scaffold default `decisions.maker: kev-local`, with the caller-managed-endpoint contract in the comment. |
+| `packages/app/tests/decision/decision-service.test.ts:360,470` | Behaviour proofs: eight-name inventory, Kev wire success plus outage over a real local HTTP server, chain order and terminal attribution, nested-error redaction; the pre-existing "unregistered when unconfigured" expectations were rewritten to the new registration policy. |
+| `apps/cli/tests/commands/decision.test.ts:183` | CLI proof that a bare catalog falls to `kev-local`; the offline readiness/probe fixture pins `typesafe` so those proofs stay deterministic, and the probe test now expects one probe per distinct effective maker. |
+| `docs/design/decision-catalog.md:216,251,339` | §3.6 example, §3.7 registration policy and §6 status updated to the implemented behaviour. |
+| `plugins/sp/skills/spur-cli/references/decision.md:34` | Config-key reference: shipped default `kev-local`, full precedence chain, missing-prerequisite vs unknown-name distinction. |
+
+Verification: `spur task gate 1559 light` PASS; `packages/app/tests/decision` 105 pass;
+`apps/cli/tests/commands/decision.test.ts` 36 pass; `bun run --filter @gobing-ai/spur build:bundle`
+regenerated `apps/cli/config/config.global.yaml` carrying `maker: kev-local`.
+
+**Not proven here (left to 1560/1561 or the operator):** live success of the hosted/vendor makers
+(fm/laya hardware, hosted credentials), the static-prerequisite readiness surface (1560), and the
+outcome-backed evaluation (1561). No dependency change was needed: the installed `ts-ai-decision`
+0.9.1 exposes `defaultMaker`, the full `MakerRef` chain and `builtins.only` as assumed.
 
 ### Testing
 
-<!-- Filled during verification: commands run, outcomes, coverage claim or N/A. -->
+**Pipeline verify results**
+
+- Verdict: PASS (from verdict artifact)
+
+| Requirement | Status | Evidence |
+|-------------|--------|----------|
+| R1 — all eight built-ins register lazily; missing prerequisites fall back; unknown names reject before calls | MET | `packages/app/src/decision/decision-service.ts:652`; `packages/app/tests/decision/decision-service.test.ts:360` (8-name inventory, gemini fallback, `not-a-maker` rejection) |
+| R2 — implicit default `kev-local` with flag > per-decision > global > catalog decision > catalog defaults preserved | MET | `packages/app/src/decision/decision-service.ts:50,214,320,596`; `packages/app/tests/decision/decision-service.test.ts:470`; `apps/cli/tests/commands/decision.test.ts:183`; `config/config.global.yaml:185` |
+| R3 — caller-managed Kev via `KEV_BASE_URL`/loopback default; outage serves the declared fallback; no provisioning or hosted escalation | MET | `packages/app/tests/decision/decision-service.test.ts:505` (real local Kev-wire HTTP server: accepted answer, then closed-port outage → declared fallback with `no-backend`); no server start, model download or hosted call exists in the diff |
+| R4 — installed API/schema provenance without a version bump; upstream lifecycle and `CLOUDFLARE_AUTH_TOKEN` policy reused; source, bundle and compiled behaviour verified | MET | no dependency change (`package.json:33` still `0.9.1`); `packages/app/src/decision/decision-service.ts:652` keeps the `AUTH_TOKEN ?? ''` policy; `bun run --filter @gobing-ai/spur build:bundle` regenerated `apps/cli/config/config.global.yaml:185`; `apps/cli/dist/cli/spur` embeds `maker: kev-local` (1 occurrence) and serves `source: default, reason: no-backend, error: DecisionConnectionError` for an absent Kev |
+| R5 — catalog MakerRef chains preserved, backend-failure-only advancement, singleton overrides, terminal attribution, nested errors redacted | MET | `packages/app/src/decision/decision-service.ts:469,676`; `packages/app/tests/decision/decision-service.test.ts:540,600` (chain order `['typesafe','gemini']` with terminal `gemini`; single-name result has no `attempts`; nested attempt/shadow messages `[REDACTED]` and bounded) |
+
+| Acceptance Criteria | Status | Evidence Type | Evidence |
+|---------------------|--------|---------------|----------|
+| AC1 | MET | test | `packages/app/tests/decision/decision-service.test.ts:360-640` + `apps/cli/tests/commands/decision.test.ts:183` + `spur task gate 1559 light` PASS (36 CLI / 105 app decision tests) |
+- Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
 
-<!-- Filled during review: P1-P4 findings, residual risk, and final disposition. -->
+Verdict: PASS (cert: `.spur/run/dev-runall-1559-6be3-review-cert.md`).
+
+R1–R5 MET, AC1 MET. No open P1–P3 findings.
+
+Residual risk handed to 1560: with no Kev server an unconfigured machine now pays a measured 20.9 s
+of upstream retry/backoff before the declared fallback, because `kev-local` reuses the TypeSafe
+provider's retry policy. Bounding that outage path and surfacing an actionable reason is 1560's
+operational-status scope; 1559's R3 contract (declared fallback, no provisioning, no hosted
+escalation) holds.
 
 ### References
 
@@ -114,3 +163,8 @@ Handoff to 1560: all eight registered, explicit chain names discoverable, select
 - Concurrency snapshot: main has unrelated apps/server/src/serve.ts, apps/server/tests/serve.test.ts, packages/config/src/projects.ts and packages/config/tests/projects.test.ts edits; separate worktree spur-new-run-1558-e8bc exists. No wip task was returned. Preserve all starting changes; implement in a clean isolated lane.
 
 ### History
+
+- 2026-12-09T06:48:03.597Z todo → wip (system)
+- 2026-12-09T06:50:06.246Z wip → testing (system)
+- 2026-12-09T06:50:11.538Z testing → done (system)
+

@@ -126,7 +126,7 @@ describe('DecisionService (task 1092, design §3.3/§3.6)', () => {
         ]);
     });
 
-    test('a catalog maker chain resolves to its first entry, not the raw array', async () => {
+    test('a catalog maker chain keeps its order and reports it beside the first name', async () => {
         const root = await newRoot();
         roots.push(root);
         await writeCatalog(
@@ -154,15 +154,18 @@ decisions:
 `,
         );
         const service = await getDecisionService(null as never, root, join(root, 'shared'));
-        // Entry chain and defaults chain each resolve to their own first entry (ADR-040 order);
-        // the hub only loads a chain whose every name is registered.
+        // Entry chain and defaults chain each keep their declared order (ADR-040); `name` stays the
+        // first entry for every consumer that predates the chain field, and the hub only loads a
+        // chain whose every name is registered.
         expect(service.describe('chained-entry').effectiveMaker).toEqual({
             name: 'fm-local',
             source: 'catalog-decision',
+            makers: ['fm-local', 'typesafe'],
         });
         expect(service.describe('chained-defaults').effectiveMaker).toEqual({
             name: 'typesafe',
             source: 'catalog-default',
+            makers: ['typesafe', 'fm-local'],
         });
     });
 
@@ -250,7 +253,7 @@ const withEnv = async (vars: Record<string, string>, run: () => Promise<void>): 
 };
 
 describe('DecisionService — hosted clef maker (design §3.6)', () => {
-    test('without Cloudflare credentials the maker is unregistered and a catalog naming it fails closed', async () => {
+    test('without Cloudflare credentials the maker registers, the catalog loads, and the call falls back', async () => {
         await withEnv({}, async () => {
             removeEnvVar('CLOUDFLARE_ACCOUNT_ID');
             removeEnvVar('CLOUDFLARE_AUTH_TOKEN');
@@ -259,11 +262,16 @@ describe('DecisionService — hosted clef maker (design §3.6)', () => {
             await writeCatalog(root, 'clef.yaml', CLEF_CATALOG);
             const service = await getDecisionService(null as never, root, join(root, 'shared'));
             const status = service.status();
-            expect(status.registeredMakers).not.toContain('clef');
-            // A missing backend is reported, never served as a silent fallback.
-            expect(status.ok).toBe(false);
-            expect(status.errors.join(' ')).toContain("maker 'clef' that is not registered");
-            await expect(service.decide('hosted-pick', {})).rejects.toThrow(/hosted-pick/);
+            // 1559 R1: the built-in is selectable lazily; a missing prerequisite is a backend
+            // failure served as the declared fallback, never a hidden or silently degraded maker.
+            expect(status.registeredMakers).toContain('clef');
+            expect(status.ok).toBe(true);
+            await expect(service.decide('hosted-pick', {})).resolves.toMatchObject({
+                value: 'slow',
+                source: 'default',
+                reason: 'no-backend',
+                maker: 'clef',
+            });
         });
     });
 
@@ -304,16 +312,22 @@ describe.each([
     const catalog = CLEF_CATALOG.replace('maker: clef', `maker: ${maker}`);
 
     for (const absent of [undefined, '']) {
-        test(`${envVar}=${JSON.stringify(absent)} leaves the maker unregistered and a catalog naming it fails closed`, async () => {
+        test(`${envVar}=${JSON.stringify(absent)} registers the maker, loads the catalog, and falls back`, async () => {
             await withEnv(absent === undefined ? {} : { [envVar]: absent }, async () => {
                 if (absent === undefined) removeEnvVar(envVar);
                 const root = await newRoot();
                 roots.push(root);
                 await writeCatalog(root, `${maker}.yaml`, catalog);
                 const service = await getDecisionService(null as never, root, join(root, 'shared'));
-                expect(service.status().registeredMakers).not.toContain(maker);
-                expect(service.status().ok).toBe(false);
-                expect(service.status().errors.join(' ')).toContain(`maker '${maker}' that is not registered`);
+                // 1559 R1: registration is unconditional; the missing key is a backend failure.
+                expect(service.status().registeredMakers).toContain(maker);
+                expect(service.status().ok).toBe(true);
+                await expect(service.decide('hosted-pick', {})).resolves.toMatchObject({
+                    value: 'slow',
+                    source: 'default',
+                    reason: 'no-backend',
+                    maker,
+                });
             });
         });
     }
@@ -343,7 +357,7 @@ describe.each([
  * Pinned because a wrong `only` list either hides a working backend or registers one that silently
  * degrades to a fallback on every call.
  */
-describe('DecisionService — built-in registry readiness (R4)', () => {
+describe('DecisionService — built-in registry (1559 R1: every maker selectable, lazily)', () => {
     const MAKER_ENV = [
         'TYPESAFE_API_KEY',
         'GEMINI_API_KEY',
@@ -352,79 +366,66 @@ describe('DecisionService — built-in registry readiness (R4)', () => {
         'CLOUDFLARE_AUTH_TOKEN',
         'CLOUDFLARE_API_TOKEN',
         'LAYA_MODEL_DIR',
+        'KEV_BASE_URL',
     ];
 
     const clearMakerEnv = (): void => {
         for (const key of MAKER_ENV) removeEnvVar(key);
     };
 
-    test('with no credentials: typesafe, llm-agent and fm-local only', async () => {
+    test('with no credentials all eight built-ins register, and a missing prerequisite serves the fallback', async () => {
         clearMakerEnv();
         const root = await newRoot();
         roots.push(root);
         await writeCatalog(root, 'base.yaml', CATALOG);
         const service = await getDecisionService(null as never, root, join(root, 'shared'));
-        const registered = service.status().registeredMakers;
-        expect(registered).toEqual(expect.arrayContaining(['typesafe', 'llm-agent', 'fm-local']));
-        for (const absent of ['laya-local', 'clef', 'gemini', 'openai', 'kev-local']) {
-            expect(registered).not.toContain(absent);
-        }
-        // typesafe stays the ADR-123 implicit default: a missing key degrades, it does not turn into
-        // an unknown-maker config error.
+        // 1559 R1: registration is static and lazy — the inventory no longer shrinks with
+        // credentials, so every built-in stays discoverable and selectable.
+        expect([...service.status().registeredMakers].sort()).toEqual([
+            'clef',
+            'fm-local',
+            'gemini',
+            'kev-local',
+            'laya-local',
+            'llm-agent',
+            'openai',
+            'typesafe',
+        ]);
+        // The catalog's explicit default still outranks the implicit floor, and a maker whose
+        // prerequisites are missing degrades to the declared fallback instead of a config error.
         await expect(service.decide('pick-lane', {})).resolves.toMatchObject({
             value: 'slow',
             source: 'default',
             reason: 'no-backend',
             maker: 'typesafe',
         });
-        // A maker that is genuinely not registered still fails closed when named explicitly.
-        await expect(service.decide('pick-lane', {}, { maker: 'gemini' })).rejects.toThrow(/gemini/);
-    });
-
-    test('GEMINI_API_KEY registers gemini', async () => {
-        clearMakerEnv();
-        await withEnv({ GEMINI_API_KEY: 'gemini-key' }, async () => {
-            const root = await newRoot();
-            roots.push(root);
-            await writeCatalog(root, 'base.yaml', CATALOG);
-            const service = await getDecisionService(null as never, root, join(root, 'shared'));
-            expect(service.status().registeredMakers).toContain('gemini');
+        await expect(service.decide('pick-lane', {}, { maker: 'gemini' })).resolves.toMatchObject({
+            value: 'slow',
+            source: 'default',
+            reason: 'no-backend',
+            maker: 'gemini',
         });
+        // A name that is not a built-in at all still rejects before any backend interaction.
+        await expect(service.decide('pick-lane', {}, { maker: 'not-a-maker' })).rejects.toThrow(/not-a-maker/);
     });
 
-    test('LAYA_MODEL_DIR registers laya-local', async () => {
-        clearMakerEnv();
-        // The readiness query is static: it never touches the model directory it names.
-        await withEnv({ LAYA_MODEL_DIR: '/nonexistent/laya-model' }, async () => {
-            const root = await newRoot();
-            roots.push(root);
-            await writeCatalog(root, 'base.yaml', CATALOG);
-            const service = await getDecisionService(null as never, root, join(root, 'shared'));
-            expect(service.status().registeredMakers).toContain('laya-local');
-        });
-    });
-
-    test('account id + CLOUDFLARE_AUTH_TOKEN registers clef', async () => {
-        clearMakerEnv();
-        await withEnv({ CLOUDFLARE_ACCOUNT_ID: 'account', CLOUDFLARE_AUTH_TOKEN: 'cf-token' }, async () => {
-            const root = await newRoot();
-            roots.push(root);
-            await writeCatalog(root, 'base.yaml', CATALOG);
-            const service = await getDecisionService(null as never, root, join(root, 'shared'));
-            expect(service.status().registeredMakers).toContain('clef');
-        });
-    });
-
-    test('CLOUDFLARE_API_TOKEN alone does not register clef', async () => {
+    test('CLOUDFLARE_API_TOKEN alone never enables the hosted clef path', async () => {
         clearMakerEnv();
         // Spur documents only CLOUDFLARE_AUTH_TOKEN; the upstream fallback must stay blocked, or the
-        // user-facing credential contract would silently widen.
+        // user-facing credential contract would silently widen. The maker registers (R1) and its
+        // missing token reads as a missing prerequisite — the declared fallback, never a call.
         await withEnv({ CLOUDFLARE_ACCOUNT_ID: 'account', CLOUDFLARE_API_TOKEN: 'upstream-token' }, async () => {
             const root = await newRoot();
             roots.push(root);
             await writeCatalog(root, 'base.yaml', CATALOG);
             const service = await getDecisionService(null as never, root, join(root, 'shared'));
-            expect(service.status().registeredMakers).not.toContain('clef');
+            expect(service.status().registeredMakers).toContain('clef');
+            await expect(service.decide('pick-lane', {}, { maker: 'clef' })).resolves.toMatchObject({
+                value: 'slow',
+                source: 'default',
+                reason: 'no-backend',
+                maker: 'clef',
+            });
         });
     });
     test('an unusable LAYA_MODEL_DIR degrades laya-local with no-backend, naming the missing file (AC4)', async () => {
@@ -447,6 +448,211 @@ describe('DecisionService — built-in registry readiness (R4)', () => {
             // A missing model file, not an unresolved module: the ONNX peer is optional, so on an
             // install without it (`--no-optional`) the same slot names the peer instead.
             expect(served.error?.message ?? '').toMatch(/rl_agent_config\.json|onnxruntime-node/);
+        });
+    });
+});
+
+/**
+ * 1559 — the maker policy behind the CLI, the catalog workflow actions and the evidence gates.
+ * `kev-local` is the implicit floor; every built-in is selectable; a catalog chain is preserved
+ * as an ordered MakerRef; nested attempt/shadow errors leave the service redacted.
+ */
+describe('DecisionService — 1559 maker policy (R2/R3/R5)', () => {
+    /** No catalog-level maker anywhere: the floor is the service's own default. */
+    const FLOOR_CATALOG = `
+version: 1
+decisions:
+    pick-lane:
+        type: choice
+        criteria:
+            fast: go fast
+            slow: go slow
+        fallback: slow
+`;
+
+    const clearEnv = (): void => {
+        for (const key of ['TYPESAFE_API_KEY', 'KEV_BASE_URL', 'LAYA_MODEL_DIR', 'GEMINI_API_KEY']) {
+            removeEnvVar(key);
+        }
+    };
+
+    /** A real local Kev-wire server (TypeSafe wire): one Jev request in, one answer map out. */
+    const withKevWire = async (
+        answer: Record<string, unknown>,
+        fn: (baseURL: string) => Promise<void>,
+    ): Promise<void> => {
+        const server = Bun.serve({
+            port: 0,
+            hostname: '127.0.0.1',
+            fetch: async () =>
+                new Response(JSON.stringify({ answers: answer, model: 'kev-latest' }), {
+                    headers: { 'content-type': 'application/json' },
+                }),
+        });
+        try {
+            await fn(`http://127.0.0.1:${server.port}`);
+        } finally {
+            server.stop(true);
+        }
+    };
+
+    test('R2: the implicit floor is kev-local, and explicit flag/config/catalog choices still win', async () => {
+        clearEnv();
+        const root = await newRoot();
+        roots.push(root);
+        await writeCatalog(root, 'floor.yaml', FLOOR_CATALOG);
+        const service = await getDecisionService(null as never, root, join(root, 'shared'));
+        // Nothing configured, nothing in the catalog: Kev is the floor, still reported as the
+        // catalog layer because that is where the served contract lives.
+        expect(service.describe('pick-lane').effectiveMaker).toEqual({ name: 'kev-local', source: 'catalog-default' });
+
+        const configured = await getDecisionService(
+            { decisions: { maker: 'typesafe', makers: { 'pick-lane': 'llm-agent' } } } as never,
+            root,
+            join(root, 'shared'),
+        );
+        // per-decision config > global config > implicit floor.
+        expect(configured.describe('pick-lane').effectiveMaker).toEqual({
+            name: 'llm-agent',
+            source: 'config-decision',
+        });
+        // The per-call flag still outranks every configured source (single-name semantics).
+        expect((await configured.decide('pick-lane', {}, { maker: 'gemini' })).maker).toBe('gemini');
+    });
+
+    test('R3: a caller-managed Kev answers over the real wire and an outage serves the declared fallback', async () => {
+        clearEnv();
+        const root = await newRoot();
+        roots.push(root);
+        await writeCatalog(root, 'floor.yaml', FLOOR_CATALOG);
+        await withKevWire(
+            {
+                'pick-lane': {
+                    type: 'choice',
+                    choice: 'fast',
+                    confidence: 0.93,
+                    probabilities: { fast: 0.93, slow: 0.07 },
+                },
+            },
+            async (baseURL) => {
+                await withEnv({ KEV_BASE_URL: baseURL }, async () => {
+                    const service = await getDecisionService(null as never, root, join(root, 'shared'));
+                    const served = await service.decide('pick-lane', {});
+                    expect(served).toMatchObject({
+                        value: 'fast',
+                        source: 'model',
+                        reason: 'accepted',
+                        maker: 'kev-local',
+                        servedModel: 'kev-latest',
+                    });
+                });
+            },
+        );
+        // Outage: a caller-managed server that is not there is a fallback, never a throw and never a
+        // spawned server or model download (R3).
+        await withEnv({ KEV_BASE_URL: 'http://127.0.0.1:1' }, async () => {
+            const outageRoot = await newRoot();
+            roots.push(outageRoot);
+            await writeCatalog(outageRoot, 'floor.yaml', FLOOR_CATALOG);
+            const service = await getDecisionService(null as never, outageRoot, join(outageRoot, 'shared'));
+            const served = await service.decide('pick-lane', {});
+            expect(served).toMatchObject({ value: 'slow', source: 'default', maker: 'kev-local' });
+            expect(['no-backend', 'timeout', 'error']).toContain(served.reason);
+            expect(served.error).toBeDefined();
+        });
+    });
+
+    test('R5: a catalog chain reaches the hub as one ordered order and attributes the terminal attempt', async () => {
+        clearEnv();
+        const root = await newRoot();
+        roots.push(root);
+        await writeCatalog(
+            root,
+            'chain.yaml',
+            `
+version: 1
+decisions:
+    chained:
+        type: choice
+        criteria:
+            a: a
+            b: b
+        fallback: a
+        maker: [typesafe, gemini]
+    single:
+        type: choice
+        criteria:
+            a: a
+            b: b
+        fallback: a
+        maker: typesafe
+`,
+        );
+        const service = await getDecisionService(null as never, root, join(root, 'shared'));
+        expect(service.describe('chained').effectiveMaker).toEqual({
+            name: 'typesafe',
+            source: 'catalog-decision',
+            makers: ['typesafe', 'gemini'],
+        });
+        const served = await service.decide('chained', {});
+        // Both backends are unconfigured, so the chain advances on backend failure and the result
+        // attributes the terminal maker plus every attempt in declared order (ADR-040).
+        expect(served).toMatchObject({ source: 'default', reason: 'no-backend', maker: 'gemini' });
+        expect(served.attempts?.map((attempt) => attempt.maker)).toEqual(['typesafe', 'gemini']);
+        // A single-name decision keeps its exact previous shape: no attempts array.
+        expect((await service.decide('single', {})).attempts).toBeUndefined();
+    });
+
+    test('R5: nested attempt and shadow errors leave the service redacted and bounded', async () => {
+        clearEnv();
+        const secret = 'nested-secret-98765';
+        await withEnv({ TYPESAFE_API_KEY: secret }, async () => {
+            const root = await newRoot();
+            roots.push(root);
+            await writeCatalog(root, 'floor.yaml', FLOOR_CATALOG);
+            const service = await getDecisionService(null as never, root, join(root, 'shared'));
+            const spy = spyOn(DecisionHub.prototype, 'decide').mockResolvedValue({
+                id: 'pick-lane',
+                type: 'choice',
+                value: 'slow',
+                confidence: null,
+                source: 'default',
+                reason: 'no-backend',
+                maker: 'fm-local',
+                durationMs: 4,
+                attempts: [
+                    {
+                        maker: 'typesafe',
+                        reason: 'error',
+                        durationMs: 2,
+                        error: { name: 'TypeSafeAuthError', message: `key ${secret} rejected ${'x'.repeat(900)}` },
+                    },
+                ],
+                shadow: {
+                    maker: 'gemini',
+                    confidence: null,
+                    reason: 'error',
+                    durationMs: 1,
+                    error: { name: 'GeminiError', message: `token ${secret} refused` },
+                },
+            } as never);
+            let served: Awaited<ReturnType<typeof service.decide>>;
+            try {
+                served = await service.decide('pick-lane', {});
+            } finally {
+                spy.mockRestore();
+            }
+            // The primary result and its numeric metadata survive untouched…
+            expect(served).toMatchObject({ value: 'slow', maker: 'fm-local', reason: 'no-backend' });
+            expect(served.attempts?.[0]?.durationMs).toBe(2);
+            // …while every nested message leaves redacted and bounded.
+            for (const message of [served.attempts?.[0]?.error?.message, served.shadow?.error?.message]) {
+                expect(message).toContain('[REDACTED]');
+                expect(message).not.toContain(secret);
+                // redactAndBound appends a single ellipsis marker past its slice, so the bound is
+                // the contract's own: 512 content characters plus that marker.
+                expect((message ?? '').length).toBeLessThanOrEqual(513);
+            }
         });
     });
 });

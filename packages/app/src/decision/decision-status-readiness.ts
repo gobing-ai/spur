@@ -14,7 +14,11 @@
  */
 
 import type { SystemEventDao } from '@gobing-ai/spur-domain';
-import { type DecisionReliabilityGroup, decisionReliability } from './decision-reliability';
+import {
+    type DecisionReliabilityGroup,
+    type DecisionReliabilitySpec,
+    decisionReliability,
+} from './decision-reliability';
 import type { DecisionProbeOutcome, DecisionStatus, DecisionStatusRow } from './decision-service';
 
 /** Recorded ledger evidence for one decision or one maker. */
@@ -27,8 +31,7 @@ export interface DecisionEvidence {
     lastSeen: string | null;
 }
 
-/** One row of the readiness report's Makers table. */
-export interface DecisionMakerReadiness {
+/** One row of the readiness report's Makers table. */ export interface DecisionMakerReadiness {
     name: string;
     /** The registry holds this name. `false` with `configuredBy` non-empty is a config error. */
     registered: boolean;
@@ -40,9 +43,42 @@ export interface DecisionMakerReadiness {
     evidence: DecisionEvidence;
 }
 
+/**
+ * One (decision × maker) pair's OUTCOME-BACKED quality (1560 R4). Every figure is the reliability
+ * aggregation's own — nothing is re-scored here — and each is null when the evidence or the
+ * configured outcome map cannot support it, so "unknown" stays distinguishable from zero.
+ */
+export interface DecisionQualityEvidence {
+    /** Recorded `decision.end` rows for this pair. */
+    samples: number;
+    /** Share of those rows where the maker answered without falling back. */
+    acceptedRate: number;
+    /** Share of labelled outcomes that matched `decisions.outcomeMap`; null without labels. */
+    accuracy: number | null;
+    /** The same, restricted to fallback-served rows; null without labels. */
+    fallbackAccuracy: number | null;
+    medianConfidence: number | null;
+    p50DurationMs: number | null;
+    p95DurationMs: number | null;
+    /** Recorded outcomes by label, e.g. `{ fixed: 3 }`. */
+    outcomes: Readonly<Record<string, number>>;
+    /** Total recorded outcomes behind {@link accuracy} — 0 means "not judged yet", not "wrong". */
+    observedOutcomes: number;
+    /** Which evidence this row reads: the retained ledger, never a probe from this invocation. */
+    basis: 'retained-ledger';
+}
+
 /** A {@link DecisionStatusRow} plus its recorded evidence. */
 export interface DecisionStatusEvidenceRow extends DecisionStatusRow {
     evidence: DecisionEvidence;
+    /** Present when the row has recorded rows or a reliability group; unknown figures stay null. */
+    quality?: DecisionQualityEvidence;
+}
+
+/** Where the report's evidence came from — retained history, not a live check (1560 R4). */
+export interface DecisionEvidenceWindow {
+    since: string | null;
+    basis: 'retained-ledger';
 }
 
 /** The additive readiness overlay on {@link DecisionStatus}. */
@@ -51,6 +87,8 @@ export interface DecisionStatusReadiness {
     perDecision: DecisionStatusEvidenceRow[];
     /** Present only when the caller probed; one entry per probed maker, in report order. */
     probes?: DecisionProbeOutcome[];
+    /** 1560 R4: the evidence basis and window this report read. */
+    evidenceWindow: DecisionEvidenceWindow;
 }
 
 /**
@@ -98,13 +136,20 @@ const NO_EVIDENCE: DecisionEvidence = { recorded: 0, accepted: 0, lastSeen: null
 export function decisionStatusReadiness(
     status: DecisionStatus,
     groups: readonly DecisionReliabilityGroup[] = [],
+    window: { since?: string } = {},
 ): DecisionStatusReadiness {
     const byPair = new Map(groups.map((group) => [evidenceKey(group.decisionId, group.maker), group]));
 
-    const perDecision: DecisionStatusEvidenceRow[] = status.perDecision.map((row) => ({
-        ...row,
-        evidence: toEvidence(byPair.get(evidenceKey(row.id, row.maker))),
-    }));
+    const perDecision: DecisionStatusEvidenceRow[] = status.perDecision.map((row) => {
+        const group = byPair.get(evidenceKey(row.id, row.maker));
+        return {
+            ...row,
+            evidence: toEvidence(group),
+            // A pair with no recorded rows carries no quality block: absence says "never exercised",
+            // which is stronger than a row of zeroes that reads like a measured score.
+            ...(group !== undefined && group.samples > 0 ? { quality: toQuality(group) } : {}),
+        };
+    });
 
     // Registered makers first (the registry is the authority), then any configured name the
     // registry does not hold — a config error that must stay visible in the Makers table
@@ -141,15 +186,42 @@ export function decisionStatusReadiness(
         };
     });
 
-    return { makers, perDecision };
+    return { makers, perDecision, evidenceWindow: { since: window.since ?? null, basis: 'retained-ledger' } };
+}
+
+/**
+ * One reliability group as quality evidence. Nothing is recomputed: accuracy, fallback accuracy and
+ * the latency percentiles are the aggregation's own figures, and `observedOutcomes` is the number of
+ * recorded outcomes behind them (0 with an unlabelled ledger, which reads as unknown, not as wrong).
+ */
+function toQuality(group: DecisionReliabilityGroup): DecisionQualityEvidence {
+    return {
+        samples: group.samples,
+        acceptedRate: group.acceptedRate,
+        accuracy: group.accuracy,
+        fallbackAccuracy: group.fallbackAccuracy,
+        medianConfidence: group.medianConfidence,
+        p50DurationMs: group.p50DurationMs,
+        p95DurationMs: group.p95DurationMs,
+        outcomes: group.outcomes,
+        observedOutcomes: Object.values(group.outcomes).reduce((total, count) => total + count, 0),
+        basis: 'retained-ledger',
+    };
 }
 
 /** {@link decisionStatusReadiness} over the project's recorded ledger. Reads; never calls a maker. */
 export async function readDecisionStatusReadiness(
     dao: SystemEventDao,
     status: DecisionStatus,
+    outcomeMap?: DecisionReliabilitySpec['outcomeMap'],
 ): Promise<DecisionStatusReadiness> {
-    const report = await decisionReliability(dao);
+    // 1560 R4: one existing aggregation with the operator's own outcome map, so the report can
+    // distinguish "answered often" from "answered right". The retained-ledger counters are
+    // unchanged; only the pair-level quality fields are new.
+    const report = await decisionReliability(dao, {
+        catalog: status.perDecision.map((row) => ({ decisionId: row.id, maker: row.maker })),
+        ...(outcomeMap !== undefined ? { outcomeMap } : {}),
+    });
     return decisionStatusReadiness(status, report.groups);
 }
 

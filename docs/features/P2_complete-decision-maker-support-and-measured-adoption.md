@@ -2,11 +2,11 @@
 schema_version: 1
 id: "P2"
 name: "Complete decision maker support and measured adoption"
-status: backlog
+status: active
 priority: P2
 tags: []
 created_at: "2026-12-09T05:35:26.737Z"
-updated_at: "2026-12-09T05:40:22.828Z"
+updated_at: "2026-12-09T06:50:09.012Z"
 ---
 
 # P2: Complete decision maker support and measured adoption
@@ -75,9 +75,12 @@ Feature: Complete decision maker support and measured adoption
 | --- | ---- | ------ |
 | 1561 | Establish outcome-backed decision evaluation and adoption evidence | todo |
 | 1560 | Make decision status operationally clear and actionable | todo |
-| 1559 | Enable every decision maker with Kev-first defaults | todo |
+| 1559 | Enable every decision maker with Kev-first defaults | testing |
 <!-- END AUTO-GENERATED -->
 
 ## Notes
 
 ## History
+
+- 2026-12-09T06:50:09.012Z backlog → active (system)
+

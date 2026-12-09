@@ -2,6 +2,7 @@ import { afterAll, describe, expect, test } from 'bun:test';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { getEnvVar, removeEnvVar, setEnvVar } from '@gobing-ai/spur-config';
 import { type MainOptions, main as runMain } from '../../src/index';
 
 /**
@@ -51,6 +52,9 @@ async function main(
 const FIXTURE = `version: 1
 defaults:
     minConfidence: 0.8
+    # 1559: pinned so these offline readiness/probe/reliability proofs stay deterministic. The
+    # implicit floor (kev-local) has its own test below; an unpinned fixture would probe it here.
+    maker: typesafe
 decisions:
     triage-test:
         type: choice
@@ -175,6 +179,28 @@ describe('spur decision show (AC2)', () => {
         expect(JSON.stringify(parsed.data.criteria)).toContain('standard');
         expect(parsed.data.effectiveMaker.name).toBe('typesafe'); // hub default; nothing configured
         expect(parsed.data.effectiveMaker.source).toBe('catalog-default');
+    });
+
+    test('a catalog with no maker falls to the kev-local floor (1559 R2)', async () => {
+        // Fresh project, nothing configured, no catalog maker: the implicit floor is the caller's
+        // own Kev, still reported as the catalog layer because that is where the contract lives.
+        const bare = tempProject({
+            '.spur/decisions/bare.yaml': `version: 1
+decisions:
+    bare-pick:
+        type: choice
+        criteria:
+            a: a
+            b: b
+        fallback: a
+`,
+        });
+        const result = await main(['decision', 'show', 'bare-pick', '--json', '--json-envelope'], bare);
+        expect(result.code).toBe(0);
+        const parsed = JSON.parse(result.out) as {
+            data: { effectiveMaker: { name: string; source: string } };
+        };
+        expect(parsed.data.effectiveMaker).toEqual({ name: 'kev-local', source: 'catalog-default' });
     });
 
     test('unknown id exits 1 with an error envelope', async () => {
@@ -347,15 +373,26 @@ describe('spur decision status (AC5)', () => {
         const result = await main(['decision', 'status'], clean);
         expect(result.code).toBe(0);
         expect(result.out).toMatch(
-            /^decision status — OK · \d+ decisions · \d+ makers · default maker \S+ · 0 recorded$/m,
+            /^decision status — OK · \d+ decisions · \d+ makers · default maker \S+ \(\S+\) · 0 recorded$/m,
         );
+        // 1560 R1/R2: the readiness block separates catalog validity, selection, static configuration,
+        // liveness and evidence before any table.
+        expect(result.out).toMatch(/^Readiness$/m);
+        expect(result.out).toMatch(/^ {2}catalog {5}valid · \d+ files$/m);
+        expect(result.out).toMatch(
+            /^ {2}configured {2}\d+\/\d+ built-ins statically configured — configuration only, never reachability$/m,
+        );
+        expect(result.out).toMatch(/^ {2}probed {6}no \(static report;/m);
+        expect(result.out).toMatch(/^Advisories$/m);
         // Aligned tables with a header row: the operator can read what each column is.
-        expect(result.out).toMatch(/^ST\s+MAKER\s+CONFIGURED BY\s+SERVES\s+RECORDED\s+ACCEPTED\s+LAST SEEN$/m);
         expect(result.out).toMatch(
-            /^ST\s+DECISION\s+TYPE\s+MAKER\s+SOURCE\s+MIN\s+LAYER\s+RECORDED\s+ACCEPTED\s+LAST SEEN$/m,
+            /^ST\s+MAKER\s+STATIC\s+CONFIGURED BY\s+SERVES\s+RECORDED\s+ACCEPTED\s+ACCURACY\s+LAST SEEN$/m,
         );
         expect(result.out).toMatch(
-            /^✓\s+triage-test\s+choice\s+typesafe\s+catalog-default\s+0.8\s+project\s+0\s+0\s+—$/m,
+            /^ST\s+DECISION\s+TYPE\s+MAKER\s+SOURCE\s+MIN\s+LAYER\s+RECORDED\s+ACCEPTED\s+ACCURACY\s+LAST SEEN$/m,
+        );
+        expect(result.out).toMatch(
+            /^✓\s+triage-test\s+choice\s+typesafe\s+catalog-default\s+0.8\s+project\s+0\s+0\s+unknown\s+—$/m,
         );
         expect(result.out).toMatch(/^Catalog$/m);
         expect(result.out).toMatch(/^ {2}layers {6}project 1 · registered 0 · shared 6$/m);
@@ -444,14 +481,15 @@ describe('spur decision status readiness marks (feature P11)', () => {
         const row = json.data.perDecision.find((entry) => entry.id === 'triage-test');
         expect(row?.evidence.recorded).toBe(2);
         expect(json.data.makers.find((maker) => maker.name === 'typesafe')?.evidence.recorded).toBe(2);
-
         // The human report carries the same counts in the decision row.
         const human = await main(['decision', 'status'], project);
         const line = human.out.split('\n').find((entry) => entry.includes('triage-test') && entry.includes('typesafe'));
         const cells = (line ?? '').split(/\s{2,}/);
         expect(cells[1]).toBe('triage-test');
-        expect(cells.at(-3)).toBe('2'); // RECORDED — two served invocations
-        expect(cells.at(-2)).toMatch(/^\d+$/); // ACCEPTED depends on the backend, the count is what is shown
+        // 1560 R4: ACCURACY sits between ACCEPTED and LAST SEEN and reads `unknown` without labels.
+        expect(cells.at(-4)).toBe('2'); // RECORDED — two served invocations
+        expect(cells.at(-3)).toMatch(/^\d+$/); // ACCEPTED depends on the backend, the count is what is shown
+        expect(cells.at(-2)).toBe('unknown'); // no outcome map in this project
         expect(cells.at(-1)).toMatch(/^\d{4}-\d{2}-\d{2}T.+Z$/); // LAST SEEN preserves the timestamp
     });
 
@@ -459,7 +497,9 @@ describe('spur decision status readiness marks (feature P11)', () => {
         const project = tempProject({ '.spur/decisions/fixture.yaml': FIXTURE });
         const probed = await main(['decision', 'status', '--probe'], project);
         expect(probed.code).toBe(0);
-        expect(probed.out).toMatch(/^ST\s+MAKER\s+CONFIGURED BY\s+SERVES\s+RECORDED\s+ACCEPTED\s+LAST SEEN\s+PROBE$/m);
+        expect(probed.out).toMatch(
+            /^ST\s+MAKER\s+STATIC\s+CONFIGURED BY\s+SERVES\s+RECORDED\s+ACCEPTED\s+ACCURACY\s+LAST SEEN\s+PROBE$/m,
+        );
         // The streamed progress line and the table cell both carry a glyph + value + a duration.
         expect(probed.stderr).toMatch(/probing typesafe: [✓✗] .+ · \d+\.\ds/);
         const makerLine = probed.out.split('\n').find((line) => /^[✓✗]\s+typesafe\s/.test(line));
@@ -480,17 +520,18 @@ describe('spur decision status readiness marks (feature P11)', () => {
         const json = CLEAN_JSON(result.stdout);
         expect(result.stderr).toMatch(/probing typesafe: [✓✗]/);
         expect(result.stdout).not.toContain('probing ');
-        expect(json.data.probes).toHaveLength(1);
+        // 1559 R2: the fixture pins typesafe, while the shipped shared decisions have no maker and
+        // now resolve to the kev-local floor — one probe per distinct effective maker.
+        expect(json.data.probes?.map((probe) => probe.maker).sort()).toEqual(['kev-local', 'typesafe']);
         // A probe outcome is data whatever the backend does: the assertions stay true whether the
         // maker answers or falls back, which is exactly the "reported, not raised" contract.
-        const probeRow = json.data.probes?.[0];
-        expect(probeRow?.maker).toBe('typesafe');
+        const probeRow = json.data.probes?.find((probe) => probe.maker === 'typesafe');
         expect(typeof probeRow?.ok).toBe('boolean');
         expect(['accepted', 'low-confidence', 'no-backend', 'timeout', 'error']).toContain(probeRow?.reason ?? 'none');
         expect(typeof probeRow?.durationMs).toBe('number');
         const raw = await main(['decision', 'status', '--probe', '--json'], project);
         expect(raw.code).toBe(0);
-        expect(JSON.parse(raw.stdout).probes).toHaveLength(1);
+        expect(JSON.parse(raw.stdout).probes).toHaveLength(2);
     });
 
     test('R7: a catalog without the liveness entry fails --probe loudly and calls no maker', async () => {
@@ -740,5 +781,166 @@ describe('spur decision outcome (task 1263 R2/R3)', () => {
         expect(group?.fallbackAccuracy).toBe(1);
         // No accepted sample recorded an outcome, so accuracy stays null rather than 0.
         expect(group?.accuracy).toBeNull();
+    });
+});
+
+/**
+ * 1560 — the operational report behind `spur decision status`. Selection, static configuration,
+ * liveness and outcome-backed quality are four separate facts; the report must never let one stand
+ * in for another, and an ordinary status must not touch a maker.
+ */
+describe('spur decision status — operational clarity (1560)', () => {
+    const statusJson = (
+        out: string,
+    ): {
+        data: {
+            makerCapabilities: Array<{ name: string; staticConfigured: boolean; requirements: string[] }>;
+            effectiveDefaultMaker: { name: string; source: string };
+            workflowSwitches: Record<string, boolean>;
+            staleOverrides: string[];
+            evidenceWindow: { since: string | null; basis: string };
+            errors: string[];
+            ok: boolean;
+            perDecision: Array<{
+                id: string;
+                quality?: {
+                    accuracy: number | null;
+                    fallbackAccuracy: number | null;
+                    observedOutcomes: number;
+                };
+            }>;
+        };
+    } => JSON.parse(out) as ReturnType<typeof statusJson>;
+
+    test('R1/R2: capabilities, default source, switches and stale overrides are additive and advisory', async () => {
+        const project = tempProject({
+            '.spur/decisions/fixture.yaml': FIXTURE,
+            '.spur/config.yaml': [
+                'decisions:',
+                '    makers:',
+                '        retired-decision: fm-local',
+                'workflows:',
+                '    decideDecisionMaker: false',
+            ].join('\n'),
+        });
+        const result = await main(['decision', 'status', '--json', '--json-envelope'], project);
+        expect(result.code).toBe(0);
+        const { data } = statusJson(result.out);
+        // Every built-in is visible with its static verdict and guidance — never a credential value.
+        expect(data.makerCapabilities.map((capability) => capability.name).sort()).toEqual([
+            'clef',
+            'fm-local',
+            'gemini',
+            'kev-local',
+            'laya-local',
+            'llm-agent',
+            'openai',
+            'typesafe',
+        ]);
+        const kev = data.makerCapabilities.find((capability) => capability.name === 'kev-local');
+        expect(kev).toMatchObject({ staticConfigured: true });
+        expect(kev?.requirements.join(' ')).toContain('KEV_BASE_URL');
+        expect(data.makerCapabilities.find((capability) => capability.name === 'gemini')).toMatchObject({
+            requirements: ['GEMINI_API_KEY'],
+        });
+        // No `decisions.maker`: the implicit floor is named as such, not as a config claim.
+        expect(data.effectiveDefaultMaker).toEqual({ name: 'kev-local', source: 'implicit-default' });
+        // A switched-off decision point is reported, never treated as an error.
+        expect(data.workflowSwitches).toMatchObject({ decideDecisionMaker: false, hitlDecisionMaker: false });
+        expect(data.staleOverrides).toEqual(['retired-decision']);
+        expect(data.errors).toEqual([]);
+        expect(data.ok).toBe(true);
+        expect(data.evidenceWindow).toEqual({ since: null, basis: 'retained-ledger' });
+    });
+
+    test('R2: an explicit `decisions.maker` reports the config-default source', async () => {
+        const project = tempProject({
+            '.spur/decisions/fixture.yaml': FIXTURE,
+            '.spur/config.yaml': 'decisions:\n    maker: typesafe\n',
+        });
+        const { data } = statusJson((await main(['decision', 'status', '--json', '--json-envelope'], project)).out);
+        expect(data.effectiveDefaultMaker).toEqual({ name: 'typesafe', source: 'config-default' });
+        expect(data.staleOverrides).toEqual([]);
+    });
+
+    test('R3: ordinary status resolves no maker and calls no backend', async () => {
+        const project = tempProject({ '.spur/decisions/fixture.yaml': FIXTURE });
+        // The observation point is the wire itself: with Kev as the effective floor for the shipped
+        // shared decisions, a maker call would land on this server. Status must never reach it.
+        let hits = 0;
+        const server = Bun.serve({
+            port: 0,
+            hostname: '127.0.0.1',
+            fetch: () => {
+                hits += 1;
+                return new Response(JSON.stringify({ answers: {} }), {
+                    headers: { 'content-type': 'application/json' },
+                });
+            },
+        });
+        const previous = getEnvVar('KEV_BASE_URL');
+        setEnvVar('KEV_BASE_URL', `http://127.0.0.1:${server.port}`);
+        let result: Awaited<ReturnType<typeof main>>;
+        try {
+            result = await main(['decision', 'status', '--json', '--json-envelope'], project);
+        } finally {
+            server.stop(true);
+            if (previous === undefined) removeEnvVar('KEV_BASE_URL');
+            else setEnvVar('KEV_BASE_URL', previous);
+        }
+        expect(result.code).toBe(0);
+        // The report is static: no factory ran, no backend was asked, nothing was probed.
+        expect(hits).toBe(0);
+        expect((JSON.parse(result.out) as { data: { probes?: unknown } }).data.probes).toBeUndefined();
+    });
+
+    test('R4: quality stays unknown without an outcome map and becomes accuracy with one', async () => {
+        const project = tempProject({
+            '.spur/decisions/fixture.yaml': FIXTURE,
+            '.spur/config.yaml': [
+                'decisions:',
+                '    outcomeMap:',
+                '        triage-test:',
+                '            standard: [fixed]',
+            ].join('\n'),
+        });
+        const record = async (outcome: string): Promise<void> => {
+            const run = await main(['decision', 'run', 'triage-test', '--param', 'wbs=1', '--json'], project);
+            const invocation = (JSON.parse(run.stdout) as { invocationId: string }).invocationId;
+            const recorded = await main(['decision', 'outcome', invocation, outcome, '--json'], project);
+            expect(recorded.code).toBe(0);
+        };
+        await record('fixed');
+        await record('not-fixed');
+        const { data } = statusJson((await main(['decision', 'status', '--json', '--json-envelope'], project)).out);
+        const row = data.perDecision.find((entry) => entry.id === 'triage-test');
+        // Two labelled outcomes land on the pair. The verdict maker fell back, so accuracy over
+        // ACCEPTED samples stays null while the fallback's correctness is measured — the report must
+        // not turn "no accepted sample" into a score.
+        expect(row?.quality?.observedOutcomes).toBe(2);
+        expect(row?.quality?.accuracy).toBeNull();
+        expect(typeof row?.quality?.fallbackAccuracy).toBe('number');
+        // An id with no recorded rows carries no quality block at all — not a zero score.
+        expect(data.perDecision.find((entry) => entry.id === 'audit-test')?.quality).toBeUndefined();
+    });
+
+    test('R4: --reliability carries the same evidence window beside its unchanged report', async () => {
+        const project = tempProject({ '.spur/decisions/fixture.yaml': FIXTURE });
+        await main(['decision', 'run', 'triage-test', '--param', 'wbs=1'], project);
+        const windowed = await main(
+            ['decision', 'status', '--reliability', '--since', '2026-01-01T00:00:00Z', '--json', '--json-envelope'],
+            project,
+        );
+        expect(windowed.code).toBe(0);
+        const parsed = JSON.parse(windowed.out) as {
+            data: { groups: unknown[]; evidenceWindow: { since: string | null; basis: string } };
+        };
+        expect(parsed.data.evidenceWindow).toEqual({ since: '2026-01-01T00:00:00Z', basis: 'retained-ledger' });
+        expect(Array.isArray(parsed.data.groups)).toBe(true);
+        // Without --since the default report states the whole retained window.
+        const plain = JSON.parse((await main(['decision', 'status', '--json', '--json-envelope'], project)).out) as {
+            data: { evidenceWindow: { since: string | null } };
+        };
+        expect(plain.data.evidenceWindow.since).toBeNull();
     });
 });

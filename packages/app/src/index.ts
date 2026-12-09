@@ -101,6 +101,7 @@ export {
     type DecisionDescription,
     type DecisionListEntry,
     type DecisionLogOption,
+    type DecisionMakerCapability,
     type DecisionMakerSource,
     type DecisionProbeOutcome,
     DecisionService,
@@ -118,8 +119,10 @@ export {
 export {
     DEFAULT_PROBE_BACKSTOP_MS,
     type DecisionEvidence,
+    type DecisionEvidenceWindow,
     type DecisionMakerProbe,
     type DecisionMakerReadiness,
+    type DecisionQualityEvidence,
     type DecisionStatusEvidenceRow,
     type DecisionStatusReadiness,
     decisionStatusReadiness,

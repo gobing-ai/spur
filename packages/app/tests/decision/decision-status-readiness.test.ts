@@ -83,6 +83,18 @@ function statusOf(overrides: Partial<DecisionStatus> = {}): DecisionStatus {
             },
         ],
         errors: [],
+        // 1560 R1/R2: the additive status fields; each test overrides what it asserts.
+        makerCapabilities: [
+            { name: 'typesafe', staticConfigured: true, requirements: ['TYPESAFE_API_KEY'] },
+            { name: 'fm-local', staticConfigured: true, requirements: [] },
+        ],
+        effectiveDefaultMaker: { name: 'typesafe', source: 'config-default' },
+        workflowSwitches: {
+            decideDecisionMaker: true,
+            hitlDecisionMaker: true,
+            executorFailureDecisionMaker: true,
+        },
+        staleOverrides: [],
         ...overrides,
     };
 }

@@ -178,7 +178,11 @@ decisions:
     # TYPESAFE_DEFAULT_MODEL (falls back to `jev-latest`) — both process env, never config. Do not
     # pin the model through a catalog `model:` field: the hub forwards it to every maker, and
     # the provider treats a per-call model as its own selector (task 1436 R6).
-    maker: typesafe
+    # 1559: the implicit floor for a fresh installation. The caller runs Kev themselves
+    # (`KEV_BASE_URL`, default `http://127.0.0.1:8008`) — Spur never starts it, downloads a model
+    # or escalates to a hosted maker. With no reachable Kev every decision serves its declared
+    # fallback with a `no-backend` reason. Set `maker:` below to any built-in to override.
+    maker: kev-local
     # makers:
     #     failure-class: laya-local
     # What "the decision was right" means (task 1263 R5): per decision id, the recorded outcomes

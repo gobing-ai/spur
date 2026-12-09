@@ -1,10 +1,10 @@
 ---
 schema_version: 1
 name: Establish outcome-backed decision evaluation and adoption evidence
-status: todo
+status: done
 template: feature-impl
 created_at: 2026-12-09T05:38:33.776Z
-updated_at: "2026-12-09T05:59:07.966Z"
+updated_at: "2026-12-09T07:27:23.241Z"
 feature_id: P2
 priority: P2
 estimate_hours: 8
@@ -12,6 +12,8 @@ estimate_hours: 8
 dependencies: ["1560"]
 ac_altitude: task-local
 ac_numbering: task-local
+done_forced: "false"
+done_reason: unforced close
 ---
 
 ## 1561. Establish outcome-backed decision evaluation and adoption evidence
@@ -36,10 +38,10 @@ Verified premises: packages/app/src/decision/decision-outcome.ts owns observed o
 
 ### Requirements
 
-- [ ] R1. Provide twelve redacted labeled cases across failure-class and executor-failure-class, a declared-fallback baseline, repeatable existing-CLI evaluation commands and an exported report artifact.
-- [ ] R2. Report common-case coverage, label/outcome denominators, existing maker/model/library provenance, accepted and fallback correctness, latency, attempts and unavailable candidates; fixture labels and live observed outcomes remain explicitly distinct.
-- [ ] R3. Exercise existing opt-in catalog shadow behavior with bounded calls, separate role/case attribution and unchanged primary results; isolate all replay/shadow writes from production using a temporary project/database.
-- [ ] R4. Produce evidence-linked maker/threshold/adoption or insufficient-evidence recommendations without changing config, catalog thresholds, workflow switches, authority, deterministic rules or public API.
+- [x] R1. Provide twelve redacted labeled cases across failure-class and executor-failure-class, a declared-fallback baseline, repeatable existing-CLI evaluation commands and an exported report artifact.
+- [x] R2. Report common-case coverage, label/outcome denominators, existing maker/model/library provenance, accepted and fallback correctness, latency, attempts and unavailable candidates; fixture labels and live observed outcomes remain explicitly distinct.
+- [x] R3. Exercise existing opt-in catalog shadow behavior with bounded calls, separate role/case attribution and unchanged primary results; isolate all replay/shadow writes from production using a temporary project/database.
+- [x] R4. Produce evidence-linked maker/threshold/adoption or insufficient-evidence recommendations without changing config, catalog thresholds, workflow switches, authority, deterministic rules or public API.
 
 ### Acceptance Criteria
 
@@ -98,15 +100,59 @@ Handoffs: 1559 supplies maker/chain/default correctness and safe returned metada
 
 ### Solution
 
-<!-- Filled during implementation: file:line change map and concise rationale. -->
+A rerunnable fixture-mode evaluation now runs twelve authored cases through the real
+`decision run` / `decision outcome` / `decision status --reliability` path with controlled wire
+answers, and exports an evidence-linked report. No product verb, schema, event or dependency was
+added.
+
+| File | Change |
+| --- | --- |
+| `apps/cli/tests/fixtures/decision-evaluation.json:1` | Twelve labelled cases (6 `failure-class`, 6 `executor-failure-class`) covering correct accepted, confidently wrong, low confidence, correct fallback, unavailable backend and (twice) an explicit catalog shadow. `expectedValue` is authored fixture truth, never a production outcome. |
+| `apps/cli/tests/commands/decision-evaluation.e2e.test.ts:136` | Real TypeSafe-wire HTTP fixture for the primary (`KEV_BASE_URL` → `kev-local`) and the shadow (`TYPESAFE_BASE_URL`/`TYPESAFE_API_KEY` → `typesafe`); each case runs in its own temp project/DB with a per-decision `decisions.makers.<id>: kev-local` pin so the candidate is reproducible outside this checkout. |
+| `apps/cli/tests/commands/decision-evaluation.e2e.test.ts:209,269` | Scoring with exact denominators: correctness against the fixture label, accepted vs fallback split, p50/p95, per-decision declared-fallback baseline scored on the same cases, shadow role rows without a primary invocation id, and `null` (never `0`) accuracy on an empty denominator. |
+| `apps/cli/tests/commands/decision-evaluation.e2e.test.ts:308,383,489` | Recommendations (`further-trial` \| `reject` \| `insufficient-evidence`) that cite the missed/unavailable cases and state the fixture ceiling; export of `report.json` (`schemaVersion: 1` with `provenance`, `cases[]`, `summaries[]`, `recommendations[]`, call counts) plus `report.md`, to `P2_DECISION_EVAL_DIR` when set. |
+| `apps/cli/tests/commands/decision-evaluation.e2e.test.ts:552` | Isolation and no-mutation proofs: the invoking project's `.spur/spur.db` mtime is unchanged, shadow rows never fabricate `decision.end` writes, and a run leaves `.spur/config.yaml` byte-identical. |
+| `docs/reports/P2-decision-evaluation.md:1` | Recorded evidence: the generated report, the rerun command, isolation/call bounds and the explicitly unmeasured live candidates. |
+| `docs/design/decision-observability-and-adoption.md:412` | §7.2 documented as implemented, with the report contract and its honesty limits. |
+| `plugins/sp/skills/spur-cli/references/decision.md:57` | Reference gains the evaluation workflow, its export path and its claim limits. |
+
+Verification: `spur task gate 1561 light` PASS; `apps/cli/tests/commands/decision-evaluation.e2e.test.ts`
+2 pass (12 primary + 2 shadow backend calls; failure-class accepted 3/4, fallback 2/2, baseline 5/6;
+executor-failure-class accepted 3/4, fallback 1/2, baseline 3/6; both recommendations `reject`).
+
+**Limits, stated in the artifact itself:** mode is `fixture`; the twelve labels are authored truth,
+so no live model-quality or superiority claim follows. No hosted/`fm-local`/`laya-local` candidate was
+measured — those need credentials or local model files absent here, and remain an operator-invoked
+`decision run --maker …` + `status --reliability` comparison. Nothing installed, probed, downloaded or
+configured; no threshold, switch, rule or policy was changed.
 
 ### Testing
 
-<!-- Filled during verification: commands run, outcomes, coverage claim or N/A. -->
+**Pipeline verify results**
+
+- Verdict: PASS (from verdict artifact)
+
+| Requirement | Status | Evidence |
+|-------------|--------|----------|
+| R1 — twelve redacted labelled cases across both decisions, declared-fallback baseline, repeatable existing-CLI commands, exported artifact | MET | `apps/cli/tests/fixtures/decision-evaluation.json:1` (12 cases, no secrets or raw logs); `apps/cli/tests/commands/decision-evaluation.e2e.test.ts:383`; export at `:489` (`report.json` schemaVersion 1 + `report.md`); `docs/reports/P2-decision-evaluation.md:1` |
+| R2 — coverage, label/outcome denominators, provenance, accepted and fallback correctness, latency, attempts, unavailable candidates; fixture labels distinct from live outcomes | MET | `apps/cli/tests/commands/decision-evaluation.e2e.test.ts:269` (summaries with explicit denominators and `null` on empty, p50/p95, missing-data list, per-case `attempts`/`servedModel`); measured run: failure-class 3/4 accepted · 2/2 fallback · baseline 5/6; executor-failure-class 3/4 · 1/2 · baseline 3/6 |
+| R3 — existing opt-in catalog shadow exercised with bounded calls, separate role/case attribution, unchanged primary results, temp-project isolation | MET | `apps/cli/tests/commands/decision-evaluation.e2e.test.ts:136` (real TypeSafe wire for both roles); shadow rows carry `role: 'shadow'` and `primaryInvocationId: null`; 12 primary + 2 shadow calls asserted as bounds; the invoking `.spur/spur.db` mtime is unchanged and no shadow `decision.end` row is written |
+| R4 — evidence-linked recommendations with no config/threshold/switch/authority/rule/API change | MET | `apps/cli/tests/commands/decision-evaluation.e2e.test.ts:308` (`reject`/`further-trial`/`insufficient-evidence` citing cases, fixture-ceiling wording); `:552` asserts `.spur/config.yaml` is byte-identical after a run; no product verb, schema or dependency added (diff) |
+
+| Acceptance Criteria | Status | Evidence Type | Evidence |
+|---------------------|--------|---------------|----------|
+| AC1 | MET | test | `apps/cli/tests/commands/decision-evaluation.e2e.test.ts:383` (2 pass) + `docs/reports/P2-decision-evaluation.md` + `spur task gate 1561 light` PASS |
+- Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
 
-<!-- Filled during review: P1-P4 findings, residual risk, and final disposition. -->
+Verdict: PASS (cert: `.spur/run/dev-runall-1561-6be3-review-cert.md`).
+
+R1–R4 MET, AC1 MET. No open findings.
+
+Residual risk (recorded in the artifact): mode is `fixture` — the suite proves orchestration,
+scoring and isolation, not model quality. Hosted/`fm-local`/`laya-local` candidates are unmeasured
+and must not be claimed from this evidence.
 
 ### References
 
@@ -116,3 +162,8 @@ Handoffs: 1559 supplies maker/chain/default correctness and safe returned metada
 - Preserve unrelated server/config-project dirty files and run-1558 worktree; implementation requires a clean lane after 1560.
 
 ### History
+
+- 2026-12-09T07:26:58.780Z todo → wip (system)
+- 2026-12-09T07:27:21.123Z wip → testing (system)
+- 2026-12-09T07:27:23.235Z testing → done (system)
+

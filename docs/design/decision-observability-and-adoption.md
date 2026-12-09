@@ -165,7 +165,7 @@ First write wins; every step ends in `exit 0`, so recording never changes routin
 produced is Spur config (`decisions.outcomeMap`), never a catalog field: the catalog schema belongs
 to ts-libs (ADR-033) and this mapping is Spur's reading of Spur's own artifacts.
 
-#### 3.4.1 Readiness view (the default `status` output, feature P11)
+#### 3.4.1 Readiness view (the default `status` output, feature P11; extended by 1560)
 
 The default output answers a different question than §3.4: not "how well did this maker do" but
 "is this maker registered, configured, and actually working". Four marks are reported separately,
@@ -175,9 +175,22 @@ recorded rows is *never used*, and recorded rows with zero accepted is *never on
 | Mark | Source | Reads as |
 | --- | --- | --- |
 | `registered` | `DecisionService.status().registeredMakers` | the registry holds this name |
+| `STATIC` (1560) | `DecisionMakerRegistry.configured()` | its static options/env are present — configuration only, never reachability |
 | `configured` | `decisions.maker`, `decisions.makers.<id>` | a config key names it (`—` for the catalog floor) |
 | `recorded` | the `decision.end` ledger, folded per maker and matched per `(decisionId, maker)` | it has served at least once |
 | `proven` | `--probe` | it answered one live liveness decision just now |
+| `ACCURACY` (1560) | `--reliability` aggregation with `decisions.outcomeMap` | `unknown` until labelled outcomes exist; `fb …` marks a fallback-only pair |
+
+**Additive status contract (1560).** `status()` also reports `makerCapabilities` (per built-in:
+`staticConfigured` from the registry plus `requirements` guidance — credential/option names or a
+setup sentence, never a value), `effectiveDefaultMaker` (`config-default` or `implicit-default`;
+`kev-local` is the floor since 1559), `workflowSwitches` (the three decision switches, normalised to
+`false` on absence) and `staleOverrides` (configured ids no loaded catalog serves). Advisories never
+enter `errors` and never flip `ok`. The readiness overlay adds `evidenceWindow`
+(`{since, basis: 'retained-ledger'}`) and a per-pair `quality` block with the aggregation's own
+figures; a pair with no recorded rows carries no `quality` block at all, so "never exercised" is
+never mistaken for a zero score. `--reliability` keeps `{generatedAt, groups}` and carries the same
+`evidenceWindow`.
 
 **Layout contract.** One status line (`decision status — OK|FAILED (n errors)`, then the decision
 count, maker count, configured default maker and recorded total), then errors when there are any,
@@ -384,11 +397,14 @@ decision fallback reproduces today's behavior.
   seam — `DecisionService.dispose()` delegates to `DecisionMakerRegistry.dispose()`
   ([decision catalog](decision-catalog.md) §3.3).
 
-## 7. Proposed P2 status and improvement loop (2026-12-08; not implemented)
+## 7. P2 status and improvement loop (2026-12-08)
 
 Extend existing DecisionService, readiness overlay, CLI renderer and outcome/reliability aggregation.
 Keep existing JSON keys, their meanings and exit semantics. `configuredBy` still means selected by
 config; add separate prerequisite readiness rather than reinterpreting that field.
+
+**§7.1 is implemented by task 1560** — the shipped behaviour is documented in §3.4.1. §7.2 remains
+the 1561 scope.
 
 ### 7.1 Actionable status
 
@@ -406,6 +422,20 @@ outcomes/maps mean unknown quality. Do not invent a composite score. Human outpu
 degraded states and concrete next actions; JSON changes are additive.
 
 ### 7.2 Bounded improvement evidence
+
+**Implemented by task 1561** as a rerunnable fixture-mode evaluation, not a product verb:
+`apps/cli/tests/commands/decision-evaluation.e2e.test.ts` + `apps/cli/tests/fixtures/decision-evaluation.json`
+run twelve authored labels through the real CLI/hub/persistence path with controlled wire answers, a
+declared-fallback baseline on the same cases and an exported `schemaVersion: 1`
+`report.{json,md}` (set `P2_DECISION_EVAL_DIR` to keep it).
+[The evidence report](../reports/P2-decision-evaluation.md) records the current run and the
+unmeasured live candidates. Report fields: `provenance {libraryVersion, fixtureDigest, mode}`,
+`cases[]` (`role`, served value/source/reason/confidence/duration, `primaryInvocationId` for primary
+rows only), `summaries[]` (attempted/available/labeled, accepted and fallback correctness with
+explicit denominators, p50/p95, baseline, shadow calls, missing data) and `recommendations[]`
+(`further-trial` \| `reject` \| `insufficient-evidence`, each citing cases). Zero denominators are
+`null`; fixture or unavailable candidates can never support a live-superiority claim, and no run
+edits config, thresholds, switches or rules.
 
 Start with existing decisions, redacted labeled replay cases and the declared-fallback baseline.
 Use existing `decision run`, `decision outcome` and reliability seams to produce a repeatable report

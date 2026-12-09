@@ -41,10 +41,23 @@ export type DecisionMakerSource =
     | 'catalog-decision'
     | 'catalog-default';
 
+/**
+ * The implicit maker floor (1559 R2): when neither the caller flag, the merged config nor the
+ * catalog names a maker, a catalog-backed decision is served by the caller's own Kev. Explicit
+ * choices — flag, per-decision config, global config, catalog decision, catalog defaults — all
+ * outrank it, so an existing installation keeps the maker it named.
+ */
+const IMPLICIT_MAKER = 'kev-local';
+
 /** The effective maker for one decision, with the source that selected it. */
 export interface EffectiveMaker {
     name: string;
     source: DecisionMakerSource;
+    /**
+     * The ordered chain the name came from (1559 R5, upstream ADR-040), present only for a catalog
+     * `maker` list. A single name keeps its previous shape: `name` alone, no `makers`.
+     */
+    makers?: readonly string[];
 }
 
 /** One entry of {@link DecisionService.list}: the hub summary plus its catalog layer. */
@@ -80,6 +93,19 @@ export interface DecisionStatusRow {
     layer: DecisionLayerId;
     /** Effective confidence floor (decision → catalog defaults → hub default). */
     minConfidence: number;
+    /** Present only for a catalog maker chain (1559 R5): the ordered names, first entry = `maker`. */
+    makers?: readonly string[];
+}
+
+/**
+ * One built-in maker's STATIC configuration (1560 R1/R2). `staticConfigured` is the registry's own
+ * `configured()` verdict — a pure read of options/env, never a reachability or hardware claim — and
+ * `requirements` is guidance (credential/option names or a setup sentence), never a credential value.
+ */
+export interface DecisionMakerCapability {
+    name: string;
+    staticConfigured: boolean;
+    requirements: readonly string[];
 }
 
 /** Readiness report behind `spur decision status` (design §3.4). */
@@ -97,6 +123,25 @@ export interface DecisionStatus {
     perDecision: DecisionStatusRow[];
     /** Human-readable catalog/maker-config errors; non-empty ⇒ `ok: false`. */
     errors: string[];
+    /** Static configuration per built-in, in registry order (1560 R1/R2). */
+    makerCapabilities: DecisionMakerCapability[];
+    /**
+     * The maker a decision with no selection falls back to: the configured `decisions.maker`
+     * (`config-default`) or the implicit {@link IMPLICIT_MAKER} floor. It names the default, not a
+     * claim that every catalog decision uses it.
+     */
+    effectiveDefaultMaker: { name: string; source: 'config-default' | 'implicit-default' };
+    /** Workflow decision switches, normalized to `false` on absence (1560 R2). */
+    workflowSwitches: {
+        decideDecisionMaker: boolean;
+        hitlDecisionMaker: boolean;
+        executorFailureDecisionMaker: boolean;
+    };
+    /**
+     * Configured per-decision overrides whose id no loaded catalog serves (1560 R2). Advisory: a
+     * stale id never enters `errors` and never flips `ok`.
+     */
+    staleOverrides: string[];
 }
 
 /** Options for {@link DecisionService.decide}. */
@@ -198,7 +243,7 @@ export class DecisionService {
         this.resolution = resolution;
         this.duplicateIds = new Map(resolution.duplicateIds.map((d) => [d.id, d.sources]));
         this.registry = buildRegistry(getEnvVars());
-        this.hub = new DecisionHub({ registry: this.registry });
+        this.hub = new DecisionHub({ registry: this.registry, defaultMaker: IMPLICIT_MAKER });
         this.catalogErrors.push(...this.loadCatalogs(this.hub));
     }
 
@@ -304,7 +349,7 @@ export class DecisionService {
             typesafe: { timeoutMs: PROBE_DRIVER_BUDGET_MS },
             'fm-local': { requestTimeoutMs: PROBE_DRIVER_BUDGET_MS },
         });
-        const hub = new DecisionHub({ registry });
+        const hub = new DecisionHub({ registry, defaultMaker: IMPLICIT_MAKER });
         this.loadCatalogs(hub);
         this.probeRegistry = registry;
         this.probeOnlyHub = hub;
@@ -383,7 +428,7 @@ export class DecisionService {
             log.fallbackValue = description.fallback;
         }
         const file = this.resolution.files.find((f) => Object.keys(f.catalog.decisions).includes(id));
-        const { name, source } = this.effectiveMaker(
+        const { name, source, makers } = this.effectiveMaker(
             id,
             file?.catalog.decisions[id]?.maker,
             file?.catalog.defaults.maker,
@@ -448,7 +493,15 @@ export class DecisionService {
         const makerStartedAt = Date.now();
         let outcome: DecisionResult | undefined;
         try {
-            outcome = await this.hub.decide(id, input as Parameters<DecisionHub['decide']>[1], { maker: name });
+            // 1559 R5: a catalog chain reaches the hub as ONE ordered MakerRef (upstream ADR-040),
+            // so backend failure advances within the declared order and low confidence stops it.
+            // Passing only the first name — the previous behaviour — collapsed every chain.
+            outcome = redactNestedErrors(
+                await this.hub.decide(id, input as Parameters<DecisionHub['decide']>[1], {
+                    maker: makers !== undefined && makers.length > 1 ? makers : name,
+                }),
+                configuredSecretValues(getEnvVars()),
+            );
             const makerEndedAt = Date.now();
             if (log !== undefined) {
                 // maker is the whole hub.decide call: resolve + ask inside one call
@@ -549,7 +602,7 @@ export class DecisionService {
         }
         const perDecision = this.list().map((entry): DecisionStatusRow => {
             const file = this.resolution.files.find((f) => Object.keys(f.catalog.decisions).includes(entry.id));
-            const { name, source } = this.effectiveMaker(
+            const { name, source, makers } = this.effectiveMaker(
                 entry.id,
                 file?.catalog.decisions[entry.id]?.maker,
                 file?.catalog.defaults.maker,
@@ -562,8 +615,23 @@ export class DecisionService {
                 registered: this.registry.has(name),
                 layer: entry.layer,
                 minConfidence: this.hub.describe(entry.id).minConfidence,
+                ...(makers !== undefined ? { makers } : {}),
             };
         });
+        // 1560 R1/R2: static configuration is the registry's own pure verdict; the requirement list
+        // is guidance so an operator can see what a missing maker is waiting for. Neither resolves a
+        // factory nor reads a credential value.
+        const staticReady = new Set(this.registry.configured());
+        const makerCapabilities = this.registry.names().map(
+            (name): DecisionMakerCapability => ({
+                name,
+                staticConfigured: staticReady.has(name),
+                requirements: MAKER_REQUIREMENTS[name] ?? [],
+            }),
+        );
+        const servedIds = new Set(this.list().map((entry) => entry.id));
+        const staleOverrides = Object.keys(configDecisionMakers).filter((id) => !servedIds.has(id));
+        const switches = config?.workflows;
         return {
             ok: errors.length === 0,
             layers,
@@ -574,14 +642,25 @@ export class DecisionService {
             configDecisionMakers,
             perDecision,
             errors,
+            makerCapabilities,
+            effectiveDefaultMaker:
+                configDefaultMaker !== undefined
+                    ? { name: configDefaultMaker, source: 'config-default' }
+                    : { name: IMPLICIT_MAKER, source: 'implicit-default' },
+            workflowSwitches: {
+                decideDecisionMaker: switches?.decideDecisionMaker === true,
+                hitlDecisionMaker: switches?.hitlDecisionMaker === true,
+                executorFailureDecisionMaker: switches?.executorFailureDecisionMaker === true,
+            },
+            staleOverrides,
         };
     }
 
     /**
-     * Maker precedence (design §3.6): flag → `decisions.makers.<id>` →
-     * `decisions.maker` → catalog decision entry → catalog defaults. The
-     * catalog floor is the hub default (`typesafe`), reported as
-     * `catalog-default` because it ships with the catalog layer.
+     * Maker precedence (design §3.6, 1559 R2): flag → `decisions.makers.<id>` →
+     * `decisions.maker` → catalog decision entry → catalog defaults → the implicit
+     * {@link IMPLICIT_MAKER} floor. The catalog floor is reported as `catalog-default` because it
+     * ships with the catalog layer; a catalog `maker` list keeps its order in `makers` (R5).
      */
     private effectiveMaker(
         id: string,
@@ -595,23 +674,11 @@ export class DecisionService {
         if (perDecision !== undefined) return { name: perDecision, source: 'config-decision' };
         const global = config?.decisions?.maker;
         if (global !== undefined) return { name: global, source: 'config-default' };
-        const entryName = this.firstRegistered(catalogEntryMaker);
-        if (entryName !== undefined) return { name: entryName, source: 'catalog-decision' };
-        const defaultsName = this.firstRegistered(catalogDefaultsMaker);
-        if (defaultsName !== undefined) return { name: defaultsName, source: 'catalog-default' };
+        const entryChain = asChain(catalogEntryMaker);
+        if (entryChain !== undefined) return chainMaker(entryChain, 'catalog-decision');
+        const defaultsChain = asChain(catalogDefaultsMaker);
+        if (defaultsChain !== undefined) return chainMaker(defaultsChain, 'catalog-default');
         return { name: this.hub.describe(id).maker, source: 'catalog-default' };
-    }
-
-    /**
-     * A catalog `maker` may also be an ordered fallback chain (upstream ADR-040). The hub requires
-     * every entry to be registered (it drops a decision whose chain names an unknown maker), so a
-     * chain that reaches here is fully registered and its first entry — the name Spur serves
-     * through — is the answer; the scan also holds if a future hub preserves a partial chain.
-     */
-    private firstRegistered(ref: MakerRef | undefined): string | undefined {
-        if (ref === undefined) return undefined;
-        if (typeof ref === 'string') return ref;
-        return ref.find((name) => this.registry.has(name)) ?? ref[0];
     }
 
     /** Config threaded at create time; kept off the constructor signature so tests can build without one. */
@@ -632,21 +699,13 @@ export class DecisionService {
 const serviceCache = new Map<string, Promise<DecisionService>>();
 
 /**
- * The built-ins Spur always registers. `typesafe` is the ADR-123 implicit default, so it is never
- * credential-gated at registration: a missing key makes its factory throw `DecisionConfigError`,
- * which the hub reports as `no-backend` — the 0.8.9 behaviour, kept.
- */
-const ALWAYS_ON = ['typesafe', 'llm-agent', 'fm-local'] as const;
-
-/** Built-ins registered only when `configured()` reports their static requirements met (design §3.6). */
-const WHEN_CONFIGURED = ['laya-local', 'clef', 'gemini', 'openai'] as const;
-
-/**
- * Build the maker registry (design §3.6) — once for the service, once for the probe, so registration
- * and readiness cannot drift apart. `typesafe`, `llm-agent` and `fm-local` always register;
- * `laya-local`, `clef`, `gemini` and `openai` only when their configuration is present; `kev-local`
- * never (plan C3). `configured()` is a pure static query, so the throwaway registry it runs on
- * touches no network, filesystem or process.
+ * The built-in maker inventory (1559 R1). Every name upstream ships registers lazily: `only` is
+ * deliberately omitted, so the inventory no longer shrinks with credentials and a maker whose
+ * prerequisites are missing fails at construction — the hub maps that to the declared fallback
+ * (`no-backend`). `status()` reports the static prerequisites separately (1560 owns the surface).
+ *
+ * `clef` keeps Spur's documented credential contract: only `CLOUDFLARE_AUTH_TOKEN` is passed, so a
+ * blank token reads as missing instead of silently enabling the upstream `CLOUDFLARE_API_TOKEN`.
  */
 function buildRegistry(
     env: Record<string, string | undefined>,
@@ -654,15 +713,59 @@ function buildRegistry(
 ): DecisionMakerRegistry {
     const providerOptions: BuiltinProviderOptions = {
         ...overrides,
-        // `?? ''` blocks the upstream CLOUDFLARE_API_TOKEN fallback: Spur documents only AUTH_TOKEN,
-        // and a blank token must read as missing rather than silently enabling clef.
         clef: { accountId: env.CLOUDFLARE_ACCOUNT_ID, apiToken: env.CLOUDFLARE_AUTH_TOKEN ?? '' },
     };
-    const builtins = { providerOptions, env };
-    const ready = new Set(new DecisionMakerRegistry({ builtins }).configured());
-    return new DecisionMakerRegistry({
-        builtins: { ...builtins, only: [...ALWAYS_ON, ...WHEN_CONFIGURED.filter((name) => ready.has(name))] },
+    return new DecisionMakerRegistry({ builtins: { providerOptions, env } });
+}
+
+/**
+ * What each built-in is statically waiting for (1560 R1). Guidance only: the authoritative
+ * static verdict is the registry's `configured()`, and a maker with no static requirement can still
+ * be unavailable at runtime (an absent Kev server, an uninstalled agent CLI, missing model files).
+ */
+const MAKER_REQUIREMENTS: Record<string, readonly string[]> = {
+    typesafe: ['TYPESAFE_API_KEY'],
+    'kev-local': ['a caller-managed Kev server at KEV_BASE_URL (default http://127.0.0.1:8008)'],
+    'llm-agent': ['an installed, configured coding-agent CLI'],
+    'fm-local': ['the local foundation-model runtime'],
+    'laya-local': ['LAYA_MODEL_DIR'],
+    clef: ['CLOUDFLARE_ACCOUNT_ID', 'CLOUDFLARE_AUTH_TOKEN'],
+    gemini: ['GEMINI_API_KEY'],
+    openai: ['OPENAI_API_KEY'],
+};
+
+/** A catalog `maker` ref as an ordered list, or undefined when the catalog names none. */
+function asChain(ref: MakerRef | undefined): string[] | undefined {
+    if (ref === undefined) return undefined;
+    const chain = typeof ref === 'string' ? [ref] : [...ref];
+    return chain.length === 0 ? undefined : chain;
+}
+
+/**
+ * 1559 R5: bound and redact every NESTED error the upstream result carries (`attempts[].error`,
+ * `shadow.error`). The primary result and its numeric metadata are untouched — only the messages
+ * that would otherwise reach `spur decision run --json` unredacted are rewritten. Idempotent, and a
+ * result without nested errors is returned as the same object.
+ */
+function redactNestedErrors(result: DecisionResult, secrets: string[]): DecisionResult {
+    const bound = (info: { readonly name: string; readonly message: string }) => ({
+        name: info.name,
+        message: redactAndBound(info.message, secrets, 512),
     });
+    const attempts = result.attempts?.map((attempt) =>
+        attempt.error === undefined ? attempt : { ...attempt, error: bound(attempt.error) },
+    );
+    const shadow =
+        result.shadow !== undefined && result.shadow.error !== undefined
+            ? { ...result.shadow, error: bound(result.shadow.error) }
+            : result.shadow;
+    if (attempts === undefined && shadow === result.shadow) return result;
+    return { ...result, ...(attempts !== undefined ? { attempts } : {}), ...(shadow !== undefined ? { shadow } : {}) };
+}
+
+/** {@link EffectiveMaker} for a catalog chain: a single name keeps the previous shape. */
+function chainMaker(chain: string[], source: DecisionMakerSource): EffectiveMaker {
+    return chain.length > 1 ? { name: chain[0] ?? '', source, makers: chain } : { name: chain[0] ?? '', source };
 }
 
 /**
