@@ -2028,11 +2028,12 @@ async function recomputeKeyedAggregates(db: DbAdapter, sessionScope: string[] | 
  * derivation itself is unchanged: a delete-and-reinsert full-table replace.
  */
 async function recomputeRankedSteps(db: DbAdapter): Promise<void> {
-    const [tokenSteps, durationSteps, cacheWasteSteps] = await Promise.all([
-        topStepsByTokens(db, ALL_HISTORY, RANK_DEPTH),
-        topStepsByDuration(db, ALL_HISTORY, RANK_DEPTH),
-        topCacheWasteSteps(db, ALL_HISTORY, RANK_DEPTH),
-    ]);
+    // Sequential, never `Promise.all` (2026-12-08): one synchronous `bun:sqlite` connection
+    // gets no parallelism from a concurrent batch, only three sorters spilling to disk at
+    // once. See the batch note in `HistoryService.analyze`.
+    const tokenSteps = await topStepsByTokens(db, ALL_HISTORY, RANK_DEPTH);
+    const durationSteps = await topStepsByDuration(db, ALL_HISTORY, RANK_DEPTH);
+    const cacheWasteSteps = await topCacheWasteSteps(db, ALL_HISTORY, RANK_DEPTH);
     const ops: DbBatchOp[] = [{ sql: 'DELETE FROM history_board_ranked_steps', params: [] }];
     appendRankedSteps(ops, 'tokens', tokenSteps);
     appendRankedSteps(ops, 'duration', durationSteps);
@@ -2099,30 +2100,28 @@ async function writeAllWatermarks(db: DbAdapter, watermark: string): Promise<voi
 /** Full-rebuild fallback (no watermark, or a definition-version mismatch). */
 async function rebuildAllRollups(db: DbAdapter): Promise<void> {
     const historyVersion = await historyBoardHistoryVersion(db);
-    const [messageRows, toolRows, loopRows, tokenSteps, durationSteps, waste, cacheWasteSteps, skillRows] =
-        await Promise.all([
-            messageRollup(db, ALL_HISTORY),
-            toolRollup(db, ALL_HISTORY),
-            loops(db, ALL_HISTORY),
-            topStepsByTokens(db, ALL_HISTORY, RANK_DEPTH),
-            topStepsByDuration(db, ALL_HISTORY, RANK_DEPTH),
-            cacheWasteAggregate(db, ALL_HISTORY),
-            topCacheWasteSteps(db, ALL_HISTORY, RANK_DEPTH),
-            skillCallRollup(db),
-        ]);
+    // Sequential, never `Promise.all` (2026-12-08): eight concurrent sorters on one
+    // synchronous connection spilled tens of GiB of SQLite temp files and failed the
+    // scheduled refresh with SQLITE_FULL. See the batch note in `HistoryService.analyze`.
+    const messageRows = await messageRollup(db, ALL_HISTORY);
+    const toolRows = await toolRollup(db, ALL_HISTORY);
+    const loopRows = await loops(db, ALL_HISTORY);
+    const tokenSteps = await topStepsByTokens(db, ALL_HISTORY, RANK_DEPTH);
+    const durationSteps = await topStepsByDuration(db, ALL_HISTORY, RANK_DEPTH);
+    const waste = await cacheWasteAggregate(db, ALL_HISTORY);
+    const cacheWasteSteps = await topCacheWasteSteps(db, ALL_HISTORY, RANK_DEPTH);
+    const skillRows = await skillCallRollup(db);
     // R2: the per-source `files` metric has ONE source of truth — the import checkpoint, one
     // row per discovered file — in both build paths. Deriving it here from
     // COUNT(DISTINCT history_message.source_file) made a full rebuild and an incremental
     // refresh disagree the moment a file produced no message, and it forced the 699 MiB
     // `idx_history_message_source_file` index to stay. `sourceSummary` is deliberately not
     // used: its files column is exactly what this replaces.
-    const [distinctFiles, sourceTotals] = await Promise.all([
-        distinctSourceFileCounts(db),
-        db.queryAll<{ source: string; messages: number; lastImportedAt: string | null }>(
-            `SELECT source, COUNT(*) AS messages, MAX(imported_at) AS lastImportedAt
+    const distinctFiles = await distinctSourceFileCounts(db);
+    const sourceTotals = await db.queryAll<{ source: string; messages: number; lastImportedAt: string | null }>(
+        `SELECT source, COUNT(*) AS messages, MAX(imported_at) AS lastImportedAt
              FROM history_message GROUP BY source`,
-        ),
-    ]);
+    );
     const sourceRows: SourceSummaryRow[] = sourceTotals.map((row) => ({
         source: row.source,
         files: distinctFiles.get(row.source) ?? 0,

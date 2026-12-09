@@ -227,6 +227,40 @@ describe('HistoryService', () => {
             expect(artifact.schemaVersion).toBe(1);
         });
 
+        // 2026-12-08: the batch used to be a `Promise.all` over 19 analyzer queries on ONE
+        // synchronous `bun:sqlite` connection. That buys no parallelism — every query suspends
+        // at its first `await` and leaves its statement plus its sorter open — so all 19 sorters
+        // spilled concurrently. On the dogfood corpus the spill reached 33 GiB of `etilqs_*`
+        // temp files, exhausted a ~30 GiB-free host volume, and failed every scheduled refresh
+        // with SQLITE_FULL ("database or disk is full"). Sequential awaits bound the peak to the
+        // single heaviest query. Measured in-flight peak: 22 before, 3 after (the remaining 3 is
+        // `sessionWatermarks`' small read fan-out).
+        test('analyze does not interleave its analyzer batch on the single connection', async () => {
+            const ctx = makeCtx();
+            const db = await ctx.getDb();
+            const wrapped = new Set(['exec', 'run', 'queryFirst', 'queryAll', 'batch']);
+            let inFlight = 0;
+            let peak = 0;
+            const gauged = new Proxy(db, {
+                get(target, prop) {
+                    const value = Reflect.get(target as object, prop, target);
+                    if (typeof value === 'function' && wrapped.has(prop as string)) {
+                        return (...args: unknown[]) => {
+                            inFlight += 1;
+                            peak = Math.max(peak, inFlight);
+                            const out = (value as (...a: unknown[]) => Promise<unknown>).apply(target, args);
+                            return Promise.resolve(out).finally(() => {
+                                inFlight -= 1;
+                            });
+                        };
+                    }
+                    return typeof value === 'function' ? (value as (...a: unknown[]) => unknown).bind(target) : value;
+                },
+            }) as DbAdapter;
+            await new HistoryService({ getDb: async () => gauged }).analyze(ALL);
+            expect(peak).toBeLessThanOrEqual(4);
+        });
+
         // 1326 R1/R2/AC1: the same instants expressed with a local offset and in UTC must select
         // the same rows across every plane analyze reads — including a seconds-only timestamp at
         // the inclusive upper-bound second, which selector-only normalization would miss.
