@@ -75,22 +75,26 @@ export const descriptors: McpToolDescriptor[] = [
 export const dispatch: Record<string, ToolHandler> = {
     sp_decision_list: async (ctx, args) => {
         const layer = optionalString(args, 'layer');
-        const service = await getDecisionService(ctx.spurConfig ?? null, ctx.cwd);
+        const service = await getDecisionService(ctx.spurConfig ?? null, ctx.cwd, undefined, ctx.embeddedSchemas);
         const entries = service.list();
         return layer === undefined ? entries : entries.filter((entry) => entry.layer === layer);
     },
     sp_decision_show: async (ctx, args) => {
         // `describe` throws UnknownDecisionError for an unknown id, as the CLI reports it.
-        return (await getDecisionService(ctx.spurConfig ?? null, ctx.cwd)).describe(requiredString(args, 'id'));
+        return (await getDecisionService(ctx.spurConfig ?? null, ctx.cwd, undefined, ctx.embeddedSchemas)).describe(
+            requiredString(args, 'id'),
+        );
     },
     sp_decision_status: async (ctx, _args) => {
-        const status: DecisionStatus = (await getDecisionService(ctx.spurConfig ?? null, ctx.cwd)).status();
+        const status: DecisionStatus = (
+            await getDecisionService(ctx.spurConfig ?? null, ctx.cwd, undefined, ctx.embeddedSchemas)
+        ).status();
         // Readiness only: no `probeDecisionMakers` call, so no maker is asked anything.
         const readiness = await readDecisionStatusReadiness(await ctx.systemEventDao(), status);
         return { ...status, perDecision: readiness.perDecision, makers: readiness.makers };
     },
     sp_decision_run: async (ctx, args) => {
-        const service = await getDecisionService(ctx.spurConfig ?? null, ctx.cwd);
+        const service = await getDecisionService(ctx.spurConfig ?? null, ctx.cwd, undefined, ctx.embeddedSchemas);
         const evidence = optionalString(args, 'evidence');
         // Inline values only: `evidence` is the instructions channel, never a file to read.
         const result = await service.decide(requiredString(args, 'id'), {

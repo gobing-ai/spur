@@ -163,6 +163,7 @@ export interface ServerContext {
      * the load failed — resolvers treat it as absent config, not fatal.
      */
     readonly spurConfig?: SpurConfig;
+    readonly embeddedSchemas?: ReadonlyMap<string, string>;
 
     /**
      * Frozen project Board module snapshot prepared before `Bun.serve` (task 0989 R6/AC5).
@@ -365,6 +366,7 @@ export interface ServerContext {
 
 /** Options for `createServerContext`. */
 export interface CreateServerContextOptions {
+    embeddedSchemas?: ReadonlyMap<string, string>;
     cwd: string;
     /** Environment map for subprocess-aware services (AgentCoordinationService). Defaults to {}. */
     env?: Record<string, string | undefined>;
@@ -424,6 +426,7 @@ class NotConfiguredError extends Error {
  * code loading at module-init time in the Cloudflare Workers path.
  */
 export function createServerContext(appRt: ApplicationRuntime, options: CreateServerContextOptions): ServerContext {
+    const embeddedSchemas = options.embeddedSchemas;
     const cwd = options.cwd;
     const fs = options.fs;
     const dbUrl = options.dbUrl ?? join(cwd, DEFAULT_DATABASE_URL);
@@ -489,6 +492,7 @@ export function createServerContext(appRt: ApplicationRuntime, options: CreateSe
         cwd,
         fs,
         ...(options.spurConfig != null ? { spurConfig: options.spurConfig } : {}),
+        embeddedSchemas: options.embeddedSchemas,
         runDir: join(cwd, '.spur', 'run'),
         webDistPath: options.webDistPath,
         boardModules: options.boardModules,
@@ -827,6 +831,7 @@ export function createServerContext(appRt: ApplicationRuntime, options: CreateSe
             // without forcing their construction at context build time.
             workflowSvc ??= new WorkflowAppServiceImpl({
                 cwd,
+                ...(embeddedSchemas === undefined ? {} : { embeddedSchemas: () => embeddedSchemas }),
                 secretValues: configuredSecretValues(options.env ?? getEnvVars()),
                 warn: (message) => appRt.logger.warn(message),
                 getDb: this.getDb.bind(this),

@@ -1,6 +1,6 @@
 import { join, resolve } from 'node:path';
 import type { SpurConfig } from '@gobing-ai/spur-config';
-import { bundledConfigRoot } from '@gobing-ai/spur-config/loader';
+import { bundledConfigRoot, schemaValidationContext } from '@gobing-ai/spur-config/loader';
 import { type DecisionCatalog, loadDecisionCatalog } from '@gobing-ai/ts-ai-decision';
 
 /**
@@ -52,6 +52,8 @@ export interface DecisionResolveOptions {
      * models the compiled-binary case where the shared layer is absent.
      */
     sharedRoot?: string | null;
+    /** Package schemas supplied by the composition root for standalone binaries. */
+    embeddedSchemas?: ReadonlyMap<string, string>;
 }
 
 /**
@@ -141,7 +143,7 @@ export async function resolveDecisionCatalogs(opts: DecisionResolveOptions): Pro
     const loadErrors: DecisionLoadError[] = [];
     for (const [name, winner] of winners) {
         try {
-            const catalog = await loadDecisionCatalog(winner.path);
+            const catalog = await loadDecisionCatalog(winner.path, schemaValidationContext(opts));
             files.push({ layer: winner.layer, path: winner.path, basename: name, catalog });
         } catch (error) {
             loadErrors.push({

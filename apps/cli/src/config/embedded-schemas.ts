@@ -14,6 +14,7 @@
  * config validates identically in dev and in a `--compile` binary. Add every schema Spur
  * owns and ships here.
  */
+import decisionCatalogSchema from '../../schemas/decision-catalog.schema.json';
 import sectionMatrixSchema from '../../schemas/section-matrix.schema.json';
 import spurConfigSchema from '../../schemas/spur-config.schema.json';
 import stateMachineWorkflowSchema from '../../schemas/state-machine-workflow.schema.json';
@@ -21,6 +22,7 @@ import transitionFlowWorkflowSchema from '../../schemas/transition-flow-workflow
 
 /** Embedded Spur schemas keyed by `schemas/<name>.schema.json` subpath. */
 export const EMBEDDED_SPUR_SCHEMAS: ReadonlyMap<string, string> = new Map<string, string>([
+    ['schemas/decision-catalog.schema.json', JSON.stringify(decisionCatalogSchema)],
     ['schemas/spur-config.schema.json', JSON.stringify(spurConfigSchema)],
     ['schemas/section-matrix.schema.json', JSON.stringify(sectionMatrixSchema)],
     ['schemas/state-machine-workflow.schema.json', JSON.stringify(stateMachineWorkflowSchema)],

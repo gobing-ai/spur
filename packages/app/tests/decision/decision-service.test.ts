@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { getEnvVar, removeEnvVar, setEnvVar } from '@gobing-ai/spur-config';
 import type { CreateDecisionLogInput } from '@gobing-ai/spur-domain';
-import { DecisionHub } from '@gobing-ai/ts-ai-decision';
+import { createDecisionMaker, DecisionHub, DecisionMakerRegistry } from '@gobing-ai/ts-ai-decision';
 import { EventBus } from '@gobing-ai/ts-infra';
 
 import { DecisionService, disposeDecisionServices, getDecisionService } from '../../src/decision/decision-service';
@@ -358,6 +358,57 @@ describe.each([
  * degrades to a fallback on every call.
  */
 describe('DecisionService — built-in registry (1559 R1: every maker selectable, lazily)', () => {
+    test.each(['typesafe', 'kev-local', 'llm-agent', 'fm-local', 'laya-local', 'clef', 'gemini', 'openai'])(
+        '1559: %s selects lazily and preserves success or missing-backend fallback through the real hub',
+        async (maker) => {
+            const register = DecisionMakerRegistry.prototype.register;
+            for (const available of [false, true]) {
+                const opened: string[] = [];
+                const factory = spyOn(DecisionMakerRegistry.prototype, 'register').mockImplementation(function (
+                    this: DecisionMakerRegistry,
+                    name,
+                ) {
+                    return register.call(this, name, () => {
+                        opened.push(name);
+                        if (!available) throw new Error('fixture missing prerequisite');
+                        return createDecisionMaker({
+                            provider: {
+                                name,
+                                ask: async () => ({
+                                    'pick-lane': {
+                                        kind: 'choice',
+                                        label: 'fast',
+                                        confidence: 0.95,
+                                        probabilities: { fast: 0.95, slow: 0.05 },
+                                    },
+                                }),
+                            },
+                        });
+                    });
+                });
+                try {
+                    const root = await newRoot();
+                    roots.push(root);
+                    await writeCatalog(root, 'base.yaml', CATALOG);
+                    const service = await getDecisionService(null as never, root, join(root, 'shared'));
+                    expect(service.status().registeredMakers).toContain(maker);
+                    expect(opened).toHaveLength(0);
+                    await expect(service.decide('pick-lane', {}, { maker: 'unknown-fixture' })).rejects.toThrow();
+                    expect(opened).toHaveLength(0);
+                    expect(await service.decide('pick-lane', {}, { maker })).toMatchObject({
+                        maker,
+                        value: available ? 'fast' : 'slow',
+                        source: available ? 'model' : 'default',
+                        reason: available ? 'accepted' : 'no-backend',
+                    });
+                    expect(opened).toEqual([maker]);
+                } finally {
+                    factory.mockRestore();
+                }
+            }
+        },
+    );
+
     const MAKER_ENV = [
         'TYPESAFE_API_KEY',
         'GEMINI_API_KEY',
@@ -458,6 +509,51 @@ describe('DecisionService — built-in registry (1559 R1: every maker selectable
  * as an ordered MakerRef; nested attempt/shadow errors leave the service redacted.
  */
 describe('DecisionService — 1559 maker policy (R2/R3/R5)', () => {
+    test('R5: a low-confidence answer stops the declared chain before constructing its next maker', async () => {
+        const opened: string[] = [];
+        const register = DecisionMakerRegistry.prototype.register;
+        const factory = spyOn(DecisionMakerRegistry.prototype, 'register').mockImplementation(function (
+            this: DecisionMakerRegistry,
+            name,
+        ) {
+            return register.call(this, name, () => {
+                opened.push(name);
+                return createDecisionMaker({
+                    provider: {
+                        name,
+                        ask: async () => ({
+                            'pick-lane': {
+                                kind: 'choice',
+                                label: 'fast',
+                                confidence: 0.7,
+                                probabilities: { fast: 0.7, slow: 0.3 },
+                            },
+                        }),
+                    },
+                });
+            });
+        });
+        try {
+            const root = await newRoot();
+            roots.push(root);
+            await writeCatalog(root, 'base.yaml', CATALOG.replace('maker: typesafe', 'maker: [typesafe, gemini]'));
+            const service = await getDecisionService(null as never, root, join(root, 'shared'));
+            expect(service.describe('pick-lane').effectiveMaker).toMatchObject({ makers: ['typesafe', 'gemini'] });
+            const result = await service.decide('pick-lane', {});
+            expect(result).toMatchObject({
+                value: 'slow',
+                source: 'default',
+                reason: 'low-confidence',
+                maker: 'typesafe',
+            });
+            // Upstream omits attempts when only one backend was asked, even for a declared chain.
+            expect(result.attempts).toBeUndefined();
+            expect(opened).toEqual(['typesafe']);
+        } finally {
+            factory.mockRestore();
+        }
+    });
+
     /** No catalog-level maker anywhere: the floor is the service's own default. */
     const FLOOR_CATALOG = `
 version: 1

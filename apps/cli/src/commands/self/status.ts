@@ -3,6 +3,7 @@ import type { Command } from '@commander-js/extra-typings';
 import { collectSelfStatus, type SelfStatusSection } from '@gobing-ai/spur-app';
 import { bootFree } from '../../boot-free-route';
 import { CLI_CONFIG } from '../../config';
+import { EMBEDDED_SPUR_SCHEMAS } from '../../config/embedded-schemas';
 import type { CliContext } from '../../context';
 import { CommandError } from '../../errors';
 import { gitContext } from '../../git-context';
@@ -46,6 +47,7 @@ async function runStatusCore(
         cwd: context.cwd,
         env: context.env,
         config: context.spurConfig ?? null,
+        embeddedSchemas: EMBEDDED_SPUR_SCHEMAS,
         git: await gitContext(context.cwd),
         version: CLI_CONFIG.binaryVersion,
     });

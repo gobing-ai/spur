@@ -29,6 +29,38 @@ const catalog = (ids: string[], fallbackValue?: string): string => {
         .join('\n')}\n`;
 };
 
+test('embedded catalog schemas preserve validation and cached service context', async () => {
+    const cwd = await mkdtemp(join(tmpdir(), 'spur-embedded-decision-'));
+    try {
+        const dir = join(cwd, '.spur/decisions');
+        await mkdir(dir, { recursive: true });
+        const text = `$schema: "@gobing-ai/spur/schemas/decision-catalog.schema.json"\n${catalog(['embedded'])}`;
+        await writeFile(join(dir, 'catalog.yaml'), text);
+        const schema = await Bun.file(
+            join(import.meta.dir, '../../../../apps/cli/schemas/decision-catalog.schema.json'),
+        ).text();
+        const embeddedSchemas = new Map([['schemas/decision-catalog.schema.json', schema]]);
+        const options = { cwd, registered: [], sharedRoot: null, embeddedSchemas };
+        expect((await resolveDecisionCatalogs(options)).files).toHaveLength(1);
+        await writeFile(join(dir, 'catalog.yaml'), text.replace('version: 1', 'version: 99'));
+        expect((await resolveDecisionCatalogs(options)).loadErrors).toHaveLength(1);
+        await writeFile(join(dir, 'catalog.yaml'), text.replace('fallback: "a"', 'fallback: "missing"'));
+        expect((await resolveDecisionCatalogs(options)).loadErrors).toHaveLength(1);
+        await writeFile(join(dir, 'catalog.yaml'), text);
+        const invalidSchemas = new Map([['schemas/decision-catalog.schema.json', '{"type":"array"}']]);
+        expect((await getDecisionService(null, cwd, cwd, invalidSchemas)).list()).toHaveLength(0);
+        expect((await getDecisionService(null, cwd, cwd, embeddedSchemas)).list()).toHaveLength(1);
+        const packageDir = join(cwd, 'node_modules/@p2-fixture/catalog-schema');
+        await mkdir(join(packageDir, 'schemas'), { recursive: true });
+        await writeFile(join(packageDir, 'package.json'), '{"name":"@p2-fixture/catalog-schema"}');
+        await writeFile(join(packageDir, 'schemas/decision-catalog.schema.json'), schema);
+        await writeFile(join(dir, 'catalog.yaml'), text.replace('@gobing-ai/spur/', '@p2-fixture/catalog-schema/'));
+        expect((await resolveDecisionCatalogs(options)).files).toHaveLength(1);
+    } finally {
+        await rm(cwd, { recursive: true, force: true });
+    }
+});
+
 describe('decision catalog resolver (E2E, task 1092)', () => {
     let root: string;
 

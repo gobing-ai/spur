@@ -288,11 +288,17 @@ export class DecisionService {
      * hub. `sharedRoot` is injectable for tests; production uses
      * `bundledConfigRoot()`.
      */
-    static async create(config: SpurConfig | null, cwd: string, sharedRoot?: string): Promise<DecisionService> {
+    static async create(
+        config: SpurConfig | null,
+        cwd: string,
+        sharedRoot?: string,
+        embeddedSchemas?: ReadonlyMap<string, string>,
+    ): Promise<DecisionService> {
         const resolution = await resolveDecisionCatalogs({
             cwd,
             registered: registeredDecisionPaths(config),
             sharedRoot,
+            embeddedSchemas,
         });
         return new DecisionService(resolution).withConfig(config);
     }
@@ -695,8 +701,10 @@ export class DecisionService {
     }
 }
 
-/** Per-process cache of DecisionService instances, keyed by cwd + shared root (design §3.3). */
+/** Per-process cache keyed by cwd, shared root and embedded schema-map identity. */
 const serviceCache = new Map<string, Promise<DecisionService>>();
+const schemaContextIds = new WeakMap<ReadonlyMap<string, string>, number>();
+let nextSchemaContextId = 1;
 
 /**
  * The built-in maker inventory (1559 R1). Every name upstream ships registers lazily: `only` is
@@ -789,12 +797,18 @@ export async function getDecisionService(
     config: SpurConfig | null,
     cwd: string,
     sharedRoot?: string,
+    embeddedSchemas?: ReadonlyMap<string, string>,
 ): Promise<DecisionService> {
     // The shared root selects which catalogs load, so it is part of the identity.
-    const key = `${cwd}\0${sharedRoot ?? ''}`;
+    let schemaContextId = embeddedSchemas === undefined ? 0 : schemaContextIds.get(embeddedSchemas);
+    if (schemaContextId === undefined && embeddedSchemas !== undefined) {
+        schemaContextId = nextSchemaContextId++;
+        schemaContextIds.set(embeddedSchemas, schemaContextId);
+    }
+    const key = `${cwd}\0${sharedRoot ?? ''}\0${schemaContextId}`;
     let pending = serviceCache.get(key);
     if (pending === undefined) {
-        pending = DecisionService.create(config, cwd, sharedRoot);
+        pending = DecisionService.create(config, cwd, sharedRoot, embeddedSchemas);
         serviceCache.set(key, pending);
     }
     const service = await pending;

@@ -328,7 +328,7 @@ describe('spur self status — aggregate deadline', () => {
     test('a serve that never answers is cut off by the aggregate deadline', async () => {
         const fx = await fixture('project: fixture\n');
         // A listener that accepts the connection and never answers: only a real deadline bounds it.
-        const silent = Bun.serve({ port: 0, fetch: () => new Promise<Response>(() => {}) });
+        const silent = Bun.serve({ hostname: '127.0.0.1', port: 0, fetch: () => new Promise<Response>(() => {}) });
         try {
             await writeFile(
                 fx.env.SPUR_PROJECTS_FILE as string,

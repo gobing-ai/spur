@@ -179,7 +179,12 @@ export class WorkflowInspectOps {
             if (hasCatalogDecideAction(workflow)) {
                 let catalogTypes: Map<string, DecisionType>;
                 try {
-                    const service = await getDecisionService(this.ctx.spurConfig ?? null, this.ctx.cwd);
+                    const service = await getDecisionService(
+                        this.ctx.spurConfig ?? null,
+                        this.ctx.cwd,
+                        undefined,
+                        this.ctx.embeddedSchemas?.(),
+                    );
                     catalogTypes = new Map(service.list().map((entry) => [entry.id, entry.type]));
                 } catch (error) {
                     return {

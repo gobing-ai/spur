@@ -360,12 +360,19 @@ function projectConfigReplacement(layers: ResolvedConfigLayers): string {
 // ---- Layered load: raw read -> deep merge -> single validation (task 0640) ----
 
 /** Shared ts-runtime schema-resolution context (embedded schemas, manifest specifier). */
-function schemaValidationContext(opts: LoadSpurConfigOptions | undefined) {
+export function schemaValidationContext(opts: LoadSpurConfigOptions | undefined) {
     const embeddedSchemas = opts?.embeddedSchemas;
     const manifestSpecifier = opts?.schemaManifestSpecifier ?? '@gobing-ai/spur/package.json';
-    const resolve = (specifier: string): string => {
+    const resolve = (specifier: string, from?: string): string => {
         if (embeddedSchemas !== undefined && specifier === manifestSpecifier) {
             return `${EMBEDDED_PREFIX}/package.json`;
+        }
+        if (from !== undefined && typeof Bun !== 'undefined' && specifier !== manifestSpecifier) {
+            try {
+                return Bun.resolveSync(specifier, from);
+            } catch {
+                // Tool-owned schemas may live outside the caller's project tree.
+            }
         }
         return resolveSchemaSpecifier(specifier, manifestSpecifier);
     };

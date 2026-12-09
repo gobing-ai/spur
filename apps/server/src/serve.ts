@@ -969,6 +969,7 @@ export async function startServer(options: StartServerOptions, deps: StartServer
                 checkCancellation();
                 const ctx: ServerContext = deps.createServerContext(appRt, {
                     cwd: projectRoot,
+                    embeddedSchemas: options.embeddedSchemas,
                     fs,
                     dbUrl: options.dbUrl,
                     folders: await resolvePlanningFolders(fs),

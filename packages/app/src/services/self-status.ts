@@ -68,6 +68,7 @@ export interface SelfStatusContext {
     env: Record<string, string | undefined>;
     /** Merged global+project config; `null` when the project layer is absent. */
     config: SpurConfig | null;
+    embeddedSchemas?: ReadonlyMap<string, string>;
     /** Config-load failure message; non-null means the project layer could not be read. */
     configError?: string;
     /** Already-collected Git context (legacy `git` field). */
@@ -562,7 +563,7 @@ async function collectDecisions(ctx: SelfStatusContext, decisionMaker: DecisionR
             data: { decisionMaker, configuredMakers, ledger: reason },
         };
     }
-    const status = (await getDecisionService(ctx.config, ctx.cwd)).status();
+    const status = (await getDecisionService(ctx.config, ctx.cwd, undefined, ctx.embeddedSchemas)).status();
     return {
         state: status.errors.length === 0 ? 'ready' : 'degraded',
         scope: 'project',

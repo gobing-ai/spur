@@ -25,6 +25,7 @@ import {
 import { createMigratedDb, type DbAdapter, SystemEventDao } from '@gobing-ai/spur-domain';
 import type { HitlResponder } from '@gobing-ai/ts-dual-workflow-engine';
 import { createNodeFileSystem, type FileSystem } from '@gobing-ai/ts-runtime';
+import { EMBEDDED_SPUR_SCHEMAS } from './config/embedded-schemas';
 import type { CommandOutput } from './output';
 import { ClackHitlResponder } from './workflow/hitl/clack-responder';
 import { DefaultHitlResponder } from './workflow/hitl/default-responder';
@@ -248,7 +249,7 @@ export function executorRescue(
         classifyUnmatchedFailure: async (evidence: string, correlation: DecisionCorrelation) => {
             try {
                 const tail = rescueEvidenceTail(evidence, configuredSecretValues(env));
-                const service = await getDecisionService(config, cwd);
+                const service = await getDecisionService(config, cwd, undefined, EMBEDDED_SPUR_SCHEMAS);
                 const served = await service.decide(
                     'executor-failure-class',
                     { instructions: tail },

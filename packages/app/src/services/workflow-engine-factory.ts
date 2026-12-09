@@ -144,7 +144,8 @@ export class WorkflowEngineFactory {
             ...(this.ctx.decisionMaker !== undefined ? { decideMaker: this.ctx.decisionMaker } : {}),
             // Task 1094: the catalog-reference decide path resolves through the shared service;
             // inline decide options are deprecated through ctx.warn.
-            decisionService: () => getDecisionService(this.ctx.spurConfig ?? null, this.ctx.cwd),
+            decisionService: () =>
+                getDecisionService(this.ctx.spurConfig ?? null, this.ctx.cwd, undefined, this.ctx.embeddedSchemas?.()),
             warn: (message: string) => this.ctx.warn?.(message),
             // 0942/ADR-126: the fleet executor surface for `agent.run`.
             fleetDispatchDeps,
@@ -357,7 +358,13 @@ export class WorkflowEngineFactory {
                     summary,
                     // 1099: evidence-mode confirm gates decide through the catalog decision
                     // `gate-evidence` (same construction the `decision` CLI serves).
-                    decisionService: () => getDecisionService(this.ctx.spurConfig ?? null, this.ctx.cwd),
+                    decisionService: () =>
+                        getDecisionService(
+                            this.ctx.spurConfig ?? null,
+                            this.ctx.cwd,
+                            undefined,
+                            this.ctx.embeddedSchemas?.(),
+                        ),
                     // 1100: the gate's decision rows use the workflow service DB — same
                     // caller-config sink as the decide action, resolved lazily per call.
                     decisionLog: async () => await this.buildDecisionLogSink(),

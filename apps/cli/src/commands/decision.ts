@@ -28,6 +28,7 @@ import {
 import { getEnvVars } from '@gobing-ai/spur-config';
 import { SystemEventDao } from '@gobing-ai/spur-domain';
 import { EventBus } from '@gobing-ai/ts-infra';
+import { EMBEDDED_SPUR_SCHEMAS } from '../config/embedded-schemas';
 import type { CliContext } from '../context';
 import { toEnvelopeJson, toJson, writeJsonError } from '../output';
 import { attachSystemEventLedger } from '../system-event-ledger';
@@ -64,7 +65,12 @@ export function registerDecisionCommand(program: Command, context: CliContext): 
         .option(...SHARED_OPTIONS.jsonEnvelope)
         .action(async (options) => {
             try {
-                const service = await getDecisionService(context.spurConfig ?? null, context.cwd);
+                const service = await getDecisionService(
+                    context.spurConfig ?? null,
+                    context.cwd,
+                    undefined,
+                    EMBEDDED_SPUR_SCHEMAS,
+                );
                 let entries = service.list();
                 if (options.layer !== undefined) {
                     if (!isDecisionLayer(options.layer)) {
@@ -105,7 +111,12 @@ export function registerDecisionCommand(program: Command, context: CliContext): 
         .option(...SHARED_OPTIONS.jsonEnvelope)
         .action(async (id, options) => {
             try {
-                const service = await getDecisionService(context.spurConfig ?? null, context.cwd);
+                const service = await getDecisionService(
+                    context.spurConfig ?? null,
+                    context.cwd,
+                    undefined,
+                    EMBEDDED_SPUR_SCHEMAS,
+                );
                 const description = service.describe(id); // throws UnknownDecisionError for unknown ids
                 if (options.json === true) {
                     context.output.write(toEnvelopeJson(description, { enveloped: options.jsonEnvelope === true }));
@@ -178,7 +189,12 @@ export function registerDecisionCommand(program: Command, context: CliContext): 
                     ? { sink, startedAt: Date.now(), phases: [], prelude }
                     : undefined;
             try {
-                const service = await getDecisionService(context.spurConfig ?? null, context.cwd);
+                const service = await getDecisionService(
+                    context.spurConfig ?? null,
+                    context.cwd,
+                    undefined,
+                    EMBEDDED_SPUR_SCHEMAS,
+                );
                 let description: ReturnType<typeof service.describe>;
                 try {
                     description = service.describe(id); // unknown id exits before any work
@@ -375,7 +391,12 @@ export function registerDecisionCommand(program: Command, context: CliContext): 
         .option(...SHARED_OPTIONS.jsonEnvelope)
         .action(async (options) => {
             try {
-                const service = await getDecisionService(context.spurConfig ?? null, context.cwd);
+                const service = await getDecisionService(
+                    context.spurConfig ?? null,
+                    context.cwd,
+                    undefined,
+                    EMBEDDED_SPUR_SCHEMAS,
+                );
                 // Refused before the reliability branch returns and before any maker call.
                 if (options.probe === true && options.reliability === true) {
                     throw new Error('--probe and --reliability cannot be combined: run one report at a time');
