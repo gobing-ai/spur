@@ -1956,6 +1956,16 @@ boundary is now a green gate receipt for the tree plus one reviewer verdict.
   policy, not env).
 - **Detail:** upstream ts-libs `packages/utils/src/env.ts` (gateway); `packages/config/src` (re-export);
   `config/rules/boundary/env-var-hygiene.yaml`; `.env.example`.
+- **Amendment (2026-12-08, machine-wide env file):** the user-settable set gains one sanctioned file
+  source — `~/.config/spur/.env`, next to `config.yaml` and templated from `.env.example`. It is read
+  once at CLI boot (`loadGlobalEnvFile` in `packages/app`, called from `apps/cli` `runCli`) before any
+  config load, so the LaunchAgent gateway, `spur mcp --gateway` and every spawned project serve or
+  agent see the same values. This adds no access path: values still land in the process environment
+  and are read only through the ts-utils gateway, and precedence stays dotenv-standard — an existing
+  process variable (explicit `export`, project `./.env`, a LaunchAgent key) wins, the file fills the
+  gaps. `NODE_ENV=test` skips the file so the suite never reads an operator's machine settings. The
+  file holds deployment wiring (gateway port, MCP/A2A tokens, allow-lists), not runtime options,
+  which stay in `bootstrap.options`.
 
 **Current enforcement:** `config/rules/boundary/env-var-hygiene.yaml` permits raw environment access only in the standalone plugin mirror. Application config re-exports the upstream gateway; it is not a raw-access exemption.
 

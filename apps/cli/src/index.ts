@@ -11,7 +11,7 @@
 import './sanitize-env';
 import '@gobing-ai/ts-db';
 import { Command } from '@commander-js/extra-typings';
-import { disposeDecisionServices } from '@gobing-ai/spur-app';
+import { disposeDecisionServices, loadGlobalEnvFile } from '@gobing-ai/spur-app';
 import { getEnvVar, getEnvVars, type SpurAppConfig, type SpurConfig } from '@gobing-ai/spur-config';
 import { loadSpurConfig, resolveConfigFile } from '@gobing-ai/spur-config/loader';
 import type { DbAdapter } from '@gobing-ai/spur-domain';
@@ -304,6 +304,12 @@ function requestsJsonFormat(argv: readonly string[]): boolean {
 /** CLI entry point extracted for test coverage. Does NOT call process.exit(). */
 export async function runCli(): Promise<number> {
     const argv = process.argv.slice(2);
+    // Machine-wide settings live in `~/.config/spur/.env` (template: `.env.example`), so the
+    // LaunchAgent gateway, `spur mcp --gateway` and every child see the same tokens and ports.
+    // Explicit exports still win, and the suite must never read the operator's real file.
+    if (getEnvVar('NODE_ENV') !== 'test') {
+        await loadGlobalEnvFile({ cwd: process.cwd(), env: getEnvVars() });
+    }
     if (shouldRenderBanner(argv)) {
         consoleOutput.write(bannerText());
     }

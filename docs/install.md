@@ -70,16 +70,19 @@ forwards the same token to each project's loopback `/mcp`
 ([project gateway](design/project-gateway.md)). A leftover `server.gateway.mcp` block from an older
 release is ignored; delete it.
 
-To require a token instead, set `allowUnauthenticated: false` and export the token in the shell
-profile that launches the gateway and your agents:
+To require a token instead, set `allowUnauthenticated: false` and put the token in
+`~/.config/spur/.env` — the machine-wide env file the CLI and the LaunchAgent gateway both read:
 
 ```sh
-export SPUR_MCP_TOKEN="$(openssl rand -hex 32)"   # or read it from your secret store
+cp .env.example ~/.config/spur/.env   # once; then uncomment and generate
+chmod 600 ~/.config/spur/.env
+# in that file: SPUR_MCP_TOKEN="$(openssl rand -hex 32)"
 ```
 
+An explicit shell export still wins over the file, which is handy for a one-off session.
+
 Process variables (`SPUR_GATEWAY_PORT`, `SPUR_MCP_ENABLED`, `SPUR_MCP_AUTH_ENV`) override the file
-for one session. Config is read at
-startup, so restart the gateway after editing it.
+for one session. Config and env are read at startup, so restart the gateway after editing either.
 
 ### 2.2 Keep the gateway running
 

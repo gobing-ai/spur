@@ -9,14 +9,26 @@
 > confined to `packages/config/src/**` and the dependency-free mirrors in `plugins/sp/scripts/`
 > (including the hook entries under `plugins/sp/scripts/hooks/`) and `plugins/sp/hooks/`. User-settable variables are documented in `.env.example`.
 
+## Where the values live
+
+The user-settable set has a machine-wide home: `~/.config/spur/.env`, next to `config.yaml` and
+seeded from the repository `.env.example` (`cp .env.example ~/.config/spur/.env`). Every `spur`
+invocation loads it at boot — the CLI, the macOS LaunchAgent gateway
+(`spur self install --daemon`) and the `spur mcp --gateway` bridge — and the loaded values land in
+the process environment, so spawned project serves and agents inherit them. Precedence is
+plain dotenv: a variable already in the process environment (an explicit `export`, a project
+`./.env` loaded by Bun, the LaunchAgent's own `PATH`/`SPUR_GATEWAY_PORT` keys) wins, and the file
+only fills the gaps. The file is skipped under `NODE_ENV=test` so the suite never reads an
+operator's machine settings.
+
 ## Deployment plane (user-settable — see `.env.example`)
 
 | Variable | Read by | Purpose | Default |
 | --- | --- | --- | --- |
 | `DATABASE_URL` | apps/cli (`context`, `serve`, `maintain`) | Postgres connection string for CLI storage; app workspaces otherwise default to file/SQLite | empty → file/SQLite |
 | `NODE_ENV` | config loader, apps/cli, apps/server | Standard Node mode flag; `production` hardens server behavior | `development` |
-| `PORT` | apps/cli (`serve`), apps/server | HTTP port for `spur self serve` | `3000` (`.env.example` sets `3111`) |
-| `HOST` | apps/cli (`serve`), apps/server | Bind address for `spur self serve` | `localhost` (`.env.example` sets `127.0.0.1`) |
+| `PORT` | apps/cli (`serve`), apps/server | HTTP port for `spur self serve` | `3000` |
+| `HOST` | apps/cli (`serve`), apps/server | Bind address for `spur self serve` | `localhost` |
 | `SPUR_CORS_ORIGINS` | apps/server (pipeline middleware, worker app) | Comma-separated CORS allow-list for the served web app | empty = same-origin only |
 | `SPUR_GATEWAY_ALLOWED_HOSTS` | apps/cli (`serve --gateway`, `self install --daemon`) | Comma-separated public hostnames the one-port gateway admits through its host guard; `spur self install --daemon` bakes the value into the LaunchAgent, so a tunnel hostname survives restarts | empty = loopback and the bind host only (every other Host is 421) |
 | `SPUR_LOG_LEVEL` | apps/cli, apps/server | Server log level (`trace`…`fatal`) | `info` |

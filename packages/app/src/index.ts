@@ -630,6 +630,13 @@ export {
 } from './services/gateway-event-log';
 export { type GitContext, gitContext } from './services/git-context';
 export {
+    GLOBAL_ENV_FILE,
+    type GlobalEnvLoadResult,
+    globalEnvFilePath,
+    loadGlobalEnvFile,
+    parseEnvFile,
+} from './services/global-env';
+export {
     GLOBAL_CONFIG_DIR,
     GLOBAL_CONFIG_EXAMPLE,
     GLOBAL_CONFIG_FILE,
