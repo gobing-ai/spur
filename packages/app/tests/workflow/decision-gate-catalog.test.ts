@@ -252,6 +252,17 @@ describe('task 1099 boundaries: select and direct construction keep the legacy m
 describe('gate-evidence through the real bundled catalog (no backend)', () => {
     test('the run bus records start → failure → end with caller gate and the run correlation', async () => {
         const repoRoot = join(import.meta.dir, '..', '..', '..', '..');
+        // No decision backend: since 1559 the bundled catalog's decisions fall to the implicit
+        // `kev-local` floor, so the absence is made deterministic by pointing that floor at a
+        // local endpoint which refuses the request. Nothing about the gate lifecycle depends on
+        // which maker degraded — the assertions below check the recorded fallback and the events.
+        const refusing = Bun.serve({
+            port: 0,
+            hostname: '127.0.0.1',
+            fetch: () => new Response('{"error":"unavailable"}', { status: 400 }),
+        });
+        const savedKev = getEnvVar('KEV_BASE_URL');
+        setEnvVar('KEV_BASE_URL', `http://127.0.0.1:${refusing.port}`);
         const service = await DecisionService.create(null, repoRoot, join(repoRoot, 'config'));
         const { bus, events } = recordingBus();
         // No decision backend: the typesafe maker needs TYPESAFE_API_KEY. Env is
@@ -269,12 +280,15 @@ describe('gate-evidence through the real bundled catalog (no backend)', () => {
             );
         } finally {
             setEnvVar('TYPESAFE_API_KEY', saved);
+            refusing.stop(true);
+            if (savedKev === undefined) setEnvVar('KEV_BASE_URL', undefined);
+            else setEnvVar('KEV_BASE_URL', savedKev);
         }
         expect(result.kind).toBe('deferred');
         expect(result.provenance.mode).toBe('evidence');
         // 1236 R2: a degrading maker leaves the catalog default recorded as a fallback, not a defer.
         expect(result.provenance.outcome).toBe('fallback');
-        expect(result.provenance.reason).toBe('no-backend');
+        expect(result.provenance.reason).toBe('error');
         expect(events.map((event) => event.name)).toEqual(['decision.start', 'decision.failure', 'decision.end']);
         const start = events[0]?.payload as Record<string, unknown>;
         expect(start.decisionId).toBe('gate-evidence');
@@ -285,10 +299,10 @@ describe('gate-evidence through the real bundled catalog (no backend)', () => {
         expect(start.minConfidence).toBe(0.7);
         expect(start.inputKeys).toEqual(['prompt', 'evidence', 'node']);
         const failure = events[1]?.payload as Record<string, unknown>;
-        expect(failure.reason).toBe('no-backend');
+        expect(failure.reason).toBe('error');
         expect(failure.fallbackValue).toBe('defer');
         const end = events[2]?.payload as Record<string, unknown>;
         expect(end.source).toBe('default');
-        expect(end.maker).toBe('typesafe');
+        expect(end.maker).toBe('kev-local');
     });
 });
