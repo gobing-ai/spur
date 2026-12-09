@@ -8,6 +8,58 @@
 - ship the module-kit declaration mirror behind the CLI package's `./board/ui` export
   <!-- src: packages/app/src/builder/emit-board-types.ts:76 · confidence: HIGH -->
 
+## [0.4.59] - 2026-12-08
+
+### Added
+- own agent identity presentation in the app layer, so a transport no longer carries the identity instructions (3d3c2b3f2)
+  <!-- src: packages/app/src/services/agent-identity.ts:11 · confidence: HIGH -->
+- settle each stage handoff into a correlatable artifact, refusing a settlement that cannot be tied to the action that produced it (83a4b9a07)
+  <!-- src: packages/app/src/workflow/stage-handoff.ts:177 · confidence: HIGH -->
+- serve a2a continuation from the server, with a production continuation receiver behind the route (a07e9d8da)
+  <!-- src: apps/server/src/modules/a2a/index.ts:150 · confidence: HIGH -->
+- wire the CLI to the shared a2a continuation receiver instead of a per-command one (0bd4bebbe)
+  <!-- src: apps/cli/src/commands/agent/shared.ts:489 · confidence: HIGH -->
+- group Board inbox rows by conversation and derive the global input's receipt state (8e6d75028)
+  <!-- src: apps/web/src/modules/projects/InboxView.tsx:27 · confidence: HIGH -->
+- add the reusable improvement-review skill and command contract, report-only until an explicit per-action approval (a7a27a90b)
+  <!-- src: plugins/sp/skills/improvement-review/SKILL.md:21 · confidence: HIGH -->
+- run the improvement review durably as a workflow that pauses at an approval state, chained into the daily job (241c78bec)
+  <!-- src: config/workflows/improvement-review.yaml:60 · confidence: HIGH -->
+- refuse an inbox recipient no member can claim, instead of storing a `queued` row nobody claims (7e359f01f)
+  <!-- src: apps/server/src/modules/inbox/handlers.ts:108 · confidence: HIGH -->
+- measure parallel member work as the union of its intervals rather than the sum of their durations (7c68d3e3a)
+  <!-- src: scripts/commands/fleet-e2e-batch-perf.ts:144 · confidence: HIGH -->
+
+### Fixed
+- order a run's actions by `created_at, rowid`, so rows created in the same instant keep insertion order (f7eeec680)
+  <!-- src: packages/domain/src/dao/action-run-dao.ts:39 · confidence: HIGH -->
+- carry the parent run id on remote a2a dispatch, so a member's work item names the run that dispatched it (b6c584dd1)
+  <!-- src: packages/app/src/workflow/fleet-dispatch.ts:584 · confidence: HIGH -->
+- read Board threads through the `a2a` namespace instead of the retired surface (87d9bb784)
+  <!-- src: apps/web/src/modules/integrations/A2aSequence.tsx:29 · confidence: HIGH -->
+- consume an answered operator question at the single hop every answered pause leaves through, so one answer cannot re-trigger its own edge (c403341ed)
+  <!-- src: config/workflows/task-pipeline.yaml:53 · confidence: HIGH -->
+- keep the released 0054 inbox migration byte-identical rather than re-editing it in place (dfb6f5e36)
+  <!-- src: drizzle/0054_spur_cli_inbox_messages_rebuild.sql:12 · confidence: HIGH -->
+- apply the 1555 verification findings to the a2a routes and record the runtime receipt (53aadeeeb)
+  <!-- src: apps/server/src/modules/a2a/index.ts:92 · confidence: HIGH -->
+
+### Changed
+- measure the parallel fleet batch against the serial baseline and retain the raw interval evidence (71a10ad5f)
+  <!-- src: scripts/commands/fleet-e2e-batch-perf.ts:46 · confidence: HIGH -->
+- carry the conversation column in the remote-dialog fixture (66e448a8d)
+- align the continuation production and workflow command tests with the app-level runner (f2486b0d1)
+- extend the fleet e2e perf lanes and classify the new heavy cases (e73139d29)
+- record the 1555 continuation and orchestration contract in the design satellites (768fa640b)
+- record the 1555 gate failures and file 1558 for the remaining agent-execution work (5e932934f)
+- correct the retired message surface in the CLI reference (f23eb9902)
+- reopen G83 and file the remaining review work as 1555 (dce1504d3)
+- record the session learnings, pitfalls and buglog entries under `.spur/context/` (91c54ac11)
+- merge the improvement-review branch into main (907ea234c)
+
+### Removed
+- remove the unused `.env.example` (3cf8094fb)
+
 ## [0.4.58] - 2026-12-07
 
 ### Added
