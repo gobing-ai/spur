@@ -4,7 +4,7 @@ name: Simplify agent execution with CLI-first dispatch and optional warm adapter
 status: wip
 template: standard
 created_at: 2026-12-08T23:21:45.011Z
-updated_at: "2026-12-09T05:31:37.618Z"
+updated_at: "2026-12-09T08:02:26.358Z"
 
 priority: P1
 ac_numbering: task-local
@@ -134,9 +134,76 @@ proof extension, AC5 public fleet/MCP/A2A two-round capability table, AC7 (froze
 benchmark comparison against the retained warm path) and the R7 numeric targets. No performance PASS,
 speed claim or target revision follows from this change.
 
+**Verification fix pass (2026-12-08).** Added the real installed-Codex CLI/native-ID resume proof in
+`packages/app/tests/workflow/codex-cli-baseline.heavy.test.ts:15`, registered its serial heavy lane in
+`config/test-lanes.json`, and retained executable/version/model/settings/policy/command evidence at
+`.spur/run/1558-codex-cli-baseline-receipt.json`. It uses no App Server or permission/hook override.
+
+Documented actual capability limits and removed/retained surface inventory in
+`docs/design/fleet-task-turn-execution.md:85` and `:103`; synchronized the existing inter-agent and
+architecture owners and corrected the stale MemberSession warm-holder comment. No capability
+adapter source claimed automatic warm composition, so no generated adapter rewrite was needed.
+
+The frozen real-agent benchmark was rerun with the installed Codex and exited 1 before measurement:
+`docs/reports/fleet-perf-batch-2026-12-09.json` records the installed 0.174.0 versus qualified 0.164.0
+warm-driver refusal. Both original failed Claude receipts are preserved. R7/AC7 remain UNMET;
+no target, version or qualification rule was relaxed. Full matrix/canonical feature evidence remains
+incomplete, so the verification chain cannot advance the task to done.
+
+#### Completion follow-up — 2026-12-09
+
+- Separated real CLI batch provenance from optional warm-driver version qualification in
+  `scripts/commands/fleet-e2e.ts`. Two failure-first provenance regressions pass; missing
+  measured native metrics still fail qualification. Existing negative receipts are retained.
+- Added a real MCP protocol/dispatcher/SQLite two-artifact round trip with handler recreation;
+  run identity and both canonical receipts are asserted. MCP workflow identity and A2A
+  member task/context identity remain separate contracts.
+- Replaced the Codex replay suite's handwritten holder with the exported real injected pool.
+  Added a real member workflow/replay-process composition that pauses twice and resumes
+  through recreated workflow services using one pooled session. Existing six action outcomes
+  and explicit native cancellation passed through the real pool.
+- Added an unchanged-20-second-bound warm deadline regression. It fails: the released SDK's
+  `TurnSession.startTurn` implementation ignores declared timeout/signal options. Root cause,
+  reproduction and required upstream cases are in `.spur/run/1558-sdk-blocker.md`.
+  Permission to extend into ts-libs and prepare a dependency update was requested; no upstream
+  edit, upgrade, publication, qualification bypass or KPI waiver occurred.
+- The server remote-dialog and latency rejection failures pass in isolation; the live dsh E2E
+  also passed on rerun (238 seconds, 13 assertions). Full current-tree verification is still
+  required; isolated checks do not certify the feature.
+- Frozen foreground convergence still failed (0.6075 > 0.60); exploratory profiling under
+  concurrent work is retained as diagnostic evidence only. No threshold/workload was changed.
+
+Task remains open. Neither a feature completion nor an all-PASS shipping claim is authorized
+by the current evidence. No commit has been made during this follow-up.
+
 ### Testing
 
-<!-- Filled during verification: commands run, outcomes, coverage claim or N/A. -->
+**Pipeline verify results**
+
+- Verdict: FAIL (from verdict artifact)
+
+| Requirement | Status | Evidence |
+|-------------|--------|----------|
+| R1 | MET | `apps/cli/src/commands/agent/shared.ts:708`; `packages/app/src/services/agent-loop-service.ts:770`; fresh CLI/member and app composition tests passed (11 and 38 tests); baseline no-pool assertions at `packages/app/tests/services/agent-loop-service.test.ts:1216`. |
+| R2 | MET | `packages/app/src/services/agent-loop-service.ts:770` gates on injected warmPool; `packages/app/tests/services/agent-loop-service.test.ts:1220`; warm-dispatch isolated rerun 17/17 and retained pool/executor tests passed. No public enablement or dependency changes. |
+| R3 | MET | `packages/app/tests/workflow/codex-cli-baseline.heavy.test.ts:15` and `:73`; actual installed CLI/resume completed and both artifacts validated. Local verification receipt `.spur/run/1558-codex-cli-baseline-receipt.json` lines 1-46 records executable/version/model/settings hash, command args and same observed native thread ID; no App Server or policy override. |
+| R4 | UNMET | Real injected pool plus SDK replay subprocess preserves two member question rounds across workflow recreation: packages/app/tests/workflow/codex-warm-work-item.heavy.test.ts:30; .spur/run/1558-warm-member-rounds-receipt.json. Explicit cancellation and six pooled action scenarios passed. New deadline regression at :326 fails at its unchanged 20 s bound: .spur/run/1558-warm-deadline.log. SDK 0.9.1 src/turn-session.ts:471 ignores declared timeoutMs/signal options. Upstream scope approval is pending; no SDK edit or dependency upgrade occurred. |
+| R5 | MET | MCP protocol/dispatcher/SQLite two-artifact round trip after handler recreation passes at apps/server/tests/modules/mcp/tools-workflow.test.ts:62; .spur/run/1558-mcp-two-rounds-receipt.json. Existing CLI/A2A durable task/context continuation tests were included in the full 14,214-test run, whose sole failure was the unrelated remote-dialog availability assertion. docs/design/fleet-task-turn-execution.md:85 separates workflow and task/context identities and records native approval/streaming limits; no interactive equivalence is claimed. |
+| R6 | MET | `apps/cli/src/commands/agent/shared.ts:708`; `packages/app/src/services/agent-loop-service.ts:770`; retained inventory `docs/design/fleet-task-turn-execution.md:103`; config tests 22/22 passed. Local verification `.spur/run/1558-verify-compatibility.json` lines 1-5 verifies TTL acceptance/rejection and retained exports. |
+| R7 | UNMET | CLI provenance admission now correctly does not require optional warm qualification; two regression cases passed (.spur/run/1558-batch-admission-green.log). Real Codex attempt completed native task 0001 but was interrupted when the preserved ledger showed zero turn-settled intervals and scratch integration was blocked behind the concurrent repository gate. .spur/run/1558-batch-cli-interruption.json and 1558-batch-native-intervals.json record non-qualification, not a completed comparison. Original failed Claude receipts remain unchanged. Frozen foreground fixture still failed at 0.6075 > 0.60 (.spur/run/1558-convergence-repro.log). No KPI/workload/qualification guard or performance promise was waived. |
+| R8 | PARTIAL | Build, Cloudflare, plugin smoke, all-workspace typecheck, lane manifest and focused lint/diff checks passed in this follow-up. Canonical repository gate finished exit 1 after 1,384,619 ms: 14,213 pass, 1 fail, 55,070 assertions; same-gateway remoteDialog returned unavailable (.spur/run/1558-final-task-gate.log). Isolated repetitions and import-only monolith checks pass; cause remains unresolved. Last full heavy run failed; new SDK deadline regression also fails, so no final feature verification PASS exists. Some final test/doc edits postdate the gate fingerprint. Task remains open and G83 is not certified shippable. |
+
+| Acceptance Criteria | Status | Evidence Type | Evidence |
+|---------------------|--------|---------------|----------|
+| AC1 | MET | test | `apps/cli/src/commands/agent/shared.ts:708`; `packages/app/src/services/agent-loop-service.ts:770`; fresh CLI/member and app composition tests passed (11 and 38 tests); baseline no-pool assertions at `packages/app/tests/services/agent-loop-service.test.ts:1216`. |
+| AC2 | MET | test | `packages/app/src/services/agent-loop-service.ts:770` gates on injected warmPool; `packages/app/tests/services/agent-loop-service.test.ts:1220`; warm-dispatch isolated rerun 17/17 and retained pool/executor tests passed. No public enablement or dependency changes. |
+| AC3 | MET | test | `packages/app/tests/workflow/codex-cli-baseline.heavy.test.ts:15` and `:73`; actual installed CLI/resume completed and both artifacts validated. Local verification receipt `.spur/run/1558-codex-cli-baseline-receipt.json` lines 1-46 records executable/version/model/settings hash, command args and same observed native thread ID; no App Server or policy override. |
+| AC4 | UNMET | test | Real injected pool plus SDK replay subprocess preserves two member question rounds across workflow recreation: packages/app/tests/workflow/codex-warm-work-item.heavy.test.ts:30; .spur/run/1558-warm-member-rounds-receipt.json. Explicit cancellation and six pooled action scenarios passed. New deadline regression at :326 fails at its unchanged 20 s bound: .spur/run/1558-warm-deadline.log. SDK 0.9.1 src/turn-session.ts:471 ignores declared timeoutMs/signal options. Upstream scope approval is pending; no SDK edit or dependency upgrade occurred. |
+| AC5 | MET | test | MCP protocol/dispatcher/SQLite two-artifact round trip after handler recreation passes at apps/server/tests/modules/mcp/tools-workflow.test.ts:62; .spur/run/1558-mcp-two-rounds-receipt.json. Existing CLI/A2A durable task/context continuation tests were included in the full 14,214-test run, whose sole failure was the unrelated remote-dialog availability assertion. docs/design/fleet-task-turn-execution.md:85 separates workflow and task/context identities and records native approval/streaming limits; no interactive equivalence is claimed. |
+| AC6 | MET | test | `apps/cli/src/commands/agent/shared.ts:708`; `packages/app/src/services/agent-loop-service.ts:770`; retained inventory `docs/design/fleet-task-turn-execution.md:103`; config tests 22/22 passed. Local verification `.spur/run/1558-verify-compatibility.json` lines 1-5 verifies TTL acceptance/rejection and retained exports. |
+| AC7 | UNMET | command | CLI provenance admission now correctly does not require optional warm qualification; two regression cases passed (.spur/run/1558-batch-admission-green.log). Real Codex attempt completed native task 0001 but was interrupted when the preserved ledger showed zero turn-settled intervals and scratch integration was blocked behind the concurrent repository gate. .spur/run/1558-batch-cli-interruption.json and 1558-batch-native-intervals.json record non-qualification, not a completed comparison. Original failed Claude receipts remain unchanged. Frozen foreground fixture still failed at 0.6075 > 0.60 (.spur/run/1558-convergence-repro.log). No KPI/workload/qualification guard or performance promise was waived. |
+| AC8 | PARTIAL | test | Build, Cloudflare, plugin smoke, all-workspace typecheck, lane manifest and focused lint/diff checks passed in this follow-up. Canonical repository gate finished exit 1 after 1,384,619 ms: 14,213 pass, 1 fail, 55,070 assertions; same-gateway remoteDialog returned unavailable (.spur/run/1558-final-task-gate.log). Isolated repetitions and import-only monolith checks pass; cause remains unresolved. Last full heavy run failed; new SDK deadline regression also fails, so no final feature verification PASS exists. Some final test/doc edits postdate the gate fingerprint. Task remains open and G83 is not certified shippable. |
+- Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
 

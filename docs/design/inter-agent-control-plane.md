@@ -20,6 +20,11 @@ carrier; drain rewrites to the spec's executor binding (feature B2). Task 0685 a
 **Decision:** ADR-057 (retained by ADR-116; its former companion ADR-052 is superseded).
 **Feature:** G4.
 
+Ordinary CLI members execute through the installed-agent CLI/resume path; an optional injected warm
+pool changes execution transport, not A2A task/run/context identity or artifact-based input-required
+continuation. Native approvals and live input streams have a separate evidence boundary. See the
+[capability and compatibility contract](fleet-task-turn-execution.md#31-compatibility-and-interactive-limits).
+
 Shapes + Wave-1/2 implementation notes. Rationale: `00` ADR-057 and `03` §17. Wave-2 verbs
 (`agent wait`, `send --wait`) **shipped** in task 0530; Wave-3 follow helper (`followSystemEventsAfter`)
 **shipped** in task 0531. First-class `blocked` **shipped** in task 1080.

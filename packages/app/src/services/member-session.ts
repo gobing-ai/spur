@@ -185,11 +185,9 @@ async function drainedSessionId(db: DbAdapter, runId: string): Promise<string | 
  * `fleet.member-session-reset` ledger row naming the reason, and the stderr
  * line is `member session: reset for <recipient> (reason: <reason>)`.
  *
- * Task 1275: it also owns the WARM TURN SESSION lifetime (design
- * `fleet-task-turn-execution` §4). The session is opened by
- * `createWarmTurnDispatcher` on the first eligible keyed drain and lives until a
- * policy change, an occupant-generation/owner-epoch transfer, a deliberate reset or
- * loop shutdown closes it. Eligibility itself stays in `warm-turn-dispatch`.
+ * Warm-holder methods remain for explicit callers' compatibility. Ordinary CLI loops compose no
+ * warm holder; an injected pool uses `warmPoolHolder` and its caller owns disposal (design
+ * `fleet-task-turn-execution` §3). Eligibility and fencing stay in `warm-turn-dispatch`.
  */
 export class MemberSession implements WarmTurnSessionHolder {
     mode: MemberSessionMode = 'one-shot';

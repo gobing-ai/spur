@@ -80,7 +80,52 @@ creates no warm pool, no idle sweeper and no `openTurnSession` attempt. Native c
 remain available only behind an explicit `AgentLoopDeps.warmPool` injection: the exported pool
 helpers and the accepted `agent.fleet.warmIdleTtlMs` schema are retained for compatibility, and that
 field does not itself enable a pool. Only the injected path uses the correlated-turn shape in the
-diagram above.
+diagram above. Explicit in-process callers own pool disposal; the public CLI has no warm opt-in flag.
+
+### 3.1 Compatibility and interactive limits
+
+| Capability | Ordinary CLI/resume | Explicit injected warm pool |
+| --- | --- | --- |
+| Keyed work and artifact validation | Existing traced CLI action and receipt | Same action/receipt after a qualified native terminal |
+| Native identity | Observed CLI session id; resume by that id | Driver-observed session/turn ids, when available |
+| Artifact input-required answers | Durable A2A task/run/context identity; existing member continuation receiver | Same coordination receiver; warm transport does not own the answer lifecycle |
+| Fresh review | Existing fresh-role session reset | Fresh-role fallback; no implementation conversation reused |
+| Cancellation/deadline | Existing executor/process cancellation and timeout | Explicit handle cancellation; SDK 0.9.1 ignores automatic turn deadline/abort options, so injected deadline support is blocked. Accepted uncertainty stays unknown and is not replayed |
+| Live native approvals or streaming user input | No claim of equivalence to a native interactive session; configured CLI policy applies | Driver-specific support requires native evidence; artifact continuation is not that proof |
+| Unknown or unqualified adapter | CLI behavior and failures remain visible | Named fallback before acceptance; never a fabricated warm success |
+
+The installed-Codex CLI baseline proof is
+`packages/app/tests/workflow/codex-cli-baseline.heavy.test.ts`; production two-answer/restart
+coordination is exercised by `apps/cli/tests/commands/agent/member-continuation-production.test.ts`
+and `packages/app/tests/services/a2a-remote-continuation.test.ts`. The MCP workflow boundary has
+its own two-receipt round trip in `apps/server/tests/modules/mcp/tools-workflow.test.ts`; it keeps
+workflow run identity, while A2A owns member task/context identity. Injected pooling and recreated
+member workflows are composed with a replay subprocess in
+`packages/app/tests/workflow/codex-warm-work-item.heavy.test.ts`. These proofs have distinct scopes:
+artifact answers and replay frames do not certify installed-agent native approval handling or a
+live input stream.
+
+Real batch CLI provenance is admitted through the installed shim's version probe, independently
+of optional warm-driver qualification. Native timing and token requirements remain fail-closed;
+admitting a current CLI executable supplies no warm qualification or performance verdict.
+
+### 3.2 Composition and retained surface inventory
+
+| Surface | Disposition and reason |
+| --- | --- |
+| CLI `runAgentLoop` pool construction/disposal | Removed; ordinary loops own no pool or sweeper |
+| App keyed-local warm dispatcher | Retained only when `AgentLoopDeps.warmPool` is injected; targeted/A2A work keeps its existing route |
+| `createLoopWarmPool`, `WarmSessionPool`, `warmPoolHolder` exports | Retained for explicit in-process callers; caller owns disposal and lease lifetime |
+| `createWarmTurnDispatcher` and SDK native drivers | Retained; qualification, policy/workspace/generation fences and no-replay rules remain mandatory |
+| `MemberSession` warm-holder methods | Compatibility-only; no implicit keyed-drain holder is composed |
+| `agent.fleet.warmIdleTtlMs` | Retained validation/default; it does not enable a pool |
+| CLI native-ID resume and legacy persistent stdin | Retained; process reuse and correlated native turns are separate mechanisms |
+| Public command/config/environment surface | No new enablement switch; no generated capability adapter changes are needed for this internal composition change |
+
+ADR-145 already permits keyed warm execution without requiring it as the default; the baseline
+composition does not change its SDK ownership, artifact authority or fencing invariants. The frozen
+performance targets still require real measured evidence; functional CLI success does not qualify
+the optional warm driver or establish a speed improvement.
 
 ## 4. Released runner-facing contract
 

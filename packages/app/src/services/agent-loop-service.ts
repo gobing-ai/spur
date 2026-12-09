@@ -773,8 +773,7 @@ export async function runAgentLoopCore(deps: AgentLoopDeps, input: AgentLoopRunI
                             targetMessageId === undefined
                                 ? createWarmTurnDispatcher({
                                       openSession: (agent, policy) => {
-                                          // The CLI loop injects no run deps; a default runner is what the
-                                          // executor would build too, so the warm path is reachable there.
+                                          // Explicit pool callers may inject a runner; otherwise use the executor's SDK default.
                                           const runner = runDeps?.runner ?? new AiRunner();
                                           // SAFETY: eligibility (fresh-roles + driver qualification)
                                           // already ran on this agent; ts-ai-runner's AgentName is a

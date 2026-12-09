@@ -2,10 +2,10 @@
 doc: 03_ARCHITECTURE
 owns: HOW — module boundaries, data flow, runtime model, invariants
 authority: derived
-version: 1.94.0
+version: 1.95.0
 derived_from: [01_PRD, 00_ADR]
 owner: Robin Min
-updated_at: 2026-12-07
+updated_at: 2026-12-08
 read_before: cross-module, seam, or schema work
 edit_rules: 99 §6.4
 sync: [T1]
@@ -1393,7 +1393,12 @@ catalogue of §20/§27 keeps running unchanged by default.
   and waits on the member's durable artifact, while inline and subprocess remain the default
   surfaces. An unavailable fleet fails explicitly unless a declared traditional fallback is recorded;
   the action never launches a member (ADR-116) and reviewer/verify stages keep fresh sessions
-  (ADR-121).
+  (ADR-121). Ordinary CLI member loops use installed-agent CLI/native-ID resume without composing
+  a warm pool or idle sweeper. Correlated warm turns require an explicitly injected
+  `AgentLoopDeps.warmPool`, with caller-owned disposal and the existing SDK qualification/fences;
+  the retained TTL config is not an enable switch. Transport choice does not replace durable
+  task/run/context identity or artifact input-required continuation. See
+  [fleet task turns](design/fleet-task-turn-execution.md#31-compatibility-and-interactive-limits).
 
 Mechanisms, the catalogue reconciliation table and the measured-promotion gate:
 [workflow catalogue refactor](design/workflow-catalogue-refactor.md).
