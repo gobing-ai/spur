@@ -234,10 +234,12 @@ export function warmPoolHolder<Session>(
 }
 
 /**
- * Create a self-sweeping {@link WarmSessionPool} for persistent supervised loops (G83 1552 F1).
+ * Create a self-sweeping {@link WarmSessionPool} for callers that want warm turns (G83 1552 F1).
  *
  * Returns the pool and a single `dispose()` callback that clears the unref'd idle sweep timer and
- * closes every pooled session on shutdown.
+ * closes every pooled session on shutdown. 1558 R2/R6: production loops no longer call this — a
+ * caller that wants warm execution injects the pool through `AgentLoopDeps.warmPool` and owns the
+ * disposal.
  */
 export function createLoopWarmPool<Session extends { close(): Promise<void> }>(
     idleTtlMs: number,

@@ -1,10 +1,10 @@
 ---
 schema_version: 1
 name: Simplify agent execution with CLI-first dispatch and optional warm adapters
-status: todo
+status: wip
 template: standard
 created_at: 2026-12-08T23:21:45.011Z
-updated_at: "2026-12-09T00:19:55.974Z"
+updated_at: "2026-12-09T05:31:37.618Z"
 
 priority: P1
 ac_numbering: task-local
@@ -111,7 +111,28 @@ Audit snapshot: one main worktree; `task list --status wip --json` returned []; 
 
 ### Solution
 
-<!-- Filled during implementation: file:line change map and concise rationale. -->
+Baseline-first dispatch: an ordinary member loop runs the installed-agent CLI/resume executor and
+composes no warm pool; native correlated turns remain reachable only through the explicit
+`AgentLoopDeps.warmPool` injection seam.
+
+| File | Change |
+| --- | --- |
+| `apps/cli/src/commands/agent/shared.ts:705-756` | Removed `createLoopWarmPool` construction, the `warmPool` injection and its `finally` disposal from `runAgentLoop`; dropped the two now-unused imports. Ordinary CLI loops own no sweeper. |
+| `packages/app/src/services/agent-loop-service.ts:765-790` | The per-drain warm dispatcher is built only when `deps.warmPool` is injected; the implicit `MemberSession`-holder fallback is gone, so an uninjected loop never attempts `openTurnSession`. |
+| `packages/app/src/services/agent-loop-service.ts:187` | `warmPool` doc states the injection IS the warm path and the caller owns disposal. |
+| `packages/app/src/services/warm-session-pool.ts:237` | `createLoopWarmPool` retained as an exported helper for injected callers; no production loop calls it. |
+| `packages/config/src/index.ts:699` | `agent.fleet.warmIdleTtlMs` kept accepted with its validation/default, documented as compatibility-only (it does not enable a pool). |
+| `packages/app/tests/services/agent-loop-service.test.ts:46,555,1210-1240` | New AC1/AC2 proofs (no dispatcher without an injected pool; dispatcher present with one), explicit pool injection in the retained warm fixtures, and a pinned handshake budget so the warm-reuse proof measures reuse rather than scheduler luck. |
+| `docs/design/fleet-task-turn-execution.md:75` | §3 baseline-first composition paragraph: default CLI/resume, warm behind the injected seam, TTL field not an enable switch. |
+
+Verification run at this stage: `spur task gate 1558 light` PASS (format/lint, per-workspace
+typecheck, related suites) in the execution worktree.
+
+**Not met by this pass (task stays open on them):** AC3 (real installed-Codex baseline/resume heavy
+proof `packages/app/tests/workflow/codex-cli-baseline.heavy.test.ts`), AC4 production continuation
+proof extension, AC5 public fleet/MCP/A2A two-round capability table, AC7 (frozen real-agent
+benchmark comparison against the retained warm path) and the R7 numeric targets. No performance PASS,
+speed claim or target revision follows from this change.
 
 ### Testing
 
@@ -119,7 +140,24 @@ Audit snapshot: one main worktree; `task list --status wip --json` returned []; 
 
 ### Review
 
-<!-- Filled during review: P1-P4 findings, residual risk, and final disposition. -->
+Verdict: PARTIAL (cert: `.spur/run/dev-run-1558-e8bc-review-cert.md`).
+
+- **P1 — R3/AC3 unmet:** no baseline real-installed-Codex proof (heavy test absent, no real run).
+- **P1 — R7/AC7 unmet:** the frozen benchmark comparison and the numeric targets (parallel/serial
+  ratio ≤ 0.60, overhead < 5%) were not measured; both original failed Claude receipts remain valid.
+- **P2 — R5/AC5 unmet:** no capability table separating live native approval/streaming from
+  artifact-based input-required continuation; no two-round A2A/MCP proof pair added.
+- **P2 — R8/AC8 partial:** per-task gate is DEFERRED by project policy; feature check, heavy,
+  Cloudflare/build and plugin-smoke gates unrun.
+- **P3 — load-sensitive warm test:** the retained warm-reuse test spawns a real fake-agent child and
+  now pins a 60s handshake budget (`packages/app/tests/services/agent-loop-service.test.ts:905`)
+  after the 10s default lost the race under coverage load.
+
+Residual risk: with no injected pool, a member loop pays CLI process start-up per drain instead of
+reusing a native turn; that cost is the intended simplification and is unmeasured here.
+
+Disposition: the default-composition change (R1/R2/R6) is complete and green at the light tier. The
+task stays open on R3/R5/R7 and the repo-wide gates (R8) — it cannot reach `done` on this evidence.
 
 ### References
 
@@ -138,4 +176,5 @@ Audit snapshot: one main worktree; `task list --status wip --json` returned []; 
 ### History
 
 - 2026-12-09T00:19:55.974Z backlog → todo (system)
+- 2026-12-09T05:30:18.742Z todo → wip (system)
 

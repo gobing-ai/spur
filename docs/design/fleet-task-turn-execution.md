@@ -74,6 +74,14 @@ Transport acceptance and message delivery stay distinct from task success. Exist
 receipts remain the stage completion shape; normalized native events are input evidence, not a
 replacement workflow or an independent success authority.
 
+**Baseline-first composition (1558).** An ordinary member loop runs the installed-agent CLI with
+native-ID resume — `AgentRunExecutor.runPromptCommand` plus `MemberSession`'s durable resume id — and
+creates no warm pool, no idle sweeper and no `openTurnSession` attempt. Native correlated turns
+remain available only behind an explicit `AgentLoopDeps.warmPool` injection: the exported pool
+helpers and the accepted `agent.fleet.warmIdleTtlMs` schema are retained for compatibility, and that
+field does not itself enable a pool. Only the injected path uses the correlated-turn shape in the
+diagram above.
+
 ## 4. Released runner-facing contract
 
 The released `AiRunner.openTurnSession` facade supplies this lifecycle. Spur consumes the facade

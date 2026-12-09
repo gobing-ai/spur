@@ -698,6 +698,8 @@ export const AgentFleetSchema = z.object({
     /**
      * Idle budget for a pooled warm member session (G82 1550 R1): a session with no in-flight turn
      * is closed after this long, which is what makes the pool "on demand" instead of a daemon.
+     * 1558 R6: accepted for compatibility only — ordinary loops no longer allocate a pool, so this
+     * field does not enable warm execution.
      */
     warmIdleTtlMs: z.number().int().min(30_000).max(86_400_000).default(900_000),
     /**

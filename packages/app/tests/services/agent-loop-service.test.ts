@@ -17,7 +17,7 @@ import {
     ProjectClaimDao,
     SystemEventDao,
 } from '@gobing-ai/spur-domain';
-import { type AgentName, AiRunner } from '@gobing-ai/ts-ai-runner';
+import { type AgentName, AiRunner, type TurnSession } from '@gobing-ai/ts-ai-runner';
 import { createFakeTurnSessionDriver } from '@gobing-ai/ts-ai-runner/testing';
 import { EventBus } from '@gobing-ai/ts-infra';
 import { NodeProcessExecutor } from '@gobing-ai/ts-runtime';
@@ -34,11 +34,23 @@ import type { FleetService } from '../../src/services/fleet-service';
 import { InboxService } from '../../src/services/inbox-service';
 import { normalizeProjectPath } from '../../src/services/project-registry';
 import type { StrategyRuntime } from '../../src/services/strategy-runtime';
+import { WarmSessionPool } from '../../src/services/warm-session-pool';
 import { lanePath } from '../../src/services/worktree-lane-service';
 import { writeFleetWorkItem } from '../../src/workflow/fleet-work-item';
 
 async function memDb(): Promise<DbAdapter> {
     return createMigratedDb({ url: ':memory:' });
+}
+
+/** 1558 R2: warm execution only happens behind an explicitly injected pool. */
+function testWarmPool(): WarmSessionPool<TurnSession> {
+    return new WarmSessionPool<TurnSession>({
+        open: async () => {
+            throw new Error('the loop holder only takes/adopts pooled sessions');
+        },
+        close: async () => {},
+        idleTtlMs: 10_000,
+    });
 }
 
 /** Insert one ledger row and return it. */
@@ -558,6 +570,8 @@ describe('G71 R1/R2/R3 — member drain, keyed run path, slot heartbeat, resume 
                 resolveOrchestrator: async () => null,
                 assertLaunchGroundTruth: async () => {},
             } as unknown as FleetService,
+            // 1558 R2: the warm path is an injected seam; a caller that wants it supplies the pool.
+            warmPool: testWarmPool(),
             ...overrides,
         });
     }
@@ -892,6 +906,9 @@ describe('G71 R1/R2/R3 — member drain, keyed run path, slot heartbeat, resume 
                             binary: { path: '/fake/bin/pi', version: '9.9.9-fake' },
                             // No local handshake budget: the fake child is still a real spawn, and a
                             // 2s cap lost that race under load (the library default is 10s).
+                            // 1558: coverage/parallel load lost the 10s default too — pin the budget
+                            // explicitly so this test measures warm reuse, not scheduler luck.
+                            handshakeTimeoutMs: 60_000,
                         }),
                 },
             } as never,
@@ -1144,6 +1161,64 @@ describe('G71 R1/R2/R3 — member drain, keyed run path, slot heartbeat, resume 
         await runAgentLoopCore(deps, { recipient: 'member-1', pollMs: 10, flags: {}, runtime: { maxIterations: 1 } });
         const resets = await new SystemEventDao(db).query({ names: ['fleet.member-session-reset'] });
         expect(resets).toHaveLength(0);
+    });
+
+    // 1558 R1/R2: baseline-first composition — a normal keyed drain runs the CLI/resume executor
+    // unless the caller injected a warm pool. The observation point is the executor's dispatchTurn:
+    // the dispatcher is what threads native turn reuse, so its presence IS the warm path.
+    async function keyedTurn(tag: string, overrides: Record<string, unknown>): Promise<boolean> {
+        const db = await memDb();
+        const cwd = mkdtempSync(join(tmpdir(), `loop-warm-${tag}-`));
+        await writeFleetWorkItem(cwd, 'run-1', 'work', { role: 'coder', input: 'Implement the task' }, {});
+        let threaded = false;
+        const deps = memberOnlyDeps(db, {
+            cwd,
+            listAgentSpecs: async () => [
+                { id: 'member-1', type: 'codex', executor: 'e1', config: {}, purpose: 'coder', workspace: '/tmp' },
+            ],
+            agentService: () => ({
+                run: async () => 0,
+                runTraced: async (_input: string, _flags: unknown, runDeps: { dispatchTurn?: unknown }) => {
+                    threaded = runDeps?.dispatchTurn !== undefined;
+                    return { exitCode: 0, stdout: 'ok' };
+                },
+            }),
+            runDeps: { runner: new AiRunner({ processExecutor: new NodeProcessExecutor() }) } as never,
+            drain: async () => ({
+                prompt: 'dispatch: run the task',
+                flags: {},
+                claimed: [{ id: 'm-warm', attempts: 1 }],
+                requestKeys: ['run-1/work'],
+            }),
+            memberSession: {
+                executors: [{ name: 'e1', agent: 'codex' }],
+                env: {},
+                getDb: async () => db,
+                warn: () => {},
+                processFactory: () =>
+                    fakeProcess(async () => {
+                        throw new Error('the keyed run must never touch the persistent stdin');
+                    }),
+                sessionCapability: () => ({ supportsPersistentStdin: true, supportsResumeById: true }) as never,
+            },
+            ...overrides,
+        });
+        const code = await runAgentLoopCore(deps, {
+            recipient: 'member-1',
+            pollMs: 10,
+            flags: {},
+            runtime: { maxIterations: 1 },
+        });
+        expect(code).toBe(0);
+        return threaded;
+    }
+
+    test('1558 AC1: a normal keyed drain threads NO warm dispatcher — the member session is not a warm holder', async () => {
+        expect(await keyedTurn('baseline', { warmPool: undefined })).toBe(false);
+    });
+
+    test('1558 AC2: an explicitly injected pool keeps the warm dispatcher available', async () => {
+        expect(await keyedTurn('injected', { warmPool: testWarmPool() })).toBe(true);
     });
 });
 
