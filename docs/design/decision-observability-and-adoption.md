@@ -3,7 +3,7 @@ kind: design
 title: Decision observability and staged workflow adoption
 status: accepted
 created_at: 2026-10-06
-updated_at: 2026-12-03
+updated_at: 2026-12-08
 related: [ADR-134, ADR-125, feature P, feature P1, decision-catalog.md]
 tags: [decision, events, workflow, observability]
 ---
@@ -383,3 +383,45 @@ decision fallback reproduces today's behavior.
   optional `onnxruntime-node` peer, Spur builds no client, and the release path is the upstream
   seam — `DecisionService.dispose()` delegates to `DecisionMakerRegistry.dispose()`
   ([decision catalog](decision-catalog.md) §3.3).
+
+## 7. Proposed P2 status and improvement loop (2026-12-08; not implemented)
+
+Extend existing DecisionService, readiness overlay, CLI renderer and outcome/reliability aggregation.
+Keep existing JSON keys, their meanings and exit semantics. `configuredBy` still means selected by
+config; add separate prerequisite readiness rather than reinterpreting that field.
+
+### 7.1 Actionable status
+
+Show all eight makers, effective default/source, selection counts, missing prerequisites and next
+actions without credential values. Separate catalog validity from backend availability and quality:
+registration checkmarks do not establish live health. Report disabled `workflows.decideDecisionMaker`,
+`workflows.hitlDecisionMaker` and `workflows.executorFailureDecisionMaker` switches and retired-id
+overrides as advisories, preserving exit behavior for catalog/config faults.
+
+Ordinary status constructs no maker, starts no process and makes no network call. Existing
+`--probe` remains opt-in, bounded and limited to effective makers, with no production ledger/event
+writes. Unprobed means unknown liveness. Keep acceptance, outcome coverage, accuracy, fallback
+accuracy and latency distinct; reuse `--reliability`/`--since` and label the evidence window. Missing
+outcomes/maps mean unknown quality. Do not invent a composite score. Human output prioritizes
+degraded states and concrete next actions; JSON changes are additive.
+
+### 7.2 Bounded improvement evidence
+
+Start with existing decisions, redacted labeled replay cases and the declared-fallback baseline.
+Use existing `decision run`, `decision outcome` and reliability seams to produce a repeatable report
+with case identity, sample/outcome coverage, maker/model/library provenance where available,
+attempts, served/fallback results, correctness, latency and unavailable candidates. Identify
+evaluation runs separately so replay/shadow samples cannot inflate production reliability. Honor
+redaction, log modes and retention; reuse P12 provenance and mark missing metadata unknown.
+
+Reuse upstream chain/shadow semantics where needed, with opt-in call/cost bounds. Chains advance
+only on backend failures, never low confidence; no implicit hosted escalation is permitted. A
+shadow preserves the primary served result, has separate attribution and redacted errors, and
+cannot be scored as a primary invocation. Agreement is not accuracy. Report extra calls and the
+slower-path latency. Compare candidates on common labeled cases and independently observed outcomes.
+
+Recommendations name the candidate/decision, coverage, correctness against fallback and
+latency/availability costs, with accept/reject/insufficient-evidence conclusions. Never mutate
+config, thresholds, workflow switches or authority automatically. Broader adoption requires one
+concrete gap with evidence of improvement; exact gates remain deterministic. No new public verb,
+background optimizer, training system or storage plane is proposed.

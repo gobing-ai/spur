@@ -3,7 +3,7 @@ kind: design
 title: Decision catalogs and the `spur decision` noun
 status: implemented
 created_at: 2026-10-06
-updated_at: 2026-12-03
+updated_at: 2026-12-08
 related: [ADR-134, ADR-125, ADR-113, feature P, feature P1, workflow-catalogue-refactor.md]
 tags: [decision, workflow, cli, config]
 ---
@@ -338,3 +338,30 @@ serving registry and the probe registry, so registration and readiness cannot dr
 - **Evidence mapping:** passing evidence as one `params.evidence` string matches today's prompt
   shape. Per-file params are deferred until a decision needs them.
 - **Outcome history** for drift and calibration analytics is deferred to a follow-up feature.
+
+## 6. Proposed P2 maker adoption (2026-12-08; not implemented)
+
+P2 extends this service and registry; preceding sections describe the current implementation.
+See [the plan](../plans/2026-12-08-decision-adoption-brainstorm.md).
+
+- Register all eight upstream built-ins lazily: `typesafe`, `kev-local`, `llm-agent`, `fm-local`,
+  `laya-local`, `clef`, `gemini`, `openai`. Registration is not live readiness. Known makers missing
+  prerequisites become unavailable backends with declared fallbacks; unknown names remain errors.
+  Preserve the existing Cloudflare credential convention and never expose credential values.
+- Prefer `kev-local` for the implicit Spur default and fresh scaffold configs. Preserve explicit
+  flag, project/global config, per-decision and catalog choices in their documented precedence.
+  Audit shipped catalog defaults separately from operator-authored defaults so a new installation
+  actually selects Kev. Existing configured users receive migration guidance, not machine edits.
+- Reuse upstream endpoint options and `KEV_BASE_URL`; caller-managed service is the initial mode.
+  A missing service serves the declared fallback with an actionable `no-backend` reason. Selection
+  implies no toolchain install, checkpoint download, process startup or hosted escalation.
+- Preserve lazy list/show/status, upstream disposal, and source/bundle/compiled degradation checks.
+- Preserve explicit upstream maker chains through the service: current effective-maker resolution
+  reduces a chain to its first name. Keep the full ordered MakerRef for serving, report actual
+  attempts additively, and advance only on backend failure, never low confidence. Do not invent chains.
+- Installed 0.9.1 registry/hub source matched the upstream checkout byte-for-byte on 2026-12-08.
+  Verify built exports and schemas before implementation; no version bump or checkout link is presumed.
+
+This policy proposal does not establish Kev superiority. Reconcile normative ADR-123 default
+wording before runtime divergence; retain optional workflow switches and authorization boundaries.
+No new module boundary, dependency, transport or decision engine is proposed.
