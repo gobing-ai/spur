@@ -2640,6 +2640,15 @@ async function runRealBatchLane(input: {
     }
 }
 
+/** CLI batches use the installed shim; warm-driver qualification belongs to the injected warm lane. */
+export function batchCliBinary(agent: string): NonNullable<WarmProbe['binary']> {
+    const binary = probeVersion(getAgentShim(agent as AgentName).getVersionCommand(), 5_000);
+    if (binary === null || binary.version === null) {
+        throw new Error(`${agent}: installed CLI version unavailable`);
+    }
+    return binary;
+}
+
 /** Existing real-agent scaffold, now used by the batch lane as a source of actual turn/gate evidence. */
 export const runRealBatchPerf: BatchRealRunner = async (
     input: BatchRealRunnerInput,
@@ -2649,14 +2658,7 @@ export const runRealBatchPerf: BatchRealRunner = async (
     const measurements: BatchRealMeasurement[] = [];
     const provenance: BatchAgentProvenance[] = [];
     for (const agent of agents) {
-        const probe = probeWarm(agent);
-        const qualification = warmRow(agent, probe);
-        if (!qualification.qualified || probe.binary === null || probe.binary.version === null) {
-            throw new Error(
-                `${agent}: installed-agent qualification unavailable (${qualification.reason ?? 'driver qualification failed'})`,
-            );
-        }
-        const binary = receiptBinary(probe.binary);
+        const binary = receiptBinary(batchCliBinary(agent));
         const settingsDigest = `sha256:${createHash('sha256')
             .update(`${agent}\n${input.maxWriters}\n${input.workloadDigest}`)
             .digest('hex')}`;

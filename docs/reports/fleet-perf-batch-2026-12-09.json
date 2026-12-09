@@ -1,0 +1,48 @@
+{
+    "generatedAt": "2026-12-09T06:34:16.616Z",
+    "serialWallMs": 0,
+    "parallelWallMs": 0,
+    "ratio": null,
+    "gateShare": 0,
+    "tasks": [],
+    "target": 0.6,
+    "pass": false,
+    "gateShardingFlag": false,
+    "retiredSkillBaseline": null,
+    "retiredSkillBaselineNote": "not measured: the skill-owned worktree path was retired by G76 1343 before this lane ran",
+    "memberWorkMs": 0,
+    "gateRuntimeMs": 0,
+    "gateMs": 0,
+    "maxWriters": 0,
+    "provenance": "real-agent",
+    "lane": "real-agent",
+    "qualificationPass": false,
+    "linearLandings": false,
+    "qualification": {
+        "qualified": false,
+        "reasons": [
+            "no ratio: the serial run did not complete",
+            "maxWriters 0 < 2: parallelism was never exercised",
+            "landings were not linear (a merge commit bypassed ff-only)",
+            "orchestration overhead is unmeasured",
+            "gates per landed task is unmeasured",
+            "median input tokens are unmeasured (no real-agent token evidence)",
+            "successful landed tasks are unmeasured or zero",
+            "real-agent runner failed: codex: installed-agent qualification unavailable (codex 0.174.0 is not the qualified app-server version 0.164.0); tasks=0601,0602,0603,0604; trials=1"
+        ]
+    },
+    "kpis": {
+        "orchestrationOverhead": null,
+        "orchestrationOverheadTarget": 0.05,
+        "gatesPerLandedTask": null,
+        "gatesPerLandedTaskTarget": 1.2,
+        "medianInputTokens": null,
+        "successfulTasks": 0,
+        "pass": true
+    },
+    "repeatCommand": "bun run fleet-e2e --perf --trials 1 --real-agents --agents codex --modes batch --keep",
+    "workloadDigest": "sha256:9b0990085c63471e7da032770875abb70f84f073574466e743ea3f2ccdfd0cc0",
+    "provenanceDetails": [],
+    "rawMeasurements": [],
+    "measurementError": "real-agent runner failed: codex: installed-agent qualification unavailable (codex 0.174.0 is not the qualified app-server version 0.164.0); tasks=0601,0602,0603,0604; trials=1"
+}

@@ -29,6 +29,7 @@ import { redactProbeOutput } from '@gobing-ai/spur-app';
 import { getEnvVar, setEnvVar } from '@gobing-ai/spur-config';
 import { getAgentShim, type TurnSessionDriver } from '@gobing-ai/ts-ai-runner';
 import {
+    batchCliBinary,
     commitFinishedBatchLane,
     gateTimingFromReceipt,
     nativeIntervalForTask,
@@ -244,6 +245,19 @@ function withVersionBinary(body: string, check: (path: string) => void): void {
 }
 
 describe('1276 real version probe and portable receipt evidence', () => {
+    test('1558: CLI batch provenance accepts an installed version refused by the warm driver', () => {
+        withVersionBinary("printf 'Claude Code 2.1.339\\n'", (path) => {
+            expect(warmRow('claude', probeWarm('claude')).qualified).toBe(false);
+            expect(batchCliBinary('claude')).toEqual({ path, version: '2.1.339' });
+        });
+    });
+
+    test('1558: CLI batch provenance refuses an unmeasured installed version', () => {
+        withVersionBinary("printf 'unavailable\\n'", () => {
+            expect(() => batchCliBinary('claude')).toThrow('installed CLI version unavailable');
+        });
+    });
+
     test('a timed-out version command refuses even after printing a valid version', () => {
         withVersionBinary("printf '2.1.308\\n'\nexec /bin/sleep 0.3", (path) => {
             const probe = probeWarm('claude', 30);
