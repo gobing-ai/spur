@@ -73,6 +73,7 @@ import {
     type BatchAgentInterval,
     type BatchAgentProvenance,
     type BatchGateEvidence,
+    type BatchGateExecution,
     type BatchRealMeasurement,
     type BatchRealRunner,
     type BatchRealRunnerInput,
@@ -1825,10 +1826,33 @@ export async function scaffoldPerfProject(
         // The loop and any agent child must resolve this checkout's CLI, not a globally installed
         // `spur` (which may be an older release). Only the real agent binary is left for PATH
         // lookup, so this shim cannot accidentally act as the model.
-        writeFileSync(
-            sourceSpurPath,
-            `#!/bin/sh\nexec ${shellQuote(process.execPath)} run ${shellQuote(CLI_ENTRY)} "$@"\n`,
-        );
+        let sourceLauncher = `${shellQuote(process.execPath)} run ${shellQuote(CLI_ENTRY)} "$@"`;
+        if (options.batchWorkload) {
+            const gateAuditPath = join(scratch, '.spur/run/full-gate-executions.jsonl');
+            const gateAuditScript = join(binDir, 'record-full-gate.ts');
+            mkdirSync(join(scratch, '.spur/run'), { recursive: true });
+            writeFileSync(gateAuditPath, '');
+            writeFileSync(
+                gateAuditScript,
+                `import { appendFileSync } from 'node:fs';
+const args = process.argv.slice(2);
+const command = args.slice();
+while (['--no-logo', '-v', '--cli-verbose'].includes(command[0] ?? '')) command.shift();
+const fullCheck = command[0] === 'self' && command[1] === 'exec' && ['check', 'check-full', 'check-feature'].includes(command[2] ?? '');
+const observation = fullCheck ? { id: crypto.randomUUID(), command: command.slice(0, 3), cwd: process.cwd(), startedAt: new Date().toISOString(), finishedAt: null, exitCode: null } : null;
+const path = ${JSON.stringify(gateAuditPath)};
+if (observation !== null) appendFileSync(path, JSON.stringify(observation) + '\\n');
+const child = Bun.spawn([process.execPath, 'run', ${JSON.stringify(CLI_ENTRY)}, ...args], { stdin: 'inherit', stdout: 'inherit', stderr: 'inherit' });
+process.on('SIGTERM', () => child.kill('SIGTERM'));
+process.on('SIGINT', () => child.kill('SIGINT'));
+const exitCode = await child.exited;
+if (observation !== null) appendFileSync(path, JSON.stringify({ ...observation, finishedAt: new Date().toISOString(), exitCode }) + '\\n');
+process.exit(exitCode);
+`,
+            );
+            sourceLauncher = `${shellQuote(process.execPath)} ${shellQuote(gateAuditScript)} "$@"`;
+        }
+        writeFileSync(sourceSpurPath, `#!/bin/sh\nexec ${sourceLauncher}\n`);
         chmodSync(sourceSpurPath, 0o755);
         if (agent === 'claude') {
             // The SDK grants edits only; the scratch lifecycle also needs its CLI and quality gate.
@@ -2002,6 +2026,7 @@ interface PerfPhaseRowPayload {
         mode?: string;
         fallbackReason?: string;
         acceptedAt?: string;
+        terminalAt?: string;
         nativeOutcome?: string;
         nativeSessionId?: string;
         nativeTurnId?: string;
@@ -2038,9 +2063,11 @@ async function readPerfPhaseRows(
 interface RealBatchLaneObservation {
     startMs: number;
     endMs: number;
+    wallMs: number;
     tasks: BatchTaskWindow[];
     intervals: BatchAgentInterval[] | null;
     gates: BatchGateEvidence[];
+    gateExecutions: BatchGateExecution[] | null;
     landedTasks: number;
     linearLandings: boolean;
     commandHashes: string[];
@@ -2149,11 +2176,22 @@ async function perfGit(cwd: string, ...args: string[]): Promise<string> {
 }
 
 /** Scratch Git belongs to the benchmark; native agent permission policy stays intact. */
-export async function commitFinishedBatchLane(cwd: string, wbs: string, finished: boolean): Promise<boolean> {
-    if (!finished || (await perfGit(cwd, 'status', '--porcelain')) === '') return false;
-    await perfGit(cwd, 'add', '-A');
-    await perfGit(cwd, 'commit', '-qm', `fleet-perf task ${wbs}`);
-    return true;
+export async function commitFinishedBatchLane(
+    cwd: string,
+    wbs: string,
+    finished: () => boolean | Promise<boolean>,
+): Promise<boolean> {
+    if (!existsSync(cwd)) return false;
+    try {
+        if (!(await finished()) || (await perfGit(cwd, 'status', '--porcelain')) === '') return false;
+        await perfGit(cwd, 'add', '-A');
+        await perfGit(cwd, 'commit', '-qm', `fleet-perf task ${wbs}`);
+        return true;
+    } catch (error) {
+        // Integration may dispose this lane during validation; the next poll reads the landed base.
+        if (!existsSync(cwd)) return false;
+        throw error;
+    }
 }
 
 const RUNTIME_SOURCE_PREFIXES = ['apps/', 'packages/', 'plugins/sp/', 'scripts/', 'config/'] as const;
@@ -2246,6 +2284,18 @@ function gateEvidenceFromProject(
     return { taskId, ...timing, reused };
 }
 
+function gateExecutionsFromProject(scratch: string): BatchGateExecution[] | null {
+    try {
+        const rows = readFileSync(join(scratch, '.spur/run/full-gate-executions.jsonl'), 'utf8')
+            .split('\n')
+            .filter((line) => line.trim() !== '')
+            .map((line) => JSON.parse(line) as BatchGateExecution);
+        return [...new Map(rows.map((row) => [row.id, row])).values()];
+    } catch {
+        return null;
+    }
+}
+
 interface HistoryBatchMetadata {
     inputTokens: number | null;
     model: string | null;
@@ -2294,7 +2344,7 @@ async function historyInputTokens(
     }
 }
 
-function nativeIntervalForTask(
+export function nativeIntervalForTask(
     rows: Awaited<ReturnType<typeof readPerfPhaseRows>>,
     identity: RealBatchTaskIdentity,
 ): BatchAgentInterval | null {
@@ -2328,8 +2378,8 @@ function nativeIntervalForTask(
         .at(-1);
     const acceptedAt =
         typeof settled?.payload.turn?.acceptedAt === 'string' ? settled.payload.turn.acceptedAt : undefined;
-    const terminalAt = terminal?.at;
-    if (acceptedAt === undefined || terminalAt === undefined) return null;
+    const terminalAt = settled?.payload.turn?.terminalAt;
+    if (acceptedAt === undefined || terminalAt === undefined || terminal === undefined) return null;
     const startedAtMs = Date.parse(acceptedAt);
     const finishedAtMs = Date.parse(terminalAt);
     if (!Number.isFinite(startedAtMs) || !Number.isFinite(finishedAtMs) || finishedAtMs < startedAtMs) return null;
@@ -2434,6 +2484,7 @@ async function runRealBatchLane(input: {
             'fleet-perf workload',
         );
         const startMs = Date.now();
+        const monotonicStartMs = performance.now();
         await startLoops();
         const identities = new Map<string, RealBatchTaskIdentity>();
         // Queued tasks need a wait budget for each wave of native executions.
@@ -2443,25 +2494,27 @@ async function runRealBatchLane(input: {
                 await pollUntil(
                     `${input.agent}: batch task ${wbs} done`,
                     async () => {
-                        const status = jsonOk<{ status: string }>(['task', 'show', wbs, '--json'], project.scratch);
                         const attempts = await inbox.taskAttempts(wbs);
                         const attempt = attempts[0];
                         if (attempt === undefined) return undefined;
                         const runRows = await runs.listByMessageId(attempt.id);
                         const run = runRows[0];
-                        if (run === undefined) return undefined;
+                        if (run === undefined || run.status !== 'exited') return undefined;
+                        // Observe active turns through the ledger; repeated CLI boots compete with the measured agents.
+                        const status = jsonOk<{ status: string }>(['task', 'show', wbs, '--json'], project.scratch);
                         if (status.status !== 'done') {
                             const lane = laneForRequestKey(
                                 project.scratch,
                                 { maxWriters: input.maxWriters },
                                 attempt.requestKey ?? '',
                             );
-                            if (run.status === 'exited' && lane !== null && existsSync(lane)) {
-                                const laneTask = jsonOk<{ status: string }>(['task', 'show', wbs, '--json'], lane);
-                                if (laneTask.status === 'done') {
+                            if (run.status === 'exited' && lane !== null) {
+                                await commitFinishedBatchLane(lane, wbs, () => {
+                                    const laneTask = jsonOk<{ status: string }>(['task', 'show', wbs, '--json'], lane);
+                                    if (laneTask.status !== 'done') return false;
                                     cliOk(['task', 'check', wbs, '--as', 'done', '--strict', '--json'], lane);
-                                    await commitFinishedBatchLane(lane, wbs, true);
-                                }
+                                    return true;
+                                });
                             }
                             return undefined;
                         }
@@ -2495,6 +2548,7 @@ async function runRealBatchLane(input: {
             /* leave the partial map as raw evidence */
         }
         const endMs = Date.now();
+        const wallMs = performance.now() - monotonicStartMs;
         await stopLoops();
         const rows = await readPerfPhaseRows(dao);
         const tokenMap = await historyInputTokens(
@@ -2551,7 +2605,6 @@ async function runRealBatchLane(input: {
         const landedTasks = gates.filter(
             (gate) =>
                 gate.status === 'PASS' &&
-                !gate.reused &&
                 gate.receiptPath !== null &&
                 gate.treeHash !== null &&
                 gate.durationMs !== null &&
@@ -2562,9 +2615,11 @@ async function runRealBatchLane(input: {
         return {
             startMs,
             endMs,
+            wallMs,
             tasks: taskRows,
             intervals: allIntervals,
             gates,
+            gateExecutions: gateExecutionsFromProject(project.scratch),
             landedTasks,
             linearLandings: merges === 0,
             commandHashes,
@@ -2642,14 +2697,16 @@ export const runRealBatchPerf: BatchRealRunner = async (
                 serialEndMs: serial.endMs,
                 parallelStartMs: parallel.startMs,
                 parallelEndMs: parallel.endMs,
-                serialWallMs: serial.endMs - serial.startMs,
-                parallelWallMs: parallel.endMs - parallel.startMs,
+                serialWallMs: serial.wallMs,
+                parallelWallMs: parallel.wallMs,
                 serialTasks: serial.tasks,
                 parallelTasks: parallel.tasks,
                 serialIntervals: serial.intervals,
                 parallelIntervals: parallel.intervals,
                 serialGates: serial.gates,
                 parallelGates: parallel.gates,
+                serialGateExecutions: serial.gateExecutions,
+                parallelGateExecutions: parallel.gateExecutions,
                 serialLandedTasks: serial.landedTasks,
                 parallelLandedTasks: parallel.landedTasks,
                 linearLandings: serial.linearLandings && parallel.linearLandings,

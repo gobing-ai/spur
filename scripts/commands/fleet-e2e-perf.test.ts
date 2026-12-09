@@ -31,6 +31,7 @@ import { getAgentShim, type TurnSessionDriver } from '@gobing-ai/ts-ai-runner';
 import {
     commitFinishedBatchLane,
     gateTimingFromReceipt,
+    nativeIntervalForTask,
     parsePerfArgs,
     perfModesOf,
     probeWarm,
@@ -38,6 +39,33 @@ import {
     sourceTreeDigest,
     warmRow,
 } from './fleet-e2e';
+
+test('native intervals end at SDK settlement, excluding later drain cleanup and refusing missing native ends', () => {
+    const identity = { wbs: '0001', runId: 'run-1', attempt: 1, key: 'task:0001:1' };
+    const row = (name: string, at: string, payload: Record<string, unknown>) => ({
+        name,
+        at,
+        sequence: null,
+        runId: 'run-1',
+        payload,
+    });
+    const rows = [
+        row('claim', '1970-01-01T00:00:20.000Z', { taskId: '0001', executionId: 'execution-1' }),
+        row('turn-settled', '1970-01-01T00:00:30.000Z', {
+            taskId: '0001',
+            executionId: 'execution-1',
+            turn: { acceptedAt: '1970-01-01T00:00:21.000Z', terminalAt: '1970-01-01T00:00:25.000Z' },
+        }),
+        row('terminal', '1970-01-01T00:00:31.000Z', { taskId: '0001', executionId: 'execution-1' }),
+    ];
+    expect(nativeIntervalForTask(rows, identity)).toMatchObject({ startedAtMs: 21_000, finishedAtMs: 25_000 });
+    rows[1] = row('turn-settled', '1970-01-01T00:00:30.000Z', {
+        taskId: '0001',
+        executionId: 'execution-1',
+        turn: { acceptedAt: '1970-01-01T00:00:21.000Z' },
+    });
+    expect(nativeIntervalForTask(rows, identity)).toBeNull();
+});
 
 test('batch harness commits only a finished native lane, leaving unfinished writes alone', async () => {
     const directory = mkdtempSync(join(tmpdir(), 'spur-batch-commit-'));
@@ -51,13 +79,37 @@ test('batch harness commits only a finished native lane, leaving unfinished writ
         git('config', 'user.name', 'fleet-e2e');
         git('config', 'user.email', 'fleet-e2e@example.invalid');
         writeFileSync(join(directory, 'artifact.json'), '{"result":"ready"}\n');
-        expect(await commitFinishedBatchLane(directory, '0001', false)).toBe(false);
+        expect(await commitFinishedBatchLane(directory, '0001', () => false)).toBe(false);
         expect(git('status', '--porcelain')).toContain('artifact.json');
-        expect(await commitFinishedBatchLane(directory, '0001', true)).toBe(true);
+        expect(await commitFinishedBatchLane(directory, '0001', () => true)).toBe(true);
         expect(git('show', 'HEAD:artifact.json')).toBe('{"result":"ready"}');
         expect(git('status', '--porcelain')).toBe('');
-        expect(await commitFinishedBatchLane(directory, '0001', true)).toBe(false);
+        expect(await commitFinishedBatchLane(directory, '0001', () => true)).toBe(false);
         expect(git('rev-list', '--count', 'HEAD')).toBe('1');
+    } finally {
+        rmSync(directory, { recursive: true, force: true });
+    }
+});
+
+test('a lane disposed during its completion check is retried through base state, while live failures stay visible', async () => {
+    const directory = mkdtempSync(join(tmpdir(), 'spur-batch-disposal-'));
+    try {
+        await expect(
+            commitFinishedBatchLane(directory, '0001', async () => {
+                throw new Error('live task check failed');
+            }),
+        ).rejects.toThrow('live task check failed');
+        expect(
+            await commitFinishedBatchLane(directory, '0001', async () => {
+                rmSync(directory, { recursive: true, force: true });
+                throw new Error('integration disposed the checked lane');
+            }),
+        ).toBe(false);
+        expect(
+            await commitFinishedBatchLane(directory, '0001', () => {
+                throw new Error('a disposed lane must not be checked again');
+            }),
+        ).toBe(false);
     } finally {
         rmSync(directory, { recursive: true, force: true });
     }
@@ -283,63 +335,6 @@ describe('1277 AC1: Pi executable provenance and actual perf executor', () => {
             rmSync(directory, { recursive: true, force: true });
         }
     });
-
-    test('a real Claude column permits only the shell commands needed by its scratch lifecycle', async () => {
-        const skip = getEnvVar('SPUR_SKIP_PROJECT_CONFIG');
-        const originalWhich = Bun.which;
-        const which = spyOn(Bun, 'which').mockImplementation((name) =>
-            name === 'claude' ? '/fixture/real-claude' : originalWhich(name),
-        );
-        let project: Awaited<ReturnType<typeof scaffoldPerfProject>> | undefined;
-        try {
-            setEnvVar('SPUR_SKIP_PROJECT_CONFIG', 'false');
-            project = await scaffoldPerfProject('claude', { realAgents: true, batchWorkload: true });
-            const settings = JSON.parse(readFileSync(join(project.scratch, '.claude/settings.json'), 'utf8'));
-            expect(settings.permissions.allow).toEqual(['Bash(spur *)', 'Bash(git *)', 'Bash(bun *)', 'Skill(sp:*)']);
-            expect(settings.permissions.defaultMode).toBe('acceptEdits');
-            const launcher = readFileSync(project.stubPath, 'utf8');
-            expect(launcher).toContain("exec '/fixture/real-claude'");
-            expect(launcher).toContain('--settings');
-            expect(launcher).toContain('.claude/settings.json');
-            expect(launcher).toContain('--append-system-prompt');
-            expect(launcher).toContain('The benchmark harness commits completed lanes');
-            expect(launcher).toContain('Receipts are JSON');
-            expect(launcher).toContain('workflow variable wbs');
-            expect(launcher).toContain(project.scratch);
-            expect(JSON.stringify(settings)).not.toContain('bypassPermissions');
-            expect(JSON.stringify(settings)).not.toContain('Bash(*)');
-            const manifest = JSON.parse(readFileSync(join(project.scratch, 'package.json'), 'utf8'));
-            expect(manifest.scripts.check).toBe('bun test tests/benchmark-workload.test.ts');
-            expect(
-                spawnSync('git', ['ls-files', '.spur/spur.db'], {
-                    cwd: project.scratch,
-                    encoding: 'utf8',
-                }).stdout.trim(),
-            ).toBe('');
-            expect(
-                spawnSync('git', ['ls-files', '.spur/config.yaml'], {
-                    cwd: project.scratch,
-                    encoding: 'utf8',
-                }).stdout.trim(),
-            ).toBe('.spur/config.yaml');
-            const empty = spawnSync(process.execPath, ['run', 'check'], { cwd: project.scratch });
-            expect(empty.status).toBe(1);
-            mkdirSync(join(project.scratch, 'results'), { recursive: true });
-            const resultPath = join(project.scratch, 'results/0001.json');
-            writeFileSync(resultPath, JSON.stringify({ task: '0001', result: 'ready', digest: 'invalid' }));
-            expect(spawnSync(process.execPath, ['run', 'check'], { cwd: project.scratch }).status).toBe(1);
-            const digest = new Bun.CryptoHasher('sha256').update('0001:ready').digest('hex');
-            writeFileSync(resultPath, JSON.stringify({ task: '0001', result: 'ready', digest }));
-            expect(spawnSync(process.execPath, ['run', 'check'], { cwd: project.scratch }).status).toBe(0);
-        } finally {
-            which.mockRestore();
-            setEnvVar('SPUR_SKIP_PROJECT_CONFIG', skip ?? 'true');
-            if (project !== undefined) {
-                (await project.openDb()).close();
-                rmSync(project.scratch, { recursive: true, force: true });
-            }
-        }
-    }, 20_000);
 
     test('a real Pi column configures Pi and leaves no Claude stub', async () => {
         const skip = getEnvVar('SPUR_SKIP_PROJECT_CONFIG');

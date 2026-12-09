@@ -74,6 +74,16 @@ export interface BatchGateEvidence {
     treeHash: string | null;
 }
 
+/** Append-only observation of an actual full builder check, including failed attempts. */
+export interface BatchGateExecution {
+    id: string;
+    command: string[];
+    cwd: string;
+    startedAt: string;
+    finishedAt: string | null;
+    exitCode: number | null;
+}
+
 /** Installed executable/settings identity for one real-agent measurement. */
 export interface BatchAgentProvenance {
     agent: string;
@@ -103,6 +113,9 @@ export interface BatchRealMeasurement {
     parallelIntervals: BatchAgentInterval[] | null;
     serialGates: BatchGateEvidence[];
     parallelGates: BatchGateEvidence[];
+    /** Older receipts without the execution audit cannot qualify gate-count KPIs. */
+    serialGateExecutions?: BatchGateExecution[] | null;
+    parallelGateExecutions?: BatchGateExecution[] | null;
     serialLandedTasks: number;
     parallelLandedTasks: number;
     linearLandings: boolean;
@@ -392,6 +405,10 @@ export function batchPerfReceipt(input: {
     const linearLandings = input.linearLandings ?? true;
     const ratioVerdict = ratio !== null && Number.isFinite(ratio) && ratio <= BATCH_TARGET_RATIO;
     const qualification = batchQualification({ provenance, ratio, maxWriters: input.maxWriters, linearLandings, kpis });
+    if (input.measurementError) {
+        qualification.qualified = false;
+        qualification.reasons.push(input.measurementError);
+    }
     return {
         generatedAt: (input.now ?? new Date()).toISOString(),
         serialWallMs: input.serialWallMs,
@@ -600,6 +617,34 @@ function realBatchReceipt(
     });
 }
 
+function completeGateExecutionAudit(executions: BatchGateExecution[] | null | undefined, landings: number): boolean {
+    return (
+        Array.isArray(executions) &&
+        landings > 0 &&
+        executions.filter((execution) => execution.exitCode === 0).length >= landings &&
+        new Set(executions.map((execution) => execution.id)).size === executions.length &&
+        executions.every(
+            (execution) =>
+                typeof execution.id === 'string' &&
+                execution.id !== '' &&
+                Array.isArray(execution.command) &&
+                execution.command[0] === 'self' &&
+                execution.command[1] === 'exec' &&
+                ['check', 'check-full', 'check-feature'].includes(execution.command[2] ?? '') &&
+                typeof execution.cwd === 'string' &&
+                execution.cwd !== '' &&
+                typeof execution.startedAt === 'string' &&
+                Number.isFinite(Date.parse(execution.startedAt)) &&
+                typeof execution.finishedAt === 'string' &&
+                Number.isFinite(Date.parse(execution.finishedAt)) &&
+                Date.parse(execution.finishedAt) >= Date.parse(execution.startedAt) &&
+                execution.exitCode !== null &&
+                Number.isInteger(execution.exitCode) &&
+                execution.exitCode >= 0,
+        )
+    );
+}
+
 function aggregateRealMeasurements(
     output: BatchRealRunnerOutput,
     options: RunBatchPerfOptions,
@@ -619,9 +664,14 @@ function aggregateRealMeasurements(
     }
     const serialWallMs = median(measurements.map((measurement) => measurement.serialWallMs));
     const parallelWallMs = median(measurements.map((measurement) => measurement.parallelWallMs));
-    const parallelIntervals = measurements.map((measurement) =>
-        acceptedAgentIntervalMs(measurement.parallelIntervals, measurement.parallelStartMs, measurement.parallelEndMs),
-    );
+    const parallelIntervals = measurements.map((measurement) => {
+        const activeMs = acceptedAgentIntervalMs(
+            measurement.parallelIntervals,
+            measurement.parallelStartMs,
+            measurement.parallelEndMs,
+        );
+        return activeMs !== null && activeMs <= measurement.parallelWallMs ? activeMs : null;
+    });
     const nonModelMs = median(
         parallelIntervals
             .map((activeMs, index) => {
@@ -649,7 +699,6 @@ function aggregateRealMeasurements(
         parallelGates.every(
             (gate) =>
                 gate.status === 'PASS' &&
-                !gate.reused &&
                 gate.receiptPath !== null &&
                 gate.treeHash !== null &&
                 gate.startedAt !== null &&
@@ -661,19 +710,68 @@ function aggregateRealMeasurements(
         const duration = gate.durationMs;
         return typeof duration === 'number' && Number.isFinite(duration) && duration >= 0 ? total + duration : total;
     }, 0);
-    const fullGateCount = parallelGates.filter((gate) => gate.status === 'PASS' && !gate.reused).length;
+    const completeExecutions = measurements.every(
+        (measurement) =>
+            completeGateExecutionAudit(measurement.serialGateExecutions, measurement.serialLandedTasks) &&
+            completeGateExecutionAudit(measurement.parallelGateExecutions, measurement.parallelLandedTasks),
+    );
+    const fullGateCount = measurements.reduce(
+        (total, measurement) => total + (measurement.parallelGateExecutions?.length ?? 0),
+        0,
+    );
     const kpis = batchPerfKpis({
         totalWallMs: parallelWallMs,
         nonModelMs: parallelIntervals.every((value) => value !== null) ? nonModelMs : null,
-        gatesRun: completeGateEvidence ? fullGateCount : 0,
+        gatesRun: completeGateEvidence && completeExecutions ? fullGateCount : 0,
         // A missing gate receipt is not zero gates: leave the ratio unmeasured so qualification
         // fails closed instead of certifying an incomplete real run.
-        landedTasks: completeGateEvidence ? parallelLandedTasks : 0,
+        landedTasks: completeGateEvidence && completeExecutions ? parallelLandedTasks : 0,
         successfulTasks: parallelLandedTasks > 0 ? parallelLandedTasks : null,
         medianInputTokens,
     });
     const first = measurements[0];
     if (first === undefined) throw new Error('batch perf: aggregate received no measurements');
+    const completeEvidence = measurements.every((measurement) => {
+        const observed = measurement.provenance;
+        const serialActiveMs = acceptedAgentIntervalMs(
+            measurement.serialIntervals,
+            measurement.serialStartMs,
+            measurement.serialEndMs,
+        );
+        return (
+            measurement.serialTasks.length === tasks.length &&
+            measurement.parallelTasks.length === tasks.length &&
+            new Set(measurement.serialTasks.map((task) => task.wbs)).size === tasks.length &&
+            new Set(measurement.parallelTasks.map((task) => task.wbs)).size === tasks.length &&
+            measurement.serialTasks.every((task) =>
+                measurement.parallelTasks.some((other) => other.wbs === task.wbs),
+            ) &&
+            measurement.serialLandedTasks === tasks.length &&
+            measurement.parallelLandedTasks === tasks.length &&
+            measurement.serialIntervals?.length === tasks.length &&
+            measurement.parallelIntervals?.length === tasks.length &&
+            serialActiveMs !== null &&
+            serialActiveMs > 0 &&
+            serialActiveMs <= measurement.serialWallMs &&
+            observed.agent === measurement.agent &&
+            Boolean(observed.binary?.path && observed.binary.version) &&
+            Boolean(observed.sourceTreeHash && observed.settingsDigest && observed.commandHashes.length > 0) &&
+            typeof observed.model === 'string' &&
+            observed.model !== '' &&
+            measurement.serialTasks.length > 0 &&
+            measurement.serialTasks.length === measurement.parallelTasks.length &&
+            [...measurement.serialTasks, ...measurement.parallelTasks].every((task) => task.model === observed.model) &&
+            output.provenance.some(
+                (entry) =>
+                    entry.agent === observed.agent &&
+                    entry.binary?.path === observed.binary?.path &&
+                    entry.binary?.version === observed.binary?.version &&
+                    entry.sourceTreeHash === observed.sourceTreeHash &&
+                    entry.settingsDigest === observed.settingsDigest &&
+                    entry.model === observed.model,
+            )
+        );
+    });
     return batchPerfReceipt({
         serialWallMs,
         parallelWallMs,
@@ -691,6 +789,9 @@ function aggregateRealMeasurements(
         workloadDigest,
         provenanceDetails: output.provenance,
         rawMeasurements: measurements,
+        measurementError: completeEvidence
+            ? null
+            : 'installed-agent workload/native evidence or provenance is incomplete, or serial/parallel models differ',
     });
 }
 

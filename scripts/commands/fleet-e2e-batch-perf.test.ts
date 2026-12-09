@@ -239,128 +239,277 @@ describe('1555 R13: qualification cannot be claimed by a fixture or by missing e
         }
     });
 
-    test('the installed-agent runner contract preserves correlated raw evidence and qualification', async () => {
-        const outDir = mkdtempSync(join(tmpdir(), 'batch-perf-real-runner-'));
-        const task = {
-            wbs: '0601',
-            dispatchedAt: '2026-12-08T00:00:00.000Z',
-            receiptAt: '2026-12-08T00:00:10.000Z',
-            integratedAt: '2026-12-08T00:00:10.000Z',
-            runId: 'run-0601',
-            executionId: 'exec-0601',
-            inputTokens: 2_000,
-        };
-        try {
-            const run = await runBatchPerf({
-                realAgents: true,
-                outDir,
-                repeatCommand: 'bun run fleet-e2e --perf --modes batch --real-agents',
-                workloadDigest: 'sha256:workload',
-                runRealAgents: async () => ({
-                    provenance: [
-                        {
-                            agent: 'claude',
-                            binary: { path: 'claude', version: '1.2.3' },
-                            model: null,
-                            provider: null,
-                            reasoning: null,
-                            settingsDigest: 'sha256:settings',
-                            sourceTreeHash: 'sha256:tree',
-                            commandHashes: ['sha256:command'],
-                        },
-                    ],
-                    measurements: [
-                        {
-                            agent: 'claude',
-                            trial: 1,
-                            maxWriters: 2,
-                            serialStartMs: 0,
-                            serialEndMs: 10_000,
-                            parallelStartMs: 20_000,
-                            parallelEndMs: 25_000,
-                            serialWallMs: 10_000,
-                            parallelWallMs: 5_000,
-                            serialTasks: [task],
-                            parallelTasks: [task],
-                            serialIntervals: [
-                                {
-                                    taskId: '0601',
-                                    runId: 'run-0601',
-                                    executionId: 'exec-0601',
-                                    acceptedAt: task.dispatchedAt,
-                                    terminalAt: task.receiptAt,
-                                    startedAtMs: 20_000,
-                                    finishedAtMs: 24_900,
-                                },
-                            ],
-                            parallelIntervals: [
-                                {
-                                    taskId: '0601',
-                                    runId: 'run-0601',
-                                    executionId: 'exec-0601',
-                                    acceptedAt: task.dispatchedAt,
-                                    terminalAt: task.receiptAt,
-                                    startedAtMs: 20_000,
-                                    finishedAtMs: 24_900,
-                                },
-                            ],
-                            serialGates: [
-                                {
-                                    taskId: '0601',
-                                    status: 'PASS',
-                                    startedAt: '2026-12-08T00:00:09.750Z',
-                                    finishedAt: '2026-12-08T00:00:10.000Z',
-                                    durationMs: 250,
-                                    queueWaitMs: 0,
-                                    timingSource: 'gate-runtime',
-                                    reused: false,
-                                    receiptPath: '.spur/run/0601-check-receipt.json',
-                                    treeHash: 'sha256:gate',
-                                },
-                            ],
-                            parallelGates: [
-                                {
-                                    taskId: '0601',
-                                    status: 'PASS',
-                                    startedAt: '2026-12-08T00:00:09.750Z',
-                                    finishedAt: '2026-12-08T00:00:10.000Z',
-                                    durationMs: 250,
-                                    queueWaitMs: 0,
-                                    timingSource: 'gate-runtime',
-                                    reused: false,
-                                    receiptPath: '.spur/run/0601-check-receipt.json',
-                                    treeHash: 'sha256:gate',
-                                },
-                            ],
-                            serialLandedTasks: 1,
-                            parallelLandedTasks: 1,
-                            linearLandings: true,
-                            provenance: {
-                                agent: 'claude',
-                                binary: { path: 'claude', version: '1.2.3' },
-                                model: null,
-                                provider: null,
-                                reasoning: null,
-                                settingsDigest: 'sha256:settings',
-                                sourceTreeHash: 'sha256:tree',
-                                commandHashes: ['sha256:command'],
-                            },
-                        },
-                    ],
+    test.each([
+        {
+            label: 'missing gate audit',
+            exits: null,
+            expectedPass: false,
+            expectedGates: null,
+            wallMs: 5_000,
+            overhead: 0.02,
+        },
+        {
+            label: 'one actual full gate',
+            exits: [0],
+            expectedPass: true,
+            expectedGates: 1,
+            wallMs: 5_000,
+            overhead: 0.02,
+        },
+        {
+            label: 'a reused landing receipt after one actual gate',
+            exits: [0],
+            expectedPass: true,
+            expectedGates: 1,
+            wallMs: 5_000,
+            overhead: 0.02,
+        },
+        {
+            label: 'failed then passing full gate',
+            exits: [1, 0],
+            expectedPass: false,
+            expectedGates: 2,
+            wallMs: 5_000,
+            overhead: 0.02,
+        },
+        {
+            label: 'unfinished full gate',
+            exits: [null],
+            expectedPass: false,
+            expectedGates: null,
+            wallMs: 5_000,
+            overhead: 0.02,
+        },
+        {
+            label: 'missing source provenance',
+            exits: [0],
+            expectedPass: false,
+            expectedGates: 1,
+            wallMs: 5_000,
+            overhead: 0.02,
+        },
+        {
+            label: 'missing executable provenance',
+            exits: [0],
+            expectedPass: false,
+            expectedGates: 1,
+            wallMs: 5_000,
+            overhead: 0.02,
+        },
+        {
+            label: 'missing output provenance',
+            exits: [0],
+            expectedPass: false,
+            expectedGates: 1,
+            wallMs: 5_000,
+            overhead: 0.02,
+        },
+        {
+            label: 'missing model provenance',
+            exits: [0],
+            expectedPass: false,
+            expectedGates: 1,
+            wallMs: 5_000,
+            overhead: 0.02,
+        },
+        {
+            label: 'different serial model',
+            exits: [0],
+            expectedPass: false,
+            expectedGates: 1,
+            wallMs: 5_000,
+            overhead: 0.02,
+        },
+        {
+            label: 'missing serial native intervals',
+            exits: [0],
+            expectedPass: false,
+            expectedGates: 1,
+            wallMs: 5_000,
+            overhead: 0.02,
+        },
+        {
+            label: 'only part of the frozen workload',
+            exits: [0],
+            expectedPass: false,
+            expectedGates: 1,
+            wallMs: 5_000,
+            overhead: 0.02,
+        },
+        {
+            label: 'native intervals beyond the measured batch',
+            exits: [0],
+            expectedPass: false,
+            expectedGates: 1,
+            wallMs: 4_000,
+            overhead: null,
+        },
+    ])(
+        'the installed-agent runner accounts for $label',
+        async ({ label, exits, expectedPass, expectedGates, wallMs, overhead }) => {
+            const outDir = mkdtempSync(join(tmpdir(), 'batch-perf-real-runner-'));
+            const task = {
+                wbs: '0601',
+                dispatchedAt: '2026-12-08T00:00:00.000Z',
+                receiptAt: '2026-12-08T00:00:10.000Z',
+                integratedAt: '2026-12-08T00:00:10.000Z',
+                runId: 'run-0601',
+                executionId: 'exec-0601',
+                inputTokens: 2_000,
+                model: label === 'missing model provenance' ? null : 'observed-model',
+            };
+            const measuredTasks = Array.from(
+                { length: label === 'only part of the frozen workload' ? 1 : 4 },
+                (_, index) => ({
+                    ...task,
+                    wbs: String(601 + index).padStart(4, '0'),
+                    runId: `run-0${601 + index}`,
+                    executionId: `exec-0${601 + index}`,
                 }),
-            });
-            expect(run.receipt.lane).toBe('real-agent');
-            expect(run.receipt.qualificationPass).toBe(true);
-            expect(run.receipt.gateRuntimeMs).toBe(250);
-            expect(run.receipt.gateMs).toBe(250);
-            expect(run.receipt.rawMeasurements).toHaveLength(1);
-            expect(run.receipt.rawMeasurements[0]?.parallelTasks[0]?.runId).toBe('run-0601');
-            expect(run.receipt.repeatCommand).toContain('--real-agents');
-            expect(run.exitCode).toBe(0);
-        } finally {
-            rmSync(outDir, { recursive: true, force: true });
-        }
-    });
+            );
+            try {
+                const run = await runBatchPerf({
+                    realAgents: true,
+                    outDir,
+                    repeatCommand: 'bun run fleet-e2e --perf --modes batch --real-agents',
+                    workloadDigest: 'sha256:workload',
+                    runRealAgents: async () => ({
+                        provenance:
+                            label === 'missing output provenance'
+                                ? []
+                                : [
+                                      {
+                                          agent: 'claude',
+                                          binary:
+                                              label === 'missing executable provenance'
+                                                  ? null
+                                                  : { path: 'claude', version: '1.2.3' },
+                                          model: label === 'missing model provenance' ? null : 'observed-model',
+                                          provider: null,
+                                          reasoning: null,
+                                          settingsDigest: 'sha256:settings',
+                                          sourceTreeHash: label === 'missing source provenance' ? null : 'sha256:tree',
+                                          commandHashes: ['sha256:command'],
+                                      },
+                                  ],
+                        measurements: [
+                            {
+                                agent: 'claude',
+                                trial: 1,
+                                maxWriters: 2,
+                                serialStartMs: 0,
+                                serialEndMs: 10_000,
+                                parallelStartMs: 20_000,
+                                parallelEndMs: 25_000,
+                                serialWallMs: 10_000,
+                                parallelWallMs: wallMs,
+                                serialTasks: measuredTasks.map((task) => ({
+                                    ...task,
+                                    model: label === 'different serial model' ? 'other-model' : task.model,
+                                })),
+                                parallelTasks: measuredTasks,
+                                serialIntervals:
+                                    label === 'missing serial native intervals'
+                                        ? null
+                                        : measuredTasks.map((task) => ({
+                                              taskId: task.wbs,
+                                              runId: task.runId,
+                                              executionId: task.executionId,
+                                              acceptedAt: task.dispatchedAt,
+                                              terminalAt: task.receiptAt,
+                                              startedAtMs: 0,
+                                              finishedAtMs: 9_900,
+                                          })),
+                                parallelIntervals: measuredTasks.map((task) => ({
+                                    taskId: task.wbs,
+                                    runId: task.runId,
+                                    executionId: task.executionId,
+                                    acceptedAt: task.dispatchedAt,
+                                    terminalAt: task.receiptAt,
+                                    startedAtMs: 20_000,
+                                    finishedAtMs: 24_900,
+                                })),
+                                serialGates: measuredTasks.map((task) => ({
+                                    taskId: task.wbs,
+                                    status: 'PASS',
+                                    startedAt: '2026-12-08T00:00:09.750Z',
+                                    finishedAt: '2026-12-08T00:00:10.000Z',
+                                    durationMs: 250,
+                                    queueWaitMs: 0,
+                                    timingSource: 'gate-runtime',
+                                    reused: label === 'a reused landing receipt after one actual gate',
+                                    receiptPath: `.spur/run/${task.wbs}-check-receipt.json`,
+                                    treeHash: 'sha256:gate',
+                                })),
+                                parallelGates: measuredTasks.map((task) => ({
+                                    taskId: task.wbs,
+                                    status: 'PASS',
+                                    startedAt: '2026-12-08T00:00:09.750Z',
+                                    finishedAt: '2026-12-08T00:00:10.000Z',
+                                    durationMs: 250,
+                                    queueWaitMs: 0,
+                                    timingSource: 'gate-runtime',
+                                    reused: label === 'a reused landing receipt after one actual gate',
+                                    receiptPath: `.spur/run/${task.wbs}-check-receipt.json`,
+                                    treeHash: 'sha256:gate',
+                                })),
+                                serialGateExecutions:
+                                    exits?.flatMap((exitCode, index) =>
+                                        measuredTasks.map((task) => ({
+                                            id: `serial-gate-${task.wbs}-${index}`,
+                                            command: ['self', 'exec', 'check'],
+                                            cwd: '/scratch',
+                                            startedAt: '2026-12-08T00:00:09.750Z',
+                                            finishedAt: exitCode === null ? null : '2026-12-08T00:00:10.000Z',
+                                            exitCode,
+                                        })),
+                                    ) ?? null,
+                                parallelGateExecutions:
+                                    exits?.flatMap((exitCode, index) =>
+                                        measuredTasks.map((task) => ({
+                                            id: `parallel-gate-${task.wbs}-${index}`,
+                                            command: ['self', 'exec', 'check'],
+                                            cwd: '/scratch',
+                                            startedAt: '2026-12-08T00:00:09.750Z',
+                                            finishedAt: exitCode === null ? null : '2026-12-08T00:00:10.000Z',
+                                            exitCode,
+                                        })),
+                                    ) ?? null,
+                                serialLandedTasks: measuredTasks.length,
+                                parallelLandedTasks: measuredTasks.length,
+                                linearLandings: true,
+                                provenance: {
+                                    agent: 'claude',
+                                    binary:
+                                        label === 'missing executable provenance'
+                                            ? null
+                                            : { path: 'claude', version: '1.2.3' },
+                                    model: label === 'missing model provenance' ? null : 'observed-model',
+                                    provider: null,
+                                    reasoning: null,
+                                    settingsDigest: 'sha256:settings',
+                                    sourceTreeHash: label === 'missing source provenance' ? null : 'sha256:tree',
+                                    commandHashes: ['sha256:command'],
+                                },
+                            },
+                        ],
+                    }),
+                });
+                expect(run.receipt.lane).toBe('real-agent');
+                expect(run.receipt.qualificationPass).toBe(expectedPass);
+                expect(run.receipt.kpis.gatesPerLandedTask).toBe(expectedGates);
+                expect(run.receipt.kpis.orchestrationOverhead).toBe(overhead);
+                expect(run.receipt.gateRuntimeMs).toBe(250 * measuredTasks.length);
+                expect(run.receipt.gateMs).toBe(250);
+                expect(run.receipt.rawMeasurements).toHaveLength(1);
+                expect(run.receipt.rawMeasurements[0]?.parallelTasks[0]?.runId).toBe('run-0601');
+                expect(run.receipt.repeatCommand).toContain('--real-agents');
+                expect(run.exitCode === 0).toBe(expectedPass);
+            } finally {
+                rmSync(outDir, { recursive: true, force: true });
+            }
+        },
+    );
 
     test('the deterministic lane records fixture provenance in its own receipt', async () => {
         // `outDir`: a test must never write into the tracked `docs/reports` folder.
