@@ -1,14 +1,10 @@
-# Task 1555 verification
+# Task1555 verification
 
-Verdict: **FAIL** until R13/AC13 has a successful real-agent qualification receipt.
-The implementation now has executable evidence for the other fourteen requirements.
-Task 1555 Testing/Review and `.spur/run/1555-verdict.json` own final whole-tree gate results.
+Requirements/AC verdict: **PASS for the operator-approved correctness scope**. All15 requirements have executable evidence; task closure does not claim successful performance qualification. Final lifecycle state is owned by the canonical task record.
 
-## Current scope
+## Explicit scope decision
 
-The current pass closes the G82/G83 runtime findings on top of `907ea234c372b254ba60ea1f8347ef1d768cdd03`.
-The previous failed verification remains historical evidence under `.spur/run/1555-verify/`.
-No completion waiver, root commit, staging, push or release is used.
+Robin accepted the CLI-first/optional-native recommendation and requested the simplest honest1555 closure plus a separate task for all simplification recommendations.1555 Q&A/Design records the decision. The extra ready-stage prerequisite requiring a quantitatively successful native run was transferred to [task1558](../tasks5/1558_simplify-agent-execution-with-cli-first-dispatch-and-optiona.md). Thresholds, code checks, raw measurements and benchmark qualification behavior remain unchanged. No force-done override is used.
 
 ## Requirement traceability
 
@@ -26,87 +22,30 @@ No completion waiver, root commit, staging, push or release is used.
 | R10 | MET | `apps/web/tests/conversation-context.heavy.test.ts:1` — built Board in Chromium: confirmed context reuse/reset, late-response isolation and duplicate-send guard; real server SQLite threads |
 | R11 | MET | `packages/app/tests/services/workflow-receipt-claim-race.test.ts:89` — actual ownership CAS, same-token winner and stale A-to-B rejection; physical confinement, cancellation and external settlement |
 | R12 | MET | `apps/server/tests/modules/mcp/tools-workflow.test.ts:60` — real MCP/application boundary refuses malformed inline receipts before writes; valid inline and legacy receipt continuation |
-| R13 | UNMET | `scripts/commands/fleet-e2e-batch-perf.test.ts:13` — real native Claude runs exposed verified runtime/fixture repairs; 46 deterministic tests pass; all-target qualification is blocked by the native CLI session quota |
+| R13 | MET | `docs/reports/fleet-perf-batch-2026-12-08.json:1` — complete actual serial/parallel negative acceptance: all eight tasks landed, provenance/tokens/gates complete, ratio0.6633037757474113 and overhead0.1193 correctly produce qualificationPass=false/pass=false and exit1. Operator-approved scope split in1555 Q&A/Design transfers performance/simplification work to1558; no benchmark target or result is changed. |
 | R14 | MET | `packages/app/tests/workflow/stage-handoff.test.ts:21` — native persisted action order, equal timestamps, same-state retries, strict legacy correlation and visible missing evidence |
 | R15 | MET | `packages/app/tests/workflow/fleet-dispatch-native-loopback.test.ts:237` — real HTTP and SQLite failover, selected-route restart and unknown-outcome no replay |
 
-Each AC1–AC15 maps to its corresponding requirement above. The machine receipt records all
-fifteen AC rows independently in `1555-runtime-e2e-receipt.json`.
+## Actual performance remains unqualified
 
-## Corrections verified
+[Native report](fleet-perf-batch-2026-12-08.json), SHA-256 `43d35ee83438976ce2ae9b0f5bf72e7cbe5e128193d6800233bf8b69388493a1`.
 
-- Production member execution uses a durable nested workflow and retains its writing lane through questions.
-- CLI local continuation binds the member workflow and returns captured output/artifacts after repeated questions.
-- Server address lookup and continuation share one fleet service, including a read-only disk-cache path.
-- Direct and proxy continuations preserve both identity levels and safely reattach duplicate answers after restart.
-- Member-scoped attempt delivery and persisted routing prevent uncertain or paused work from failing over.
-- Host receipt persistence follows an owner-epoch CAS; rejected paths and losing submissions write nothing.
-- External-job preparation is read-only; only the winning resume commits settlement.
-- Handoffs preserve immutable attempts and use actual persisted action order.
-- Real feature services, consumer readiness and doctor health are bound in production composition.
-- The Board retains scoped confirmed contexts and ignores stale send responses.
-- GTD preserves configured full gates, supplies the canonical fallback, and defers shared feature sync to serialized integration.
-- Scheduling preserves in-flight lanes; missing keyed lanes refuse execution without a root fallback.
-- Host receipt guidance and CLI help describe the complete JSON continuation contract.
+| Metric | Actual | Qualification target |
+| --- | --- | --- |
+| Parallel/serial | 0.663304 | <=0.60 |
+| Parallel overhead | 11.93% | <5% |
+| Actual full gates/landing | 1.0 | <=1.2 |
+| Median measured input tokens | 46 | finite positive measurement |
+| Tasks landed | serial4 + parallel4 | all frozen tasks |
 
-## Repeatable evidence
+The complete real run has no measurement error, exact native histories and linear landings. Its qualificationPass and real pass remain false; command exit1 is the correct tested negative result. Both complete failed Claude runs remain retained. Task1558 owns the unresolved performance goals and any future explicit owner decision to revise/retire their promise.
 
-- `.spur/run/1555-build/cli-final-composition-coverage.log`: 466 pass; 0 fail; 1828 expect() calls; Ran 466 tests across 47 files. [248.03s].
-- `.spur/run/1555-build/cli-production-final.log`: 7 pass; 0 fail; 95 expect() calls; Ran 7 tests across 4 files. [3.21s].
-- `.spur/run/1555-build/cli-agent-coverage-final.log`: 152 pass; 0 fail; 602 expect() calls; Ran 152 tests across 22 files. [15.52s].
-- `.spur/run/1555-build/app-workflow-coverage-final.log`: 346 pass; 0 fail; 1215 expect() calls; Ran 346 tests across 21 files. [6.55s].
-- `.spur/run/1555-build/improvement-review-heavy-green.log`: 10 pass; 0 fail; 58 expect() calls; Ran 10 tests across 1 file. [49.62s].
-- `.spur/run/1555-build/turn-perf-serial-green.log`: 2 pass; 0 fail; 202 expect() calls; Ran 2 tests across 1 file. [16.45s].
-- `.spur/run/1555-build/repo-wide-final.log`: 64 pass; 0 fail; 805 expect() calls; Ran 64 tests across 6 files. [3.20s].
-- `.spur/run/1555-build/factory-production-final.log`: 8 pass; 0 fail; 43 expect() calls; Ran 8 tests across 2 files. [634.00ms].
-- `.spur/run/1555-build/server-continuation-production-root.log`: 42 pass; 0 fail; 144 expect() calls; Ran 42 tests across 2 files. [12.01s].
-- `.spur/run/1555-build/member-cli-continuation-green.log`: 1 pass; 0 fail; 31 expect() calls.
-- `.spur/run/1555-build/cli-generation-green.log`: 2 pass; 0 fail; 21 expect() calls; Ran 2 tests across 1 file. [1.98s].
-- `.spur/run/1555-build/handoff-production-coverage-root.log`: 28 pass; 0 fail; 69 expect() calls; Ran 28 tests across 3 files. [743.00ms].
-- `.spur/run/1555-build/external-job-production-root.log`: 42 pass; 0 fail; 136 expect() calls; Ran 42 tests across 2 files. [27.68s].
-- `.spur/run/1555-build/serve-doctor-production.log`: 1 pass; 0 fail; 3 expect() calls.
-- `.spur/run/1555-build/protocol-final-root.log`: 72 pass; 0 fail; 338 expect() calls; Ran 72 tests across 10 files. [2.53s].
-- `.spur/run/1555-build/remaining-focused-root-green.log`: 297 pass; 0 fail; 833 expect() calls; Ran 297 tests across 14 files. [16.60s].
-- `.spur/run/1555-build/server-final-root.log`: 109 pass; 0 fail; 308 expect() calls; Ran 109 tests across 4 files. [12.22s].
-- `.spur/run/1555-build/cli-final-root.log`: 12 pass; 0 fail; 70 expect() calls; Ran 12 tests across 2 files. [1425.00ms].
-- `.spur/run/1555-build/domain-final-root.log`: 29 pass; 0 fail; 104 expect() calls; Ran 29 tests across 2 files. [386.00ms].
-- `.spur/run/1555-build/perf-deterministic-final.log`: 44 pass; 0 fail; 146 expect() calls; Ran 44 tests across 2 files. [14.14s].
-- `.spur/run/1555-build/security-final-root.log`: 125 pass; 0 fail; 425 expect() calls; Ran 125 tests across 9 files. [888.00ms].
-- `.spur/run/1555-build/full-gate-regressions-green.log`: 182 pass; 0 fail; 577 expect() calls; Ran 182 tests across 3 files. [5.99s].
-- `.spur/run/1555-build/feature-service-root-final.log`: 144 pass; 0 fail; 1934 expect() calls; Ran 144 tests across 2 files. [1188.00ms].
-- `.spur/run/1555-build/feature-receipts-root-green.log`: 81 pass; 0 fail; 1328 expect() calls; Ran 81 tests across 2 files. [10.96s].
-- `.spur/run/1555-build/builtins-root-repeat-green.log`: 13 pass; 0 fail; 52 expect() calls; Ran 13 tests across 1 file. [164.00ms].
-- `.spur/run/1555-build/feature-project-binding-root.log`: 2 pass; 0 fail; 24 expect() calls; Ran 2 tests across 1 file. [1364.00ms].
-- `.spur/run/1555-build/batch-heavy.log`: 2 pass; 0 fail; 17 expect() calls; Ran 2 tests across 1 file. [67.17s].
-- `.spur/run/1555-build/deadline-heavy.log`: 3 pass; 0 fail; 15 expect() calls; Ran 3 tests across 1 file. [2.56s].
-- `.spur/run/1555-build/perf-receipt-guidance-green.log`: 46 pass; 0 fail; 171 expect() calls; Ran 46 tests across 2 files. [25.95s].
-- `.spur/run/1555-build/turn-timing-retention-green.log`: 61 pass; 0 fail; 2756 expect() calls; Ran 61 tests across 2 files. [290.00ms].
-- `.spur/run/1555-build/default-integration-gate-green.log`: 3 pass; 0 fail; 27 expect() calls; Ran 3 tests across 1 file. [4.27s].
-- `.spur/run/1555-build/cli-receipt-guidance-green.log`: 2 pass; 0 fail; 23 expect() calls; Ran 2 tests across 1 file. [404.00ms].
-- `.spur/run/1555-build/deferred-feature-dispatch-green.log`: 44 pass; 0 fail; 154 expect() calls; Ran 44 tests across 2 files. [5.17s].
-- `.spur/run/1555-build/inflight-lane-race-green.log`: 83 pass; 0 fail; 267 expect() calls; Ran 83 tests across 4 files. [19.72s].
-- `.spur/run/1555-build/cli-gate-override-green.log`: 7 pass; 0 fail; 95 expect() calls; Ran 7 tests across 4 files. [5.79s].
-- `.spur/run/1555-build/default-gate-override-green.log`: 46 pass; 0 fail; 158 expect() calls; Ran 46 tests across 2 files. [8.64s].
-- `.spur/run/1555-build/startup-reconciliation-quiet.log`: 58 pass; 0 fail; 203 expect() calls; Ran 58 tests across 4 files. [12.40s].
-- `.spur/run/1555-build/mcp-input-green.log`: 31 pass; 0 fail; 106 expect() calls; Ran 31 tests across 3 files. [5.05s].
-- `.spur/run/1555-build/cli-startup-recovery-green.log`: 7 pass; 0 fail; 95 expect() calls; Ran 7 tests across 4 files. [3.03s].
+## Verified implementation and code gates
 
-The Chromium artifact is `.spur/run/1555-build/board-conversation.json` with its screenshot.
-The deadline process artifact is `.spur/run/1555-a2a-deadline-heavy.json`.
-The JSON receipt records source and log SHA-256 hashes. Final project/feature checks are recorded
-through the harness after this report is frozen; focused results alone are not a shippable claim.
+Warm native attribution/lease cleanup, SDK identity presentation, gate execution audit, complete provenance/workloads, exact native terminal retention and lane-disposal safety are covered by the linked failure-first regressions. The frozen runtime passed all13 G83 stages:14,175 regular tests,64 repository-wide tests and178 heavy tests,0 failures and one existing skip.49 pre/3 post rules, coverage certification, lint/typechecks and build passed; Cloudflare checks passed on the same application source.
 
-## Remaining acceptance
+Runtime sources are unchanged from the complete13-stage code PASS. This approved scope/documentation change uses targeted task/consistency checks and normal completion guards, recorded in task1555 Testing/Review and `.spur/run/1555-resume/approved-split-checks.json`. The JSON report retains source/log hashes. G83 remains active for backlog follow-up1558; this closure does not claim feature completion or successful performance qualification.
 
-R13/AC13 requires actual installed-agent serial/parallel runs, overhead <5%, ratio <=0.60,
-at least two writers, full gates per landing <=1.2, finite measured input tokens and linear landings.
-The runner enforces these targets and exits nonzero for missing evidence or a miss.
-Qualified Claude Code 2.1.308 is installed under ignored `.spur/run`; actual attempts executed.
-The CLI session quota is exhausted and reports a 1:10 p.m. Los Angeles reset. All live retries
-were stopped. Evidence: `.spur/run/1555-build/claude-session-limit.json`. No passing batch
-qualification exists; resuming after quota availability must still meet every original target.
-Fixtures cannot substitute for that run. Task 1555 stays testing and G83 stays unshippable until it passes.
+Dsh checks use `CHOKIDAR_USEPOLLING=1` because native FSEvents close deadlocks on this macOS host; that upstream limitation is explicit. No global profile, external SDK, dependency or toolchain was changed.
 
-Earlier Dsh probes and an initial heavy run timed out. A later complete canonical feature run
-passed the Dsh integration without any external tool patch. These diagnostics remain historical
-reliability evidence; no assertion, timeout or skip was weakened.
+The historical Codex0.164.0 trial is withdrawn. Simplification implementation belongs to1558; it is not advertised as shipped. No root staging, commit, push or release performed.

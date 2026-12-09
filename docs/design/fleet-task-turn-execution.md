@@ -161,7 +161,27 @@ and cannot qualify a real-agent release. Native version qualification, source-lo
 dirty-source/settings/workload digests, correlated task/run/attempt IDs, actual gate receipts and
 exact history-token observations accompany the real receipt. Gate timing records its source;
 missing or mismatched evidence stays unqualified.
+Qualification also requires executable/version, source, settings and command provenance, with the
+same observed model across the serial and parallel task sets; partial provenance cannot certify gains.
 
+Warm drivers supply their native session identity directly to the existing run-to-history observer.
+The observer releases any pending filesystem-observation lease when it accepts that identity.
+Fleet identity preambles carry agent, workspace, task, purpose and peer facts; scoped work items
+carry delivery instructions. The identity renderer does not inject retired communication commands.
+
+Raw measurements also retain `serialGateExecutions` and `parallelGateExecutions`: an append-only
+audit of actual full builder checks, including failed and repeated attempts. Each execution records
+its ID, command, workspace, start/end time and exit code. Final landing receipts prove acceptance;
+their count cannot substitute for execution count. Missing or unfinished audit evidence leaves the
+gate-count KPI unmeasured, and reused receipts do not create an execution record.
+Completion validation and the benchmark's lane commit share one liveness boundary. When integration
+disposes that lane during validation, the next poll reads the landed base; failures in a live lane
+still fail the run.
+
+Total batch duration uses the monotonic clock; UTC timestamps correlate and clip the native events.
+An interval union longer than the measured batch leaves overhead unmeasured.
+The interval ends at the SDK's `TurnOutcome.terminalAt`, retained as `turn.terminalAt`; later drain
+completion does not extend native work, and a missing native end stays unmeasured.
 Orchestration share subtracts the clipped union of native accepted-to-terminal execution intervals
 from total batch wall time. This boundary is accepted agent execution, including its tool work;
 it is not provider-only inference latency. Parallel durations are never summed before subtraction.

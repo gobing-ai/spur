@@ -1,0 +1,510 @@
+{
+    "generatedAt": "2026-12-08T22:42:13.324Z",
+    "serialWallMs": 816325.5415,
+    "parallelWallMs": 541471.8139160001,
+    "ratio": 0.6633037757474113,
+    "gateShare": 0.0704,
+    "tasks": [
+        {
+            "wbs": "0001",
+            "dispatchedAt": "2026-12-08T22:32:31.773Z",
+            "receiptAt": "2026-12-08T22:36:31.014Z",
+            "integratedAt": "2026-12-08T22:37:09.331Z",
+            "attempt": 1,
+            "runId": "1e6f6318-7823-42cf-a2ce-cb74fbfd3b95",
+            "key": "fleet:task:0001:1",
+            "executionId": "32049325-459c-4a56-87fa-6572591d9035",
+            "inputTokens": 50,
+            "model": "claude-opus-5-5",
+            "provider": null,
+            "reasoning": null
+        },
+        {
+            "wbs": "0002",
+            "dispatchedAt": "2026-12-08T22:32:31.815Z",
+            "receiptAt": "2026-12-08T22:36:24.264Z",
+            "integratedAt": "2026-12-08T22:37:33.036Z",
+            "attempt": 1,
+            "runId": "64bd8f60-7304-48e7-8777-b42a67852df4",
+            "key": "fleet:task:0002:1",
+            "executionId": "f8c9a655-858a-46b8-92a0-b402a444d9a1",
+            "inputTokens": 46,
+            "model": "claude-opus-5-5",
+            "provider": null,
+            "reasoning": null
+        },
+        {
+            "wbs": "0003",
+            "dispatchedAt": "2026-12-08T22:36:31.602Z",
+            "receiptAt": "2026-12-08T22:40:17.228Z",
+            "integratedAt": "2026-12-08T22:40:42.263Z",
+            "attempt": 1,
+            "runId": "1d94f4ac-ec08-4e47-99ee-6ccfdf40129d",
+            "key": "fleet:task:0003:1",
+            "executionId": "9939561f-4cac-420e-aeb9-da0029dbc752",
+            "inputTokens": 38,
+            "model": "claude-opus-5-5",
+            "provider": null,
+            "reasoning": null
+        },
+        {
+            "wbs": "0004",
+            "dispatchedAt": "2026-12-08T22:36:32.419Z",
+            "receiptAt": "2026-12-08T22:41:01.732Z",
+            "integratedAt": "2026-12-08T22:41:24.488Z",
+            "attempt": 1,
+            "runId": "eedae0ee-db13-42f7-8cf3-54ee7a780fad",
+            "key": "fleet:task:0004:1",
+            "executionId": "b244b724-7ab1-40dd-b30d-827041722dc5",
+            "inputTokens": 50,
+            "model": "claude-opus-5-5",
+            "provider": null,
+            "reasoning": null
+        }
+    ],
+    "target": 0.6,
+    "pass": false,
+    "gateShardingFlag": false,
+    "retiredSkillBaseline": null,
+    "retiredSkillBaselineNote": "not measured: the skill-owned worktree path was retired by G76 1343 before this lane ran",
+    "memberWorkMs": 476886,
+    "gateRuntimeMs": 38097,
+    "gateMs": 9524.25,
+    "maxWriters": 2,
+    "provenance": "real-agent",
+    "lane": "real-agent",
+    "qualificationPass": false,
+    "linearLandings": true,
+    "qualification": {
+        "qualified": false,
+        "reasons": [
+            "ratio 0.663 exceeds 0.6",
+            "orchestration overhead 0.1193 is not below 0.05",
+            "KPI block reports a failed target"
+        ]
+    },
+    "kpis": {
+        "orchestrationOverhead": 0.1193,
+        "orchestrationOverheadTarget": 0.05,
+        "gatesPerLandedTask": 1,
+        "gatesPerLandedTaskTarget": 1.2,
+        "medianInputTokens": 46,
+        "successfulTasks": 4,
+        "pass": false
+    },
+    "repeatCommand": "bun run fleet-e2e --perf --trials 1 --real-agents --agents claude --modes batch --keep",
+    "workloadDigest": "sha256:9b0990085c63471e7da032770875abb70f84f073574466e743ea3f2ccdfd0cc0",
+    "provenanceDetails": [
+        {
+            "agent": "claude",
+            "binary": {
+                "path": ".spur/run/1555-qualified-claude/node_modules/.bin/claude",
+                "version": "2.1.308"
+            },
+            "model": "claude-opus-5-5",
+            "provider": null,
+            "reasoning": null,
+            "settingsDigest": "sha256:3eff6308bd40cca8ebda95ae92377b01c866d657b982b8092cb860b54f5db1d9",
+            "sourceTreeHash": "sha256:616f8de64df19e694fe26607b61158167bee004ff66a821d73a59a025663536e",
+            "commandHashes": ["sha256:53a0a96279932aea3ff927fffb9481f2839b63684842132a40e6b6ffcca5e359"]
+        }
+    ],
+    "rawMeasurements": [
+        {
+            "agent": "claude",
+            "trial": 1,
+            "maxWriters": 2,
+            "serialStartMs": 1796768243564,
+            "serialEndMs": 1796769059892,
+            "parallelStartMs": 1796769146861,
+            "parallelEndMs": 1796769688334,
+            "serialWallMs": 816325.5415,
+            "parallelWallMs": 541471.8139160001,
+            "serialTasks": [
+                {
+                    "wbs": "0001",
+                    "dispatchedAt": "2026-12-08T22:17:27.765Z",
+                    "receiptAt": "2026-12-08T22:20:35.824Z",
+                    "integratedAt": "2026-12-08T22:21:03.235Z",
+                    "attempt": 1,
+                    "runId": "5446378c-e831-45c2-a59a-c4d5623770f1",
+                    "key": "fleet:task:0001:1",
+                    "executionId": "36f165e6-c2cc-4890-a940-0c61107b298b",
+                    "inputTokens": 42,
+                    "model": "claude-opus-5-5",
+                    "provider": null,
+                    "reasoning": null
+                },
+                {
+                    "wbs": "0002",
+                    "dispatchedAt": "2026-12-08T22:20:37.238Z",
+                    "receiptAt": "2026-12-08T22:24:02.758Z",
+                    "integratedAt": "2026-12-08T22:24:45.281Z",
+                    "attempt": 1,
+                    "runId": "e2f68fb2-65cc-49f1-8b19-60c598a0205b",
+                    "key": "fleet:task:0002:1",
+                    "executionId": "926efc76-7810-485a-bad1-b1d41d33ba8c",
+                    "inputTokens": 38,
+                    "model": "claude-opus-5-5",
+                    "provider": null,
+                    "reasoning": null
+                },
+                {
+                    "wbs": "0003",
+                    "dispatchedAt": "2026-12-08T22:24:05.269Z",
+                    "receiptAt": "2026-12-08T22:27:37.949Z",
+                    "integratedAt": "2026-12-08T22:28:05.939Z",
+                    "attempt": 1,
+                    "runId": "5e7517d3-eeac-4d21-8618-ccdeae850bfe",
+                    "key": "fleet:task:0003:1",
+                    "executionId": "3a6807f7-1610-41e6-b93d-edbf8060c918",
+                    "inputTokens": 40,
+                    "model": "claude-opus-5-5",
+                    "provider": null,
+                    "reasoning": null
+                },
+                {
+                    "wbs": "0004",
+                    "dispatchedAt": "2026-12-08T22:27:38.744Z",
+                    "receiptAt": "2026-12-08T22:30:39.667Z",
+                    "integratedAt": "2026-12-08T22:30:57.572Z",
+                    "attempt": 1,
+                    "runId": "f3667560-575b-4818-9965-5a73ce1a6ff1",
+                    "key": "fleet:task:0004:1",
+                    "executionId": "5b067c1d-d5c2-40f7-8a25-149b026abbe6",
+                    "inputTokens": 42,
+                    "model": "claude-opus-5-5",
+                    "provider": null,
+                    "reasoning": null
+                }
+            ],
+            "parallelTasks": [
+                {
+                    "wbs": "0001",
+                    "dispatchedAt": "2026-12-08T22:32:31.773Z",
+                    "receiptAt": "2026-12-08T22:36:31.014Z",
+                    "integratedAt": "2026-12-08T22:37:09.331Z",
+                    "attempt": 1,
+                    "runId": "1e6f6318-7823-42cf-a2ce-cb74fbfd3b95",
+                    "key": "fleet:task:0001:1",
+                    "executionId": "32049325-459c-4a56-87fa-6572591d9035",
+                    "inputTokens": 50,
+                    "model": "claude-opus-5-5",
+                    "provider": null,
+                    "reasoning": null
+                },
+                {
+                    "wbs": "0002",
+                    "dispatchedAt": "2026-12-08T22:32:31.815Z",
+                    "receiptAt": "2026-12-08T22:36:24.264Z",
+                    "integratedAt": "2026-12-08T22:37:33.036Z",
+                    "attempt": 1,
+                    "runId": "64bd8f60-7304-48e7-8777-b42a67852df4",
+                    "key": "fleet:task:0002:1",
+                    "executionId": "f8c9a655-858a-46b8-92a0-b402a444d9a1",
+                    "inputTokens": 46,
+                    "model": "claude-opus-5-5",
+                    "provider": null,
+                    "reasoning": null
+                },
+                {
+                    "wbs": "0003",
+                    "dispatchedAt": "2026-12-08T22:36:31.602Z",
+                    "receiptAt": "2026-12-08T22:40:17.228Z",
+                    "integratedAt": "2026-12-08T22:40:42.263Z",
+                    "attempt": 1,
+                    "runId": "1d94f4ac-ec08-4e47-99ee-6ccfdf40129d",
+                    "key": "fleet:task:0003:1",
+                    "executionId": "9939561f-4cac-420e-aeb9-da0029dbc752",
+                    "inputTokens": 38,
+                    "model": "claude-opus-5-5",
+                    "provider": null,
+                    "reasoning": null
+                },
+                {
+                    "wbs": "0004",
+                    "dispatchedAt": "2026-12-08T22:36:32.419Z",
+                    "receiptAt": "2026-12-08T22:41:01.732Z",
+                    "integratedAt": "2026-12-08T22:41:24.488Z",
+                    "attempt": 1,
+                    "runId": "eedae0ee-db13-42f7-8cf3-54ee7a780fad",
+                    "key": "fleet:task:0004:1",
+                    "executionId": "b244b724-7ab1-40dd-b30d-827041722dc5",
+                    "inputTokens": 50,
+                    "model": "claude-opus-5-5",
+                    "provider": null,
+                    "reasoning": null
+                }
+            ],
+            "serialIntervals": [
+                {
+                    "taskId": "0001",
+                    "runId": "5446378c-e831-45c2-a59a-c4d5623770f1",
+                    "executionId": "36f165e6-c2cc-4890-a940-0c61107b298b",
+                    "acceptedAt": "2026-12-08T22:17:40.885Z",
+                    "terminalAt": "2026-12-08T22:20:35.820Z",
+                    "startedAtMs": 1796768260885,
+                    "finishedAtMs": 1796768435820
+                },
+                {
+                    "taskId": "0002",
+                    "runId": "e2f68fb2-65cc-49f1-8b19-60c598a0205b",
+                    "executionId": "926efc76-7810-485a-bad1-b1d41d33ba8c",
+                    "acceptedAt": "2026-12-08T22:20:51.947Z",
+                    "terminalAt": "2026-12-08T22:24:02.753Z",
+                    "startedAtMs": 1796768451947,
+                    "finishedAtMs": 1796768642753
+                },
+                {
+                    "taskId": "0003",
+                    "runId": "5e7517d3-eeac-4d21-8618-ccdeae850bfe",
+                    "executionId": "3a6807f7-1610-41e6-b93d-edbf8060c918",
+                    "acceptedAt": "2026-12-08T22:24:27.554Z",
+                    "terminalAt": "2026-12-08T22:27:37.946Z",
+                    "startedAtMs": 1796768667554,
+                    "finishedAtMs": 1796768857946
+                },
+                {
+                    "taskId": "0004",
+                    "runId": "f3667560-575b-4818-9965-5a73ce1a6ff1",
+                    "executionId": "5b067c1d-d5c2-40f7-8a25-149b026abbe6",
+                    "acceptedAt": "2026-12-08T22:27:53.356Z",
+                    "terminalAt": "2026-12-08T22:30:39.664Z",
+                    "startedAtMs": 1796768873356,
+                    "finishedAtMs": 1796769039664
+                }
+            ],
+            "parallelIntervals": [
+                {
+                    "taskId": "0001",
+                    "runId": "1e6f6318-7823-42cf-a2ce-cb74fbfd3b95",
+                    "executionId": "32049325-459c-4a56-87fa-6572591d9035",
+                    "acceptedAt": "2026-12-08T22:32:46.544Z",
+                    "terminalAt": "2026-12-08T22:36:31.009Z",
+                    "startedAtMs": 1796769166544,
+                    "finishedAtMs": 1796769391009
+                },
+                {
+                    "taskId": "0002",
+                    "runId": "64bd8f60-7304-48e7-8777-b42a67852df4",
+                    "executionId": "f8c9a655-858a-46b8-92a0-b402a444d9a1",
+                    "acceptedAt": "2026-12-08T22:32:46.545Z",
+                    "terminalAt": "2026-12-08T22:36:24.259Z",
+                    "startedAtMs": 1796769166545,
+                    "finishedAtMs": 1796769384259
+                },
+                {
+                    "taskId": "0003",
+                    "runId": "1d94f4ac-ec08-4e47-99ee-6ccfdf40129d",
+                    "executionId": "9939561f-4cac-420e-aeb9-da0029dbc752",
+                    "acceptedAt": "2026-12-08T22:36:49.329Z",
+                    "terminalAt": "2026-12-08T22:40:17.224Z",
+                    "startedAtMs": 1796769409329,
+                    "finishedAtMs": 1796769617224
+                },
+                {
+                    "taskId": "0004",
+                    "runId": "eedae0ee-db13-42f7-8cf3-54ee7a780fad",
+                    "executionId": "b244b724-7ab1-40dd-b30d-827041722dc5",
+                    "acceptedAt": "2026-12-08T22:36:49.307Z",
+                    "terminalAt": "2026-12-08T22:41:01.728Z",
+                    "startedAtMs": 1796769409307,
+                    "finishedAtMs": 1796769661728
+                }
+            ],
+            "serialGates": [
+                {
+                    "taskId": "0001",
+                    "status": "PASS",
+                    "startedAt": "2026-12-08T22:20:54.976Z",
+                    "finishedAt": "2026-12-08T22:21:03.095Z",
+                    "durationMs": 8119,
+                    "queueWaitMs": 0,
+                    "timingSource": "gate-runtime",
+                    "receiptPath": ".spur/run/0001-check-receipt.json",
+                    "treeHash": "1fa5221ae13aaa3c7a28d243b6678102cbf9197c",
+                    "reused": false
+                },
+                {
+                    "taskId": "0002",
+                    "status": "PASS",
+                    "startedAt": "2026-12-08T22:24:35.683Z",
+                    "finishedAt": "2026-12-08T22:24:45.171Z",
+                    "durationMs": 9488,
+                    "queueWaitMs": 1,
+                    "timingSource": "gate-runtime",
+                    "receiptPath": ".spur/run/0002-check-receipt.json",
+                    "treeHash": "eaa6c5d00350040457ab3b65d27faea18a9a03dd",
+                    "reused": false
+                },
+                {
+                    "taskId": "0003",
+                    "status": "PASS",
+                    "startedAt": "2026-12-08T22:27:57.339Z",
+                    "finishedAt": "2026-12-08T22:28:05.852Z",
+                    "durationMs": 8513,
+                    "queueWaitMs": 0,
+                    "timingSource": "gate-runtime",
+                    "receiptPath": ".spur/run/0003-check-receipt.json",
+                    "treeHash": "2c95f75a6866e1ba96cba6770d49cd440e7fb74b",
+                    "reused": false
+                },
+                {
+                    "taskId": "0004",
+                    "status": "PASS",
+                    "startedAt": "2026-12-08T22:30:51.962Z",
+                    "finishedAt": "2026-12-08T22:30:57.517Z",
+                    "durationMs": 5555,
+                    "queueWaitMs": 1,
+                    "timingSource": "gate-runtime",
+                    "receiptPath": ".spur/run/0004-check-receipt.json",
+                    "treeHash": "9c824660d548f32328a59250e1cd4396f0d6a1fb",
+                    "reused": false
+                }
+            ],
+            "parallelGates": [
+                {
+                    "taskId": "0001",
+                    "status": "PASS",
+                    "startedAt": "2026-12-08T22:36:57.748Z",
+                    "finishedAt": "2026-12-08T22:37:09.190Z",
+                    "durationMs": 11442,
+                    "queueWaitMs": 1,
+                    "timingSource": "gate-runtime",
+                    "receiptPath": ".spur/run/0001-check-receipt.json",
+                    "treeHash": "ff0529546634a47e3393c52f34d1836350c66e27",
+                    "reused": false
+                },
+                {
+                    "taskId": "0002",
+                    "status": "PASS",
+                    "startedAt": "2026-12-08T22:37:21.921Z",
+                    "finishedAt": "2026-12-08T22:37:32.938Z",
+                    "durationMs": 11017,
+                    "queueWaitMs": 0,
+                    "timingSource": "gate-runtime",
+                    "receiptPath": ".spur/run/0002-check-receipt.json",
+                    "treeHash": "436c22092b7117623d70ce42c481392eac14b370",
+                    "reused": false
+                },
+                {
+                    "taskId": "0003",
+                    "status": "PASS",
+                    "startedAt": "2026-12-08T22:40:34.024Z",
+                    "finishedAt": "2026-12-08T22:40:42.140Z",
+                    "durationMs": 8116,
+                    "queueWaitMs": 1,
+                    "timingSource": "gate-runtime",
+                    "receiptPath": ".spur/run/0003-check-receipt.json",
+                    "treeHash": "7c932f97c718794f37fe7bf036e8df428fcf99a8",
+                    "reused": false
+                },
+                {
+                    "taskId": "0004",
+                    "status": "PASS",
+                    "startedAt": "2026-12-08T22:41:16.887Z",
+                    "finishedAt": "2026-12-08T22:41:24.409Z",
+                    "durationMs": 7522,
+                    "queueWaitMs": 0,
+                    "timingSource": "gate-runtime",
+                    "receiptPath": ".spur/run/0004-check-receipt.json",
+                    "treeHash": "c1788ea1163e55a08886a5b33284f7bb1e7ccadd",
+                    "reused": false
+                }
+            ],
+            "serialGateExecutions": [
+                {
+                    "id": "6613cb23-82c8-44c4-90b0-5ba94cfb60db",
+                    "command": ["self", "exec", "check"],
+                    "cwd": "/private/var/folders/2g/398pfv8j1tj_zt78g_ty2r740000gn/T/spur-fleet-perf-claude-1796768187964.spur-lanes/spur-fleet-perf-claude-1796768187964-0001-1",
+                    "startedAt": "2026-12-08T22:20:56.456Z",
+                    "finishedAt": "2026-12-08T22:21:03.068Z",
+                    "exitCode": 0
+                },
+                {
+                    "id": "b97aa604-b6fd-4feb-8403-d6bb2247e225",
+                    "command": ["self", "exec", "check"],
+                    "cwd": "/private/var/folders/2g/398pfv8j1tj_zt78g_ty2r740000gn/T/spur-fleet-perf-claude-1796768187964.spur-lanes/spur-fleet-perf-claude-1796768187964-0002-1",
+                    "startedAt": "2026-12-08T22:24:37.952Z",
+                    "finishedAt": "2026-12-08T22:24:45.151Z",
+                    "exitCode": 0
+                },
+                {
+                    "id": "fa66b901-8326-43f0-a71d-f04fc702e8bf",
+                    "command": ["self", "exec", "check"],
+                    "cwd": "/private/var/folders/2g/398pfv8j1tj_zt78g_ty2r740000gn/T/spur-fleet-perf-claude-1796768187964.spur-lanes/spur-fleet-perf-claude-1796768187964-0003-1",
+                    "startedAt": "2026-12-08T22:27:58.543Z",
+                    "finishedAt": "2026-12-08T22:28:05.842Z",
+                    "exitCode": 0
+                },
+                {
+                    "id": "2ae1aaaa-a383-4cc2-a870-a6705cc6e5e5",
+                    "command": ["self", "exec", "check"],
+                    "cwd": "/private/var/folders/2g/398pfv8j1tj_zt78g_ty2r740000gn/T/spur-fleet-perf-claude-1796768187964.spur-lanes/spur-fleet-perf-claude-1796768187964-0004-1",
+                    "startedAt": "2026-12-08T22:30:53.352Z",
+                    "finishedAt": "2026-12-08T22:30:57.510Z",
+                    "exitCode": 0
+                }
+            ],
+            "parallelGateExecutions": [
+                {
+                    "id": "3c47c80f-af4f-46ed-bfd0-e4971eb6d5bc",
+                    "command": ["self", "exec", "check"],
+                    "cwd": "/private/var/folders/2g/398pfv8j1tj_zt78g_ty2r740000gn/T/spur-fleet-perf-claude-1796769098750.spur-lanes/spur-fleet-perf-claude-1796769098750-0001-1",
+                    "startedAt": "2026-12-08T22:37:00.612Z",
+                    "finishedAt": "2026-12-08T22:37:09.173Z",
+                    "exitCode": 0
+                },
+                {
+                    "id": "8cb5b041-7c21-4477-9ad7-ff399c15d802",
+                    "command": ["self", "exec", "check"],
+                    "cwd": "/private/var/folders/2g/398pfv8j1tj_zt78g_ty2r740000gn/T/spur-fleet-perf-claude-1796769098750.spur-lanes/spur-fleet-perf-claude-1796769098750-0002-1",
+                    "startedAt": "2026-12-08T22:37:24.828Z",
+                    "finishedAt": "2026-12-08T22:37:32.923Z",
+                    "exitCode": 0
+                },
+                {
+                    "id": "7be719b3-641e-4881-9b3c-ea365ddfb501",
+                    "command": ["self", "exec", "check"],
+                    "cwd": "/private/var/folders/2g/398pfv8j1tj_zt78g_ty2r740000gn/T/spur-fleet-perf-claude-1796769098750.spur-lanes/spur-fleet-perf-claude-1796769098750-0003-1",
+                    "startedAt": "2026-12-08T22:40:36.238Z",
+                    "finishedAt": "2026-12-08T22:40:42.126Z",
+                    "exitCode": 0
+                },
+                {
+                    "id": "9e93c9df-bea6-4212-8726-9cc222f45cca",
+                    "command": ["self", "exec", "check"],
+                    "cwd": "/private/var/folders/2g/398pfv8j1tj_zt78g_ty2r740000gn/T/spur-fleet-perf-claude-1796769098750.spur-lanes/spur-fleet-perf-claude-1796769098750-0004-1",
+                    "startedAt": "2026-12-08T22:41:18.036Z",
+                    "finishedAt": "2026-12-08T22:41:24.397Z",
+                    "exitCode": 0
+                }
+            ],
+            "serialLandedTasks": 4,
+            "parallelLandedTasks": 4,
+            "linearLandings": true,
+            "provenance": {
+                "agent": "claude",
+                "binary": {
+                    "path": ".spur/run/1555-qualified-claude/node_modules/.bin/claude",
+                    "version": "2.1.308"
+                },
+                "model": "claude-opus-5-5",
+                "provider": null,
+                "reasoning": null,
+                "settingsDigest": "sha256:3eff6308bd40cca8ebda95ae92377b01c866d657b982b8092cb860b54f5db1d9",
+                "sourceTreeHash": "sha256:616f8de64df19e694fe26607b61158167bee004ff66a821d73a59a025663536e",
+                "commandHashes": [
+                    "sha256:53a0a96279932aea3ff927fffb9481f2839b63684842132a40e6b6ffcca5e359",
+                    "sha256:93f036612dd45aa3709c59f9aa81557c147244cbd7d485b448fac2adb1ede800",
+                    "sha256:fe38424403322c437c0099c93f010b1ce1828e6f72e20fc69e59609e4bd871b1",
+                    "sha256:f8e238ab36cdbdd5227e894a6d18db3e0d0ba5c70e282958e6c8dc8dcb428d04",
+                    "sha256:92e23001c55932a1e9614af7b99bd0c7a6a7581a95c313af1cb074f7373cca8f",
+                    "sha256:fe38424403322c437c0099c93f010b1ce1828e6f72e20fc69e59609e4bd871b1",
+                    "sha256:f8e238ab36cdbdd5227e894a6d18db3e0d0ba5c70e282958e6c8dc8dcb428d04"
+                ]
+            }
+        }
+    ],
+    "measurementError": null
+}

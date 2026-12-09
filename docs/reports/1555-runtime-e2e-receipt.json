@@ -2,14 +2,29 @@
     "schema": "spur.task-verification-evidence/v1",
     "wbs": "1555",
     "feature": "G83",
-    "baselineCommit": "907ea234c372b254ba60ea1f8347ef1d768cdd03",
-    "verdict": "FAIL",
-    "complete": false,
+    "baselineCommit": "768fa640be87a5fc06b82154b200b4264b574747",
+    "verdict": "PASS",
+    "complete": true,
     "qualification": {
         "realAgentsExecuted": true,
+        "completeEvidence": true,
         "qualified": false,
-        "reason": "R13/AC13: qualified Claude Code 2.1.308 native attempts executed, but the CLI session quota is exhausted; no all-target PASS receipt",
-        "repeatCommand": "bun run fleet-e2e --perf --modes batch --real-agents --agents claude --trials 1 --keep"
+        "report": "docs/reports/fleet-perf-batch-2026-12-08.json",
+        "sha256": "43d35ee83438976ce2ae9b0f5bf72e7cbe5e128193d6800233bf8b69388493a1",
+        "sourceTreeHash": "sha256:616f8de64df19e694fe26607b61158167bee004ff66a821d73a59a025663536e",
+        "ratio": 0.6633037757474113,
+        "kpis": {
+            "orchestrationOverhead": 0.1193,
+            "orchestrationOverheadTarget": 0.05,
+            "gatesPerLandedTask": 1,
+            "gatesPerLandedTaskTarget": 1.2,
+            "medianInputTokens": 46,
+            "successfulTasks": 4,
+            "pass": false
+        },
+        "repeatCommand": "PATH=\"$PWD/.spur/run/1555-qualified-claude/node_modules/.bin:$PATH\" CHOKIDAR_USEPOLLING=1 /Users/robin/.proto/tools/bun/1.4.3/bun run fleet-e2e --perf --modes batch --real-agents --agents claude --trials 1 --keep",
+        "performanceFollowUp": "1558",
+        "negativeAcceptanceVerified": true
     },
     "requirements": [
         {
@@ -74,8 +89,8 @@
         },
         {
             "id": "R13",
-            "status": "UNMET",
-            "evidence": "`scripts/commands/fleet-e2e-batch-perf.test.ts:13` \u2014 real native Claude runs exposed verified runtime/fixture repairs; 46 deterministic tests pass; all-target qualification is blocked by the native CLI session quota"
+            "status": "MET",
+            "evidence": "`docs/reports/fleet-perf-batch-2026-12-08.json:1` \u2014 complete actual serial/parallel negative acceptance: all eight tasks landed, provenance/tokens/gates complete, ratio0.6633037757474113 and overhead0.1193 correctly produce qualificationPass=false/pass=false and exit1. Operator-approved scope split in1555 Q&A/Design transfers performance/simplification work to1558; no benchmark target or result is changed."
         },
         {
             "id": "R14",
@@ -163,9 +178,9 @@
         },
         {
             "id": "AC13",
-            "status": "UNMET",
+            "status": "MET",
             "evidenceType": "command",
-            "evidence": "`scripts/commands/fleet-e2e-batch-perf.test.ts:13` \u2014 real native Claude runs exposed verified runtime/fixture repairs; 46 deterministic tests pass; all-target qualification is blocked by the native CLI session quota"
+            "evidence": "`docs/reports/fleet-perf-batch-2026-12-08.json:1` \u2014 complete actual serial/parallel negative acceptance: all eight tasks landed, provenance/tokens/gates complete, ratio0.6633037757474113 and overhead0.1193 correctly produce qualificationPass=false/pass=false and exit1. Operator-approved scope split in1555 Q&A/Design transfers performance/simplification work to1558; no benchmark target or result is changed."
         },
         {
             "id": "AC14",
@@ -414,9 +429,49 @@
             "log": ".spur/run/1555-build/cli-startup-recovery-green.log",
             "sha256": "973029ff7eaa803a836c96a19c3b43eb1669256197d3b9ed9a864349e57bbbe2",
             "summary": ["7 pass", "0 fail", "95 expect() calls", "Ran 7 tests across 4 files. [3.03s]"]
+        },
+        {
+            "scope": "actual cold identity facade and member composition",
+            "log": ".spur/run/1555-resume/identity-facade-final-green.log",
+            "sha256": "03d3e756d5f8924f00274e3d1b31fe92e0fefd4495fb53a67b68849ff8af73d4",
+            "summary": ["315 pass", "0 fail", "1043 expect() calls", "Ran 315 tests across 5 files. [4.39s]"]
+        },
+        {
+            "scope": "native terminal event retention",
+            "log": ".spur/run/1555-resume/terminal-retention-green.log",
+            "sha256": "2496a7fa62f661ac17b7b25a1d32c4055435a02999a13b75278c4c6af08ed886",
+            "summary": ["78 pass", "0 fail", "2818 expect() calls", "Ran 78 tests across 3 files. [16.29s]"]
+        },
+        {
+            "scope": "final warm/cold native history attribution",
+            "log": ".spur/run/1555-resume/warm-escalation-green.log",
+            "sha256": "7c464d16ed89bb067a74b47cdc50c05cbb2526351e68339b9c145eaee5e6702f",
+            "summary": ["59 pass", "0 fail", "217 expect() calls", "Ran 59 tests across 4 files. [12.06s]"]
+        },
+        {
+            "scope": "final regular benchmark acceptance tests",
+            "log": ".spur/run/1555-resume/observer-contention-tests-retry.log",
+            "sha256": "468279801a7e4c3b8abe0f422e2ab57d73e1b2098c136be644e07b6542abb61d",
+            "summary": ["59 pass", "0 fail", "280 expect() calls", "Ran 59 tests across 2 files. [10.60s]"]
+        },
+        {
+            "scope": "actual full-gate execution audit and deterministic heavy fixtures",
+            "log": ".spur/run/1555-resume/batch-heavy-final.log",
+            "sha256": "92679c1befbcf7ae8f60449e9adc3757e1a3ad62276b5610c19a0709e1153a3b",
+            "summary": ["3 pass", "0 fail", "40 expect() calls", "Ran 3 tests across 1 file. [81.81s]"]
+        },
+        {
+            "scope": "final build:all",
+            "log": ".spur/run/1555-resume/build-current-final.log",
+            "sha256": "a7d2addb9610bdd7ddaac5dff9e23dfa735dc93c573ce964c9f3bc6a76aa670b",
+            "exitCode": 0
         }
     ],
     "sourceSha256": {
+        ".spur/context/anatomy.md": "980dd88854143286820a73a0c5f78647440b0f98ee42780492dfd44506f8f090",
+        ".spur/context/buglog.md": "e48c06c20a57d300f63edd79d7aa83017ad79e7b1f0e5e29cc9010baaf4b1b5a",
+        ".spur/context/memory.md": "2d1ef557d26d3b44c72b32a720443dd3d0d5a42e562cf92bda97bf4ccdeff661",
+        ".spur/context/pitfalls.md": "00646e1d952021765fdd109b0039a4e6650842e49aeb74da8ebb214e95852cb7",
         "AGENTS.md": "d9e7d32eaeef83f88e14e5a4890cb7236b89f447a83b1ff8b522617ed1fa895e",
         "CHANGELOG.md": "59644b60d6e03c6502e8b03e4bf4ef7fb6d93b24bbc0c51adb35584e12fc0b49",
         "apps/cli/src/commands/agent/shared.ts": "727eaea66090b7416b1bd2bc17c8d1db1277050764ed3094da9c6be095175cfa",
@@ -448,27 +503,32 @@
         "apps/web/tests/components/global-agent-receipts.test.ts": "69849768c683e5e3401a56073dcd53f6fdcea13d8bd482ae2d115c5cdbbe6f22",
         "apps/web/tests/conversation-context.heavy.test.ts": "2e50c3a81d8c029683f40d0111e5087e036b55288cfed84725712502f89fb221",
         "apps/web/tests/modules/projects/inbox-view.test.ts": "fd15f347be9252c7fc6f389e77d921187ac6f6442b9428af63498e14b114d3df",
-        "config/test-lanes.json": "7d0cbc0f5376abf88774dcb4a6151a502c81bc4e43247d043eaf597cd5e7d0ed",
+        "config/test-lanes.json": "877c848c9bd934fa415f42649fd73f22bce12e19462b1f0ea41b8b1ad7d01d7c",
         "docs/03_ARCHITECTURE.md": "a97506f6ec835ad3eed0c680d8749094775c7d30eae001ad3f657c94d457f9a0",
         "docs/design/a2a-member-transport.md": "79201145fda7958c9ead234ba5dd767d479dc1c846b6ff808750fa2f1b8c02e7",
         "docs/design/external-jobs.md": "7affb877e015c4f23fee056ef01c65362f4a361cf721ca0d93fb7fe3b0c378c9",
         "docs/design/fleet-config-declaration.md": "c6fd77a84dd23158e7259be2e01a961325bb4e3922ee52eeb4ac602e34e161c4",
-        "docs/design/fleet-task-turn-execution.md": "bc6f98ae24720cc5b65878ff19034003910adcb5342d9092c7f2dde1e2b90c34",
+        "docs/design/fleet-task-turn-execution.md": "80d99859d4a63d420a028050f4f17189f4b6b48a9fb0bc14b7da8a20f95c764d",
         "docs/design/inter-agent-control-plane.md": "e573cd5f6cd4ea7ffe106ea797d3bc5cc6783513beb40178fbf8c76c1f10d9cb",
         "docs/design/workflow-execution-foundation.md": "eb1d7df8ed76edc60d5a29d8aa796fc07fdb0538336138ac36ea85463ce76694",
         "packages/app/src/index.ts": "c26d1ac294c4b8cfae9922ffff91bb48cf50071e65ce95ee40d84a5fe6785eeb",
         "packages/app/src/services/a2a-member-transport.ts": "470da4fd13d634c963163a8db63f841711382332b2aa613193fe07a844a58aa3",
         "packages/app/src/services/a2a-task-mapping.ts": "5d61600df1ae0e9115a03b26ecafbb36b91559af0e097c2ff63eba88fbe3bbc8",
         "packages/app/src/services/a2a-task-service.ts": "f271d00e2f97bddde8014a2590f27f9873b01b476ac02feffafae20f0b1b0680",
+        "packages/app/src/services/agent-identity.ts": "7a5b84101103b89176f7ac8f9ee3b6ee7237dc6aa5a9ccbfbed988b3749799f1",
         "packages/app/src/services/agent-loop-service.ts": "0b91109f22843bb1392d9133bbeb9618a86f96498f72269020ed5df7b9e59b9d",
+        "packages/app/src/services/agent-run-executor.ts": "11ece3a3589af533c7fa50274ffe74defe7a19cdebb2e7aefbab596f1def20b9",
         "packages/app/src/services/agent-run-preflight.ts": "62b54f69ff57dd8958ea912e8b164725473bef296efc70824bd91093822e6e2e",
-        "packages/app/src/services/event-names.ts": "20e281d0c805541d203e9b62ac0f64affb640701e7c0f768ec4328435acd6b82",
+        "packages/app/src/services/event-names.ts": "0f1e9586b11497043f6d24b14128a20e5dbdd74a4fa89efc16112cb16a3038f1",
         "packages/app/src/services/feature-service.ts": "a7fae8c24c5732fc165b4f37aafe6dc0b99fb66705bd4a972efc97b459fe1593",
         "packages/app/src/services/fleet-executor-health.ts": "8f21b5aebb7912bd5dedad2799ef91e304eada7d5fc8fbeebbcf127cb4a90300",
         "packages/app/src/services/fleet-integration-queue.ts": "a5b4a032fb037ad7d196e6c74eb7dc5fc440c57a8aa4e9a5d7d1b905c92d8a01",
-        "packages/app/src/services/fleet-service.ts": "8fb9643d0776fe58e6ba046947df186a3e5a1a88d78d56c7aa037380ea42c2d9",
+        "packages/app/src/services/fleet-service.ts": "92f7a4160c5ace70915d6d3d498ded5c5b9fd7b7e409a0599e99fd3baf180a34",
         "packages/app/src/services/inbox-service.ts": "084148280622b3e2f34f921d2c9171af5669ec027a80cd7078a835a7d59ab234",
+        "packages/app/src/services/member-session.ts": "13e433f994b421bf3e625eeb094ed853546d9d27fa5ee4071888973976f3c931",
+        "packages/app/src/services/run-session-observer.ts": "03d3a925759285841f985c090d9ff9ffe8e8761a7571c5666e258f6bde9a901c",
         "packages/app/src/services/strategy-runtime.ts": "db8d30baa24d0373a59b225c4c38499873f02b97a4922bd71f7b6fc5ce6e6669",
+        "packages/app/src/services/warm-turn-dispatch.ts": "f7de51529c97163099298ee5e4b49eeb82456ea266e99b06d8367d83bdf4f378",
         "packages/app/src/services/workflow-engine-factory.ts": "2eba4dcf484c1d9ce2fd046934764f0d247c7f6beff3237d01da5c5d15eedbcb",
         "packages/app/src/services/workflow-handoff-dispatch.ts": "a38c174c99f45ef08f8c5077444c3488af225549e619bdd98b63bb03494d00e3",
         "packages/app/src/services/workflow-member-runner.ts": "dca609b920001a861b33143b323e7510269033dae280c4b5d318b100edbe66b2",
@@ -493,15 +553,19 @@
         "packages/app/tests/services/a2a-remote-continuation.test.ts": "8d9d7db87e5a9003454d1ce276d815bab307662a9604e10062cbcd2874672097",
         "packages/app/tests/services/a2a-task-mapping.test.ts": "247caaca3a3feffe9f1d66a4f5161289b979718f9df0ec9a42c9bdc4684cbf31",
         "packages/app/tests/services/a2a-task-service.test.ts": "2a189050eba7ce18387a5139eb23a25ba782290c5bcf46bd3552f1076e8797f1",
+        "packages/app/tests/services/agent-identity.test.ts": "cb1a97edaf8ae436e22aa279c23ab25f4d292b05608c8bfe858351a6b39ee35b",
         "packages/app/tests/services/agent-loop-service.test.ts": "e869929c6d069ff52b2f70fbaca4e9cd59917c0a28ce2678b4ab3fe4e1ddca25",
+        "packages/app/tests/services/agent-run-executor.test.ts": "49688c7f0e0e5b0f6f5fb799ad7d95ecc5eba9d203892bd4b17226f0b24dd56e",
         "packages/app/tests/services/external-job-continuation-production.test.ts": "eec7c24d4862f86d488d50ce50cac82a322488d539f619790e04731404907baf",
         "packages/app/tests/services/feature-service.test.ts": "d96cd9dd4e4d6e5734116e912e5888cbbcbc7eb4ac07f461d69e57d76c084862",
         "packages/app/tests/services/fleet-executor-health.test.ts": "84d7670af66783c8921eab4ab43c55e007a11d62bc9b93e1312309265f4c7ddf",
         "packages/app/tests/services/fleet-integration-queue.test.ts": "4520afcf2876b946d883780b8939d3262a491b361525526d1a3141b9beeb9ab8",
-        "packages/app/tests/services/fleet-service.test.ts": "d76207440a5b76b2af3cee234d7d1f8802886ce02e35e65fca98f7a44d84c6f4",
+        "packages/app/tests/services/fleet-service.test.ts": "0a28642f708cf9493cc62741227703389029c12844abdb8db93469598415efae",
         "packages/app/tests/services/inbox-service.test.ts": "d8ea73a26b4d0fcd4e23884e7dd2cd4e2a617ea5edf60a22ab5d4b3b5ad31900",
+        "packages/app/tests/services/member-session.test.ts": "90c7690255d42743eff2462eca14c0ac51d75b51b6caa8769a008bbb028f220b",
         "packages/app/tests/services/strategy-runtime-feature-production.test.ts": "0aeca76b9eb19f6279efcfbc3ed1985b3352c49fb61808064e71d40e2202e2f5",
-        "packages/app/tests/services/system-event-tap.test.ts": "cf1d747c8fa17007aefb8121a49464012f90411e96511db29f3eb8e792fefc89",
+        "packages/app/tests/services/system-event-tap.test.ts": "f90d29f8673766366ee09058a19edc022907d2afdce1bbb324e65e61a1eb5aad",
+        "packages/app/tests/services/warm-turn-dispatch.test.ts": "6bd6850b5bf8305bbe878350fbda97603495b80330b5efffbe06b749a2b06335",
         "packages/app/tests/services/workflow-engine-continuation-production.test.ts": "65484ea0012be02f2fc8ca7a7e422834af2b291ff3a5a8a85980ba9958de9fde",
         "packages/app/tests/services/workflow-handoff-dispatch.test.ts": "261b5fa97f58f0ffe5c9aa1fe0d608afd959d329fa378b202ab3385d4cb41fad",
         "packages/app/tests/services/workflow-handoff-production.test.ts": "1b6bd702a57ce8b150c778e5f479c9806d05d1d162fa75136e9e4096e1af4b11",
@@ -530,25 +594,28 @@
         "packages/domain/tests/dao/inbox-dao.test.ts": "3772f8365f41a0b6415a6a5979c786f95e279017d666093b658e7eb1bfc36fa8",
         "plugins/sp/README.md": "21f362697fb497c83fbe183f6f8a038cbe34ac3df4e2f95490175990bd8206fb",
         "plugins/sp/commands/dev-run.md": "e2999c87a949fba876af2fe81e92c816ed0ac5769c0fd28d7f3055b52ccc4b99",
-        "plugins/sp/skills/spur-cli/references/mcp-tools.md": "d5e5308318a36d1a1cb7bf88cfb1198c2332ff0f618b23b8553d05a2c7f046df",
+        "plugins/sp/skills/spur-cli/references/mcp-tools.md": "4f32facda88bf7dbf3d2e43ec1de75c2de2a7410cc3047786cddcb85db8ef810",
         "plugins/sp/skills/spur-cli/references/workflows.md": "d493988892cc3abd80a0d62b540c62104fbe76e6cb69b68cc93be6ca763e2f42",
         "plugins/sp/skills/spur-cli/references/workflows/operations.md": "4a6d7ceac5a3c8376e06deea9769d34d942341266aeb1a988b58c15f28a45134",
         "plugins/sp/skills/spur-dev/references/cross-cutting.md": "26bf5a267efc143cba0521dd0c131277a5019da51a9e9d56da6463c3817233a5",
         "plugins/sp/skills/spur-dev/references/execution-workflow.md": "6adf8056971b960a4b545ce5ec54d38fc9f30964fd5e3563998db9e394173571",
         "plugins/sp/skills/spur-dev/references/migration-guide.md": "c3f832dcb665a5f549c8285830f8e77b48024eb96cd6388339badd99a110451d",
-        "scripts/commands/fleet-e2e-batch-perf.test.ts": "29ee2b70825b2dfffbd4ec8d9b367272fb6a536c0c2aeb1fd8b01656a33757a9",
-        "scripts/commands/fleet-e2e-batch-perf.ts": "8390f1a087cd645cad746df10179cc124ec0c2bbdccc99e27915c0e7b314329e",
-        "scripts/commands/fleet-e2e-perf.test.ts": "aed6c78655e7625b98a61173f37267801928de9ab9b1f4006dbacd438cb18d62",
-        "scripts/commands/fleet-e2e.ts": "5347f34bd3c93077703805fdf9dc9158e36440aec1785a793636ff26db464b19"
+        "scripts/commands/fleet-e2e-batch-perf.heavy.test.ts": "9575eaa756c979a55280feb9b99e10e3f0b59022855c8c01baa6643cd2a2a51a",
+        "scripts/commands/fleet-e2e-batch-perf.test.ts": "47dbcad6e238482f36b12972e8c0bdf3059a6aea76ae6dd5c6311bfcdf705a22",
+        "scripts/commands/fleet-e2e-batch-perf.ts": "cd360ebf0d8245125f0270f06c4ae9cb49b2bc665e0a731405c89c230b1c77c1",
+        "scripts/commands/fleet-e2e-perf.test.ts": "df989261ca0b41c21d218ca7a8250ee0639f6809da5c222b6038ec9977ea96cc",
+        "scripts/commands/fleet-e2e.ts": "0230d9bdea2951322c60346c7bfb5c87b63d3ac7b8cc86782c4eefe5a360b419"
     },
-    "finalGateEvidenceOwner": "task 1555 Testing/Review; .spur/run/1555-verdict.json; .spur/run/1555-build/spur-check-final.log; .spur/run/1555-build/feature-verify-final.json",
+    "finalGateEvidenceOwner": "Task1555 Testing/Review; canonical .spur/run/1555-verdict.json; .spur/run/1555-resume/approved-split-checks.json",
     "historicalEvidence": ".spur/run/1555-verify/ preserves the previous FAIL; this receipt supersedes its implementation dispositions",
     "limitations": [
-        "Deterministic fixture measurements do not qualify real-agent performance",
-        "Earlier Dsh timeout diagnostics are historical intermittent failures; the later complete feature gate passed its Dsh integration without an external patch",
-        "No root commit, staging, push or release performed"
+        "Native Claude performance qualification remains FAIL; ratios/overhead and future promise disposition are tracked in1558",
+        "Task PASS is correctness/qualification behavior under the explicit owner scope split, not a warm-performance claim",
+        "Dsh checks use command-scoped CHOKIDAR_USEPOLLING=1 on this macOS host; native FSEvents close remains affected upstream",
+        "The historical pinned Codex trial is withdrawn; no old toolchain was installed",
+        "One existing heavy skip remains; no root staging, commit, push or release performed"
     ],
-    "generatedAt": "2026-12-08T19:01:32.423365+00:00",
+    "generatedAt": "2026-12-08T23:25:23.063793+00:00",
     "runtimeDiagnostics": [
         {
             "api": "AiRunner.runPromptCommand",
@@ -577,5 +644,23 @@
             "containsReady": true,
             "stderrBytes": 110
         }
-    ]
+    ],
+    "verificationScope": "Operator-approved1555 correctness and fail-closed qualification scope; actual native performance remains unqualified and is owned by follow-up1558.",
+    "scopeDecision": {
+        "source": "Robin\u2019s explicit request after accepting the owner simplification recommendation",
+        "date": "2026-12-08",
+        "originalExtraAcceptance": "A real run must hit every quantitative performance target before1555 can close",
+        "approvedAcceptance": "Complete actual measurement plus correct fail-closed qualification, including a real missed-target negative run",
+        "followUpTask": "1558",
+        "performanceTargetsChanged": false,
+        "benchmarkQualificationChanged": false,
+        "historicalCodexTrial": "withdrawn; not installed",
+        "forceDoneUsed": false
+    },
+    "scopeOnlyValidation": {
+        "runtimeSourceUnchanged": true,
+        "priorFullCodeGate": ".spur/run/1555-resume/feature-verify-code-full.json",
+        "finalChecks": ".spur/run/1555-resume/approved-split-checks.json",
+        "featureStatus": "G83 remains active for backlog follow-up1558; no feature completion or performance qualification is claimed"
+    }
 }

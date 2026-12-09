@@ -61,7 +61,8 @@ Feature: G82 Post-Release Runtime Wiring and Legacy Surface Cleanup
 | WBS | Task | Status |
 | --- | ---- | ------ |
 | 1553 | Wire final-task feature-lifecycle trigger, downstream readStageHandoff inputs, and strict sp_workflow_continue schema | done |
-| 1555 | Close remaining G82/G83 post-release runtime and orchestration findings | todo |
+| 1555 | Close remaining G82/G83 post-release runtime and orchestration findings | done |
+| 1558 | Simplify agent execution with CLI-first dispatch and optional warm adapters | todo |
 | 1554 | Finish Board a2a migration, drop a2a-cli from self-install, and clean stale spur message residue | done |
 | 1552 | Wire WarmSessionPool with warmIdleTtlMs in agent loop and autoSynthesizeFromDoctor in FleetService | done |
 <!-- END AUTO-GENERATED -->
