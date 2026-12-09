@@ -14,7 +14,8 @@ import type { WorkItemReceipt } from '@gobing-ai/spur-app';
 import { RunDao } from '@gobing-ai/spur-domain';
 import { createNodeFileSystem } from '@gobing-ai/ts-runtime';
 import { createServerContext } from '../../../src/context';
-import { InvalidArgumentsError } from '../../../src/modules/mcp/protocol';
+import { createMcpHandler } from '../../../src/modules/mcp';
+import { InvalidArgumentsError, MIN_MCP_PROTOCOL_VERSION } from '../../../src/modules/mcp/protocol';
 import { descriptors, dispatch } from '../../../src/modules/mcp/tools-workflow';
 import { mockRuntime } from '../../middleware/helpers';
 
@@ -58,6 +59,98 @@ function ctx(cwd: string): { calls: unknown[]; ctx: never } {
 }
 
 describe('mcp tools-workflow', () => {
+    test('1558: MCP wire resumes two artifact gates with a stable persisted run after handler recreation', async () => {
+        const dir = workdir();
+        const file = join(dir, 'two-rounds.yaml');
+        writeFileSync(
+            file,
+            `name: mcp-two-rounds
+kind: state-machine
+initialState: implement
+states:
+  - id: implement
+    onEnter:
+      - kind: agent.run
+        options: { role: coder, input: implement }
+  - id: review
+    onEnter:
+      - kind: agent.run
+        options: { role: reviewer, input: review }
+  - id: done
+transitions:
+  - { from: implement, to: review, guard: { kind: always } }
+  - { from: review, to: done, guard: { kind: always } }
+terminalStates: [done]
+`,
+        );
+        const server = createServerContext(mockRuntime(), {
+            cwd: dir,
+            fs: createNodeFileSystem(dir),
+            dbUrl: ':memory:',
+        });
+        const db = await server.getDb();
+        const runId = 'mcp-two-rounds';
+        const call = async (state: string, id: number) => {
+            const response = await createMcpHandler(server)(
+                new Request('http://localhost/mcp', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json', 'Mcp-Protocol-Version': MIN_MCP_PROTOCOL_VERSION },
+                    body: JSON.stringify({
+                        jsonrpc: '2.0',
+                        id,
+                        method: 'tools/call',
+                        params: {
+                            name: 'sp_workflow_continue',
+                            arguments: { runId, receipt: receipt({ runId, state }) },
+                        },
+                    }),
+                }),
+            );
+            expect(response.status).toBe(200);
+            const body = (await response.json()) as { id: number; result: { runId: string; status: string } };
+            expect(body.id).toBe(id);
+            expect(body.result.runId).toBe(runId);
+            return body.result;
+        };
+        try {
+            expect((await server.workflowService().run(file, { runId, vars: { executor: 'host' } })).status).toBe(
+                'paused',
+            );
+            expect((await call('implement', 1)).status).toBe('paused');
+            expect((await new RunDao(db).traceRowById(runId))?.status).toBe('paused');
+            expect((await call('review', 2)).status).toBe('done');
+            expect((await new RunDao(db).traceRowById(runId))?.status).toBe('done');
+            for (const state of ['implement', 'review']) {
+                expect(
+                    JSON.parse(readFileSync(join(dir, '.spur/run', runId, 'receipts', `${state}.json`), 'utf8')),
+                ).toMatchObject({ runId, state, outcome: 'done' });
+            }
+            const receiptDir = join(import.meta.dir, '../../../../../.spur/run');
+            mkdirSync(receiptDir, { recursive: true });
+            writeFileSync(
+                join(receiptDir, '1558-mcp-two-rounds-receipt.json'),
+                JSON.stringify(
+                    {
+                        schemaVersion: 1,
+                        fixture: true,
+                        pass: true,
+                        runId,
+                        status: (await new RunDao(db).traceRowById(runId))?.status,
+                        receipts: ['implement', 'review'].map((state) =>
+                            JSON.parse(
+                                readFileSync(join(dir, '.spur/run', runId, 'receipts', `${state}.json`), 'utf8'),
+                            ),
+                        ),
+                    },
+                    null,
+                    2,
+                ),
+            );
+        } finally {
+            await db.close();
+        }
+    });
+
     test('real MCP continuation rejects invalid receipts without writes and completes valid inline and file receipts', async () => {
         const dir = workdir();
         const workflow = join(dir, 'host.yaml');

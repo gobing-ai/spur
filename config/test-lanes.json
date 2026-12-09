@@ -764,6 +764,12 @@
             "reason": "Spawns a real replay child (packages/app/tests/workflow/claude-warm-work-item.heavy.test.ts:110) under the released driver's fixed 2 s per-line handshake pull (`pull(2_000)` in @gobing-ai/ts-ai-runner claude-stream-json.ts); a stalled worker loop settles the keyed turn as a named handshake-failed one-shot fallback, so the warm path under test fails ~5-13% of loaded runs with no product change."
         },
         {
+            "path": "packages/app/tests/workflow/codex-cli-baseline.heavy.test.ts",
+            "lane": "serial",
+            "shares": ["cli-spawn", "timing-sensitive"],
+            "reason": "Runs the installed Codex CLI and resumes its observed native thread under configured policy (packages/app/tests/workflow/codex-cli-baseline.heavy.test.ts:15,39,73); serial execution keeps the real-agent receipt and native session observation separate from concurrent subprocess fixtures."
+        },
+        {
             "path": "packages/app/tests/workflow/codex-warm-work-item.heavy.test.ts",
             "lane": "serial",
             "shares": ["cli-spawn", "timing-sensitive"],

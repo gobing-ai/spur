@@ -7,14 +7,16 @@
  * tasks share one process, one native thread id and distinct native turn ids.
  */
 import { expect, test } from 'bun:test';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createMigratedDb } from '@gobing-ai/spur-domain';
 import { AiRunner, type TurnOutcome, type TurnSession } from '@gobing-ai/ts-ai-runner';
 import { NodeProcessExecutor, type PipeProcess, type PipeProcessOptions } from '@gobing-ai/ts-runtime';
 import { type AgentRunDeps, AgentService } from '../../src/services/agent-service';
+import { createLoopWarmPool, warmPoolHolder } from '../../src/services/warm-session-pool';
 import { createWarmTurnDispatcher, type TurnReceipt } from '../../src/services/warm-turn-dispatch';
+import { WorkflowAppService, type WorkflowAppServiceContext } from '../../src/services/workflow-service';
 import { FRESH_SESSION_ROLES } from '../../src/workflow/fleet-dispatch';
 import { readFleetWorkItemResult, runFleetWorkItem, writeFleetWorkItem } from '../../src/workflow/fleet-work-item';
 
@@ -24,6 +26,104 @@ const FAILED_THREAD = '01a1705e-8422-7252-9036-f4722755605a';
 const FAILED_TURN = '01a1705e-8485-7af2-9257-c160a1c6bc18';
 const INTERRUPTED_THREAD = '01a1705e-7c14-7252-b522-83c36a064a81';
 const INTERRUPTED_TURN = '01a1705e-7c7a-7363-b409-c97aaf7275bf';
+
+test('1558: injected pool preserves two member question rounds across workflow recreation', async () => {
+    const cwd = mkdtempSync(join(tmpdir(), 'warm-member-rounds-'));
+    const db = await createMigratedDb({ url: ':memory:' });
+    const executor = new CodexReplayExecutor('questions');
+    const runner = new AiRunner({ processExecutor: executor });
+    const pooled = createLoopWarmPool<TurnSession>(60_000);
+    const binding = { memberId: 'fixture-member', ownerEpoch: 1, occupantGeneration: 1 };
+    const turn = createWarmTurnDispatcher({
+        openSession: async (_agent, policy) =>
+            runner.openTurnSession('codex', {
+                policy,
+                binary: { path: 'codex', version: '0.164.0' },
+            }),
+        holder: warmPoolHolder(
+            pooled.pool,
+            {
+                memberId: binding.memberId,
+                workspace: cwd,
+                role: 'member',
+                policyDigest: 'loop-default',
+            },
+            binding,
+        ),
+        binding,
+        freshRoles: FRESH_SESSION_ROLES,
+    });
+    const agent = new AgentService({
+        cwd,
+        env: {},
+        getDb: async () => db,
+        output: { write: () => {}, error: () => {} },
+    });
+    const runTraced = agent.runTraced.bind(agent);
+    agent.runTraced = (prompt, flags, _deps, execution) =>
+        runTraced(prompt, flags, resolutionDeps(runner), {
+            ...execution,
+            dispatchTurn: turn.dispatchTurn,
+        });
+    const service = () =>
+        new WorkflowAppService({
+            cwd,
+            getDb: async () => db,
+            agentService: () => agent,
+            ruleService: () => ({ evaluate: async () => ({ exitCode: 0, findings: [] }) }),
+            hitlResponder: () => ({ respond: async () => ({ value: '' }) }),
+        } as unknown as WorkflowAppServiceContext);
+    try {
+        const first = await service()
+            .memberContinuation()
+            .runStage({
+                runId: 'warm-member',
+                workdir: cwd,
+                state: 'implement',
+                messageId: 'fixture-task',
+                memberId: binding.memberId,
+                agent: 'codex',
+                options: { input: 'Answer the fixture questions.', role: 'coder', capture: true },
+                vars: {},
+            });
+        expect(first.run.status).toBe('paused');
+        expect(first.prompt).toBe('Question 1?');
+        const second = await service().memberContinuation().continuePaused('warm-member', { answerText: 'main' });
+        expect(second.runId).toBe('warm-member');
+        expect(second.status).toBe('paused');
+        expect(await service().memberContinuation().pendingGate('warm-member')).toMatchObject({
+            prompt: 'Question 2?',
+        });
+        const terminal = await service().memberContinuation().continuePaused('warm-member', { answerText: 'release' });
+        expect(terminal.runId).toBe('warm-member');
+        expect(terminal.status).toBe('done');
+        expect(executor.launches).toHaveLength(1);
+        expect(pooled.pool.size()).toBe(1);
+        expect(() => readFileSync(join(cwd, '.spur/run/warm-member/member-question.md'), 'utf8')).toThrow();
+        const receiptDir = join(import.meta.dir, '../../../../.spur/run');
+        mkdirSync(receiptDir, { recursive: true });
+        writeFileSync(
+            join(receiptDir, '1558-warm-member-rounds-receipt.json'),
+            JSON.stringify(
+                {
+                    schemaVersion: 1,
+                    fixture: true,
+                    pass: true,
+                    runId: terminal.runId,
+                    status: terminal.status,
+                    processCount: executor.launches.length,
+                    turn: turn.lastTurn(),
+                },
+                null,
+                2,
+            ),
+        );
+    } finally {
+        await pooled.dispose();
+        await db.close();
+        rmSync(cwd, { recursive: true, force: true });
+    }
+}, 30_000);
 
 class CodexReplayExecutor extends NodeProcessExecutor {
     readonly launches: Array<{ command: string; args: string[]; pid: number | null }> = [];
@@ -78,7 +178,7 @@ for (const scenario of ['plain', 'missing-artifact', 'failed', 'interrupted', 'e
         };
         const service = new AgentService({ cwd, env: {}, output: { write: () => {}, error: () => {} } });
         const binding = { memberId: 'member-codex', ownerEpoch: 4, occupantGeneration: 9 };
-        let session: TurnSession | undefined;
+        const pooled = createLoopWarmPool<TurnSession>(60_000);
         let openCalls = 0;
         const outcomes: TurnOutcome[] = [];
         const receipts: TurnReceipt[] = [];
@@ -92,17 +192,16 @@ for (const scenario of ['plain', 'missing-artifact', 'failed', 'interrupted', 'e
                     handshakeTimeoutMs: 5_000,
                 });
             },
-            holder: {
-                turnSession: () => session,
-                turnBinding: () => (session === undefined ? undefined : binding),
-                adoptTurnSession: (opened) => {
-                    session = opened;
+            holder: warmPoolHolder(
+                pooled.pool,
+                {
+                    memberId: binding.memberId,
+                    workspace: cwd,
+                    role: 'member',
+                    policyDigest: 'loop-default',
                 },
-                closeTurnSession: async () => {
-                    await session?.close();
-                    session = undefined;
-                },
-            },
+                binding,
+            ),
             binding,
             freshRoles: FRESH_SESSION_ROLES,
         });
@@ -216,36 +315,44 @@ for (const scenario of ['plain', 'missing-artifact', 'failed', 'interrupted', 'e
                 expect(receipts[0]?.policyDigest).toBe(receipts[1]?.policyDigest);
             }
         } finally {
-            await session?.close();
+            await pooled.dispose();
             db.close();
             rmSync(cwd, { recursive: true, force: true });
         }
     }, 20_000);
 }
 
-test('1278 a cancel resolves only after the native interrupted completion', async () => {
-    const executor = new CodexReplayExecutor('cancel');
-    const runner = new AiRunner({ processExecutor: executor });
-    const opened = await runner.openTurnSession('codex', {
-        policy: { workspace: '/tmp', role: 'coder' },
-        binary: { path: 'codex', version: '0.164.0' },
-        handshakeTimeoutMs: 5_000,
-    });
-    expect(opened.ok).toBe(true);
-    if (!opened.ok) return;
-    try {
-        const handle = opened.session.startTurn({
-            prompt: 'count slowly',
-            correlation: { runId: 'run-1278', executionId: 'exec-1278', requestId: 'req-1278', attempt: 1 },
+test.each(['cancel', 'deadline'] as const)(
+    '1558 %s resolves only after the native interrupted completion',
+    async (mode) => {
+        const executor = new CodexReplayExecutor('cancel');
+        const runner = new AiRunner({ processExecutor: executor });
+        const opened = await runner.openTurnSession('codex', {
+            policy: { workspace: '/tmp', role: 'coder' },
+            binary: { path: 'codex', version: '0.164.0' },
+            handshakeTimeoutMs: 5_000,
         });
-        const accepted = await handle.accepted;
-        expect(accepted).not.toBeNull();
-        const outcome = await handle.cancel('operator cancelled', { graceMs: 2_000 });
-        expect(outcome.kind).toBe('interrupted');
-        expect(outcome.nativeSessionId).toBe(INTERRUPTED_THREAD);
-        expect(outcome.nativeTurnId).toBe(INTERRUPTED_TURN);
-        expect(executor.launches).toHaveLength(1);
-    } finally {
-        await opened.session.close();
-    }
-}, 20_000);
+        expect(opened.ok).toBe(true);
+        if (!opened.ok) return;
+        try {
+            const handle = opened.session.startTurn({
+                prompt: 'count slowly',
+                correlation: { runId: 'run-1278', executionId: 'exec-1278', requestId: 'req-1278', attempt: 1 },
+                ...(mode === 'deadline' ? { timeoutMs: 250 } : {}),
+            });
+            const accepted = await handle.accepted;
+            expect(accepted).not.toBeNull();
+            const outcome =
+                mode === 'cancel'
+                    ? await handle.cancel('operator cancelled', { graceMs: 2_000 })
+                    : await handle.outcome;
+            expect(outcome.kind).toBe('interrupted');
+            expect(outcome.nativeSessionId).toBe(INTERRUPTED_THREAD);
+            expect(outcome.nativeTurnId).toBe(INTERRUPTED_TURN);
+            expect(executor.launches).toHaveLength(1);
+        } finally {
+            await opened.session.close();
+        }
+    },
+    20_000,
+);
