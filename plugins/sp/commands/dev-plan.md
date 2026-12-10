@@ -50,6 +50,7 @@ contract as `/sp:dev-idea`). If passed, ignore them with a one-line notice.
 - **The loop is three moves** (D65 / ADR-140, design `workflow-execution-foundation` §3):
   `spur workflow run` → perform the returned work item → `spur workflow continue`. The engine owns
   every guard, transition and deterministic action; this session never re-executes them.
+- When invoked by the automatic idea delivery controller, include `handoffMode=manual` in the workflow vars. Return the resulting task IDs to that controller.
 - Omitted/`inline` — the run dispatches to this host session:
   `spur workflow run idea-pipeline.yaml --vars '{"executor":"host",...}' --json` (plus `idea`, or
   `--from-file`; `--feature`/`--parent` as the flag table says, `--skip-design` → `design=skip`,

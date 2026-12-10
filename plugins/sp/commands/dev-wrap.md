@@ -2,7 +2,7 @@
 description: Wrap up a single completed task — learnings, metrics, doc-sync, optional branch cleanup
 requires: [cli:spur, local-fs]
 role: coder
-argument-hint: "[<wbs>] [--all] [--since <iso>] [--feature <id>] [--status <s>] [--agent <inline|auto|name>] [--auto] [--merge] [--dry-run]"
+argument-hint: "[<wbs>] [--all] [--since <iso>] [--feature <id>] [--status <s>] [--agent <inline|auto|name>] [--auto] [--merge] [--dry-run] | --land-worktree <path> [--dry-run]"
 allowed-tools: ["Bash", "Read", "AskUserQuestion"]
 ---
 
@@ -21,6 +21,7 @@ Wraps the **wrapup-pipeline.yaml** workflow.
 | `--status` `<s>` | Batch filter by task status. Requires `--all`. | — |
 | `--agent` `<inline\|auto\|name>` | Who runs the wrap's model-bearing steps. Wrap is workflow-backed (headless): `omit` and `--agent inline` resolve identically per task 0687 — tier substitution under objective trigger 3 (durable auditable run record required) with a warning naming the substituted executor; `auto` tier-resolves an executor; a name pins that executor into `vars.agent`. | inline |
 | `--auto` | Skip objective HITL gates. | off |
+| `--land-worktree <path>` | Recover local landing for one retained, successfully wrapped run. Exclusive with task selectors and workflow flags except `--dry-run`. | off |
 | `--merge` | Merge the wrap branch. | off |
 | `--dry-run` | Validate and walk transitions without executing actions. Conditional states therefore resolve to their declared failure edges (their guard files are never written), so a render ending in `failed` is **not** a run failure — it reports "this state's route cannot be decided without running it". Use a real run to preview a route. | off |
 
@@ -32,12 +33,33 @@ For shared semantics, see the [flag glossary](../skills/spur-dev/references/flag
 
 ## Implementation
 
+**Retained worktree landing**
+
+`/sp:dev-wrap --land-worktree <path> [--dry-run]` resumes the Git landing step only.
+Resolve the path via `git worktree list --porcelain`. For a missing path, inspect any recorded landing receipt and refs. Report already landed only with matching evidence. Match the run marker, recorded base
+and branch, successful task receipts and wrap result. Refuse ambiguous ownership, an
+unfinished pipeline, dirty retained worktree or an in-progress Git operation. With
+`--dry-run`, report refs, tips, status, ancestry and proposed operations and stop.
+
+Inspect the base worktree including staged and untracked files. For dirty base, show the
+exact paths and request authorization before committing them. Recheck status before acting.
+If the retained tip is already reachable, proceed to cleanup. Otherwise FF-merge when
+possible. For diverged history, test a normal merge in a temporary worktree at the observed
+base tip, run the integrated gate there, then FF the clean base to the tested merge only
+if its tip still matches. A conflict, failing gate or changed base retains both original
+refs and reports the recovery path. Verify ancestry and recheck the retained tip and clean
+status immediately before cleanup. With deletion authorized, use ordinary
+`git worktree remove` and `git branch -d`. Record the resulting base SHA and any retained
+paths. Never force cleanup or push. A retry reconciles the actual refs before each step.
+
+**Task wrap**
+
 - Apply the [inline-default execution-surface contract](../skills/spur-dev/references/cross-cutting.md#inline-default-execution-surface).
 - **Batch scope (`--all`, task 1390):** `--all` selects the former `dev-wrap --all` set (no `<wbs>`), and the
   same workflow runs over it — the batch and single-task forms are one implementation (`wrapup-pipeline.yaml`
   takes the resolved task set). `--all` and `<wbs>` are mutually exclusive; `--since`/`--status` narrow the
   batch set.
-- Wrap stays **workflow-backed** — `spur workflow run wrapup-pipeline.yaml` is the only implementation; there is no inline wrap driver.
+- Task wrap stays **workflow-backed** — `spur workflow run wrapup-pipeline.yaml` is the only implementation; there is no inline wrap driver.
 - Resolve the executor **before** launching the workflow:
   - `--agent <name>` → pass the name unchanged into `vars.agent`.
   - `--agent auto` → tier-resolve a concrete executor first, then merge it into `vars.agent`.

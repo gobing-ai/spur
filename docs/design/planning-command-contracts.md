@@ -204,3 +204,10 @@ and is forwarded to the dispatched children. T2/T4 refuse and invalid-AC stop st
 verb, or subagent. SSOT:
 `plugins/sp/skills/next-feature/SKILL.md` + its four references
 (`signal-derivation`, `ranking-rubric`, `proposal-contract`, `handoff-routing`).
+
+### Automatic idea delivery
+
+The idea slash command with `--auto` owns local delivery after planning and selects manual
+engine handoff to avoid competing with the fleet consumer. `--plan-only` returns the handoff
+without dispatch. The [delivery contract](../../plugins/sp/skills/spur-dev/references/daily-delivery.md)
+defines scope, executor selection, landing, independent verification and integrated gate recovery.
