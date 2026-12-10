@@ -4,7 +4,7 @@ name: Route lessons and defect claims through evidence
 status: done
 template: feature-impl
 created_at: 2026-12-10T03:58:11.599Z
-updated_at: "2026-12-10T04:35:09.157Z"
+updated_at: "2026-12-10T05:32:12.317Z"
 feature_id: I69
 
 ac_altitude: task-local
@@ -24,7 +24,7 @@ Feature I69: route improvement signals through evidence and the existing ledger 
 **Refine corrections (2026-12-09)**
 
 - Premises re-checked against the tree, with no drift:
-  - `plugins/sp/skills/session-review/SKILL.md:179-190` (classification, sidecar path `.spur/run/session-review.proposals.json`, `/sp:dev-improvement-review` handoff);
+  - `plugins/sp/skills/session-review/SKILL.md:179-190` (classification, sidecar `session-review.proposals.json` under `.spur/run/`, `/sp:dev-improvement-review` handoff);
   - `plugins/sp/skills/doubt-driven-development/SKILL.md:97` (Interrogate in RECONCILE §4);
   - `plugins/sp/skills/code-implementation/SKILL.md:212` (Intent first; body 19_753 bytes under the R44 20_050 budget).
 - Dropped earlier, recorded here so it is not re-added:
