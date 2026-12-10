@@ -15,11 +15,13 @@
  */
 import { mock } from 'bun:test';
 
-type DragEndEvent = {
+interface DragEndEvent {
     active: { id: string | number };
     over: { id: string | number } | null;
-};
-type DragStartEvent = { active: { id: string | number } };
+}
+interface DragStartEvent {
+    active: { id: string | number };
+}
 
 export const dndState: {
     onDragEnd: ((event: DragEndEvent) => void) | null;

@@ -19,11 +19,11 @@ import {
 } from '../../src/workflow/plan-projection';
 
 /** One fixture state; `display` mirrors the engine's `StateDef.display`. */
-type FixtureState = {
+interface FixtureState {
     id: string;
     display?: { phase: string; phaseTitle?: string; title?: string; show?: 'plan' | 'on-entry' };
     pause?: boolean;
-};
+}
 
 /** Minimal state-machine def helper: ids in declaration order. */
 function def(states: FixtureState[], terminals: string[] = ['done']): WorkflowDef {

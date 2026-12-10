@@ -109,10 +109,10 @@ export function MermaidBlock({ code }: { code: string }) {
     return <div ref={containerRef} className="mermaid-diagram" data-testid="mermaid-diagram" />;
 }
 
-type CodeProps = {
+interface CodeProps {
     className?: string;
     children?: React.ReactNode;
-};
+}
 
 /** Extract the language token from a `language-xxx` className, or null. */
 export function languageOf(className: string | undefined): string | null {

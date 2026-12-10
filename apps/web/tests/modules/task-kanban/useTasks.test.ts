@@ -197,11 +197,11 @@ describe('useTasks', () => {
 });
 
 /** Test-only view of TaskStore's private SSE callbacks. */
-type TaskStorePrivates = {
+interface TaskStorePrivates {
     handleSSEOpen: () => void;
     handleSSEMessage: () => void;
     handleSSEError: () => void;
-};
+}
 
 /** Access TaskStore's private SSE handlers for direct invocation in tests. */
 function privates(store: TaskStore): TaskStorePrivates {

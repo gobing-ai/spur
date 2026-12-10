@@ -79,7 +79,9 @@ const LIFECYCLE_WORKFLOWS = new Set(['task-lifecycle', 'feature-lifecycle']);
 const TERMINAL_STATUSES = new Set(['done', 'failed', 'cancelled']);
 
 /** Row shape as `SELECT *` returns it — column names come from the migrated schema. */
-type RawRow = { readonly [column: string]: unknown };
+interface RawRow {
+    readonly [column: string]: unknown;
+}
 
 /**
  * Stamp a source run row's `metadata_json` with the worktree-origin marker (task 1324 R1).

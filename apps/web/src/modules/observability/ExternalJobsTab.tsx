@@ -49,7 +49,11 @@ export function formatProgress(progress: number | null): string {
     return progress === null ? '—' : `${Math.round(progress * 100)}%`;
 }
 
-type CancelState = { key: string; phase: 'confirm' | 'running'; error?: string };
+interface CancelState {
+    key: string;
+    phase: 'confirm' | 'running';
+    error?: string;
+}
 
 /**
  * External jobs tab (D93 R3 / task 1480) — every run waiting on a downstream provider.

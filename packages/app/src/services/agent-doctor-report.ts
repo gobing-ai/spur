@@ -201,7 +201,7 @@ export function cachedDoctorRunner(results: DoctorResult[]): DoctorRunner {
 }
 
 /** Display row: DoctorResult joined with its executor config and role eligibility (B4/0681). */
-export type DoctorRow = {
+export interface DoctorRow {
     /** Executor name — the cell always held this; the old column header said AGENT. */
     executor: string;
     /** Underlying binary from AgentExecutorConfig.agent; falls back to the row name. */
@@ -237,7 +237,7 @@ export type DoctorRow = {
     executionCapabilities: ExecutionCapabilities | null;
     /** 0893 R1: normalized availability ownership — the only shape rendering may read. */
     availability: ExecutorAvailability;
-};
+}
 
 /**
  * Join raw doctor results with executor configs and the role table: eligibility

@@ -119,7 +119,7 @@ export type GatewayEventKind =
  * Never carries request headers, query strings or bodies (task 1384 R3): request data is limited
  * to the URL pathname. Extra fields beyond the named ones are reserved for future kinds.
  */
-export type GatewayEvent = {
+export interface GatewayEvent {
     ts: string;
     kind: GatewayEventKind;
     name?: string;
@@ -131,7 +131,7 @@ export type GatewayEvent = {
     status?: number;
     dialed?: string[];
     names?: string[];
-};
+}
 
 /** Public-origin policy the gateway enforces before any upstream contact. */
 export interface GatewayEdgeOptions {

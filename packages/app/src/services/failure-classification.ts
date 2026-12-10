@@ -3,7 +3,7 @@ import type { AgentRunResult } from '@gobing-ai/ts-ai-runner';
 import { redactAndBound } from '../observability/agent-execution';
 
 /** Provider-specific evidence that maps a failed dispatch to an objective escalation signal. */
-export type FailureRule = {
+export interface FailureRule {
     /**
      * Which vendor's vocabulary this rule transcribes. Registry metadata for the reader,
      * deliberately NOT a filter (0687): the exhaustion vocabulary is genuinely
@@ -15,7 +15,7 @@ export type FailureRule = {
     signal: ObjectiveEscalationSignal;
     statusCodes?: number[];
     patterns: RegExp[];
-};
+}
 
 /**
  * Provider entitlement lapse (1418): the account's plan is not valid, so EVERY dispatch against

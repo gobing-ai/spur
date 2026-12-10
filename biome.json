@@ -47,10 +47,27 @@
             },
             "complexity": {
                 "noUselessConstructor": "off"
+            },
+            "style": {
+                "useConsistentTypeDefinitions": "error"
             }
         }
     },
     "overrides": [
+        {
+            "includes": [
+                "packages/app/src/workflow/observability.ts",
+                "packages/app/src/workflow/decision-evidence.ts",
+                "packages/app/tests/services/event-bridge.test.ts"
+            ],
+            "linter": {
+                "rules": {
+                    "style": {
+                        "useConsistentTypeDefinitions": "off"
+                    }
+                }
+            }
+        },
         {
             "includes": ["**/*.astro"],
             "linter": {

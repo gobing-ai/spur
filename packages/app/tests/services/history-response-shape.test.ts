@@ -28,7 +28,9 @@ import { MockHistoryBoardService } from '../../src/testing/history-board-mock';
  *     keys, so an added or removed field is caught even without a type error.
  */
 
-type ContractSchema = { shape: Record<string, unknown> };
+interface ContractSchema {
+    shape: Record<string, unknown>;
+}
 
 function assertExactShape(data: object, schema: ContractSchema): void {
     const actual = Object.keys(data).sort();

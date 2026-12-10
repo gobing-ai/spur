@@ -119,7 +119,9 @@ export type ReadyPostCheck = (filePath: string, wbs: string) => Promise<{ pass: 
  * Readiness payload merged into create/batch-create JSON output (FROZEN CLI).
  * `depth` is always 'ready': this flow never advertises execution eligibility.
  */
-export type ReadinessOutcome = { readiness: { status: 'ready' | 'skipped' | 'failed'; depth: 'ready' } };
+export interface ReadinessOutcome {
+    readiness: { status: 'ready' | 'skipped' | 'failed'; depth: 'ready' };
+}
 
 /** The `--skip-ready` payload — synthesis bypassed by explicit request. */
 export const READY_SKIPPED: ReadinessOutcome = { readiness: { status: 'skipped', depth: 'ready' } };

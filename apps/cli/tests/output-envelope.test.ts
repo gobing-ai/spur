@@ -202,7 +202,10 @@ afterEach(() => removeEnvVar(USAGE_SNAPSHOT_ENV));
  * being checked. The other verbs in `SERVICE_VERBS` carry no `usage`, making this a no-op for them.
  */
 function withoutLiveAge(value: unknown): unknown {
-    type WithUsage = { usage?: { age?: unknown }; data?: { usage?: { age?: unknown } } };
+    interface WithUsage {
+        usage?: { age?: unknown };
+        data?: { usage?: { age?: unknown } };
+    }
     const clone = structuredClone(value) as WithUsage;
     if (clone.usage !== undefined) clone.usage.age = 0;
     // The enveloped document nests the same payload under `data`.

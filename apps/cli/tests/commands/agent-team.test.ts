@@ -117,19 +117,19 @@ describe('spur agent list --specs', () => {
 });
 
 describe('spur agent run --drain', () => {
-    type MockRunner = {
+    interface MockRunner {
         runPromptCommand(
             _agent: unknown,
             opts: { input?: string },
         ): Promise<{ exitCode: number; stdout: string; stderr: string; durationMs: number }>;
-    };
-    type MockDetector = {
+    }
+    interface MockDetector {
         detectOne(_agent: string): Promise<{ version: string }>;
-    };
-    type MockDoctor = {
+    }
+    interface MockDoctor {
         runOne(_agent: string): Promise<DoctorResult>;
         runAll(): Promise<DoctorResult[]>;
-    };
+    }
     // A doctor double that reports a usable claude for both explicit and auto resolution.
     function fakeDoctor() {
         const result = {
@@ -376,19 +376,19 @@ describe('spur agent run --drain', () => {
     });
 });
 
-type G6MockRunner = {
+interface G6MockRunner {
     runPromptCommand(
         _agent: unknown,
         opts: { input?: string },
     ): Promise<{ exitCode: number; stdout: string; stderr: string; durationMs: number }>;
-};
-type G6MockDetector = {
+}
+interface G6MockDetector {
     detectOne(_agent: string): Promise<{ version: string }>;
-};
-type G6MockDoctor = {
+}
+interface G6MockDoctor {
     runOne(_agent: string): Promise<DoctorResult>;
     runAll(): Promise<DoctorResult[]>;
-};
+}
 function g6Doctor() {
     const result = {
         agent: 'claude',

@@ -49,7 +49,7 @@ export interface SelfStatusSection {
 export type SelfStatusOverallState = 'ready' | 'degraded' | 'missing';
 
 /** The nine sections, in render order. */
-export type SelfStatusSections = {
+export interface SelfStatusSections {
     installation: SelfStatusSection;
     configuration: SelfStatusSection;
     schema: SelfStatusSection;
@@ -60,7 +60,7 @@ export type SelfStatusSections = {
     corpus: SelfStatusSection;
     workflows: SelfStatusSection;
     gateway: SelfStatusSection;
-};
+}
 
 /** Everything the collector is allowed to read, injected by the CLI composition root. */
 export interface SelfStatusContext {

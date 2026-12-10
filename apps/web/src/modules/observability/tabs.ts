@@ -11,11 +11,11 @@ import TraceTab from './TraceTab';
 export type ObservabilityTimeRange = '30s' | '5m' | '1h' | '4h' | '24h' | '7d' | 'all';
 
 /** Real-time SSE connection and throughput status reported by active tabs. */
-export type ObservabilityLiveness = {
+export interface ObservabilityLiveness {
     status: 'connecting' | 'live' | 'errored' | 'paused';
     rate: number;
     lastEventAt: string | null;
-};
+}
 
 /** Cross-tab navigation intent emitted by Summary hotspot activators (task 0791 R6). */
 export type ObservabilityNavIntent =

@@ -59,7 +59,12 @@ export function parseStepProfileCliArgs(argv: string[], defaultSpurBin = 'spur')
     return { workflow, last, windowSec, spurBin, json, help };
 }
 
-type SpawnResult = { stdout: string; stderr: string; exitCode: number; ok: boolean };
+interface SpawnResult {
+    stdout: string;
+    stderr: string;
+    exitCode: number;
+    ok: boolean;
+}
 
 function runSpurJson(spurBin: string, args: string[], spurArgv?: readonly string[]): SpawnResult {
     const { cmd, prefix } = spurCommand(spurBin, spurArgv);

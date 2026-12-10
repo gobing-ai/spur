@@ -1673,7 +1673,7 @@ async function queryTimelineEvents(
     // ── Step 1: Fetch top-N messages only. No tool call join so LIMIT is applied
     // to the indexed message scan first, without being defeated by window function
     // pre-evaluation over millions of rows.
-    type MessageOnlyRow = {
+    interface MessageOnlyRow {
         messageHash: string;
         messageSeq: number;
         turnIndex: number;
@@ -1689,7 +1689,7 @@ async function queryTimelineEvents(
         outputTokens: number | null;
         messagePayload: string | null;
         messageRowId: number;
-    };
+    }
     const msgRows = await db.queryAll<MessageOnlyRow>(
         `SELECT m.record_hash AS messageHash, m.seq AS messageSeq,
                 COALESCE(m.turn_index, m.seq) AS turnIndex,
@@ -1709,7 +1709,7 @@ async function queryTimelineEvents(
     // ── Step 2: Batch-fetch tool calls for the N selected message hashes.
     // idx_history_tool_call_message_hash makes this a fast indexed scan over only the
     // relevant rows instead of a full-table join pre-LIMIT.
-    type TcRow = {
+    interface TcRow {
         messageHash: string;
         toolName: string;
         toolTs: string | null;
@@ -1719,7 +1719,7 @@ async function queryTimelineEvents(
         toolArgsDigest: string | null;
         toolErrorText: string | null;
         toolSeq: number;
-    };
+    }
     const msgHashes = msgRows.map((r) => r.messageHash);
     // Sliced fetchLimit rows max — IN list stays bounded.
     const tcMap = new Map<string, TcRow[]>(); // messageHash → tool calls
