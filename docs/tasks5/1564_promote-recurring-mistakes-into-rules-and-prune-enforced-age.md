@@ -4,7 +4,7 @@ name: Promote recurring mistakes into rules and prune enforced AGENTS.md lines
 status: todo
 template: feature-impl
 created_at: 2026-12-10T03:58:12.192Z
-updated_at: "2026-12-10T04:05:01.035Z"
+updated_at: "2026-12-10T04:24:41.569Z"
 feature_id: I69
 
 ac_altitude: task-local
@@ -83,6 +83,7 @@ Feature: I69 task 1564
 
 ### Plan
 
+0. Precondition: the `superskill` on PATH must include the enforceable-claim detector (superskill commit 417b72f, unreleased as of 0.3.50). Check it with `printf 'Use 2-space indentation.\n' > $TMPDIR/probe.md && superskill magent evaluate $TMPDIR/probe.md --json | grep -q enforceable_as`. If it fails, use the source CLI (`bun run ~/xprojects/superskill/apps/cli/src/index.ts magent evaluate …`), because an older binary reports no findings and the check would pass falsely.
 1. Step 0: record `wc -c AGENTS.md` (baseline 15_431) and `superskill magent evaluate AGENTS.md --json` before any edit.
 2. R1: edit `rules/operations.md` §add (new Cite occurrences step, renumber the later steps inside that section only) and §Fixture convention (real-occurrence fire fixture for add). Grep `plugins/sp/commands/rule-add.md` for restated steps and align it if any exist.
 3. R2: apply the seeded shortenings, then re-audit the remaining lines. Record each removed or shortened line with its enforcer in the Solution. Mirror the change to init templates only where the same text exists.

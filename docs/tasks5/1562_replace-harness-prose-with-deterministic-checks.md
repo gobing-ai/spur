@@ -4,7 +4,7 @@ name: Replace harness prose with deterministic checks
 status: todo
 template: feature-impl
 created_at: 2026-12-10T03:58:10.973Z
-updated_at: "2026-12-10T04:04:59.833Z"
+updated_at: "2026-12-10T04:24:40.097Z"
 feature_id: I69
 
 ac_altitude: task-local
@@ -69,6 +69,7 @@ As built; no further design.
 
 ### Plan
 
+0. Precondition: the `superskill` on PATH must include the enforceable-claim detector (superskill commit 417b72f, unreleased as of 0.3.50). Check it with `printf 'Use 2-space indentation.\n' > $TMPDIR/probe.md && superskill magent evaluate $TMPDIR/probe.md --json | grep -q enforceable_as`. If it fails, use the source CLI (`bun run ~/xprojects/superskill/apps/cli/src/index.ts magent evaluate …`), because an older binary reports no findings and the check would pass falsely.
 1. Verify R1: `superskill magent evaluate AGENTS.md --json` reports no `enforceable_as` finding about formatter or type definitions, and `bun run lint` passes.
 2. Verify R2: `(cd plugins/sp && bun test tests/skill-structure.test.ts)` passes. Temporarily lower `ALWAYS_ON_BUDGET` below the measured total and confirm R42b fails, then restore it.
 3. Verify R3: both findings tables in `super-reviewer.md` end in `Enforce`, and the paragraph lists the five values.
