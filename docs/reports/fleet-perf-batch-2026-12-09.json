@@ -1,48 +1,510 @@
 {
-    "generatedAt": "2026-12-09T06:34:16.616Z",
-    "serialWallMs": 0,
-    "parallelWallMs": 0,
-    "ratio": null,
-    "gateShare": 0,
-    "tasks": [],
+    "generatedAt": "2026-12-09T21:50:00.731Z",
+    "serialWallMs": 793614.783791,
+    "parallelWallMs": 501608.2075,
+    "ratio": 0.6320550193179106,
+    "gateShare": 0.0535,
+    "tasks": [
+        {
+            "wbs": "0001",
+            "dispatchedAt": "2026-12-09T21:35:39.677Z",
+            "receiptAt": "2026-12-09T21:40:02.392Z",
+            "integratedAt": "2026-12-09T21:40:34.748Z",
+            "attempt": 1,
+            "runId": "86e822c8-f9f9-4cd0-bfea-7ef9aefdf39c",
+            "key": "fleet:task:0001:1",
+            "executionId": "468e8eca-c94b-4dfa-a517-68df071af5fd",
+            "inputTokens": 825385,
+            "model": "gpt-6.1-sol",
+            "provider": null,
+            "reasoning": null
+        },
+        {
+            "wbs": "0002",
+            "dispatchedAt": "2026-12-09T21:35:39.760Z",
+            "receiptAt": "2026-12-09T21:39:50.844Z",
+            "integratedAt": "2026-12-09T21:40:16.929Z",
+            "attempt": 1,
+            "runId": "97f9a19a-ca83-463c-aeb5-0bc00a22661a",
+            "key": "fleet:task:0002:1",
+            "executionId": "37b23f62-35cf-49d2-b8f5-50ba77161c72",
+            "inputTokens": 585994,
+            "model": "gpt-6.1-sol",
+            "provider": null,
+            "reasoning": null
+        },
+        {
+            "wbs": "0003",
+            "dispatchedAt": "2026-12-09T21:40:35.000Z",
+            "receiptAt": "2026-12-09T21:43:13.303Z",
+            "integratedAt": "2026-12-09T21:43:39.170Z",
+            "attempt": 1,
+            "runId": "c2d909c8-837c-4d01-a740-04f6923d65f8",
+            "key": "fleet:task:0003:1",
+            "executionId": "6039bd2d-8ed1-40a7-a8b5-55cbb60d1451",
+            "inputTokens": 1518655,
+            "model": "gpt-6.1-sol",
+            "provider": null,
+            "reasoning": null
+        },
+        {
+            "wbs": "0004",
+            "dispatchedAt": "2026-12-09T21:40:35.041Z",
+            "receiptAt": "2026-12-09T21:43:15.566Z",
+            "integratedAt": "2026-12-09T21:43:54.716Z",
+            "attempt": 1,
+            "runId": "cf12c237-41e5-4941-8b12-fe8821fccc9b",
+            "key": "fleet:task:0004:1",
+            "executionId": "5723dca1-bb8d-4d90-9a15-da563b7a9391",
+            "inputTokens": 1029962,
+            "model": "gpt-6.1-sol",
+            "provider": null,
+            "reasoning": null
+        }
+    ],
     "target": 0.6,
     "pass": false,
     "gateShardingFlag": false,
     "retiredSkillBaseline": null,
     "retiredSkillBaselineNote": "not measured: the skill-owned worktree path was retired by G76 1343 before this lane ran",
-    "memberWorkMs": 0,
-    "gateRuntimeMs": 0,
-    "gateMs": 0,
-    "maxWriters": 0,
+    "memberWorkMs": 416290,
+    "gateRuntimeMs": 26818,
+    "gateMs": 6704.5,
+    "maxWriters": 2,
     "provenance": "real-agent",
     "lane": "real-agent",
     "qualificationPass": false,
-    "linearLandings": false,
+    "linearLandings": true,
     "qualification": {
         "qualified": false,
         "reasons": [
-            "no ratio: the serial run did not complete",
-            "maxWriters 0 < 2: parallelism was never exercised",
-            "landings were not linear (a merge commit bypassed ff-only)",
-            "orchestration overhead is unmeasured",
-            "gates per landed task is unmeasured",
-            "median input tokens are unmeasured (no real-agent token evidence)",
-            "successful landed tasks are unmeasured or zero",
-            "real-agent runner failed: codex: installed-agent qualification unavailable (codex 0.174.0 is not the qualified app-server version 0.164.0); tasks=0601,0602,0603,0604; trials=1"
+            "ratio 0.632 exceeds 0.6",
+            "orchestration overhead 0.1701 is not below 0.05",
+            "KPI block reports a failed target"
         ]
     },
     "kpis": {
-        "orchestrationOverhead": null,
+        "orchestrationOverhead": 0.1701,
         "orchestrationOverheadTarget": 0.05,
-        "gatesPerLandedTask": null,
+        "gatesPerLandedTask": 1,
         "gatesPerLandedTaskTarget": 1.2,
-        "medianInputTokens": null,
-        "successfulTasks": 0,
-        "pass": true
+        "medianInputTokens": 825385,
+        "successfulTasks": 4,
+        "pass": false
     },
     "repeatCommand": "bun run fleet-e2e --perf --trials 1 --real-agents --agents codex --modes batch --keep",
     "workloadDigest": "sha256:9b0990085c63471e7da032770875abb70f84f073574466e743ea3f2ccdfd0cc0",
-    "provenanceDetails": [],
-    "rawMeasurements": [],
-    "measurementError": "real-agent runner failed: codex: installed-agent qualification unavailable (codex 0.174.0 is not the qualified app-server version 0.164.0); tasks=0601,0602,0603,0604; trials=1"
+    "provenanceDetails": [
+        {
+            "agent": "codex",
+            "binary": {
+                "path": "/opt/homebrew/bin/codex",
+                "version": "0.174.0"
+            },
+            "model": "gpt-6.1-sol",
+            "provider": null,
+            "reasoning": null,
+            "settingsDigest": "sha256:1a4e0c934d8bee16695e4315f5ceff7ffad7f035ef9602ab5b1f16296cf30be1",
+            "sourceTreeHash": "sha256:e19f69c7e9de14d302ae17a29bc2882a6da2e15fa60a70382531ba0c9ea3f2cb",
+            "commandHashes": ["sha256:4c4447099bca266d0d11842eab0799a7173b80c2be7684a0669d286bcf8991d2"]
+        }
+    ],
+    "rawMeasurements": [
+        {
+            "agent": "codex",
+            "trial": 1,
+            "maxWriters": 2,
+            "serialStartMs": 1796850956991,
+            "serialEndMs": 1796851750609,
+            "parallelStartMs": 1796852134190,
+            "parallelEndMs": 1796852635801,
+            "serialWallMs": 793614.783791,
+            "parallelWallMs": 501608.2075,
+            "serialTasks": [
+                {
+                    "wbs": "0001",
+                    "dispatchedAt": "2026-12-09T21:16:01.364Z",
+                    "receiptAt": "2026-12-09T21:19:52.701Z",
+                    "integratedAt": "2026-12-09T21:20:22.287Z",
+                    "attempt": 1,
+                    "runId": "480c8d6a-b0c5-4778-b9a8-c27e9f3c8d7e",
+                    "key": "fleet:task:0001:1",
+                    "executionId": "673c6fa5-3cb9-4f12-811d-3665d264a379",
+                    "inputTokens": 967484,
+                    "model": "gpt-6.1-sol",
+                    "provider": null,
+                    "reasoning": null
+                },
+                {
+                    "wbs": "0002",
+                    "dispatchedAt": "2026-12-09T21:19:54.450Z",
+                    "receiptAt": "2026-12-09T21:22:59.798Z",
+                    "integratedAt": "2026-12-09T21:23:21.851Z",
+                    "attempt": 1,
+                    "runId": "b087d4c2-782d-48e4-868d-c2f118f59b76",
+                    "key": "fleet:task:0002:1",
+                    "executionId": "83a6fe31-c6d3-4711-8388-9277275ebaf9",
+                    "inputTokens": 1484250,
+                    "model": "gpt-6.1-sol",
+                    "provider": null,
+                    "reasoning": null
+                },
+                {
+                    "wbs": "0003",
+                    "dispatchedAt": "2026-12-09T21:23:00.522Z",
+                    "receiptAt": "2026-12-09T21:25:55.015Z",
+                    "integratedAt": "2026-12-09T21:26:16.606Z",
+                    "attempt": 1,
+                    "runId": "9c74c0d7-4738-4132-8dbe-a5acee3a96b1",
+                    "key": "fleet:task:0003:1",
+                    "executionId": "c16e5245-1cb0-4751-a249-27ec5db98636",
+                    "inputTokens": 1508143,
+                    "model": "gpt-6.1-sol",
+                    "provider": null,
+                    "reasoning": null
+                },
+                {
+                    "wbs": "0004",
+                    "dispatchedAt": "2026-12-09T21:25:55.680Z",
+                    "receiptAt": "2026-12-09T21:28:49.397Z",
+                    "integratedAt": "2026-12-09T21:29:08.545Z",
+                    "attempt": 1,
+                    "runId": "faef1a38-ab02-4baf-9c1b-41976d6ef96c",
+                    "key": "fleet:task:0004:1",
+                    "executionId": "a6e34d26-d0bf-4895-84b3-fb6787980fc8",
+                    "inputTokens": 1429505,
+                    "model": "gpt-6.1-sol",
+                    "provider": null,
+                    "reasoning": null
+                }
+            ],
+            "parallelTasks": [
+                {
+                    "wbs": "0001",
+                    "dispatchedAt": "2026-12-09T21:35:39.677Z",
+                    "receiptAt": "2026-12-09T21:40:02.392Z",
+                    "integratedAt": "2026-12-09T21:40:34.748Z",
+                    "attempt": 1,
+                    "runId": "86e822c8-f9f9-4cd0-bfea-7ef9aefdf39c",
+                    "key": "fleet:task:0001:1",
+                    "executionId": "468e8eca-c94b-4dfa-a517-68df071af5fd",
+                    "inputTokens": 825385,
+                    "model": "gpt-6.1-sol",
+                    "provider": null,
+                    "reasoning": null
+                },
+                {
+                    "wbs": "0002",
+                    "dispatchedAt": "2026-12-09T21:35:39.760Z",
+                    "receiptAt": "2026-12-09T21:39:50.844Z",
+                    "integratedAt": "2026-12-09T21:40:16.929Z",
+                    "attempt": 1,
+                    "runId": "97f9a19a-ca83-463c-aeb5-0bc00a22661a",
+                    "key": "fleet:task:0002:1",
+                    "executionId": "37b23f62-35cf-49d2-b8f5-50ba77161c72",
+                    "inputTokens": 585994,
+                    "model": "gpt-6.1-sol",
+                    "provider": null,
+                    "reasoning": null
+                },
+                {
+                    "wbs": "0003",
+                    "dispatchedAt": "2026-12-09T21:40:35.000Z",
+                    "receiptAt": "2026-12-09T21:43:13.303Z",
+                    "integratedAt": "2026-12-09T21:43:39.170Z",
+                    "attempt": 1,
+                    "runId": "c2d909c8-837c-4d01-a740-04f6923d65f8",
+                    "key": "fleet:task:0003:1",
+                    "executionId": "6039bd2d-8ed1-40a7-a8b5-55cbb60d1451",
+                    "inputTokens": 1518655,
+                    "model": "gpt-6.1-sol",
+                    "provider": null,
+                    "reasoning": null
+                },
+                {
+                    "wbs": "0004",
+                    "dispatchedAt": "2026-12-09T21:40:35.041Z",
+                    "receiptAt": "2026-12-09T21:43:15.566Z",
+                    "integratedAt": "2026-12-09T21:43:54.716Z",
+                    "attempt": 1,
+                    "runId": "cf12c237-41e5-4941-8b12-fe8821fccc9b",
+                    "key": "fleet:task:0004:1",
+                    "executionId": "5723dca1-bb8d-4d90-9a15-da563b7a9391",
+                    "inputTokens": 1029962,
+                    "model": "gpt-6.1-sol",
+                    "provider": null,
+                    "reasoning": null
+                }
+            ],
+            "serialIntervals": [
+                {
+                    "taskId": "0001",
+                    "runId": "480c8d6a-b0c5-4778-b9a8-c27e9f3c8d7e",
+                    "executionId": "673c6fa5-3cb9-4f12-811d-3665d264a379",
+                    "acceptedAt": "2026-12-09T21:16:03.505Z",
+                    "terminalAt": "2026-12-09T21:19:51.760Z",
+                    "startedAtMs": 1796850963505,
+                    "finishedAtMs": 1796851191760
+                },
+                {
+                    "taskId": "0002",
+                    "runId": "b087d4c2-782d-48e4-868d-c2f118f59b76",
+                    "executionId": "83a6fe31-c6d3-4711-8388-9277275ebaf9",
+                    "acceptedAt": "2026-12-09T21:19:56.649Z",
+                    "terminalAt": "2026-12-09T21:22:58.536Z",
+                    "startedAtMs": 1796851196649,
+                    "finishedAtMs": 1796851378536
+                },
+                {
+                    "taskId": "0003",
+                    "runId": "9c74c0d7-4738-4132-8dbe-a5acee3a96b1",
+                    "executionId": "c16e5245-1cb0-4751-a249-27ec5db98636",
+                    "acceptedAt": "2026-12-09T21:23:02.609Z",
+                    "terminalAt": "2026-12-09T21:25:54.010Z",
+                    "startedAtMs": 1796851382609,
+                    "finishedAtMs": 1796851554010
+                },
+                {
+                    "taskId": "0004",
+                    "runId": "faef1a38-ab02-4baf-9c1b-41976d6ef96c",
+                    "executionId": "a6e34d26-d0bf-4895-84b3-fb6787980fc8",
+                    "acceptedAt": "2026-12-09T21:25:57.715Z",
+                    "terminalAt": "2026-12-09T21:28:48.422Z",
+                    "startedAtMs": 1796851557715,
+                    "finishedAtMs": 1796851728422
+                }
+            ],
+            "parallelIntervals": [
+                {
+                    "taskId": "0001",
+                    "runId": "86e822c8-f9f9-4cd0-bfea-7ef9aefdf39c",
+                    "executionId": "468e8eca-c94b-4dfa-a517-68df071af5fd",
+                    "acceptedAt": "2026-12-09T21:35:42.589Z",
+                    "terminalAt": "2026-12-09T21:40:01.253Z",
+                    "startedAtMs": 1796852142589,
+                    "finishedAtMs": 1796852401253
+                },
+                {
+                    "taskId": "0002",
+                    "runId": "97f9a19a-ca83-463c-aeb5-0bc00a22661a",
+                    "executionId": "37b23f62-35cf-49d2-b8f5-50ba77161c72",
+                    "acceptedAt": "2026-12-09T21:35:42.132Z",
+                    "terminalAt": "2026-12-09T21:39:49.067Z",
+                    "startedAtMs": 1796852142132,
+                    "finishedAtMs": 1796852389067
+                },
+                {
+                    "taskId": "0003",
+                    "runId": "c2d909c8-837c-4d01-a740-04f6923d65f8",
+                    "executionId": "6039bd2d-8ed1-40a7-a8b5-55cbb60d1451",
+                    "acceptedAt": "2026-12-09T21:40:37.288Z",
+                    "terminalAt": "2026-12-09T21:43:12.280Z",
+                    "startedAtMs": 1796852437288,
+                    "finishedAtMs": 1796852592280
+                },
+                {
+                    "taskId": "0004",
+                    "runId": "cf12c237-41e5-4941-8b12-fe8821fccc9b",
+                    "executionId": "5723dca1-bb8d-4d90-9a15-da563b7a9391",
+                    "acceptedAt": "2026-12-09T21:40:37.286Z",
+                    "terminalAt": "2026-12-09T21:43:14.455Z",
+                    "startedAtMs": 1796852437286,
+                    "finishedAtMs": 1796852594455
+                }
+            ],
+            "serialGates": [
+                {
+                    "taskId": "0001",
+                    "status": "PASS",
+                    "startedAt": "2026-12-09T21:20:12.840Z",
+                    "finishedAt": "2026-12-09T21:20:22.183Z",
+                    "durationMs": 9343,
+                    "queueWaitMs": 1,
+                    "timingSource": "gate-runtime",
+                    "receiptPath": ".spur/run/0001-check-receipt.json",
+                    "treeHash": "4749a3ad23678fd1504b02cd803c46d491ac3361",
+                    "reused": false
+                },
+                {
+                    "taskId": "0002",
+                    "status": "PASS",
+                    "startedAt": "2026-12-09T21:23:14.252Z",
+                    "finishedAt": "2026-12-09T21:23:21.763Z",
+                    "durationMs": 7511,
+                    "queueWaitMs": 0,
+                    "timingSource": "gate-runtime",
+                    "receiptPath": ".spur/run/0002-check-receipt.json",
+                    "treeHash": "858d1a582430e777c767be79b298a88d41917166",
+                    "reused": false
+                },
+                {
+                    "taskId": "0003",
+                    "status": "PASS",
+                    "startedAt": "2026-12-09T21:26:09.065Z",
+                    "finishedAt": "2026-12-09T21:26:16.533Z",
+                    "durationMs": 7468,
+                    "queueWaitMs": 0,
+                    "timingSource": "gate-runtime",
+                    "receiptPath": ".spur/run/0003-check-receipt.json",
+                    "treeHash": "57f87e3db67c902b145ce97eda34e595f2dde62e",
+                    "reused": false
+                },
+                {
+                    "taskId": "0004",
+                    "status": "PASS",
+                    "startedAt": "2026-12-09T21:29:02.693Z",
+                    "finishedAt": "2026-12-09T21:29:08.472Z",
+                    "durationMs": 5779,
+                    "queueWaitMs": 0,
+                    "timingSource": "gate-runtime",
+                    "receiptPath": ".spur/run/0004-check-receipt.json",
+                    "treeHash": "dc4513a9b6f48fb4f499418e9d04f6d71c3c01af",
+                    "reused": false
+                }
+            ],
+            "parallelGates": [
+                {
+                    "taskId": "0001",
+                    "status": "PASS",
+                    "startedAt": "2026-12-09T21:40:27.438Z",
+                    "finishedAt": "2026-12-09T21:40:34.659Z",
+                    "durationMs": 7221,
+                    "queueWaitMs": 0,
+                    "timingSource": "gate-runtime",
+                    "receiptPath": ".spur/run/0001-check-receipt.json",
+                    "treeHash": "dc3c0e2f98da58813821bd51f0090ec46a105bb8",
+                    "reused": false
+                },
+                {
+                    "taskId": "0002",
+                    "status": "PASS",
+                    "startedAt": "2026-12-09T21:40:09.788Z",
+                    "finishedAt": "2026-12-09T21:40:16.815Z",
+                    "durationMs": 7027,
+                    "queueWaitMs": 1,
+                    "timingSource": "gate-runtime",
+                    "receiptPath": ".spur/run/0002-check-receipt.json",
+                    "treeHash": "5c2e0b77b1afe643f8c9bf8c62c302dad4c5776c",
+                    "reused": false
+                },
+                {
+                    "taskId": "0003",
+                    "status": "PASS",
+                    "startedAt": "2026-12-09T21:43:32.738Z",
+                    "finishedAt": "2026-12-09T21:43:39.079Z",
+                    "durationMs": 6341,
+                    "queueWaitMs": 0,
+                    "timingSource": "gate-runtime",
+                    "receiptPath": ".spur/run/0003-check-receipt.json",
+                    "treeHash": "20d3616cfd8b052d16ab3e14afe4ce741e8df752",
+                    "reused": false
+                },
+                {
+                    "taskId": "0004",
+                    "status": "PASS",
+                    "startedAt": "2026-12-09T21:43:48.385Z",
+                    "finishedAt": "2026-12-09T21:43:54.614Z",
+                    "durationMs": 6229,
+                    "queueWaitMs": 1,
+                    "timingSource": "gate-runtime",
+                    "receiptPath": ".spur/run/0004-check-receipt.json",
+                    "treeHash": "ba24e7f53f8bad7f7a13e5fb62d4b5aabb61b69d",
+                    "reused": false
+                }
+            ],
+            "serialGateExecutions": [
+                {
+                    "id": "cd212900-43ad-4002-8b2f-91124c7c3989",
+                    "command": ["self", "exec", "check"],
+                    "cwd": "/private/var/folders/2g/398pfv8j1tj_zt78g_ty2r740000gn/T/spur-fleet-perf-codex-1796850852283.spur-lanes/spur-fleet-perf-codex-1796850852283-0001-1",
+                    "startedAt": "2026-12-09T21:20:15.249Z",
+                    "finishedAt": "2026-12-09T21:20:22.170Z",
+                    "exitCode": 0
+                },
+                {
+                    "id": "47ce4ba5-6359-455a-b025-a5c3a99521cd",
+                    "command": ["self", "exec", "check"],
+                    "cwd": "/private/var/folders/2g/398pfv8j1tj_zt78g_ty2r740000gn/T/spur-fleet-perf-codex-1796850852283.spur-lanes/spur-fleet-perf-codex-1796850852283-0002-1",
+                    "startedAt": "2026-12-09T21:23:15.730Z",
+                    "finishedAt": "2026-12-09T21:23:21.756Z",
+                    "exitCode": 0
+                },
+                {
+                    "id": "ec149943-1bda-4839-ac8c-58cd8a66fcf2",
+                    "command": ["self", "exec", "check"],
+                    "cwd": "/private/var/folders/2g/398pfv8j1tj_zt78g_ty2r740000gn/T/spur-fleet-perf-codex-1796850852283.spur-lanes/spur-fleet-perf-codex-1796850852283-0003-1",
+                    "startedAt": "2026-12-09T21:26:10.584Z",
+                    "finishedAt": "2026-12-09T21:26:16.520Z",
+                    "exitCode": 0
+                },
+                {
+                    "id": "eb3524aa-25b6-4e1a-9f96-dc8f04728ffb",
+                    "command": ["self", "exec", "check"],
+                    "cwd": "/private/var/folders/2g/398pfv8j1tj_zt78g_ty2r740000gn/T/spur-fleet-perf-codex-1796850852283.spur-lanes/spur-fleet-perf-codex-1796850852283-0004-1",
+                    "startedAt": "2026-12-09T21:29:04.053Z",
+                    "finishedAt": "2026-12-09T21:29:08.464Z",
+                    "exitCode": 0
+                }
+            ],
+            "parallelGateExecutions": [
+                {
+                    "id": "e22f15ce-098f-4cde-8166-41713f0ad03c",
+                    "command": ["self", "exec", "check"],
+                    "cwd": "/private/var/folders/2g/398pfv8j1tj_zt78g_ty2r740000gn/T/spur-fleet-perf-codex-1796852032595.spur-lanes/spur-fleet-perf-codex-1796852032595-0002-1",
+                    "startedAt": "2026-12-09T21:40:11.621Z",
+                    "finishedAt": "2026-12-09T21:40:16.800Z",
+                    "exitCode": 0
+                },
+                {
+                    "id": "f48bcf80-4236-4cb0-9578-06d7703b6b85",
+                    "command": ["self", "exec", "check"],
+                    "cwd": "/private/var/folders/2g/398pfv8j1tj_zt78g_ty2r740000gn/T/spur-fleet-perf-codex-1796852032595.spur-lanes/spur-fleet-perf-codex-1796852032595-0001-1",
+                    "startedAt": "2026-12-09T21:40:29.308Z",
+                    "finishedAt": "2026-12-09T21:40:34.649Z",
+                    "exitCode": 0
+                },
+                {
+                    "id": "97d56aa3-68dd-42c7-989e-c7c13110f8f2",
+                    "command": ["self", "exec", "check"],
+                    "cwd": "/private/var/folders/2g/398pfv8j1tj_zt78g_ty2r740000gn/T/spur-fleet-perf-codex-1796852032595.spur-lanes/spur-fleet-perf-codex-1796852032595-0003-1",
+                    "startedAt": "2026-12-09T21:43:34.357Z",
+                    "finishedAt": "2026-12-09T21:43:39.071Z",
+                    "exitCode": 0
+                },
+                {
+                    "id": "a84b62ee-71d1-4e1d-91d8-8b4291345b30",
+                    "command": ["self", "exec", "check"],
+                    "cwd": "/private/var/folders/2g/398pfv8j1tj_zt78g_ty2r740000gn/T/spur-fleet-perf-codex-1796852032595.spur-lanes/spur-fleet-perf-codex-1796852032595-0004-1",
+                    "startedAt": "2026-12-09T21:43:50.068Z",
+                    "finishedAt": "2026-12-09T21:43:54.606Z",
+                    "exitCode": 0
+                }
+            ],
+            "serialLandedTasks": 4,
+            "parallelLandedTasks": 4,
+            "linearLandings": true,
+            "provenance": {
+                "agent": "codex",
+                "binary": {
+                    "path": "/opt/homebrew/bin/codex",
+                    "version": "0.174.0"
+                },
+                "model": "gpt-6.1-sol",
+                "provider": null,
+                "reasoning": null,
+                "settingsDigest": "sha256:1a4e0c934d8bee16695e4315f5ceff7ffad7f035ef9602ab5b1f16296cf30be1",
+                "sourceTreeHash": "sha256:e19f69c7e9de14d302ae17a29bc2882a6da2e15fa60a70382531ba0c9ea3f2cb",
+                "commandHashes": [
+                    "sha256:4c4447099bca266d0d11842eab0799a7173b80c2be7684a0669d286bcf8991d2",
+                    "sha256:de83c604599481c48246e33a623260945e5453525d7b70d0c11d3701bbcc7577",
+                    "sha256:fe38424403322c437c0099c93f010b1ce1828e6f72e20fc69e59609e4bd871b1",
+                    "sha256:f8e238ab36cdbdd5227e894a6d18db3e0d0ba5c70e282958e6c8dc8dcb428d04",
+                    "sha256:5897e766f38e7b74ef829fe6eb77323d5f6f89d8e5ab37ddcfe415881603b7ab",
+                    "sha256:fe38424403322c437c0099c93f010b1ce1828e6f72e20fc69e59609e4bd871b1",
+                    "sha256:f8e238ab36cdbdd5227e894a6d18db3e0d0ba5c70e282958e6c8dc8dcb428d04"
+                ]
+            }
+        }
+    ],
+    "measurementError": null
 }

@@ -94,6 +94,10 @@ diagram above. Explicit in-process callers own pool disposal; the public CLI has
 | Live native approvals or streaming user input | No claim of equivalence to a native interactive session; configured CLI policy applies | Driver-specific support requires native evidence; artifact continuation is not that proof |
 | Unknown or unqualified adapter | CLI behavior and failures remain visible | Named fallback before acceptance; never a fabricated warm success |
 
+The executor forwards its effective per-attempt timeout through `WarmTurnContext` to the SDK's
+`startTurn`, alongside the abort signal. CLI and injected warm dispatch therefore use the same
+resolved budget; the SDK owns native cancellation and bounded terminal settlement.
+
 The installed-Codex CLI baseline proof is
 `packages/app/tests/workflow/codex-cli-baseline.heavy.test.ts`; production two-answer/restart
 coordination is exercised by `apps/cli/tests/commands/agent/member-continuation-production.test.ts`
@@ -108,6 +112,9 @@ live input stream.
 Real batch CLI provenance is admitted through the installed shim's version probe, independently
 of optional warm-driver qualification. Native timing and token requirements remain fail-closed;
 admitting a current CLI executable supplies no warm qualification or performance verdict.
+Codex session observation excludes transcripts whose `session_meta` record has an absolute cwd
+identifying a different workspace, using canonical paths. Unknown metadata remains a candidate under
+existing identity rules; multiple candidates remain unresolved rather than supplying a guessed resume identity.
 
 ### 3.2 Composition and retained surface inventory
 
@@ -233,8 +240,13 @@ still fail the run.
 
 Total batch duration uses the monotonic clock; UTC timestamps correlate and clip the native events.
 An interval union longer than the measured batch leaves overhead unmeasured.
-The interval ends at the SDK's `TurnOutcome.terminalAt`, retained as `turn.terminalAt`; later drain
-completion does not extend native work, and a missing native end stays unmeasured.
+Warm intervals end at the SDK's `TurnOutcome.terminalAt`, retained as `turn.terminalAt`.
+CLI Codex intervals use the native transcript's paired `task_started`/`task_complete` timestamps
+and matching turn ID, only for an exactly linked session with one turn inside the claimed execution
+window. Missing, ambiguous or mismatched boundaries stay unmeasured. Later drain completion never
+extends native work.
+Token and model facts use exact run/session links restricted to the native interval; resuming one
+session across tasks never assigns its whole-session token total to each task.
 Orchestration share subtracts the clipped union of native accepted-to-terminal execution intervals
 from total batch wall time. This boundary is accepted agent execution, including its tool work;
 it is not provider-only inference latency. Parallel durations are never summed before subtraction.

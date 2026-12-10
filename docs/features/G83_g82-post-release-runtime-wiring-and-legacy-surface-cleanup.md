@@ -6,25 +6,29 @@ status: active
 priority: P2
 tags: []
 created_at: "2026-12-07T19:41:54.487Z"
-updated_at: "2026-12-08T02:12:19.922Z"
+updated_at: "2026-12-09T23:56:03.390Z"
 ---
 
 # G83: G82 Post-Release Runtime Wiring and Legacy Surface Cleanup
 
 ## Goal
 
-Close all 10 post-release runtime wiring gaps and legacy surface residue findings (F1–F10) identified in the `spur 0.4.57` (`G82`) audit: wire `WarmSessionPool` + `warmIdleTtlMs` and `autoSynthesizeFromDoctor` in production, wire final-task `feature-lifecycle` auto-trigger, consume `readStageHandoff` in downstream `task-pipeline` stages, tighten `sp_workflow_continue` MCP schema validation, finish Board `a2a.*` migration + fix `A2aSequence` empty-state hint, remove `a2a-cli` from `self-install.ts`, and clean residual `spur message` / `sp_message_*` docs and E2E labels.
+Close all 10 post-release runtime wiring gaps and legacy surface residue findings (F1–F10) identified in the `spur 0.4.57` (`G82`) audit: retain explicitly injected `WarmSessionPool` + `warmIdleTtlMs` while ordinary CLI loops use CLI/resume (task1558), and retain `autoSynthesizeFromDoctor` in production, wire final-task `feature-lifecycle` auto-trigger, consume `readStageHandoff` in downstream `task-pipeline` stages, tighten `sp_workflow_continue` MCP schema validation, finish Board `a2a.*` migration + fix `A2aSequence` empty-state hint, remove `a2a-cli` from `self-install.ts`, and clean residual `spur message` / `sp_message_*` docs and E2E labels.
 
 ## Scope
 
 ### In Scope
-- F1/F2: Wire `WarmSessionPool` + `warmIdleTtlMs` idle sweeper and shutdown into `runAgentLoop` (`apps/cli/src/commands/agent/shared.ts`), and wire `autoSynthesizeFromDoctor` in `FleetService`.
+- F1/F2: Ordinary CLI loops use CLI/resume without constructing a warm pool (task1558). Retain the explicit injected `WarmSessionPool` seam, configured idle TTL and caller-owned sweep/shutdown lifecycle, accepted TTL schema and exports; retain `autoSynthesizeFromDoctor` in `FleetService`.
 - F3/F4/F8: Wire final-task `feature-lifecycle` (`active → verifying → done`) auto-trigger in `FleetIntegrationQueue` / `StrategyRuntime`, consume `readStageHandoff` in downstream `agent.run` / `task-pipeline` stages, and enforce `additionalProperties: false` + strict `receipt` validation in `sp_workflow_continue`.
 - F5/F6/F7/F9/F10: Complete Board UI migration off `api.inbox.*` (`InboxView`, `MemberDetail`, `useIntegrations`, `A2aSequence`) onto `a2a.*`, fix `A2aSequence.tsx:1070` retired `spur message send` hint, remove `a2a-cli` from `self-install.ts`, and clean stale `spur message` / `sp_message_*` refs in `AGENTS.md`, `plugins/sp/README.md`, `plugins/sp/skills/spur-cli/references/agent.md`, and `scripts/commands/fleet-e2e.ts`.
 
 ### Out of Scope
 - Changing Layer-1 file-based Feature/Task storage or re-introducing `spur message` CLI verbs.
 - Destructive SQLite schema changes to `inbox_messages` (remains private behind `A2aTaskService`).
+
+### Task1558 performance boundary
+
+2026-12-09 owner-approved task1558 shipping scope: Robin explicitly selected "Retire shipping promise (Recommended)" after disclosure of all13 code gates PASS and the retained native ratio0.632/overhead17.01% misses. Baseline-first correctness and compatibility may ship with an honestly unqualified performance result. Only the hard task-shipping performance promise is retired; all frozen benchmark thresholds, validators, nonzero failures, negative Claude receipts and warm-qualification fences remain unchanged. No performance PASS or universal speed claim follows.
 
 ## Acceptance Criteria
 
@@ -33,9 +37,10 @@ Feature: G82 Post-Release Runtime Wiring and Legacy Surface Cleanup
 
   @core
   Scenario: R1 — WarmSessionPool with warmIdleTtlMs and autoSynthesizeFromDoctor are wired in production
-    Given a Spur project with agent.fleet.warmIdleTtlMs configured and optional autoSynthesizeFromDoctor enabled
-    When a persistent agent loop runs turns and sits idle past warmIdleTtlMs or FleetService resolves an empty members list
-    Then runAgentLoop instantiates WarmSessionPool with warmIdleTtlMs, sweeps idle sessions without interrupting active turns, and closes all sessions on shutdown
+    Given a Spur project with an explicitly injected WarmSessionPool, agent.fleet.warmIdleTtlMs configured, and optional autoSynthesizeFromDoctor enabled
+    When the injected pool runs turns and sits idle past warmIdleTtlMs, an ordinary CLI loop starts, or FleetService resolves an empty members list
+    Then the injected caller owns the configured pool, sweeps idle sessions without interrupting active turns, and closes its sessions on shutdown
+    And ordinary CLI loops create no pool, sweeper or openTurnSession attempt; the retained TTL field does not enable one
     And FleetService synthesizes default local members from healthy doctor executors when autoSynthesizeFromDoctor is true
 
   @core
@@ -68,6 +73,10 @@ Feature: G82 Post-Release Runtime Wiring and Legacy Surface Cleanup
 <!-- END AUTO-GENERATED -->
 
 ## Notes
+
+Task1558 supersedes the original automatic CLI pool composition in F1/F2 and R1 with its accepted baseline-first design: ordinary CLI/resume plus explicitly injected optional warm execution. This aligns feature wording with the implementation and preserves TTL/export compatibility, injected-pool fencing and doctor synthesis. Task1558 performance thresholds and all retained negative measurements remain unchanged.
+
+2026-12-09 owner-approved task1558 shipping scope: Robin explicitly selected "Retire shipping promise (Recommended)" after disclosure of all13 code gates PASS and the retained native ratio0.632/overhead17.01% misses. Baseline-first correctness and compatibility may ship with an honestly unqualified performance result. Only the hard task-shipping performance promise is retired; all frozen benchmark thresholds, validators, nonzero failures, negative Claude receipts and warm-qualification fences remain unchanged. No performance PASS or universal speed claim follows.
 
 ## History
 
