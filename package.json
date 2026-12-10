@@ -38,7 +38,7 @@
             "@gobing-ai/ts-rule-engine": "0.9.1",
             "@gobing-ai/ts-runtime": "0.9.1",
             "@gobing-ai/ts-utils": "0.9.1",
-            "@gobing-ai/superskill": "0.3.48",
+            "@gobing-ai/superskill": "0.4.0",
             "onnxruntime-node": "1.31.1",
             "@orpc/client": "1.14.4",
             "@orpc/contract": "1.14.4",
