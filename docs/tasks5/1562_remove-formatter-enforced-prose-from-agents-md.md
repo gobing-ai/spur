@@ -4,8 +4,8 @@ name: Remove formatter-enforced prose from AGENTS.md
 status: backlog
 template: feature-impl
 created_at: 2026-12-09T23:57:33.377Z
-updated_at: "2026-12-10T00:19:40.724Z"
-feature_id: L
+updated_at: "2026-12-10T01:38:16.484Z"
+feature_id: I69
 
 ---
 
@@ -59,3 +59,6 @@ Intent — goal: AGENTS.md stops restating what biome.json enforces; non-goals: 
 <!-- Links to the parent feature, design docs, related tasks, or external references. -->
 
 ### History
+
+- 2026-12-10T01:38:16.484Z feature_id L → I69 (system)
+

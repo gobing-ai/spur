@@ -4,8 +4,8 @@ name: Emit session-review lessons as superskill ingest proposals
 status: backlog
 template: feature-impl
 created_at: 2026-12-09T23:57:36.079Z
-updated_at: "2026-12-10T00:19:47.754Z"
-feature_id: L
+updated_at: "2026-12-10T01:38:16.484Z"
+feature_id: I69
 
 ---
 
@@ -56,3 +56,6 @@ Intent — goal: session-review lessons become staged Superskill edits or check 
 <!-- Links to the parent feature, design docs, related tasks, or external references. -->
 
 ### History
+
+- 2026-12-10T01:38:16.484Z feature_id L → I69 (system)
+

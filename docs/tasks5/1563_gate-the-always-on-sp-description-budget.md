@@ -4,8 +4,8 @@ name: Gate the always-on sp description budget
 status: backlog
 template: feature-impl
 created_at: 2026-12-09T23:57:34.499Z
-updated_at: "2026-12-10T00:19:46.764Z"
-feature_id: L
+updated_at: "2026-12-10T01:38:16.484Z"
+feature_id: I69
 
 ---
 
@@ -57,3 +57,6 @@ Intent — goal: cap the always-on description cost of the sp plugin; non-goals:
 <!-- Links to the parent feature, design docs, related tasks, or external references. -->
 
 ### History
+
+- 2026-12-10T01:38:16.484Z feature_id L → I69 (system)
+

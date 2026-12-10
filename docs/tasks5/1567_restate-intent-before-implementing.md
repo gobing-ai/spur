@@ -4,8 +4,8 @@ name: Restate intent before implementing
 status: backlog
 template: feature-impl
 created_at: 2026-12-09T23:57:37.660Z
-updated_at: "2026-12-10T00:19:49.018Z"
-feature_id: L
+updated_at: "2026-12-10T01:38:16.484Z"
+feature_id: I69
 
 ---
 
@@ -56,3 +56,6 @@ Intent — goal: implementers restate intent before editing; non-goals: a new ta
 <!-- Links to the parent feature, design docs, related tasks, or external references. -->
 
 ### History
+
+- 2026-12-10T01:38:16.484Z feature_id L → I69 (system)
+
