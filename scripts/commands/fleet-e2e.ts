@@ -2296,17 +2296,17 @@ function gateExecutionsFromProject(scratch: string): BatchGateExecution[] | null
     }
 }
 
-interface HistoryBatchMetadata {
-    inputTokens: number | null;
-    model: string | null;
+interface HistoryBatchSession {
+    sessionId: string | null;
+    sourceFile: string | null;
 }
 
-async function historyInputTokens(
+async function historyBatchSessions(
     project: Awaited<ReturnType<typeof createMigratedDb>>,
     agent: string,
     scratch: string,
     runIds: readonly string[],
-): Promise<Map<string, HistoryBatchMetadata>> {
+): Promise<Map<string, HistoryBatchSession>> {
     if (runIds.length === 0) return new Map();
     // The importer is the only source of token facts. A failed import is evidence-unavailable,
     // never a zero-token estimate, so the qualification gate remains closed.
@@ -2316,31 +2316,120 @@ async function historyInputTokens(
         const placeholders = runIds.map(() => '?').join(', ');
         const rows = await project.queryAll<{
             run_id: string;
-            input_tokens: number | string | null;
-            model: string | null;
-            model_count: number | string | null;
+            session_id: string | null;
+            source_file: string | null;
+            file_count: number | string | null;
+            session_count: number | string | null;
         }>(
-            `SELECT hrs.run_id AS run_id, SUM(m.input_tokens) AS input_tokens,
-                    MIN(NULLIF(m.model, '')) AS model,
-                    COUNT(DISTINCT NULLIF(m.model, '')) AS model_count
+            `SELECT hrs.run_id AS run_id,
+                    MIN(hrs.session_id) AS session_id, MIN(m.source_file) AS source_file,
+                    COUNT(DISTINCT m.source_file) AS file_count,
+                    COUNT(DISTINCT hrs.session_id) AS session_count
              FROM history_run_session hrs
              JOIN history_message m ON m.source = hrs.source AND m.session_id = hrs.session_id
              WHERE hrs.exactness = 'exact' AND hrs.session_id IS NOT NULL AND hrs.run_id IN (${placeholders})
              GROUP BY hrs.run_id`,
             ...runIds,
         );
-        const tokens = new Map<string, HistoryBatchMetadata>();
+        const sessions = new Map<string, HistoryBatchSession>();
         for (const row of rows) {
-            const value = Number(row.input_tokens);
-            const modelCount = Number(row.model_count);
-            tokens.set(row.run_id, {
-                inputTokens: Number.isFinite(value) && value > 0 ? value : null,
-                model: modelCount === 1 && typeof row.model === 'string' && row.model !== '' ? row.model : null,
+            sessions.set(row.run_id, {
+                sessionId: Number(row.session_count) === 1 ? row.session_id : null,
+                sourceFile: Number(row.file_count) === 1 ? row.source_file : null,
             });
         }
-        return tokens;
+        return sessions;
     } catch {
         return new Map();
+    }
+}
+
+/** A resumed session contains other runs; only this native interval supplies token/model facts. */
+export async function historyWindowMetadata(
+    project: Awaited<ReturnType<typeof createMigratedDb>>,
+    runId: string,
+    interval: Pick<BatchAgentInterval, 'acceptedAt' | 'terminalAt'>,
+): Promise<{ inputTokens: number | null; model: string | null }> {
+    try {
+        const row = await project.queryFirst<{
+            input_tokens: number | string | null;
+            model: string | null;
+            model_count: number | string | null;
+        }>(
+            `SELECT SUM(m.input_tokens) AS input_tokens, MIN(NULLIF(m.model, '')) AS model,
+                   COUNT(DISTINCT NULLIF(m.model, '')) AS model_count
+            FROM history_message m
+            WHERE EXISTS (SELECT 1 FROM history_run_session h WHERE h.run_id = ? AND h.exactness = 'exact'
+                          AND h.source = m.source AND h.session_id = m.session_id)
+              AND julianday(m.ts) BETWEEN julianday(?) AND julianday(?)`,
+            runId,
+            interval.acceptedAt,
+            interval.terminalAt,
+        );
+        const value = Number(row?.input_tokens);
+        return {
+            inputTokens: Number.isFinite(value) && value > 0 ? value : null,
+            model:
+                Number(row?.model_count) === 1 && typeof row?.model === 'string' && row.model !== '' ? row.model : null,
+        };
+    } catch {
+        return { inputTokens: null, model: null };
+    }
+}
+
+/** Native CLI history boundaries, never process start/exit or the surrounding workflow duration. */
+export function codexHistoryInterval(
+    text: string,
+    sessionId: string,
+    identity: RealBatchTaskIdentity,
+    window: { executionId: string; start: number; end: number },
+): BatchAgentInterval | null {
+    try {
+        const records = text
+            .split('\n')
+            .filter((line) => line.trim() !== '')
+            .map(
+                (line) =>
+                    JSON.parse(line) as {
+                        type?: string;
+                        timestamp?: string;
+                        payload?: { id?: string; type?: string; turn_id?: string };
+                    },
+            );
+        const sessions = records.filter((row) => row.type === 'session_meta');
+        if (sessions.length !== 1 || sessions[0]?.payload?.id !== sessionId) return null;
+        const starts = records.filter(
+            (row) =>
+                row.type === 'event_msg' &&
+                row.payload?.type === 'task_started' &&
+                Date.parse(row.timestamp ?? '') >= window.start &&
+                Date.parse(row.timestamp ?? '') <= window.end,
+        );
+        if (starts.length !== 1) return null;
+        const start = starts[0];
+        const turnId = start?.payload?.turn_id;
+        if (start === undefined || typeof turnId !== 'string' || turnId === '') return null;
+        const ends = records.filter(
+            (row) =>
+                row.type === 'event_msg' && row.payload?.type === 'task_complete' && row.payload.turn_id === turnId,
+        );
+        if (ends.length !== 1) return null;
+        const acceptedAt = start.timestamp ?? '';
+        const terminalAt = ends[0]?.timestamp ?? '';
+        const startedAtMs = Date.parse(acceptedAt);
+        const finishedAtMs = Date.parse(terminalAt);
+        if (!Number.isFinite(finishedAtMs) || finishedAtMs < startedAtMs || finishedAtMs > window.end) return null;
+        return {
+            taskId: identity.wbs,
+            runId: identity.runId,
+            executionId: window.executionId,
+            acceptedAt,
+            terminalAt,
+            startedAtMs,
+            finishedAtMs,
+        };
+    } catch {
+        return null;
     }
 }
 
@@ -2551,7 +2640,7 @@ async function runRealBatchLane(input: {
         const wallMs = performance.now() - monotonicStartMs;
         await stopLoops();
         const rows = await readPerfPhaseRows(dao);
-        const tokenMap = await historyInputTokens(
+        const sessionMap = await historyBatchSessions(
             db,
             input.agent,
             project.scratch,
@@ -2574,13 +2663,45 @@ async function runRealBatchLane(input: {
                 .sort((a, b) => Date.parse(a.at) - Date.parse(b.at))
                 .at(-1);
             const integratedEvent = integrated.get(wbs);
-            const interval = identity === undefined ? null : nativeIntervalForTask(rows, identity);
+            const history = identity === undefined ? undefined : sessionMap.get(identity.runId);
+            let interval = identity === undefined ? null : nativeIntervalForTask(rows, identity);
+            if (
+                interval === null &&
+                input.agent === 'codex' &&
+                identity !== undefined &&
+                history?.sessionId != null &&
+                history.sourceFile != null
+            ) {
+                const ownRows = rows.filter(
+                    (row) => row.runId === identity.runId || row.payload.runId === identity.runId,
+                );
+                const claim = ownRows.find((row) => row.name === 'claim');
+                const executionId = claim?.payload.executionId;
+                const terminal = ownRows
+                    .filter((row) => row.name === 'terminal' && row.payload.executionId === executionId)
+                    .at(-1);
+                if (typeof executionId === 'string' && claim !== undefined && terminal !== undefined) {
+                    try {
+                        interval = codexHistoryInterval(
+                            readFileSync(history.sourceFile, 'utf8'),
+                            history.sessionId,
+                            identity,
+                            { executionId, start: Date.parse(claim.at), end: Date.parse(terminal.at) },
+                        );
+                    } catch {
+                        /* Unreadable native evidence remains unqualified. */
+                    }
+                }
+            }
             if (interval !== null) intervals.push(interval);
             const dispatchedAt = enqueue?.at ?? new Date(startMs).toISOString();
             const receiptAt = terminal?.at ?? new Date(endMs).toISOString();
-            const history = identity === undefined ? undefined : tokenMap.get(identity.runId);
-            const inputTokens = history?.inputTokens ?? null;
-            const model = interval?.model ?? history?.model ?? null;
+            const metadata =
+                identity === undefined || interval === null
+                    ? { inputTokens: null, model: null }
+                    : await historyWindowMetadata(db, identity.runId, interval);
+            const inputTokens = metadata.inputTokens;
+            const model = interval?.model ?? metadata.model;
             const provider = interval?.provider ?? null;
             const reasoning = interval?.reasoning ?? null;
             taskRows.push({

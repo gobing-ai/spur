@@ -27,11 +27,14 @@ import { tmpdir } from 'node:os';
 import { basename, join, resolve } from 'node:path';
 import { redactProbeOutput } from '@gobing-ai/spur-app';
 import { getEnvVar, setEnvVar } from '@gobing-ai/spur-config';
+import { createMigratedDb, RunSessionDao } from '@gobing-ai/spur-domain';
 import { getAgentShim, type TurnSessionDriver } from '@gobing-ai/ts-ai-runner';
 import {
     batchCliBinary,
+    codexHistoryInterval,
     commitFinishedBatchLane,
     gateTimingFromReceipt,
+    historyWindowMetadata,
     nativeIntervalForTask,
     parsePerfArgs,
     perfModesOf,
@@ -40,6 +43,90 @@ import {
     sourceTreeDigest,
     warmRow,
 } from './fleet-e2e';
+
+test('resumed CLI runs receive only their own native-window tokens and model from exact history links', async () => {
+    const db = await createMigratedDb({ url: ':memory:' });
+    try {
+        const links = new RunSessionDao(db);
+        for (const runId of ['first', 'resumed', 'unresolved']) {
+            await links.insert({
+                runId,
+                source: 'codex',
+                sessionId: 'shared-session',
+                exactness: runId === 'unresolved' ? 'unresolved' : 'exact',
+                mechanism: 'observed',
+                resolvedAt: '1970-01-01T00:00:20.000Z',
+            });
+        }
+        for (const [i, session, ts, model, tokens] of [
+            [1, 'shared-session', '1970-01-01T00:00:01.000Z', 'model-a', 10],
+            [2, 'shared-session', '1970-01-01T00:00:11.000Z', 'model-b', 20],
+            [3, 'foreign-session', '1970-01-01T00:00:01.000Z', 'foreign', 99],
+        ] as const) {
+            await db.run(
+                `INSERT INTO history_message
+                (record_hash, source, source_file, source_line, session_id, seq, role, record_type,
+                 disposition, ts, model, input_tokens, provenance, imported_at)
+                VALUES (?, 'codex', 'native.jsonl', ?, ?, ?, 'assistant', 'message', 'keep', ?, ?, ?, 'ambient', ?)`,
+                `record-${i}`,
+                i,
+                session,
+                i,
+                ts,
+                model,
+                tokens,
+                ts,
+            );
+        }
+        const first = { acceptedAt: '1970-01-01T00:00:00.000Z', terminalAt: '1970-01-01T00:00:05.000Z' };
+        const resumed = { acceptedAt: '1970-01-01T00:00:10.000Z', terminalAt: '1970-01-01T00:00:15.000Z' };
+        expect(await historyWindowMetadata(db, 'first', first)).toEqual({ inputTokens: 10, model: 'model-a' });
+        expect(await historyWindowMetadata(db, 'resumed', resumed)).toEqual({ inputTokens: 20, model: 'model-b' });
+        expect(await historyWindowMetadata(db, 'unresolved', first)).toEqual({ inputTokens: null, model: null });
+        expect(await historyWindowMetadata(db, 'missing', first)).toEqual({ inputTokens: null, model: null });
+    } finally {
+        db.close();
+    }
+});
+
+test('CLI benchmark intervals require one paired native Codex turn in the exact session and execution window', () => {
+    const identity = { wbs: '0001', runId: 'run-1', attempt: 1, key: 'task:0001:1' };
+    const window = { executionId: 'exec-1', start: 20_000, end: 30_000 };
+    const meta = { type: 'session_meta', payload: { id: 'session-1' } };
+    const start = {
+        type: 'event_msg',
+        timestamp: '1970-01-01T00:00:21.000Z',
+        payload: { type: 'task_started', turn_id: 'turn-1' },
+    };
+    const end = {
+        type: 'event_msg',
+        timestamp: '1970-01-01T00:00:25.000Z',
+        payload: { type: 'task_complete', turn_id: 'turn-1' },
+    };
+    const text = (...rows: unknown[]) => rows.map((row) => JSON.stringify(row)).join('\n');
+    expect(codexHistoryInterval(text(meta, start, end), 'session-1', identity, window)).toMatchObject({
+        taskId: '0001',
+        runId: 'run-1',
+        executionId: 'exec-1',
+        startedAtMs: 21_000,
+        finishedAtMs: 25_000,
+    });
+    for (const invalid of [
+        text(meta, start),
+        text(meta, end),
+        text(meta, start, { ...end, payload: { ...end.payload, turn_id: 'other' } }),
+        text(meta, start, { ...end, timestamp: 'invalid' }),
+        text(meta, start, { ...end, timestamp: '1970-01-01T00:00:19.000Z' }),
+        text(meta, start, { ...end, timestamp: '1970-01-01T00:00:31.000Z' }),
+        text(meta, start, end, start, end),
+        text({ ...meta, payload: { id: 'other-session' } }, start, end),
+        text(start, end),
+        '{bad json',
+    ])
+        expect(codexHistoryInterval(invalid, 'session-1', identity, window)).toBeNull();
+    const prior = { ...start, timestamp: '1970-01-01T00:00:01.000Z', payload: { ...start.payload, turn_id: 'prior' } };
+    expect(codexHistoryInterval(text(meta, prior, start, end), 'session-1', identity, window)).not.toBeNull();
+});
 
 test('native intervals end at SDK settlement, excluding later drain cleanup and refusing missing native ends', () => {
     const identity = { wbs: '0001', runId: 'run-1', attempt: 1, key: 'task:0001:1' };
