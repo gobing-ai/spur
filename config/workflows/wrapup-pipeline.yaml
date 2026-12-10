@@ -106,7 +106,8 @@ states:
             A row absent from docs/04_DESIGN.md for a superseded satellite is intentional: do NOT re-add it. The batch task
             list is the normalized, validated capture at .spur/run/${vars.__runId}-wrapup-tasks.json — read it for the WBS
             ids; never re-parse raw input. THEN extract working learnings from those tasks — conventions, errors fixed,
-            patterns, gotchas, grouped by date and task WBS — as raw markdown (no fences) and END your final message with that
+            patterns, gotchas, grouped by date and task WBS; a recurring review Enforce rule/lint class adds a bullet
+            `Rule candidate: <class>` (propose only) — as raw markdown (no fences) and END your final message with that
             markdown (it is captured to the run-scoped .spur/run/${vars.__runId}-wrapup-learnings.md).
           role: coder
           answerFile: .spur/run/${vars.__runId}-wrapup-learnings.md

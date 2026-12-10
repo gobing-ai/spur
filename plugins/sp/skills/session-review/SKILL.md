@@ -176,6 +176,17 @@ observation adopted from the 0912 workflow baseline cites its anchor
 (`docs/reports/i31/0912-workflow-baseline.md`) and owner handoff, and carries no unsupported
 performance claim.
 
+Classify each lesson before proposing it (1565):
+
+- **Enforceable** (a rule, lint, type or test could catch it): name that check and its owner; it
+  becomes a backlog candidate, not prose.
+- **Capability wording** (a skill, agent, command or `AGENTS.md` line misled the agent): propose an
+  edit to the existing file, never a new one. Write the edits for one target to
+  `.spur/run/session-review-<target>.proposal.json` in Superskill's ingest shape —
+  `{"changes":[{"dimension","location","current","proposed","reason"}]}`, `current` quoted verbatim —
+  and print `superskill <skill|agent|command|magent> evolve <name> --ingest <file>`. Ingest only
+  stages the proposal; applying it needs the operator's `--accept <id>`. Never run `--accept`.
+
 ### Triage (only with `--fix auto|all`)
 
 | Applied fix / created task | Bucket | What + verification |

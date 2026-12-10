@@ -83,6 +83,15 @@ function anchorSet(file: string): Set<string> {
     return anchors;
 }
 
+/**
+ * The `description` an agent sees, via a real YAML parse: a regex over the raw frontmatter reads
+ * block scalars (`description: >`) as one or two characters and silently unbudgets them.
+ */
+function frontmatterOf(file: string): Record<string, unknown> {
+    const raw = readFileSync(file, 'utf8').split(/^---\s*$/m)[1] ?? '';
+    return (Bun.YAML.parse(raw) as Record<string, unknown> | null) ?? {};
+}
+
 describe('sp plugin structure — functional split invariants (task 0161 / ADR-028)', () => {
     test('R13 — cross-cutting.md exists exactly once across the plugin', () => {
         const copies = allMarkdown.filter((p) => p.endsWith('cross-cutting.md'));
@@ -856,12 +865,9 @@ describe('sp plugin structure — functional split invariants (task 0161 / ADR-0
         let aggregate = 0;
         const offenders: string[] = [];
         for (const skill of skillDirs) {
-            const text = readFileSync(join(SKILLS_DIR, skill, 'SKILL.md'), 'utf8');
-            const frontmatter = text.split('---')[1] ?? '';
-            const match = frontmatter.match(/^description:\s*([\s\S]*?)(?=\n[a-zA-Z_-]+:|\n?$)/m);
-            expect(match, `${skill} SKILL.md must have a description field`).not.toBeNull();
-            const raw = (match?.[1] ?? '').trim();
-            const desc = raw.replace(/^"|"$/g, '').replace(/^'|'$/g, '');
+            const description = frontmatterOf(join(SKILLS_DIR, skill, 'SKILL.md')).description;
+            expect(typeof description, `${skill} SKILL.md must have a description field`).toBe('string');
+            const desc = String(description).trim();
             aggregate += desc.length;
             const budget = ROUTER_SKILLS.has(skill) ? ROUTER_BUDGET : NON_ROUTER_BUDGET;
             if (desc.length > budget) {
@@ -873,6 +879,33 @@ describe('sp plugin structure — functional split invariants (task 0161 / ADR-0
             aggregate,
             `aggregate description chars (${aggregate}) must stay <= ${AGGREGATE_BUDGET}`,
         ).toBeLessThanOrEqual(AGGREGATE_BUDGET);
+    });
+
+    test('R42b — always-on description budget across skills, agents and commands (task 1563)', () => {
+        // Every model-invocable skill, agent and command description is listed to the agent on
+        // every turn, used or not; R42 caps only skills, and agents + commands are the other half.
+        // `disable-model-invocation: true` entries load only on explicit invocation, so they are
+        // excluded. Ratchet: lower the cap when descriptions shrink; raising it needs a reason here.
+        // 1563: frozen at the measured 20_366 (85 entries) plus a small headroom.
+        const ALWAYS_ON_BUDGET = 20_500;
+        const files = [
+            ...skillDirs.map((skill) => join(SKILLS_DIR, skill, 'SKILL.md')),
+            ...readdirSync(AGENTS_DIR)
+                .filter((f) => f.endsWith('.md'))
+                .map((f) => join(AGENTS_DIR, f)),
+            ...readdirSync(join(PLUGIN_ROOT, 'commands'))
+                .filter((f) => f.endsWith('.md'))
+                .map((f) => join(PLUGIN_ROOT, 'commands', f)),
+        ];
+        let total = 0;
+        for (const file of files) {
+            const frontmatter = frontmatterOf(file);
+            if (frontmatter['disable-model-invocation'] === true) continue;
+            if (typeof frontmatter.description === 'string') total += frontmatter.description.trim().length;
+        }
+        expect(total, `always-on description chars (${total}) must stay <= ${ALWAYS_ON_BUDGET}`).toBeLessThanOrEqual(
+            ALWAYS_ON_BUDGET,
+        );
     });
 
     test('R44 — skill BODY budgets: a SKILL.md is a dispatcher, not the whole procedure', () => {

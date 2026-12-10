@@ -209,6 +209,9 @@ requirements to files, picks the narrowest verification, implements in small sli
 causes, and writes a `## Solution` change-map via `spur task update`. It implements **only** behavior
 that traces to the task's AC or design — adjacent cleanup is recorded as a follow-up, not folded in.
 
+**Intent first (1567).** Before any edit, open `## Solution` with three lines: goal, non-goals, and
+the AC ids this pass addresses. Work that maps to no AC escalates instead of being built.
+
 Full procedure: **[references/implementation-patterns.md](references/implementation-patterns.md)** —
 preconditions, task-driven scope, pattern selection, progress persistence, handoff to testing/review.
 

@@ -17,7 +17,7 @@ import { captureCliSurface } from './helpers/cli-surface';
 const SKILL_DIR = join(import.meta.dir, '..', 'skills', 'issue-finding');
 const PLUGIN_ROOT = join(import.meta.dir, '..');
 
-type Fixture = {
+interface Fixture {
     fixture: string;
     source: string;
     expectedCategories: Array<{
@@ -30,7 +30,7 @@ type Fixture = {
         minSeverity?: string;
     }>;
     smokeCommand: string;
-};
+}
 
 const skill = readFileSync(join(SKILL_DIR, 'SKILL.md'), 'utf8');
 // 1476: the issue lens lives on dev-find (the dev-find-issue redirect is gone).
@@ -40,8 +40,14 @@ const expected = JSON.parse(readFileSync(join(SKILL_DIR, 'examples', 'expected-f
 
 // ─── R4: portable fallback parser (mirrors SKILL.md Phase 1 signal table) ───
 
-type ToolCall = { toolName: string; command: string };
-type ToolResult = { toolName: string; output: string };
+interface ToolCall {
+    toolName: string;
+    command: string;
+}
+interface ToolResult {
+    toolName: string;
+    output: string;
+}
 
 function parseToolCalls(lines: string[]): ToolCall[] {
     const calls: ToolCall[] = [];

@@ -181,6 +181,12 @@ P1/P2), `ACCEPTED` for a P4 observation you are not acting on, `OPEN` for one st
 parses these rows — your `Verdict:` line is the only gate — so the two must agree: a table with an
 open P1-P3 row carries a non-PASS verdict.
 
+**Enforce column (1564).** Name the cheapest deterministic check that would have caught the
+finding before review: `rule` (a `spur rule`), `lint` (a Biome rule), `type` (a type or schema
+change), `test` (a regression test), or `prose` only when no check can express it. A fix with a
+structural answer ships the structure, not a note: an instruction is the symptom. `dev-wrap` turns
+repeated `rule`/`lint` classes into rule candidates; nothing parses the cell otherwise.
+
 **Pipeline cost of an open finding (1122).** A non-PASS review routes through the
 `review-failure-class` decision to `remediate` instead of `done`. Open P1-P3 findings block `done`;
 fixing one invalidates the certified digest and re-runs gate → review on a fresh digest. Only P4 rows
@@ -200,12 +206,12 @@ shallower.
 **Verdict:** PASS | PARTIAL | FAIL
 ##### Findings (ranked)
 
-| # | Priority | Dimension | Finding | Location | Disposition |
-|---|----------|-----------|---------|----------|-------------|
-| 1 | P1 (blocker) | security | SQL injection in query builder | `src/api/users.ts:42` | OPEN |
-| 2 | P2 (major) | architecture | Shallow pass-through UserService | `src/services/users.ts:15` | OPEN |
-| 3 | P3 (minor) | correctness | Missing error branch in createUser | `src/api/users.ts:48` | RESOLVED (fixed in <sha>) |
-| 4 | P4 (advisory) | usability | `createUser` error text omits the field name | `src/api/users.ts:51` | ACCEPTED |
+| # | Priority | Dimension | Finding | Location | Disposition | Enforce |
+|---|----------|-----------|---------|----------|-------------|---------|
+| 1 | P1 (blocker) | security | SQL injection in query builder | `src/api/users.ts:42` | OPEN | lint |
+| 2 | P2 (major) | architecture | Shallow pass-through UserService | `src/services/users.ts:15` | OPEN | prose |
+| 3 | P3 (minor) | correctness | Missing error branch in createUser | `src/api/users.ts:48` | RESOLVED (fixed in <sha>) | test |
+| 4 | P4 (advisory) | usability | `createUser` error text omits the field name | `src/api/users.ts:51` | ACCEPTED | prose |
 
 ##### Functional Traceability
 
@@ -261,9 +267,9 @@ as an explicit gap in the report body (above), so a reader can re-check it.
 row that states what was reviewed and what was found — placeholder cells (empty, `—`, `n/a`) tell a reader nothing:
 
 ```markdown
-| # | Priority | Dimension | Finding | Location | Disposition |
-|---|----------|-----------|---------|----------|-------------|
-| 1 | P4 (advisory) | — | No P1–P3 findings: 6 changed files reviewed across all six dimensions; R1–R3 traceable to tests | `packages/app/src/workflow/proof-input-fingerprint.ts:102-160` | ACCEPTED |
+| # | Priority | Dimension | Finding | Location | Disposition | Enforce |
+|---|----------|-----------|---------|----------|-------------|---------|
+| 1 | P4 (advisory) | — | No P1–P3 findings: 6 changed files reviewed across all six dimensions; R1–R3 traceable to tests | `packages/app/src/workflow/proof-input-fingerprint.ts:102-160` | ACCEPTED | prose |
 ```
 
 ## Out of scope
