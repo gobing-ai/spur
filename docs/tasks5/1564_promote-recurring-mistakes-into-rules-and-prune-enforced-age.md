@@ -1,19 +1,36 @@
 ---
 schema_version: 1
 name: Promote recurring mistakes into rules and prune enforced AGENTS.md lines
-status: backlog
+status: todo
 template: feature-impl
 created_at: 2026-12-10T03:58:12.192Z
-updated_at: "2026-12-10T03:58:12.317Z"
+updated_at: "2026-12-10T04:05:01.035Z"
 feature_id: I69
 
+ac_altitude: task-local
+ac_numbering: task-local
+priority: P2
+estimate_hours: 1
+dependencies: ["1562"]
 ---
 
 ## 1564. Promote recurring mistakes into rules and prune enforced AGENTS.md lines
 
 ### Background
 
-Captured from the creation title: "Promote recurring mistakes into rules and prune enforced AGENTS.md lines".
+Feature I69: rules should come from mistakes that actually recur, and AGENTS.md should drop lines a check already enforces. Consolidates former tasks 1568 and 1569. Depends on task 1562's Enforce cell, which supplies the recurrence evidence.
+
+**Refine corrections (2026-12-09)**
+
+- R1 premise checked: `plugins/sp/skills/spur-cli/references/rules/operations.md` §add (lines 120–150) and the fixture convention (22–44). When no fixture exists, it currently says to "synthesize a fire fixture from the rule's own pattern". That is exactly the made-up-fixture gap R1 closes. No citation step exists yet.
+- R2 audit seeded so the implementer doesn't re-derive it (enforcers checked in the tree):
+  - `AGENTS.md:266` (plugin standalone): fully enforced by `config/rules/boundary/sp-plugin-standalone.yaml` (its header carries the 0.3.81–0.3.88 incident) and `bun run plugin-smoke`. Shorten it to a pointer.
+  - `AGENTS.md:250-252` (Conventional Commits, cog rejects `merge`): enforced by the `lefthook.yml` commit-msg `cog verify` hook and its prepare-commit-msg rewriter for default merge messages. Shorten it to one clause.
+  - `AGENTS.md:253` (no force-push, `--hard`, `.env*`, workflows): `protected-files.yaml` scans file content, not agent actions, so the line is not fully enforced. Keep.
+  - `AGENTS.md:254` (`vendors/` read-only): no write guard exists (`protected-files` only excludes `vendors/` from scanning). Keep.
+  - `AGENTS.md:141` (`@gobing-ai/*` over deep relative imports): no rule found. Keep, and treat it as a rule candidate under R1 once 2 occurrences exist.
+  - `AGENTS.md:53-61` (non-negotiables 1–6): routing and judgment. Keep. Item 1 is only partly guarded (MCP `sp_*` guard, CLI), since raw edits stay possible.
+- Background was a placeholder capture, now replaced. AC, Design and Plan were blank and are now filled.
 
 ### Requirements
 
@@ -22,7 +39,19 @@ Captured from the creation title: "Promote recurring mistakes into rules and pru
 
 ### Acceptance Criteria
 
-<!-- Number items AC1, AC2, … (never R<n> — that is the Requirements namespace). Preferred: `Scenario: AC1 — <concrete outcome> (req: R1)` blocks with Given/When/Then, declaring both `ac_altitude: task-local` and `ac_numbering: task-local` for task-local regression criteria (altitude skips only the feature-subset check; numbering makes `(req: R<n>)` count toward requirement coverage). Parsed checkbox rows `- [ ] AC1 — <title>` are supported but never bind requirements — only `Scenario:` titles read `(req: R<n>)`. Bare `- AC1` bullets are legacy unparsed records, not a traceability bypass. Requirements use `- [ ] R1. <text>`, checked at close. Do not leave placeholder AC here. -->
+```gherkin
+Feature: I69 task 1564
+
+  Scenario: AC1 — New rules are proven on recurring real mistakes (req: R1)
+    Given the rule-add procedure in spur-cli rules/operations.md
+    When an agent follows it for a mistake class with fewer than two cited real occurrences
+    Then no rule is written and the class is reported as a candidate; with two or more, the FIRE fixture reproduces one cited occurrence
+
+  Scenario: AC2 — AGENTS.md keeps only unenforced judgment (req: R2)
+    Given the audited AGENTS.md
+    When superskill magent evaluate runs on it and bun run spur-check runs
+    Then no enforceable_as finding remains, every removed or shortened line names its enforcer in the Solution, and the gate passes
+```
 
 ### Q&A
 
@@ -32,11 +61,32 @@ Captured from the creation title: "Promote recurring mistakes into rules and pru
 
 ### Design
 
-<!-- Chosen implementation approach, key tradeoffs, invariants, and impacted surfaces. -->
+**R1: rule-add evidence step** (prose in one file; no schema, CLI or engine change)
+
+- **Where:** `plugins/sp/skills/spur-cli/references/rules/operations.md`. Add a step between §add step 1 (Clarify intent) and step 2 (Reconcile), named **Cite occurrences**:
+  - list at least 2 real occurrences of the mistake class, each as a task `## Review` row whose Enforce cell is `rule` or `lint` (WBS plus row #), a `.spur/context/buglog.md` entry, or a `fix:` commit sha;
+  - with fewer than 2, stop and report the class as a candidate, with the evidence found so far.
+- **Fixture convention (§Fixture convention):** when the task is rule-add, the should-fire fixture is the smallest excerpt of a cited occurrence. Synthesizing from the rule's own pattern stays allowed only for `refine` and `scan`.
+- **Output contract:** add `citations[]` to the add output contract (prose list, not a schema field).
+- **Callers:** `/sp:rule-add` (`plugins/sp/commands/rule-add.md`) delegates to this file, so it needs no change unless it restates the steps. The implementer checks this with a grep, and edits the command only if it duplicates them.
+
+**R2: AGENTS.md prune**
+
+- Apply the seeded audit in Background. Shorten line 266 to: "Plugin standalone contract: enforced by `sp-plugin-standalone` and `bun run plugin-smoke`." Shorten lines 250–252 to: "Conventional Commits (`cog` hook; `BREAKING CHANGE:` footer for breaks)."
+- Re-audit the remaining non-negotiables and Conventions lines with the same test. A line goes only when a named rule, hook, test or CLI/MCP guard makes the mistake impossible; partial guards stay.
+- **Invariants:**
+  - no enforcer table;
+  - the routing table and harness-first contract stay;
+  - init templates (`config/templates/**/AGENTS*`) get the same change only if they carry the removed lines (portable change rule).
+
+**Budget:** small, under 1 h. Documentation-only diff: two files, plus templates only if they match.
 
 ### Plan
 
-<!-- Ordered implementation checklist. Fill before moving to todo/wip. -->
+1. Step 0: record `wc -c AGENTS.md` (baseline 15_431) and `superskill magent evaluate AGENTS.md --json` before any edit.
+2. R1: edit `rules/operations.md` §add (new Cite occurrences step, renumber the later steps inside that section only) and §Fixture convention (real-occurrence fire fixture for add). Grep `plugins/sp/commands/rule-add.md` for restated steps and align it if any exist.
+3. R2: apply the seeded shortenings, then re-audit the remaining lines. Record each removed or shortened line with its enforcer in the Solution. Mirror the change to init templates only where the same text exists.
+4. Verify: `superskill magent evaluate AGENTS.md --json` shows no `enforceable_as` findings, record the after byte count, and run `(cd plugins/sp && bun test)`, `bun run lint` and `bun run spur-check`.
 
 ### Solution
 
@@ -52,6 +102,11 @@ Captured from the creation title: "Promote recurring mistakes into rules and pru
 
 ### References
 
-<!-- Links to the parent feature, design docs, related tasks, or external references. -->
+- Feature: `docs/features/I69_pstack-absorption-enforce-over-prose-harness.md` (scenarios R7–R8)
+- Depends on: task 1562 (Enforce cell in super-reviewer findings)
+- Enforcers cited: `config/rules/boundary/sp-plugin-standalone.yaml`, `config/rules/structure/protected-files.yaml`, `lefthook.yml`
 
 ### History
+
+- 2026-12-10T04:05:01.035Z backlog → todo (system)
+
