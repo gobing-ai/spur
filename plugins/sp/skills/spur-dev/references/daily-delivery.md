@@ -7,7 +7,10 @@ session. To switch tiers, dispatch through `spur agent run --agent <configured-e
 with a concrete enabled profile from the effective Spur executor config. Use the first available
 standard profile in configured order for implementation and repairs. If none is available,
 record the missing tier and pause before increasing cost. When the idea ran on a named
-executor, pin verification to that resolved capable executor too. Render canonical command pointers
+executor, pin verification to that resolved capable executor too. For Spur CLI dispatch,
+pass the canonical Claude-style command as one literal argument. The runner resolves the
+receiver and translates at launch, including after escalation. For native host invocation
+or a displayed handoff, render command pointers
 for the **receiving** executor. For a command basename such as `dev-run`, prepend
 `/sp:` on Claude Code, `$sp-` on Codex, `/skill:sp-` on pi/omp, or `/sp-` elsewhere.
 Render once from the basename even if the installed controller shows a different spelling.
@@ -29,13 +32,40 @@ from that file. Reconcile any recorded in-flight run before starting another wri
    Recheck every member before implementation. Commit the scoped planning corpus so the
    implementation worktree starts from the verified plan. Leave unrelated changes untouched
    and use the worktree preflight if they block isolation. A partial batch is incomplete.
-3. Dispatch `/sp:dev-run <scope> --auto --agent inline --worktree --wrap` to the standard
+3. Select one implementation owner before the first dispatch. Read the matching project
+   from `spur projects list --fleet --json`. Use managed GTD when the declared fleet is
+   enabled, the declared and persisted strategies are both GTD, the orchestrator is
+   bound-online, isolated lanes are configured (`maxWriters`), and each candidate
+   the scheduler can choose for this task resolves to the selected standard tier. For an
+   assigned task check its member, otherwise check all eligible unassigned-task writers. Record the decision
+   and frozen scope before enrollment. Missing prerequisites select direct dispatch only
+   for tasks demonstrably free of an existing fleet tag, attempt or active writer.
+
+   **Managed GTD.** For each authorized ready todo task, recheck identity, dependency
+   readiness and assignee, then enroll with `spur task update <wbs> --add-tag fleet:auto --json`.
+   Preserve existing assignments. Prepare new tags through the CLI in a
+   temporary worktree from the clean planning commit, commit only those task files, and
+   fast-forward the base after checking its tip and status. This makes enrollment visible
+   to the project server as committed input for new lanes. On a changed base, reconcile
+   ownership before retrying. Stagger dependent
+   enrollment until prerequisites land. Reconcile previously tagged tasks and interrupted
+   wip against their recorded attempts. Use the project server's fenced scheduler and its
+   configured lane cap. Record each request key, member and receipt in the handoff.
+   Use the registered project server for member status (MCP `sp_agent_status` when exposed)
+   and `spur agent trace <run-id> --follow --json` for run lineage. A written tag,
+   an accepted message or a timeout cannot establish landing. On a partial or unknown
+   outcome keep the original owner and reconcile. Once the landed tasks are done,
+   run the existing wrap for the completed scope if wrap evidence is missing, then
+   continue at step 5. A task already in testing goes to independent verification
+   only after reconciliation confirms its writer has finished and its changes landed.
+
+   **Direct dispatch.** Dispatch `/sp:dev-run <scope> --auto --agent inline --worktree --wrap` to the standard
    executor. Use the feature's `--next` only for a complete feature. Throughout these steps
    use a WBS for one task, `--all --tasks <csv>` for an explicit set or
    `--all --feature <id>` for a whole feature. Wait for completion and check per-task results.
    On resume reconcile worktree markers, task receipts and landed commits before retrying.
 4. Follow the run owner's worktree landing contract. If successful work was retained, use
-   `/sp:dev-wrap --land-worktree <path>`. For any retained tree record its
+   `/sp:dev-wrap --worktree <path>`. For any retained tree record its
    path, branch, base and tip. Stop dependent work until integrated. For dirty main, present
    the actual affected paths for approval to commit them. Once authorized, commit only the
    reviewed changes, integrate on a clean base and verify the result. Conflicts requiring a

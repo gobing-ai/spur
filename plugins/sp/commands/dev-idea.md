@@ -1,8 +1,8 @@
 ---
-description: Turn a vague idea into a feature with AC and a decomposed task batch — discovery, idea-eval, feature-create, AC, system-design, decompose, batch-create (Design by default), handoff
+description: Plan an idea into features and ready tasks, or deliver it through implementation and verification when automatic delivery is requested
 requires: [cli:spur, local-fs]
 role: planner
-argument-hint: "\"<idea>\" | --from-file <path> [--skip-design] [--agent <inline|auto|name>] [--auto] [--plan-only]"
+argument-hint: "\"<idea>\" | --from-file <path> [--skip-design] [--agent <inline|auto|name>] [--auto] [--skip-run]"
 allowed-tools: ["Bash", "Read", "Skill", "AskUserQuestion"]
 ---
 
@@ -20,7 +20,7 @@ contract below maps to that workflow's transitions.
 | `--skip-design` | Omit system-design (and its approval gate) and per-task Design. | off |
 | `--agent` `<inline\|auto\|name>` | Who runs the model-bearing ideation. Omission and `inline` run `idea-pipeline.yaml` on the engine with `executor=host`, so each stage pauses with a work item this session performs; `auto` tier-resolves an executor and a name pins one, both dispatched as child processes. | inline |
 | `--auto` | Accept the pipeline's recommendation at every operator gate (see below). | off |
-| `--plan-only` | Return the planning handoff without dispatching implementation. With `--auto` alone, continue through verified local delivery. | off |
+| `--skip-run` | Return the planning handoff without dispatching implementation. With `--auto` alone, continue through verified local delivery. | off |
 
 For shared semantics, see the [flag glossary](../skills/spur-dev/references/flag-glossary.md).
 
@@ -30,8 +30,13 @@ For shared semantics, see the [flag glossary](../skills/spur-dev/references/flag
 /sp:dev-idea "<idea>" | --from-file <path>
   [--skip-design]                # design package off (system-design + task Design)
   [--agent <inline|auto|name>]   # inline is the current session; auto/name are async workers
-  [--auto] [--plan-only]          # automatic delivery or planning handoff only
+  [--auto] [--skip-run]          # automatic delivery or planning handoff only
 ```
+
+An explicit request such as “use dev-idea to plan and deliver this idea automatically”
+selects this command with `--auto`. An idea description alone selects interactive planning
+when this command is invoked. From a shell, pass the canonical command as one quoted
+argument to `spur agent run --agent planner`.
 
 There is **no** `--design` force flag. Design is default-on; only `--skip-design` opts out.
 
@@ -102,8 +107,8 @@ Flag → vars: `--auto` sets `profile=auto`, `idea_approved=true`, `design_appro
 
 **Automatic delivery**
 
-For `--auto` without `--plan-only`, set the existing workflow var `handoffMode=manual`
+For `--auto` without `--skip-run`, set the existing workflow var `handoffMode=manual`
 **before starting** the idea engine. This command owns delivery after terminal handoff.
 Follow [daily delivery](../skills/spur-dev/references/daily-delivery.md) in the invoking
-session. Cancellation, denial, or failed planning ends the chain. With `--plan-only`, also set `handoffMode=manual` and stop at the handoff.
+session. Cancellation, denial, or failed planning ends the chain. With `--skip-run`, also set `handoffMode=manual` and stop at the handoff.
 Interactive invocations without either flag preserve the existing handoff policy.

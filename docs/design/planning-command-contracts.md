@@ -208,6 +208,12 @@ verb, or subagent. SSOT:
 ### Automatic idea delivery
 
 The idea slash command with `--auto` owns local delivery after planning and selects manual
-engine handoff to avoid competing with the fleet consumer. `--plan-only` returns the handoff
+engine handoff to avoid competing with the fleet consumer. `--skip-run` returns the handoff
 without dispatch. The [delivery contract](../../plugins/sp/skills/spur-dev/references/daily-delivery.md)
 defines scope, executor selection, landing, independent verification and integrated gate recovery.
+
+The controller selects the managed GTD path for a live, enabled project fleet with a
+tier-compatible coder and isolated lanes. It enrolls the frozen ready tasks and follows
+their receipts. The project server wakes its orchestrator on events with a poll backstop.
+Integration syncs a feature after its last linked task lands and uses the guarded feature
+completion path. Existing features elsewhere in the project are outside the idea's scope.

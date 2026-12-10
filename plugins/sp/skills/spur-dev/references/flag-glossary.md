@@ -565,6 +565,9 @@ of `--fix auto` ([`--fix`](#flag-fix)).
 
 **Anchor:** `#flag-worktree`.
 
+On `dev-wrap`, supply the path of an existing retained worktree. This selects landing
+recovery. A bare flag is invalid because creating a new tree cannot recover a previous run.
+
 Batch commands plus single-task `dev-run`, review triage and wayfinding (`dev-find`, `dev-refine`, `dev-review`, `dev-run`, `dev-verify`): run the entire driver loop inside an isolated
 worktree instead of the operator's working directory. On `dev-review` the flag requires `--triage`
 and wraps the review-plus-triage pass

@@ -2,7 +2,7 @@
 description: Wrap up a single completed task — learnings, metrics, doc-sync, optional branch cleanup
 requires: [cli:spur, local-fs]
 role: coder
-argument-hint: "[<wbs>] [--all] [--since <iso>] [--feature <id>] [--status <s>] [--agent <inline|auto|name>] [--auto] [--merge] [--dry-run] | --land-worktree <path> [--dry-run]"
+argument-hint: "[<wbs>] [--all] [--since <iso>] [--feature <id>] [--status <s>] [--agent <inline|auto|name>] [--auto] [--merge] [--dry-run] | --worktree <path> [--dry-run]"
 allowed-tools: ["Bash", "Read", "AskUserQuestion"]
 ---
 
@@ -21,7 +21,7 @@ Wraps the **wrapup-pipeline.yaml** workflow.
 | `--status` `<s>` | Batch filter by task status. Requires `--all`. | — |
 | `--agent` `<inline\|auto\|name>` | Who runs the wrap's model-bearing steps. Wrap is workflow-backed (headless): `omit` and `--agent inline` resolve identically per task 0687 — tier substitution under objective trigger 3 (durable auditable run record required) with a warning naming the substituted executor; `auto` tier-resolves an executor; a name pins that executor into `vars.agent`. | inline |
 | `--auto` | Skip objective HITL gates. | off |
-| `--land-worktree <path>` | Recover local landing for one retained, successfully wrapped run. Exclusive with task selectors and workflow flags except `--dry-run`. | off |
+| `--worktree <path>` | Recover local landing for one retained, successfully wrapped run. Exclusive with task selectors and workflow flags except `--dry-run`. | off |
 | `--merge` | Merge the wrap branch. | off |
 | `--dry-run` | Validate and walk transitions without executing actions. Conditional states therefore resolve to their declared failure edges (their guard files are never written), so a render ending in `failed` is **not** a run failure — it reports "this state's route cannot be decided without running it". Use a real run to preview a route. | off |
 
@@ -35,7 +35,7 @@ For shared semantics, see the [flag glossary](../skills/spur-dev/references/flag
 
 **Retained worktree landing**
 
-`/sp:dev-wrap --land-worktree <path> [--dry-run]` resumes the Git landing step only.
+`/sp:dev-wrap --worktree <path> [--dry-run]` resumes the Git landing step only. Require an explicit path. Reject a bare flag before any Git mutation.
 Resolve the path via `git worktree list --porcelain`. For a missing path, inspect any recorded landing receipt and refs. Report already landed only with matching evidence. Match the run marker, recorded base
 and branch, successful task receipts and wrap result. Refuse ambiguous ownership, an
 unfinished pipeline, dirty retained worktree or an in-progress Git operation. With
