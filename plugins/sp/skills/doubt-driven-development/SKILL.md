@@ -94,7 +94,7 @@ For each thing the skeptic raised, classify it — do not argue with it reflexiv
 A finding you cannot classify is **actionable** until proven otherwise — the benefit of the doubt
 goes to the doubt.
 
-**Interrogate before fixing (1566).** For a claimed defect in code, demand proof: a failing test, a
+**Interrogate before fixing (1563).** For a claimed defect in code, demand proof: a failing test, a
 repro command, or a cited `file:line` that shows the violation. A finding that survives the rerun is
 actionable; one whose repro passes is noise, recorded with the command that disproved it. This keeps
 the loop from fixing defects the skeptic only imagined. When a run can settle a question, run it

@@ -1,23 +1,24 @@
 ---
 schema_version: 1
-name: Remove formatter-enforced prose from AGENTS.md
+name: Promote recurring mistakes into rules and prune enforced AGENTS.md lines
 status: backlog
 template: feature-impl
-created_at: 2026-12-09T23:57:33.377Z
-updated_at: "2026-12-10T01:38:16.484Z"
+created_at: 2026-12-10T03:58:12.192Z
+updated_at: "2026-12-10T03:58:12.317Z"
 feature_id: I69
 
 ---
 
-## 1562. Remove formatter-enforced prose from AGENTS.md
+## 1564. Promote recurring mistakes into rules and prune enforced AGENTS.md lines
 
 ### Background
 
-Captured from the creation title: "Remove formatter-enforced prose from AGENTS.md".
+Captured from the creation title: "Promote recurring mistakes into rules and prune enforced AGENTS.md lines".
 
 ### Requirements
 
-- [ ] R1. AGENTS.md stops restating biome.json formatter/linter settings (indent, width, quotes, semicolons, trailing commas, noExplicitAny) and points to biome.json; superskill magent evaluate reports zero enforceable_as findings. Covers AC1 — R1 AGENTS.md carries no formatter-enforced prose.
+- [ ] R1. The rule-add procedure (spur-cli rules/operations.md, Add) requires the FIRE fixture to reproduce a real incident and the rule to cite at least two occurrences of its mistake class: task Review rows whose Enforce cell names rule or lint, buglog entries or fix commits. With fewer than two cited occurrences the class stays a candidate and no rule is written. No schema change. Covers AC7 — R7 New rules are proven on recurring real mistakes.
+- [ ] R2. Audit every AGENTS.md non-negotiable for its enforcer (spur rule, hook, test, CLI or MCP guard). Remove or shorten each line whose enforcer already makes the mistake impossible; keep only routing and irreducible judgment; add no enforcer table, since a hand-kept table drifts. Evidence: before/after byte count, superskill magent evaluate with no enforceable_as findings, spur-check green. Covers AC8 — R8 AGENTS.md keeps only unenforced judgment.
 
 ### Acceptance Criteria
 
@@ -39,12 +40,7 @@ Captured from the creation title: "Remove formatter-enforced prose from AGENTS.m
 
 ### Solution
 
-Intent — goal: AGENTS.md stops restating what biome.json enforces; non-goals: other AGENTS.md trimming; AC: AC1.
-
-- `biome.json:50-52` — `style.useConsistentTypeDefinitions: error`, so "objects use interface" is now enforced, not prose.
-- `biome.json:57-69` — override exempting three files whose `type` aliases must stay assignable to index-signature constraints (`WorkflowObservabilityEventMap`, `SelectedEvidenceRow`, event-bridge test maps).
-- `AGENTS.md:148` — the two formatter/type lines replaced by one pointer to `biome.json`.
-- ~20 source files converted from object `type` to `interface` by the Biome autofix.
+<!-- Filled during implementation: file:line change map and concise rationale. -->
 
 ### Testing
 
@@ -59,6 +55,3 @@ Intent — goal: AGENTS.md stops restating what biome.json enforces; non-goals: 
 <!-- Links to the parent feature, design docs, related tasks, or external references. -->
 
 ### History
-
-- 2026-12-10T01:38:16.484Z feature_id L → I69 (system)
-

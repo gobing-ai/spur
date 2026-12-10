@@ -881,12 +881,12 @@ describe('sp plugin structure — functional split invariants (task 0161 / ADR-0
         ).toBeLessThanOrEqual(AGGREGATE_BUDGET);
     });
 
-    test('R42b — always-on description budget across skills, agents and commands (task 1563)', () => {
+    test('R42b — always-on description budget across skills, agents and commands (task 1562)', () => {
         // Every model-invocable skill, agent and command description is listed to the agent on
         // every turn, used or not; R42 caps only skills, and agents + commands are the other half.
         // `disable-model-invocation: true` entries load only on explicit invocation, so they are
         // excluded. Ratchet: lower the cap when descriptions shrink; raising it needs a reason here.
-        // 1563: frozen at the measured 20_366 (85 entries) plus a small headroom.
+        // 1562: frozen at the measured 20_366 (85 entries) plus a small headroom.
         const ALWAYS_ON_BUDGET = 20_500;
         const files = [
             ...skillDirs.map((skill) => join(SKILLS_DIR, skill, 'SKILL.md')),

@@ -181,7 +181,7 @@ P1/P2), `ACCEPTED` for a P4 observation you are not acting on, `OPEN` for one st
 parses these rows — your `Verdict:` line is the only gate — so the two must agree: a table with an
 open P1-P3 row carries a non-PASS verdict.
 
-**Enforce column (1564).** Name the cheapest deterministic check that would have caught the
+**Enforce column (1562).** Name the cheapest deterministic check that would have caught the
 finding before review: `rule` (a `spur rule`), `lint` (a Biome rule), `type` (a type or schema
 change), `test` (a regression test), or `prose` only when no check can express it. A fix with a
 structural answer ships the structure, not a note: an instruction is the symptom. `dev-wrap` turns

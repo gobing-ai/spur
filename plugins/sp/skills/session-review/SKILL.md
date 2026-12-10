@@ -176,7 +176,7 @@ observation adopted from the 0912 workflow baseline cites its anchor
 (`docs/reports/i31/0912-workflow-baseline.md`) and owner handoff, and carries no unsupported
 performance claim.
 
-Classify each lesson before proposing it (1565):
+Classify each lesson before proposing it (1563):
 
 - **Enforceable** (a rule, lint, type or test could catch it): name that check and its owner;
   `targetSurface` is `rule` or `code`.
