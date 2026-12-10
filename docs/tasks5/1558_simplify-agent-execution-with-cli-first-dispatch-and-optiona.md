@@ -4,7 +4,7 @@ name: Simplify agent execution with CLI-first dispatch and optional warm adapter
 status: done
 template: standard
 created_at: 2026-12-08T23:21:45.011Z
-updated_at: "2026-12-09T23:58:35.769Z"
+updated_at: "2026-12-10T01:40:23.469Z"
 
 priority: P1
 ac_numbering: task-local
@@ -125,6 +125,16 @@ All plan steps are complete. Step4 closed through Robin’s explicit owner-appro
 
 ### Solution
 
+#### Approved completion and readiness
+
+Robin explicitly selected "Retire shipping promise (Recommended)" after reviewing the completed code checks and retained numeric misses. The exact approved R7/AC7 scope is recorded in Requirements, Acceptance Criteria, Q&A, Design and G83 Scope/Notes: verified correctness, compatibility and truthful measurement may ship; only the task-shipping hard performance promise is retired. Every original benchmark target, nonzero qualification failure, negative receipt and warm qualification fence remains unchanged. No numeric performance PASS is claimed, and the retained native comparison keeps its pre-repair measured provenance.
+
+Canonical verdict and merged Review are PASS under that revised contract; every requirement, AC and plan step is complete. Normal task record walked1558 to done through the guards, without force-done or provenance bypass. Task strict-core as-done and G83 strict as-done checks PASS; the all13-stage source PASS was rebound through native same-tree reuse after the corpus approval writes. P2 strict readiness also PASS. All required code/build/CF/plugin evidence is retained in the historical notes below and in Testing. The task-closing approval did not authorize commits, pushes, tags or publication.
+
+#### Historical execution evidence — superseded checkpoints
+
+The following notes preserve the execution history. Their pending, FAIL and wip statements describe earlier checkpoints; the approved completion above and current Testing/Review own the final disposition.
+
 Baseline-first dispatch: an ordinary member loop runs the installed-agent CLI/resume executor and
 composes no warm pool; native correlated turns remain reachable only through the explicit
 `AgentLoopDeps.warmPool` injection seam.
@@ -164,7 +174,7 @@ warm-driver refusal. Both original failed Claude receipts are preserved. R7/AC7 
 no target, version or qualification rule was relaxed. Full matrix/canonical feature evidence remains
 incomplete, so the verification chain cannot advance the task to done.
 
-#### Completion follow-up — 2026-12-09
+##### Completion follow-up — 2026-12-09
 
 - Separated real CLI batch provenance from optional warm-driver version qualification in
   `scripts/commands/fleet-e2e.ts`. Two failure-first provenance regressions pass; missing
@@ -196,7 +206,7 @@ The operator's instruction to complete the remaining work authorized the owning 
 
 The unchanged consuming regression first failed at its 20 s test bound (`.spur/run/P2-runner-deadline-proof.log`), then all nine scenarios passed after the SDK patch (`.spur/run/P2-runner-consumer-green.log`:1-17, 125 assertions), including real replay subprocess native cancellation and deadline terminal attribution. SDK tests cover signal, deadline, pre-abort, reuse, cleanup and invalid budgets. Owning design: `docs/design/fleet-task-turn-execution.md` §3.1. This closes the specific deadline defect; it does not by itself replace the complete task-1558 verdict or certify its unrelated performance requirement. P2's final full feature gate is recorded separately.
 
-#### 2026-12-09 native completion follow-up
+##### 2026-12-09 native completion follow-up
 
 Repaired CLI session attribution in the existing RunSessionObserver: known foreign-workspace Codex metadata is excluded using canonical paths; unknown metadata remains a candidate and ambiguity remains unresolved. Failure-first observer/member-session proof:44 pass,131 assertions. Added fail-closed native task_started/task_complete interval collection for exactly linked Codex CLI history, and exact-run/native-window token/model attribution so resumed sessions do not repeat whole-session totals. Real SQLite/native-window regressions and existing benchmark rules:63 pass,299 assertions; full lint/typecheck PASS.
 
@@ -213,7 +223,7 @@ Gitignored fix-pass deliverables (exact modified ranges):
 - .spur/run/1558-real-cli-native-interval-proof.json:1-13
 - .spur/run/1558-current-warm-qualification.json:1-11
 
-#### Final production deadline handoff repair
+##### Final production deadline handoff repair
 
 Review found a separate downstream omission after the SDK repair: AgentRunExecutor calculated the effective timeout for CLI dispatch but omitted it from WarmTurnContext, and the warm dispatcher consequently called SDK startTurn without that budget. The new real-pool/action/replay-process scenario first failed with expected 250ms / received undefined (`.spur/run/1558-warm-action-deadline-red.log`). The minimal fix adds the optional effective budget to the existing context and forwards it at both handoffs; the SDK still owns the timer, native cancellation and bounded settlement. Signal and uncertainty/no-replay fences remain unchanged.
 
@@ -225,25 +235,19 @@ Native run_bbf20820-324f-46bd-a75c-92663a6d414d passed stages1–12 (14238 repos
 
 The retained native comparison predates this warm-only handoff repair and keeps its original measured provenance. The human measurement report explicitly states this boundary, and `.spur/run/1558-final-runtime-fingerprint.json` distinguishes the measured and final runtime. No current warm performance result is inferred. Original R7/AC7 remain unmet, the scope proposal is still pending Robin's explicit decision, and no benchmark promise/threshold/negative receipt was waived. No commit or publication.
 
-#### Native metadata ambiguity guard
+##### Native metadata ambiguity guard
 
 Failure-first edge fixtures reproduced false exact attribution when an unknown file's first record contained a foreign cwd outside session_meta, or a relative cwd inside session_meta. The workspace filter now trusts only absolute cwd values from actual session_meta records; all other metadata remains a candidate and ambiguity stays unresolved. It reuses the existing isAbsolute/canonical-path helpers. Observer/member-session suites:44 pass,133 assertions (`.spur/run/1558-session-meta-type-green.log`); red traces are `1558-session-meta-type-red.log` and `1558-session-meta-path-red.log`.
 
 This supersedes the last source-freeze checkpoint: native run_fb305dc3-ba38-40f2-87a9-2966627ef30b was interrupted for this bounded guard repair and is not a final code PASS. Its owned process tree was stopped, without touching unrelated processes. The native performance report explicitly retains its pre-repair provenance; no fresh performance result or scope waiver is inferred. The final gate must certify the resulting complete source once all build steps finish sequentially.
 
-#### Final complete-source certification
+##### Final complete-source certification
 
 Native G83 verification run_39076834-07de-4ded-8214-9a43a671a239 passed all13 stages on the final source:14238 repository tests/55343 assertions with certified coverage;64 repo-wide tests/805 assertions; heavy concurrent80 pass/463 assertions plus serial102 pass/1111 assertions, zero failures. The one inverse browser-unavailable sentinel was skipped because actual browser checks ran and passed. Final-source sequential build, CLI bundle and Cloudflare passed; unchanged plugin portability proof remains PASS. No thresholds, assertions, hooks or qualification fences were weakened.
 
 The canonical verifier now marks R1–R6/R8 and AC1–AC6/AC8 MET. Inline functional/SECUA/architecture Review supersedes the earlier missing-native-proof/MCP/deadline/code-gate findings. Task strict-core check passes. P2's feature verification was rebound to the same code PASS and strict as-done readiness passes.
 
 R7/AC7 remain UNMET: the retained complete native comparison misses ratio/overhead, and the optional installed-agent warm comparison is unavailable. No later Robin revision/retirement has been approved. Canonical verdict remains FAIL, task1558 remains wip, and strict G83 as-done readiness fails only with L4.verifying-incomplete-tasks naming1558. No force-done/provenance bypass, commit, tag, push or publication.
-
-#### Approved completion and readiness
-
-Robin explicitly selected "Retire shipping promise (Recommended)" after reviewing the completed code checks and retained numeric misses. The exact approved R7/AC7 scope is recorded in Requirements, Acceptance Criteria, Q&A, Design and G83 Scope/Notes: verified correctness, compatibility and truthful measurement may ship; only the task-shipping hard performance promise is retired. Every original benchmark target, nonzero qualification failure, negative receipt and warm qualification fence remains unchanged. No numeric performance PASS is claimed, and the retained native comparison keeps its pre-repair measured provenance.
-
-Canonical verdict and merged Review are PASS under that revised contract; every requirement, AC and plan step is complete. Normal task record walked1558 to done through the guards, without force-done or provenance bypass. Task strict-core as-done and G83 strict as-done checks PASS; the all13-stage source PASS was rebound through native same-tree reuse after the corpus approval writes. P2 strict readiness also PASS. All required code/build/CF/plugin evidence is recorded above and in Testing. No commit, push, tag or publication occurred.
 
 ### Testing
 
