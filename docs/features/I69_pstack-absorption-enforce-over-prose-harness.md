@@ -6,19 +6,29 @@ status: backlog
 priority: P2
 tags: []
 created_at: "2026-12-09T23:57:00.874Z"
-updated_at: "2026-12-10T01:40:54.798Z"
+updated_at: "2026-12-10T03:17:15.023Z"
 ---
 
 # I69: pstack absorption: enforce-over-prose harness
 
 ## Goal
 
-Absorb the enforceable, verified parts of poteto's pstack ("no-prose", "encode lessons in structure", arena/interrogate, reflect) into spur's harness: prefer a deterministic check over instruction prose, turn recurring review findings into rules, and route skill-edit lessons to superskill's evolve gate. Evaluation of skills/AGENTS.md lives in superskill (shipped there 2026-12-09); this feature owns the spur half.
+Absorb the parts of poteto's pstack and its practitioner reports that survive independent evaluation against spur's direction (proposal-gated RSI through measured-improvement and improvement-review, and system simplification): prefer a deterministic check over instruction prose, prove rules on recurring real mistakes, demand run evidence for claimed defects, and feed lessons into the existing improvement-review ledger rather than a new channel. Skill and AGENTS.md evaluation lives in superskill (shipped 2026-12-09: enforceable-claim detection, eval-gated --prune); this feature owns the spur half.
 
 ## Scope
 
-- In: AGENTS.md formatter-prose removal; always-on description budget rule; review finding `Enforce` column + wrap-time rule candidates; session-review proposals in superskill ingest format; arena (gated on a regression suite) and evidence-only interrogation in parallel-execution and doubt-driven-development; intent restatement at implement time; rules proven on a real past mistake; AGENTS.md rule-to-enforcer table; a code-size improvement profile; a generated, proven project-local verification skill.
-- Out: new public `spur` nouns/verbs (verification generation lives in the existing sp:code-verification skill); new task sections (corpus schema change); rule-exemption schema fields; expanding adversarial review; trimming the 85 sp descriptions (a later --prune campaign once eval cases exist); race mode or wide parallel auto-merge as a default; never-opened skill/command reporting (H85 surface-usage owns it); new dependencies such as property-testing, mutation-testing or dead-code tools (each needs operator consent first).
+- In: AGENTS.md formatter-prose removal; always-on description budget test; review finding `Enforce` column; session-review lessons as an improvement-review sidecar; run evidence for claimed defects in doubt-driven-development; intent restatement at implement time; rule-add proven on two cited real incidents; pruning AGENTS.md lines an enforcer already covers.
+- Out, each with its reason:
+  - parallel arena: measured-improvement already runs metric-judged candidates.
+  - generated project-local verification skill: spur-check, rule presets and code-verification are that layer.
+  - size-only improvement profile: code reduction alone is not success (roadmap, 2026-11-05).
+  - wrap-time recurrence counting: persisted Review rows are the evidence.
+  - AGENTS.md enforcer table: a hand-kept table drifts.
+  - rule-exemption expiry: unenforced prose.
+  - new public `spur` nouns or verbs.
+  - never-opened skill reports: H85 surface-usage owns them.
+  - new dependencies (property, mutation or dead-code tools): operator consent first.
+  - trimming the sp descriptions: a later superskill --prune campaign once eval cases exist.
 
 ## Acceptance Criteria
 
@@ -31,49 +41,39 @@ Feature: pstack absorption: enforce-over-prose harness
     Then it reports no enforceable_as findings
 
   Scenario: R2 Always-on description budget is gated
-    Given plugins/sp model-invocable descriptions are measured
+    Given plugins/sp model-invocable skill, agent and command descriptions are measured
     When the total exceeds the recorded ceiling
-    Then spur rule run fails with the measured total and the ceiling
+    Then the plugin structure test fails with the measured total and the ceiling
 
   Scenario: R3 Review findings name their enforcement target
     Given super-reviewer emits a findings table
-    When a finding is mechanically catchable
-    Then its Enforce cell names rule, lint, type or test and wrap-up proposes a rule candidate for recurring classes
+    When a finding is recorded
+    Then its Enforce cell names rule, lint, type, test or prose
 
-  Scenario: R4 Session lessons become superskill proposals
-    Given session-review finds a lesson that edits a skill, agent, command or AGENTS.md
-    When it reports the improvement
-    Then it writes a superskill --ingest proposal file and applies nothing
+  Scenario: R4 Session lessons enter the improvement-review ledger
+    Given session-review finds an enforceable or capability-wording lesson
+    When the operator asks to act on it
+    Then a typed proposal sidecar is written and handed to /sp:dev-improvement-review, and session-review applies nothing
 
-  Scenario: R5 Arena and interrogate are available but not default
-    Given a metric-judged or high-risk change in a project with a runnable regression gate
-    When parallel-execution or doubt-driven-development is applied
-    Then the arena and interrogate procedures are documented with their cost, trigger and gate precondition, and a defect claim survives only with run evidence
+  Scenario: R5 Defect claims need run evidence
+    Given doubt-driven-development reconciles a claimed code defect
+    When the claim has no failing test, repro or cited file:line
+    Then it is not actionable, and a check is run instead of another skeptic pass when a run can settle it
 
   Scenario: R6 Implementation restates intent first
     Given the implement step starts on a task
     When code-implementation writes the Solution
     Then the Solution opens with goal, non-goals and the AC addressed
 
-  Scenario: R7 New rules are proven on a real mistake
-    Given a rule candidate has recurred at least twice
-    When the rule-add procedure authors the rule
-    Then its FIRE fixture reproduces a cited real incident and any exemption carries a reason and review-by date
+  Scenario: R7 New rules are proven on recurring real mistakes
+    Given a mistake class proposed as a rule
+    When the rule-add procedure authors it
+    Then the rule cites at least two real occurrences and its FIRE fixture reproduces one of them
 
-  Scenario: R8 AGENTS.md rules name their enforcer
+  Scenario: R8 AGENTS.md keeps only unenforced judgment
     Given AGENTS.md lists harness non-negotiables
-    When the rule-to-enforcer table is read
-    Then each line names its enforcing rule, hook, test or CLI guard or is marked prose-only, and fully enforced lines are gone
-
-  Scenario: R9 Size reduction is a metric-judged campaign
-    Given a scoped source path and its test suite
-    When measured-improvement runs the code-size profile
-    Then a candidate is accepted only if the suite passes and the measured size drops
-
-  Scenario: R10 Verification is a generated, proven project skill
-    Given a repository with gate commands and critical flows
-    When sp:code-verification runs its create mode
-    Then the generated skill fails on a deliberately broken variant, passes on the clean tree, and records its covered flows and sync commit
+    When each line is audited for its enforcer
+    Then lines an enforcer already makes impossible are removed and the gates stay green
 ```
 
 ## Tasks
@@ -85,9 +85,9 @@ Feature: pstack absorption: enforce-over-prose harness
 | 1567 | Restate intent before implementing | backlog |
 | 1563 | Gate the always-on sp description budget | backlog |
 | 1569 | Map AGENTS.md non-negotiables to their enforcers | backlog |
-| 1570 | Add a delete-half improvement profile | backlog |
+| 1570 | Add a delete-half improvement profile | cancelled |
 | 1564 | Name the enforcement target of review findings | backlog |
-| 1571 | Generate a project-local verification skill | backlog |
+| 1571 | Generate a project-local verification skill | cancelled |
 | 1568 | Prove each new rule against a real past mistake | backlog |
 | 1562 | Remove formatter-enforced prose from AGENTS.md | backlog |
 | 1565 | Emit session-review lessons as superskill ingest proposals | backlog |

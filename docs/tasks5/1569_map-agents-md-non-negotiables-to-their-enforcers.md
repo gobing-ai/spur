@@ -4,7 +4,7 @@ name: Map AGENTS.md non-negotiables to their enforcers
 status: backlog
 template: feature-impl
 created_at: 2026-12-10T01:40:13.684Z
-updated_at: "2026-12-10T01:40:13.922Z"
+updated_at: "2026-12-10T03:16:24.865Z"
 feature_id: I69
 
 ---
@@ -17,7 +17,7 @@ Captured from the creation title: "Map AGENTS.md non-negotiables to their enforc
 
 ### Requirements
 
-- [ ] R1. AGENTS.md carries a compact rule-to-enforcer table: each harness non-negotiable names the rule, hook, test or CLI guard that enforces it, or is marked prose-only. Lines whose enforcer makes the mistake impossible are removed; prose-only lines stay only as irreducible judgment. superskill magent evaluate still reports no enforceable_as findings. Covers AC8 — R8 AGENTS.md rules name their enforcer.
+- [ ] R1. Audit every AGENTS.md non-negotiable for its enforcer (spur rule, hook, test, CLI or MCP guard). Remove or shorten each line whose enforcer already makes the mistake impossible; keep only routing and irreducible judgment. Add no enforcer table, since a hand-kept table drifts. Evidence: before/after byte count, superskill magent evaluate with no enforceable_as findings, spur-check green. Covers AC8 — R8 AGENTS.md keeps only unenforced judgment.
 
 ### Acceptance Criteria
 

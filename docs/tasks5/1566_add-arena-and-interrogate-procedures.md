@@ -4,7 +4,7 @@ name: Add arena and interrogate procedures
 status: backlog
 template: feature-impl
 created_at: 2026-12-09T23:57:36.812Z
-updated_at: "2026-12-10T01:39:46.125Z"
+updated_at: "2026-12-10T03:16:56.277Z"
 feature_id: I69
 
 ---
@@ -17,7 +17,7 @@ Captured from the creation title: "Add arena and interrogate procedures".
 
 ### Requirements
 
-- [ ] R1. parallel-execution documents a metric-judged arena (N isolated worktrees, gate plus metric judge, cross-vendor judge, port winners into one base) as opt-in with its cost. R2: doubt-driven-development adds interrogate: a finding survives only when a rerun or repro proves it. Covers AC5 — R5 Arena and interrogate are available but not default.
+- [ ] R1. doubt-driven-development RECONCILE accepts a claimed code defect only with a failing test, repro or cited file:line, records a disproved claim as noise with the disproving command, and runs a check instead of another skeptic pass whenever a run can settle the question. Covers AC5 — R5 Defect claims need run evidence.
 
 ### Acceptance Criteria
 
@@ -39,12 +39,10 @@ Captured from the creation title: "Add arena and interrogate procedures".
 
 ### Solution
 
-Intent — goal: opt-in arena and evidence-gated interrogation; non-goals: making either a default, expanding adversarial review; AC: AC5.
+Intent — goal: claimed defects need run evidence; non-goals: expanding adversarial review, a parallel arena; AC: AC5.
 
-- `plugins/sp/skills/parallel-execution/SKILL.md` — Arena pattern: N isolated worktrees, gate + pre-fixed metric or cross-vendor judge, port improvements into the base by hand, cost noted. Precondition: a runnable regression gate; without one the fan-out multiplies unverified code.
-- `plugins/sp/skills/doubt-driven-development/SKILL.md` (RECONCILE) — a claimed code defect survives only with a failing test, repro or cited `file:line`; a disproved one is noise with the disproving command. When a run can settle a question, run it instead of another skeptic pass.
-
-Adjustment 2026-12-09 (practitioner post on pstack, LiEvancool): pstack's author now rates pure adversarial review as mostly wasted tokens and prefers empirical plus formal checks, and the post warns that wide parallel fan-out without regression backstops amplifies low-quality code. Interrogate stays as an evidence gate only; Arena gained the regression-gate precondition.
+- `plugins/sp/skills/doubt-driven-development/SKILL.md` (RECONCILE) — a claimed code defect survives only with a failing test, repro or cited `file:line`; a disproved one is noise with the disproving command; when a run can settle a question, run it instead of another skeptic pass.
+- Re-evaluation 2026-12-09: removed the Arena paragraph from `plugins/sp/skills/parallel-execution/SKILL.md`. Metric-judged candidates already run in measured-improvement (frozen evaluator, negative control, bounded candidates under the test gate); the cross-vendor-judged design variant had no current consumer and multiplies cost.
 
 ### Testing
 

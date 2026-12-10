@@ -4,7 +4,7 @@ name: Prove each new rule against a real past mistake
 status: backlog
 template: feature-impl
 created_at: 2026-12-10T01:40:12.319Z
-updated_at: "2026-12-10T01:40:12.811Z"
+updated_at: "2026-12-10T03:16:24.319Z"
 feature_id: I69
 
 ---
@@ -17,7 +17,7 @@ Captured from the creation title: "Prove each new rule against a real past mista
 
 ### Requirements
 
-- [ ] R1. The rule-add procedure (spur-cli rules/operations.md, Add) requires the FIRE fixture to reproduce a real incident: a commit sha, buglog entry or review finding, cited in the rule's description. A class qualifies for a rule after 2 recorded occurrences (the wrap-up Rule candidate count). Exemptions carry a reason and a review-by date in the rule comment; no schema change. Covers AC7 — R7 New rules are proven on a real mistake.
+- [ ] R1. The rule-add procedure (spur-cli rules/operations.md, Add) requires the FIRE fixture to reproduce a real incident and the rule to cite at least two occurrences of its mistake class: task Review rows whose Enforce cell names rule or lint, buglog entries or fix commits. With fewer than two cited occurrences the class stays a candidate and no rule is written. No schema change. Covers AC7 — R7 New rules are proven on recurring real mistakes.
 
 ### Acceptance Criteria
 

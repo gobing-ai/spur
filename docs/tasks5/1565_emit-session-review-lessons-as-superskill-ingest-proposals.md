@@ -4,7 +4,7 @@ name: Emit session-review lessons as superskill ingest proposals
 status: backlog
 template: feature-impl
 created_at: 2026-12-09T23:57:36.079Z
-updated_at: "2026-12-10T01:38:16.484Z"
+updated_at: "2026-12-10T03:16:55.815Z"
 feature_id: I69
 
 ---
@@ -17,7 +17,7 @@ Captured from the creation title: "Emit session-review lessons as superskill ing
 
 ### Requirements
 
-- [ ] R1. when a session-review improvement edits a skill, agent, command or AGENTS.md, it writes a proposal JSON in superskill's --ingest schema under .spur/run and names the evolve command; enforceable lessons name a check instead of prose; nothing is applied. Covers AC4 — R4 Session lessons become superskill proposals.
+- [ ] R1. session-review classifies each lesson as enforceable (targetSurface rule or code) or capability wording (targetSurface skill, an edit to an existing file). On operator request it writes the report and a typed proposal sidecar in the history-anatomy shape and prints /sp:dev-improvement-review <report> --source session-review --sidecar <file>; it applies nothing itself and opens no second proposal channel. Covers AC4 — R4 Session lessons enter the improvement-review ledger.
 
 ### Acceptance Criteria
 
@@ -39,9 +39,10 @@ Captured from the creation title: "Emit session-review lessons as superskill ing
 
 ### Solution
 
-Intent — goal: session-review lessons become staged Superskill edits or check candidates; non-goals: applying them; AC: AC4.
+Intent — goal: session lessons enter the existing improvement-review ledger; non-goals: a second proposal channel, applying edits; AC: AC4.
 
-- `plugins/sp/skills/session-review/SKILL.md` (Process and environment improvements) — classify each lesson as enforceable (name the check) or capability wording (edit an existing file); write `.spur/run/session-review-<target>.proposal.json` in Superskill's ingest shape (`proposalDocumentSchema`, superskill `apps/cli/src/operations/evolve.ts:747`) and print the `evolve --ingest` command. Ingest only stages; `--accept` stays with the operator.
+- `plugins/sp/skills/session-review/SKILL.md` — lessons are classified as enforceable (`rule`/`code`) or capability wording (`skill`); on operator request the report and a typed sidecar in the history-anatomy shape are written, and `/sp:dev-improvement-review <report> --source session-review --sidecar <file>` is printed. Boundaries allow only that requested write.
+- Re-evaluation 2026-12-09: the first version wrote a Superskill `evolve --ingest` file directly. That duplicated improvement-review, which already lists session reviews as a producer and owns approval sealing, Superskill owner validation, SIM deduplication and task creation, so it was replaced.
 
 ### Testing
 

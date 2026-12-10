@@ -1,10 +1,10 @@
 ---
 schema_version: 1
 name: Generate a project-local verification skill
-status: backlog
+status: cancelled
 template: feature-impl
 created_at: 2026-12-10T01:40:15.591Z
-updated_at: "2026-12-10T01:40:15.854Z"
+updated_at: "2026-12-10T03:16:26.864Z"
 feature_id: I69
 
 ---
@@ -25,9 +25,7 @@ Captured from the creation title: "Generate a project-local verification skill".
 
 ### Q&A
 
-<!-- CLOSED decisions from refinement: what was chosen and why, what was deferred and on what
-     condition. Not a parking lot for open questions — an unanswered question here means the task
-     is not ready to hand off. Keep empty if none. -->
+- Cancelled 2026-12-09 on independent re-evaluation. In spur the project-local verification surface already exists: spur-check, rule presets from spur-init, dogfood-testing and sp:code-verification. A generated per-project skill would be a second verification layer to keep in sync. pstack needs one because it has no harness; spur is the harness.
 
 ### Design
 
@@ -54,3 +52,6 @@ Captured from the creation title: "Generate a project-local verification skill".
 <!-- Links to the parent feature, design docs, related tasks, or external references. -->
 
 ### History
+
+- 2026-12-10T03:16:26.864Z backlog → cancelled (system)
+

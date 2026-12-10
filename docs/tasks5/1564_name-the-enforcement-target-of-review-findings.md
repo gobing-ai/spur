@@ -4,7 +4,7 @@ name: Name the enforcement target of review findings
 status: backlog
 template: feature-impl
 created_at: 2026-12-09T23:57:35.466Z
-updated_at: "2026-12-10T01:38:16.484Z"
+updated_at: "2026-12-10T03:16:55.326Z"
 feature_id: I69
 
 ---
@@ -17,7 +17,7 @@ Captured from the creation title: "Name the enforcement target of review finding
 
 ### Requirements
 
-- [ ] R1. super-reviewer's findings table gains a trailing Enforce cell (rule|lint|type|test|prose) without breaking P1-P4 parsers. R2: wrap-up's learnings capture proposes a rule candidate for recurring mechanically-catchable classes (proposal only). Covers AC3 — R3 Review findings name their enforcement target.
+- [ ] R1. super-reviewer findings tables carry an Enforce cell (rule|lint|type|test|prose) naming the cheapest deterministic check that would have caught the finding. The persisted Review rows are the recurrence evidence that task 1568's rule-add consumes; no separate wrap-up counter. Covers AC3 — R3 Review findings name their enforcement target.
 
 ### Acceptance Criteria
 
@@ -39,10 +39,10 @@ Captured from the creation title: "Name the enforcement target of review finding
 
 ### Solution
 
-Intent — goal: each review finding names the check that would have caught it; non-goals: parsing the cell or auto-authoring rules; AC: AC3.
+Intent — goal: each review finding names the check that would have caught it; non-goals: auto-writing rules, a wrap-time recurrence counter; AC: AC3.
 
-- `plugins/sp/agents/super-reviewer.md` — trailing `Enforce` column (rule|lint|type|test|prose) in both findings tables and examples, plus the column contract. Existing parsers only scan for the priority cell, so a trailing column is compatible.
-- `config/workflows/wrapup-pipeline.yaml:108-111` — doc-sync learnings add `Rule candidate (<rule|lint>): <class> — /sp:rule-add` bullets for recurring classes; proposal only.
+- `plugins/sp/agents/super-reviewer.md` — trailing `Enforce` column (rule|lint|type|test|prose) in both findings tables, plus the Enforce paragraph.
+- Re-evaluation 2026-12-09: removed the `Rule candidate` bullet from `config/workflows/wrapup-pipeline.yaml` doc-sync prompt. An LLM wrap step cannot count recurrence across tasks reliably; the persisted Review rows are the evidence, and 1568 makes rule-add cite them.
 
 ### Testing
 

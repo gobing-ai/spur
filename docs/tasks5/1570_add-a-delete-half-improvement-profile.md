@@ -1,10 +1,10 @@
 ---
 schema_version: 1
 name: Add a delete-half improvement profile
-status: backlog
+status: cancelled
 template: feature-impl
 created_at: 2026-12-10T01:40:14.608Z
-updated_at: "2026-12-10T01:40:14.857Z"
+updated_at: "2026-12-10T03:16:31.765Z"
 feature_id: I69
 
 ---
@@ -25,9 +25,7 @@ Captured from the creation title: "Add a delete-half improvement profile".
 
 ### Q&A
 
-<!-- CLOSED decisions from refinement: what was chosen and why, what was deferred and on what
-     condition. Not a parking lot for open questions — an unanswered question here means the task
-     is not ready to hand off. Keep empty if none. -->
+- Cancelled 2026-12-09 on independent re-evaluation. measured-improvement already runs metric-judged candidates under a test gate, and the roadmap's 2026-11-05 simplification sequence states that code reduction alone does not establish success. A size-only profile would reward deletion without a readability or behavior signal. Reopen when a concrete simplification campaign needs a size metric alongside a behavior evaluator.
 
 ### Design
 
@@ -54,3 +52,6 @@ Captured from the creation title: "Add a delete-half improvement profile".
 <!-- Links to the parent feature, design docs, related tasks, or external references. -->
 
 ### History
+
+- 2026-12-10T03:16:26.426Z backlog → cancelled (system)
+
