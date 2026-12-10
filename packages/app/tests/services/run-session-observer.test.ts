@@ -162,6 +162,66 @@ describe('RunSessionObserver (feature E6 / task 0557)', () => {
         }
     });
 
+    test('1558: Codex workspace metadata excludes another active workspace without guessing ambiguous sessions', async () => {
+        const fx = await makeFixture();
+        const cwd = join(fx.home, 'worktree');
+        const record = (id: string, workspace?: string) =>
+            `${JSON.stringify({
+                type: 'session_meta',
+                payload: {
+                    id,
+                    ...(workspace === undefined ? {} : { cwd: workspace }),
+                },
+            })}\n`;
+        try {
+            const other = join(fx.home, '.codex/sessions/other.jsonl');
+            const own = join(fx.home, '.codex/sessions/own.jsonl');
+            const obs = fx.observer('workspace-scoped', undefined, cwd);
+            await obs.watermark('codex');
+            await writeSessionFile(other, record('other-id', join(fx.home, 'different')));
+            await writeSessionFile(own, record('own-id', cwd));
+            await obs.resolve();
+            const dao = new RunSessionDao(await fx.getDb());
+            expect((await dao.getByRunId('workspace-scoped'))[0]).toMatchObject({
+                exactness: 'exact',
+                session_id: 'own-id',
+            });
+            const foreignOnly = fx.observer('foreign-only', undefined, join(fx.home, 'empty'));
+            await foreignOnly.watermark('codex');
+            await foreignOnly.resolve();
+            expect((await dao.getByRunId('foreign-only'))[0]).toMatchObject({
+                exactness: 'unresolved',
+                session_id: null,
+            });
+            const ambiguous = fx.observer('still-ambiguous', undefined, cwd);
+            await ambiguous.watermark('codex');
+            await writeSessionFile(join(fx.home, '.codex/sessions/unknown.jsonl'), record('unknown-id'));
+            await ambiguous.resolve();
+            expect((await dao.getByRunId('still-ambiguous'))[0]).toMatchObject({
+                exactness: 'unresolved',
+                session_id: null,
+            });
+            for (const [id, type, unknownCwd] of [
+                ['non-metadata-cwd', 'event_msg', join(fx.home, 'different')],
+                ['relative-metadata-cwd', 'session_meta', 'relative-workspace'],
+            ] as const) {
+                const malformed = fx.observer(id, undefined, cwd);
+                await malformed.watermark('codex');
+                await writeSessionFile(
+                    join(fx.home, '.codex/sessions/unknown.jsonl'),
+                    `${JSON.stringify({ type, payload: { cwd: unknownCwd } })}\n`,
+                );
+                await malformed.resolve();
+                expect((await dao.getByRunId(id))[0]).toMatchObject({
+                    exactness: 'unresolved',
+                    session_id: null,
+                });
+            }
+        } finally {
+            rmSync(fx.home, { recursive: true, force: true });
+        }
+    });
+
     test('R2 — supplied session id writes an exact mapping without any directory scan', async () => {
         const fx = await makeFixture();
         try {

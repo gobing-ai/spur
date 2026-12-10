@@ -4,6 +4,7 @@ import { type DbAdapter, type InsertRunSessionInput, RunSessionDao } from '@gobi
 import type { AgentName } from '@gobing-ai/ts-ai-runner';
 import { type LlmJsonlSource, SOURCE_DEFINITIONS, sessionIdFromSourcePath } from '@gobing-ai/ts-llm-jsonl-importer';
 import { createNodeFileSystem, walkDir } from '@gobing-ai/ts-runtime';
+import { normalizeProjectPath } from './project-process';
 
 /**
  * Agent → importer-source mapping for session-root observation (feature E6).
@@ -252,7 +253,25 @@ export class RunSessionObserver {
             // already carries MTIME_SKEW_TOLERANCE_MS of slack for filesystem
             // timestamp skew. Residual skew can only drop a candidate
             // (→ unresolved, safe), never fabricate an exact mapping.
-            if (st.mtimeMs >= wm.at) candidates.push(full);
+            if (st.mtimeMs >= wm.at) {
+                if (wm.source === 'codex') {
+                    try {
+                        const raw = asRecord(JSON.parse((await fs.readFile(full)).split('\n', 1)[0] ?? ''));
+                        const cwd =
+                            raw?.type === 'session_meta' ? firstString(asRecord(raw.payload)?.cwd, raw.cwd) : undefined;
+                        // Shared Codex storage also contains the host and other worktrees' sessions.
+                        if (
+                            cwd !== undefined &&
+                            isAbsolute(cwd) &&
+                            normalizeProjectPath(cwd) !== normalizeProjectPath(this.cwd)
+                        )
+                            continue;
+                    } catch {
+                        // Unknown metadata stays a candidate, preserving ambiguity rather than guessing.
+                    }
+                }
+                candidates.push(full);
+            }
         }
         // Zero-candidate resolutions are recorded `unresolved` either way; the
         // walk summary makes "nothing written" vs "everything older than the
