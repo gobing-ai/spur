@@ -74,7 +74,12 @@ from that file. Reconcile any recorded in-flight run before starting another wri
 5. Back on the integrated base run `/sp:dev-verify <scope> --auto --agent inline --force
    --focus all --fix all` in the capable session (add `--next` for a complete feature).
    Check each frozen task's verdict, open requirements and shippable evidence. Resolve remaining
-   work and verify affected tasks again. A routed next command alone proves no verdict.
+   work and verify affected tasks again. For every WBS require the verification answer,
+   the derived verdict and the Testing section written by `spur task record`. When a
+   standalone verify finds a task still in testing, follow the inline chain's run-link
+   and guarded done transition after PASS. Read back the task with `spur task show`:
+   require done, Pipeline verify results and evidence for each required R/AC before
+   reporting completion. A green project gate cannot supply missing task evidence.
 6. Run the operator's explicit gate command when supplied. Otherwise run the project's
    declared `gate` package script with its package manager. Fall back to the configured
    `spur self exec check` action in projects without that script. For a nonzero result dispatch

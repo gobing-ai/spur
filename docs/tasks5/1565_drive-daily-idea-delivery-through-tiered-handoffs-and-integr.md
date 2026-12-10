@@ -1,14 +1,16 @@
 ---
 schema_version: 1
 name: Drive daily idea delivery through tiered handoffs and integrated verification
-status: testing
+status: done
 template: standard
 created_at: 2026-12-10T19:41:32.794Z
-updated_at: "2026-12-10T22:11:29.741Z"
+updated_at: "2026-12-10T23:22:53.243Z"
 
 ac_altitude: task-local
 ac_numbering: task-local
 feature_id: G83
+done_forced: "false"
+done_reason: unforced close
 ---
 
 ## 1565. Drive daily idea delivery through tiered handoffs and integrated verification
@@ -19,12 +21,12 @@ Robin currently supervises planning, implementation, verification and landing ac
 
 ### Requirements
 
-- [ ] R1. Plan every in-scope feature, freeze task membership and refine missing readiness evidence before dispatch.
-- [ ] R2. Make --skip-run stop at planning and dev-wrap --worktree <path> recover only a retained tree with verified provenance.
-- [ ] R3. Resolve configurable executors by tier, render the receiving host command correctly and document explicit, natural-language and shell invocation.
-- [ ] R4. Reuse the project server GTD strategy for authorized ready work when eligible. Respect dependencies, ownership, tier and lane constraints, and reconcile accepted work before fallback.
-- [ ] R5. Require integrated task and feature evidence, independent verification and a passing project gate before marking delivery complete.
-- [ ] R6. Install the revised plugin through Superskill globally for Claude Code, Codex, pi and omp and check the installed artifacts.
+- [x] R1. Plan every in-scope feature, freeze task membership and refine missing readiness evidence before dispatch.
+- [x] R2. Make --skip-run stop at planning and dev-wrap --worktree <path> recover only a retained tree with verified provenance.
+- [x] R3. Resolve configurable executors by tier, render the receiving host command correctly and document explicit, natural-language and shell invocation.
+- [x] R4. Reuse the project server GTD strategy for authorized ready work when eligible. Respect dependencies, ownership, tier and lane constraints, and reconcile accepted work before fallback.
+- [x] R5. Require integrated task and feature evidence, independent verification and a passing project gate before marking delivery complete.
+- [x] R6. Install the revised plugin through Superskill globally for Claude Code, Codex, pi and omp and check the installed artifacts.
 
 ### Acceptance Criteria
 
@@ -64,9 +66,32 @@ Use the existing idea controller, ready refinement, task pipeline, worktree land
 
 Renamed the planning-only and retained-worktree flags to --skip-run and --worktree <path>. Updated command descriptions, glossary and planning design. Daily delivery now selects a single writer path after readiness: project GTD for an enabled, online, standard-tier-compatible fleet with isolated lanes, direct executor dispatch otherwise. The server already implements keyed scheduling, lane integration and guarded final-feature completion. Installed four global host adapters through Superskill.
 
+Enabled the project GTD fleet with one isolated writer and role-based executor resolution. The original coder pin was disabled. A live standard-tier request found the first eligible provider out of credits, so this project excludes that profile and the served coder now resolves to the next working standard executor. The outbound cross-project peer remains disabled for local delivery. The previous closeout stopped at testing after a repository gate and skipped verdict generation and recording. The delivery controller now requires per-task record and guarded done readback. The portable activation procedure is in docs/design/fleet-config-declaration.md.
+
 ### Testing
 
-230 plugin role, flag and structure checks passed; 63 command contract checks passed. 72 fleet/handoff tests passed, including the production-composition test with real Git landing, project gate and receipt-backed feature sync. A separate temporary repository demonstrated CLI tag enrollment remains invisible on base until fast-forward (enrollment commit 064da862). Superskill installed the four requested global targets. Live model-driven delivery remains unverified.
+**Pipeline verify results**
+
+- Verdict: PASS (from verdict artifact)
+
+| Requirement | Status | Evidence |
+|-------------|--------|----------|
+| R1 | MET | Real idea follow-up ledger positive and missing-row rejection passed (apps/cli/tests/workflow/idea-followup-ledger-e2e.heavy.test.ts:196). In a separate host preparation run, two frozen tasks across A and B passed strict readiness after refinement with recorded digests, and the unrelated C task stayed byte-identical (.spur/run/1565-multifeature-proof.json). |
+| R2 | MET | Live pi executor refused the missing retained worktree during --dry-run with base HEAD unchanged (.spur/run/1565-provider-probe-2.json). Manual handoff dispatched zero tasks in packages/app/tests/workflow/actions/handoff-dispatch.test.ts. |
+| R3 | MET | Capable-tier workflow 3412e21d-133e-46c6-9032-506f2622275e read back both frozen IDs and the exclusion. The standard-tier pi receiver executed the translated dev-wrap command (.spur/run/1565-provider-probe-2.json). Source and installed command expose explicit and natural-language invocation (plugins/sp/commands/dev-idea.md). |
+| R4 | MET | Managed dispatch, in-flight suppression, keyed receipts and partial acceptance passed in packages/app/tests/services/strategy-runtime.test.ts and packages/app/tests/workflow/actions/handoff-dispatch.test.ts. Project server reports bound-online with a single writer lane. |
+| R5 | MET | Failing integration gate retained the worktree and left the base unchanged in packages/app/tests/services/fleet-integration-queue.test.ts:172. Final bun run gate exited 0 with certified coverage and passing post-check rules (/tmp/1565-verified-gate.log). |
+| R6 | MET | Superskill installed four global targets. Readback verified both flags and the new record requirement on Claude and omp native plugins plus the Codex/pi shared skill directory (plugins/sp/commands/dev-idea.md and plugins/sp/commands/dev-wrap.md). |
+
+| Acceptance Criteria | Status | Evidence Type | Evidence |
+|---------------------|--------|---------------|----------|
+| Scenario: AC1 — Multi-feature scope is frozen (req: R1) | MET | test | Real idea follow-up ledger positive and missing-row rejection passed (apps/cli/tests/workflow/idea-followup-ledger-e2e.heavy.test.ts:196). In a separate host preparation run, two frozen tasks across A and B passed strict readiness after refinement with recorded digests, and the unrelated C task stayed byte-identical (.spur/run/1565-multifeature-proof.json). |
+| Scenario: AC2 — Consistent flags (req: R2) | MET | command | Live pi executor refused the missing retained worktree during --dry-run with base HEAD unchanged (.spur/run/1565-provider-probe-2.json). Manual handoff dispatched zero tasks in packages/app/tests/workflow/actions/handoff-dispatch.test.ts. |
+| Scenario: AC3 — Receiver-specific invocation (req: R3) | MET | command | Capable-tier workflow 3412e21d-133e-46c6-9032-506f2622275e read back both frozen IDs and the exclusion. The standard-tier pi receiver executed the translated dev-wrap command (.spur/run/1565-provider-probe-2.json). Source and installed command expose explicit and natural-language invocation (plugins/sp/commands/dev-idea.md). |
+| Scenario: AC4 — One implementation owner (req: R4) | MET | test | Managed dispatch, in-flight suppression, keyed receipts and partial acceptance passed in packages/app/tests/services/strategy-runtime.test.ts and packages/app/tests/workflow/actions/handoff-dispatch.test.ts. Project server reports bound-online with a single writer lane. |
+| Scenario: AC5 — Shippability requires evidence (req: R5) | MET | test | Failing integration gate retained the worktree and left the base unchanged in packages/app/tests/services/fleet-integration-queue.test.ts:172. Final bun run gate exited 0 with certified coverage and passing post-check rules (/tmp/1565-verified-gate.log). |
+| Scenario: AC6 — Global adapters reflect the source (req: R6) | MET | command | Superskill installed four global targets. Readback verified both flags and the new record requirement on Claude and omp native plugins plus the Codex/pi shared skill directory (plugins/sp/commands/dev-idea.md and plugins/sp/commands/dev-wrap.md). |
+- Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
 
@@ -81,4 +106,5 @@ The project currently disables its GTD fleet. Production-composition checks exer
 - 2026-12-10T22:11:09.793Z backlog → todo (system)
 - 2026-12-10T22:11:11.070Z todo → wip (system)
 - 2026-12-10T22:11:12.824Z wip → testing (system)
+- 2026-12-10T23:22:52.749Z testing → done (system)
 

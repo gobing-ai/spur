@@ -64,6 +64,32 @@ agent:
 - `apps/cli/schemas/spur-config.schema.json` replaces `agent.team` with `agent.fleet`; `config/config.example.yaml`
   carries the demo roster as an `agent.fleet` block.
 
+### Enable daily GTD delivery in another project
+
+Merge the following into the registered project's `.spur/config.yaml`. Role-only members
+use the operator's configured executor ladder. Preserve existing member IDs when updating a roster.
+
+```yaml
+agent:
+  fleet:
+    enabled: true
+    strategy: gtd
+    maxWriters: 1
+    orchestrator: planner-1
+    members:
+      - { id: planner-1, role: planner, purpose: orchestrator }
+      - { id: coder-1, role: coder }
+      - { id: reviewer-1, role: reviewer }
+```
+
+Preview with `spur projects list --fleet --json`. Resolve any fleet error before restarting
+the project server. For an existing server, stop it with `spur projects stop <project>` and
+start it with `spur projects start <project> --port <project-port>`. For a stopped project,
+only start it. Check the same listing for a running server, persisted GTD strategy and a
+bound-online orchestrator. Inspect the workers with `spur agent status --json` from the
+project directory. GTD consumes authorized `fleet:auto` tasks subject to readiness and
+dependencies. Daily idea delivery owns automatic enrollment of its frozen scope.
+
 ### Member id rule (1075 R3/R4, ADR-126 A4)
 
 The member id IS the member's address: `ResolvedFleetMember.instanceId` is `<slug>-<memberLocalId>`, it is what
