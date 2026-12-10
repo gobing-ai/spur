@@ -58,7 +58,8 @@ Four proven patterns, cataloged in [fan-out-patterns.md](references/fan-out-patt
 isolated worktrees from one prompt. The project gate decides eligibility and a fixed metric (or a judge
 from a different vendor than the attempts) picks the base; port the losers' distinct improvements into
 the base by hand rather than merging branches. Cost is ~N × a full task, so never use it by default;
-fix the judge and metric before launching, not after reading the results.
+fix the judge and metric before launching, not after reading the results. Precondition: a runnable
+regression gate (tests + `spur-check`); without one, N attempts only multiply unverified code.
 
 **Pattern selection rule:** match the work shape to the pattern. Don't force a pattern onto mismatched work — N-way investigation on dependent tasks produces conflicting results; adversarial panel on a fact-check produces noise.
 

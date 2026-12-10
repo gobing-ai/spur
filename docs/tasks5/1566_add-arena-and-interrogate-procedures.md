@@ -4,8 +4,8 @@ name: Add arena and interrogate procedures
 status: backlog
 template: feature-impl
 created_at: 2026-12-09T23:57:36.812Z
-updated_at: "2026-12-10T00:19:48.384Z"
-feature_id: L
+updated_at: "2026-12-10T01:39:46.125Z"
+feature_id: I69
 
 ---
 
@@ -39,10 +39,12 @@ Captured from the creation title: "Add arena and interrogate procedures".
 
 ### Solution
 
-Intent — goal: opt-in arena and evidence-gated interrogation; non-goals: making either a default; AC: AC5.
+Intent — goal: opt-in arena and evidence-gated interrogation; non-goals: making either a default, expanding adversarial review; AC: AC5.
 
-- `plugins/sp/skills/parallel-execution/SKILL.md` — Arena pattern: N isolated worktrees, gate + pre-fixed metric or cross-vendor judge, port improvements into the base by hand, cost noted.
-- `plugins/sp/skills/doubt-driven-development/SKILL.md` (RECONCILE) — a claimed code defect survives only with a failing test, repro or cited `file:line`; a disproved one is noise with the disproving command.
+- `plugins/sp/skills/parallel-execution/SKILL.md` — Arena pattern: N isolated worktrees, gate + pre-fixed metric or cross-vendor judge, port improvements into the base by hand, cost noted. Precondition: a runnable regression gate; without one the fan-out multiplies unverified code.
+- `plugins/sp/skills/doubt-driven-development/SKILL.md` (RECONCILE) — a claimed code defect survives only with a failing test, repro or cited `file:line`; a disproved one is noise with the disproving command. When a run can settle a question, run it instead of another skeptic pass.
+
+Adjustment 2026-12-09 (practitioner post on pstack, LiEvancool): pstack's author now rates pure adversarial review as mostly wasted tokens and prefers empirical plus formal checks, and the post warns that wide parallel fan-out without regression backstops amplifies low-quality code. Interrogate stays as an evidence gate only; Arena gained the regression-gate precondition.
 
 ### Testing
 
@@ -57,3 +59,6 @@ Intent — goal: opt-in arena and evidence-gated interrogation; non-goals: makin
 <!-- Links to the parent feature, design docs, related tasks, or external references. -->
 
 ### History
+
+- 2026-12-10T01:38:16.484Z feature_id L → I69 (system)
+

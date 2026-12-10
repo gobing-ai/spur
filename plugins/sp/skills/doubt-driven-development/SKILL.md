@@ -97,7 +97,8 @@ goes to the doubt.
 **Interrogate before fixing (1566).** For a claimed defect in code, demand proof: a failing test, a
 repro command, or a cited `file:line` that shows the violation. A finding that survives the rerun is
 actionable; one whose repro passes is noise, recorded with the command that disproved it. This keeps
-the loop from fixing defects the skeptic only imagined.
+the loop from fixing defects the skeptic only imagined. When a run can settle a question, run it
+instead of adding another skeptic pass: empirical checks beat adversarial review on cost and signal.
 
 ### 5. STOP — bounded at 3 cycles
 
