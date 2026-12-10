@@ -1,16 +1,18 @@
 ---
 schema_version: 1
 name: Route lessons and defect claims through evidence
-status: todo
+status: done
 template: feature-impl
 created_at: 2026-12-10T03:58:11.599Z
-updated_at: "2026-12-10T04:05:00.450Z"
+updated_at: "2026-12-10T04:35:09.157Z"
 feature_id: I69
 
 ac_altitude: task-local
 ac_numbering: task-local
 priority: P2
 estimate_hours: 0.5
+done_forced: "false"
+done_reason: unforced close
 ---
 
 ## 1563. Route lessons and defect claims through evidence
@@ -32,9 +34,9 @@ Feature I69: route improvement signals through evidence and the existing ledger 
 
 ### Requirements
 
-- [ ] R1. session-review classifies each lesson as enforceable (targetSurface rule or code) or capability wording (targetSurface skill, an edit to an existing file); on operator request it writes the report and a typed proposal sidecar in the history-anatomy shape and prints /sp:dev-improvement-review <report> --source session-review --sidecar <file>, applying nothing itself. Covers AC4 — R4 Session lessons enter the improvement-review ledger.
-- [ ] R2. doubt-driven-development RECONCILE accepts a claimed code defect only with a failing test, repro or cited file:line, records a disproved claim as noise with the disproving command, and runs a check instead of another skeptic pass when a run can settle the question. Covers AC5 — R5 Defect claims need run evidence.
-- [ ] R3. code-implementation opens the Solution with goal, non-goals and the AC addressed before any edit, and escalates work that maps to no AC; no new task section. Covers AC6 — R6 Implementation restates intent first.
+- [x] R1. session-review classifies each lesson as enforceable (targetSurface rule or code) or capability wording (targetSurface skill, an edit to an existing file); on operator request it writes the report and a typed proposal sidecar in the history-anatomy shape and prints /sp:dev-improvement-review <report> --source session-review --sidecar <file>, applying nothing itself. Covers AC4 — R4 Session lessons enter the improvement-review ledger.
+- [x] R2. doubt-driven-development RECONCILE accepts a claimed code defect only with a failing test, repro or cited file:line, records a disproved claim as noise with the disproving command, and runs a check instead of another skeptic pass when a run can settle the question. Covers AC5 — R5 Defect claims need run evidence.
+- [x] R3. code-implementation opens the Solution with goal, non-goals and the AC addressed before any edit, and escalates work that maps to no AC; no new task section. Covers AC6 — R6 Implementation restates intent first.
 
 ### Acceptance Criteria
 
@@ -88,11 +90,32 @@ Consolidates former tasks 1565, 1566 and 1567 (2026-12-09). Merged in eb4083643;
 
 ### Testing
 
-<!-- Filled during verification: commands run, outcomes, coverage claim or N/A. -->
+**Pipeline verify results**
+
+- Verdict: PASS (from verdict artifact)
+
+| Requirement | Status | Evidence |
+|-------------|--------|----------|
+| R1 | MET | `plugins/sp/skills/session-review/SKILL.md:179-190` |
+| R2 | MET | `plugins/sp/skills/doubt-driven-development/SKILL.md:97-101` |
+| R3 | MET | `plugins/sp/skills/code-implementation/SKILL.md:212-213`, `plugins/sp/tests/skill-structure.test.ts` |
+
+| Acceptance Criteria | Status | Evidence Type | Evidence |
+|---------------------|--------|---------------|----------|
+| AC1 — Session lessons enter the improvement-review ledger | MET | command | `rg -n 'session-review\.proposals\.json\|/sp:dev-improvement-review' plugins/sp/skills/session-review/SKILL.md`, `plugins/sp/skills/session-review/SKILL.md:179-190` |
+| AC2 — Defect claims need run evidence | MET | command | `rg -n 'Interrogate' plugins/sp/skills/doubt-driven-development/SKILL.md`, `plugins/sp/skills/doubt-driven-development/SKILL.md:97-101` |
+| AC3 — Implementation restates intent first | MET | test | `(cd plugins/sp && bun test tests/skill-structure.test.ts)`, `plugins/sp/skills/code-implementation/SKILL.md:212-213` |
+- Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
 
-<!-- Filled during review: P1-P4 findings, residual risk, and final disposition. -->
+<!-- spur:record-review -->
+
+**SECU findings** (pipeline verify step — verdict: PASS)
+
+| Priority | Dimension | Location | Finding |
+|----------|-----------|----------|----------|
+| P4 | — | — | No findings (verify verdict PASS) |
 
 ### References
 
@@ -103,4 +126,7 @@ Consolidates former tasks 1565, 1566 and 1567 (2026-12-09). Merged in eb4083643;
 ### History
 
 - 2026-12-10T04:05:00.450Z backlog → todo (system)
+- 2026-12-10T04:34:30.843Z todo → wip (system)
+- 2026-12-10T04:35:06.143Z wip → testing (system)
+- 2026-12-10T04:35:09.151Z testing → done (system)
 

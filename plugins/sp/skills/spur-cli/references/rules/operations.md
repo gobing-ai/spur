@@ -31,8 +31,7 @@ a convention, fixtures are invented ad-hoc and verification is not reproducible.
 
 `<ext>` matches the rule's target (`.ts` for a TS rule, `.yaml` for a meta-rule, etc.). Keep fixtures
 minimal — the smallest snippet that exercises the constraint. If a caller supplies `--fixture-fire` /
-`--fixture-pass`, use those paths instead; otherwise default to the convention. When neither exists,
-synthesize a fire fixture from the rule's own pattern/intent and a pass fixture by negating it, write
+`--fixture-pass`, use those paths instead; otherwise default to the convention. When neither exists: for `add`, the `should-fire` fixture MUST be the smallest excerpt of one of the cited occurrences (never invented from the rule's own pattern); for `refine` and `scan`, synthesize a fire fixture from the rule's own pattern/intent. Synthesize a pass fixture by negating it, write
 them to the convention path, then run the core.
 
 **Fixtures must live inside the repo** (`.spur/rules/fixtures/...`) — the engine scans relative to the
@@ -123,30 +122,34 @@ Turn a natural-language constraint into a validated, smoke-tested rule. Procedur
 
 1. **Clarify intent** — restate the constraint as one checkable sentence. If the description is
    ambiguous (which paths? forbid or require? which severity?), state the interpretation taken.
-2. **Reconcile against the catalog** — run [find-existing-coverage](#sub-procedure-find-existing-coverage).
+2. **Cite occurrences** — list at least 2 real occurrences of the mistake class, each as a task
+   `## Review` row whose `Enforce` cell is `rule` or `lint` (WBS + row `#`), a
+   `.spur/context/buglog.md` entry, or a `fix:` commit SHA. With fewer than 2 cited occurrences,
+   stop and report the class as a candidate with the evidence found so far — do not write a rule.
+3. **Reconcile against the catalog** — run [find-existing-coverage](#sub-procedure-find-existing-coverage).
    This is mandatory and gating: if it finds the concern already covered, **stop and hand to refine
    (or extend the existing rule) on confirmation** — do not author a redundant rule. Only the
    "no real match" branch proceeds to author from scratch below.
-3. **Select evaluator** — apply the decision tree in
+4. **Select evaluator** — apply the decision tree in
    [authoring-rules.md → Evaluator selection](authoring-rules.md#evaluator-selection)
    (`sg` for structural, `rg`/`regex` for text, `forbidden-import`/`import-boundary` for imports,
    `path` for files, `coverage-gate`/`test-location`/`tsdoc-export`/`secrets-scanner`/`schema-artifact`
    for their specific concerns, `exit-code` as the escape hatch).
-4. **Write config** — use the **real config shapes** from
+5. **Write config** — use the **real config shapes** from
    [authoring-rules.md → Real config shapes](authoring-rules.md#real-config-shapes)
    (not the README's simplified ones). Set `id` (stable, kebab), `description` (the WHY + decision
    ref), `severity` (see [fine-tuning.md → Severity](fine-tuning.md#severity-calibration)), and tight
    `include`/`exclude`. Quote `$schema`.
-5. **Place the file** — default `.spur/rules/<category>/<rule-id>.yaml`, grouped by concern (a
+6. **Place the file** — default `.spur/rules/<category>/<rule-id>.yaml`, grouped by concern (a
    `--file` arg overrides). One file per concern, not per mechanism.
-6. **Verify** — run the [validate-and-smoke-test core](#sub-procedure-validate-and-smoke-test). Not
+7. **Verify** — run the [validate-and-smoke-test core](#sub-procedure-validate-and-smoke-test). Not
    done until all three checks pass.
-7. **Wire into preset (optional)** — if `--preset <target>` was given, add the rule's category to the
+8. **Wire into preset (optional)** — if `--preset <target>` was given, add the rule's category to the
    preset's `extends` (if not already present), or add the rule file under an extended category. Then
    `spur rule validate --preset <target> --json` to confirm the preset still resolves. Re-tuning an
    inherited rule uses `overrides`, not duplication.
 
-Output contract: YAML rule content + destination path + smoke-test result (both directions) + validate
+Output contract: `citations[]` (≥2 cited real occurrences) + YAML rule content + destination path + smoke-test result (both directions) + validate
 result. Done only when validate passes AND both smoke-test directions pass.
 
 ## refine

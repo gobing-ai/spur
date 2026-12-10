@@ -1,10 +1,10 @@
 ---
 schema_version: 1
 name: Promote recurring mistakes into rules and prune enforced AGENTS.md lines
-status: todo
+status: done
 template: feature-impl
 created_at: 2026-12-10T03:58:12.192Z
-updated_at: "2026-12-10T04:24:41.569Z"
+updated_at: "2026-12-10T04:38:35.894Z"
 feature_id: I69
 
 ac_altitude: task-local
@@ -12,6 +12,8 @@ ac_numbering: task-local
 priority: P2
 estimate_hours: 1
 dependencies: ["1562"]
+done_forced: "false"
+done_reason: unforced close
 ---
 
 ## 1564. Promote recurring mistakes into rules and prune enforced AGENTS.md lines
@@ -34,8 +36,8 @@ Feature I69: rules should come from mistakes that actually recur, and AGENTS.md 
 
 ### Requirements
 
-- [ ] R1. The rule-add procedure (spur-cli rules/operations.md, Add) requires the FIRE fixture to reproduce a real incident and the rule to cite at least two occurrences of its mistake class: task Review rows whose Enforce cell names rule or lint, buglog entries or fix commits. With fewer than two cited occurrences the class stays a candidate and no rule is written. No schema change. Covers AC7 — R7 New rules are proven on recurring real mistakes.
-- [ ] R2. Audit every AGENTS.md non-negotiable for its enforcer (spur rule, hook, test, CLI or MCP guard). Remove or shorten each line whose enforcer already makes the mistake impossible; keep only routing and irreducible judgment; add no enforcer table, since a hand-kept table drifts. Evidence: before/after byte count, superskill magent evaluate with no enforceable_as findings, spur-check green. Covers AC8 — R8 AGENTS.md keeps only unenforced judgment.
+- [x] R1. The rule-add procedure (spur-cli rules/operations.md, Add) requires the FIRE fixture to reproduce a real incident and the rule to cite at least two occurrences of its mistake class: task Review rows whose Enforce cell names rule or lint, buglog entries or fix commits. With fewer than two cited occurrences the class stays a candidate and no rule is written. No schema change. Covers AC7 — R7 New rules are proven on recurring real mistakes.
+- [x] R2. Audit every AGENTS.md non-negotiable for its enforcer (spur rule, hook, test, CLI or MCP guard). Remove or shorten each line whose enforcer already makes the mistake impossible; keep only routing and irreducible judgment; add no enforcer table, since a hand-kept table drifts. Evidence: before/after byte count, superskill magent evaluate with no enforceable_as findings, spur-check green. Covers AC8 — R8 AGENTS.md keeps only unenforced judgment.
 
 ### Acceptance Criteria
 
@@ -91,15 +93,42 @@ Feature: I69 task 1564
 
 ### Solution
 
-<!-- Filled during implementation: file:line change map and concise rationale. -->
+Goal: Require real-occurrence citations and real-incident fire fixtures in rule-add, and prune AGENTS.md lines already enforced by hooks/rules.
+Non-goals: Adding an enforcer table to AGENTS.md, changing rule YAML schemas, or editing `config/templates/AGENTS.md` (which does not carry the Spur-repo-specific lines).
+ACs addressed: AC1 (R1), AC2 (R2).
+
+- `plugins/sp/skills/spur-cli/references/rules/operations.md:33-37,124-156` — Added `2. Cite occurrences` step to `## add` requiring >= 2 real occurrences (`## Review` Enforce=`rule`/`lint` row, `.spur/context/buglog.md` entry, or `fix:` commit SHA; fewer than 2 stops and reports candidate), updated `## Fixture convention` so `add` uses the smallest excerpt of a cited occurrence for `should-fire` (synthesizing remains for `refine`/`scan`), and added `citations[]` to the `add` output contract. `plugins/sp/commands/rule-add.md` delegates via `Skill(skill="sp:spur-cli", args="rule add $ARGUMENTS")` and restates no steps, so no edit needed.
+- `AGENTS.md:250,264` — Pruned lines fully enforced by hooks/rules (15,431 bytes -> 15,055 bytes, -376 bytes):
+  - `AGENTS.md:250` (Conventional Commits / `cog` rejects `merge`): shortened to `Conventional Commits (\`cog\` hook; \`BREAKING CHANGE:\` footer for breaks).` — enforced by `lefthook.yml` commit-msg `cog verify` hook and prepare-commit-msg rewriter.
+  - `AGENTS.md:264` (Plugin standalone contract): shortened to `Plugin standalone contract: enforced by \`sp-plugin-standalone\` and \`bun run plugin-smoke\`.` — enforced by `config/rules/boundary/sp-plugin-standalone.yaml` and `bun run plugin-smoke`.
+  - Kept partial-guard and routing/judgment lines (`protected-files.yaml` scans content not actions; `vendors/` has no write guard; `@gobing-ai/*` has no rule yet; non-negotiables 1–6 are routing/judgment).
 
 ### Testing
 
-<!-- Filled during verification: commands run, outcomes, coverage claim or N/A. -->
+**Pipeline verify results**
+
+- Verdict: PASS (from verdict artifact)
+
+| Requirement | Status | Evidence |
+|-------------|--------|----------|
+| R1 | MET | `plugins/sp/skills/spur-cli/references/rules/operations.md:33-37,124-156` |
+| R2 | MET | `AGENTS.md:250,264` (15,431 -> 15,055 bytes), `superskill magent evaluate AGENTS.md --json`, `bun run spur-check` |
+
+| Acceptance Criteria | Status | Evidence Type | Evidence |
+|---------------------|--------|---------------|----------|
+| AC1 — New rules are proven on recurring real mistakes | MET | test | `(cd plugins/sp && bun test)`, `plugins/sp/skills/spur-cli/references/rules/operations.md:33-37,124-156` |
+| AC2 — AGENTS.md keeps only unenforced judgment | MET | command | `superskill magent evaluate AGENTS.md --json`, `wc -c AGENTS.md`, `AGENTS.md:250,264` |
+- Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
 
-<!-- Filled during review: P1-P4 findings, residual risk, and final disposition. -->
+<!-- spur:record-review -->
+
+**SECU findings** (pipeline verify step — verdict: PASS)
+
+| Priority | Dimension | Location | Finding |
+|----------|-----------|----------|----------|
+| P4 | — | — | No findings (verify verdict PASS) |
 
 ### References
 
@@ -110,4 +139,7 @@ Feature: I69 task 1564
 ### History
 
 - 2026-12-10T04:05:01.035Z backlog → todo (system)
+- 2026-12-10T04:37:55.726Z todo → wip (system)
+- 2026-12-10T04:38:33.368Z wip → testing (system)
+- 2026-12-10T04:38:35.889Z testing → done (system)
 

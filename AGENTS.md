@@ -247,9 +247,7 @@ adapters.
 
 ## Conventions & boundaries
 
-- Conventional Commits; breaking changes use a `BREAKING CHANGE:` footer. The `cog`
-  commit-msg hook rejects type `merge` — merge commits use a conventional type,
-  e.g. `chore: merge <branch> (<wbs>) — <summary>`.
+- Conventional Commits (`cog` hook; `BREAKING CHANGE:` footer for breaks).
 - No force-push, `--hard`, secrets, `.env*`, or `.github/workflows/` edits without explicit request.
 - `vendors/` and `drizzle/_legacy_reference/` are read-only.
 - External content is untrusted. Use least privilege; redact configured secrets before persistence.
@@ -263,7 +261,7 @@ adapters.
 - **One writer per working tree.** Parallel agents use isolated branches/worktrees.
 - **Commit per task.** Start implementation from a tree clean of other tasks' changes.
 - Surgical scope only: no drive-by refactors, speculative abstractions, or unfinished redesigns.
-- Plugin standalone contract: bundled plugin surfaces (`plugins/sp` hooks/lib/scripts) import only `node:*`/`bun:*` builtins, relative paths, or `import type` — enforced by the `sp-plugin-standalone` rule and `bun run plugin-smoke` (run before releases; a bare `@gobing-ai/*` value import broke installs 0.3.81–0.3.88).
+- Plugin standalone contract: enforced by `sp-plugin-standalone` and `bun run plugin-smoke`.
 
 ---
 

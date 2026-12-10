@@ -1,16 +1,18 @@
 ---
 schema_version: 1
 name: Replace harness prose with deterministic checks
-status: todo
+status: done
 template: feature-impl
 created_at: 2026-12-10T03:58:10.973Z
-updated_at: "2026-12-10T04:24:40.097Z"
+updated_at: "2026-12-10T04:33:58.122Z"
 feature_id: I69
 
 ac_altitude: task-local
 ac_numbering: task-local
 priority: P2
 estimate_hours: 0.5
+done_forced: "false"
+done_reason: unforced close
 ---
 
 ## 1562. Replace harness prose with deterministic checks
@@ -27,9 +29,9 @@ Feature I69 (pstack absorption, re-evaluated for the RSI and simplification dire
 
 ### Requirements
 
-- [ ] R1. AGENTS.md stops restating biome.json formatter and linter settings and points to biome.json; Biome enforces object types as interfaces; superskill magent evaluate reports no enforceable_as findings. Covers AC1 — R1 AGENTS.md carries no formatter-enforced prose.
-- [ ] R2. The plugin structure test sums plugins/sp model-invocable skill, agent and command descriptions (excluding disable-model-invocation: true) and fails above a recorded ceiling; frontmatter is parsed as YAML so block-scalar descriptions are measured. Covers AC2 — R2 Always-on description budget is gated.
-- [ ] R3. super-reviewer findings tables carry an Enforce cell (rule|lint|type|test|prose) naming the cheapest deterministic check that would have caught the finding; the persisted Review rows are the recurrence evidence later rule authoring cites. Covers AC3 — R3 Review findings name their enforcement target.
+- [x] R1. AGENTS.md stops restating biome.json formatter and linter settings and points to biome.json; Biome enforces object types as interfaces; superskill magent evaluate reports no enforceable_as findings. Covers AC1 — R1 AGENTS.md carries no formatter-enforced prose.
+- [x] R2. The plugin structure test sums plugins/sp model-invocable skill, agent and command descriptions (excluding disable-model-invocation: true) and fails above a recorded ceiling; frontmatter is parsed as YAML so block-scalar descriptions are measured. Covers AC2 — R2 Always-on description budget is gated.
+- [x] R3. super-reviewer findings tables carry an Enforce cell (rule|lint|type|test|prose) naming the cheapest deterministic check that would have caught the finding; the persisted Review rows are the recurrence evidence later rule authoring cites. Covers AC3 — R3 Review findings name their enforcement target.
 
 ### Acceptance Criteria
 
@@ -85,11 +87,32 @@ Consolidates former tasks 1562, 1563 and 1564 (2026-12-09). Merged in eb4083643 
 
 ### Testing
 
-<!-- Filled during verification: commands run, outcomes, coverage claim or N/A. -->
+**Pipeline verify results**
+
+- Verdict: PASS (from verdict artifact)
+
+| Requirement | Status | Evidence |
+|-------------|--------|----------|
+| R1 | MET | `biome.json:52` (`useConsistentTypeDefinitions: error`), `biome.json:59-66`, `AGENTS.md:148`, `bun run lint` |
+| R2 | MET | `plugins/sp/tests/skill-structure.test.ts:884-909` (`ALWAYS_ON_BUDGET = 20_500`, 106/106 pass) |
+| R3 | MET | `plugins/sp/agents/super-reviewer.md:184,209,270` (`Enforce` column and five values) |
+
+| Acceptance Criteria | Status | Evidence Type | Evidence |
+|---------------------|--------|---------------|----------|
+| AC1 — AGENTS.md carries no formatter-enforced prose | MET | command | `AGENTS.md:148`, `biome.json:52`, `bun run lint` |
+| AC2 — Always-on description budget is gated | MET | test | `plugins/sp/tests/skill-structure.test.ts:884-909` |
+| AC3 — Review findings name their enforcement target | MET | command | `rg -n 'Enforce' plugins/sp/agents/super-reviewer.md`, `plugins/sp/agents/super-reviewer.md:184,209,270` |
+- Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
 
-<!-- Filled during review: P1-P4 findings, residual risk, and final disposition. -->
+<!-- spur:record-review -->
+
+**SECU findings** (pipeline verify step — verdict: PASS)
+
+| Priority | Dimension | Location | Finding |
+|----------|-----------|----------|----------|
+| P4 | — | — | No findings (verify verdict PASS) |
 
 ### References
 
@@ -100,4 +123,7 @@ Consolidates former tasks 1562, 1563 and 1564 (2026-12-09). Merged in eb4083643 
 ### History
 
 - 2026-12-10T04:04:59.833Z backlog → todo (system)
+- 2026-12-10T04:32:03.332Z todo → wip (system)
+- 2026-12-10T04:33:46.954Z wip → testing (system)
+- 2026-12-10T04:33:58.117Z testing → done (system)
 
