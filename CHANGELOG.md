@@ -8,6 +8,64 @@
 - ship the module-kit declaration mirror behind the CLI package's `./board/ui` export
   <!-- src: packages/app/src/builder/emit-board-types.ts:76 · confidence: HIGH -->
 
+## [0.4.60] - 2026-12-10
+
+### Added
+- make the caller's own Kev the baseline-first maker for catalog-backed decisions, separate selection, static configuration, liveness and accuracy in `decision status`, and add a rerunnable fixture evaluation (dbf6580f2)
+  <!-- src: packages/app/src/decision/decision-service.ts:50, packages/app/src/decision/decision-service.ts:133 · confidence: HIGH -->
+- make harness guidance point at a check, a capability edit or a decision, with an Enforce column on review findings and an intent-first `## Solution` opening (eb4083643)
+  <!-- src: plugins/sp/agents/super-reviewer.md:184, plugins/sp/skills/code-implementation/SKILL.md:212 · confidence: HIGH -->
+
+### Fixed
+- skip ProjectRegistry auto-registration when the server's cwd is an ephemeral directory the registry does not already own (58a4a1ab0)
+  <!-- src: packages/config/src/projects.ts:245, apps/server/src/serve.ts:1481 · confidence: HIGH -->
+- isolate the anonymous MCP probe from the host's MCP auth selection and global config (9ec01d512)
+  <!-- src: apps/cli/tests/commands/mcp.test.ts:352 · confidence: HIGH -->
+- admit installed CLI batches by their shim version instead of requiring warm-driver qualification (bc4a192a5)
+  <!-- src: scripts/commands/fleet-e2e.ts:2765 · confidence: HIGH -->
+- resolve decision catalog schemas from the composition root, so a shipped binary's ordinary `decision status` no longer exits 1 (5ab428af0)
+  <!-- src: packages/app/src/decision/decision-catalog-resolver.ts:146, packages/config/src/loader.ts:363 · confidence: HIGH -->
+- forward the effective per-attempt budget into warm turns, so an injected warm turn carries the same deadline as the CLI path (beab52d8e)
+  <!-- src: packages/app/src/observability/agent-execution.ts:172, packages/app/src/services/warm-turn-dispatch.ts:233 · confidence: HIGH -->
+- scope Codex session attribution to the observing workspace instead of every session in the shared store (0b7aa5f56)
+  <!-- src: packages/app/src/services/run-session-observer.ts:257 · confidence: HIGH -->
+- take native run intervals and tokens from the linked transcript window rather than whole-session totals (1855248ba)
+  <!-- src: scripts/commands/fleet-e2e.ts:2348 · confidence: HIGH -->
+
+### Changed
+- default the member loop to CLI/resume dispatch, building a warm dispatcher only when a caller injects a pool (a3ad76e8c)
+  <!-- src: packages/app/src/services/agent-loop-service.ts:770 · confidence: HIGH -->
+- enforce Biome's `useConsistentTypeDefinitions` where it can check, with three named exemptions (ff0ed4286)
+  <!-- src: biome.json:52 · confidence: HIGH -->
+- route session-review follow-ups through `/sp:dev-improvement-review` with a typed proposal sidecar (b037bec76)
+  <!-- src: plugins/sp/skills/session-review/SKILL.md:189 · confidence: HIGH -->
+- carry two verified upstream repairs as tracked Bun patches for `@gobing-ai/ts-ai-decision` and `@gobing-ai/ts-ai-runner` (0a5688314)
+  <!-- src: package.json:145 · confidence: HIGH -->
+- upgrade `@gobing-ai/superskill` to 0.4.0 (5d66fcd14)
+  <!-- src: package.json:41 · confidence: HIGH -->
+
+### Other
+- plan decision-maker completion and measured adoption (b8b4d97ee)
+- pin the gate-evidence backend to the new kev-local floor (b75c78df6)
+- prove the installed-Codex baseline and injected-pool continuation (c5ae3f630)
+- record baseline-first composition, limits and retained surfaces (a2d57d346)
+- bind ephemeral fixtures to 127.0.0.1 across cli, server, app and web (b809712b9)
+- prove a queued custom job runs its command and emits started (8f4ed36c6)
+- separate backend availability from fallback correctness (c5ebf06b1)
+- record the compiled-schema repair, loopback cause and final P2 evidence (97f4e9489)
+- lengthen the latency sampling batch (e1b88c334)
+- record the native comparison and close task 1558 on approved scope (5f6039e48)
+- plan the pstack absorption as enforcement, not prose (935afe0f5)
+- gate arena on a regression suite and prefer runs over skeptic passes (bff9cb735)
+- re-home pstack absorption under I69 and add its practitioner follow-ups (f0c143845)
+- narrow I69 to the pstack changes that survive independent review (784ab0d23)
+- consolidate I69 into three tasks renumbered from 1562 (deebd9fc2)
+- refine I69 tasks 1562-1564 to implement-ready (9a883f0de)
+- guard I69 superskill checks against a stale installed binary (46b61dcac)
+- update tasks after verification (b7b0396d0)
+- complete tasks 1562, 1563, 1564 and wrapup (e062e3eff)
+- drop a false-positive `.spur/run` example citation in 1563 (6746955c6)
+
 ## [0.4.59] - 2026-12-08
 
 ### Added
