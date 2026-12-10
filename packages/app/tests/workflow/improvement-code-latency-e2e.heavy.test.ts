@@ -61,6 +61,7 @@ const ADAPTER_PATH = join(BUNDLED_ASSETS_ROOT, 'improvement', 'evaluators', 'cod
 const PROFILE_PATH = join(BUNDLED_ASSETS_ROOT, 'improvement', 'profiles', 'code-latency.json');
 const WORKFLOW_PATH = join(BUNDLED_ASSETS_ROOT, 'workflows', 'measured-improvement.yaml');
 const PROFILE_ID = 'code-latency';
+const E2E_PROOF_ROOT = join(REPO_ROOT, '.spur/run/code-latency-e2e');
 
 /**
  * Every case below spawns real evaluator processes and measures real timings, so the default 5 s
@@ -85,6 +86,7 @@ const FINAL_CASE_COUNT = 2;
  * 0.05 ms/call is the project-level qualification this fixture asks for.
  */
 const FIXTURE_MIN_GAIN = 0.05;
+const FIXTURE_ITERATIONS_PER_SAMPLE = 200;
 /**
  * A shared host cannot honour the shipped 0.25 spread on a sub-millisecond fixture, so this project
  * declares a wider tolerance for its ACCEPTANCE runs. Measured fixture spreads sit around 0.06-0.45,
@@ -368,11 +370,15 @@ function defaultBindings(): Record<string, unknown> {
 
 /**
  * The frozen policy for the acceptance runs: the shipped descriptor defaults plus this project's
- * declared noise tolerance. Fifty calls per case per sample keeps the mean stable when the repo-wide
- * suite runs in parallel; the sleep-based noise fixture still exceeds the threshold by construction.
+ * declared noise tolerance. Longer sampling batches average host scheduling pauses without relaxing
+ * the noise bound; the deliberately noisy fixture retains the same slow fraction of its first sample.
  */
 function fixtureBindings(): Record<string, unknown> {
-    return { ...defaultBindings(), maxRelativeSpread: FIXTURE_MAX_SPREAD, iterationsPerSample: 50 };
+    return {
+        ...defaultBindings(),
+        maxRelativeSpread: FIXTURE_MAX_SPREAD,
+        iterationsPerSample: FIXTURE_ITERATIONS_PER_SAMPLE,
+    };
 }
 
 function defaultTunables(): NonNullable<ImprovementProfileEntry['defaults']> {
@@ -561,12 +567,34 @@ async function runExperiment(options: ExperimentOptions): Promise<ExperimentOutc
             vars: { __runId: options.runId, contractPath: options.contractPath },
         },
     );
-    if (!existsSync(join(runRoot(options.project.root, options.runId), 'state.json'))) {
-        throw new Error(`run ended without state.json: ${JSON.stringify({ ...result, actionErrors })}`);
+    const state = existsSync(join(runRoot(options.project.root, options.runId), 'state.json'))
+        ? readRunReceipt(options.project.root, options.runId)
+        : null;
+    const proofPath = join(E2E_PROOF_ROOT, `${options.runId}.json`);
+    mkdirSync(E2E_PROOF_ROOT, { recursive: true });
+    writeFileSync(
+        proofPath,
+        JSON.stringify(
+            {
+                result,
+                actionErrors,
+                state,
+                operations: existsSync(join(runRoot(options.project.root, options.runId), 'receipts'))
+                    ? readOperationReceipts(options.project.root, options.runId)
+                    : [],
+            },
+            null,
+            2,
+        ),
+    );
+    if (state === null) {
+        throw new Error(
+            `run ended without state.json; evidence: ${proofPath}: ${JSON.stringify({ ...result, actionErrors })}`,
+        );
     }
     return {
         finalState: result.finalState,
-        state: readRunReceipt(options.project.root, options.runId),
+        state,
     };
 }
 
@@ -671,7 +699,7 @@ function adapterBindings(overrides: Record<string, unknown> = {}): Record<string
     return {
         ...defaultBindings(),
         warmupIterations: 5,
-        iterationsPerSample: 10,
+        iterationsPerSample: FIXTURE_ITERATIONS_PER_SAMPLE,
         sampleCount: 3,
         maxRelativeSpread: FIXTURE_MAX_SPREAD,
         ...overrides,
@@ -684,7 +712,11 @@ describe('bundled code-latency adapter protocol', () => {
         try {
             const result = runAdapter(
                 project,
-                adapterBindings({ warmupIterations: 2, iterationsPerSample: 4, sampleCount: 3 }),
+                adapterBindings({
+                    warmupIterations: 2,
+                    iterationsPerSample: FIXTURE_ITERATIONS_PER_SAMPLE,
+                    sampleCount: 3,
+                }),
                 TUNING_CASES,
             );
             expect(result.exitCode, result.stderr).toBe(0);
@@ -705,7 +737,9 @@ describe('bundled code-latency adapter protocol', () => {
             expect(payload.score).toBe(sorted[1] as number);
             expect(diagnostics.aggregation).toBe('median');
             expect(diagnostics.caseCount).toBe(TUNING_CASE_COUNT);
-            expect(diagnostics.calls).toBe(2 * TUNING_CASE_COUNT + 3 * 4 * TUNING_CASE_COUNT);
+            expect(diagnostics.calls).toBe(
+                2 * TUNING_CASE_COUNT + 3 * FIXTURE_ITERATIONS_PER_SAMPLE * TUNING_CASE_COUNT,
+            );
             expect(diagnostics.mismatchCount).toBe(0);
             expect(String(diagnostics.noisePolicy)).toContain('not statistical significance');
             // A per-call average, never a wall-clock total.
@@ -720,7 +754,11 @@ describe('bundled code-latency adapter protocol', () => {
         try {
             const result = runAdapter(
                 project,
-                adapterBindings({ warmupIterations: 0, iterationsPerSample: 50, sampleCount: 3 }),
+                adapterBindings({
+                    warmupIterations: 0,
+                    iterationsPerSample: FIXTURE_ITERATIONS_PER_SAMPLE,
+                    sampleCount: 3,
+                }),
                 TUNING_CASES,
             );
             expect(result.exitCode, result.stderr).toBe(0);
@@ -1139,10 +1177,13 @@ describe('code-latency experiment through the existing engine', () => {
                 negative: REGRESSION_SOURCE,
                 candidates: [BASELINE_SOURCE, REGRESSION_SOURCE],
             });
+            const proofPath = join(E2E_PROOF_ROOT, `${runId}.json`);
             expect(outcome.state.calibration).toBe('pass');
             expect(outcome.state.attempts.map((attempt) => attempt.outcome)).toEqual(['rejected', 'rejected']);
             for (const attempt of outcome.state.attempts) {
-                expect(attempt.reason).toBe('candidate did not clear the minimum gain');
+                expect(attempt.reason, `Evaluator evidence: ${proofPath}`).toBe(
+                    'candidate did not clear the minimum gain',
+                );
                 // A measurable but insufficient gain stays a measurement (never "no score").
                 expect((attempt.measurement as Measurement).passed).toBe(true);
             }
@@ -1183,13 +1224,16 @@ describe('code-latency experiment through the existing engine', () => {
             // of magnitude above it, so the refusal is structural, while the run keeps the headroom a
             // loaded host needs for its own samples (a tight 0.25 made this case load-dependent).
             const contractPath = await prepareContract(project, runId);
-            // Warmup is 5 x 3 cases = 15 calls; sample 1's whole call block is deliberately slow.
+            // Warmup is 5 x 3 calls; the first fifth of sample 1 remains deliberately slow.
             const outcome = await runExperiment({
                 project,
                 runId,
                 contractPath,
                 negative: REGRESSION_SOURCE,
-                candidates: [jitterySource(15 + TUNING_CASE_COUNT * 10), BASELINE_SOURCE],
+                candidates: [
+                    jitterySource(15 + TUNING_CASE_COUNT * (FIXTURE_ITERATIONS_PER_SAMPLE / 5)),
+                    BASELINE_SOURCE,
+                ],
             });
             const first = outcome.state.attempts[0];
             expect(first?.measurement).toBeNull();
