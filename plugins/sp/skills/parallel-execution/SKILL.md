@@ -45,7 +45,7 @@ Ask these five questions before fanning out:
 
 ## Fan-out patterns
 
-Four proven patterns, cataloged in [fan-out-patterns.md](references/fan-out-patterns.md), plus the opt-in Arena below:
+Four proven patterns, cataloged in [fan-out-patterns.md](references/fan-out-patterns.md):
 
 | Pattern | Use when | Token cost | Result shape |
 |---------|----------|------------|--------------|
@@ -53,13 +53,6 @@ Four proven patterns, cataloged in [fan-out-patterns.md](references/fan-out-patt
 | **Competency-lens review** | One artifact, N review dimensions | ~N × 5k | Per-lens verdicts, unified report |
 | **Independent-task batch** | M tasks, zero dependency edges | ~M × 8k | Per-task results, batch summary |
 | **Adversarial verification panel** | One claim, N independent skeptics | ~N × 4k | Vote tally (survives if ≥2/3 affirm) |
-
-**Arena (opt-in, 1566).** For a design or a metric-judged change, run N independent attempts in
-isolated worktrees from one prompt. The project gate decides eligibility and a fixed metric (or a judge
-from a different vendor than the attempts) picks the base; port the losers' distinct improvements into
-the base by hand rather than merging branches. Cost is ~N × a full task, so never use it by default;
-fix the judge and metric before launching, not after reading the results. Precondition: a runnable
-regression gate (tests + `spur-check`); without one, N attempts only multiply unverified code.
 
 **Pattern selection rule:** match the work shape to the pattern. Don't force a pattern onto mismatched work — N-way investigation on dependent tasks produces conflicting results; adversarial panel on a fact-check produces noise.
 

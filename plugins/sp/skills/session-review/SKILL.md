@@ -178,14 +178,16 @@ performance claim.
 
 Classify each lesson before proposing it (1565):
 
-- **Enforceable** (a rule, lint, type or test could catch it): name that check and its owner; it
-  becomes a backlog candidate, not prose.
+- **Enforceable** (a rule, lint, type or test could catch it): name that check and its owner;
+  `targetSurface` is `rule` or `code`.
 - **Capability wording** (a skill, agent, command or `AGENTS.md` line misled the agent): propose an
-  edit to the existing file, never a new one. Write the edits for one target to
-  `.spur/run/session-review-<target>.proposal.json` in Superskill's ingest shape —
-  `{"changes":[{"dimension","location","current","proposed","reason"}]}`, `current` quoted verbatim —
-  and print `superskill <skill|agent|command|magent> evolve <name> --ingest <file>`. Ingest only
-  stages the proposal; applying it needs the operator's `--accept <id>`. Never run `--accept`.
+  edit to the existing file, never a new one; `targetSurface` is `skill`.
+
+When the operator asks to act on them, save this report to `.spur/reports/session-review-<date>.md` and its typed sidecar
+([shape](../history-anatomy/references/report-contract.md#typed-proposal-sidecar-i622--1492-r5),
+one row per lesson, `findingKey` matching a report anchor) to `.spur/run/session-review.proposals.json`,
+then print `/sp:dev-improvement-review <report> --source session-review --sidecar <file>`. That review
+owns approval, Superskill validation of skill and command owners, SIM deduplication and task creation.
 
 ### Triage (only with `--fix auto|all`)
 
@@ -206,7 +208,8 @@ improvement. Use `None` when the session is complete and no follow-up is justifi
 - Do not launch a workflow, import history, append indexed-context memory, perform baseline
   comparison or recurrence classification, or emit a twelve-section forensic report; those belong
   to imported-history analysis.
-- Report-only by default: do not create or update corpus items or edit files. The single exception
+- Report-only by default: do not create or update corpus items or edit files, apart from the
+  operator-requested report and proposal sidecar above. The single exception
   is `--fix auto|all`: `auto` permits exactly two mutation classes — direct fixes from the triage
   bucket, and the triage tasks; `all` permits one — inline fixes of actionable findings. Anything
   beyond that stays a proposal.
