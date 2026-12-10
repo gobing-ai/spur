@@ -230,6 +230,7 @@ export function createWarmTurnDispatcher(deps: WarmTurnDispatcherDeps): WarmTurn
             handle = active.startTurn({
                 prompt: context.prompt,
                 correlation: context.correlation,
+                ...(context.timeoutMs !== undefined ? { timeoutMs: context.timeoutMs } : {}),
                 ...(context.signal !== undefined ? { signal: context.signal } : {}),
             });
         } catch (error) {

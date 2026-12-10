@@ -876,6 +876,7 @@ export class AgentRunExecutor {
                             attempt,
                         },
                         signal: controller.signal,
+                        ...(effectiveTimeoutMs !== undefined ? { timeoutMs: effectiveTimeoutMs } : {}),
                         onOutput: (chunk) => {
                             lifecycle.observe({ stream: 'stdout', chunk, timestamp: new Date().toISOString() });
                             agentLog.append('stdout', chunk);

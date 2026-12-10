@@ -168,6 +168,8 @@ export interface WarmTurnContext {
     role: string;
     model?: string;
     correlation: TurnCorrelation;
+    /** Effective per-attempt budget, shared with the ordinary CLI executor. */
+    timeoutMs?: number;
     signal?: AbortSignal;
     onOutput?: (chunk: string) => void;
 }

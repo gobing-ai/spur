@@ -164,13 +164,22 @@ function resolutionDeps(runner: AiRunner): AgentRunDeps {
     };
 }
 
-for (const scenario of ['plain', 'missing-artifact', 'failed', 'interrupted', 'exit-after-accept', 'unqualified']) {
+for (const scenario of [
+    'plain',
+    'missing-artifact',
+    'failed',
+    'interrupted',
+    'exit-after-accept',
+    'unqualified',
+    'deadline',
+]) {
     test(`1278 keyed Codex work through the action contract: ${scenario}`, async () => {
         const cwd = mkdtempSync(join(tmpdir(), 'codex-warm-work-'));
         const db = await createMigratedDb({ url: ':memory:' });
-        const executor = new CodexReplayExecutor(scenario);
+        const executor = new CodexReplayExecutor(scenario === 'deadline' ? 'cancel' : scenario);
         const runner = new AiRunner({ processExecutor: executor });
         let fallbackCalls = 0;
+        let deadlineBudget: number | undefined;
         runner.runPromptCommand = async () => {
             fallbackCalls++;
             writeFileSync(join(cwd, 'artifact-1.txt'), 'fallback');
@@ -219,6 +228,7 @@ for (const scenario of ['plain', 'missing-artifact', 'failed', 'interrupted', 'e
                         role: 'coder',
                         input: `Replay turn ${index}\nREPLAY_ARTIFACT ${join(cwd, artifact)}`,
                         expectFile: artifact,
+                        ...(scenario === 'deadline' ? { timeoutMs: 250 } : {}),
                     },
                     {},
                 );
@@ -234,6 +244,10 @@ for (const scenario of ['plain', 'missing-artifact', 'failed', 'interrupted', 'e
                     turn: {
                         ...turn,
                         dispatchTurn: async (context) => {
+                            if (scenario === 'deadline') {
+                                deadlineBudget = context.timeoutMs;
+                                expect(deadlineBudget).toBe(250);
+                            }
                             const dispatched = await turn.dispatchTurn(context);
                             if (dispatched.kind === 'warm') {
                                 expect(dispatched.outcome.correlation).toMatchObject({
@@ -250,6 +264,7 @@ for (const scenario of ['plain', 'missing-artifact', 'failed', 'interrupted', 'e
                         },
                     },
                 });
+                if (scenario === 'deadline') expect(deadlineBudget).toBe(250);
                 const succeeds =
                     scenario === 'plain' ||
                     scenario === 'unqualified' ||
@@ -257,7 +272,7 @@ for (const scenario of ['plain', 'missing-artifact', 'failed', 'interrupted', 'e
                 expect(result?.ok).toBe(succeeds);
                 expect(await readFleetWorkItemResult(cwd, 'parent', state)).toEqual(result);
                 const receipt = turn.lastTurn();
-                expect(receipt).toMatchObject({ ...binding, requestId, attempt: 0 });
+                expect(receipt, JSON.stringify(result)).toMatchObject({ ...binding, requestId, attempt: 0 });
                 expect(result?.data?.turn).toEqual(receipt);
                 if (receipt !== undefined) receipts.push(receipt);
                 if (scenario === 'unqualified') {
@@ -272,7 +287,7 @@ for (const scenario of ['plain', 'missing-artifact', 'failed', 'interrupted', 'e
                     });
                     expect(readFileSync(join(cwd, artifact), 'utf8')).toBe('alpha');
                     expect(result?.ok).toBe(false);
-                } else if (scenario === 'interrupted') {
+                } else if (scenario === 'interrupted' || scenario === 'deadline') {
                     expect(outcomes[0]?.kind).toBe('interrupted');
                     expect(receipt).toMatchObject({
                         mode: 'warm',
@@ -313,6 +328,25 @@ for (const scenario of ['plain', 'missing-artifact', 'failed', 'interrupted', 'e
                 expect(receipts[0]?.nativeTurnId).not.toBe(receipts[1]?.nativeTurnId);
                 expect(outcomes[0]?.turnId).not.toBe(outcomes[1]?.turnId);
                 expect(receipts[0]?.policyDigest).toBe(receipts[1]?.policyDigest);
+            }
+            if (scenario === 'deadline') {
+                const receiptDir = join(import.meta.dir, '../../../../.spur/run');
+                mkdirSync(receiptDir, { recursive: true });
+                writeFileSync(
+                    join(receiptDir, '1558-warm-action-deadline-receipt.json'),
+                    JSON.stringify(
+                        {
+                            fixture: true,
+                            pass: true,
+                            timeoutMs: 250,
+                            receipts,
+                            outcomes,
+                            processCount: executor.launches.length,
+                        },
+                        null,
+                        2,
+                    ),
+                );
             }
         } finally {
             await pooled.dispose();
