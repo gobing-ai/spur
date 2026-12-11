@@ -454,7 +454,28 @@ describe('spur task CLI', () => {
             // A root-relative file:line citation whose target exists under the project root.
             await mkdir(join(fx.root, 'apps', 'cli', 'src'), { recursive: true });
             await writeFile(join(fx.root, 'apps', 'cli', 'src', 'index.ts'), 'export {};\n');
-            // Anchor validation runs at wip; walk the FSM there and write Solution with the citation.
+            // Anchor validation runs at wip; populate required spec sections before walking to wip.
+            const reqFile = join(fx.root, 'req.md');
+            const acFile = join(fx.root, 'ac.md');
+            const designFile = join(fx.root, 'design.md');
+            const planFile = join(fx.root, 'plan.md');
+            await writeFile(reqFile, '- [ ] R1. Check folder spelling parity.\n');
+            await writeFile(acFile, '- [ ] AC1 — Folder spelling parity holds.\n');
+            await writeFile(designFile, 'Normalize folder path before resolving citations.\n');
+            await writeFile(planFile, '1. [ ] Verify folder citation check.\n');
+            for (const [sec, file] of [
+                ['Requirements', reqFile],
+                ['Acceptance Criteria', acFile],
+                ['Design', designFile],
+                ['Plan', planFile],
+            ] as const) {
+                expect(
+                    await main(['task', 'update', fx.inactiveWbs, '--section', sec, '--from-file', file], {
+                        cwd: fx.root,
+                        output: nullOutput(),
+                    }),
+                ).toBe(0);
+            }
             expect(await main(['task', 'update', fx.inactiveWbs, 'todo'], { cwd: fx.root, output: nullOutput() })).toBe(
                 0,
             );

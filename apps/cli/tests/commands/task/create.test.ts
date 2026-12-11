@@ -457,6 +457,8 @@ describe('spur task ready-by-default (0788, fake executor)', () => {
     // Substantive replacements for the template placeholder comments — the same
     // fills that make `task check --as todo` pass with warnings only (verified
     // against the real checker).
+    const REQ_PLACEHOLDER =
+        '<!-- One R-item per line, exactly `- \\[ \\] R1. <text>` (checkbox + `R<n>.`); `spur task check` flags any other form. Keep empty until requirements are known. -->';
     const AC_PLACEHOLDER =
         '<!-- Number items AC1, AC2, … (never R<n> — that is the Requirements namespace). Preferred: `Scenario: AC1 — <concrete outcome> (req: R1)` blocks with Given/When/Then, declaring both `ac_altitude: task-local` and `ac_numbering: task-local` for task-local regression criteria (altitude skips only the feature-subset check; numbering makes `(req: R<n>)` count toward requirement coverage). Parsed checkbox rows `- \\[ \\] AC1 — <title>` are supported but never bind requirements — only `Scenario:` titles read `(req: R<n>)`. Bare `- AC1` bullets are legacy unparsed records, not a traceability bypass. Requirements use `- \\[ \\] R1. <text>`, checked at close. Keep empty if this task has no objective AC yet. -->';
     const DESIGN_PLACEHOLDER =
@@ -505,6 +507,7 @@ if [ "$1" = "-p" ]; then
       file=$(ls docs/tasks/"\${wbs}"_*.md 2>/dev/null | head -1)
       if [ -n "$file" ]; then
         sed -i.bak \\
+          -e 's|${REQ_PLACEHOLDER}|- [ ] R1. Prepared requirement (fake).|' \\
           -e 's|${AC_PLACEHOLDER}|- [ ] Prepared scenario covers R1 (fake).|' \\
           -e 's|${DESIGN_PLACEHOLDER}|Fake prepared design: single-seam approach with substance.|' \\
           -e 's|${PLAN_PLACEHOLDER}|1. Fake prepared step one.|' "$file"

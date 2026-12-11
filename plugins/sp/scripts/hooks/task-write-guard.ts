@@ -28,7 +28,7 @@
 
 import { spawnSync } from 'node:child_process';
 import { getEnvVar } from '../../lib/env';
-import { couldBeTaskFile } from '../../lib/task-file-policy';
+import { couldBeTaskFile, isVerdictArtifactPath } from '../../lib/task-file-policy';
 
 interface ToolPayload {
     tool_name?: string;
@@ -88,6 +88,15 @@ async function main(): Promise<void> {
 
     const filePath = payload.tool_input?.file_path ?? '';
     if (filePath === '') allow();
+    // Block direct agent writes to verify verdict artifacts (H54 / task 1567):
+    // verdicts must come from `spur task verdict` / `/sp:dev-verify`, never hand-authored JSON.
+    if (isVerdictArtifactPath(filePath)) {
+        deny(
+            `${filePath} is a Spur verify verdict artifact. Generate verdicts through ` +
+                '`spur task verdict <wbs>` or `/sp:dev-verify <wbs>`, never a raw Write/Edit. ' +
+                'Set SPUR_WRITE_GUARD=off to bypass.',
+        );
+    }
     // Skip the `spur task resolve` subprocess (~120ms) for paths whose basename
     // cannot name a task file — that is every ordinary source edit.
     if (!couldBeTaskFile(filePath)) allow();

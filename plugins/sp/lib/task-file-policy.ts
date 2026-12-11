@@ -20,6 +20,9 @@
 /** The corpus task filename convention: `<4-digit wbs>_<slug>.md`. */
 const TASK_FILENAME_RE = /^(\d{4})_(.+)\.md$/;
 
+/** Spur verify verdict artifact paths under `.spur/run/` or `.spur/memory/evidence/`. */
+const VERDICT_ARTIFACT_RE = /(?:^|[\\/])\.spur[\\/](?:run|memory[\\/]evidence)[\\/][^\\/]+-verdict\.json$/;
+
 /**
  * True when `filePath`'s basename could name a task file. A `false` result is
  * authoritative — no `spur task resolve --strict` call is needed. A `true` result
@@ -28,4 +31,13 @@ const TASK_FILENAME_RE = /^(\d{4})_(.+)\.md$/;
 export function couldBeTaskFile(filePath: string): boolean {
     const basename = filePath.split(/[\\/]/).pop() ?? '';
     return TASK_FILENAME_RE.test(basename);
+}
+
+/**
+ * True when `filePath` targets a Spur verify verdict artifact (`.spur/run/<wbs>-verdict.json`
+ * or `.spur/memory/evidence/<wbs>-verdict.json`). Agents must generate verdicts through
+ * `spur task verdict` or `/sp:dev-verify`, never via raw Write/Edit (feature H54 / task 1567).
+ */
+export function isVerdictArtifactPath(filePath: string): boolean {
+    return VERDICT_ARTIFACT_RE.test(filePath);
 }

@@ -351,6 +351,18 @@ export class TaskCheckService extends PlanningCheckService {
                 message: 'Acceptance Criteria is placeholder-only — populate with real scenarios',
             });
         }
+        for (const section of ['Design', 'Plan'] as const) {
+            const bodyRaw = doc.getSection(section);
+            if (requiredAtStatus.has(section) && bodyRaw !== null && isPlaceholderBody(bodyRaw)) {
+                findings.push({
+                    layer: 'L3',
+                    code: FINDING_CODES.L3_REQUIRED_SECTION_PLACEHOLDER,
+                    severity: 'error',
+                    section,
+                    message: `${section} is placeholder-only — populate before starting implementation`,
+                });
+            }
+        }
     }
 
     // ── L4: Traceability — feature_id edges, parent_wbs, dependencies, AC coverage ──

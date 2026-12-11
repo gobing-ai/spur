@@ -370,3 +370,99 @@ describe('1089 R2 + ADR-131 — the close reason cites a durable owner', () => {
         h.cleanup();
     });
 });
+
+describe('H54 / 1567 — wip spec gate and verdict-to-spec cross-check', () => {
+    test('runs the supplied check gate on todo → wip and denies unrefined tasks', async () => {
+        const h = makeHarness({ task: UNGATED_TASK, withCheckGate: true, showStatus: 'todo' });
+        await expect(transitionTaskGuarded(h.deps, { wbs: '0001', toStatus: 'wip' })).rejects.toThrow(GuardDeniedError);
+        expect(h.calls.updateStatus).toEqual([]);
+        h.cleanup();
+    });
+
+    test('denies unforced done when Requirements or Acceptance Criteria section is placeholder-only', async () => {
+        const taskWithEmptySpec = [
+            ...TASK_HEAD,
+            '### Background',
+            '',
+            'Context.',
+            '',
+            '### Requirements',
+            '',
+            '<!-- placeholder only -->',
+            '',
+            '### Acceptance Criteria',
+            '',
+            '<!-- placeholder only -->',
+            '',
+            '### Solution',
+            '',
+            '`a.ts:1`',
+            '',
+            '### Testing',
+            '',
+            'PASS',
+            '',
+        ].join('\n');
+        const h = makeHarness({ task: taskWithEmptySpec, verdict: PASS_ARTIFACT });
+        await expect(transitionTaskGuarded(h.deps, { wbs: '0001', toStatus: 'done' })).rejects.toThrow(
+            /spec section\(s\) are placeholder-only \(Requirements, Acceptance Criteria\)/,
+        );
+        expect(h.calls.updateStatus).toEqual([]);
+        h.cleanup();
+    });
+
+    test('denies unforced done when declared R-items are missing from verdict requirements', async () => {
+        const taskWithR1R2 = [
+            ...TASK_HEAD,
+            '### Requirements',
+            '',
+            '- [ ] R1. First requirement.',
+            '- [ ] R2. Second requirement.',
+            '',
+            '### Acceptance Criteria',
+            '',
+            '- [ ] AC1 — Covers R1 and R2.',
+            '',
+        ].join('\n');
+        const h = makeHarness({ task: taskWithR1R2, verdict: PASS_ARTIFACT });
+        await expect(transitionTaskGuarded(h.deps, { wbs: '0001', toStatus: 'done' })).rejects.toThrow(
+            /verdict artifact does not mark declared requirement\(s\) MET \(R2\)/,
+        );
+        expect(h.calls.updateStatus).toEqual([]);
+        h.cleanup();
+    });
+
+    test('allows unforced done when Requirements and AC are populated and all declared R-items are MET', async () => {
+        const taskWithR1 = [
+            ...TASK_HEAD,
+            '### Requirements',
+            '',
+            '- [x] R1. First requirement.',
+            '',
+            '### Acceptance Criteria',
+            '',
+            '- [x] AC1 — Covers R1.',
+            '',
+        ].join('\n');
+        const h = makeHarness({ task: taskWithR1, verdict: PASS_ARTIFACT });
+        const out = await transitionTaskGuarded(h.deps, { wbs: '0001', toStatus: 'done' });
+        expect(out.kind).toBe('transitioned');
+        expect(h.calls.updateStatus).toEqual(['0001:done']);
+        h.cleanup();
+    });
+
+    test('forced done still overrides empty spec sections with audit metadata', async () => {
+        const taskWithEmptySpec = [...TASK_HEAD, '### Requirements', '', '<!-- placeholder only -->', ''].join('\n');
+        const h = makeHarness({ task: taskWithEmptySpec });
+        const out = await transitionTaskGuarded(h.deps, {
+            wbs: '0001',
+            toStatus: 'done',
+            forceDone: true,
+            reason: 'emergency override',
+        });
+        expect(out.kind).toBe('transitioned');
+        expect(h.calls.fieldValues['0001:done_forced']).toBe('true');
+        expect(h.calls.fieldValues['0001:done_reason']).toBe('emergency override');
+        h.cleanup();
+    });
+});

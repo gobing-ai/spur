@@ -144,9 +144,9 @@ Only this section exists.
         expect(exitCode).toBe(0);
         const parsed = JSON.parse(lastMessage(output));
         expect(parsed.op).toBe('init');
-        // standard/todo required = [Background, Acceptance Criteria, Design, Plan];
-        // Background is already present, so exactly the other three are written.
-        expect(parsed.added).toEqual(['Acceptance Criteria', 'Design', 'Plan']);
+        // standard/todo required = [Background, Requirements, Acceptance Criteria, Design, Plan];
+        // Background is already present, so the other four are written.
+        expect(parsed.added).toEqual(['Requirements', 'Acceptance Criteria', 'Design', 'Plan']);
 
         const contents = await readFile(taskPath, 'utf-8');
         expect(contents).toContain('### Acceptance Criteria');

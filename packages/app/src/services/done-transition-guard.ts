@@ -30,6 +30,7 @@
  */
 
 import { dirname, join } from 'node:path';
+import { MarkdownDocument } from '@gobing-ai/spur-domain';
 import type { FileSystem } from '@gobing-ai/ts-runtime';
 import type { CheckSeverity, VerdictAggregate } from './verify-verdict';
 import { aggregateVerifyVerdict, checkRowName } from './verify-verdict';
@@ -70,6 +71,49 @@ export type GuardOutcome =
     | { kind: 'deny'; verdict: VerdictAggregate; message: string }
     | { kind: 'noop'; fromStatus: string; message: string };
 
+/** Spec-section summary extracted from a task file for verdict cross-checking (H54/1567). */
+export interface TaskSpecSummary {
+    /** True when a `### Requirements` heading exists in the task file but has only placeholder/comment content. */
+    requirementsEmpty: boolean;
+    /** True when a `### Acceptance Criteria` heading exists in the task file but has only placeholder/comment content. */
+    acceptanceCriteriaEmpty: boolean;
+    /** Declared requirement IDs (`R1`, `R2`, ...) extracted from `### Requirements`. */
+    declaredRequirements: string[];
+}
+
+function isPlaceholderSectionBody(body: string, stripFences = false): boolean {
+    let text = body.replace(/<!--[\s\S]*?-->/g, '').replace(/^\s*>\s*TBD\s*$/gim, '');
+    if (stripFences) {
+        text = text.replace(/^\s*```[a-z0-9_-]*\s*$/gim, '');
+    }
+    return text.trim().length === 0;
+}
+
+/** Extract spec completeness and declared `R<n>` IDs from a task markdown document. */
+export function extractTaskSpecSummary(raw: string): TaskSpecSummary {
+    try {
+        const doc = MarkdownDocument.parse(raw, 'task');
+        const reqBody = doc.getSection('Requirements');
+        const acBody = doc.getSection('Acceptance Criteria');
+        const requirementsEmpty = reqBody !== null && isPlaceholderSectionBody(reqBody);
+        const acceptanceCriteriaEmpty = acBody !== null && isPlaceholderSectionBody(acBody, true);
+        const declaredRequirements: string[] = [];
+        if (reqBody !== null && !requirementsEmpty) {
+            const seen = new Set<string>();
+            for (const match of reqBody.matchAll(/^\s*-\s*\[[ xX]\]\s*(R\d+)\b/gm)) {
+                const id = match[1]?.toUpperCase();
+                if (id && !seen.has(id)) {
+                    seen.add(id);
+                    declaredRequirements.push(id);
+                }
+            }
+        }
+        return { requirementsEmpty, acceptanceCriteriaEmpty, declaredRequirements };
+    } catch {
+        return { requirementsEmpty: false, acceptanceCriteriaEmpty: false, declaredRequirements: [] };
+    }
+}
+
 /** Input to {@link evaluateDoneTransition}. */
 export interface GuardInput {
     /** WBS of the task being transitioned. */
@@ -90,6 +134,8 @@ export interface GuardInput {
     verdictPath?: string;
     /** Pre-loaded artifact, or `undefined` if no verdict file exists. */
     artifact?: VerdictArtifact;
+    /** Optional parsed task spec summary for verdict-to-spec cross-checking (H54/1567). */
+    spec?: TaskSpecSummary;
 }
 
 // ─── Artifact loading ──────────────────────────────────────────────────
@@ -385,6 +431,45 @@ export function evaluateDoneTransition(input: GuardInput): GuardOutcome {
     const effective: VerdictAggregate = internallyConsistentPass ? harshnessMax(artifact.verdict, computed) : 'UNKNOWN';
 
     if (effective === 'PASS') {
+        if (input.spec !== undefined) {
+            const emptySections: string[] = [];
+            if (input.spec.requirementsEmpty) emptySections.push('Requirements');
+            if (input.spec.acceptanceCriteriaEmpty) emptySections.push('Acceptance Criteria');
+            if (emptySections.length > 0) {
+                return {
+                    kind: 'deny',
+                    verdict: 'UNKNOWN',
+                    message: [
+                        `Cannot transition task ${wbs} to done: spec section(s) are placeholder-only (${emptySections.join(', ')}).`,
+                        `  task:    ${taskFilePath}`,
+                        `  verdict: ${verdictPath}`,
+                        `  remediation: enrich ${emptySections.join(' and ')} via \`spur task update ${wbs} --section …\` and re-run \`/sp:dev-verify ${wbs}\`, ` +
+                            `or override with \`spur task update ${wbs} done --force-done --reason "<why>"\`.`,
+                    ].join('\n'),
+                };
+            }
+            if (input.spec.declaredRequirements.length > 0) {
+                const metIds = new Set(
+                    reqs
+                        .filter((r): r is typeof r & { id: string } => r.status === 'MET' && typeof r.id === 'string')
+                        .map((r) => r.id.trim().toUpperCase()),
+                );
+                const uncovered = input.spec.declaredRequirements.filter((id) => !metIds.has(id));
+                if (uncovered.length > 0) {
+                    return {
+                        kind: 'deny',
+                        verdict: 'PARTIAL',
+                        message: [
+                            `Cannot transition task ${wbs} to done: verdict artifact does not mark declared requirement(s) MET (${uncovered.join(', ')}).`,
+                            `  task:    ${taskFilePath}`,
+                            `  verdict: ${verdictPath}`,
+                            `  remediation: re-run \`/sp:dev-verify ${wbs}\` covering all declared requirements, ` +
+                                `or override with \`spur task update ${wbs} done --force-done --reason "<why>"\`.`,
+                        ].join('\n'),
+                    };
+                }
+            }
+        }
         return { kind: 'allow', reason: 'pass' };
     }
 

@@ -8,9 +8,10 @@
  * drift apart.
  */
 import { describe, expect, test } from 'bun:test';
+import { spawnSync } from 'node:child_process';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { couldBeTaskFile } from '../../lib/task-file-policy';
+import { couldBeTaskFile, isVerdictArtifactPath } from '../../lib/task-file-policy';
 
 // Repo-anchored so the suite passes from any cwd (repo root or plugins/sp).
 const REPO_ROOT = join(import.meta.dir, '..', '..', '..', '..');
@@ -72,5 +73,45 @@ describe('couldBeTaskFile — matches the corpus convention', () => {
         // if the locator's regex changes, this test is the tripwire.
         const locator = readFileSync(join(REPO_ROOT, 'packages/app/src/services/task-locator.ts'), 'utf8');
         expect(locator).toContain('const TASK_FILENAME_RE = /^(\\d{4})_(.+)\\.md$/;');
+    });
+});
+
+describe('isVerdictArtifactPath and task-write-guard verdict protection (H54 / 1567)', () => {
+    test('detects verdict artifacts under .spur/run and .spur/memory/evidence', () => {
+        for (const p of [
+            '.spur/run/1567-verdict.json',
+            '/Users/robin/xprojects/spur-new/.spur/run/0042-verdict.json',
+            '.spur/memory/evidence/1567-verdict.json',
+            'C:\\repo\\.spur\\run\\0042-verdict.json',
+            'C:\\repo\\.spur\\memory\\evidence\\0042-verdict.json',
+        ]) {
+            expect(isVerdictArtifactPath(p), p).toBe(true);
+        }
+        for (const p of [
+            'package.json',
+            '.spur/run/1567-plan.json',
+            '.spur/run/1567-verdict.md',
+            'docs/reports/1567-verdict.json',
+        ]) {
+            expect(isVerdictArtifactPath(p), p).toBe(false);
+        }
+    });
+
+    test('task-write-guard denies direct Write targeting .spur/run/<wbs>-verdict.json', () => {
+        const hookPath = join(REPO_ROOT, 'plugins/sp/scripts/hooks/task-write-guard.ts');
+        const payload = JSON.stringify({
+            tool_name: 'Write',
+            tool_input: { file_path: '/tmp/project/.spur/run/1567-verdict.json' },
+        });
+        const res = spawnSync(process.execPath, ['run', hookPath], {
+            input: payload,
+            encoding: 'utf-8',
+        });
+        expect(res.status).toBe(0);
+        const parsed = JSON.parse(res.stdout) as {
+            hookSpecificOutput?: { permissionDecision?: string; permissionDecisionReason?: string };
+        };
+        expect(parsed.hookSpecificOutput?.permissionDecision).toBe('deny');
+        expect(parsed.hookSpecificOutput?.permissionDecisionReason).toContain('spur task verdict');
     });
 });

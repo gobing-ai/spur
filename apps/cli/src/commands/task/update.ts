@@ -301,8 +301,12 @@ export function registerTaskUpdateCommand(task: Command, context: CliContext): v
                     const adapter =
                         options.lifecycle === false ? undefined : makeLifecycleAdapter(context, TASK_LIFECYCLE_PROFILE);
                     let checkGate: TransitionCheckGate | undefined;
-                    if (adapter === undefined) {
-                        if (options.lifecycle !== false) {
+                    // H54/1567: `wip` is always gated in-process (zero subprocess overhead,
+                    // works inside `bun test` and under `--no-lifecycle`); `testing`/`done` use
+                    // the inline gate when the lifecycle adapter is absent.
+                    const needsInlineGate = adapter === undefined || canonicalStatusOrRaw(status) === 'wip';
+                    if (needsInlineGate) {
+                        if (adapter === undefined && options.lifecycle !== false) {
                             context.output.error(
                                 `warning: lifecycle adapter unavailable — running \`spur task check\` inline as the ${status} gate. ` +
                                     'Restore the bundled task-lifecycle workflow to re-enable the real guard.',

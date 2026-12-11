@@ -33,7 +33,13 @@
 import { normalizeTaskStatus } from '@gobing-ai/spur-domain';
 import type { FileSystem } from '@gobing-ai/ts-runtime';
 import { GuardDeniedError } from '../errors';
-import { evaluateDoneTransition, readVerdictArtifact, type VerdictAggregate } from './done-transition-guard';
+import {
+    evaluateDoneTransition,
+    extractTaskSpecSummary,
+    readVerdictArtifact,
+    type TaskSpecSummary,
+    type VerdictAggregate,
+} from './done-transition-guard';
 import type { WriteResult } from './planning-write-service';
 import type { TaskCheckService } from './task-check';
 import type { TaskService } from './task-service';
@@ -217,7 +223,7 @@ export async function transitionTaskGuarded(
     // (P3 backstop, task 0130 retrospective). `--as <status>` evaluates the
     // transition TARGET, not the current status (F92 R3 / 0808 R3).
     let checkedTask: Awaited<ReturnType<TaskService['show']>> | undefined;
-    if ((status === 'done' || status === 'testing') && deps.checkGate !== undefined) {
+    if ((status === 'wip' || status === 'testing' || status === 'done') && deps.checkGate !== undefined) {
         checkedTask = await deps.tasks.show(wbs);
         await runTransitionCheckGate(deps.checkGate, wbs, checkedTask.filePath, status);
     }
@@ -234,6 +240,13 @@ export async function transitionTaskGuarded(
     if (status === 'done') {
         const current = checkedTask ?? (await deps.tasks.show(wbs));
         const loaded = await readVerdictArtifact(deps.fs, deps.runDir, wbs);
+        let spec: TaskSpecSummary | undefined;
+        try {
+            const rawTask = await deps.fs.readFile(current.filePath);
+            spec = extractTaskSpecSummary(rawTask);
+        } catch {
+            // Unreadable task file falls through to existing verdict/write guards.
+        }
         const guardOutcome = evaluateDoneTransition({
             wbs,
             taskFilePath: current.filePath,
@@ -249,6 +262,7 @@ export async function transitionTaskGuarded(
             // 1042 R2: surface identity/parse read errors in the denial instead
             // of the misleading "missing verify verdict artifact" text.
             readError: loaded.readError,
+            spec,
         });
         if (guardOutcome.kind === 'noop') {
             // R9: same-status no-op. The transport exits success so scripts
