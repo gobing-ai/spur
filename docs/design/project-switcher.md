@@ -2,7 +2,7 @@
 kind: design
 title: "Project switcher — system design (feature K1)"
 created_at: 2026-07-29
-updated_at: 2026-12-02
+updated_at: 2026-12-11
 related: [K1, K46]
 tags: [system, K1, web, server]
 doc: design/project-switcher
@@ -27,7 +27,7 @@ another project.
 | --- | --- | --- |
 | Registry location | `~/.config/spur/projects.json` | User-global, survives per-project cwd; stable contract for future launchd |
 | Hub model | Every `spur self serve` registers itself; any instance can list/start peers | No new daemon in this stage |
-| Port semantics | `port == 0` ⇒ stopped; `port > 0` ⇒ claimed listen port | Matches operator mental model in the idea brief |
+| Port semantics | `port == 0` ⇒ stopped; `port > 0` ⇒ claimed listen port; the optional `preferredPort` is the operator's pin, not runtime state | Matches operator mental model in the idea brief; the pin survives a stop (ADR-037 amendment, K47) |
 | Switch UX | Top-left project name → popup menu with running/stopped icons | Reuses existing identity surface (`LeftSidebar` + `/api/project`) |
 | Auto-start | Selecting a stopped project starts `spur self serve` for that path | Required by feature AC R2 / R9 |
 | Launchd | Out of scope; registry + start/stop APIs stay daemon-agnostic | Future swap of hub for launchd agent without web redesign — **superseded by ADR-151**: `spur self install --daemon` keeps the one-port [project gateway](project-gateway.md) alive as a user LaunchAgent (the `spur self daemon install` spelling was removed, task 1387) |
@@ -190,20 +190,24 @@ Registration preserves an existing project name because fleet mailbox IDs use th
 
 **Port assignment**
 
-- A live registered project port is reused by `projects start`; direct server and desktop startup refuse a second owner, even when an explicit `--port` differs.
-- When no live project server exists, an explicit CLI `--port` is honored (fail if bind fails).
+- A live registered project port is reused by `projects start`; direct server and desktop startup refuse a second owner, even when an explicit `--port` differs. A live serve owned by this path is adopted rather than killed, so it outranks the pin.
+- When no live project server exists, an explicit CLI `--port` is honored, then the entry's pinned
+  `preferredPort`, then the band. Both explicit forms are **strict**: the port is free-checked
+  before the spawn, and a held port fails naming it (runtime `port` stays `0`) instead of falling
+  back, because the readiness poll would otherwise read a foreign listener as this project coming up.
 - Else allocate lowest free port in a configurable band (default **3000–3999**), verifying OS bind
-  readiness before commit to registry.
+  readiness before commit to registry. Every entry's `preferredPort` is treated as claimed, even
+  while that entry is stopped. Contract: [project gateway](project-gateway.md) §11.
 
 ## 6. CLI surface (`spur projects`)
 
 | Verb | Behavior |
 | --- | --- |
-| `add <path> [--name] [--host]` | Upsert entry by path **+ host**, preserving a port already recorded for that entry (re-adding must not wipe a live port); require a valid local Spur project root for local hosts |
+| `add <path> [--name] [--host] [--prefix] [--port]` | Upsert entry by path **+ host**, preserving a port and pin already recorded for that entry (re-adding must not wipe a live port); require a valid local Spur project root for local hosts. `--port <n>` sets the `preferredPort` pin (`0` clears it) and refuses out-of-range, gateway-port, duplicate-pin and remote-host values without writing |
 | `remove <name\|path> [--host]` | Drop entry (does not kill a running process — warn if port > 0); `--host` scopes the removal to one host's entry, since one path can be registered for a remote host and for `localhost` |
-| `list [--json] [--fleet]` | Table / JSON of name, path, port, running; `--fleet` (0835/0836/0858) also resolves each project's `agent.fleet` declaration, orchestrator binding and capacity under the same verb |
-| `start <name\|path> [--port]` | Spawn `spur self serve` in project path (detached child); wait until health OK; update registry |
-| `stop <name\|path>` | Ownership-verified stop (1156): SIGTERM the registered port's listener only after it proves `service:spur` and the exact project path over loopback HTTP with a stable PID; refuse (exit 1, port preserved, never `Stopped`) for foreign/unverified listeners and for remote-host entries (another machine's serve — this CLI cannot verify or signal it); an absent listener is an idempotent success that sets port 0 |
+| `list [--json] [--fleet]` | Table / JSON of name, path, port, `preferredPort`, running; `--fleet` (0835/0836/0858) also resolves each project's `agent.fleet` declaration, orchestrator binding and capacity under the same verb |
+| `start [name\|path] [--port] [--all]` | Spawn `spur self serve` in project path (detached child); wait until health OK; update registry. `--all` starts every local entry sequentially and reports one row per entry (`started`/`alreadyRunning`/`failed`; remote entries `skipped`, never probed), continuing past failures and exiting 1 iff any row failed |
+| `stop [name\|path] [--all]` | Ownership-verified stop (1156): SIGTERM the registered port's listener only after it proves `service:spur` and the exact project path over loopback HTTP with a stable PID; refuse (exit 1, port preserved, never `Stopped`) for foreign/unverified listeners and for remote-host entries (another machine's serve — this CLI cannot verify or signal it); an absent listener is an idempotent success that sets port 0. `--all` runs that path over every local entry with the same refusal semantics, reporting one row per entry (`stopped`/`failed`/`skipped`) and exiting 1 iff any row failed; a remote entry is never probed or signaled |
 | `signals [--window-days <n>] [--min-projects <n>] [--json]` | Read-only failure-signature aggregation over the **local** registry entries (window default 30 days, `min-projects` default 2): prints `signals[]`, `skippedProjects[]`, `sourceWarnings[]` and per-project context, and flags `crossProject` only at ≥2 distinct projects. Skips a missing/locked/unmigrated/remote project with a reason and still exits 0 (nonzero only for an unreadable registry); opens no network, writes nothing. Contract: [RSI cross-project compounding](rsi-cross-project-compounding-and-gepa.md) §1 |
 
 **Host is part of an entry's identity.** `upsert`, `setPort`, and `remove` all key on path **+ host**,

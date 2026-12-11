@@ -8979,3 +8979,58 @@ docs/design/goal-first-measured-improvement.md:294
 - **Composition:** `builtins.ts` already receives `evolution.getDb`; wiring the lineage reader and the
   outcome recorder there is ~15 lazy lines and opens no database unless a request asks for one.
 
+Drift repaired — scope stayed inside `docs/` (3 files, no task/feature corpus, no re-added superseded row).
+
+**Drift findings vs. reality (tasks 1569–1571, commit `e8f960cac`)**
+
+| Doc | What code says | What the doc said | Repair |
+| --- | --- | --- | --- |
+| `docs/design/project-switcher.md` §Port assignment / §6 verb table / §Port semantics | `--all` on `start`+`stop` with `[target]` optional, per-row `started\|stopped\|alreadyRunning\|skipped\|failed`, exit 1 iff any row failed; `add --port` sets/clears pin with range/gateway/duplicate/remote refusals; `list --json` spreads `preferredPort`; precedence live-port → adopt → `--port` → `preferredPort` → band, strict free-check (`packages/app/src/services/project-start.ts:474`) | No pin, no `--all`, `add` without `--port`, old allocation bullets | Updated all four contracts + link to `project-gateway.md` §11 |
+| `docs/design/project-gateway.md` frontmatter | §11 content edited 2026-12-11 | `updated_at: 2026-12-01` | Date refreshed |
+| `docs/04_DESIGN.md` index row + frontmatter | Gateway satellite now owns fleet `--all`, pin schema, card lifecycle endpoints | Row described only pre-K47 scope; `updated_at: 2026-12-07` | Row summary extended, `1.112.0 → 1.113.0`, date refreshed |
+
+**No delta:** `docs/00_ADR.md` (ADR-037 amendment already records the config-vs-runtime registry boundary and strict bind), `docs/03_ARCHITECTURE.md` (gateway paragraph's "owns no project runtime" invariant still holds; lifecycle endpoints are surface, not a boundary change), `docs/design/project-gateway.md` §11 body (already matched shipped behavior).
+**Not checked / out of scope:** root `DESIGN.md` card tokens (outside `docs/`), and no browser re-check of the gateway page.
+
+Artifact: `/Users/robin/xprojects/spur-new-runall-k47-852e/.spur/run/b3997dd1-18f9-420c-9e7c-e9b58125484c-wrapup-learnings.md`
+
+# Working learnings — feature K47 fleet operations
+
+## 2026-12-10 — 1569 `projects start|stop --all`, `restart-daemon` fleet stop
+
+- A flag shared by two verbs must be declared once in `SHARED_OPTIONS` (`apps/cli/src/commands/shared-options.ts`), not repeated as literals: `shared-option-parity.test.ts` fails on divergence. Adding `--all` there forced the four pre-existing literal `portProjects` declarations to migrate in the same edit — an additive option can still be a 5-file change.
+- Reuse the single-entry services in a sequential loop instead of a new fleet service. Parallel starts were rejected because `ProjectRegistry.allocatePort` band-probes race between concurrent starts and the spawn memory spike is unbounded per project count.
+- A dead-but-nonzero registered port is a *stopped* row that also resets the port to `0`; the loop heals the stale registry as a side effect of stopping rather than reporting a failure.
+- Remote entries are `skipped` and never probed or signaled — the same rule already used by `stopRegisteredProject`/`healStale`; violating it destroys the only record of where a remote serve runs.
+- Text mode of a per-entry command needs one line per row (single-target stop was silent on success). Machine mode is `{ok, results[]}` with `ok` false iff any row failed, and the exit code mirrors `ok` — do not exit 1 on the first failure and skip the rest of the fleet.
+- The operator-facing `restart-daemon` script lives in `package.json`, not in CLI source: changing rebuild semantics means editing the script body (`projects stop .` → `projects stop --all`) and checking nothing else spells the old form.
+
+## 2026-12-10 — 1570 pinned `preferredPort` in `projects.json`
+
+- Do not overload an existing field to add configuration. `port` mixes runtime state (`0` = stopped) with the operator's wish for a stable port, so the pin went into a separate additive field: overloading `port` would make every `stop` erase the pin.
+- Prefer an additive field under the current `schema_version` over a version bump. A `schema_version: 2` file would make older binaries refuse the whole registry; an unknown key at worst gets dropped when an old binary rewrites the file. Record that ceiling instead of pretending it is closed.
+- Latent bug pattern worth remembering: a start path that takes an explicit port but never checks it is free will read a *foreign* listener through the readiness poll and record the port as its own. The free-check (`isPortAvailable`) must precede the spawn, not the bind failure.
+- A helper that already takes a "preferred" parameter may be a decoy. `allocatePort(preferredPort, reserved)` is a *soft* hint that silently falls back to the band; a pin is strict and must be resolved by the caller so a held port fails loudly instead of relocating the project.
+- Band allocation claims pins, not ports: every entry's `preferredPort` joins the claimed set while the entry is stopped (`project-registry.ts:556-560`), otherwise the band hands out a pin and the next strict start fails.
+- Precedence must be stated once and tested in that order: live registered port → owner-claim adoption of a live serve → explicit `--port` → `preferredPort` → band (`packages/app/src/services/project-start.ts:474-482`). Adoption wins over the pin because adopting a running serve is not the same decision as binding a port.
+- `upsert` merges onto the existing entry, so path-heal and a repeat `projects add` without `--port` preserve the pin for free — verify that property instead of adding a preservation branch.
+- One resolving path covers CLI and gateway: the gateway lazy start routes through `startRegisteredProject`, so the strict-bind fix needed no second code path.
+- Validation belongs beside the existing write validation and must refuse without writing: range 1024–65535, gateway port, another local entry's pin, and any remote host (`packages/app/src/services/project-registry.ts:86-115`; the gateway-port check sits in the CLI).
+
+## 2026-12-10 — 1571 gateway project cards
+
+- `running: entry.port > 0` is registry state, not liveness. A stale nonzero port renders a dead project as Running; both the card and `/api/health` must use the loopback probe (`isPortLive`).
+- Probe with `Promise.all`, not serially: N stopped projects otherwise cost N × 200 ms per page render.
+- `GatewayDeps` is shared by the CLI gateway (`apps/cli/src/commands/self/serve.ts`) and `apps/server/src/gateway.ts`. A new capability goes in as an *optional* dep with an explicit 501 when absent, matching `removeProject`, so the server-side gateway keeps compiling and stays honest instead of silently no-op'ing.
+- `gatewayGuard` already host-allows and CSRF-checks non-safe methods, so new mutation endpoints inherit safety by sitting behind it — check that before inventing a second guard.
+- `stopRegisteredProject` verifies *path identity*, not who started the process, so the gateway can stop a serve the CLI started. Starter identity would have been the wrong ownership test.
+- Coalescing with the lazy-start in-flight map is what stops a button click and a proxied request from spawning two serves; a lifecycle endpoint added beside the proxy must join that map.
+- Status must be text plus `data-state`, not color alone, and buttons need `aria-label`, disabled + `aria-busy` in flight, and an inline `role="status"` error — the no-build server-rendered page has no component library to supply accessibility.
+
+## 2026-12-11 — 1569–1571 shipped (commit e8f960cac) and wrap-up doc repair
+
+- Design-time satellites are not proof of sync. `docs/design/project-gateway.md` §11 was written before implementation and shipped intact, so the wrap-up drift sat in the *sibling* owner: `docs/design/project-switcher.md` still described port assignment without the pin and its `spur projects` verb table without `--all`/`--port`. Grep every satellite for the old contract wording (port allocation, verb tables), not just the one named in the task.
+- A satellite edited during the feature keeps its design-time `updated_at` unless someone bumps it; fix the frontmatter date in the same change (§4.3) instead of leaving a 2026-12-01 date on 2026-12-11 content.
+- The `04` index row states the satellite's indexed scope, so a materially new section (fleet lifecycle) belongs in that one row — pointer unchanged, summary refreshed, version minor-bumped. A row for a superseded satellite is deliberately absent; do not re-add it.
+- Escape `|` inside inline code in a Markdown table cell (`projects start\|stop --all`); an unescaped pipe silently splits the row and the table renders as garbage.
+- Feature-scoped verify can fail only on environment-dependent heavy E2E tests (dsh executor timeout, installed Codex CLI exit 1) that fail identically on the untouched base tree. Report those as pre-existing/unavailable separately with the base-tree comparison; never fold them into the task's own verdict.
