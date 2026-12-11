@@ -8,6 +8,29 @@
 - ship the module-kit declaration mirror behind the CLI package's `./board/ui` export
   <!-- src: packages/app/src/builder/emit-board-types.ts:76 · confidence: HIGH -->
 
+## [0.4.61] - 2026-12-10
+
+### Added
+- gate `wip` and `testing` transitions on a populated spec and cross-check verify verdicts against the declared requirements (9a7378b4f)
+  <!-- src: config/tasks/section-matrix.yaml:32, packages/app/src/services/done-transition-guard.ts:443 · confidence: HIGH -->
+- repurpose `/sp:dev-gtd` as a fleet-aware sweep and closeout controller over unfinished kicked-off work (42ea0fae6)
+  <!-- src: plugins/sp/commands/dev-gtd.md:2, plugins/sp/skills/spur-dev/references/gtd-sweep.md:15 · confidence: HIGH -->
+- carry automated ideas through tiered delivery and verified landing, adding `--plan-only` and a `--worktree` recovery path for a retained run (7e72195d2)
+  <!-- src: plugins/sp/commands/dev-idea.md:108, plugins/sp/commands/dev-wrap.md:24 · confidence: HIGH -->
+- route ready ideas through an eligible project GTD fleet when declaration, persisted strategy and tier all qualify, and fall back to direct dispatch otherwise (149ebd5e8)
+  <!-- src: plugins/sp/skills/spur-dev/references/daily-delivery.md:36, plugins/sp/skills/spur-dev/references/daily-delivery.md:42 · confidence: HIGH -->
+
+### Fixed
+- make the observability ledger watcher injectable so watcher race tests stop contending on OS `fs.watch` teardown (a92cac3a0)
+  <!-- src: apps/server/src/modules/observability/index.ts:72 · confidence: HIGH -->
+- enable project GTD delivery here and require recorded per-task verification before automated delivery reports done (e79fe7fcb)
+  <!-- src: .spur/config.yaml:252, plugins/sp/skills/spur-dev/references/daily-delivery.md:77 · confidence: HIGH -->
+
+### Other
+- backfill the `/sp:dev-gtd` sweep task spec (9f03049c7)
+- close G8, G81 and G83 and cancel superseded task 1331 (96797bb45)
+- cover the observability corpus lookup and refresh the task-service matrix fixture (67c63727b)
+
 ## [0.4.60] - 2026-12-10
 
 ### Added
