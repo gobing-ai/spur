@@ -635,6 +635,97 @@ describe('observability routing-summary (task 0552)', () => {
             }
         });
 
+        test('resolves task corpus via ctx.cwd, ctx.fs, and ctx.taskService when measuring outcomes', async () => {
+            const { mkdtempSync, mkdirSync, writeFileSync, rmSync } = await import('node:fs');
+            const { join } = await import('node:path');
+            const { tmpdir } = await import('node:os');
+            const { createNodeFileSystem } = await import('@gobing-ai/ts-runtime');
+            const db = await createDbAdapter({ driver: 'bun-sqlite', url: ':memory:' });
+            await applyCliMigrations(db);
+            const root = mkdtempSync(join(tmpdir(), 'spur-obs-corpus-'));
+            const taskFile = join(root, 'docs', 'tasks', '0001_verified.md');
+            mkdirSync(join(root, 'docs', 'tasks'), { recursive: true });
+            writeFileSync(
+                taskFile,
+                [
+                    '---',
+                    'schema_version: 1',
+                    'name: "Verified task"',
+                    'status: done',
+                    'created_at: 2026-08-20T00:00:00.000Z',
+                    'updated_at: 2026-08-20T02:00:00.000Z',
+                    '---',
+                    '',
+                    '## 0001. Verified task',
+                    '',
+                    '### Testing',
+                    '',
+                    '- Verdict: PASS',
+                    '',
+                ].join('\n'),
+            );
+            const since = '2026-08-20T00:00:00.000Z';
+            const until = '2026-08-20T23:00:00.000Z';
+            const started = '2026-08-20T01:00:00.000Z';
+            const completed = '2026-08-20T01:05:00.000Z';
+            for (const [runId, wbs] of [
+                ['run-verified', '0001'],
+                ['run-missing', '0002'],
+            ] as const) {
+                await db.run(
+                    `INSERT INTO runs (
+                        id, workflow_name, mode, status, agent, started_at, completed_at, metadata_json,
+                        created_at, updated_at, terminal_reason
+                     ) VALUES (?, 'task-pipeline', 'auto', 'done', NULL, ?, ?, '{}', ?, ?, 'done')`,
+                    runId,
+                    started,
+                    completed,
+                    Date.parse(started),
+                    Date.parse(completed),
+                );
+                await db.run(
+                    `INSERT INTO task_run_links (id, wbs, run_id, kind, created_at) VALUES (?, ?, ?, 'pipeline', ?)`,
+                    `link-${wbs}`,
+                    wbs,
+                    runId,
+                    started,
+                );
+            }
+            const lookedUpWbs: string[] = [];
+            const app = new Hono();
+            const ctx = {
+                cwd: root,
+                fs: createNodeFileSystem(root),
+                taskService: () => ({
+                    getFilePath: async (wbs: string) => {
+                        lookedUpWbs.push(wbs);
+                        return wbs === '0001' ? taskFile : null;
+                    },
+                }),
+                systemEventDao: async () => ({
+                    eventSummary: async (spec: { since: string; until: string }) => ({
+                        window: { since: spec.since, until: spec.until },
+                        totalEvents: 0,
+                        errorEventCount: 0,
+                        warningEventCount: 0,
+                        eventVolumeBuckets: [],
+                        topEventTypes: [],
+                        recentErrors: [],
+                    }),
+                }),
+                getDb: async () => db,
+            } as unknown as ServerContext;
+            observabilityModule.mount(app, ctx);
+            try {
+                const res = await app.request(`/api/observability/summary?since=${since}&until=${until}`);
+                expect(res.status).toBe(200);
+                expect(lookedUpWbs.sort()).toEqual(['0001', '0002']);
+            } finally {
+                db.close();
+                rmSync(root, { recursive: true, force: true });
+            }
+        });
+
         test('omits outcomes when the run plane throws and still returns the summary', async () => {
             const app = new Hono();
             const ctx = {

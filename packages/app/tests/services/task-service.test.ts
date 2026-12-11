@@ -608,11 +608,13 @@ describe('TaskService', () => {
             });
             try {
                 const batchFile = join(dir, 'batch-mat.json');
-                // A background makes the item a spec'd task -> created at `todo`,
-                // the only status the `slim` variant declares.
+                // Background + Plan satisfy the slim `todo` matrix entry -> created at `todo`,
+                // the only status the slim variant declares.
                 await isolateFs.writeFile(
                     batchFile,
-                    JSON.stringify([{ name: 'Mat header', background: 'Spec body.' }]),
+                    JSON.stringify([
+                        { name: 'Mat header', background: 'Spec body.', plan: '1. Verify matrix headings.' },
+                    ]),
                 );
                 const { children } = await isolateSvc.batchCreate(batchFile);
                 expect(children).toHaveLength(1);
