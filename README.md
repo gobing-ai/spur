@@ -106,8 +106,9 @@ spur self status --json             # inspect gateway LaunchAgent + readiness
 spur self uninstall                 # stop and remove the LaunchAgent
 ```
 
-When developing Spur from this checkout, run `bun run restart-daemon` to rebuild `apps/cli/spur.js`
-and restart the LaunchAgent (run `bun run build:all` first if you changed the Board UI, workflows,
+When developing Spur from this checkout, run `bun run restart-daemon` to rebuild `apps/cli/spur.js`,
+stop every project serve and restart the LaunchAgent (projects restart lazily on the next request;
+`bun run restart` restarts only this checkout's serve, `bun run restart:all` every local project eagerly) (run `bun run build:all` first if you changed the Board UI, workflows,
 rules, or bundled plugin surfaces). Full gateway details live in
 [`docs/design/project-gateway.md`](docs/design/project-gateway.md).
 

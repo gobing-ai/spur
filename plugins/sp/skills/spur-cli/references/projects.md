@@ -121,8 +121,11 @@ failed start or a refused stop never aborts the sweep — the remaining entries 
 refused stop preserves the port. `--all` combined with `<target>`, and on `start` with `--port` or
 `--gateway`, is refused before the registry is read.
 
-`restart-daemon` (`package.json`) runs `projects stop --all` after rebuilding and kickstarting the
-gateway, so every project serve rolls onto the rebuilt binary on its next lazy start.
+`restart-daemon` (`package.json`) rebuilds `apps/cli/spur.js` (`build:daemon`), runs `projects stop --all`
+(a refused stop is reported but does not block), then kickstarts the gateway, so every project serve
+rolls onto the rebuilt binary on its next lazy start. `restart` runs `projects stop .` then
+`projects start .` (detached, honoring a pinned port); `restart:all` does the same eagerly for every
+local entry.
 
 `start` resolves by name or path. An existing unregistered path is auto-registered. A live recorded
 port is returned idempotently; otherwise the service allocates a port (3000–3999 unless explicitly

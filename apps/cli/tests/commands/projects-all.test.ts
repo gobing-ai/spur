@@ -304,5 +304,21 @@ describe('spur projects --all fleet lifecycle', () => {
         const script = pkg.scripts['restart-daemon'] ?? '';
         expect(script).toContain('projects stop --all');
         expect(script).not.toContain('projects stop .');
+        // Stop before the kickstart: the new gateway must never adopt a serve still on the old build.
+        expect(script.indexOf('build:daemon')).toBeLessThan(script.indexOf('projects stop --all'));
+        expect(script.indexOf('projects stop --all')).toBeLessThan(script.indexOf('launchctl kickstart'));
+        // A refused stop must not block the gateway restart.
+        expect(script).toMatch(/\(bun run [^)]*projects stop --all \|\| /);
+    });
+
+    it('restart rolls the current project through the registry, not a foreground serve', () => {
+        const pkg = JSON.parse(readFileSync(join(import.meta.dir, '..', '..', '..', '..', 'package.json'), 'utf8')) as {
+            scripts: Record<string, string>;
+        };
+        const script = pkg.scripts.restart ?? '';
+        expect(script).toContain('projects stop . && ');
+        expect(script).toContain('projects start .');
+        expect(script).not.toContain('self serve');
+        expect(script.trimEnd().endsWith('&')).toBe(false);
     });
 });
