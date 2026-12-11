@@ -221,7 +221,7 @@ builder:
 
 # ── Planning (design §2.1 / §9) ──
 tasks:
-  active: docs/tasks5
+  active: docs/tasks6
   folders:
     docs/tasks:
       baseCounter: 0
@@ -238,6 +238,9 @@ tasks:
     docs/tasks5:
       baseCounter: 855
       label: Phase 5
+    docs/tasks6:
+      baseCounter: 1571
+      label: Phase 6
 
 features:
   dir: docs/features
