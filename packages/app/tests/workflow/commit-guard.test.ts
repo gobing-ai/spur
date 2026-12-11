@@ -124,6 +124,26 @@ describe('commit-guard (1129 R1–R4, AC1–AC3)', () => {
         expect(staged(cwd)).toEqual(['b.txt']);
     });
 
+    test('a tracked doc inside a bookkeeping plane is stageable (wrap learnings)', () => {
+        const cwd = makeRepo();
+        mkdirSync(join(cwd, '.spur', 'memory'), { recursive: true });
+        writeFileSync(join(cwd, '.spur', 'memory', 'learnings.md'), 'first\n');
+        git(cwd, ['add', '.spur/memory/learnings.md']);
+        git(cwd, ['commit', '-qm', 'tracked learnings']);
+        expect(start(cwd, 'rlearn')).toBe(0);
+        writeFileSync(join(cwd, '.spur', 'memory', 'learnings.md'), 'first\nsecond\n');
+        // An untracked artifact in the same plane stays excluded.
+        writeFileSync(join(cwd, '.spur', 'memory', 'runs-scratch.json'), '{}\n');
+
+        const stage = commitGuardStage('rlearn', ['.spur/memory/learnings.md', '.spur/memory/runs-scratch.json'], {
+            cwd,
+        });
+        expect(stage.exitCode).toBe(2);
+        expect(JSON.parse(out(stage))).toEqual({ staged: ['.spur/memory/learnings.md'], foreign: [] });
+        expect(staged(cwd)).toEqual(['.spur/memory/learnings.md']);
+        expect(err(stage)).toContain('.spur/memory/runs-scratch.json');
+    });
+
     test('an unchanged listed path is refused (exit 2) but is not foreign', () => {
         const cwd = makeRepo();
         expect(start(cwd, 'r2u')).toBe(0);
@@ -200,7 +220,7 @@ describe('commit-guard (1129 R1–R4, AC1–AC3)', () => {
         expect(err(report).startsWith('commit-guard:')).toBe(true);
     });
 
-    test('parsePorcelainZ reads XY entries and skips bookkeeping and rename sources', () => {
+    test('parsePorcelainZ reads XY entries and skips untracked bookkeeping and rename sources', () => {
         expect(parsePorcelainZ(' M a.txt\u0000?? new.txt\u0000R  b.txt\u0000a.txt\u0000')).toEqual([
             'a.txt',
             'new.txt',
@@ -208,6 +228,11 @@ describe('commit-guard (1129 R1–R4, AC1–AC3)', () => {
         ]);
         expect(parsePorcelainZ('?? .spur/run/r1-tree-start.json\u0000')).toEqual([]);
         expect(parsePorcelainZ(' M .spur/config.yaml\u0000')).toEqual(['.spur/config.yaml']);
+        // A TRACKED path under a bookkeeping prefix is corpus, not an artifact: the wrap appends to
+        // the tracked `.spur/memory/learnings.md`, so its modification must stay visible.
+        expect(parsePorcelainZ(' M .spur/memory/learnings.md\u0000')).toEqual(['.spur/memory/learnings.md']);
+        expect(parsePorcelainZ(' D .spur/memory/learnings.md\u0000')).toEqual(['.spur/memory/learnings.md']);
+        expect(parsePorcelainZ('?? .spur/memory/runs/x.json\u0000')).toEqual([]);
     });
 
     test('conflictMarkerLine finds a marker on any line, not inside one', () => {

@@ -9,8 +9,10 @@
  * paths whose content still matches the snapshot — a path dirty at start and untouched by the run
  * belongs to another writer. Exit codes: 0 = staged all requested · 2 = some refused as foreign ·
  * 3 = conflict or unmerged target (nothing staged) · 1 = mis-invocation, a missing start snapshot
- * (`start` first), or a failed Git safety probe (nothing staged/reported). `.spur/` is excluded
- * from both sets (run bookkeeping is not product work — task-diffstat).
+ * (`start` first), or a failed Git safety probe (nothing staged/reported). `.spur/` **artifacts** are
+ * excluded from both sets (run bookkeeping is not product work — task-diffstat); a tracked path
+ * under those prefixes is corpus someone committed deliberately (`wrapup` appends tracked
+ * `.spur/memory/learnings.md`), so only UNTRACKED bookkeeping is filtered (1571 session finding).
  *
  * Every entry point returns a {@link CommitGuardReport} (exit code plus the stdout/stderr lines)
  * instead of writing to the process, so the CLI owns the output seam.
@@ -91,7 +93,8 @@ function hashPath(path: string, git: GitRunner): string | null {
     const run = git(['hash-object', '--', path]);
     return run.status === 0 ? run.stdout.trim() : null;
 }
-/** Paths from `git status --porcelain=v1 -z` (`XY <path>` entries; a rename's source token is consumed, not registered). */
+/** `parsePorcelainZ` output: one path per changed entry, bookkeeping artifacts dropped.
+ * Only an UNTRACKED bookkeeping path is an artifact; a tracked one (`M`/`D`) is corpus. */
 export function parsePorcelainZ(stdout: string): string[] {
     const tokens = stdout.split('\u0000');
     const paths: string[] = [];
@@ -99,7 +102,8 @@ export function parsePorcelainZ(stdout: string): string[] {
         const entry = tokens[i] ?? '';
         if (entry.length < 4) continue;
         const path = entry.slice(3);
-        if (!isBookkeeping(path)) paths.push(path);
+        if (entry.slice(0, 2) === '??' && isBookkeeping(path)) continue;
+        paths.push(path);
         if (/[RC]/.test(entry.slice(0, 2))) i++;
     }
     return paths;
@@ -122,12 +126,14 @@ function changedSinceBase(base: string, git: GitRunner): Set<string> {
     if (tracked.status !== 0) throw new Error(`git diff --name-only failed (status ${tracked.status})`);
     const others = git(['ls-files', '--others', '--exclude-standard', '-z']);
     if (others.status !== 0) throw new Error(`git ls-files --others failed (status ${others.status})`);
-    const clean = (out: string, sep: string): string[] =>
-        out
+    // The tracked list is corpus by definition — git already knows the path exists and someone
+    // committed it — so the bookkeeping filter applies only to the untracked list.
+    const clean = (outValue: string, sep: string, dropBookkeeping: boolean): string[] =>
+        outValue
             .split(sep)
             .map((p) => p.trim())
-            .filter((p) => p.length > 0 && !isBookkeeping(p));
-    return new Set([...clean(tracked.stdout, '\n'), ...clean(others.stdout, '\u0000')]);
+            .filter((p) => p.length > 0 && !(dropBookkeeping && isBookkeeping(p)));
+    return new Set([...clean(tracked.stdout, '\n', false), ...clean(others.stdout, '\u0000', true)]);
 }
 function readTreeStart(run: string, options: CommitGuardOptions): TreeStart | null {
     try {
