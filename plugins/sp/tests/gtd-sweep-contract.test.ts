@@ -17,6 +17,10 @@ const REPO_ROOT = resolve(PLUGIN_ROOT, '..', '..');
 
 const DEV_GTD = readFileSync(join(PLUGIN_ROOT, 'commands', 'dev-gtd.md'), 'utf-8');
 const GTD_SWEEP = readFileSync(join(PLUGIN_ROOT, 'skills', 'spur-dev', 'references', 'gtd-sweep.md'), 'utf-8');
+const DAILY_DELIVERY = readFileSync(
+    join(PLUGIN_ROOT, 'skills', 'spur-dev', 'references', 'daily-delivery.md'),
+    'utf-8',
+);
 const ROLES_MD = readFileSync(join(PLUGIN_ROOT, 'references', 'roles.md'), 'utf-8');
 const FLAG_GLOSSARY = readFileSync(join(PLUGIN_ROOT, 'skills', 'spur-dev', 'references', 'flag-glossary.md'), 'utf-8');
 
@@ -76,6 +80,15 @@ describe('dev-gtd sweep and closeout contract (G68 / 1566)', () => {
     test('flag-glossary.md documents --max-items and dev-gtd domain widening', () => {
         expect(FLAG_GLOSSARY).toContain('### `--max-items <n>`');
         expect(FLAG_GLOSSARY).toContain('**Domain widening** (`dev-gitmsg`, `dev-gtd`, `dev-refresh`)');
+    });
+
+    test('both controllers share fleet admission with separate registry and declaration fields', () => {
+        expect(DAILY_DELIVERY).toContain('`projects[].path`');
+        expect(DAILY_DELIVERY).toContain('`strategy.strategy`');
+        expect(DAILY_DELIVERY).toContain('`orchestrator.state`');
+        expect(DAILY_DELIVERY).toContain('`.spur/config.yaml`');
+        expect(DAILY_DELIVERY).toContain('`agent.fleet.maxWriters`');
+        expect(GTD_SWEEP).toContain('[managed GTD admission](daily-delivery.md#managed-gtd-admission)');
     });
 
     test('no active command or guide retains stale /sp:dev-gtd --no-push references', () => {

@@ -82,8 +82,11 @@ agent:
       - { id: reviewer-1, role: reviewer }
 ```
 
-Preview with `spur projects list --fleet --json`. Resolve any fleet error before restarting
-the project server. For an existing server, stop it with `spur projects stop <project>` and
+Preview with `spur projects list --fleet --json`. Confirm the coder's resolved executor is
+standard-tier and its member reports `writeCapable: true`. Verify file writes in a disposable
+repository before adding a missing `executionCapabilities.axes.fsWrite` attestation to that
+executor profile. Resolve any fleet error before restarting the project server.
+For an existing server, stop it with `spur projects stop <project>` and
 start it with `spur projects start <project> --port <project-port>`. For a stopped project,
 only start it. Check the same listing for a running server, persisted GTD strategy and a
 bound-online orchestrator. Inspect the workers with `spur agent status --json` from the

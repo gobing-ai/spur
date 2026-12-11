@@ -555,6 +555,10 @@
                 "reason": "direct"
             },
             {
+                "path": "plugins/sp/tests/hooks/task-file-policy.test.ts",
+                "reason": "direct"
+            },
+            {
                 "path": "plugins/sp/tests/hooks/task-write-guard.test.ts",
                 "reason": "direct"
             },

@@ -269,6 +269,13 @@ agent:
   executors:
     # CommandCode refused a standard-tier smoke run for insufficient credits.
     - { name: pi-dsv4.1-flash-cc, agent: pi, disabled: true }
+    # This profile passed a file-write probe in a disposable repository.
+    - name: pi-dsv4.1-flash-opencode
+      agent: pi
+      executionCapabilities:
+        version: 1
+        axes:
+          fsWrite: { state: available, provenance: operator-configured }
     - name: agy-gemini
       agent: antigravity-cli
       model: gemini-3.8-flash-high

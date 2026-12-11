@@ -294,6 +294,37 @@ describe('quality-gate host-wide lock (task 1127, restored by D65 1235)', () => 
         expect(log).toContain('gate-ran');
     }, 30_000);
 
+    test('waits on a live torn claim and names the holder once its metadata is readable', async () => {
+        const lockDir = lockDirFor('live-torn');
+        const task = taskRepo('spur-lock-live-torn-');
+        const wbs = '1127live';
+        const marker = `${process.pid}-torn`;
+        const markerPath = join(lockDir, marker);
+        mkdirSync(lockDir, { recursive: true });
+        writeFileSync(markerPath, '{"pid":');
+        const child = spawnGate(task, lockDir, { wbs, cmd: 'echo gate-ran' });
+        try {
+            const deadline = Date.now() + 10_000;
+            while (!/waiting for (holder|complete claim)/.test(gateLog(task, wbs)) && Date.now() < deadline) {
+                await Bun.sleep(25);
+            }
+            expect(gateLog(task, wbs)).toContain('waiting for complete claim');
+            expect(existsSync(markerPath)).toBe(true);
+            expect(gateLog(task, wbs)).not.toContain('gate-ran');
+            claim(lockDir, marker, process.pid, 'real-owner');
+            while (!gateLog(task, wbs).includes('waiting for holder') && Date.now() < deadline) {
+                await Bun.sleep(25);
+            }
+            expect(gateLog(task, wbs)).toContain('waiting for holder (wbs real-owner, run run-ghost');
+            expect(gateLog(task, wbs).match(/waiting for holder/g)).toHaveLength(1);
+        } finally {
+            rmSync(markerPath, { force: true });
+            await child.code;
+        }
+        expect(await child.code).toBe(0);
+        expect(gateLog(task, wbs)).toContain('gate-ran');
+    }, 30_000);
+
     test(
         'AC6: light and status paths stay lock-free while a full-gate holder is live',
         async () => {

@@ -1218,7 +1218,7 @@ function isProcessAlive(pid: number): boolean {
  * creator's pid in its `<pid>-<uuid>` name, so liveness is judged from that: a live creator is
  * waited on, a dead one is reclaimed — never an indefinite wait on wreckage (1127 review P4).
  */
-function readGateLockClaim(dir: string): { claim: GateLockClaim; marker: string } | null {
+function readGateLockClaim(dir: string): { claim: GateLockClaim; marker: string; complete: boolean } | null {
     let markers: string[];
     try {
         markers = readdirSync(dir).sort();
@@ -1228,11 +1228,15 @@ function readGateLockClaim(dir: string): { claim: GateLockClaim; marker: string 
     for (const marker of markers) {
         try {
             const claim = JSON.parse(readFileSync(join(dir, marker), 'utf8')) as GateLockClaim;
-            if (typeof claim.pid === 'number') return { claim, marker };
+            if (typeof claim.pid === 'number') return { claim, marker, complete: true };
         } catch {
             const pid = Number.parseInt(/^(\d+)-/.exec(marker)?.[1] ?? '', 10);
             if (pid > 0) {
-                return { claim: { pid, startedAt: Date.now(), wbs: '?', runId: '?', cwd: '?' }, marker };
+                return {
+                    claim: { pid, startedAt: Date.now(), wbs: '?', runId: '?', cwd: '?' },
+                    marker,
+                    complete: false,
+                };
             }
             // Not a gate marker at all: liveness falls back to the grace poll below.
         }
@@ -1282,6 +1286,7 @@ export function acquireGateLock(env: QualityGateEnv, logLine: (line: string) => 
     const marker = `${process.pid}-${randomUUID()}`;
     const startedWaitingAt = Date.now();
     let holderLogged = false;
+    let partialClaimLogged = false;
     let graceLogged = false;
     let lostRaces = 0;
     let lostRaceLogged = false;
@@ -1366,9 +1371,12 @@ export function acquireGateLock(env: QualityGateEnv, logLine: (line: string) => 
                 // no write, no release (the parent still owns the claim and releases it).
                 return { release(): void {}, queueWaitMs: Date.now() - startedWaitingAt, token: held.marker };
             }
-            if (!holderLogged) {
+            if (held.complete && !holderLogged) {
                 holderLogged = true;
                 logLine(`quality gate lock: waiting for holder (${describeGateLockHolder(held.claim)})\n`);
+            } else if (!held.complete && !partialClaimLogged) {
+                partialClaimLogged = true;
+                logLine(`quality gate lock: waiting for complete claim (pid ${held.claim.pid})\n`);
             }
             // R3: poll on the documented interval. This branch must sleep explicitly — the claim
             // dir stays in place for the whole hold, so without it the retry loop spins a core

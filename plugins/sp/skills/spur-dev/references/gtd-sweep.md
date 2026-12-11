@@ -114,11 +114,9 @@ taste gate, mark it `held` (and skip its in-set dependents) and continue indepen
      `/sp:dev-refine <wbs> --auto --agent inline --depth ready`. If refinement hits an unresolved
      taste/scope ambiguity without an objective recommendation, mark `held` and continue.
    - **Single-owner implementation dispatch** (reusing [daily-delivery.md](daily-delivery.md) step 3):
-     - Inspect `spur projects list --fleet --json`.
-     - **Managed GTD fleet** (when `--agent` is omitted or `fleet`, and the declared fleet is
-       enabled, declared and persisted strategies are both `gtd`, the orchestrator is bound-online,
-       isolated lanes are configured via `maxWriters`, and eligible writers match the standard
-       tier): enroll each dependency-ready task with
+     - **Managed GTD fleet** (when `--agent` is omitted or `fleet` and the shared
+       [managed GTD admission](daily-delivery.md#managed-gtd-admission) checks pass):
+       enroll each dependency-ready task with
        `spur task update <wbs> --add-tag fleet:auto --json` (committed on clean base per
        `daily-delivery.md` §3), stagger dependents until prerequisites land, and follow receipts
        via `spur agent trace <run-id> --follow --json`.

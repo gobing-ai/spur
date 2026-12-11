@@ -32,13 +32,9 @@ from that file. Reconcile any recorded in-flight run before starting another wri
    Recheck every member before implementation. Commit the scoped planning corpus so the
    implementation worktree starts from the verified plan. Leave unrelated changes untouched
    and use the worktree preflight if they block isolation. A partial batch is incomplete.
-3. Select one implementation owner before the first dispatch. Read the matching project
-   from `spur projects list --fleet --json`. Use managed GTD when the declared fleet is
-   enabled, the declared and persisted strategies are both GTD, the orchestrator is
-   bound-online, isolated lanes are configured (`maxWriters`), and each candidate
-   the scheduler can choose for this task resolves to the selected standard tier. For an
-   assigned task check its member, otherwise check all eligible unassigned-task writers. Record the decision
-   and frozen scope before enrollment. Missing prerequisites select direct dispatch only
+3. Select one implementation owner before the first dispatch using the
+   [managed GTD admission](#managed-gtd-admission) checks. Record the decision and frozen
+   scope before enrollment. Missing prerequisites select direct dispatch only
    for tasks demonstrably free of an existing fleet tag, attempt or active writer.
 
    **Managed GTD.** For each authorized ready todo task, recheck identity, dependency
@@ -90,3 +86,17 @@ from that file. Reconcile any recorded in-flight run before starting another wri
    failure without progress. Record final commit, per-task PASS, feature evidence where
    applicable and gate exit in the handoff. Before declaring completion, commit scoped delivery changes
    under project policy and confirm the recorded SHA identifies the verified contents. Report retained work and missing evidence as incomplete.
+
+## Managed GTD admission
+
+- In `spur projects list --fleet --json`, match the canonical repository root to
+  `projects[].path`. Require `running`, `fleet.enabled`, persisted
+  `strategy.strategy` equal to `gtd`, and `orchestrator.state` equal to `bound-online`.
+- Read the matched project's `.spur/config.yaml` for the declared
+  `agent.fleet.strategy` and `agent.fleet.maxWriters`. Require `gtd` and a positive
+  writer cap. The registry's resolved roster omits these declaration fields.
+- Use the same row's `fleet.members` and effective executor configuration to
+  confirm each eligible writer resolves to the standard tier. For an assigned task,
+  check the exact enabled member by instance ID. Otherwise check enabled members
+  with the coder role or no role. Require at least one candidate and require each
+  candidate to be write-capable and resolve to the standard tier.

@@ -212,8 +212,9 @@ engine handoff to avoid competing with the fleet consumer. `--skip-run` returns 
 without dispatch. The [delivery contract](../../plugins/sp/skills/spur-dev/references/daily-delivery.md)
 defines scope, executor selection, landing, independent verification and integrated gate recovery.
 
-The controller selects the managed GTD path for a live, enabled project fleet with a
-tier-compatible coder and isolated lanes. It enrolls the frozen ready tasks and follows
+The controller selects the managed GTD path using the registry's live fleet and persisted
+strategy and the project's declared strategy and writer cap. It requires tier-compatible
+writers and isolated lanes, then enrolls the frozen ready tasks and follows
 their receipts. The project server wakes its orchestrator on events with a poll backstop.
 Integration syncs a feature after its last linked task lands and uses the guarded feature
 completion path. Existing features elsewhere in the project are outside the idea's scope.
