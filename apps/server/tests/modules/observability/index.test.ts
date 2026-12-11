@@ -9,6 +9,7 @@ import {
     observabilityModule,
     resetLedgerWatcherForTests,
     resetRoleTokenSummaryForTesting,
+    setLedgerWatcherFactoryForTests,
     setRoleTokenSummaryForTesting,
     toolUseSsePayload,
 } from '../../../src/modules/observability';
@@ -1163,29 +1164,45 @@ describe('GET /api/observability/summary — bucket, job-error merge, failure (t
 
 describe('getLedgerWatcher in-flight reuse and stale-path teardown', () => {
     test('a second same-path call adopts the in-flight load; a path switch stops the stale watcher', async () => {
-        const { mkdtempSync, writeFileSync, rmSync } = await import('node:fs');
-        const { join } = await import('node:path');
-        const { tmpdir } = await import('node:os');
-        const dir = mkdtempSync(join(tmpdir(), 'spur-sse-race-'));
-        const pathA = join(dir, 'a.jsonl');
-        const pathB = join(dir, 'b.jsonl');
-        writeFileSync(pathA, '');
-        writeFileSync(pathB, '');
+        const pathA = '/tmp/spur-sse-race/a.jsonl';
+        const pathB = '/tmp/spur-sse-race/b.jsonl';
+        const createdPaths: string[] = [];
+        const stoppedPaths: string[] = [];
+        const resolvers = new Map<string, () => void>();
         resetLedgerWatcherForTests();
+        setLedgerWatcherFactoryForTests(
+            (ledgerPath) =>
+                new Promise((resolve) => {
+                    createdPaths.push(ledgerPath);
+                    const fakeWatcher = {
+                        start() {},
+                        stop() {
+                            stoppedPaths.push(ledgerPath);
+                        },
+                        subscribe: () => () => {},
+                        pollNewBytes() {},
+                    };
+                    resolvers.set(ledgerPath, () => resolve(fakeWatcher));
+                }),
+        );
         try {
             // Two synchronous calls race the same path: the second must adopt the in-flight
             // load instead of starting a second watcher.
             const first = getLedgerWatcher(pathA);
             const second = getLedgerWatcher(pathA);
+            expect(createdPaths).toEqual([pathA]);
             // A path switch before the first load resolves must stop the stale watcher.
             const third = getLedgerWatcher(pathB);
+            expect(createdPaths).toEqual([pathA, pathB]);
+            resolvers.get(pathA)?.();
+            resolvers.get(pathB)?.();
             const watcherA = await first;
             expect(await second).toBe(watcherA);
             const watcherB = await third;
             expect(watcherB).not.toBe(watcherA);
+            expect(stoppedPaths).toContain(pathA);
         } finally {
             resetLedgerWatcherForTests();
-            rmSync(dir, { recursive: true, force: true });
         }
     });
 });

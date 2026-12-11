@@ -647,11 +647,14 @@ describe('decision evaluation (P2 1561)', () => {
         };
 
         // --- export artifacts (operator path when supplied, otherwise this test's temp dir) ---
-        const exportDir = getEnvVar('P2_DECISION_EVAL_DIR') ?? join(outDir, 'decision-eval');
+        const operatorExportDir = getEnvVar('P2_DECISION_EVAL_DIR');
+        const exportDir = operatorExportDir ?? join(outDir, 'decision-eval');
         mkdirSync(exportDir, { recursive: true });
         writeFileSync(join(exportDir, 'report.json'), `${JSON.stringify(report, null, 2)}\n`);
         writeFileSync(join(exportDir, 'report.md'), humanReport(report));
-        process.stdout.write(`decision evaluation artifacts: ${exportDir}\n`);
+        if (operatorExportDir !== undefined) {
+            process.stdout.write(`decision evaluation artifacts: ${exportDir}\n`);
+        }
 
         const exported = JSON.parse(readFileSync(join(exportDir, 'report.json'), 'utf8')) as typeof report;
         expect(exported.schemaVersion).toBe(1);

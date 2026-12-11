@@ -31,6 +31,7 @@ interface LedgerWatcher {
 let ledgerWatcher: LedgerWatcher | undefined;
 let ledgerWatcherLoad: Promise<LedgerWatcher> | undefined;
 let watcherPath: string | undefined;
+let ledgerWatcherFactoryForTests: ((path: string) => Promise<LedgerWatcher>) | undefined;
 
 /**
  * Lazy shared watcher for the ledger path (tests may call
@@ -48,11 +49,13 @@ export async function getLedgerWatcher(path: string): Promise<LedgerWatcher> {
 
     // Node-only implementation: defer loading node:fs until a local server
     // actually opens the ledger SSE route. Worker bootstrap never loads it.
-    const load = import('@gobing-ai/spur-app').then(({ TokenLedgerWatcher }) => {
-        const watcher = new TokenLedgerWatcher({ ledgerPath: path });
-        watcher.start();
-        return watcher;
-    });
+    const load = ledgerWatcherFactoryForTests
+        ? ledgerWatcherFactoryForTests(path)
+        : import('@gobing-ai/spur-app').then(({ TokenLedgerWatcher }) => {
+              const watcher = new TokenLedgerWatcher({ ledgerPath: path });
+              watcher.start();
+              return watcher;
+          });
     ledgerWatcherLoad = load;
 
     const watcher = await load;
@@ -65,6 +68,11 @@ export async function getLedgerWatcher(path: string): Promise<LedgerWatcher> {
     return watcher;
 }
 
+/** Test helper: override watcher creation so race tests do not contend on OS fs.watch teardown. */
+export function setLedgerWatcherFactoryForTests(factory?: (path: string) => Promise<LedgerWatcher>): void {
+    ledgerWatcherFactoryForTests = factory;
+}
+
 /** Test helper: drop the process-local watcher so the next stream bind is clean. */
 export function resetLedgerWatcherForTests(): void {
     try {
@@ -75,6 +83,7 @@ export function resetLedgerWatcherForTests(): void {
     ledgerWatcher = undefined;
     ledgerWatcherLoad = undefined;
     watcherPath = undefined;
+    ledgerWatcherFactoryForTests = undefined;
 }
 
 /** SSE payload for one ledger append (pure — unit-testable). */
