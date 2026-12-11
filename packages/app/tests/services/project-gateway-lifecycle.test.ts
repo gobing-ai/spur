@@ -94,6 +94,20 @@ describe('gateway liveness and project lifecycle (K47 R11/R13)', () => {
         expect(stops).toHaveLength(0);
     });
 
+    it('refuses a cross-origin lifecycle POST through the edge guard before any stop (R13)', async () => {
+        const local = entry('local', '/srv/local', { port: 3605 });
+        const { handler, stops } = harness([local], { edge: { bindHost: '127.0.0.1', allowedHosts: [] } });
+        const res = await handler(
+            new Request('http://localhost:3000/api/projects/stop', {
+                method: 'POST',
+                headers: { 'content-type': 'application/json', origin: 'https://evil.test' },
+                body: JSON.stringify({ path: '/srv/local' }),
+            }),
+        );
+        expect(res.status).toBe(403);
+        expect(stops).toHaveLength(0);
+    });
+
     it('starts a stopped local project and returns its port', async () => {
         const local = entry('local', '/srv/local', { port: 0 });
         const { handler, starts } = harness([local]);

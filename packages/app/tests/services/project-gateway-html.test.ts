@@ -2,6 +2,21 @@ import { describe, expect, it } from 'bun:test';
 import { GATEWAY_FAVICON_SVG, renderGatewayIndex } from '../../src/services/project-gateway-html';
 
 describe('renderGatewayIndex', () => {
+    it('escapes a remote host inside badge attributes (K47 R12)', () => {
+        const html = renderGatewayIndex({
+            port: 3000,
+            projects: [
+                {
+                    entry: { name: 'box', path: '/srv/box', host: 'evil"onmouseover="x', port: 4000 },
+                    prefix: null,
+                    live: true,
+                },
+            ],
+        });
+        expect(html).not.toContain('onmouseover="x');
+        expect(html).toContain('title="Host evil&#34;onmouseover=&#34;x');
+    });
+
     it('renders local cards with live state and remote cards with a host:port badge', () => {
         const html = renderGatewayIndex({
             port: 3000,

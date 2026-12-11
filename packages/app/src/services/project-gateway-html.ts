@@ -209,7 +209,7 @@ export function renderGatewayIndex(input: GatewayIndexInput): string {
                             ? ''
                             : `<span class="badge" title="Port ${entry.port}${pin}" aria-label="Port ${entry.port}${pin}">${portIcon}<span class="badge-value">${entry.port}${entry.preferredPort === undefined ? '' : '<span class="pin-mark" aria-hidden="true">*</span>'}</span></span>`;
                         const prefixBadge = isRemote
-                            ? `<span class="badge" title="Host ${hostPort}" aria-label="Host ${hostPort}">${prefixIcon}<span class="badge-value">${escapeHtml(hostPort)}</span></span>`
+                            ? `<span class="badge" title="Host ${escapeHtml(hostPort)}" aria-label="Host ${escapeHtml(hostPort)}">${prefixIcon}<span class="badge-value">${escapeHtml(hostPort)}</span></span>`
                             : `<span class="badge" title="Gateway prefix ${escapeHtml(prefix)}" aria-label="Gateway prefix ${escapeHtml(prefix)}">${prefixIcon}<span class="badge-value">${escapeHtml(prefix)}</span></span>`;
                         return `<div class="project-card${isRemote ? ' is-remote' : ''}" data-state="${state}" data-name="${safeName}" data-path="${safePath}" data-search="${searchText}">
                     <div class="card-top">
