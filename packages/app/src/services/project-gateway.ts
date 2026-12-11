@@ -19,6 +19,7 @@ import {
     type GatewayIndexRouting,
     renderGatewayIndex,
 } from './project-gateway-html';
+import { isPortLive } from './project-process';
 
 /**
  * The one-port project gateway's request handler (feature K4, ADR-151 §4).
@@ -36,6 +37,11 @@ export interface GatewayDeps {
     ensureUpstream(entry: ProjectEntry): Promise<number>;
     /** Remove a registered project entry from `projects.json`. */
     removeProject?: (path: string, host?: string) => Promise<boolean>;
+    /**
+     * Stop one project's serve, ownership-verified (K47 R13). Omitted means the lifecycle stop and
+     * restart endpoints answer 501, exactly like an absent `removeProject`.
+     */
+    stopProject?: (entry: ProjectEntry) => Promise<{ stopped: boolean; reason?: string }>;
     /** Test seam; defaults to the global `fetch`. */
     fetchUpstream?: typeof fetch;
     /** The gateway's own fixed port, echoed by `/api/health`. */
@@ -611,7 +617,28 @@ export function createGatewayHandler(deps: GatewayDeps): (req: Request) => Promi
         }
     }
 
-    function health(known: Array<{ entry: ProjectEntry; prefix: string }>, mcpSince: string | null): Response {
+    /**
+     * Liveness for one entry (K47 R11): a local entry is running only while its loopback port
+     * answers — a nonzero registry port is registry state, not a serve. A remote entry cannot be
+     * probed from this machine, so it keeps its registry state and the card labels it Remote.
+     */
+    async function isLive(entry: ProjectEntry): Promise<boolean> {
+        if (!entry.port || entry.port <= 0) return false;
+        if (!isLocalHost(entry.host)) return true;
+        return isPortLive(entry.port, 200);
+    }
+
+    /** Liveness for many entries in one probe round: N stopped projects cost ~200 ms, not N × 200 ms. */
+    async function liveness(entries: ProjectEntry[]): Promise<Map<string, boolean>> {
+        const results = await Promise.all(entries.map((entry) => isLive(entry)));
+        return new Map(entries.map((entry, i) => [identityKey(entry), results[i] ?? false]));
+    }
+
+    async function health(
+        known: Array<{ entry: ProjectEntry; prefix: string }>,
+        mcpSince: string | null,
+    ): Promise<Response> {
+        const live = await liveness(known.map(({ entry }) => entry));
         return Response.json({
             ok: true,
             gateway: true,
@@ -619,7 +646,8 @@ export function createGatewayHandler(deps: GatewayDeps): (req: Request) => Promi
             projects: known.map(({ entry, prefix }) => ({
                 name: entry.name,
                 prefix,
-                running: entry.port > 0,
+                // K47 R11: the same probe the cards render, so the two surfaces never disagree.
+                running: live.get(identityKey(entry)) === true,
             })),
             // 1385 R2: additive — `isGatewayAnswering`/`probeGatewayPort` read only `gateway`.
             counters: counterSnapshot(),
@@ -634,10 +662,12 @@ export function createGatewayHandler(deps: GatewayDeps): (req: Request) => Promi
 
     async function index(): Promise<Response> {
         const entries = await deps.listProjects();
+        const live = await liveness(entries);
         const projects = entries.flatMap<GatewayIndexProject>((entry) => {
-            if (!isLocalHost(entry.host)) return [{ entry, prefix: null }];
+            const running = live.get(identityKey(entry)) === true;
+            if (!isLocalHost(entry.host)) return [{ entry, prefix: null, live: running }];
             const prefix = resolveProjectPrefix(entry);
-            return prefix === null ? [] : [{ entry, prefix }];
+            return prefix === null ? [] : [{ entry, prefix, live: running }];
         });
         // Sampled at render time from the current process — no polling, no persistence (ADR-151).
         return new Response(
@@ -775,6 +805,86 @@ export function createGatewayHandler(deps: GatewayDeps): (req: Request) => Promi
                 `Log: ${entry.path}/${GATEWAY_START_LOG}\n`,
             { status: 502, headers: { 'content-type': 'text/plain; charset=utf-8' } },
         );
+    }
+
+    /**
+     * Resolve the entry a lifecycle request names, refusing what this gateway cannot act on.
+     * Returns a Response on refusal, or the resolved local entry.
+     */
+    async function resolveLifecycleTarget(body: {
+        path?: unknown;
+        host?: unknown;
+    }): Promise<{ entry: ProjectEntry } | { response: Response }> {
+        if (typeof body.path !== 'string' || body.path.trim() === '') {
+            return { response: Response.json({ ok: false, error: 'Project path is required' }, { status: 400 }) };
+        }
+        const host = typeof body.host === 'string' && body.host.trim() !== '' ? body.host.trim() : undefined;
+        const entries = await deps.listProjects();
+        // Prefer a local entry when the path is registered twice (the CLI's lookup order): the
+        // lifecycle is local-only, so a same-path remote row must never shadow the local one.
+        const byPath = entries.filter(
+            (candidate) =>
+                candidate.path === body.path &&
+                (host === undefined || (candidate.host?.trim() || 'localhost').toLowerCase() === host.toLowerCase()),
+        );
+        const match = byPath.find((candidate) => isLocalHost(candidate.host)) ?? byPath[0];
+        if (match === undefined) {
+            return { response: Response.json({ ok: false, error: 'Project not found' }, { status: 404 }) };
+        }
+        if (!isLocalHost(match.host)) {
+            return {
+                response: Response.json(
+                    {
+                        ok: false,
+                        error: `Lifecycle control is local-only: "${match.name}" is registered on ${match.host}. Stop or start that serve on ${match.host}.`,
+                    },
+                    { status: 409 },
+                ),
+            };
+        }
+        return { entry: match };
+    }
+
+    /**
+     * `POST /api/projects/{start,stop,restart}` (K47 R13): one guarded lifecycle surface that reuses
+     * the same services as the CLI. Start goes through the closure's in-flight map, so a click and an
+     * in-flight proxied request still cost one `ensureUpstream` call.
+     */
+    async function projectLifecycle(req: Request, action: 'start' | 'stop' | 'restart'): Promise<Response> {
+        if (req.method.toUpperCase() !== 'POST') {
+            return new Response('Method Not Allowed\n', { status: 405, headers: { allow: 'POST' } });
+        }
+        if (action !== 'start' && deps.stopProject === undefined) {
+            return Response.json({ ok: false, error: 'Project lifecycle control is not configured' }, { status: 501 });
+        }
+        let body: { path?: unknown; host?: unknown };
+        try {
+            body = (await req.json()) as { path?: unknown; host?: unknown };
+        } catch {
+            return Response.json({ ok: false, error: 'Invalid JSON body' }, { status: 400 });
+        }
+        const target = await resolveLifecycleTarget(body);
+        if ('response' in target) return target.response;
+        const { entry } = target;
+        try {
+            if (action !== 'start') {
+                const stopped = await deps.stopProject?.(entry);
+                if (stopped === undefined || !stopped.stopped) {
+                    return Response.json(
+                        { ok: false, error: stopped?.reason ?? `Refused to stop project "${entry.name}"` },
+                        { status: 409 },
+                    );
+                }
+                if (action === 'stop') return Response.json({ ok: true });
+            }
+            const port = await ensureUpstream(entry);
+            return Response.json({ ok: true, port });
+        } catch (err) {
+            return Response.json(
+                { ok: false, error: err instanceof Error ? err.message : String(err) },
+                { status: 500 },
+            );
+        }
     }
 
     async function removeProject(req: Request): Promise<Response> {
@@ -1187,6 +1297,13 @@ export function createGatewayHandler(deps: GatewayDeps): (req: Request) => Promi
         }
         if (url.pathname === '/api/projects/remove') {
             return removeProject(req);
+        }
+        if (
+            url.pathname === '/api/projects/start' ||
+            url.pathname === '/api/projects/stop' ||
+            url.pathname === '/api/projects/restart'
+        ) {
+            return projectLifecycle(req, url.pathname.slice('/api/projects/'.length) as 'start' | 'stop' | 'restart');
         }
         const known = await localEntries();
         if (url.pathname === '/api/health') {

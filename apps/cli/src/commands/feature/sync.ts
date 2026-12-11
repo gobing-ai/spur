@@ -24,7 +24,7 @@ export function registerFeatureSyncCommand(feature: Command, context: CliContext
             ].join('\n'),
         )
         .argument('[id]', 'Feature ID to sync (optional if --all is passed)')
-        .option('--all', 'Sync all features with linked tasks')
+        .option(...SHARED_OPTIONS.allFeatureSync)
         .option(...SHARED_OPTIONS.dryRunFeatureSync)
         .option(...SHARED_OPTIONS.forceFeatureReopen)
         .option(...SHARED_OPTIONS.folderFeatures)

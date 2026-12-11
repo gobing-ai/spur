@@ -339,7 +339,10 @@ describe('project-start', () => {
     it('startRegisteredProject uses options.port when provided instead of allocatePort', async () => {
         await registry.upsert({ name: 'FixedPort', path: tempDir, port: 0 });
         const targetPort = 3505;
-        setPortProbeForTests(async (p) => (p === targetPort ? 'in-use' : 'available'));
+        // K47 1570: an explicit port is free-checked before the spawn, so the fake listener only
+        // exists once the serve has been launched — otherwise the pre-check refuses it.
+        let served = false;
+        setPortProbeForTests(async (p) => (p === targetPort && served ? 'in-use' : 'available'));
         let allocateCalled = false;
         const origAllocate = ProjectRegistry.prototype.allocatePort;
         ProjectRegistry.prototype.allocatePort = async () => {
@@ -351,7 +354,9 @@ describe('project-start', () => {
                 port: targetPort,
                 pollAttempts: 5,
                 pollIntervalMs: 20,
-                spawn: fakeServeSpawn(null),
+                spawn: fakeServeSpawn(null, () => {
+                    served = true;
+                }),
             });
             expect(result.port).toBe(targetPort);
             expect(allocateCalled).toBe(false);
@@ -401,13 +406,15 @@ describe('project-start', () => {
             }),
         );
         const targetPort = 3506;
-        setPortProbeForTests(async (p) => (p === targetPort ? 'in-use' : 'available'));
+        let served = false;
+        setPortProbeForTests(async (p) => (p === targetPort && served ? 'in-use' : 'available'));
         await startRegisteredProject(registry, 'Precedence', {
             port: targetPort,
             pollAttempts: 5,
             pollIntervalMs: 20,
             spawn: fakeServeSpawn(null, () => {
                 optionHits += 1;
+                served = true;
             }),
         });
         expect(optionHits).toBe(1);
@@ -775,7 +782,8 @@ describe('startRegisteredProject — supervisor ledger (task 1520)', () => {
             const registry = new ProjectRegistry(join(dir, 'registry.json'));
             await registry.upsert({ name: 'ledger-probe', path: dir, prefix: 'ledger-probe' });
             const port = 43123;
-            setPortProbeForTests(async (p) => (p === port ? 'in-use' : 'available'));
+            let served = false;
+            setPortProbeForTests(async (p) => (p === port && served ? 'in-use' : 'available'));
 
             const identityReader = {
                 read: async (pid: number) => ({
@@ -788,7 +796,9 @@ describe('startRegisteredProject — supervisor ledger (task 1520)', () => {
 
             await startRegisteredProject(registry, 'ledger-probe', {
                 port,
-                spawn: fakeServeSpawn(null),
+                spawn: fakeServeSpawn(null, () => {
+                    served = true;
+                }),
                 pollAttempts: 1,
                 pollIntervalMs: 1,
                 resolveServedPid: () => 5501,
@@ -814,9 +824,12 @@ describe('startRegisteredProject — supervisor ledger (task 1520)', () => {
 
             // Re-starting with owner: null (CLI) replaces the entry with null owner fields
             await registry.setPort(realDir, 0);
+            served = false; // the previous serve is gone, so the port is free again for the pre-check
             await startRegisteredProject(registry, 'ledger-probe', {
                 port,
-                spawn: fakeServeSpawn(null),
+                spawn: fakeServeSpawn(null, () => {
+                    served = true;
+                }),
                 pollAttempts: 1,
                 pollIntervalMs: 1,
                 resolveServedPid: () => 5502,

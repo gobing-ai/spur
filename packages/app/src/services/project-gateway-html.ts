@@ -34,6 +34,11 @@ export interface GatewayIndexProject {
     entry: ProjectEntry;
     /** Gateway path prefix (`/slug`) for local projects; `null` for remote projects. */
     prefix: string | null;
+    /**
+     * Loopback liveness for a local entry, registry state for a remote one (K47 R11). A nonzero
+     * registry port is not liveness: a serve that died without deregistering still records one.
+     */
+    live: boolean;
 }
 
 /** One local project's gateway-root MCP namespace; `null` means the project claims none (1442 R1). */
@@ -154,6 +159,17 @@ export function renderGatewayIndex(input: GatewayIndexInput): string {
 
     const trashSvg = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"></path><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"></path><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"></path></svg>`;
 
+    // K47 R12: every secondary fact is an icon badge whose tooltip and accessible name carry the
+    // full value — the visible text is a shortened form the CSS may truncate.
+    const iconSvg = (paths: string): string =>
+        `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths}</svg>`;
+    const portIcon = iconSvg('<path d="M4 9h16v6H4z"></path><path d="M8 9V5"></path><path d="M16 9V5"></path>');
+    const prefixIcon = iconSvg('<path d="M9 5l7 7-7 7"></path>');
+    const pathIcon = iconSvg('<path d="M3 7h6l2 2h10v10H3z"></path>');
+    const startIcon = iconSvg('<path d="M7 4l13 8-13 8z"></path>');
+    const stopIcon = iconSvg('<rect x="6" y="6" width="12" height="12" rx="1"></rect>');
+    const restartIcon = iconSvg('<path d="M4 12a8 8 0 1 0 3-6.2"></path><path d="M4 4v5h5"></path>');
+
     const cardsHtml =
         projects.length === 0
             ? `<div class="empty-state">
@@ -163,7 +179,7 @@ export function renderGatewayIndex(input: GatewayIndexInput): string {
             </div>`
             : `<div class="project-grid" id="project-grid">
                 ${projects
-                    .map(({ entry, prefix }) => {
+                    .map(({ entry, prefix, live }) => {
                         const safeName = escapeHtml(entry.name);
                         const safePath = escapeHtml(entry.path);
                         const isRemote = prefix === null;
@@ -175,22 +191,41 @@ export function renderGatewayIndex(input: GatewayIndexInput): string {
                         );
                         const targetAttrs = isRemote ? ' target="_blank" rel="noopener noreferrer"' : '';
                         const safeHostAttr = isRemote ? ` data-host="${escapeHtml(host)}"` : '';
+                        const state = live ? 'running' : 'stopped';
+                        const stateText = live ? 'Running' : 'Stopped';
                         const remoteBadge = isRemote ? '<span class="remote-pill">Remote</span>' : '';
-                        const searchText = `${safeName.toLowerCase()} ${safeTag.toLowerCase()} ${safePath.toLowerCase()} ${isRemote ? 'remote' : 'local'}`;
-                        return `<div class="project-card${isRemote ? ' is-remote' : ''}" data-search="${searchText}">
+                        const searchText = `${safeName.toLowerCase()} ${safeTag.toLowerCase()} ${safePath.toLowerCase()} ${isRemote ? 'remote' : 'local'} ${stateText.toLowerCase()}`;
+                        // Lifecycle buttons exist on local cards only, all rendered so the page script
+                        // can flip state in place; `hidden` carries the initial state.
+                        const lifecycle = isRemote
+                            ? ''
+                            : [
+                                  `<button type="button" class="card-action" data-action="start" data-path="${safePath}" aria-label="Start ${safeName}" title="Start project"${live ? ' hidden' : ''}>${startIcon}</button>`,
+                                  `<button type="button" class="card-action" data-action="stop" data-path="${safePath}" aria-label="Stop ${safeName}" title="Stop project"${live ? '' : ' hidden'}>${stopIcon}</button>`,
+                                  `<button type="button" class="card-action" data-action="restart" data-path="${safePath}" aria-label="Restart ${safeName}" title="Restart project"${live ? '' : ' hidden'}>${restartIcon}</button>`,
+                              ].join('');
+                        const pin = entry.preferredPort === undefined ? '' : ' (pinned)';
+                        const portBadge = isRemote
+                            ? ''
+                            : `<span class="badge" title="Port ${entry.port}${pin}" aria-label="Port ${entry.port}${pin}">${portIcon}<span class="badge-value">${entry.port}${entry.preferredPort === undefined ? '' : '<span class="pin-mark" aria-hidden="true">*</span>'}</span></span>`;
+                        const prefixBadge = isRemote
+                            ? `<span class="badge" title="Host ${hostPort}" aria-label="Host ${hostPort}">${prefixIcon}<span class="badge-value">${escapeHtml(hostPort)}</span></span>`
+                            : `<span class="badge" title="Gateway prefix ${escapeHtml(prefix)}" aria-label="Gateway prefix ${escapeHtml(prefix)}">${prefixIcon}<span class="badge-value">${escapeHtml(prefix)}</span></span>`;
+                        return `<div class="project-card${isRemote ? ' is-remote' : ''}" data-state="${state}" data-name="${safeName}" data-path="${safePath}" data-search="${searchText}">
                     <div class="card-top">
                         <a class="card-link" href="${href}"${targetAttrs}>
                             <span class="card-title">${safeName}</span>
                         </a>
                         <div class="card-top-actions">
-                            ${remoteBadge}
+                            <span class="status" data-status><span class="status-dot" aria-hidden="true"></span><span class="status-text">${stateText}</span></span>
+                            ${remoteBadge}${lifecycle}
                             <button type="button" class="card-remove" data-name="${safeName}" data-path="${safePath}"${safeHostAttr} aria-label="Remove ${safeName} from projects.json" title="Remove project">${trashSvg}</button>
                         </div>
                     </div>
-                    <div class="card-meta">
-                        <code class="prefix-tag${isRemote ? ' is-remote-tag' : ''}">${safeTag}</code>
-                        <span class="path-text" title="${safePath}">${safePath}</span>
+                    <div class="card-badges">
+                        ${portBadge}${prefixBadge}<span class="badge badge-path" title="${safePath}" aria-label="Project path ${safePath}">${pathIcon}<span class="badge-value">${safePath}</span></span>
                     </div>
+                    <p class="card-error" data-card-error role="status" hidden></p>
                 </div>`;
                     })
                     .join('\n                ')}
@@ -643,34 +678,97 @@ h1 {
     background: rgba(94, 106, 210, 0.14);
     border: 1px solid rgba(94, 106, 210, 0.35);
 }
-.card-meta {
+.status {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    flex-shrink: 0;
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--ink-muted);
+}
+.status-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 9999px;
+    background: var(--ink-tertiary);
+    box-shadow: 0 0 0 3px rgba(148, 163, 184, 0.14);
+}
+.project-card[data-state="running"] .status-dot {
+    background: var(--success);
+    box-shadow: 0 0 0 3px var(--success-bg);
+}
+.project-card[data-state="running"] .status-text { color: var(--ink); }
+.card-action {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 26px;
+    height: 26px;
+    padding: 0;
+    border-radius: 6px;
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--ink-tertiary);
+    cursor: pointer;
+    opacity: 0.75;
+    transition: opacity 140ms ease, background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+}
+.card-action[hidden] { display: none; }
+.project-card:hover .card-action,
+.card-action:focus-visible { opacity: 1; }
+.card-action:hover {
+    background: var(--bg-surface-3, rgba(148, 163, 184, 0.14));
+    border-color: var(--hairline);
+    color: var(--primary-hover);
+}
+.card-action:focus-visible {
+    outline: 2px solid var(--primary-focus);
+    outline-offset: 2px;
+}
+.card-action[aria-busy="true"] {
+    cursor: progress;
+    opacity: 0.45;
+}
+.card-badges {
     display: flex;
-    flex-direction: column;
+    flex-wrap: wrap;
+    align-items: center;
     gap: 6px;
     min-width: 0;
 }
-.prefix-tag {
-    align-self: flex-start;
-    font-family: var(--font-mono);
-    font-size: 12px;
-    color: var(--ink-muted);
-    background: var(--bg-surface-2);
-    border: 1px solid var(--hairline);
+.badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    max-width: 100%;
     padding: 2px 8px;
     border-radius: 6px;
-}
-.prefix-tag.is-remote-tag {
-    color: var(--primary-hover);
-    border-color: rgba(94, 106, 210, 0.3);
-}
-.path-text {
+    border: 1px solid var(--hairline);
+    background: var(--bg-surface-2);
+    color: var(--ink-muted);
     font-family: var(--font-mono);
     font-size: 12px;
-    color: var(--ink-subtle);
+}
+.badge-path { flex: 1 1 100%; }
+.badge-value {
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
 }
+.pin-mark {
+    margin-left: 2px;
+    color: var(--primary-hover);
+}
+.card-error {
+    margin: 0;
+    font-size: 12px;
+    line-height: 1.4;
+    color: #ef4444;
+    overflow-wrap: anywhere;
+}
+.card-error[hidden] { display: none; }
 .empty-state {
     max-width: 520px;
     margin: 32px auto 0;
@@ -924,6 +1022,61 @@ h1 {
             }
         });
     }
+    // K47 R13/R14: card lifecycle buttons. Every local card renders all three and this toggles which
+    // one is visible, so success needs no page reload — the state, dot, text and buttons flip in place.
+    const applyCardState = (card, running) => {
+        card.setAttribute('data-state', running ? 'running' : 'stopped');
+        const text = card.querySelector('[data-status] .status-text');
+        if (text) text.textContent = running ? 'Running' : 'Stopped';
+        for (const btn of card.querySelectorAll('.card-action')) {
+            const action = btn.getAttribute('data-action');
+            btn.hidden = running ? action === 'start' : action !== 'start';
+        }
+    };
+    document.addEventListener('click', async (e) => {
+        const btn = e.target.closest('.card-action');
+        if (!btn) return;
+        e.preventDefault();
+        e.stopPropagation();
+        const card = btn.closest('.project-card');
+        if (!card) return;
+        const action = btn.getAttribute('data-action');
+        const targetPath = card.getAttribute('data-path') || '';
+        if (!action || !targetPath) return;
+        const err = card.querySelector('[data-card-error]');
+        const buttons = Array.from(card.querySelectorAll('.card-action'));
+        if (err) {
+            err.hidden = true;
+            err.textContent = '';
+        }
+        for (const b of buttons) {
+            b.disabled = true;
+            b.setAttribute('aria-busy', 'true');
+        }
+        try {
+            // Embedded page script — browser fetch is the only transport here (no client seam to route through).
+            const res = await window.fetch('/api/projects/' + action, {
+                method: 'POST',
+                headers: { 'content-type': 'application/json' },
+                body: JSON.stringify({ path: targetPath }),
+            });
+            const data = await res.json().catch(() => ({}));
+            if (!res.ok) {
+                throw new Error(data.error || ('Request failed (' + res.status + ')'));
+            }
+            applyCardState(card, action !== 'stop');
+        } catch (failure) {
+            if (err) {
+                err.textContent = failure instanceof Error ? failure.message : String(failure);
+                err.hidden = false;
+            }
+        } finally {
+            for (const b of buttons) {
+                b.disabled = false;
+                b.removeAttribute('aria-busy');
+            }
+        }
+    });
     const modal = document.getElementById('remove-modal');
     const modalName = document.getElementById('remove-name');
     const modalPath = document.getElementById('remove-path');

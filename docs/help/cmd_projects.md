@@ -6,11 +6,11 @@
 
 | Subcommand | Description |
 |---|---|
-| `add <path>` | Register a project root (`--name` sets the display name) |
+| `add <path>` | Register a project root (`--name` sets the display name, `--port` pins the bind port) |
 | `remove <target>` | Remove a project by display name or path (`--host` scopes to one host's entry) |
 | `list` | List registered projects |
-| `start <target>` | Start a project's server (`--port <n>` to bind explicitly) |
-| `stop <target>` | Stop a project's server (local entries only; remote entries are refused) |
+| `start [target]` | Start a project's server (`--port <n>` to bind explicitly, `--all` for every local entry) |
+| `stop [target]` | Stop a project's server (`--all` for every local entry; remote entries are refused or skipped) |
 | `signals` | Aggregate anonymized failure signatures across registered local projects |
 | `clean` | Purge missing project directories, report stale entries and terminate lingering processes |
 
@@ -31,6 +31,7 @@ spur projects add [options] <path>
 | `--name <name>` | Display name for the project |
 | `--host <host>` | Host for a local or remote project (default: `localhost`) |
 | `--prefix <slug>` | Gateway URL path prefix for a local project (default: `/<name slug>`); refused with a remote `--host` |
+| `--port <n>` | Pin the local bind port (`1024`–`65535`, not the gateway port, unique among local entries); `--port 0` clears the pin |
 | `--json` | Output JSON response |
 
 ## spur projects remove
@@ -67,10 +68,11 @@ spur projects start [options] [target]
 
 | Argument | Description |
 |---|---|
-| `target` | Display name or path of the project whose server to start (optional with `--gateway`) |
+| `target` | Display name or path of the project whose server to start (optional with `--gateway` or `--all`) |
 
 | Flag | Description |
 |---|---|
+| `--all` | Start every local registry entry; remote entries are reported `skipped` |
 | `--port <n>` | Explicit port to bind |
 | `--gateway` | Start the one-port project gateway detached through the supervisor path |
 | `--json` | Output JSON response |
@@ -78,18 +80,20 @@ spur projects start [options] [target]
 ## spur projects stop
 
 ```
-spur projects stop [options] <target>
+spur projects stop [options] [target]
 ```
 
 | Argument | Description |
 |---|---|
-| `target` | Display name or path of the project whose server to stop |
+| `target` | Display name or path of the project whose server to stop (optional with `--all`) |
 
 A remote entry (`--host` other than `localhost`) is refused: this CLI cannot verify or signal
-another machine's serve, so it never clears that entry's port.
+another machine's serve, so it never clears that entry's port. Under `--all` it is reported
+`skipped` instead of failing the sweep.
 
 | Flag | Description |
 |---|---|
+| `--all` | Stop every local registry entry; remote entries are reported `skipped` |
 | `--json` | Output JSON response |
 
 ## spur projects clean

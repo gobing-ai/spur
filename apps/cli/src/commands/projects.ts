@@ -11,6 +11,7 @@ import {
     isPortLive,
     type OrchestratorBinding,
     ProjectRegistry,
+    type ProjectStartResult,
     startGatewayViaSupervisor,
     startRegisteredProject,
     stopRegisteredProject,
@@ -19,6 +20,7 @@ import { buildConfigFromEnv, getEnvVars } from '@gobing-ai/spur-config';
 import {
     findRegistryFindings,
     findRegistrySuspects,
+    type ProjectEntry,
     resolveProjectGatewayUrl,
     resolveProjectPrefix,
     resolveRemoteBoardUrl,
@@ -29,6 +31,93 @@ import type { CliContext } from '../context';
 import { toEnvelopeJson } from '../output';
 import { resolveDaemonDeps } from './self/shared';
 import { SHARED_OPTIONS } from './shared-options';
+
+/** One row of a `--all` fleet sweep — one row per registry entry, whatever its outcome. */
+interface FleetRow {
+    name: string;
+    host: string;
+    outcome: 'started' | 'alreadyRunning' | 'stopped' | 'failed' | 'skipped';
+    port?: number;
+    reason?: string;
+}
+
+function fleetRow(
+    entry: ProjectEntry,
+    outcome: FleetRow['outcome'],
+    extra: { port?: number; reason?: string } = {},
+): FleetRow {
+    return {
+        name: entry.name,
+        host: entry.host ?? 'localhost',
+        outcome,
+        ...(extra.port === undefined || extra.port <= 0 ? {} : { port: extra.port }),
+        ...(extra.reason === undefined ? {} : { reason: extra.reason }),
+    };
+}
+
+/**
+ * Emit a `--all` sweep: JSON `{ ok, results }` (ok false iff any row failed), or one text line per
+ * row. The caller owns the exit code — `ok` and the exit code must agree.
+ */
+function writeFleetRows(
+    context: CliContext,
+    rows: FleetRow[],
+    options: { json?: boolean; jsonEnvelope?: boolean },
+): void {
+    if (options.json) {
+        context.output.write(
+            toEnvelopeJson(
+                { ok: !rows.some((row) => row.outcome === 'failed'), results: rows },
+                {
+                    enveloped: options.jsonEnvelope,
+                },
+            ),
+        );
+        return;
+    }
+    for (const row of rows) {
+        const port = row.port === undefined ? '' : ` ${row.port}`;
+        const reason = row.reason === undefined ? '' : ` — ${row.reason}`;
+        context.output.write(`${row.outcome} ${row.name}${port}${reason}`);
+    }
+}
+
+/**
+ * Start one registry entry (shared by the single-target and `--all` paths).
+ *
+ * `reservedPorts` carries the gateway's fixed port so the allocation band can never hand it to a
+ * project serve — the same reserved set `spur self serve --gateway` uses for its lazy start.
+ */
+async function startOne(
+    registry: ProjectRegistry,
+    target: string,
+    reservedPorts: ReadonlySet<number>,
+    overrides: { entry?: ProjectEntry; port?: number } = {},
+): Promise<{ entry?: ProjectEntry; result: ProjectStartResult }> {
+    const entry = overrides.entry ?? (await registry.getByName(target)) ?? (await registry.getByPath(target));
+    const result = await startRegisteredProject(registry, target, {
+        ...(entry === undefined ? {} : { entry }),
+        port: overrides.port,
+        owner: null,
+        startedBy: 'cli',
+        reservedPorts,
+    });
+    return { ...(entry === undefined ? {} : { entry }), result };
+}
+
+/**
+ * Ownership-verified stop of one local entry (shared by the single-target and `--all` paths).
+ * A refusal never clears the port: only a verified stop writes `port: 0`.
+ */
+async function stopOne(registry: ProjectRegistry, entry: ProjectEntry): Promise<{ stopped: boolean; reason?: string }> {
+    if (entry.port <= 0) return { stopped: true };
+    const result = await stopRegisteredProject(entry, { processExecutor: new NodeProcessExecutor() });
+    if (!result.stopped) {
+        return { stopped: false, ...(result.reason === undefined ? {} : { reason: result.reason }) };
+    }
+    await registry.setPort(entry.path, 0, entry.host);
+    return { stopped: true };
+}
 
 /**
  * Registers the `spur projects` CLI command group (add, remove, list, start, stop).
@@ -42,6 +131,7 @@ export function registerProjectsCommand(program: Command, context: CliContext): 
         .argument('<path>', 'Project root directory path')
         .option('--host <host>', 'Host for local or remote project (default: "localhost")')
         .option('--prefix <slug>', 'URL path prefix for a local project on the gateway (default: /<name slug>)')
+        .option(...SHARED_OPTIONS.portProjects, parseInt)
         .option(...SHARED_OPTIONS.nameProjectDisplay)
         .option(...SHARED_OPTIONS.jsonProjectsResponse)
         .option(...SHARED_OPTIONS.jsonEnvelope)
@@ -57,9 +147,28 @@ export function registerProjectsCommand(program: Command, context: CliContext): 
                         throw new Error(`Directory does not exist: ${absolutePath}`);
                     }
                 }
+                // K47 R9: `--port` pins the bind port; `--port 0` clears the pin. The range and the
+                // cross-entry uniqueness are the registry's own validation (ADR-037 amendment); the
+                // gateway port is machine config, so it is refused here.
+                const rawPort = options.port;
+                if (rawPort !== undefined && !Number.isInteger(rawPort)) {
+                    throw new Error(`Invalid --port "${rawPort}": expected an integer`);
+                }
+                const gatewayPort = buildConfigFromEnv(getEnvVars()).server.gateway.port;
+                if (rawPort !== undefined && rawPort > 0 && rawPort === gatewayPort) {
+                    throw new Error(
+                        `Port ${rawPort} is the project gateway's port; choose another with --port (0 clears the pin)`,
+                    );
+                }
                 const name = options.name ?? basename(absolutePath);
                 const registry = new ProjectRegistry();
-                const entry = await registry.upsert({ path: absolutePath, name, host, prefix: options.prefix });
+                const entry = await registry.upsert({
+                    path: absolutePath,
+                    name,
+                    host,
+                    prefix: options.prefix,
+                    ...(rawPort === undefined ? {} : { preferredPort: rawPort }),
+                });
 
                 if (options.json) {
                     context.output.write(
@@ -68,8 +177,9 @@ export function registerProjectsCommand(program: Command, context: CliContext): 
                 } else {
                     const hostLabel = !isLocalHost(entry.host) ? ` on host ${entry.host}` : '';
                     const prefixLabel = entry.prefix ? ` (gateway /${entry.prefix.slice(1)})` : '';
+                    const pinLabel = entry.preferredPort ? ` (pinned port ${entry.preferredPort})` : '';
                     context.output.write(
-                        `Registered project "${entry.name}" at ${entry.path}${hostLabel}${prefixLabel}`,
+                        `Registered project "${entry.name}" at ${entry.path}${hostLabel}${prefixLabel}${pinLabel}`,
                     );
                 }
             } catch (err) {
@@ -494,13 +604,34 @@ export function registerProjectsCommand(program: Command, context: CliContext): 
 
     projectsCmd
         .command('start')
-        .argument('[target]', 'Project display name or path (optional with --gateway)')
+        .argument('[target]', 'Project display name or path (optional with --all or --gateway)')
+        .option(...SHARED_OPTIONS.allProjects)
         .option(...SHARED_OPTIONS.portProjects, parseInt)
         .option('--gateway', 'Start the one-port project gateway detached through the supervisor path')
         .option(...SHARED_OPTIONS.jsonProjectsResponse)
         .option(...SHARED_OPTIONS.jsonEnvelope)
         .action(async (target, options) => {
             try {
+                const port = typeof options.port === 'number' && !Number.isNaN(options.port) ? options.port : undefined;
+                // K47 R4: a fleet sweep owns its own targets and ports — refuse the combination
+                // before the registry is read or any serve is spawned.
+                if (options.all === true && target !== undefined) {
+                    throw new Error(
+                        '--all cannot be combined with a <target>: it starts every local project in the registry',
+                    );
+                }
+                if (options.all === true && port !== undefined) {
+                    throw new Error('--all cannot be combined with --port: each project keeps its own port');
+                }
+                if (options.all === true && options.gateway === true) {
+                    throw new Error(
+                        '--all cannot be combined with --gateway: --all starts project serves, not the gateway',
+                    );
+                }
+
+                const server = buildConfigFromEnv(getEnvVars()).server;
+                const reservedPorts = new Set([server.gateway.port]);
+
                 if (options.gateway === true) {
                     const port =
                         typeof options.port === 'number' && !Number.isNaN(options.port) ? options.port : undefined;
@@ -528,19 +659,41 @@ export function registerProjectsCommand(program: Command, context: CliContext): 
                     }
                     return;
                 }
-                if (!target) {
-                    throw new Error('missing required argument <target> (or pass --gateway)');
-                }
                 const registry = new ProjectRegistry();
-                const selectedEntry = (await registry.getByName(target)) ?? (await registry.getByPath(target));
-                const result = await startRegisteredProject(registry, target, {
-                    ...(selectedEntry === undefined ? {} : { entry: selectedEntry }),
-                    port: typeof options.port === 'number' && !Number.isNaN(options.port) ? options.port : undefined,
-                    owner: null,
-                    startedBy: 'cli',
+                if (options.all === true) {
+                    const rows: FleetRow[] = [];
+                    for (const entry of await registry.list()) {
+                        // A remote entry is another machine's serve: this CLI cannot spawn it and
+                        // probing locally would report a healthy remote as stopped.
+                        if (!isLocalHost(entry.host)) {
+                            rows.push(
+                                fleetRow(entry, 'skipped', { port: entry.port, reason: `remote on ${entry.host}` }),
+                            );
+                            continue;
+                        }
+                        try {
+                            const { result } = await startOne(registry, entry.path, reservedPorts, { entry });
+                            rows.push(
+                                fleetRow(entry, result.alreadyRunning ? 'alreadyRunning' : 'started', {
+                                    port: result.port,
+                                }),
+                            );
+                        } catch (err) {
+                            rows.push(
+                                fleetRow(entry, 'failed', { reason: err instanceof Error ? err.message : String(err) }),
+                            );
+                        }
+                    }
+                    writeFleetRows(context, rows, options);
+                    if (rows.some((row) => row.outcome === 'failed')) context.setExitCode(1);
+                    return;
+                }
+                if (!target) {
+                    throw new Error('missing required argument <target> (or pass --all or --gateway)');
+                }
+                const { entry: selectedEntry, result } = await startOne(registry, target, reservedPorts, {
+                    ...(port === undefined ? {} : { port }),
                 });
-
-                const server = buildConfigFromEnv(getEnvVars()).server;
                 const publicUrl =
                     selectedEntry === undefined || isLocalHost(selectedEntry.host)
                         ? (resolveProjectGatewayUrl(
@@ -594,12 +747,44 @@ export function registerProjectsCommand(program: Command, context: CliContext): 
 
     projectsCmd
         .command('stop')
-        .argument('<target>', 'Project display name or path')
+        .argument('[target]', 'Project display name or path (optional with --all)')
+        .option(...SHARED_OPTIONS.allProjects)
         .option(...SHARED_OPTIONS.jsonProjectsResponse)
         .option(...SHARED_OPTIONS.jsonEnvelope)
         .action(async (target, options) => {
             try {
+                if (options.all === true && target !== undefined) {
+                    throw new Error(
+                        '--all cannot be combined with a <target>: it stops every local project in the registry',
+                    );
+                }
                 const registry = new ProjectRegistry();
+                if (options.all === true) {
+                    const rows: FleetRow[] = [];
+                    for (const entry of await registry.list()) {
+                        if (!isLocalHost(entry.host)) {
+                            rows.push(
+                                fleetRow(entry, 'skipped', { port: entry.port, reason: `remote on ${entry.host}` }),
+                            );
+                            continue;
+                        }
+                        const result = await stopOne(registry, entry);
+                        rows.push(
+                            result.stopped
+                                ? fleetRow(entry, 'stopped', { port: entry.port })
+                                : fleetRow(entry, 'failed', {
+                                      port: entry.port,
+                                      reason: result.reason ?? 'stop refused',
+                                  }),
+                        );
+                    }
+                    writeFleetRows(context, rows, options);
+                    if (rows.some((row) => row.outcome === 'failed')) context.setExitCode(1);
+                    return;
+                }
+                if (target === undefined) {
+                    throw new Error('missing required argument <target> (or pass --all)');
+                }
                 const entry = (await registry.getByName(target)) ?? (await registry.getByPath(target));
                 if (!entry) {
                     throw new Error(`Project not found: "${target}"`);
@@ -615,20 +800,15 @@ export function registerProjectsCommand(program: Command, context: CliContext): 
                     );
                 }
 
-                if (entry.port > 0) {
-                    // 1156: the shared ownership-verified stop — a live listener is
-                    // signaled only after it proves service:spur and this exact
-                    // project path over loopback HTTP, with the PID rediscovered
-                    // unchanged. A foreign/unverified listener is refused (exit 1,
-                    // port preserved, never reported Stopped); an absent listener is
-                    // an idempotent success that clears the stale port.
-                    const result = await stopRegisteredProject(entry, {
-                        processExecutor: new NodeProcessExecutor(),
-                    });
-                    if (!result.stopped) {
-                        throw new Error(result.reason ?? `Refused to stop project "${entry.name}"`);
-                    }
-                    await registry.setPort(entry.path, 0, entry.host);
+                // 1156: the shared ownership-verified stop — a live listener is
+                // signaled only after it proves service:spur and this exact
+                // project path over loopback HTTP, with the PID rediscovered
+                // unchanged. A foreign/unverified listener is refused (exit 1,
+                // port preserved, never reported Stopped); an absent listener is
+                // an idempotent success that clears the stale port.
+                const result = await stopOne(registry, entry);
+                if (!result.stopped) {
+                    throw new Error(result.reason ?? `Refused to stop project "${entry.name}"`);
                 }
 
                 if (options.json) {

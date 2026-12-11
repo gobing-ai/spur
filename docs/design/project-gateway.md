@@ -412,7 +412,11 @@ The staleness surface reports instead of guessing:
 `preferredPort: number` (local entries only, 1024–65535, not `server.gateway.port`, unique among
 local entries). It is configuration. `port` remains runtime state (`0` = stopped).
 `startRegisteredProject` passes the pin as an explicit bind port. If the port is held, start fails
-with an actionable error naming the port, and it never moves to another band port.
+with an actionable error naming the port, and it never moves to another band port. The same strict
+rule covers an explicit `--port`: the requested port is free-checked before the serve spawns, because
+the readiness poll would otherwise read a foreign listener on that port as this project coming up.
+A pin that equals a reserved port (the gateway's) is refused at start as well as at registration, so
+a hand-edited `projects.json` cannot hand the gateway's port to a serve.
 `ProjectRegistry.allocatePort` adds every entry's `preferredPort` to its claimed set.
 `spur projects add <path> --port <n>` sets the pin (upsert preserves the runtime port) and
 `--port 0` clears it. The field is additive under `schema_version: 1`. Known ceiling: an older
@@ -429,7 +433,7 @@ exits 1 if any row failed, and one failure never stops the loop. `--all` combine
 calls `projects stop --all`, and the gateway lazy start then respawns each project from the rebuilt
 binary on its next request.
 
-**Gateway lifecycle endpoints.** `POST /api/projects/{start,stop,restart}` take `{name, path}`,
+**Gateway lifecycle endpoints.** `POST /api/projects/{start,stop,restart}` take `{path, host?}`,
 resolve the exact local entry and reuse the same services. Restart is stop followed by start.
 They sit beside `/api/projects/remove` behind the same `gatewayGuard` (host allowlist + CSRF
 origin check), and they refuse remote entries and unknown entries with an actionable 4xx. A
@@ -446,6 +450,10 @@ rather than `entry.port > 0`. A stale nonzero registry port therefore renders St
 | Shown directly | Name (Board link), status dot + `Running`/`Stopped` text |
 | Badges + tooltip | Port (`pinned` marker when `preferredPort` set), prefix, path; remote: host:port |
 | Icon buttons | Start (when stopped), stop and restart (when running), remove; none of the lifecycle ones on remote cards |
+
+Status text and state carry `data-state="running|stopped"` per card; the page script flips it in
+place after a successful lifecycle call, so no reload is needed and a failure renders the endpoint's
+message in that card's `role="status"` line.
 
 Buttons carry `aria-label="<Action> <name>"`, are disabled with a busy indicator while in flight,
 render the endpoint error inline on the card, and re-read state on success (no page reload).

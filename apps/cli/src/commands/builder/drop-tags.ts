@@ -14,7 +14,7 @@ export function registerBuilderDropTagsCommand(noun: Command, context: CliContex
                 'with --all / a bare version). Use --remote to also delete on origin.',
             ].join('\n'),
         )
-        .option('--all', 'drop every released tag plus the aggregate tag')
+        .option(...SHARED_OPTIONS.allBuilderDropTags)
         .option('--remote', 'also delete the tag(s) on origin')
         .option(...SHARED_OPTIONS.json)
         .option(...SHARED_OPTIONS.jsonEnvelope)

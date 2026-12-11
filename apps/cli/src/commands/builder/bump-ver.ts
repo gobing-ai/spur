@@ -20,7 +20,7 @@ export function registerBuilderBumpVerCommand(noun: Command, context: CliContext
             ].join('\n'),
         )
         .option('--check', 'only verify marketplace/plugin versions match the package version (no writes)')
-        .option('--all', 'bump every released package in one commit with per-package + aggregate tags')
+        .option(...SHARED_OPTIONS.allBuilderBumpVer)
         .option('--push', 'push the branch and release tag to origin')
         .option(...SHARED_OPTIONS.json)
         .option(...SHARED_OPTIONS.jsonEnvelope)

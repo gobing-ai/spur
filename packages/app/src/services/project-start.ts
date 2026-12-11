@@ -5,7 +5,7 @@ import type { ProjectEntry } from '@gobing-ai/spur-config/loader';
 import { NodeProcessExecutor } from '@gobing-ai/ts-runtime';
 import { GATEWAY_LABEL, type GatewayDaemonDeps, gatewayDaemonStatus } from './gateway-daemon';
 import { createPsProcessIdentityReader, type ProcessFingerprint, type ProcessIdentityReader } from './process-identity';
-import { findListeningPid } from './project-process';
+import { findListeningPid, isPortAvailable } from './project-process';
 import { isLocalHost, isPidAlive, isPortLive, normalizeProjectPath, ProjectRegistry } from './project-registry';
 import { readSupervisorLedger, userGatewayLedgerPath, writeSupervisorLedger } from './supervisor-ledger';
 
@@ -471,8 +471,32 @@ export async function startRegisteredProject(
         };
     }
 
-    const allocatedPort =
-        options.port && options.port > 0 ? options.port : await registry.allocatePort(undefined, options.reservedPorts);
+    // K47 R7: an explicit `--port` and a pinned `preferredPort` are both strict — the request is
+    // honored or refused, never silently replaced by a band port. The free-port pre-check is what
+    // makes that true: without it the readiness poll below would read a foreign listener on the
+    // requested port as this project's own serve coming up.
+    const requestedPort =
+        options.port && options.port > 0
+            ? options.port
+            : entry.preferredPort && entry.preferredPort > 0
+              ? entry.preferredPort
+              : undefined;
+    if (requestedPort !== undefined) {
+        if (options.reservedPorts?.has(requestedPort)) {
+            throw new Error(
+                `Port ${requestedPort} for project "${entry.name}" is the project gateway's port, which a serve may never bind (pinned in projects.json; free it with \`spur projects add ${projectPath} --port 0\`)`,
+            );
+        }
+        if (!(await isPortAvailable(requestedPort))) {
+            throw new Error(
+                options.port && options.port > 0
+                    ? `Port ${requestedPort} for project "${entry.name}" is in use; choose another with --port`
+                    : `Port ${requestedPort} for project "${entry.name}" is in use (pinned in projects.json; free it or run \`spur projects add ${projectPath} --port 0\`)`,
+            );
+        }
+    }
+
+    const allocatedPort = requestedPort ?? (await registry.allocatePort(undefined, options.reservedPorts));
     const invocation = resolveSpurServeCommand();
     const spawn = options.spawn ?? testDetachedServeSpawn ?? defaultDetachedServeSpawn;
     // Fresh-output offset for the failure suffix — captured before the daemon can write.

@@ -79,6 +79,16 @@ export const SHARED_OPTIONS = {
     // (These texts appear in only one module, but their flag string is shared, so an
     // inline re-declaration must still trip parity. No two sites share a text, so each
     // declaration gets its own entry — there is no canonical text to unify on.)
+    // `--all` is the extreme case: every site means "every entry of this noun" with
+    // different prose, so the flag string is shared while each declaration is distinct.
+    allProjects: ['--all', 'Operate on every local project entry; remote entries are reported as skipped'] as const,
+    allFeatureSync: ['--all', 'Sync all features with linked tasks'] as const,
+    allFeatureRefresh: ['--all', 'Rewrite every feature ## Tasks region (explicit broad sweep)'] as const,
+    allBuilderBumpVer: [
+        '--all',
+        'bump every released package in one commit with per-package + aggregate tags',
+    ] as const,
+    allBuilderDropTags: ['--all', 'drop every released tag plus the aggregate tag'] as const,
     jsonArtifact: ['--json', 'Emit the artifact as JSON instead of the human summary'] as const,
     jsonDaily: ['--json', 'Emit the daily result as JSON'] as const,
     jsonParsedArtifact: ['--json', 'Emit the parsed artifact as JSON instead of the human report'] as const,

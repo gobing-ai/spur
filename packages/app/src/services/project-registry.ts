@@ -83,6 +83,38 @@ function resolvePrefixWrite(
 }
 
 /**
+ * Resolve the `preferredPort` an `upsert` should store, refusing the writes the registry contract
+ * forbids (ADR-037 amendment, feature K47).
+ *
+ * Returns `undefined` when the caller omitted it — path-healing callers re-upsert without one and
+ * must never erase a stored pin. `0` means "clear the pin"; a positive value is validated.
+ */
+function resolvePreferredPortWrite(
+    data: ProjectsFile,
+    raw: number | undefined,
+    isLocal: boolean,
+    index: number,
+): number | undefined {
+    if (raw === undefined) {
+        return undefined;
+    }
+    if (raw === 0) {
+        return 0;
+    }
+    if (!isLocal) {
+        throw new Error('A pinned port is only valid for local projects; remove --port or --host');
+    }
+    if (!Number.isInteger(raw) || raw < 1024 || raw > 65535) {
+        throw new Error(`Invalid pinned port ${raw}: expected an integer between 1024 and 65535`);
+    }
+    const clash = data.projects.find((p, i) => i !== index && isLocalHost(p.host) && p.preferredPort === raw);
+    if (clash) {
+        throw new Error(`Port ${raw} is already pinned by "${clash.name}"; choose another with --port`);
+    }
+    return raw;
+}
+
+/**
  * Index of the entry identified by path + host — the identity `upsert` writes on.
  *
  * Matching is host-scoped: the same path can be registered for a remote host AND for
@@ -388,6 +420,9 @@ export class ProjectRegistry {
      * `prefix` is the gateway URL path for a local entry: supplied values are normalized, validated
      * and collision-checked; omitting it preserves whatever the stored entry already has, because
      * path-healing callers re-upsert without knowing about prefixes.
+     *
+     * `preferredPort` is the operator-pinned bind port (feature K47): omitted preserves the stored
+     * pin, `0` clears it, a positive value is range- and uniqueness-checked.
      */
     async upsert(entry: {
         name: string;
@@ -395,6 +430,7 @@ export class ProjectRegistry {
         port?: number;
         host?: string;
         prefix?: string;
+        preferredPort?: number;
     }): Promise<ProjectEntry> {
         return this.withLock(async () => {
             const currentData = this.readRaw();
@@ -403,24 +439,33 @@ export class ProjectRegistry {
             const normalizedPath = isLocal ? normalizeProjectPath(entry.path) : entry.path;
             const index = findProjectIndex(currentData.projects, normalizedPath, host);
             const prefix = resolvePrefixWrite(currentData, entry, host, isLocal, index);
+            const preferredPort = resolvePreferredPortWrite(currentData, entry.preferredPort, isLocal, index);
+            const withPreferred = (base: ProjectEntry): ProjectEntry => {
+                if (preferredPort === undefined) return base;
+                if (preferredPort === 0) {
+                    const { preferredPort: _cleared, ...rest } = base;
+                    return rest;
+                }
+                return { ...base, preferredPort };
+            };
 
-            const newEntry: ProjectEntry = {
+            const newEntry: ProjectEntry = withPreferred({
                 name: entry.name,
                 path: normalizedPath,
                 host,
                 port: entry.port ?? 0,
                 ...(prefix ? { prefix } : {}),
-            };
+            });
 
             if (index >= 0 && currentData.projects[index]) {
                 const existing = currentData.projects[index];
-                currentData.projects[index] = {
+                currentData.projects[index] = withPreferred({
                     ...existing,
                     name: entry.name,
                     host: entry.host ?? existing.host ?? 'localhost',
                     port: entry.port ?? existing.port,
                     ...(prefix ? { prefix } : {}),
-                };
+                });
             } else {
                 currentData.projects.push(newEntry);
             }
@@ -508,7 +553,12 @@ export class ProjectRegistry {
         }
 
         const data = this.readRaw();
-        const claimedPorts = new Set(data.projects.map((p) => p.port).filter((p) => p > 0));
+        // An entry's pinned `preferredPort` is spoken for even while the entry is stopped, so the band
+        // never hands it to a different project (feature K47 R8).
+        const claimedPorts = new Set([
+            ...data.projects.map((p) => p.port).filter((p) => p > 0),
+            ...data.projects.map((p) => p.preferredPort ?? 0).filter((p) => p > 0),
+        ]);
 
         // A port claimed in the registry is NOT evidence that binding works — it only
         // says the port is spoken for. Only an actual probe result can tell "in use"

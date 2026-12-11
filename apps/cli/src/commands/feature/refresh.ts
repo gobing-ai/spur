@@ -28,7 +28,7 @@ export function registerFeatureRefreshCommand(feature: Command, context: CliCont
             ].join('\n'),
         )
         .option(...SHARED_OPTIONS.featureTasksRewrite)
-        .option('--all', 'Rewrite every feature ## Tasks region (explicit broad sweep)')
+        .option(...SHARED_OPTIONS.allFeatureRefresh)
         .option(...SHARED_OPTIONS.folderFeatures)
         .option(...SHARED_OPTIONS.json)
         .option(...SHARED_OPTIONS.jsonEnvelope)

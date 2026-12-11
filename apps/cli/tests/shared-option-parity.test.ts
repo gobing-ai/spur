@@ -33,8 +33,9 @@ describe('shared option registry parity', () => {
     // bare form would make every `--status <s>` literal read as a shared-flag re-declaration.
     // G81 1512: retiring `agent wait` left `--run <runId>` (history-only) and `--until <state>`
     // (message-only) single-module, reducing SHARED_OPTION_FLAGS from 28 to 26.
-    test('SHARED_OPTION_FLAGS covers exactly 26 shared flag strings', () => {
-        expect(SHARED_OPTION_FLAGS.size).toBe(26);
+    // K47 1569: `--all` entered the registry for the projects fleet sweep, restoring 27.
+    test('SHARED_OPTION_FLAGS covers exactly 27 shared flag strings', () => {
+        expect(SHARED_OPTION_FLAGS.size).toBe(27);
     });
 
     test('no literal declaration of a shared flag string in command modules', () => {

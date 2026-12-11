@@ -2,17 +2,19 @@ import { describe, expect, it } from 'bun:test';
 import { GATEWAY_FAVICON_SVG, renderGatewayIndex } from '../../src/services/project-gateway-html';
 
 describe('renderGatewayIndex', () => {
-    it('renders local project cards without running/stopped tags and remote cards with host:port tags', () => {
+    it('renders local cards with live state and remote cards with a host:port badge', () => {
         const html = renderGatewayIndex({
             port: 3000,
             projects: [
                 {
                     entry: { name: 'alpha', path: '/Users/dev/alpha', port: 3007 },
                     prefix: '/alpha',
+                    live: true,
                 },
                 {
                     entry: { name: 'remote-box', path: '/srv/remote', host: '192.168.1.50', port: 4000 },
                     prefix: null,
+                    live: true,
                 },
             ],
         });
@@ -24,8 +26,9 @@ describe('renderGatewayIndex', () => {
         expect(html).not.toContain('card-footer');
         expect(html).not.toContain('Gateway route');
         expect(html).not.toContain('Open Board');
-        expect(html).not.toContain('Running');
-        expect(html).not.toContain('Stopped');
+        // K47 R11: state is text, not colour alone.
+        expect(html).toContain('data-state="running"');
+        expect(html).toContain('<span class="status-text">Running</span>');
         expect(html).not.toContain('Starts on demand');
         expect(html).toContain('class="remote-pill">Remote</span>');
         expect(html).toContain('192.168.1.50:4000');
@@ -38,6 +41,18 @@ describe('renderGatewayIndex', () => {
         expect(html).toContain('spur-theme');
         expect(html).toContain('[data-theme="light"]');
         expect(html).toContain('class="card-remove"');
+        // K47 R12: badges carry the full value in the tooltip and the accessible name.
+        expect(html).toContain('title="Gateway prefix /alpha" aria-label="Gateway prefix /alpha"');
+        expect(html).toContain('title="Port 3007" aria-label="Port 3007"');
+        expect(html).toContain('aria-label="Project path /Users/dev/alpha"');
+        // K47 R13/R14: lifecycle buttons exist on the local card with action-named labels.
+        expect(html).toContain('aria-label="Stop alpha"');
+        expect(html).toContain('aria-label="Restart alpha"');
+        expect(html).toContain('aria-label="Start alpha" title="Start project" hidden');
+        expect(html).toContain('aria-label="Stop alpha" title="Stop project"><svg');
+        // Remote cards get no lifecycle buttons at all.
+        expect(html).not.toContain('aria-label="Start remote-box"');
+        expect(html).not.toContain('aria-label="Stop remote-box"');
         expect(html).toContain('data-path="/Users/dev/alpha"');
         expect(html).toContain('data-host="192.168.1.50"');
         expect(html).toContain('id="remove-modal"');
@@ -52,14 +67,17 @@ describe('renderGatewayIndex', () => {
                 {
                     entry: { name: 'kk-0', path: '/srv/kk-0', host: 'spur.robinmin.net', port: 0 },
                     prefix: null,
+                    live: false,
                 },
                 {
                     entry: { name: 'kk-80', path: '/srv/kk-80', host: 'spur80.robinmin.net', port: 80 },
                     prefix: null,
+                    live: true,
                 },
                 {
                     entry: { name: 'kk-8080', path: '/srv/kk-8080', host: '192.168.1.50', port: 8080 },
                     prefix: null,
+                    live: true,
                 },
             ],
         });
@@ -91,6 +109,7 @@ describe('renderGatewayIndex', () => {
                 port: 0,
             },
             prefix: `/proj-${i}`,
+            live: false,
         }));
 
         const html = renderGatewayIndex({
@@ -123,7 +142,11 @@ describe('renderGatewayIndex — gateway MCP and routing snapshot', () => {
         status5xx: 1,
         upstreamRestarts: { '/alpha': 2 },
     };
-    const project = { entry: { name: 'alpha', path: '/Users/dev/alpha', port: 3007 }, prefix: '/alpha' };
+    const project = {
+        entry: { name: 'alpha', path: '/Users/dev/alpha', port: 3007 },
+        prefix: '/alpha',
+        live: true,
+    };
 
     it('reports MCP state, credential presence, namespaces, diagnostics and the counters', () => {
         const html = renderGatewayIndex({

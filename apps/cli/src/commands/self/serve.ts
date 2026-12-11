@@ -7,10 +7,11 @@ import {
     createPsProcessIdentityReader,
     ProjectRegistry,
     startRegisteredProject,
+    stopRegisteredProject,
 } from '@gobing-ai/spur-app';
 import { buildConfigFromEnv, DEFAULT_DATABASE_URL, getEnvVars } from '@gobing-ai/spur-config';
 import { type StartGatewayOptions, startGateway, startServer } from '@gobing-ai/spur-server';
-import { createNodeFileSystem } from '@gobing-ai/ts-runtime';
+import { createNodeFileSystem, NodeProcessExecutor } from '@gobing-ai/ts-runtime';
 import { bootFree } from '../../boot-free-route';
 import { EMBEDDED_SPUR_SCHEMAS } from '../../config/embedded-schemas';
 import type { CliContext } from '../../context';
@@ -144,6 +145,15 @@ export function registerServeCommand(
                             // Read-only snapshot: routing must not heal, purge or probe on every request.
                             listProjects: async () => registry.peek().projects,
                             removeProject: async (path, host) => registry.remove(path, host),
+                            // K47 R13: the card's stop/restart buttons reuse the same ownership-verified
+                            // stop as `spur projects stop`, then zero the runtime port.
+                            stopProject: async (entry) => {
+                                const stopped = await stopRegisteredProject(entry, {
+                                    processExecutor: new NodeProcessExecutor(),
+                                });
+                                if (stopped.stopped) await registry.setPort(entry.path, 0, entry.host);
+                                return stopped;
+                            },
                             ensureUpstream: async (entry) =>
                                 // Pass the entry the prefix resolved to: adopting by path alone
                                 // let a same-path entry on another host supply this port (Q R3).

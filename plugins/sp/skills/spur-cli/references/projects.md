@@ -18,13 +18,13 @@ shapes live in `apps/cli/src/commands/projects.ts`.
 <!-- generated:inventory:noun:projects -->
 | Verb | Purpose | Key flags |
 | --- | --- | --- |
-| `add` | — | `--host` `--json` `--json-envelope` `--name` `--prefix` |
+| `add` | — | `--host` `--json` `--json-envelope` `--name` `--port` `--prefix` |
 | `clean` | purge missing project directories, report stale entries and terminate lingering processes | `--json` `--json-envelope` `--no-terminate-processes` `--remove-suspects` |
 | `list` | — | `--fleet` `--json` `--json-envelope` |
 | `remove` | — | `--host` `--json` `--json-envelope` |
 | `signals` | — | `--json` `--json-envelope` `--min-projects` `--window-days` |
-| `start` | — | `--gateway` `--json` `--json-envelope` `--port` |
-| `stop` | — | `--json` `--json-envelope` |
+| `start` | — | `--all` `--gateway` `--json` `--json-envelope` `--port` |
+| `stop` | — | `--all` `--json` `--json-envelope` |
 <!-- /generated:inventory:noun:projects -->
 
 Every verb also advertises `--json-envelope`; use the facade's machine-output contract. Success is
@@ -33,12 +33,18 @@ exit `0`; validation, registry, spawn, health, or lookup failure is exit `1`.
 ## Registry behavior
 
 - The default file is `~/.config/spur/projects.json`; `SPUR_PROJECTS_FILE` overrides it. Entries are
-  `{ name, path, port }`, where `port: 0` means stopped.
+  `{ name, path, port, preferredPort? }`, where `port: 0` means stopped and `preferredPort` is the
+  operator's pinned bind port (feature K47, ADR-037 amendment).
 - Paths are normalized (including `~`) and existing paths resolve to real paths. Name lookup is
   case-insensitive. Registry mutations use an advisory lock.
 - `add` requires an existing path, resolves a relative path from the current working directory, and
   defaults the display name to its basename. It upserts; it does not start a server. The current
   source does not enforce a `.spur/` marker or directory type.
+- `add --port <n>` pins a local entry's bind port into `preferredPort` (configuration beside the
+  runtime `port`, so a stop never clears it). Valid values are `1024`–`65535`, excluding the gateway
+  port and any port another local entry already pins; each refusal is actionable and writes nothing.
+  `--port 0` clears the pin. `--port` with a remote `--host` is refused. Omitting `--port` preserves
+  the stored pin, so path-healing and re-`add` never drop it.
 - `list` automatically heals tilde paths, verifies project directories exist on disk (purging missing entries and terminating only ownership-verified lingering processes), and heals stale entries to `port: 0` before reporting `running`.
 - `clean` (alias `refresh`) explicitly purges non-existent project directories from `projects.json`, probes live ports for removed entries, and terminates orphaned listeners only after ownership verification (SIGTERM with bounded wait and SIGKILL escalation, each signal gated on `service:spur` identity plus exact project path and a stable PID; foreign or unverified listeners are never signaled). Supports `--no-terminate-processes` to skip process kills.
 - `list --fleet` (0835/0858) additionally resolves each project's `agent.fleet` section from that
@@ -102,14 +108,35 @@ gateway and never substitutes an internal per-port public URL. Remote entries ke
 spur projects start my-project --json
 spur projects start /path/to/unregistered/project --port 3333 --json
 spur projects stop my-project --json
+spur projects start --all --json
+spur projects stop --all --json
 ```
+
+`--all` (both verbs) sweeps every entry in the registry: local entries go through the same
+`startRegisteredProject` / `stopRegisteredProject` services as a single target, sequentially, and
+remote entries are reported `skipped` without being probed or signaled. Each entry yields one result
+row `{ name, host, outcome, port?, reason? }` with `outcome` one of `started`, `alreadyRunning`,
+`stopped`, `failed` or `skipped`; `ok` is false and the exit code is `1` iff any row failed. A
+failed start or a refused stop never aborts the sweep — the remaining entries still run, and a
+refused stop preserves the port. `--all` combined with `<target>`, and on `start` with `--port` or
+`--gateway`, is refused before the registry is read.
+
+`restart-daemon` (`package.json`) runs `projects stop --all` after rebuilding and kickstarting the
+gateway, so every project serve rolls onto the rebuilt binary on its next lazy start.
 
 `start` resolves by name or path. An existing unregistered path is auto-registered. A live recorded
 port is returned idempotently; otherwise the service allocates a port (3000–3999 unless explicitly
-set), spawns `spur self serve --host 127.0.0.1 --no-open` detached in the project root, waits for the port,
+set or pinned, never the gateway port), spawns `spur self serve --host 127.0.0.1 --no-open` detached in the project root, waits for the port,
 then persists it. CLI output maps the selected local result to the canonical gateway Board URL
 (`http://localhost:<server.gateway.port><prefix>/board`) while `ProjectStartResult.url` remains the
 internal upstream value.
+
+`start` honors a pinned `preferredPort` **strictly**: when the entry pins a port (CLI or gateway lazy
+start, both route through `startRegisteredProject`) the serve binds exactly that port, and a held port
+fails with an error naming it while the runtime port stays `0` — it never falls back to another band
+port. An explicit `--port` is equally strict and pre-checks that the port is free. Band allocation
+treats every entry's `preferredPort` as claimed, so a stopped pinned project keeps its port reserved.
+`projects list --json` exposes `preferredPort` per entry.
 
 `stop` signals only a listener that proves `service:spur` identity plus the exact registered project
 path with a stable rediscovered PID; it refuses foreign or unverified listeners with exit 1 and
@@ -118,5 +145,5 @@ parent. It is not a persistent supervisor contract.
 `remove` only removes the registry entry; stop a running project first when process cleanup matters.
 
 Raw JSON success payloads are verb-specific (`project`, `projects`, `removed`, `stopped`, or start
-status fields). Under `--json-envelope` they move beneath `data`; failures normalize beneath
-`error`. Read `apps/cli/src/commands/projects.ts` for exact fields.
+status fields; `{ ok, results }` for `--all`). Under `--json-envelope` they move beneath `data`;
+failures normalize beneath `error`. Read `apps/cli/src/commands/projects.ts` for exact fields.

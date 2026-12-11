@@ -13,6 +13,11 @@ export const projectEntrySchema = z.object({
     host: z.string().optional(),
     /** 0 = stopped; >0 = active listening port. */
     port: z.number().int().nonnegative().default(0),
+    /**
+     * Operator-pinned bind port for a local entry (ADR-037 amendment, feature K47). Configuration,
+     * not runtime state: a stop zeroes `port` and leaves this alone. Absent = unpinned.
+     */
+    preferredPort: z.number().int().min(1024).max(65535).optional(),
     /** Gateway URL path prefix for a local entry only, stored as `/slug`. */
     prefix: z.string().optional(),
 });
