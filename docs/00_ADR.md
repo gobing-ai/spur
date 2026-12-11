@@ -337,6 +337,7 @@ escalation test in `packages/app/tests/services/agent-service.test.ts`.
 - **Decision:** Coordinate multi-project Board discovery through `~/.config/spur/projects.json`; local servers register/deregister, and `port: 0` means stopped. Any future daemon must reuse this contract.
 - **Why:** A global file solves project discovery without introducing a daemon during active local development.
 - **Detail:** `docs/design/project-switcher.md`; feature K1.
+- **Amendment (2026-12-10 · feature K47):** The registry owns **machine-level identity and placement** for each project: `name`, `path`, `host`, `prefix`, the optional operator-pinned `preferredPort`, and the runtime `port` (still `0` = stopped). `preferredPort` is configuration and `port` is runtime state. Start binds a pinned port strictly, never falls back to another port, and band allocation never hands one out. The field is additive under `schema_version: 1`, because a v2 bump would make older binaries refuse the file. Per-project behavior config stays in `.spur/config.yaml` (ADR-116, task 0685); the registry is not the place for it. Detail: `docs/design/project-gateway.md` §11.
 
 ## ADR-038: CLI and `spur-cli` Skill Change Together
 

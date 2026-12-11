@@ -405,3 +405,47 @@ The staleness surface reports instead of guessing:
   port untouched.
 - **Board parity.** The projects module shows the same suspect list from `/api/projects`, so the CLI
   and the Board never disagree about which rows are stale.
+
+## 11. Fleet operations (feature K47)
+
+**Registry: pinned port (ADR-037 amendment).** `projectEntrySchema` gains an optional
+`preferredPort: number` (local entries only, 1024–65535, not `server.gateway.port`, unique among
+local entries). It is configuration. `port` remains runtime state (`0` = stopped).
+`startRegisteredProject` passes the pin as an explicit bind port. If the port is held, start fails
+with an actionable error naming the port, and it never moves to another band port.
+`ProjectRegistry.allocatePort` adds every entry's `preferredPort` to its claimed set.
+`spur projects add <path> --port <n>` sets the pin (upsert preserves the runtime port) and
+`--port 0` clears it. The field is additive under `schema_version: 1`. Known ceiling: an older
+binary that rewrites the file drops the unknown key. One spur build per machine makes that
+acceptable.
+
+**CLI: `--all` (operator-requested surface).** `spur projects stop --all` and
+`spur projects start --all` iterate the local entries sequentially through the existing
+single-entry paths (`stopRegisteredProject` / `startRegisteredProject`). Remote entries are reported
+as `skipped`. Each entry yields one result row
+`{name, host, outcome: stopped|started|alreadyRunning|skipped|failed, port?, reason?}`. The command
+exits 1 if any row failed, and one failure never stops the loop. `--all` combined with `<target>`
+(either verb), `--port` or `--gateway` (start) is refused before any side effect. `restart-daemon`
+calls `projects stop --all`, and the gateway lazy start then respawns each project from the rebuilt
+binary on its next request.
+
+**Gateway lifecycle endpoints.** `POST /api/projects/{start,stop,restart}` take `{name, path}`,
+resolve the exact local entry and reuse the same services. Restart is stop followed by start.
+They sit beside `/api/projects/remove` behind the same `gatewayGuard` (host allowlist + CSRF
+origin check), and they refuse remote entries and unknown entries with an actionable 4xx. A
+concurrent start coalesces with the lazy-start in-flight map, so a click and a proxied request never
+spawn two serves.
+
+**Liveness.** Cards and `/api/health` report `running` from a loopback port probe (`isPortLive`)
+rather than `entry.port > 0`. A stale nonzero registry port therefore renders Stopped.
+
+**Card layout** (visual tokens in root `DESIGN.md`):
+
+| Tier | Content |
+| --- | --- |
+| Shown directly | Name (Board link), status dot + `Running`/`Stopped` text |
+| Badges + tooltip | Port (`pinned` marker when `preferredPort` set), prefix, path; remote: host:port |
+| Icon buttons | Start (when stopped), stop and restart (when running), remove; none of the lifecycle ones on remote cards |
+
+Buttons carry `aria-label="<Action> <name>"`, are disabled with a busy indicator while in flight,
+render the endpoint error inline on the card, and re-read state on success (no page reload).
