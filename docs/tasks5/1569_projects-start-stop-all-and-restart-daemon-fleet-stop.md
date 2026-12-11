@@ -4,7 +4,7 @@ name: projects start/stop --all and restart-daemon fleet stop
 status: done
 template: feature-impl
 created_at: 2026-12-11T06:45:10.519Z
-updated_at: "2026-12-11T07:42:28.219Z"
+updated_at: "2026-12-11T17:50:59.719Z"
 feature_id: K47
 priority: P2
 estimate_hours: 3
@@ -101,20 +101,20 @@ Rejected: parallel starts (memory spike; `allocatePort` band-probe races between
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | stop --all stops every local entry via the shared ownership-verified stop, resets each port to 0, reports remote entries `skipped`, emits one row per entry, exits 1 when any row failed — `apps/cli/src/commands/projects.ts:112`, `apps/cli/src/commands/projects.ts:741`, test `apps/cli/tests/commands/projects-all.test.ts:99`, test `apps/cli/tests/commands/projects-all.test.ts:155` |
-| R2 | MET | start --all starts every local entry via `startRegisteredProject` and reports `started`/`alreadyRunning`/`skipped`/`failed` rows, continues past a failed start, exits 1 when any row failed — `apps/cli/src/commands/projects.ts:91`, `apps/cli/src/commands/projects.ts:642`, test `apps/cli/tests/commands/projects-all.test.ts:189`, test `apps/cli/tests/commands/projects-all.test.ts:224` |
-| R3 | MET | `--all` with `<target>` on either verb, and `start --all` with `--port` or `--gateway`, is refused before the registry is read or anything is spawned — `apps/cli/src/commands/projects.ts:597`, test `apps/cli/tests/commands/projects-all.test.ts:254` (asserts zero spawns and an unchanged registry) |
-| R4 | MET | `restart-daemon` runs `projects stop --all` after the rebuild and gateway kickstart — `package.json:109`, test `apps/cli/tests/commands/projects-all.test.ts:300` |
-| R5 | MET | the sp:spur-cli projects reference and the help page document `--all` on both verbs, and the CLI parity checks pass — `plugins/sp/skills/spur-cli/references/projects.md:26`, `plugins/sp/skills/spur-cli/references/projects.md:109`, `docs/help/cmd_projects.md:74`, `docs/help/cmd_projects.md:95`, command `apps/cli/tests/spur-cli-parity.test.ts`, command `apps/cli/tests/help-doc-parity.test.ts`, command `apps/cli/tests/shared-option-parity.test.ts`, command `plugins/sp/tests/cli-surface-parity.test.ts` |
+| R1 | MET | `apps/cli/src/commands/projects.ts:764` stop --all loop over `stopOne` (`apps/cli/src/commands/projects.ts:112`), remote rows skipped, exit 1 at `apps/cli/src/commands/projects.ts:782`; test `apps/cli/tests/commands/projects-all.test.ts:99`, `apps/cli/tests/commands/projects-all.test.ts:155` |
+| R2 | MET | `apps/cli/src/commands/projects.ts:665` start --all loop via `startOne` (`apps/cli/src/commands/projects.ts:91`), failures captured per row, exit 1 at `apps/cli/src/commands/projects.ts:688`; tests `apps/cli/tests/commands/projects-all.test.ts:189`, `apps/cli/tests/commands/projects-all.test.ts:224` |
+| R3 | MET | refusals before registry read `apps/cli/src/commands/projects.ts:618-630`, `apps/cli/src/commands/projects.ts:756`; test `apps/cli/tests/commands/projects-all.test.ts:254` |
+| R4 | MET | `package.json:109` restart-daemon ends with `projects stop --all`; test `apps/cli/tests/commands/projects-all.test.ts:300` |
+| R5 | MET | `plugins/sp/skills/spur-cli/references/projects.md:26-27`, `plugins/sp/skills/spur-cli/references/projects.md:111-115`; parity: `(cd apps/cli && bun test tests/shared-option-parity.test.ts tests/spur-cli-parity.test.ts tests/help-doc-parity.test.ts …)` 57 pass 0 fail; `plugins/sp/tests/cli-surface-parity.test.ts` 34 pass 0 fail |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 | MET | test | features R1: stop --all stops locals and skips the remote entry — `apps/cli/tests/commands/projects-all.test.ts:99` |
-| AC2 | MET | test | features R2: a refused stop exits 1 and keeps its port — `apps/cli/tests/commands/projects-all.test.ts:155` |
-| AC3 | MET | test | features R3: start --all starts locals, reports `alreadyRunning`, skips remote — `apps/cli/tests/commands/projects-all.test.ts:189` |
-| AC4 | MET | test | features R4: all four `--all` conflict refusals with no side effect — `apps/cli/tests/commands/projects-all.test.ts:254` |
-| AC5 | MET | test | features R5: restart-daemon stops every project serve — `apps/cli/tests/commands/projects-all.test.ts:300` |
-| AC6 | MET | command | features R15: the reference documents the flags and the parity checks pass — `apps/cli/tests/help-doc-parity.test.ts`, `apps/cli/tests/spur-cli-parity.test.ts`, `plugins/sp/tests/cli-surface-parity.test.ts` |
+| R1 — projects stop --all stops every local project serve and skips remote entries | MET | test | `apps/cli/tests/commands/projects-all.test.ts:99` (pass this run) |
+| R2 — projects stop --all exits nonzero when any stop is refused | MET | test | `apps/cli/tests/commands/projects-all.test.ts:155` (pass this run) |
+| R3 — projects start --all starts every local project and skips remote entries | MET | test | `apps/cli/tests/commands/projects-all.test.ts:189`, `apps/cli/tests/commands/projects-all.test.ts:224` (pass this run) |
+| R4 — --all refuses to combine with a target, --port or --gateway | MET | test | `apps/cli/tests/commands/projects-all.test.ts:254` (pass this run) |
+| R5 — restart-daemon stops every project serve after rebuilding | MET | test | `apps/cli/tests/commands/projects-all.test.ts:300`; `package.json:109` |
+| R15 — The spur-cli projects reference documents the new flags in the same change | MET | command | parity suites green this run (apps/cli 57/57, plugins/sp cli-surface 34/34); `plugins/sp/skills/spur-cli/references/projects.md:26` |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review

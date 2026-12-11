@@ -204,10 +204,14 @@ export function renderGatewayIndex(input: GatewayIndexInput): string {
                                   `<button type="button" class="card-action" data-action="stop" data-path="${safePath}" aria-label="Stop ${safeName}" title="Stop project"${live ? '' : ' hidden'}>${stopIcon}</button>`,
                                   `<button type="button" class="card-action" data-action="restart" data-path="${safePath}" aria-label="Restart ${safeName}" title="Restart project"${live ? '' : ' hidden'}>${restartIcon}</button>`,
                               ].join('');
-                        const pin = entry.preferredPort === undefined ? '' : ' (pinned)';
+                        // A stopped entry's registry port is 0: show the pin it will bind, or a dash.
+                        const pinned = entry.preferredPort;
+                        const shownPort = entry.port > 0 ? entry.port : pinned;
+                        const pin = pinned === undefined ? '' : ' (pinned)';
+                        const portLabel = shownPort === undefined ? 'Port not assigned' : `Port ${shownPort}${pin}`;
                         const portBadge = isRemote
                             ? ''
-                            : `<span class="badge" title="Port ${entry.port}${pin}" aria-label="Port ${entry.port}${pin}">${portIcon}<span class="badge-value">${entry.port}${entry.preferredPort === undefined ? '' : '<span class="pin-mark" aria-hidden="true">*</span>'}</span></span>`;
+                            : `<span class="badge" data-port-badge${pinned === undefined ? '' : ` data-pinned-port="${pinned}"`} title="${portLabel}" aria-label="${portLabel}">${portIcon}<span class="badge-value"><span data-port-value>${shownPort ?? '—'}</span>${pinned === undefined ? '' : '<span class="pin-mark" aria-hidden="true">*</span>'}</span></span>`;
                         const prefixBadge = isRemote
                             ? `<span class="badge" title="Host ${escapeHtml(hostPort)}" aria-label="Host ${escapeHtml(hostPort)}">${prefixIcon}<span class="badge-value">${escapeHtml(hostPort)}</span></span>`
                             : `<span class="badge" title="Gateway prefix ${escapeHtml(prefix)}" aria-label="Gateway prefix ${escapeHtml(prefix)}">${prefixIcon}<span class="badge-value">${escapeHtml(prefix)}</span></span>`;
@@ -1033,6 +1037,18 @@ h1 {
             btn.hidden = running ? action === 'start' : action !== 'start';
         }
     };
+    // Start/restart answer the bound port; a stop falls back to the pin or a dash, as rendered.
+    const applyCardPort = (card, port) => {
+        const badge = card.querySelector('[data-port-badge]');
+        const value = badge && badge.querySelector('[data-port-value]');
+        if (!value) return;
+        const pinned = badge.getAttribute('data-pinned-port');
+        const shown = port || pinned;
+        const label = shown ? 'Port ' + shown + (pinned ? ' (pinned)' : '') : 'Port not assigned';
+        value.textContent = shown || '\u2014';
+        badge.setAttribute('title', label);
+        badge.setAttribute('aria-label', label);
+    };
     document.addEventListener('click', async (e) => {
         const btn = e.target.closest('.card-action');
         if (!btn) return;
@@ -1065,6 +1081,7 @@ h1 {
                 throw new Error(data.error || ('Request failed (' + res.status + ')'));
             }
             applyCardState(card, action !== 'stop');
+            applyCardPort(card, action === 'stop' ? 0 : data.port);
         } catch (failure) {
             if (err) {
                 err.textContent = failure instanceof Error ? failure.message : String(failure);

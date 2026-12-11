@@ -4,7 +4,7 @@ name: "Gateway project cards: live state, tooltip badges and lifecycle icon butt
 status: done
 template: feature-impl
 created_at: 2026-12-11T06:45:10.527Z
-updated_at: "2026-12-11T08:02:41.806Z"
+updated_at: "2026-12-11T17:54:27.981Z"
 feature_id: K47
 priority: P2
 estimate_hours: 4
@@ -96,18 +96,18 @@ Rejected: moving the cards into the Astro Board — the gateway home must work w
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | cards render name (Board link) plus a status dot and Running/Stopped text from a loopback probe, and `/api/health` uses the same probe — `packages/app/src/services/project-gateway.ts:625`, `packages/app/src/services/project-gateway.ts:637`, test `packages/app/tests/services/project-gateway-lifecycle.test.ts:61`, test `packages/app/tests/services/project-gateway-html.test.ts:44` |
-| R2 | MET | port (pinned marker), prefix and path render as icon badges whose `title` and `aria-label` carry the full value; remote cards show host:port instead of a prefix — `packages/app/src/services/project-gateway-html.ts:164`, `packages/app/src/services/project-gateway-html.ts:208`, test `packages/app/tests/services/project-gateway-html.test.ts:46` |
-| R3 | MET | `POST /api/projects/{start,stop,restart}` reuse the start/stop services behind `gatewayGuard`, start coalesces with the lazy-start in-flight map, and remote/unknown entries are refused with actionable 4xx — `packages/app/src/services/project-gateway.ts:853`, `packages/app/src/services/project-gateway.ts:814`, test `packages/app/tests/services/project-gateway-lifecycle.test.ts:77`, test `packages/app/tests/services/project-gateway-lifecycle.test.ts:148` |
-| R4 | MET | local cards carry start (stopped) or stop+restart (running) icon buttons; remote cards carry none — `packages/app/src/services/project-gateway-html.ts:190`, test `packages/app/tests/services/project-gateway-html.test.ts:49` |
-| R5 | MET | buttons have action-and-project aria-labels, disable with `aria-busy` while in flight, show the endpoint error inline in a `role="status"` line, and flip card state in place on success — `packages/app/src/services/project-gateway-html.ts:1027`, test `packages/app/tests/services/project-gateway-lifecycle.test.ts:113`, command `node --check` on both rendered inline scripts |
+| R1 | MET | probe `packages/app/src/services/project-gateway.ts:625-635`; health uses it `packages/app/src/services/project-gateway.ts:650`; status text `packages/app/src/services/project-gateway-html.ts:219`; test `packages/app/tests/services/project-gateway-lifecycle.test.ts:61` |
+| R2 | MET | badges `packages/app/src/services/project-gateway-html.ts:210-213`, `packages/app/src/services/project-gateway-html.ts:226`; tests `packages/app/tests/services/project-gateway-html.test.ts:5`, escape regression `packages/app/tests/services/project-gateway-html.test.ts` "escapes a remote host inside badge attributes" |
+| R3 | MET | `packages/app/src/services/project-gateway.ts:814-890` lifecycle + target resolution; guard applies to all non-safe methods `packages/app/src/services/project-gateway.ts:1276`; tests `packages/app/tests/services/project-gateway-lifecycle.test.ts` (non-POST/400/404/409/501, coalesce, cross-origin 403) |
+| R4 | MET | local-only buttons `packages/app/src/services/project-gateway-html.ts:199-205` |
+| R5 | MET | aria-label `packages/app/src/services/project-gateway-html.ts:203`; busy/disabled + inline error + in-place refresh `packages/app/src/services/project-gateway-html.ts:1027-1078`; `role="status"` `packages/app/src/services/project-gateway-html.ts:228` |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 | MET | test | features R11: live state drives the card and `/api/health`, from the probe not the registry port — `packages/app/tests/services/project-gateway-lifecycle.test.ts:61` |
-| AC2 | MET | test | features R12: badge tooltips and accessible names carry port (pinned), prefix, path; host:port on remote — `packages/app/tests/services/project-gateway-html.test.ts:46` |
-| AC3 | MET | test | features R13: the endpoint status matrix, refused stop, restart abort and click/proxy coalescing — `packages/app/tests/services/project-gateway-lifecycle.test.ts:77`, `packages/app/tests/services/project-gateway-lifecycle.test.ts:113`, `packages/app/tests/services/project-gateway-lifecycle.test.ts:130`, `packages/app/tests/services/project-gateway-lifecycle.test.ts:148` |
-| AC4 | MET | test | features R14: action-named labels, initial `hidden`/`aria-busy` wiring and the inline `role="status"` line — `packages/app/tests/services/project-gateway-html.test.ts:49`, harness assertions in `packages/app/tests/services/project-gateway-lifecycle.test.ts:113`, plus `node --check` on the rendered inline script (both blocks parse) |
+| R11 — Gateway project cards show name, live state and the Board link at a glance | MET | test | `packages/app/tests/services/project-gateway-lifecycle.test.ts:61`, `packages/app/tests/services/project-gateway-html.test.ts:5` (pass this run) |
+| R12 — Secondary project facts are icon badges with tooltips | MET | test | `packages/app/tests/services/project-gateway-html.test.ts:5` + escape regression (pass this run after fix a92597968) |
+| R13 — Card icon buttons start, stop and restart a local project through guarded gateway endpoints | MET | test | `packages/app/tests/services/project-gateway-lifecycle.test.ts` start/stop/restart/coalesce/cross-origin-403 cases (18/18 pass this run) |
+| R14 — Lifecycle buttons are accessible and give feedback | MET | command | happy-dom E2E runs the real page script against the real `createGatewayHandler` (3 POSTs): native `<button>` + aria-label, disabled+aria-busy in flight, in-place Running flip, port badge refreshed to the bound port and reset to a dash on stop, busy cleared, refused stop shows inline `role=status` error with state kept — 10/10 checks; script `.spur/run/k47-verify/k47-r14-card-lifecycle.e2e.ts` line 1, result `.spur/run/k47-verify/k47-r14-result.json` line 1 (run from apps/web: `bun run <script>`) |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review

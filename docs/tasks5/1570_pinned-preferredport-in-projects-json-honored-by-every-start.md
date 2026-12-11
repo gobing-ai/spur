@@ -4,7 +4,7 @@ name: Pinned preferredPort in projects.json honored by every start path
 status: done
 template: feature-impl
 created_at: 2026-12-11T06:45:10.526Z
-updated_at: "2026-12-11T07:53:25.115Z"
+updated_at: "2026-12-11T17:51:00.278Z"
 feature_id: K47
 priority: P2
 estimate_hours: 3
@@ -98,20 +98,20 @@ Rejected: overloading `port` (a stop would erase the pin) and `schema_version: 2
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | `projectEntrySchema` accepts optional `preferredPort` under `schema_version: 1` and `upsert` preserves it across `setPort`/re-`add` — `packages/config/src/projects.ts:20`, `packages/app/src/services/project-registry.ts:442`, test `packages/app/tests/services/project-preferred-port.test.ts:43` |
-| R2 | MET | start binds `preferredPort` on both paths (CLI and gateway lazy start both call `startRegisteredProject`) and fails naming a held port, leaving the runtime port at 0 — `packages/app/src/services/project-start.ts:478`, test `packages/app/tests/services/project-preferred-port.test.ts:97`, test `packages/app/tests/services/project-preferred-port.test.ts:108` |
-| R3 | MET | `allocatePort` treats every entry's `preferredPort` as claimed — `packages/app/src/services/project-registry.ts:560`, test `packages/app/tests/services/project-preferred-port.test.ts:137` |
-| R4 | MET | `add --port <n>` sets the pin, `--port 0` clears it, and the range / gateway-port / duplicate-pin / remote-host refusals write nothing — `apps/cli/src/commands/projects.ts:134`, `packages/app/src/services/project-registry.ts:92`, test `apps/cli/tests/commands/projects-port.test.ts:44`, test `apps/cli/tests/commands/projects-port.test.ts:63`, test `apps/cli/tests/commands/projects-port.test.ts:100` |
-| R5 | MET | ADR-037's amendment, design §11 and the spur-cli reference state the shipped contract (strict bind, claimed band ports, `add --port`, additive schema) — `docs/00_ADR.md:340`, `docs/design/project-gateway.md:411`, `plugins/sp/skills/spur-cli/references/projects.md:43`, `plugins/sp/skills/spur-cli/references/projects.md:134`, `docs/help/cmd_projects.md:34` |
+| R1 | MET | `packages/config/src/projects.ts:20` optional `preferredPort`; upsert preserves/clears via `packages/app/src/services/project-registry.ts:442-450`; test `packages/app/tests/services/project-preferred-port.test.ts:43`, `packages/app/tests/services/project-preferred-port.test.ts:59` |
+| R2 | MET | strict pin + `isPortAvailable` pre-check `packages/app/src/services/project-start.ts:474-499`; tests `packages/app/tests/services/project-preferred-port.test.ts:89`, `packages/app/tests/services/project-preferred-port.test.ts:99`, `packages/app/tests/services/project-preferred-port.test.ts:116`, `packages/app/tests/services/project-preferred-port.test.ts:141` |
+| R3 | MET | claimed set includes pins `packages/app/src/services/project-registry.ts:556-561`; test `packages/app/tests/services/project-preferred-port.test.ts:127` |
+| R4 | MET | `apps/cli/src/commands/projects.ts:157-170` gateway-port refusal + upsert; range/duplicate/remote refusals `packages/app/src/services/project-registry.ts:92-115`; tests `apps/cli/tests/commands/projects-port.test.ts:53`, `apps/cli/tests/commands/projects-port.test.ts:69`, `apps/cli/tests/commands/projects-port.test.ts:100` |
+| R5 | MET | `docs/00_ADR.md:340` ADR-037 amendment; `docs/design/project-gateway.md:409` §11; `plugins/sp/skills/spur-cli/references/projects.md:43-46` |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 | MET | test | features R6: a `preferredPort` entry round-trips under `schema_version: 1` and a pinless entry loads unchanged — `packages/app/tests/services/project-preferred-port.test.ts:43` |
-| AC2 | MET | test | features R7: the pin binds strictly and a held port fails naming it with runtime `0` — `packages/app/tests/services/project-preferred-port.test.ts:97`, `packages/app/tests/services/project-preferred-port.test.ts:108` |
-| AC3 | MET | test | features R8: band allocation skips another entry's pin — `packages/app/tests/services/project-preferred-port.test.ts:137` |
-| AC4 | MET | test | features R9: `add --port` sets/clears and refuses the invalid matrix without writing — `apps/cli/tests/commands/projects-port.test.ts:44`, `apps/cli/tests/commands/projects-port.test.ts:63` |
-| AC5 | MET | command | features R10: `rg -c "preferredPort" docs/00_ADR.md docs/design/project-gateway.md` → 1 and 3 hits (ADR-037:340 amendment names the owned fields and cites ADR-116 / task 0685; design satellite:411 documents the pin) — `docs/00_ADR.md:340`, `docs/design/project-gateway.md:411` |
-| AC6 | MET | command | features R15: the reference and help page document `add --port`; parity checks pass — `plugins/sp/skills/spur-cli/references/projects.md:43`, `docs/help/cmd_projects.md:34`, command `apps/cli/tests/spur-cli-parity.test.ts`, command `apps/cli/tests/help-doc-parity.test.ts`, command `plugins/sp/tests/cli-surface-parity.test.ts` |
+| R6 — A projects.json entry can carry a pinned preferredPort without a schema version bump | MET | test | `packages/app/tests/services/project-preferred-port.test.ts:43` (pass this run) |
+| R7 — Start binds the pinned port and never silently moves to another port | MET | test | `packages/app/tests/services/project-preferred-port.test.ts:89`, `packages/app/tests/services/project-preferred-port.test.ts:141` (pass this run) |
+| R8 — Band allocation never hands out another entry's pinned port | MET | test | `packages/app/tests/services/project-preferred-port.test.ts:127` (pass this run) |
+| R9 — projects add --port sets, validates and clears the pinned port | MET | test | `apps/cli/tests/commands/projects-port.test.ts:53`, `apps/cli/tests/commands/projects-port.test.ts:69` (pass this run) |
+| R10 — The projects.json ownership boundary is recorded in the ADR and design satellite | MET | command | `grep -c preferredPort docs/00_ADR.md docs/design/project-gateway.md` exit 0 this run (both files match); amendment `docs/00_ADR.md:340`, §11 `docs/design/project-gateway.md:409` |
+| R15 — The spur-cli projects reference documents the new flags in the same change | MET | command | `plugins/sp/skills/spur-cli/references/projects.md:21`; parity suites green this run |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review

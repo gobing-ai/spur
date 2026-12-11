@@ -17,6 +17,24 @@ describe('renderGatewayIndex', () => {
         expect(html).toContain('title="Host evil&#34;onmouseover=&#34;x');
     });
 
+    it('shows the pinned port, or a dash, on a stopped card instead of the stale 0 (K47 R12)', () => {
+        const html = renderGatewayIndex({
+            port: 3000,
+            projects: [
+                { entry: { name: 'idle', path: '/srv/idle', port: 0 }, prefix: '/idle', live: false },
+                {
+                    entry: { name: 'pinned', path: '/srv/pinned', port: 0, preferredPort: 4321 },
+                    prefix: '/pinned',
+                    live: false,
+                },
+            ],
+        });
+        expect(html).not.toContain('title="Port 0');
+        expect(html).toContain('title="Port not assigned"');
+        expect(html).toContain('title="Port 4321 (pinned)"');
+        expect(html).toContain('data-port-value>4321<');
+    });
+
     it('renders local cards with live state and remote cards with a host:port badge', () => {
         const html = renderGatewayIndex({
             port: 3000,
