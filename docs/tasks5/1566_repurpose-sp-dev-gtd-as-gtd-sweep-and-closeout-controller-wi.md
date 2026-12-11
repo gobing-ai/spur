@@ -4,11 +4,13 @@ name: Repurpose /sp:dev-gtd as GTD sweep and closeout controller with --all and 
 status: done
 template: feature-impl
 created_at: 2026-12-11T00:38:25.298Z
-updated_at: "2026-12-11T00:57:24.788Z"
+updated_at: "2026-12-11T01:38:19.437Z"
 feature_id: G68
 
 done_forced: "false"
 done_reason: unforced close
+ac_altitude: task-local
+ac_numbering: task-local
 ---
 
 ## 1566. Repurpose /sp:dev-gtd as GTD sweep and closeout controller with --all and subset selectors
@@ -19,11 +21,33 @@ Captured from the creation title: "Repurpose /sp:dev-gtd as GTD sweep and closeo
 
 ### Requirements
 
-<!-- One R-item per line, exactly `- [ ] R1. <text>` (checkbox + `R<n>.`); `spur task check` flags any other form. Derive from the linked feature or refined task scope. -->
+- [x] R1. Repurpose `plugins/sp/commands/dev-gtd.md` (`role: planner`, `requires: [cli:spur, local-fs]`) and author `plugins/sp/skills/spur-dev/references/gtd-sweep.md` for default kicked-off sweep, `--all` domain widening, and subset selectors (`--feature`, `--tasks`, `--status`, `--dry-run`, `--auto`, `--agent`, `--max-items`).
+- [x] R2. Update `plugins/sp/references/roles.md`, `flag-glossary.md`, `README.md`, `dev-gitmsg.md`, `dev-operations.md`, `docs/help/how_to_use_dev_slash_commands_for_daily_software_development.md`, `docs/design/planning-command-contracts.md`, `AGENTS.md`, and `config/templates/AGENTS.md` with zero stale `/sp:dev-gtd --no-push` references.
+- [x] R3. Add standalone contract tests in `plugins/sp/tests/gtd-sweep-contract.test.ts`, align `command-flag-parity.test.ts` and `runtime-requires.test.ts`, and sync installed host adapters via `superskill install sp`.
 
 ### Acceptance Criteria
 
-<!-- Number items AC1, AC2, … (never R<n> — that is the Requirements namespace). Preferred: `Scenario: AC1 — <concrete outcome> (req: R1)` blocks with Given/When/Then, declaring both `ac_altitude: task-local` and `ac_numbering: task-local` for task-local regression criteria (altitude skips only the feature-subset check; numbering makes `(req: R<n>)` count toward requirement coverage). Parsed checkbox rows `- [ ] AC1 — <title>` are supported but never bind requirements — only `Scenario:` titles read `(req: R<n>)`. Bare `- AC1` bullets are legacy unparsed records, not a traceability bypass. Requirements use `- [ ] R1. <text>`, checked at close. Do not leave placeholder AC here. -->
+```gherkin
+Scenario: AC1 — Default sweep targets kicked-off unfinished work only (req: R1)
+  Given features across backlog, active, verifying, and done and tasks across backlog, todo, wip, testing, and blocked
+  When /sp:dev-gtd runs without --all or explicit selectors
+  Then it targets only kicked-off unfinished features and orphaned wip or testing tasks in closest-to-done order
+
+Scenario: AC2 — Domain widening with --all and subset selectors (req: R1)
+  Given pending features and tasks across multiple statuses
+  When /sp:dev-gtd runs with --all and optional --feature, --tasks, or --status filters
+  Then --all widens to all non-terminal pending work and explicit selectors intersect the frozen candidate set
+
+Scenario: AC3 — Single-owner fleet dispatch, safe holds, and resumable closeout (req: R1)
+  Given a sweep set with ready tasks, testing tasks, verifying features, and held items
+  When /sp:dev-gtd executes
+  Then it writes a resumable job-dump handoff, routes eligible execution under the single-owner rule, requires recorded verification evidence, and holds blocked or outcome-unknown items
+
+Scenario: AC4 — Plugin metadata, docs, and contract tests stay in parity (req: R2, R3)
+  Given the updated dev-gtd command, gtd-sweep reference, roles, glossary, and docs
+  When plugin contract tests, command-contract tests, help-docs-parity, and plugin-smoke run
+  Then all suites pass with zero stale /sp:dev-gtd --no-push cross-references
+```
 
 ### Q&A
 
@@ -33,11 +57,14 @@ Captured from the creation title: "Repurpose /sp:dev-gtd as GTD sweep and closeo
 
 ### Design
 
-<!-- Chosen implementation approach, key tradeoffs, invariants, and impacted surfaces. -->
+Keep `/sp:dev-gtd` as a thin inline command wrapper (`role: planner`, `requires: [cli:spur, local-fs]`) delegating its controller protocol to `plugins/sp/skills/spur-dev/references/gtd-sweep.md`. Compose existing `spur` CLI verbs, fleet `strategy: gtd` (`fleet:auto`), and `/sp:dev-*` commands rather than introducing a second pipeline FSM or new TypeScript runtime code. Preserve plugin standalone constraints and `flag-glossary.md` parity.
 
 ### Plan
 
-<!-- Ordered implementation checklist. Fill before moving to todo/wip. -->
+1. [x] Author `plugins/sp/skills/spur-dev/references/gtd-sweep.md` and rewrite `plugins/sp/commands/dev-gtd.md`.
+2. [x] Update `roles.md`, `flag-glossary.md`, `README.md`, `docs/help/`, `docs/design/planning-command-contracts.md`, `dev-gitmsg.md`, `dev-operations.md`, `AGENTS.md`, and `config/templates/AGENTS.md`.
+3. [x] Add `plugins/sp/tests/gtd-sweep-contract.test.ts` and update `command-flag-parity.test.ts` and `runtime-requires.test.ts`.
+4. [x] Verify with plugin tests, `command-contract.test.ts`, `help-docs-parity.test.ts`, `plugin-smoke`, `bun run lint`, and `superskill install sp`.
 
 ### Solution
 
