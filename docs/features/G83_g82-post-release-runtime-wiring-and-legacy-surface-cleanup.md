@@ -2,11 +2,11 @@
 schema_version: 1
 id: "G83"
 name: "G82 Post-Release Runtime Wiring and Legacy Surface Cleanup"
-status: active
+status: done
 priority: P2
 tags: []
 created_at: "2026-12-07T19:41:54.487Z"
-updated_at: "2026-12-09T23:56:03.390Z"
+updated_at: "2026-12-11T00:12:13.769Z"
 ---
 
 # G83: G82 Post-Release Runtime Wiring and Legacy Surface Cleanup
@@ -66,8 +66,9 @@ Feature: G82 Post-Release Runtime Wiring and Legacy Surface Cleanup
 | WBS | Task | Status |
 | --- | ---- | ------ |
 | 1553 | Wire final-task feature-lifecycle trigger, downstream readStageHandoff inputs, and strict sp_workflow_continue schema | done |
+| 1565 | Drive daily idea delivery through tiered handoffs and integrated verification | done |
 | 1555 | Close remaining G82/G83 post-release runtime and orchestration findings | done |
-| 1558 | Simplify agent execution with CLI-first dispatch and optional warm adapters | todo |
+| 1558 | Simplify agent execution with CLI-first dispatch and optional warm adapters | done |
 | 1554 | Finish Board a2a migration, drop a2a-cli from self-install, and clean stale spur message residue | done |
 | 1552 | Wire WarmSessionPool with warmIdleTtlMs in agent loop and autoSynthesizeFromDoctor in FleetService | done |
 <!-- END AUTO-GENERATED -->
@@ -84,4 +85,6 @@ Task1558 supersedes the original automatic CLI pool composition in F1/F2 and R1 
 - 2026-12-07T20:42:11.368Z active → verifying (system)
 - 2026-12-07T23:14:37.565Z verifying → done (system)
 - 2026-12-08T02:12:19.922Z done → active (system)
+- 2026-12-11T00:12:09.995Z active → verifying (system)
+- 2026-12-11T00:12:13.769Z verifying → done (system)
 

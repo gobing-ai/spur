@@ -1,10 +1,10 @@
 ---
 schema_version: 1
 name: Publish a real-agent fleet latency baseline by phase
-status: blocked
+status: cancelled
 template: feature-impl
 created_at: 2026-11-15T03:27:14.741Z
-updated_at: "2026-11-15T08:09:14.105Z"
+updated_at: "2026-12-11T00:13:07.381Z"
 feature_id: G8
 priority: P3
 tags:
@@ -52,6 +52,14 @@ has a base; a 15-minute real-trial bound instead of the stub's 90 s) and are pin
 decision (a real-agent gate the scaffold can satisfy): `docs/reports/2026-11-15-fleet-real-agent-latency-baseline-attempt.md`.
 Unblock when an executor has quota.
 
+#### Q&A entry — 2026-12-11T00:13:06.666Z
+
+- CLOSED (2026-12-10 cancellation): Cancelled as obsolete / no longer a valid requirement.
+  - Task 1331 was explicitly out of scope for G8 ("not a G8 ship criterion and not a prerequisite for tasks 1333 or 1334").
+  - Its target `supervised-cold` dispatch path (2026-11-15) was superseded by G81 (ephemeral one-task member loop over A2A Task/inbox) and G82/G83 (task 1558 CLI-first dispatch).
+  - Current real-agent and batch performance evidence is already recorded in `docs/reports/g81-ephemeral-turn-perf.json`, `docs/reports/g81-batch-convergence-perf.json`, `docs/reports/g81-real-agent-a2a-receipt.json`, `docs/reports/fleet-perf-batch-2026-12-08.json`, `docs/reports/fleet-perf-batch-2026-12-09.json`, and `docs/reports/1558-native-measurement.md`.
+  - Historical attempt record remains preserved in `docs/reports/2026-11-15-fleet-real-agent-latency-baseline-attempt.md`.
+
 ### Design
 
 Reuse the existing perf lane and KPI contract; add no new harness. If a phase cannot be separated for an agent, report it as unavailable with the reason rather than estimating. Output is a report under `docs/reports/` plus its JSON receipt, replacing the 'unverified' rows of the measurement plan. Rejected: a new benchmark tool (the lane exists); synthetic model latency (that is what the stub receipt already is). Invariant: this task changes no dispatch code.
@@ -83,4 +91,5 @@ Reuse the existing perf lane and KPI contract; add no new harness. If a phase ca
 
 - 2026-11-15T08:06:55.187Z todo → wip (system)
 - 2026-11-15T08:09:09.316Z wip → blocked (system)
+- 2026-12-11T00:13:07.381Z blocked → cancelled (system)
 
