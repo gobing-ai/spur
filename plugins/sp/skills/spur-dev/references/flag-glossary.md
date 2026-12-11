@@ -247,7 +247,7 @@ or irreversible HITL gates.
 
 Scope the operation to all tasks under a feature id (`^[A-Z][1-9]*$`). On feature-advancing
 commands (`dev-wrap --all`) it also advances the feature through legal lifecycle edges with guards
-honored. On `dev-review` and `dev-find --lens conflict` it takes a comma list (`--feature <id>[,<id>]`) —
+honored. On `dev-review`, `dev-find --lens conflict`, and `dev-gtd` it takes a comma list (`--feature <id>[,<id>]`) —
 sugar for the union of the `feature:<id>` sets, resolved once and frozen.
 
 ### `--check <cmd>` — validation command for iterate-and-check loops
@@ -277,7 +277,7 @@ all dimensions.
 
 **Anchor:** `#flag-scope`.
 
-Limit the operation to a file or directory path (`dev-arch`, `dev-debug`, `dev-find`, `dev-fixall`, `dev-gitmsg`, `dev-gtd`, `dev-refactor`, `dev-review`, `dev-simplify`) to
+Limit the operation to a file or directory path (`dev-arch`, `dev-debug`, `dev-find`, `dev-fixall`, `dev-gitmsg`, `dev-refactor`, `dev-review`, `dev-simplify`) to
 bound the working set. On `dev-review` and `dev-find --lens conflict` it takes a comma list of paths —
 normalized, nested and duplicate paths merged; `dev-review` runs one advisory sub-review per
 surviving path seeds one audit with all of them.
@@ -287,7 +287,7 @@ surviving path seeds one audit with all of them.
 **Anchor:** `#flag-all`.
 
 Two senses, one rule: drop the default narrowing and operate on the full set. Declared by
-`dev-gitmsg`, `dev-refresh`, `dev-run`, `dev-refine`, `dev-verify` and `dev-wrap`.
+`dev-gitmsg`, `dev-gtd`, `dev-refresh`, `dev-run`, `dev-refine`, `dev-verify` and `dev-wrap`.
 
 - **Batch scope** (`dev-run`, `dev-refine`, `dev-verify`, `dev-wrap`, task 1390): run the operation
   over a task *set* instead of one `<wbs>` — the former `dev-run --all` / `dev-refine --all` /
@@ -295,10 +295,12 @@ Two senses, one rule: drop the default narrowing and operate on the full set. De
   `<wbs>`, so a mistyped WBS can never silently become a batch. The batch selectors
   (`--tasks`, `--feature`, `--status`, `--since`) narrow it; with none, the operation keeps its
   former default set.
-- **Domain widening** (`dev-gitmsg`, `dev-refresh`): on `dev-gitmsg` the default set is the git
+- **Domain widening** (`dev-gitmsg`, `dev-gtd`, `dev-refresh`): on `dev-gitmsg` the default set is the git
   index and `--all` widens it to every change in the tree — unstaged **and untracked**; on
-  `dev-refresh` the default is one feature or task and `--all` sweeps every feature. An explicit
-  `--scope <path>` still bounds the result and always wins over auto-discovery.
+  `dev-gtd` the default set is kicked-off unfinished work and `--all` widens it to every non-terminal
+  pending feature and task; on `dev-refresh` the default is one feature or task and `--all` sweeps
+  every feature. An explicit `--scope <path>` (or `--feature`/`--tasks`/`--status` on `dev-gtd`)
+  still bounds the result and always wins over auto-discovery.
 
 ### `--lens <conflict|issue|next|way>` — select the dev-find lens
 
@@ -344,7 +346,7 @@ is the contract; divergence between `--dry-run` and the real run is a bug.
 
 **Anchor:** `#flag-tasks`.
 
-Batch operation (`dev-find`, `dev-refine`, `dev-review`, `dev-run`, `dev-verify`). An
+Batch operation (`dev-find`, `dev-gtd`, `dev-refine`, `dev-review`, `dev-run`, `dev-verify`). An
 explicit selector — WBS list, status pseudo-list (`todo`, `wip`), `feature:<id>`, or `ready` —
 resolving to the set the batch runs over. On `dev-review` and `dev-find --lens conflict` the selector is restricted to the
 review-safe forms: comma WBS list and `feature:<id>` — status pseudo-lists and `ready` are
@@ -427,12 +429,13 @@ _(Removed 2026-08-24, HA-S1 0661.)_ The only two commands that consumed this fla
 longer declare it, so the entry is dead and removed. The underlying `spur history` surfaces
 retain their own `--source` handling.
 
-### `--status <s>` — filter by task status
+### `--status <s>` — filter by task or feature status
 
 **Anchor:** `#flag-status`.
 
-Filter the operation by task status (`dev-wrap --all` default `done`; `dev-refine --all` to target a
-specific status slice).
+Filter the operation by canonical status (`dev-wrap --all` default `done`; `dev-refine --all` to target a
+specific task status slice; `dev-gtd` accepts a comma list of canonical task or feature statuses —
+`backlog`, `todo`, `wip`, `testing`, `active`, `verifying`, `blocked` — to intersect the resolved sweep set).
 
 ### `--skip-shippable` — skip the shippable check
 
@@ -484,7 +487,7 @@ pauses, even under `--auto`.
 
 **Anchor:** `#flag-max-retry`.
 
-Bound the retry loop on fix-family commands (`dev-dogfood`, `dev-fixall`, `dev-fixgha`, `dev-gtd`). After `n` consecutive
+Bound the retry loop on fix-family commands (`dev-dogfood`, `dev-fixall`, `dev-fixgha`). After `n` consecutive
 failed fix attempts, stop and ask the operator rather than looping indefinitely. On `dev-dogfood`
 the default is `2` (fix mode) and `--max-retry 0` selects observe-only — matching the backing
 `sp:dogfood-testing` skill; the command table and the skill must not drift on this default.
@@ -494,7 +497,15 @@ the default is `2` (fix mode) and `--max-retry 0` selects observe-only — match
 **Anchor:** `#flag-no-push`.
 
 Commit the fixes locally but do not `git push` or run the post-push `gh` verification
-(`dev-fixgha`, `dev-gtd`). The report lists the unpushed commits.
+(`dev-fixgha`). The report lists the unpushed commits.
+
+### `--max-items <n>` — bound actionable items per sweep
+
+**Anchor:** `#flag-max-items`.
+
+Cap the number of actionable features/tasks processed in one `/sp:dev-gtd` sweep invocation
+(default `5`, or `10` under `--all`). Remaining items stay recorded in the resumable job-dump
+handoff for `/sp:dev-job-continue`.
 
 ### `--full` — rewrite a `--next` run as full pipeline
 

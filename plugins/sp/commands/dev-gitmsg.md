@@ -38,5 +38,5 @@ commit per concern, split automatically, so the operator is never asked to re-st
 message-only run, and says so; a committing run stops there and prints the exact `--all` re-run line
 instead of guessing.
 No quality gate (`spur self exec autofix|check|lint`, typecheck, tests) runs unless `--check <cmd>`
-names one — then it runs once, before any commit, and a failure commits nothing. Gate → auto-fix →
-commit is `/sp:dev-gtd --no-push`.
+names one — then it runs once, before any commit, and a failure commits nothing. For gate → auto-fix
+before committing, run `/sp:dev-fixall` then `/sp:dev-gitmsg --commit`.

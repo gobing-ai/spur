@@ -177,8 +177,8 @@ Do not bypass hooks or suppress findings to force green.
 
 **Gate scope:** the gate verifies code changes. Scribe commands — `/sp:dev-gitmsg`,
 `/sp:dev-changelog`, `/sp:dev-handover`, `/sp:dev-job-dump` — produce text or a commit and run no
-gate (`bun run gate`, lint, typecheck, tests, `spur-check`) unless asked: `gitmsg --check <cmd>`, or
-`/sp:dev-gtd --no-push` for gate → fix → commit. Commands that own a gate (`dev-run`, `dev-run --all`,
+gate (`bun run gate`, lint, typecheck, tests, `spur-check`) unless asked (`gitmsg --check <cmd>`, or
+`/sp:dev-fixall` before `/sp:dev-gitmsg --commit`). Commands that own a gate (`dev-run`, `dev-run --all`,
 `dev-fixall`, `dev-gtd`, `dev-fixgha`, `dev-unit`, `--check` loops) run exactly what their
 contract names — no extra completion-gate pass on top.
 

@@ -199,7 +199,8 @@ describe('sp plugin — command flag parity with dev-operations.md (R8/R9, task 
         // 1390: the merged base commands declare --agent. 1476: the eight one-release redirects
         // that forwarded it are removed.
         // dev-job-continue joins it (dispatches the recovered handoff to the selected agent).
-        expect(agentCommands.length).toBe(20);
+        // G68/1566: dev-gtd joins it (fleet-aware GTD sweep controller with --agent override).
+        expect(agentCommands.length).toBe(21);
     });
 
     // ---------- compatibility alias owning-contract assertions ----------

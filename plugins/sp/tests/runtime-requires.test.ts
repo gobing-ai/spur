@@ -220,9 +220,10 @@ describe('runtime-requires (task 1291 / feature I14 R1, R2)', () => {
         // 1476: the eight H84 one-release redirects were removed — seven used spur, and
         // dev-find-issue was local-fs only.
         // dev-job-continue and dev-rsi each add one cli:spur,local-fs command.
+        // G68/1566: dev-gtd repurposed from gh push wrapper to spur GTD sweep controller.
         expect(groups).toEqual({
-            'cli:spur,local-fs': 68,
-            'cli:gh,local-fs': 2,
+            'cli:spur,local-fs': 69,
+            'cli:gh,local-fs': 1,
             'cli:gh,cli:spur,local-fs': 3,
             'local-fs': 14,
         });

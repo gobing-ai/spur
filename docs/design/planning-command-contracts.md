@@ -217,3 +217,20 @@ tier-compatible coder and isolated lanes. It enrolls the frozen ready tasks and 
 their receipts. The project server wakes its orchestrator on events with a poll backstop.
 Integration syncs a feature after its last linked task lands and uses the guarded feature
 completion path. Existing features elsewhere in the project are outside the idea's scope.
+
+### GTD sweep and closeout (`/sp:dev-gtd`, feature G68)
+
+`/sp:dev-gtd` is the fallback (兜底) sweep controller for unfinished features and tasks outside
+single-idea delivery. Its default domain is already-kicked-off unfinished work (`active`/`verifying`
+features, `backlog` features with started sibling tasks, and orphaned `wip`/`testing` tasks);
+`--all` widens the domain to every non-terminal pending feature and task (`backlog`, `active`,
+`verifying`, `todo`, `wip`, `testing`). Optional `--feature <id>[,<id>]`, `--tasks <selector>`, and
+`--status <s>[,<s>]` restrictors narrow the frozen candidate set, and `--max-items <n>` bounds one
+invocation with a durable job-dump handoff at `.spur/run/gtd-sweep-<timestamp>.md`.
+
+The controller drains closest-to-done first (`verifying` features → `testing` tasks → `wip` tasks →
+ready `todo` tasks → `--all` backlog), reuses the single-owner managed-GTD-vs-direct dispatch rule
+from `daily-delivery.md`, requires recorded verification evidence (`spur task record`,
+`spur feature check <id> --verify`), and holds `blocked`, `outcome-unknown`, and merge-conflict
+items without forcing through. Contract SSOT:
+[gtd-sweep.md](../../plugins/sp/skills/spur-dev/references/gtd-sweep.md).

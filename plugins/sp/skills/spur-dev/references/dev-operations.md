@@ -631,7 +631,7 @@ rule runs) runs only where an operation's own contract names it: the pipeline `g
 operations — `changelog`, `gitmsg`, `handover`, `job-dump` — produce text or a commit, not code, so
 they run **no gate by default**, and a generic "verify before you finish" rule from `AGENTS.md` or
 host instructions does not add one. An opt-in gate is explicit: `gitmsg --check <cmd>`, or
-`/sp:dev-gtd [--no-push]` for gate → auto-fix → commit. Commit hooks still run as configured.
+`/sp:dev-fixall` followed by `/sp:dev-gitmsg --commit` for gate → auto-fix → commit. Commit hooks still run as configured.
 
 ### 8. changelog
 
@@ -716,7 +716,7 @@ host instructions does not add one. An opt-in gate is explicit: `gitmsg --check 
 
   5. **Report.** Print: one context line (branch; `linked worktree` when `--git-dir` ≠ `--git-common-dir` and the superproject line is empty), then each message in a fenced block. No per-file summaries, no restated diff. With neither `--commit` nor `--squash`, add one copy-paste `git commit` line per message and stop.
 
-  5a. **Gate (`--check <cmd>` only) — one more Bash call.** Without `--check`, run no gate of any kind. With it, run `<cmd>` exactly once, verbatim, after the report: exit 0 → one `check PASS` line and continue; non-zero → print its last 30 lines and commit nothing. Never fix, retry, or widen the command — gate → fix → commit is `/sp:dev-gtd`.
+  5a. **Gate (`--check <cmd>` only) — one more Bash call.** Without `--check`, run no gate of any kind. With it, run `<cmd>` exactly once, verbatim, after the report: exit 0 → one `check PASS` line and continue; non-zero → print its last 30 lines and commit nothing. Never fix, retry, or widen the command — run `/sp:dev-fixall` then `/sp:dev-gitmsg --commit` for gate → fix → commit.
 
   6. **Commit (`--commit` / `--squash`) — one more Bash call.** `--squash` implies `--commit`, so both together is just `--squash`. Refuse before touching the index when:
      - `## secret hits` is non-empty → print each `file: line`, commit nothing;

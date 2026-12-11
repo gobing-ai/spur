@@ -54,7 +54,7 @@ roles:
     stages: [changelog]
   - id: coder
     tier: standard
-    commands: [dev-run, dev-unit, dev-debug, dev-simplify, dev-fixall, dev-fixgha, dev-reverse, dev-wrap, dev-gtd, dev-improve]
+    commands: [dev-run, dev-unit, dev-debug, dev-simplify, dev-fixall, dev-fixgha, dev-reverse, dev-wrap, dev-improve]
     stages: [implement, test, wrap]
   - id: reviewer
     tier: capable-1
@@ -62,7 +62,7 @@ roles:
     stages: [verify, review, dogfood]
   - id: planner
     tier: capable-2
-    commands: [dev-plan, dev-refine, dev-brainstorm, dev-idea, dev-find, dev-next, dev-job-resume, dev-job-continue, dev-arch, dev-feature-change, dev-rsi, dev-improvement-review]
+    commands: [dev-plan, dev-refine, dev-brainstorm, dev-idea, dev-find, dev-next, dev-gtd, dev-job-resume, dev-job-continue, dev-arch, dev-feature-change, dev-rsi, dev-improvement-review]
     stages: [plan, refine, brainstorm]
 ```
 
@@ -78,8 +78,7 @@ must not sit below the highest `min_tier` among its folded stages.
   summaries — plus template scaffolding (`spur self init`, rule/workflow authoring). Mechanical,
   high-volume, cheap-tier work. Folds the `changelog` stage.
 - **`coder` (standard).** Implementation and delivery: running the pipeline, unit tests, debugging,
-  simplification, fix-everything sweeps, reverse engineering, wrap-up, and the end-to-end
-  delivery flow (`dev-gtd`). Folds `implement`, `test`, `wrap`.
+  simplification, fix-everything sweeps, reverse engineering, and wrap-up. Folds `implement`, `test`, `wrap`.
 - **`reviewer` (capable-1).** Verification and analysis: per-task verify/review, batch verify,
   dogfooding, anti-pattern scanning (`rule-scan`) and immediate session review. The conflict and
   issue audit lenses ride on `dev-find` (planner) since H84 merged the four `dev-find-*` commands;
@@ -95,7 +94,7 @@ The current command inventory comes from `plugins/sp/commands/`; `dev-history-lo
 was removed in HA-S1 0661. The six additions to the original mapping were placed by the
 same stage logic: `dev-refine --all` folds `refine` → planner; `dev-find-next` is planning-side
 frontier work → planner; `dev-feature-change` is planning-half corpus surgery on the feature tree →
-planner; `dev-gtd` is the execution/delivery flow → coder; `dev-find-conflict` and `dev-find-issue`
+planner; `dev-gtd` was later repurposed (G68) into the fleet-aware GTD sweep/closeout controller → planner; `dev-find-conflict` and `dev-find-issue`
 are audits/analysis → reviewer (same reasoning as `rule-scan`); H84 later merged the four `dev-find-*`
 commands into `dev-find` (planner) and the `*all` commands into `--all` on their base commands. Later additions: `dev-pr-review` is review orchestration —
 driving the external PR review and triaging its findings folds the `review` stage → reviewer;

@@ -1,87 +1,61 @@
 ---
-description: Get things done — quality gate → fix → commit → push → gh verify in one flow (optional act CI simulation via --act)
-requires: [cli:gh, local-fs]
-role: coder
-argument-hint: "[<quality-gate-command>] [--dry-run] [--act] [--no-push] [--no-verify] [--scope <path>] [--max-retry <n>]"
-allowed-tools: ["Bash", "Read", "Write", "Edit", "Grep", "Glob"]
+description: Sweep unfinished kicked-off features and tasks (or all pending work with --all) to done through fleet GTD or direct closeout
+requires: [cli:spur, local-fs]
+role: planner
+argument-hint: "[--all] [--feature <id>[,<id>]] [--tasks <selector>] [--status <s>[,<s>]] [--dry-run] [--auto] [--agent <inline|auto|name|fleet>] [--max-items <n>]"
+allowed-tools: ["Bash", "Read", "Write", "Edit", "AskUserQuestion"]
 ---
 
 # Dev GTD
 
-Self-contained end-to-end delivery command: local quality gate (auto-fix via `/sp:dev-fixall`),
-optional local CI/CD simulation via `act` (`--act` only), conventional commit message generation,
-commit, push, and GitHub push-success verification via `gh`. Designed to stand alone (no backing skill); once mature
-it supersedes `/sp:dev-gitmsg` and is absorbed into the shared command structure.
+Fleet-aware GTD sweep and closeout controller (兜底机制) for unfinished features and tasks. Composes
+`spur` corpus/fleet verbs with `/sp:dev-refine`, `/sp:dev-run`, `/sp:dev-verify`, and `/sp:dev-wrap`
+under the single-owner rule — see [gtd-sweep.md](../skills/spur-dev/references/gtd-sweep.md) for the
+full contract.
 
 ## Argument Flags
 
 | Flag | Description | Default |
 | --- | --- | --- |
-| `<quality-gate-command>` | Local quality gate to run first; on failure, invoke `/sp:dev-fixall "<cmd>"` to fix all issues automatically. | `bun run check` |
-| `--dry-run` | Generate the git message and plan only — no commit, push, or gh verify. | off |
-| `--act` | Run local `act` CI/CD simulation before commit (heavy: launches Docker). Default off — stage 6 `gh` verify covers real CI post-push. Reach for it on workflow edits, dependency bumps, infra changes. Independent of `--dry-run`: `--dry-run --act` still runs the simulation. | off |
-| `--no-push` | Commit but do not git push or gh-verify. | off |
-| `--no-verify` | Push but skip the `gh` push-success verification. | off |
-| `--scope <path>` | Scope the commit-message diff analysis to a path. | all staged changes |
-| `--max-retry <n>` | Max fix iterations per failing stage. | 3 |
+| `--all` | Widen the sweep from kicked-off unfinished work to all non-terminal pending features and tasks (`backlog`, `active`, `verifying`, `todo`, `wip`, `testing`). | off (kicked-off only) |
+| `--feature` `<id>[,<id>]` | Restrict the sweep to one or more feature IDs and their linked tasks (works even if a named feature is still `backlog`). | omitted |
+| `--tasks` `<selector>` | Restrict the sweep to an explicit task selector (comma WBS list, `feature:<id>`, status pseudo-list, or `ready`). | omitted |
+| `--status` `<s>[,<s>]` | Intersect the resolved set by canonical task or feature status (`backlog`, `todo`, `wip`, `testing`, `active`, `verifying`, `blocked`). | omitted |
+| `--dry-run` | Classify the sweep inventory and print the planned actions and holds without mutating corpus, tags, or worktrees. | off |
+| `--auto` | Skip objective HITL confirmations and continue past held items (`--keep-going`); taste gates, `blocked`, `outcome-unknown`, and merge conflicts still pause/hold. | off |
+| `--agent` `<inline\|auto\|name\|fleet>` | Override execution dispatch surface; omitted selects managed fleet GTD when online and eligible, otherwise direct standard-tier dispatch. | omit |
+| `--max-items` `<n>` | Maximum actionable items to process in this invocation; remaining items stay in the resumable job-dump handoff. | 5 (10 with `--all`) |
 
 For shared semantics, see the [flag glossary](../skills/spur-dev/references/flag-glossary.md).
 
 ## Usage
 
-/sp:dev-gtd [<quality-gate-command>] [--dry-run] [--act] [--no-push] [--no-verify] [--scope <path>] [--max-retry <n>]
+/sp:dev-gtd [--all] [--feature <id>[,<id>]] [--tasks <selector>] [--status <s>[,<s>]] [--dry-run] [--auto] [--agent <inline|auto|name|fleet>] [--max-items <n>]
 
 ## Implementation
 
-Execute the stages below in order. A stage that cannot succeed after `--max-retry` attempts stops
-the run with the specific failing output — do not silently skip a real failure.
+- Apply and forward the [inline-default execution-surface contract](../skills/spur-dev/references/cross-cutting.md#inline-default-execution-surface).
+- Follow [gtd-sweep.md](../skills/spur-dev/references/gtd-sweep.md) end to end:
 
-**1 — Local quality gate (auto-fix).** Resolve the gate command from the first positional argument,
-default `bun run check`. Run it. If it exits non-zero, invoke `/sp:dev-fixall "<gate-command>"`
-(pass through `--scope` and `--max-retry`) to fix all lint/type/test issues automatically, then
-re-run the gate. Loop until the gate is clean or `--max-retry` is exhausted. Report what was fixed
-per file.
-
-**2 — Local CI/CD simulation via `act` (opt-in).** Skip this stage entirely unless `--act` is
-given. When `--act` is given: confirm Docker is running (`docker info`). On macOS the repo uses
-OrbStack — if the default context is not ready, use
-`DOCKER_HOST=unix://$HOME/.orbstack/run/docker.sock`. Run
-`act -W .github/workflows/ci.yml -j verify` (or the repo's `bun run verify-gha-ci`); prefer
-`--container-architecture` matching your host when the runner pulls a foreign platform. If a step
-fails, diagnose the root cause and fix it, then re-run `act` until every job is green. Note: `act`
-executes the workflow inside a **root** container, so a test that asserts an OS permission error
-(e.g. `EACCES` after `chmod 0000`) may fail under root even though it passes on GitHub's non-root
-runner — treat that as a container-environment artifact and do **not** weaken a correct test to
-satisfy the root container.
-
-If the build failure includes `TS2307: Cannot find module` on a workspace package (e.g.
-`@gobing-ai/ts-*`), this is a container-environment artifact: `act`'s `tsc` (Node.js) cannot
-resolve Bun workspace packages because Bun does not create `node_modules/@scope/` symlinks.
-The real GitHub CI runner passes. **Do not** modify the build infrastructure to work around this
-`act`-specific issue. Instead, emit a clear message:
-`⚠ act CI simulation failed on workspace resolution — this is a container-environment artifact. Re-run without --act to skip this step (it is opt-in).`
-Then stop the run (this stage failed). The operator can proceed by re-running without `--act`.
-
-**3 — Generate a conventional commit message.** Follow the gitmsg procedure (the same one
-`/sp:dev-gitmsg` runs) — see
-[dev-operations.md](../skills/spur-dev/references/dev-operations.md#9-gitmsg): one bounded gather
-call, concern grouping, conventional `<type>(<scope>): <summary>` formatting. Two deviations
-belong to this flow: read the change set with `--all` semantics (this stage commits everything the
-gate just proved green, not only what happens to be staged), and resolve multiple concerns to a
-**single combined message** (dominant type/scope, one body bullet per concern) so the push is
-atomic. `--scope <path>` bounds the capture as usual. If the change set is empty, report
-"no changes to commit" and stop.
-
-**4 — Commit.** Stage all intended changes (`git add`) and commit with the resolved message
-(`git commit -m "$MESSAGE"`). When `--dry-run`, print the message and the copy-paste `git commit` /
-`git push` lines instead, then stop (skip stages 5–6).
-
-**5 — Push.** `git push` to the remote (`origin`). On failure (rejected non-fast-forward, auth,
-missing upstream), diagnose and fix — e.g. set the upstream (`git push -u origin <branch>`),
-pull/rebase a stale remote, or re-authenticate — then retry until the push succeeds. Stop here when
-`--no-push`.
-
-**6 — Verify the push with `gh`.** `gh run list` (optionally `--branch <branch>`) to confirm the
-pushed commit triggered a workflow run and that the latest run for the pushed HEAD is successful.
-If the push did not trigger a run or the run is failing, diagnose and fix, then re-push and re-check
-until the push is confirmed successful. Stop here when `--no-verify`.
+1. **Discover & freeze scope** via `spur feature list --json`, `spur task list --json`,
+   `spur projects list --fleet --json`, and `git worktree list --porcelain`. Apply default
+   kicked-off selection (or `--all` domain widening), intersect explicit `--feature` / `--tasks` /
+   `--status` filters, and sort closest-to-done first (`verifying` features → `testing` tasks →
+   `wip` tasks → ready `todo` tasks → `--all` backlog).
+2. **`--dry-run` gate:** print the classified sweep table (bucket, ID, status, planned action, or
+   hold reason) and exit without writing.
+3. **Persist handoff:** write `.spur/run/gtd-sweep-<YYYYMMDD-HHMMSS>.md` before the first dispatch
+   and update it after every terminal result so `/sp:dev-job-continue` can resume cleanly.
+4. **Drive each bucket up to `--max-items`:**
+   - Hold `blocked`, `outcome-unknown`, and merge-conflict worktrees without forcing through.
+   - Close `verifying` features via wrap check + `spur feature check <id> --verify --json` +
+     `spur feature sync <id> --json`.
+   - Close `testing` tasks via reconciled landing + `/sp:dev-verify <wbs> --auto --agent inline --force --focus all --fix all` + `spur task record` + `done` readback.
+   - Resume `wip` tasks after reconciling prior attempts/worktrees (`/sp:dev-run <wbs> --continue`
+     or observe active fleet run).
+   - Prepare and dispatch ready `todo` (and `--all` `backlog`) tasks under the single-owner rule:
+     enroll with `fleet:auto` when managed GTD is online and eligible, otherwise direct
+     `/sp:dev-run <wbs> --auto --worktree --wrap`.
+5. **Final gate & summary:** if code landed, run the project quality gate on the integrated base
+   and report **Closed**, **Advanced / Enrolled**, **Held**, and **Remaining** (with the handoff
+   resume path).
