@@ -37,6 +37,14 @@ bootstrap:
       # rollup-freshness short-circuit keep a no-op tick cheap (I81).
       - name: history-refresh
         cron: "*/20 7-23 * * *"
+        # The fan-out runs its sources SEQUENTIALLY, each bounded by its own 600s
+        # `--source-timeout` budget. Without a declared deadline the handler used the
+        # global 600s default, so the outer kill fired at the same instant the inner
+        # per-source budget aborted — the abort path (and every later source) never got
+        # to run, and the tick failed as a scheduler timeout instead of reporting which
+        # source degraded. 30 min clears one slow source's budget twice over and stays
+        # far below the queue's 2h visibility timeout.
+        timeoutMs: 1800000
         command: bun apps/cli/src/index.ts --no-logo history import
 
       # 04:30 daily: database maintenance (PRAGMA optimize + wal_checkpoint).
