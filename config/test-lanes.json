@@ -215,6 +215,10 @@
                 "reason": "direct"
             },
             {
+                "path": "apps/server/tests/project-files.e2e.test.ts",
+                "reason": "direct"
+            },
+            {
                 "path": "apps/web/tests/lib/rpc-fetch.test.ts",
                 "reason": "direct"
             },
@@ -308,6 +312,10 @@
             },
             {
                 "path": "packages/app/tests/services/pr-review/pr-review.test.ts",
+                "reason": "direct"
+            },
+            {
+                "path": "packages/app/tests/services/project-files.test.ts",
                 "reason": "direct"
             },
             {
@@ -748,6 +756,12 @@
             "lane": "concurrent",
             "shares": ["browser", "board-build"],
             "reason": "Board build plus CDP for the External jobs tab with stubbed list/cancel routes (apps/web/tests/modules/external-jobs-browser.heavy.test.ts:38-52); port 0, per-launch profile, poll deadlines only."
+        },
+        {
+            "path": "apps/web/tests/modules/files-browser.heavy.test.ts",
+            "lane": "concurrent",
+            "shares": ["browser", "board-build"],
+            "reason": "Built Board and Chromium use a temporary Git project, port 0 and a per-launch browser profile (apps/web/tests/modules/files-browser.heavy.test.ts:10-34)."
         },
         {
             "path": "apps/web/tests/modules/integrations-browser.heavy.test.ts",

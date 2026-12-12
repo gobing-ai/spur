@@ -503,7 +503,7 @@ new component library.
 ## Product UI — Module Shell (built-in and downstream modules)
 
 One shell serves every multi-view Board module: the modules Spur ships (History, Observability,
-Tasks, Features, Plans, Designs) and project-owned native modules declared under
+Tasks, Features, Plans, Designs, Files) and project-owned native modules declared under
 `bootstrap.modules` ([downstream Board modules](docs/design/downstream-board-modules.md)). These
 rules bind both kinds alike — a contribution that follows them is visually indistinguishable from
 a built-in module, and a built-in module that diverges from them is the drift to fix. ADR-081 owns
@@ -532,6 +532,10 @@ the header is content. Left to right:
 
 Where each value lives is the module's choice: URL state (`?tab=`, `?status=`), shell state, or
 controlled props when the module is also embedded elsewhere (ADR-081 embed rule).
+
+The Files module pairs an expandable directory tree with a read-only source preview. At narrow
+widths the tree stacks above the preview. The selected file stays marked in the tree and its
+project-relative path labels the preview.
 
 ### Append-only tabs
 

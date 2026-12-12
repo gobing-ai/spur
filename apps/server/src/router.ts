@@ -9,6 +9,7 @@ import { createHistoryHandlers } from './modules/history';
 import { createInboxHandlers } from './modules/inbox/handlers';
 import { createIntegrationsHandlers } from './modules/integrations';
 import { createPlanningDocumentHandlers } from './modules/planning-documents';
+import { createProjectFilesHandlers } from './modules/project-files';
 import { createSearchHandlers } from './modules/search';
 import { createTaskHandlers } from './modules/task';
 
@@ -55,6 +56,8 @@ export function createRouter(ctx?: ServerContext) {
         search: createSearchHandlers(ctx ?? stubCtx),
 
         planningDocuments: createPlanningDocumentHandlers(ctx ?? stubCtx),
+
+        projectFiles: createProjectFilesHandlers(ctx),
 
         // Read-only project module catalog: the frozen startup snapshot, never a live re-read (AC5).
         board: {

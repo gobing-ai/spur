@@ -7,7 +7,17 @@
  * the service — the dependency edge is service → run-record, never back.
  */
 
-import { closeSync, constants, existsSync, fstatSync, openSync, readFileSync, realpathSync, statSync } from 'node:fs';
+import {
+    closeSync,
+    constants,
+    existsSync,
+    fstatSync,
+    openSync,
+    readFileSync,
+    readSync,
+    realpathSync,
+    statSync,
+} from 'node:fs';
 import { join, sep } from 'node:path';
 import type { SpurConfig } from '@gobing-ai/spur-config';
 import { redactAndBound } from '../observability/agent-execution';
@@ -196,43 +206,35 @@ export type WorkflowRunRecordInspection =
     | { status: 'oversized'; sizeBytes: number }
     | { status: 'missing' };
 
-/**
- * Outcome of reading one run-record file under confinement: the text, an
- * explicit oversized signal, or nothing (escaped/vanished → missing).
- */
-type ConfinedRunFile = { text: string } | { oversized: number } | undefined;
-
-/**
- * Read one run-record file only if it is a regular file at the confined path.
- *
- * 0948 R5 collapses the realpath → stat → read TOCTOU window: one `open` (with
- * `O_NOFOLLOW`, so a symlinked final component is refused atomically rather than
- * followed) pins the inode, and every subsequent check and the read itself use THAT
- * descriptor. The old sequence re-resolved the path three times, so the bytes served
- * need not have been the bytes whose size and location were checked.
- *
- * Confinement rests on the caller: `realRunDir` is already fully resolved and the
- * final component is a validated single run-id segment.
- */
-function readConfinedRunFile(realRunDir: string, path: string, maxBytes: number): ConfinedRunFile {
-    // 0948 R5: `open` FIRST, so the descriptor pins the inode the moment the path is
-    // resolved. `O_NOFOLLOW` refuses a symlinked final component outright (the escape
-    // vector, since the run-id component itself is already validated). The confined
-    // realpath is then checked AND its identity compared to the descriptor we hold —
-    // a swap between open and check is caught by dev/ino instead of being read.
+/** Read bounded bytes below a canonical root through a pinned regular-file descriptor. */
+export function readConfinedFileBytes(
+    root: string,
+    path: string,
+    maxBytes: number,
+    requireUnlinkedPath = false,
+): { bytes: Buffer } | { oversized: number } | undefined {
     let fd: number | undefined;
     try {
-        fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW);
+        fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
         const real = realpathSync(path);
-        if (real !== realRunDir && !real.startsWith(realRunDir + sep)) return undefined;
+        if (!real.startsWith(root.endsWith(sep) ? root : root + sep)) return undefined;
         const opened = fstatSync(fd);
         const confined = statSync(real);
-        if (opened.dev !== confined.dev || opened.ino !== confined.ino) return undefined;
-        if (!opened.isFile()) return undefined;
+        if (opened.dev !== confined.dev || opened.ino !== confined.ino || !opened.isFile()) return undefined;
+        if (requireUnlinkedPath && (real !== path || opened.nlink !== 1)) return undefined;
         if (opened.size > maxBytes) return { oversized: opened.size };
-        return { text: readFileSync(fd, 'utf8') };
+
+        // A writer can grow a regular file after fstat.
+        const buffer = Buffer.alloc(maxBytes + 1);
+        let length = 0;
+        while (length < buffer.length) {
+            const count = readSync(fd, buffer, length, buffer.length - length, length);
+            if (count === 0) break;
+            length += count;
+        }
+        return length > maxBytes ? { oversized: length } : { bytes: buffer.subarray(0, length) };
     } catch {
-        return undefined; // escaped (symlink), vanished, or unreadable → missing
+        return undefined;
     } finally {
         if (fd !== undefined) closeSync(fd);
     }
@@ -285,20 +287,20 @@ export function inspectWorkflowRunRecord(
         return { status: 'missing' }; // run dir vanished between detection and read
     }
     if (record.kind === 'legacy-log') {
-        const file = readConfinedRunFile(realRunDir, record.logPath, maxBytes);
+        const file = readConfinedFileBytes(realRunDir, record.logPath, maxBytes);
         if (file === undefined) return { status: 'missing' };
         if ('oversized' in file) return { status: 'oversized', sizeBytes: file.oversized };
         // The legacy `.log` predates write-time redaction — scrub it again on read.
-        return { status: 'legacy', content: redactAndBound(file.text, secrets, maxChars) };
+        return { status: 'legacy', content: redactAndBound(file.bytes.toString('utf8'), secrets, maxChars) };
     }
-    const mdFile = readConfinedRunFile(realRunDir, record.markdownPath, maxBytes);
+    const mdFile = readConfinedFileBytes(realRunDir, record.markdownPath, maxBytes);
     if (mdFile === undefined) return { status: 'missing' };
     if ('oversized' in mdFile) return { status: 'oversized', sizeBytes: mdFile.oversized };
-    const markdown = redactAndBound(mdFile.text, secrets, maxChars);
+    const markdown = redactAndBound(mdFile.bytes.toString('utf8'), secrets, maxChars);
     if (record.kind === 'incomplete') {
         return { status: 'incomplete', markdown, reason: record.reason };
     }
-    const stateFile = readConfinedRunFile(realRunDir, record.statePath, maxBytes);
+    const stateFile = readConfinedFileBytes(realRunDir, record.statePath, maxBytes);
     if (stateFile === undefined) {
         // The state file cannot be served (escaped or vanished) — the record
         // degrades to incomplete, never to a synthesized state (0929 R2).

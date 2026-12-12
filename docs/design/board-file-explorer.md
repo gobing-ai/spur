@@ -1,7 +1,7 @@
 ---
 kind: design
 title: Board File Explorer
-status: proposed
+status: current
 created_at: 2026-12-12
 updated_at: 2026-12-12
 related: [L]

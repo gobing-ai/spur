@@ -883,6 +883,7 @@ export type {
     SupervisorOverlayEntry,
 } from './services/process-inventory-service';
 export { ProcessInventoryService } from './services/process-inventory-service';
+export { listProjectFiles, ProjectFilesError, previewProjectFile } from './services/project-files';
 export {
     createGatewayHandler,
     GATEWAY_START_LOG,

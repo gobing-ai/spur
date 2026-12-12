@@ -2,10 +2,10 @@
 doc: 03_ARCHITECTURE
 owns: HOW — module boundaries, data flow, runtime model, invariants
 authority: derived
-version: 1.95.0
+version: 1.96.0
 derived_from: [01_PRD, 00_ADR]
 owner: Robin Min
-updated_at: 2026-12-08
+updated_at: 2026-12-12
 read_before: cross-module, seam, or schema work
 edit_rules: 99 §6.4
 sync: [T1]
@@ -809,6 +809,11 @@ owns `ModuleShell`, `ModuleHeader`, `ModuleTabs`, `TimeRangePresets`, `EmptyStat
 plus the re-exported `Card`/`Badge`/`Button`/`Loading`. Observability is the first adopter; the
 remaining built-in shells still inline their header markup and adopt opportunistically. The same
 components are what a downstream contribution renders (§30).
+
+The built-in Files module uses the Board's typed oRPC client. Its local server handlers bind the
+application service to the serving project's working directory. The service uses the Git inventory
+for tree membership and a confined regular-file descriptor for bounded source reads, as specified
+in [Board File Explorer](design/board-file-explorer.md). The browser handles the source display.
 
 ## 15. Agent-Facing Plugin Surface Parity (ADR-053/054)
 

@@ -9034,3 +9034,12 @@ Artifact: `/Users/robin/xprojects/spur-new-runall-k47-852e/.spur/run/b3997dd1-18
 - The `04` index row states the satellite's indexed scope, so a materially new section (fleet lifecycle) belongs in that one row — pointer unchanged, summary refreshed, version minor-bumped. A row for a superseded satellite is deliberately absent; do not re-add it.
 - Escape `|` inside inline code in a Markdown table cell (`projects start\|stop --all`); an unescaped pipe silently splits the row and the table renders as garbage.
 - Feature-scoped verify can fail only on environment-dependent heavy E2E tests (dsh executor timeout, installed Codex CLI exit 1) that fail identically on the untouched base tree. Report those as pre-existing/unavailable separately with the base-tree comparison; never fold them into the task's own verdict.
+
+## 2026-12-12 — Task 1572
+
+- Reuse the descriptor-based reader for bounded local file access. The runtime FileSystem seam supplies directory metadata.
+- Verify source previews in the built Board with a real Git fixture. The check covers Markdown fences and embedded HTML as literal text.
+
+## 2026-12-12 — Task 1572 test lanes
+
+- The test lane generator refreshes the root subprocess lane and preserves heavy classifications. Record a new Chromium test in the heavy manifest as well.

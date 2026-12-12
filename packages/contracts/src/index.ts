@@ -9,6 +9,7 @@ import { inboxContract } from './inbox';
 import { integrationsContract } from './integrations';
 import { planningDocumentsContract } from './planning-documents';
 import { planningEventContract } from './planning-event';
+import { projectFilesContract } from './project-files';
 import { runsContract } from './runs';
 import { searchContract } from './search';
 import { taskContract } from './task';
@@ -48,6 +49,7 @@ export const contract = {
     processes: { ...processesContract },
     runs: { ...runsContract },
     planningDocuments: { ...planningDocumentsContract },
+    projectFiles: projectFilesContract,
     ...planningEventContract,
 };
 
@@ -71,6 +73,7 @@ export { type InboxMessage, inboxMessageSchema } from './inbox';
 export * from './integrations';
 export * from './observability';
 export * from './planning-documents';
+export type { ProjectFileEntry } from './project-files';
 // Run progress projection wire schema (1069 / E72 R5) — the route is Hono-served;
 // the contract documents it for the generated OpenAPI.
 export * from './runs';

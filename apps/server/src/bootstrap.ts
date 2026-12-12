@@ -64,7 +64,12 @@ export function createApp(appRt?: ApplicationRuntime, opts?: { fs?: FileSystem; 
                 ? { logger: appRt.logger, events: appRt.events, db: appRt.db, request: c.req.raw }
                 : { request: c.req.raw },
         });
-        if (matched) return c.newResponse(response.body, response);
+        if (matched) {
+            if (c.req.path === '/api/project/files' || c.req.path === '/api/project/files/preview') {
+                response.headers.set('Cache-Control', 'no-store');
+            }
+            return c.newResponse(response.body, response);
+        }
         return next();
     });
 

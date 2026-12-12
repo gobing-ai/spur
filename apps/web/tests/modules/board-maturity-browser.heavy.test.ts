@@ -3,7 +3,7 @@
  *
  * `buildBoardToTemp` builds the Board once, `serveBoard` serves it without a project API (data
  * calls fail by design — each module's own tests own their data), and real Chromium visits
- * `/board/<route>` for the ten built-in modules. Per module it asserts the kit shell, one kit
+ * `/board/<route>` for the built-in modules. Per module it asserts the kit shell, one kit
  * header whose icon is an `<svg>`, no module-error-boundary fallback, no asset/MIME failure, and no
  * uncaught page error. The sidebar is checked for emoji text, and every module gets a screenshot.
  *
@@ -28,6 +28,7 @@ const browserReady = availableBrowserBinary() !== undefined;
 const MODULES = [
     { id: 'designs', route: 'designs', title: 'Designs' },
     { id: 'features', route: 'features', title: 'Features' },
+    { id: 'files', route: 'files', title: 'Files' },
     { id: 'history', route: 'history', title: 'Histories' },
     { id: 'integrations', route: 'integrations', title: 'Integrations' },
     { id: 'observability', route: 'observability', title: 'Observabilities' },
