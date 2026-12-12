@@ -2,11 +2,11 @@
 schema_version: 1
 id: "L"
 name: "Board File Explorer"
-status: active
+status: verifying
 priority: P2
 tags: []
 created_at: "2026-12-12T07:23:03.237Z"
-updated_at: "2026-12-12T07:36:38.009Z"
+updated_at: "2026-12-12T16:52:24.783Z"
 ---
 
 # L: Board File Explorer
@@ -68,4 +68,5 @@ Feature: Board File Explorer
 ## History
 
 - 2026-12-12T07:33:44.461Z backlog → active (system)
+- 2026-12-12T16:52:24.783Z active → verifying (system)
 
