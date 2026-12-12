@@ -2,8 +2,6 @@ import { expect, test } from 'bun:test';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createApp } from '../../../server/src/bootstrap';
-import type { ServerContext } from '../../../server/src/context';
 import { buildBoardToTemp, removeBoardBuild, WEB_ROOT } from '../test-helpers/board-build';
 import { availableBrowserBinary, launchBrowser } from '../test-helpers/cdp';
 
@@ -20,9 +18,38 @@ test.skipIf(availableBrowserBinary() === undefined)(
             await writeFile(join(root, 'docs', 'raw.unknown'), '  literal source\n');
             await writeFile(join(root, 'docs', 'archive.bin'), new Uint8Array([0, 255]));
             build = await buildBoardToTemp();
-            const app = createApp(undefined, { ctx: { cwd: root, webDistPath: build } as ServerContext });
-            const server = Bun.serve({ hostname: '127.0.0.1', port: 0, fetch: app.fetch });
-            await using _serverScope = { [Symbol.asyncDispose]: () => server.stop(true) };
+            const server = Bun.spawn(
+                [
+                    process.execPath,
+                    '-e',
+                    `import { createApp } from '@gobing-ai/spur-server';
+                    const [, root, build] = process.argv;
+                    const app = createApp(undefined, { ctx: { cwd: root, webDistPath: build } });
+                    const server = Bun.serve({ hostname: '127.0.0.1', port: 0, fetch: app.fetch });
+                    console.log(server.url.href);`,
+                    root,
+                    build,
+                ],
+                { cwd: join(WEB_ROOT, '../server'), stdout: 'pipe', stderr: 'inherit' },
+            );
+            await using _serverScope = {
+                async [Symbol.asyncDispose]() {
+                    server.kill();
+                    await server.exited;
+                },
+            };
+            const reader = server.stdout.getReader();
+            const decoder = new TextDecoder();
+            let origin = '';
+            try {
+                while (!origin.includes('\n')) {
+                    const chunk = await reader.read();
+                    if (chunk.done) throw new Error('The Files fixture server exited before listening.');
+                    origin += decoder.decode(chunk.value, { stream: true });
+                }
+            } finally {
+                reader.releaseLock();
+            }
             const browser = await launchBrowser();
             try {
                 const page = await browser.newPage();
@@ -36,7 +63,7 @@ test.skipIf(availableBrowserBinary() === undefined)(
                         label: selector,
                     });
 
-                await browser.navigate(new URL('/board/tasks', server.url).href, page);
+                await browser.navigate(new URL('/board/tasks', origin.trim()).href, page);
                 await wait('aside a[href$="/board/files"]');
                 await click('aside a[href$="/board/files"]');
                 await wait('[data-files-shell] [data-file-path="index.ts"]');
