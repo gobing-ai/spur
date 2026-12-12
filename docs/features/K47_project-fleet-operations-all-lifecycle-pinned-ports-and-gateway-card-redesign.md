@@ -2,11 +2,11 @@
 schema_version: 1
 id: "K47"
 name: "Project fleet operations: --all lifecycle, pinned ports, and gateway card redesign"
-status: active
+status: done
 priority: P2
 tags: []
 created_at: "2026-12-11T06:42:49.654Z"
-updated_at: "2026-12-11T07:40:51.733Z"
+updated_at: "2026-12-12T03:34:17.754Z"
 ---
 
 # K47: Project fleet operations: --all lifecycle, pinned ports, and gateway card redesign
@@ -182,4 +182,6 @@ Feature: Project fleet operations: --all lifecycle, pinned ports, and gateway ca
 ## History
 
 - 2026-12-11T07:40:51.733Z backlog → active (system)
+- 2026-12-12T03:34:14.697Z active → verifying (system)
+- 2026-12-12T03:34:17.754Z verifying → done (system)
 
