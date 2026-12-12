@@ -113,20 +113,43 @@ export class RunSessionDao {
         }
     }
 
-    /** Promote sessions imported from one run-owned directory to exact observed mappings. */
+    /**
+     * Promote sessions imported from one run-owned directory to exact observed mappings.
+     *
+     * `since` is the difference between a delta and a corpus sweep, and it needs the index
+     * hint to mean it: the prefix predicate (`substr(source_file, ...)`) is unindexable, so
+     * SQLite drives this query from `idx_history_message_session (source=?)` and filters —
+     * 1.39 M pi rows per run root, 229 run roots, ≈ 100 s of every periodic import on the
+     * dogfood corpus (2026-12-11 history-refresh timeouts). With `since`, the imported_at
+     * range index becomes the driving seek (38 ms measured) and the prefix match is applied
+     * to the handful of rows this import wrote.
+     */
     async observeImportedSessions(input: {
         runId: string;
         source: string;
         sourceFilePrefix: string;
         resolvedAt: string;
+        /**
+         * Restrict the promotion to rows imported at or after this ISO stamp (the import's
+         * start). A periodic importer passes its start stamp and keeps the cost on the
+         * delta; omit for the corpus-wide repair sweep (`--mode full`).
+         */
+        since?: string;
     }): Promise<void> {
+        const scoped = input.since !== undefined;
+        // `INDEXED BY` is required, not decorative — see the method comment. The index is
+        // created by the history rollup-watermark migration (`CREATE INDEX IF NOT EXISTS`),
+        // and the DAO tests run against the real migration chain, so a future drop fails
+        // there rather than degrading this query back to a per-source scan.
+        const from = scoped ? 'history_message h INDEXED BY idx_history_message_imported_at' : 'history_message h';
         try {
             await this.db.run(
                 `INSERT INTO history_run_session (run_id, source, session_id, exactness, mechanism, resolved_at)
                  SELECT DISTINCT ?, ?, h.session_id, 'exact', 'observed', ?
-                 FROM history_message h
+                 FROM ${from}
                  WHERE h.source = ? AND h.session_id IS NOT NULL
                    AND substr(h.source_file, 1, length(?)) = ?
+                   ${scoped ? 'AND h.imported_at >= ?' : ''}
                    AND NOT EXISTS (
                        SELECT 1 FROM history_run_session m
                        WHERE m.run_id = ? AND m.source = ? AND m.session_id = h.session_id
@@ -138,6 +161,7 @@ export class RunSessionDao {
                 input.source,
                 input.sourceFilePrefix,
                 input.sourceFilePrefix,
+                ...(input.since === undefined ? [] : [input.since]),
                 input.runId,
                 input.source,
             );

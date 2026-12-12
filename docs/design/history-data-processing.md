@@ -94,9 +94,9 @@ sequenceDiagram
     participant LD as history_import_ledger
 
     CLI->>FS: Scan source roots & resolve realpaths
-    CLI->>CK: Query last_imported_line
-    alt File Unchanged (mtime + size + line count match)
-        CLI-->>CLI: Skip file (0ms overhead)
+    CLI->>CK: Query last_imported_line + (source_size, source_mtime_ms)
+    alt File Unchanged (stored size and mtime both match)
+        CLI-->>CLI: Skip file without reading it (identity short-circuit)
     else File Appended (Incremental)
         CLI->>FS: Stream lines from last_imported_line + 1
         CLI->>LD: Check record_hash deduplication
@@ -106,8 +106,15 @@ sequenceDiagram
 ```
 
 1. **`history_import_checkpoint` Table (actual DDL, importer `src/schema-sql.ts`):**
-   - Columns: `source`, `source_file`, `last_imported_line`, `updated_at`; primary key `(source, source_file)`.
-   - There is **no** `file_hash` or `last_imported_byte` column. Resumption is by imported line count.
+   - Columns: `source`, `source_file`, `last_imported_line`, `source_size`, `source_mtime_ms`, `updated_at`; primary key `(source, source_file)`.
+   - There is **no** `file_hash` or `last_imported_byte` column. Resumption is by imported line count, and
+     the `(source_size, source_mtime_ms)` pair is the whole-file identity the incremental run skips on.
+   - **Identity is stamped only after a file has been read to EOF**, and a row whose identity is `NULL`
+     is stamped by that read. This matters at scale: 8.5 k JSONL files (3.3 GB of pi alone) carried a
+     `NULL` identity on the dogfood project after a 2026-10 pre-migration batch and a series of killed
+     runs, so every tick re-read them in full — the 600 s+ import that failed the 2026-12-11
+     `history-refresh` ticks. Line-only checkpoint writes never clear a stored identity, so an
+     interrupted run cannot add rows to that class.
 2. **`history_import_ledger` Table (actual DDL):**
    - Columns: `record_hash` (primary key), `source`, `source_file`, `source_line`, `split_index`, `target_table`, `imported_at`.
    - Prevents duplicate ingestion even across renamed files or re-imported directories.

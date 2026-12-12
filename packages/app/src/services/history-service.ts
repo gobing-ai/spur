@@ -797,6 +797,14 @@ export class HistoryService {
                     source: parsedSource,
                     sourceFilePrefix,
                     resolvedAt: new Date().toISOString(),
+                    // Incremental ticks scope the promotion to the rows THIS import wrote.
+                    // The prefix predicate alone is unindexable, so every run root scanned
+                    // the source's whole row set — 229 run roots × 1.39 M pi rows ≈ 100 s of
+                    // the ~140 s tick measured on 2026-12-11, and the reason the fan-out kept
+                    // overrunning its budget. A session already promoted by the import that
+                    // first saw it needs no second visit; full mode keeps the unscoped sweep
+                    // (still gated on this import having added records) as the repair path.
+                    ...(mode === 'full' ? {} : { since: startedAt }),
                 });
             }
             await dao.alignMessageProvenance(startedAt);

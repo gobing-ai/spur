@@ -1312,6 +1312,40 @@ describe('HistoryService', () => {
                 expect(mappings.some((m) => m.session_id === stem && m.exactness === 'exact')).toBe(true);
             });
 
+            test('an incremental re-import promotes only the sessions it imported, not the run root corpus', async () => {
+                const home = emptyRoot();
+                const cwd = emptyRoot();
+                const runId = 'run-scope';
+                const sessionDir = join(cwd, '.spur', 'run', runId, 'agent-sessions', 'omp');
+                mkdirSync(sessionDir, { recursive: true });
+                const sessionLine = (id: string): string =>
+                    `${JSON.stringify({ type: 'session', version: 3, id, timestamp: '2026-08-20T10:00:00.000Z', cwd })}\n`;
+                writeFileSync(join(sessionDir, 'session-a.jsonl'), sessionLine('evt-a'));
+                try {
+                    const ctx = { ...makeCtx(), historyHome: home, cwd };
+                    const db = await ctx.getDb();
+                    const dao = new RunSessionDao(db);
+                    const svc = new HistoryService(ctx);
+                    await svc.import('omp');
+                    expect((await dao.getByRunId(runId)).some((m) => m.session_id === 'session-a')).toBe(true);
+
+                    // Drop the mapping as a failed write would, then import new work from the
+                    // same run root. The promotion is scoped to this import's rows, so the
+                    // stale session is not re-visited (that sweep scanned the source's whole
+                    // row set per run root); `--mode full` remains the repair path.
+                    await db.run('DELETE FROM history_run_session WHERE run_id = ?', runId);
+                    writeFileSync(join(sessionDir, 'session-b.jsonl'), sessionLine('evt-b'));
+                    const second = await svc.import('omp');
+                    expect(second.importedRecords).toBeGreaterThan(0);
+                    const promoted = (await dao.getByRunId(runId)).map((m) => m.session_id);
+                    expect(promoted).toContain('session-b');
+                    expect(promoted).not.toContain('session-a');
+                } finally {
+                    rmSync(home, { recursive: true, force: true });
+                    rmSync(cwd, { recursive: true, force: true });
+                }
+            });
+
             test('an explicit root bypasses run-dir augmentation (caller-directed scan)', async () => {
                 const home = emptyRoot();
                 const cwd = emptyRoot();
