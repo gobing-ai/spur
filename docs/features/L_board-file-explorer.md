@@ -6,7 +6,7 @@ status: active
 priority: P2
 tags: []
 created_at: "2026-12-12T07:23:03.237Z"
-updated_at: "2026-12-12T07:33:44.461Z"
+updated_at: "2026-12-12T07:36:38.009Z"
 ---
 
 # L: Board File Explorer
@@ -22,11 +22,6 @@ Let Board users browse project source and documents in context through a dedicat
 - Out of scope: editing, write operations, and binary rendering.
 
 ## Acceptance Criteria
-
-- [ ] R1 — Files is available in the default Board navigation
-- [ ] R2 — Expand a project folder and select a file
-- [ ] R3 — Preview code and document source with syntax highlighting
-- [ ] R4 — File review is read-only and confined to the project
 
 ```gherkin
 Feature: Board File Explorer
