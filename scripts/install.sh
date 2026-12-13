@@ -25,6 +25,7 @@
 #   SPUR_RELEASE_URL  mirror / test base URL          (default: the GitHub release download URL)
 #   SPUR_INSTALL_ZG   request zg setup                 (default: 1; set to 0 to skip)
 #   SPUR_INSTALL_A2A  request a2a setup                (default: 1; set to 0 to skip)
+#   SPUR_INSTALL_KEV  install Kev LaunchAgent (macOS)  (default: 0; set to 1 to install ~/tools/kev on :8008)
 # Preserved shell compatibility: these two legacy defaults are translated into explicit
 # `--with` requests for the installed binary. A direct `spur self install` stays opt-in.
 #   SPUR_SKIP_VERIFY  set to 1 to install WITHOUT checksum verification
@@ -123,6 +124,26 @@ if [ "${setup_status}" -ne 0 ]; then
     printf 'spur-install: the binary is installed at %s, but machine setup reported a failure (exit %s).\n' "${target}" "${setup_status}" >&2
     printf 'spur-install: re-run `spur self install%s` to retry only the unfinished steps.\n' "${setup_tools}" >&2
     exit "${setup_status}"
+fi
+
+# Opt-in local Kev decision server (macOS LaunchAgent, ~/tools/kev on :8008).
+if [ "${SPUR_INSTALL_KEV:-0}" = '1' ]; then
+    if [ "${os}" != 'darwin' ]; then
+        printf 'spur-install: skipping kev (SPUR_INSTALL_KEV=1 is macOS-only)\n' >&2
+    else
+        script_dir=$(CDPATH='' cd -- "$(dirname -- "$0")" 2>/dev/null && pwd || true)
+        if [ -n "${script_dir}" ] && [ -f "${script_dir}/install-kev.sh" ]; then
+            sh "${script_dir}/install-kev.sh"
+        else
+            kev_script=$(mktemp "${INSTALL_DIR}/.spur-install-kev.XXXXXX")
+            curl -fsSL "https://raw.githubusercontent.com/${REPO}/main/scripts/install-kev.sh" -o "${kev_script}" || {
+                rm -f "${kev_script}"
+                err "failed to download install-kev.sh"
+            }
+            sh "${kev_script}"
+            rm -f "${kev_script}"
+        fi
+    fi
 fi
 
 printf '\nInstalled spur to %s\n' "${target}"
