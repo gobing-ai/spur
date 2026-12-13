@@ -2,8 +2,10 @@ import type { ProjectFileEntry } from '@gobing-ai/spur-contracts';
 import { ChevronRight, Folder } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { Button, MDEditor } from '@/ui';
+import DocumentMetadataModal from '../../components/DocumentMetadataModal';
 import ModuleIcon from '../../components/ModuleIcon';
 import { Diagnostic, EmptyState, Loading, ModuleHeader, ModuleShell } from '../../components/module-kit';
+import { parseMarkdownFrontmatter } from '../../lib/frontmatter';
 import { api } from '../../lib/rpc-client';
 import MarkdownBody from '../task-kanban/MarkdownBody';
 import { FileEntryIcon, getFileExtension } from './file-icons';
@@ -157,6 +159,7 @@ function Source({ path, content }: { path: string; content: string }) {
 
 function FilePreview({ path }: { path: string }) {
     const [result, setResult] = useState<{ content: string } | { error: string } | null>(null);
+    const [showMetadataModal, setShowMetadataModal] = useState(false);
 
     useEffect(() => {
         const controller = new AbortController();
@@ -173,14 +176,34 @@ function FilePreview({ path }: { path: string }) {
         return () => controller.abort();
     }, [path]);
 
+    const isMd = isMarkdownPath(path);
+    const parsedMarkdown = useMemo(() => {
+        if (!isMd || !result || 'error' in result) {
+            return { frontmatterRaw: null, frontmatter: null, body: '' };
+        }
+        return parseMarkdownFrontmatter(result.content);
+    }, [isMd, result]);
+
     return (
         <>
-            <h2
-                className="shrink-0 overflow-hidden text-ellipsis whitespace-nowrap border-b border-spur-border px-4 py-3 font-mono text-sm"
-                title={path}
-            >
-                {path}
-            </h2>
+            <div className="shrink-0 flex items-center justify-between gap-2 border-b border-spur-border px-4 py-3">
+                <h2 className="min-w-0 overflow-hidden text-ellipsis whitespace-nowrap font-mono text-sm" title={path}>
+                    {path}
+                </h2>
+                {parsedMarkdown.frontmatterRaw !== null && (
+                    <Button
+                        variant="ghost"
+                        size="xs"
+                        className="text-spur-text-muted hover:text-spur-accent flex items-center gap-1 shrink-0"
+                        onClick={() => setShowMetadataModal(true)}
+                        aria-label="View document metadata"
+                        title="View document metadata"
+                        data-testid="metadata-toggle"
+                    >
+                        ℹ Metadata
+                    </Button>
+                )}
+            </div>
             {!result ? (
                 <div className="p-4">
                     <Loading size="sm" aria-label="Loading file preview" />
@@ -189,12 +212,21 @@ function FilePreview({ path }: { path: string }) {
                 <Diagnostic title="Could not preview this file" detail={result.error} />
             ) : result.content === '' ? (
                 <EmptyState>This file is empty.</EmptyState>
-            ) : isMarkdownPath(path) ? (
+            ) : isMd ? (
                 <div className="flex-1 min-h-0 overflow-y-auto p-4 md:p-6" data-testid="files-markdown-body">
-                    <MarkdownBody source={result.content} />
+                    <MarkdownBody source={parsedMarkdown.body} />
                 </div>
             ) : (
                 <Source path={path} content={result.content} />
+            )}
+            {parsedMarkdown.frontmatterRaw !== null && (
+                <DocumentMetadataModal
+                    open={showMetadataModal}
+                    onClose={() => setShowMetadataModal(false)}
+                    filePath={path}
+                    frontmatterRaw={parsedMarkdown.frontmatterRaw}
+                    frontmatter={parsedMarkdown.frontmatter}
+                />
             )}
         </>
     );

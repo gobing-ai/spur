@@ -14,7 +14,10 @@ test.skipIf(availableBrowserBinary() === undefined)(
             await mkdir(join(root, 'docs'));
             expect(Bun.spawnSync(['git', 'init', '--quiet', root]).exitCode).toBe(0);
             await writeFile(join(root, 'index.ts'), 'export const value = 42;\n');
-            await writeFile(join(root, 'docs', 'guide.md'), '# Guide\n\n```\n<img src="x" onerror="alert(1)">\n```\n');
+            await writeFile(
+                join(root, 'docs', 'guide.md'),
+                '---\ntitle: Guide Doc\ntags:\n  - docs\n---\n\n# Guide\n\n```\n<img src="x" onerror="alert(1)">\n```\n',
+            );
             await writeFile(join(root, 'docs', 'raw.unknown'), '  literal source\n');
             await writeFile(join(root, 'docs', 'archive.bin'), new Uint8Array([0, 255]));
             build = await buildBoardToTemp();
@@ -113,6 +116,8 @@ test.skipIf(availableBrowserBinary() === undefined)(
                 await wait('[aria-label="File preview"] [data-testid="files-markdown-body"] h1');
                 const review = await browser.evaluate<{
                     heading: string | null;
+                    hasRawFrontmatter: boolean;
+                    hasMetadataToggle: boolean;
                     source: string;
                     editable: boolean;
                     images: number;
@@ -126,6 +131,8 @@ test.skipIf(availableBrowserBinary() === undefined)(
                     const tsIconEl = tree.querySelector('[data-file-path="index.ts"] [data-file-icon]');
                     return {
                         heading: mdBody.querySelector('h1')?.textContent ?? null,
+                        hasRawFrontmatter: (mdBody.textContent ?? '').includes('Guide Doc'),
+                        hasMetadataToggle: Boolean(panel.querySelector('[data-testid="metadata-toggle"]')),
                         source: panel.querySelector('code').textContent,
                         editable: Boolean(panel.querySelector('[contenteditable=true], textarea, input')),
                         images: panel.querySelectorAll('img').length,
@@ -137,6 +144,8 @@ test.skipIf(availableBrowserBinary() === undefined)(
                 );
                 expect(review).toEqual({
                     heading: 'Guide',
+                    hasRawFrontmatter: false,
+                    hasMetadataToggle: true,
                     source: '<img src="x" onerror="alert(1)">\n',
                     editable: false,
                     images: 0,
