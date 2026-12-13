@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { getEnvVars } from '@gobing-ai/spur-config';
@@ -61,7 +61,9 @@ describe('task-pipeline proportional routing (task 0759, S5; re-keyed by D65 123
         expect(cmd).toContain('safety:standard verification');
         expect(cmd).toContain('safety:unknown evidence quality');
         expect(cmd).toContain('safety:conflicting evidence');
-        expect(cmd).toContain('task-pipeline-routes.log');
+        expect(
+            precheck?.onEnter?.some((a) => String(a.options?.command ?? '').includes('task-pipeline-routes.log')),
+        ).toBe(true);
     });
 
     test('R1/R2: the lane decision lives in the gate state, not a routing state', () => {
@@ -179,15 +181,18 @@ describe('precheck route writer is run-attributed (0759 R1/R5)', () => {
     const raw = readFileSync(PIPELINE_PATH, 'utf8');
     const def = loadWorkflowDefFromText(raw, PIPELINE_PATH) as unknown as WorkflowYaml;
     const precheck = def.states.find((s) => s.id === 'precheck');
-    const writer = String(
-        precheck?.onEnter?.find((a) => a.kind === 'shell' && String(a.options?.command ?? '').includes('route-reason'))
-            ?.options?.command ?? '',
-    );
+    const routeActions = (precheck?.onEnter ?? [])
+        .filter((a) => a.kind === 'shell')
+        .map((a) => String(a.options?.command ?? ''))
+        .filter((command) => command.includes('route-reason'));
 
-    const run = (vars: Record<string, string>): string => {
-        const cwd = mkdtempSync(join(tmpdir(), 'tp-route-'));
-        const res = spawnSync('sh', ['-c', writer], { cwd, env: { ...getEnvVars(), ...vars } });
-        expect(res.status).toBe(0);
+    const run = (vars: Record<string, string>, cwd = mkdtempSync(join(tmpdir(), 'tp-route-'))): string => {
+        expect(routeActions).toHaveLength(2);
+        mkdirSync(join(cwd, '.spur/run'), { recursive: true });
+        for (const command of routeActions) {
+            const res = spawnSync('sh', ['-c', command], { cwd, env: { ...getEnvVars(), ...vars } });
+            expect(res.status).toBe(0);
+        }
         return cwd;
     };
 
@@ -205,8 +210,10 @@ describe('precheck route writer is run-attributed (0759 R1/R5)', () => {
     test('an interrupted precheck can rerun without duplicating its route record', () => {
         const vars = { __runId: 'run_retry', mode: 'fast', wbs: '0759' };
         const cwd = run(vars);
-        const replay = spawnSync('sh', ['-c', writer], { cwd, env: { ...getEnvVars(), ...vars } });
-        expect(replay.status).toBe(0);
+        run({ ...vars, mode: 'conflict' }, cwd);
+        expect(readFileSync(join(cwd, '.spur/run/run_retry-route-reason.txt'), 'utf8').trim()).toBe(
+            'fast:evidence complete+consistent',
+        );
         expect(readFileSync(join(cwd, '.spur/memory/task-pipeline-routes.log'), 'utf8')).toBe(
             'run_retry 0759 fast:evidence complete+consistent\n',
         );
@@ -219,11 +226,7 @@ describe('precheck route writer is run-attributed (0759 R1/R5)', () => {
             ['run_one', 'fast'],
             ['run_two', ''],
         ]) {
-            const res = spawnSync('sh', ['-c', writer], {
-                cwd,
-                env: { ...getEnvVars(), __runId: id, mode, wbs: '0759' },
-            });
-            expect(res.status).toBe(0);
+            run({ __runId: id, mode, wbs: '0759' }, cwd);
         }
         expect(readFileSync(join(cwd, '.spur/run/run_one-route-reason.txt'), 'utf8').trim()).toBe(
             'fast:evidence complete+consistent',
