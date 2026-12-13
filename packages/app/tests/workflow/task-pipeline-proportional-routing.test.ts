@@ -225,7 +225,7 @@ describe('precheck route writer is run-attributed (0759 R1/R5)', () => {
         for (const [id, mode] of [
             ['run_one', 'fast'],
             ['run_two', ''],
-        ]) {
+        ] as const) {
             run({ __runId: id, mode, wbs: '0759' }, cwd);
         }
         expect(readFileSync(join(cwd, '.spur/run/run_one-route-reason.txt'), 'utf8').trim()).toBe(
