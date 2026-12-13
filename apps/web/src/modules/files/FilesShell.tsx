@@ -17,7 +17,7 @@ function ProjectDirectory({ path, selected, select }: TreeProps) {
 
     useEffect(() => {
         const controller = new AbortController();
-        void api.projectFiles.list({ path }, { signal: controller.signal }).then(
+        void api.projectFiles.list(path ? { path } : {}, { signal: controller.signal }).then(
             (value) => {
                 if (!controller.signal.aborted) setResult(value);
             },
@@ -177,6 +177,10 @@ export default function FilesShell() {
                     aria-label="Project files"
                     className="max-h-[35vh] overflow-auto rounded-md border border-spur-border bg-base-100 p-1 md:max-h-[calc(100dvh-12rem)]"
                 >
+                    <h2 className="flex items-center gap-2 border-b border-spur-border px-3 py-2 text-sm font-semibold">
+                        <Folder aria-hidden="true" className="size-4 shrink-0 text-base-content/60" />
+                        Project root
+                    </h2>
                     <ProjectDirectory path="" selected={selected} select={setSelected} />
                 </aside>
                 <section
@@ -186,7 +190,7 @@ export default function FilesShell() {
                     {selected ? (
                         <FilePreview key={selected} path={selected} />
                     ) : (
-                        <EmptyState>Select a file to preview its source.</EmptyState>
+                        <EmptyState>Select a file from the project tree to preview its source.</EmptyState>
                     )}
                 </section>
             </div>

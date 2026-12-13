@@ -66,7 +66,26 @@ test.skipIf(availableBrowserBinary() === undefined)(
                 await browser.navigate(new URL('/board/tasks', origin.trim()).href, page);
                 await wait('aside a[href$="/board/files"]');
                 await click('aside a[href$="/board/files"]');
+                await wait('[aria-label="Project files"] h2');
                 await wait('[data-files-shell] [data-file-path="index.ts"]');
+                expect(
+                    await browser.evaluate(
+                        `(() => {
+                            const tree = document.querySelector('[aria-label="Project files"]');
+                            const preview = document.querySelector('[aria-label="File preview"]');
+                            return {
+                                root: tree.querySelector('h2').textContent,
+                                emptyPreview: preview.textContent,
+                                childCollapsed: !tree.querySelector('details').open
+                            };
+                        })()`,
+                        { sessionId: page },
+                    ),
+                ).toEqual({
+                    root: 'Project root',
+                    emptyPreview: 'Select a file from the project tree to preview its source.',
+                    childCollapsed: true,
+                });
                 await click('[data-file-path="index.ts"]');
                 await wait('[aria-label="File preview"] .token.keyword');
                 expect(

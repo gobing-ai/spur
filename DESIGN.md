@@ -533,8 +533,9 @@ the header is content. Left to right:
 Where each value lives is the module's choice: URL state (`?tab=`, `?status=`), shell state, or
 controlled props when the module is also embedded elsewhere (ADR-081 embed rule).
 
-The Files module pairs an expandable directory tree with a read-only source preview. At narrow
-widths the tree stacks above the preview. The selected file stays marked in the tree and its
+The Files module opens at the serving project's root and lists its immediate children under
+**Project root**. Select a file in the tree to open its read-only source preview. At narrow widths
+the tree stacks above the preview. The selected file stays marked in the tree and its
 project-relative path labels the preview.
 
 ### Append-only tabs
