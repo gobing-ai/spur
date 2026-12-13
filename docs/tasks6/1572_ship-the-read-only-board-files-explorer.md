@@ -4,8 +4,8 @@ name: Ship the read-only Board Files explorer
 status: done
 template: feature-impl
 created_at: 2026-12-12T07:24:26.133Z
-updated_at: "2026-12-12T07:35:51.154Z"
-feature_id: L
+updated_at: "2026-12-13T03:24:18.017Z"
+feature_id: A85
 priority: P2
 estimate_hours: 3
 
@@ -100,4 +100,5 @@ Touched surfaces are `apps/web/src/`, `apps/web/tests/`, `apps/server/src/`, `ap
 - 2026-12-12T07:29:46.737Z todo → wip (system)
 - 2026-12-12T07:33:42.602Z wip → testing (system)
 - 2026-12-12T07:33:45.766Z testing → done (system)
+- 2026-12-13T03:24:18.017Z feature_id L → A85 (system)
 

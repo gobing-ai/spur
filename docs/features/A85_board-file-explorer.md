@@ -1,15 +1,15 @@
 ---
 schema_version: 1
-id: "L"
+id: "A85"
 name: "Board File Explorer"
-status: verifying
+status: done
 priority: P2
 tags: []
 created_at: "2026-12-12T07:23:03.237Z"
-updated_at: "2026-12-12T16:52:24.783Z"
+updated_at: "2026-12-13T03:24:18.017Z"
 ---
 
-# L: Board File Explorer
+# A85: Board File Explorer
 
 ## Goal
 
@@ -69,4 +69,6 @@ Feature: Board File Explorer
 
 - 2026-12-12T07:33:44.461Z backlog → active (system)
 - 2026-12-12T16:52:24.783Z active → verifying (system)
+- 2026-12-13T02:18:46.675Z verifying → done (system)
+- 2026-12-13T03:24:18.017Z moved L → A85 (system)
 

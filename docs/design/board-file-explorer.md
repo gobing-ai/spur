@@ -3,8 +3,8 @@ kind: design
 title: Board File Explorer
 status: current
 created_at: 2026-12-12
-updated_at: 2026-12-12
-related: [L]
+updated_at: 2026-12-13
+related: [A85]
 tags: [board]
 ---
 
