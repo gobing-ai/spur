@@ -126,6 +126,10 @@ Pending-gate inspection uses that cursor to identify host input before a later a
 same state. After the host action resumes, a subsequent approval uses its own answer contract;
 the completed work item is not attached again as that gate's pause payload.
 
+An interrupted task-pipeline precheck may rerun before implementation starts. The route
+reason is saved once under the run ID and its ledger entry is idempotent across retries.
+Later stages keep their own resume policies.
+
 ### 3.3 Builtins
 
 The engine register stays one table

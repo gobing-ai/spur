@@ -215,6 +215,7 @@ vars:
 
 states:
     - id: precheck
+      resumeRerun: true
       display:
           phase: implement
           phaseTitle: Implement
@@ -240,7 +241,7 @@ states:
           - kind: shell
             options:
                 command: >-
-                    mkdir -p .spur/run .spur/memory; RUN_ID="$__runId"; [ -n "$RUN_ID" ] || RUN_ID="pipeline-$wbs"; case "$RUN_ID" in *'$'*|*'{'*|*'}'*|*vars.*|*/*|*'\'*|*..*) echo "route-reason: refusing unsafe run id: $RUN_ID" >&2; exit 1 ;; esac; REASON_FILE=".spur/run/$RUN_ID-route-reason.txt"; jq -rn --arg m "$mode" '{"fast":"fast:evidence complete+consistent","":"safety:standard verification","unknown":"safety:unknown evidence quality","conflict":"safety:conflicting evidence"}[$m] // "safety:unrecognized evidence (mode=\($m))"' > "$REASON_FILE"; printf '%s %s %s\n' "$RUN_ID" "$wbs" "$(cat "$REASON_FILE")" >> .spur/memory/task-pipeline-routes.log; exit 0
+                    mkdir -p .spur/run .spur/memory; RUN_ID="$__runId"; [ -n "$RUN_ID" ] || RUN_ID="pipeline-$wbs"; case "$RUN_ID" in *'$'*|*'{'*|*'}'*|*vars.*|*/*|*'\'*|*..*) echo "route-reason: refusing unsafe run id: $RUN_ID" >&2; exit 1 ;; esac; REASON_FILE=".spur/run/$RUN_ID-route-reason.txt"; ROUTE_LOG=.spur/memory/task-pipeline-routes.log; [ -s "$REASON_FILE" ] || { jq -rn --arg m "$mode" '{"fast":"fast:evidence complete+consistent","":"safety:standard verification","unknown":"safety:unknown evidence quality","conflict":"safety:conflicting evidence"}[$m] // "safety:unrecognized evidence (mode=\($m))"' > "$REASON_FILE.tmp" && mv "$REASON_FILE.tmp" "$REASON_FILE"; }; awk -v id="$RUN_ID" -v wbs="$wbs" '$1 == id && $2 == wbs { found=1; exit } END { exit !found }' "$ROUTE_LOG" 2>/dev/null || printf '%s %s %s\n' "$RUN_ID" "$wbs" "$(cat "$REASON_FILE")" >> "$ROUTE_LOG"; exit 0
 
           # (e) B7 R1 (0894): resolve every declared role ONCE at precheck — pins land
           # in __executor.<role> run vars so stage dispatch performs no doctor call.

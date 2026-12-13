@@ -202,6 +202,17 @@ describe('precheck route writer is run-attributed (0759 R1/R5)', () => {
         );
     });
 
+    test('an interrupted precheck can rerun without duplicating its route record', () => {
+        const vars = { __runId: 'run_retry', mode: 'fast', wbs: '0759' };
+        const cwd = run(vars);
+        const replay = spawnSync('sh', ['-c', writer], { cwd, env: { ...getEnvVars(), ...vars } });
+        expect(replay.status).toBe(0);
+        expect(readFileSync(join(cwd, '.spur/memory/task-pipeline-routes.log'), 'utf8')).toBe(
+            'run_retry 0759 fast:evidence complete+consistent\n',
+        );
+        expect(precheck).toMatchObject({ resumeRerun: true });
+    });
+
     test('two runs of the same wbs keep separate route claims', () => {
         const cwd = mkdtempSync(join(tmpdir(), 'tp-route-'));
         for (const [id, mode] of [
