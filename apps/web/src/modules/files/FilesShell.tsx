@@ -249,6 +249,7 @@ export default function FilesShell() {
                 <ModuleHeader
                     icon={<ModuleIcon id="files" size="lg" className="text-spur-accent" />}
                     title="Files"
+                    subtitle="Project file explorer, syntax-highlighted source viewer, and Markdown preview"
                     filters={
                         <Button
                             variant="ghost"

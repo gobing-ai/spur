@@ -111,10 +111,10 @@ describe('singleton registry instance', () => {
             'plans',
             'designs',
             'features',
-            'files',
             'tasks',
             'projects',
             'settings',
+            'files',
         ]);
     });
 

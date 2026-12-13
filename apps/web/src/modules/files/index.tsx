@@ -9,5 +9,5 @@ export const module: WebModule = {
     component: FilesShell,
     sidebarLabel: 'Files',
     description: 'Browse project files and review source code',
-    order: 35,
+    order: 60,
 };
