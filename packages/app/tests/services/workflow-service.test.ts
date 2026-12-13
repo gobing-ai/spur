@@ -320,9 +320,15 @@ terminalStates: [done]
                         }),
                 });
                 // No decision backend may leak from the environment (env-var hygiene, as the
-                // 1099 catalog tests): the bundled `typesafe` maker then serves its fallback.
+                // 1099 catalog tests): pin KEV_BASE_URL to a closed local port and clear
+                // TYPESAFE_API_KEY so the catalog maker serves its `no-backend` fallback even
+                // when a local Kev server is running on :8008.
                 const savedKey = getEnvVar('TYPESAFE_API_KEY');
-                if (enabled) setEnvVar('TYPESAFE_API_KEY', undefined);
+                const savedKev = getEnvVar('KEV_BASE_URL');
+                if (enabled) {
+                    setEnvVar('TYPESAFE_API_KEY', undefined);
+                    setEnvVar('KEV_BASE_URL', 'http://127.0.0.1:1');
+                }
                 let result: Awaited<ReturnType<typeof service.run>>;
                 try {
                     // 1236 R1: the evidence binding answers only under profile=auto.
@@ -331,7 +337,10 @@ terminalStates: [done]
                         vars: { profile: 'auto' },
                     });
                 } finally {
-                    if (enabled) setEnvVar('TYPESAFE_API_KEY', savedKey);
+                    if (enabled) {
+                        setEnvVar('TYPESAFE_API_KEY', savedKey);
+                        setEnvVar('KEV_BASE_URL', savedKev);
+                    }
                 }
                 expect(result.status).toBe('done');
                 expect(legacyMakerCalls).toBe(0);

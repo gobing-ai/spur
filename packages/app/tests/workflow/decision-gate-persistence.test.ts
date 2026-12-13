@@ -65,12 +65,13 @@ describe('gate-evidence fallback persistence through the run tap (1106 R2)', () 
         const bus = new EventBus();
         const tap = registerSystemEventTap(bus, dao, { warn: () => {}, debug: () => {} });
 
-        // No decision backend: the typesafe maker needs TYPESAFE_API_KEY. Env is
-        // seeded/restored through the config gateway (env-var-hygiene rule); the
-        // registry only memoises successful factories, so removing the key around
-        // the call keeps this deterministic on machines that export one.
+        // No decision backend: `gate-evidence` falls to the implicit `kev-local` floor
+        // (and `typesafe` needs TYPESAFE_API_KEY). Point KEV_BASE_URL at a closed local port
+        // and clear TYPESAFE_API_KEY so this stays deterministic even when Kev is running.
         const saved = getEnvVar('TYPESAFE_API_KEY');
+        const savedKev = getEnvVar('KEV_BASE_URL');
         setEnvVar('TYPESAFE_API_KEY', undefined);
+        setEnvVar('KEV_BASE_URL', 'http://127.0.0.1:1');
         let result: DecisionEvaluationResult;
         try {
             result = await evaluateDecision(
@@ -80,6 +81,7 @@ describe('gate-evidence fallback persistence through the run tap (1106 R2)', () 
             );
         } finally {
             setEnvVar('TYPESAFE_API_KEY', saved);
+            setEnvVar('KEV_BASE_URL', savedKev);
         }
         expect(result.kind).toBe('deferred');
         expect(result.provenance.reason).toBe('no-backend');
