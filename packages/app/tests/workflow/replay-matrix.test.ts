@@ -44,7 +44,8 @@ const MATRIX: Record<string, StateMatrixRow> = {
     // D65 1239: the approval became a decision point inside `review` and the escalation ask is
     // answered by the responder, so no state pauses; the only pause is the host executor
     // transform (1232), which is applied at the app seam and never declared here.
-    'task-pipeline': { resumeRerunStates: [], pauseGates: [], entryClass: 'repeatable' },
+    // 1577: precheck records its route once per run; later stages retain their replay policies.
+    'task-pipeline': { resumeRerunStates: ['precheck'], pauseGates: [], entryClass: 'identity-deduplicated' },
     // D65 1241: the four operator gates are evidence-bound decision points, so no state pauses.
     'idea-pipeline': { resumeRerunStates: [], pauseGates: [], entryClass: 'repeatable' },
     'history-anatomy': { resumeRerunStates: [], pauseGates: [], entryClass: 'repeatable' },
