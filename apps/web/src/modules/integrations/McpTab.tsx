@@ -17,6 +17,7 @@ import {
     renderClientConfig,
     unmeasuredLabel,
 } from './helpers';
+import { IntegrationDetails } from './IntegrationDetails';
 
 /** The transport choices the Client config card offers, in recommendation order. */
 const MCP_TRANSPORTS: ReadonlyArray<{ id: McpClientTransport; label: string }> = [
@@ -89,6 +90,372 @@ export function McpTab({
     };
     return (
         <div className="flex flex-col gap-4">
+            <IntegrationDetails title="MCP details">
+                <Card>
+                    <CardBody>
+                        <h3 className="text-sm font-semibold mb-2">Resource templates</h3>
+                        {status.mcp.resources.length === 0 ? (
+                            <p className="text-sm text-base-content/70">No resource templates advertised.</p>
+                        ) : (
+                            <ul
+                                className="text-xs font-mono flex flex-col gap-1"
+                                data-testid="integrations-mcp-resources"
+                            >
+                                {status.mcp.resources.map((resource) => (
+                                    <li key={resource.uriTemplate}>
+                                        {resource.uriTemplate}
+                                        {resource.description === '' ? null : (
+                                            <span className="ml-2 font-sans text-base-content/60">
+                                                {resource.description}
+                                            </span>
+                                        )}
+                                    </li>
+                                ))}
+                            </ul>
+                        )}
+                    </CardBody>
+                </Card>
+
+                <Card>
+                    <CardBody>
+                        <h3 className="text-sm font-semibold mb-2">Unadvertised tool usage</h3>
+                        {unadvertisedUsage.length === 0 ? (
+                            <p
+                                className="text-sm text-base-content/70"
+                                data-testid="integrations-mcp-usage-tools-empty"
+                            >
+                                No calls to a tool outside the advertised catalog in this window.
+                            </p>
+                        ) : (
+                            <div className="min-h-0 max-h-[70vh] flex-1 overflow-auto">
+                                <table className="table table-sm w-full" data-testid="integrations-mcp-usage-tools">
+                                    <thead className="sticky top-0 z-10 bg-base-200">
+                                        <tr className="text-xs text-base-content/60">
+                                            <th
+                                                scope="col"
+                                                className="whitespace-nowrap font-mono text-xs font-semibold uppercase tracking-wide"
+                                            >
+                                                Tool
+                                            </th>
+                                            <th
+                                                scope="col"
+                                                className="whitespace-nowrap font-mono text-xs font-semibold uppercase tracking-wide"
+                                            >
+                                                Calls
+                                            </th>
+                                            <th
+                                                scope="col"
+                                                className="whitespace-nowrap font-mono text-xs font-semibold uppercase tracking-wide"
+                                            >
+                                                Failures
+                                            </th>
+                                            <th
+                                                scope="col"
+                                                className="whitespace-nowrap font-mono text-xs font-semibold uppercase tracking-wide"
+                                            >
+                                                p50
+                                            </th>
+                                            <th
+                                                scope="col"
+                                                className="whitespace-nowrap font-mono text-xs font-semibold uppercase tracking-wide"
+                                            >
+                                                p95
+                                            </th>
+                                            <th
+                                                scope="col"
+                                                className="whitespace-nowrap font-mono text-xs font-semibold uppercase tracking-wide"
+                                            >
+                                                Measured
+                                            </th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        {unadvertisedUsage.map((tool) => (
+                                            <tr className="hover:bg-base-200/70" key={tool.tool}>
+                                                <td className="font-mono text-xs">{tool.tool}</td>
+                                                <td>{tool.calls}</td>
+                                                <td>{tool.failures}</td>
+                                                <td>{formatLatency(tool.p50Ms)}</td>
+                                                <td>{formatLatency(tool.p95Ms)}</td>
+                                                <td className="text-xs">{unmeasuredLabel(tool.durationUnmeasured)}</td>
+                                            </tr>
+                                        ))}
+                                    </tbody>
+                                </table>
+                            </div>
+                        )}
+                    </CardBody>
+                </Card>
+
+                <Card>
+                    <CardBody>
+                        <h3 className="text-sm font-semibold mb-2">Resource reads</h3>
+                        {resourceUsage.length === 0 ? (
+                            <p
+                                className="text-sm text-base-content/70"
+                                data-testid="integrations-mcp-usage-resources-empty"
+                            >
+                                No resource reads in this window.
+                            </p>
+                        ) : (
+                            <ul className="text-xs flex flex-col gap-1" data-testid="integrations-mcp-usage-resources">
+                                {resourceUsage.map((resource) => (
+                                    <li key={resource.uri} className="font-mono break-all">
+                                        {resource.uri}
+                                        <span className="ml-2 font-sans text-base-content/60">
+                                            {resource.reads} reads · {resource.failures} failures
+                                        </span>
+                                    </li>
+                                ))}
+                            </ul>
+                        )}
+                    </CardBody>
+                </Card>
+
+                <Card>
+                    <CardBody>
+                        <h3 className="text-sm font-semibold mb-2">Repeated failures</h3>
+                        {clusters.length === 0 ? (
+                            <p
+                                className="text-sm text-base-content/70"
+                                data-testid="integrations-mcp-usage-clusters-empty"
+                            >
+                                No repeated failure pair in this window.
+                            </p>
+                        ) : (
+                            <ul className="text-xs flex flex-col gap-1" data-testid="integrations-mcp-usage-clusters">
+                                {clusters.map((cluster) => (
+                                    <li key={`${cluster.tool}:${cluster.errorCode}`}>
+                                        <span className="font-mono">{cluster.tool}</span> ·{' '}
+                                        <span className="font-mono">{cluster.errorCode}</span> · {cluster.count}× ·{' '}
+                                        {clusterRange(cluster)}
+                                    </li>
+                                ))}
+                            </ul>
+                        )}
+                    </CardBody>
+                </Card>
+
+                <Card>
+                    <CardBody>
+                        <h3 className="text-sm font-semibold mb-2">Recent calls</h3>
+                        {events.length === 0 ? (
+                            <p className="text-sm text-base-content/70">No MCP calls in this window.</p>
+                        ) : (
+                            <div className="min-h-0 max-h-[70vh] flex-1 overflow-auto">
+                                <table className="table table-sm w-full" data-testid="integrations-mcp-calls">
+                                    <thead className="sticky top-0 z-10 bg-base-200">
+                                        <tr className="text-xs text-base-content/60">
+                                            <th
+                                                scope="col"
+                                                className="whitespace-nowrap font-mono text-xs font-semibold uppercase tracking-wide"
+                                            >
+                                                Tool
+                                            </th>
+                                            <th
+                                                scope="col"
+                                                className="whitespace-nowrap font-mono text-xs font-semibold uppercase tracking-wide"
+                                            >
+                                                Duration
+                                            </th>
+                                            <th
+                                                scope="col"
+                                                className="whitespace-nowrap font-mono text-xs font-semibold uppercase tracking-wide"
+                                            >
+                                                Outcome
+                                            </th>
+                                            <th
+                                                scope="col"
+                                                className="whitespace-nowrap font-mono text-xs font-semibold uppercase tracking-wide"
+                                            >
+                                                Error code
+                                            </th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        {events.map((event) => (
+                                            <tr className="hover:bg-base-200/70" key={event.id}>
+                                                <td className="font-mono text-xs">{event.tool ?? event.eventName}</td>
+                                                <td>
+                                                    {event.durationMs === null || event.durationMs === undefined
+                                                        ? '—'
+                                                        : `${event.durationMs}ms`}
+                                                </td>
+                                                <td>{event.outcome ?? '—'}</td>
+                                                <td className="font-mono text-xs">{event.errorCode ?? '—'}</td>
+                                            </tr>
+                                        ))}
+                                    </tbody>
+                                </table>
+                            </div>
+                        )}
+                    </CardBody>
+                </Card>
+
+                <Card>
+                    <CardBody>
+                        <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+                            <h3 className="text-sm font-semibold">Client config</h3>
+                            <div className="flex flex-wrap items-center gap-1" data-testid="integrations-mcp-transport">
+                                {MCP_TRANSPORTS.map((option) => (
+                                    <Button
+                                        key={option.id}
+                                        size="sm"
+                                        variant={option.id === transport ? 'primary' : 'ghost'}
+                                        data-testid={`integrations-mcp-transport-${option.id}`}
+                                        onClick={() => setTransport(option.id)}
+                                    >
+                                        {option.label}
+                                    </Button>
+                                ))}
+                            </div>
+                        </div>
+                        <ModuleTabs
+                            tabs={MCP_CLIENT_AGENTS.map((agent) => ({
+                                id: agent,
+                                label: renderClientConfig(status, agent, transport, fallbackOrigin).label,
+                            }))}
+                            value={clientAgent}
+                            onChange={(id) => setClientAgent(id as McpClientAgent)}
+                            label="MCP client agents"
+                            idPrefix="integrations-mcp-client"
+                            className="mb-2 flex-wrap"
+                        />
+                        <div
+                            id={`integrations-mcp-client-panel-${clientAgent}`}
+                            role="tabpanel"
+                            aria-labelledby={`integrations-mcp-client-${clientAgent}`}
+                        >
+                            <div className="flex items-center justify-between gap-2 mb-1">
+                                <p
+                                    className="font-mono text-xs text-base-content/70"
+                                    data-testid="integrations-mcp-client-path"
+                                >
+                                    {view.configPath} · {view.format}
+                                </p>
+                                <Button size="sm" variant="ghost" onClick={() => copy(view.snippet)}>
+                                    Copy
+                                </Button>
+                            </div>
+                            <pre
+                                className="overflow-auto rounded bg-base-200 p-2 text-xs"
+                                data-testid="integrations-mcp-snippet"
+                            >
+                                {view.snippet}
+                            </pre>
+                            <p
+                                className="mt-2 text-xs text-base-content/70"
+                                data-testid="integrations-mcp-client-transport"
+                            >
+                                {view.transportNote}
+                            </p>
+                            <p className="mt-1 text-xs text-base-content/70" data-testid="integrations-mcp-client-auth">
+                                {view.authNote}
+                            </p>
+                            {view.exportCommand === null ? null : (
+                                <div className="mt-2">
+                                    <div className="flex items-center justify-between gap-2 mb-1">
+                                        <h4 className="text-xs font-semibold">Set the token first</h4>
+                                        <Button
+                                            size="sm"
+                                            variant="ghost"
+                                            onClick={() => copy(view.exportCommand ?? '')}
+                                        >
+                                            Copy
+                                        </Button>
+                                    </div>
+                                    <pre
+                                        className="overflow-auto rounded bg-base-200 p-2 text-xs"
+                                        data-testid="integrations-mcp-client-export"
+                                    >
+                                        {view.exportCommand}
+                                    </pre>
+                                </div>
+                            )}
+                        </div>
+                    </CardBody>
+                </Card>
+
+                <Card>
+                    <CardBody>
+                        <h3 className="text-sm font-semibold mb-2">Agent readiness</h3>
+                        {readiness === null || !readiness.available ? (
+                            <p
+                                className="text-sm text-base-content/70"
+                                data-testid="integrations-mcp-readiness-unavailable"
+                            >
+                                {readiness?.reason ?? 'This server does not report per-agent readiness.'}
+                            </p>
+                        ) : (
+                            <ul className="flex flex-col gap-2 text-xs" data-testid="integrations-mcp-readiness">
+                                {readiness.agents.map((entry) => (
+                                    <li key={entry.agent} data-testid={`integrations-readiness-${entry.agent}`}>
+                                        <div className="flex flex-wrap items-center gap-2">
+                                            <span className="font-semibold">{entry.label}</span>
+                                            <Badge variant={READINESS_TONE[entry.state]} size="sm">
+                                                {entry.state}
+                                            </Badge>
+                                            <span className="font-mono text-[11px] text-base-content/60">
+                                                {entry.transport ?? 'no entry'} · {entry.observedCalls} calls
+                                            </span>
+                                        </div>
+                                        <div className="text-base-content/70">{entry.detail}</div>
+                                        {entry.remedy === null ? null : (
+                                            <div className="text-base-content/60">→ {entry.remedy}</div>
+                                        )}
+                                    </li>
+                                ))}
+                            </ul>
+                        )}
+                    </CardBody>
+                </Card>
+
+                {command === null ? null : (
+                    <Card>
+                        <CardBody>
+                            <div className="flex items-center justify-between gap-2 mb-2">
+                                <h3 className="text-sm font-semibold">Project command</h3>
+                                <Button size="sm" variant="ghost" onClick={() => copy(command)}>
+                                    Copy
+                                </Button>
+                            </div>
+                            <pre
+                                className="overflow-auto rounded bg-base-200 p-2 text-xs"
+                                data-testid="integrations-mcp-project-command"
+                            >
+                                {command}
+                            </pre>
+                            {gatewayCommand === null ? null : (
+                                <>
+                                    <h4 className="text-xs font-semibold mt-3 mb-1">Gateway command</h4>
+                                    <pre
+                                        className="overflow-auto rounded bg-base-200 p-2 text-xs"
+                                        data-testid="integrations-mcp-gateway-command"
+                                    >
+                                        {gatewayCommand}
+                                    </pre>
+                                </>
+                            )}
+                            {probe === null ? null : (
+                                <>
+                                    <div className="flex items-center justify-between gap-2 mt-3 mb-1">
+                                        <h4 className="text-xs font-semibold">Discovery probe</h4>
+                                        <Button size="sm" variant="ghost" onClick={() => copy(probe)}>
+                                            Copy
+                                        </Button>
+                                    </div>
+                                    <pre
+                                        className="overflow-auto rounded bg-base-200 p-2 text-xs"
+                                        data-testid="integrations-mcp-probe"
+                                    >
+                                        {probe}
+                                    </pre>
+                                </>
+                            )}
+                        </CardBody>
+                    </Card>
+                )}
+            </IntegrationDetails>
             {needsProjectMcp ? (
                 <div
                     role="status"
@@ -134,80 +501,124 @@ export function McpTab({
                             No advertised tool matches “{query}”.
                         </p>
                     ) : (
-                        <table className="table table-sm w-full" data-testid="integrations-mcp-tools">
-                            <thead>
-                                <tr>
-                                    <th scope="col">Tool</th>
-                                    <th scope="col">Origin</th>
-                                    <th scope="col">Access</th>
-                                    <th scope="col">Calls</th>
-                                    <th scope="col">Failures</th>
-                                    <th scope="col">p50 / p95</th>
-                                    <th scope="col">Last call</th>
-                                    <th scope="col">Schema</th>
-                                </tr>
-                            </thead>
-                            <tbody>
-                                {tools.map((tool) => {
-                                    const row = usageByName.get(tool.name);
-                                    return (
-                                        <tr key={tool.name} data-testid={`integrations-tool-${tool.name}`}>
-                                            <td className="font-mono text-xs">{tool.name}</td>
-                                            <td>
-                                                <Badge
-                                                    variant={
-                                                        tool.origin === 'built-in'
-                                                            ? 'primary'
-                                                            : tool.origin === 'manifest'
-                                                              ? 'info'
-                                                              : 'secondary'
-                                                    }
-                                                    size="sm"
-                                                >
-                                                    {tool.origin}
-                                                </Badge>
-                                            </td>
-                                            <td>
-                                                <Badge
-                                                    variant={tool.annotations.readOnlyHint ? 'success' : 'warning'}
-                                                    size="sm"
-                                                >
-                                                    {tool.annotations.readOnlyHint ? 'read' : 'write'}
-                                                </Badge>
-                                            </td>
-                                            <td>{row?.calls ?? 0}</td>
-                                            <td>{row?.failures ?? 0}</td>
-                                            <td>
-                                                {row === undefined
-                                                    ? '—'
-                                                    : `${formatLatency(row.p50Ms)} / ${formatLatency(row.p95Ms)}`}
-                                            </td>
-                                            <td>{formatWhen(row?.lastCalledAt ?? null)}</td>
-                                            <td>
-                                                <details>
-                                                    <summary className="cursor-pointer text-xs">input schema</summary>
-                                                    <pre className="mt-1 max-h-64 overflow-auto rounded bg-base-200 p-2 text-xs">
-                                                        {JSON.stringify(tool.inputSchema, null, 2)}
-                                                    </pre>
-                                                </details>
-                                            </td>
-                                        </tr>
-                                    );
-                                })}
-                            </tbody>
-                        </table>
+                        <div className="min-h-0 max-h-[70vh] flex-1 overflow-auto">
+                            <table className="table table-sm w-full" data-testid="integrations-mcp-tools">
+                                <thead className="sticky top-0 z-10 bg-base-200">
+                                    <tr className="text-xs text-base-content/60">
+                                        <th
+                                            scope="col"
+                                            className="whitespace-nowrap font-mono text-xs font-semibold uppercase tracking-wide"
+                                        >
+                                            Tool
+                                        </th>
+                                        <th
+                                            scope="col"
+                                            className="whitespace-nowrap font-mono text-xs font-semibold uppercase tracking-wide"
+                                        >
+                                            Origin
+                                        </th>
+                                        <th
+                                            scope="col"
+                                            className="whitespace-nowrap font-mono text-xs font-semibold uppercase tracking-wide"
+                                        >
+                                            Access
+                                        </th>
+                                        <th
+                                            scope="col"
+                                            className="whitespace-nowrap font-mono text-xs font-semibold uppercase tracking-wide"
+                                        >
+                                            Calls
+                                        </th>
+                                        <th
+                                            scope="col"
+                                            className="whitespace-nowrap font-mono text-xs font-semibold uppercase tracking-wide"
+                                        >
+                                            Failures
+                                        </th>
+                                        <th
+                                            scope="col"
+                                            className="whitespace-nowrap font-mono text-xs font-semibold uppercase tracking-wide"
+                                        >
+                                            p50 / p95
+                                        </th>
+                                        <th
+                                            scope="col"
+                                            className="whitespace-nowrap font-mono text-xs font-semibold uppercase tracking-wide"
+                                        >
+                                            Last call
+                                        </th>
+                                        <th
+                                            scope="col"
+                                            className="whitespace-nowrap font-mono text-xs font-semibold uppercase tracking-wide"
+                                        >
+                                            Schema
+                                        </th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    {tools.map((tool) => {
+                                        const row = usageByName.get(tool.name);
+                                        return (
+                                            <tr
+                                                className="hover:bg-base-200/70"
+                                                key={tool.name}
+                                                data-testid={`integrations-tool-${tool.name}`}
+                                            >
+                                                <td className="font-mono text-xs">{tool.name}</td>
+                                                <td>
+                                                    <Badge
+                                                        variant={
+                                                            tool.origin === 'built-in'
+                                                                ? 'primary'
+                                                                : tool.origin === 'manifest'
+                                                                  ? 'info'
+                                                                  : 'secondary'
+                                                        }
+                                                        size="sm"
+                                                    >
+                                                        {tool.origin}
+                                                    </Badge>
+                                                </td>
+                                                <td>
+                                                    <Badge
+                                                        variant={tool.annotations.readOnlyHint ? 'success' : 'warning'}
+                                                        size="sm"
+                                                    >
+                                                        {tool.annotations.readOnlyHint ? 'read' : 'write'}
+                                                    </Badge>
+                                                </td>
+                                                <td>{row?.calls ?? 0}</td>
+                                                <td>{row?.failures ?? 0}</td>
+                                                <td>
+                                                    {row === undefined
+                                                        ? '—'
+                                                        : `${formatLatency(row.p50Ms)} / ${formatLatency(row.p95Ms)}`}
+                                                </td>
+                                                <td>{formatWhen(row?.lastCalledAt ?? null)}</td>
+                                                <td>
+                                                    <details>
+                                                        <summary className="cursor-pointer text-xs">
+                                                            input schema
+                                                        </summary>
+                                                        <pre className="mt-1 max-h-64 overflow-auto rounded bg-base-200 p-2 text-xs">
+                                                            {JSON.stringify(tool.inputSchema, null, 2)}
+                                                        </pre>
+                                                    </details>
+                                                </td>
+                                            </tr>
+                                        );
+                                    })}
+                                </tbody>
+                            </table>
+                        </div>
                     )}
                 </CardBody>
             </Card>
 
-            <Card>
-                <CardBody>
-                    <h2 className="text-sm font-semibold mb-2">Exposure findings</h2>
-                    {issues.length === 0 ? (
-                        <p className="text-sm text-base-content/70" data-testid="integrations-mcp-exposure-clear">
-                            Every workflow that opted into MCP exposure is advertised.
-                        </p>
-                    ) : (
+            {issues.length > 0 ? (
+                <Card>
+                    <CardBody>
+                        <h2 className="text-sm font-semibold mb-2">Exposure findings</h2>
                         <ul className="flex flex-col gap-2 text-xs" data-testid="integrations-mcp-exposure">
                             {issues.map((issue) => (
                                 <li key={`${issue.tool}:${issue.file}:${issue.reason}`}>
@@ -221,307 +632,9 @@ export function McpTab({
                                 </li>
                             ))}
                         </ul>
-                    )}
-                </CardBody>
-            </Card>
-
-            <Card>
-                <CardBody>
-                    <h2 className="text-sm font-semibold mb-2">Resource templates</h2>
-                    {status.mcp.resources.length === 0 ? (
-                        <p className="text-sm text-base-content/70">No resource templates advertised.</p>
-                    ) : (
-                        <ul className="text-xs font-mono flex flex-col gap-1" data-testid="integrations-mcp-resources">
-                            {status.mcp.resources.map((resource) => (
-                                <li key={resource.uriTemplate}>
-                                    {resource.uriTemplate}
-                                    {resource.description === '' ? null : (
-                                        <span className="ml-2 font-sans text-base-content/60">
-                                            {resource.description}
-                                        </span>
-                                    )}
-                                </li>
-                            ))}
-                        </ul>
-                    )}
-                </CardBody>
-            </Card>
-
-            <Card>
-                <CardBody>
-                    <h2 className="text-sm font-semibold mb-2">Unadvertised tool usage</h2>
-                    {unadvertisedUsage.length === 0 ? (
-                        <p className="text-sm text-base-content/70" data-testid="integrations-mcp-usage-tools-empty">
-                            No calls to a tool outside the advertised catalog in this window.
-                        </p>
-                    ) : (
-                        <table className="table table-sm w-full" data-testid="integrations-mcp-usage-tools">
-                            <thead>
-                                <tr>
-                                    <th scope="col">Tool</th>
-                                    <th scope="col">Calls</th>
-                                    <th scope="col">Failures</th>
-                                    <th scope="col">p50</th>
-                                    <th scope="col">p95</th>
-                                    <th scope="col">Measured</th>
-                                </tr>
-                            </thead>
-                            <tbody>
-                                {unadvertisedUsage.map((tool) => (
-                                    <tr key={tool.tool}>
-                                        <td className="font-mono text-xs">{tool.tool}</td>
-                                        <td>{tool.calls}</td>
-                                        <td>{tool.failures}</td>
-                                        <td>{formatLatency(tool.p50Ms)}</td>
-                                        <td>{formatLatency(tool.p95Ms)}</td>
-                                        <td className="text-xs">{unmeasuredLabel(tool.durationUnmeasured)}</td>
-                                    </tr>
-                                ))}
-                            </tbody>
-                        </table>
-                    )}
-                </CardBody>
-            </Card>
-
-            <Card>
-                <CardBody>
-                    <h2 className="text-sm font-semibold mb-2">Resource reads</h2>
-                    {resourceUsage.length === 0 ? (
-                        <p
-                            className="text-sm text-base-content/70"
-                            data-testid="integrations-mcp-usage-resources-empty"
-                        >
-                            No resource reads in this window.
-                        </p>
-                    ) : (
-                        <ul className="text-xs flex flex-col gap-1" data-testid="integrations-mcp-usage-resources">
-                            {resourceUsage.map((resource) => (
-                                <li key={resource.uri} className="font-mono break-all">
-                                    {resource.uri}
-                                    <span className="ml-2 font-sans text-base-content/60">
-                                        {resource.reads} reads · {resource.failures} failures
-                                    </span>
-                                </li>
-                            ))}
-                        </ul>
-                    )}
-                </CardBody>
-            </Card>
-
-            <Card>
-                <CardBody>
-                    <h2 className="text-sm font-semibold mb-2">Repeated failures</h2>
-                    {clusters.length === 0 ? (
-                        <p className="text-sm text-base-content/70" data-testid="integrations-mcp-usage-clusters-empty">
-                            No repeated failure pair in this window.
-                        </p>
-                    ) : (
-                        <ul className="text-xs flex flex-col gap-1" data-testid="integrations-mcp-usage-clusters">
-                            {clusters.map((cluster) => (
-                                <li key={`${cluster.tool}:${cluster.errorCode}`}>
-                                    <span className="font-mono">{cluster.tool}</span> ·{' '}
-                                    <span className="font-mono">{cluster.errorCode}</span> · {cluster.count}× ·{' '}
-                                    {clusterRange(cluster)}
-                                </li>
-                            ))}
-                        </ul>
-                    )}
-                </CardBody>
-            </Card>
-
-            <Card>
-                <CardBody>
-                    <h2 className="text-sm font-semibold mb-2">Recent calls</h2>
-                    {events.length === 0 ? (
-                        <p className="text-sm text-base-content/70">No MCP calls in this window.</p>
-                    ) : (
-                        <table className="table table-sm w-full" data-testid="integrations-mcp-calls">
-                            <thead>
-                                <tr>
-                                    <th scope="col">Tool</th>
-                                    <th scope="col">Duration</th>
-                                    <th scope="col">Outcome</th>
-                                    <th scope="col">Error code</th>
-                                </tr>
-                            </thead>
-                            <tbody>
-                                {events.map((event) => (
-                                    <tr key={event.id}>
-                                        <td className="font-mono text-xs">{event.tool ?? event.eventName}</td>
-                                        <td>
-                                            {event.durationMs === null || event.durationMs === undefined
-                                                ? '—'
-                                                : `${event.durationMs}ms`}
-                                        </td>
-                                        <td>{event.outcome ?? '—'}</td>
-                                        <td className="font-mono text-xs">{event.errorCode ?? '—'}</td>
-                                    </tr>
-                                ))}
-                            </tbody>
-                        </table>
-                    )}
-                </CardBody>
-            </Card>
-
-            <Card>
-                <CardBody>
-                    <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
-                        <h2 className="text-sm font-semibold">Client config</h2>
-                        <div className="flex flex-wrap items-center gap-1" data-testid="integrations-mcp-transport">
-                            {MCP_TRANSPORTS.map((option) => (
-                                <Button
-                                    key={option.id}
-                                    size="sm"
-                                    variant={option.id === transport ? 'primary' : 'ghost'}
-                                    data-testid={`integrations-mcp-transport-${option.id}`}
-                                    onClick={() => setTransport(option.id)}
-                                >
-                                    {option.label}
-                                </Button>
-                            ))}
-                        </div>
-                    </div>
-                    <ModuleTabs
-                        tabs={MCP_CLIENT_AGENTS.map((agent) => ({
-                            id: agent,
-                            label: renderClientConfig(status, agent, transport, fallbackOrigin).label,
-                        }))}
-                        value={clientAgent}
-                        onChange={(id) => setClientAgent(id as McpClientAgent)}
-                        label="MCP client agents"
-                        idPrefix="integrations-mcp-client"
-                        className="mb-2 flex-wrap"
-                    />
-                    <div
-                        id={`integrations-mcp-client-panel-${clientAgent}`}
-                        role="tabpanel"
-                        aria-labelledby={`integrations-mcp-client-${clientAgent}`}
-                    >
-                        <div className="flex items-center justify-between gap-2 mb-1">
-                            <p
-                                className="font-mono text-xs text-base-content/70"
-                                data-testid="integrations-mcp-client-path"
-                            >
-                                {view.configPath} · {view.format}
-                            </p>
-                            <Button size="sm" variant="ghost" onClick={() => copy(view.snippet)}>
-                                Copy
-                            </Button>
-                        </div>
-                        <pre
-                            className="overflow-auto rounded bg-base-200 p-2 text-xs"
-                            data-testid="integrations-mcp-snippet"
-                        >
-                            {view.snippet}
-                        </pre>
-                        <p
-                            className="mt-2 text-xs text-base-content/70"
-                            data-testid="integrations-mcp-client-transport"
-                        >
-                            {view.transportNote}
-                        </p>
-                        <p className="mt-1 text-xs text-base-content/70" data-testid="integrations-mcp-client-auth">
-                            {view.authNote}
-                        </p>
-                        {view.exportCommand === null ? null : (
-                            <div className="mt-2">
-                                <div className="flex items-center justify-between gap-2 mb-1">
-                                    <h3 className="text-xs font-semibold">Set the token first</h3>
-                                    <Button size="sm" variant="ghost" onClick={() => copy(view.exportCommand ?? '')}>
-                                        Copy
-                                    </Button>
-                                </div>
-                                <pre
-                                    className="overflow-auto rounded bg-base-200 p-2 text-xs"
-                                    data-testid="integrations-mcp-client-export"
-                                >
-                                    {view.exportCommand}
-                                </pre>
-                            </div>
-                        )}
-                    </div>
-                </CardBody>
-            </Card>
-
-            <Card>
-                <CardBody>
-                    <h2 className="text-sm font-semibold mb-2">Agent readiness</h2>
-                    {readiness === null || !readiness.available ? (
-                        <p
-                            className="text-sm text-base-content/70"
-                            data-testid="integrations-mcp-readiness-unavailable"
-                        >
-                            {readiness?.reason ?? 'This server does not report per-agent readiness.'}
-                        </p>
-                    ) : (
-                        <ul className="flex flex-col gap-2 text-xs" data-testid="integrations-mcp-readiness">
-                            {readiness.agents.map((entry) => (
-                                <li key={entry.agent} data-testid={`integrations-readiness-${entry.agent}`}>
-                                    <div className="flex flex-wrap items-center gap-2">
-                                        <span className="font-semibold">{entry.label}</span>
-                                        <Badge variant={READINESS_TONE[entry.state]} size="sm">
-                                            {entry.state}
-                                        </Badge>
-                                        <span className="font-mono text-[11px] text-base-content/60">
-                                            {entry.transport ?? 'no entry'} · {entry.observedCalls} calls
-                                        </span>
-                                    </div>
-                                    <div className="text-base-content/70">{entry.detail}</div>
-                                    {entry.remedy === null ? null : (
-                                        <div className="text-base-content/60">→ {entry.remedy}</div>
-                                    )}
-                                </li>
-                            ))}
-                        </ul>
-                    )}
-                </CardBody>
-            </Card>
-
-            {command === null ? null : (
-                <Card>
-                    <CardBody>
-                        <div className="flex items-center justify-between gap-2 mb-2">
-                            <h2 className="text-sm font-semibold">Project command</h2>
-                            <Button size="sm" variant="ghost" onClick={() => copy(command)}>
-                                Copy
-                            </Button>
-                        </div>
-                        <pre
-                            className="overflow-auto rounded bg-base-200 p-2 text-xs"
-                            data-testid="integrations-mcp-project-command"
-                        >
-                            {command}
-                        </pre>
-                        {gatewayCommand === null ? null : (
-                            <>
-                                <h3 className="text-xs font-semibold mt-3 mb-1">Gateway command</h3>
-                                <pre
-                                    className="overflow-auto rounded bg-base-200 p-2 text-xs"
-                                    data-testid="integrations-mcp-gateway-command"
-                                >
-                                    {gatewayCommand}
-                                </pre>
-                            </>
-                        )}
-                        {probe === null ? null : (
-                            <>
-                                <div className="flex items-center justify-between gap-2 mt-3 mb-1">
-                                    <h3 className="text-xs font-semibold">Discovery probe</h3>
-                                    <Button size="sm" variant="ghost" onClick={() => copy(probe)}>
-                                        Copy
-                                    </Button>
-                                </div>
-                                <pre
-                                    className="overflow-auto rounded bg-base-200 p-2 text-xs"
-                                    data-testid="integrations-mcp-probe"
-                                >
-                                    {probe}
-                                </pre>
-                            </>
-                        )}
                     </CardBody>
                 </Card>
-            )}
+            ) : null}
         </div>
     );
 }

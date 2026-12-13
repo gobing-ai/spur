@@ -12,6 +12,7 @@ import {
     surfaceState,
     unmeasuredLabel,
 } from './helpers';
+import { IntegrationDetails } from './IntegrationDetails';
 
 /**
  * Integrations › Summary (task 1424 R3).
@@ -153,7 +154,7 @@ function Slice({
     return (
         <Card>
             <CardBody>
-                <h2 className="text-sm font-semibold mb-2">{title}</h2>
+                <h3 className="text-sm font-semibold mb-2">{title}</h3>
                 {isEmpty ? (
                     <p className="text-sm text-base-content/70" data-testid={`${testId}-empty`}>
                         {empty}
@@ -198,6 +199,145 @@ export function SummaryTab({
     const clusters = usage?.failureClusters ?? [];
     return (
         <div className="flex flex-col gap-4">
+            <IntegrationDetails title="Summary details">
+                <Slice
+                    title="Tool latency"
+                    testId="integrations-usage-tools"
+                    isEmpty={tools.length === 0}
+                    empty="No MCP tool calls in this window."
+                    head={['Tool', 'Calls', 'Failures', 'p50', 'p95', 'Measured']}
+                >
+                    {tools.map((tool) => (
+                        <tr key={tool.tool} data-testid={`integrations-usage-tool-${tool.tool}`}>
+                            <td className="font-mono text-xs">{tool.tool}</td>
+                            <td>{tool.calls}</td>
+                            <td>{tool.failures}</td>
+                            <td>{formatLatency(tool.p50Ms)}</td>
+                            <td>{formatLatency(tool.p95Ms)}</td>
+                            <td className="text-xs">{unmeasuredLabel(tool.durationUnmeasured)}</td>
+                        </tr>
+                    ))}
+                </Slice>
+
+                <Slice
+                    title="Resource reads"
+                    testId="integrations-usage-resources"
+                    isEmpty={resources.length === 0}
+                    empty="No resource reads in this window."
+                    head={['Resource', 'Reads', 'Failures']}
+                >
+                    {resources.map((resource) => (
+                        <tr key={resource.uri}>
+                            <td className="font-mono text-xs break-all">{resource.uri}</td>
+                            <td>{resource.reads}</td>
+                            <td>{resource.failures}</td>
+                        </tr>
+                    ))}
+                </Slice>
+
+                <Slice
+                    title="Actor attribution"
+                    testId="integrations-usage-actors"
+                    isEmpty={actors.length === 0}
+                    empty="No actor attribution in this window."
+                    head={['Actor', 'Calls', 'Failures']}
+                >
+                    {actors.map((actor) => (
+                        <tr key={actor.actor}>
+                            <td className="font-mono text-xs">{actor.actor}</td>
+                            <td>{actor.calls}</td>
+                            <td>{actor.failures}</td>
+                        </tr>
+                    ))}
+                </Slice>
+
+                <Slice
+                    title="A2A intake"
+                    testId="integrations-usage-a2a"
+                    isEmpty={members.length === 0}
+                    empty="No A2A intake in this window."
+                    head={['Member', 'Received', 'Replayed', 'Conflict', 'Cancelled']}
+                >
+                    {members.map((member) => (
+                        <tr key={member.member}>
+                            <td className="font-mono text-xs">{member.member}</td>
+                            <td>{member.received}</td>
+                            <td>{member.replayed}</td>
+                            <td>{member.conflict}</td>
+                            <td>{member.cancelled}</td>
+                        </tr>
+                    ))}
+                </Slice>
+
+                <Slice
+                    title="Auth refusals"
+                    testId="integrations-usage-denials"
+                    isEmpty={denials.length === 0}
+                    empty="No refused credentials in this window."
+                    head={['Surface', 'Reason', 'Count']}
+                >
+                    {denials.map((denial) => (
+                        <tr key={`${denial.surface}:${denial.reason}`}>
+                            <td>{denial.surface}</td>
+                            <td>{denial.reason}</td>
+                            <td>{denial.count}</td>
+                        </tr>
+                    ))}
+                </Slice>
+
+                <Slice
+                    title="Repeated failures"
+                    testId="integrations-usage-clusters"
+                    isEmpty={clusters.length === 0}
+                    empty="No repeated failure pair in this window."
+                    head={['Tool', 'Error code', 'Count', 'Window']}
+                >
+                    {clusters.map((cluster) => (
+                        <tr key={`${cluster.tool}:${cluster.errorCode}`}>
+                            <td className="font-mono text-xs">{cluster.tool}</td>
+                            <td className="font-mono text-xs">{cluster.errorCode}</td>
+                            <td>{cluster.count}</td>
+                            <td className="text-xs">{clusterRange(cluster)}</td>
+                        </tr>
+                    ))}
+                </Slice>
+
+                {status.gateway.served ? (
+                    <Card>
+                        <CardBody>
+                            <h3 className="text-sm font-semibold mb-2">Gateway</h3>
+                            {status.gateway.counters === null ? (
+                                <p className="text-sm text-base-content/70" data-testid="gateway-counters-unavailable">
+                                    Counters unavailable
+                                    {status.gateway.diagnostic ? `: ${status.gateway.diagnostic}` : ''}
+                                </p>
+                            ) : (
+                                <dl
+                                    className="grid grid-cols-2 gap-2 text-xs sm:grid-cols-4"
+                                    data-testid="gateway-counters"
+                                >
+                                    <div>
+                                        <dt className="text-base-content/60">Since</dt>
+                                        <dd>{formatWhen(status.gateway.counters.since)}</dd>
+                                    </div>
+                                    <div>
+                                        <dt className="text-base-content/60">Requests</dt>
+                                        <dd>{status.gateway.counters.requests}</dd>
+                                    </div>
+                                    <div>
+                                        <dt className="text-base-content/60">4xx</dt>
+                                        <dd>{status.gateway.counters.status4xx}</dd>
+                                    </div>
+                                    <div>
+                                        <dt className="text-base-content/60">5xx</dt>
+                                        <dd>{status.gateway.counters.status5xx}</dd>
+                                    </div>
+                                </dl>
+                            )}
+                        </CardBody>
+                    </Card>
+                ) : null}
+            </IntegrationDetails>
             {status.configDiagnostic === undefined ? null : (
                 <Diagnostic
                     tone="warning"
@@ -255,142 +395,6 @@ export function SummaryTab({
                     </table>
                 </CardBody>
             </Card>
-            <Slice
-                title="Tool latency"
-                testId="integrations-usage-tools"
-                isEmpty={tools.length === 0}
-                empty="No MCP tool calls in this window."
-                head={['Tool', 'Calls', 'Failures', 'p50', 'p95', 'Measured']}
-            >
-                {tools.map((tool) => (
-                    <tr key={tool.tool} data-testid={`integrations-usage-tool-${tool.tool}`}>
-                        <td className="font-mono text-xs">{tool.tool}</td>
-                        <td>{tool.calls}</td>
-                        <td>{tool.failures}</td>
-                        <td>{formatLatency(tool.p50Ms)}</td>
-                        <td>{formatLatency(tool.p95Ms)}</td>
-                        <td className="text-xs">{unmeasuredLabel(tool.durationUnmeasured)}</td>
-                    </tr>
-                ))}
-            </Slice>
-
-            <Slice
-                title="Resource reads"
-                testId="integrations-usage-resources"
-                isEmpty={resources.length === 0}
-                empty="No resource reads in this window."
-                head={['Resource', 'Reads', 'Failures']}
-            >
-                {resources.map((resource) => (
-                    <tr key={resource.uri}>
-                        <td className="font-mono text-xs break-all">{resource.uri}</td>
-                        <td>{resource.reads}</td>
-                        <td>{resource.failures}</td>
-                    </tr>
-                ))}
-            </Slice>
-
-            <Slice
-                title="Actor attribution"
-                testId="integrations-usage-actors"
-                isEmpty={actors.length === 0}
-                empty="No actor attribution in this window."
-                head={['Actor', 'Calls', 'Failures']}
-            >
-                {actors.map((actor) => (
-                    <tr key={actor.actor}>
-                        <td className="font-mono text-xs">{actor.actor}</td>
-                        <td>{actor.calls}</td>
-                        <td>{actor.failures}</td>
-                    </tr>
-                ))}
-            </Slice>
-
-            <Slice
-                title="A2A intake"
-                testId="integrations-usage-a2a"
-                isEmpty={members.length === 0}
-                empty="No A2A intake in this window."
-                head={['Member', 'Received', 'Replayed', 'Conflict', 'Cancelled']}
-            >
-                {members.map((member) => (
-                    <tr key={member.member}>
-                        <td className="font-mono text-xs">{member.member}</td>
-                        <td>{member.received}</td>
-                        <td>{member.replayed}</td>
-                        <td>{member.conflict}</td>
-                        <td>{member.cancelled}</td>
-                    </tr>
-                ))}
-            </Slice>
-
-            <Slice
-                title="Auth refusals"
-                testId="integrations-usage-denials"
-                isEmpty={denials.length === 0}
-                empty="No refused credentials in this window."
-                head={['Surface', 'Reason', 'Count']}
-            >
-                {denials.map((denial) => (
-                    <tr key={`${denial.surface}:${denial.reason}`}>
-                        <td>{denial.surface}</td>
-                        <td>{denial.reason}</td>
-                        <td>{denial.count}</td>
-                    </tr>
-                ))}
-            </Slice>
-
-            <Slice
-                title="Repeated failures"
-                testId="integrations-usage-clusters"
-                isEmpty={clusters.length === 0}
-                empty="No repeated failure pair in this window."
-                head={['Tool', 'Error code', 'Count', 'Window']}
-            >
-                {clusters.map((cluster) => (
-                    <tr key={`${cluster.tool}:${cluster.errorCode}`}>
-                        <td className="font-mono text-xs">{cluster.tool}</td>
-                        <td className="font-mono text-xs">{cluster.errorCode}</td>
-                        <td>{cluster.count}</td>
-                        <td className="text-xs">{clusterRange(cluster)}</td>
-                    </tr>
-                ))}
-            </Slice>
-
-            {status.gateway.served ? (
-                <Card>
-                    <CardBody>
-                        <h2 className="text-sm font-semibold mb-2">Gateway</h2>
-                        {status.gateway.counters === null ? (
-                            <p className="text-sm text-base-content/70" data-testid="gateway-counters-unavailable">
-                                Counters unavailable{status.gateway.diagnostic ? `: ${status.gateway.diagnostic}` : ''}
-                            </p>
-                        ) : (
-                            <dl
-                                className="grid grid-cols-2 gap-2 text-xs sm:grid-cols-4"
-                                data-testid="gateway-counters"
-                            >
-                                <div>
-                                    <dt className="text-base-content/60">Since</dt>
-                                    <dd>{formatWhen(status.gateway.counters.since)}</dd>
-                                </div>
-                                <div>
-                                    <dt className="text-base-content/60">Requests</dt>
-                                    <dd>{status.gateway.counters.requests}</dd>
-                                </div>
-                                <div>
-                                    <dt className="text-base-content/60">4xx</dt>
-                                    <dd>{status.gateway.counters.status4xx}</dd>
-                                </div>
-                                <div>
-                                    <dt className="text-base-content/60">5xx</dt>
-                                    <dd>{status.gateway.counters.status5xx}</dd>
-                                </div>
-                            </dl>
-                        )}
-                    </CardBody>
-                </Card>
-            ) : null}
         </div>
     );
 }

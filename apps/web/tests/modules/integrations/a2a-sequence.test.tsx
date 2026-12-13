@@ -260,15 +260,15 @@ beforeEach(() => {
 });
 
 describe('1454 — the sequence leads the A2A tab (R1)', () => {
-    test('the grid renders before the collapsed configuration drawer', async () => {
+    test('the grid renders with configuration closed by default', async () => {
         const view = renderTab();
         const grid = await waitFor(() => view.getByTestId('integrations-a2a-sequence-grid'));
-        const drawer = view.getByTestId('integrations-a2a-config-drawer');
-        expect(drawer.tagName).toBe('DETAILS');
+        const drawer = view.getByLabelText('A2A configuration', { selector: 'dialog' });
+        expect(drawer.tagName).toBe('DIALOG');
         // Collapsed by default: the sequence owns the view, the configuration is opt-in.
         expect(drawer.hasAttribute('open')).toBe(false);
-        // DOCUMENT_POSITION_FOLLOWING: the drawer comes after the grid.
-        expect(grid.compareDocumentPosition(drawer) & 4).toBe(4);
+        // DOCUMENT_POSITION_FOLLOWING: the grid follows the details control.
+        expect(drawer.compareDocumentPosition(grid) & 4).toBe(4);
         // No capability loss: the moved content is still in the document, under its own testids.
         expect(view.getByTestId('integrations-a2a-members')).toBeTruthy();
     });
@@ -586,7 +586,7 @@ describe('1454 — configuration drawer and the warning (R5)', () => {
         const warning = view.getByTestId('integrations-a2a-no-inbound');
         // The warning is visible above the sequence, not buried in the collapsed drawer.
         expect(warning.compareDocumentPosition(view.getByTestId('integrations-a2a-sequence-grid')) & 4).toBe(4);
-        expect(view.getByTestId('integrations-a2a-config-drawer').hasAttribute('open')).toBe(false);
+        expect(view.getByLabelText('A2A configuration', { selector: 'dialog' }).hasAttribute('open')).toBe(false);
         expect(view.getByTestId('integrations-a2a-members')).toBeTruthy();
     });
 });
@@ -695,7 +695,7 @@ describe('1454 — empty and degraded states (R8)', () => {
             'inbox/timeline answered 500',
         );
         // The configuration detail is never taken down by a failed sequence read.
-        expect(view.getByTestId('integrations-a2a-config-drawer')).toBeTruthy();
+        expect(view.getByLabelText('A2A configuration', { selector: 'dialog' })).toBeTruthy();
         expect(view.getByTestId('integrations-a2a-members')).toBeTruthy();
     });
 

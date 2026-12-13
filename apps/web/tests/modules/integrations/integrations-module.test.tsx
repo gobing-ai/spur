@@ -498,9 +498,9 @@ describe('1454 — the sequence leads the A2A tab through the module shell (R1/R
         const grid = await waitFor(() => view.getByTestId('integrations-a2a-sequence-grid'));
         // The arrow is drawn for the row the shell's own seam returned.
         expect(view.getByTestId('integrations-a2a-arrow-trigger-m1').textContent).toContain('operator → proj-coder');
-        const drawer = view.getByTestId('integrations-a2a-config-drawer');
+        const drawer = view.getByLabelText('A2A configuration', { selector: 'dialog' });
         expect(drawer.hasAttribute('open')).toBe(false);
-        expect(grid.compareDocumentPosition(drawer) & 4).toBe(4);
+        expect(drawer.compareDocumentPosition(grid) & 4).toBe(4);
         // The Members content is still reachable inside the disclosure (no capability loss).
         expect(view.getByTestId('integrations-a2a-members')).toBeTruthy();
     });
@@ -1056,6 +1056,7 @@ describe('1449 — diagnostics, client config tabs and readiness pins', () => {
     test('each agent tab renders its own native format, and the transport toggle drives the shape', async () => {
         const view = render(<IntegrationsModule seams={makeSeams()} />);
         await openClientConfig(view);
+        fireEvent.click(view.getByRole('button', { name: 'MCP details' }));
         // The default agent is Claude Code over the gateway bridge.
         expect(view.getByTestId('integrations-mcp-snippet').textContent).toContain('"mcpServers"');
         // ModuleTabs owns the ids (`integrations-mcp-client-<agent>`), not a data-testid.

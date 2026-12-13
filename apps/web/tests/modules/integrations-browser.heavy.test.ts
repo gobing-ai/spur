@@ -60,6 +60,24 @@ test.skipIf(availableBrowserBinary() === undefined)(
                             { sessionId: page },
                         );
                         expect(runtime).toMatch(/^server v\d+\.\d+\.\d+ · up /);
+                        const openDetails = async (title: string) => {
+                            const label = JSON.stringify(title);
+                            await browser.evaluate(
+                                `Array.from(document.querySelectorAll('button')).find(button => button.getAttribute('aria-label') === ${label}).click()`,
+                                { sessionId: page },
+                            );
+                            await browser.waitFor(`document.querySelector('dialog:modal')?.ariaLabel === ${label}`, {
+                                sessionId: page,
+                                label: title,
+                                timeoutMs: 5000,
+                            });
+                        };
+                        expect(
+                            await browser.evaluate('Boolean(document.querySelector("dialog:modal"))', {
+                                sessionId: page,
+                            }),
+                        ).toBe(false);
+                        await openDetails('Summary details');
                         // 1439 R1: the live window is populated by this run's own MCP calls, so the
                         // tool-latency slice must show them rather than an empty state.
                         const usageTools = await browser.evaluate<string>(
@@ -67,6 +85,24 @@ test.skipIf(availableBrowserBinary() === undefined)(
                             { sessionId: page },
                         );
                         expect(usageTools).toContain('sp_task_list');
+                        await browser.send(
+                            'Input.dispatchKeyEvent',
+                            { type: 'rawKeyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 },
+                            page,
+                        );
+                        await browser.send(
+                            'Input.dispatchKeyEvent',
+                            { type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 },
+                            page,
+                        );
+                        await browser.waitFor(
+                            '!document.querySelector("dialog:modal") && document.activeElement?.ariaLabel === "Summary details"',
+                            {
+                                sessionId: page,
+                                label: 'Escape dismisses Summary details and restores focus',
+                                timeoutMs: 5000,
+                            },
+                        );
                         for (const theme of ['light', 'dark']) {
                             await browser.evaluate(`document.documentElement.setAttribute('data-theme', '${theme}')`, {
                                 sessionId: page,
@@ -98,16 +134,46 @@ test.skipIf(availableBrowserBinary() === undefined)(
                             { sessionId: page },
                         );
                         expect(exposure).toContain('duplicate');
+                        expect(
+                            await browser.evaluate(
+                                'document.querySelector("[data-testid=integrations-mcp-tools] thead").classList.contains("sticky")',
+                                { sessionId: page },
+                            ),
+                        ).toBe(true);
+                        await openDetails('MCP details');
                         const command = await browser.evaluate<string>(
                             'document.querySelector("[data-testid=integrations-mcp-project-command]")?.textContent ?? ""',
                             { sessionId: page },
                         );
                         expect(command).toContain('spur mcp --url');
+                        const copied = await browser.evaluate<string>(
+                            `(() => {
+                                let copied = '';
+                                Object.defineProperty(navigator, 'clipboard', {
+                                    configurable: true,
+                                    value: { writeText: async (text) => { copied = text; } },
+                                });
+                                document.querySelector('[data-testid="integrations-mcp-project-command"]')
+                                    .parentElement.parentElement.querySelector('button').click();
+                                return copied;
+                            })()`,
+                            { sessionId: page },
+                        );
+                        expect(copied).toBe(command);
+                        await browser.evaluate(
+                            'document.querySelector(\'dialog:modal button[aria-label="Close details"]\').click()',
+                            { sessionId: page },
+                        );
+                        await browser.waitFor(
+                            '!document.querySelector("dialog:modal") && document.activeElement?.ariaLabel === "MCP details"',
+                            { sessionId: page, label: 'MCP close button restores focus', timeoutMs: 5000 },
+                        );
                         // 1440 R1: the A2A card inspector fetches the live public card on demand and
                         // renders it as text; the live listener has one member, so no warning shows.
                         await browser.evaluate('document.querySelector("#integrations-tab-a2a").click()', {
                             sessionId: page,
                         });
+                        await openDetails('A2A configuration');
                         await browser.waitFor(
                             'Boolean(document.querySelector("[data-testid=integrations-a2a-members]"))',
                             { sessionId: page, label: 'live Integrations A2A tab', timeoutMs: 30_000 },
@@ -136,7 +202,19 @@ test.skipIf(availableBrowserBinary() === undefined)(
                             { sessionId: page },
                         );
                         expect(examples).toContain('a2a card get -o json');
-                        return "four Summary surfaces; MCP token unset is an error and authenticated A2A is on; the served build version and uptime are named; the selected window's tool latency lists this run's own calls; the MCP tab names the workflow namespace and the refused exposure";
+                        await browser.evaluate(
+                            "document.querySelector('dialog:modal [data-details-backdrop]').click()",
+                            { sessionId: page },
+                        );
+                        await browser.waitFor(
+                            '!document.querySelector("dialog:modal") && document.activeElement?.ariaLabel === "A2A configuration"',
+                            {
+                                sessionId: page,
+                                label: 'A2A backdrop dismissal restores focus',
+                                timeoutMs: 5000,
+                            },
+                        );
+                        return 'Summary health and visible diagnostics; three on-demand panels; Escape and focus restoration; Database-style MCP catalog and command copy; A2A Agent Card inspection';
                     } finally {
                         await browser.close();
                     }
@@ -150,6 +228,9 @@ test.skipIf(availableBrowserBinary() === undefined)(
             expect(receipt.verdict).toBe('PASS');
             expect(receipt.steps).toContainEqual(
                 expect.objectContaining({ step: 'integrations-board', status: 'passed' }),
+            );
+            expect(receipt.steps).toContainEqual(
+                expect.objectContaining({ step: 'mcp-fleet-handoff', status: 'passed' }),
             );
         } finally {
             await removeBoardBuild(build);
