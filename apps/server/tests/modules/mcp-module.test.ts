@@ -688,6 +688,51 @@ describe('AC2 — tools delegate to @gobing-ai/spur-app', () => {
         expect(result.runId).toBe('r-new');
     });
 
+    test('sp_workflow_run background returns the durable launch handle without running inline', async () => {
+        const launches: unknown[] = [];
+        const { app, recorder } = makeHarness({ enabled: true, authEnv: 'SPUR_MCP_TOKEN' }, undefined, undefined, {
+            launchWorkflow: async (...args: unknown[]) => {
+                launches.push(args);
+                return { status: 'started', runId: 'r-detached' };
+            },
+        });
+        const res = await post(app, {
+            token: TOKEN,
+            body: {
+                jsonrpc: '2.0',
+                id: 1,
+                method: 'tools/call',
+                params: {
+                    name: 'sp_workflow_run',
+                    arguments: { file: 'task-pipeline.yaml', vars: { executor: 'fleet' }, background: true },
+                },
+            },
+        });
+        expect(await envelopeResult(res)).toMatchObject({ status: 'started', runId: 'r-detached' });
+        expect(launches).toEqual([['task-pipeline.yaml', { vars: { executor: 'fleet' } }]]);
+        expect(recorder.calls).toEqual([]);
+    });
+
+    test.each([
+        [{ background: true }, 'requires a local Spur server'],
+        [{ background: true, dryRun: true }, 'cannot be combined'],
+        [{ background: 'true' }, 'must be a boolean'],
+    ])('sp_workflow_run refuses invalid background requests (%j)', async (args, diagnostic) => {
+        const { app, recorder } = harness();
+        const res = await post(app, {
+            token: TOKEN,
+            body: {
+                jsonrpc: '2.0',
+                id: 1,
+                method: 'tools/call',
+                params: { name: 'sp_workflow_run', arguments: { file: 'x.yaml', ...args } },
+            },
+        });
+        expect(res.status).toBe(500);
+        expect(JSON.stringify(await jsonOf(res))).toContain(diagnostic);
+        expect(recorder.calls).toEqual([]);
+    });
+
     test('sp_workflow_run refuses non-string vars instead of coercing', async () => {
         const { app } = harness();
         const res = await post(app, {

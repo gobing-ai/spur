@@ -115,6 +115,13 @@ live once in `tools-shared.ts`. `BUILTIN_TOOL_NAMES` and `MCP_BUILTIN_TOOL_NAMES
 | Builder | `sp_builder_check_deps`, `sp_builder_show_branches` |
 | Self | `sp_self_status`, `sp_self_search`, `sp_self_actions` |
 
+On a local Spur server, `sp_workflow_run` accepts `background: true` and returns
+`{ status: "started", runId }` after the CLI's detached worker registers the run. Use
+`sp_workflow_status` with that ID to observe progress, or `sp_workflow_cancel` to cancel.
+If registration cannot be confirmed, inspect the reported ID before retrying. Background
+launch is unavailable to embedded contexts without the local CLI launcher and cannot be
+combined with `dryRun`.
+
 The CLI-only boundary (task 1445 Design table), with no tool by construction: `task --force-done` /
 `--provenance-bypass` / `migrate` / `record` / `verdict`; `feature move` / `feature verify`;
 `workflow clean` / `workflow promote-*`; `rule --fix-mode auto` and an arbitrary `--file`; decision

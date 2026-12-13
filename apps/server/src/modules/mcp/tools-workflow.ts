@@ -27,13 +27,14 @@ export const descriptors: McpToolDescriptor[] = [
     {
         name: 'sp_workflow_run',
         annotations: WRITE_TOOL,
-        description: 'Run a workflow YAML file through the existing task-pipeline engine.',
+        description: 'Run a workflow YAML file. Set background to return a durable run ID before completion.',
         inputSchema: {
             type: 'object',
             properties: {
                 file: { type: 'string', description: 'Workflow file or bare name' },
                 vars: { type: 'object', additionalProperties: { type: 'string' } },
                 dryRun: { type: 'boolean' },
+                background: { type: 'boolean' },
             },
             required: ['file'],
         },
@@ -123,8 +124,19 @@ export const dispatch: Record<string, ToolHandler> = {
         return runId === undefined ? ctx.workflowService().trace() : ctx.workflowService().trace(runId);
     },
     sp_workflow_run: async (ctx, args) => {
-        return ctx.workflowService().run(requiredString(args, 'file'), {
-            vars: stringRecord(args, 'vars'),
+        const file = requiredString(args, 'file');
+        const vars = stringRecord(args, 'vars');
+        if (args.background !== undefined && typeof args.background !== 'boolean') {
+            throw new InvalidArgumentsError('background must be a boolean');
+        }
+        if (args.background === true) {
+            if (args.dryRun === true) throw new InvalidArgumentsError('background and dryRun cannot be combined');
+            if (!ctx.launchWorkflow)
+                throw new InvalidArgumentsError('background requires a local Spur server with a workflow launcher');
+            return ctx.launchWorkflow(file, vars === undefined ? {} : { vars });
+        }
+        return ctx.workflowService().run(file, {
+            vars,
             ...(args.dryRun === true ? { dryRun: true } : {}),
         });
     },

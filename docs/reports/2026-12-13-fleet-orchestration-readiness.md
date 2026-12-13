@@ -47,3 +47,15 @@ For the next live writing pilot, use an approved coder profile with demonstrated
 - Source-local preflight replay `integrations-fleet-1574-preflight`. The parent reported the missing capability before enqueue, with no member-run diagnostic required.
 - Two real executors: parent `integrations-cooperation-1574-verified` completed. The coder child was `f6e13c84-977e-416f-a329-4378fe20ab1e` and the reviewer child was `cabbef80-2b8e-48f2-9d08-97194bedc6f0`. The saved review reported PASS and identified minor drawer accessibility improvements.
 - The browser harness wrote `.spur/run/integrations-proof/integrations-e2e-receipt.json` and screenshots. Its MCP-started handoff covers two supervised members, a required capability, an independent fresh reviewer and a verified artifact with stub model responses. The real read-only run tested the configured models without acquiring a writing lane.
+
+## Follow-up pilots and shipped safeguards
+
+A disposable probe of `pi-dsv4.1-flash-opencode` copied a unique challenge through the shell and wrote a separate editor receipt. The project records that profile's `processSpawn` availability alongside `fsWrite`.
+
+The live remote-writer pilot used two isolated Spur installations on one machine. The sender launched via MCP. Pi committed in the receiver's `lane/writer` worktree and the receiver's base stayed at its original SHA. After the sender restarted, the pilot recovered the completed task and fetched the existing branch with no second send. An independent Antigravity reviewer checked commit `5085af96e982d418496f1d3a41a1180ff2e12dfd`. The sender checked the diff and expected file content, then fast-forwarded that exact SHA. See `.spur/run/remote-writer-live-pilot.json` for the write and review run IDs. This proof used explicit Git landing, so it does not certify automatic GTD remote integration.
+
+The background MCP pilot received run `989486b4-f3fc-4ba3-a96d-31b2af662f4d` while its worker was active. The pilot killed that worker during precheck, observed `interrupted`, resumed the same ID, and verified exactly one route-log entry. Its disposable workflow uses the shipped route action. The receipt is `.spur/run/mcp-background-recovery-pilot.json`.
+
+An Agent Card only advertises write fencing when it can find the local member's linked writer lane. A lane-mode receiver also refuses the request if that lane disappears before the drain. The repeatable A2A fixture checks the Card, mutates the linked lane without touching either base, and verifies remote restart and reattachment without a duplicate send.
+
+The rollout still needs an approved separate-host peer and Git remote. Automatic GTD reviewer routing and pinned integration remain open. Its current queue discovers local lanes and does not route a returned remote Git ref through an explicit peer-to-remote mapping.

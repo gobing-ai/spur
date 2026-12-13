@@ -979,6 +979,7 @@ export async function startServer(options: StartServerOptions, deps: StartServer
                     jobQueueEnabled: bootConfig.jobqueue.enabled,
                     scheduler,
                     bootConfig,
+                    ...(typeof options.spurInvocation === 'object' ? { spurInvocation: options.spurInvocation } : {}),
                     ...(spurConfig ? { spurConfig } : {}),
                 });
                 closeContextDb = ctx.closeDb?.bind(ctx);

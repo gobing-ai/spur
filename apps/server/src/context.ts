@@ -294,6 +294,10 @@ export interface ServerContext {
      * resolve at first call.
      */
     workflowService(): WorkflowAppService;
+    launchWorkflow?(
+        file: string,
+        options: { vars?: Record<string, string> },
+    ): Promise<{ status: 'started'; runId: string }>;
 
     /**
      * Lazy HITL responder for workflow runs. Defaults to a no-op
@@ -407,6 +411,8 @@ export interface CreateServerContextOptions {
      * (so tests/CF Workers that don't bootstrap through serve.ts keep working).
      */
     bootConfig?: ServerBootConfig;
+    /** Source-local CLI invocation for detached workflows on the local server. */
+    spurInvocation?: readonly string[];
 }
 class NotConfiguredError extends Error {
     constructor(facility: string) {
@@ -767,6 +773,51 @@ export function createServerContext(appRt: ApplicationRuntime, options: CreateSe
             processExecutorSvc ??= new NodeProcessExecutor({ registry: this.processRegistry() });
             return processExecutorSvc;
         },
+
+        ...(options.spurInvocation?.length && dbUrl !== ':memory:'
+            ? {
+                  async launchWorkflow(file: string, { vars }: { vars?: Record<string, string> }) {
+                      const [command, ...leadingArgs] = options.spurInvocation ?? [];
+                      if (!command) throw new Error('Detached workflow launcher is unavailable');
+                      const runId = crypto.randomUUID();
+                      processRegistrySvc ??= createInMemoryProcessRegistry();
+                      processExecutorSvc ??= new NodeProcessExecutor({ registry: processRegistrySvc });
+                      const child = await processExecutorSvc.run({
+                          command,
+                          args: [
+                              ...leadingArgs,
+                              'workflow',
+                              'run',
+                              '--async',
+                              '--json',
+                              '--no-logo',
+                              '--run-id',
+                              runId,
+                              ...(vars === undefined ? [] : ['--vars', JSON.stringify(vars)]),
+                              '--',
+                              file,
+                          ],
+                          cwd,
+                          env: { ...getEnvVars(), ...options.env, DATABASE_URL: dbUrl },
+                          rejectOnError: false,
+                      });
+                      if (child.exitCode === 0) {
+                          try {
+                              const acknowledgement = JSON.parse(child.stdout ?? '') as {
+                                  status?: string;
+                                  runId?: string;
+                              } | null;
+                              if (acknowledgement?.status === 'started' && acknowledgement.runId === runId) {
+                                  return { status: 'started' as const, runId };
+                              }
+                          } catch {
+                              // A malformed reply cannot prove that the worker did or did not start.
+                          }
+                      }
+                      throw new Error(`Workflow launch unconfirmed. Inspect run ${runId} before retrying.`);
+                  },
+              }
+            : {}),
 
         supervisor(): SupervisorService {
             if (!supervisorSvc) {
