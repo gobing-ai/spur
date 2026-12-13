@@ -742,7 +742,13 @@ async function dispatchToMember(
             ...(input.timeoutMs !== undefined ? { timeoutMs: input.timeoutMs } : {}),
         });
     }
-    let receipt: { status: ReturnType<typeof receiptWord>; messageId: string; runId?: string; reason?: string };
+    let receipt: {
+        status: ReturnType<typeof receiptWord>;
+        messageId: string;
+        runId?: string;
+        reason?: string;
+        remoteBranch?: string;
+    };
     try {
         const outcome = await deps.tasks.awaitOutcome(a2aMemberOf(member), messageId, {
             timeoutMs: input.timeoutMs ?? Number.POSITIVE_INFINITY,
@@ -776,6 +782,7 @@ async function dispatchToMember(
             status: receiptWord(outcome),
             messageId,
             ...(outcome.metadata.runId !== undefined ? { runId: outcome.metadata.runId } : {}),
+            ...(outcome.metadata.remoteBranch !== undefined ? { remoteBranch: outcome.metadata.remoteBranch } : {}),
             // 1555 R15: the executor's own failure text is what the failover classifier reads. A
             // local member used to report a bare `errored`, so a quota exhaustion could never step
             // to the next candidate — the classification saw a word that carries no cause.
@@ -808,6 +815,7 @@ async function dispatchToMember(
                 promptPath,
                 ...(receipt.runId !== undefined ? { runId: receipt.runId } : {}),
                 ...(remote ? { member } : {}),
+                ...(receipt.remoteBranch !== undefined ? { remoteBranch: receipt.remoteBranch } : {}),
             };
         }
         case 'failed':

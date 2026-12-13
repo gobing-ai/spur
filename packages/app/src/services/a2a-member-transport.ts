@@ -106,11 +106,12 @@ export interface A2aCallBudget {
  * needs; the card facts ride along so a project-addressed member keeps its resolved target.
  */
 export function a2aMemberOf(member: ResolvedFleetMember): import('./a2a-task-service').A2aMember {
+    const targetMember = member.member ?? member.localId;
     return {
         instanceId: member.instanceId,
         ...(member.a2a !== undefined ? { a2a: member.a2a } : {}),
         ...(member.project !== undefined ? { project: member.project } : {}),
-        ...(member.localId !== undefined ? { member: member.localId } : {}),
+        ...(targetMember === undefined ? {} : { member: targetMember }),
         ...(member.authEnv !== undefined ? { authEnv: member.authEnv } : {}),
         ...(member.executor !== undefined && member.executor !== '' ? { executor: member.executor } : {}),
         ...(member.role !== undefined ? { role: member.role } : {}),

@@ -45,6 +45,7 @@ const TOKEN_ENV = 'A2A_TWO_INSTALL_MEMBER_TOKEN';
 const LISTENER_ENV = 'A2A_TWO_INSTALL_LISTENER_TOKEN';
 const EXTENSION = 'urn:spur:write-fencing:v1';
 const REMOTE_BRANCH = 'sp/remote-e2e';
+const FENCED_BRANCH = 'lane/writer';
 
 interface StepRow {
     step: string;
@@ -128,7 +129,7 @@ function scaffold(root: string, name: string, members: string[]): void {
         ].join('\n'),
     );
 }
-function startServe(root: string, port: number) {
+function startServe(root: string, port: number, env: Record<string, string> = {}) {
     return Bun.spawn([CLI, 'self', 'serve', '--port', String(port), '--host', '127.0.0.1', '--no-open', '--no-logo'], {
         cwd: root,
         stdout: 'pipe',
@@ -142,6 +143,7 @@ function startServe(root: string, port: number) {
             SPUR_A2A_AUTH_ENV: LISTENER_ENV,
             [TOKEN_ENV]: TOKEN,
             [LISTENER_ENV]: TOKEN,
+            ...env,
         },
     });
 }
@@ -219,7 +221,7 @@ function workflowFile(root: string): string {
             '        options:',
             '          id: work',
             '          role: coder',
-            '          agent: remote-b',
+            '          agent: fenced-b',
             '          input: "mutate public"',
             '          requireDiff: true',
             '          timeoutMs: 60000',
@@ -235,16 +237,20 @@ function workflowFile(root: string): string {
     return path;
 }
 
-export async function runA2aTwoInstallE2e(args: string[] = []): Promise<number> {
+export async function runA2aTwoInstallE2e(args: string[] = [], receiptPath = RECEIPT): Promise<number> {
     const keep = args.includes('--keep');
     if ((await run(['a2a', 'version'], REPO_ROOT)).code !== 0) return 2;
     const scratch = join(tmpdir(), `a2a-two-install-${Math.random().toString(36).slice(2, 10)}`);
     const aHome = join(scratch, 'a');
     const bHome = join(scratch, 'b');
+    const writerHome = join(scratch, 'writer');
+    const laneRoot = join(scratch, 'lanes');
+    const writerLane = join(laneRoot, 'writer-lane');
     mkdirSync(aHome, { recursive: true });
     mkdirSync(bHome, { recursive: true });
     const execPort = await freePort();
     const bPort = await freePort();
+    const writerPort = await freePort();
     const execLog = join(scratch, 'exec.log');
     const agent = join(scratch, 'exec-agent.sh');
     writeFileSync(
@@ -258,6 +264,7 @@ export async function runA2aTwoInstallE2e(args: string[] = []): Promise<number> 
         stderr: 'pipe',
     });
     let bServe: ReturnType<typeof Bun.spawn> | undefined;
+    let writerServe: ReturnType<typeof Bun.spawn> | undefined;
     try {
         const execCard = `http://127.0.0.1:${execPort}`;
         scaffold(bHome, 'a2a-two-install-b', [
@@ -282,10 +289,67 @@ export async function runA2aTwoInstallE2e(args: string[] = []): Promise<number> 
         await Bun.sleep(300);
         bServe = startServe(bHome, bPort);
         if (!(await healthy(bPort))) throw new Error('install B never became healthy');
-        const bCard = `http://127.0.0.1:${bPort}/a2a/members/${basename(bHome)}-worker/.well-known/agent-card.json`;
+        const bEndpoint = `http://127.0.0.1:${bPort}/a2a/members/${basename(bHome)}-worker`;
+        // A native worker with a real linked worktree can advertise what the forwarding peer cannot.
+        const bin = join(scratch, 'bin');
+        mkdirSync(bin);
+        writeFileSync(
+            join(bin, 'claude'),
+            `#!/bin/sh
+case "$1" in --version) echo 'claude-code 2.0.1'; exit 0 ;; --help) echo 'fixture'; exit 0 ;; esac
+case "$*" in *mutate*) printf '%s\\n' mutated > mutated.txt ;; esac
+printf '%s\\n' 'fixture completed'
+`,
+        );
+        chmodSync(join(bin, 'claude'), 0o755);
+        scaffold(writerHome, 'a2a-fenced-writer', ['      - { id: writer, role: coder, executor: fixture-writer }']);
+        const writerConfig = join(writerHome, '.spur/config.yaml');
+        writeFileSync(
+            writerConfig,
+            readFileSync(writerConfig, 'utf8').replace(
+                '  fleet:\n',
+                [
+                    '  executors:',
+                    '    - { name: fixture-writer, agent: claude, tier: standard }',
+                    '  fleet:',
+                    '    enabled: true',
+                    '    maxWriters: 1',
+                    `    laneRoot: ${JSON.stringify(laneRoot)}`,
+                    '',
+                ].join('\n'),
+            ),
+        );
+        mkdirSync(laneRoot);
+        for (const args of [
+            ['init', '-b', 'main'],
+            [
+                '-c',
+                'user.name=Fixture',
+                '-c',
+                'user.email=fixture@example.test',
+                'commit',
+                '--allow-empty',
+                '-m',
+                'test: seed',
+            ],
+            ['worktree', 'add', '-b', FENCED_BRANCH, writerLane],
+        ]) {
+            const result = await run(['git', ...args], writerHome);
+            if (result.code !== 0) throw new Error(result.stderr);
+        }
+        writerServe = startServe(writerHome, writerPort, {
+            PATH: `${bin}:${getEnvVars().PATH ?? ''}`,
+            SPUR_SKIP_GLOBAL_CONFIG: 'true',
+        });
+        if (!(await healthy(writerPort))) throw new Error('fenced writer never became healthy');
+        const writerEndpoint = `http://127.0.0.1:${writerPort}/a2a/members/writer-writer`;
+        const writerCard = `${writerEndpoint}/.well-known/agent-card.json`;
         scaffold(aHome, 'a2a-two-install-a', [
+            '      - id: fenced-b',
+            `        a2a: ${writerEndpoint}`,
+            `        authEnv: ${TOKEN_ENV}`,
             '      - id: remote-b',
-            `        a2a: ${bCard}`,
+            `        a2a: ${bEndpoint}`,
             `        authEnv: ${TOKEN_ENV}`,
             '      - id: unfenced',
             `        a2a: ${execCard}`,
@@ -311,12 +375,21 @@ export async function runA2aTwoInstallE2e(args: string[] = []): Promise<number> 
             `exit=${cold.code}; status=${String(coldBody?.status)}; output=${String(coldBody?.output ?? '')}; A runs=${aRuns.length}; B runs=${bRuns.length}`,
         );
 
-        const card = await run(['a2a', '-a', bCard, '--auth', `Bearer ${TOKEN}`, 'card', 'get', '-o', 'json'], aHome);
+        const card = await run(
+            ['a2a', '-a', writerCard, '--auth', `Bearer ${TOKEN}`, 'card', 'get', '-o', 'json'],
+            aHome,
+        );
         const cardBody = jsonOf(card.stdout);
         const capabilities = asRecord(cardBody?.capabilities);
         const extensions = Array.isArray(capabilities?.extensions) ? capabilities.extensions : [];
         const extensionOk = extensions.some((entry) => asRecord(entry)?.uri === EXTENSION);
-        record('write-fencing-card', 'R3', `a2a -a ${bCard} card get`, card.code === 0 && extensionOk, card.stdout);
+        record(
+            'write-fencing-card',
+            'R3',
+            `a2a -a ${writerCard} card get`,
+            card.code === 0 && extensionOk,
+            card.stdout,
+        );
 
         const unfenced = await transportFor(aHome);
         const unfencedMember = await memberFor(unfenced.coordination, 'unfenced');
@@ -338,8 +411,8 @@ export async function runA2aTwoInstallE2e(args: string[] = []): Promise<number> 
         writeFileSync(
             join(aHome, '.spur/config.yaml'),
             readFileSync(join(aHome, '.spur/config.yaml'), 'utf8').replace(
-                `a2a: ${bCard}\n        authEnv: ${TOKEN_ENV}`,
-                `a2a: ${bCard}\n        authEnv: A2A_WRONG_TOKEN`,
+                `a2a: ${bEndpoint}\n        authEnv: ${TOKEN_ENV}`,
+                `a2a: ${bEndpoint}\n        authEnv: A2A_WRONG_TOKEN`,
             ),
         );
         const wrong = await transportFor(aHome, { A2A_WRONG_TOKEN: 'wrong-value' });
@@ -365,7 +438,7 @@ export async function runA2aTwoInstallE2e(args: string[] = []): Promise<number> 
         );
 
         const fenced = await transportFor(aHome);
-        const fencedMember = await memberFor(fenced.coordination, 'remote-b');
+        const fencedMember = await memberFor(fenced.coordination, 'fenced-b');
         const fencedResult = await fenced.transport.dispatch(fencedMember, 'mutate fenced', {
             tasks: fenced.tasks,
             fromId: 'operator',
@@ -377,10 +450,11 @@ export async function runA2aTwoInstallE2e(args: string[] = []): Promise<number> 
             'R3/R4/AC2',
             'A2aMemberTransport.dispatch(requireDiff) to B write-fencing card',
             receiptWord(fencedResult) === 'completed' &&
-                fencedResult.metadata.remoteBranch === REMOTE_BRANCH &&
-                existsSync(join(bHome, 'mutated.txt')) &&
+                fencedResult.metadata.remoteBranch === FENCED_BRANCH &&
+                existsSync(join(writerLane, 'mutated.txt')) &&
+                !existsSync(join(writerHome, 'mutated.txt')) &&
                 !existsSync(join(aHome, 'mutated.txt')),
-            `status=${receiptWord(fencedResult)}; remoteBranch=${String(fencedResult.metadata.remoteBranch)}; B mutated=${existsSync(join(bHome, 'mutated.txt'))}; A mutated=${existsSync(join(aHome, 'mutated.txt'))}`,
+            `status=${receiptWord(fencedResult)}; remoteBranch=${String(fencedResult.metadata.remoteBranch)}; lane mutated=${existsSync(join(writerLane, 'mutated.txt'))}; receiver base mutated=${existsSync(join(writerHome, 'mutated.txt'))}`,
         );
 
         const workflow = await run(
@@ -421,7 +495,7 @@ export async function runA2aTwoInstallE2e(args: string[] = []): Promise<number> 
         const beforeRestart = existsSync(execLog)
             ? readFileSync(execLog, 'utf8').split('\n').filter(Boolean).length
             : 0;
-        const first = await restarted.transport.dispatch(restartMember, 'slow mutate restart', {
+        const first = await restarted.transport.dispatch(restartMember, 'slow read restart', {
             tasks: restarted.tasks,
             fromId: 'operator',
             requestKey: 'e2e/restart',
@@ -576,13 +650,14 @@ export async function runA2aTwoInstallE2e(args: string[] = []): Promise<number> 
             steps,
             passed: steps.every((step) => step.status === 'passed'),
         };
-        writeFileSync(RECEIPT, `${JSON.stringify(receipt, null, 2)}\n`);
+        writeFileSync(receiptPath, `${JSON.stringify(receipt, null, 2)}\n`);
         for (const step of steps) console.log(`${step.status === 'passed' ? '✓' : '✗'} ${step.step}: ${step.evidence}`);
         return receipt.passed ? 0 : 1;
     } finally {
         execServer.kill('SIGTERM');
         await execServer.exited;
         await stopServe(bServe);
+        await stopServe(writerServe);
         if (keep) console.log(`kept scratch: ${scratch}`);
         else rmSync(scratch, { recursive: true, force: true });
     }

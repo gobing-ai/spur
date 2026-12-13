@@ -3,6 +3,7 @@ import {
     type A2aMember,
     A2aMemberTransport,
     A2aTaskService,
+    a2aMemberLane,
     createA2aContinuationReceiver,
     createA2aLocalContinuationReceiver,
     envProjectCardRefResolver,
@@ -57,6 +58,7 @@ interface FleetSeams {
             localId?: string;
             executor?: string;
             enabled: boolean;
+            remote?: true;
             role?: string;
             purpose?: string;
         }[]
@@ -88,7 +90,7 @@ function a2aSettings(ctx: ServerContext): {
  * The task service over this server's ports. Member resolution reads the fleet declaration and
  * keeps only enabled members, so a disabled member is not addressable over the wire.
  */
-function taskService(ctx: ServerContext): A2aTaskService {
+function taskService(ctx: ServerContext) {
     const continuation = (
         ctx as unknown as {
             a2aContinueTask?: (request: A2aContinuationRequest) => Promise<void>;
@@ -127,7 +129,7 @@ function taskService(ctx: ServerContext): A2aTaskService {
             },
         }),
     });
-    return new A2aTaskService({
+    const tasks = new A2aTaskService({
         getDb: () => ctx.getDb(),
         fs: ctx.fs,
         runDir: ctx.runDir,
@@ -149,6 +151,18 @@ function taskService(ctx: ServerContext): A2aTaskService {
         // persisted coordination row to the nested A2A transport before answering a task.
         continueTask: continuation ?? productionContinuation,
     });
+    return {
+        tasks,
+        async writeFenced(instanceId: string): Promise<boolean> {
+            const config = typeof ctx.reloadAgentConfig === 'function' ? await ctx.reloadAgentConfig() : ctx.spurConfig;
+            const declaration = config?.agent?.fleet;
+            if (declaration?.maxWriters === undefined) return false;
+            const address = (await fleetOver(ctx, fleet).memberAddresses(ctx.cwd)).find(
+                (member) => member.instanceId === instanceId && member.enabled && !member.remote,
+            );
+            return address !== undefined && (await a2aMemberLane(ctx.cwd, declaration, address.localId)) !== null;
+        },
+    };
 }
 
 /** Read the JSON body, mapping a malformed one to `null` (the caller answers INVALID_ARGUMENT). */
@@ -203,7 +217,7 @@ export const a2aModule: ServerModule = {
             });
         }
         const authorize = guard.authorize;
-        const tasks = taskService(ctx);
+        const { tasks, writeFenced } = taskService(ctx);
 
         app.get(`/a2a/members/:member/${CARD_SUFFIX}`, async (c) => {
             // 1421 R3: public by design (the one route with no `authorize`). It exposes only
@@ -219,7 +233,7 @@ export const a2aModule: ServerModule = {
                 },
                 localCardOrigin(ctx) ?? new URL(c.req.url).origin,
             );
-            return c.json(tasks.card(member, origin));
+            return c.json(tasks.card(member, origin, await writeFenced(member.instanceId)));
         });
 
         app.post(`/a2a/members/:member/${SEND_PATH}`, async (c) => {

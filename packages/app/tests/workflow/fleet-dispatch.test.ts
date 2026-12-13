@@ -55,6 +55,7 @@ function fleetSvc(
 /** The request shape these tests assert on, synthesized from the dispatch service's send call. */
 interface RecordedRequest {
     member: string;
+    targetMember?: string;
     fromId: string;
     body: string;
     requestKey?: string;
@@ -76,6 +77,7 @@ function dispatcher(outcome: A2aTaskOutcome | Error, opts: { failWait?: boolean 
             if (outcome instanceof Error) throw outcome;
             queued = {
                 member: member.instanceId,
+                ...(member.member === undefined ? {} : { targetMember: member.member }),
                 fromId: message.from,
                 body: message.body,
                 ...(options.requestKey !== undefined ? { requestKey: options.requestKey } : {}),
@@ -573,7 +575,7 @@ describe('dispatchToFleet — A2A members receive the prompt text (1397 R2)', ()
     ] as const) {
         test(`${label} member gets the prompt inline and no unusable local path`, async () => {
             const project = tempProject();
-            const { tasks: dispatch, calls } = dispatcher(completed);
+            const { tasks: dispatch, calls } = dispatcher(completedTask('msg-1', { remoteBranch: 'peer/sp/result' }));
             const result = await dispatchToFleet(
                 {
                     role: 'coder',
@@ -592,6 +594,8 @@ describe('dispatchToFleet — A2A members receive the prompt text (1397 R2)', ()
                 },
             );
             expect(result.status).toBe('completed');
+            expect(result).toMatchObject({ remoteBranch: 'peer/sp/result' });
+            expect(calls[0]?.request.targetMember).toBe(overrides.member);
             const body = calls[0]?.request.body ?? '';
             expect(body).toContain('delegated-from:a:0001 — fix the facade, reply WBS: <id>');
             expect(body).not.toContain('prompt artifact:');

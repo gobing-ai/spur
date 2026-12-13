@@ -655,7 +655,7 @@ export class A2aTaskService {
     }
 
     /** Build one member's Agent Card. Protocol 1.0, HTTP+JSON only, streaming/push absent. */
-    card(member: A2aMember, origin: string): Record<string, unknown> {
+    card(member: A2aMember, origin: string, writeFenced = false): Record<string, unknown> {
         const executor = member.executor ?? '';
         const description = `Spur fleet member ${member.instanceId}${executor === '' ? '' : ` (${executor})`}`;
         // An A2A caller selects work by skill, so the card advertises the member's declared role —
@@ -675,9 +675,9 @@ export class A2aTaskService {
             capabilities: {
                 streaming: false,
                 pushNotifications: false,
-                extensions: [
-                    { uri: A2A_WRITE_FENCING_EXTENSION, description: 'The member fences its own working tree' },
-                ],
+                extensions: writeFenced
+                    ? [{ uri: A2A_WRITE_FENCING_EXTENSION, description: 'The member fences its own working tree' }]
+                    : [],
             },
             defaultInputModes: ['text/plain'],
             defaultOutputModes: ['text/plain'],

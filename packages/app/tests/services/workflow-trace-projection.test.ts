@@ -145,6 +145,15 @@ describe('traceNextAction', () => {
 });
 
 describe('projectActionTraceResult', () => {
+    test('a remote writer branch is available from the bounded trace result', () => {
+        const trace = projectActionTraceResult(
+            JSON.stringify({ data: { remoteBranch: 'lane/writer' } }),
+            [],
+            'agent.run',
+        );
+        expect(trace.result).toEqual({ remoteBranch: 'lane/writer' });
+    });
+
     const empty = { result: null, invocation: null, decision: null, error: null };
     test('null, unparseable, and non-object payloads project to empty', () => {
         expect(projectActionTraceResult(null)).toEqual(empty);

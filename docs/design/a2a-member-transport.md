@@ -242,9 +242,11 @@ receipt (a stopped run exits `errored`, and the caller must still read `canceled
 `COMPLETED` carries the member's newest inbox reply on the thread as one text artifact and, when the
 member works in a Git tree, `metadata.remoteBranch` naming that branch — the branch of the tree the
 drain ran in, resolved with the agent loop's own rule `laneForRequestKey(...) ?? projectPath`
-(`packages/app/src/services/worktree-lane-service.ts`), so with lane mode on an A2A task still
-reports the project tree's branch because an A2A request key (`a2a:<member>:<messageId>`) is not a
-fleet task key (1421 R5).
+(`packages/app/src/services/worktree-lane-service.ts`). With lane mode on, inbound A2A work uses
+the member's registered `lane/<local-id>` linked worktree. An absent lane refuses the request
+before invoking an executor. A completed turn reports its branch through the A2A receipt and
+the workflow trace. A project-addressed peer uses the target member from the declaration, even
+when the caller uses a different local alias.
 
 **CSRF exemption.** `/a2a/*` is exempt from the server's CSRF guard
 (`apps/server/src/middleware/pipeline.ts`). Every A2A route carries a bearer check except the public

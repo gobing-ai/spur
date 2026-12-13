@@ -1392,6 +1392,57 @@ describe('1422 cancel-a-run', () => {
         }
     });
 
+    test('a lane-mode A2A member with no linked worktree refuses to execute in the project root', async () => {
+        const db = await memDb();
+        const scratch = mkdtempSync(join(tmpdir(), 'loop-a2a-no-lane-'));
+        try {
+            const key = 'a2a:member-1:missing-lane';
+            const inbox = new InboxService({ getDb: async () => db });
+            const { message } = await inbox.send({
+                from: 'a2a',
+                to: 'member-1',
+                kind: 'request',
+                body: 'proof',
+                requestKey: key,
+            });
+            const calls: string[] = [];
+            const outcomes: string[] = [];
+            const deps = keyedDeps(db, scratch, {
+                fleet: {
+                    load: async () => ({ enabled: true, maxWriters: 1 }),
+                    resolveOrchestrator: async () => null,
+                    memberAddresses: async () => [{ instanceId: 'member-1', localId: 'dev' }],
+                },
+                drain: async () => ({
+                    prompt: 'proof',
+                    flags: {},
+                    claimed: [{ id: message.id, attempts: 1 }],
+                    requestKeys: [key],
+                }),
+                agentService: () => ({
+                    run: async (prompt: string) => {
+                        calls.push(prompt);
+                        return 0;
+                    },
+                }),
+                settle: async (_claimed: InboxClaim[], outcome: string) => {
+                    outcomes.push(outcome);
+                },
+            });
+            await runAgentLoopCore(deps, {
+                recipient: 'member-1',
+                pollMs: 10,
+                flags: {},
+                runtime: { maxIterations: 1 },
+            });
+            expect(calls).toEqual([]);
+            expect(outcomes).toEqual(['not-started']);
+        } finally {
+            await db.close();
+            rmSync(scratch, { recursive: true, force: true });
+        }
+    });
+
     test('a keyed drain with no cancel request runs to completion, untruncated', async () => {
         const db = await memDb();
         const cwd = mkdtempSync(join(tmpdir(), 'loop-no-cancel-'));

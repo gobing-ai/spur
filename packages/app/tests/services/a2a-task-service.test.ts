@@ -132,9 +132,18 @@ describe('A2aTaskService — send/get/card (AC1)', () => {
         expect(card.capabilities).toEqual({
             streaming: false,
             pushNotifications: false,
-            extensions: [{ uri: 'urn:spur:write-fencing:v1', description: 'The member fences its own working tree' }],
+            extensions: [],
         });
         expect(card.skills[0]?.id).toBe('coder');
+    });
+
+    test('the Card advertises write fencing only when the receiver supplies evidence of a usable lane', async () => {
+        const { service } = await harness();
+        expect(service.card(MEMBER, 'http://localhost:3000', true)).toMatchObject({
+            capabilities: {
+                extensions: [{ uri: 'urn:spur:write-fencing:v1' }],
+            },
+        });
     });
 
     test('a member with no role still offers one general skill and no executor parens', async () => {

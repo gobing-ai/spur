@@ -130,6 +130,7 @@ const TRACE_IDENTIFIER = /^[A-Za-z0-9._:-]+$/;
 // id, the reuse/fresh outcome, and the pin re-resolution columns.
 const TRACE_RESULT_FIELDS = [
     'agent',
+    'remoteBranch',
     'exitCode',
     'executor',
     'sessionId',

@@ -691,8 +691,10 @@ export async function runAgentLoopCore(deps: AgentLoopDeps, input: AgentLoopRunI
                         lane !== null && (await createNodeFileSystem(lane).exists(lane))
                             ? normalizeProjectPath(lane)
                             : null;
-                    if (taskLane !== null && laneCwd === null) {
-                        deps.error(`member ${recipient}: write lane ${taskLane} is missing; request not started`);
+                    if ((taskLane !== null || isA2a) && laneCwd === null) {
+                        deps.error(
+                            `member ${recipient}: write lane ${lane ?? 'for the A2A request'} is missing; request not started`,
+                        );
                         drainFailed = true;
                         return false;
                     }

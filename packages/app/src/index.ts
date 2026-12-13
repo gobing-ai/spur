@@ -1366,6 +1366,7 @@ export {
 } from './services/workflow-service';
 // Fleet worktree lanes (G76 1341): pure path helpers plus the lane lifecycle service
 export {
+    a2aMemberLane,
     isProjectLane,
     type Lane,
     type LaneAttemptState,

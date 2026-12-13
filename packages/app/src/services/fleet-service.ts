@@ -533,10 +533,16 @@ export class FleetService {
      * Same slug and same `memberLocalId` allocator as `resolve`, so the address a caller sees is
      * the address the member loop claims.
      */
-    async memberAddresses(
-        projectPath: string,
-    ): Promise<
-        { instanceId: string; localId?: string; executor: string; enabled: boolean; role?: string; purpose?: string }[]
+    async memberAddresses(projectPath: string): Promise<
+        {
+            instanceId: string;
+            localId?: string;
+            executor: string;
+            enabled: boolean;
+            remote?: true;
+            role?: string;
+            purpose?: string;
+        }[]
     > {
         const normalized = normalizeProjectPath(projectPath);
         const declaration = await this.load(normalized);
@@ -555,6 +561,7 @@ export class FleetService {
             localId: memberLocalId(member, members, index),
             executor: member.executor ?? '',
             enabled: member.enabled !== false,
+            ...(member.a2a !== undefined || member.project !== undefined ? { remote: true as const } : {}),
             // 1421 R4: the A2A card's skill derives from the declaration, so the address carries
             // the declared role and purpose the card projects.
             ...(member.role === undefined ? {} : { role: member.role }),
