@@ -1,10 +1,12 @@
 import type { ProjectFileEntry } from '@gobing-ai/spur-contracts';
-import { ChevronRight, FileText, Folder } from 'lucide-react';
-import { useEffect, useState } from 'react';
-import { MDEditor } from '@/ui';
+import { ChevronRight, Folder } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
+import { Button, MDEditor } from '@/ui';
 import ModuleIcon from '../../components/ModuleIcon';
 import { Diagnostic, EmptyState, Loading, ModuleHeader, ModuleShell } from '../../components/module-kit';
 import { api } from '../../lib/rpc-client';
+import MarkdownBody from '../task-kanban/MarkdownBody';
+import { FileEntryIcon, getFileExtension } from './file-icons';
 
 interface TreeProps {
     path: string;
@@ -49,7 +51,7 @@ function ProjectDirectory({ path, selected, select }: TreeProps) {
                             onClick={() => select(entry.path)}
                             title={entry.name}
                         >
-                            <FileText aria-hidden="true" className="size-4 shrink-0 text-base-content/60" />
+                            <FileEntryIcon name={entry.name} />
                             <span className="overflow-hidden text-ellipsis whitespace-nowrap">{entry.name}</span>
                         </button>
                     )}
@@ -98,28 +100,58 @@ const languageAliases: Readonly<Record<string, string>> = {
 
 const fence = '```';
 
+function isMarkdownPath(path: string): boolean {
+    const ext = getFileExtension(path);
+    return ext === 'md' || ext === 'markdown';
+}
+
+function countSourceLines(content: string): number {
+    const raw = content.split('\n');
+    return content.endsWith('\n') && raw.length > 1 ? raw.length - 1 : raw.length;
+}
+
 function Source({ path, content }: { path: string; content: string }) {
-    const name = path.slice(path.lastIndexOf('/') + 1).toLowerCase();
-    const extension = name.includes('.') ? name.slice(name.lastIndexOf('.') + 1) : name;
+    const extension = getFileExtension(path);
     const language = Object.hasOwn(languageAliases, extension) ? languageAliases[extension] : extension;
     const info = /^[a-z][a-z0-9]{0,20}$/.test(language ?? '') ? language : '';
+    const lineCount = useMemo(() => countSourceLines(content), [content]);
+    const lineNumbers = useMemo(() => Array.from({ length: lineCount }, (_, index) => index + 1), [lineCount]);
+
     return (
-        <MDEditor.Markdown
-            className="!bg-transparent"
-            source={`${fence}${info}\nsource\n${fence}`}
-            disableCopy
-            rehypeRewrite={(node, _index, parent) => {
-                // Insert source as a text node after Markdown parsing, before syntax highlighting.
-                if (
-                    node.type === 'element' &&
-                    node.tagName === 'code' &&
-                    parent?.type === 'element' &&
-                    parent.tagName === 'pre'
-                ) {
-                    node.children = [{ type: 'text', value: content }];
-                }
-            }}
-        />
+        <div className="flex-1 min-h-0 overflow-auto bg-[#0d1117] text-[#c9d1d9]" data-testid="files-code-viewer">
+            <div className="flex min-w-full w-max py-3 font-mono text-[13px] leading-6">
+                <div
+                    className="select-none text-[#6e7681] text-right pr-4 pl-3 shrink-0 border-r border-[#30363d] tabular-nums"
+                    aria-hidden="true"
+                    data-testid="files-line-numbers"
+                >
+                    {lineNumbers.map((lineNum) => (
+                        <div key={lineNum} className="leading-6">
+                            {lineNum}
+                        </div>
+                    ))}
+                </div>
+                <div className="min-w-0 flex-1 pl-4 pr-6">
+                    <MDEditor.Markdown
+                        className="!bg-transparent"
+                        wrapperElement={{ 'data-color-mode': 'dark' }}
+                        source={`${fence}${info}\nsource\n${fence}`}
+                        disableCopy
+                        rehypeRewrite={(node, _index, parent) => {
+                            // Insert source as a text node after Markdown parsing, before syntax highlighting.
+                            if (
+                                node.type === 'element' &&
+                                node.tagName === 'code' &&
+                                parent?.type === 'element' &&
+                                parent.tagName === 'pre'
+                            ) {
+                                node.children = [{ type: 'text', value: content }];
+                            }
+                        }}
+                    />
+                </div>
+            </div>
+        </div>
     );
 }
 
@@ -157,42 +189,77 @@ function FilePreview({ path }: { path: string }) {
                 <Diagnostic title="Could not preview this file" detail={result.error} />
             ) : result.content === '' ? (
                 <EmptyState>This file is empty.</EmptyState>
-            ) : (
-                <div className="overflow-auto p-3">
-                    <Source path={path} content={result.content} />
+            ) : isMarkdownPath(path) ? (
+                <div className="flex-1 min-h-0 overflow-y-auto p-4 md:p-6" data-testid="files-markdown-body">
+                    <MarkdownBody source={result.content} />
                 </div>
+            ) : (
+                <Source path={path} content={result.content} />
             )}
         </>
     );
 }
 
-/** Split-pane project explorer with a read-only source preview. */
+/**
+ * Project file explorer with a floating tree dock on wide screens (matching FeaturesShell),
+ * dark code highlighting with line numbers, rich Markdown rendering, and extension-based icons.
+ */
 export default function FilesShell() {
     const [selected, setSelected] = useState<string | null>(null);
+    const [isTreeOpen, setIsTreeOpen] = useState(true);
+
     return (
-        <ModuleShell data-files-shell className="min-h-0">
-            <ModuleHeader icon={<ModuleIcon id="files" size="lg" className="text-spur-accent" />} title="Files" />
-            <div className="grid min-h-0 grid-cols-1 items-start gap-4 md:grid-cols-[16rem_minmax(0,1fr)] xl:grid-cols-[19rem_minmax(0,1fr)]">
-                <aside
-                    aria-label="Project files"
-                    className="max-h-[35vh] overflow-auto rounded-md border border-spur-border bg-base-100 p-1 md:max-h-[calc(100dvh-12rem)]"
-                >
-                    <h2 className="flex items-center gap-2 border-b border-spur-border px-3 py-2 text-sm font-semibold">
-                        <Folder aria-hidden="true" className="size-4 shrink-0 text-base-content/60" />
-                        Project root
-                    </h2>
-                    <ProjectDirectory path="" selected={selected} select={setSelected} />
-                </aside>
-                <section
-                    aria-label="File preview"
-                    className="flex min-h-40 min-w-0 flex-col overflow-hidden rounded-md border border-spur-border bg-base-100 md:max-h-[calc(100dvh-12rem)]"
-                >
-                    {selected ? (
-                        <FilePreview key={selected} path={selected} />
-                    ) : (
-                        <EmptyState>Select a file from the project tree to preview its source.</EmptyState>
-                    )}
-                </section>
+        <ModuleShell className="relative h-full max-w-none overflow-hidden" data-files-shell>
+            <div
+                className="flex flex-col h-full w-full max-w-full 3xl:max-w-[1200px] 4xl:max-w-[1600px] mx-auto gap-3"
+                data-files-workspace
+            >
+                <ModuleHeader
+                    icon={<ModuleIcon id="files" size="lg" className="text-spur-accent" />}
+                    title="Files"
+                    filters={
+                        <Button
+                            variant="ghost"
+                            size="xs"
+                            className="text-spur-text-muted hover:text-spur-accent"
+                            onClick={() => setIsTreeOpen((prev) => !prev)}
+                            aria-label={isTreeOpen ? 'Collapse file tree' : 'Expand file tree'}
+                            aria-expanded={isTreeOpen}
+                            aria-controls="files-tree-dock"
+                            title={isTreeOpen ? 'Collapse file tree' : 'Expand file tree'}
+                        >
+                            {isTreeOpen ? '◧' : '▶'}
+                        </Button>
+                    }
+                />
+                <div className="flex-1 min-h-0 flex items-stretch gap-3 overflow-hidden 3xl:relative 3xl:block 3xl:overflow-visible">
+                    <aside
+                        id="files-tree-dock"
+                        aria-label="Project files"
+                        hidden={!isTreeOpen}
+                        className={`${
+                            isTreeOpen ? 'flex' : 'hidden'
+                        } w-64 lg:w-72 shrink-0 flex-col overflow-hidden rounded-lg border border-spur-border bg-base-200 shadow-xs 3xl:absolute 3xl:right-[calc(100%_+_12px)] 3xl:top-0 3xl:bottom-0 3xl:z-20 3xl:w-72 4xl:w-80 3xl:shadow-xl`}
+                    >
+                        <h2 className="flex items-center gap-2 border-b border-spur-border bg-base-300/60 px-3 py-2 text-xs font-semibold shrink-0">
+                            <Folder aria-hidden="true" className="size-4 shrink-0 text-base-content/60" />
+                            Project root
+                        </h2>
+                        <div className="flex-1 overflow-y-auto p-1">
+                            <ProjectDirectory path="" selected={selected} select={setSelected} />
+                        </div>
+                    </aside>
+                    <section
+                        aria-label="File preview"
+                        className="flex-1 min-w-0 h-full flex flex-col overflow-hidden rounded-lg border border-spur-border bg-base-100 relative 3xl:w-full 3xl:flex-none"
+                    >
+                        {selected ? (
+                            <FilePreview key={selected} path={selected} />
+                        ) : (
+                            <EmptyState>Select a file from the project tree to preview its source.</EmptyState>
+                        )}
+                    </section>
+                </div>
             </div>
         </ModuleShell>
     );

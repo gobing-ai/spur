@@ -87,41 +87,61 @@ test.skipIf(availableBrowserBinary() === undefined)(
                     childCollapsed: true,
                 });
                 await click('[data-file-path="index.ts"]');
-                await wait('[aria-label="File preview"] .token.keyword');
+                await wait('[aria-label="File preview"] [data-testid="files-code-viewer"] .token.keyword');
                 expect(
                     await browser.evaluate(
-                        'document.querySelector("[aria-label=\\"File preview\\"] code").textContent',
+                        `(() => {
+                            const viewer = document.querySelector('[aria-label="File preview"] [data-testid="files-code-viewer"]');
+                            const gutter = viewer.querySelector('[data-testid="files-line-numbers"]');
+                            return {
+                                code: viewer.querySelector('code').textContent,
+                                lines: gutter ? Array.from(gutter.children).map((el) => el.textContent) : [],
+                                bg: getComputedStyle(viewer).backgroundColor,
+                            };
+                        })()`,
                         { sessionId: page },
                     ),
-                ).toBe('export const value = 42;\n');
+                ).toEqual({
+                    code: 'export const value = 42;\n',
+                    lines: ['1'],
+                    bg: 'rgb(13, 17, 23)',
+                });
 
                 await click('summary[data-file-path="docs"]');
                 await wait('[data-file-path="docs/guide.md"]');
                 await click('[data-file-path="docs/guide.md"]');
-                await wait('[aria-label="File preview"] .token.title');
+                await wait('[aria-label="File preview"] [data-testid="files-markdown-body"] h1');
                 const review = await browser.evaluate<{
+                    heading: string | null;
                     source: string;
                     editable: boolean;
                     images: number;
                     left: boolean;
+                    tsIcon: string | null;
                 }>(
                     `(() => {
                     const tree = document.querySelector('[aria-label="Project files"]');
                     const panel = document.querySelector('[aria-label="File preview"]');
+                    const mdBody = panel.querySelector('[data-testid="files-markdown-body"]');
+                    const tsIconEl = tree.querySelector('[data-file-path="index.ts"] [data-file-icon]');
                     return {
+                        heading: mdBody.querySelector('h1')?.textContent ?? null,
                         source: panel.querySelector('code').textContent,
                         editable: Boolean(panel.querySelector('[contenteditable=true], textarea, input')),
                         images: panel.querySelectorAll('img').length,
-                        left: tree.getBoundingClientRect().right <= panel.getBoundingClientRect().left
+                        left: tree.getBoundingClientRect().right <= panel.getBoundingClientRect().left,
+                        tsIcon: tsIconEl ? tsIconEl.getAttribute('data-file-icon') : null
                     };
                 })()`,
                     { sessionId: page },
                 );
                 expect(review).toEqual({
-                    source: '# Guide\n\n```\n<img src="x" onerror="alert(1)">\n```\n',
+                    heading: 'Guide',
+                    source: '<img src="x" onerror="alert(1)">\n',
                     editable: false,
                     images: 0,
                     left: true,
+                    tsIcon: 'typescript',
                 });
 
                 await click('[data-file-path="docs/raw.unknown"]');
@@ -134,6 +154,19 @@ test.skipIf(availableBrowserBinary() === undefined)(
                 ).toBe('  literal source\n');
                 await click('[data-file-path="docs/archive.bin"]');
                 await wait('[aria-label="File preview"] [role="alert"]');
+
+                await click('[aria-controls="files-tree-dock"]');
+                expect(
+                    await browser.evaluate('document.querySelector("#files-tree-dock").hasAttribute("hidden")', {
+                        sessionId: page,
+                    }),
+                ).toBe(true);
+                await click('[aria-controls="files-tree-dock"]');
+                expect(
+                    await browser.evaluate('document.querySelector("#files-tree-dock").hasAttribute("hidden")', {
+                        sessionId: page,
+                    }),
+                ).toBe(false);
 
                 const artifact = join(WEB_ROOT, '../../.spur/run/board-files-proof');
                 await mkdir(artifact, { recursive: true });

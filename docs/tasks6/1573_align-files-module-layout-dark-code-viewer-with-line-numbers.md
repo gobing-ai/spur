@@ -1,10 +1,10 @@
 ---
 schema_version: 1
 name: Align Files module layout, dark code viewer with line numbers, markdown rendering, and extension icons
-status: todo
+status: done
 template: feature-impl
 created_at: 2026-12-13T05:08:54.153Z
-updated_at: "2026-12-13T05:08:54.249Z"
+updated_at: "2026-12-13T05:22:44.588Z"
 feature_id: L
 priority: P2
 tags:
@@ -13,6 +13,8 @@ tags:
   - ui
 estimate_hours: 3
 
+done_forced: "false"
+done_reason: unforced close
 ---
 
 ## 1573. Align Files module layout, dark code viewer with line numbers, markdown rendering, and extension icons
@@ -28,19 +30,19 @@ Covers feature L scenarios R1–R5 (inventory I1–I5). All five improvements ed
 
 ### Requirements
 
-- [ ] R1. Align the Files main preview panel width with the module header by making the file tree panel a toggleable floating dock on 3xl+ viewports (matching FeaturesShell)
-- [ ] R2. Render non-markdown code file previews on a dark #0d1117 canvas with dark prettylights syntax tokens matching Features code blocks
-- [ ] R3. Display a synchronized 1-based line-number gutter alongside code file previews without line-wrap drift
-- [ ] R4. Render .md and .markdown files using the shared MarkdownBody component (light prose, dark fenced code blocks, Mermaid support, sanitized HTML/links)
-- [ ] R5. Display extension-based file icons in the file tree panel resolved from an extensible hash table with a default fallback icon
+- [x] R1. Align the Files main preview panel width with the module header by making the file tree panel a toggleable floating dock on 3xl+ viewports (matching FeaturesShell)
+- [x] R2. Render non-markdown code file previews on a dark #0d1117 canvas with dark prettylights syntax tokens matching Features code blocks
+- [x] R3. Display a synchronized 1-based line-number gutter alongside code file previews without line-wrap drift
+- [x] R4. Render .md and .markdown files using the shared MarkdownBody component (light prose, dark fenced code blocks, Mermaid support, sanitized HTML/links)
+- [x] R5. Display extension-based file icons in the file tree panel resolved from an extensible hash table with a default fallback icon
 
 ### Acceptance Criteria
 
-- [ ] AC1 — Files preview panel matches header width with a toggleable floating file tree dock
-- [ ] AC2 — Code file previews render with a dark canvas and dark syntax highlighting
-- [ ] AC3 — Code file previews display synchronized line numbers
-- [ ] AC4 — Markdown files render as rich formatted Markdown matching Features
-- [ ] AC5 — File tree entries display extension-based icons from an extensible hash table
+- [x] AC1 — Files preview panel matches header width with a toggleable floating file tree dock
+- [x] AC2 — Code file previews render with a dark canvas and dark syntax highlighting
+- [x] AC3 — Code file previews display synchronized line numbers
+- [x] AC4 — Markdown files render as rich formatted Markdown matching Features
+- [x] AC5 — File tree entries display extension-based icons from an extensible hash table
 
 ### Q&A
 
@@ -66,18 +68,86 @@ Covers feature L scenarios R1–R5 (inventory I1–I5). All five improvements ed
 
 ### Solution
 
-<!-- Filled during implementation: file:line change map and concise rationale. -->
+Change-map (auto-generated — implement step did not record a Solution).
+Each entry cites the first changed line per file (`file:line`).
+
+| Change (`file:line`) |
+|----------------------|
+| `apps/web/src/modules/files/FilesShell.tsx:103` |
+| `apps/web/src/modules/files/FilesShell.tsx:114` |
+| `apps/web/src/modules/files/FilesShell.tsx:117` |
+| `apps/web/src/modules/files/FilesShell.tsx:121` |
+| `apps/web/src/modules/files/FilesShell.tsx:192` |
+| `apps/web/src/modules/files/FilesShell.tsx:196` |
+| `apps/web/src/modules/files/FilesShell.tsx:2` |
+| `apps/web/src/modules/files/FilesShell.tsx:203` |
+| `apps/web/src/modules/files/FilesShell.tsx:209` |
+| `apps/web/src/modules/files/FilesShell.tsx:212` |
+| `apps/web/src/modules/files/FilesShell.tsx:54` |
+| `apps/web/src/modules/files/FilesShell.tsx:8` |
+| `apps/web/src/styles/global.css:174` |
+| `apps/web/src/styles/global.css:188` |
+| `apps/web/src/styles/global.css:192` |
+| `apps/web/src/styles/global.css:216` |
+| `apps/web/src/styles/global.css:220` |
+| `apps/web/src/styles/global.css:229` |
+| `apps/web/src/styles/global.css:235` |
+| `apps/web/tests/modules/files-browser.heavy.test.ts:104` |
+| `apps/web/tests/modules/files-browser.heavy.test.ts:113` |
+| `apps/web/tests/modules/files-browser.heavy.test.ts:115` |
+| `apps/web/tests/modules/files-browser.heavy.test.ts:120` |
+| `apps/web/tests/modules/files-browser.heavy.test.ts:125` |
+| `apps/web/tests/modules/files-browser.heavy.test.ts:128` |
+| `apps/web/tests/modules/files-browser.heavy.test.ts:132` |
+| `apps/web/tests/modules/files-browser.heavy.test.ts:139` |
+| `apps/web/tests/modules/files-browser.heavy.test.ts:144` |
+| `apps/web/tests/modules/files-browser.heavy.test.ts:158` |
+| `apps/web/tests/modules/files-browser.heavy.test.ts:90` |
+| `apps/web/tests/modules/files-browser.heavy.test.ts:93` |
+| `apps/web/src/modules/files/file-icons.tsx:1` |
+| `apps/web/tests/modules/files/file-icons.test.ts:1` |
 
 ### Testing
 
-<!-- Filled during verification: commands run, outcomes, coverage claim or N/A. -->
+**Pipeline verify results**
+
+- Verdict: PASS (from verdict artifact)
+
+| Requirement | Status | Evidence |
+|-------------|--------|----------|
+| R1 | MET | apps/web/src/modules/files/FilesShell.tsx:182-227 + files-browser.heavy.test.ts |
+| R2 | MET | apps/web/src/modules/files/FilesShell.tsx:108-140 + apps/web/src/styles/global.css:187-245 + files-browser.heavy.test.ts |
+| R3 | MET | apps/web/src/modules/files/FilesShell.tsx:96-123 + files-browser.heavy.test.ts |
+| R4 | MET | apps/web/src/modules/files/FilesShell.tsx:91-94,168-171 + apps/web/src/styles/global.css:172-233 + files-browser.heavy.test.ts |
+| R5 | MET | apps/web/src/modules/files/file-icons.tsx:1-125 + apps/web/tests/modules/files/file-icons.test.ts |
+
+| Acceptance Criteria | Status | Evidence Type | Evidence |
+|---------------------|--------|---------------|----------|
+| AC1 | MET |  | Verified #files-tree-dock toggle and floating layout in FilesShell.tsx and files-browser.heavy.test.ts |
+| AC2 | MET |  | Verified rgb(13, 17, 23) dark background and .token.keyword in files-browser.heavy.test.ts |
+| AC3 | MET |  | Verified [data-testid=files-line-numbers] gutter in files-browser.heavy.test.ts |
+| AC4 | MET |  | Verified [data-testid=files-markdown-body] h1 and sanitized code block in files-browser.heavy.test.ts |
+| AC5 | MET |  | Verified FILE_ICON_BY_EXTENSION hash table in file-icons.test.ts and data-file-icon in files-browser.heavy.test.ts |
+- Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
 
-<!-- Filled during review: P1-P4 findings, residual risk, and final disposition. -->
+<!-- spur:record-review -->
+
+**SECU findings** (pipeline verify step — verdict: PASS)
+
+| Priority | Dimension | Location | Finding |
+|----------|-----------|----------|----------|
+| P4 | bun run spur-check | — | 14292 pass, 0 fail across 997 files; coverage-cert certified; pre/post rules passed |
+| P4 | files-browser.heavy.test.ts | — | 1 pass, 0 fail, 7 expect() calls |
 
 ### References
 
 <!-- Links to the parent feature, design docs, related tasks, or external references. -->
 
 ### History
+
+- 2026-12-13T05:22:29.454Z todo → wip (system)
+- 2026-12-13T05:22:30.501Z wip → testing (system)
+- 2026-12-13T05:22:44.445Z testing → done (system)
+
