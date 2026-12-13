@@ -61,7 +61,7 @@ export interface CapabilityEvaluation {
  * is `unknown`/`unattested`.
  */
 export function executorAttestation(
-    executor?: AgentExecutorConfig,
+    executor?: Pick<AgentExecutorConfig, 'executionCapabilities'>,
 ): Record<ExecutionCapabilityAxis, ExecutionCapabilityAttestation> {
     const declared: ExecutionCapabilities | undefined = executor?.executionCapabilities;
     const attestation = {} as Record<ExecutionCapabilityAxis, ExecutionCapabilityAttestation>;
@@ -91,7 +91,7 @@ export function satisfiesRequirement(
  */
 export function evaluateCapabilities(
     requires: Partial<RequiresCapabilities>,
-    executor?: AgentExecutorConfig,
+    executor?: Pick<AgentExecutorConfig, 'executionCapabilities'>,
 ): CapabilityEvaluation {
     const attestation = executorAttestation(executor);
     const entries: CapabilityEvaluationEntry[] = [];

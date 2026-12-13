@@ -116,6 +116,37 @@ afterEach(() => {
 });
 
 describe('dispatchToFleet', () => {
+    test('only enqueues a fresh local stage on a member that meets its capability requirements', async () => {
+        const project = tempProject();
+        const { tasks, calls } = dispatcher(completed);
+        const input = {
+            role: 'coder',
+            prompt: 'implement',
+            projectPath: project,
+            runId: 'capability-routing',
+            state: 'implement',
+            requiresCapabilities: { processSpawn: 'available' } as const,
+        };
+        const unknown = member({ instanceId: 'p-unattested' });
+        const capable = member({
+            instanceId: 'p-attested',
+            executionCapabilities: {
+                version: 1,
+                axes: { processSpawn: { state: 'available', provenance: 'operator-configured' } },
+            },
+        });
+
+        await expect(dispatchToFleet(input, deps(fleetSvc(declaration(), [unknown]), tasks))).resolves.toMatchObject({
+            status: 'unavailable',
+            reason: expect.stringContaining('processSpawn: required=available actual=unknown'),
+        });
+        expect(calls).toHaveLength(0);
+        await expect(
+            dispatchToFleet(input, deps(fleetSvc(declaration(), [unknown, capable]), tasks)),
+        ).resolves.toMatchObject({ status: 'completed', memberId: 'p-attested' });
+        expect(calls.map(({ request }) => request.member)).toEqual(['p-attested']);
+    });
+
     test('R1/R2: resolves the role-matching member, persists the prompt artifact and sends one keyed dispatch', async () => {
         const project = tempProject();
         const { tasks: dispatch, calls } = dispatcher(completed);

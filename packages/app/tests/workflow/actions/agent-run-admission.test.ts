@@ -211,7 +211,12 @@ describe('1305 admission matrix across existing executors', () => {
         });
 
         for (const row of [
-            { name: 'invalid capability vocabulary', options: { requiresCapabilities: { invented: 'enforced' } } },
+            // Fleet now validates the capability schema before it sends a request.
+            {
+                name: 'invalid capability vocabulary',
+                options: { requiresCapabilities: { invented: 'enforced' } },
+                fleetRejectsBeforeSend: true,
+            },
             { name: 'unsupported native capability', options: { requiresCapabilities: { resumeById: 'enforced' } } },
             { name: 'invalid budget shape', options: { maxTokens: -1 } },
             { name: 'exhausted usage budget', options: { maxTokens: 1 }, spawns: true },
@@ -227,10 +232,13 @@ describe('1305 admission matrix across existing executors', () => {
                 const result = await f.run();
                 expect(result.ok).toBe(surface === 'host');
                 expect(f.calls).toHaveLength(surface !== 'host' && row.spawns ? 1 : 0);
-                expect(f.requests).toHaveLength(surface === 'fleet' ? 1 : 0);
+                expect(f.requests).toHaveLength(surface === 'fleet' && !row.fleetRejectsBeforeSend ? 1 : 0);
                 if (surface === 'host') expect(result.pause).toBe(true);
-                else if (surface === 'fleet') expect(result.error).toContain('contract failed');
-                else expect(result.error).toBeString();
+                else if (surface === 'fleet') {
+                    expect(result.error).toContain(
+                        row.fleetRejectsBeforeSend ? 'requiresCapabilities' : 'contract failed',
+                    );
+                } else expect(result.error).toBeString();
             });
         }
 

@@ -233,6 +233,10 @@ describe('FleetService resolve (0835 R1/R3/R4/R7)', () => {
                     enabled: true,
                     writeCapable: true,
                     capabilityState: 'available',
+                    executionCapabilities: {
+                        version: 1,
+                        axes: { fsWrite: { state: 'available', provenance: 'native-known' } },
+                    },
                 },
                 {
                     instanceId: `${slug}-reviewer-1`,
@@ -242,6 +246,10 @@ describe('FleetService resolve (0835 R1/R3/R4/R7)', () => {
                     enabled: true,
                     writeCapable: false,
                     capabilityState: 'unavailable',
+                    executionCapabilities: {
+                        version: 1,
+                        axes: { fsWrite: { state: 'unavailable', provenance: 'native-known' } },
+                    },
                 },
             ]);
         } finally {
@@ -357,6 +365,10 @@ describe('FleetService resolve (0835 R1/R3/R4/R7)', () => {
                     enabled: true,
                     writeCapable: true,
                     capabilityState: 'available',
+                    executionCapabilities: {
+                        version: 1,
+                        axes: { fsWrite: { state: 'available', provenance: 'native-known' } },
+                    },
                 },
             ]);
         } finally {

@@ -521,6 +521,25 @@ describe('agent.run fleet executor surface (0942/ADR-126, G71 R2/R5)', () => {
         }
     });
 
+    test('an unavailable project-addressed peer never takes the implicit local fallback', async () => {
+        const workdir = mkdtempSync(join(tmpdir(), 'agent-run-fleet-remote-peer-'));
+        try {
+            const deps = fleetDeps(workdir, {
+                members: [member({ project: 'peer', member: 'coder', executor: '' })],
+            });
+            const { svc, calls } = subprocessSpy();
+            const result = await newRunner(svc, deps).execute(
+                { role: 'coder', input: 'inspect the peer' },
+                makeCtx({ workdir, vars: { executor: 'fleet' } }),
+            );
+            expect(result.ok).toBe(false);
+            expect(calls()).toBe(0);
+            expect(deps.dispatchCalls).toHaveLength(0);
+        } finally {
+            rmSync(workdir, { recursive: true, force: true });
+        }
+    });
+
     test('1333 R4: an outcome-unknown receipt is never re-run on another delivery', async () => {
         const workdir = mkdtempSync(join(tmpdir(), 'agent-run-fleet-unknown-'));
         try {

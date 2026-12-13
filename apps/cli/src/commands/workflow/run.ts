@@ -459,6 +459,9 @@ export function registerWorkflowRunCommand(workflow: Command, context: CliContex
                 return;
             }
 
+            // Validate before detaching, where the worker's stderr is discarded.
+            const overrides = parseVars(options.vars);
+
             // When --async, spawn a detached child process that runs the workflow
             // synchronously and exit immediately with the run ID. The child is its
             // own session/process-group LEADER (`detached: true` → setsid), so it
@@ -578,7 +581,7 @@ export function registerWorkflowRunCommand(workflow: Command, context: CliContex
                     try {
                         result = await makeWorkflowService(context, options.json, fallbackBus).run(file, {
                             runId,
-                            vars: { spurBin: resolveSpurBin(), ...parseVars(options.vars) },
+                            vars: { spurBin: resolveSpurBin(), ...overrides },
                             dryRun: options.dryRun || undefined,
                             // 1072 R2: the fresh start point and its lineage.
                             ...(options.from !== undefined ? { startState: options.from } : {}),
@@ -683,7 +686,7 @@ export function registerWorkflowRunCommand(workflow: Command, context: CliContex
             // binary inside the execa-spawned subprocess, whose env may lack PATH.
             // User-supplied --vars win on conflict (spread last is intentional here:
             // spurBin is a default, overridable only if a caller deliberately sets it).
-            const vars = { spurBin: resolveSpurBin(), ...parseVars(options.vars) };
+            const vars = { spurBin: resolveSpurBin(), ...overrides };
 
             // Validate --run-id BEFORE any path is constructed (0753 R2 / F-6).
             // A run ID containing a path separator, traversal segment, absolute

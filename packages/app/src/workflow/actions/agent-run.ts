@@ -410,6 +410,8 @@ export class AgentRunActionRunner implements ActionRunner {
                 },
             };
         }
+        const capabilities = parseRequiresCapabilities(options.requiresCapabilities);
+        if (!capabilities.ok) return { result: { ok: false, error: `agent.run: ${capabilities.error}` } };
         // 1333 R5 / ADR-148 §3.1: a step may name the MEMBER it dispatches to. Any other
         // selector is still refused — the fleet uses the declared member executor, never a
         // locally resolved one.
@@ -512,6 +514,7 @@ export class AgentRunActionRunner implements ActionRunner {
                 ...(expectFile !== undefined ? { expectFile } : {}),
                 ...(expectFiles.length > 0 ? { expectFiles } : {}),
                 ...(requireDiff !== undefined ? { requireDiff } : {}),
+                requiresCapabilities: capabilities.requires,
                 ...(ownedSections.length > 0 ? { ownedSections } : {}),
                 ...(timeoutMs !== undefined ? { timeoutMs } : {}),
                 runId: context.runId,
@@ -545,9 +548,17 @@ export class AgentRunActionRunner implements ActionRunner {
         if (
             delegated.length > 0 &&
             (dispatch.status === 'completed' || dispatch.status === 'failed') &&
-            dispatch.member?.a2a === undefined
+            dispatch.member?.a2a === undefined &&
+            dispatch.member?.project === undefined
         ) {
             const result = await readFleetWorkItemResult(cwd, context.runId, context.stateOrNodeId, deliveryIdentity);
+            const routingVar = `__agentRouting_${context.stateOrNodeId}`;
+            const routing = result?.setVars;
+            // Member workflows record the actual executor under their fixed execute node.
+            if (routing?.__agentRouting_execute !== undefined && routing[routingVar] === undefined) {
+                routing[routingVar] = routing.__agentRouting_execute;
+                delete routing.__agentRouting_execute;
+            }
             return {
                 result:
                     result === null
@@ -613,7 +624,7 @@ export class AgentRunActionRunner implements ActionRunner {
             // today's hard failure, so it is forced onto the `fail` rung.
             const stoppedReason = `member ${dispatch.memberId} did not start the request (definite not-started receipt)`;
             const stopped =
-                dispatch.member.a2a !== undefined
+                dispatch.member.a2a !== undefined || dispatch.member.project !== undefined
                     ? fleetUnavailableOutcome(stoppedReason, 'fail', false)
                     : context.vars.executorFallback === undefined
                       ? ({ mode: 'fallback', fallbackReason: stoppedReason } as const)
@@ -658,7 +669,7 @@ export class AgentRunActionRunner implements ActionRunner {
         const outcome = fleetUnavailableOutcome(
             dispatch.reason,
             context.vars.executorFallback,
-            dispatch.member !== undefined && dispatch.member.a2a === undefined,
+            dispatch.member !== undefined && dispatch.member.a2a === undefined && dispatch.member.project === undefined,
         );
         if (outcome.mode === 'fallback') {
             // The member resolved but the fleet could not take the work: the cold subprocess

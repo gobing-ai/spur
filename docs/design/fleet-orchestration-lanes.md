@@ -17,9 +17,9 @@ tags: [fleet, orchestration, worktree, merge-queue]
 
 ## 1. Issue and scope
 
-**Status:** accepted design (ADR-149). Nothing in this document is implemented yet. Feature G76 owns delivery.
+**Status:** accepted design (ADR-149). See [As built](#as-built-tasks-13411346) for the shipped G76 implementation.
 
-Today the fleet runs one writer at a time, and parallel work exists only in the skill-driven batch.
+Before G76 the fleet ran one writer at a time, and parallel work lived in the skill-driven batch.
 
 - **The fleet is serial.** One in-flight keyed dispatch holds every other candidate (`packages/app/src/services/strategy-runtime.ts:281-284`), and there is one `'write'` claim per project path (`packages/app/src/services/write-slot-service.ts:70,126`).
 - **Fleet writes are not isolated.** Members write the project tree, and nothing integrates their work.

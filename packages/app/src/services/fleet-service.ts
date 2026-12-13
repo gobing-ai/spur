@@ -3,6 +3,7 @@ import {
     type AgentConfig,
     type AgentFleet,
     type AgentRoleName,
+    type ExecutionCapabilities,
     type ExecutionCapabilityState,
     ExecutorDisabledError,
     type MemberIdentity,
@@ -156,6 +157,8 @@ export interface ResolvedFleetMember {
     writeCapable: boolean;
     /** The resolved executor's `fsWrite` axis state; missing data is `unknown` (never grants). */
     capabilityState: ExecutionCapabilityState;
+    /** Local executor attestation used before a new stage is enqueued. */
+    executionCapabilities?: ExecutionCapabilities;
     /**
      * The member's current agent session (0897): the newest
      * `fleet.member-session`/`-reset` ledger row for the instance (reset rows
@@ -689,9 +692,10 @@ export class FleetService {
             // `available` grants; `unavailable`, `unknown`, and an absent
             // axis/profile all yield false — missing data never grants. The
             // role name is never consulted.
-            const state = agentConfig?.executors?.find((e) => e.name === executorName)?.executionCapabilities?.axes
-                ?.fsWrite?.state;
-            const capabilityState: ExecutionCapabilityState = state ?? 'unknown';
+            const executionCapabilities = agentConfig?.executors?.find(
+                (executor) => executor.name === executorName,
+            )?.executionCapabilities;
+            const capabilityState: ExecutionCapabilityState = executionCapabilities?.axes.fsWrite?.state ?? 'unknown';
             resolvedMembers.push({
                 instanceId,
                 localId: memberLocalId(member, members, index),
@@ -701,6 +705,7 @@ export class FleetService {
                 enabled: true,
                 writeCapable: capabilityState === 'enforced' || capabilityState === 'available',
                 capabilityState,
+                ...(executionCapabilities === undefined ? {} : { executionCapabilities }),
             });
         }
 

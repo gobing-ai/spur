@@ -1208,6 +1208,34 @@ terminalStates: [done]
         }
         await rm(dir, { recursive: true, force: true });
     });
+    test('run --async rejects invalid vars before spawning a worker', async () => {
+        const dir = await createTempProject();
+        const workflowFile = join(dir, 'workflow.yaml');
+        await writeFile(workflowFile, MINIMAL_WORKFLOW_YAML);
+        const output = createCapturedOutput();
+        const { db, runSpy } = await spawnRegistersRun('async-invalid-vars');
+        try {
+            const exitCode = await main(
+                [
+                    'workflow',
+                    'run',
+                    '--async',
+                    '--vars',
+                    '{"stepTimeoutMs":360000}',
+                    '--run-id',
+                    'async-invalid-vars',
+                    workflowFile,
+                ],
+                { output, cwd: dir, db },
+            );
+            expect(exitCode).toBe(1);
+            expect(output.errors.join('\n')).toContain('--vars values must be strings');
+            expect(runSpy).not.toHaveBeenCalled();
+        } finally {
+            runSpy.mockRestore();
+            await rm(dir, { recursive: true, force: true });
+        }
+    });
     test('run --async --vars forwards vars to the spawned command', async () => {
         const dir = await createTempProject();
         const workflowFile = join(dir, 'workflow.yaml');

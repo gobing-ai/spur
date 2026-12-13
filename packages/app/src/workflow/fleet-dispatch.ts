@@ -4,6 +4,11 @@ import type { A2aMemberTransport, A2aTurnOutcome } from '../services/a2a-member-
 import { a2aMemberOf, a2aMutationReason } from '../services/a2a-member-transport';
 import { type A2aTaskOutcome, firstTextPart } from '../services/a2a-task-mapping';
 import type { A2aTaskService } from '../services/a2a-task-service';
+import {
+    capabilityDiagnostic,
+    evaluateCapabilities,
+    type RequiresCapabilities,
+} from '../services/capability-attestation';
 import type { FleetService, ResolvedFleet, ResolvedFleetMember } from '../services/fleet-service';
 import { resolveMemberAddress } from '../services/member-dispatch';
 import {
@@ -44,6 +49,7 @@ export interface FleetDispatchInput {
     /** D65 work-item declarations, refused for an A2A member before anything is sent (1334 R7). */
     expectFiles?: string[];
     requireDiff?: boolean;
+    requiresCapabilities?: RequiresCapabilities;
     ownedSections?: string[];
     /** Wait budget for the receipt; absent = wait unbounded, mirroring subprocess timeout semantics. */
     timeoutMs?: number;
@@ -439,6 +445,20 @@ export async function dispatchToFleet(
               ];
     let last: FleetDispatchResult | undefined;
     for (const { member, requestKey } of attempts) {
+        // Screen new local deliveries. Remote admission uses the Agent Card.
+        if (
+            input.requiresCapabilities &&
+            !input.resume &&
+            member.a2a === undefined &&
+            member.project === undefined &&
+            persisted?.memberId !== member.instanceId
+        ) {
+            const gate = evaluateCapabilities(input.requiresCapabilities, member);
+            if (!gate.ok) {
+                last = { status: 'unavailable', reason: capabilityDiagnostic(member.executor, gate) };
+                continue;
+            }
+        }
         const result = await dispatchToMember(input, deps, resolved, member, requestKey, async () => {
             await writeFleetDeliveryRouting(input.projectPath, {
                 schema: 'spur.fleet-routing/v1',
@@ -787,6 +807,7 @@ async function dispatchToMember(
                 durationMs,
                 promptPath,
                 ...(receipt.runId !== undefined ? { runId: receipt.runId } : {}),
+                ...(remote ? { member } : {}),
             };
         }
         case 'failed':
@@ -796,6 +817,7 @@ async function dispatchToMember(
                 messageId: receipt.messageId,
                 reason: receipt.reason ?? 'errored',
                 ...(receipt.runId !== undefined ? { runId: receipt.runId } : {}),
+                ...(remote ? { member } : {}),
             };
         case 'not-started':
             return { status: 'not-started', memberId: member.instanceId, messageId: receipt.messageId, member };

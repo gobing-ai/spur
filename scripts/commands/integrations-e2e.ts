@@ -4,7 +4,7 @@
  *
  * Usage: bun scripts/spur-dev.ts integrations-e2e [--keep]
  *
- * One scratch project is scaffolded under `$TMPDIR` with a declared fleet member whose agent is a
+ * One scratch project is scaffolded under `$TMPDIR` with declared fleet members using a
  * stub binary on a controlled PATH (the fleet-e2e model): the stub sleeps for a minute, so a cold
  * drain spawns a REAL child the CancelTask can abort — the only way to prove `runStopped: true`
  * rather than a seeded row that has no process behind it.
@@ -33,8 +33,10 @@ const CLI = join(REPO_ROOT, 'apps/cli/src/index.ts');
 const RECEIPT = join(REPO_ROOT, 'docs/reports/integrations-e2e-receipt.json');
 const ARTIFACT = 'integrations-e2e';
 const MEMBER_LOCAL = 'coder';
+const REVIEWER_LOCAL = 'reviewer';
 const AGENT_TYPE = 'claude';
 const EXECUTOR = 'stub-lane';
+const REVIEW_EXECUTOR = 'stub-review';
 const MCP_TOKEN = 'integrations-e2e-mcp-token';
 const A2A_TOKEN = 'integrations-e2e-a2a-token';
 const MCP_AUTH_ENV = 'SPUR_MCP_TOKEN';
@@ -95,12 +97,23 @@ if (argv.includes('--help')) {
     console.log('integrations-e2e-stub');
     process.exit(0);
 }
+const prompt = argv.join(' ');
+if (prompt.includes('INTEGRATIONS-HANDOFF implement')) {
+    await Bun.write('.spur/run/handoff-change.txt', 'implemented');
+    process.exit(0);
+}
+if (prompt.includes('INTEGRATIONS-HANDOFF review')) {
+    const patch = await Bun.file('.spur/run/handoff-change.txt').text();
+    if (patch.trim() !== 'implemented') process.exit(1);
+    await Bun.write('.spur/run/handoff-review.txt', 'verified');
+    process.exit(0);
+}
 await Bun.sleep(${STUB_SLEEP_SECONDS} * 1000);
 process.exit(0);
 `;
 }
 
-/** The scratch project: one declared member, planning folders, nothing autostarted. */
+/** The scratch project: two supervised members, planning folders, and a deterministic handoff. */
 function scaffold(dir: string, webDistPath?: string): string {
     mkdirSync(join(dir, '.spur'), { recursive: true });
     mkdirSync(join(dir, 'docs/tasks'), { recursive: true });
@@ -134,11 +147,19 @@ function scaffold(dir: string, webDistPath?: string): string {
             '          processSpawn:',
             '            state: available',
             '            provenance: native-known',
+            `    - name: ${REVIEW_EXECUTOR}`,
+            `      agent: ${AGENT_TYPE}`,
+            '      tier: capable-1',
             '  fleet:',
+            '    enabled: true',
             '    strategy: rest',
             '    members:',
             `      - id: ${MEMBER_LOCAL}`,
             `        executor: ${EXECUTOR}`,
+            '        role: coder',
+            `      - id: ${REVIEWER_LOCAL}`,
+            `        executor: ${REVIEW_EXECUTOR}`,
+            '        role: reviewer',
             '',
         ].join('\n'),
     );
@@ -153,6 +174,48 @@ function scaffold(dir: string, webDistPath?: string): string {
     // Two workflows: one exposable, and a pair whose shared `name` collides on one tool name — the
     // refused exposure the Integrations MCP tab must report with a remedy (1438 R1/R2).
     mkdirSync(join(dir, '.spur/workflows'), { recursive: true });
+    writeFileSync(
+        join(dir, '.spur/workflows/handoff.yaml'),
+        `name: integrations-handoff
+kind: state-machine
+initialState: implement
+terminalStates: [done]
+vars:
+  coderMember: ""
+  reviewerMember: ""
+states:
+  - id: implement
+    onEnter:
+      - kind: agent.run
+        options:
+          role: coder
+          agent: "\${vars.coderMember}"
+          input: INTEGRATIONS-HANDOFF implement
+          expectFile: .spur/run/handoff-change.txt
+          requiresCapabilities: { processSpawn: available }
+          timeoutMs: 20000
+  - id: review
+    onEnter:
+      - kind: agent.run
+        options:
+          role: reviewer
+          agent: "\${vars.reviewerMember}"
+          input: INTEGRATIONS-HANDOFF review
+          priority: P1
+          compareExecutorWith: implement
+          freshSession: true
+          expectFile: .spur/run/handoff-review.txt
+          timeoutMs: 20000
+  - id: done
+transitions:
+  - from: implement
+    to: review
+    guard: { kind: always }
+  - from: review
+    to: done
+    guard: { kind: always }
+`,
+    );
     for (const [file, name] of [
         ['report.yaml', 'report'],
         ['dup-a.yaml', 'dup'],
@@ -179,7 +242,12 @@ function scaffold(dir: string, webDistPath?: string): string {
 }
 
 /** `spur self serve` for the scratch project, with both protocol surfaces on. */
-function startServe(dir: string, port: number, mcpToken = MCP_TOKEN): Subprocess<'ignore', 'pipe', 'pipe'> {
+function startServe(
+    dir: string,
+    binDir: string,
+    port: number,
+    mcpToken = MCP_TOKEN,
+): Subprocess<'ignore', 'pipe', 'pipe'> {
     return spawn({
         cmd: ['bun', CLI, 'self', 'serve', '--port', String(port), '--host', '127.0.0.1', '--no-open'],
         cwd: dir,
@@ -187,6 +255,7 @@ function startServe(dir: string, port: number, mcpToken = MCP_TOKEN): Subprocess
         stderr: 'pipe',
         env: {
             ...getEnvVars(),
+            PATH: `${binDir}:${getEnvVar('PATH') ?? ''}`,
             // Throwaway roots must never touch the operator's real project registry.
             SPUR_PROJECTS_FILE: join(dir, 'projects.json'),
             SPUR_SLASH_COMMANDS_FILE: join(dir, 'slash_commands.json'),
@@ -204,24 +273,14 @@ function startServe(dir: string, port: number, mcpToken = MCP_TOKEN): Subprocess
     });
 }
 
-/** The member loop that drains A2A requests (the same command `spur agent loop` runs). */
-function startMemberLoop(dir: string, binDir: string, specId: string) {
-    const logDir = join(dir, '.spur/logs');
-    mkdirSync(logDir, { recursive: true });
-    return spawn({
-        cmd: [process.execPath, 'run', CLI, 'agent', 'loop', '--spec', specId, '--poll', '1000'],
-        cwd: dir,
-        stdin: 'ignore',
-        stdout: Bun.file(join(logDir, 'member-loop.out.log')),
-        stderr: Bun.file(join(logDir, 'member-loop.err.log')),
-        env: {
-            ...getEnvVars(),
-            PATH: `${binDir}:${getEnvVar('PATH') ?? ''}`,
-            // The operator's global roster must not outrank the scratch stub: under `bun run`,
-            // node_modules/.bin puts a real `pi` on PATH and a global pi executor won the drain.
-            SPUR_SKIP_GLOBAL_CONFIG: 'true',
-        },
-    });
+/** Read the supervised process identity so a restarted member cannot satisfy the cancel proof. */
+async function memberPid(root: string, member: string): Promise<number | undefined> {
+    const response = await fetch(`${root}/api/processes`);
+    if (!response.ok) return undefined;
+    const { processes } = (await response.json()) as {
+        processes: Array<{ agentId: string; pid: number | null }>;
+    };
+    return processes.find(({ agentId }) => agentId === member)?.pid ?? undefined;
 }
 
 /** POST one JSON-RPC body to the MCP endpoint. */
@@ -272,7 +331,8 @@ export async function runIntegrationsE2e(
     board?: { webDistPath: string; verifyBoard: (root: string) => Promise<string>; receiptPath?: string },
 ): Promise<number> {
     const keep = args.includes('--keep');
-    const scratch = mkdtempSync(join(tmpdir(), 'spur-integrations-e2e-'));
+    const tempRoot = mkdtempSync(join(tmpdir(), 'spur-integrations-e2e-'));
+    const scratch = join(tempRoot, 'integrations-e2e');
     const binDir = scaffold(scratch, board?.webDistPath);
     const port = await freePort();
     const root = `http://127.0.0.1:${port}`;
@@ -280,10 +340,9 @@ export async function runIntegrationsE2e(
     const cardPath = `${root}/a2a/members/${member}/.well-known/agent-card.json`;
     const rows: StepRow[] = [];
     let serve: Subprocess<'ignore', 'pipe', 'pipe'> | undefined;
-    let loop: ReturnType<typeof startMemberLoop> | undefined;
 
     try {
-        serve = startServe(scratch, port);
+        serve = startServe(scratch, binDir, port);
         const healthy = await pollUntil(async () => {
             try {
                 const res = await fetch(`${root}/api/health`);
@@ -424,7 +483,43 @@ export async function runIntegrationsE2e(
         });
 
         // ── R2 / F6 — cancel stops the run, not the member ───────────────────────────────
-        loop = startMemberLoop(scratch, binDir, member);
+        const coderPid = await pollUntil(() => memberPid(root, member), 20_000);
+        const reviewer = member.replace(/-coder$/, `-${REVIEWER_LOCAL}`);
+        const handoff = await mcp(root, {
+            jsonrpc: '2.0',
+            id: 'handoff',
+            method: 'tools/call',
+            params: {
+                name: 'sp_workflow_run',
+                arguments: {
+                    file: 'handoff.yaml',
+                    vars: {
+                        executor: 'fleet',
+                        executorFallback: 'fail',
+                        coderMember: member,
+                        reviewerMember: reviewer,
+                    },
+                },
+            },
+        });
+        const handoffReply = handoff.json as {
+            result?: { status?: string; runId?: string; reason?: string };
+            error?: { message?: string };
+        };
+        const handoffRun = handoffReply?.result;
+        const review = await Bun.file(join(scratch, '.spur/run/handoff-review.txt'))
+            .text()
+            .catch(() => '');
+        record(rows, {
+            step: 'mcp-fleet-handoff',
+            requirement: '1575',
+            command: 'MCP sp_workflow_run handoff.yaml (executor=fleet)',
+            httpStatus: handoff.status,
+            exitCode: null,
+            passed: handoffRun?.status === 'done' && review.trim() === 'verified',
+            expected: 'the addressed coder writes evidence that a distinct fresh reviewer verifies',
+            evidence: `run=${handoffRun?.runId ?? 'none'} status=${handoffRun?.status ?? 'none'} ${handoffRun?.reason ?? handoffReply?.error?.message ?? ''}`,
+        });
         const send = async (messageId: string) =>
             fetch(`${root}/a2a/members/${member}/message:send`, {
                 method: 'POST',
@@ -508,6 +603,7 @@ export async function runIntegrationsE2e(
             const task = (await res.json()) as { status?: { state?: string } };
             return task.status?.state === 'TASK_STATE_WORKING' ? 'working' : undefined;
         }, 60_000);
+        const sameCoder = coderPid !== undefined && (await memberPid(root, member)) === coderPid;
         record(rows, {
             step: 'a2a-member-survives',
             requirement: 'R2 / F6',
@@ -515,9 +611,9 @@ export async function runIntegrationsE2e(
 
             httpStatus: second.status,
             exitCode: null,
-            passed: loop.exitCode === null && second.status === 200 && claimedAgain !== undefined,
+            passed: sameCoder && second.status === 200 && claimedAgain !== undefined,
             expected: 'the member loop is still alive and claims the next request',
-            evidence: `loopAlive=${String(loop.exitCode === null)} http ${second.status} claimed=${String(claimedAgain)}`,
+            evidence: `loopAlive=${String(sameCoder)} http ${second.status} claimed=${String(claimedAgain)}`,
         });
 
         // ── R2 / R7 — the status contract leaks no token ─────────────────────────────────
@@ -555,7 +651,7 @@ export async function runIntegrationsE2e(
             // The server reads its bearer environment at startup. Keep the project and ledger.
             serve.kill();
             await serve.exited;
-            serve = startServe(scratch, port, '');
+            serve = startServe(scratch, binDir, port, '');
             const ready = await pollUntil(async () => {
                 try {
                     return (await fetch(`${root}/api/health`)).ok ? true : undefined;
@@ -607,10 +703,9 @@ export async function runIntegrationsE2e(
             evidence: error instanceof Error ? error.message : String(error),
         });
     } finally {
-        loop?.kill();
         serve?.kill();
         // A failed run keeps its scratch: the member-loop and serve logs are the only evidence of why.
-        if (!keep && rows.every((row) => row.status === 'passed')) rmSync(scratch, { recursive: true, force: true });
+        if (!keep && rows.every((row) => row.status === 'passed')) rmSync(tempRoot, { recursive: true, force: true });
     }
     const kept = keep || rows.some((row) => row.status !== 'passed');
 
