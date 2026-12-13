@@ -26,6 +26,13 @@ jobs:
             - run: bun install --frozen-lockfile
             # The recommended-pre-check preset runs rg-backed rules; the runner image
             # does not ship ripgrep, and the rg evaluator fails loud when it is missing.
-            - run: sudo apt-get update && sudo apt-get install -y ripgrep
+            # Drop the Microsoft source first: packages.microsoft.com 403s for the runner's
+            # Ubuntu codename, which aborts `apt-get update` and with it the whole job.
+            - run: |
+                  sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list \
+                      /etc/apt/sources.list.d/microsoft-prod.sources
+                  sudo apt-get update
+                  sudo apt-get install -y ripgrep
+                  rg --version
             - run: bun run check
             - run: bun run build
