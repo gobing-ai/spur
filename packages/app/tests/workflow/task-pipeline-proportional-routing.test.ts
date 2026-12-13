@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { getEnvVars } from '@gobing-ai/spur-config';
@@ -61,9 +61,7 @@ describe('task-pipeline proportional routing (task 0759, S5; re-keyed by D65 123
         expect(cmd).toContain('safety:standard verification');
         expect(cmd).toContain('safety:unknown evidence quality');
         expect(cmd).toContain('safety:conflicting evidence');
-        expect(
-            precheck?.onEnter?.some((a) => String(a.options?.command ?? '').includes('task-pipeline-routes.log')),
-        ).toBe(true);
+        expect(cmd).toContain('task-pipeline-routes.log');
     });
 
     test('R1/R2: the lane decision lives in the gate state, not a routing state', () => {
@@ -181,18 +179,14 @@ describe('precheck route writer is run-attributed (0759 R1/R5)', () => {
     const raw = readFileSync(PIPELINE_PATH, 'utf8');
     const def = loadWorkflowDefFromText(raw, PIPELINE_PATH) as unknown as WorkflowYaml;
     const precheck = def.states.find((s) => s.id === 'precheck');
-    const routeActions = (precheck?.onEnter ?? [])
-        .filter((a) => a.kind === 'shell')
-        .map((a) => String(a.options?.command ?? ''))
-        .filter((command) => command.includes('route-reason'));
+    const writer = String(
+        precheck?.onEnter?.find((a) => a.kind === 'shell' && String(a.options?.command ?? '').includes('route-reason'))
+            ?.options?.command ?? '',
+    );
 
     const run = (vars: Record<string, string>, cwd = mkdtempSync(join(tmpdir(), 'tp-route-'))): string => {
-        expect(routeActions).toHaveLength(2);
-        mkdirSync(join(cwd, '.spur/run'), { recursive: true });
-        for (const command of routeActions) {
-            const res = spawnSync('sh', ['-c', command], { cwd, env: { ...getEnvVars(), ...vars } });
-            expect(res.status).toBe(0);
-        }
+        const res = spawnSync('sh', ['-c', writer], { cwd, env: { ...getEnvVars(), ...vars } });
+        expect(res.status).toBe(0);
         return cwd;
     };
 

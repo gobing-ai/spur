@@ -790,8 +790,7 @@ describe('task-pipeline evidence chain — kept invariants (0710/0751/0804)', ()
     test('behavioral: the route-reason artifact is run-attributed and unsafe ids are refused (0804 R8)', () => {
         const dir = mkdtempSync(join(tmpdir(), 'tp-route-'));
         try {
-            mkdirSync(join(dir, '.spur/run'), { recursive: true });
-            const route = cmdOf('precheck', 'REASON_FILE=');
+            const route = cmdOf('precheck', '-route-reason.txt');
             expect(runSh(route, dir, { __runId: 'run_alpha', wbs: '1239', mode: 'fast' }).code).toBe(0);
             expect(readFileSync(join(dir, '.spur/run', 'run_alpha-route-reason.txt'), 'utf8').trim()).toBe(
                 'fast:evidence complete+consistent',
