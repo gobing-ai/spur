@@ -251,6 +251,9 @@ describe('gateway handler (K4 R3/R4/R5)', () => {
     });
 
     it('answers the gateway index and /api/health at the root', async () => {
+        // K47 R11: `running` is a loopback probe, so the fixture must not depend on a real listener
+        // (a dev host with a serve on 3007 answered, CI had nothing to dial).
+        setPortProbeForTests(async (port: number) => (port === 3007 ? 'in-use' : 'available'));
         const handler = createGatewayHandler(
             deps({
                 port: 3111,
