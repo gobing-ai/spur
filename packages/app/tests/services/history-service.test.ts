@@ -1334,6 +1334,10 @@ describe('HistoryService', () => {
                     // stale session is not re-visited (that sweep scanned the source's whole
                     // row set per run root); `--mode full` remains the repair path.
                     await db.run('DELETE FROM history_run_session WHERE run_id = ?', runId);
+                    // `since` is the import's ms-resolution start stamp compared with `>=`; on a
+                    // fast machine both imports can land in the same millisecond, which makes
+                    // session-a's rows look like this import's delta. Let the clock advance.
+                    await Bun.sleep(2);
                     writeFileSync(join(sessionDir, 'session-b.jsonl'), sessionLine('evt-b'));
                     const second = await svc.import('omp');
                     expect(second.importedRecords).toBeGreaterThan(0);
