@@ -8,6 +8,25 @@
 - ship the module-kit declaration mirror behind the CLI package's `./board/ui` export
   <!-- src: packages/app/src/builder/emit-board-types.ts:76 · confidence: HIGH -->
 
+## [0.4.63] - 2026-12-13
+
+### Added
+- offer an opt-in local Kev decision server: `SPUR_INSTALL_KEV=1` installs `~/tools/kev` as a macOS LaunchAgent on `:8008` and turns on `workflows.executorFailureDecisionMaker` (618931802)
+  <!-- src: scripts/install.sh:130, scripts/install-kev.sh:34, .spur/config.yaml:147 · confidence: HIGH -->
+- rebuild the Files module layout around a dark line-numbered source viewer with Markdown rendering and per-extension file icons (7289aba13)
+  <!-- src: apps/web/src/modules/files/FilesShell.tsx:120, apps/web/src/modules/files/file-icons.tsx:48 · confidence: HIGH -->
+
+### Fixed
+- strip YAML frontmatter out of the Files Markdown preview and show it in a metadata modal instead (20d3e2682)
+  <!-- src: apps/web/src/modules/files/FilesShell.tsx:184, apps/web/src/modules/files/FilesShell.tsx:223 · confidence: HIGH -->
+
+### Other
+- move the Files module last in the sidebar and give the module header a subtitle (7ffcaf686)
+  <!-- src: apps/web/src/modules/files/index.tsx:11, apps/web/src/modules/files/FilesShell.tsx:252 · confidence: HIGH -->
+- pin the decision-maker fallback tests away from a running local Kev, so they stay deterministic on a machine serving one (8585d44f7)
+  <!-- src: packages/app/tests/services/workflow-service.test.ts:330, packages/app/tests/workflow/decision-gate-persistence.test.ts:74 · confidence: HIGH -->
+- file feature L and task 1573 for the Files module UX work (e0dcb4362)
+
 ## [0.4.61] - 2026-12-10
 
 ### Added
