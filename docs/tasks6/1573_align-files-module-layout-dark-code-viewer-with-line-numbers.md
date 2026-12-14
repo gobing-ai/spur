@@ -4,8 +4,8 @@ name: Align Files module layout, dark code viewer with line numbers, markdown re
 status: done
 template: feature-impl
 created_at: 2026-12-13T05:08:54.153Z
-updated_at: "2026-12-13T05:22:44.588Z"
-feature_id: L
+updated_at: "2026-12-14T05:21:42.030Z"
+feature_id: A851
 priority: P2
 tags:
   - web
@@ -21,7 +21,7 @@ done_reason: unforced close
 
 ### Background
 
-Covers feature L scenarios R1–R5 (inventory I1–I5). All five improvements edit the cohesive `apps/web/src/modules/files/` surface and its scoped styles in `apps/web/src/styles/global.css`:
+Covers feature A851 scenarios R1–R5 (inventory I1–I5). All five improvements edit the cohesive `apps/web/src/modules/files/` surface and its scoped styles in `apps/web/src/styles/global.css`:
 - R1: Match `FeaturesShell.tsx` responsive floating-tree layout so the main preview panel matches the module header width on `3xl+` viewports.
 - R2: Style code previews with the dark `#0d1117` canvas and dark prettylights syntax variables used by `Features` code blocks.
 - R3: Add a synchronized 1-based line-number gutter to code previews.
@@ -150,4 +150,5 @@ Each entry cites the first changed line per file (`file:line`).
 - 2026-12-13T05:22:29.454Z todo → wip (system)
 - 2026-12-13T05:22:30.501Z wip → testing (system)
 - 2026-12-13T05:22:44.445Z testing → done (system)
+- 2026-12-14T05:19:41.444Z feature_id L → A851 (system)
 

@@ -4,10 +4,11 @@ name: Make interrupted task prechecks safe to replay
 status: done
 template: standard
 created_at: 2026-12-13T21:52:02.723Z
-updated_at: "2026-12-13T22:01:32.793Z"
+updated_at: "2026-12-14T05:28:43.879Z"
 
 done_forced: "false"
 done_reason: unforced close
+feature_id: F52
 ---
 
 ## 1577. Make interrupted task prechecks safe to replay

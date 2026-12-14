@@ -1,15 +1,15 @@
 ---
 schema_version: 1
-id: "L"
+id: "A851"
 name: "Files module layout, dark code viewer, markdown rendering, and file icons"
 status: done
 priority: P2
 tags: []
 created_at: "2026-12-13T05:07:48.667Z"
-updated_at: "2026-12-13T05:42:01.347Z"
+updated_at: "2026-12-14T05:19:41.444Z"
 ---
 
-# L: Files module layout, dark code viewer, markdown rendering, and file icons
+# A851: Files module layout, dark code viewer, markdown rendering, and file icons
 
 ## Goal
 
@@ -91,4 +91,5 @@ Feature: Files module layout, dark code viewer, markdown rendering, and file ico
 - 2026-12-13T05:22:53.858Z backlog → active (system)
 - 2026-12-13T05:41:59.525Z active → verifying (system)
 - 2026-12-13T05:42:01.347Z verifying → done (system)
+- 2026-12-14T05:19:41.444Z moved L → A851 (system)
 

@@ -4,10 +4,11 @@ name: Preflight fleet stage capabilities and detached workflow variables before 
 status: done
 template: standard
 created_at: 2026-12-13T20:36:35.303Z
-updated_at: "2026-12-13T20:47:14.062Z"
+updated_at: "2026-12-14T05:28:43.077Z"
 
 done_forced: "false"
 done_reason: unforced close
+feature_id: G761
 ---
 
 ## 1575. Preflight fleet stage capabilities and detached workflow variables before dispatch

@@ -4,10 +4,11 @@ name: Return durable background workflow handles through MCP
 status: done
 template: standard
 created_at: 2026-12-13T21:54:27.356Z
-updated_at: "2026-12-13T22:01:36.176Z"
+updated_at: "2026-12-14T05:30:34.159Z"
 
 done_forced: "false"
 done_reason: unforced close
+feature_id: B91
 ---
 
 ## 1578. Return durable background workflow handles through MCP

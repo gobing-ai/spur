@@ -4,10 +4,11 @@ name: Preserve project-addressed A2A writer identity and branch receipts
 status: done
 template: standard
 created_at: 2026-12-13T21:47:53.222Z
-updated_at: "2026-12-13T22:01:29.223Z"
+updated_at: "2026-12-14T05:28:43.449Z"
 
 done_forced: "false"
 done_reason: unforced close
+feature_id: G761
 ---
 
 ## 1576. Preserve project-addressed A2A writer identity and branch receipts

@@ -4,10 +4,11 @@ name: Simplify Integrations tabs and prove coder-to-reviewer fleet execution
 status: done
 template: standard
 created_at: 2026-12-13T20:32:54.685Z
-updated_at: "2026-12-13T20:50:35.107Z"
+updated_at: "2026-12-14T05:30:33.759Z"
 
 done_forced: "false"
 done_reason: unforced close
+feature_id: A82
 ---
 
 ## 1574. Simplify Integrations tabs and prove coder-to-reviewer fleet execution
