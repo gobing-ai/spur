@@ -9140,3 +9140,45 @@ Artifact: `/Users/robin/xprojects/spur-new-runall-k47-852e/.spur/run/b3997dd1-18
 - `proto trust <worktree>/.prototools` is required before the `cog` commit hook runs in a fresh
   worktree; `bun install --ignore-scripts` is how a worktree gets its own node_modules.
 
+## 2026-12-14 · 1592 (A372)
+
+- **Per-row consent is a real gate, not a formality.** The design gate approves the feature; ADR-051
+  still requires each changed public-surface row to be granted separately. Ask one brief per row and
+  record the operator's words, dated, in both the governance row and the plan.
+- **Check a task's factual premise before restating it.** 1592's R13 said "no workflow YAML calls the
+  hot plumbing verbs"; `task-pipeline.yaml` calls `task verdict` and `task record` as `command.gate`
+  args. Recording the audited fact (and pointing at the visibility task) was more useful than
+  copying the claim.
+
+## 2026-12-14 · 1593 / 1594 / 1595 (A372)
+
+- **Visibility changes ripple wider than the verb.** Hiding or unhiding a verb touches: the commander
+  flag, `docs/help/cmd_*.md` (apps/cli parity), `docs/help2/*.md` (plugin parity),
+  `docs/help/spur-cli-matrix.md` — which carries the "Verb count" row **twice**, top and bottom —
+  the hand-owned rows of `plugins/sp/skills/spur-cli/references/*.md` (they carry a
+  `*Plumbing (hidden).*` prefix), and the generated inventory regions. Regenerate with
+  `bun scripts/spur-dev.ts reference-inventory`; never hand-edit generated regions.
+- **Revealing a verb exposes its undocumented flags.** `task verdict --fallback-answer` was invisible
+  to the parity gate only because the verb was hidden; the moment it became visible, docs/help2
+  required the row. Budget for one doc row per undocumented flag of an unhidden verb.
+- **A test that pins the kept-visible list must move with the consent record.** `surface-visibility`
+  and `command-surface` both encode visibility; updating one and not the other leaves a red test
+  whose message looks like a product bug.
+
+## 2026-12-14 · 1596 (A372)
+
+- **Per-verb reference prose lives in generated regions.** The slimming target for the spur-cli skill
+  is owned by `scripts/commands/reference-inventory.ts`; hand-editing it is an anti-pattern. A task
+  asking to "rewrite the prose into pointers" can only add pointers in hand-owned space until the
+  generator changes.
+- **Insert into reference files by an explicit noun→file map.** A first pass keyed on the noun string
+  matched only the singular/plural-coincident files (`decision`, `agent`, `self`, `builder`) and
+  silently skipped the rest; the `wc -l` before/after check caught it.
+
+## 2026-12-14 · 1592–1596 (process)
+
+- **Deferred lanes cannot certify through the typed path.** On a `deferred` (light-tier) gate the
+  attempt manifest holds only `gate:missing` (`readReceipt` requires a reusable full-tier receipt),
+  so the review certifies through the Markdown input. Recorded as a P2 finding in all five reviews;
+  the fix belongs to the verdict surface.
+

@@ -192,9 +192,9 @@ of these hold, each with the evidence that proves it:
 | Precondition | Proof |
 | --- | --- |
 | MCP is on by default, or the CLI fallback has moved | the default in `packages/config` (`bootstrap.mcp` / serve config) is on, and `plugins/sp/skills/spur-cli/references/mcp-tools.md` no longer reads as an opt-in |
-| `bun run mcp-agent-interop` passes for every supported platform | the command exits 0 on the B92 task-1598 receipt |
+| the MCP interop e2e passes for every supported platform | the `mcp-agent-interop` receipt of B92 task 1598 reports exit 0 |
 | The authoring references have moved | `references/*/` (tasks, features, rules, workflows, decision, …authoring guides) live in their new home and every `see_also` link resolves |
-| The parity tests and the reference generator point to the new home | `plugins/sp/tests/{cli-surface-parity,help-docs-parity,command-flag-parity}.test.ts`, `apps/cli/tests/spur-cli-parity.test.ts` and `scripts/commands/reference-inventory.ts` name the new owner, and `bun run reference-inventory-check` passes |
+| The parity tests and the reference generator point to the new home | `plugins/sp/tests/{cli-surface-parity,help-docs-parity,command-flag-parity}.test.ts`, `apps/cli/tests/spur-cli-parity.test.ts` and `scripts/commands/reference-inventory.ts` name the new owner, and the reference-inventory generator's `--check` mode reports no drift |
 
 Until then, every MCP-covered operation keeps its CLI fallback line: the `sp_*` tools are opt-in
 and cover about half the surface by design.
