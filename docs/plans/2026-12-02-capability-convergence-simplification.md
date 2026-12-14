@@ -43,7 +43,7 @@ in order of return:
 | C4 | Inbox (`InboxService`) | Direct DAO reads (facade removal now runs inside C2 step 5) | One coordination API |
 | C5 | `projects` + one supervisor | Four process lifecycles (serve, gateway, projects start/stop, agent start/stop) | ~3.3k lines in scope; target −25% |
 | C6 | `builder` | Split product vs Spur-repo release plumbing; `self exec` living outside its owner | Clear noun ownership |
-| C7 | One verb per read model | Overlapping run-history views (`workflow progress/summary/profile/cost`), duplicate agent-spec listing, destructive `history reset` on the public help | Public verbs ~87 → ~83; fewer names for agents to guess |
+| C7 | One verb per read model | Overlapping run-history views (`workflow progress/summary/profile/cost`), duplicate agent-spec listing, destructive `history reset` on the public help | Public verbs ~87 → ~85 (profile/cost merge withdrawn 2026-12-14); fewer names for agents to guess |
 
 Plus two conditional cuts selected by measurement: **evolution/RSI** (3.5k lines, 7 runs ever) and
 **history anatomy plumbing** (inside E94).
@@ -300,7 +300,7 @@ become flags.
 | Today | Read model | Proposal |
 | --- | --- | --- |
 | `workflow trace [run-id]`, `workflow progress <run-id>` | One run's persisted history | `progress` → `trace <run-id> --view progress`; `progress` becomes a hidden alias |
-| `workflow summary`, `workflow profile <workflow>`, `workflow cost` | Aggregates over many runs | One verb, `summary --by run\|node\|cost` (`--workflow` scopes it); `profile` and `cost` become hidden aliases |
+| `workflow summary`, `workflow profile <workflow>`, `workflow cost` | Aggregates over many runs | **Withdrawn 2026-12-14** (task 1593 refine; A372 R2 dropped): the three verbs take unrelated flags and data sources (`profile` reads node timings from trace, `cost` reads the database and runs the budget gate), so one `--by` switch would make guessing worse. All three stay visible. |
 | `agent list --specs`, `agent status` | Agent specs (status adds live process state) | `status` owns specs; `list` keeps detected coding agents only. The `sp_agent_status` tool is unchanged |
 | `history reset` | Destructive wipe of every `history_*` table | Move under `self maintain` (operator database maintenance); hidden alias for one release |
 | `history summary`, `history timeline`, `history report` | Conditional: merge into `report --view` only if the audit shows they share one computed artifact; otherwise keep | Decide in the audit; no change without proof |

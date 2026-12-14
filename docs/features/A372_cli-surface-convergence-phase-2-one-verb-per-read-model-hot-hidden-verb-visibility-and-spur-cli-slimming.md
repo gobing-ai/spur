@@ -6,7 +6,7 @@ status: backlog
 priority: P2
 tags: []
 created_at: "2026-12-14T07:46:57.532Z"
-updated_at: "2026-12-14T07:47:52.067Z"
+updated_at: "2026-12-14T23:30:25.005Z"
 ---
 
 # A372: CLI surface convergence phase 2: one verb per read model, hot hidden verb visibility, and spur-cli slimming
@@ -17,7 +17,7 @@ Agents and operators meet a smaller, regular Spur command surface: one visible v
 
 ## Scope
 
-- In scope: fold `workflow progress` into `workflow trace <run-id> --view progress`, and `workflow profile`/`workflow cost` into `workflow summary --by run|node|cost`; old names stay as hidden aliases with byte-identical `--json` for one release.
+- In scope: fold `workflow progress` into `workflow trace <run-id> --view progress`; `workflow profile` and `workflow cost` stay visible (their flags do not overlap, so a `summary --by` merge was withdrawn 2026-12-14 at the task 1593 refine; former R2 dropped, numbering kept); old names stay as hidden aliases with byte-identical `--json` for one release.
 - In scope: `agent status` owns agent-spec listing and `agent list` keeps detected coding agents only (`sp_agent_status` unchanged); `history reset` moves under `self maintain` with a hidden alias.
 - In scope: audit whether `history summary`, `history timeline` and `history report` share one computed artifact, and merge into `report --view` only if they do; record the result either way.
 - In scope: a per-verb visibility decision, with consent, for the hidden verbs agents call most (`task record`, `task verdict`, `task run-link`, `task verifyall-aggregate`, `workflow commit-guard-*`, `workflow persist-*`): reclassify as a visible agent-stage verb, or keep hidden with every skill caller citing it.
@@ -38,14 +38,6 @@ Feature: CLI surface convergence phase 2
     When the operator runs spur workflow trace <run-id> --view progress --json and spur workflow progress <run-id> --json
     Then both commands print byte-identical JSON and exit 0
     And spur workflow --help no longer lists progress while it still runs when invoked by name
-
-  @core
-  Scenario: R2 — workflow profile and cost fold into summary --by with byte-identical hidden aliases
-    # covers: I4
-    Given workflow runs with recorded node timings and cost
-    When the operator runs spur workflow summary --by node --json and spur workflow summary --by cost --json
-    Then their output is byte-identical to spur workflow profile --json and spur workflow cost --json for the same arguments
-    And spur workflow --help lists summary but not profile or cost, which still run when invoked by name
 
   @core
   Scenario: R3 — agent status owns agent-spec listing and agent list keeps detected agents only
