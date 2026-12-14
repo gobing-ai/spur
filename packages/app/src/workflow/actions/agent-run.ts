@@ -466,8 +466,9 @@ export class AgentRunActionRunner implements ActionRunner {
                         attempt: await this.actionAttempt(context.runId, context.stateOrNodeId, context.actionId),
                     }
                   : undefined;
+        let stageWorkItem: Record<string, unknown> | undefined;
         if (delegated.length > 0 && pending === null) {
-            await writeFleetWorkItem(
+            stageWorkItem = (await writeFleetWorkItem(
                 cwd,
                 context.runId,
                 context.stateOrNodeId,
@@ -478,7 +479,7 @@ export class AgentRunActionRunner implements ActionRunner {
                 // is judged in that lane — and the member can prove the tree before it runs.
                 cwd,
                 deliveryIdentity,
-            );
+            )) as unknown as Record<string, unknown>;
         }
         // G82 1547 R4: a re-entered stage answers the paused A2A conversation it left behind
         // instead of dispatching a fresh prompt into the member.
@@ -518,6 +519,7 @@ export class AgentRunActionRunner implements ActionRunner {
                 ...(ownedSections.length > 0 ? { ownedSections } : {}),
                 ...(timeoutMs !== undefined ? { timeoutMs } : {}),
                 runId: context.runId,
+                ...(stageWorkItem === undefined ? {} : { workItem: stageWorkItem }),
                 state: context.stateOrNodeId,
                 ...(deliveryIdentity?.actionId === undefined ? {} : { actionId: deliveryIdentity.actionId }),
                 ...(deliveryIdentity?.attempt === undefined ? {} : { attempt: deliveryIdentity.attempt }),

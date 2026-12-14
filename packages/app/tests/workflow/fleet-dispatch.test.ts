@@ -61,6 +61,8 @@ interface RecordedRequest {
     requestKey?: string;
     taskId?: string;
     parentRunId?: string;
+    /** 1583 R2: the typed op the dispatch attached, when it attached one. */
+    op?: unknown;
 }
 
 /**
@@ -80,6 +82,7 @@ function dispatcher(outcome: A2aTaskOutcome | Error, opts: { failWait?: boolean 
                 ...(member.member === undefined ? {} : { targetMember: member.member }),
                 fromId: message.from,
                 body: message.body,
+                ...(message.op === undefined ? {} : { op: message.op }),
                 ...(options.requestKey !== undefined ? { requestKey: options.requestKey } : {}),
                 ...(options.taskId !== undefined ? { taskId: options.taskId } : {}),
                 ...(options.parentRunId !== undefined ? { parentRunId: options.parentRunId } : {}),
@@ -237,6 +240,46 @@ describe('dispatchToFleet', () => {
             memberId: 'proj-m1',
             messageId: 'msg-1',
             member: member(),
+        });
+    });
+
+    test('1583 R2: a stage dispatch carries its work item in the stage.run op', async () => {
+        // A project-addressed member is the shape that travels by inbox dispatch (1397 R2); a
+        // co-located member runs the in-process turn and never needed a sidecar path.
+        const { tasks: dispatch, calls } = dispatcher(completed);
+        const project = tempProject();
+        const result = await dispatchToFleet(
+            {
+                role: 'coder',
+                prompt: 'x',
+                projectPath: project,
+                runId: 'r',
+                state: 'implement',
+                workItem: { options: { role: 'coder' }, vars: { wbs: '1232' } },
+            },
+            {
+                ...deps(
+                    fleetSvc(declaration(), [
+                        member({
+                            instanceId: 'p-remote',
+                            role: 'coder',
+                            project: 'ts-libs',
+                            member: 'coder',
+                            authEnv: 'TOKEN',
+                        }),
+                    ]),
+                    dispatch,
+                ),
+                a2a: { supportsWriteFencing: async () => true } as never,
+            },
+        );
+        expect(result.status).toBe('completed');
+        expect(calls[0]?.request.op).toMatchObject({
+            schema: 'spur.op/v1',
+            type: 'stage',
+            id: 'implement',
+            action: 'run',
+            payload: { workItem: { options: { role: 'coder' }, vars: { wbs: '1232' } } },
         });
     });
 

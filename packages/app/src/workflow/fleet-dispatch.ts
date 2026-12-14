@@ -11,7 +11,7 @@ import {
 } from '../services/capability-attestation';
 import type { FleetService, ResolvedFleet, ResolvedFleetMember } from '../services/fleet-service';
 import { resolveMemberAddress } from '../services/member-dispatch';
-import { acceptsRow, findSpurOpRow, type SpurOpRow } from '../services/spur-op';
+import { acceptsRow, findSpurOpRow, type SpurOp, type SpurOpRow } from '../services/spur-op';
 import {
     type FleetDeliveryIdentity,
     fleetDeliveryRoutingState,
@@ -74,6 +74,11 @@ export interface FleetDispatchInput {
         actionId?: string;
         attempt?: number;
     };
+    /**
+     * 1583 R2: the stage work item the dispatcher also wrote to its sidecar, carried in the
+     * `stage.run` op so a receiver needs no local file to run the stage.
+     */
+    workItem?: Record<string, unknown>;
 }
 
 /** Deps for {@link dispatchToFleet} — injected so tests and hosts can substitute. */
@@ -709,6 +714,19 @@ async function dispatchToMember(
                 messageId: requestKey,
                 from: 'spur',
                 body,
+                // 1583 R2: the work item rides the message, so a receiver reads it from the op
+                // instead of a sidecar file that a peer on another machine could never open.
+                ...(input.workItem === undefined
+                    ? {}
+                    : {
+                          op: {
+                              schema: 'spur.op/v1',
+                              type: 'stage',
+                              id: input.state,
+                              action: 'run',
+                              payload: { workItem: input.workItem },
+                          } as SpurOp,
+                      }),
             },
             { requestKey, parentRunId: input.runId },
         );

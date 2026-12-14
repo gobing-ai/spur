@@ -1,9 +1,10 @@
 import { expect, test } from 'bun:test';
-import { mkdirSync, mkdtempSync, readFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createMigratedDb } from '@gobing-ai/spur-domain';
 import type { AgentRunDeps, AgentService } from '../../src/services/agent-service';
+import { InboxService } from '../../src/services/inbox-service';
 import type { TurnReceipt, WarmTurnDispatcher } from '../../src/services/warm-turn-dispatch';
 import { runFleetWorkItem, writeFleetWorkItem } from '../../src/workflow/fleet-work-item';
 
@@ -247,4 +248,77 @@ test('a cwd outside the project and its lanes is a malformed envelope (G76 1344)
             getDb: async () => db,
         }),
     ).rejects.toThrow('Invalid fleet work-item envelope');
+});
+
+test('1583 R2: a receiver runs the work item carried in the op even when the sidecar is gone', async () => {
+    const cwd = mkdtempSync(join(tmpdir(), 'fleet-op-envelope-'));
+    const db = await createMigratedDb({ url: ':memory:' });
+    const key = 'parent/implement';
+    const envelope = await writeFleetWorkItem(
+        cwd,
+        'parent',
+        'implement',
+        { role: 'coder', input: 'Do the work' },
+        {
+            wbs: '1232',
+        },
+    );
+    // The sidecar is what a peer on another machine cannot read, so the op must be enough.
+    rmSync(join(cwd, '.spur', 'run', 'parent', 'implement.execution.json'), { force: true });
+    const inbox = new InboxService({ getDb: async () => db });
+    const sent = await inbox.send({
+        from: 'spur',
+        to: 'member-1',
+        body: '[fleet dispatch]',
+        kind: 'request',
+        requestKey: 'fleet:task:1232:1',
+        op: JSON.stringify({
+            schema: 'spur.op/v1',
+            type: 'stage',
+            id: 'implement',
+            action: 'run',
+            payload: { workItem: envelope },
+        }),
+    });
+    const { svc, invocations } = service('Verdict: PASS');
+    const result = await runFleetWorkItem({
+        cwd,
+        recipient: 'member-1',
+        key,
+        messageId: sent.message.id,
+        flags: { agent: 'claude', 'run-id': 'child' },
+        service: svc,
+        getDb: async () => db,
+    });
+    // Without the op this would be `null` (no sidecar to read), so `ok` proves the payload ran.
+    expect(result?.ok).toBe(true);
+    expect(invocations[0]?.['run-id']).toBe('child');
+    expect(invocations[0]?.role).toBe('coder');
+});
+
+test('1583 R3: a text-only legacy dispatch still runs from the sidecar', async () => {
+    const cwd = mkdtempSync(join(tmpdir(), 'fleet-legacy-envelope-'));
+    const db = await createMigratedDb({ url: ':memory:' });
+    const key = 'parent/implement';
+    await writeFleetWorkItem(cwd, 'parent', 'implement', { role: 'coder', input: 'Legacy work' }, { wbs: '1232' });
+    const inbox = new InboxService({ getDb: async () => db });
+    const sent = await inbox.send({
+        from: 'spur',
+        to: 'member-1',
+        body: '[fleet dispatch]',
+        kind: 'request',
+        requestKey: 'fleet:task:1232:1',
+    });
+    const { svc, invocations } = service('Verdict: PASS');
+    const result = await runFleetWorkItem({
+        cwd,
+        recipient: 'member-1',
+        key,
+        messageId: sent.message.id,
+        flags: { agent: 'claude', 'run-id': 'child' },
+        service: svc,
+        getDb: async () => db,
+    });
+    expect(result?.ok).toBe(true);
+    expect(invocations[0]?.role).toBe('coder');
 });

@@ -5,11 +5,13 @@ import type { ActionResult } from '@gobing-ai/ts-dual-workflow-engine';
 import { createNodeFileSystem } from '@gobing-ai/ts-runtime';
 import type { AgentRunDeps } from '../services/agent-service';
 import { InboxService } from '../services/inbox-service';
+import { parseStoredSpurOp } from '../services/spur-op';
 import type { WarmTurnDispatcher } from '../services/warm-turn-dispatch';
 import { isProjectLane } from '../services/worktree-lane-service';
 import type { WorkflowAgentService } from './actions/agent-run';
 
-interface FleetWorkItem {
+/** One stage work item: the contract the member runs. */
+export interface FleetWorkItem {
     options: Record<string, unknown>;
     vars: Record<string, string>;
     excludeGlobs?: string[];
@@ -284,20 +286,20 @@ export async function writeFleetWorkItem(
     lanePath?: string,
     /** Native action/attempt identity; omitted for legacy direct work-item callers. */
     identity?: FleetDeliveryIdentity,
-): Promise<void> {
+): Promise<FleetWorkItem> {
     const file = paths(cwd, keyFor(runId, state, identity));
     if (file === null) throw new Error('Invalid fleet work-item identity');
     const fs = createNodeFileSystem(cwd);
     if (await fs.exists(file.result)) await fs.deleteFile(file.result);
-    await fs.writeFile(
-        file.input,
-        JSON.stringify({
-            options,
-            vars: bindingVars(vars),
-            excludeGlobs,
-            ...(lanePath !== undefined ? { cwd: lanePath } : {}),
-        }),
-    );
+    const envelope: FleetWorkItem = {
+        options,
+        vars: bindingVars(vars),
+        ...(excludeGlobs === undefined ? {} : { excludeGlobs }),
+        ...(lanePath !== undefined ? { cwd: lanePath } : {}),
+    };
+    await fs.writeFile(file.input, JSON.stringify(envelope));
+    // 1583 R2: the same envelope rides the dispatch message, so a receiver needs no local file.
+    return envelope;
 }
 
 /** Read the member's completed contract result; missing or malformed results fail closed. */
@@ -336,6 +338,24 @@ function phasePayload(
 }
 
 /** The member runs the shared action contract before publishing its completion receipt. */
+/** The stage work item a SpurOp carried, or null for a text-only (legacy) dispatch. */
+async function workItemFromOp(input: {
+    messageId: string;
+    getDb(): Promise<DbAdapter>;
+}): Promise<FleetWorkItem | null> {
+    try {
+        const message = await new InboxService({ getDb: input.getDb }).get(input.messageId);
+        const carried = parseStoredSpurOp(message?.op ?? null)?.payload?.workItem;
+        if (carried === undefined) return null;
+        const candidate = carried as unknown as FleetWorkItem;
+        return typeof candidate === 'object' && candidate !== null && typeof candidate.options === 'object'
+            ? candidate
+            : null;
+    } catch {
+        return null;
+    }
+}
+
 export async function runFleetWorkItem(input: {
     cwd: string;
     recipient: string;
@@ -364,7 +384,12 @@ export async function runFleetWorkItem(input: {
 }): Promise<ActionResult | null> {
     const file = paths(input.cwd, input.key);
     const fs = createNodeFileSystem(input.cwd);
-    if (file === null || !(await fs.exists(file.input))) return null;
+    // 1583 R2: the dispatcher carries the envelope in the message, so prefer it over the local
+    // sidecar. The file stays the fallback for a text-only (legacy) dispatch; remove the fallback
+    // one release after 1583 lands, once no text-only stage message is observed in `inbox_messages`.
+    if (file === null) return null;
+    const carried = await workItemFromOp(input);
+    if (carried === null && !(await fs.exists(file.input))) return null;
     input.emitPhase?.(
         'preflight',
         phasePayload(
@@ -373,7 +398,7 @@ export async function runFleetWorkItem(input: {
             { key: input.key, messageId: input.messageId, member: input.recipient },
         ),
     );
-    const work = JSON.parse(await fs.readFile(file.input)) as FleetWorkItem;
+    const work = carried ?? (JSON.parse(await fs.readFile(file.input)) as FleetWorkItem);
     if (work !== null && typeof work === 'object' && work.cwd !== undefined && !isLaneCwd(input, work.cwd)) {
         // Never invent a tree: an unprovable cwd is a malformed envelope, not a fallback.
         throw new Error(`Invalid fleet work-item envelope: cwd ${work.cwd} is not a lane of this project`);

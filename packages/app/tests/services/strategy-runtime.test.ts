@@ -995,8 +995,41 @@ describe('managed GTD dispatch and reconciliation (G62)', () => {
             // 0841 is the first P0 candidate by wbs; 0843 follows on the second idle member.
             expect(ticked.dispatched.map((d) => d.taskId)).toContain('0841');
             expect(rig.enqueued[0]?.body).toBe('/sp:dev-run 0841 --auto --continue');
+            const inbox = new InboxService({ getDb: async () => rig.db });
+            const row = (await inbox.list('proj-coder', 'in')).messages.find(
+                (message) => message.requestKey === 'fleet:task:0841:1',
+            );
+            expect(JSON.parse(row?.op ?? 'null')).toMatchObject({
+                type: 'task',
+                id: '0841',
+                action: 'run',
+                payload: { flags: { continue: true } },
+            });
             rig.runtime.stop();
         } finally {
+            await rig.cleanup();
+        }
+    });
+
+    test('1583 R1: a tick dispatches a typed task.run op whose body is the legacy string', async () => {
+        const rig = await makeRig({ strategy: 'gtd' });
+        try {
+            await rig.claims.claim(rig.project, 'orchestrator', 'proj-orch', 30_000);
+            await rig.runtime.tick(rig.project, { ownerEpoch: 1, orchestratorId: 'proj-orch' });
+            const inbox = new InboxService({ getDb: async () => rig.db });
+            const { messages } = await inbox.list('proj-coder', 'in');
+            const row = messages.find((message) => message.requestKey === 'fleet:task:0841:1');
+            if (row === undefined) throw new Error('expected the first keyed dispatch');
+            // The typed op is the work; the body is the same string the member used to receive.
+            expect(JSON.parse(row.op ?? 'null')).toEqual({
+                schema: 'spur.op/v1',
+                type: 'task',
+                id: '0841',
+                action: 'run',
+            });
+            expect(row.body).toBe('/sp:dev-run 0841 --auto');
+        } finally {
+            rig.runtime.stop();
             await rig.cleanup();
         }
     });

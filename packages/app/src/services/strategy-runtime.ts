@@ -26,7 +26,7 @@ import { FleetIntegrationQueue } from './fleet-integration-queue';
 import type { FleetService, OrchestratorBinding, ResolvedFleetMember } from './fleet-service';
 import { type InboxMessage, InboxService } from './inbox-service';
 import { normalizeProjectPath } from './project-registry';
-import { acceptsRow, findSpurOpRow } from './spur-op';
+import { acceptsRow, findSpurOpRow, renderSpurOp, SPUR_OP_SCHEMA_ID, type SpurOp } from './spur-op';
 import type { TaskService, TaskSummary } from './task-service';
 import { isProjectLane, type LaneAttemptState, WorktreeLaneService } from './worktree-lane-service';
 import { type DispatchDecision, WRITE_SLOT_TTL_MS, WriteSlotService } from './write-slot-service';
@@ -672,19 +672,31 @@ export class StrategyRuntime {
             }
             try {
                 const requestKey = `${fleetTaskKeyPrefix(wbs)}${attempt}`;
+                // 1583 R1: GTD dispatches a typed `task.run` instead of a prose body. G71 R1: a wip
+                // task, or one that already has a keyed attempt, resumes with `--continue`; a lane
+                // carries the feature-sync deferral as a declared var.
+                const flags = resumeHint ? { continue: true } : undefined;
+                const vars = lanes === null ? undefined : { deferFeatureSync: 'true' };
+                const payload =
+                    flags === undefined && vars === undefined
+                        ? undefined
+                        : { ...(flags === undefined ? {} : { flags }), ...(vars === undefined ? {} : { vars }) };
+                const op = {
+                    schema: SPUR_OP_SCHEMA_ID,
+                    type: 'task',
+                    id: wbs,
+                    action: 'run',
+                    ...(payload === undefined ? {} : { payload }),
+                } as SpurOp;
                 const sent = await dispatch.send(
                     { instanceId: decision.instanceId },
                     {
                         messageId: requestKey,
                         from: opts.orchestratorId,
-                        // G71 R1: interrupted work resumes. A wip task, or one that already has a
-                        // keyed attempt, is re-entered with `--continue` so the pipeline picks the
-                        // partial work up instead of starting over.
-                        body:
-                            `/sp:dev-run ${wbs} --auto${resumeHint ? ' --continue' : ''}` +
-                            (lanes === null
-                                ? ''
-                                : '\nFleet write lane: set workflow vars {deferFeatureSync: "true"}. Do not sync the shared feature in this lane; the serialized integration queue owns feature sync after landing.'),
+                        // Rendered from the same row the receiving member executes, so the text
+                        // stays readable and byte-identical to the pre-1583 body.
+                        body: renderSpurOp(op),
+                        op,
                     },
                     { requestKey, taskId: wbs },
                 );

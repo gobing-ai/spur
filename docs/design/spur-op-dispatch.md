@@ -178,6 +178,14 @@ get.
 | Stage message naming a sidecar path | `stage.run` SpurOp with `payload.workItem` inline |
 | Text-only inbound message | still accepted (legacy path) for one release; logged as untyped |
 
+**Landed (task 1583):** GTD (`strategy-runtime.ts`) builds the `task.run` op and sends
+`renderSpurOp(op)` as the body, so the text a member reads is byte-identical to the pre-1583 string
+while the inbox row carries the typed op. `writeFleetWorkItem` returns the envelope it wrote,
+`agent-run.ts` passes it to `dispatchToFleet`, and `dispatchToMember` attaches it as
+`stage.run` + `payload.workItem`; `runFleetWorkItem` prefers that payload and falls back to the
+sidecar, with the removal condition on the fallback comment. A stage op is only sent on the local
+dispatch path — `stage.run` stays refused over the inbound HTTP route (1580 R4).
+
 ### 4.6 Readiness follow-ups carried by G84
 
 - **Fleet as default delegated surface.** With `agent.fleet.enabled` and no `executor` var,
