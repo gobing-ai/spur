@@ -52,14 +52,14 @@ Entered before `spur task batch-create --file <json>` (idea-pipeline `batch-crea
 decomposition gate `/sp:dev-plan` also routes through since D5-K).
 
 - [ ] The batch JSON is a bare array (not an object with a `tasks` key).
-- [ ] Each entry validates locally against `task-batch.schema.json` (`additionalProperties: false` — no unknown keys).
+- [ ] Each entry uses only `task-batch.schema.json` fields (`additionalProperties: false` — no unknown keys).
 - [ ] Each entry has a non-empty `name` (required).
 - [ ] `feature_id` matches an existing feature (or is intentionally deferred with operator awareness).
 - [ ] `parent_wbs` is set when the task is a child of a decomposition parent.
 - [ ] `template` is one of `feature-impl`, `issue`, `review`, `meta` — chosen per task shape.
 - [ ] Requirements, AC, Design, and Plan section bodies are filled (not template placeholder comments) — schema permits empty but execution cannot run against empty sections.
 - [ ] Dependencies are encoded in Background/Plan prose (the CLI does not expose `dependencies` as a field).
-- [ ] If `--auto` is set: a dry-run validation against `task-batch.schema.json` was run locally and passed.
+- [ ] On a `batch-create` failure, read the error envelope: it names each rejected item as `[<index>.<field>]` with the allowed values. There is no dry-run; the create is atomic, so a failed call writes nothing and can be retried.
 
 ## precheck gate
 
