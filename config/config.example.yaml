@@ -106,9 +106,9 @@ agent:
   #   coder:
   #     stages: [implement]    # e.g. stop folding test/wrap into coder
 
-  # Canonical coding-agent ids (ts-ai-runner DISPLAY_ORDER, 0.4.8+):
-  #   claude, codex, gemini, pi, omp, opencode, antigravity-cli,
-  #   openclaw, hermes, grok, deepseek (binary `dsh`)
+  # Canonical coding-agent ids (ts-ai-runner 0.9.3 DISPLAY_ORDER):
+  #   claude, codex, gemini, gemini-api, pi, omp, opencode, antigravity-cli,
+  #   openclaw, hermes, grok, deepseek (binary `dsh`), fx, fm
   # Grok auth: non-empty XAI_API_KEY and/or ~/.grok/auth.json (no CLI
   # auth-status verb).
 

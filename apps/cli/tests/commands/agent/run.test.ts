@@ -477,6 +477,29 @@ describe('runAgentRun role boundary (0536)', () => {
         }
     });
 
+    test('R2 (1601): --agent gemini-api-cli resolves to the canonical gemini-api', async () => {
+        const tempDir = mkdtempSync(join(tmpdir(), 'spur-agent-alias-gemini-api-'));
+        const db = await createMigratedDb({ url: ':memory:' });
+        try {
+            const output = captureOutput();
+            const ctx = createCliContext({ cwd: tempDir, output, db, agentConfig: { executors: [] } as AgentConfig });
+            const runPromptCommand = mock((_agent: string) =>
+                Promise.resolve({ exitCode: 0, stdout: '', stderr: '', durationMs: 1 }),
+            );
+            const code = await runAgentRun(
+                'plain prompt',
+                ctx,
+                { agent: 'gemini-api-cli' },
+                depsWith(runPromptCommand),
+            );
+            expect(code).toBe(0);
+            expect(runPromptCommand).toHaveBeenCalledTimes(1);
+            expect(runPromptCommand.mock.calls[0]?.[0]).toBe('gemini-api');
+        } finally {
+            rmSync(tempDir, { recursive: true, force: true });
+        }
+    });
+
     test('R3: a bare coding-agent binary name passes the boundary and the service warns once', async () => {
         const tempDir = mkdtempSync(join(tmpdir(), 'spur-agent-boundary-bare-'));
         const db = await createMigratedDb({ url: ':memory:' });

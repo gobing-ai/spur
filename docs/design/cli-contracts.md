@@ -635,9 +635,10 @@ Exit 0 on success, 1 on agent-not-found, 2 on invalid arguments, 3 on agent exec
 #### `spur agent list [--json] [--specs] [--server <url>]`
 
 Detect installed agents; prints `ok|missing <name> [version]`. Backed by `ts-ai-runner`
-`AgentDetector` / `DISPLAY_ORDER`. Canonical agents (0.4.8+): `claude`, `codex`, `gemini`, `pi`,
-`omp`, `opencode`, `antigravity-cli`, `openclaw`, `hermes`, `grok` (`antigravity` is a deprecated
-alias of `antigravity-cli`). With `--specs`, lists the project's addressable agent specs — the
+`AgentDetector` / `DISPLAY_ORDER`. Canonical agents (ts-ai-runner 0.9.3): `claude`, `codex`, `gemini`,
+`gemini-api`, `pi`, `omp`, `opencode`, `antigravity-cli`, `openclaw`, `hermes`, `grok`, `deepseek`, `fx`,
+`fm` (`antigravity` is a deprecated alias of `antigravity-cli`; `gemini-api-cli` is an alias of
+`gemini-api`). With `--specs`, lists the project's addressable agent specs — the
 declared `agent.fleet` members plus hand-authored `.spur/agents/` files (G72 R2) — instead
 (`<id> <type> <role> <executor> <purpose>` — role and executor are distinct columns; an undeclared
 role renders `unset`, 0544 R2/R4; `--json` includes the spec path plus `role`/`executor` fields,

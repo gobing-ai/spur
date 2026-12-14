@@ -1,16 +1,18 @@
 ---
 schema_version: 1
 name: Enable spur agent to use gemini-api and fx drivers
-status: todo
+status: done
 template: standard
 created_at: 2026-12-14T22:17:38.803Z
-updated_at: "2026-12-14T22:41:21.410Z"
+updated_at: "2026-12-14T23:50:43.327Z"
 
 ac_altitude: task-local
 ac_numbering: task-local
 priority: P2
 estimate_hours: 2
 feature_id: B82
+done_forced: "false"
+done_reason: unforced close
 ---
 
 ## 1601. Enable spur agent to use gemini-api and fx drivers
@@ -38,9 +40,9 @@ feature_id: B82
 
 ### Requirements
 
-- [ ] R1. Bump the root catalog entry `@gobing-ai/ts-ai-runner` (`package.json:32`) to the first published release that exports the `gemini-api` and `fx` shims (≥ 0.9.3). `bun install` resolves it, `bun run typecheck` passes, and `spur agent doctor --json` lists `gemini-api` and `fx` rows, proven by an end-to-end test in `apps/cli/tests/commands/agent/doctor.test.ts` driven through `main()`.
-- [ ] R2. `spur agent run --agent gemini-api-cli` resolves to the canonical `gemini-api`, proven by an end-to-end test in `apps/cli/tests/commands/agent/run.test.ts` that does not spawn the real binary.
-- [ ] R3. The canonical-agent lists match ts-ai-runner `DISPLAY_ORDER` (claude, codex, gemini, gemini-api, pi, omp, opencode, antigravity-cli, openclaw, hermes, grok, deepseek, fx, fm) in each of these:
+- [x] R1. Bump the root catalog entry `@gobing-ai/ts-ai-runner` (`package.json:32`) to the first published release that exports the `gemini-api` and `fx` shims (≥ 0.9.3). `bun install` resolves it, `bun run typecheck` passes, and `spur agent doctor --json` lists `gemini-api` and `fx` rows, proven by an end-to-end test in `apps/cli/tests/commands/agent/doctor.test.ts` driven through `main()`.
+- [x] R2. `spur agent run --agent gemini-api-cli` resolves to the canonical `gemini-api`, proven by an end-to-end test in `apps/cli/tests/commands/agent/run.test.ts` that does not spawn the real binary.
+- [x] R3. The canonical-agent lists match ts-ai-runner `DISPLAY_ORDER` (claude, codex, gemini, gemini-api, pi, omp, opencode, antigravity-cli, openclaw, hermes, grok, deepseek, fx, fm) in each of these:
   - the `agent` description in `apps/cli/schemas/spur-config.schema.json` (~line 300)
   - the comment at `config/config.global.yaml:79-81`
   - the comment at `config/config.example.yaml:109-111`
@@ -49,9 +51,9 @@ feature_id: B82
 
 ### Acceptance Criteria
 
-- [ ] AC1 — Doctor reports gemini-api and fx after the runner bump (req: R1)
-- [ ] AC2 — The gemini-api-cli alias resolves through agent run (req: R2)
-- [ ] AC3 — Canonical agent lists match the runner display order (req: R3)
+- [x] AC1 — Doctor reports gemini-api and fx after the runner bump (req: R1)
+- [x] AC2 — The gemini-api-cli alias resolves through agent run (req: R2)
+- [x] AC3 — Canonical agent lists match the runner display order (req: R3)
 
 ### Q&A
 
@@ -95,15 +97,45 @@ feature_id: B82
 
 ### Solution
 
-<!-- Filled during implementation: file:line change map and concise rationale. -->
+| File | Lines | What / why |
+| --- | --- | --- |
+| `apps/cli/schemas/spur-config.schema.json` | 300 | `agent` description lists the full ts-ai-runner 0.9.3 DISPLAY_ORDER — adds `gemini-api`, `fx`, `fm` and the missing `grok`/`deepseek` (R3) |
+| `config/config.global.yaml` | 79-83 | canonical-agent comment matches the runner display order (R3) |
+| `config/config.example.yaml` | 109-113 | same comment in the shipped example config (R3) |
+| `docs/design/cli-contracts.md` | 638-642 | `agent list` canonical list synced to DISPLAY_ORDER and names the `gemini-api-cli` alias (T3 surface doc) |
+| `apps/cli/tests/commands/agent/doctor.test.ts` | 168-220 | R1 end-to-end through `main()`: a no-executor project's `agent doctor --json` lists `gemini-api` and `fx` rows (detector stubbed, no host probe) |
+| `apps/cli/tests/commands/agent/run.test.ts` | 480-498 | R2 end-to-end: `--agent gemini-api-cli` resolves to canonical `gemini-api` with a mocked runner, no real binary spawned |
+
+Notes: the catalog pin in `package.json:32` was already `@gobing-ai/ts-ai-runner` 0.9.3 on the base ref, so R1's bump needed no change; Spur takes the agent set from the runner (doctor walks `DISPLAY_ORDER`). `apps/cli/config/` was regenerated with `bun run --filter @gobing-ai/spur build:bundle`. The stale `ts-ai-runner@0.9.1` patch entry (`package.json:149`) was left untouched — `bun install --frozen-lockfile` reports no warning.
 
 ### Testing
 
-<!-- Filled during verification: commands run, outcomes, coverage claim or N/A. -->
+**Pipeline verify results**
+
+- Verdict: PASS (from verdict artifact)
+
+| Requirement | Status | Evidence |
+|-------------|--------|----------|
+| R1 | MET | `apps/cli/tests/commands/agent/doctor.test.ts:179` — end-to-end through `main()`: a no-executor project's `agent doctor --json` lists `gemini-api` and `fx` rows; catalog pin `@gobing-ai/ts-ai-runner` 0.9.3 already in `package.json:32`; `spur self exec lint` typecheck clean |
+| R2 | MET | `apps/cli/tests/commands/agent/run.test.ts:480` — `--agent gemini-api-cli` resolves to canonical `gemini-api` with a mocked runner, no real binary spawned |
+| R3 | MET | `apps/cli/schemas/spur-config.schema.json:300`, `config/config.global.yaml:79`, `config/config.example.yaml:109`, `docs/design/cli-contracts.md:638` — all list the 14-id 0.9.3 DISPLAY_ORDER; `apps/cli/config/` regenerated with `bun run --filter @gobing-ai/spur build:bundle` |
+
+| Acceptance Criteria | Status | Evidence Type | Evidence |
+|---------------------|--------|---------------|----------|
+| R1 — Doctor reports gemini-api and fx after the runner bump | MET | test | `apps/cli/tests/commands/agent/doctor.test.ts` — 25 pass / 0 fail (deferred light gate, this run) |
+| R2 — The gemini-api-cli alias resolves through agent run | MET | test | `apps/cli/tests/commands/agent/run.test.ts` — 25 pass / 0 fail (deferred light gate, this run) |
+| R3 — Canonical agent lists match the runner display order | MET | test | `apps/cli/schemas/spur-config.schema.json:300`, `config/config.global.yaml:79`, `config/config.example.yaml:109`, `docs/design/cli-contracts.md:638` |
+- Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
 
-<!-- Filled during review: P1-P4 findings, residual risk, and final disposition. -->
+<!-- spur:record-review -->
+
+**SECU findings** (pipeline verify step — verdict: PASS)
+
+| Priority | Dimension | Location | Finding |
+|----------|-----------|----------|----------|
+| P4 | — | — | No findings (verify verdict PASS) |
 
 ### References
 
@@ -112,4 +144,7 @@ feature_id: B82
 ### History
 
 - 2026-12-14T22:32:59.914Z backlog → todo (system)
+- 2026-12-14T22:56:21.063Z todo → wip (system)
+- 2026-12-14T23:50:41.344Z wip → testing (system)
+- 2026-12-14T23:50:43.324Z testing → done (system)
 

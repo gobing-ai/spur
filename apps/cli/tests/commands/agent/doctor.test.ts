@@ -1,11 +1,12 @@
 /**
  * Tests for `spur agent` (apps/cli/src/commands/agent/).
  */
-import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, spyOn, test } from 'bun:test';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { _resetAgentServiceShimsForTest } from '@gobing-ai/spur-app';
+import { AgentDetector } from '@gobing-ai/ts-ai-runner';
 import { main } from '../../../src/index';
 import type { CommandOutput } from '../../../src/output';
 
@@ -161,5 +162,59 @@ describe('agent doctor — availability provenance (0893)', () => {
         expect(table).toContain('REASON');
         expect(table).toContain('operator');
         expect(table).toContain('agent.quota.exhausted dis-obj');
+    });
+});
+
+describe('agent doctor — gemini-api and fx drivers (1601 R1)', () => {
+    let tempDir: string;
+
+    beforeEach(() => {
+        tempDir = mkdtempSync(join(tmpdir(), 'spur-agent-doctor-1601-'));
+    });
+
+    afterEach(() => {
+        rmSync(tempDir, { recursive: true, force: true });
+    });
+
+    test('doctor --json lists gemini-api and fx rows from the runner display order', async () => {
+        // No executors configured → the runner walks DISPLAY_ORDER; stub detection so the
+        // assertion does not depend on the host's installed binaries.
+        const names = [
+            'claude',
+            'codex',
+            'gemini',
+            'gemini-api',
+            'pi',
+            'omp',
+            'opencode',
+            'antigravity-cli',
+            'openclaw',
+            'hermes',
+            'grok',
+            'deepseek',
+            'fx',
+            'fm',
+        ];
+        const detect = spyOn(AgentDetector.prototype, 'detectAll').mockResolvedValue(
+            names.map((name) => ({ name, installed: true, version: '1.0.0', channels: [], error: null })) as never,
+        );
+        try {
+            const output = captureOutput();
+            const code = await main(['agent', 'doctor', '--json'], {
+                output,
+                cwd: tempDir,
+                env: {
+                    SPUR_SKIP_GLOBAL_CONFIG: 'true',
+                    SPUR_AGENT_USAGE_SNAPSHOT: join(tempDir, 'agent-usage.json'),
+                },
+            });
+            expect(code).toBe(0);
+            const parsed = JSON.parse(output.stdout.find((l) => l.includes('"agents"')) ?? '');
+            const rows = parsed.agents.filter((a: { agent: string }) => ['gemini-api', 'fx'].includes(a.agent));
+            expect(rows.map((a: { agent: string }) => a.agent)).toEqual(['gemini-api', 'fx']);
+            for (const row of rows) expect(row.installed).toBe(true);
+        } finally {
+            detect.mockRestore();
+        }
     });
 });

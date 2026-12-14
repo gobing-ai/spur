@@ -76,10 +76,10 @@ agent:
             tier: capable-2
             stages: [plan, refine, brainstorm]
 
-    # Canonical coding-agent ids (ts-ai-runner DISPLAY_ORDER, 0.4.8+): claude,
-    # codex, gemini, pi, omp, opencode, antigravity-cli, openclaw, hermes, grok,
-    # deepseek (binary `dsh`; the runner's canonical id, not the CLI name).
-    # Grok auth: non-empty XAI_API_KEY and/or ~/.grok/auth.json (no CLI
+    # Canonical coding-agent ids (ts-ai-runner 0.9.3 DISPLAY_ORDER): claude, codex,
+    # gemini, gemini-api, pi, omp, opencode, antigravity-cli, openclaw, hermes,
+    # grok, deepseek (binary `dsh`; the runner's canonical id, not the CLI name),
+    # fx, fm. Grok auth: non-empty XAI_API_KEY and/or ~/.grok/auth.json (no CLI
     # auth-status verb).
 
     # Named executor profiles (ADR-033 / 0343). Each pairs a canonical agent

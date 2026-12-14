@@ -297,7 +297,7 @@
                             "agent": {
                                 "type": "string",
                                 "minLength": 1,
-                                "description": "Canonical coding agent (claude, codex, gemini, pi, opencode, antigravity-cli, openclaw, hermes, omp)."
+                                "description": "Canonical coding agent (claude, codex, gemini, gemini-api, pi, omp, opencode, antigravity-cli, openclaw, hermes, grok, deepseek, fx, fm)."
                             },
                             "model": {
                                 "type": "string",
