@@ -314,3 +314,83 @@ test('renders matching features even when an intermediate parent is absent', asy
     selectStatusInDock(dock, /Blocked/);
     expect(within(dock).queryByText('Orphan Blocked')).not.toBeNull();
 });
+
+function typeInto(field: HTMLInputElement, value: string): void {
+    fireEvent.focusIn(field);
+    fireEvent.change(field, { target: { value } });
+    fireEvent.keyUp(field);
+}
+
+test('renders name filter input in left panel and filters features by name, ID, and slug while preserving ancestors', async () => {
+    const view = await renderFeaturesShell();
+    const dock = view.container.querySelector('#feature-tree-dock') as HTMLElement;
+    const input = within(dock).getByPlaceholderText('Filter features...') as HTMLInputElement;
+    expect(input.getAttribute('aria-label')).toBe('Filter features');
+
+    fireEvent.click(within(dock).getByRole('button', { name: 'Collapse A: Root Alpha' }));
+    expect(within(dock).queryByText('Child Blocked')).toBeNull();
+
+    const scrollContainer = dock.querySelector('.overflow-y-auto') as HTMLElement | null;
+    if (!scrollContainer) throw new Error('expected tree scroll container');
+    scrollContainer.scrollTop = 180;
+
+    typeInto(input, 'child-blocked');
+
+    expect(scrollContainer.scrollTop).toBe(0);
+    expect(within(dock).queryByText('Root Alpha')).not.toBeNull();
+    expect(within(dock).queryByText('Child Blocked')).not.toBeNull();
+    expect(within(dock).queryByText('Root Beta')).toBeNull();
+    expect(within(dock).queryByText('Child Active')).toBeNull();
+
+    const ancestorRow = within(dock).getByText('Root Alpha').closest('[data-filter-state]') as HTMLElement | null;
+    const matchRow = within(dock).getByText('Child Blocked').closest('[data-filter-state]') as HTMLElement | null;
+    expect(ancestorRow?.getAttribute('data-filter-state')).toBe('ancestor');
+    expect(matchRow?.getAttribute('data-filter-state')).toBe('match');
+
+    typeInto(input, 'b1');
+    expect(within(dock).queryByText('Root Beta')).not.toBeNull();
+    expect(within(dock).queryByText('Child Deprecated')).not.toBeNull();
+    expect(within(dock).queryByText('Root Alpha')).toBeNull();
+
+    const clearInputButton = within(dock).getByRole('button', { name: 'Clear filter' });
+    fireEvent.click(clearInputButton);
+
+    expect(input.value).toBe('');
+    expect(within(dock).getByRole('button', { name: 'Expand A: Root Alpha' }).getAttribute('aria-expanded')).toBe(
+        'false',
+    );
+    expect(within(dock).queryByText('Root Alpha')).not.toBeNull();
+    expect(within(dock).queryByText('Root Beta')).not.toBeNull();
+});
+
+test('composes name filter with status filter and shows zero-match empty state with clear control', async () => {
+    const view = await renderFeaturesShell();
+    const dock = view.container.querySelector('#feature-tree-dock') as HTMLElement;
+    const input = within(dock).getByPlaceholderText('Filter features...') as HTMLInputElement;
+
+    selectStatusInDock(dock, /Done/);
+    expect(within(dock).queryByText('Root Alpha')).not.toBeNull();
+    expect(within(dock).queryByText('Root Beta')).not.toBeNull();
+
+    typeInto(input, 'Beta');
+    expect(within(dock).queryByText('Root Beta')).not.toBeNull();
+    expect(within(dock).queryByText('Root Alpha')).toBeNull();
+
+    typeInto(input, 'no-such-feature');
+    expect(within(dock).getByText('No features match "no-such-feature" with status "done".')).toBeDefined();
+    fireEvent.click(within(dock).getByRole('button', { name: 'Clear filters' }));
+
+    expect(input.value).toBe('');
+    expect(dock.querySelector('[data-active-status-filter]')).toBeNull();
+    expect(within(dock).queryByText('Root Alpha')).not.toBeNull();
+    expect(within(dock).queryByText('Root Beta')).not.toBeNull();
+
+    typeInto(input, 'zzz-missing');
+    expect(within(dock).getByText('No features match "zzz-missing".')).toBeDefined();
+    const clearButtons = within(dock).getAllByRole('button', { name: 'Clear filter' });
+    expect(clearButtons).toHaveLength(2);
+    const emptyClearButton = clearButtons[1];
+    if (!emptyClearButton) throw new Error('expected empty-state Clear filter button');
+    fireEvent.click(emptyClearButton);
+    expect(within(dock).queryByText('Root Alpha')).not.toBeNull();
+});

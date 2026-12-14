@@ -1,4 +1,4 @@
-import { Filter, X } from 'lucide-react';
+import { Filter, Search, X } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Button } from '@/ui';
 import ModuleIcon from '../../components/ModuleIcon';
@@ -19,6 +19,14 @@ interface FeatureLoadScope {
     refreshDetail: boolean;
 }
 
+function matchesFeatureQuery(feature: FeatureSummary, normalizedQuery: string): boolean {
+    const id = feature.id.toLowerCase();
+    const name = feature.name.toLowerCase();
+    if (id.includes(normalizedQuery) || name.includes(normalizedQuery)) return true;
+    const slug = `${id}_${name.replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')}`;
+    return slug.includes(normalizedQuery);
+}
+
 /**
  * Shell for the features board module (task 0194 / 0326).
  *
@@ -36,6 +44,7 @@ export default function FeaturesShell() {
     const [selectedId, setSelectedId] = useState<string | null>(null);
     const [showNewRootPanel, setShowNewRootPanel] = useState(false);
     const [statusFilter, setStatusFilter] = useState<string>('all');
+    const [searchQuery, setSearchQuery] = useState('');
     const [isTreeOpen, setIsTreeOpen] = useState(true);
     const [showFilterMenu, setShowFilterMenu] = useState(false);
     const [error, setError] = useState<string | null>(null);
@@ -60,30 +69,42 @@ export default function FeaturesShell() {
         }
         return counts;
     }, [features]);
-    const filteredFeatures = useMemo(() => {
+    const trimmedQuery = searchQuery.trim();
+    const filterKey = statusFilter === 'all' && !trimmedQuery ? null : `${statusFilter}::${trimmedQuery.toLowerCase()}`;
+    const { filteredFeatures, matchedIds } = useMemo(() => {
         const allFeatures = features ?? [];
-        if (statusFilter === 'all') return allFeatures;
-        const normFilter = statusFilter.toLowerCase();
-        const matchingIds = new Set<string>();
+        if (statusFilter === 'all' && !trimmedQuery) {
+            return { filteredFeatures: allFeatures, matchedIds: null as ReadonlySet<string> | null };
+        }
+        const normStatus = statusFilter !== 'all' ? statusFilter.toLowerCase() : null;
+        const normQuery = trimmedQuery ? trimmedQuery.toLowerCase() : null;
+        const directMatches = new Set<string>();
+        const visibleIds = new Set<string>();
 
         for (const f of allFeatures) {
-            if (f.status.toLowerCase() === normFilter) {
-                matchingIds.add(f.id);
+            const statusOk = normStatus === null || f.status.toLowerCase() === normStatus;
+            const queryOk = normQuery === null || matchesFeatureQuery(f, normQuery);
+            if (statusOk && queryOk) {
+                directMatches.add(f.id);
+                visibleIds.add(f.id);
                 let currentId = f.id;
                 while (currentId.length > 1) {
                     currentId = currentId.slice(0, -1);
-                    matchingIds.add(currentId);
+                    visibleIds.add(currentId);
                 }
             }
         }
 
-        return allFeatures.filter((f) => matchingIds.has(f.id));
-    }, [features, statusFilter]);
+        return {
+            filteredFeatures: allFeatures.filter((f) => visibleIds.has(f.id)),
+            matchedIds: directMatches as ReadonlySet<string>,
+        };
+    }, [features, statusFilter, trimmedQuery]);
     useEffect(() => {
-        if (statusFilter && treeScrollRef.current) {
+        if (filterKey !== undefined && treeScrollRef.current) {
             treeScrollRef.current.scrollTop = 0;
         }
-    }, [statusFilter]);
+    }, [filterKey]);
     const selectedIdRef = useRef(selectedId);
     useEffect(() => {
         selectedIdRef.current = selectedId;
@@ -378,6 +399,32 @@ export default function FeaturesShell() {
                                     )}
                                 </div>
                             </div>
+                            <div className="p-2 border-b border-spur-border bg-base-100/50 shrink-0">
+                                <div className="relative">
+                                    <input
+                                        type="text"
+                                        value={searchQuery}
+                                        onChange={(e) => setSearchQuery(e.target.value)}
+                                        placeholder="Filter features..."
+                                        className="w-full text-xs px-2.5 py-1.5 pl-7 pr-7 rounded border border-spur-border bg-base-100 text-spur-text placeholder:text-spur-text-muted/60 focus:outline-none focus:border-spur-accent"
+                                        aria-label="Filter features"
+                                    />
+                                    <Search
+                                        className="w-3.5 h-3.5 absolute left-2 top-1/2 -translate-y-1/2 text-spur-text-muted pointer-events-none"
+                                        aria-hidden="true"
+                                    />
+                                    {searchQuery && (
+                                        <button
+                                            type="button"
+                                            onClick={() => setSearchQuery('')}
+                                            className="absolute right-1.5 top-1/2 -translate-y-1/2 text-spur-text-muted hover:text-spur-text p-0.5 rounded"
+                                            aria-label="Clear filter"
+                                        >
+                                            <X className="w-3 h-3" aria-hidden="true" />
+                                        </button>
+                                    )}
+                                </div>
+                            </div>
                             {statusFilter !== 'all' && (
                                 <div
                                     className="flex items-center justify-between gap-2 px-3 py-1.5 border-b border-spur-border bg-spur-accent/10 text-xs shrink-0"
@@ -409,22 +456,56 @@ export default function FeaturesShell() {
                                     <div className="p-3 text-xs text-spur-text-muted italic">No features found.</div>
                                 ) : filteredFeatures.length === 0 ? (
                                     <div className="p-3 text-xs text-spur-text-muted italic">
-                                        <div>No features match status filter "{statusFilter}".</div>
-                                        <Button
-                                            variant="ghost"
-                                            size="xs"
-                                            className="mt-2 text-spur-accent"
-                                            onClick={() => setStatusFilter('all')}
-                                        >
-                                            Show all
-                                        </Button>
+                                        {trimmedQuery && statusFilter !== 'all' ? (
+                                            <>
+                                                <div>
+                                                    No features match "{trimmedQuery}" with status "{statusFilter}".
+                                                </div>
+                                                <Button
+                                                    variant="ghost"
+                                                    size="xs"
+                                                    className="mt-2 text-spur-accent"
+                                                    onClick={() => {
+                                                        setSearchQuery('');
+                                                        setStatusFilter('all');
+                                                    }}
+                                                >
+                                                    Clear filters
+                                                </Button>
+                                            </>
+                                        ) : trimmedQuery ? (
+                                            <>
+                                                <div>No features match "{trimmedQuery}".</div>
+                                                <Button
+                                                    variant="ghost"
+                                                    size="xs"
+                                                    className="mt-2 text-spur-accent"
+                                                    onClick={() => setSearchQuery('')}
+                                                >
+                                                    Clear filter
+                                                </Button>
+                                            </>
+                                        ) : (
+                                            <>
+                                                <div>No features match status filter "{statusFilter}".</div>
+                                                <Button
+                                                    variant="ghost"
+                                                    size="xs"
+                                                    className="mt-2 text-spur-accent"
+                                                    onClick={() => setStatusFilter('all')}
+                                                >
+                                                    Show all
+                                                </Button>
+                                            </>
+                                        )}
                                     </div>
                                 ) : (
                                     <FeatureTree
                                         features={filteredFeatures}
                                         selectedId={selectedId}
                                         onSelect={setSelectedId}
-                                        activeStatusFilter={statusFilter}
+                                        matchedIds={matchedIds}
+                                        filterKey={filterKey}
                                     />
                                 )}
                             </div>

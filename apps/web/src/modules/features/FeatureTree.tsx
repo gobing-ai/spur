@@ -7,7 +7,10 @@ interface FeatureTreeProps {
     features: FeatureSummary[];
     selectedId: string | null;
     onSelect: (id: string) => void;
-    activeStatusFilter?: string;
+    /** Direct-match IDs when any filter (status and/or text) is active; null/undefined when unfiltered. */
+    matchedIds?: ReadonlySet<string> | null;
+    /** Stable key for the active filter state (null/undefined when unfiltered) to trigger auto-expand & fold restore. */
+    filterKey?: string | null;
 }
 
 /**
@@ -23,20 +26,20 @@ function byFeatureId(a: FeatureSummary, b: FeatureSummary): number {
     return a.id.localeCompare(b.id);
 }
 
-export default function FeatureTree({ features, selectedId, onSelect, activeStatusFilter }: FeatureTreeProps) {
-    const normalizedFilter =
-        activeStatusFilter && activeStatusFilter.toLowerCase() !== 'all' ? activeStatusFilter.toLowerCase() : null;
+export default function FeatureTree({ features, selectedId, onSelect, matchedIds, filterKey }: FeatureTreeProps) {
+    const activeMatchedIds = matchedIds ?? null;
+    const activeFilterKey = filterKey ?? null;
 
     const [collapsedIds, setCollapsedIds] = useState<Set<string>>(() => new Set());
     const savedCollapsedRef = useRef<Set<string> | null>(null);
-    const prevFilterRef = useRef<string | null>(normalizedFilter);
+    const prevFilterRef = useRef<string | null>(activeFilterKey);
 
     useEffect(() => {
         const prev = prevFilterRef.current;
-        if (prev === normalizedFilter) return;
-        prevFilterRef.current = normalizedFilter;
+        if (prev === activeFilterKey) return;
+        prevFilterRef.current = activeFilterKey;
 
-        if (normalizedFilter !== null) {
+        if (activeFilterKey !== null) {
             setCollapsedIds((current) => {
                 if (prev === null) {
                     savedCollapsedRef.current = new Set(current);
@@ -48,7 +51,7 @@ export default function FeatureTree({ features, selectedId, onSelect, activeStat
             savedCollapsedRef.current = null;
             setCollapsedIds(restored ?? new Set());
         }
-    }, [normalizedFilter]);
+    }, [activeFilterKey]);
 
     const toggleFold = useCallback((id: string) => {
         setCollapsedIds((prev) => {
@@ -81,7 +84,7 @@ export default function FeatureTree({ features, selectedId, onSelect, activeStat
                     onSelect={onSelect}
                     collapsedIds={collapsedIds}
                     onToggleFold={toggleFold}
-                    normalizedFilter={normalizedFilter}
+                    matchedIds={activeMatchedIds}
                     depth={0}
                 />
             ))}
@@ -120,7 +123,7 @@ interface TreeNodeProps {
     onSelect: (id: string) => void;
     collapsedIds: Set<string>;
     onToggleFold: (id: string) => void;
-    normalizedFilter: string | null;
+    matchedIds: ReadonlySet<string> | null;
     depth: number;
 }
 
@@ -131,15 +134,15 @@ function TreeNode({
     onSelect,
     collapsedIds,
     onToggleFold,
-    normalizedFilter,
+    matchedIds,
     depth,
 }: TreeNodeProps) {
     const children = childrenMap.get(feature.id);
     const hasChildren = children !== undefined && children.length > 0;
     const isCollapsed = collapsedIds.has(feature.id);
     const isSelected = feature.id === selectedId;
-    const isFilterMatch = normalizedFilter !== null && feature.status.toLowerCase() === normalizedFilter;
-    const isContextAncestor = normalizedFilter !== null && !isFilterMatch;
+    const isFilterMatch = matchedIds?.has(feature.id) ?? false;
+    const isContextAncestor = matchedIds !== null && !isFilterMatch;
     const padLeft = `${depth * 16}px`;
 
     const rowStateClass = isSelected
@@ -218,7 +221,7 @@ function TreeNode({
                             onSelect={onSelect}
                             collapsedIds={collapsedIds}
                             onToggleFold={onToggleFold}
-                            normalizedFilter={normalizedFilter}
+                            matchedIds={matchedIds}
                             depth={depth + 1}
                         />
                     ))}
