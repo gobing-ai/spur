@@ -3,7 +3,7 @@ kind: plan
 title: Capability convergence — simplify Spur onto its new substrates
 status: proposed
 created_at: 2026-12-02
-updated_at: 2026-12-02
+updated_at: 2026-12-13
 related:
   - docs/plans/2026-11-05-simplification-and-product-enhancement.md
   - docs/plans/2026-11-15-multi-agent-task-orchestration.md
@@ -32,7 +32,7 @@ kernel (ADR-140/145/149), the inbox (ADR-143), `spur builder` (A95), `spur proje
 to replace, not **instead of** them.
 
 So the simplification lever is no longer "dedupe inside a module". It is **convergence**: make each
-new substrate the single owner of its concern and retire the older parallel path. Six convergences,
+new substrate the single owner of its concern and retire the older parallel path. Seven convergences,
 in order of return:
 
 | # | Substrate that wins | What it retires | Expected cut |
@@ -43,6 +43,7 @@ in order of return:
 | C4 | Inbox (`InboxService`) | Direct DAO reads (facade removal now runs inside C2 step 5) | One coordination API |
 | C5 | `projects` + one supervisor | Four process lifecycles (serve, gateway, projects start/stop, agent start/stop) | ~3.3k lines in scope; target −25% |
 | C6 | `builder` | Split product vs Spur-repo release plumbing; `self exec` living outside its owner | Clear noun ownership |
+| C7 | One verb per read model | Overlapping run-history views (`workflow progress/summary/profile/cost`), duplicate agent-spec listing, destructive `history reset` on the public help | Public verbs ~87 → ~83; fewer names for agents to guess |
 
 Plus two conditional cuts selected by measurement: **evolution/RSI** (3.5k lines, 7 runs ever) and
 **history anatomy plumbing** (inside E94).
@@ -97,6 +98,7 @@ consent item, never a side effect.
 | Real usage (`.spur/spur.db`, `runs`) | task-lifecycle 860, task-pipeline 646, feature-lifecycle 631, wrapup 267, history-anatomy 158, idea 145, **rsi-loop 7** |
 | Decisions used | task-semantic-risk 121, failure-class 103, idea-recommendation 32, needs-design 32 — catalog is live and load-bearing |
 | Messaging used | `inbox_messages`: 9 rows (chat only); `coordination_runs`: 169 |
+| Real verb usage (`history_tool_call.args_raw`, 2026-04-19 → 2026-12-14, 96,222 calls naming `spur`) | Core: `task update` 17,318, `task show` 13,548, `task check` 13,171. Hidden plumbing still hot: `task verdict` 4,803, `task record` 3,457, `task run-link` 989, `commit-guard-*` ~710, `persist-*` ~376. Read views: `workflow trace` 1,905, `progress` 461, `summary` 95, `cost` 75, `profile` 20. Guessed non-verbs: `task transition` 11, `task refine` 11, `task assign` 11, `workflow resume` 11, `agent show` 11, `task status` 5. Counts include sessions that built the verbs (inflated for new verbs) |
 | Evolution data | 15 proposals, 8 trials total |
 | Orchestration prose still present after ADR-149 | `execution-worktree.md` 498, `execution-worktree-landing.md` 565, `execution-batch.md` 662 lines; ADR-149 §P3 planned their deletion; G76 is `done` |
 | Decision switches | `workflows.hitlDecisionMaker`, `workflows.decideDecisionMaker` (`packages/config/src/index.ts:888-890`) plus `decisions.maker` (ADR-134) |
@@ -282,6 +284,52 @@ references move in one sweep.
 
 **Exit:** `self exec`/`builder exec` parity test; skill sweep line-count-neutral.
 
+### C7 — One verb per read model (added 2026-12-13)
+
+**Problem.** C1 hid the plumbing verbs, but the visible surface still answers some questions
+several ways. Agent history (§2) shows agents guessing verbs that do not exist (`task transition`,
+`workflow resume`, `agent show`), so every redundant name is a wrong guess waiting to happen and a
+row the `spur-cli` skill must keep documenting.
+
+**Rule.** One visible verb per read model or write path. A verb stays visible only when it reads a
+different model, has different side effects, or serves a different caller. Variants of one model
+become flags.
+
+**Candidates (help text and caller audit required per row before work starts):**
+
+| Today | Read model | Proposal |
+| --- | --- | --- |
+| `workflow trace [run-id]`, `workflow progress <run-id>` | One run's persisted history | `progress` → `trace <run-id> --view progress`; `progress` becomes a hidden alias |
+| `workflow summary`, `workflow profile <workflow>`, `workflow cost` | Aggregates over many runs | One verb, `summary --by run\|node\|cost` (`--workflow` scopes it); `profile` and `cost` become hidden aliases |
+| `agent list --specs`, `agent status` | Agent specs (status adds live process state) | `status` owns specs; `list` keeps detected coding agents only. The `sp_agent_status` tool is unchanged |
+| `history reset` | Destructive wipe of every `history_*` table | Move under `self maintain` (operator database maintenance); hidden alias for one release |
+| `history summary`, `history timeline`, `history report` | Conditional: merge into `report --view` only if the audit shows they share one computed artifact; otherwise keep | Decide in the audit; no change without proof |
+| `projects signals` | Evolution aggregator | Decided with consent item EV, not here |
+
+**Kept on purpose (looked redundant, are not):** `task resolve` (file → WBS) and `task path`
+(WBS → file) are inverses; `decision outcome` records ground truth that `decision status
+--reliability` reads; `feature advance` walks several legal hops where `update` sets one;
+`feature handoff` finalizes the idea pipeline; `builder pr-open` publishes the branch and reuses or
+creates the PR, which is more than `gh pr create`; `workflow eval` compares pipelines over fixtures,
+not runs; `agent usage` captures provider usage.
+
+**Out of scope here.** The hot hidden plumbing (`task verdict`/`record`/`run-link`,
+`commit-guard-*`, `persist-*`) is C1 step 2. Sequence that step by the §2 call volume.
+
+**Change.**
+
+1. Per row: audit the help text and every caller (`config/workflows`, `plugins/sp`, `scripts`,
+   `package.json`, MCP descriptors) and record the decision in the C7 task.
+2. Add the flag on the surviving verb; turn the old verb into a hidden alias that calls the same
+   service. No output-shape change behind the alias.
+3. Sweep callers and `spur-cli` references to the surviving spelling; regenerate the reference
+   inventory and the help docs.
+4. **Consent item C7-b:** remove the aliases in the wave-8 cleanup release, with zero-caller proof.
+
+**Exit:** each alias returns byte-identical `--json` to its target on a fixture run;
+`cli-surface-parity`, `help-docs-parity`, `mcp-tool-map-parity` and `spur-cli-parity` green; the
+visible verb count and `spur-cli` line delta are recorded in the wave receipt.
+
 ### Conditional — evolution/RSI (decide by evidence)
 
 `packages/app/src/evolution` (3,503 lines: GEPA optimizer, canary cohort/watch, tier promotion,
@@ -323,7 +371,8 @@ Each wave ships independently, one writer per tree; tasks go through `spur task`
 | 5 | C4 residual DAO reads ‖ C5 investigation | 0 | 1d ‖ 1d | internal |
 | 6 | C5 consolidation (supervisor also hosts ephemeral member loops) | 3b, 5 | 4–6d | possible verb move (C5-b) |
 | 7 | C1 step 2 (YAML → builtins), anatomy fold, EV per decision | 1 | 3–5d | internal |
-| 8 | Cleanup release: remove aliases/hidden verbs with zero callers (C1-b) | 1–7 + one release | 1d | breaking, consent-gated |
+| 7b | C7 audit, flags and hidden aliases, caller sweep | 1 | 2–3d | new flags; old verbs become hidden aliases |
+| 8 | Cleanup release: remove aliases/hidden verbs with zero callers (C1-b, C7-b) | 1–7b + one release | 1d | breaking, consent-gated |
 | — | C3 decision convergence | ts-libs decision release | re-plan | — |
 
 Waves 1, 2, 3a and 5 are independent after wave 0 (separate worktrees if run in parallel).
@@ -342,6 +391,8 @@ Waves 1, 2, 3a and 5 are independent after wave 0 (separate worktrees if run in 
 | C6-b | `builder exec` canonical, `self exec` hidden alias? | Yes |
 | EV | Evolution/RSI: keep / freeze / extract? | Freeze (b) |
 | JE | JSON envelope: keep opt-in, close window without breaking? | Yes |
+| C7 | Fold overlapping read verbs into flags on one verb per read model, keeping the old names as hidden aliases? | Yes, per row after the audit |
+| C7-b | Remove the C7 aliases in the cleanup release? | Yes, per verb with zero-caller proof |
 
 ## 6. Risks and verification
 
