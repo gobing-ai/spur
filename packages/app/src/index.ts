@@ -1095,7 +1095,10 @@ export {
     scanMarkdownCommands,
 } from './services/slash-commands-service';
 export {
+    acceptsRow,
     findSpurOpRow,
+    opSkillId,
+    parseStoredSpurOp,
     renderSpurOp,
     SPUR_OP_MEDIA_TYPE,
     SPUR_OP_REGISTRY,
@@ -1112,7 +1115,9 @@ export {
     SpurOpSchema,
     type SpurOpType,
     type SpurOpValidation,
+    validateAcceptGlobs,
     validateSpurOp,
+    workForRow,
 } from './services/spur-op';
 // Persisted rest/GTD strategy runtime (0838)
 export {

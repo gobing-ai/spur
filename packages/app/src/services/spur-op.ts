@@ -253,3 +253,62 @@ export function renderSpurOp(op: SpurOp): string {
     }
     return command;
 }
+
+/** The Agent Card skill id one accepted row advertises (`spur.op:<type>.<action>`). */
+export function opSkillId(row: SpurOpRow): string {
+    return `spur.op:${row.type}.${row.action}`;
+}
+
+/**
+ * Whether a member's `accepts` allowlist takes this row (task 1581 R2).
+ *
+ * Absent means "every registered row" — today's fleets keep working. Globs match the
+ * `<type>.<action>` key, so `task.*` survives new actions and a bitmask would not.
+ */
+export function acceptsRow(accepts: readonly string[] | undefined, row: SpurOpRow): boolean {
+    if (accepts === undefined || accepts.length === 0) return true;
+    const key = `${row.type}.${row.action}`;
+    return accepts.some((pattern) => new Bun.Glob(pattern).match(key));
+}
+
+/**
+ * Refuse a declaration whose `accepts` entry names no registered row (task 1581 R2).
+ *
+ * A glob is checked by matching every registry key: a declaration that can never match is a
+ * configuration error, not an empty allowlist, so it fails load instead of silently accepting
+ * (or silently refusing) work.
+ */
+export function validateAcceptGlobs(accepts: readonly string[] | undefined): string | null {
+    for (const pattern of accepts ?? []) {
+        const glob = new Bun.Glob(pattern);
+        if (!SPUR_OP_REGISTRY.some((row) => glob.match(`${row.type}.${row.action}`))) {
+            return `accepts entry "${pattern}" matches no registered SpurOp (${SPUR_OP_REGISTRY.map(
+                (row) => `${row.type}.${row.action}`,
+            ).join(', ')})`;
+        }
+    }
+    return null;
+}
+
+/**
+ * The write shape a row implies, for the cross-machine admission check (task 1581 R5).
+ *
+ * `code` rows need a fenced tree; anything else is read-only work an unfenced peer may take. Local
+ * in-project sends never derive this, so a non-lane GTD `task.run` keeps working.
+ */
+export function workForRow(row: SpurOpRow): { requireDiff: true } | undefined {
+    return row.mutation === 'code' ? { requireDiff: true } : undefined;
+}
+
+/** The stored op JSON, or null when the row carries none (or the column is unreadable). */
+export function parseStoredSpurOp(raw: string | null): SpurOp | null {
+    if (raw === null || raw === '') return null;
+    try {
+        const parsed = JSON.parse(raw) as SpurOp;
+        return typeof parsed.type === 'string' && typeof parsed.id === 'string' && typeof parsed.action === 'string'
+            ? parsed
+            : null;
+    } catch {
+        return null;
+    }
+}

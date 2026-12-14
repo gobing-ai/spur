@@ -198,7 +198,7 @@ function runs in-process when no `spur self serve` is up.
 
 | Piece | Owner | Note |
 | --- | --- | --- |
-| Member declaration | `FleetMemberSchema` in `packages/config` | gains `a2a` and `authEnv`; `a2a` and `executor` are mutually exclusive |
+| Member declaration | `FleetMemberSchema` in `packages/config` | gains `a2a` and `authEnv`; `a2a` and `executor` are mutually exclusive. `accepts` (optional, `<type>.<action>` globs) restricts which SpurOps the receiver takes; absent accepts every registered row, and a glob matching no row fails load (1581) |
 | Name resolution | existing `--agent` resolution | a member id resolves before role/executor/binary |
 | Ladder | The dispatch callers' unavailable-fleet branch | fallback to subprocess becomes the default for local members |
 | A2A turn (HTTP calls + JSON parsing) | `A2aMemberTransport` and its native `A2aHttpClient` in `packages/app/src/services/a2a-member-transport.ts` | owns the HTTP binding and credential resolution |

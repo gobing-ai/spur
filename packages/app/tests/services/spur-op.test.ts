@@ -7,13 +7,18 @@
  */
 import { describe, expect, test } from 'bun:test';
 import {
+    acceptsRow,
     findSpurOpRow,
+    opSkillId,
+    parseStoredSpurOp,
     renderSpurOp,
     SPUR_OP_REGISTRY,
     SPUR_OP_SCHEMA_ID,
     SPUR_OP_TYPES,
     type SpurOp,
+    validateAcceptGlobs,
     validateSpurOp,
+    workForRow,
 } from '../../src/services/spur-op';
 
 const FLEET_LINE =
@@ -110,5 +115,48 @@ describe('1580 — rendering is the executed contract (AC3)', () => {
             payload: { flags: { depth: 'ready' } },
         } as SpurOp);
         expect(rendered).toBe('/sp:dev-refine --all --feature G84 --auto --depth ready');
+    });
+});
+
+describe('1581 — targeting helpers (R2, R5)', () => {
+    const runRow = SPUR_OP_REGISTRY.find((row) => row.type === 'task' && row.action === 'run');
+    const verifyRow = SPUR_OP_REGISTRY.find((row) => row.type === 'task' && row.action === 'verify');
+    if (runRow === undefined || verifyRow === undefined) throw new Error('registry rows missing');
+
+    test('an absent allowlist accepts every row', () => {
+        expect(acceptsRow(undefined, runRow)).toBe(true);
+        expect(acceptsRow([], runRow)).toBe(true);
+    });
+
+    test('an exact, glob or type-wide entry accepts, and a non-matching one refuses', () => {
+        expect(acceptsRow(['task.run'], runRow)).toBe(true);
+        expect(acceptsRow(['task.*'], runRow)).toBe(true);
+        expect(acceptsRow(['*'], runRow)).toBe(true);
+        expect(acceptsRow(['task.verify'], runRow)).toBe(false);
+        expect(acceptsRow(['feature.*'], runRow)).toBe(false);
+    });
+
+    test('a glob matching no registered row fails validation naming the glob', () => {
+        expect(validateAcceptGlobs(['task.*'])).toBeNull();
+        expect(validateAcceptGlobs(undefined)).toBeNull();
+        const problem = validateAcceptGlobs(['nope.*']);
+        expect(problem).toContain('nope.*');
+        expect(problem).toContain('task.run');
+    });
+
+    test('a code row implies write work; a corpus row implies none', () => {
+        expect(workForRow(runRow)).toEqual({ requireDiff: true });
+        expect(workForRow(verifyRow)).toBeUndefined();
+    });
+
+    test('the card skill id is one stable spelling per row', () => {
+        expect(opSkillId(runRow)).toBe('spur.op:task.run');
+    });
+
+    test('a stored op parses, and an unreadable column reads as absent', () => {
+        expect(parseStoredSpurOp(JSON.stringify(op()))?.id).toBe('1234');
+        expect(parseStoredSpurOp(null)).toBeNull();
+        expect(parseStoredSpurOp('not json')).toBeNull();
+        expect(parseStoredSpurOp('{"schema":"spur.op/v1"}')).toBeNull();
     });
 });

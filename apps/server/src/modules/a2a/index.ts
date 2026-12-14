@@ -4,6 +4,8 @@ import {
     A2aMemberTransport,
     A2aTaskService,
     a2aMemberLane,
+    a2aMutationReason,
+    acceptsRow,
     createA2aContinuationReceiver,
     createA2aLocalContinuationReceiver,
     envProjectCardRefResolver,
@@ -13,6 +15,8 @@ import {
     ProjectRegistry,
     SPUR_OP_MEDIA_TYPE,
     type SpurOp,
+    validateSpurOp,
+    workForRow,
 } from '@gobing-ai/spur-app';
 import { buildConfigFromEnv } from '@gobing-ai/spur-config';
 import { isLocalHost, resolveProjectGatewayUrl } from '@gobing-ai/spur-config/loader';
@@ -64,6 +68,7 @@ interface FleetSeams {
             remote?: true;
             role?: string;
             purpose?: string;
+            accepts?: readonly string[];
         }[]
     >;
 }
@@ -146,6 +151,9 @@ function taskService(ctx: ServerContext) {
                         ...(member.executor === undefined ? {} : { executor: member.executor }),
                         ...(member.role === undefined ? {} : { role: member.role }),
                         ...(member.purpose === undefined ? {} : { purpose: member.purpose }),
+                        // 1581 R2/R4: the allowlist is enforced by THIS receiver, so the served
+                        // member must carry what the declaration said.
+                        ...(member.accepts === undefined ? {} : { accepts: member.accepts }),
                     }),
                 ),
         // One shared refusal/accept/replay/conflict event across the CLI and the wire (1376 R4).
@@ -262,15 +270,24 @@ export const a2aModule: ServerModule = {
                     400,
                 );
             }
+            // 1580 R2/R4: validate at the boundary first, so a malformed op answers its own code
+            // (`op.unregistered` / `op.invalid`) rather than a later guard's reason.
+            let spurOp: SpurOp | null = null;
+            if (op !== null) {
+                const validated = validateSpurOp(op);
+                if (!validated.ok) {
+                    return c.json(
+                        a2aError(400, 'INVALID_ARGUMENT', `${validated.code}: ${validated.reason}`, {
+                            reason: validated.code === 'op.unregistered' ? 'OP_UNREGISTERED' : 'OP_INVALID',
+                        }),
+                        400,
+                    );
+                }
+                spurOp = validated.op;
+            }
             // A pipeline-internal row (stage.run) is never dispatchable over the wire: its work
             // item is local evidence, so a remote caller cannot name it (1580 R4).
-            const internalRow =
-                op === null
-                    ? undefined
-                    : findSpurOpRow(
-                          typeof op.type === 'string' ? op.type : '',
-                          typeof op.action === 'string' ? op.action : '',
-                      );
+            const internalRow = spurOp === null ? undefined : findSpurOpRow(spurOp.type, spurOp.action);
             if (internalRow?.internal === true) {
                 return c.json(
                     a2aError(
@@ -282,6 +299,38 @@ export const a2aModule: ServerModule = {
                     400,
                 );
             }
+            // 1581 R4: the receiver's allowlist is answered first, so a member that does not want
+            // the action hears that — not a mutation reason about work it never accepted.
+            if (internalRow !== undefined && !acceptsRow(member.accepts, internalRow)) {
+                return c.json(
+                    a2aError(
+                        400,
+                        'FAILED_PRECONDITION',
+                        `member "${member.instanceId}" does not accept ${internalRow.type}.${internalRow.action}`,
+                        {
+                            reason: 'OP_NOT_ACCEPTED',
+                            metadata: { operation: `${internalRow.type}.${internalRow.action}` },
+                        },
+                    ),
+                    400,
+                );
+            }
+            // 1581 R5: the wire is a cross-machine path, so a code-shaped row needs a tree this
+            // member actually fences. `writeFenced` is false for any remote member, which is what
+            // keeps a peer read-only until remote write landing (1579) changes that predicate.
+            const work = internalRow === undefined ? undefined : workForRow(internalRow);
+            if (work !== undefined) {
+                const mutation = a2aMutationReason(work, await writeFenced(member.instanceId));
+                if (mutation !== null) {
+                    return c.json(
+                        a2aError(400, 'FAILED_PRECONDITION', mutation, {
+                            reason: 'OP_NOT_WRITABLE',
+                            metadata: { operation: `${internalRow?.type}.${internalRow?.action}` },
+                        }),
+                        400,
+                    );
+                }
+            }
             try {
                 const outcome = await tasks.send(
                     member,
@@ -289,7 +338,7 @@ export const a2aModule: ServerModule = {
                         messageId,
                         from: 'a2a',
                         body: text,
-                        ...(op === null ? {} : { op: op as unknown as SpurOp }),
+                        ...(spurOp === null ? {} : { op: spurOp }),
                         ...(message?.taskId === undefined ? {} : { taskId: message.taskId as string }),
                         ...(message?.contextId === undefined ? {} : { contextId: message.contextId as string }),
                     },

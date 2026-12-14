@@ -11,6 +11,7 @@ import {
 } from '../services/capability-attestation';
 import type { FleetService, ResolvedFleet, ResolvedFleetMember } from '../services/fleet-service';
 import { resolveMemberAddress } from '../services/member-dispatch';
+import { acceptsRow, findSpurOpRow, type SpurOpRow } from '../services/spur-op';
 import {
     type FleetDeliveryIdentity,
     fleetDeliveryRoutingState,
@@ -286,6 +287,7 @@ async function resolveMembers(
     resolved: ResolvedFleet,
     role: string,
     skills?: (member: ResolvedFleetMember) => Promise<string[]>,
+    row?: SpurOpRow,
 ): Promise<{ members: ResolvedFleetMember[] } | { unavailable: string }> {
     const byRole = resolved.members.filter((member) => member.enabled && member.role === role);
     let candidates = byRole;
@@ -296,6 +298,18 @@ async function resolveMembers(
             if ((await skills(member)).includes(role)) bySkill.push(member);
         }
         candidates = [...byRole, ...bySkill];
+    }
+    if (row !== undefined) {
+        // 1581 R3: a member whose allowlist excludes this row is not a candidate. The diagnostic
+        // names every skipped member and the row, so an operator sees which declaration to fix.
+        const accepting = candidates.filter((member) => acceptsRow(member.accepts, row));
+        if (accepting.length === 0 && candidates.length > 0) {
+            const skipped = candidates.map((member) => member.instanceId).join(', ');
+            return {
+                unavailable: `no candidate accepts ${row.type}.${row.action} (skipped: ${skipped}) — extend their agent.fleet members[].accepts declaration`,
+            };
+        }
+        candidates = accepting;
     }
     if (candidates.length === 0) {
         const memberIds = resolved.members.map((m) => m.instanceId).join(', ') || 'none';
@@ -388,7 +402,7 @@ export async function dispatchToFleet(
         const resolution =
             input.member !== undefined
                 ? resolveMemberAddress(resolved.members, input.member)
-                : await resolveMembers(declaration, resolved, input.role, deps.skills);
+                : await resolveMembers(declaration, resolved, input.role, deps.skills, findSpurOpRow('stage', 'run'));
         if ('unavailable' in resolution) {
             return { status: 'unavailable', reason: resolution.unavailable };
         }

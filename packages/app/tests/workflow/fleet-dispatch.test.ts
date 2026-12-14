@@ -270,6 +270,26 @@ describe('dispatchToFleet', () => {
         expect(calls.length).toBe(0);
     });
 
+    test('1581 R3: a member whose accepts excludes stage.run is skipped and named, never dispatched', async () => {
+        const { tasks: dispatch, calls } = dispatcher(completed);
+        const result = await dispatchToFleet(
+            {
+                role: 'coder',
+                prompt: 'x',
+                projectPath: tempProject(),
+                runId: 'r',
+                state: 's',
+                requireDiff: true,
+            },
+            deps(fleetSvc(declaration(), [member({ role: 'coder', accepts: ['task.*'] })]), dispatch),
+        );
+        expect(result).toMatchObject({
+            status: 'unavailable',
+            reason: expect.stringContaining('stage.run'),
+        });
+        expect(calls.length).toBe(0);
+    });
+
     test('R1: a disabled fleet is unavailable before any send', async () => {
         const { tasks: dispatch, calls } = dispatcher(completed);
         const result = await dispatchToFleet(

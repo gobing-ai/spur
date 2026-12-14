@@ -326,9 +326,16 @@ describe('a2a module — agent card (R2)', () => {
         const card = (await res.json()) as {
             skills: Array<{ id: string; name: string; description: string; tags: string[] }>;
         };
-        expect(card.skills).toEqual([
-            { id: 'implementer', name: 'implementer', description: 'lands the feature tasks', tags: ['implementer'] },
-        ]);
+        // 1581 R4: the declared role skill stays first; the accepted SpurOp rows follow, so a
+        // sender can discover eligibility from the card instead of sending speculatively.
+        expect(card.skills[0]).toEqual({
+            id: 'implementer',
+            name: 'implementer',
+            description: 'lands the feature tasks',
+            tags: ['implementer'],
+        });
+        expect(card.skills.filter((skill) => skill.id.startsWith('spur.op:')).length).toBeGreaterThan(0);
+        expect(card.skills.map((skill) => skill.id)).not.toContain('spur.op:stage.run');
     });
 });
 

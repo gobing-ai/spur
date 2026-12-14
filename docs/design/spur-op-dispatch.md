@@ -145,6 +145,15 @@ row, and answers `400 INVALID_ARGUMENT` for `op.unregistered` / `op.invalid`. Ta
   task 1579 lands remote write landing. Corpus-mutating rows follow the same rule unless the peer
   is write-fenced.
 
+**Landed (task 1581):** `acceptsRow`, `workForRow`, `opSkillId`, `validateAcceptGlobs` and
+`parseStoredSpurOp` live in `spur-op.ts`; `FleetMemberSchema.accepts` is validated at fleet load; the
+served address and the resolved member both carry it; `A2aTaskService.send` refuses `op.not-accepted`
+before the write and `card()` advertises one `spur.op:<type>.<action>` skill per accepted,
+non-internal row. The wire answers `400 OP_NOT_ACCEPTED` before the mutation guard, and
+`400 OP_NOT_WRITABLE` for a `code` row on an unfenced member; the remote turn derives the same work
+shape when the caller passed none. GTD selection and `resolveMembers` skip a non-accepting member and
+name it (`member-does-not-accept`, or `no candidate accepts <row>`).
+
 ### 4.4 Done
 
 An A2A terminal state reports only that the turn ended. The sender reports

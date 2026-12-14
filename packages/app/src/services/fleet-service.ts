@@ -29,6 +29,7 @@ import {
 import { type AgentSpec, loadAgentSpecs, saveAgentSpec, validateAgentId } from '@gobing-ai/ts-ai-runner';
 import type { EventBus } from '@gobing-ai/ts-infra';
 import type { FileSystem } from '@gobing-ai/ts-runtime';
+import { ValidationError } from '@gobing-ai/ts-utils';
 import { renderAgentIdentity } from './agent-identity';
 import { resolveAgentRoles } from './agent-roles';
 import type { AgentRoleDefinition } from './agent-service';
@@ -36,6 +37,7 @@ import { cheapestEligibleExecutors, getExecutorTier } from './executor-tier';
 import { FleetExecutorHealth } from './fleet-executor-health';
 import { isReservedInboxId, type MessageEventPayload } from './inbox-service';
 import { normalizeProjectPath, ProjectRegistry } from './project-registry';
+import { validateAcceptGlobs } from './spur-op';
 import type { TaskService } from './task-service';
 
 // ---------------------------------------------------------------------------
@@ -152,6 +154,8 @@ export interface ResolvedFleetMember {
     authEnv?: string;
     /** Credential command (argv, no shell) whose trimmed stdout is the bearer token (G82 1546). */
     tokenCommand?: string[];
+    /** `<type>.<action>` globs this member accepts (1581 R2); absent means every registered row. */
+    accepts?: readonly string[];
     enabled: boolean;
     /** True iff the resolved executor's `fsWrite` attestation is `enforced`/`available` (R4). */
     writeCapable: boolean;
@@ -521,7 +525,17 @@ export class FleetService {
         // serves one project, and the CLI resolves the merged config of `cwd`).
         normalizeProjectPath(projectPath);
         const config = await this.effectiveConfig();
-        return config?.agent?.fleet ?? null;
+        const fleet = config?.agent?.fleet ?? null;
+        // 1581 R2: a declared allowlist entry that matches no registered SpurOp is a config error,
+        // not an empty allowlist — it would silently accept nothing (or everything) forever.
+        for (const member of fleet?.members ?? []) {
+            const problem = validateAcceptGlobs(member.accepts);
+            if (problem === null) continue;
+            throw new ValidationError(
+                `agent.fleet member "${member.id ?? member.role ?? member.executor ?? '?'}": ${problem}`,
+            );
+        }
+        return fleet;
     }
 
     /**
@@ -542,6 +556,7 @@ export class FleetService {
             remote?: true;
             role?: string;
             purpose?: string;
+            accepts?: readonly string[];
         }[]
     > {
         const normalized = normalizeProjectPath(projectPath);
@@ -566,6 +581,7 @@ export class FleetService {
             // the declared role and purpose the card projects.
             ...(member.role === undefined ? {} : { role: member.role }),
             ...(member.purpose === undefined ? {} : { purpose: member.purpose }),
+            ...(member.accepts === undefined ? {} : { accepts: member.accepts }),
         }));
     }
 
@@ -661,6 +677,7 @@ export class FleetService {
                     ...(member.member !== undefined ? { member: member.member } : {}),
                     ...(member.authEnv !== undefined ? { authEnv: member.authEnv } : {}),
                     ...(member.tokenCommand !== undefined ? { tokenCommand: member.tokenCommand } : {}),
+                    ...(member.accepts !== undefined ? { accepts: member.accepts } : {}),
                     enabled: false,
                     writeCapable: false,
                     capabilityState: 'unknown',
@@ -680,6 +697,7 @@ export class FleetService {
                     ...(member.member !== undefined ? { member: member.member } : {}),
                     ...(member.authEnv !== undefined ? { authEnv: member.authEnv } : {}),
                     ...(member.tokenCommand !== undefined ? { tokenCommand: member.tokenCommand } : {}),
+                    ...(member.accepts !== undefined ? { accepts: member.accepts } : {}),
                     enabled: true,
                     writeCapable: false,
                     capabilityState: 'unavailable',
@@ -709,6 +727,7 @@ export class FleetService {
                 ...(member.role !== undefined ? { role: member.role } : {}),
                 executor: executorName,
                 ...(resolvedExecutor.model !== undefined ? { model: resolvedExecutor.model } : {}),
+                ...(member.accepts !== undefined ? { accepts: member.accepts } : {}),
                 enabled: true,
                 writeCapable: capabilityState === 'enforced' || capabilityState === 'available',
                 capabilityState,

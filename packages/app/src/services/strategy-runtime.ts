@@ -26,6 +26,7 @@ import { FleetIntegrationQueue } from './fleet-integration-queue';
 import type { FleetService, OrchestratorBinding, ResolvedFleetMember } from './fleet-service';
 import { type InboxMessage, InboxService } from './inbox-service';
 import { normalizeProjectPath } from './project-registry';
+import { acceptsRow, findSpurOpRow } from './spur-op';
 import type { TaskService, TaskSummary } from './task-service';
 import { isProjectLane, type LaneAttemptState, WorktreeLaneService } from './worktree-lane-service';
 import { type DispatchDecision, WRITE_SLOT_TTL_MS, WriteSlotService } from './write-slot-service';
@@ -73,6 +74,11 @@ export type DispatchHoldReason =
     | 'not-ready'
     | 'unmet-dependency'
     | 'no-idle-instance'
+    /**
+     * G84 1581 R3: every remaining member's `accepts` allowlist excludes the dispatched row;
+     * detail names the member and `<type>.<action>`.
+     */
+    | 'member-does-not-accept'
     | 'executor-unavailable'
     /**
      * The member reported `blocked` through its host hooks (G73 R3, task 1080): it is
@@ -232,6 +238,11 @@ export const gtdStrategy: Strategy = {
             (member) => ctx.memberLifecycle.get(member.instanceId) === 'blocked',
         );
         const idle = ctx.idleInstances.filter((member) => ctx.memberLifecycle.get(member.instanceId) !== 'blocked');
+        // 1581 R3: GTD dispatches a task.run op, so a member whose `accepts` allowlist excludes it
+        // is not a candidate — and the hold names who was skipped rather than reporting "no idle".
+        const runRow = findSpurOpRow('task', 'run');
+        const acceptsRun = (member: (typeof idle)[number]): boolean =>
+            runRow === undefined || acceptsRow(member.accepts, runRow);
         const accepts = (member: ResolvedFleetMember, candidate: TaskSummary): boolean => {
             const assignee = candidate.frontmatter.assignee;
             return typeof assignee === 'string' && assignee !== ''
@@ -319,13 +330,20 @@ export const gtdStrategy: Strategy = {
             // 4. capacity — an instance holding a run is not idle; once idle
             //    runs out every remaining survivor holds (R4: no silent skip).
             const assignee = candidate.frontmatter.assignee;
-            const memberIndex = idle.findIndex((member) =>
-                typeof assignee === 'string' && assignee !== ''
-                    ? member.instanceId === assignee
-                    : member.role === undefined || member.role === 'coder',
+            const memberIndex = idle.findIndex(
+                (member) =>
+                    acceptsRun(member) &&
+                    (typeof assignee === 'string' && assignee !== ''
+                        ? member.instanceId === assignee
+                        : member.role === undefined || member.role === 'coder'),
             );
             const member = memberIndex < 0 ? undefined : idle.splice(memberIndex, 1)[0];
             if (member === undefined) {
+                const refusing = idle.find((candidateMember) => !acceptsRun(candidateMember));
+                if (refusing !== undefined && runRow !== undefined) {
+                    hold('member-does-not-accept', `${refusing.instanceId} excludes ${runRow.type}.${runRow.action}`);
+                    continue;
+                }
                 const blocked = blockedIdle.find((candidateMember) => accepts(candidateMember, candidate));
                 if (blocked !== undefined) {
                     hold('member-blocked', `${blocked.instanceId} reported blocked (waiting on a human)`);

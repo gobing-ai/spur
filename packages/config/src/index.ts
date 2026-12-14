@@ -573,6 +573,12 @@ export const FleetMemberSchema = z.object({
      */
     tokenCommand: z.array(z.string().min(1)).min(1).optional(),
     purpose: z.string().optional(),
+    /**
+     * `<type>.<action>` globs this member accepts (G84 1581 R2), e.g. `["task.*"]`. Absent accepts
+     * every registered SpurOp. Matching is enforced by the RECEIVER, and an entry matching no
+     * registered row fails load naming the offending glob.
+     */
+    accepts: z.array(z.string().min(1)).optional(),
     /** Default true. `false` preserves the member's derived id index. */
     enabled: z.boolean().optional(),
 });

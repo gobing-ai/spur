@@ -26,7 +26,7 @@ export {
 
 import type { ResolvedFleetMember } from './fleet-service';
 import { InboxService } from './inbox-service';
-import { SPUR_OP_MEDIA_TYPE, type SpurOp } from './spur-op';
+import { findSpurOpRow, parseStoredSpurOp, SPUR_OP_MEDIA_TYPE, type SpurOp, workForRow } from './spur-op';
 
 /** The declaration slice an A2A member needs. Only the credential variable NAME is ever read here. */
 export interface A2aMemberRef {
@@ -1519,7 +1519,12 @@ export class A2aMemberTransport {
         try {
             const target = await this.withCardRef(member);
             const card = await this.withinBudget(deadline, (budget) => this.client.card(target, budget));
-            const mutation = a2aMutationReason(options.work, a2aWriteFencingSupported(card));
+            // 1581 R5: a code-shaped op needs a fenced tree. Derived only when the caller passed no
+            // explicit work declaration, so a local in-project send keeps today's behavior.
+            const rowOfOp = parseStoredSpurOp(message.op);
+            const row = rowOfOp === null ? undefined : findSpurOpRow(rowOfOp.type, rowOfOp.action);
+            const derivedWork = options.work ?? (row === undefined ? undefined : workForRow(row));
+            const mutation = a2aMutationReason(derivedWork, a2aWriteFencingSupported(card));
             if (mutation !== null) {
                 if (claim !== null) await inbox.settle([claim], 'not-started', mutation);
                 return notStartedTurn(messageId, `member "${member.instanceId}": ${mutation}`);

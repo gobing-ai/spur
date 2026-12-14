@@ -107,8 +107,10 @@ afterEach(async () => {
 });
 
 describe('1580 — a SpurOp is accepted, rendered and projected (AC1, AC3)', () => {
-    test('a task.run op is enqueued with the registry-rendered body and echoed as a data part', async () => {
-        const res = await post('m-op-1', [{ text: 'please run this' }, opPart(op())]);
+    test('a registered op is enqueued with the registry-rendered body and echoed as a data part', async () => {
+        // A corpus row: a `code` row is refused for an unfenced member (1581 R5, AC5), and this
+        // suite pins the accept/render/projection path rather than the mutation guard.
+        const res = await post('m-op-1', [{ text: 'please run this' }, opPart(op({ action: 'review' }))]);
         expect(res.status).toBe(200);
         const body = (await res.json()) as {
             task: { id: string; history: Array<{ parts: Array<Record<string, unknown>> }>; metadata?: unknown };
@@ -116,7 +118,7 @@ describe('1580 — a SpurOp is accepted, rendered and projected (AC1, AC3)', () 
         const { messages } = await harness.inbox.list(MEMBER, 'in');
         expect(messages).toHaveLength(1);
         // The sender's text is display only: execution reads the row's rendering.
-        expect(messages[0]?.body).toBe('/sp:dev-run 1234 --auto');
+        expect(messages[0]?.body).toBe('/sp:dev-review 1234');
         expect(JSON.parse(messages[0]?.op ?? 'null')).toMatchObject({ schema: 'spur.op/v1', id: '1234' });
         // The projection is persisted truth, not just the send answer: a later read repeats it.
         const read = await harness.app.request(taskUrl(body.task.id), {
@@ -131,7 +133,7 @@ describe('1580 — a SpurOp is accepted, rendered and projected (AC1, AC3)', () 
         expect(
             parts.some((part) => part.mediaType === MEDIA && (part.data as { type?: string })?.type === 'task'),
         ).toBe(true);
-        expect(task.metadata).toMatchObject({ op: { type: 'task', id: '1234', action: 'run' } });
+        expect(task.metadata).toMatchObject({ op: { type: 'task', id: '1234', action: 'review' } });
     });
 
     test('a text part is optional beside a valid op', async () => {
@@ -141,17 +143,12 @@ describe('1580 — a SpurOp is accepted, rendered and projected (AC1, AC3)', () 
         expect(messages[0]?.body).toBe('/sp:dev-verify 1234');
     });
 
-    test('declared flags and vars render byte-identically to the GTD lane body', async () => {
-        const res = await post('m-op-lane', [
-            opPart(op({ payload: { flags: { continue: true }, vars: { deferFeatureSync: 'true' } } })),
-        ]);
-        expect(res.status).toBe(200);
-        const { messages } = await harness.inbox.list(MEMBER, 'in');
-        expect(messages[0]?.body).toBe(
-            '/sp:dev-run 1234 --auto --continue\nFleet write lane: set workflow vars {deferFeatureSync: "true"}. ' +
-                'Do not sync the shared feature in this lane; the serialized integration queue owns feature sync ' +
-                'after landing.',
-        );
+    test('a code row is refused for an unfenced member (1581 R5)', async () => {
+        // The wire is cross-machine: a code-shaped row needs a fenced tree, so task.run is refused
+        // here and its byte-exact rendering is pinned by the spur-op unit suite instead.
+        const res = await post('m-op-code', [opPart(op({ action: 'run' }))]);
+        expect(res.status).toBe(400);
+        expect((await harness.inbox.list(MEMBER, 'in')).messages).toHaveLength(0);
     });
 });
 
@@ -186,8 +183,8 @@ describe('1580 — refusals write nothing (AC2)', () => {
     });
 
     test('a reused message id with a different op is a conflict, not a silent dedupe', async () => {
-        expect((await post('m-op-replay', [opPart(op({ action: 'run' }))])).status).toBe(200);
-        const res = await post('m-op-replay', [opPart(op({ action: 'review' }))]);
+        expect((await post('m-op-replay', [opPart(op({ action: 'review' }))])).status).toBe(200);
+        const res = await post('m-op-replay', [opPart(op({ action: 'verify' }))]);
         expect(res.status).toBe(409);
         const { messages } = await harness.inbox.list(MEMBER, 'in');
         expect(messages).toHaveLength(1);
@@ -195,7 +192,10 @@ describe('1580 — refusals write nothing (AC2)', () => {
 
     test('an op beside a task continuation answer is refused, not silently ignored', async () => {
         // A continuation resumes existing work; a typed op names new work.
-        const res = await post('m-op-continue', [opPart(op())], { taskId: 'unknown-task', contextId: 'ctx' });
+        const res = await post('m-op-continue', [opPart(op({ action: 'verify' }))], {
+            taskId: 'unknown-task',
+            contextId: 'ctx',
+        });
         expect(res.status).toBe(400);
         const body = (await res.json()) as { error: { message: string } };
         expect(body.error.message).toContain('continuation');

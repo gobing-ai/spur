@@ -23,7 +23,17 @@ import {
     taskOutcome,
 } from './a2a-task-mapping';
 import { InboxService } from './inbox-service';
-import { renderSpurOp, SPUR_OP_MEDIA_TYPE, type SpurOp, validateSpurOp } from './spur-op';
+import {
+    acceptsRow,
+    findSpurOpRow,
+    opSkillId,
+    parseStoredSpurOp,
+    renderSpurOp,
+    SPUR_OP_MEDIA_TYPE,
+    SPUR_OP_REGISTRY,
+    type SpurOp,
+    validateSpurOp,
+} from './spur-op';
 
 /**
  * The one A2A task service (feature G81 R1/R2, task 1510).
@@ -79,6 +89,8 @@ export interface A2aMember {
     executor?: string;
     role?: string;
     purpose?: string;
+    /** `<type>.<action>` globs this member accepts; absent means every registered row (1581 R2). */
+    accepts?: readonly string[];
 }
 
 /** One send. `messageId` is the client's identity for the request, not a Spur id. */
@@ -278,6 +290,12 @@ export class A2aTaskService {
         // 1580 R3: an op is validated before admission and before any write, so a refused pair
         // leaves no inbox request and no run row. A ValidationError becomes a 400 at the adapter.
         const op = message.op === undefined ? null : requireValidSpurOp(message.op);
+        // 1581 R4: the RECEIVER enforces its allowlist before the write. A pinned target that
+        // refuses fails the op; it never falls back to another member.
+        const row = op === null ? undefined : findSpurOpRow(op.type, op.action);
+        if (op !== null && row !== undefined && !acceptsRow(member.accepts, row)) {
+            return notStarted(`op.not-accepted: member "${member.instanceId}" does not accept ${op.type}.${op.action}`);
+        }
         const body = op === null ? message.body : renderSpurOp(op);
         const refusal = await options.admit?.(member, message, options.work);
         if (refusal != null && refusal !== '') return notStarted(refusal);
@@ -704,6 +722,16 @@ export class A2aTaskService {
                     description: member.purpose ?? description,
                     tags: [skill],
                 },
+                // 1581 R4: the allowlist is advertised, one skill per accepted, non-internal row,
+                // so a sender can discover eligibility without a speculative send.
+                ...SPUR_OP_REGISTRY.filter(
+                    (candidate) => candidate.internal !== true && acceptsRow(member.accepts, candidate),
+                ).map((candidate) => ({
+                    id: opSkillId(candidate),
+                    name: `${candidate.type}.${candidate.action}`,
+                    description: `Run ${candidate.command === '' ? candidate.action : candidate.command}`,
+                    tags: [candidate.type, candidate.action],
+                })),
             ],
         };
     }
@@ -1041,7 +1069,7 @@ export class A2aTaskService {
                 : [{ artifactId: `${message.id}-answer`, parts: [{ text: answer }] as A2APart[] }]),
             ...structured,
         ];
-        const op = storedOp(message.op);
+        const op = parseStoredSpurOp(message.op);
         const metadata: A2aTaskMetadata = {
             ...(op === null ? {} : { op: { type: op.type, id: op.id, action: op.action } }),
             ...(branch === null ? {} : { remoteBranch: branch }),
@@ -1069,22 +1097,9 @@ function requireValidSpurOp(input: unknown): SpurOp {
     return validated.op;
 }
 
-/** The stored op JSON, or null when the row carries none (or the column is unreadable). */
-function storedOp(raw: string | null): SpurOp | null {
-    if (raw === null || raw === '') return null;
-    try {
-        const parsed = JSON.parse(raw) as SpurOp;
-        return typeof parsed.type === 'string' && typeof parsed.id === 'string' && typeof parsed.action === 'string'
-            ? parsed
-            : null;
-    } catch {
-        return null;
-    }
-}
-
 /** The op as an A2A data part list; a text-only row contributes no data part. */
 function storedOpParts(raw: string | null): A2APart[] {
-    const op = storedOp(raw);
+    const op = parseStoredSpurOp(raw);
     return op === null ? [] : [{ data: op as unknown as Record<string, unknown>, mediaType: SPUR_OP_MEDIA_TYPE }];
 }
 

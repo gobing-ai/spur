@@ -1129,3 +1129,48 @@ describe('1555 R2: one effective roster across resolution, addresses and specs (
         }
     });
 });
+
+// G84 1581 R2: a member's `accepts` allowlist is declared config, so every read path that serves
+// or resolves the member must carry it — and an entry that can never match is a load error.
+describe('1581 R2: member accepts allowlist', () => {
+    test('addresses and resolution carry the declared accepts', async () => {
+        const { project, cleanup } = await makeProject();
+        try {
+            await writeFleet(project, {
+                enabled: true,
+                members: [{ role: 'coder', executor: 'writer', accepts: ['task.*'] }],
+            });
+            const svc = new FleetService({
+                cwd: project,
+                spurConfig: configFor(parseConfig(EXECUTORS_YAML), project),
+                roles: ROLES,
+                fs: createNodeFileSystem(project),
+                registry: new ProjectRegistry(join(project, '.spur', 'registry.json')),
+            });
+            expect((await svc.memberAddresses(project))[0]?.accepts).toEqual(['task.*']);
+            expect((await svc.resolve(project)).members[0]?.accepts).toEqual(['task.*']);
+        } finally {
+            await cleanup();
+        }
+    });
+
+    test('an accepts glob that matches no registered row fails load naming the glob', async () => {
+        const { project, cleanup } = await makeProject();
+        try {
+            await writeFleet(project, {
+                enabled: true,
+                members: [{ role: 'coder', executor: 'writer', accepts: ['nope.*'] }],
+            });
+            const svc = new FleetService({
+                cwd: project,
+                spurConfig: configFor(parseConfig(EXECUTORS_YAML), project),
+                roles: ROLES,
+                fs: createNodeFileSystem(project),
+                registry: new ProjectRegistry(join(project, '.spur', 'registry.json')),
+            });
+            await expect(svc.memberAddresses(project)).rejects.toThrow(/nope\.\*/);
+        } finally {
+            await cleanup();
+        }
+    });
+});
