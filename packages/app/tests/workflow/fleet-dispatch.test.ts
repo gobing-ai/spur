@@ -10,7 +10,12 @@ import type { A2aMemberTransport } from '../../src/services/a2a-member-transport
 import type { A2aTaskOutcome } from '../../src/services/a2a-task-mapping';
 import { A2aTaskService } from '../../src/services/a2a-task-service';
 import type { FleetService, ResolvedFleet, ResolvedFleetMember } from '../../src/services/fleet-service';
-import { dispatchToFleet, type FleetDispatchDeps, fleetUnavailableOutcome } from '../../src/workflow/fleet-dispatch';
+import {
+    dispatchToFleet,
+    type FleetDispatchDeps,
+    fleetUnavailableOutcome,
+    freshReviewerAvailable,
+} from '../../src/workflow/fleet-dispatch';
 import {
     accepted,
     completed as completedTask,
@@ -1028,5 +1033,46 @@ describe('1555 R15: failover uses member-scoped request keys (F18)', () => {
             { fleet, tasks: uncertain, now: () => 1 },
         );
         expect(keys).toEqual(['run-3/implement']);
+    });
+});
+
+describe('1586 R1: freshReviewerAvailable', () => {
+    const reviewer = (overrides: Partial<ResolvedFleetMember> = {}) =>
+        member({ instanceId: 'proj-rev', role: 'reviewer', executor: 'codex', ...overrides });
+
+    test('no reviewer member is unavailable', () => {
+        expect(freshReviewerAvailable([member()], { executor: 'claude' })).toEqual({
+            ok: false,
+            reason: 'no enabled member with role `reviewer`',
+        });
+    });
+
+    test('a reviewer carrying a reused session is unavailable and named', () => {
+        const result = freshReviewerAvailable([member(), reviewer({ session: { mode: 'resume' } as never })], {
+            executor: 'claude',
+        });
+        expect(result.ok).toBe(false);
+        if (result.ok) throw new Error('expected a refusal');
+        expect(result.reason).toContain('proj-rev');
+        expect(result.reason).toContain('reused session');
+    });
+
+    test('a reviewer with the coder s executor profile is not distinct', () => {
+        const result = freshReviewerAvailable([member(), reviewer({ executor: 'claude' })], { executor: 'claude' });
+        expect(result.ok).toBe(false);
+        if (result.ok) throw new Error('expected a refusal');
+        expect(result.reason).toContain('same executor profile');
+    });
+
+    test('a fresh reviewer on a distinct profile is available', () => {
+        expect(freshReviewerAvailable([member(), reviewer()], { executor: 'claude' })).toEqual({ ok: true });
+    });
+
+    test('a one-shot reviewer counts as fresh (ADR-121 vocabulary)', () => {
+        expect(
+            freshReviewerAvailable([member(), reviewer({ session: { mode: 'one-shot' } as never })], {
+                executor: 'claude',
+            }),
+        ).toEqual({ ok: true });
     });
 });

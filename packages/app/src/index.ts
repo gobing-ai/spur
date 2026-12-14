@@ -1563,7 +1563,7 @@ export {
     type FeatureVerificationRunResult,
     runFeatureVerification,
 } from './workflow/feature-verification-run';
-export { FRESH_SESSION_ROLES } from './workflow/fleet-dispatch';
+export { FRESH_SESSION_ROLES, freshReviewerAvailable } from './workflow/fleet-dispatch';
 export { type FleetPhaseEmit, runFleetWorkItem, writeFleetWorkItem } from './workflow/fleet-work-item';
 export {
     parseSpurHandoff,

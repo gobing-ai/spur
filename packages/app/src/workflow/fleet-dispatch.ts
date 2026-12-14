@@ -263,6 +263,40 @@ function hasReusableSession(member: ResolvedFleetMember): boolean {
     return member.session !== undefined && member.session.mode !== 'one-shot';
 }
 
+/** The members whose session carries no earlier dispatch — the ADR-121 freshness filter. */
+function freshMembers<T extends ResolvedFleetMember>(members: readonly T[]): T[] {
+    return members.filter((member) => !hasReusableSession(member));
+}
+
+/**
+ * Whether a fresh, distinct-profile reviewer exists for one coder's work (task 1586 R1).
+ *
+ * ADR-121 needs a reviewer that shares no session with the work it judges; the pilot additionally
+ * needs a DIFFERENT executor profile, so a reviewer cannot reason with the same configuration that
+ * produced the change. One predicate, so GTD admission and stage dispatch agree.
+ */
+export function freshReviewerAvailable(
+    members: readonly ResolvedFleetMember[],
+    coder: { executor: string } | undefined,
+): { ok: true } | { ok: false; reason: string } {
+    const reviewers = members.filter((member) => member.enabled && member.role === 'reviewer');
+    if (reviewers.length === 0) return { ok: false, reason: 'no enabled member with role `reviewer`' };
+    const failures: string[] = [];
+    for (const reviewer of freshMembers(reviewers)) {
+        if (coder !== undefined && reviewer.executor === coder.executor) {
+            failures.push(
+                `${reviewer.instanceId}: same executor profile as the coder (${reviewer.executor === '' ? 'unresolved' : reviewer.executor})`,
+            );
+            continue;
+        }
+        return { ok: true };
+    }
+    for (const reviewer of reviewers.filter((member) => hasReusableSession(member))) {
+        failures.push(`${reviewer.instanceId}: reused session (${reviewer.session?.mode ?? 'unknown'})`);
+    }
+    return { ok: false, reason: failures.join('; ') };
+}
+
 /**
  * Map an `unavailable` dispatch to the action outcome (R3). Fallback to the
  * traditional subprocess surface happens ONLY when the run declares it
@@ -325,7 +359,7 @@ async function resolveMembers(
     }
     let pool = candidates;
     if (FRESH_SESSION_ROLES.includes(role)) {
-        const fresh = candidates.filter((member) => !hasReusableSession(member));
+        const fresh = freshMembers(candidates);
         if (fresh.length === 0) {
             const carrying = candidates.map((m) => `${m.instanceId}:${m.session?.mode ?? 'unknown'}`).join(', ');
             return {

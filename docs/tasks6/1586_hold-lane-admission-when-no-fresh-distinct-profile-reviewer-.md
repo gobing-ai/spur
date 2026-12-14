@@ -1,10 +1,10 @@
 ---
 schema_version: 1
 name: Hold lane admission when no fresh distinct-profile reviewer is eligible
-status: todo
+status: done
 template: feature-impl
 created_at: 2026-12-14T06:45:40.747Z
-updated_at: "2026-12-14T06:59:03.052Z"
+updated_at: "2026-12-14T08:18:32.169Z"
 feature_id: G84
 priority: P2
 tags:
@@ -13,6 +13,8 @@ tags:
   - fleet
 estimate_hours: 3
 
+done_forced: "false"
+done_reason: unforced close
 ---
 
 ## 1586. Hold lane admission when no fresh distinct-profile reviewer is eligible
@@ -29,13 +31,13 @@ Readiness follow-up; capability preflight already shipped (G761 task 1575), so s
 
 ### Requirements
 
-- [ ] R1. Extract `freshReviewerAvailable(members, coder): {ok: true} | {ok: false; reason: string}` in fleet-dispatch.ts, reusing `FRESH_SESSION_ROLES` + `hasReusableSession`; `resolveMembers` keeps its behavior by calling the shared candidate filter.
-- [ ] R2. GTD admission (strategy-runtime.ts, after member pick and executor check, before `slots.claim`/lane open) holds a P0/P1 task with new hold reason `reviewer-unavailable` when no enabled member with role `reviewer` is fresh and has an `executor` different from the chosen coder's; the hold detail names the candidates and why each failed. The picked coder is returned to the idle pool.
-- [ ] R3. P2/P3 tasks and fleets without lanes keep current admission (no new hold).
+- [x] R1. Extract `freshReviewerAvailable(members, coder): {ok: true} | {ok: false; reason: string}` in fleet-dispatch.ts, reusing `FRESH_SESSION_ROLES` + `hasReusableSession`; `resolveMembers` keeps its behavior by calling the shared candidate filter.
+- [x] R2. GTD admission (strategy-runtime.ts, after member pick and executor check, before `slots.claim`/lane open) holds a P0/P1 task with new hold reason `reviewer-unavailable` when no enabled member with role `reviewer` is fresh and has an `executor` different from the chosen coder's; the hold detail names the candidates and why each failed. The picked coder is returned to the idle pool.
+- [x] R3. P2/P3 tasks and fleets without lanes keep current admission (no new hold).
 
 ### Acceptance Criteria
 
-- [ ] AC1 — A write lane is not claimed when no eligible fresh reviewer exists (req: R1, R2, R3)
+- [x] AC1 — A write lane is not claimed when no eligible fresh reviewer exists (req: R1, R2, R3)
 
 ### Q&A
 
@@ -71,15 +73,47 @@ Readiness follow-up; capability preflight already shipped (G761 task 1575), so s
 
 ### Solution
 
-<!-- Filled during implementation: file:line change map and concise rationale. -->
+**What changed.** The inline ADR-121 reviewer filter became one exported predicate, and GTD admission now consults it before a P0/P1 task opens a lane.
+
+| File | Change | Why |
+| --- | --- | --- |
+| `packages/app/src/workflow/fleet-dispatch.ts:262-300` | `freshMembers` freshness filter + exported `freshReviewerAvailable(members, coder)` returning `{ok: true}` or a reason naming each failing candidate | One predicate: stage dispatch and GTD admission can no longer disagree about who may review |
+| `fleet-dispatch.ts:340-345` | `resolveMembers` uses the same `freshMembers` filter | Existing ADR-121 behavior and messages unchanged |
+| `packages/app/src/services/strategy-runtime.ts:80-85,360-375` | new hold reason `reviewer-unavailable`; admission check after the member pick and before `slots.claim`/lane open; the picked member returns to the idle pool | Fail before a coder burns a turn and a lane on work nobody can certify |
+| `strategy-runtime.ts:145-147,1055` | selector context carries the full roster (`members`) | Eligibility is a roster question, not an idle-member question |
+| `packages/app/src/index.ts` | exports `freshReviewerAvailable` | Facade parity |
+| `packages/app/tests/services/strategy-runtime.test.ts` | +2 GTD cases (hold; distinct-profile dispatch), lane-mode rig gains a real git repo | AC1: no slot and no lane when the reviewer fails; dispatch when it passes |
+| `packages/app/tests/workflow/fleet-dispatch.test.ts` | +5 predicate cases | no reviewer / reused session / same profile / distinct / one-shot fresh |
+| `docs/design/spur-op-dispatch.md` §4.6 | landed-status note | T3 satellite |
+
+**Notes.** The check is gated on lane mode and on P0/P1 (R3): lane-less fleets and lower priorities keep today's admission, so no existing dispatch path changes behavior. "Distinct profile" is the reviewer member's `executor` differing from the coder's.
 
 ### Testing
 
-<!-- Filled during verification: commands run, outcomes, coverage claim or N/A. -->
+**Pipeline verify results**
+
+- Verdict: PASS (from verdict artifact)
+
+| Requirement | Status | Evidence |
+|-------------|--------|----------|
+| R1 | MET | `packages/app/src/workflow/fleet-dispatch.ts:278` `freshReviewerAvailable` reuses `FRESH_SESSION_ROLES` semantics (`freshMembers` at `:267`) and adds the distinct-profile rule; `resolveMembers` (`:340`) calls the same filter, so stage dispatch behavior and ADR-121 messages are unchanged; `packages/app/tests/workflow/fleet-dispatch.test.ts` — 5 predicate cases (no reviewer, reused session, same profile, distinct, one-shot) |
+| R2 | MET | `packages/app/src/services/strategy-runtime.ts:80-85` new hold reason `reviewer-unavailable`; admission at `:360-378` runs after the member pick and before `slots.claim`/lane open, returns the coder to the idle pool, and its detail names each failing candidate; the selector context carries the roster (`:145-147,1055`); `packages/app/tests/services/strategy-runtime.test.ts` — "a P0/P1 task holds when the only reviewer shares the coder executor" (no dispatch, no enqueued message, no write claim) |
+| R3 | MET | the gate requires lane mode, a P0/P1 candidate, and a declared enabled reviewer — so P2/P3 tasks, lane-less fleets and reviewer-less fleets keep today's admission; the 42 pre-existing GTD tests pass unchanged, and "a fresh, distinct-profile reviewer lets the P0/P1 dispatch proceed" proves the passing branch |
+
+| Acceptance Criteria | Status | Evidence Type | Evidence |
+|---------------------|--------|---------------|----------|
+| AC1 | MET | test | `packages/app/tests/services/strategy-runtime.test.ts` — the hold case asserts empty `dispatched`, empty `enqueued` and empty write claims (no lane, no slot) with `reviewer-unavailable` in the holds |
+- Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
 
-<!-- Filled during review: P1-P4 findings, residual risk, and final disposition. -->
+<!-- spur:record-review -->
+
+**SECU findings** (pipeline verify step — verdict: PASS)
+
+| Priority | Dimension | Location | Finding |
+|----------|-----------|----------|----------|
+| P4 | — | — | No findings (verify verdict PASS) |
 
 ### References
 
@@ -88,4 +122,7 @@ Readiness follow-up; capability preflight already shipped (G761 task 1575), so s
 ### History
 
 - 2026-12-14T06:59:03.052Z backlog → todo (system)
+- 2026-12-14T08:14:50.576Z todo → wip (system)
+- 2026-12-14T08:18:31.049Z wip → testing (system)
+- 2026-12-14T08:18:32.164Z testing → done (system)
 

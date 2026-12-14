@@ -199,6 +199,11 @@ dispatch path — `stage.run` stays refused over the inbound HTTP route (1580 R4
   id and workflow run id at acceptance; observation is `tasks/get` + `workflow trace`.
 - **Reviewer eligibility before lane claim.** GTD holds a P0/P1 task when no fresh,
   distinct-profile reviewer is eligible, before opening a lane or claiming a slot.
+  **Landed (task 1586):** `freshReviewerAvailable(members, coder)` in `fleet-dispatch.ts` is the one
+  predicate (ADR-121 freshness + a different executor profile from the coder); `resolveMembers` uses
+  the same freshness filter, and GTD admission holds a P0/P1 task with `reviewer-unavailable`
+  (detail names each candidate and why it failed) before the lane opens or a slot is claimed. The
+  picked member returns to the idle pool; P2/P3 tasks and lane-less fleets keep today's admission.
 - **Precheck rerun safety.** Inventory precheck side effects, declare an idempotent checkpoint, and
   allow resume of a run killed during precheck.
 - **Auth posture (document only).** Set `SPUR_A2A_TOKEN` / `SPUR_MCP_TOKEN` and turn

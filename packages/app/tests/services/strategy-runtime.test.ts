@@ -1,8 +1,9 @@
 import { describe, expect, spyOn, test, vi } from 'bun:test';
+import { execFileSync } from 'node:child_process';
 import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { type SpurConfig, spurConfigSchema } from '@gobing-ai/spur-config';
+import { getEnvVars, type SpurConfig, spurConfigSchema } from '@gobing-ai/spur-config';
 import {
     CoordinationRunDao,
     type DbAdapter,
@@ -111,9 +112,12 @@ const FLEET = {
  * A declared roster runs only when `enabled` is true, which is the state these
  * dispatch rigs assert (an absent or disabled fleet starts nothing).
  */
-function fleetConfig(): SpurConfig {
+function fleetConfig(extra?: Record<string, unknown>): SpurConfig {
     const base = parseConfig(EXECUTORS_YAML);
-    return spurConfigSchema.parse({ ...base, agent: { ...base.agent, fleet: { enabled: true, ...FLEET } } });
+    return spurConfigSchema.parse({
+        ...base,
+        agent: { ...base.agent, fleet: { enabled: true, ...FLEET, ...extra } },
+    });
 }
 
 /** A todo candidate with frontmatter knobs; `tags`/`priority` opt it in or out. */
@@ -178,8 +182,23 @@ interface Rig {
  * `noFleet` builds the rig WITHOUT the `agent.fleet` section — the 0858 carrier's
  * "no declaration" state (the retired `.spur/fleet.json` file no longer models it).
  */
-async function makeRig(opts?: { strategy?: string; noFleet?: boolean }): Promise<Rig> {
+async function makeRig(opts?: { strategy?: string; noFleet?: boolean; fleet?: Record<string, unknown> }): Promise<Rig> {
     const { project, cleanup } = await makeProject();
+    // Lane mode runs `git worktree list` against the project, so a lane-bearing rig needs a repo.
+    if (opts?.fleet?.maxWriters !== undefined) {
+        // Lane mode opens a real `git worktree`, which needs at least one commit to branch from.
+        execFileSync('git', ['init', '-q'], { cwd: project });
+        execFileSync('git', ['commit', '-q', '--allow-empty', '-m', 'rig'], {
+            cwd: project,
+            env: {
+                ...getEnvVars(),
+                GIT_AUTHOR_NAME: 'rig',
+                GIT_AUTHOR_EMAIL: 'rig@example.com',
+                GIT_COMMITTER_NAME: 'rig',
+                GIT_COMMITTER_EMAIL: 'rig@example.com',
+            },
+        });
+    }
     const db = await createMigratedDb();
     if (opts?.strategy !== undefined) {
         await new ProjectStrategyDao(db).set(project, opts.strategy);
@@ -192,7 +211,7 @@ async function makeRig(opts?: { strategy?: string; noFleet?: boolean }): Promise
     ];
     const blocked: Record<string, string | null> = {};
     const fleet = new FleetService({
-        spurConfig: opts?.noFleet === true ? parseConfig(EXECUTORS_YAML) : fleetConfig(),
+        spurConfig: opts?.noFleet === true ? parseConfig(EXECUTORS_YAML) : fleetConfig(opts?.fleet),
         fs: createNodeFileSystem(project),
         registry: new ProjectRegistry(join(project, '.spur', 'registry.json')),
         openDb: async () => db,
@@ -1007,6 +1026,56 @@ describe('managed GTD dispatch and reconciliation (G62)', () => {
             });
             rig.runtime.stop();
         } finally {
+            await rig.cleanup();
+        }
+    });
+
+    test('1586 R2: a P0/P1 task holds when the only reviewer shares the coder executor', async () => {
+        const rig = await makeRig({
+            strategy: 'gtd',
+            fleet: {
+                maxWriters: 2,
+                members: [
+                    { id: 'orch', role: 'planner', purpose: 'orchestrator', executor: 'writer' },
+                    { id: 'coder', executor: 'writer' },
+                    // Same profile as the coder: the result would be judged by its own configuration.
+                    { id: 'rev', role: 'reviewer', executor: 'writer' },
+                ],
+            },
+        });
+        try {
+            await rig.claims.claim(rig.project, 'orchestrator', 'proj-orch', 30_000);
+            const ticked = await rig.runtime.tick(rig.project, { ownerEpoch: 1, orchestratorId: 'proj-orch' });
+            expect(ticked.dispatched).toEqual([]);
+            expect(ticked.holds.some((entry) => entry.reason === 'reviewer-unavailable')).toBe(true);
+            // Nothing claimed, nothing enqueued: the hold happens BEFORE the lane and the slot.
+            expect(rig.enqueued).toEqual([]);
+            expect(await rig.claims.listBySlot('write')).toEqual([]);
+        } finally {
+            rig.runtime.stop();
+            await rig.cleanup();
+        }
+    });
+
+    test('1586 R2: a fresh, distinct-profile reviewer lets the P0/P1 dispatch proceed', async () => {
+        const rig = await makeRig({
+            strategy: 'gtd',
+            fleet: {
+                maxWriters: 2,
+                members: [
+                    { id: 'orch', role: 'planner', purpose: 'orchestrator', executor: 'writer' },
+                    { id: 'coder', executor: 'writer' },
+                    { id: 'rev', role: 'reviewer', executor: 'readonly' },
+                ],
+            },
+        });
+        try {
+            await rig.claims.claim(rig.project, 'orchestrator', 'proj-orch', 30_000);
+            const ticked = await rig.runtime.tick(rig.project, { ownerEpoch: 1, orchestratorId: 'proj-orch' });
+            expect(ticked.dispatched.map((entry) => entry.taskId)).toContain('0841');
+            expect(ticked.holds.some((entry) => entry.reason === 'reviewer-unavailable')).toBe(false);
+        } finally {
+            rig.runtime.stop();
             await rig.cleanup();
         }
     });

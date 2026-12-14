@@ -11,6 +11,7 @@ import {
     SystemEventDao,
 } from '@gobing-ai/spur-domain';
 import { createNodeFileSystem, NodeProcessExecutor } from '@gobing-ai/ts-runtime';
+import { freshReviewerAvailable } from '../workflow/fleet-dispatch';
 import { declaredTaskFiles } from '../workflow/plan-projection';
 import {
     type A2aTaskOutcome,
@@ -69,6 +70,15 @@ export function fleetTaskKeyPrefix(wbs: string): string {
  * 0834's `HoldReason` — that one is delivery state, this is dispatch state;
  * one shared union would re-conflate the separation G61 exists to preserve.
  */
+/** The write-pilot priorities: P0 and P1 tasks open a lane whose result must be certifiable. */
+const WRITE_PILOT_PRIORITIES: readonly string[] = ['P0', 'P1'];
+
+/** True for a task whose write lane needs a fresh, distinct-profile reviewer (1586 R2). */
+function isWritePilotPriority(candidate: { frontmatter?: Record<string, unknown> }): boolean {
+    const priority = candidate.frontmatter?.priority;
+    return typeof priority === 'string' && WRITE_PILOT_PRIORITIES.includes(priority);
+}
+
 export type DispatchHoldReason =
     | 'unauthorized'
     | 'not-ready'
@@ -79,6 +89,11 @@ export type DispatchHoldReason =
      * detail names the member and `<type>.<action>`.
      */
     | 'member-does-not-accept'
+    /**
+     * G84 1586 R2: a P0/P1 task would claim a lane whose coder has no fresh, distinct-profile
+     * reviewer to judge the result; detail names each candidate and why it failed.
+     */
+    | 'reviewer-unavailable'
     | 'executor-unavailable'
     /**
      * The member reported `blocked` through its host hooks (G73 R3, task 1080): it is
@@ -140,6 +155,8 @@ export interface StrategyContext {
     candidates: TaskSummary[];
     /** Enabled fleet members (0835) not currently holding a run (the live write-slot holder). */
     idleInstances: ResolvedFleetMember[];
+    /** Every enabled member (idle or not) — reviewer eligibility is a roster question (1586 R2). */
+    members?: ResolvedFleetMember[];
     /**
      * Injected dependency readiness (Q&A — CLOSED, sourced from
      * `TaskCheckService.firstBlockingPrerequisite` ← task-check.ts L4 rule):
@@ -351,6 +368,26 @@ export const gtdStrategy: Strategy = {
                 }
                 hold('no-idle-instance');
                 continue;
+            }
+            // 4b. Reviewer eligibility (G84 1586 R2). A P0/P1 task opens a write lane whose result
+            //     needs a fresh, distinct-profile reviewer; without one the coder would burn a turn
+            //     and a slot for work nobody can certify, so the task holds BEFORE the lane opens and
+            //     the picked member returns to the idle pool.
+            const roster = ctx.members ?? idle;
+            if (
+                lanes !== undefined &&
+                isWritePilotPriority(candidate) &&
+                // A fleet that declares no reviewer never had this gate: holding it would deadlock
+                // every P0/P1 lane task, so the check applies where a reviewer is declared (1586 R3
+                // keeps today's admission for everything else).
+                roster.some((candidateMember) => candidateMember.enabled && candidateMember.role === 'reviewer')
+            ) {
+                const reviewer = freshReviewerAvailable(roster, member);
+                if (!reviewer.ok) {
+                    idle.splice(0, 0, member);
+                    hold('reviewer-unavailable', reviewer.reason);
+                    continue;
+                }
             }
             // 5. executor resolution — '' is the unresolved marker (0835); the
             //    unusable member stays consumed.
@@ -1016,6 +1053,7 @@ export class StrategyRuntime {
             ownerEpoch,
             candidates,
             idleInstances,
+            members: resolved.members,
             memberLifecycle,
             dependencyBlocked: (wbs) => blocked.get(wbs) ?? null,
             ready: (wbs) => ready.get(wbs) === true,
