@@ -4,7 +4,7 @@ name: Preflight fleet stage capabilities and detached workflow variables before 
 status: done
 template: standard
 created_at: 2026-12-13T20:36:35.303Z
-updated_at: "2026-12-14T05:28:43.077Z"
+updated_at: "2026-12-14T05:42:28.893Z"
 
 done_forced: "false"
 done_reason: unforced close
@@ -55,15 +55,15 @@ Validate workflow variables before asynchronous launch. Screen fresh local fleet
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | apps/cli/tests/commands/workflow/run.test.ts passed all 56 tests including invalid overrides before worker launch |
-| R2 | MET | packages/app/tests/workflow/fleet-dispatch.test.ts passed, including local pre-enqueue refusal, attested fallback and refusal of implicit subprocess fallback for a project-addressed peer |
-| R3 | MET | The Integrations browser E2E exited 0 and recorded mcp-fleet-handoff PASS with a P1 review under run 2434b447-8373-4b63-98ff-fd8398f78dd7 |
+| R1 | MET | `apps/cli/src/commands/workflow/run.ts:462-463` parseVars before the async branch; `apps/cli/tests/commands/workflow/run.test.ts:1211` passed this run (56/56) |
+| R2 | MET | `packages/app/src/workflow/fleet-dispatch.ts:448-460` new local deliveries screened, resume/persisted member exempt; `packages/app/tests/workflow/fleet-dispatch.test.ts:121` passed this run |
+| R3 | MET | `packages/app/src/workflow/actions/agent-run.ts:556-561` member execute routing re-keyed under the parent stage; `scripts/commands/integrations-e2e.ts:514` mcp-fleet-handoff ok this run (run 120a9113-3576-48d1-afec-bb55cb83c691 status=done) |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 | MET | test | apps/cli/tests/commands/workflow/run.test.ts proves the invalid launch creates no worker |
-| AC2 | MET | test | packages/app/tests/workflow/fleet-dispatch.test.ts proves the unknown-capability member receives no request |
-| AC3 | MET | test | .spur/run/integrations-proof/integrations-e2e-receipt.json records a completed handoff with separate stub executor profiles |
+| AC1 | MET | test | `apps/cli/tests/commands/workflow/run.test.ts:1211` — passed this run |
+| AC2 | MET | test | `packages/app/tests/workflow/fleet-dispatch.test.ts:121` — passed this run |
+| AC3 | MET | test | `apps/web/tests/modules/integrations-browser.heavy.test.ts:63` driving `scripts/commands/integrations-e2e.ts:514` — mcp-fleet-handoff ok this run |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review

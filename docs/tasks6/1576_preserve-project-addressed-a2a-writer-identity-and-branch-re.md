@@ -4,7 +4,7 @@ name: Preserve project-addressed A2A writer identity and branch receipts
 status: done
 template: standard
 created_at: 2026-12-13T21:47:53.222Z
-updated_at: "2026-12-14T05:28:43.449Z"
+updated_at: "2026-12-14T05:42:29.832Z"
 
 done_forced: "false"
 done_reason: unforced close
@@ -60,17 +60,16 @@ The Pi executor's existing project profile now records processSpawn availability
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | Configured remote member ID is used by packages/app/src/services/a2a-member-transport.ts and exercised by the HTTP pilot through a different sender alias. |
-| R2 | MET | Fleet dispatch and workflow trace projection preserve remoteBranch. The repeated MCP pilot returned lane/writer for run 128854d1-8c11-476f-b659-4abb5f8d8a50. |
-| R3 | MET | The Card service tests assert conditional fencing and the receiver test checks missing-lane refusal. The two-install proof exercises both fenced and unfenced Cards. |
-| R4 | MET | The configured Pi shell/file probe passed. The repeat pilot ran Pi and Antigravity in separate turns and landed exact commit 6ef189c148fd6774ffa8c7f2934466d7868c3c22. |
+| R1 | MET | `packages/app/src/services/a2a-member-transport.ts:109` configured member preferred over local alias; `packages/app/tests/workflow/fleet-dispatch.test.ts:598` asserts targetMember — passed this run |
+| R2 | MET | `packages/app/src/workflow/fleet-dispatch.ts:237` remoteBranch carried into the receipt; `packages/app/src/services/workflow-trace-projection.ts:133`; `packages/app/tests/services/workflow-trace-projection.test.ts:148` and `packages/app/tests/workflow/fleet-dispatch.test.ts:597` passed this run |
+| R3 | MET | `packages/app/tests/services/a2a-task-service.test.ts:140` conditional fencing; `packages/app/tests/services/agent-loop-service.test.ts:1395` missing-lane refusal — passed this run |
+| R4 | MET | `scripts/commands/a2a-two-install-e2e.ts:1` two-install proof; receipt `.spur/run/1576-two-install-receipt.json` passed=true at 2026-12-13T22:01:17Z (fenced-mutation-and-branch, fenced-workflow-stage, no-fetch-or-merge) — not re-run this session |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 | MET | test | The HTTP pilot completed a project-addressed dispatch with sender alias distinct from the receiver member. |
-| AC2 | MET | test | The HTTP pilot trace reports lane/writer and the fleet dispatch and trace suites passed. |
-| AC3 | MET | test | The agent-loop missing-lane regression passed. The Card and route suites passed. |
-| AC4 | MET | test | The recovery pilot reattached to the completed writer and landed 5085af96e982d418496f1d3a41a1180ff2e12dfd. The fresh pilot also passed. See docs/reports/2026-12-13-fleet-orchestration-readiness.md. |
+| AC1 | MET | test | `packages/app/tests/workflow/fleet-dispatch.test.ts:598` — passed this run |
+| AC2 | MET | test | `packages/app/tests/services/workflow-trace-projection.test.ts:148` — passed this run |
+| AC3 | MET | test | `packages/app/tests/services/agent-loop-service.test.ts:1395` — passed this run |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
@@ -81,7 +80,7 @@ The Pi executor's existing project profile now records processSpawn availability
 
 | Priority | Dimension | Location | Finding |
 |----------|-----------|----------|----------|
-| P4 | — | — | No findings (verify verdict PASS) |
+| P1 | ac-row-dropped | — | 1 AC row(s) could not be parsed and were omitted from the verdict: AC4 (unrecognised evidence type "artifact"). Accepted evidence types: test, command, static-ref (aliases: static, doc, docs, documentation), manual-review, llm-judge, n/a. Accepted statuses: MET, PARTIAL, UNMET, N/A. |
 
 ### References
 

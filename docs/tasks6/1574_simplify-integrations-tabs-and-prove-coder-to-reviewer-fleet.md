@@ -4,7 +4,7 @@ name: Simplify Integrations tabs and prove coder-to-reviewer fleet execution
 status: done
 template: standard
 created_at: 2026-12-13T20:32:54.685Z
-updated_at: "2026-12-14T05:30:33.759Z"
+updated_at: "2026-12-14T05:42:27.853Z"
 
 done_forced: "false"
 done_reason: unforced close
@@ -62,17 +62,17 @@ The configured fleet coder was refused before editing in run 4cb8e808-401c-40ae-
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | apps/web/src/modules/integrations/SummaryTab.tsx:202 and the live browser proof |
-| R2 | MET | apps/web/src/modules/integrations/McpTab.tsx:93 and :506, with exposure findings verified independently of the panel |
-| R3 | MET | apps/web/src/modules/integrations/A2aConfigDrawer.tsx:163 and live card inspection |
-| R4 | MET | apps/web/tests/modules/integrations-browser.heavy.test.ts:63 passed, including keyboard dismissal, focus restoration and clipboard payload |
+| R1 | MET | `apps/web/src/modules/integrations/SummaryTab.tsx:202` Summary details panel; `apps/web/tests/modules/integrations-browser.heavy.test.ts:80-102` open, Escape and focus restore passed this run |
+| R2 | MET | `apps/web/src/modules/integrations/McpTab.tsx:117` MCP details panel; `apps/web/tests/modules/integrations-browser.heavy.test.ts:139` sticky header; `apps/web/tests/modules/integrations-browser.heavy.test.ts:152` command copy |
+| R3 | MET | `apps/web/src/modules/integrations/A2aConfigDrawer.tsx:163` A2A configuration panel; `apps/web/tests/modules/integrations-browser.heavy.test.ts:193` live Agent Card JSON |
+| R4 | MET | `apps/web/src/modules/integrations/IntegrationDetails.tsx:34-45` shared modal dialog; `apps/web/tests/modules/integrations-browser.heavy.test.ts:164-169` close button focus restore — E2E exited 0 this run |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 | MET | test | Integrations browser E2E exited 0 and Summary detail restored focus |
-| AC2 | MET | test | Integrations browser E2E exited 0 with the sticky header, namespace, exposure and correct command copy |
-| AC3 | MET | test | Integrations browser E2E exited 0 after opening A2A configuration and fetching the member card |
-| AC4 | MET | test | apps/web/tests/modules/integrations-browser.heavy.test.ts passed with a PASS receipt at .spur/run/integrations-proof/integrations-e2e-receipt.json |
+| AC1 | MET | test | `apps/web/tests/modules/integrations-browser.heavy.test.ts:80` — passed this run |
+| AC2 | MET | test | `apps/web/tests/modules/integrations-browser.heavy.test.ts:139` and `apps/web/tests/modules/integrations-browser.heavy.test.ts:143` — passed this run |
+| AC3 | MET | test | `apps/web/tests/modules/integrations-browser.heavy.test.ts:193` — passed this run |
+| AC4 | MET | test | `apps/web/tests/modules/integrations-browser.heavy.test.ts:99` and `apps/web/tests/modules/integrations-browser.heavy.test.ts:168` — passed this run |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review

@@ -4,7 +4,7 @@ name: Align Files module layout, dark code viewer with line numbers, markdown re
 status: done
 template: feature-impl
 created_at: 2026-12-13T05:08:54.153Z
-updated_at: "2026-12-14T05:21:42.030Z"
+updated_at: "2026-12-14T05:42:26.837Z"
 feature_id: A851
 priority: P2
 tags:
@@ -115,19 +115,19 @@ Each entry cites the first changed line per file (`file:line`).
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | apps/web/src/modules/files/FilesShell.tsx:182-227 + files-browser.heavy.test.ts |
-| R2 | MET | apps/web/src/modules/files/FilesShell.tsx:108-140 + apps/web/src/styles/global.css:187-245 + files-browser.heavy.test.ts |
-| R3 | MET | apps/web/src/modules/files/FilesShell.tsx:96-123 + files-browser.heavy.test.ts |
-| R4 | MET | apps/web/src/modules/files/FilesShell.tsx:91-94,168-171 + apps/web/src/styles/global.css:172-233 + files-browser.heavy.test.ts |
-| R5 | MET | apps/web/src/modules/files/file-icons.tsx:1-125 + apps/web/tests/modules/files/file-icons.test.ts |
+| R1 | MET | `apps/web/src/modules/files/FilesShell.tsx:246` centered 3xl/4xl container; `apps/web/src/modules/files/FilesShell.tsx:259-270` aria-controlled tree dock; `apps/web/tests/modules/files-browser.heavy.test.ts:167-175` toggle proof passed this run |
+| R2 | MET | `apps/web/src/modules/files/FilesShell.tsx:123` #0d1117 viewer; `apps/web/src/styles/global.css:236-250` dark prettylights; `apps/web/tests/modules/files-browser.heavy.test.ts:93` keyword token asserted |
+| R3 | MET | `apps/web/src/modules/files/FilesShell.tsx:126-128` select-none gutter; `apps/web/tests/modules/files-browser.heavy.test.ts:97-98` gutter alignment asserted |
+| R4 | MET | `apps/web/src/modules/files/FilesShell.tsx:105` md/markdown detection; `apps/web/src/modules/files/FilesShell.tsx:216-217` shared MarkdownBody; `apps/web/tests/modules/files-browser.heavy.test.ts:116` rendered h1 |
+| R5 | MET | `apps/web/src/modules/files/file-icons.tsx:48` FILE_ICON_BY_EXTENSION; `apps/web/src/modules/files/file-icons.tsx:130-133` own-key lookup with fallback; `apps/web/tests/modules/files/file-icons.test.ts:28` fallback test |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 | MET |  | Verified #files-tree-dock toggle and floating layout in FilesShell.tsx and files-browser.heavy.test.ts |
-| AC2 | MET |  | Verified rgb(13, 17, 23) dark background and .token.keyword in files-browser.heavy.test.ts |
-| AC3 | MET |  | Verified [data-testid=files-line-numbers] gutter in files-browser.heavy.test.ts |
-| AC4 | MET |  | Verified [data-testid=files-markdown-body] h1 and sanitized code block in files-browser.heavy.test.ts |
-| AC5 | MET |  | Verified FILE_ICON_BY_EXTENSION hash table in file-icons.test.ts and data-file-icon in files-browser.heavy.test.ts |
+| AC1 | MET | test | `apps/web/tests/modules/files-browser.heavy.test.ts:167` — bun test files-browser.heavy exited 0 this run |
+| AC2 | MET | test | `apps/web/tests/modules/files-browser.heavy.test.ts:93` — passed this run |
+| AC3 | MET | test | `apps/web/tests/modules/files-browser.heavy.test.ts:97` — passed this run |
+| AC4 | MET | test | `apps/web/tests/modules/files-browser.heavy.test.ts:130` — passed this run |
+| AC5 | MET | test | `apps/web/tests/modules/files-browser.heavy.test.ts:131` and `apps/web/tests/modules/files/file-icons.test.ts:19` — passed this run |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
@@ -138,8 +138,7 @@ Each entry cites the first changed line per file (`file:line`).
 
 | Priority | Dimension | Location | Finding |
 |----------|-----------|----------|----------|
-| P4 | bun run spur-check | — | 14292 pass, 0 fail across 997 files; coverage-cert certified; pre/post rules passed |
-| P4 | files-browser.heavy.test.ts | — | 1 pass, 0 fail, 7 expect() calls |
+| P4 | — | — | No findings (verify verdict PASS) |
 
 ### References
 

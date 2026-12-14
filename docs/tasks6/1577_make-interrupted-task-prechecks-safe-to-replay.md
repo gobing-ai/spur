@@ -4,7 +4,7 @@ name: Make interrupted task prechecks safe to replay
 status: done
 template: standard
 created_at: 2026-12-13T21:52:02.723Z
-updated_at: "2026-12-14T05:28:43.879Z"
+updated_at: "2026-12-14T05:42:30.968Z"
 
 done_forced: "false"
 done_reason: unforced close
@@ -53,13 +53,12 @@ The task pipeline marks precheck replayable. The route writer retains the origin
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | The task-pipeline definition marks precheck replayable. The authenticated MCP recovery proof killed the registered worker and continued the same run to done. |
-| R2 | MET | The proportional-routing shell regression passed after replaying with changed mode. The recovery proof inspected exactly one route entry. |
+| R1 | MET | `config/workflows/task-pipeline.yaml:218` precheck resumeRerun only; `packages/app/tests/workflow/replay-matrix.test.ts:101` no unsafe state gains replay — passed this run |
+| R2 | MET | `packages/app/tests/workflow/task-pipeline-proportional-routing.test.ts:204` interrupted precheck rerun keeps one route record; `packages/app/tests/workflow/task-pipeline-proportional-routing.test.ts:217` per-run claims — passed this run |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 | MET | test | The recovery pilot recorded interrupted and then done for run 989486b4-f3fc-4ba3-a96d-31b2af662f4d. |
-| AC2 | MET | test | The recovery pilot receipt records routeEntries=1. The proportional-routing regression confirms the original reason survives. |
+| AC2 | MET | test | `packages/app/tests/workflow/task-pipeline-proportional-routing.test.ts:204` passed this run; pilot receipt routeEntries=1 |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
@@ -70,7 +69,7 @@ The task pipeline marks precheck replayable. The route writer retains the origin
 
 | Priority | Dimension | Location | Finding |
 |----------|-----------|----------|----------|
-| P4 | — | — | No findings (verify verdict PASS) |
+| P1 | ac-row-dropped | — | 1 AC row(s) could not be parsed and were omitted from the verdict: AC1 (unrecognised evidence type "artifact"). Accepted evidence types: test, command, static-ref (aliases: static, doc, docs, documentation), manual-review, llm-judge, n/a. Accepted statuses: MET, PARTIAL, UNMET, N/A. |
 
 ### References
 

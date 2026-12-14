@@ -4,7 +4,7 @@ name: Return durable background workflow handles through MCP
 status: done
 template: standard
 created_at: 2026-12-13T21:54:27.356Z
-updated_at: "2026-12-14T05:30:34.159Z"
+updated_at: "2026-12-14T05:42:31.901Z"
 
 done_forced: "false"
 done_reason: unforced close
@@ -53,13 +53,13 @@ sp_workflow_run with background true uses the source-local detached CLI launcher
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | The authenticated MCP recovery pilot returned started and an inspectable durable run ID before completion. |
-| R2 | MET | The legacy, malformed, unsupported and dry-run combinations passed in apps/server/tests/modules/mcp-module.test.ts. |
+| R1 | MET | `apps/server/src/modules/mcp/tools-workflow.ts:132-136` opt-in background branch; `apps/server/tests/modules/mcp-module.test.ts:691` returns started + runId with no inline run — passed this run |
+| R2 | MET | `apps/server/src/modules/mcp/tools-workflow.ts:129-135` type, dryRun and launcher refusals before launch; `apps/server/tests/modules/mcp-module.test.ts:671` sync path unchanged — passed this run (101/101) |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 | MET | test | The recovery pilot returned started in 2862 ms and saw the worker active under the same run ID. |
-| AC2 | MET | test | The MCP module tests assert zero synchronous execution for invalid or unsupported background requests. The paired MCP and A2A suites passed 140 tests. |
+| AC1 | MET | test | `apps/server/tests/modules/mcp-module.test.ts:691` — passed this run; live receipt `.spur/run/mcp-background-recovery-pilot.json` status=started |
+| AC2 | MET | test | `apps/server/tests/modules/mcp-module.test.ts:716` table asserts zero inline calls for each refusal — passed this run |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
