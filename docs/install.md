@@ -61,14 +61,23 @@ server:
         enabled: true
         authEnv: SPUR_MCP_TOKEN   # the NAME of a variable, never the token
         allowUnauthenticated: true
+    a2a:                         # the A2A fleet surface (`spur self serve`); off by default
+        enabled: true
+        authEnv: SPUR_A2A_TOKEN   # the NAME of a variable, never the token
+        allowUnauthenticated: true
     # gateway:
     #     port: 3000             # set only when 3000 is taken; the bridge reads the same value
 ```
 
-One block and one token cover both endpoints: the gateway checks the bearer at its root `/mcp` and
-forwards the same token to each project's loopback `/mcp`
+One MCP block and one token cover both MCP endpoints: the gateway checks the bearer at its root
+`/mcp` and forwards the same token to each project's loopback `/mcp`
 ([project gateway](design/project-gateway.md)). A leftover `server.gateway.mcp` block from an older
 release is ignored; delete it.
+
+`server.a2a` is the fleet surface a member exposes for other Spur installs
+([A2A member transport](design/a2a-member-transport.md)): with `enabled: true` a peer can send
+SpurOp work to a member's inbox over HTTP+JSON. It is a separate listener with its own token, and it
+is **off unless the block enables it**.
 
 To require a token instead, set `allowUnauthenticated: false` and put the token in
 `~/.config/spur/.env` — the machine-wide env file the CLI and the LaunchAgent gateway both read:
@@ -77,7 +86,16 @@ To require a token instead, set `allowUnauthenticated: false` and put the token 
 cp .env.example ~/.config/spur/.env   # once; then uncomment and generate
 chmod 600 ~/.config/spur/.env
 # in that file: SPUR_MCP_TOKEN="$(openssl rand -hex 32)"
+# and, when the A2A surface is enabled: SPUR_A2A_TOKEN="$(openssl rand -hex 32)"
 ```
+
+**Why token-required matters.** With `allowUnauthenticated: true` (the shipped default) *any local
+process* can call the endpoint: MCP can drive an agent and A2A can enqueue work into a project's
+inbox. Loopback binding is then the only barrier, and every local user or process shares it. Setting
+`allowUnauthenticated: false` plus a token closes that: an enabled endpoint without a token variable
+fails the config load rather than accepting everyone
+([`packages/config/src/index.ts`](../packages/config/src/index.ts)). The default is deliberately left
+as-is — flipping it is an operator decision, not an upgrade side effect.
 
 An explicit shell export still wins over the file, which is handy for a one-off session.
 

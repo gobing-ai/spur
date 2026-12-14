@@ -1,10 +1,10 @@
 ---
 schema_version: 1
 name: Document the A2A and MCP token-required auth posture
-status: todo
+status: done
 template: meta
 created_at: 2026-12-14T06:45:40.748Z
-updated_at: "2026-12-14T06:59:03.461Z"
+updated_at: "2026-12-14T08:21:08.119Z"
 feature_id: G84
 priority: P2
 tags:
@@ -13,6 +13,8 @@ tags:
   - fleet
 estimate_hours: 1
 
+done_forced: "false"
+done_reason: unforced close
 ---
 
 ## 1588. Document the A2A and MCP token-required auth posture
@@ -29,12 +31,12 @@ Both `server.a2a` and `server.mcp` default to `allowUnauthenticated: true`; with
 
 ### Requirements
 
-- [ ] R1. `docs/install.md` §2.1 covers both endpoints: the `server.a2a` block (`authEnv: SPUR_A2A_TOKEN`), the token-required setting (`allowUnauthenticated: false` + token in `~/.config/spur/.env`), and the risk when left on (any local process can enqueue agent work; loopback binding is the only barrier).
-- [ ] R2. `docs/design/a2a-member-transport.md:226` Credential row states the actual rule: `enabled` needs `authEnv` unless `allowUnauthenticated: true`, citing packages/config/src/index.ts.
+- [x] R1. `docs/install.md` §2.1 covers both endpoints: the `server.a2a` block (`authEnv: SPUR_A2A_TOKEN`), the token-required setting (`allowUnauthenticated: false` + token in `~/.config/spur/.env`), and the risk when left on (any local process can enqueue agent work; loopback binding is the only barrier).
+- [x] R2. `docs/design/a2a-member-transport.md:226` Credential row states the actual rule: `enabled` needs `authEnv` unless `allowUnauthenticated: true`, citing packages/config/src/index.ts.
 
 ### Acceptance Criteria
 
-- [ ] AC1 — The A2A and MCP auth posture is documented with the token-required setting (req: R1, R2)
+- [x] AC1 — The A2A and MCP auth posture is documented with the token-required setting (req: R1, R2)
 
 ### Q&A
 
@@ -68,15 +70,40 @@ Both `server.a2a` and `server.mcp` default to `allowUnauthenticated: true`; with
 
 ### Solution
 
-<!-- Filled during implementation: changed files/sections and concise rationale. -->
+**What changed.** Two documentation edits; no code, no config, no secrets.
+
+| File | Change | Why |
+| --- | --- | --- |
+| `docs/install.md:54-99` | §2.1's config block gains the `server.a2a` block beside `server.mcp`; the `.env` snippet gains `SPUR_A2A_TOKEN`; a "Why token-required matters" paragraph names what an unauthenticated endpoint allows (any local process can drive an agent or enqueue inbox work) and what closes it (`allowUnauthenticated: false` + a token) | The A2A posture was undocumented for operators; the MCP half was already right |
+| `docs/design/a2a-member-transport.md:226` | Credential row states the shipped rule: `enabled: true` requires `authEnv` **unless** `allowUnauthenticated: true`, citing `packages/config/src/index.ts`; points at `docs/install.md` §2.1 | The row claimed `enabled` without `authEnv` always fails the load, which the schema contradicts (`allowUnauthenticated` is the alternative) |
+
+**Notes.** The shipped defaults are unchanged — flipping `allowUnauthenticated` to false is breaking and operator-owned (Q\&A), so this task documents the risk and the switch only. No token value is printed beyond the existing `openssl rand -hex 32` instruction.
 
 ### Testing
 
-<!-- Filled during verification: commands/checks run, outcomes, coverage claim or N/A. -->
+**Pipeline verify results**
+
+- Verdict: PASS (from verdict artifact)
+
+| Requirement | Status | Evidence |
+|-------------|--------|----------|
+| R1 | MET | `docs/install.md:64-67` (`a2a:` block with `authEnv: SPUR_A2A_TOKEN`), `:82-96` (token-required switch, `.env` line `:89`, risk paragraph `:92-96`) — `grep -n "a2a:" docs/install.md` → `64`; `grep -n "SPUR_A2A_TOKEN" docs/install.md` → `66,89`; `grep -n "allowUnauthenticated" docs/install.md` → `63,67,82,92,95` |
+| R2 | MET | `docs/design/a2a-member-transport.md:226` Credential row states `enabled: true` requires `authEnv` unless `allowUnauthenticated: true`, anchored to `packages/config/src/index.ts` where both `superRefine`s enforce exactly that |
+
+| Acceptance Criteria | Status | Evidence Type | Evidence |
+|---------------------|--------|---------------|----------|
+| AC1 | MET | command | `grep -c "allowUnauthenticated" docs/install.md docs/design/a2a-member-transport.md` → `docs/install.md:5`, `docs/design/a2a-member-transport.md:1`; `grep -n "a2a:" docs/install.md` → `64:`; `grep -n "SPUR_A2A_TOKEN" docs/install.md` → `66:`, `89:` |
+- Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
 
-<!-- Filled during review: P1-P4 findings, residual risk, and final disposition. -->
+<!-- spur:record-review -->
+
+**SECU findings** (pipeline verify step — verdict: PASS)
+
+| Priority | Dimension | Location | Finding |
+|----------|-----------|----------|----------|
+| P4 | — | — | No findings (verify verdict PASS) |
 
 ### References
 
@@ -85,4 +112,7 @@ Both `server.a2a` and `server.mcp` default to `allowUnauthenticated: true`; with
 ### History
 
 - 2026-12-14T06:59:03.461Z backlog → todo (system)
+- 2026-12-14T08:19:35.791Z todo → wip (system)
+- 2026-12-14T08:21:05.969Z wip → testing (system)
+- 2026-12-14T08:21:08.114Z testing → done (system)
 
