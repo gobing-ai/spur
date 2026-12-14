@@ -1,0 +1,255 @@
+import { z } from 'zod';
+
+/**
+ * The typed fleet operation envelope (feature G84, ADR-161).
+ *
+ * A2A carries human text and typed data parts; before this module every dispatch was text, so a
+ * receiver had to read an English instruction and a sender could pin neither an action nor an
+ * instance. A SpurOp is the typed input that matches the typed outputs already on the wire
+ * (`spur.delegation-result/v1`, `spur.handoff/v1`): one closed `(type, action)` registry keyed to an
+ * existing `/sp:dev-*` command, rendered by the receiver into the ordinary inbox body so every
+ * existing drain, receipt and replay path keeps working unchanged.
+ *
+ * Nothing durable lives here. The inbox row stores the op JSON beside the rendered body
+ * (`inbox_messages.op`, migration 0064); this module owns vocabulary, validation and rendering.
+ */
+
+/** The envelope schema id carried in `SpurOp.schema`. */
+export const SPUR_OP_SCHEMA_ID = 'spur.op/v1';
+
+/** The A2A data-part media type a SpurOp travels under. */
+export const SPUR_OP_MEDIA_TYPE = 'application/vnd.spur.op+json';
+
+/** The operation families a SpurOp may name. */
+export const SPUR_OP_TYPES = ['task', 'feature', 'stage'] as const;
+
+/** One operation family — the first half of a registry key. */
+export type SpurOpType = (typeof SPUR_OP_TYPES)[number];
+
+/**
+ * What executing a row may change. `code` mutates the working tree, `corpus` mutates task/feature
+ * records, `none` observes only — task 1581 derives its remote write fencing from this class.
+ */
+export type SpurOpMutation = 'none' | 'corpus' | 'code';
+
+/**
+ * The corpus fact that decides a row is done (task 1582 evaluates it). An A2A terminal task state
+ * means only that the member's turn ended; these conditions are read from Spur's own records.
+ */
+export type SpurOpDone =
+    | 'task-done'
+    | 'task-ready'
+    | 'verify-pass'
+    | 'review-written'
+    | 'feature-refined'
+    | 'stage-result';
+
+/** One declared payload flag and the command token it renders to. */
+export type SpurOpFlag =
+    | { kind: 'boolean'; token: string }
+    | { kind: 'enum'; token: string; values: readonly string[] };
+
+/** One registry row: a closed `(type, action)` and the command it renders to. */
+export interface SpurOpRow {
+    type: SpurOpType;
+    action: string;
+    /** The slash command template; `{id}` is substituted with the op id. */
+    command: string;
+    /** Declared payload flags, in render order. An undeclared flag is refused. */
+    flags: Readonly<Record<string, SpurOpFlag>>;
+    /** Declared workflow-var names. An undeclared var is refused. */
+    vars: readonly string[];
+    mutation: SpurOpMutation;
+    done: SpurOpDone;
+    /** Pipeline-internal rows are refused on the inbound HTTP route (task 1580 R4). */
+    internal?: true;
+}
+
+/** The per-type id pattern; `stage` ids are pipeline-owned and unchecked. */
+const ID_PATTERNS: Readonly<Partial<Record<SpurOpType, RegExp>>> = {
+    task: /^\d{4}$/,
+    feature: /^[A-Z]+\d+$/,
+};
+
+/**
+ * The one closed registry (ADR-161). A new row is a public surface: adding one needs operator
+ * consent, and nothing here extends itself dynamically.
+ */
+export const SPUR_OP_REGISTRY: readonly SpurOpRow[] = [
+    {
+        type: 'task',
+        action: 'run',
+        command: '/sp:dev-run {id} --auto',
+        flags: { continue: { kind: 'boolean', token: '--continue' } },
+        vars: ['deferFeatureSync'],
+        mutation: 'code',
+        done: 'task-done',
+    },
+    {
+        type: 'task',
+        action: 'refine',
+        command: '/sp:dev-refine {id} --auto',
+        flags: { depth: { kind: 'enum', token: '--depth', values: ['standard', 'ready'] } },
+        vars: [],
+        mutation: 'corpus',
+        done: 'task-ready',
+    },
+    {
+        type: 'task',
+        action: 'verify',
+        command: '/sp:dev-verify {id}',
+        flags: {},
+        vars: [],
+        mutation: 'corpus',
+        done: 'verify-pass',
+    },
+    {
+        type: 'task',
+        action: 'review',
+        command: '/sp:dev-review {id}',
+        flags: {},
+        vars: [],
+        mutation: 'corpus',
+        done: 'review-written',
+    },
+    {
+        type: 'feature',
+        action: 'refine',
+        command: '/sp:dev-refine --all --feature {id} --auto',
+        flags: { depth: { kind: 'enum', token: '--depth', values: ['standard', 'ready'] } },
+        vars: [],
+        mutation: 'corpus',
+        done: 'feature-refined',
+    },
+    {
+        // Internal: declared so stage dispatch (task 1583) has a row, refused over HTTP (R4).
+        type: 'stage',
+        action: 'run',
+        command: '',
+        flags: {},
+        vars: [],
+        mutation: 'code',
+        done: 'stage-result',
+        internal: true,
+    },
+];
+
+/** The row for one key, or undefined when the pair is unregistered. */
+export function findSpurOpRow(type: string, action: string): SpurOpRow | undefined {
+    return SPUR_OP_REGISTRY.find((row) => row.type === type && row.action === action);
+}
+
+/** The payload a SpurOp may carry. Flags and vars are refused unless the row declares them. */
+export const SpurOpPayloadSchema = z
+    .object({
+        flags: z.record(z.string(), z.union([z.boolean(), z.string()])).optional(),
+        vars: z.record(z.string(), z.string()).optional(),
+        /** A stage row's work item, carried instead of a local sidecar path (task 1583). */
+        workItem: z.record(z.string(), z.unknown()).optional(),
+    })
+    .strict();
+
+/** The `spur.op/v1` envelope. No `project`, request id or status: the route and A2A carry them. */
+export const SpurOpSchema = z
+    .object({
+        schema: z.literal(SPUR_OP_SCHEMA_ID),
+        /** A pinned target (member id or peer alias); absent means the sender lets the fleet pick. */
+        to: z.string().min(1).optional(),
+        type: z.string().min(1),
+        id: z.string().min(1),
+        action: z.string().min(1),
+        payload: SpurOpPayloadSchema.optional(),
+    })
+    .strict();
+
+/** One validated operation envelope. */
+export type SpurOp = z.infer<typeof SpurOpSchema>;
+
+/** Why a payload was refused. Both codes are stable: a sender may branch on them. */
+export type SpurOpRefusalCode = 'op.unregistered' | 'op.invalid';
+
+/** A refusal: nothing is enqueued and nothing is persisted. */
+export interface SpurOpRefusal {
+    ok: false;
+    code: SpurOpRefusalCode;
+    reason: string;
+}
+
+/** The validation result: the normalized op, or the refusal that stopped it. */
+export type SpurOpValidation = { ok: true; op: SpurOp } | SpurOpRefusal;
+
+/**
+ * Validate one envelope against the registry and its declared payload.
+ *
+ * Refusals are ordered so the reason names the most useful fact: an unknown pair first (the row
+ * decides every later check), then the shape, then the row's declared flags, vars and id pattern.
+ */
+export function validateSpurOp(input: unknown): SpurOpValidation {
+    const refused = (reason: string, code: SpurOpRefusalCode = 'op.invalid'): SpurOpRefusal => ({
+        ok: false,
+        code,
+        reason,
+    });
+    const parsed = SpurOpSchema.safeParse(input);
+    if (!parsed.success) {
+        const issue = parsed.error.issues[0];
+        return refused(
+            issue === undefined ? 'payload does not match spur.op/v1' : `${issue.path.join('.')}: ${issue.message}`,
+        );
+    }
+    const op = parsed.data;
+    const row = findSpurOpRow(op.type, op.action);
+    if (row === undefined) return refused(`unregistered operation ${op.type}.${op.action}`, 'op.unregistered');
+    const pattern = ID_PATTERNS[row.type];
+    if (pattern !== undefined && !pattern.test(op.id)) {
+        return refused(`id "${op.id}" does not match the ${row.type} pattern ${pattern.source}`);
+    }
+    for (const [name, value] of Object.entries(op.payload?.flags ?? {})) {
+        const declaration = row.flags[name];
+        if (declaration === undefined) return refused(`flag "${name}" is not declared by ${op.type}.${op.action}`);
+        if (declaration.kind === 'boolean' && typeof value !== 'boolean') {
+            return refused(`flag "${name}" must be a boolean`);
+        }
+        if (declaration.kind === 'enum' && (typeof value !== 'string' || !declaration.values.includes(value))) {
+            return refused(`flag "${name}" must be one of ${declaration.values.join(', ')}`);
+        }
+    }
+    for (const name of Object.keys(op.payload?.vars ?? {})) {
+        if (!row.vars.includes(name)) return refused(`var "${name}" is not declared by ${op.type}.${op.action}`);
+    }
+    return { ok: true, op };
+}
+
+/** The fleet write-lane instruction, byte-identical to the line GTD emits today. */
+const FLEET_VARS_INSTRUCTION =
+    'Fleet write lane: set workflow vars {VARS}. Do not sync the shared feature in this lane; the ' +
+    'serialized integration queue owns feature sync after landing.';
+
+/**
+ * Render one validated op into the inbox body the receiving member executes.
+ *
+ * The sender's text part is display only: execution reads this rendering, so a sender cannot smuggle
+ * a different command beside a valid op. Validation is the caller's contract — an op that failed
+ * {@link validateSpurOp} is never rendered.
+ */
+export function renderSpurOp(op: SpurOp): string {
+    const row = findSpurOpRow(op.type, op.action);
+    if (row === undefined) throw new Error(`unregistered operation ${op.type}.${op.action}`);
+    let command = row.command.replace('{id}', op.id);
+    for (const [name, declaration] of Object.entries(row.flags)) {
+        const value = op.payload?.flags?.[name];
+        if (value === undefined) continue;
+        if (declaration.kind === 'boolean') {
+            if (value === true) command += ` ${declaration.token}`;
+            continue;
+        }
+        command += ` ${declaration.token} ${String(value)}`;
+    }
+    const vars = op.payload?.vars ?? {};
+    const names = Object.keys(vars);
+    if (names.length > 0) {
+        const rendered = names.map((name) => `${name}: ${JSON.stringify(vars[name])}`).join(', ');
+        command += `\n${FLEET_VARS_INSTRUCTION.replace('{VARS}', `{${rendered}}`)}`;
+    }
+    return command;
+}

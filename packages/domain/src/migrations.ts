@@ -92,6 +92,16 @@ ALTER TABLE inbox_messages ADD COLUMN context_id TEXT;
 `;
 
 /**
+ * 1580 R3: the typed `spur.op/v1` envelope beside the rendered body, so a replay can prove the
+ * same request and a projection can echo the op. Kept out of {@link INBOX_MESSAGES_SCHEMA_SQL} for
+ * the same byte-compatibility reason as `context_id`; `addColumnIfMissing` guards fresh and legacy
+ * DBs. Mirrored in `drizzle/0064_spur_cli_inbox_messages_op.sql`.
+ */
+export const INBOX_MESSAGES_OP_SCHEMA_SQL = `
+ALTER TABLE inbox_messages ADD COLUMN op TEXT;
+`;
+
+/**
  * 1266 R1 (G11, ADR-143): drop and recreate `inbox_messages` as a Spur-owned table.
  *
  * The ts-db shape could not express routing (`kind`), dispatch linkage (`task_id`,
@@ -1899,6 +1909,12 @@ export const CLI_MIGRATIONS: CliMigration[] = [
         id: '0063_spur_cli_inbox_messages_context_id',
         sql: INBOX_MESSAGES_CONTEXT_ID_SCHEMA_SQL,
         addColumnIfMissing: { table: 'inbox_messages', column: 'context_id' },
+    },
+    {
+        // 1580 R3: the typed operation that produced the rendered body. NULL for text-only sends.
+        id: '0064_spur_cli_inbox_messages_op',
+        sql: INBOX_MESSAGES_OP_SCHEMA_SQL,
+        addColumnIfMissing: { table: 'inbox_messages', column: 'op' },
     },
 ];
 

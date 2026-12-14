@@ -107,19 +107,27 @@ interface SpurOp {
 - The operator's draft used `v: 1`; `schema: 'spur.op/v1'` keeps one convention with existing
   typed artifacts.
 
+**Landed (task 1580):** `packages/app/src/services/spur-op.ts` owns `SPUR_OP_SCHEMA_ID`,
+`SPUR_OP_MEDIA_TYPE`, `SpurOpSchema`, `SPUR_OP_REGISTRY`, `findSpurOpRow`, `validateSpurOp` and
+`renderSpurOp`. `A2aTaskService.send` validates before admission, stores the rendered body plus the
+op JSON (`inbox_messages.op`, migration `0064`), and the projection echoes the op as a data part and
+`metadata.op`. Inbound HTTP accepts the data part (text optional beside it), refuses an `internal`
+row, and answers `400 INVALID_ARGUMENT` for `op.unregistered` / `op.invalid`. Targeting (`to`,
+`accepts`) and done evaluation are tasks 1581/1582.
+
 ### 4.2 Action registry (initial rows)
 
 | type.action | Renders to | Mutates | Done when |
 | --- | --- | --- | --- |
 | `task.run` | `/sp:dev-run {id} --auto [--continue]` | code | task status `done` and verdict PASS |
 | `task.refine` | `/sp:dev-refine {id} --auto` | corpus | `spur task check {id}` clean |
-| `task.verify` | `/sp:dev-verify {id}` | none | verdict artifact exists for `{id}` |
+| `task.verify` | `/sp:dev-verify {id}` | corpus | verdict artifact exists for `{id}` |
 | `task.review` | `/sp:dev-review {id}` | corpus | task `## Review` section present |
 | `feature.refine` | `/sp:dev-refine --all --feature {id} --auto` | corpus | `spur feature check {id}` clean |
 | `stage.run` | stage work item (pipeline-internal) | per work item | parent pipeline guard (unchanged) |
 
-- Unknown pair, undeclared flag, or a non-string var → refused **before** enqueue (no inbox row,
-  no coordination run).
+- Unknown pair, undeclared flag, or an undeclared var → refused **before** enqueue (no inbox row,
+  no coordination run); the codes are `op.unregistered` and `op.invalid`.
 - Adding a row requires operator consent (ADR-051); the table is the only place a new action lands.
 - `feature.run` is intentionally absent until `/sp:dev-run`'s feature-scoped flag is confirmed.
 

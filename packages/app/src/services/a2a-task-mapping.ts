@@ -92,6 +92,8 @@ export interface A2aTaskMetadata {
     exitCode?: number;
     /** Set by the cancel route: intent recorded vs. the child actually stopped. */
     runStopped?: boolean;
+    /** The typed operation this task carries (1580 R5), when it was sent as a SpurOp. */
+    op?: { type: string; id: string; action: string };
     /** The persisted input-required handle, when the task is waiting for an answer. */
     inputRequired?: A2aInputRequiredMetadata;
 }

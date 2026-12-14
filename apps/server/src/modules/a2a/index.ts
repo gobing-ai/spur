@@ -8,8 +8,11 @@ import {
     createA2aLocalContinuationReceiver,
     envProjectCardRefResolver,
     FleetService,
+    findSpurOpRow,
     normalizeProjectPath,
     ProjectRegistry,
+    SPUR_OP_MEDIA_TYPE,
+    type SpurOp,
 } from '@gobing-ai/spur-app';
 import { buildConfigFromEnv } from '@gobing-ai/spur-config';
 import { isLocalHost, resolveProjectGatewayUrl } from '@gobing-ai/spur-config/loader';
@@ -17,7 +20,7 @@ import type { Hono } from 'hono';
 import type { ServerContext } from '../../context';
 import { bearerEnv, bearerGuard } from '../../middleware/bearer-guard';
 import type { ServerModule } from '../types';
-import { a2aError, cardOrigin, textParts } from './projection';
+import { a2aError, cardOrigin, dataPart, textParts } from './projection';
 
 /**
  * `spur self serve` binds A2A over HTTP (feature G9 task 1336; G81 1510 moved the task logic out).
@@ -246,9 +249,36 @@ export const a2aModule: ServerModule = {
             const message = body?.message as Record<string, unknown> | undefined;
             const messageId = typeof message?.messageId === 'string' ? message.messageId.trim() : '';
             const text = textParts(message?.parts);
-            if (messageId === '' || text === '') {
+            // 1580 R4: a SpurOp data part carries the work; the text part is display only and
+            // therefore optional beside it. Every other message keeps requiring text.
+            const op = dataPart(message?.parts, SPUR_OP_MEDIA_TYPE);
+            if (messageId === '' || (text === '' && op === null)) {
                 return c.json(
-                    a2aError(400, 'INVALID_ARGUMENT', 'message.messageId and at least one text part are required'),
+                    a2aError(
+                        400,
+                        'INVALID_ARGUMENT',
+                        'message.messageId and at least one text part or a SpurOp data part are required',
+                    ),
+                    400,
+                );
+            }
+            // A pipeline-internal row (stage.run) is never dispatchable over the wire: its work
+            // item is local evidence, so a remote caller cannot name it (1580 R4).
+            const internalRow =
+                op === null
+                    ? undefined
+                    : findSpurOpRow(
+                          typeof op.type === 'string' ? op.type : '',
+                          typeof op.action === 'string' ? op.action : '',
+                      );
+            if (internalRow?.internal === true) {
+                return c.json(
+                    a2aError(
+                        400,
+                        'INVALID_ARGUMENT',
+                        `operation ${internalRow.type}.${internalRow.action} is pipeline-internal and cannot be sent over HTTP`,
+                        { reason: 'OP_INTERNAL' },
+                    ),
                     400,
                 );
             }
@@ -259,6 +289,7 @@ export const a2aModule: ServerModule = {
                         messageId,
                         from: 'a2a',
                         body: text,
+                        ...(op === null ? {} : { op: op as unknown as SpurOp }),
                         ...(message?.taskId === undefined ? {} : { taskId: message.taskId as string }),
                         ...(message?.contextId === undefined ? {} : { contextId: message.contextId as string }),
                     },

@@ -85,6 +85,8 @@ export interface InboxSendInput {
     requestKey?: string;
     /** The A2A conversation this message belongs to (1555 R10) — never the planning-task linkage. */
     contextId?: string;
+    /** Serialized `spur.op/v1` envelope that produced `body` (1580 R3); absent for a text-only send. */
+    op?: string;
     taskId?: string;
     parentRunId?: string;
     /** Existing message this request answers; keeps the same thread and context. */
@@ -123,6 +125,7 @@ function assertSameRequest(existing: InboxMessage, input: InboxSendInput): Inbox
         existing.kind === (input.kind ?? 'chat') &&
         existing.taskId === (input.taskId ?? null) &&
         (input.contextId === undefined || existing.contextId === input.contextId) &&
+        (input.op === undefined || existing.op === input.op) &&
         existing.parentRunId === (input.parentRunId ?? null) &&
         existing.inReplyTo === (input.inReplyTo ?? null);
     if (!sameRequest) throw new RequestKeyConflictError(input.requestKey ?? '');
@@ -316,6 +319,7 @@ export class InboxService {
                     status: 'queued',
                     requestKey: input.requestKey ?? null,
                     contextId,
+                    ...(input.op === undefined ? {} : { op: input.op }),
                     taskId: input.taskId ?? null,
                     parentRunId: input.parentRunId ?? null,
                     inReplyTo: input.inReplyTo ?? null,

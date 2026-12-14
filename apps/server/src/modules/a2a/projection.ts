@@ -66,7 +66,7 @@ export function a2aError(
     };
 }
 
-/** Join the text parts of a caller message; non-text parts are ignored (v1 is text-only). */
+/** Join the text parts of a caller message; non-text parts are ignored by this reader. */
 export function textParts(parts: unknown): string {
     if (!Array.isArray(parts)) return '';
     return parts
@@ -77,4 +77,22 @@ export function textParts(parts: unknown): string {
         )
         .join('\n')
         .trim();
+}
+
+/**
+ * The typed data part carrying one media type, or null (1580 R4).
+ *
+ * A2A v1 carries typed parts beside text; the binding reader stays here so the route asks for a
+ * media type instead of reaching into the parts array itself.
+ */
+export function dataPart(parts: unknown, mediaType: string): Record<string, unknown> | null {
+    if (!Array.isArray(parts)) return null;
+    for (const part of parts) {
+        if (typeof part !== 'object' || part === null) continue;
+        const candidate = part as { data?: unknown; mediaType?: unknown };
+        if (candidate.mediaType !== mediaType) continue;
+        if (typeof candidate.data !== 'object' || candidate.data === null || Array.isArray(candidate.data)) continue;
+        return candidate.data as Record<string, unknown>;
+    }
+    return null;
 }

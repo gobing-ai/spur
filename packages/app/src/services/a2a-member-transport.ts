@@ -26,6 +26,7 @@ export {
 
 import type { ResolvedFleetMember } from './fleet-service';
 import { InboxService } from './inbox-service';
+import { SPUR_OP_MEDIA_TYPE, type SpurOp } from './spur-op';
 
 /** The declaration slice an A2A member needs. Only the credential variable NAME is ever read here. */
 export interface A2aMemberRef {
@@ -526,7 +527,7 @@ export class A2aHttpClient implements A2aClient {
         member: A2aMemberRef,
         text: string,
         messageId: string,
-        options: { taskId?: string; contextId?: string } & A2aCallBudget = {},
+        options: { taskId?: string; contextId?: string; op?: SpurOp } & A2aCallBudget = {},
     ): Promise<{ taskId: string; contextId: string }> {
         const raw = (await this.request(member, '/message:send', {
             method: 'POST',
@@ -535,7 +536,19 @@ export class A2aHttpClient implements A2aClient {
                 message: {
                     messageId,
                     role: 'user',
-                    parts: [{ text }],
+                    // 1580 R4: the typed op rides beside the rendered text, so a peer that reads
+                    // parts executes the same row and a peer that reads text still shows the work.
+                    parts: [
+                        { text },
+                        ...(options.op === undefined
+                            ? []
+                            : [
+                                  {
+                                      data: options.op as unknown as Record<string, unknown>,
+                                      mediaType: SPUR_OP_MEDIA_TYPE,
+                                  },
+                              ]),
+                    ],
                     // A resume continues the SAME conversation the member asked its question in.
                     ...(options.contextId === undefined ? {} : { contextId: options.contextId }),
                     ...(options.taskId === undefined ? {} : { taskId: options.taskId }),

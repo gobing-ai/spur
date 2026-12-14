@@ -23,6 +23,7 @@ import {
     taskOutcome,
 } from './a2a-task-mapping';
 import { InboxService } from './inbox-service';
+import { renderSpurOp, SPUR_OP_MEDIA_TYPE, type SpurOp, validateSpurOp } from './spur-op';
 
 /**
  * The one A2A task service (feature G81 R1/R2, task 1510).
@@ -89,6 +90,11 @@ export interface A2aSendMessage {
     /** Protocol identity, separate from the planning task carried by send options. */
     taskId?: string;
     contextId?: string;
+    /**
+     * Typed `spur.op/v1` work (1580 R3). The receiver validates it, renders the body from the
+     * registry row and stores the op beside it; `body` is then display text only.
+     */
+    op?: SpurOp;
 }
 
 /** Per-send options. `admit` is the only hook that may refuse a request before it is written. */
@@ -269,6 +275,10 @@ export class A2aTaskService {
         if (message.taskId !== undefined) {
             return await this.continueInput(member, message, options);
         }
+        // 1580 R3: an op is validated before admission and before any write, so a refused pair
+        // leaves no inbox request and no run row. A ValidationError becomes a 400 at the adapter.
+        const op = message.op === undefined ? null : requireValidSpurOp(message.op);
+        const body = op === null ? message.body : renderSpurOp(op);
         const refusal = await options.admit?.(member, message, options.work);
         if (refusal != null && refusal !== '') return notStarted(refusal);
         const requestKey = options.requestKey ?? this.requestKey(member, message.messageId);
@@ -281,10 +291,11 @@ export class A2aTaskService {
             const sent = await inbox.send({
                 from: message.from,
                 to: member.instanceId,
-                body: message.body,
+                body,
                 kind: message.kind ?? 'request',
                 requestKey,
                 ...(message.contextId === undefined ? {} : { contextId: message.contextId }),
+                ...(op === null ? {} : { op: JSON.stringify(op) }),
                 ...(options.taskId === undefined ? {} : { taskId: options.taskId }),
                 ...(options.parentRunId === undefined ? {} : { parentRunId: options.parentRunId }),
             });
@@ -334,6 +345,11 @@ export class A2aTaskService {
         options: A2aSendOptions,
     ): Promise<A2aTaskOutcome> {
         const taskId = message.taskId as string;
+        // An answer resumes existing work; a typed op names new work. Ignoring one beside the other
+        // would silently drop the sender's payload, so it is refused instead (1580 review finding).
+        if (message.op !== undefined) {
+            throw new ValidationError('an op cannot accompany a task continuation answer');
+        }
         const originalMessage = await this.message(taskId);
         if (originalMessage === null || originalMessage.toId !== member.instanceId) {
             throw new ValidationError('A2A continuation task/member/context identity does not match an existing task');
@@ -990,7 +1006,9 @@ export class A2aTaskService {
             {
                 messageId: message.requestKey ?? message.id,
                 role: 'ROLE_USER' as const,
-                parts: [{ text: message.body }],
+                // 1580 R5: the stored op rides the request message as a data part beside the body,
+                // so a sender reads back the work it dispatched instead of scraping the text.
+                parts: [...storedOpParts(message.op), { text: message.body }] as A2APart[],
             },
         ];
         const status: A2ATask['status'] = { state };
@@ -1023,12 +1041,17 @@ export class A2aTaskService {
                 : [{ artifactId: `${message.id}-answer`, parts: [{ text: answer }] as A2APart[] }]),
             ...structured,
         ];
+        const op = storedOp(message.op);
+        const metadata: A2aTaskMetadata = {
+            ...(op === null ? {} : { op: { type: op.type, id: op.id, action: op.action } }),
+            ...(branch === null ? {} : { remoteBranch: branch }),
+        };
         return {
             id: message.id,
             contextId: message.contextId ?? message.threadId,
             status,
             ...(artifacts.length === 0 ? {} : { artifacts }),
-            ...(branch === null ? {} : { metadata: { remoteBranch: branch } }),
+            ...(Object.keys(metadata).length === 0 ? {} : { metadata }),
             history,
         };
     }
@@ -1037,6 +1060,32 @@ export class A2aTaskService {
 /** True for the inbox's keyed-request conflict, which an adapter answers 409 (never a task state). */
 function isRequestKeyConflict(error: unknown): boolean {
     return error instanceof Error && error.name === 'RequestKeyConflictError';
+}
+
+/** Validate one op or throw the adapter-visible refusal; never persist an op that failed. */
+function requireValidSpurOp(input: unknown): SpurOp {
+    const validated = validateSpurOp(input);
+    if (!validated.ok) throw new ValidationError(`${validated.code}: ${validated.reason}`);
+    return validated.op;
+}
+
+/** The stored op JSON, or null when the row carries none (or the column is unreadable). */
+function storedOp(raw: string | null): SpurOp | null {
+    if (raw === null || raw === '') return null;
+    try {
+        const parsed = JSON.parse(raw) as SpurOp;
+        return typeof parsed.type === 'string' && typeof parsed.id === 'string' && typeof parsed.action === 'string'
+            ? parsed
+            : null;
+    } catch {
+        return null;
+    }
+}
+
+/** The op as an A2A data part list; a text-only row contributes no data part. */
+function storedOpParts(raw: string | null): A2APart[] {
+    const op = storedOp(raw);
+    return op === null ? [] : [{ data: op as unknown as Record<string, unknown>, mediaType: SPUR_OP_MEDIA_TYPE }];
 }
 
 function text(error: unknown): string {

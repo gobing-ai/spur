@@ -1,0 +1,114 @@
+/**
+ * G84 task 1580 — the SpurOp registry, validation and rendering (AC2/AC3).
+ *
+ * The registry is the closed contract: a pair that is not listed cannot be executed, a payload the
+ * row does not declare is refused before enqueue, and rendering is what the receiving member runs —
+ * so the rendering, not the sender's prose, is what these cases pin.
+ */
+import { describe, expect, test } from 'bun:test';
+import {
+    findSpurOpRow,
+    renderSpurOp,
+    SPUR_OP_REGISTRY,
+    SPUR_OP_SCHEMA_ID,
+    SPUR_OP_TYPES,
+    type SpurOp,
+    validateSpurOp,
+} from '../../src/services/spur-op';
+
+const FLEET_LINE =
+    '\nFleet write lane: set workflow vars {deferFeatureSync: "true"}. Do not sync the shared feature in this lane; ' +
+    'the serialized integration queue owns feature sync after landing.';
+
+function op(overrides: Partial<SpurOp> = {}): SpurOp {
+    return { schema: 'spur.op/v1', type: 'task', id: '1234', action: 'run', ...overrides } as SpurOp;
+}
+
+describe('1580 — the registry is closed and named', () => {
+    test('every row uses the schema id and a known operation family', () => {
+        expect(SPUR_OP_SCHEMA_ID).toBe('spur.op/v1');
+        for (const row of SPUR_OP_REGISTRY) expect(SPUR_OP_TYPES).toContain(row.type);
+    });
+
+    test('only stage.run is pipeline-internal', () => {
+        const internal = SPUR_OP_REGISTRY.filter((row) => row.internal === true).map(
+            (row) => `${row.type}.${row.action}`,
+        );
+        expect(internal).toEqual(['stage.run']);
+    });
+
+    test('an unregistered pair has no row', () => {
+        expect(findSpurOpRow('task', 'deploy')).toBeUndefined();
+        expect(findSpurOpRow('task', 'run')).toBeDefined();
+    });
+});
+
+describe('1580 — validation refuses what the row does not declare (AC2)', () => {
+    test('an unknown pair is op.unregistered', () => {
+        const refused = validateSpurOp(op({ action: 'deploy' }));
+        expect(refused.ok).toBe(false);
+        if (refused.ok) throw new Error('expected a refusal');
+        expect(refused.code).toBe('op.unregistered');
+    });
+
+    test('a task id that is not a WBS is op.invalid', () => {
+        const refused = validateSpurOp(op({ id: '12345' }));
+        expect(refused.ok).toBe(false);
+        if (refused.ok) throw new Error('expected a refusal');
+        expect(refused.code).toBe('op.invalid');
+    });
+
+    test('a feature id must match the feature pattern', () => {
+        expect(validateSpurOp({ schema: 'spur.op/v1', type: 'feature', id: 'G84', action: 'refine' }).ok).toBe(true);
+        expect(validateSpurOp({ schema: 'spur.op/v1', type: 'feature', id: 'g84', action: 'refine' }).ok).toBe(false);
+    });
+
+    test('an undeclared flag, a wrong flag type, and an illegal enum value are refused', () => {
+        for (const payload of [
+            { flags: { force: true } },
+            { flags: { continue: 'yes' } },
+            { flags: { depth: 'deep' } },
+            { vars: { somethingElse: 'true' } },
+        ]) {
+            const refused = validateSpurOp(op({ action: 'refine', payload } as Partial<SpurOp>));
+            expect(refused.ok).toBe(false);
+        }
+        expect(
+            validateSpurOp(op({ action: 'refine', payload: { flags: { depth: 'ready' } } } as Partial<SpurOp>)).ok,
+        ).toBe(true);
+    });
+
+    test('an unknown top-level field is refused instead of ignored', () => {
+        expect(validateSpurOp({ ...op(), project: 'spur-new' }).ok).toBe(false);
+    });
+});
+
+describe('1580 — rendering is the executed contract (AC3)', () => {
+    test('a bare task.run renders the row command', () => {
+        expect(renderSpurOp(op())).toBe('/sp:dev-run 1234 --auto');
+    });
+
+    test('continue and the lane vars render byte-identically to the GTD body', () => {
+        const rendered = renderSpurOp(
+            op({ payload: { flags: { continue: true }, vars: { deferFeatureSync: 'true' } } } as Partial<SpurOp>),
+        );
+        expect(rendered).toBe(`/sp:dev-run 1234 --auto --continue${FLEET_LINE}`);
+    });
+
+    test('a false boolean flag renders nothing', () => {
+        expect(renderSpurOp(op({ payload: { flags: { continue: false } } } as Partial<SpurOp>))).toBe(
+            '/sp:dev-run 1234 --auto',
+        );
+    });
+
+    test('a feature row substitutes the id after --feature, not the first token', () => {
+        const rendered = renderSpurOp({
+            schema: 'spur.op/v1',
+            type: 'feature',
+            id: 'G84',
+            action: 'refine',
+            payload: { flags: { depth: 'ready' } },
+        } as SpurOp);
+        expect(rendered).toBe('/sp:dev-refine --all --feature G84 --auto --depth ready');
+    });
+});

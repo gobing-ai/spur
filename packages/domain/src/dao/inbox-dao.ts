@@ -37,6 +37,8 @@ export interface InboxMessage {
     requestKey: string | null;
     /** The A2A conversation (1555 R10); separate from the planning-task linkage in `taskId`. */
     contextId: string | null;
+    /** The typed `spur.op/v1` envelope that produced `body` (1580 R3); NULL for a text-only send. */
+    op: string | null;
     taskId: string | null;
     parentRunId: string | null;
     createdAt: number;
@@ -80,6 +82,8 @@ export interface NewInboxMessage {
     requestKey: string | null;
     /** Optional so a hand-built fixture stays valid; stored as NULL when absent. */
     contextId?: string | null;
+    /** Serialized `spur.op/v1` JSON; NULL for a text-only send. */
+    op?: string | null;
     taskId: string | null;
     parentRunId: string | null;
     inReplyTo: string | null;
@@ -129,6 +133,7 @@ interface InboxRow {
     thread_id: string;
     request_key: string | null;
     context_id?: string | null;
+    op?: string | null;
     task_id: string | null;
     parent_run_id: string | null;
     created_at: number;
@@ -146,7 +151,7 @@ interface InboxRequestDbRow extends InboxRow {
 }
 
 const COLUMNS = `id, from_id, to_id, body, kind, status, claimed_at, attempts, error, delivered_at,
-                 read_at, in_reply_to, thread_id, request_key, context_id, task_id, parent_run_id, created_at, updated_at`;
+                 read_at, in_reply_to, thread_id, request_key, context_id, op, task_id, parent_run_id, created_at, updated_at`;
 
 function toMessage(row: InboxRow): InboxMessage {
     return {
@@ -165,6 +170,7 @@ function toMessage(row: InboxRow): InboxMessage {
         threadId: row.thread_id,
         requestKey: row.request_key,
         contextId: row.context_id ?? null,
+        op: row.op ?? null,
         taskId: row.task_id,
         parentRunId: row.parent_run_id,
         createdAt: row.created_at,
@@ -277,7 +283,7 @@ export class InboxDao extends BaseDao {
         return this.withTransaction((tx) => {
             const [row] = tx.queryAll<InboxRow>(
                 `INSERT INTO inbox_messages (${COLUMNS})
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, NULL, 0, NULL, NULL, NULL, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, NULL, 0, NULL, NULL, NULL, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)
                  RETURNING ${COLUMNS}`,
                 input.id,
                 input.fromId,
@@ -289,6 +295,7 @@ export class InboxDao extends BaseDao {
                 input.threadId,
                 input.requestKey,
                 input.contextId ?? null,
+                input.op ?? null,
                 input.taskId,
                 input.parentRunId,
                 input.createdAt,
