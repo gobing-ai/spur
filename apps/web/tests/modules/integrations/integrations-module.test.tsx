@@ -733,8 +733,11 @@ describe('1446 — per-tool call counters in the Tools table (R5)', () => {
         const called = view.getByTestId('integrations-tool-sp_task_list').querySelectorAll('td');
         expect(called[3]?.textContent).toBe('3');
         expect(called[4]?.textContent).toBe('1');
-        expect(called[5]?.textContent).toBe('4ms / 9ms');
-        expect(called[6]?.textContent).toBe(new Date('2026-11-22T01:30:00.000Z').toLocaleString());
+        expect(called[5]?.textContent).toBe('4');
+        expect(called[6]?.textContent).toBe('9');
+        expect(called[5]?.className).toContain('text-right');
+        expect(called[6]?.className).toContain('text-right');
+        expect(called[7]?.textContent).toBe(new Date('2026-11-22T01:30:00.000Z').toLocaleString());
 
         // An uncalled but advertised tool is a real zero, not an em dash — only the latency columns are unavailable.
         const uncalled = view.getByTestId('integrations-tool-ops_daily_report').querySelectorAll('td');
@@ -742,6 +745,7 @@ describe('1446 — per-tool call counters in the Tools table (R5)', () => {
         expect(uncalled[4]?.textContent).toBe('0');
         expect(uncalled[5]?.textContent).toBe('—');
         expect(uncalled[6]?.textContent).toBe('—');
+        expect(uncalled[7]?.textContent).toBe('—');
 
         // Attempts in the window: 3 + 1 failures on the listed tool, 2 on the retired one.
         expect(view.getByTestId('integrations-mcp-total-calls').textContent).toBe('6 calls');
@@ -1140,5 +1144,163 @@ describe('1449 — diagnostics, client config tabs and readiness pins', () => {
         );
         // The rest of the module still renders: readiness is additive, never load-bearing.
         expect(view.getByTestId('integrations-mcp-tools')).toBeTruthy();
+    });
+});
+
+describe('MCP toolbar layout, split P50(ms)/P95(ms) columns, and column sorting', () => {
+    const MULTI_TOOL_STATUS: IntegrationsStatus = {
+        ...STATUS,
+        mcp: {
+            ...STATUS.mcp,
+            tools: [
+                {
+                    name: 'sp_task_list',
+                    origin: 'built-in',
+                    description: 'List tasks',
+                    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true },
+                    inputSchema: { type: 'object', properties: { b: { type: 'string' } } },
+                },
+                {
+                    name: 'ops_daily_report',
+                    origin: 'workflow',
+                    description: 'Run report',
+                    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false },
+                    inputSchema: { type: 'object', properties: { a: { type: 'number' } } },
+                },
+                {
+                    name: 'sp_idle_tool',
+                    origin: 'built-in',
+                    description: 'Never called',
+                    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true },
+                    inputSchema: { type: 'object' },
+                },
+            ],
+        },
+    };
+
+    const MULTI_TOOL_USAGE: IntegrationsUsage = {
+        ...USAGE,
+        tools: [
+            {
+                tool: 'sp_task_list',
+                calls: 3,
+                failures: 1,
+                failureRate: 0.25,
+                p50Ms: 40,
+                p95Ms: 90,
+                durationUnmeasured: 0,
+                lastCalledAt: '2026-11-22T01:30:00.000Z',
+            },
+            {
+                tool: 'ops_daily_report',
+                calls: 8,
+                failures: 0,
+                failureRate: 0,
+                p50Ms: 12,
+                p95Ms: 150,
+                durationUnmeasured: 0,
+                lastCalledAt: '2026-11-22T02:30:00.000Z',
+            },
+        ],
+    };
+
+    async function openMcpWithTools(view: ReturnType<typeof render>) {
+        await waitFor(() => expect(view.getAllByRole('tab').length).toBe(3));
+        fireEvent.click(view.getByRole('tab', { name: 'MCP' }));
+        await waitFor(() => expect(view.getByTestId('integrations-mcp-tools')).toBeTruthy());
+    }
+
+    function rowNames(view: ReturnType<typeof render>): string[] {
+        return Array.from(view.getByTestId('integrations-mcp-tools').querySelectorAll('tbody tr')).map(
+            (tr) => tr.querySelector('td')?.textContent ?? '',
+        );
+    }
+
+    test('places the filter input in the top-right toolbar aligned with MCP details', async () => {
+        const view = render(<IntegrationsModule seams={makeSeams()} />);
+        await openMcpWithTools(view);
+
+        const filterInput = view.getByTestId('integrations-mcp-filter');
+        const detailsButton = view.getByRole('button', { name: 'MCP details' });
+        const toolsTable = view.getByTestId('integrations-mcp-tools');
+
+        // Filter input sits directly alongside the MCP details button in the top-right control group.
+        expect(filterInput.parentElement).toBe(detailsButton.parentElement);
+        expect(toolsTable.closest('.card')?.contains(filterInput)).toBe(false);
+    });
+
+    test('splits P50(ms) and P95(ms) into right-aligned unitless columns and sorts every column', async () => {
+        overrides.status = () => MULTI_TOOL_STATUS;
+        overrides.usage = () => MULTI_TOOL_USAGE;
+        const view = render(<IntegrationsModule seams={makeSeams()} />);
+        await openMcpWithTools(view);
+
+        const headers = Array.from(view.getByTestId('integrations-mcp-tools').querySelectorAll('thead th'));
+        expect(headers.map((th) => th.textContent)).toEqual([
+            'Tool',
+            'Origin',
+            'Access',
+            'Calls',
+            'Failures',
+            'P50(ms)',
+            'P95(ms)',
+            'Last call',
+            'Schema',
+        ]);
+        expect(headers[5]?.className).toContain('text-right');
+        expect(headers[6]?.className).toContain('text-right');
+
+        // Default order preserves catalog order.
+        expect(rowNames(view)).toEqual(['sp_task_list', 'ops_daily_report', 'sp_idle_tool']);
+
+        // Sort by Tool ascending, then toggle to descending.
+        const toolHeader = headers[0]?.querySelector('button') as HTMLButtonElement;
+        fireEvent.click(toolHeader);
+        expect(headers[0]?.getAttribute('aria-sort')).toBe('ascending');
+        expect(toolHeader.textContent).toContain('▲');
+        expect(rowNames(view)).toEqual(['ops_daily_report', 'sp_idle_tool', 'sp_task_list']);
+
+        fireEvent.click(toolHeader);
+        expect(headers[0]?.getAttribute('aria-sort')).toBe('descending');
+        expect(toolHeader.textContent).toContain('▼');
+        expect(rowNames(view)).toEqual(['sp_task_list', 'sp_idle_tool', 'ops_daily_report']);
+
+        // Sort by P50(ms) ascending then descending — uncalled row stays last.
+        const p50Header = headers[5]?.querySelector('button') as HTMLButtonElement;
+        fireEvent.click(p50Header);
+        expect(headers[5]?.getAttribute('aria-sort')).toBe('ascending');
+        expect(rowNames(view)).toEqual(['ops_daily_report', 'sp_task_list', 'sp_idle_tool']);
+
+        fireEvent.click(p50Header);
+        expect(headers[5]?.getAttribute('aria-sort')).toBe('descending');
+        expect(rowNames(view)).toEqual(['sp_task_list', 'ops_daily_report', 'sp_idle_tool']);
+
+        // Sort by P95(ms) descending — ops_daily_report (150) > sp_task_list (90) > sp_idle_tool (null).
+        const p95Header = headers[6]?.querySelector('button') as HTMLButtonElement;
+        fireEvent.click(p95Header);
+        fireEvent.click(p95Header);
+        expect(rowNames(view)).toEqual(['ops_daily_report', 'sp_task_list', 'sp_idle_tool']);
+
+        // Sort by Calls descending and Failures descending.
+        const callsHeader = headers[3]?.querySelector('button') as HTMLButtonElement;
+        fireEvent.click(callsHeader);
+        fireEvent.click(callsHeader);
+        expect(rowNames(view)).toEqual(['ops_daily_report', 'sp_task_list', 'sp_idle_tool']);
+
+        const failuresHeader = headers[4]?.querySelector('button') as HTMLButtonElement;
+        fireEvent.click(failuresHeader);
+        fireEvent.click(failuresHeader);
+        expect(rowNames(view)).toEqual(['sp_task_list', 'ops_daily_report', 'sp_idle_tool']);
+
+        // Sort by Last call descending — newest first, uncalled last.
+        const lastCallHeader = headers[7]?.querySelector('button') as HTMLButtonElement;
+        fireEvent.click(lastCallHeader);
+        fireEvent.click(lastCallHeader);
+        expect(rowNames(view)).toEqual(['ops_daily_report', 'sp_task_list', 'sp_idle_tool']);
+
+        // Sort by Schema ascending.
+        const schemaHeader = headers[8]?.querySelector('button') as HTMLButtonElement;
+        fireEvent.click(schemaHeader);
+        expect(rowNames(view)).toEqual(['ops_daily_report', 'sp_task_list', 'sp_idle_tool']);
     });
 });

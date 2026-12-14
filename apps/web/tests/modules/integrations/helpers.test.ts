@@ -17,6 +17,7 @@ import {
     decodeA2aFilters,
     enablementKeys,
     encodeA2aFilters,
+    formatLatencyMs,
     formatUptime,
     type InboxRow,
     inboxLink,
@@ -28,8 +29,10 @@ import {
     renderClientConfig,
     requestState,
     sinceForWindow,
+    sortTools,
     surfaceState,
     systemEventLink,
+    toggleToolSort,
 } from '../../../src/modules/integrations/helpers';
 import { registerHappyDom, teardownHappyDom } from '../../happy-dom';
 
@@ -572,5 +575,155 @@ describe('dsh as an MCP client (task 1457 R9)', () => {
         expect(stdio).toContain('    transport: stdio');
         expect(stdio).toContain('    command: spur');
         expect(stdio).toContain('      - --gateway');
+    });
+});
+
+describe('MCP tools latency formatting and sorting', () => {
+    const tools: IntegrationsStatus['mcp']['tools'] = [
+        {
+            name: 'zebra_read',
+            origin: 'workflow',
+            description: 'Zebra',
+            annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true },
+            inputSchema: { type: 'object', properties: { z: { type: 'string' } } },
+        },
+        {
+            name: 'alpha_write',
+            origin: 'built-in',
+            description: 'Alpha',
+            annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false },
+            inputSchema: { type: 'object', properties: { a: { type: 'number' } } },
+        },
+        {
+            name: 'mid_uncalled',
+            origin: 'manifest',
+            description: 'Mid',
+            annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: false },
+            inputSchema: { type: 'object' },
+        },
+    ];
+
+    const usageByName = new Map([
+        [
+            'zebra_read',
+            {
+                tool: 'zebra_read',
+                calls: 2,
+                failures: 5,
+                failureRate: 0.71,
+                p50Ms: 25.4,
+                p95Ms: 80.6,
+                durationUnmeasured: 0,
+                lastCalledAt: '2026-11-22T03:00:00.000Z',
+            },
+        ],
+        [
+            'alpha_write',
+            {
+                tool: 'alpha_write',
+                calls: 10,
+                failures: 1,
+                failureRate: 0.09,
+                p50Ms: 120,
+                p95Ms: 30,
+                durationUnmeasured: 0,
+                lastCalledAt: '2026-11-22T01:00:00.000Z',
+            },
+        ],
+    ]);
+
+    test('formatLatencyMs omits the ms suffix and preserves em dash for null', () => {
+        expect(formatLatencyMs(null)).toBe('—');
+        expect(formatLatencyMs(0)).toBe('0');
+        expect(formatLatencyMs(25.4)).toBe('25');
+        expect(formatLatencyMs(80.6)).toBe('81');
+    });
+
+    test('toggleToolSort starts ascending on a new column and flips on repeat clicks', () => {
+        const first = toggleToolSort(null, 'p50');
+        expect(first).toEqual({ column: 'p50', dir: 'asc' });
+        const second = toggleToolSort(first, 'p50');
+        expect(second).toEqual({ column: 'p50', dir: 'desc' });
+        const switched = toggleToolSort(second, 'calls');
+        expect(switched).toEqual({ column: 'calls', dir: 'asc' });
+    });
+
+    test('sortTools preserves input order when sort is null and sorts every column deterministically', () => {
+        expect(sortTools(tools, usageByName, null).map((t) => t.name)).toEqual([
+            'zebra_read',
+            'alpha_write',
+            'mid_uncalled',
+        ]);
+
+        expect(sortTools(tools, usageByName, { column: 'name', dir: 'asc' }).map((t) => t.name)).toEqual([
+            'alpha_write',
+            'mid_uncalled',
+            'zebra_read',
+        ]);
+        expect(sortTools(tools, usageByName, { column: 'name', dir: 'desc' }).map((t) => t.name)).toEqual([
+            'zebra_read',
+            'mid_uncalled',
+            'alpha_write',
+        ]);
+
+        expect(sortTools(tools, usageByName, { column: 'origin', dir: 'asc' }).map((t) => t.name)).toEqual([
+            'alpha_write',
+            'mid_uncalled',
+            'zebra_read',
+        ]);
+        expect(sortTools(tools, usageByName, { column: 'access', dir: 'asc' }).map((t) => t.name)).toEqual([
+            'mid_uncalled',
+            'zebra_read',
+            'alpha_write',
+        ]);
+
+        expect(sortTools(tools, usageByName, { column: 'calls', dir: 'asc' }).map((t) => t.name)).toEqual([
+            'mid_uncalled',
+            'zebra_read',
+            'alpha_write',
+        ]);
+        expect(sortTools(tools, usageByName, { column: 'failures', dir: 'desc' }).map((t) => t.name)).toEqual([
+            'zebra_read',
+            'alpha_write',
+            'mid_uncalled',
+        ]);
+
+        // Nullable latency and lastCall always keep uncalled/null rows at the end in both directions.
+        expect(sortTools(tools, usageByName, { column: 'p50', dir: 'asc' }).map((t) => t.name)).toEqual([
+            'zebra_read',
+            'alpha_write',
+            'mid_uncalled',
+        ]);
+        expect(sortTools(tools, usageByName, { column: 'p50', dir: 'desc' }).map((t) => t.name)).toEqual([
+            'alpha_write',
+            'zebra_read',
+            'mid_uncalled',
+        ]);
+        expect(sortTools(tools, usageByName, { column: 'p95', dir: 'asc' }).map((t) => t.name)).toEqual([
+            'alpha_write',
+            'zebra_read',
+            'mid_uncalled',
+        ]);
+        expect(sortTools(tools, usageByName, { column: 'p95', dir: 'desc' }).map((t) => t.name)).toEqual([
+            'zebra_read',
+            'alpha_write',
+            'mid_uncalled',
+        ]);
+        expect(sortTools(tools, usageByName, { column: 'lastCall', dir: 'asc' }).map((t) => t.name)).toEqual([
+            'alpha_write',
+            'zebra_read',
+            'mid_uncalled',
+        ]);
+        expect(sortTools(tools, usageByName, { column: 'lastCall', dir: 'desc' }).map((t) => t.name)).toEqual([
+            'zebra_read',
+            'alpha_write',
+            'mid_uncalled',
+        ]);
+
+        expect(sortTools(tools, usageByName, { column: 'schema', dir: 'asc' }).map((t) => t.name)).toEqual([
+            'alpha_write',
+            'zebra_read',
+            'mid_uncalled',
+        ]);
     });
 });

@@ -2,25 +2,45 @@ import { PanelRightOpen, X } from 'lucide-react';
 import { type ReactNode, useRef } from 'react';
 import { Button } from '../../components/module-kit';
 
-export function IntegrationDetails({ title, children }: { title: string; children: ReactNode }) {
+export function IntegrationDetails({
+    title,
+    leading,
+    controls,
+    children,
+}: {
+    title: string;
+    leading?: ReactNode;
+    controls?: ReactNode;
+    children: ReactNode;
+}) {
     const dialog = useRef<HTMLDialogElement>(null);
     return (
         <>
-            <div className="flex justify-end">
-                <Button
-                    size="sm"
-                    variant="ghost"
-                    className="aspect-square px-0"
-                    aria-label={title}
-                    aria-haspopup="dialog"
-                    title={title}
-                    onClick={(event) => {
-                        event.currentTarget.focus();
-                        dialog.current?.showModal();
-                    }}
-                >
-                    <PanelRightOpen size={18} aria-hidden="true" />
-                </Button>
+            <div
+                className={
+                    leading === undefined
+                        ? 'flex flex-wrap items-center justify-end gap-2'
+                        : 'flex flex-wrap items-center justify-between gap-2'
+                }
+            >
+                {leading === undefined ? null : <div className="min-w-0">{leading}</div>}
+                <div className="flex items-center gap-2 ml-auto">
+                    {controls}
+                    <Button
+                        size="sm"
+                        variant="ghost"
+                        className="aspect-square px-0 shrink-0"
+                        aria-label={title}
+                        aria-haspopup="dialog"
+                        title={title}
+                        onClick={(event) => {
+                            event.currentTarget.focus();
+                            dialog.current?.showModal();
+                        }}
+                    >
+                        <PanelRightOpen size={18} aria-hidden="true" />
+                    </Button>
+                </div>
             </div>
             <dialog
                 ref={dialog}

@@ -6,15 +6,20 @@ import {
     discoverProbe,
     filterTools,
     formatLatency,
+    formatLatencyMs,
     formatWhen,
     gatewayMcpCommand,
     gatewayWithoutProjectMcp,
     MCP_CLIENT_AGENTS,
     type McpClientAgent,
     type McpClientTransport,
+    type McpToolSort,
+    type McpToolSortColumn,
     type ProtocolEventRow,
     projectMcpCommand,
     renderClientConfig,
+    sortTools,
+    toggleToolSort,
     unmeasuredLabel,
 } from './helpers';
 import { IntegrationDetails } from './IntegrationDetails';
@@ -24,6 +29,24 @@ const MCP_TRANSPORTS: ReadonlyArray<{ id: McpClientTransport; label: string }> =
     { id: 'gateway-stdio', label: 'Gateway stdio bridge' },
     { id: 'project-stdio', label: 'Project stdio bridge' },
     { id: 'http', label: 'Direct HTTP (MCP 2026-07-28+)' },
+];
+
+/** Column definitions for the advertised MCP tools table. */
+const MCP_TOOL_COLUMNS: ReadonlyArray<{
+    key: McpToolSortColumn;
+    label: string;
+    unit?: string;
+    align?: 'right';
+}> = [
+    { key: 'name', label: 'Tool' },
+    { key: 'origin', label: 'Origin' },
+    { key: 'access', label: 'Access' },
+    { key: 'calls', label: 'Calls' },
+    { key: 'failures', label: 'Failures' },
+    { key: 'p50', label: 'P50', unit: '(ms)', align: 'right' },
+    { key: 'p95', label: 'P95', unit: '(ms)', align: 'right' },
+    { key: 'lastCall', label: 'Last call' },
+    { key: 'schema', label: 'Schema' },
 ];
 
 /** How a readiness state reads as a badge tone. */
@@ -66,14 +89,15 @@ export function McpTab({
     fallbackOrigin?: string;
 }) {
     const [query, setQuery] = useState('');
+    const [toolSort, setToolSort] = useState<McpToolSort | null>(null);
     const [clientAgent, setClientAgent] = useState<McpClientAgent>('claude');
     const [transport, setTransport] = useState<McpClientTransport>('gateway-stdio');
     const view = renderClientConfig(status, clientAgent, transport, fallbackOrigin);
     const needsProjectMcp = gatewayWithoutProjectMcp(status);
-    const tools = filterTools(status.mcp.tools, query);
     const issues = status.mcp.exposureIssues ?? [];
     const toolUsage = usage?.tools ?? [];
     const usageByName = new Map(toolUsage.map((row) => [row.tool, row]));
+    const tools = sortTools(filterTools(status.mcp.tools, query), usageByName, toolSort);
     const advertised = new Set(status.mcp.tools.map((tool) => tool.name));
     const unadvertisedUsage = toolUsage.filter((row) => !advertised.has(row.tool));
     // Attempts in the window, so a failing tool still reads as traffic (1446 R5).
@@ -90,7 +114,35 @@ export function McpTab({
     };
     return (
         <div className="flex flex-col gap-4">
-            <IntegrationDetails title="MCP details">
+            <IntegrationDetails
+                title="MCP details"
+                leading={
+                    <div>
+                        <div className="flex items-center gap-2">
+                            <h2 className="text-sm font-semibold">Tools</h2>
+                            <Badge variant="ghost" size="sm" data-testid="integrations-mcp-total-calls">
+                                {totalCalls} calls
+                            </Badge>
+                        </div>
+                        {status.mcp.namespace === undefined ? null : (
+                            <p className="text-xs text-base-content/70" data-testid="integrations-mcp-namespace">
+                                namespace {status.mcp.namespace ?? 'none'} · from {status.mcp.namespaceSource ?? 'none'}
+                            </p>
+                        )}
+                    </div>
+                }
+                controls={
+                    <input
+                        type="search"
+                        className="input input-sm w-48 sm:w-64"
+                        placeholder="Filter tools"
+                        aria-label="Filter tools"
+                        data-testid="integrations-mcp-filter"
+                        value={query}
+                        onChange={(event) => setQuery(event.target.value)}
+                    />
+                }
+            >
                 <Card>
                     <CardBody>
                         <h3 className="text-sm font-semibold mb-2">Resource templates</h3>
@@ -470,32 +522,7 @@ export function McpTab({
                 </div>
             ) : null}
             <Card>
-                <CardBody>
-                    <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
-                        <div>
-                            <div className="flex items-center gap-2">
-                                <h2 className="text-sm font-semibold">Tools</h2>
-                                <Badge variant="ghost" size="sm" data-testid="integrations-mcp-total-calls">
-                                    {totalCalls} calls
-                                </Badge>
-                            </div>
-                            {status.mcp.namespace === undefined ? null : (
-                                <p className="text-xs text-base-content/70" data-testid="integrations-mcp-namespace">
-                                    namespace {status.mcp.namespace ?? 'none'} · from{' '}
-                                    {status.mcp.namespaceSource ?? 'none'}
-                                </p>
-                            )}
-                        </div>
-                        <input
-                            type="search"
-                            className="input input-sm"
-                            placeholder="Filter tools"
-                            aria-label="Filter tools"
-                            data-testid="integrations-mcp-filter"
-                            value={query}
-                            onChange={(event) => setQuery(event.target.value)}
-                        />
-                    </div>
+                <CardBody className={tools.length === 0 ? undefined : 'p-0'}>
                     {tools.length === 0 ? (
                         <p className="text-sm text-base-content/70" data-testid="integrations-mcp-no-match">
                             No advertised tool matches “{query}”.
@@ -505,54 +532,48 @@ export function McpTab({
                             <table className="table table-sm w-full" data-testid="integrations-mcp-tools">
                                 <thead className="sticky top-0 z-10 bg-base-200">
                                     <tr className="text-xs text-base-content/60">
-                                        <th
-                                            scope="col"
-                                            className="whitespace-nowrap font-mono text-xs font-semibold uppercase tracking-wide"
-                                        >
-                                            Tool
-                                        </th>
-                                        <th
-                                            scope="col"
-                                            className="whitespace-nowrap font-mono text-xs font-semibold uppercase tracking-wide"
-                                        >
-                                            Origin
-                                        </th>
-                                        <th
-                                            scope="col"
-                                            className="whitespace-nowrap font-mono text-xs font-semibold uppercase tracking-wide"
-                                        >
-                                            Access
-                                        </th>
-                                        <th
-                                            scope="col"
-                                            className="whitespace-nowrap font-mono text-xs font-semibold uppercase tracking-wide"
-                                        >
-                                            Calls
-                                        </th>
-                                        <th
-                                            scope="col"
-                                            className="whitespace-nowrap font-mono text-xs font-semibold uppercase tracking-wide"
-                                        >
-                                            Failures
-                                        </th>
-                                        <th
-                                            scope="col"
-                                            className="whitespace-nowrap font-mono text-xs font-semibold uppercase tracking-wide"
-                                        >
-                                            p50 / p95
-                                        </th>
-                                        <th
-                                            scope="col"
-                                            className="whitespace-nowrap font-mono text-xs font-semibold uppercase tracking-wide"
-                                        >
-                                            Last call
-                                        </th>
-                                        <th
-                                            scope="col"
-                                            className="whitespace-nowrap font-mono text-xs font-semibold uppercase tracking-wide"
-                                        >
-                                            Schema
-                                        </th>
+                                        {MCP_TOOL_COLUMNS.map((column) => {
+                                            const sorted = toolSort?.column === column.key;
+                                            const dir = toolSort?.dir ?? 'asc';
+                                            const ariaSort = sorted
+                                                ? dir === 'desc'
+                                                    ? 'descending'
+                                                    : 'ascending'
+                                                : 'none';
+                                            return (
+                                                <th
+                                                    key={column.key}
+                                                    scope="col"
+                                                    aria-sort={ariaSort}
+                                                    className={
+                                                        column.align === 'right'
+                                                            ? 'whitespace-nowrap text-right'
+                                                            : 'whitespace-nowrap'
+                                                    }
+                                                >
+                                                    <button
+                                                        type="button"
+                                                        onClick={() =>
+                                                            setToolSort((prev) => toggleToolSort(prev, column.key))
+                                                        }
+                                                        data-mcp-tools-sort={column.key}
+                                                        className={`flex items-center gap-1 font-mono text-xs font-semibold uppercase tracking-wide cursor-pointer${
+                                                            column.align === 'right' ? ' ml-auto justify-end' : ''
+                                                        }`}
+                                                    >
+                                                        <span>
+                                                            {column.label}
+                                                            {column.unit === undefined ? null : (
+                                                                <span className="normal-case">{column.unit}</span>
+                                                            )}
+                                                        </span>
+                                                        {sorted && (
+                                                            <span aria-hidden="true">{dir === 'desc' ? '▼' : '▲'}</span>
+                                                        )}
+                                                    </button>
+                                                </th>
+                                            );
+                                        })}
                                     </tr>
                                 </thead>
                                 <tbody>
@@ -589,10 +610,11 @@ export function McpTab({
                                                 </td>
                                                 <td>{row?.calls ?? 0}</td>
                                                 <td>{row?.failures ?? 0}</td>
-                                                <td>
-                                                    {row === undefined
-                                                        ? '—'
-                                                        : `${formatLatency(row.p50Ms)} / ${formatLatency(row.p95Ms)}`}
+                                                <td className="text-right font-mono tabular-nums">
+                                                    {formatLatencyMs(row?.p50Ms ?? null)}
+                                                </td>
+                                                <td className="text-right font-mono tabular-nums">
+                                                    {formatLatencyMs(row?.p95Ms ?? null)}
                                                 </td>
                                                 <td>{formatWhen(row?.lastCalledAt ?? null)}</td>
                                                 <td>

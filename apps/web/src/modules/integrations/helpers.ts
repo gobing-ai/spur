@@ -1,4 +1,4 @@
-import type { IntegrationsOutboundMember, IntegrationsStatus } from '@gobing-ai/spur-contracts';
+import type { IntegrationsOutboundMember, IntegrationsStatus, IntegrationsUsage } from '@gobing-ai/spur-contracts';
 import { withBase } from '../../lib/base-path';
 
 /**
@@ -390,6 +390,118 @@ export function filterTools<T extends { name: string }>(tools: T[], query: strin
 /** A windowed latency in milliseconds; `null` is unavailable and reads as an em dash, never `0ms`. */
 export function formatLatency(ms: number | null): string {
     return ms === null ? '—' : `${Math.round(ms)}ms`;
+}
+
+/** A windowed latency in milliseconds without the `ms` unit suffix, for aligned `P50(ms)`/`P95(ms)` columns. */
+export function formatLatencyMs(ms: number | null): string {
+    return ms === null ? '—' : String(Math.round(ms));
+}
+
+export type McpToolSortColumn =
+    | 'name'
+    | 'origin'
+    | 'access'
+    | 'calls'
+    | 'failures'
+    | 'p50'
+    | 'p95'
+    | 'lastCall'
+    | 'schema';
+
+export type SortDirection = 'asc' | 'desc';
+
+export interface McpToolSort {
+    column: McpToolSortColumn;
+    dir: SortDirection;
+}
+
+/** Toggle sort column/direction matching `DatabaseView`: new column starts `'asc'`, same column flips `'asc'`/`'desc'`. */
+export function toggleToolSort(prev: McpToolSort | null, column: McpToolSortColumn): McpToolSort {
+    if (prev?.column === column) {
+        return { column, dir: prev.dir === 'desc' ? 'asc' : 'desc' };
+    }
+    return { column, dir: 'asc' };
+}
+
+function parseTimestampMs(value: string | null | undefined): number | null {
+    if (value === null || value === undefined || value === '') return null;
+    const parsed = Date.parse(value);
+    return Number.isFinite(parsed) ? parsed : null;
+}
+
+function compareNullableNumbers(a: number | null, b: number | null, dir: SortDirection): number {
+    if (a === null && b === null) return 0;
+    if (a === null) return 1;
+    if (b === null) return -1;
+    return dir === 'asc' ? a - b : b - a;
+}
+
+function compareStrings(a: string, b: string, dir: SortDirection): number {
+    const cmp = a.localeCompare(b);
+    return dir === 'asc' ? cmp : -cmp;
+}
+
+/**
+ * Sort advertised MCP tools by a table column, joining call/latency metrics from `usageByName`.
+ * Nullable latency and timestamp fields always sort after populated rows regardless of direction.
+ */
+export function sortTools<T extends IntegrationsStatus['mcp']['tools'][number]>(
+    tools: readonly T[],
+    usageByName: ReadonlyMap<string, IntegrationsUsage['tools'][number]>,
+    sort: McpToolSort | null,
+): T[] {
+    if (sort === null) return [...tools];
+    const { column, dir } = sort;
+    return [...tools].sort((a, b) => {
+        const rowA = usageByName.get(a.name);
+        const rowB = usageByName.get(b.name);
+        let cmp = 0;
+        switch (column) {
+            case 'name':
+                cmp = compareStrings(a.name, b.name, dir);
+                break;
+            case 'origin':
+                cmp = compareStrings(a.origin, b.origin, dir);
+                break;
+            case 'access':
+                cmp = compareStrings(
+                    a.annotations.readOnlyHint ? 'read' : 'write',
+                    b.annotations.readOnlyHint ? 'read' : 'write',
+                    dir,
+                );
+                break;
+            case 'calls': {
+                const callsA = rowA?.calls ?? 0;
+                const callsB = rowB?.calls ?? 0;
+                cmp = dir === 'asc' ? callsA - callsB : callsB - callsA;
+                break;
+            }
+            case 'failures': {
+                const failA = rowA?.failures ?? 0;
+                const failB = rowB?.failures ?? 0;
+                cmp = dir === 'asc' ? failA - failB : failB - failA;
+                break;
+            }
+            case 'p50':
+                cmp = compareNullableNumbers(rowA?.p50Ms ?? null, rowB?.p50Ms ?? null, dir);
+                break;
+            case 'p95':
+                cmp = compareNullableNumbers(rowA?.p95Ms ?? null, rowB?.p95Ms ?? null, dir);
+                break;
+            case 'lastCall':
+                cmp = compareNullableNumbers(
+                    parseTimestampMs(rowA?.lastCalledAt),
+                    parseTimestampMs(rowB?.lastCalledAt),
+                    dir,
+                );
+                break;
+            case 'schema':
+                cmp = compareStrings(JSON.stringify(a.inputSchema ?? null), JSON.stringify(b.inputSchema ?? null), dir);
+                break;
+        }
+        if (cmp !== 0) return cmp;
+        return a.name.localeCompare(b.name);
+    });
 }
 
 /** A timestamp rendered compactly; an absent one reads `—` rather than an empty cell. */
