@@ -26,6 +26,7 @@ import { FileReadIntoVarActionRunner } from '../../src/workflow/actions/file-rea
 
 interface Action {
     kind: string;
+    onError?: string;
     options?: Record<string, unknown>;
 }
 interface Guard {
@@ -676,6 +677,7 @@ describe('task-pipeline evidence chain — review certifies (D65 R2)', () => {
         // Last: the review verdict and approval tokens are already folded, so the approval
         // evidence snapshot can never include the shadow answer.
         expect(shadowIndex).toBe(onEnter.length - 1);
+        expect(onEnter[shadowIndex]?.onError).toBe('continue');
         const shadow = onEnter[shadowIndex]?.options as Record<string, unknown> | undefined;
         // Absent from an older project override ⇒ a degraded row, never a failed pipeline.
         expect(shadow?.optionalCatalogFallback).toBe('insufficient');
@@ -690,6 +692,45 @@ describe('task-pipeline evidence chain — review certifies (D65 R2)', () => {
             String((t.guard?.options as Record<string, unknown> | undefined)?.command ?? ''),
         ]);
         expect(guards.filter((g) => g.includes('verification-evidence.decision'))).toEqual([]);
+    });
+
+    test('P13 1590: the shadow candidate only uses the first partial row from the current validated review', () => {
+        const dir = mkdtempSync(join(tmpdir(), 'tp-shadow-'));
+        const runDir = join(dir, '.spur/run');
+        const script = cmdOf('review', '-verification-evidence-candidate.md');
+        const vars = { __runId: 'run-1', wbs: '1590', verificationEvidenceShadow: 'true' };
+        const candidate = join(runDir, 'run-1-verification-evidence-candidate.md');
+        const result = join(runDir, 'run-1-verification-evidence.decision');
+        const verdict = {
+            wbs: '1590',
+            requirements: [
+                { id: 'R1', status: 'MET', evidence: 'current proof' },
+                { id: 'R2', status: 'PARTIAL', evidence: 'first observation' },
+            ],
+            acceptanceCriteria: [{ id: 'AC1', status: 'PARTIAL', evidence: 'second observation' }],
+        };
+        try {
+            mkdirSync(runDir, { recursive: true });
+            writeFileSync(join(runDir, 'run-1-review-evidence.status'), 'PASS\n');
+            writeFileSync(
+                join(runDir, 'run-1-review-evidence.json'),
+                JSON.stringify({ runId: 'run-1', wbs: '1590', capturedAt: 'current' }),
+            );
+            for (const [verificationEvidenceShadow, validatedReview, expected] of [
+                ['true', undefined, ''],
+                ['true', 'earlier', ''],
+                ['false', 'current', ''],
+                ['true', 'current', 'criterion: R2\nstatus: PARTIAL\nevidence: first observation\n'],
+            ] as const) {
+                writeFileSync(result, '{"value":"supports","invocationId":"previous"}');
+                writeFileSync(join(runDir, '1590-verdict.json'), JSON.stringify({ ...verdict, validatedReview }));
+                expect(runSh(script, dir, { ...vars, verificationEvidenceShadow }).code).toBe(0);
+                expect(readFileSync(candidate, 'utf8')).toBe(expected);
+                expect(readFileSync(result, 'utf8')).toBe('');
+            }
+        } finally {
+            rmSync(dir, { recursive: true, force: true });
+        }
     });
 
     test('the close owns the former record stage in declaration order (D65 R3)', () => {

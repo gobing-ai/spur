@@ -799,10 +799,20 @@ states:
           # neither MET nor UNMET. Off by default: the file stays empty, and the decide step's
           # `skipWhenEvidenceEmpty` degrades to `insufficient` with no maker call and no events.
           - kind: shell
+            onError: continue
             options:
                 command: >-
-                    mkdir -p .spur/run; C=".spur/run/$__runId-verification-evidence-candidate.md"; : > "$C"; if [ "$verificationEvidenceShadow" = true ]; then jq -r '[((.requirements // [])[]), ((.acceptanceCriteria // [])[])] | map(select(.status == "PARTIAL" and ((.evidence // "") | length > 0))) | first // empty | "criterion: \(.id)\nstatus: \(.status)\nevidence: \(.evidence)"' ".spur/run/$wbs-verdict.json" >> "$C" 2>/dev/null; fi; exit 0
+                    C=".spur/run/$__runId-verification-evidence-candidate.md";
+                    : > "$C" && : > ".spur/run/$__runId-verification-evidence.decision" || exit 1;
+                    if [ "$verificationEvidenceShadow" = true ] && [ "$(cat ".spur/run/$__runId-review-evidence.status" 2>/dev/null)" = PASS ]; then
+                    jq -r --slurpfile m ".spur/run/$__runId-review-evidence.json"
+                    'select(.wbs == $ENV.wbs and $m[0].wbs == $ENV.wbs and $m[0].runId == $ENV.__runId and
+                    (.validatedReview | strings | length > 0) and .validatedReview == $m[0].capturedAt)
+                    | first([.requirements[]?, .acceptanceCriteria[]?][] | select(.status == "PARTIAL" and ((.evidence // "") | length > 0)))
+                    | "criterion: \(.id)\nstatus: \(.status)\nevidence: \(.evidence)"' ".spur/run/$wbs-verdict.json" >> "$C" 2>/dev/null;
+                    fi
           - kind: decide
+            onError: continue
             options:
                 id: verification-evidence-shadow
                 decision: task-evidence-support

@@ -4,7 +4,7 @@ name: Shadow ambiguous verification evidence with a bounded catalog decision
 status: done
 template: feature-impl
 created_at: 2026-12-14T06:58:41.693Z
-updated_at: "2026-12-14T22:35:41.504Z"
+updated_at: "2026-12-14T22:55:56.594Z"
 feature_id: P13
 priority: P2
 estimate_hours: 5
@@ -91,16 +91,16 @@ The candidate file carries the validated row identity and its cited evidence; th
 
 **Pipeline verify results**
 
-- Verdict: PARTIAL (from verdict artifact)
+- Verdict: PASS (from verdict artifact)
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | PARTIAL | `packages/app/tests/workflow/task-pipeline-proof-chain.test.ts` confirms one opt-in shadow step after approval with no lifecycle consumers. The workflow can still select a PARTIAL row rendered from legacy Markdown or a rejected typed verdict and can expose an earlier shadow result after a failed retry. The workflow edit awaits explicit authorization. |
-| R2 | MET | `packages/app/tests/workflow/actions/decide-optional-catalog.test.ts` and `packages/app/tests/workflow/actions/decide-catalog.test.ts` verify optional absent-policy fallback, disabled and unavailable paths, validation, and diagnostics for invalid definitions. |
+| R1 | MET | `packages/app/tests/workflow/task-pipeline-proof-chain.test.ts` runs candidate extraction against valid, missing, stale and disabled inputs. The workflow selects one current typed PARTIAL row after approval, invalidates prior output and contains shadow failures. |
+| R2 | MET | `packages/app/tests/workflow/actions/decide-optional-catalog.test.ts` and `packages/app/tests/workflow/actions/decide-catalog.test.ts` verify absent-policy fallback, disabled and unavailable paths, and diagnostics for invalid definitions. |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| R1 — Ambiguous evidence receives a bounded decision without completion authority | PARTIAL | test | The workflow proof-chain passes. The candidate extraction still needs to require a valid typed verdict from this review attempt. |
+| R1 — Ambiguous evidence receives a bounded decision without completion authority | MET | test | `bun test tests/workflow/task-pipeline-proof-chain.test.ts -t 'P13 1590'` passed. The real workflow command chooses the first validated row and clears prior results. The shadow action runs after approval with no lifecycle consumers. |
 | R2 — Pipeline-local catalog policy respects project overrides | MET | test | `bun test tests/workflow/actions/decide-optional-catalog.test.ts tests/workflow/actions/decide-catalog.test.ts` in packages/app passed. |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 

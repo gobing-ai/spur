@@ -86,6 +86,7 @@ export function registerTaskVerdictCommand(task: Command, context: CliContext): 
                 requirements: { id: string; status: string; evidence: string }[];
                 acceptanceCriteria?: { id: string; status: string; evidenceType: string; evidence: string }[];
                 checks: { name: string; status: string; evidence: string; severity?: string }[];
+                validatedReview?: string;
             };
             if (unreadable || (typed === null && typedPath)) {
                 result = {
@@ -156,6 +157,9 @@ export function registerTaskVerdictCommand(task: Command, context: CliContext): 
                     requirements: finalized.requirements,
                     acceptanceCriteria: finalized.acceptanceCriteria ?? [],
                     checks: validation.checks,
+                    ...(validation.rejections.length === 0 && typeof manifest?.capturedAt === 'string'
+                        ? { validatedReview: manifest.capturedAt }
+                        : {}),
                 };
             }
 

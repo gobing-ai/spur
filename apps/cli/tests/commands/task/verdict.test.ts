@@ -263,6 +263,8 @@ describe('spur task verdict — typed review certification', () => {
 
         const verdict = JSON.parse(lastMessage(output));
         expect(verdict).toMatchObject({ verdict: 'PASS', checks: [] });
+        const manifest = await Bun.file(join(repo, '.spur', 'run', 'run-1-review-evidence.json')).json();
+        expect(verdict.validatedReview).toBe(manifest.capturedAt);
         expect(exitCode).toBe(0);
         expect(verdict.requirements[0].evidence).toBe('typed rows resolve (pass)');
         expect(verdict.acceptanceCriteria[0].id).toBe('AC2');
@@ -297,6 +299,7 @@ describe('spur task verdict — typed review certification', () => {
         expect(exitCode).toBe(1);
         const verdict = JSON.parse(lastMessage(output));
         expect(verdict.verdict).toBe('FAIL');
+        expect(verdict.validatedReview).toBeUndefined();
         expect(verdict.checks.some((c: { name: string }) => c.name === 'typed-review-rejected')).toBe(true);
     });
 

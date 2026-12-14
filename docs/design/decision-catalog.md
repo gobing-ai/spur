@@ -222,7 +222,10 @@ and non-decidable types still produce diagnostics, and actions without the optio
 
 The shipped instance is `task-evidence-support`, run by the review state as an opt-in shadow
 (`verificationEvidenceShadow`, off by default) after the review verdict and approval folds, with
-its row read by no lifecycle guard. Extract this policy into a shared `task-verification.yaml` when
+its row read by no lifecycle guard. The candidate is the first evidenced PARTIAL row from a typed
+verdict bound to the current review capture. Each shadow attempt clears the previous result before
+calling the decision, and an action failure leaves the decision unavailable while deterministic routing continues.
+Extract this policy into a shared `task-verification.yaml` when
 a second verification consumer needs it or verification grows several independently evaluated
 decisions.
 
