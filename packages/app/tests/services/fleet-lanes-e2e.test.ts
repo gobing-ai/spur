@@ -44,6 +44,8 @@ const EXECUTORS_YAML = `agent:
           fsWrite:
             state: available
             provenance: native-known
+    - name: review-profile
+      agent: claude
 `;
 
 function git(cwd: string, ...args: string[]): string {
@@ -102,6 +104,7 @@ async function makeRig(opts: { maxWriters: number; coders: number; tasks: Record
 
     const members = [
         { id: 'orch', role: 'planner', purpose: 'orchestrator', executor: 'writer' },
+        { id: 'reviewer', role: 'reviewer', executor: 'review-profile' },
         ...Array.from({ length: opts.coders }, (_, i) => ({ id: `coder${i + 1}`, executor: 'writer' })),
     ];
     const baseCfg = spurConfigSchema.parse(yamlParse(EXECUTORS_YAML));

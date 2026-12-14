@@ -4,7 +4,7 @@ name: Migrate GTD and stage dispatch to SpurOp
 status: done
 template: feature-impl
 created_at: 2026-12-14T06:45:40.746Z
-updated_at: "2026-12-14T08:03:48.735Z"
+updated_at: "2026-12-14T19:15:26.123Z"
 feature_id: G84
 priority: P1
 tags:
@@ -99,14 +99,14 @@ G84 migration: GTD sends free text with a prose lane instruction (strategy-runti
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | `packages/app/src/services/strategy-runtime.ts:675-688` builds the `task.run` op (continue flag on resume, `deferFeatureSync` in a lane) and sends `renderSpurOp(op)`; `packages/app/tests/services/strategy-runtime.test.ts` — "a tick dispatches a typed task.run op whose body is the legacy string" (op `{schema, type: task, id: 0841, action: run}`, body `/sp:dev-run 0841 --auto`) and the G71 resume case asserting `payload.flags.continue` with body `/sp:dev-run 0841 --auto --continue` |
-| R2 | MET | `packages/app/src/workflow/fleet-work-item.ts:278-302` returns the envelope; `packages/app/src/workflow/actions/agent-run.ts:469-522` passes it as `workItem`; `packages/app/src/workflow/fleet-dispatch.ts:81,717-731` attaches `stage.run` with `payload.workItem`; `packages/app/src/workflow/fleet-work-item.ts:342-400` prefers the carried payload over the sidecar; `packages/app/tests/workflow/fleet-dispatch.test.ts` — "a stage dispatch carries its work item in the stage.run op"; `packages/app/tests/workflow/fleet-work-item.test.ts` — "a receiver runs the work item carried in the op even when the sidecar is gone" |
-| R3 | MET | `packages/app/src/workflow/fleet-work-item.ts:387-395` keeps the file fallback with the removal condition and task reference on the comment; `packages/app/tests/workflow/fleet-work-item.test.ts` — "a text-only legacy dispatch still runs from the sidecar" |
+| R1 | MET | `packages/app/src/services/strategy-runtime.ts:706` builds the op and preserves the request ID inputs. The real lane test at `packages/app/tests/services/strategy-runtime.test.ts:1081` passed for deferFeatureSync in the inbox op. Continue and combined flag/vars rendering tests passed at `packages/app/tests/services/spur-op.test.ts:98`. |
+| R2 | MET | `packages/app/tests/workflow/fleet-dispatch.test.ts:251` and `packages/app/tests/workflow/fleet-work-item.test.ts:253` passed, including running from the payload without the sidecar. |
+| R3 | MET | The legacy fallback at `packages/app/src/workflow/fleet-work-item.ts:391` retains its removal note and passed at `packages/app/tests/workflow/fleet-work-item.test.ts:299`. Plain messages also passed at `apps/server/tests/modules/a2a/spur-op-routes.test.ts:213`. |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 | MET | test | `packages/app/tests/services/strategy-runtime.test.ts` — the stored inbox row carries the `task.run` op and the legacy body, including the lane/resume flag case |
-| AC2 | MET | test | `packages/app/tests/workflow/fleet-dispatch.test.ts` + `fleet-work-item.test.ts` — the `stage.run` op carries the work item and a receiver runs from it with no sidecar |
+| R10 — GTD dispatches a task as a task.run SpurOp with lane variables in the payload | MET | test | `packages/app/tests/services/strategy-runtime.test.ts:1081` passed and inspected the typed lane payload. |
+| R11 — Stage dispatch carries its work item inside the SpurOp payload | MET | test | `packages/app/tests/workflow/fleet-dispatch.test.ts:251` and `packages/app/tests/workflow/fleet-work-item.test.ts:253` passed. The stage path verified is local because internal rows are refused at the HTTP binding. |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review

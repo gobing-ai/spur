@@ -4,7 +4,7 @@ name: SpurOp envelope, action registry and receiver rendering
 status: done
 template: feature-impl
 created_at: 2026-12-14T06:45:40.738Z
-updated_at: "2026-12-14T07:31:34.295Z"
+updated_at: "2026-12-14T19:23:25.110Z"
 feature_id: G84
 priority: P1
 tags:
@@ -136,17 +136,17 @@ ordinary inbox body, and stored beside it so a replay can prove the same request
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | `packages/app/src/services/spur-op.ts:18` `SPUR_OP_SCHEMA_ID`, `:21` `SPUR_OP_MEDIA_TYPE`, `:153` `SpurOpSchema`, `:78` `SPUR_OP_REGISTRY` (task.run, task.refine, task.verify, task.review, feature.refine, stage.run internal) |
-| R2 | MET | `spur-op.ts:187` `validateSpurOp` (op.unregistered / op.invalid; per-type id patterns; declared flags/vars only), `:235` `renderSpurOp` (command + flags + byte-exact vars line) — `packages/app/tests/services/spur-op.test.ts` |
-| R3 | MET | `a2a-task-service.ts:97` `A2aSendMessage.op`, `:280` validate before admit and before any write, `:291` stored body = `renderSpurOp(op)`, `:298` op JSON alongside; `packages/domain/src/dao/inbox-dao.ts:173,298` column read/write; `packages/app/src/services/inbox-service.ts:89,124` input + same-request compare |
-| R4 | MET | `apps/server/src/modules/a2a/projection.ts:88` `dataPart`, `apps/server/src/modules/a2a/index.ts:254` reads the data part, `:267-283` refuses an internal row, `:262` text optional beside an op; `packages/app/src/services/a2a-member-transport.ts:29,548` posts the data part beside the text |
-| R5 | MET | `a2a-task-service.ts:1006` request message carries the op data part, `:1039` `metadata.op`; `packages/app/src/services/a2a-task-mapping.ts:96` additive metadata field; text-only rows unchanged (`a2a-task-service.ts:1002`) |
+| R1 | MET | `packages/app/src/services/spur-op.ts:78` and `packages/app/src/services/spur-op.ts:153` define the closed registry and envelope. Registry tests passed. |
+| R2 | MET | `packages/app/src/services/spur-op.ts:187` and `packages/app/tests/services/spur-op.test.ts:54` cover rejected pairs, malformed flags and IDs. Rendering coverage passed at line 98. |
+| R3 | MET | `packages/app/src/services/a2a-task-service.ts:297` validates before admit and stores the rendered body and op. Wire refusal and replay checks passed at `apps/server/tests/modules/a2a/spur-op-routes.test.ts:156` and `apps/server/tests/modules/a2a/spur-op-routes.test.ts:185`. The domain migration suite passed (72 tests). |
+| R4 | MET | `apps/server/tests/modules/a2a/spur-op-routes.test.ts:139` and `apps/server/tests/modules/a2a/spur-op-routes.test.ts:174` passed for optional text and internal-op refusal. `packages/app/tests/services/a2a-member-transport.test.ts:200` passed for forwarding the typed op. |
+| R5 | MET | `apps/server/tests/modules/a2a/spur-op-routes.test.ts:110` and `apps/server/tests/modules/a2a/spur-op-routes.test.ts:213` passed for typed projection and backward-compatible text. The fix pass re-evaluated `.spur/run/1580-verdict.json` lines 3–50. |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 | MET | test | `apps/server/tests/modules/a2a/spur-op-routes.test.ts` — "a task.run op is enqueued with the registry-rendered body and echoed as a data part" (POST then GET `/tasks/{id}` asserts the data part media type + `metadata.op`), plus "a text part is optional beside a valid op" |
-| AC2 | MET | test | same file — "an unregistered pair is refused with 400 and enqueues nothing", "an undeclared flag is refused with 400 and enqueues nothing", "a pipeline-internal row is refused over HTTP even when registered", "a reused message id with a different op is a conflict, not a silent dedupe" |
-| AC3 | MET | test | same file — "declared flags and vars render byte-identically to the GTD lane body"; `packages/app/tests/services/spur-op.test.ts` — bare/flag/vars/feature renderings |
+| R1 — A SpurOp travels as a typed A2A data part beside a readable text part | MET | test | `apps/server/tests/modules/a2a/spur-op-routes.test.ts:110` plus `packages/app/tests/services/a2a-member-transport.test.ts:200` passed. |
+| R2 — An unregistered action or an invalid payload is refused before enqueue | MET | test | `apps/server/tests/modules/a2a/spur-op-routes.test.ts:156` and `apps/server/tests/modules/a2a/spur-op-routes.test.ts:165` passed. |
+| R3 — A registered SpurOp renders to its row's slash command on the receiving member | MET | test | The enqueue and receipt projection test at `apps/server/tests/modules/a2a/spur-op-routes.test.ts:110` and continue rendering at `packages/app/tests/services/spur-op.test.ts:98` passed. |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review

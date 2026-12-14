@@ -337,7 +337,6 @@ function phasePayload(
     };
 }
 
-/** The member runs the shared action contract before publishing its completion receipt. */
 /** The stage work item a SpurOp carried, or null for a text-only (legacy) dispatch. */
 async function workItemFromOp(input: {
     messageId: string;
@@ -356,6 +355,7 @@ async function workItemFromOp(input: {
     }
 }
 
+/** Run the work item's shared action contract and publish the member completion receipt. */
 export async function runFleetWorkItem(input: {
     cwd: string;
     recipient: string;

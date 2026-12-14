@@ -671,7 +671,8 @@ export async function runAgentLoopCore(deps: AgentLoopDeps, input: AgentLoopRunI
                     const firstKey = requestKeys?.[0];
                     const firstClaim = claimed[0];
                     const isA2aRequest =
-                        firstKey?.startsWith(`a2a:${recipient}:`) === true &&
+                        (firstKey?.startsWith(`a2a:${recipient}:`) === true ||
+                            firstKey?.startsWith('a2a::') === true) &&
                         firstClaim !== undefined &&
                         (await new InboxService({ getDb: deps.getDb }).get(firstClaim.id))?.fromId === 'a2a';
                     const isA2a = declaration?.maxWriters !== undefined && isA2aRequest;

@@ -952,22 +952,33 @@ export async function readTaskAcceptanceCriteria(wbs: string, deps: VerdictScena
     }
 }
 
-/**
- * The task's own `## Requirements` text (task 1589), the declared `R<n>` identities a typed
- * reviewer answer is matched against. Junk input returns '' so the caller skips membership
- * rather than rejecting every row.
- */
-export async function readTaskRequirements(wbs: string, deps: VerdictScenarioKeyGapDeps): Promise<string> {
+/** Load the task criteria and feature scenario order used to certify a typed review. */
+export async function readTaskReviewCriteria(
+    wbs: string,
+    deps: VerdictScenarioKeyGapDeps,
+): Promise<{ requirements: string; acceptanceCriteria: string; scenarioTitles: string[] }> {
     try {
         const hit = await new TaskLocator({
             fs: deps.fs,
             tasksDir: deps.tasksDir,
             ...(deps.foldersConfig !== undefined ? { foldersConfig: deps.foldersConfig } : {}),
         }).findByWbs(wbs);
-        if (hit === null) return '';
-        const doc = MarkdownDocument.parse(await deps.fs.readFile(hit.filePath), 'task');
-        return doc.getSection('Requirements') ?? '';
+        if (hit !== null) {
+            const doc = MarkdownDocument.parse(await deps.fs.readFile(hit.filePath), 'task');
+            const fm = doc.frontmatterData;
+            const featureId = fm?.feature_id ?? fm?.['feature-id'];
+            const featureAc =
+                typeof featureId === 'string' && deps.featuresDir !== undefined
+                    ? await readFeatureAcBody(deps.fs, deps.featuresDir, featureId)
+                    : null;
+            return {
+                requirements: doc.getSection('Requirements') ?? '',
+                acceptanceCriteria: stripAcFence(doc.getSection('Acceptance Criteria') ?? ''),
+                scenarioTitles: featureScenarioTitles(featureAc ?? ''),
+            };
+        }
     } catch {
-        return '';
+        // Missing or unreadable criteria leave nothing for typed validation to certify.
     }
+    return { requirements: '', acceptanceCriteria: '', scenarioTitles: [] };
 }

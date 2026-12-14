@@ -4,7 +4,7 @@ name: Document the A2A and MCP token-required auth posture
 status: done
 template: meta
 created_at: 2026-12-14T06:45:40.748Z
-updated_at: "2026-12-14T08:21:08.119Z"
+updated_at: "2026-12-14T19:15:27.698Z"
 feature_id: G84
 priority: P2
 tags:
@@ -87,12 +87,12 @@ Both `server.a2a` and `server.mcp` default to `allowUnauthenticated: true`; with
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | `docs/install.md:64-67` (`a2a:` block with `authEnv: SPUR_A2A_TOKEN`), `:82-96` (token-required switch, `.env` line `:89`, risk paragraph `:92-96`) — `grep -n "a2a:" docs/install.md` → `64`; `grep -n "SPUR_A2A_TOKEN" docs/install.md` → `66,89`; `grep -n "allowUnauthenticated" docs/install.md` → `63,67,82,92,95` |
-| R2 | MET | `docs/design/a2a-member-transport.md:226` Credential row states `enabled: true` requires `authEnv` unless `allowUnauthenticated: true`, anchored to `packages/config/src/index.ts` where both `superRefine`s enforce exactly that |
+| R1 | MET | The docs check found both credential environment names at `docs/install.md:62` and `docs/install.md:66`, the false setting at `docs/install.md:82` and the local-enqueue explanation at `docs/install.md:92`. |
+| R2 | MET | The docs check matched the credential policy at `docs/design/a2a-member-transport.md:226` to the guards at `packages/config/src/index.ts:1396` and `packages/config/src/index.ts:1407`. |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 | MET | command | `grep -c "allowUnauthenticated" docs/install.md docs/design/a2a-member-transport.md` → `docs/install.md:5`, `docs/design/a2a-member-transport.md:1`; `grep -n "a2a:" docs/install.md` → `64:`; `grep -n "SPUR_A2A_TOKEN" docs/install.md` → `66:`, `89:` |
+| R16 — The A2A and MCP auth posture is documented with the token-required setting | MET | command | `rg -n 'authEnv: SPUR_(A2A |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review

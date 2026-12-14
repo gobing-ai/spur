@@ -9,7 +9,7 @@
 import { describe, expect, test } from 'bun:test';
 import type { ActionRunContext } from '@gobing-ai/ts-dual-workflow-engine';
 import type { FileSystem } from '@gobing-ai/ts-runtime';
-import type { DecisionService } from '../../../src/decision/decision-service';
+import { type DecisionService, UnknownDecisionError } from '../../../src/decision/decision-service';
 import { DecideActionRunner } from '../../../src/workflow/actions/decide';
 import { collectDecideViolations } from '../../../src/workflow/composition-lint';
 
@@ -41,7 +41,7 @@ function context(): ActionRunContext {
 function serviceMissingId(): DecisionService {
     return {
         describe: (id: string) => {
-            if (id !== 'known') throw new Error(`unknown decision: ${id}`);
+            if (id !== 'known') throw new UnknownDecisionError(`unknown decision: ${id}`, id);
             return { id, type: 'choice', fallback: 'b', criteria: {}, description: 'd' };
         },
         decide: async () => {
@@ -60,6 +60,19 @@ const SHADOW_OPTIONS = {
 };
 
 describe('decide optional catalog fallback (P13 1590)', () => {
+    test.each([true, false])('diagnoses invalid definitions with the maker switch %s', async (enabled) => {
+        const { fs, writes } = fakeFs();
+        const service = {
+            describe: () => {
+                throw new Error('unknown property in decision definition');
+            },
+        } as unknown as DecisionService;
+        const runner = new DecideActionRunner(fs, { enabled, decisionService: async () => service });
+        const result = await runner.execute(SHADOW_OPTIONS, context());
+        expect(result).toMatchObject({ ok: false, error: expect.stringContaining('unknown property') });
+        expect(writes).toEqual({});
+    });
+
     test('an absent catalog id degrades to the declared literal instead of failing the action', async () => {
         const { fs, writes } = fakeFs({ 'candidate.md': 'criterion: R1\nevidence: abc\n' });
         const runner = new DecideActionRunner(fs, { enabled: true, decisionService: async () => serviceMissingId() });

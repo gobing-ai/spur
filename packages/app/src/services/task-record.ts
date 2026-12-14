@@ -342,7 +342,7 @@ const normalizeKey = (text: string): string =>
  * spaces differ — so it resolves through `scenarioTitles[n-1]` to the AC line aliasing that
  * scenario, and proves nothing when no line does (never a numeric guess).
  */
-function acRowProves(
+export function acRowProves(
     rowId: string,
     items: ReturnType<typeof parseChecklist>,
     scenarioTitles: readonly string[],

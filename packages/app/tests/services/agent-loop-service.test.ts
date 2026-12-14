@@ -1392,11 +1392,11 @@ describe('1422 cancel-a-run', () => {
         }
     });
 
-    test('a lane-mode A2A member with no linked worktree refuses to execute in the project root', async () => {
+    const laneRequestKeys = ['a2a:member-1:missing-lane', 'a2a::missing-lane'];
+    test.each(laneRequestKeys)('a lane-mode A2A request %s needs a worktree', async (key) => {
         const db = await memDb();
         const scratch = mkdtempSync(join(tmpdir(), 'loop-a2a-no-lane-'));
         try {
-            const key = 'a2a:member-1:missing-lane';
             const inbox = new InboxService({ getDb: async () => db });
             const { message } = await inbox.send({
                 from: 'a2a',

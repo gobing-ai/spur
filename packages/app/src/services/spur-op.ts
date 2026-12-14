@@ -61,6 +61,8 @@ export interface SpurOpRow {
     vars: readonly string[];
     mutation: SpurOpMutation;
     done: SpurOpDone;
+    /** Fleet role for project-addressed operations without a pin. */
+    role?: 'coder' | 'planner' | 'reviewer';
     /** Pipeline-internal rows are refused on the inbound HTTP route (task 1580 R4). */
     internal?: true;
 }
@@ -84,6 +86,7 @@ export const SPUR_OP_REGISTRY: readonly SpurOpRow[] = [
         vars: ['deferFeatureSync'],
         mutation: 'code',
         done: 'task-done',
+        role: 'coder',
     },
     {
         type: 'task',
@@ -93,6 +96,7 @@ export const SPUR_OP_REGISTRY: readonly SpurOpRow[] = [
         vars: [],
         mutation: 'corpus',
         done: 'task-ready',
+        role: 'planner',
     },
     {
         type: 'task',
@@ -102,6 +106,7 @@ export const SPUR_OP_REGISTRY: readonly SpurOpRow[] = [
         vars: [],
         mutation: 'corpus',
         done: 'verify-pass',
+        role: 'reviewer',
     },
     {
         type: 'task',
@@ -111,6 +116,7 @@ export const SPUR_OP_REGISTRY: readonly SpurOpRow[] = [
         vars: [],
         mutation: 'corpus',
         done: 'review-written',
+        role: 'reviewer',
     },
     {
         type: 'feature',
@@ -120,6 +126,7 @@ export const SPUR_OP_REGISTRY: readonly SpurOpRow[] = [
         vars: [],
         mutation: 'corpus',
         done: 'feature-refined',
+        role: 'planner',
     },
     {
         // Internal: declared so stage dispatch (task 1583) has a row, refused over HTTP (R4).
@@ -337,8 +344,8 @@ export interface SpurOpDoneResult {
  * Evaluate one op's done condition from Spur's own records (task 1582 R1).
  *
  * An A2A terminal task state means only that the member's turn ended. This is the one place the
- * corpus decides: a `task.run` is done when the task reads `done`, a `task.verify` when its verdict
- * is PASS, and so on per the row's `done` condition. Evaluation never fails open — an error or an
+ * corpus decides: a `task.run` requires `done` and a PASS verdict, a `task.verify` requires a PASS
+ * verdict, and so on per the row's `done` condition. Evaluation never fails open — an error or an
  * unreadable input is `done: false` with the reason as detail.
  */
 export async function evaluateSpurOpDone(op: SpurOp, deps: SpurOpDoneDeps): Promise<SpurOpDoneResult> {
@@ -348,7 +355,10 @@ export async function evaluateSpurOpDone(op: SpurOp, deps: SpurOpDoneDeps): Prom
         switch (row.done) {
             case 'task-done': {
                 const status = await deps.taskStatus(op.id);
-                return { done: status === 'done', detail: `task ${op.id} status ${status ?? 'not found'}` };
+                const detail = `task ${op.id} status ${status ?? 'not found'}`;
+                if (status !== 'done') return { done: false, detail };
+                const pass = await deps.verdictPass(op.id);
+                return { done: pass, detail: `${detail}, verdict ${pass ? 'PASS' : 'not PASS'}` };
             }
             case 'task-ready': {
                 const ready = await deps.taskReady(op.id);

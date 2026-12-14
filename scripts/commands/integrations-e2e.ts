@@ -260,6 +260,8 @@ function startServe(
             SPUR_PROJECTS_FILE: join(dir, 'projects.json'),
             SPUR_SLASH_COMMANDS_FILE: join(dir, 'slash_commands.json'),
             SPUR_SKIP_GLOBAL_CONFIG: 'true',
+            // Supervised CLI children must load this throwaway project's executor attestations.
+            SPUR_SKIP_PROJECT_CONFIG: 'false',
             SPUR_MCP_ENABLED: '1',
             SPUR_MCP_AUTH_ENV: MCP_AUTH_ENV,
             // A configured namespace plus the scaffolded workflows: the status read's namespace

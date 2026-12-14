@@ -21,6 +21,7 @@ import {
 } from '../../src/services/a2a-task-mapping';
 import type { ResolvedFleetMember } from '../../src/services/fleet-service';
 import { InboxService } from '../../src/services/inbox-service';
+import type { SpurOp } from '../../src/services/spur-op';
 import { accepted } from '../support/a2a-fakes';
 
 const workspaces: string[] = [];
@@ -57,7 +58,7 @@ class FakeClient implements A2aClient {
     skills: Array<{ id?: string; tags?: string[] }> = [];
     streaming = false;
     streamStates: string[] = [];
-    lastSend: { text: string; messageId: string; contextId?: string } | undefined;
+    lastSend: { text: string; messageId: string; contextId?: string; op?: SpurOp } | undefined;
     remoteBranch: string | undefined;
     states: A2aClientTask[] = [task('TASK_STATE_COMPLETED')];
 
@@ -84,7 +85,7 @@ class FakeClient implements A2aClient {
         _member: ResolvedFleetMember,
         _text: string,
         messageId: string,
-        options?: { contextId?: string },
+        options?: { contextId?: string; op?: SpurOp },
     ): Promise<{ taskId: string; contextId: string }> {
         this.calls.push(`send:${messageId}`);
         this.sendCount++;
@@ -92,6 +93,7 @@ class FakeClient implements A2aClient {
             text: _text,
             messageId,
             ...(options?.contextId === undefined ? {} : { contextId: options.contextId }),
+            ...(options?.op === undefined ? {} : { op: options.op }),
         };
         return { taskId: 'task-1', contextId: options?.contextId ?? 'ctx-1' };
     }
@@ -195,6 +197,20 @@ describe('1334 design §4.2: A2A task states map to the existing receipt vocabul
 });
 
 describe('1334: one keyed inbox request becomes one A2A turn', () => {
+    test('G84: a remote turn forwards the stored operation with its rendered text', async () => {
+        const h = await harness();
+        const op = { schema: 'spur.op/v1', type: 'task', id: '1582', action: 'verify' } as const;
+        const { message } = await h.inbox.send({
+            from: 'operator',
+            to: MEMBER.instanceId,
+            kind: 'request',
+            body: '/sp:dev-verify 1582',
+            op: JSON.stringify(op),
+        });
+        await h.transport.runMessage(MEMBER, message.id);
+        expect(h.client.lastSend).toMatchObject({ text: message.body, op });
+    });
+
     test('AC1/AC2: completed work persists remote identity BEFORE the wait and returns artifact text', async () => {
         const h = await harness();
         const result = await h.transport.dispatch(MEMBER, 'read only question', {

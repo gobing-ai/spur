@@ -532,7 +532,7 @@ export {
     isFeatureFile,
     readFeatureBody,
     readTaskAcceptanceCriteria,
-    readTaskRequirements,
+    readTaskReviewCriteria,
     type VerdictScenarioKeyGapDeps,
 } from './services/feature-check';
 export { createFeatureReceiptRunPort } from './services/feature-receipt-run-port';
@@ -960,6 +960,7 @@ export {
     type LightScope,
     lightScope,
     parseCoverageThreshold,
+    readReceiptStatus,
     readWorkspaceGraph,
     scanCoverageShortfalls,
     type WorkspaceGraph,
@@ -1282,6 +1283,7 @@ export {
     isRecordAuthoredReview,
     isRecordAuthoredSolution,
     listUntrackedFiles,
+    parseTesting,
     parseVerdict,
     readVerdict,
     renderReview,

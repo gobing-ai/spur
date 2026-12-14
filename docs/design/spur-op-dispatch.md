@@ -120,7 +120,7 @@ row, and answers `400 INVALID_ARGUMENT` for `op.unregistered` / `op.invalid`. Ta
 
 | type.action | Renders to | Mutates | Done when |
 | --- | --- | --- | --- |
-| `task.run` | `/sp:dev-run {id} --auto [--continue]` | code | task status `done` (the `done` guard already requires a PASS verdict) |
+| `task.run` | `/sp:dev-run {id} --auto [--continue]` | code | task status `done` and a PASS verdict |
 | `task.refine` | `/sp:dev-refine {id} --auto [--depth <v>]` | corpus | `spur task check {id} --as todo` passes |
 | `task.verify` | `/sp:dev-verify {id}` | corpus | verdict artifact for `{id}` reads PASS |
 | `task.review` | `/sp:dev-review {id}` | corpus | task `## Review` section non-placeholder |
@@ -138,6 +138,16 @@ row, and answers `400 INVALID_ARGUMENT` for `op.unregistered` / `op.invalid`. Ta
   peers use `a2a:` / `project`+`member`). A refusal fails the op; it never reroutes.
 - **Selected:** no `to` → existing role and capability resolution, then the `accepts` filter.
   Skipped members are named in the resolution diagnostic.
+- Send a typed initial request to the authenticated project route `POST /a2a/message:send`.
+  A pin resolves a local ID or instance ID. Without a pin, the registry supplies the role and
+  selection checks the member's executor or peer address, allowlist, and any required write
+  fence. The response's `routing.member` identifies the member for subsequent GetTask or
+  continuation calls, and `routing.skipped` explains rejected candidates. A project message ID
+  keys one inbox request even if a replay resolves a different member.
+- The existing member-addressed route rejects a pin for a different member. When a local alias
+  resolves to a peer, the outbound member URL carries that address and the peer receives the
+  typed operation without the sender's local alias. Peer credentials come from the declared
+  `authEnv` or token command.
 - **`accepts`** (new optional fleet-member field): glob list over `type.action`, e.g.
   `["task.*"]`. Absent = today's behavior (accepts every registered row) for compatibility.
   Advertised as Agent Card `skills` (one per accepted row); senders may pre-filter on the card; the
@@ -154,7 +164,7 @@ served address and the resolved member both carry it; `A2aTaskService.send` refu
 before the write and `card()` advertises one `spur.op:<type>.<action>` skill per accepted,
 non-internal row. The wire answers `400 OP_NOT_ACCEPTED` before the mutation guard, and
 `400 OP_NOT_WRITABLE` for a `code` row on an unfenced member; the remote turn derives the same work
-shape when the caller passed none. GTD selection and `resolveMembers` skip a non-accepting member and
+shape when the caller passed none and forwards the stored public operation beside the text. GTD selection and `resolveMembers` skip a non-accepting member and
 name it (`member-does-not-accept`, or `no candidate accepts <row>`).
 
 ### 4.4 Done
@@ -172,7 +182,8 @@ op task is `TASK_STATE_COMPLETED` and sets `metadata.opDone` (`done` |
 `turn-finished-not-done`) plus `metadata.opDoneDetail` naming the observed fact. An evaluation error,
 an unreadable reader and a context without readers all leave the task not-done (or carry no
 `opDone`), never `done`; no evaluation is persisted, so a task that lands later flips on the next
-get.
+get. Verdict-backed operations prefer the current run artifact and read the task's recorded
+Testing verdict when that artifact is absent, as it can be after a task lands in another checkout.
 
 ### 4.5 Migration
 
@@ -207,7 +218,8 @@ dispatch path — `stage.run` stays refused over the inbound HTTP route (1580 R4
   predicate (ADR-121 freshness + a different executor profile from the coder); `resolveMembers` uses
   the same freshness filter, and GTD admission holds a P0/P1 task with `reviewer-unavailable`
   (detail names each candidate and why it failed) before the lane opens or a slot is claimed. The
-  picked member returns to the idle pool; P2/P3 tasks and lane-less fleets keep today's admission.
+  picked member returns to the idle pool. An empty reviewer roster also blocks P0/P1 write lanes.
+  P2/P3 tasks and lane-less fleets keep today's admission.
 - **Precheck rerun safety.** Shipped by task 1577: `precheck` declares `resumeRerun: true` and each
   side effect is guarded.
 - **Auth posture (document only).** Set `SPUR_A2A_TOKEN` / `SPUR_MCP_TOKEN` and turn

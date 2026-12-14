@@ -4,7 +4,7 @@ name: "SpurOp targeting: pinned to, accepts allowlist, card skills and remote mu
 status: done
 template: feature-impl
 created_at: 2026-12-14T06:45:40.745Z
-updated_at: "2026-12-14T07:48:12.582Z"
+updated_at: "2026-12-14T21:17:38.917Z"
 feature_id: G84
 priority: P1
 tags:
@@ -108,6 +108,19 @@ G84 targeting so one action can run on one instance across machines without a ce
 
 **Notes.** `writeFenced` semantics are untouched (remote members stay unfenced until task 1579). `stage.run` is never advertised. Rejecting `task.*` for `feature.refine` is intended: a task-wide glob is not a catch-all.
 
+**G84 completion follow-up.** The authenticated project-level A2A send route resolves an explicit
+instance ID or local alias before accepting the operation. Automatic selection uses the registry
+role, resolved executor or peer address, row allowlist, and write fence. The routing response names
+the selected member and explains skipped candidates.
+
+- `apps/server/src/modules/a2a/index.ts:330` shares validation and admission with the existing
+  member-addressed SendMessage handler. Project-scoped message keys prevent duplicate enqueue when
+  selection changes between retries.
+- `packages/app/src/services/a2a-member-transport.ts:389` accepts a full Agent Card URL and
+  reuses its member base for typed requests. The remote member URL carries the resolved target.
+- `apps/server/tests/modules/a2a/spur-op-targeting.test.ts:171` verifies bearer authentication,
+  pin refusal without rerouting, automatic review selection, replay, and peer card and bearer use.
+
 ### Testing
 
 **Pipeline verify results**
@@ -116,19 +129,19 @@ G84 targeting so one action can run on one instance across machines without a ce
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | `packages/app/src/services/fleet-service.ts:584,680,700` carry the pre-existing `a2a`/`project`/`member` address fields through addresses and resolve; `packages/app/src/services/a2a-task-service.ts:296` refuses `op.not-accepted` for the addressed member and never falls back; `apps/server/tests/modules/a2a/spur-op-targeting.test.ts` — "a member that excludes the row refuses it and enqueues nothing" asserts the second member's inbox stays empty |
-| R2 | MET | `packages/config/src/index.ts:581` `accepts?: string[]`; `packages/app/src/services/fleet-service.ts:532` validates every glob at load; `packages/app/src/services/spur-op.ts:268` `acceptsRow` (Bun.Glob), `:281` `validateAcceptGlobs`; `packages/app/tests/services/fleet-service.test.ts` — "an accepts glob that matches no registered row fails load naming the glob"; `packages/app/tests/services/spur-op.test.ts` — accepts/exact/glob/absent cases |
-| R3 | MET | `packages/app/src/services/strategy-runtime.ts:244,335,342` GTD filter + `member-does-not-accept` hold naming the member and the row; `packages/app/src/workflow/fleet-dispatch.ts:300-315,405` `resolveMembers` filter + `no candidate accepts <row>` diagnostic; `packages/app/tests/workflow/fleet-dispatch.test.ts` — "a member whose accepts excludes stage.run is skipped and named, never dispatched" |
-| R4 | MET | `packages/app/src/services/a2a-task-service.ts:296` pre-enqueue `op.not-accepted`; `:720-737` `card()` advertises one `spur.op:<type>.<action>` skill per accepted, non-internal row; `apps/server/src/modules/a2a/index.ts:305-318` answers `OP_NOT_ACCEPTED` first; `apps/server/tests/modules/a2a/spur-op-targeting.test.ts` — card skill cases |
-| R5 | MET | `apps/server/src/modules/a2a/index.ts:320-337` mutation guard via `workForRow` + `writeFenced`; `packages/app/src/services/a2a-member-transport.ts:1522-1527` derives the same work shape on the remote turn when the caller passed none; `packages/app/src/services/spur-op.ts:299` `workForRow`; `apps/server/tests/modules/a2a/spur-op-targeting.test.ts` — "task.run is refused by the mutation reason, and a corpus row is accepted" |
+| R1 | MET | `apps/server/tests/modules/a2a/spur-op-targeting.test.ts:175` passed for pinned refusal and no fallback. The peer test at line 207 passed for full card URL, typed send, and bearer from authEnv. |
+| R2 | MET | `packages/app/src/services/fleet-service.ts:532` validates configured globs. The allowlist specifications at `packages/app/tests/services/spur-op.test.ts:128` passed. |
+| R3 | MET | `apps/server/tests/modules/a2a/spur-op-targeting.test.ts:183` passed for selection by role and eligibility with allowlist and unresolved-candidate diagnostics. The GTD and stage diagnostics passed at `packages/app/tests/services/strategy-runtime.test.ts:301` and `packages/app/tests/workflow/fleet-dispatch.test.ts:321`. |
+| R4 | MET | `apps/server/tests/modules/a2a/spur-op-targeting.test.ts` passed for pre-enqueue refusal and Agent Card skills. |
+| R5 | MET | The receiver's mutation-fence tests in `apps/server/tests/modules/a2a/spur-op-targeting.test.ts` passed. `packages/app/src/services/a2a-member-transport.ts:1526` derives code work on the outbound turn. `packages/app/tests/services/agent-loop-service.test.ts:1396` passed for both addressed and project-scoped request keys, proving neither executes in the project root without its required worktree. |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 | MET | test | `apps/server/tests/modules/a2a/spur-op-targeting.test.ts` — "a member that excludes the row refuses it and enqueues nothing" (no second member contacted) |
-| AC2 | MET | test | `packages/app/tests/workflow/fleet-dispatch.test.ts` — "a member whose accepts excludes stage.run is skipped and named"; `packages/app/tests/services/spur-op.test.ts` — accepts-row resolution cases |
-| AC3 | MET | test | `packages/app/tests/services/fleet-service.test.ts` — "addresses and resolution carry the declared accepts" over the existing `a2a`/`project` address fields; `apps/server/tests/modules/a2a/spur-op-targeting.test.ts` — "a remote peer is addressed through its declared card and stays read-only for code" |
-| AC4 | MET | test | `apps/server/tests/modules/a2a/spur-op-targeting.test.ts` — "the receiver enforces its allowlist" + "the card advertises one skill per accepted, non-internal row" |
-| AC5 | MET | test | `apps/server/tests/modules/a2a/spur-op-targeting.test.ts` — "a code row is refused for an unfenced member"; `apps/server/tests/modules/a2a/spur-op-routes.test.ts` — same over the wire |
+| R5 — A pinned target that refuses fails without rerouting | MET | test | `apps/server/tests/modules/a2a/spur-op-targeting.test.ts:175` passed. The refusal names the pinned member and neither member gets an inbox row. |
+| R6 — An untargeted SpurOp resolves through roles, capabilities and accepts | MET | test | `apps/server/tests/modules/a2a/spur-op-targeting.test.ts:183` passed for selected and skipped reviewers and a replay with one request. |
+| R7 — A peer on another machine is addressed through its existing a2a card field | MET | test | `apps/server/tests/modules/a2a/spur-op-targeting.test.ts:207` passed through the native HTTP client with a simulated peer. It asserts the configured card pathname and authenticated typed SendMessage pathname and payload. |
+| R8 — A receiver enforces its accepts allowlist and advertises it on its Agent Card | MET | test | Receiver allowlist and Agent Card skill cases in `apps/server/tests/modules/a2a/spur-op-targeting.test.ts` passed. |
+| R9 — A remote peer refuses a mutating action until remote write landing exists | MET | test | Code fencing and verify admission cases in `apps/server/tests/modules/a2a/spur-op-targeting.test.ts` passed. |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review

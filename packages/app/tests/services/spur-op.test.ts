@@ -176,7 +176,7 @@ describe('1582 — done is read from the corpus, per row (R1/R2)', () => {
     test('task.run is done only when the task reads done', async () => {
         expect(await evaluateSpurOpDone(op(), deps({ taskStatus: async () => 'done' }))).toEqual({
             done: true,
-            detail: 'task 1234 status done',
+            detail: 'task 1234 status done, verdict PASS',
         });
         expect(await evaluateSpurOpDone(op(), deps({ taskStatus: async () => 'testing' }))).toEqual({
             done: false,

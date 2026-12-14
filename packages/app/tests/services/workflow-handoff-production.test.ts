@@ -52,6 +52,7 @@ function config(): SpurConfig {
                         axes: { fsWrite: { state: 'available', provenance: 'native-known' } },
                     },
                 },
+                { name: 'review-profile', agent: 'claude', disabled: false },
             ],
             fleet: {
                 enabled: true,
@@ -61,6 +62,7 @@ function config(): SpurConfig {
                 members: [
                     { id: 'planner', role: 'planner', purpose: 'orchestrator', executor: 'writer' },
                     { id: 'coder', role: 'coder', executor: 'writer' },
+                    { id: 'reviewer', role: 'reviewer', executor: 'review-profile' },
                 ],
             },
         },

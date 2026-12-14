@@ -217,8 +217,8 @@ override that replaces `task-pipeline.yaml` cannot define a decision it never he
 action may therefore declare `optionalCatalogFallback: <literal>`: when its id is absent from every
 loaded layer — or the decision service is unavailable — the action writes a degraded row with
 `value: <literal>`, `reason: missing-catalog` and `invocationId: null` instead of failing the
-pipeline. Composition lint tolerates the absent id only for such an action; a declared id with a
-non-decidable type is still diagnosed, and every action without the option keeps strict lookup.
+pipeline. Composition lint tolerates the absent id only for such an action. Invalid definitions
+and non-decidable types still produce diagnostics, and actions without the option keep strict lookup.
 
 The shipped instance is `task-evidence-support`, run by the review state as an opt-in shadow
 (`verificationEvidenceShadow`, off by default) after the review verdict and approval folds, with

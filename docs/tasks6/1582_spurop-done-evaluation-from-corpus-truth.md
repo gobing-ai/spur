@@ -4,7 +4,7 @@ name: SpurOp done evaluation from corpus truth
 status: done
 template: feature-impl
 created_at: 2026-12-14T06:45:40.745Z
-updated_at: "2026-12-14T07:53:12.576Z"
+updated_at: "2026-12-14T21:32:15.278Z"
 feature_id: G84
 priority: P1
 tags:
@@ -96,12 +96,12 @@ G84: an A2A terminal state only means the turn ended. Done must be the corpus, a
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | `packages/app/src/services/spur-op.ts:344` `evaluateSpurOpDone` covers all six `row.done` conditions (`task-done`, `task-ready`, `verify-pass`, `review-written`, `feature-refined`, `stage-result`); `:317` `SpurOpDoneDeps`; `packages/app/tests/services/spur-op.test.ts` — one case per condition, `stage.run` claiming nothing, and a throwing reader |
-| R2 | MET | `packages/app/src/services/a2a-task-service.ts:1082` evaluates only for a completed op task; `packages/app/src/services/a2a-task-mapping.ts:101-103` `opDone`/`opDoneDetail`; `apps/server/src/modules/a2a/index.ts:112` wires real readers; `packages/app/tests/services/a2a-task-service.test.ts` — "a finished turn with the task still in testing is turn-finished-not-done, and flips on land", "an evaluator error is never done and names the error", "a text-only task and a receiver without corpus readers carry no opDone" |
+| R1 | MET | `packages/app/src/services/spur-op.ts:349` now requires both done and PASS for task.run. `packages/app/tests/services/spur-op.test.ts:176` and line 188 passed for all registry completion modes. `apps/server/src/modules/a2a/index.ts:133` reads the run artifact or the recorded Testing verdict when the artifact is absent. The fix pass re-evaluated `.spur/run/1582-verdict.json` lines 3–23. |
+| R2 | MET | `packages/app/tests/services/a2a-task-service.test.ts:603` passed for incomplete, done-without-PASS and certified states. The HTTP GetTask cases at `apps/server/tests/modules/a2a/spur-op-targeting.test.ts:277` exercise current and recorded verdicts, a final Review section, structural checks, and unreadable corpus. |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 | MET | test | `packages/app/tests/services/a2a-task-service.test.ts` — the turn-finished case asserts `opDone: 'turn-finished-not-done'` with `opDoneDetail` naming `testing`, then `done` after the corpus status lands; the error case asserts the error text, never `done` |
+| R4 — Done is read from the corpus, not from the turn ending | MET | test | `apps/server/tests/modules/a2a/spur-op-targeting.test.ts:278` passed. The HTTP receipt reports done only once the corpus has done status and a PASS verdict. |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review

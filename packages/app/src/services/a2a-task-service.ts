@@ -81,6 +81,7 @@ export function a2aMutationReason(work: A2aWorkShape | undefined, writeFenced = 
 /** The member slice this service needs. Only the credential variable NAME is ever involved. */
 export interface A2aMember {
     instanceId: string;
+    localId?: string;
     /** The member's declared card URL, when it is remote (a local member serves its own card). */
     a2a?: string;
     /** The local project and its member id, when the target is project-addressed (1395). */
@@ -271,7 +272,8 @@ export class A2aTaskService {
         const wanted = decode(segment);
         return (
             members.find((member) => member.instanceId === wanted) ??
-            members.find((member) => member.instanceId.endsWith(`-${wanted}`)) ??
+            members.find((member) => (member.localId ?? '') === wanted) ??
+            members.find((member) => member.localId === undefined && member.instanceId.endsWith(`-${wanted}`)) ??
             null
         );
     }

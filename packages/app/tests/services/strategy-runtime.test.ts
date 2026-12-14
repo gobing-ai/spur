@@ -295,6 +295,25 @@ describe('restStrategy.select (0838 R2)', () => {
 });
 
 describe('gtdStrategy.select (0838 R3/R4)', () => {
+    test('1581 R3: a hold names every eligible coder whose allowlist excludes task.run', () => {
+        const result = gtdStrategy.select(
+            pureCtx({
+                candidates: [task('0801', { tags: [FLEET_AUTO_TAG] })],
+                idleInstances: ['coder-a', 'coder-b', 'reviewer'].map((instanceId) => ({
+                    instanceId,
+                    role: instanceId === 'reviewer' ? 'reviewer' : 'coder',
+                    executor: 'writer',
+                    enabled: true,
+                    writeCapable: true,
+                    capabilityState: 'available',
+                    accepts: ['task.verify'],
+                })),
+            }),
+        );
+        expect(result.holds).toEqual([
+            { wbs: '0801', reason: 'member-does-not-accept', detail: 'coder-a, coder-b exclude task.run' },
+        ]);
+    });
     test('priority chooses the work before a scarce idle instance is consumed', () => {
         const result = gtdStrategy.select(
             pureCtx({
@@ -1030,7 +1049,10 @@ describe('managed GTD dispatch and reconciliation (G62)', () => {
         }
     });
 
-    test('1586 R2: a P0/P1 task holds when the only reviewer shares the coder executor', async () => {
+    test.each([
+        ['no reviewer is configured', []],
+        ['the only reviewer shares the coder executor', [{ id: 'rev', role: 'reviewer', executor: 'writer' }]],
+    ] as const)('1586 R2: a P0/P1 task holds when %s', async (_reason, reviewers) => {
         const rig = await makeRig({
             strategy: 'gtd',
             fleet: {
@@ -1038,8 +1060,7 @@ describe('managed GTD dispatch and reconciliation (G62)', () => {
                 members: [
                     { id: 'orch', role: 'planner', purpose: 'orchestrator', executor: 'writer' },
                     { id: 'coder', executor: 'writer' },
-                    // Same profile as the coder: the result would be judged by its own configuration.
-                    { id: 'rev', role: 'reviewer', executor: 'writer' },
+                    ...reviewers,
                 ],
             },
         });
@@ -1074,6 +1095,13 @@ describe('managed GTD dispatch and reconciliation (G62)', () => {
             const ticked = await rig.runtime.tick(rig.project, { ownerEpoch: 1, orchestratorId: 'proj-orch' });
             expect(ticked.dispatched.map((entry) => entry.taskId)).toContain('0841');
             expect(ticked.holds.some((entry) => entry.reason === 'reviewer-unavailable')).toBe(false);
+            const inbox = new InboxService({ getDb: async () => rig.db });
+            const { messages } = await inbox.list('proj-coder', 'in');
+            expect(JSON.parse(messages[0]?.op ?? 'null')).toMatchObject({
+                type: 'task',
+                action: 'run',
+                payload: { vars: { deferFeatureSync: 'true' } },
+            });
         } finally {
             rig.runtime.stop();
             await rig.cleanup();

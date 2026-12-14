@@ -600,16 +600,24 @@ describe('1582 R2: done is corpus truth, not the turn ending', () => {
         return { ...h, taskId };
     }
 
-    test('a finished turn with the task still in testing is turn-finished-not-done, and flips on land', async () => {
+    test('a finished turn stays turn-finished-not-done until the corpus has both done and PASS', async () => {
         let status = 'testing';
-        const { service, taskId } = await completedTask({ opDone: opDoneFor(() => status) }, { action: 'run' });
+        let pass = false;
+        const { service, taskId } = await completedTask(
+            { opDone: { ...opDoneFor(() => status), verdictPass: async () => pass } },
+            { action: 'run' },
+        );
         const first = await service.get(MEMBER, taskId);
         expect(first?.task?.metadata?.opDone).toBe('turn-finished-not-done');
         expect(first?.task?.metadata?.opDoneDetail).toContain('testing');
         // The evaluation is read lazily: a later landing needs no writer to flip the answer.
         status = 'done';
-        const second = await service.get(MEMBER, taskId);
-        expect(second?.task?.metadata?.opDone).toBe('done');
+        const unverified = await service.get(MEMBER, taskId);
+        expect(unverified?.task?.metadata?.opDone).toBe('turn-finished-not-done');
+        expect(unverified?.task?.metadata?.opDoneDetail).toContain('verdict not PASS');
+        pass = true;
+        const verified = await service.get(MEMBER, taskId);
+        expect(verified?.task?.metadata?.opDone).toBe('done');
     });
 
     test('an evaluator error is never done and names the error', async () => {

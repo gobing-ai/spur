@@ -79,6 +79,7 @@ function isWritePilotPriority(candidate: { frontmatter?: Record<string, unknown>
     return typeof priority === 'string' && WRITE_PILOT_PRIORITIES.includes(priority);
 }
 
+/** The reason a strategy kept a task out of the dispatch queue. */
 export type DispatchHoldReason =
     | 'unauthorized'
     | 'not-ready'
@@ -346,19 +347,14 @@ export const gtdStrategy: Strategy = {
             }
             // 4. capacity — an instance holding a run is not idle; once idle
             //    runs out every remaining survivor holds (R4: no silent skip).
-            const assignee = candidate.frontmatter.assignee;
-            const memberIndex = idle.findIndex(
-                (member) =>
-                    acceptsRun(member) &&
-                    (typeof assignee === 'string' && assignee !== ''
-                        ? member.instanceId === assignee
-                        : member.role === undefined || member.role === 'coder'),
-            );
+            const memberIndex = idle.findIndex((member) => acceptsRun(member) && accepts(member, candidate));
             const member = memberIndex < 0 ? undefined : idle.splice(memberIndex, 1)[0];
             if (member === undefined) {
-                const refusing = idle.find((candidateMember) => !acceptsRun(candidateMember));
-                if (refusing !== undefined && runRow !== undefined) {
-                    hold('member-does-not-accept', `${refusing.instanceId} excludes ${runRow.type}.${runRow.action}`);
+                const refusing = idle.filter((member) => accepts(member, candidate) && !acceptsRun(member));
+                if (refusing.length > 0 && runRow !== undefined) {
+                    const names = refusing.map((member) => member.instanceId).join(', ');
+                    const verb = refusing.length === 1 ? 'excludes' : 'exclude';
+                    hold('member-does-not-accept', `${names} ${verb} ${runRow.type}.${runRow.action}`);
                     continue;
                 }
                 const blocked = blockedIdle.find((candidateMember) => accepts(candidateMember, candidate));
@@ -369,31 +365,23 @@ export const gtdStrategy: Strategy = {
                 hold('no-idle-instance');
                 continue;
             }
-            // 4b. Reviewer eligibility (G84 1586 R2). A P0/P1 task opens a write lane whose result
+            // 5. Executor resolution — '' is the unresolved marker (0835); the
+            //    unusable member stays consumed.
+            if (member.executor === '' || member.capabilityState === 'unknown') {
+                hold('executor-unavailable');
+                continue;
+            }
+            // 6. Reviewer eligibility (G84 1586 R2). A P0/P1 task opens a write lane whose result
             //     needs a fresh, distinct-profile reviewer; without one the coder would burn a turn
             //     and a slot for work nobody can certify, so the task holds BEFORE the lane opens and
             //     the picked member returns to the idle pool.
-            const roster = ctx.members ?? idle;
-            if (
-                lanes !== undefined &&
-                isWritePilotPriority(candidate) &&
-                // A fleet that declares no reviewer never had this gate: holding it would deadlock
-                // every P0/P1 lane task, so the check applies where a reviewer is declared (1586 R3
-                // keeps today's admission for everything else).
-                roster.some((candidateMember) => candidateMember.enabled && candidateMember.role === 'reviewer')
-            ) {
-                const reviewer = freshReviewerAvailable(roster, member);
+            if (lanes !== undefined && isWritePilotPriority(candidate)) {
+                const reviewer = freshReviewerAvailable(ctx.members ?? idle, member);
                 if (!reviewer.ok) {
                     idle.splice(0, 0, member);
                     hold('reviewer-unavailable', reviewer.reason);
                     continue;
                 }
-            }
-            // 5. executor resolution — '' is the unresolved marker (0835); the
-            //    unusable member stays consumed.
-            if (member.executor === '' || member.capabilityState === 'unknown') {
-                hold('executor-unavailable');
-                continue;
             }
             decisions.push({
                 projectPath: ctx.projectPath,

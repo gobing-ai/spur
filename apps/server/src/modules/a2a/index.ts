@@ -14,6 +14,8 @@ import {
     findSpurOpRow,
     normalizeProjectPath,
     ProjectRegistry,
+    parseTesting,
+    type ResolvedFleetMember,
     readVerdict,
     SPUR_OP_MEDIA_TYPE,
     type SpurOp,
@@ -23,7 +25,8 @@ import {
 } from '@gobing-ai/spur-app';
 import { buildConfigFromEnv } from '@gobing-ai/spur-config';
 import { isLocalHost, resolveProjectGatewayUrl } from '@gobing-ai/spur-config/loader';
-import type { Hono } from 'hono';
+import { MarkdownDocument } from '@gobing-ai/spur-domain';
+import type { Context, Hono } from 'hono';
 import type { ServerContext } from '../../context';
 import { bearerEnv, bearerGuard } from '../../middleware/bearer-guard';
 import type { ServerModule } from '../types';
@@ -62,6 +65,7 @@ function localCardOrigin(ctx: ServerContext): string | undefined {
 
 /** The fleet seam the inbox module uses: an injected `fleetService()` wins, else resolve locally. */
 interface FleetSeams {
+    listFleetMembers?(projectPath: string): Promise<ResolvedFleetMember[]>;
     memberAddresses(projectPath: string): Promise<
         {
             instanceId: string;
@@ -99,9 +103,8 @@ function a2aSettings(ctx: ServerContext): {
 
 /** The `## Review` body of one task file, or null when the section is absent or a placeholder. */
 function reviewSection(content: string): string | null {
-    const match = /^###?\s+Review\s*$([\s\S]*?)(?=^###?\s|Z)/m.exec(content);
-    if (match === null) return null;
-    const body = (match[1] ?? '').replace(/<!--[\s\S]*?-->/g, '').trim();
+    const section = MarkdownDocument.parse(content, 'task').getSection('Review');
+    const body = (section ?? '').replace(/<!--[\s\S]*?-->/g, '').trim();
     return body === '' ? null : body;
 }
 
@@ -129,12 +132,14 @@ function buildOpDoneDeps(ctx: ServerContext): SpurOpDoneDeps | undefined {
             }
         },
         verdictPass: async (wbs) => {
-            try {
-                const verdict = await readVerdict(ctx.fs, join(ctx.runDir, `${wbs}-verdict.json`), wbs);
-                return verdict.verdict === 'PASS';
-            } catch {
-                return false;
+            const path = join(ctx.runDir, `${wbs}-verdict.json`);
+            if (await ctx.fs.exists(path)) {
+                const verdict = await readVerdict(ctx.fs, path, wbs);
+                return verdict.wbs === wbs && verdict.verdict === 'PASS';
             }
+            // Landed tasks retain Testing evidence when the local run artifact no longer exists.
+            const recorded = parseTesting((await ctx.taskService().show(wbs)).content, wbs);
+            return recorded.kind === 'valid' && recorded.verdict.verdict === 'PASS';
         },
         reviewWritten: async (wbs) => {
             try {
@@ -144,12 +149,8 @@ function buildOpDoneDeps(ctx: ServerContext): SpurOpDoneDeps | undefined {
             }
         },
         featureHasBacklog: async (featureId) => {
-            try {
-                const tasks = await ctx.taskService().list({ featureId });
-                return tasks.some((task) => task.status === 'backlog');
-            } catch {
-                return false;
-            }
+            const tasks = await ctx.taskService().list({ featureId });
+            return tasks.some((task) => task.status === 'backlog');
         },
     };
 }
@@ -164,33 +165,34 @@ function taskService(ctx: ServerContext) {
             a2aContinueTask?: (request: A2aContinuationRequest) => Promise<void>;
         }
     ).a2aContinueTask;
+    const getDb = ctx.getDb.bind(ctx);
+    const reloadAgentConfig = ctx.reloadAgentConfig?.bind(ctx);
     const fleet = new FleetService({
         output: {
-            write: (message) => ctx.logger.info(message),
-            error: (message) => ctx.logger.warn(message),
+            write: ctx.logger.info.bind(ctx.logger),
+            error: ctx.logger.warn.bind(ctx.logger),
         },
         fs: ctx.fs,
-        reloadAgentConfig: () => ctx.reloadAgentConfig(),
-        openDb: () => ctx.getDb(),
+        ...(reloadAgentConfig === undefined ? {} : { reloadAgentConfig }),
+        openDb: getDb,
     });
     const transport = new A2aMemberTransport({
         cwd: ctx.cwd,
         fs: ctx.fs,
-        getDb: () => ctx.getDb(),
+        getDb,
         env: bearerEnv(ctx),
         cardRefs: envProjectCardRefResolver({ env: bearerEnv(ctx) }),
     });
     const productionContinuation = createA2aContinuationReceiver({
-        getDb: () => ctx.getDb(),
-        members: () => fleet.listFleetMembers(ctx.cwd),
+        getDb,
+        members: fleet.listFleetMembers.bind(fleet, ctx.cwd),
         transport,
         local: createA2aLocalContinuationReceiver({
             fs: ctx.fs,
             runDir: ctx.runDir,
-            getDb: () => ctx.getDb(),
+            getDb,
             workflow: {
-                continuePaused: (runId, options) => ctx.workflowService().continuePaused(runId, options),
-                continueMember: (runId, options) =>
+                continuePaused: (runId, options) =>
                     ctx.workflowService().memberContinuation().continuePaused(runId, options),
                 pendingGate: (runId) => ctx.workflowService().memberContinuation().pendingGate(runId),
                 workspacePath: (runId) => ctx.workflowService().memberContinuation().workspacePath(runId),
@@ -201,7 +203,7 @@ function taskService(ctx: ServerContext) {
     // services this context already owns. A context that cannot read a fact reports it as not done.
     const opDone = buildOpDoneDeps(ctx);
     const tasks = new A2aTaskService({
-        getDb: () => ctx.getDb(),
+        getDb,
         fs: ctx.fs,
         runDir: ctx.runDir,
         cwd: ctx.cwd,
@@ -211,6 +213,7 @@ function taskService(ctx: ServerContext) {
                 .map(
                     (member): A2aMember => ({
                         instanceId: member.instanceId,
+                        ...(member.localId === undefined ? {} : { localId: member.localId }),
                         ...(member.executor === undefined ? {} : { executor: member.executor }),
                         ...(member.role === undefined ? {} : { role: member.role }),
                         ...(member.purpose === undefined ? {} : { purpose: member.purpose }),
@@ -228,6 +231,20 @@ function taskService(ctx: ServerContext) {
     });
     return {
         tasks,
+        async runnableMembers(): Promise<Set<string> | undefined> {
+            const members = await fleetOver(ctx, fleet).listFleetMembers?.(ctx.cwd);
+            return members === undefined
+                ? undefined
+                : new Set(
+                      members
+                          .filter(
+                              (item) =>
+                                  item.enabled &&
+                                  (item.executor !== '' || item.a2a !== undefined || item.project !== undefined),
+                          )
+                          .map((item) => item.instanceId),
+                  );
+        },
         async writeFenced(instanceId: string): Promise<boolean> {
             const config = typeof ctx.reloadAgentConfig === 'function' ? await ctx.reloadAgentConfig() : ctx.spurConfig;
             const declaration = config?.agent?.fleet;
@@ -292,7 +309,7 @@ export const a2aModule: ServerModule = {
             });
         }
         const authorize = guard.authorize;
-        const { tasks, writeFenced } = taskService(ctx);
+        const { tasks, runnableMembers, writeFenced } = taskService(ctx);
 
         app.get(`/a2a/members/:member/${CARD_SUFFIX}`, async (c) => {
             // 1421 R3: public by design (the one route with no `authorize`). It exposes only
@@ -311,12 +328,12 @@ export const a2aModule: ServerModule = {
             return c.json(tasks.card(member, origin, await writeFenced(member.instanceId)));
         });
 
-        app.post(`/a2a/members/:member/${SEND_PATH}`, async (c) => {
+        const send = async (c: Context) => {
             const denied = authorize(c);
             if (denied !== null) return denied;
             const segment = c.req.param('member');
-            const member = await tasks.resolveMember(segment);
-            if (member === null) return notFoundMember(segment);
+            let member = await tasks.resolveMember(segment);
+            if (segment !== undefined && member === null) return notFoundMember(segment);
             const body = await readJson(c);
             const message = body?.message as Record<string, unknown> | undefined;
             const messageId = typeof message?.messageId === 'string' ? message.messageId.trim() : '';
@@ -363,6 +380,59 @@ export const a2aModule: ServerModule = {
                     400,
                 );
             }
+            if (segment === undefined && (internalRow === undefined || message?.taskId !== undefined)) {
+                return c.json(a2aError(400, 'INVALID_ARGUMENT', 'Project send requires an initial SpurOp'), 400);
+            }
+            const pinned = spurOp?.to;
+            if (pinned !== undefined) {
+                const target = await tasks.resolveMember(pinned);
+                if (target === null) return notFoundMember(pinned);
+                if (member !== null && member.instanceId !== target.instanceId) {
+                    return c.json(
+                        a2aError(
+                            400,
+                            'INVALID_ARGUMENT',
+                            `Operation target ${pinned} disagrees with the member address`,
+                        ),
+                        400,
+                    );
+                }
+                member = target;
+            }
+            const work = internalRow === undefined ? undefined : workForRow(internalRow);
+            const skipped: Array<{ member: string; reason: string }> = [];
+            if (member === null && internalRow !== undefined) {
+                const operation = `${internalRow.type}.${internalRow.action}`;
+                const runnable = await runnableMembers();
+                for (const candidate of await tasks.members()) {
+                    if (candidate.role !== internalRow.role) continue;
+                    if (!acceptsRow(candidate.accepts, internalRow)) {
+                        skipped.push({ member: candidate.instanceId, reason: `does not accept ${operation}` });
+                        continue;
+                    }
+                    if (runnable !== undefined && !runnable.has(candidate.instanceId)) {
+                        skipped.push({ member: candidate.instanceId, reason: 'no resolved executor or peer address' });
+                        continue;
+                    }
+                    if (work !== undefined && !(await writeFenced(candidate.instanceId))) {
+                        skipped.push({ member: candidate.instanceId, reason: 'no fenced write lane' });
+                        continue;
+                    }
+                    member = candidate;
+                    break;
+                }
+            }
+            if (member === null) {
+                const reason = skipped.map((entry) => `${entry.member} ${entry.reason}`).join(', ');
+                return c.json(
+                    a2aError(
+                        400,
+                        'FAILED_PRECONDITION',
+                        `No eligible fleet member for ${internalRow?.role ?? 'operation'}${reason === '' ? '' : ` (${reason})`}`,
+                    ),
+                    400,
+                );
+            }
             // 1581 R4: the receiver's allowlist is answered first, so a member that does not want
             // the action hears that — not a mutation reason about work it never accepted.
             if (internalRow !== undefined && !acceptsRow(member.accepts, internalRow)) {
@@ -382,7 +452,6 @@ export const a2aModule: ServerModule = {
             // 1581 R5: the wire is a cross-machine path, so a code-shaped row needs a tree this
             // member actually fences. `writeFenced` is false for any remote member, which is what
             // keeps a peer read-only until remote write landing (1579) changes that predicate.
-            const work = internalRow === undefined ? undefined : workForRow(internalRow);
             if (work !== undefined) {
                 const mutation = a2aMutationReason(work, await writeFenced(member.instanceId));
                 if (mutation !== null) {
@@ -406,10 +475,15 @@ export const a2aModule: ServerModule = {
                         ...(message?.taskId === undefined ? {} : { taskId: message.taskId as string }),
                         ...(message?.contextId === undefined ? {} : { contextId: message.contextId as string }),
                     },
-                    { requestKey: tasks.requestKey(member, messageId) },
+                    {
+                        requestKey: segment === undefined ? `a2a::${messageId}` : tasks.requestKey(member, messageId),
+                    },
                 );
                 // 1377 R2/R4: ids and the inbox's own dedup truth only — never the body text.
-                return c.json({ task: outcome.task ?? null });
+                return c.json({
+                    task: outcome.task ?? null,
+                    ...(segment === undefined ? { routing: { member: member.instanceId, skipped } } : {}),
+                });
             } catch (error) {
                 if (error instanceof Error && error.name === 'ValidationError') {
                     return c.json(a2aError(400, 'INVALID_ARGUMENT', error.message), 400);
@@ -426,7 +500,9 @@ export const a2aModule: ServerModule = {
                 }
                 throw error;
             }
-        });
+        };
+        app.post(`/a2a/${SEND_PATH}`, send);
+        app.post(`/a2a/members/:member/${SEND_PATH}`, send);
 
         app.get('/a2a/members/:member/tasks/:id', async (c) => {
             const denied = authorize(c);

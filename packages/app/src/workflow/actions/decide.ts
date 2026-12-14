@@ -11,7 +11,7 @@ import {
 } from '../../decision/decision-events';
 import { readDecisionEvidence } from '../../decision/decision-evidence-input';
 import type { DecisionLogSink, DecisionPhase } from '../../decision/decision-log';
-import type { DecisionDescription, DecisionService } from '../../decision/decision-service';
+import { type DecisionDescription, type DecisionService, UnknownDecisionError } from '../../decision/decision-service';
 import type { SystemEventBus } from '../../services/system-event-tap';
 import { DEFAULT_MIN_CONFIDENCE, type DecideMethod, type DecideResult, runDecide } from '../decide';
 import type { WorkflowObservabilityBus } from '../observability';
@@ -430,8 +430,10 @@ export class DecideActionRunner implements ActionRunner {
             try {
                 description = (await this.service())?.describe(options.decision);
             } catch (error) {
-                const row = await missingCatalog(error instanceof Error ? error.message : String(error));
-                if (row !== null) return row;
+                if (error instanceof UnknownDecisionError) {
+                    const row = await missingCatalog(error.message);
+                    if (row !== null) return row;
+                }
                 return {
                     ok: false,
                     error: `${DECIDE_KIND}: ${error instanceof Error ? error.message : String(error)}`,
@@ -491,7 +493,7 @@ export class DecideActionRunner implements ActionRunner {
             const message = `${DECIDE_KIND}: ${error instanceof Error ? error.message : String(error)}`;
             // An absent catalog id is the optional-fallback case; every other describe failure
             // (corrupt or ambiguous definition) stays diagnosed as a failed action.
-            if (options.optionalCatalogFallback !== undefined && /unknown|not found|no decision/i.test(message)) {
+            if (error instanceof UnknownDecisionError) {
                 const row = await missingCatalog(message);
                 if (row !== null) return row;
             }

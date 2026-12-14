@@ -4,7 +4,7 @@ name: Fleet as the default agent.run surface for fleet-enabled projects
 status: done
 template: feature-impl
 created_at: 2026-12-14T06:45:40.746Z
-updated_at: "2026-12-14T08:09:40.015Z"
+updated_at: "2026-12-14T19:15:26.598Z"
 feature_id: G84
 priority: P2
 tags:
@@ -93,13 +93,13 @@ Readiness follow-up: fleet is opt-in via `vars.agent=fleet` (workflow-run-vars.t
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | `packages/app/src/services/workflow-run-vars.ts:52` `fleetDefaultExecutorVar` returns `{executor: 'fleet'}` when `agent.fleet.enabled === true` and the caller set neither `executor` nor `agent`; `packages/app/src/services/workflow-run-ops.ts:131` merges it before the caller vars (caller wins); `packages/app/tests/services/workflow-run-vars.test.ts` — enabled case incl. a caller map with unrelated vars |
-| R2 | MET | `workflow-run-vars.ts:57-61` — `SPUR_SPEC_ID` set → no injection; explicit `executor`/`agent` → none; fleet disabled/undeclared/`agent.fleet` absent → none; `packages/app/tests/services/workflow-run-vars.test.ts` — four cases covering exactly those |
-| R3 | MET | `packages/app/tests/services/workflow-run-ops.test.ts` — "the run records executor=fleet …" reads the run's persisted `effectiveVars` snapshot (the same source a resume reads) and asserts `executor === 'fleet'`; the sibling case asserts an explicit `host` survives |
+| R1 | MET | `packages/app/src/services/workflow-run-ops.ts:131` injects config-tier defaults before caller vars. `packages/app/tests/services/workflow-run-vars.test.ts:61` passed. |
+| R2 | MET | `packages/app/tests/services/workflow-run-vars.test.ts:66` through line 78 passed for explicit caller vars, disabled or undeclared fleet, and member recursion prevention. |
+| R3 | MET | `packages/app/tests/services/workflow-run-ops.test.ts:133` and line 147 passed for effective executor persistence and explicit host precedence. |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 | MET | test | `packages/app/tests/services/workflow-run-ops.test.ts` — a fleet-enabled project's run persists `executor: fleet` with no caller surface, and `host` when the caller names one |
+| R12 — A fleet-enabled project delegates agent.run stages to the fleet by default | MET | test | `packages/app/tests/services/workflow-run-ops.test.ts:133` and `packages/app/tests/workflow/fleet-dispatch.test.ts:129` passed for the default and the actual fleet dispatch surface. Disabled and undeclared fleet cases passed at `packages/app/tests/services/workflow-run-vars.test.ts:72`. |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review

@@ -389,7 +389,7 @@ export class A2aHttpClient implements A2aClient {
     private baseUrl(member: A2aMemberRef): string {
         const ref = this.cardRef(member).trim();
         const withScheme = /^[a-z][a-z0-9+.-]*:\/\//i.test(ref) ? ref : `http://${ref}`;
-        return withScheme.replace(/\/+$/, '');
+        return withScheme.replace(/\/+$/, '').replace(/\/\.well-known\/agent-card\.json$/, '');
     }
 
     private cardRef(member: A2aMemberRef): string {
@@ -1536,8 +1536,13 @@ export class A2aMemberTransport {
                         ? notStartedTurn(messageId, reason)
                         : unknownTurn(messageId, { reason });
                 }
+                // The pin belongs to the sending roster. The peer's member URL already carries the resolved target.
+                const remoteOp = rowOfOp === null || row?.internal === true ? undefined : { ...rowOfOp, to: undefined };
                 const sent = await this.withinBudget(deadline, (budget) =>
-                    this.client.send(target, message.body, message.requestKey ?? message.id, budget),
+                    this.client.send(target, message.body, message.requestKey ?? message.id, {
+                        ...budget,
+                        ...(remoteOp === undefined ? {} : { op: remoteOp }),
+                    }),
                 );
                 remoteTaskId = sent.taskId;
                 remoteContextId = sent.contextId;
