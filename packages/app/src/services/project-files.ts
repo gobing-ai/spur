@@ -4,6 +4,7 @@ import { readConfinedFileBytes } from '../workflow/run-record';
 
 const MAX_PREVIEW_BYTES = 256 * 1024;
 const MAX_INVENTORY_BYTES = 4 * 1024 * 1024;
+const MAX_FILTER_RESULTS = 200;
 const git = new NodeProcessExecutor({ defaultTimeout: 5_000, defaultMaxOutput: MAX_INVENTORY_BYTES });
 
 const fileErrors = {
@@ -86,16 +87,42 @@ function projectPath(cwd: string, path: string) {
     throw new ProjectFilesError('NOT_FOUND');
 }
 
-/** List eligible immediate children in the local project working tree. */
-export async function listProjectFiles(cwd: string, path = '') {
+/** List eligible immediate children (or matching nested files when `query` is non-empty) in the local project working tree. */
+export async function listProjectFiles(cwd: string, path = '', query?: string) {
     const { fs, root, target, realPath } = projectPath(cwd, path);
+    if (!(await fs.stat(target))?.isDirectory()) throw new ProjectFilesError('NOT_FOUND');
     const prefix = path ? `${path}/` : '';
+    const needle = query?.trim().toLowerCase() ?? '';
+    const files = await inventory(root, path);
+
+    if (needle) {
+        const matches = files
+            .filter((file) => file.startsWith(prefix) && file !== path && file.toLowerCase().includes(needle))
+            .sort((a, b) => a.localeCompare(b));
+        const entries: { name: string; path: string; kind: 'directory' | 'file' }[] = [];
+        for (const file of matches) {
+            if (entries.length >= MAX_FILTER_RESULTS) break;
+            const child = join(root, file);
+            try {
+                if (realPath(child) !== child) continue;
+                const stat = await fs.stat(child);
+                if (stat?.isFile()) {
+                    const slash = file.lastIndexOf('/');
+                    const name = slash >= 0 ? file.slice(slash + 1) : file;
+                    entries.push({ name, path: file, kind: 'file' });
+                }
+            } catch {
+                // A tracked file can be absent from the working tree.
+            }
+        }
+        return entries;
+    }
+
     const names = new Set(
-        (await inventory(root, path))
+        files
             .filter((file) => file.startsWith(prefix) && file !== path)
             .map((file) => file.slice(prefix.length).split('/')[0]),
     );
-    if (!(await fs.stat(target))?.isDirectory()) throw new ProjectFilesError('NOT_FOUND');
 
     const entries: { name: string; path: string; kind: 'directory' | 'file' }[] = [];
     for (const name of names) {

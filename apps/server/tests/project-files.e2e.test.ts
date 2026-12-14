@@ -83,3 +83,23 @@ test('the Files API refuses ineligible, non-text and oversized previews', async 
     expect((await app.request('/api/project/files/preview?path=docs/archive.bin')).status).toBe(415);
     expect((await app.request('/api/project/files/preview?path=docs/large.txt')).status).toBe(413);
 });
+
+test('the Files API filters nested project paths by query while excluding ineligible entries', async () => {
+    const guideQuery = await app.request('/api/project/files?query=guide');
+    expect(guideQuery.status).toBe(200);
+    expect(await guideQuery.json()).toEqual({
+        entries: [{ kind: 'file', name: 'guide.md', path: 'docs/guide.md' }],
+    });
+
+    const scopedArchive = await app.request('/api/project/files?path=docs&query=archive');
+    expect(scopedArchive.status).toBe(200);
+    expect(await scopedArchive.json()).toEqual({
+        entries: [{ kind: 'file', name: 'archive.bin', path: 'docs/archive.bin' }],
+    });
+
+    for (const query of ['env', 'ignored', 'private', 'external']) {
+        const res = await app.request(`/api/project/files?${new URLSearchParams({ query })}`);
+        expect(res.status).toBe(200);
+        expect(await res.json()).toEqual({ entries: [] });
+    }
+});

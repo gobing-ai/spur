@@ -14,7 +14,7 @@ export type ProjectFileEntry = z.infer<typeof projectFileEntrySchema>;
 export const projectFilesContract = {
     list: oc
         .route({ method: 'GET', path: '/project/files', summary: 'List project directory entries', tags: ['board'] })
-        .input(z.object({ path: z.string().max(4096).optional() }))
+        .input(z.object({ path: z.string().max(4096).optional(), query: z.string().max(256).optional() }))
         .output(z.object({ entries: z.array(projectFileEntrySchema) })),
     preview: oc
         .route({ method: 'GET', path: '/project/files/preview', summary: 'Read project file source', tags: ['board'] })

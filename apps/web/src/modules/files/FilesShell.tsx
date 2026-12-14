@@ -1,6 +1,6 @@
 import type { ProjectFileEntry } from '@gobing-ai/spur-contracts';
-import { ChevronRight, Folder } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
+import { ChevronRight, Folder, Search, X } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Button, MDEditor } from '@/ui';
 import DocumentMetadataModal from '../../components/DocumentMetadataModal';
 import ModuleIcon from '../../components/ModuleIcon';
@@ -233,12 +233,104 @@ function FilePreview({ path }: { path: string }) {
 }
 
 /**
+ * Filtered flat list of project files across all subdirectories matching `query`.
+ */
+function FilteredProjectFiles({
+    query,
+    selected,
+    select,
+    onClear,
+}: {
+    query: string;
+    selected: string | null;
+    select: (path: string) => void;
+    onClear: () => void;
+}) {
+    const [result, setResult] = useState<{ entries: ProjectFileEntry[] } | { error: string } | null>(null);
+
+    useEffect(() => {
+        const controller = new AbortController();
+        setResult(null);
+        void api.projectFiles.list({ query }, { signal: controller.signal }).then(
+            (value) => {
+                if (!controller.signal.aborted) setResult(value);
+            },
+            (error: unknown) => {
+                if (!controller.signal.aborted) {
+                    setResult({ error: error instanceof Error ? error.message : 'The files could not be filtered.' });
+                }
+            },
+        );
+        return () => controller.abort();
+    }, [query]);
+
+    if (!result) return <Loading size="sm" aria-label="Filtering project files" />;
+    if ('error' in result) return <Diagnostic title="Could not filter project files" detail={result.error} />;
+    if (result.entries.length === 0) {
+        return (
+            <div className="p-3 text-xs text-spur-text-muted italic text-center">
+                <div>No files match "{query}".</div>
+                <Button variant="ghost" size="xs" className="mt-2 text-spur-accent" onClick={onClear}>
+                    Clear filter
+                </Button>
+            </div>
+        );
+    }
+
+    return (
+        <ul className="min-w-0 space-y-0.5 p-1 text-sm" data-filtered-file-list>
+            {result.entries.map((entry) => {
+                const slash = entry.path.lastIndexOf('/');
+                const dir = slash > 0 ? entry.path.slice(0, slash) : '';
+                return (
+                    <li key={entry.path}>
+                        <button
+                            type="button"
+                            aria-current={entry.path === selected ? 'true' : undefined}
+                            data-file-path={entry.path}
+                            className="flex w-full min-w-0 items-center gap-2 rounded px-2 py-1.5 text-left hover:bg-base-200 aria-current:bg-primary/10 aria-current:text-primary focus-visible:outline-2 focus-visible:outline-primary"
+                            onClick={() => select(entry.path)}
+                            title={entry.path}
+                        >
+                            <FileEntryIcon name={entry.name} />
+                            <span className="min-w-0 flex-1">
+                                <span className="block truncate">{entry.name}</span>
+                                {dir && <span className="block truncate text-[11px] text-spur-text-muted">{dir}</span>}
+                            </span>
+                        </button>
+                    </li>
+                );
+            })}
+        </ul>
+    );
+}
+
+/**
  * Project file explorer with a floating tree dock on wide screens (matching FeaturesShell),
  * dark code highlighting with line numbers, rich Markdown rendering, and extension-based icons.
  */
 export default function FilesShell() {
     const [selected, setSelected] = useState<string | null>(null);
     const [isTreeOpen, setIsTreeOpen] = useState(true);
+    const [searchQuery, setSearchQuery] = useState('');
+    const [debouncedQuery, setDebouncedQuery] = useState('');
+    const treeScrollRef = useRef<HTMLDivElement | null>(null);
+
+    useEffect(() => {
+        const trimmed = searchQuery.trim();
+        if (!trimmed) {
+            setDebouncedQuery('');
+            return;
+        }
+        const timer = setTimeout(() => setDebouncedQuery(trimmed), 150);
+        return () => clearTimeout(timer);
+    }, [searchQuery]);
+
+    useEffect(() => {
+        if (debouncedQuery !== undefined && treeScrollRef.current) {
+            treeScrollRef.current.scrollTop = 0;
+        }
+    }, [debouncedQuery]);
 
     return (
         <ModuleShell className="relative h-full max-w-none overflow-hidden" data-files-shell>
@@ -278,8 +370,43 @@ export default function FilesShell() {
                             <Folder aria-hidden="true" className="size-4 shrink-0 text-base-content/60" />
                             Project root
                         </h2>
-                        <div className="flex-1 overflow-y-auto p-1">
-                            <ProjectDirectory path="" selected={selected} select={setSelected} />
+                        <div className="p-2 border-b border-spur-border bg-base-100/50 shrink-0">
+                            <div className="relative">
+                                <input
+                                    type="text"
+                                    value={searchQuery}
+                                    onChange={(e) => setSearchQuery(e.target.value)}
+                                    placeholder="Filter files..."
+                                    className="w-full text-xs px-2.5 py-1.5 pl-7 pr-7 rounded border border-spur-border bg-base-100 text-spur-text placeholder:text-spur-text-muted/60 focus:outline-none focus:border-spur-accent"
+                                    aria-label="Filter project files"
+                                />
+                                <Search
+                                    className="w-3.5 h-3.5 absolute left-2 top-1/2 -translate-y-1/2 text-spur-text-muted pointer-events-none"
+                                    aria-hidden="true"
+                                />
+                                {searchQuery && (
+                                    <button
+                                        type="button"
+                                        onClick={() => setSearchQuery('')}
+                                        className="absolute right-1.5 top-1/2 -translate-y-1/2 text-spur-text-muted hover:text-spur-text p-0.5 rounded"
+                                        aria-label="Clear filter"
+                                    >
+                                        <X className="w-3 h-3" aria-hidden="true" />
+                                    </button>
+                                )}
+                            </div>
+                        </div>
+                        <div ref={treeScrollRef} className="flex-1 overflow-y-auto p-1">
+                            {debouncedQuery ? (
+                                <FilteredProjectFiles
+                                    query={debouncedQuery}
+                                    selected={selected}
+                                    select={setSelected}
+                                    onClear={() => setSearchQuery('')}
+                                />
+                            ) : (
+                                <ProjectDirectory path="" selected={selected} select={setSelected} />
+                            )}
                         </div>
                     </aside>
                     <section

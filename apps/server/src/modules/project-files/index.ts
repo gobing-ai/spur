@@ -20,7 +20,7 @@ export function createProjectFilesHandlers(ctx?: Pick<ServerContext, 'cwd'>) {
     return {
         list: os.list.handler(async ({ input }) =>
             read(ctx?.cwd, async (root) => ({
-                entries: await listProjectFiles(root, input.path),
+                entries: await listProjectFiles(root, input.path, input.query),
             })),
         ),
         preview: os.preview.handler(({ input }) => read(ctx?.cwd, (root) => previewProjectFile(root, input.path))),

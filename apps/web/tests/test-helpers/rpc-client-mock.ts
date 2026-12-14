@@ -88,6 +88,10 @@ const defaultApi = {
         query: async () => ({ ok: true, data: { hits: [], total: 0, tookMs: 0 } }),
         status: async () => ({ rg: { available: false }, zg: { index: 'unknown' } }),
     },
+    projectFiles: {
+        list: async () => ({ entries: [] }),
+        preview: async () => ({ path: '', content: '' }),
+    },
 };
 
 // ── Builder: produces a full module surface with custom api overrides ──

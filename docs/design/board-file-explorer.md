@@ -24,14 +24,18 @@ operator trust model applies.
 ## 3. Solution
 
 The application service uses the project Git index and non-ignored working-tree paths to build a
-directory listing on demand. The server exposes read-only list and preview procedures. Preview
-reads the current working-tree text. The web module uses the installed syntax highlighting stack
-to display source as code, including Markdown source.
+directory listing on demand, and supports an optional case-insensitive `query` filter across
+nested eligible paths (bounded to 200 file results). The server exposes read-only list and preview
+procedures. Preview reads the current working-tree text. The web module includes a left-panel file
+name filter input (`Filter files...`) matching the Plans/Designs search bar, and uses the installed
+syntax highlighting stack to display source as code, including Markdown source.
 
 ## 4. Contract and compatibility
 
 - GET /api/project/files lists immediate children of a project-relative directory, with the root
-  as the default. Directories sort before files.
+  as the default. Directories sort before files. When a non-empty `query` parameter is provided, it
+  returns up to 200 eligible nested files under `path` whose project-relative paths match `query`
+  case-insensitively, sorted by path.
 - GET /api/project/files/preview returns the requested project-relative path and its UTF-8 text.
 - Validate relative paths, reject symlinks and special files, and exclude private runtime metadata
   and common local credential paths. A preview must be part of the same project inventory.
