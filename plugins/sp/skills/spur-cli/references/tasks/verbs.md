@@ -280,6 +280,7 @@ directory first).
 | Flag | Effect |
 | ---- | ------ |
 | `--from-answer <path>` | Path to the verify answer text file (default `.spur/run/<wbs>-verify-answer.txt`). |
+| `--fallback-answer <path>` | Markdown cert consulted **only** when `--from-answer` is absent. It never rescues a typed submission that failed validation. |
 | `--folder <path>` | Custom tasks folder. |
 | `--json` | Emit the verdict JSON envelope to stdout. |
 
@@ -302,6 +303,39 @@ Verdict shape (always written to `.spur/run/<wbs>-verdict.json` regardless of `-
   cap the verdict at `PARTIAL`.
 - Exit code: `0` on `PASS`, `1` on `PARTIAL` / `FAIL` / `UNKNOWN` (so the pipeline's verify→record
   guard can gate on exit code AND read the JSON).
+
+### Typed reviewer answer (F97 1589)
+
+The review stage may instead hand `--from-answer` a **typed** certificate (JSON), read from
+`.spur/run/<runId>-review-cert.json`:
+
+```json
+{
+  "schemaVersion": 1,
+  "wbs": "1589",
+  "runId": "<run id>",
+  "requirements": [{ "id": "R1", "status": "MET", "evidenceType": "test", "evidenceRefs": ["test:…"] }],
+  "acceptanceCriteria": [{ "id": "AC1", "status": "MET", "evidenceType": "command", "evidenceRefs": ["gate:test"] }]
+}
+```
+
+A JSON body always takes the typed path: `evidenceRefs` must resolve to entries in the attempt-bound
+manifest `.spur/run/<runId>-review-evidence.json`, and every MET row needs a resolving ref. Rejected
+submissions record a blocking check and a non-PASS verdict; they are never re-read as Markdown.
+
+### `review-evidence <wbs>`
+
+Hidden companion verb (`.spur/run/<runId>-review-evidence.json`). Captures the host-owned evidence
+plane **before** reviewer dispatch: the gate's tree digest, the check-receipt rows (keeping the
+origin run id of a reused receipt), and every named `(pass)`/`(fail)` result in the captured gate
+log. It also clears the previous attempt's reviewer outputs, so a later attempt cannot be certified
+by an earlier one's artifacts.
+
+| Flag | Effect |
+| ---- | ------ |
+| `--run <runId>` | Required. Names the manifest file (`<runId>-review-evidence.json`). |
+| `--folder <path>` | Custom tasks folder. |
+| `--json` | Emit the manifest to stdout. |
 
 ### Answer-file shape (what `--from-answer` parses)
 
@@ -434,7 +468,8 @@ spur task migrate  [--dry-run] [--folder] [--json]
 spur task refresh-roster <wbs> [--folder] [--json]
 spur task batch-create --file <path> [--skip-ready | --agent <selector>] [--folder] [--json]
 spur task record   <wbs> [--verdict-file <p>] [--solution-from-diff] [--transition <s>] [--folder] [--json]
-spur task verdict  <wbs> [--from-answer <p>] [--folder] [--json]
+spur task verdict  <wbs> [--from-answer <p>] [--fallback-answer <p>] [--folder] [--json]
+spur task review-evidence <wbs> --run <runId> [--folder] [--json]
 spur task verifyall-aggregate [--from-file <path>] [--json]
 spur task check    [wbs] [--strict] [--as <status>] [--strict-core] [--folder] [--json]
 spur task resolve  <file-path> [--strict] [--folder] [--json]

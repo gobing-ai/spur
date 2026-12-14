@@ -140,7 +140,7 @@
             └── [done] **F951**: Close JSON-envelope window and condense superseded ADRs ([F951_close-json-envelope-window-and-condense-superseded-adrs.md](./F951_close-json-envelope-window-and-condense-superseded-adrs.md))
         ├── [deprecated] **F96**: Residual sweep for task execution ([F96_residual-sweep-for-task-execution.md](./F96_residual-sweep-for-task-execution.md))
             └── [deprecated] **F961**: Residual-scan ignores placeholder no-finding review rows ([F961_residual-scan-ignores-placeholder-no-finding-review-rows.md](./F961_residual-scan-ignores-placeholder-no-finding-review-rows.md))
-        └── [backlog] **F97**: Evidence-grounded task verdict certification ([F97_evidence-grounded-task-verdict-certification.md](./F97_evidence-grounded-task-verdict-certification.md))
+        └── [active] **F97**: Evidence-grounded task verdict certification ([F97_evidence-grounded-task-verdict-certification.md](./F97_evidence-grounded-task-verdict-certification.md))
 [active] **G**: Collaboration ([G_collaboration.md](./G_collaboration.md))
     ├── [active] **G1**: Inbox IPC ([G1_inbox-ipc.md](./G1_inbox-ipc.md))
         └── [done] **G11**: Inbox module refactor — one fleet member, one inbox ([G11_inbox-module-refactor-one-instance-one-inbox.md](./G11_inbox-module-refactor-one-instance-one-inbox.md))
@@ -278,7 +278,7 @@
     ├── [done] **P1**: Spur decision production readiness: events and workflow adoption ([P1_workflow-decision-points-adopt-spur-decision-catalogs.md](./P1_workflow-decision-points-adopt-spur-decision-catalogs.md))
         ├── [done] **P11**: Decision status readiness surface: maker registration, configuration and proof of work ([P11_decision-status-readiness-surface-maker-registration-configuration-and-proof-of-work.md](./P11_decision-status-readiness-surface-maker-registration-configuration-and-proof-of-work.md))
         ├── [active] **P12**: Record the TypeSafe model that served each decision ([P12_record-the-typesafe-model-that-served-each-decision.md](./P12_record-the-typesafe-model-that-served-each-decision.md))
-        └── [backlog] **P13**: Shadow decisions for ambiguous task verification evidence ([P13_shadow-decisions-for-ambiguous-task-verification-evidence.md](./P13_shadow-decisions-for-ambiguous-task-verification-evidence.md))
+        └── [active] **P13**: Shadow decisions for ambiguous task verification evidence ([P13_shadow-decisions-for-ambiguous-task-verification-evidence.md](./P13_shadow-decisions-for-ambiguous-task-verification-evidence.md))
     └── [active] **P2**: Complete decision maker support and measured adoption ([P2_complete-decision-maker-support-and-measured-adoption.md](./P2_complete-decision-maker-support-and-measured-adoption.md))
 [done] **Q**: Gateway and Board surfaces honor the project switcher registry ([Q_gateway-and-board-surfaces-honor-the-project-switcher-registry.md](./Q_gateway-and-board-surfaces-honor-the-project-switcher-registry.md))
 <!-- END AUTO-GENERATED -->

@@ -55,8 +55,18 @@ describe('implement-probe and post-gate freeze contract (task 1135)', () => {
         // dispatches first, so the tree it reads is the tree the receipt is keyed to. 1319 R5: the
         // one step allowed ahead of it reads the previous visit's lint file and writes a prompt
         // fragment — both under `.spur/run`, which the receipt's tree hash excludes.
+        // F97 1589 prepends one host-owned evidence capture. It reads the tree (the gate's own
+        // capture) and writes only under `.spur/run`, so the freeze invariant is unchanged: no
+        // action between the gate and the reviewer can move the tree the receipt is keyed to.
         const onEnter = stateOf('review').onEnter ?? [];
-        if (onEnter[0]?.kind !== 'agent.run') {
+        if (onEnter[0]?.kind === 'command.gate') {
+            const capture = onEnter[0].options as Record<string, unknown> | undefined;
+            expect(capture?.id).toBe('review-evidence');
+            expect(String(JSON.stringify(capture?.args ?? []))).toContain('review-evidence');
+            expect(onEnter[1]?.kind).toBe('agent.run');
+            // Nothing between the capture and the reviewer: no second hop that could write the tree.
+            expect(onEnter.slice(0, 2).map((a) => a.kind)).toEqual(['command.gate', 'agent.run']);
+        } else if (onEnter[0]?.kind !== 'agent.run') {
             expect(onEnter[0]?.kind).toBe('shell');
             expect(String((onEnter[0]?.options as Record<string, unknown> | undefined)?.command)).toContain(
                 '.spur/run',

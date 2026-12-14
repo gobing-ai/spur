@@ -40,3 +40,40 @@ decisions:
                 The output names no in-tree defect — a missing tool, a permission or disk error,
                 a network or registry failure, or a timeout — so editing the tree cannot fix it.
         fallback: fix
+
+    # P13 1590 (shadow, off by default). The review hop runs at most one of these per attempt,
+    # for the first validated row whose support the deterministic rules could not resolve, and
+    # only after the review verdict and approval tokens are finalized — no lifecycle guard reads
+    # its row, so a shadow answer can never change a status, a verdict or a completion.
+    #
+    # The step declares `optionalCatalogFallback: insufficient`, so a project override that
+    # replaces this file by basename (no `task-evidence-support` entry) leaves the pipeline
+    # operational with a degraded `missing-catalog` row. Extract this policy into a shared
+    # `task-verification.yaml` when a second verification consumer needs it, or when verification
+    # grows several independently evaluated decisions.
+    task-evidence-support:
+        type: choice
+        description: Does the cited evidence support this criterion, contradict it, or leave it unresolved?
+        instructions: |
+            You are judging ONE acceptance criterion of a Spur task review whose deterministic
+            rules could not resolve its evidentiary support.
+            Criterion and cited evidence:
+            ${params.instructions}
+            Answer `supports` only when the cited evidence directly demonstrates the criterion.
+            Answer `contradicts` only when it demonstrates the opposite, or when the criterion's
+            claimed behavior is absent from the cited code. Answer `insufficient` when the evidence
+            is unrelated, partial, unreadable, or you cannot tell. Never infer from the review
+            verdict, the task status, or what the change was probably meant to do.
+        parameters:
+            wbs:
+                type: string
+                description: Task WBS under review.
+        criteria:
+            supports: >
+                The cited evidence directly demonstrates the criterion the row claims.
+            contradicts: >
+                The cited evidence demonstrates the opposite, or the claimed behavior is absent
+                from the cited code.
+            insufficient: >
+                The evidence is unrelated, partial, unreadable, or the support cannot be judged.
+        fallback: insufficient

@@ -1,0 +1,285 @@
+/**
+ * F97 1589 R1/R2 — the typed reviewer handoff and its attempt-bound evidence plane.
+ *
+ * Each case is a way a typed submission could certify without proof: a duplicate row, an unknown
+ * criterion, proof from another attempt, a stale tree, a named test no captured output contains,
+ * or a vanished source anchor. The happy path asserts the projection feeds the same aggregate the
+ * Markdown path uses (R2).
+ */
+import { describe, expect, test } from 'bun:test';
+import {
+    canonicalRowId,
+    captureReviewEvidence,
+    captureTestEntries,
+    declaredCriteria,
+    parseTypedReviewCert,
+    validateTypedReview,
+} from '../../src/services/task-review-evidence';
+import { finalizeVerdictRows } from '../../src/services/task-verdict';
+
+const TASK_AC = ['- [ ] AC1 — Typed rows resolve to evidence', '- [ ] AC2 — Projection stays deterministic'].join('\n');
+const TASK_REQS = ['- [ ] R1. Certify only with current evidence.', '- [ ] R2. Preserve Markdown parity.'].join('\n');
+
+const DECLARED = declaredCriteria(TASK_REQS, TASK_AC);
+
+const TREE = 'tree-abc';
+
+function manifestWith(
+    entries: { id: string; kind: 'gate' | 'test'; source: string; result: string }[],
+    runId = 'run-1',
+) {
+    return {
+        schemaVersion: 'review-evidence/v1' as const,
+        wbs: '1589',
+        runId,
+        treeDigest: TREE,
+        capturedAt: '2026-12-14T00:00:00.000Z',
+        entries,
+    };
+}
+
+const GATE_AND_TEST = manifestWith([
+    { id: 'gate:test', kind: 'gate', source: 'bun run test', result: 'PASS' },
+    { id: 'test:covers verdict rows', kind: 'test', source: 'covers verdict rows', result: 'pass' },
+]);
+
+function validate(
+    cert: ReturnType<typeof parseTypedReviewCert>,
+    overrides: Partial<Parameters<typeof validateTypedReview>[0]> = {},
+) {
+    if (cert === null) throw new Error('fixture cert did not parse');
+    return validateTypedReview({
+        cert,
+        manifest: GATE_AND_TEST,
+        currentTreeDigest: TREE,
+        declared: DECLARED,
+        taskAcceptanceCriteria: TASK_AC,
+        resolveSourceRef: (ref) => ref === 'apps/cli/src/commands/task/verdict.ts:10',
+        ...overrides,
+    });
+}
+
+function certJson(payload: Record<string, unknown>): string {
+    return JSON.stringify({
+        schemaVersion: 1,
+        wbs: '1589',
+        runId: 'run-1',
+        requirements: [],
+        acceptanceCriteria: [],
+        ...payload,
+    });
+}
+
+describe('capture review evidence', () => {
+    test('records the gate receipt rows with their reuse origin', () => {
+        const manifest = captureReviewEvidence({
+            wbs: '1589',
+            runId: 'run-1',
+            treeDigest: TREE,
+            receipt: { runId: 'run-0', checks: [{ id: 'test', cmd: 'bun run test', status: 'PASS' }] },
+            gateLogText: '(pass) covers verdict rows [1.20ms]',
+            capturedAt: '2026-12-14T00:00:00.000Z',
+        });
+        expect(manifest.treeDigest).toBe(TREE);
+        expect(manifest.entries).toContainEqual({
+            id: 'gate:test',
+            kind: 'gate',
+            source: 'bun run test',
+            result: 'PASS',
+            originRunId: 'run-0',
+        });
+        expect(manifest.entries).toContainEqual({
+            id: 'test:covers verdict rows',
+            kind: 'test',
+            source: 'covers verdict rows',
+            result: 'pass',
+        });
+    });
+
+    test('records a missing receipt instead of an empty evidence plane', () => {
+        const manifest = captureReviewEvidence({
+            wbs: '1589',
+            runId: 'run-1',
+            treeDigest: TREE,
+            receipt: null,
+            gateLogText: null,
+        });
+        expect(manifest.entries).toEqual([
+            { id: 'gate:missing', kind: 'gate', source: '(no check receipt)', result: 'missing' },
+        ]);
+    });
+
+    test('keeps the failing row when one test name appears as both pass and fail', () => {
+        const entries = captureTestEntries('(pass) flaky [1ms]\n(fail) flaky [2ms]');
+        expect(entries).toHaveLength(1);
+        expect(entries[0]?.result).toBe('fail');
+    });
+});
+
+describe('typed review validation', () => {
+    test('certifies a submission whose MET rows resolve to captured evidence', () => {
+        const cert = parseTypedReviewCert(
+            certJson({
+                requirements: [
+                    { id: 'R1', status: 'MET', evidenceType: 'test', evidenceRefs: ['test:covers verdict rows'] },
+                ],
+                acceptanceCriteria: [
+                    { id: 'AC1', status: 'MET', evidenceType: 'command', evidenceRefs: ['gate:test'] },
+                    {
+                        id: 'AC2',
+                        status: 'MET',
+                        evidenceType: 'static-ref',
+                        evidenceRefs: ['apps/cli/src/commands/task/verdict.ts:10'],
+                    },
+                ],
+            }),
+        );
+        const result = validate(cert);
+        expect(result.rejections).toEqual([]);
+        expect(result.acceptanceCriteria.map((row) => row.evidence)).toEqual([
+            'bun run test (PASS)',
+            'apps/cli/src/commands/task/verdict.ts:10',
+        ]);
+    });
+
+    test('rejects a duplicate criterion, an unknown criterion and a bad status', () => {
+        const cert = parseTypedReviewCert(
+            certJson({
+                requirements: [
+                    { id: 'R1', status: 'MET', evidenceType: 'test', evidenceRefs: ['test:covers verdict rows'] },
+                    { id: 'R-1', status: 'MET', evidenceType: 'test', evidenceRefs: ['test:covers verdict rows'] },
+                    { id: 'R9', status: 'MET', evidenceType: 'test', evidenceRefs: ['test:covers verdict rows'] },
+                    { id: 'R2', status: 'MOSTLY', evidenceType: 'test', evidenceRefs: ['test:covers verdict rows'] },
+                ],
+            }),
+        );
+        const result = validate(cert);
+        expect(result.rejections).toContain('duplicate-id:R1');
+        expect(result.rejections).toContain('unknown-id:R9');
+        expect(result.rejections).toContain('bad-status:R2:MOSTLY');
+    });
+
+    test('rejects N/A on a requirement row — only an AC can be not-applicable', () => {
+        const cert = parseTypedReviewCert(certJson({ requirements: [{ id: 'R1', status: 'N/A' }] }));
+        expect(validate(cert).rejections).toContain('bad-status:R1:N/A');
+    });
+
+    test('rejects proof that belongs to another attempt', () => {
+        const cert = parseTypedReviewCert(
+            certJson({
+                requirements: [
+                    { id: 'R1', status: 'MET', evidenceType: 'test', evidenceRefs: ['test:not in this attempt'] },
+                ],
+            }),
+        );
+        const result = validate(cert);
+        expect(result.rejections).toContain('foreign-ref:test:not in this attempt');
+    });
+
+    test('rejects a changed tree and a foreign manifest', () => {
+        const cert = parseTypedReviewCert(
+            certJson({
+                requirements: [{ id: 'R1', status: 'MET', evidenceType: 'command', evidenceRefs: ['gate:test'] }],
+            }),
+        );
+        expect(validate(cert, { currentTreeDigest: 'tree-moved' }).rejections).toContain('tree-changed');
+        expect(validate(cert, { manifest: null }).rejections).toContain('manifest-missing');
+        expect(validate(cert, { manifest: manifestWith([], 'run-2') }).rejections).toContain(
+            'manifest-run-mismatch:run-2!=run-1',
+        );
+    });
+
+    test('rejects a generic gate PASS standing in for a named test result', () => {
+        const cert = parseTypedReviewCert(
+            certJson({
+                requirements: [{ id: 'R1', status: 'MET', evidenceType: 'test', evidenceRefs: ['gate:test'] }],
+            }),
+        );
+        expect(validate(cert).rejections).toContain('named-test-without-captured-result:R1');
+    });
+
+    test('rejects a vanished source anchor and a MET row with no refs', () => {
+        const cert = parseTypedReviewCert(
+            certJson({
+                requirements: [
+                    { id: 'R1', status: 'MET', evidenceType: 'static-ref', evidenceRefs: ['apps/cli/src/gone.ts:3'] },
+                    { id: 'R2', status: 'MET', evidenceType: 'test', evidenceRefs: [] },
+                ],
+            }),
+        );
+        const result = validate(cert);
+        expect(result.rejections).toContain('source-unresolved:apps/cli/src/gone.ts:3');
+        expect(result.rejections).toContain('missing-proof:R2');
+    });
+
+    test('a rejected submission never aggregates to PASS, even over equivalent valid rows', () => {
+        const cert = parseTypedReviewCert(
+            certJson({
+                requirements: [{ id: 'R1', status: 'MET', evidenceType: 'test', evidenceRefs: ['gate:test'] }],
+            }),
+        );
+        const validation = validate(cert);
+        const finalized = finalizeVerdictRows({
+            requirements: validation.requirements,
+            acceptanceCriteria: validation.acceptanceCriteria,
+            taskCheckPassed: true,
+            checks: validation.checks,
+        });
+        expect(finalized.verdict).toBe('FAIL');
+        expect(validation.checks[0]?.severity).toBe('blocker');
+    });
+
+    test('keeps the shared evidence rule: a non-exempt static-ref AC is downgraded', () => {
+        const cert = parseTypedReviewCert(
+            certJson({
+                requirements: [
+                    { id: 'R1', status: 'MET', evidenceType: 'test', evidenceRefs: ['test:covers verdict rows'] },
+                ],
+                acceptanceCriteria: [
+                    {
+                        id: 'AC1',
+                        status: 'MET',
+                        evidenceType: 'static-ref',
+                        evidenceRefs: ['apps/cli/src/commands/task/verdict.ts:10'],
+                    },
+                ],
+            }),
+        );
+        const validation = validate(cert);
+        const finalized = finalizeVerdictRows({
+            requirements: validation.requirements,
+            acceptanceCriteria: validation.acceptanceCriteria,
+            taskCheckPassed: true,
+            checks: validation.checks,
+        });
+        // R2 parity: the Markdown path downgrades the same row, so both intakes agree.
+        expect(finalized.verdict).toBe('PARTIAL');
+        expect(finalized.acceptanceCriteria?.[0]?.status).toBe('PARTIAL');
+    });
+});
+
+describe('declared criteria and aliases', () => {
+    test('canonicalizes AC-N and scenario-title aliases onto the declared AC identity', () => {
+        expect(canonicalRowId('AC-2', DECLARED)).toBe('AC2');
+        expect(canonicalRowId('AC1 — Typed rows resolve to evidence', DECLARED)).toBe('AC1');
+        expect(canonicalRowId('typed rows resolve to evidence', DECLARED)).toBe('AC1');
+        expect(canonicalRowId('no such criterion', DECLARED)).toBeNull();
+    });
+
+    test('declares identities from R/AC checklist items only', () => {
+        expect(DECLARED.requirements).toEqual(['R1', 'R2']);
+        expect(DECLARED.acceptanceCriteria).toEqual(['AC1', 'AC2']);
+    });
+});
+
+describe('typed cert parsing', () => {
+    test('returns null for Markdown so the legacy path stays in charge', () => {
+        expect(parseTypedReviewCert('| Req | Status | Evidence |\n|---|---|---|\n| R1 | MET | x |')).toBeNull();
+    });
+
+    test('a malformed JSON body fails closed instead of falling back to Markdown', () => {
+        const parsed = parseTypedReviewCert('{"runId": "run-1", oops');
+        expect(parsed).not.toBeNull();
+        expect(parsed?.requirements).toEqual([]);
+    });
+});

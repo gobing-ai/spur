@@ -24,6 +24,7 @@
 | `wrapup <op>` | Run one deterministic wrapup-pipeline step (resolve, metrics, doc-sync guards, drift probe) |
 | `record <wbs>` | Write Testing/Review from verify verdict; optional Solution backfill + status move |
 | `verdict <wbs>` | Derive PASS/PARTIAL/FAIL/UNKNOWN gate verdict from a verify answer file |
+| `review-evidence <wbs>` | Capture the attempt-bound review evidence manifest |
 | `verifyall-aggregate` | Aggregate per-task verify outcomes into a deterministic batch verdict |
 | `check [wbs]` | Validate a task file (or all tasks) through the four-layer check |
 | `resolve <file-path>` | Map a file path to its owning task WBS |
@@ -388,6 +389,7 @@ spur task verdict [options] <wbs>
 | Flag | Description |
 |---|---|
 | `--from-answer <path>` | Path to the verify answer text file (default: `.spur/run/<wbs>-verify-answer.txt`) |
+| `--fallback-answer <path>` | Markdown cert used only when `--from-answer` is absent; never a rescue for a rejected typed answer |
 | `--folder <path>` | Custom tasks folder |
 | `--json` | Output machine-readable JSON |
 
@@ -395,6 +397,32 @@ Derive the **PASS/PARTIAL/FAIL** gate verdict from the verify-step answer file a
 `.spur/run/<wbs>-verdict.json`. PASS only if the agent reported PASS **and** `spur task check`
 passes; otherwise FAIL. The deterministic replacement for grep-over-prose in the pipeline
 verify step (task 0109). Consumed by the completion gate and by `spur task record`.
+
+A JSON answer (`.spur/run/<runId>-review-cert.json`) takes the typed path instead: every MET row
+must cite `evidenceRefs` resolving to entries in that attempt's
+`.spur/run/<runId>-review-evidence.json`, so a claim without captured proof records a non-PASS
+review attempt.
+
+## spur task review-evidence
+
+```
+spur task review-evidence [options] <wbs>
+```
+
+| Argument | Description |
+|---|---|
+| `wbs` | Task WBS number |
+
+| Flag | Description |
+|---|---|
+| `--run <runId>` | Workflow run id; names the manifest `.spur/run/<runId>-review-evidence.json` |
+| `--folder <path>` | Custom tasks folder |
+| `--json` | Output machine-readable JSON |
+
+Capture the attempt-bound review evidence plane before reviewer dispatch: the gate's tree digest,
+the check-receipt rows (with a reused receipt's origin run), and every named `(pass)`/`(fail)`
+result in the captured gate log. Also clears the previous attempt's reviewer outputs, so a later
+review cannot be certified by an earlier attempt's artifacts.
 
 ## spur task check
 

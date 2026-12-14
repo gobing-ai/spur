@@ -318,9 +318,15 @@ export function collectDecideViolations(def: WorkflowDef, catalogTypes?: Readonl
             const location = `${stateId}/${DECIDE_KIND}[${idx}]`;
             const type = catalogTypes.get(parsed.data.decision);
             if (type === undefined) {
-                violations.push(
-                    `Invalid decide action at ${location}: references unknown decision "${parsed.data.decision}" (not served by any loaded catalog)`,
-                );
+                // P13 1590: an action that declares its own absent-catalog answer stays valid —
+                // an older project override replaces the shipped catalog file by basename, so the
+                // id it never heard of must not fail the workflow. A declared id with a wrong type
+                // is still diagnosed below.
+                if (parsed.data.optionalCatalogFallback === undefined) {
+                    violations.push(
+                        `Invalid decide action at ${location}: references unknown decision "${parsed.data.decision}" (not served by any loaded catalog)`,
+                    );
+                }
             } else if (type !== 'choice' && type !== 'noul') {
                 violations.push(
                     `Invalid decide action at ${location}: decision "${parsed.data.decision}" has type "${type}"; workflow decide supports choice and noul`,

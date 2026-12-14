@@ -48,7 +48,11 @@ const IDEA_ACTION_BUDGET = 39;
 // 44 at 1555 R6: the escalate state gains the origin read (`file.read.into-var` of
 // `<wbs>-question-from`) so an answered pause returns to the stage that asked instead of always to
 // implement. Named in the commit; raising the ratchet here IS the change record.
-const TASK_ACTION_BUDGET = 44;
+// 47 at F97 1589 + P13 1590: the review state gains a host-owned evidence capture before reviewer
+// dispatch (F97: the typed-cert verification needs an attempt-bound manifest) and, after the
+// approval fold, the opt-in evidence-shadow pair (candidate shell + catalog decide; P13). Named in
+// the commits; raising the ratchet here IS the change record.
+const TASK_ACTION_BUDGET = 47;
 
 const WORKFLOWS_DIR = join(import.meta.dir, '../../../../config', 'workflows');
 

@@ -154,7 +154,11 @@ describe('task-pipeline proportional routing (task 0759, S5; re-keyed by D65 123
         const toDone = def.transitions.filter((t) => t.to === 'done');
         expect(toDone.map((t) => t.from)).toEqual(['review']);
         const review = def.states.find((s) => s.id === 'review');
-        const verdictGate = review?.onEnter?.find((a) => a.kind === 'command.gate');
+        // F97 1589 adds the evidence capture as the review's first command.gate, so the
+        // certification gate is selected by its id rather than by position.
+        const verdictGate = review?.onEnter?.find(
+            (a) => a.kind === 'command.gate' && String(a.options?.id ?? '') === 'review-verdict',
+        );
         expect(String(JSON.stringify(verdictGate?.options))).toContain('task","verdict');
         expect(String(JSON.stringify(verdictGate?.options))).toContain('--from-answer');
     });

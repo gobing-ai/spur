@@ -532,6 +532,7 @@ export {
     isFeatureFile,
     readFeatureBody,
     readTaskAcceptanceCriteria,
+    readTaskRequirements,
     type VerdictScenarioKeyGapDeps,
 } from './services/feature-check';
 export { createFeatureReceiptRunPort } from './services/feature-receipt-run-port';
@@ -954,6 +955,8 @@ export {
 } from './services/projects-summary';
 export {
     type CoverageThreshold,
+    captureGateGitTree,
+    type GitTreeCapture,
     type LightScope,
     lightScope,
     parseCoverageThreshold,
@@ -1259,6 +1262,28 @@ export {
     resolveDiffBase,
 } from './services/task-record';
 export type {
+    CapturedReceiptRow,
+    CaptureReviewEvidenceInput,
+    DeclaredCriteria,
+    ReviewEvidenceEntry,
+    ReviewEvidenceKind,
+    ReviewEvidenceManifest,
+    TypedReviewCert,
+    TypedReviewRow,
+    TypedReviewValidation,
+    ValidateTypedReviewInput,
+} from './services/task-review-evidence';
+export {
+    canonicalRowId,
+    captureReviewEvidence,
+    captureTestEntries,
+    declaredCriteria,
+    parseTypedReviewCert,
+    REVIEW_EVIDENCE_SCHEMA_VERSION,
+    TYPED_REVIEW_CERT_SCHEMA_VERSION,
+    validateTypedReview,
+} from './services/task-review-evidence';
+export type {
     TaskScaffoldContext,
     TaskScaffoldOptions,
     TaskScaffoldResult,
@@ -1296,7 +1321,12 @@ export type {
 } from './services/task-transition';
 export { canonicalStatusOrRaw, transitionTaskGuarded } from './services/task-transition';
 export type { BatchAggregation, BatchTaskOutcome, BatchTaskResult } from './services/task-verdict';
-export { aggregateBatchVerdicts, classifyTaskOutcome, deriveVerdict } from './services/task-verdict';
+export {
+    aggregateBatchVerdicts,
+    classifyTaskOutcome,
+    deriveVerdict,
+    finalizeVerdictRows,
+} from './services/task-verdict';
 export type {
     TokenLedgerServiceOptions,
     ToolUseEvent,

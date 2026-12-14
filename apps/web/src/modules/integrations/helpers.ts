@@ -409,15 +409,19 @@ export function formatLatencyMs(ms: number | null): string {
     return ms === null ? '—' : String(Math.round(ms));
 }
 
+/** Sort direction of a table column. */
 export type SortDirection = 'asc' | 'desc';
 
+/** Active sort state: the column key and its direction. */
 export interface TableSort<K extends string = string> {
     column: K;
     dir: SortDirection;
 }
 
+/** A value a table column may sort on; `null`/`undefined` sort last. */
 export type SortValue = string | number | null | undefined;
 
+/** Sortable columns of the MCP tool table. */
 export type McpToolSortColumn =
     | 'name'
     | 'origin'
@@ -429,6 +433,7 @@ export type McpToolSortColumn =
     | 'lastCall'
     | 'schema';
 
+/** Sort state of the MCP tool table: the active column and its direction. */
 export type McpToolSort = TableSort<McpToolSortColumn>;
 
 /** Toggle sort column/direction matching `DatabaseView`: new column starts `'asc'`, same column flips `'asc'`/`'desc'`. */

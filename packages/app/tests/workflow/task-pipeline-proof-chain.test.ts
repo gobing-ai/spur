@@ -465,7 +465,10 @@ describe('task-pipeline evidence chain — the gate state owns the quality gate 
         } finally {
             staged.cleanup();
         }
-    }, 30000);
+        // Three real gate invocations, each spawning the project's check command from inside the
+        // suite that check command runs. 30s was a bound on a quiet box, not on the work: under a
+        // loaded full-gate run the same test needs ~40s, so the bound (never an assertion) moved.
+    }, 120000);
 });
 
 describe('task-pipeline evidence chain — review certifies (D65 R2)', () => {
@@ -475,7 +478,22 @@ describe('task-pipeline evidence chain — review certifies (D65 R2)', () => {
         // G74 batch (2026-10-24) adds the pre-verdict shell that materialises the agent-written
         // `-review-cert.md` (falling back to the captured answer), so the verdict lint reads what
         // the reviewer WROTE rather than its final chat line.
-        expect(kindsOf('review')).toEqual(['agent.run', 'shell', 'command.gate', 'shell', 'hitl.confirm', 'shell']);
+        // F97 1589 R1 prepends the attempt reset + evidence capture: a later attempt can never be
+        // certified by an earlier one's artifacts, and every MET row resolves against a manifest
+        // this attempt captured. The pre-verdict shell still materialises the agent-written
+        // `-review-cert.md`, so the verdict lint reads what the reviewer WROTE, not its chat line.
+        expect(kindsOf('review')).toEqual([
+            'command.gate',
+            'agent.run',
+            'shell',
+            'command.gate',
+            'shell',
+            'hitl.confirm',
+            'shell',
+            // P13 1590: the opt-in evidence shadow runs last, after every lifecycle token.
+            'shell',
+            'decide',
+        ]);
         const options = actionOf('review', 'agent.run')?.options as Record<string, unknown> | undefined;
         expect(String(options?.input)).toContain(`/sp:dev-review --tasks ${VAR('wbs')} --auto`);
         // 0943 R1/R2: the resolved lane sets the review depth (fast  functional-only).
@@ -483,12 +501,24 @@ describe('task-pipeline evidence chain — review certifies (D65 R2)', () => {
         expect(options?.freshSession).toBe(true);
         expect(options?.role).toBe('reviewer');
         expect(options?.compareExecutorWith).toBe('implement');
-        const verdict = actionOf('review', 'command.gate')?.options as Record<string, unknown> | undefined;
+        // F97 1589 R1: the attempt reset clears the previous attempt's reviewer output and the
+        // capture step writes this attempt's manifest before the reviewer is dispatched.
+        const evidence = actionOf('review', 'command.gate', 'review-evidence')?.options as
+            | Record<string, unknown>
+            | undefined;
+        expect(evidence?.args).toEqual(['task', 'review-evidence', VAR('wbs'), '--run', VAR('__runId')]);
+        // The verdict gate reads the TYPED cert and keeps the Markdown cert as the absent-input
+        // fallback only — never as a rescue for a rejected typed submission (F97 1589 R2).
+        const verdict = actionOf('review', 'command.gate', 'review-verdict')?.options as
+            | Record<string, unknown>
+            | undefined;
         expect(verdict?.args).toEqual([
             'task',
             'verdict',
             VAR('wbs'),
             '--from-answer',
+            `.spur/run/${VAR('__runId')}-review-cert.json`,
+            '--fallback-answer',
             // The cert file the reviewer writes itself; the shell above falls back to the captured answer.
             `.spur/run/${VAR('__runId')}-review-cert.md`,
         ]);
@@ -636,6 +666,31 @@ describe('task-pipeline evidence chain — review certifies (D65 R2)', () => {
             staged.cleanup();
         }
     }, 60000);
+
+    test('P13 1590: the evidence shadow is last, opt-in, and owns no lifecycle input', () => {
+        const onEnter = stateOf('review')?.onEnter ?? [];
+        const shadowIndex = onEnter.findIndex(
+            (a) => a.kind === 'decide' && String(a.options?.id) === 'verification-evidence-shadow',
+        );
+        expect(shadowIndex).toBeGreaterThan(-1);
+        // Last: the review verdict and approval tokens are already folded, so the approval
+        // evidence snapshot can never include the shadow answer.
+        expect(shadowIndex).toBe(onEnter.length - 1);
+        const shadow = onEnter[shadowIndex]?.options as Record<string, unknown> | undefined;
+        // Absent from an older project override ⇒ a degraded row, never a failed pipeline.
+        expect(shadow?.optionalCatalogFallback).toBe('insufficient');
+        expect(shadow?.skipWhenEvidenceEmpty).toBe(true);
+        expect(String(shadow?.resultFile)).toContain('verification-evidence.decision');
+        // OFF by default: the candidate stays empty unless the run opts in.
+        expect(String(stateOf('review')?.onEnter?.[shadowIndex - 1]?.options?.command)).toContain(
+            'verificationEvidenceShadow',
+        );
+        // No lifecycle guard reads the shadow row: nothing downstream may depend on it.
+        const guards = DEF.transitions.flatMap((t) => [
+            String((t.guard?.options as Record<string, unknown> | undefined)?.command ?? ''),
+        ]);
+        expect(guards.filter((g) => g.includes('verification-evidence.decision'))).toEqual([]);
+    });
 
     test('the close owns the former record stage in declaration order (D65 R3)', () => {
         // record → feature sync → update done → checkpoint.

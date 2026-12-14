@@ -951,3 +951,23 @@ export async function readTaskAcceptanceCriteria(wbs: string, deps: VerdictScena
         return '';
     }
 }
+
+/**
+ * The task's own `## Requirements` text (task 1589), the declared `R<n>` identities a typed
+ * reviewer answer is matched against. Junk input returns '' so the caller skips membership
+ * rather than rejecting every row.
+ */
+export async function readTaskRequirements(wbs: string, deps: VerdictScenarioKeyGapDeps): Promise<string> {
+    try {
+        const hit = await new TaskLocator({
+            fs: deps.fs,
+            tasksDir: deps.tasksDir,
+            ...(deps.foldersConfig !== undefined ? { foldersConfig: deps.foldersConfig } : {}),
+        }).findByWbs(wbs);
+        if (hit === null) return '';
+        const doc = MarkdownDocument.parse(await deps.fs.readFile(hit.filePath), 'task');
+        return doc.getSection('Requirements') ?? '';
+    } catch {
+        return '';
+    }
+}
