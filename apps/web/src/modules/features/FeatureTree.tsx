@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Tooltip } from '@/ui';
 import type { FeatureSummary } from '../../lib/feature-types';
 import { FeatureStatusIcon, featureStatusLabel } from './status-icons';
@@ -7,6 +7,7 @@ interface FeatureTreeProps {
     features: FeatureSummary[];
     selectedId: string | null;
     onSelect: (id: string) => void;
+    activeStatusFilter?: string;
 }
 
 /**
@@ -22,8 +23,32 @@ function byFeatureId(a: FeatureSummary, b: FeatureSummary): number {
     return a.id.localeCompare(b.id);
 }
 
-export default function FeatureTree({ features, selectedId, onSelect }: FeatureTreeProps) {
+export default function FeatureTree({ features, selectedId, onSelect, activeStatusFilter }: FeatureTreeProps) {
+    const normalizedFilter =
+        activeStatusFilter && activeStatusFilter.toLowerCase() !== 'all' ? activeStatusFilter.toLowerCase() : null;
+
     const [collapsedIds, setCollapsedIds] = useState<Set<string>>(() => new Set());
+    const savedCollapsedRef = useRef<Set<string> | null>(null);
+    const prevFilterRef = useRef<string | null>(normalizedFilter);
+
+    useEffect(() => {
+        const prev = prevFilterRef.current;
+        if (prev === normalizedFilter) return;
+        prevFilterRef.current = normalizedFilter;
+
+        if (normalizedFilter !== null) {
+            setCollapsedIds((current) => {
+                if (prev === null) {
+                    savedCollapsedRef.current = new Set(current);
+                }
+                return new Set();
+            });
+        } else {
+            const restored = savedCollapsedRef.current;
+            savedCollapsedRef.current = null;
+            setCollapsedIds(restored ?? new Set());
+        }
+    }, [normalizedFilter]);
 
     const toggleFold = useCallback((id: string) => {
         setCollapsedIds((prev) => {
@@ -35,10 +60,12 @@ export default function FeatureTree({ features, selectedId, onSelect }: FeatureT
     }, []);
 
     // Feature IDs are single-uppercase-letter + digits (DD-14): F, F1, F2, F1A, F1A1, etc.
-    // Top-level features are those whose id is a root letter (one char).
+    // Top-level features are those whose id is a root letter (one char), plus any feature whose
+    // immediate parent is absent from the current list so filtered orphans still render.
     // Sort roots and every sibling group A→Z so the tree never mirrors arbitrary list order.
+    const presentIds = new Set(features.map((f) => f.id));
     const rootFeatures = features
-        .filter((f) => f.id.length === 1)
+        .filter((f) => f.id.length === 1 || !presentIds.has(f.id.slice(0, -1)))
         .slice()
         .sort(byFeatureId);
     const childrenMap = groupFeaturesByParent(features);
@@ -54,6 +81,7 @@ export default function FeatureTree({ features, selectedId, onSelect }: FeatureT
                     onSelect={onSelect}
                     collapsedIds={collapsedIds}
                     onToggleFold={toggleFold}
+                    normalizedFilter={normalizedFilter}
                     depth={0}
                 />
             ))}
@@ -92,22 +120,49 @@ interface TreeNodeProps {
     onSelect: (id: string) => void;
     collapsedIds: Set<string>;
     onToggleFold: (id: string) => void;
+    normalizedFilter: string | null;
     depth: number;
 }
 
-function TreeNode({ feature, childrenMap, selectedId, onSelect, collapsedIds, onToggleFold, depth }: TreeNodeProps) {
+function TreeNode({
+    feature,
+    childrenMap,
+    selectedId,
+    onSelect,
+    collapsedIds,
+    onToggleFold,
+    normalizedFilter,
+    depth,
+}: TreeNodeProps) {
     const children = childrenMap.get(feature.id);
     const hasChildren = children !== undefined && children.length > 0;
     const isCollapsed = collapsedIds.has(feature.id);
     const isSelected = feature.id === selectedId;
+    const isFilterMatch = normalizedFilter !== null && feature.status.toLowerCase() === normalizedFilter;
+    const isContextAncestor = normalizedFilter !== null && !isFilterMatch;
     const padLeft = `${depth * 16}px`;
+
+    const rowStateClass = isSelected
+        ? 'bg-spur-accent/10 text-spur-accent font-semibold'
+        : isFilterMatch
+          ? 'bg-spur-accent/5 text-spur-text font-medium border-l-2 border-spur-accent'
+          : isContextAncestor
+            ? 'text-spur-text-muted opacity-55 hover:opacity-85'
+            : 'text-spur-text';
+
+    const buttonTextClass = isSelected
+        ? 'text-spur-accent font-semibold'
+        : isFilterMatch
+          ? 'text-spur-text font-medium'
+          : isContextAncestor
+            ? 'text-spur-text-muted'
+            : 'text-spur-text';
 
     return (
         <li>
             <div
-                className={`w-full flex items-center transition-colors hover:bg-base-300 ${
-                    isSelected ? 'bg-spur-accent/10 text-spur-accent font-semibold' : 'text-spur-text'
-                }`}
+                data-filter-state={isFilterMatch ? 'match' : isContextAncestor ? 'ancestor' : undefined}
+                className={`w-full flex items-center transition-colors hover:bg-base-300 ${rowStateClass}`}
                 style={{ paddingLeft: `calc(0.25rem + ${padLeft})` }}
             >
                 {/* FeatureTree parent fold control — keyboard-operable and separate from the row-selection button (F841 R4) */}
@@ -138,9 +193,7 @@ function TreeNode({ feature, childrenMap, selectedId, onSelect, collapsedIds, on
                 <button
                     type="button"
                     onClick={() => onSelect(feature.id)}
-                    className={`flex-1 flex items-center gap-1.5 px-1.5 py-1 text-left text-sm truncate min-w-0 cursor-pointer ${
-                        isSelected ? 'bg-spur-accent/10 text-spur-accent font-semibold' : 'text-spur-text'
-                    }`}
+                    className={`flex-1 flex items-center gap-1.5 px-1.5 py-1 text-left text-sm truncate min-w-0 cursor-pointer ${buttonTextClass}`}
                 >
                     <Tooltip
                         position="right"
@@ -165,6 +218,7 @@ function TreeNode({ feature, childrenMap, selectedId, onSelect, collapsedIds, on
                             onSelect={onSelect}
                             collapsedIds={collapsedIds}
                             onToggleFold={onToggleFold}
+                            normalizedFilter={normalizedFilter}
                             depth={depth + 1}
                         />
                     ))}

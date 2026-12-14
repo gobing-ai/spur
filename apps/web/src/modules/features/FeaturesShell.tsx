@@ -42,6 +42,7 @@ export default function FeaturesShell() {
     /** Bumped to make the detail panel re-fetch the already-selected feature. */
     const [detailRefreshKey, setDetailRefreshKey] = useState(0);
     const filterMenuRef = useRef<HTMLDivElement | null>(null);
+    const treeScrollRef = useRef<HTMLDivElement | null>(null);
     /** Body area container — the metadata panel portals here as the tree's mirror. */
     const bodyAreaRef = useRef<HTMLDivElement | null>(null);
 
@@ -59,6 +60,30 @@ export default function FeaturesShell() {
         }
         return counts;
     }, [features]);
+    const filteredFeatures = useMemo(() => {
+        const allFeatures = features ?? [];
+        if (statusFilter === 'all') return allFeatures;
+        const normFilter = statusFilter.toLowerCase();
+        const matchingIds = new Set<string>();
+
+        for (const f of allFeatures) {
+            if (f.status.toLowerCase() === normFilter) {
+                matchingIds.add(f.id);
+                let currentId = f.id;
+                while (currentId.length > 1) {
+                    currentId = currentId.slice(0, -1);
+                    matchingIds.add(currentId);
+                }
+            }
+        }
+
+        return allFeatures.filter((f) => matchingIds.has(f.id));
+    }, [features, statusFilter]);
+    useEffect(() => {
+        if (statusFilter && treeScrollRef.current) {
+            treeScrollRef.current.scrollTop = 0;
+        }
+    }, [statusFilter]);
     const selectedIdRef = useRef(selectedId);
     useEffect(() => {
         selectedIdRef.current = selectedId;
@@ -191,26 +216,6 @@ export default function FeaturesShell() {
         void load();
     };
 
-    const getFilteredFeatures = (allFeatures: FeatureSummary[]) => {
-        if (statusFilter === 'all') return allFeatures;
-        const normFilter = statusFilter.toLowerCase();
-        const matchingIds = new Set<string>();
-
-        for (const f of allFeatures) {
-            if (f.status.toLowerCase() === normFilter) {
-                matchingIds.add(f.id);
-                let currentId = f.id;
-                while (currentId.length > 1) {
-                    currentId = currentId.slice(0, -1);
-                    matchingIds.add(currentId);
-                }
-            }
-        }
-
-        return allFeatures.filter((f) => matchingIds.has(f.id));
-    };
-
-    const filteredFeatures = getFilteredFeatures(features);
     const selectedChildren = selectedId ? (childrenByParent.get(selectedId) ?? []) : [];
 
     return (
@@ -399,7 +404,7 @@ export default function FeaturesShell() {
                                     </Button>
                                 </div>
                             )}
-                            <div className="flex-1 overflow-y-auto p-1">
+                            <div ref={treeScrollRef} className="flex-1 overflow-y-auto p-1">
                                 {features.length === 0 ? (
                                     <div className="p-3 text-xs text-spur-text-muted italic">No features found.</div>
                                 ) : filteredFeatures.length === 0 ? (
@@ -419,6 +424,7 @@ export default function FeaturesShell() {
                                         features={filteredFeatures}
                                         selectedId={selectedId}
                                         onSelect={setSelectedId}
+                                        activeStatusFilter={statusFilter}
                                     />
                                 )}
                             </div>

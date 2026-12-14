@@ -78,6 +78,10 @@ Feature **F841** refines the layout and interactions:
   - Parent nodes render a dedicated fold button before the row button (`aria-label="Collapse|Expand <id>: <name>"`, `aria-expanded`, `aria-controls="feature-tree-children-<id>"`).
   - Leaf nodes render a layout spacer with no fold control.
   - Collapsing a parent omits its child `<ul>` from DOM and tab navigation. Reopening restores nested branch fold states.
+- **Status-filter reaction:**
+  - Selecting a status filter prunes the tree to matching features plus their ancestor chain (orphan-safe if an intermediate parent is absent) and resets the tree scroll position to top.
+  - Collapsed branches auto-expand whenever a status filter activates or switches so matching descendants are immediately visible, and the prior pre-filter fold state is restored when clearing back to `All`.
+  - Context-only ancestor rows render dimmed (`[data-filter-state="ancestor"]`), while direct status matches are highlighted (`[data-filter-state="match"]`).
 
 ### 3.3 Detail Header Action Cluster & Full-Width Canvas
 

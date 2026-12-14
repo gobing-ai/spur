@@ -33,19 +33,20 @@ const FIXTURE_FEATURES = [
     { id: 'B1', name: 'Child Deprecated', status: 'deprecated', filePath: 'B1.md' },
 ];
 
-async function renderFeaturesShell() {
+async function renderFeaturesShell(fixture = FIXTURE_FEATURES) {
     globalThis.EventSource = FakePlanningSource as unknown as typeof EventSource;
     setFetchForTesting((async (input: RequestInfo | URL) => {
         const request = input instanceof Request ? input : new Request(input);
         const path = new URL(request.url).pathname;
         if (path.endsWith('/features')) {
-            return Response.json({ ok: true, data: FIXTURE_FEATURES });
+            return Response.json({ ok: true, data: fixture });
         }
         return Response.json({ ok: true, data: [] });
     }) as typeof fetch);
 
     const view = render(createElement(MemoryRouter, null, createElement(FeaturesShell)));
-    await view.findByText('Root Alpha');
+    const first = fixture[0];
+    if (first) await view.findByText(first.name);
     return view;
 }
 
@@ -204,4 +205,112 @@ test('dismisses status filter menu on Escape, outside mousedown, and tree collap
     const expandButton = view.getByRole('button', { name: 'Expand feature tree' });
     fireEvent.click(expandButton);
     expect(dock.querySelector('[data-filter-menu]')).toBeNull();
+});
+
+function selectStatusInDock(dock: HTMLElement, statusPattern: RegExp) {
+    const filterButton = within(dock).getByRole('button', { name: 'Filter features by status' });
+    fireEvent.click(filterButton);
+    const menu = dock.querySelector('[data-filter-menu]') as HTMLElement | null;
+    if (!menu) throw new Error('expected filter menu');
+    fireEvent.click(within(menu).getByRole('button', { name: statusPattern }));
+}
+
+test('auto-expands collapsed ancestors when filtered and restores prior fold state on clear', async () => {
+    const view = await renderFeaturesShell();
+    const dock = view.container.querySelector('#feature-tree-dock') as HTMLElement;
+
+    const collapseAlpha = within(dock).getByRole('button', { name: 'Collapse A: Root Alpha' });
+    fireEvent.click(collapseAlpha);
+    expect(within(dock).queryByText('Child Blocked')).toBeNull();
+
+    selectStatusInDock(dock, /Blocked/);
+    expect(within(dock).queryByText('Child Blocked')).not.toBeNull();
+    const alphaFoldWhileFiltered = within(dock).getByRole('button', { name: 'Collapse A: Root Alpha' });
+    expect(alphaFoldWhileFiltered.getAttribute('aria-expanded')).toBe('true');
+
+    const clearButton = within(dock).getByRole('button', { name: 'Clear status filter' });
+    fireEvent.click(clearButton);
+
+    const alphaFoldRestored = within(dock).getByRole('button', { name: 'Expand A: Root Alpha' });
+    expect(alphaFoldRestored.getAttribute('aria-expanded')).toBe('false');
+    expect(within(dock).queryByText('Child Blocked')).toBeNull();
+});
+
+test('re-expands branches when switching between active filters and preserves original pre-filter fold state', async () => {
+    const view = await renderFeaturesShell();
+    const dock = view.container.querySelector('#feature-tree-dock') as HTMLElement;
+
+    fireEvent.click(within(dock).getByRole('button', { name: 'Collapse A: Root Alpha' }));
+    expect(within(dock).queryByText('Child Blocked')).toBeNull();
+
+    selectStatusInDock(dock, /Blocked/);
+    expect(within(dock).queryByText('Child Blocked')).not.toBeNull();
+
+    fireEvent.click(within(dock).getByRole('button', { name: 'Collapse A: Root Alpha' }));
+    expect(within(dock).queryByText('Child Blocked')).toBeNull();
+
+    selectStatusInDock(dock, /Backlog/);
+    expect(within(dock).queryByText('Grandchild Backlog')).not.toBeNull();
+    expect(within(dock).getByRole('button', { name: 'Collapse A: Root Alpha' }).getAttribute('aria-expanded')).toBe(
+        'true',
+    );
+    expect(within(dock).getByRole('button', { name: 'Collapse A2: Child Blocked' }).getAttribute('aria-expanded')).toBe(
+        'true',
+    );
+
+    selectStatusInDock(dock, /All/);
+    expect(within(dock).getByRole('button', { name: 'Expand A: Root Alpha' }).getAttribute('aria-expanded')).toBe(
+        'false',
+    );
+    expect(within(dock).queryByText('Child Blocked')).toBeNull();
+});
+
+test('dims non-matching context ancestors and highlights matching rows when filtered', async () => {
+    const view = await renderFeaturesShell();
+    const dock = view.container.querySelector('#feature-tree-dock') as HTMLElement;
+
+    expect(dock.querySelectorAll('[data-filter-state]')).toHaveLength(0);
+
+    selectStatusInDock(dock, /Blocked/);
+
+    const ancestorRow = within(dock).getByText('Root Alpha').closest('[data-filter-state]') as HTMLElement | null;
+    expect(ancestorRow).not.toBeNull();
+    expect(ancestorRow?.getAttribute('data-filter-state')).toBe('ancestor');
+    expect(ancestorRow?.className).toContain('opacity-55');
+    expect(ancestorRow?.className).toContain('text-spur-text-muted');
+
+    const matchRow = within(dock).getByText('Child Blocked').closest('[data-filter-state]') as HTMLElement | null;
+    expect(matchRow).not.toBeNull();
+    expect(matchRow?.getAttribute('data-filter-state')).toBe('match');
+    expect(matchRow?.className).toContain('border-spur-accent');
+    expect(matchRow?.className).toContain('font-medium');
+
+    fireEvent.click(within(dock).getByRole('button', { name: 'Clear status filter' }));
+    expect(dock.querySelectorAll('[data-filter-state]')).toHaveLength(0);
+});
+
+test('resets tree scroll position to top when status filter changes', async () => {
+    const view = await renderFeaturesShell();
+    const dock = view.container.querySelector('#feature-tree-dock') as HTMLElement;
+    const scrollContainer = dock.querySelector('.overflow-y-auto') as HTMLElement | null;
+    expect(scrollContainer).not.toBeNull();
+    if (!scrollContainer) throw new Error('expected tree scroll container');
+
+    scrollContainer.scrollTop = 240;
+    expect(scrollContainer.scrollTop).toBe(240);
+
+    selectStatusInDock(dock, /Blocked/);
+    expect(scrollContainer.scrollTop).toBe(0);
+});
+
+test('renders matching features even when an intermediate parent is absent', async () => {
+    const orphanFixture = [
+        { id: 'C', name: 'Root Gamma', status: 'done', filePath: 'C.md' },
+        { id: 'C12', name: 'Orphan Blocked', status: 'blocked', filePath: 'C12.md' },
+    ];
+    const view = await renderFeaturesShell(orphanFixture);
+    const dock = view.container.querySelector('#feature-tree-dock') as HTMLElement;
+
+    selectStatusInDock(dock, /Blocked/);
+    expect(within(dock).queryByText('Orphan Blocked')).not.toBeNull();
 });
