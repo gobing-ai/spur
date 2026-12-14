@@ -6,6 +6,7 @@
  * golden paths, the `--json` envelope shape, and exit codes 0/1/2 (design §10, R5).
  */
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
+import { spawnSync } from 'node:child_process';
 import { rmSync } from 'node:fs';
 import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -182,5 +183,152 @@ describe('spur task CLI', () => {
         });
         expect(exitCode).toBe(1);
         expect(output.errors.some((e) => e.includes('Answer file not found'))).toBe(true);
+    });
+});
+
+// ── F97 1589: typed review certification ─────────────────────────────────
+// The typed path is only as good as its evidence plane: a submission certifies against the
+// attempt-bound manifest captured before reviewer dispatch, and a rejected submission is never
+// rescued by the Markdown fallback or by an earlier PASS artifact.
+describe('spur task verdict — typed review certification', () => {
+    let repo: string;
+    const git = (...args: string[]) => spawnSync('git', args, { cwd: repo, encoding: 'utf8' });
+
+    const artifacts: string[] = [];
+    afterAll(() => {
+        // Run artifacts land under the process cwd (the CLI's run-artifact root).
+        for (const name of ['run-1-review-evidence.json', '1589-verdict.json']) {
+            artifacts.push(join(process.cwd(), '.spur', 'run', name));
+        }
+        for (const path of artifacts) rmSync(path, { force: true });
+    });
+
+    beforeAll(async () => {
+        repo = join(cwd, 'typed-repo');
+        await mkdir(join(repo, '.spur', 'run'), { recursive: true });
+        await mkdir(join(repo, 'src'), { recursive: true });
+        // `.spur/` stays out of the tree hash, so capture and verdict see the same tree.
+        await Bun.write(join(repo, '.gitignore'), '.spur/\n');
+        await Bun.write(join(repo, 'src', 'mod.ts'), 'export const x = 1;\n');
+        git('init', '-q');
+        git('add', '-A');
+        git('-c', 'user.email=t@example.com', '-c', 'user.name=tester', 'commit', '-qm', 'base');
+    });
+
+    test('captures the gate receipt rows and named test results into the manifest', async () => {
+        await Bun.write(
+            join(repo, '.spur', 'run', '1589-check-receipt.json'),
+            JSON.stringify({
+                schemaVersion: 'check-receipt/v1',
+                wbs: '1589',
+                runId: 'run-0',
+                tier: 'full',
+                inputDigest: 'tree-abc',
+                checks: [{ id: 'test', cmd: 'bun run test', status: 'PASS', durationMs: 1, logPath: 'x.log' }],
+                status: 'PASS',
+                completedAt: '2026-12-14T00:00:00.000Z',
+            }),
+        );
+        await Bun.write(join(repo, '.spur', 'run', '1589-test-gate.log'), '(pass) typed rows resolve [1.10ms]\n');
+
+        const output = createCapturedOutput();
+        const exitCode = await main(['task', 'review-evidence', '1589', '--run', 'run-1', '--json'], {
+            cwd: repo,
+            output,
+        });
+
+        expect(exitCode).toBe(0);
+        const manifest = JSON.parse(lastMessage(output));
+        expect(manifest.path).toBe('.spur/run/run-1-review-evidence.json');
+        // Project-rooted: the manifest binds to the repo, not to wherever the process started.
+        expect(await Bun.file(join(repo, manifest.path)).text()).toContain('review-evidence/v1');
+        expect(manifest.treeDigest).not.toBe('');
+        const gate = manifest.entries.find((e: { id: string }) => e.id === 'gate:test');
+        expect(gate).toMatchObject({ source: 'bun run test', result: 'PASS', originRunId: 'run-0' });
+        expect(manifest.entries.map((e: { id: string }) => e.id)).toContain('test:typed rows resolve');
+    });
+
+    test('certifies a typed submission whose rows resolve to captured evidence', async () => {
+        const certPath = join(repo, '.spur', 'run', 'run-1-review-cert.json');
+        await Bun.write(
+            certPath,
+            JSON.stringify({
+                schemaVersion: 1,
+                wbs: '1589',
+                runId: 'run-1',
+                requirements: [
+                    { id: 'R1', status: 'MET', evidenceType: 'test', evidenceRefs: ['test:typed rows resolve'] },
+                ],
+                acceptanceCriteria: [
+                    { id: 'AC1', status: 'MET', evidenceType: 'command', evidenceRefs: ['gate:test'] },
+                ],
+            }),
+        );
+
+        const output = createCapturedOutput();
+        const exitCode = await main(['task', 'verdict', '1589', '--from-answer', certPath, '--json'], {
+            cwd: repo,
+            output,
+        });
+
+        expect(exitCode).toBe(0);
+        const verdict = JSON.parse(lastMessage(output));
+        expect(verdict.verdict).toBe('PASS');
+        expect(verdict.requirements[0].evidence).toBe('typed rows resolve (pass)');
+        expect(verdict.acceptanceCriteria[0].evidence).toBe('bun run test (PASS)');
+        // `spur task record` reads the canonical verdict artifact at this relative path.
+        const artifact = await Bun.file(join(process.cwd(), '.spur', 'run', '1589-verdict.json')).text();
+        expect(JSON.parse(artifact).verdict).toBe('PASS');
+    });
+
+    test('a typed submission that fails validation is never rescued by the Markdown fallback', async () => {
+        const certPath = join(repo, '.spur', 'run', 'run-2-review-cert.json');
+        const fallbackPath = join(repo, '.spur', 'run', 'run-2-review-cert.md');
+        await Bun.write(
+            certPath,
+            JSON.stringify({
+                schemaVersion: 1,
+                wbs: '1589',
+                runId: 'run-2',
+                requirements: [{ id: 'R1', status: 'MET', evidenceType: 'test', evidenceRefs: ['gate:test'] }],
+                acceptanceCriteria: [],
+            }),
+        );
+        // A perfectly good Markdown cert beside it — it must not be consulted.
+        await Bun.write(fallbackPath, '| Req | Status | Evidence |\n|---|---|---|\n| R1 | MET | all good |\n');
+
+        const output = createCapturedOutput();
+        const exitCode = await main(
+            ['task', 'verdict', '1589', '--from-answer', certPath, '--fallback-answer', fallbackPath, '--json'],
+            { cwd: repo, output },
+        );
+
+        expect(exitCode).toBe(1);
+        const verdict = JSON.parse(lastMessage(output));
+        expect(verdict.verdict).toBe('FAIL');
+        expect(verdict.checks.some((c: { name: string }) => c.name === 'typed-review-rejected')).toBe(true);
+    });
+
+    test('uses the Markdown cert only when the typed answer is absent', async () => {
+        const fallbackPath = join(repo, '.spur', 'run', 'run-3-review-cert.md');
+        await Bun.write(fallbackPath, '| Req | Status | Evidence |\n|---|---|---|\n| R1 | MET | test covers it |\n');
+
+        const output = createCapturedOutput();
+        const exitCode = await main(
+            [
+                'task',
+                'verdict',
+                '1589',
+                '--from-answer',
+                join(repo, '.spur', 'run', 'run-3-review-cert.json'),
+                '--fallback-answer',
+                fallbackPath,
+                '--json',
+            ],
+            { cwd: repo, output },
+        );
+
+        expect(exitCode).toBe(0);
+        expect(JSON.parse(lastMessage(output)).verdict).toBe('PASS');
     });
 });

@@ -128,6 +128,11 @@ vars:
     # Set beside it by the same gate when `decision.mode` is `evidence`: "accepted" when the
     # evidence answered, "deferred" when it could not (1236). Read by the review → done guard.
     approvalStatus: ""
+    # P13 1590: shadow evidence decision pilot. OFF by default (empty ≠ "true"): when "" the
+    # candidate file stays empty, the decide step degrades without a maker call, and nothing
+    # leaves the process. Opt in per run with
+    # `--vars '{"verificationEvidenceShadow":"true"}'`. No lifecycle guard reads its row.
+    verificationEvidenceShadow: ""
     # Operator answer captured by the escalate hop's hitl.input (0933). Empty by
     # default; read by the escalate→implement / escalate→failed guards. Non-empty = answered.
     __hitlInput: ""
@@ -658,6 +663,21 @@ states:
           deterministic certification: `spur task verdict --from-answer` over the reviewer's
           own traceability table, and the operator/maker approval decision point.
       onEnter:
+          # (c1) The evidence manifest is host-owned and attempt-bound (F97 1589 R1): the gate's
+          # tree digest, the receipt rows (with their reuse origin), and every named test result
+          # in the captured gate log. A typed MET row may cite only these entries, so a
+          # syntactically valid claim can no longer stand in for proof. The capture also clears the
+          # previous attempt's reviewer outputs, so a later attempt is never certified by an
+          # earlier one's artifacts. A capture failure is recorded, not fatal — the typed cert then
+          # rejects with `manifest-missing`.
+          - kind: command.gate
+            options:
+                id: review-evidence
+                executable: "${vars.spurBin}"
+                args: ["task", "review-evidence", "${vars.wbs}", "--run", "${vars.__runId}"]
+                resultFile: .spur/run/${vars.__runId}-review-evidence.status
+                softFail: true
+                timeoutMs: "120000"
           - kind: agent.run
             options:
                 # 0710 R2: review always runs on a fresh session — no implementation-session
@@ -679,15 +699,16 @@ states:
                 # Output Format, which this pointer names.
                 input: >-
                     /sp:dev-review --tasks ${vars.wbs} --auto --focus ${vars.reviewFocus}
-                    Answer contract: super-reviewer Output Format. Emit the verdict tables, not a prose summary.
-                    End with one `Verdict: PASS|PARTIAL|FAIL` line after
+                    Answer contract: super-reviewer Output Format — verdict tables, no prose summary:
                     `| Req | Status | Evidence |` (one row per requirement; MET | PARTIAL | UNMET) and
-                    `| AC | Status | Evidence Type | Evidence |` (one row per AC; MET | PARTIAL | UNMET | N/A).
-                    Evidence types (`+` ok): test | command | static-ref | manual-review | llm-judge | n/a.
-                    Cite repo-root-relative `path:line` (never `/tmp`) or named checks. AC rows use the task's identities or
-                    a declared `AC-N` alias; a linked scenario covers its task; a task-local criterion needs no feature credit.
-                    Open P1-P3 blocks completion.
-                    Also write it to `.spur/run/${vars.__runId}-review-cert.md`.
+                    `| AC | Status | Evidence Type | Evidence |` (one row per AC; MET | PARTIAL | UNMET | N/A; types: test | command | static-ref | manual-review | llm-judge | n/a).
+                    End with one `Verdict: PASS|PARTIAL|FAIL` line.
+                    AC rows use the task's identities or a declared `AC-N` alias; a linked scenario covers its task;
+                    a task-local criterion needs no feature credit. Open P1-P3 blocks completion.
+                    Typed cert also to `.spur/run/${vars.__runId}-review-cert.json`:
+                    {schemaVersion:1,wbs,runId,requirements,acceptanceCriteria}, rows {id,status,evidenceType,evidenceRefs};
+                    MET rows cite evidenceRefs from `.spur/run/${vars.__runId}-review-evidence.json` (test:/gate:)
+                    or a repo-root-relative `path:line` (static-ref). Markdown cert: `.spur/run/${vars.__runId}-review-cert.md`.
                 # The captured review answer is the run's certification input (and the
                 # `task verdict` input below): expectFile fails the step when no answer landed.
                 answerFile: .spur/run/${vars.__runId}-review-answer.txt
@@ -696,6 +717,12 @@ states:
                 # see the run path the prompt names (1233 R2).
                 inputs:
                     - path: .spur/run/${vars.__runId}-review-cert.md
+                      kind: artifact
+                    # F97 1589: the typed cert the reviewer writes, and the attempt-bound evidence
+                    # manifest the capture step produced just above (1233 R2: no undeclared run path).
+                    - path: .spur/run/${vars.__runId}-review-cert.json
+                      kind: artifact
+                    - path: .spur/run/${vars.__runId}-review-evidence.json
                       kind: artifact
                 # Declared Layer-1 role (0538 R2/0710 R7): routing reason; no executor pin — role routing feeds the distinctness gate.
                 role: reviewer
@@ -725,7 +752,7 @@ states:
             options:
                 id: review-verdict
                 executable: "${vars.spurBin}"
-                args: ["task", "verdict", "${vars.wbs}", "--from-answer", ".spur/run/${vars.__runId}-review-cert.md"]
+                args: ["task", "verdict", "${vars.wbs}", "--from-answer", ".spur/run/${vars.__runId}-review-cert.json", "--fallback-answer", ".spur/run/${vars.__runId}-review-cert.md"]
                 resultFile: .spur/run/${vars.__runId}-review-verdict.status
                 softFail: true
                 # Derivation only: the gate already ran the tests for this tree.
@@ -765,6 +792,29 @@ states:
             options:
                 command: >-
                     mkdir -p .spur/run; A=APPROVED; if [ "$profile" = auto ]; then [ "$__hitlAnswer" = no ] && A=DENIED; else [ "$__hitlAnswer" = yes ] || A=DENIED; fi; printf '%s\n' "$A" > ".spur/run/$wbs-approval.status"; exit 0
+          # (f) P13 1590 shadow evidence decision — AFTER the review verdict and approval tokens,
+          # so the approval evidence snapshot can never include it, and read by NO lifecycle guard.
+          # The candidate is the first validated row (requirements, then ACs, in task order) whose
+          # status is PARTIAL with recorded evidence — i.e. the deterministic rules resolved
+          # neither MET nor UNMET. Off by default: the file stays empty, and the decide step's
+          # `skipWhenEvidenceEmpty` degrades to `insufficient` with no maker call and no events.
+          - kind: shell
+            options:
+                command: >-
+                    mkdir -p .spur/run; C=".spur/run/$__runId-verification-evidence-candidate.md"; : > "$C"; if [ "$verificationEvidenceShadow" = true ]; then jq -r '[((.requirements // [])[]), ((.acceptanceCriteria // [])[])] | map(select(.status == "PARTIAL" and ((.evidence // "") | length > 0))) | first // empty | "criterion: \(.id)\nstatus: \(.status)\nevidence: \(.evidence)"' ".spur/run/$wbs-verdict.json" >> "$C" 2>/dev/null; fi; exit 0
+          - kind: decide
+            options:
+                id: verification-evidence-shadow
+                decision: task-evidence-support
+                # Absent from an older project override ⇒ a degraded `missing-catalog` row instead
+                # of a failed pipeline. Mandatory decisions keep strict lookup.
+                optionalCatalogFallback: insufficient
+                skipWhenEvidenceEmpty: true
+                params:
+                    wbs: ${vars.wbs}
+                evidence:
+                    - .spur/run/${vars.__runId}-verification-evidence-candidate.md
+                resultFile: .spur/run/${vars.__runId}-verification-evidence.decision
 
     - id: done
       description: >

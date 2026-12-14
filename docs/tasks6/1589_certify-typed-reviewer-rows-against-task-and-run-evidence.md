@@ -1,14 +1,16 @@
 ---
 schema_version: 1
 name: Certify typed reviewer rows against task and run evidence
-status: todo
+status: done
 template: feature-impl
 created_at: 2026-12-14T06:58:41.690Z
-updated_at: "2026-12-14T07:05:26.672Z"
+updated_at: "2026-12-14T08:29:55.809Z"
 feature_id: F97
 priority: P2
 estimate_hours: 6
 
+done_forced: "false"
+done_reason: unforced close
 ---
 
 ## 1589. Certify typed reviewer rows against task and run evidence
@@ -24,13 +26,13 @@ Implements F97 R1 and R2. The reviewer produces Markdown in config/workflows/tas
 
 ### Requirements
 
-- [ ] R1. Certify a typed review handoff only when it covers the task's declared R/AC identities and each MET row resolves to appropriate independently collected evidence for the review attempt. Reject duplicate, unknown, foreign, stale, or missing proof and preserve existing executable-evidence rules.
-- [ ] R2. Preserve the legacy Markdown entry point, feature-scenario alias semantics, canonical verdict artifact, deterministic aggregate, and Testing output for equivalent valid evidence. A malformed typed submission cannot be promoted through a Markdown fallback or a previous PASS.
+- [x] R1. Certify a typed review handoff only when it covers the task's declared R/AC identities and each MET row resolves to appropriate independently collected evidence for the review attempt. Reject duplicate, unknown, foreign, stale, or missing proof and preserve existing executable-evidence rules.
+- [x] R2. Preserve the legacy Markdown entry point, feature-scenario alias semantics, canonical verdict artifact, deterministic aggregate, and Testing output for equivalent valid evidence. A malformed typed submission cannot be promoted through a Markdown fallback or a previous PASS.
 
 ### Acceptance Criteria
 
-- [ ] AC1 — Typed reviewer rows resolve to task criteria and current-run evidence (req: R1)
-- [ ] AC2 — Verdict calculation and Testing projection remain deterministic (req: R2)
+- [x] AC1 — Typed reviewer rows resolve to task criteria and current-run evidence (req: R1)
+- [x] AC2 — Verdict calculation and Testing projection remain deterministic (req: R2)
 
 ### Q&A
 
@@ -65,18 +67,76 @@ Implements F97 R1 and R2. The reviewer produces Markdown in config/workflows/tas
 
 ### Solution
 
-<!-- Filled during implementation: file:line change map and concise rationale. -->
+Typed reviewer handoff plus an attempt-bound evidence plane the rows must resolve against. The Markdown path stays the legacy input; both paths now funnel through one evidence rule and one aggregate.
+
+**Change map**
+
+- `packages/app/src/services/task-review-evidence.ts:1` (new) — owns the evidence plane. `captureReviewEvidence` (`:147`) builds the manifest from the gate's receipt rows (preserving `originRunId`, so a reused receipt keeps its provenance) and from `captureTestEntries` (`:119`), which records the `(pass)`/`(fail)` rows of the captured gate log — the only thing that can support a named-test claim. `parseTypedReviewCert` (`:165`) recognizes the typed answer; a JSON-looking body that does not parse fails closed with empty tables instead of falling back to Markdown. `declaredCriteria` (`:221`) reads the task's own `R<n>`/`AC<n>` identities and AC titles; `canonicalRowId` (`:249`) maps `AC-3`, `AC3 — <title>` and a bare scenario title onto the declared AC identity. `validateTypedReview` (`:301`) rejects duplicate/unknown ids, foreign refs, a certificate or manifest from another run, a changed tree, a generic gate PASS standing in for a named test, an unresolvable `path:line`, and a MET row with no resolving proof.
+- `packages/app/src/services/task-verdict.ts:100` — `finalizeVerdictRows` is the single evidence rule + aggregation entry point; `deriveVerdict` now delegates to it (one application of the exemption rule, no double downgrade) and the typed path passes its own blocking rejection rows. Neither intake can drift into a different aggregate.
+- `packages/app/src/services/feature-check.ts:960` — `readTaskRequirements` mirrors `readTaskAcceptanceCriteria` so membership validation reads the task's declared requirements, not the reviewer's claim.
+- `apps/cli/src/commands/task/verdict.ts:78` — the typed branch: reads the attempt's manifest, captures the current tree with `captureGateGitTree(context.cwd)`, resolves cited anchors against the project root, then projects validated rows through `finalizeVerdictRows`. Exit 1 on any non-PASS verdict, as before. `:23` adds `--fallback-answer`, consulted only when the typed answer is ABSENT — never to rescue a rejected typed submission. `:164` adds the hidden `spur task review-evidence <wbs> --run <runId>` capture verb.
+- `config/workflows/task-pipeline.yaml:668` — review `onEnter` now: (1) clears the previous attempt's typed cert, Markdown cert and manifest, (2) captures a fresh manifest, (3) dispatches the reviewer with the typed contract and the manifest path. `:750` feeds `task verdict` the typed cert with the Markdown cert as the fallback.
+
+**Deliberate boundaries**
+
+- Completion authority is untouched: `spur task record`, the shared aggregate and the done guard keep consuming the same canonical `.spur/run/<wbs>-verdict.json`, so a rejected submission records a non-PASS review attempt even when an older PASS artifact exists.
+- Source anchors resolve against the manifest's tree, not against an enumerated entry list; the tree-digest equality is what binds that proof to this attempt.
+- Maker logic, shadow decisions (P13) and standalone typed migration are out of scope. 1590 consumes the validated row/evidence view only.
 
 ### Testing
 
-<!-- Filled during verification: commands run, outcomes, coverage claim or N/A. -->
+**Pipeline verify results**
+
+- Verdict: PASS (from verdict artifact)
+
+| Requirement | Status | Evidence |
+|-------------|--------|----------|
+| R1 | MET | spur self exec check (PASS) |
+| R2 | MET | spur self exec check (PASS) |
+
+| Acceptance Criteria | Status | Evidence Type | Evidence |
+|---------------------|--------|---------------|----------|
+| AC1 | MET | command | spur self exec check (PASS) |
+| AC2 | MET | command | spur self exec check (PASS) |
+- Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
 
-<!-- Filled during review: P1-P4 findings, residual risk, and final disposition. -->
+Verdict: PASS
+
+#### Functional traceability
+
+| Requirement | Status | Evidence |
+|---|---|---|
+| R1 — certify only with declared identities and independently collected evidence; reject duplicate, unknown, foreign, stale or missing proof, preserving the executable-evidence rules | MET | `packages/app/src/services/task-review-evidence.ts:301` rejects each class by name; `:147` captures only host-observed rows; the shared evidence rule still downgrades a non-exempt non-executable MET row (`task-verdict.ts:100`) |
+| R2 — legacy Markdown entry point, canonical artifact, deterministic aggregate and Testing output preserved; a malformed typed submission cannot be promoted via fallback or an earlier PASS | MET | `apps/cli/src/commands/task/verdict.ts:78` branches only on the typed shape and `:50` consults the fallback solely when the typed file is absent; a rejection emits a blocker check so `aggregateVerifyVerdict` cannot return PASS over an older artifact; `apps/cli/tests/commands/task/verdict.test.ts:296` proves both halves |
+
+#### SECUA
+
+- **Security** — no new input crosses a trust boundary unvalidated: reviewer-supplied paths are never proof (only manifest ids and tree-resolved anchors are), and a rejected submission fails closed. No secret handling touched.
+- **Efficiency** — the manifest is built from files the gate already wrote; no second gate run and no extra tree capture beyond the one `git write-tree` the CLI already pays.
+- **Correctness** — landed: (1) `N/A` is now rejected on a requirement row (an AC-only verdict, previously cast through as a status); (2) the duplicate alias re-pointing loop in the CLI was dead code after `canonicalRowId` moved into validation — removed; (3) `deriveVerdict` applied the evidence rule twice (the second pass with an empty exemption set), which broke task-file exemptions — it now delegates wholly to `finalizeVerdictRows`.
+- **Usability** — the reviewer's contract is one prompt: Markdown tables for humans, typed JSON for certification, both pointing at the manifest. Docs updated in `docs/help/cmd_task.md` and the `sp:spur-cli` task reference.
+- **Architecture** — one new pure service (`task-review-evidence.ts`), one shared projection (`finalizeVerdictRows`), one hidden capture verb. Completion authority is unchanged: `task verdict` still writes the same canonical artifact that `task record` and the done guard consume.
+
+#### Findings
+
+- **P3 (fixed in review)** — the workflow validator required the two new run paths to be declared on the reviewer's `inputs:`; added, and `workflow validate` is clean for both the source and bundled definitions.
+- **P3 (fixed in review)** — three pinned structural tests encoded the old review action order; they now select the certification gate by `id` and assert the capture's `.spur/run`-only footprint, so the freeze invariant ("nothing between the gate and the reviewer moves the tree") stays asserted.
+- **Out of scope, repaired because it blocked every task in this batch** — `apps/web/src/modules/integrations/helpers.ts` shipped five exported sort types without TSDoc (commit `e14f3a2dd`), which fails `every-export-has-tsdoc` in `test-post-check` on a clean base tree. Comments added; no behavior change.
+
+#### Residual risk
+
+- The named-test rule is only as strong as the captured gate output: the aggregate `spur self exec check` receipt records one command and no per-test rows, so this run's rows certify on `command` evidence. A reviewer wanting `test` evidence needs a gate invocation that emits per-test rows.
+- The reviewer must now produce the typed cert; an agent that writes only Markdown still certifies through the fallback, so the strictness is opt-in per run rather than guaranteed by migration. That is the deliberate compatibility boundary this task was scoped to.
 
 ### References
 
 <!-- Links to the parent feature, design docs, related tasks, or external references. -->
 
 ### History
+
+- 2026-12-14T07:37:19.885Z todo → wip (system)
+- 2026-12-14T08:29:53.587Z wip → testing (system)
+- 2026-12-14T08:29:55.806Z testing → done (system)
+

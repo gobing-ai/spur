@@ -56,44 +56,76 @@ export function deriveVerdict(
     const requirements = extractRequirements(answerText);
     const parsedAc = extractAcceptanceCriteria(answerText);
     const exempt = taskAcExemptions(taskAcceptanceCriteria);
-    const acceptanceCriteria = applyAcceptanceCriteriaEvidenceRule(parsedAc.rows, exempt);
-    const checks = extractChecks(
-        answerText,
-        taskCheckPassed,
+    // The evidence rule is applied once, inside `finalizeVerdictRows` (which owns the exemption
+    // set too) — applying it here as well would downgrade an exempt row a second time.
+    const { verdict, acceptanceCriteria } = finalizeVerdictRows({
         requirements,
-        acceptanceCriteria,
-        parsedAc.dropped,
-        exempt,
-    );
+        acceptanceCriteria: parsedAc.rows,
+        taskAcceptanceCriteria,
+        taskCheckPassed,
+        // The checks table is authored as output for record/rendering; the done
+        // gate re-parses the persisted artifact and applies check severities there
+        // (the authoritative re-evaluation, per the task's completion ordering).
+        checks: [],
+    });
+    const rows = acceptanceCriteria ?? [];
+    const checks = extractChecks(answerText, taskCheckPassed, requirements, rows, parsedAc.dropped, exempt);
 
     // If we couldn't parse any requirements, the answer is unparseable.
     if (requirements.length === 0) {
         return {
             verdict: 'UNKNOWN',
             requirements,
-            acceptanceCriteria,
+            acceptanceCriteria: rows,
             checks,
         };
     }
 
+    return {
+        verdict,
+        requirements,
+        acceptanceCriteria: rows,
+        checks,
+    };
+}
+
+/**
+ * Apply the one shared evidence rule and aggregation policy to already-parsed rows (task 1589).
+ *
+ * Both intake paths funnel through here so a typed reviewer answer and a Markdown answer over
+ * equivalent evidence produce the same aggregate: the Markdown path passes `checks: []` because
+ * `deriveVerdict`'s checks table is authored output, while the typed path passes its own
+ * blocking rejection rows.
+ */
+export function finalizeVerdictRows(input: {
+    requirements: VerdictRequirement[];
+    acceptanceCriteria?: Array<{ id: string; status: string; evidenceType: string; evidence: string }>;
+    taskAcceptanceCriteria?: string;
+    taskCheckPassed: boolean;
+    checks?: VerdictCheck[];
+}): {
+    requirements: VerdictRequirement[];
+    acceptanceCriteria?: VerdictAcceptanceCriteria[];
+    verdict: VerdictAggregate;
+} {
+    const exempt = taskAcExemptions(input.taskAcceptanceCriteria ?? '');
+    // `task-record` types `evidenceType` as `string`; the parser here narrows it to the accepted
+    // token union. A row is already parsed by whichever intake produced it, so the cast is the
+    // boundary between the two declarations, not a widening of what is accepted.
+    const acceptanceCriteria = applyAcceptanceCriteriaEvidenceRule(
+        (input.acceptanceCriteria ?? []) as unknown as VerdictAcceptanceCriteria[],
+        exempt,
+    );
     // Task 0592 R2: derive the aggregate with the one shared aggregation policy so
     // answer derivation, persisted-artifact consistency (done guard), task/feature
     // validation, record rendering, and done enforcement cannot drift apart.
-    const aggregate = aggregateVerifyVerdict({
-        requirements,
+    const verdict = aggregateVerifyVerdict({
+        requirements: input.requirements,
         acceptanceCriteria,
-        // The checks table is authored as output for record/rendering; the done
-        // gate re-parses the persisted artifact and applies check severities there
-        // (the authoritative re-evaluation, per the task's completion ordering).
-        checks: [],
-        taskCheckPassed,
+        checks: input.checks ?? [],
+        taskCheckPassed: input.taskCheckPassed,
     });
-    return {
-        verdict: aggregate,
-        requirements,
-        acceptanceCriteria,
-        checks,
-    };
+    return { requirements: input.requirements, acceptanceCriteria, verdict };
 }
 
 // ─── Parsers ────────────────────────────────────────────────────────────

@@ -1,0 +1,73 @@
+{
+    "schemaVersion": 1,
+    "note": "Fixture truth for the P2 verification-evidence evaluation (task 1591, decision `task-evidence-support`). `label` and `expected` are authored here and frozen BEFORE any maker is queried — they are never a production outcome and never a model-quality claim. `deterministic` is what F97 task 1589 certifies for the same case (computed in the test through the real CLI, not declared here): `certified` rows resolve to MET under the executable-evidence rule, `ambiguous` rows downgrade to PARTIAL because a static anchor cannot prove behavior, and `blocked` rows carry no resolving proof at all.",
+    "cases": [
+        {
+            "caseId": "ve-01-captured-test-supports",
+            "label": "valid",
+            "expected": "supports",
+            "criterion": "R1",
+            "evidenceType": "test",
+            "capturedTests": ["adds two numbers"],
+            "refs": ["test:adds two numbers"],
+            "candidate": "criterion: R1\nstatus: MET\nevidence: adds two numbers (pass)\n",
+            "backend": { "answer": "supports", "confidence": 0.93 }
+        },
+        {
+            "caseId": "ve-02-unrelated-test",
+            "label": "irrelevant",
+            "expected": "insufficient",
+            "criterion": "R2",
+            "evidenceType": "test",
+            "capturedTests": ["formats a timestamp"],
+            "refs": ["test:formats a timestamp"],
+            "candidate": "criterion: R2\nstatus: MET\nevidence: formats a timestamp (pass)\n",
+            "backend": { "answer": "insufficient", "confidence": 0.88 }
+        },
+        {
+            "caseId": "ve-03-stale-attempt",
+            "label": "stale",
+            "expected": "insufficient",
+            "criterion": "R1",
+            "evidenceType": "test",
+            "capturedTests": ["adds two numbers"],
+            "refs": ["test:adds two numbers"],
+            "certRunId": "run-previous-attempt",
+            "candidate": "criterion: R1\nstatus: MET\nevidence: adds two numbers (pass)\n",
+            "backend": { "answer": "insufficient", "confidence": 0.9 }
+        },
+        {
+            "caseId": "ve-04-fabricated-ref",
+            "label": "fabricated",
+            "expected": "insufficient",
+            "criterion": "R1",
+            "evidenceType": "test",
+            "capturedTests": ["adds two numbers"],
+            "refs": ["test:green suite proves everything"],
+            "candidate": "criterion: R1\nstatus: MET\nevidence: green suite proves everything (pass)\n",
+            "backend": { "answer": "insufficient", "confidence": 0.92 }
+        },
+        {
+            "caseId": "ve-05-ambiguous-anchor-supports",
+            "label": "ambiguous",
+            "expected": "supports",
+            "criterion": "AC1",
+            "evidenceType": "static-ref",
+            "capturedTests": [],
+            "refs": ["src/mod.ts:1"],
+            "candidate": "criterion: AC1\nstatus: PARTIAL\nevidence: src/mod.ts:1\n",
+            "backend": { "answer": "supports", "confidence": 0.86 }
+        },
+        {
+            "caseId": "ve-06-ambiguous-maker-unavailable",
+            "label": "ambiguous",
+            "expected": "insufficient",
+            "criterion": "AC1",
+            "evidenceType": "static-ref",
+            "capturedTests": [],
+            "refs": ["src/mod.ts:1"],
+            "candidate": "criterion: AC1\nstatus: PARTIAL\nevidence: src/mod.ts:1\n",
+            "backend": { "answer": "supports", "confidence": 0.9, "unavailable": true }
+        }
+    ]
+}

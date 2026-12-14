@@ -107,6 +107,12 @@ export const CatalogDecideOptionsSchema = z
          * so the row degrades to the declared fallback with no maker call and no events.
          */
         skipWhenEvidenceEmpty: z.boolean().optional(),
+        /**
+         * P13 1590: the literal this action answers when the catalog id is absent from every loaded
+         * layer (a project override replacing the shipped file by basename). Without it, an absent
+         * id stays a hard failure — mandatory decisions keep strict lookup.
+         */
+        optionalCatalogFallback: z.string().min(1).optional(),
         resultFile: z.string().min(1),
     })
     .strict()
@@ -360,7 +366,7 @@ export class DecideActionRunner implements ActionRunner {
     private degradedCatalogRow(
         description: { fallback: string | number | boolean; type: DecideMethod },
         actionId: string,
-        reason: 'disabled' | 'error' | 'no-evidence',
+        reason: 'disabled' | 'error' | 'no-evidence' | 'missing-catalog',
     ): DecideResult {
         return {
             schemaVersion: 1,
@@ -403,15 +409,41 @@ export class DecideActionRunner implements ActionRunner {
             return { ok: true, data: { value: row.value, decision: row } };
         };
 
+        // P13 1590: an optional-fallback action answers its own literal when the catalog id is
+        // absent from every loaded layer — a project override that replaces the shipped file by
+        // basename cannot define a decision it never heard of. Mandatory decisions keep strict
+        // lookup: without `optionalCatalogFallback` the same absence fails the action.
+        const missingCatalog = async (error?: string): Promise<ActionResult | null> => {
+            if (options.optionalCatalogFallback === undefined) return null;
+            const row = this.degradedCatalogRow(
+                { fallback: options.optionalCatalogFallback, type: 'choice' },
+                options.id,
+                'missing-catalog',
+            );
+            return await writeRow({ ...row, ...(error !== undefined ? { note: error } : {}) });
+        };
+
         // Switch off (R1): the disabled row from the catalog's declared fallback — no events,
         // no maker. Identical routing holds because guards read the same resultFile field.
         if (!this.deps.enabled) {
-            const description = (await this.service())?.describe(options.decision);
-            if (description === undefined) {
+            let description: DecisionDescription | undefined;
+            try {
+                description = (await this.service())?.describe(options.decision);
+            } catch (error) {
+                const row = await missingCatalog(error instanceof Error ? error.message : String(error));
+                if (row !== null) return row;
                 return {
                     ok: false,
-                    error: `${DECIDE_KIND}: catalog decision "${options.decision}" cannot run — the decision service is unavailable`,
+                    error: `${DECIDE_KIND}: ${error instanceof Error ? error.message : String(error)}`,
                 };
+            }
+            if (description === undefined) {
+                return (
+                    (await missingCatalog('decision service unavailable')) ?? {
+                        ok: false,
+                        error: `${DECIDE_KIND}: catalog decision "${options.decision}" cannot run — the decision service is unavailable`,
+                    }
+                );
             }
             if (!isDecidableType(description.type)) {
                 return {
@@ -430,10 +462,12 @@ export class DecideActionRunner implements ActionRunner {
 
         const decisionService = await this.service();
         if (decisionService === undefined) {
-            return {
-                ok: false,
-                error: `${DECIDE_KIND}: catalog decision "${options.decision}" cannot run — the decision service is unavailable`,
-            };
+            return (
+                (await missingCatalog('decision service unavailable')) ?? {
+                    ok: false,
+                    error: `${DECIDE_KIND}: catalog decision "${options.decision}" cannot run — the decision service is unavailable`,
+                }
+            );
         }
         // Task 1100: the enabled path carries the caller-built sink; the evidence read gets
         // its own prelude clock so the row's started_at covers it and its phase is recorded.
@@ -454,7 +488,14 @@ export class DecideActionRunner implements ActionRunner {
             description = decisionService.describe(options.decision);
         } catch (error) {
             emitDecisionRejected(bus, callContext, error, undefined, rejectedLog());
-            return { ok: false, error: `${DECIDE_KIND}: ${error instanceof Error ? error.message : String(error)}` };
+            const message = `${DECIDE_KIND}: ${error instanceof Error ? error.message : String(error)}`;
+            // An absent catalog id is the optional-fallback case; every other describe failure
+            // (corrupt or ambiguous definition) stays diagnosed as a failed action.
+            if (options.optionalCatalogFallback !== undefined && /unknown|not found|no decision/i.test(message)) {
+                const row = await missingCatalog(message);
+                if (row !== null) return row;
+            }
+            return { ok: false, error: message };
         }
         // Same type gate as validate: score decisions are CLI-only (the inline driver bypasses
         // validate, so this is the runtime backstop).
