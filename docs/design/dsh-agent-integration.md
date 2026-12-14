@@ -3,7 +3,7 @@ kind: design
 title: "dsh (DeepSeek Harness) as a wrapped coding agent"
 status: accepted
 created_at: 2026-11-26
-updated_at: 2026-11-26
+updated_at: 2026-12-14
 related: [B81, B811, E11]
 tags: [system, agent, B81]
 version: 0.1.0
@@ -16,7 +16,7 @@ Follow-ups: B811 (Superskill `dsh` install target), E11 (Spur history coverage o
 
 ## 1. Boundary
 
-Spur wraps the `dsh` binary the way it wraps the other ten agents. dsh plugins are in-process
+Spur wraps the `dsh` binary the way it wraps the other wrapped agents. dsh plugins are in-process
 Cordis packages that bind to dsh services (`ctx.skills`, `ctx.mcpManager`, `ctx.systemPrompt`) and
 have no declarative manifest, so Spur never loads, translates or inspects them. An operator's dsh
 profile, including its plugins, applies to every Spur-dispatched run because dsh itself executes it.

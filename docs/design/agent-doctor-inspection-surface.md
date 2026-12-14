@@ -3,7 +3,7 @@ kind: design
 title: "Agent doctor as the routing inspection surface"
 status: accepted
 created_at: 2026-08-26
-updated_at: 2026-10-15
+updated_at: 2026-12-14
 related: [B4, "0681", "0682", "0683", "0684", "0818"]
 tags: [contract, B4, agent, cli]
 ---
@@ -11,7 +11,7 @@ tags: [contract, B4, agent, cli]
 # Agent doctor as the routing inspection surface
 
 **Area:** `spur agent doctor` output contract, doctor probe cost, `doctor.probe` workflow action.
-**Status:** Accepted design; implementation pending (feature B4).
+**Status:** Implemented (feature B4, tasks 0681–0684). Current output contract: [cli-contracts](cli-contracts.md#spur-agent-doctor-agent---json---probe-health---force-refresh). Sections below record the pre-B4 problem statement and design that motivated it.
 **Decision:** No new ADR — this refines the ADR-033 / ADR-061 / ADR-078 routing model's *inspection*
 surface without changing its resolution semantics. ADR-051 consent for the two new flags is recorded
 in the B4 planning session (2026-08-26).

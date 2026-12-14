@@ -9208,3 +9208,47 @@ Skipped: no `spur-check` / doc-contract command run — the edit is two prose se
 - **Docs follow the pin, not the upstream commit.** `docs/design/history-cli-contracts.md` and `docs/design/history-data-processing.md` had hard-coded catalog/installed importer versions (`^0.5.19`) while `package.json:37` and `node_modules` were at `0.9.3`. Replaced the live-version literals with a pointer to `package.json` `workspaces.catalog` so the claim cannot re-stale on the next bump; the epoch label `(importer 0.5.19)` stays as a historical claim.
 - **Do not document an unreleased importer behavior as current.** The new `started_at` contract is not in the pinned `0.9.3`; the owning satellite sentence lands with the pin bump in 1600. §6.5 separates proposed from current behavior — write it when the shipped pin changes.
 - **Verification lived in the sibling repo:** `(cd packages/llm-jsonl-importer && bun test)` → 424 pass; `(cd ts-libs && bun run spur-check)` → 3311 pass. The Spur worktree diff for this task was task-file-only, so the light gate tier ran here.
+
+**Drift audit (task 1601, feature B82, surface = canonical agent roster)**
+
+Detection run: `cli-contracts.md` roster diffed against installed `node_modules/@gobing-ai/ts-ai-runner/dist/agents/shims.js:648` `DISPLAY_ORDER` (14 ids, exact order match); `04_DESIGN.md` satellite link check (0 missing); rosters grepped across `00`/`03`/`04`/`design/`; `taskActionChannelSchema` (`packages/contracts/src/task.ts:106`) vs `planning-workflow-contracts.md:558` (match).
+
+Findings repaired (§7.2, docs/design only):
+- `docs/design/agent-doctor-inspection-surface.md:15` — said "implementation pending (feature B4)"; B4 + 0681–0684 are done and `cli-contracts.md:670+` documents the shipped surface. Now says implemented, links the live contract, and labels the body as the pre-B4 record. `updated_at` → 2026-12-14.
+- `docs/design/dsh-agent-integration.md:19` — "the other ten agents" (count drifted with 14 canonical ids). Now "the other wrapped agents". `updated_at` → 2026-12-14.
+
+No edit needed: `docs/04_DESIGN.md` (pointers unchanged — §4.5), `docs/00_ADR.md` / `docs/03_ARCHITECTURE.md` (no agent roster facts), `docs/design/cli-contracts.md` (already synced by the task), `session-pinned-dispatch.md:112` "all 11 rows verified 2026-09-18" (dated history, names upstream as SSOT). Did not touch the absent 04 row for a superseded satellite. `git status --short` = those two `docs/design/*` files only.
+
+Learnings artifact written: `.spur/run/12462397-9877-41f2-860f-916cf254cff0-wrapup-learnings.md`.
+
+Skipped: repository-wide drift sweep and any doc gate (no code changed; edits are two satellites). Risk: other feature satellites may carry similar stale "implementation pending" Status lines — only the B4 one was checked.
+
+# Wrap-up learnings — 2026-12-14
+
+## 1601 — Enable spur agent to use gemini-api and fx drivers (feature B82)
+
+### Conventions
+
+- Spur owns no agent-id list: `AgentName` / `isAgentName` / `resolveAgentName` and `DISPLAY_ORDER` come from `@gobing-ai/ts-ai-runner`. A new runner shim appears in `spur agent run`, `spur agent list` and `spur agent doctor` with zero `agent-service.ts` changes. Add local tables only where the agent genuinely participates (importer source, MCP config format, host-ancestor detection).
+- Any prose copy of the canonical agent list must match `DISPLAY_ORDER` exactly, in order. The four places that carry it: `apps/cli/schemas/spur-config.schema.json` (`agent` description), `config/config.global.yaml`, `config/config.example.yaml`, `docs/design/cli-contracts.md` (§ `spur agent list`). `apps/cli/config/` is generated — regenerate with `bun run --filter @gobing-ai/spur build:bundle`, never hand-edit.
+- Aliases resolve to a canonical id (`gemini-api-cli` → `gemini-api`, `antigravity` → `antigravity-cli`); document the alias next to the canonical roster, not as a separate agent.
+- A reusable engine is the SSOT: when behaviour belongs upstream, bump the pinned catalog entry and prove it in Spur; do not re-implement or link the upstream repo locally (a `file:`/link install makes the lockfile unreproducible).
+
+### Errors fixed / gotchas
+
+- `spur-config.schema.json`'s `agent` field is a free string, not an enum — adding an agent there is a description-text edit only, never a schema constraint.
+- Out-of-scope tables deliberately left alone: history importer sources, Board `AGENT_CATALOG`, `agent-mcp-readiness.ts`, `apps/web` integrations helpers, `run-session-observer.ts`, `process-identity.ts`. An agent with no importer source still needs no entry (same as `hermes`).
+- `package.json` still carries a `patchedDependencies` entry for `ts-ai-runner@0.9.1` that no longer resolves; leave it unless `bun install --frozen-lockfile` warns.
+- Check the installed runner version before planning a bump: the catalog pin was already `0.9.3` on the base ref, so R1 collapsed to verification only.
+- The `history --source` list and `Partial<Record<AgentName, …>>` maps are not authoritative agent rosters — citing them for an agent-enablement task is wrong.
+
+### Patterns (verification seam)
+
+- Doctor proof: `apps/cli/tests/commands/agent/doctor.test.ts` drives `main()` against a no-executor project, with `_resetAgentServiceShimsForTest()` in `beforeEach` and the 30s `slowTest`; assert on agent ids only. Asserting installed/auth state makes the test host-dependent.
+- Alias proof: `apps/cli/tests/commands/agent/run.test.ts` exercises the resolve path in `run.ts` with a mocked runner — never spawn the real binary.
+- Proving an alias resolves needs only the selector path, not a full run.
+
+### Documentation drift found at wrap-up (§7.2 repairs, docs/design only)
+
+- `docs/design/agent-doctor-inspection-surface.md` still read "Accepted design; implementation pending (feature B4)" while B4 and 0681–0684 were done and `cli-contracts.md` documented the shipped columns/flags/cache. Lesson: a feature satellite's Status line goes stale as soon as its tasks close — check it against `spur feature show` and the owning `04` satellite, then repoint to the current contract and mark the body as the pre-change record.
+- `docs/design/dsh-agent-integration.md` said "the other ten agents" — a hard-coded roster count drifts on every new shim. Write "the other wrapped agents" instead of a count.
