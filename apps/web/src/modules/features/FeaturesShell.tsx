@@ -1,3 +1,4 @@
+import { Filter, X } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Button } from '@/ui';
 import ModuleIcon from '../../components/ModuleIcon';
@@ -9,30 +10,13 @@ import FeatureDetail from './FeatureDetail';
 import FeatureTree, { groupFeaturesByParent } from './FeatureTree';
 import NewFeaturePanel from './NewFeaturePanel';
 import { isFeaturesSseEvent } from './sse-helpers';
-import { FEATURE_STATUSES, FeatureStatusIcon } from './status-icons';
+import { FEATURE_STATUSES, FeatureStatusIcon, featureStatusLabel } from './status-icons';
 
 interface FeatureLoadScope {
     controller: AbortController;
     active: Promise<void> | null;
     pending: boolean;
     refreshDetail: boolean;
-}
-
-function FilterIcon({ className = 'w-3.5 h-3.5' }: { className?: string }) {
-    return (
-        <svg
-            className={`inline-block shrink-0 ${className}`}
-            viewBox="0 0 16 16"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="1.75"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            aria-hidden="true"
-        >
-            <polygon points="1.5 2.5 14.5 2.5 9.5 8.5 9.5 13.5 6.5 13.5 6.5 8.5 1.5 2.5" />
-        </svg>
-    );
 }
 
 /**
@@ -67,6 +51,14 @@ export default function FeaturesShell() {
      * filter hides them (task 0525 R5).
      */
     const childrenByParent = useMemo(() => groupFeaturesByParent(features ?? []), [features]);
+    const statusCounts = useMemo(() => {
+        const counts: Record<string, number> = {};
+        for (const f of features ?? []) {
+            const key = f.status.toLowerCase();
+            counts[key] = (counts[key] ?? 0) + 1;
+        }
+        return counts;
+    }, [features]);
     const selectedIdRef = useRef(selectedId);
     useEffect(() => {
         selectedIdRef.current = selectedId;
@@ -247,7 +239,12 @@ export default function FeaturesShell() {
                                     variant="ghost"
                                     size="xs"
                                     className="text-spur-text-muted hover:text-spur-accent"
-                                    onClick={() => setIsTreeOpen((prev) => !prev)}
+                                    onClick={() =>
+                                        setIsTreeOpen((prev) => {
+                                            if (prev) setShowFilterMenu(false);
+                                            return !prev;
+                                        })
+                                    }
                                     aria-label={isTreeOpen ? 'Collapse feature tree' : 'Expand feature tree'}
                                     aria-expanded={isTreeOpen}
                                     aria-controls="feature-tree-dock"
@@ -255,83 +252,6 @@ export default function FeaturesShell() {
                                 >
                                     {isTreeOpen ? '◧' : '▶'}
                                 </Button>
-                                <div className="relative" ref={filterMenuRef}>
-                                    <Button
-                                        variant="ghost"
-                                        size="xs"
-                                        className={`relative text-spur-text-muted hover:text-spur-accent flex items-center gap-1 ${
-                                            statusFilter !== 'all' ? 'text-spur-accent font-semibold' : ''
-                                        }`}
-                                        onClick={() => setShowFilterMenu((prev) => !prev)}
-                                        aria-label="Filter features by status"
-                                        aria-expanded={showFilterMenu}
-                                        title="Filter features by status"
-                                    >
-                                        <FilterIcon className="w-3.5 h-3.5" />
-                                        {statusFilter !== 'all' && (
-                                            <span
-                                                className="w-1.5 h-1.5 rounded-full bg-spur-accent shrink-0"
-                                                aria-hidden="true"
-                                            />
-                                        )}
-                                    </Button>
-                                    {showFilterMenu && (
-                                        <div
-                                            className="absolute right-0 top-full mt-1 z-20 w-44 rounded-md shadow-lg bg-base-100 border border-spur-border py-1 text-xs"
-                                            data-filter-menu
-                                        >
-                                            <div className="px-2.5 py-1 font-semibold text-spur-text-muted border-b border-spur-border flex items-center justify-between">
-                                                <span>Filter by Status</span>
-                                                {statusFilter !== 'all' && (
-                                                    <button
-                                                        type="button"
-                                                        onClick={() => {
-                                                            setStatusFilter('all');
-                                                            setShowFilterMenu(false);
-                                                        }}
-                                                        className="text-[10px] text-spur-accent hover:underline"
-                                                    >
-                                                        Reset
-                                                    </button>
-                                                )}
-                                            </div>
-                                            <button
-                                                type="button"
-                                                onClick={() => {
-                                                    setStatusFilter('all');
-                                                    setShowFilterMenu(false);
-                                                }}
-                                                className={`w-full text-left px-3 py-1.5 flex items-center gap-2 hover:bg-base-200 ${
-                                                    statusFilter === 'all'
-                                                        ? 'font-semibold text-spur-accent bg-spur-accent/10'
-                                                        : 'text-spur-text'
-                                                }`}
-                                            >
-                                                <span className="flex-1">All</span>
-                                                {statusFilter === 'all' && <span>✓</span>}
-                                            </button>
-                                            {FEATURE_STATUSES.map((st) => (
-                                                <button
-                                                    key={st}
-                                                    type="button"
-                                                    onClick={() => {
-                                                        setStatusFilter(st);
-                                                        setShowFilterMenu(false);
-                                                    }}
-                                                    className={`w-full text-left px-3 py-1.5 flex items-center gap-2 hover:bg-base-200 capitalize ${
-                                                        statusFilter === st
-                                                            ? 'font-semibold text-spur-accent bg-spur-accent/10'
-                                                            : 'text-spur-text'
-                                                    }`}
-                                                >
-                                                    <FeatureStatusIcon status={st} />
-                                                    <span className="flex-1 capitalize">{st}</span>
-                                                    {statusFilter === st && <span>✓</span>}
-                                                </button>
-                                            ))}
-                                        </div>
-                                    )}
-                                </div>
                                 <Button
                                     variant="ghost"
                                     size="xs"
@@ -362,13 +282,137 @@ export default function FeaturesShell() {
                                 <span className="text-xs font-semibold text-spur-text flex items-center gap-1.5">
                                     <span>🌳</span> Feature Tree
                                 </span>
+                                <div className="relative" ref={filterMenuRef}>
+                                    <Button
+                                        variant="ghost"
+                                        size="xs"
+                                        className={`relative flex items-center gap-1 ${
+                                            statusFilter !== 'all'
+                                                ? 'text-spur-accent bg-spur-accent/10 font-semibold'
+                                                : 'text-spur-text-muted hover:text-spur-accent'
+                                        }`}
+                                        onClick={() => setShowFilterMenu((prev) => !prev)}
+                                        aria-label="Filter features by status"
+                                        aria-haspopup="menu"
+                                        aria-expanded={showFilterMenu}
+                                        title={
+                                            statusFilter === 'all'
+                                                ? 'Filter features by status'
+                                                : `Filter features by status (${featureStatusLabel(statusFilter)})`
+                                        }
+                                    >
+                                        <Filter className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                                        {statusFilter !== 'all' && (
+                                            <span
+                                                className="w-1.5 h-1.5 rounded-full bg-spur-accent shrink-0"
+                                                aria-hidden="true"
+                                            />
+                                        )}
+                                    </Button>
+                                    {showFilterMenu && (
+                                        <div
+                                            className="absolute right-0 top-full mt-1 z-30 w-44 max-h-[calc(100vh-12rem)] overflow-y-auto rounded-md shadow-lg bg-base-100 border border-spur-border py-1 text-xs"
+                                            data-filter-menu
+                                        >
+                                            <div className="px-2.5 py-1 font-semibold text-spur-text-muted border-b border-spur-border flex items-center justify-between">
+                                                <span>Filter by Status</span>
+                                                {statusFilter !== 'all' && (
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => {
+                                                            setStatusFilter('all');
+                                                            setShowFilterMenu(false);
+                                                        }}
+                                                        className="text-[10px] text-spur-accent hover:underline"
+                                                    >
+                                                        Reset
+                                                    </button>
+                                                )}
+                                            </div>
+                                            <button
+                                                type="button"
+                                                onClick={() => {
+                                                    setStatusFilter('all');
+                                                    setShowFilterMenu(false);
+                                                }}
+                                                className={`w-full text-left px-3 py-1.5 flex items-center gap-2 hover:bg-base-200 ${
+                                                    statusFilter === 'all'
+                                                        ? 'font-semibold text-spur-accent bg-spur-accent/10'
+                                                        : 'text-spur-text'
+                                                }`}
+                                            >
+                                                <span className="flex-1">All</span>
+                                                <span className="text-[10px] font-mono text-spur-text-muted">
+                                                    {features.length}
+                                                </span>
+                                                {statusFilter === 'all' && <span>✓</span>}
+                                            </button>
+                                            {FEATURE_STATUSES.map((st) => (
+                                                <button
+                                                    key={st}
+                                                    type="button"
+                                                    onClick={() => {
+                                                        setStatusFilter(st);
+                                                        setShowFilterMenu(false);
+                                                    }}
+                                                    className={`w-full text-left px-3 py-1.5 flex items-center gap-2 hover:bg-base-200 ${
+                                                        statusFilter === st
+                                                            ? 'font-semibold text-spur-accent bg-spur-accent/10'
+                                                            : 'text-spur-text'
+                                                    }`}
+                                                >
+                                                    <FeatureStatusIcon status={st} />
+                                                    <span className="flex-1">{featureStatusLabel(st)}</span>
+                                                    <span className="text-[10px] font-mono text-spur-text-muted">
+                                                        {statusCounts[st] ?? 0}
+                                                    </span>
+                                                    {statusFilter === st && <span>✓</span>}
+                                                </button>
+                                            ))}
+                                        </div>
+                                    )}
+                                </div>
                             </div>
+                            {statusFilter !== 'all' && (
+                                <div
+                                    className="flex items-center justify-between gap-2 px-3 py-1.5 border-b border-spur-border bg-spur-accent/10 text-xs shrink-0"
+                                    data-active-status-filter
+                                >
+                                    <span className="flex items-center gap-1.5 min-w-0">
+                                        <FeatureStatusIcon status={statusFilter} />
+                                        <span className="font-medium text-spur-accent truncate">
+                                            {featureStatusLabel(statusFilter)}
+                                        </span>
+                                        <span className="text-[10px] font-mono text-spur-text-muted">
+                                            ({statusCounts[statusFilter.toLowerCase()] ?? 0})
+                                        </span>
+                                    </span>
+                                    <Button
+                                        variant="ghost"
+                                        size="xs"
+                                        className="h-5 min-h-0 px-1 text-spur-text-muted hover:text-spur-text"
+                                        onClick={() => setStatusFilter('all')}
+                                        aria-label="Clear status filter"
+                                        title="Clear status filter"
+                                    >
+                                        <X className="w-3 h-3" aria-hidden="true" />
+                                    </Button>
+                                </div>
+                            )}
                             <div className="flex-1 overflow-y-auto p-1">
                                 {features.length === 0 ? (
                                     <div className="p-3 text-xs text-spur-text-muted italic">No features found.</div>
                                 ) : filteredFeatures.length === 0 ? (
                                     <div className="p-3 text-xs text-spur-text-muted italic">
-                                        No features match status filter "{statusFilter}".
+                                        <div>No features match status filter "{statusFilter}".</div>
+                                        <Button
+                                            variant="ghost"
+                                            size="xs"
+                                            className="mt-2 text-spur-accent"
+                                            onClick={() => setStatusFilter('all')}
+                                        >
+                                            Show all
+                                        </Button>
                                     </div>
                                 ) : (
                                     <FeatureTree

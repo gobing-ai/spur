@@ -33,12 +33,12 @@ Feature **F841** refines the layout and interactions:
 │  ┌─ Central Container (w-full max-w-[1600px] mx-auto flex-col) ──────────────────────────────────────┐ │
 │  │                                                                                                    │ │
 │  │  ┌─ Module Header (w-full) ──────────────────────────────────────────────────────────────────────┐ │ │
-│  │  │  [ 🎯 Features ]   Hierarchical roadmap                    [ ◧ Tree ] [ Filter ▾ ] [ + ]      │ │ │
+│  │  │  [ 🎯 Features ]   Hierarchical roadmap                                   [ ◧ Tree ] [ + ]    │ │ │
 │  │  └───────────────────────────────────────────────────────────────────────────────────────────────┘ │ │
 │  │                                                                                                    │ │
 │  │  ┌─ Body Area (relative, below header; body is w-full = header width) ──────────────────────────┐ │ │
 │  │  │  ┌─ [Floating Feature Tree overlay] ┐                                                       │ │ │
-│  │  │  │  [🌳 Feature Tree]               │  ┌─ Main Detail Workspace (w-full rounded-lg border) ┐ │ │ │
+│  │  │  │  [🌳 Feature Tree]      [Filter] │  ┌─ Main Detail Workspace (w-full rounded-lg border) ┐ │ │ │
 │  │  │  │  [▶] F  Root                     │  │  ┌─ Detail Header ────────────────────────────────┐ │ │ │ │
 │  │  │  │    [▼] F1 Child                  │  │  │  [◍ F84] Title ...    [Verify] [Edit] [ℹMeta] │ │ │ │ │
 │  │  │  │      F1A Grandchild              │  │  │  └─────────────────────────────────────────────┘ │ │ │ │
@@ -68,12 +68,11 @@ Feature **F841** refines the layout and interactions:
 - **Left:** Module emoji `🎯`, Title `Features`, Subtitle `Hierarchical feature roadmap, acceptance criteria, and lifecycle progression`.
 - **Right:** Module action cluster:
   - Tree dock toggle button (`◧` / `▶`) with `aria-controls="feature-tree-dock"` and `aria-expanded`.
-  - Status filter dropdown menu (All, Backlog, Active, Verifying, Done, Cancelled, Blocked).
   - Add root feature button (`+`).
 
 ### 3.2 Floating Feature Tree with Branch Folding
 
-- **Floating behavior:** Floating overlay: an absolute panel (`absolute right-[calc(100%_+_12px)] top-0 bottom-0 z-20 w-72 lg:w-80 flex flex-col overflow-hidden rounded-lg border border-spur-border bg-base-200 shadow-xl`), rendered inside the body-area wrapper and anchored to the left margin — its right edge sits 12px left of the detail workspace's left edge, so the two never overlap. A separate panel outside the body that consumes no layout width, so the body keeps the full container width (matching the header). `top-0 bottom-0` aligns it to the body panel's top/bottom (below the module header), so it never intersects the header. Toggling via the module header button flips the native `hidden={!isTreeOpen}` attribute and never resizes the body. It includes a dedicated panel header with title (`🌳 Feature Tree`) and is unclosable from the panel itself.
+- **Floating behavior:** Floating overlay: an absolute panel (`absolute right-[calc(100%_+_12px)] top-0 bottom-0 z-20 w-72 lg:w-80 flex flex-col overflow-hidden rounded-lg border border-spur-border bg-base-200 shadow-xl`), rendered inside the body-area wrapper and anchored to the left margin — its right edge sits 12px left of the detail workspace's left edge, so the two never overlap. A separate panel outside the body that consumes no layout width, so the body keeps the full container width (matching the header). `top-0 bottom-0` aligns it to the body panel's top/bottom (below the module header), so it never intersects the header. Toggling via the module header button flips the native `hidden={!isTreeOpen}` attribute and never resizes the body. It includes a dedicated panel header with title (`🌳 Feature Tree`), a right-aligned status filter icon button (`Filter` from `lucide-react`, `aria-label="Filter features by status"`, opening a `[data-filter-menu]` dropdown with `All` and all canonical statuses plus per-status counts) and an active-filter clear strip (`[data-active-status-filter]`) when filtered, and is unclosable from the panel itself.
 - **Branch folding:**
   - `FeatureTree` manages root `collapsedIds: Set<string>` state (empty default = all expanded).
   - Parent nodes render a dedicated fold button before the row button (`aria-label="Collapse|Expand <id>: <name>"`, `aria-expanded`, `aria-controls="feature-tree-children-<id>"`).
