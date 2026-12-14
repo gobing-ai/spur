@@ -2,7 +2,7 @@
 schema_version: 1
 id: "A372"
 name: "CLI surface convergence phase 2: one verb per read model, hot hidden verb visibility, and spur-cli slimming"
-status: backlog
+status: active
 priority: P2
 tags: []
 created_at: "2026-12-14T07:46:57.532Z"
@@ -135,9 +135,12 @@ Feature: CLI surface convergence phase 2
 | 1593 | Fold workflow progress, profile and cost into trace and summary flags with hidden aliases | todo |
 | 1595 | Apply the visibility decision for hot hidden agent-stage verbs | todo |
 | 1596 | Slim spur-cli references to sp_* pointers and write retirement preconditions | todo |
-| 1592 | Record C7 consent, audit the history read views and correct the convergence plan | todo |
+| 1592 | Record C7 consent, audit the history read views and correct the convergence plan | testing |
 <!-- END AUTO-GENERATED -->
 
 ## Notes
 
 ## History
+
+- 2026-12-14T22:53:36.795Z backlog → active (system)
+

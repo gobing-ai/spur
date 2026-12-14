@@ -395,5 +395,5 @@ secret redaction as the rest of the trace projection; raw evidence text and prov
 are never part of the object. Evidence mode additionally records the declared `statusVar` and its
 resolved value (`accepted`/`deferred`) in the action's persisted `setVars`.
 
-`spur workflow show` and `spur workflow progress` project no per-action results, so they do not carry
+`spur workflow show` and `spur workflow trace <run-id> --view progress` (hidden alias `spur workflow progress`) project no per-action results, so they do not carry
 the object — `trace` is the surface for decision provenance.

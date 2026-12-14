@@ -51,7 +51,7 @@ stages measured from the host transcript by the read-only `spur history timeline
 (the visible conversation carries no timestamps or token usage): per stage, work time, operator wait,
 tool calls and tokens (total / non-cached, where non-cached excludes cache reads; deduplicated by
 message id). The sibling `spur workflow summary` reuses the same measurement (`packages/app/src/workflow/transcript.ts`)
-for the `/sp:dev-run` / `/sp:dev-runall` execution summary, windowed by workflow progress attempts. Durations render
+for the `/sp:dev-run` / `/sp:dev-runall` execution summary, windowed by the workflow progress projection's attempts. Durations render
 as `M:SS` below one hour and `H:MM:SS` at one hour or above; unavailable measurements render `n/a`.
 Operator waits remain separate from execution bottlenecks. Improvements use the shared
 environment-improvement placement rule and remain proposals only.

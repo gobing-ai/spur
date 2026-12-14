@@ -5,11 +5,11 @@ import { buildProgram } from '../../src/index';
 import type { CommandOutput } from '../../src/output';
 
 const PLUMBING_BY_NOUN: Record<string, readonly string[]> = {
+    // A372 1595 (consent row (d)): `task record` and `task verdict` are visible now — the two
+    // verbs workflow YAMLs actually call — so they no longer sit in the hidden set.
     task: [
-        'verdict',
         'verifyall-aggregate',
         'wrapup',
-        'record',
         'run-link',
         'diffstat',
         'batch-plan-children',
@@ -18,6 +18,9 @@ const PLUMBING_BY_NOUN: Record<string, readonly string[]> = {
         'migrate',
     ],
     workflow: [
+        // A372 1593 (consent row (a)): `progress` became a hidden alias of
+        // `trace <run-id> --view progress`, so it joins the hidden set.
+        'progress',
         'commit-guard-start',
         'commit-guard-stage',
         'commit-guard-check',
@@ -58,8 +61,8 @@ const PLUMBING_BY_NOUN: Record<string, readonly string[]> = {
 };
 
 const KEPT_VISIBLE_BY_NOUN: Record<string, readonly string[]> = {
-    task: ['gate', 'preflight', 'batch-plan'],
-    workflow: ['progress', 'summary', 'cost', 'profile', 'eval'],
+    task: ['gate', 'preflight', 'batch-plan', 'record', 'verdict'],
+    workflow: ['trace', 'summary', 'cost', 'profile', 'eval'],
     builder: ['check-deps'],
 };
 

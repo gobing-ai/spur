@@ -92,7 +92,7 @@ their runbook here.
   coordinate multiple agents — no batch driving, no recurring loops, no coordination dispatch here;
   they hand off to `sp:super-planner` or a workflow.
 - Use `spur agent loop` — a supervisor-internal, forbidden surface. Agent specs are read through
-  `spur agent list --specs`.
+  `spur agent status`.
 
 ## Output Format
 

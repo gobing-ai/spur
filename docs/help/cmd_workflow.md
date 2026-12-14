@@ -353,6 +353,7 @@ spur workflow trace [options] [run-id]
 | `--status <status>` | — | Filter by status: `done` \| `failed` \| `running` |
 | `--since <iso-date>` | — | Filter runs started on or after this date |
 | `--last <n>` | `20` | Limit results |
+| `--view <name>` | — | Projection view for `<run-id>`; the only view is `progress` (same output as the hidden `workflow progress <run-id>`; requires `run-id`, not with `--follow`/`--output`) |
 | `--follow` | — | Replay timeline and poll until terminal (requires `run-id`; human stream, not with `--json`) |
 | `--poll <ms>` | `1000` | Follow polling interval (min `50`) |
 | `--output` | — | With `--follow`: stream `.spur/run/<RUNID>.md` instead of the DB timeline |
@@ -372,6 +373,9 @@ spur workflow trace <run-id> --follow --timeout 600000  # bounded wait; timeout 
 ```
 
 ## spur workflow progress
+
+Hidden alias since A372 1593: `spur workflow trace <run-id> --view progress` is the visible spelling.
+Both call one function and print byte-identical output; the verb is removed one release later (C7-b).
 
 ```
 spur workflow progress [options] <run-id>

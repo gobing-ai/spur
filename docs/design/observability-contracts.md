@@ -378,7 +378,7 @@ not import `ts-db` (ADR-021).
 | `GET /api/runs/by-wbs/:wbs` | Every `task_run_links` row for the WBS with link `kind` + run digest                                                                                         |
 | Empty WBS                   | **200** `{ wbs, links: [], count: 0 }` — not an error                                                                                                        |
 | Optional query              | `limit` (default **50**, max **200**) on the WBS lookup                                                                                                      |
-| `GET /api/runs/:runId/progress` | The `projectWorkflowProgress` projection `spur workflow progress` prints — one shared implementation; contract-only `runsContract.progress` (`packages/contracts/src/runs.ts`) |
+| `GET /api/runs/:runId/progress` | The `projectWorkflowProgress` projection `spur workflow progress` prints (`spur workflow trace <run-id> --view progress`, hidden alias `spur workflow progress`) — one shared implementation; contract-only `runsContract.progress` (`packages/contracts/src/runs.ts`) |
 | Progress unknown id         | **404** `{ error, code: "RUN_NOT_FOUND", runId }`; every other projection, including `definition-unavailable`, is **200**                                    |
 
 **Layering.** Domain DAOs own SQL (`RunDao.traceRows` / `traceRowById` with `agent` +

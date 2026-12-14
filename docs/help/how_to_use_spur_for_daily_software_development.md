@@ -375,7 +375,7 @@ Canonical coding-agent ids (`ts-ai-runner` 0.4.10+): `claude`, `codex`, `gemini`
 
 ```bash
 spur agent list             # list detected coding agents (includes grok when installed)
-spur agent list --specs     # list agent specs (.spur/agents/*.yaml + agent.fleet members)
+spur agent status     # list agent specs (.spur/agents/*.yaml + agent.fleet members)
 spur agent doctor           # check readiness of all agents
 spur agent doctor claude    # check one agent
 spur agent doctor grok      # Grok: version + XAI_API_KEY / ~/.grok/auth.json
@@ -561,7 +561,7 @@ Durable inter-agent messaging and task assignment.
 spur task update 0089 --assignee reviewer
 
 # List agent specs and their run status
-spur agent list --specs
+spur agent status
 
 # Send a message to an agent
 the legacy message noun retired in G82 1551 — use the A2A `contextId` thread surface (`a2a.threads.send`).
@@ -787,7 +787,7 @@ spur agent list --json       # → { agents: [{name, installed, version, ...}] }
 spur agent doctor --json     # → { agents: [{agent, installed, authenticated, usable, tier, ...}] }
 spur agent run ... --json    # → { exitCode, stdout, stderr, durationMs }
 spur self status --json           # → { ok, packageJson, spurConfig, git: {root, branch, dirty}, agentSpecs, path? }
-spur agent list --specs --json   # → { specs: [{id, status, pid?, ...}] }
+spur agent status --json   # → { specs: [{id, status, pid?, ...}] }
 the legacy message noun retired in G82 1551 — use the A2A `contextId` thread surface (`a2a.threads.send`).
 ```
 

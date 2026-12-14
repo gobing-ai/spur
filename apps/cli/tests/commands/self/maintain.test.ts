@@ -1,8 +1,8 @@
 import { describe, expect, test } from 'bun:test';
 import type { DbAdapter } from '@gobing-ai/spur-domain';
-import { main } from '../../../src';
+import { buildProgram, main } from '../../../src';
 import { formatMaintenanceResult } from '../../../src/commands/self/maintain';
-import { createMigratedDbAdapter } from '../../../src/context';
+import { createCliContext, createMigratedDbAdapter } from '../../../src/context';
 import type { CommandOutput } from '../../../src/output';
 
 function capturingOutput(): { output: CommandOutput; lines: string[] } {
@@ -146,5 +146,66 @@ describe('self maintain command', () => {
             db: mockDb as unknown as DbAdapter,
         });
         expect(exitCode).toBe(1);
+    });
+
+    // ── A372 1594: the destructive history wipe moves here ───────────────
+    test('A372 1594 R4: --reset-history --yes prints exactly what `history reset --yes` prints', async () => {
+        const cwd = process.cwd();
+        const viaMaintain = capturingOutput();
+        const maintainDb = await createMigratedDbAdapter(cwd, {}, ':memory:');
+        expect(
+            await main(['self', 'maintain', '--reset-history', '--yes', '--json'], {
+                output: viaMaintain.output,
+                cwd,
+                db: maintainDb,
+            }),
+        ).toBe(0);
+
+        const viaAlias = capturingOutput();
+        const aliasDb = await createMigratedDbAdapter(cwd, {}, ':memory:');
+        expect(
+            await main(['history', 'reset', '--yes', '--json'], {
+                output: viaAlias.output,
+                cwd,
+                db: aliasDb,
+            }),
+        ).toBe(0);
+        // One function behind both spellings: the payload is the same object shape and content.
+        expect(JSON.parse(viaMaintain.lines.join(''))).toEqual(JSON.parse(viaAlias.lines.join('')));
+    });
+
+    test('A372 1594 R4: without --yes it refuses with the same message and exit 1', async () => {
+        const cwd = process.cwd();
+        const { output, lines } = capturingOutput();
+        const db = await createMigratedDbAdapter(cwd, {}, ':memory:');
+        const exitCode = await main(['self', 'maintain', '--reset-history', '--json'], { output, cwd, db });
+        expect(exitCode).toBe(1);
+        const parsed = JSON.parse(lines.join('')) as { status: string; message: string };
+        expect(parsed.status).toBe('error');
+        expect(parsed.message).toContain('Refusing to wipe history tables without --yes.');
+    });
+
+    test('A372 1594 R4: --reset-history with --vacuum is a usage error (exit 2)', async () => {
+        const cwd = process.cwd();
+        const { output, lines } = capturingOutput();
+        const db = await createMigratedDbAdapter(cwd, {}, ':memory:');
+        const exitCode = await main(['self', 'maintain', '--reset-history', '--vacuum', '--json'], {
+            output,
+            cwd,
+            db,
+        });
+        expect(exitCode).toBe(2);
+        expect(lines.join('')).toContain('--reset-history cannot be combined with --vacuum or --retention');
+    });
+
+    test('A372 1594 R4: `history reset` is hidden from --help but still registered', () => {
+        const output: CommandOutput = { write: () => {}, error: () => {} };
+        const program = buildProgram(createCliContext({ output }), output) as unknown as {
+            commands: Array<{ name(): string; commands: Array<{ name(): string; _hidden?: boolean }> }>;
+        };
+        const history = program.commands.find((c) => c.name() === 'history');
+        const reset = history?.commands.find((c) => c.name() === 'reset');
+        expect(reset).toBeDefined();
+        expect(reset?._hidden).toBe(true);
     });
 });

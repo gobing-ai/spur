@@ -7,6 +7,17 @@ see_also:
 
 # spur builder - release plumbing
 
+## MCP tools → CLI fallback
+
+Prefer the `sp_*` tool when the harness exposes it; otherwise run the CLI verb — the result
+shapes match. Mapping SSOT: [mcp-tools.md](mcp-tools.md).
+
+| Tool | CLI fallback |
+| --- | --- |
+| `sp_builder_check_deps` (MCP) | CLI fallback: `spur builder check-deps` |
+| `sp_builder_show_branches` (MCP) | CLI fallback: `spur builder show-branches` |
+
+
 `spur builder` is the CLI for **version bumps and release tags**, plus the PR-review loop and the
 read-only branch report. It wraps the internal
 `release-ops` implementation behind a public eight-verb surface. The repo-local release forwarder

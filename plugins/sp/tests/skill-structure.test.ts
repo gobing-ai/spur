@@ -2405,7 +2405,7 @@ describe('task 0820 — spur-composer and spur-doctor skills compose, evaluate a
         // specs are reached only through the --specs verbs.
         expect(composer).toContain('sp:super-planner');
         expect(composer).toContain('`spur agent loop`');
-        expect(composer).toContain('spur agent list --specs');
+        expect(composer).toContain('spur agent status');
     });
 
     test('R6 — the composition ladder gates every step on validate + dry-run; shared needs recorded consent', () => {
@@ -2438,7 +2438,7 @@ describe('task 0820 — spur-composer and spur-doctor skills compose, evaluate a
             ['feature', 'spur feature check'],
             ['rule', 'spur rule trace'],
             ['workflow', 'spur workflow validate'],
-            ['agent spec', 'spur agent list --specs'],
+            ['agent spec', 'spur agent status'],
             ['history', 'sp:history-anatomy'],
         ];
         for (const [noun, source] of evidence) {

@@ -7,6 +7,16 @@ see_also:
 
 # spur agent - the coding-agent execution surface
 
+## MCP tools → CLI fallback
+
+Prefer the `sp_*` tool when the harness exposes it; otherwise run the CLI verb — the result
+shapes match. Mapping SSOT: [mcp-tools.md](mcp-tools.md).
+
+| Tool | CLI fallback |
+| --- | --- |
+| `sp_agent_status` (MCP) | CLI fallback: `spur agent status` |
+
+
 `spur agent` is the CLI for **running and inspecting coding agents**. It wraps the agents the
 operator already has installed (Claude Code, Codex, omp, OpenCode, Antigravity, etc.) behind a
 uniform run, wait, and supervision surface, so the rest of the harness can dispatch work without
@@ -29,7 +39,7 @@ ADR-148): operator conversations flow through A2A `contextId` threads (`a2a.thre
 | `doctor-hosts` | *Plumbing (hidden).* — | `--agents` `--json` `--json-envelope` `--out` |
 | `dogfood-gate` | *Plumbing (hidden).* Usage: spur agent dogfood-gate --testee "<testee string>" [--max-retry-present] [--steps "s1\|\|s2"] [--json] Exit codes: 0 proceed (stdout may carry implement-heavy advisory) 2 refuse — pipeline-driving OR mutating --fix mode without --max-retry 1 usage error Phase 1.0: run BEFORE deriving steps (omit --steps). Phase 1 W8: re-run AFTER step derivation with --steps "label1\|\|label2". | `--json` `--max-retry-present` `--steps` `--testee` |
 | `dogfood-validate-report` | *Plumbing (hidden).* Usage: spur agent dogfood-validate-report --file <report.md> [--json] Exit codes: 0 report validates clean (complete-report shape) 2 validation failed (errors on stdout / --json) 1 usage error Cost evidence (task 0913): a complete report must carry the Cost block (Ledger estimate / Method / Meter), percentages within 0..100, totals equal to the ledger sums of observable rows (fresh + cached), and 'n/a' (never a fabricated number) when no observable rows exist. Display-rounding tolerance for the cache share is ±1 percentage point. Phase 4 finalize MUST run this before status: complete (task 0278 R6). On exit 2: set status: aborted and list error codes under #### Unresolved. | `--file` `--json` |
-| `list` | List detected coding agents, or agent specs with --specs. | `--json` `--json-envelope` `--server` `--specs` |
+| `list` | List detected coding agents. Agent specs are listed by `spur agent status`. | `--json` `--json-envelope` `--server` `--specs` |
 | `loop` | *Plumbing (hidden).* Run the persistent self-draining loop for a supervised agent spec. | `--poll` `--spec` |
 | `run` | Execute a prompt or slash command via a coding agent. | `--agent` `--continue` `--cwd` `--drain` `--json` `--json-envelope` `--mode` `--model` `--spec` |
 | `start` | Start a supervised agent process (requires spur self serve). | `--json` `--json-envelope` `--server` |
@@ -146,11 +156,12 @@ exits 2 naming the accepted vocabulary. Resolution collapses onto the same ident
 
 ```bash
 spur agent list              # detected coding agents on this machine
-spur agent list --specs      # agent specs: .spur/agents/*.yaml + agent.fleet members
+spur agent status            # agent specs: .spur/agents/*.yaml + agent.fleet members (hidden alias: agent list --specs)
 spur agent list --json       # machine-readable
 ```
 
-Without `--specs`, lists coding agents detected on the host (by binary on `PATH`). With `--specs`,
+Without `--specs`, lists coding agents detected on the host (by binary on `PATH`). `--specs` is a
+hidden alias since A372 1594 — the spec view belongs to `agent status` — and
 lists agent specs — hand-authored `.spur/agents/*.yaml` merged with the members declared under
 `agent.fleet.members` (derived in memory, never written to disk; the fleet declaration wins on an
 id clash; stale `fleet:generated` files are ignored) — **with live run status merged from the server's
@@ -165,7 +176,7 @@ falling back to direct `http://localhost:<server.port>/api` only for an unregist
 amended by 1444).
 
 ```bash
-spur agent list --specs
+spur agent status
 # myapp-planner-1	claude	planner	claude	orchestrator	running pid=4132	resume id=3f9c2a1d
 # myapp-coder-1	pi	coder	pi	implements	stopped	one-shot
 ```
@@ -177,7 +188,7 @@ spur agent status            # id, type, status, pid, session — one row per sp
 spur agent status --json     # full objects, session carried whole ({ mode, id })
 ```
 
-Reads the same supervisor feed as `list --specs` (liveness **and** session come from
+Reads the same supervisor feed as `list --specs` (hidden alias) (liveness **and** session come from
 `GET /api/processes`; the served project's ledger is the source of the session state). An
 unreachable server reports every spec `stopped` with no session. `--server <url>`
 (default: the registered local project's canonical gateway API,
@@ -436,7 +447,7 @@ one never re-sends settled work; only never-started deliveries release and redel
   **[dispatch-surface rule](../../parallel-execution/references/dispatch-surface.md)**, not this
   reference. This reference documents the verbs; that rule decides which surface carries a dispatch.
 - **Not the fleet orchestrator.** The `spur self serve` supervisor drives the lifecycle: `spur agent
-  start` / `stop` manage supervised processes and `agent list --specs` reports live state. Dispatch
+  start` / `stop` manage supervised processes and `agent status` reports live state. Dispatch
   policy (`agent.fleet.strategy` `rest|gtd`, the `orchestrator` member, `--agent fleet` routing)
   lives in project config and the workflow executor, not in these verbs.
 

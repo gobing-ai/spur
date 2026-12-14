@@ -74,10 +74,56 @@ function formatWorkflowProgress(projection: WorkflowProgressProjection): string 
     return lines.join('\n');
 }
 
-/** Register `spur workflow progress`. */
+/**
+ * Print one run's progress projection (A372 task 1593).
+ *
+ * The single render path behind both spellings: `workflow progress <run-id>` (hidden alias) and
+ * `workflow trace <run-id> --view progress`. Extracted unchanged from the command action so the
+ * two surfaces print byte-identical output by construction — there is no second projection.
+ */
+export async function runWorkflowProgress(
+    context: CliContext,
+    runId: string,
+    opts: { json?: boolean; jsonEnvelope?: boolean } = {},
+): Promise<void> {
+    // D62 / 0867 R3: apps/cli stays a thin transport (ADR-021). The projection is
+    // computed by `projectWorkflowProgress` and rendered here — no second
+    // derivation path, and the human output is a rendering of the same object.
+    const db = await context.getDb();
+    // 1317 R1: the same reap guard as the service read path — a run whose recorded
+    // worker is gone must not project as merely slow.
+    await reapIfWorkerLost(db, context.cwd, runId);
+    const projection = await projectWorkflowProgress(runId, {
+        db,
+        projectRoot: context.cwd,
+    });
+    // R5: an unknown run id is the projection's own `orphan-row` diagnostic. Name
+    // the miss and fail — an unknown run must never read as an empty success
+    // (same NOT_FOUND contract as `cancel`).
+    if (projection.diagnostics.some((diagnostic) => diagnostic.code === 'orphan-row')) {
+        writeJsonError(context.output, opts, `Run ${runId} not found.`, 'NOT_FOUND');
+        context.setExitCode(1);
+        return;
+    }
+    // R4: a running or incomplete run exits 0. Whatever the rows do not answer
+    // stays visible as `unknown` (null digest/state, absent attempts) rather than
+    // being fabricated or failing the read.
+    if (opts.json) {
+        context.output.write(toEnvelopeJson(projection, { enveloped: opts.jsonEnvelope }));
+    } else {
+        context.output.write(formatWorkflowProgress(projection));
+    }
+}
+
+/**
+ * Register `spur workflow progress`.
+ *
+ * Hidden since A372 1593 (consent row (a)): `workflow trace <run-id> --view progress` is the
+ * visible spelling. The verb stays registered and callable for one release (C7-b removes it).
+ */
 export function registerWorkflowProgressCommand(workflow: Command, context: CliContext): void {
     workflow
-        .command('progress')
+        .command('progress', { hidden: true })
         .description(
             'Project the structured progress of a workflow run: current state, per-action attempts, and candidate next transitions.',
         )
@@ -85,32 +131,9 @@ export function registerWorkflowProgressCommand(workflow: Command, context: CliC
         .option(...SHARED_OPTIONS.jsonSupported)
         .option(...SHARED_OPTIONS.jsonEnvelope)
         .action(async (runId, options) => {
-            // D62 / 0867 R3: apps/cli stays a thin transport (ADR-021). The projection is
-            // computed by `projectWorkflowProgress` and rendered here — no second
-            // derivation path, and the human output is a rendering of the same object.
-            const db = await context.getDb();
-            // 1317 R1: the same reap guard as the service read path — a run whose recorded
-            // worker is gone must not project as merely slow.
-            await reapIfWorkerLost(db, context.cwd, runId);
-            const projection = await projectWorkflowProgress(runId, {
-                db,
-                projectRoot: context.cwd,
+            await runWorkflowProgress(context, runId, {
+                json: options.json === true,
+                jsonEnvelope: options.jsonEnvelope === true,
             });
-            // R5: an unknown run id is the projection's own `orphan-row` diagnostic. Name
-            // the miss and fail — an unknown run must never read as an empty success
-            // (same NOT_FOUND contract as `cancel`).
-            if (projection.diagnostics.some((diagnostic) => diagnostic.code === 'orphan-row')) {
-                writeJsonError(context.output, options, `Run ${runId} not found.`, 'NOT_FOUND');
-                context.setExitCode(1);
-                return;
-            }
-            // R4: a running or incomplete run exits 0. Whatever the rows do not answer
-            // stays visible as `unknown` (null digest/state, absent attempts) rather than
-            // being fabricated or failing the read.
-            if (options.json) {
-                context.output.write(toEnvelopeJson(projection, { enveloped: options.jsonEnvelope }));
-            } else {
-                context.output.write(formatWorkflowProgress(projection));
-            }
         });
 }

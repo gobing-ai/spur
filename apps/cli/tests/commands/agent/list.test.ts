@@ -276,4 +276,22 @@ describe('member session rendering (0897)', () => {
         expect(exitCode).toBe(0);
         expect(output.stdout.join('\n')).toContain('No agent specs found');
     });
+
+    // ── A372 1594: agent status owns the spec view ────────────────────────
+    test('A372 1594 R3: agent list --help omits --specs, which still works as a hidden alias', async () => {
+        await seedSpecs();
+        stubProcessesFeed();
+        const help = captureOutput();
+        await main(['agent', 'list', '--help'], { cwd: tempDir, output: help, db });
+        const helpText = [...help.stdout, ...help.stderr].join('\n');
+        expect(helpText).toContain('List detected coding agents.');
+        expect(helpText).not.toContain('--specs');
+
+        // The option is still accepted with unchanged output.
+        const specs = captureOutput();
+        const exitCode = await main(['agent', 'list', '--specs', '--json'], { cwd: tempDir, output: specs, db });
+        expect(exitCode).toBe(0);
+        const parsed = JSON.parse(specs.stdout.join('\n')) as { specs: Array<{ id: string }> };
+        expect(parsed.specs.map((s) => s.id)).toContain('planner');
+    });
 });

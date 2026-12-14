@@ -774,7 +774,7 @@ Agent specs are backed by `ts-ai-runner` agent-spec helpers and the app-layer `A
 cutover, 2026-09-14): the fleet's specs are DERIVED from the `agent.fleet` declaration whenever they
 are resolved (G72 R2 / ADR-086 A3 — instances are derived, not stored, so nothing is written to
 `.spur/agents/`), hand-authored files there are merged in, and both are read
-through `spur agent list --specs`. Spec ids are validated (`[a-z][a-z0-9_-]{1,63}`).
+through `spur agent status` (`spur agent list --specs` is a hidden alias since A372 1594). Spec ids are validated (`[a-z][a-z0-9_-]{1,63}`).
 
 - **Derived specs record the executor binding (0537).** The projection writes no file: it yields
   `<slug>-<localId>` with the coding-agent kind (`type`, required for the
@@ -887,7 +887,7 @@ tools retired with it.
 
 Supervised process lifecycle (backed by `SupervisorService` via `spur self serve`). The `spur team` noun was
 removed at the G64 cutover (2026-09-14): `assign` → `spur task update --assignee`, `status` →
-`spur agent list --specs`, `up` → fleet roster derivation at serve start. There is no attach verb:
+`spur agent status` (`agent list --specs` is a hidden alias), `up` → fleet roster derivation at serve start. There is no attach verb:
 attach is `GET /api/processes/:id/stream` (SSE) plus Board/HTTP clients.
 
 - POST to `<server>/agents/<id>/(start|stop)`. The server defaults to the registered local project's
@@ -989,7 +989,7 @@ clean` reclaims retained logs older than `workflows.logRetentionDays` (default 3
   state ids, and `report`; letters cap at Z and digits at 9. `workflow validate` rejects a
   half-annotated phase table (missing non-terminal phases, display on terminals, >25 phases,
   >9 states per phase, conflicting `phaseTitle`) with findings naming the offending state or phase.
-- `progress <run-id> [--json]` — read-only projection of one run's execution progress
+- `trace <run-id> --view progress [--json]` (hidden alias `progress <run-id> [--json]`) — read-only projection of one run's execution progress
   (D62 / ADR-117). The payload **is** `projectWorkflowProgress`
   (`packages/app/src/workflow/progress-projection.ts`): `{schemaVersion, runId, workflow, status,
   definitionDigest, version?, currentState, states[], transitions[], artifacts[],

@@ -313,7 +313,7 @@ corpus into memory.
 
 <a id="spur-history-reset---yes---json"></a>
 
-#### `spur history reset --yes [--json]`
+#### `spur self maintain --reset-history --yes [--json]` (hidden alias `spur history reset --yes [--json]` since A372 1594)
 
 Destructively wipe every `history_*` table in one atomic batch: normalized rows
 (`history_message` / `history_tool_call` / `history_run_session` / `history_task_session`), the ten

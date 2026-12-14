@@ -220,8 +220,12 @@ verdict lives in the status file. Flags default to the workflow env names.
 
 ```bash
 spur task record <wbs> [--verdict-file <path>] [--solution-from-diff] [--transition <status>] [--json]
-spur task verdict <wbs> [--from-answer <path>] [--json]
+spur task verdict <wbs> [--from-answer <path>] [--fallback-answer <path>] [--json]
 ```
+
+| Flag | Description |
+| --- | --- |
+| `--fallback-answer <path>` | Markdown cert read only when `--from-answer` is absent (never a rescue for a rejected typed answer) |
 
 `verdict` derives PASS/PARTIAL/FAIL/UNKNOWN from the verify answer text and writes
 `.spur/run/<wbs>-verdict.json`.  `record` writes the Testing/Review sections from that verdict,

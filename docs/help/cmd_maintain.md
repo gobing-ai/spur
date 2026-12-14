@@ -16,12 +16,18 @@ spur self maintain [options]
 | Flag | Description |
 |---|---|
 | `--vacuum` | Run VACUUM defragmentation and page compaction |
+| `--reset-history` | Destructively wipe every `history_*` table instead (requires `--yes`; cannot be combined with `--vacuum` or `--retention`; moved here from `spur history reset`, which stays a hidden alias) |
+| `--yes` | Confirm `--reset-history` |
 | `--retention` | Purge expired rows and backup files (data-plane retention) |
 | `--json` | Output machine-readable JSON |
 
 Runs PRAGMA optimize and a WAL checkpoint truncation against the active database, and reports
 per-step ok/failed. `--vacuum` adds page compaction and reports reclaimed bytes. Exits 1 when
 optimize or the checkpoint fails.
+
+`--reset-history` is the destructive history wipe that used to live on `spur history reset`
+(hidden alias since A372 1594): same refusal without `--yes`, same output, same `--json` shape.
+Combining it with `--vacuum` or `--retention` exits 2.
 
 `--retention` first purges the rows and files past their retention windows — terminal `queue_jobs`
 (30 d), `rule_eval_runs` (90 d), `history_import_ledger` (180 d) and `.spur/backups/*` (30 d) — and

@@ -7,6 +7,17 @@ see_also:
 
 # spur self - self-management verbs
 
+## MCP tools → CLI fallback
+
+Prefer the `sp_*` tool when the harness exposes it; otherwise run the CLI verb — the result
+shapes match. Mapping SSOT: [mcp-tools.md](mcp-tools.md).
+
+| Tool | CLI fallback |
+| --- | --- |
+| `sp_self_status` (MCP) | CLI fallback: `spur self status [path]` |
+| `sp_self_search` (MCP) | CLI fallback: `spur self search [query]` |
+
+
 `spur self` is the sole home for all nine self-management verbs (`exec`, `init`, `install`,
 `maintain`, `migrate`, `search`, `serve`, `status`, `uninstall`). The five legacy top-level
 hidden aliases (`init`, `maintain`, `migrate`, `serve`, `status`) were removed in task 1388
@@ -20,7 +31,7 @@ hidden aliases (`init`, `maintain`, `migrate`, `serve`, `status`) were removed i
 | `exec` | Run a reserved or declared SDLC action in the project root via sh -c, inheriting stdout/stderr (stdin is not forwarded by the shared process seam) and setting SPUR_ACTION for the child; spur exits with the child exit code. Resolution order: builder.actions.<action> → builder.preset → stack-neutral default. | `--dry-run` `--json` `--list` |
 | `init` | — | `--adopt-global-config` `--force` `--json` `--json-envelope` `--minimal` `--name` |
 | `install` | Copy the shipped global rules and config into the machine config root (never overwriting existing files) and report optional tool readiness. Repeat --with to also install an optional tool: zg, a2a, or the sp plugin adapters (delegated to superskill). | `--daemon` `--json` `--json-envelope` `--port` `--with` |
-| `maintain` | Run database maintenance: PRAGMA optimize, WAL checkpoint truncation; optionally VACUUM compaction and row retention (expired queue jobs, rule evaluations, import-ledger rows, backups). | `--json` `--json-envelope` `--retention` `--vacuum` |
+| `maintain` | Run database maintenance: PRAGMA optimize, WAL checkpoint truncation; optionally VACUUM compaction and row retention (expired queue jobs, rule evaluations, import-ledger rows, backups). --reset-history wipes every history_* table instead (destructive; requires --yes). | `--json` `--json-envelope` `--reset-history` `--retention` `--vacuum` `--yes` |
 | `migrate` | Apply CLI-owned schema migrations and repair the importer schema ledger (stale or shadowed version stamps). With --check, only report: exit 1 when the recorded importer schema version drifts from the installed importer (no writes; an absent database is OK and is not created). | `--check` `--json` `--json-envelope` |
 | `search` | Search docs and code through the hybrid backend: ripgrep for exact matches, zg for indexed semantic matches. A missing or unindexed backend degrades to the exact route with a printed hint (never an install or index run). | `--glob` `--json` `--json-envelope` `--limit` `--mode` `--regex` `--scope` `--status` |
 | `serve` | — | `--cwd` `--gateway` `--host` `--json` `--json-envelope` `--no-open` `--port` |
@@ -225,7 +236,7 @@ argument fails. Optional `[path]` targets a file/dir to describe. Flags: `--json
 ## What this skill is NOT
 
 - **Not the agent supervisor.** `self serve` hosts the supervisor API; `spur agent start` / `stop` /
-  `agent list --specs` are the verbs that drive and inspect it (0848). See
+  `agent status` are the verbs that drive and inspect it (0848). See
   **[agent.md](agent.md)**.
 - **Not a production server.** This is the local fallback. Production deployment uses the Cloudflare
   Worker build (`apps/server/`), not `self serve`.
@@ -235,7 +246,7 @@ argument fails. Optional `[path]` targets a file/dir to describe. Flags: `--json
 - **[init.md](init.md)** - `init` / `status` verbs: scaffold semantics and the Phase 1.5 / 1.6
   post-scaffold validation probes.
 - **[serve.md](serve.md)** - `serve` verb: server flags and the `--json` dry-probe contract.
-- **`spur agent` (see [agent.md](agent.md))** - `start`/`stop`/`list --specs` require `self serve`
+- **`spur agent` (see [agent.md](agent.md))** - `start`/`stop`/`status` require `self serve`
   for the supervisor API.
 - **`sp:spur-cli`** SKILL.md - the facade that routes to this reference.
 

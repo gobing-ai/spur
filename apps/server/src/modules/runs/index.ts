@@ -104,7 +104,7 @@ export const runsModule: ServerModule = {
         });
 
         // GET /api/runs/:runId/progress — the single progress projection shared
-        // with `spur workflow progress` (1069 R1/R2). An `orphan-row` diagnostic
+        // with `spur workflow trace <run-id> --view progress` (1069 R1/R2). An `orphan-row` diagnostic
         // means the run id is unknown → 404, same shape as the detail route.
         app.get('/api/runs/:runId/progress', async (c) => {
             const runId = c.req.param('runId');

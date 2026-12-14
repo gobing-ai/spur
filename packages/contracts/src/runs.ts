@@ -233,7 +233,8 @@ export const runsContract = {
         .route({
             method: 'GET',
             path: '/runs/{runId}/progress',
-            summary: 'Read the workflow run progress projection shared with `spur workflow progress`',
+            summary:
+                'Read the workflow run progress projection shared with `spur workflow trace <run-id> --view progress`',
             tags: ['runs'],
         })
         .input(z.object({ runId: z.string() }))

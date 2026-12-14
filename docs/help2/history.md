@@ -9,7 +9,7 @@ a local SQLite corpus you can query for spend, cache efficiency, and per-task fo
 | --- | --- |
 | `import` | Import agent conversation JSONL (`--source all` fans out with per-source isolation) |
 | `analyze` | Aggregate imported history into a versioned JSON artifact |
-| `reset` | Destructively wipe every history table (requires `--yes`) |
+| `reset` | Hidden alias since A372 1594 — use `spur self maintain --reset-history --yes` |
 | `report` | Render a previously generated artifact as a spend + forensic report |
 | `daily` | Run-once pipeline: import-all → analyze → write artifact → prune old reports |
 | `anatomy-<op>` | history-anatomy cache ops, one verb each (`anatomy-digest`, `-check`, `-paths`, `-assert-clean`, `-probe`, `-stamp`, `-refresh`, `-publish`) |
@@ -73,7 +73,9 @@ The run-once daily pipeline: import-all (checkpoint resume — a missed night se
 next run) → analyze → write artifact → prune reports older than 90 days. `--mode forensics`
 additionally renders the artifact as a markdown sidecar.
 
-## spur history reset
+## spur history reset (hidden alias)
+
+Canonical since A372 1594: `spur self maintain --reset-history --yes`.
 
 ```bash
 spur history reset [--yes] [--json]

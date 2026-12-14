@@ -131,7 +131,7 @@ spur history daily                         # import → analyze → prune, run-o
 
 ```bash
 the legacy message noun retired in G82 1551 — use the A2A `contextId` thread surface (`a2a.threads.send`).
-spur agent list --specs          # fleet roster with live run status (`--by-team` is gone: one project, one fleet)
+spur agent status          # fleet roster with live run status (`--by-team` is gone: one project, one fleet)
 ```
 
 ## 7. The JSON convention

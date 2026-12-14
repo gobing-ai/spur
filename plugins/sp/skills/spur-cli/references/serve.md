@@ -49,14 +49,14 @@ the supervisor API become available at `http://<host>:<port>`.
 ## What this skill is NOT
 
 - **Not the agent supervisor.** `spur self serve` hosts the supervisor API; `spur agent start` / `stop` /
-  `agent list --specs` are the verbs that drive and inspect it (0848). See
+  `agent status` are the verbs that drive and inspect it (0848). See
   **[agent.md](agent.md)**.
 - **Not a production server.** This is the local fallback. Production deployment uses the Cloudflare
   Worker build (`apps/server/`), not `spur self serve`.
 
 ## See also
 
-- **`spur agent` (see [agent.md](agent.md))** - `start`/`stop`/`list --specs` require `spur self serve`
+- **`spur agent` (see [agent.md](agent.md))** - `start`/`stop`/`status` require `spur self serve`
   for the supervisor API.
 - **`sp:spur-cli`** SKILL.md - the facade that routes to this reference.
 

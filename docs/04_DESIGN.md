@@ -240,7 +240,7 @@ See [contract detail](design/history-cli-contracts.md#spur-history-daily---since
 
 See [contract detail](design/history-cli-contracts.md#spur-history-analyze---since-iso---until-iso---source-sall---session-id---run-runid---task-wbs---top-n---out-path---json).
 
-#### `spur history reset --yes [--json]`
+#### `spur self maintain --reset-history --yes [--json]` (hidden alias `spur history reset` since A372 1594)
 
 See [contract detail](design/history-cli-contracts.md#spur-history-reset---yes---json).
 

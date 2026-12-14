@@ -7,6 +7,22 @@ see_also:
 
 # spur workflow — the dual-mode workflow CLI
 
+## MCP tools → CLI fallback
+
+Prefer the `sp_*` tool when the harness exposes it; otherwise run the CLI verb — the result
+shapes match. Mapping SSOT: [mcp-tools.md](mcp-tools.md).
+
+| Tool | CLI fallback |
+| --- | --- |
+| `sp_workflow_status` (MCP) | CLI fallback: `spur workflow trace [run-id]` |
+| `sp_workflow_run` (MCP) | CLI fallback: `spur workflow run <file>` |
+| `sp_workflow_continue` (MCP) | CLI fallback: `spur workflow continue [run-id]` |
+| `sp_workflow_list` (MCP) | CLI fallback: `spur workflow list` |
+| `sp_workflow_show` (MCP) | CLI fallback: `spur workflow show <file>` |
+| `sp_workflow_validate` (MCP) | CLI fallback: `spur workflow validate <file>` |
+| `sp_workflow_cancel` (MCP) | CLI fallback: `spur workflow cancel <run-id>` |
+
+
 `spur workflow` runs declarative YAML workflows (powered by `@gobing-ai/ts-dual-workflow-engine`) that
 orchestrate a multi-step process — an implement→check→fix loop, an import→validate→transform→write
 pipeline, an approval gate. The engine executes **two distinct workflow kinds**, and choosing between
@@ -116,7 +132,7 @@ The skill's logic divides by **whether the LLM adds value**:
 | `clean` | `spur workflow clean` (CLI) | `[--older-than <min>] [--force] [--logs] [--dry-run]` | Bulk-finalize stale `running`/`pending` runs as failed **and** reclaim retained run logs older than `workflows.logRetentionDays` (30d default) |
 | `list` | `spur workflow list` (CLI) | — | Available workflow **YAML definition files** (not run records) |
 | `trace` | `spur workflow trace` (CLI) | `[run-id] [--workflow <n>] [--status <s>] [--since <iso>] [--last <n>] [--follow] [--poll <ms>] [--output] [--timeout <ms>]` | Run history list or per-run timeline |
-| `progress` | `spur workflow progress` (CLI) | `<run-id>` | The `projectWorkflowProgress` projection for that run — current state, per-action attempts, candidate next transitions, diagnostics. Read-only; the verb renders, `packages/app` derives. Unknown run id exits 1 with `Run <id> not found.` |
+| `progress` | `spur workflow trace <run-id> --view progress` (CLI; `workflow progress <run-id>` is a hidden alias) | `<run-id>` | The `projectWorkflowProgress` projection for that run — current state, per-action attempts, candidate next transitions, diagnostics. Read-only; the verb renders, `packages/app` derives. Unknown run id exits 1 with `Run <id> not found.` |
 | `summary` | `spur workflow summary` (CLI) | `--progress <[label=]file>`… \| `--rollup <[label=]file>`… `[--transcript] [--since] [--markdown]` | Measured execution summary (per-stage time, wait, tool calls, tokens, actor split) or the batch roll-up `/sp:dev-run --all` prints. `n/a` exit 0 without a transcript; exit 2 on usage or unreadable input |
 | `profile` | `spur workflow profile` (CLI) | `<workflow> [--last n] [--window sec] [--spur-bin cmd] [--json]` | Read-only per-node step profile from `spur workflow trace` with the ADR-115 cache-window flags, for `sp:spur-doctor`. Exit 1 when a trace read fails |
 | `cost` | `spur workflow cost` (CLI) | `[--workflow <name>]… [--by-state] [--include-bookkeeping] [--since <date>] [--budget <file>] [--measured-file <json>] [--json]` | Real terminal non-dry run measurements, or a budget result; unknown measurements stay null, and each workflow row carries `medianTokenCostUsd` + `costMappedRuns` (the per-run cost ceiling's inputs, 1488). Budget failures exit 1 — a malformed budget file fails closed naming pipeline and field, `wallClockMs` compares the nearest-rank p50, and a `tokenCostUsd` ceiling is enforced only at 5+ cost-mapped runs (otherwise noted `unenforced`). A checkout with no `.spur/workflows` resolves definitions from the bundled config tree |
@@ -284,7 +300,7 @@ spur workflow cancel   <run-id> [--json]
 spur workflow clean    [--older-than <minutes>] [--force] [--logs] [--dry-run] [--json]
 spur workflow list     [--json]
 spur workflow trace    [run-id] [--workflow <name>] [--status <s>] [--since <iso>] [--last <n>] [--follow] [--poll <ms>] [--output] [--timeout <ms>] [--json]
-spur workflow progress <run-id> [--json]
+spur workflow trace <run-id> --view progress [--json]   # hidden alias: spur workflow progress <run-id>
 spur workflow summary  (--progress <[label=]file>... | --rollup <[label=]file>...) [--transcript <path>] [--since <iso>] [--markdown]
 spur workflow profile  <workflow> [--last <n>] [--window <sec>] [--spur-bin <cmd>] [--json]
 spur workflow cost     [--workflow <name>]... [--by-state] [--include-bookkeeping] [--since <YYYY-MM-DD>] [--budget <file>] [--measured-file <json>] [--json]

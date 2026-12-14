@@ -9,7 +9,7 @@ model call in Spur (skills, workflow `agent.run` actions, team-mode runs) routes
 | Subcommand | Description |
 | --- | --- |
 | `run <prompt>` | Execute a prompt or slash command via a coding agent |
-| `list` | List detected coding agents (agent specs with `--specs`) |
+| `list` | List detected coding agents (agent specs are listed by `status`; `--specs` is a hidden alias) |
 | `report` | Report a fleet member lifecycle state (`working`/`idle`/`blocked`) from a host hook |
 | `join` / `leave` | Join or leave the fleet as a guest occupant (a live session that pulls its own work) |
 | `doctor-hosts` | Probe each installed host's wake channel and version |
@@ -63,7 +63,8 @@ spur agent run "Work on task 0010" --spec reviewer --drain
 spur agent list [--specs] [--server <url>] [--json]
 ```
 
-Without flags: detected coding agents. With `--specs`: team agent specs from `.spur/agents/`;
+Without flags: detected coding agents. `spur agent status` lists the agent specs; `--specs` is a
+hidden alias kept for one release (A372 1594):
 `--server` points at the server API for live run status (default: the registered local project's
 canonical gateway API, `http://localhost:<gateway.port><prefix>/api`; direct
 `http://localhost:<server.port>/api` only for an unregistered project).

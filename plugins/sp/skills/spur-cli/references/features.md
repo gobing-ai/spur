@@ -7,6 +7,23 @@ see_also:
 
 # spur feature — the feature CLI
 
+## MCP tools → CLI fallback
+
+Prefer the `sp_*` tool when the harness exposes it; otherwise run the CLI verb — the result
+shapes match. Mapping SSOT: [mcp-tools.md](mcp-tools.md).
+
+| Tool | CLI fallback |
+| --- | --- |
+| `sp_feature_check` (MCP) | CLI fallback: `spur feature check [id]` |
+| `sp_feature_show` (MCP) | CLI fallback: `spur feature show <id>` |
+| `sp_feature_list` (MCP) | CLI fallback: `spur feature list` |
+| `sp_feature_create` (MCP) | CLI fallback: `spur feature create <name>` |
+| `sp_feature_update` (MCP) | CLI fallback: `spur feature update <id> [status]` |
+| `sp_feature_transition` (MCP) | CLI fallback: `spur feature update <id> [status]` |
+| `sp_feature_sync` (MCP) | CLI fallback: `spur feature sync [id]` |
+| `sp_feature_refresh` (MCP) | CLI fallback: `spur feature refresh` |
+
+
 `spur feature` is the CLI for the **feature tree** — the markdown feature files that capture intent
 (`Goal` / `Scope`) and acceptance criteria, organized by hierarchical IDs (DD-14). Features are the
 *why* and *what-done-looks-like*; tasks (see `spur task`) are the *how*.

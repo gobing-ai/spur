@@ -1,7 +1,7 @@
 import { closeSync, fstatSync, openSync, readFileSync, readSync } from 'node:fs';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
-import type { Command } from '@commander-js/extra-typings';
+import { type Command, Option } from '@commander-js/extra-typings';
 import {
     readWorkflowRunRecord,
     resolveRunRecordDir,
@@ -16,6 +16,7 @@ import type { ActionCost } from '@gobing-ai/spur-domain';
 import type { CliContext } from '../../context';
 import { toEnvelopeJson, writeJsonError } from '../../output';
 import { SHARED_OPTIONS } from '../shared-options';
+import { runWorkflowProgress } from './progress';
 import { makeWorkflowService } from './shared';
 
 const TRACE_STATUSES = ['done', 'failed', 'running', 'paused', 'interrupted'];
@@ -452,6 +453,11 @@ export function registerWorkflowTraceCommand(workflow: Command, context: CliCont
         .option(...SHARED_OPTIONS.statusWorkflowRun)
         .option(...SHARED_OPTIONS.since)
         .option(...SHARED_OPTIONS.last, '20')
+        .addOption(
+            // A372 1593 (consent row (a)): the one view `trace` owns today. `choices` rejects an
+            // unknown view before the action runs; the action rejects the two misuses below.
+            new Option('--view <name>', 'Projection view for <run-id>').choices(['progress']),
+        )
         .option('--follow', 'Replay a run timeline and poll persisted state until it becomes terminal')
         .option(...SHARED_OPTIONS.pollWorkflow, '1000')
         .option('--output', 'With --follow: stream .spur/memory/runs/<RUNID>.md instead of the DB timeline')
@@ -459,6 +465,32 @@ export function registerWorkflowTraceCommand(workflow: Command, context: CliCont
         .option(...SHARED_OPTIONS.jsonSupported)
         .option(...SHARED_OPTIONS.jsonEnvelope)
         .action(async (runId, options) => {
+            // A372 1593 R1: `--view progress` is the one progress projection, served by the same
+            // function the hidden `workflow progress` alias calls — byte-identical output by
+            // construction. Two misuses are caller errors (exit 2), never a silent fallthrough to
+            // the plain timeline.
+            if (options.view === 'progress') {
+                if (runId === undefined || runId.trim() === '') {
+                    writeJsonError(context.output, options, '--view progress requires a <run-id>', 'VALIDATION_FAILED');
+                    context.setExitCode(2);
+                    return;
+                }
+                if (options.follow === true || options.output === true) {
+                    writeJsonError(
+                        context.output,
+                        options,
+                        '--view progress cannot be combined with --follow or --output',
+                        'VALIDATION_FAILED',
+                    );
+                    context.setExitCode(2);
+                    return;
+                }
+                await runWorkflowProgress(context, runId, {
+                    json: options.json === true,
+                    jsonEnvelope: options.jsonEnvelope === true,
+                });
+                return;
+            }
             const svc = makeWorkflowService(context);
             const last = parseInt(options.last, 10);
             if (Number.isNaN(last) || last < 1) {

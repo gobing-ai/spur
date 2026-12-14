@@ -38,7 +38,7 @@ its own output and never runs a recurring loop — evaluation is the doctor's jo
 - **Recurring loops and coordination go to `sp:super-planner`** or a workflow — not here. This skill
   runs one bounded composition or tuning pass per invocation.
 - **Forbidden surface: `spur agent loop`** (supervisor-internal). Agent specs are read through
-  `spur agent list --specs`; they are declared in the fleet config, not authored by a CLI verb.
+  `spur agent status`; they are declared in the fleet config, not authored by a CLI verb.
 - **Writes land only through `spur` verbs** and the ladder's gated file steps (§ below). The shared
   step additionally needs recorded operator consent plus `build:bundle` parity.
 
@@ -51,7 +51,7 @@ its own output and never runs a recurring loop — evaluation is the doctor's jo
 | rule | The trace-driven tuning loop (§ Rule tuning loop) | [../spur-cli/references/rules.md](../spur-cli/references/rules.md) · [fine-tuning](../spur-cli/references/rules/fine-tuning.md) |
 | workflow | Catalog selection, the composition ladder, and the ADR-115 budgets (§ below) | [../spur-cli/references/workflows.md](../spur-cli/references/workflows.md) · [operations](../spur-cli/references/workflows/operations.md) |
 | decision | Select an existing id, place new entries up the layer ladder, tune maker/criteria from reliability evidence, adopt in workflows by class (§ Decision composition) | [../spur-cli/references/decision.md](../spur-cli/references/decision.md) · [lifecycle](../spur-cli/references/decision/lifecycle.md) |
-| agent spec | Read through `spur agent list --specs`; fleet member specs are derived in memory from `agent.fleet` (never written to `.spur/agents/`) | [../spur-cli/references/agent.md](../spur-cli/references/agent.md) |
+| agent spec | Read through `spur agent status`; fleet member specs are derived in memory from `agent.fleet` (never written to `.spur/agents/`) | [../spur-cli/references/agent.md](../spur-cli/references/agent.md) |
 | board module | Declare under `bootstrap.modules`, gated by the serve preflight (§ Board module composition) | [../spur-cli/references/serve.md](../spur-cli/references/serve.md) |
 
 Do not drive the planning→execution lifecycle from here — that is `sp:spur-dev`.

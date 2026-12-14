@@ -137,7 +137,7 @@ extend inline engine-resume, artifact-ledger or DecisionMaker capabilities.
 - Emission is best-effort **at the boundary only**. A failed write is recorded and the run continues
   to its declared terminal state; observation never wedges the thing observed.
 - `projectWorkflowProgress` (`packages/app/src/workflow/progress-projection.ts`, 506 lines, which had
-  no CLI consumer) is exposed read-only as `spur workflow progress <run-id> --json`. The command
+  no CLI consumer) is exposed read-only as `spur workflow trace <run-id> --view progress --json` (`spur workflow progress <run-id> --json` is its hidden alias since A372 1593). The command
   renders; it adds no projection logic. The existing observability modules — `observability.ts`,
   `step-reporter.ts`, `steering.ts`, `escalation-packet.ts`, `tripwire.ts`, `trace-writer.ts` — are
   wired, not rebuilt.

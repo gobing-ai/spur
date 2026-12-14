@@ -178,9 +178,13 @@ spur workflow continue <run-id> --yes --answer yes
 ```bash
 spur workflow cancel <run-id> [--json]
 spur workflow clean [--older-than <minutes>] [--force] [--logs] [--dry-run] [--json]
-spur workflow trace [run-id] [--workflow <name>] [--status <status>] [--since <iso-date>]
+spur workflow trace [run-id] [--view progress] [--workflow <name>] [--status <status>] [--since <iso-date>]
 spur workflow trace [--last <n>] [--follow] [--poll <ms>] [--output] [--timeout <ms>] [--json]
 ```
+
+| Flag | Description |
+| --- | --- |
+| `--view <name>` | Projection view for `<run-id>`: `progress` (requires a run id; not with `--follow`/`--output`) |
 
 `cancel` stops one non-terminal run by id (a live async worker's process group is SIGTERMed).
 `clean` is the bulk/stale variant: finalize runs stuck past `--older-than` minutes (default 30)

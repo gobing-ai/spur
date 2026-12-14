@@ -1,6 +1,6 @@
 /**
  * `spur workflow summary` — the measured execution summary `/sp:dev-run` and `/sp:dev-run --all` print
- * by default (`--no-summary` skips it). Inputs: one or more `spur workflow progress <run-id> --json`
+ * by default (`--no-summary` skips it). Inputs: one or more `spur workflow trace <run-id> --view progress --json`
  * files (`--progress [<label>=]<file>`) and the host transcript (resolved like `spur history
  * timeline`, or `--transcript`), OR the close-written per-run summary files (`--rollup
  * [<label>=]<file>`, 1146 R3). Absorbed from the retired `plugins/sp/scripts/run-summary.ts`

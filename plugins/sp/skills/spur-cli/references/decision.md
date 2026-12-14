@@ -7,6 +7,19 @@ see_also:
 
 # spur decision - decision catalog surface
 
+## MCP tools → CLI fallback
+
+Prefer the `sp_*` tool when the harness exposes it; otherwise run the CLI verb — the result
+shapes match. Mapping SSOT: [mcp-tools.md](mcp-tools.md).
+
+| Tool | CLI fallback |
+| --- | --- |
+| `sp_decision_list` (MCP) | CLI fallback: `spur decision list` |
+| `sp_decision_show` (MCP) | CLI fallback: `spur decision show <id>` |
+| `sp_decision_status` (MCP) | CLI fallback: `spur decision status` |
+| `sp_decision_run` (MCP) | CLI fallback: `spur decision run <id>` |
+
+
 `spur decision` exposes the **decision catalog** (ADR-117 trace discipline, task 1092) to agents
 and scripts: discover which decisions exist, inspect one's contract, serve one outcome, and audit
 catalog health. It is a thin transport over `DecisionService` (`packages/app`); the decision hub

@@ -467,7 +467,7 @@ gate commands, pending questions and approval requirements.>
   1. **Recover.** With `--file`, read it, validate any explicit or existing derived twin using step 2, and go to step 3. Otherwise collect evidence in this
      order, recording the source of every fact:
      a. Workflow runs in the repository that are paused or still running (`spur workflow trace
-        --json`, `spur workflow progress <run-id> --json`). A paused host work item under
+        --json`, `spur workflow trace <run-id> --view progress --json`). A paused host work item under
         `.spur/run/<runId>/` is executor-neutral: any agent can perform it and answer it with a
         receipt.
      b. The stranded session's transcript: `--session`, otherwise the most recent session whose

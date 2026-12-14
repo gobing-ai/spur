@@ -98,7 +98,7 @@ consent item, never a side effect.
 | Real usage (`.spur/spur.db`, `runs`) | task-lifecycle 860, task-pipeline 646, feature-lifecycle 631, wrapup 267, history-anatomy 158, idea 145, **rsi-loop 7** |
 | Decisions used | task-semantic-risk 121, failure-class 103, idea-recommendation 32, needs-design 32 — catalog is live and load-bearing |
 | Messaging used | `inbox_messages`: 9 rows (chat only); `coordination_runs`: 169 |
-| Real verb usage (`history_tool_call.args_raw`, 2026-04-19 → 2026-12-14, 96,222 calls naming `spur`) | Core: `task update` 17,318, `task show` 13,548, `task check` 13,171. Hidden plumbing still hot: `task verdict` 4,803, `task record` 3,457, `task run-link` 989, `commit-guard-*` ~710, `persist-*` ~376. Read views: `workflow trace` 1,905, `progress` 461, `summary` 95, `cost` 75, `profile` 20. Guessed non-verbs: `task transition` 11, `task refine` 11, `task assign` 11, `workflow resume` 11, `agent show` 11, `task status` 5. Counts include sessions that built the verbs (inflated for new verbs) |
+| Real verb usage (`history_tool_call.args_raw`, 2026-04-19 → 2026-12-14, 96,222 calls naming `spur`) | Core: `task update` 17,318, `task show` 13,548, `task check` 13,171. Hidden plumbing still hot: `task verdict` 4,803, `task record` 3,457, `task run-link` 989, `commit-guard-*` ~710, `persist-*` ~376. Read views: `workflow trace` 1,905, `progress` 461, `summary` 95, `cost` 75, `profile` 20. Guessed non-verbs: `task transition` 11, `task refine` 11, `task assign` 11, `workflow resume` 11, `agent show` 11, `task status` 5. Counts include sessions that built the verbs (inflated for new verbs). The counts come from timestamped sources only: claude, codex and agy `history_tool_call` rows carry a NULL `started_at` until E21 lands (task 1600), so those three sources are undercounted here |
 | Evolution data | 15 proposals, 8 trials total |
 | Orchestration prose still present after ADR-149 | `execution-worktree.md` 498, `execution-worktree-landing.md` 565, `execution-batch.md` 662 lines; ADR-149 §P3 planned their deletion; G76 is `done` |
 | Decision switches | `workflows.hitlDecisionMaker`, `workflows.decideDecisionMaker` (`packages/config/src/index.ts:888-890`) plus `decisions.maker` (ADR-134) |
@@ -131,7 +131,13 @@ are called only from workflow YAML or skill prose (caller counts from `rg "spur 
 
 1. Mark them `{ hidden: true }` in commander. Zero behavior change; help shrinks 143 → ~96.
 2. For each YAML caller: switch to the existing builtin where one exists; otherwise add the step as
-   a builtin only if ≥2 workflows call it (else keep the hidden verb — YAGNI).
+   a builtin only if ≥2 workflows call it (else keep the hidden verb — YAGNI). **Audited 2026-12-14
+   (A372 task 1592):** the hot plumbing verbs are *not* YAML callers — `task run-link`,
+   `task verifyall-aggregate`, `workflow commit-guard-*` and `workflow persist-*` appear in zero
+   workflow YAMLs. The two that are called are `task verdict`
+   (`config/workflows/task-pipeline.yaml:755`) and `task record` (`:834`), both `command.gate` args
+   of the review and done states. Their visibility — not a builtin move — is A372 task 1595's
+   subject (consent row (d): both granted visible). No workflow YAML needs a builtin for the rest.
 3. For each skill caller: point prose at the `sp_*` MCP tool when the session exposes it (the
    existing `mcp-tools.md` map), CLI otherwise — no new tools unless a skill call has no equivalent.
 4. Regenerate `spur-cli` references from commander metadata + `mcp-tools.yaml` instead of
@@ -299,11 +305,11 @@ become flags.
 
 | Today | Read model | Proposal |
 | --- | --- | --- |
-| `workflow trace [run-id]`, `workflow progress <run-id>` | One run's persisted history | `progress` → `trace <run-id> --view progress`; `progress` becomes a hidden alias |
-| `workflow summary`, `workflow profile <workflow>`, `workflow cost` | Aggregates over many runs | **Withdrawn 2026-12-14** (task 1593 refine; A372 R2 dropped): the three verbs take unrelated flags and data sources (`profile` reads node timings from trace, `cost` reads the database and runs the budget gate), so one `--by` switch would make guessing worse. All three stay visible. |
-| `agent list --specs`, `agent status` | Agent specs (status adds live process state) | `status` owns specs; `list` keeps detected coding agents only. The `sp_agent_status` tool is unchanged |
-| `history reset` | Destructive wipe of every `history_*` table | Move under `self maintain` (operator database maintenance); hidden alias for one release |
-| `history summary`, `history timeline`, `history report` | Conditional: merge into `report --view` only if the audit shows they share one computed artifact; otherwise keep | Decide in the audit; no change without proof |
+| `workflow trace [run-id]`, `workflow progress <run-id>` | One run's persisted history | `progress` → `trace <run-id> --view progress`; `progress` becomes a hidden alias — **Granted 2026-12-14 (consent row (a), task 1592)** |
+| `workflow summary`, `workflow profile <workflow>`, `workflow cost` | Aggregates over many runs | **Withdrawn 2026-12-14** (task 1593 refine; A372 R2 dropped): the three verbs take unrelated flags and data sources (`profile` reads node timings from trace, `cost` reads the database and runs the budget gate), so one `--by` switch would make guessing worse. All three stay visible; not put to the operator. |
+| `agent list --specs`, `agent status` | Agent specs (status adds live process state) | `status` owns specs; `list` keeps detected coding agents only. The `sp_agent_status` tool is unchanged — **Granted 2026-12-14 (consent row (b), task 1594)** |
+| `history reset` | Destructive wipe of every `history_*` table | Move under `self maintain` (operator database maintenance); hidden alias for one release — **Granted 2026-12-14 (consent row (c), task 1594)** |
+| `history summary`, `history timeline`, `history report` | Conditional: merge into `report --view` only if the audit shows they share one computed artifact; otherwise keep | **Audited 2026-12-14 (task 1592 R5): keep all three.** Each loads a different `spur-app` entry point — `apps/cli/src/commands/history/report.ts:2` (`runHistoryReport`), `history/summary.ts:30` (`@gobing-ai/spur-app/daily-summary`), `history/timeline.ts:27` (`@gobing-ai/spur-app/session-timeline`). No shared artifact, so no merge row and no consent ask |
 | `projects signals` | Evolution aggregator | Decided with consent item EV, not here |
 
 **Kept on purpose (looked redundant, are not):** `task resolve` (file → WBS) and `task path`
@@ -313,8 +319,10 @@ become flags.
 creates the PR, which is more than `gh pr create`; `workflow eval` compares pipelines over fixtures,
 not runs; `agent usage` captures provider usage.
 
-**Out of scope here.** The hot hidden plumbing (`task verdict`/`record`/`run-link`,
-`commit-guard-*`, `persist-*`) is C1 step 2. Sequence that step by the §2 call volume.
+**Out of scope here.** The hot hidden plumbing's *visibility* (`task verdict`/`record`/`run-link`,
+`commit-guard-*`, `persist-*`) is A372 task 1595, decided per verb by consent row (d) on
+2026-12-14: `task record` and `task verdict` become visible, the rest stay hidden. C1 step 2 turned
+out to have no YAML caller among them except those two (see C1 step 2's audit note).
 
 **Change.**
 
@@ -370,7 +378,7 @@ Each wave ships independently, one writer per tree; tasks go through `spur task`
 | 4 | C2 step 4 (retire guests) ‖ step 6 (gateway cards, third-party members: A822) | 3b + A2A-2 / A2A-3 | 2d ‖ 3–4d | guests removed (1512); A822 pending |
 | 5 | C4 residual DAO reads ‖ C5 investigation | 0 | 1d ‖ 1d | internal |
 | 6 | C5 consolidation (supervisor also hosts ephemeral member loops) | 3b, 5 | 4–6d | possible verb move (C5-b) |
-| 7 | C1 step 2 (YAML → builtins), anatomy fold, EV per decision | 1 | 3–5d | internal |
+| 7 | C1 step 2 (YAML → builtins; audited 2026-12-14: only `task verdict`/`task record` have YAML callers — visibility is A372 1595, no builtin needed), anatomy fold, EV per decision | 1 | 3–5d | internal |
 | 7b | C7 audit, flags and hidden aliases, caller sweep | 1 | 2–3d | new flags; old verbs become hidden aliases |
 | 8 | Cleanup release: remove aliases/hidden verbs with zero callers (C1-b, C7-b) | 1–7b + one release | 1d | breaking, consent-gated |
 | — | C3 decision convergence | ts-libs decision release | re-plan | — |
@@ -393,6 +401,22 @@ Waves 1, 2, 3a and 5 are independent after wave 0 (separate worktrees if run in 
 | JE | JSON envelope: keep opt-in, close window without breaking? | Yes |
 | C7 | Fold overlapping read verbs into flags on one verb per read model, keeping the old names as hidden aliases? | Yes, per row after the audit |
 | C7-b | Remove the C7 aliases in the cleanup release? | Yes, per verb with zero-caller proof |
+
+### C7 consent answers (2026-12-14, A372 task 1592)
+
+Asked one at a time in the A372 runall session; the recorded answers, verbatim:
+
+- **(a) `workflow progress <run-id>` → `workflow trace <run-id> --view progress`** — **Granted**
+  ("Grant (Recommended)"). Old spelling stays a hidden alias; removal is C7-b.
+- **(b) agent-spec listing → `agent status`** — **Granted** ("Grant (Recommended)").
+- **(c) `history reset` → `self maintain --reset-history --yes`** — **Granted** ("Grant (Recommended)").
+- **(d) visibility of the hot hidden plumbing verbs** — **"Unhide record + verdict (Recommended)"**:
+  `task record` and `task verdict` become visible; `task run-link`, `task verifyall-aggregate`,
+  `workflow commit-guard-start|stage|check` and `workflow persist-out|check` stay hidden.
+- **`workflow profile`/`cost` → `summary --by`** — withdrawn at task 1593's refine (the verbs read
+  disjoint inputs), recorded as withdrawn, never put to the operator.
+- **`history summary`/`timeline`/`report` merge** — not raised: the R5 audit found three different
+  `spur-app` entry points, so all three stay.
 
 ## 6. Risks and verification
 

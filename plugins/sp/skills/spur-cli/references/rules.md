@@ -7,6 +7,18 @@ see_also:
 
 # spur rule — the constraint quality gate
 
+## MCP tools → CLI fallback
+
+Prefer the `sp_*` tool when the harness exposes it; otherwise run the CLI verb — the result
+shapes match. Mapping SSOT: [mcp-tools.md](mcp-tools.md).
+
+| Tool | CLI fallback |
+| --- | --- |
+| `sp_rule_list` (MCP) | CLI fallback: `spur rule list` |
+| `sp_rule_validate` (MCP) | CLI fallback: `spur rule validate [file-or-preset]` |
+| `sp_rule_run` (MCP) | CLI fallback: `spur rule run` |
+
+
 `spur rule` runs declarative YAML constraint rules (powered by `@gobing-ai/ts-rule-engine`) over the
 working tree and reports policy violations. It is the **deterministic verifier** in an LLM delivery
 loop: a coding agent is overconfident, the rule engine is not. Putting the deterministic check inside

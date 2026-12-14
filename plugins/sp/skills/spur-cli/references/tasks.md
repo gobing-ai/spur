@@ -7,6 +7,25 @@ see_also:
 
 # spur task — the task-file CLI
 
+## MCP tools → CLI fallback
+
+Prefer the `sp_*` tool when the harness exposes it; otherwise run the CLI verb — the result
+shapes match. Mapping SSOT: [mcp-tools.md](mcp-tools.md).
+
+| Tool | CLI fallback |
+| --- | --- |
+| `sp_task_show` (MCP) | CLI fallback: `spur task show <wbs>` |
+| `sp_task_list` (MCP) | CLI fallback: `spur task list` |
+| `sp_task_create` (MCP) | CLI fallback: `spur task create <title>` |
+| `sp_task_update` (MCP) | CLI fallback: `spur task update <wbs> [status]` |
+| `sp_task_transition` (MCP) | CLI fallback: `spur task update <wbs> [status]` |
+| `sp_task_check` (MCP) | CLI fallback: `spur task check [wbs]` |
+| `sp_task_sections` (MCP) | CLI fallback: `spur task sections <wbs> <op> [name]` |
+| `sp_task_deps` (MCP) | CLI fallback: `spur task deps <wbs> <op> [values…]` |
+| `sp_task_preflight` (MCP) | CLI fallback: `spur task preflight [wbs]` |
+| `sp_task_batch_plan` (MCP) | CLI fallback: `spur task batch-plan <mode>` |
+
+
 `spur task` is the CLI for the **task corpus** — the markdown task files under `docs/tasks/` (DD-08).
 Each verb is deterministic and machine-gated: WBS allocation is race-safe, section edits are
 file-wins, `record` writes pipeline verdicts mechanically, and `check` is the four-layer readiness
@@ -94,7 +113,7 @@ content up front — not to accumulate more into one oversized task.
 | `migrate` | *Plumbing (hidden).* — | `--dry-run` `--folder` `--json` `--json-envelope` |
 | `path` | — | `--folder` `--json` `--json-envelope` |
 | `preflight` | Read-only admission decision for one task (the batch driver runs it before a launch). Status and dependencies come from the task corpus unless --status / --deps / --dep-status are given. spur task preflight 0101 TABLE A STOP evaluation (run \| skip <code>) spur task preflight 0101 --operation verify quick command-aware readiness spur task preflight 0101 --recovery one-shot /sp:dev-* recovery hop spur task preflight --classify-feature '<json>' split feature findings into aborting / non-aborting Exit: 0 = run (or recovery hint printed); 2 = skip; 1 = usage or an aborting classification. | `--classify-feature` `--dep-status` `--deps` `--filtered-count` `--folder` `--force` `--json` `--operation` `--present-sections` `--recovery` `--required-sections` `--status` |
-| `record` | *Plumbing (hidden).* — | `--folder` `--json` `--json-envelope` `--no-lifecycle` `--solution-from-diff` `--transition` `--verdict-file` |
+| `record` | — | `--folder` `--json` `--json-envelope` `--no-lifecycle` `--solution-from-diff` `--transition` `--verdict-file` |
 | `refresh` | — | `--folder` `--json` `--json-envelope` |
 | `refresh-roster` | *Plumbing (hidden).* — | `--folder` `--json` `--json-envelope` |
 | `resolve` | — | `--folder` `--json` `--json-envelope` `--strict` |
@@ -104,7 +123,7 @@ content up front — not to accumulate more into one oversized task.
 | `sections` | CLI-safe mutation of canonical task sections. Operations: init — add every required section for the task's current status that is not already present (idempotent) add <name> — add a single canonical section (rejects unknown/forbidden; idempotent if already present) list — read-only: resolve the matrix entry for variant + status and return required/optional/forbidden, present, missing Section names are validated against TASK_CANONICAL_SECTIONS (closed-world) and against the variant/status matrix entry. Universal sections (History, References, Notes) are always allowed. All writes go through the existing planning-write-service.updateSection pipeline — phantom-section guards, atomic writes, history, and timestamps are inherited. Exit codes: 0 success, 1 generic error, 2 usage error, 3 validation error. | `--folder` `--json` `--json-envelope` |
 | `show` | — | `--folder` `--json` `--json-envelope` `--section` `--sections` `--summary` |
 | `update` | — | `--ac-altitude` `--ac-numbering` `--add-tag` `--append` `--assignee` `--estimate-hours` `--feature` `--folder` `--force-done` `--from-file` `--json` `--json-envelope` `--no-lifecycle` `--no-reopen` `--priority` `--provenance-bypass` `--reason` `--remove-tag` `--section` `--verdict-dir` |
-| `verdict` | *Plumbing (hidden).* — | `--fallback-answer` `--folder` `--from-answer` `--json` `--json-envelope` |
+| `verdict` | — | `--fallback-answer` `--folder` `--from-answer` `--json` `--json-envelope` |
 | `verifyall-aggregate` | *Plumbing (hidden).* Reads a JSON array of per-task outcomes ({wbs,outcome}) and emits the batch verdict with NOT-STARTED tasks excluded from the rollup. Replaces agent-discretion rollup prose (dev-operations.md §3a) with deterministic code (task 0341). | `--from-file` `--json` `--json-envelope` |
 | `wrapup` | *Plumbing (hidden).* Deterministic wrapup-pipeline steps; each writes its .spur/run/<runId>-* artifact. Exit 1 = validation failure or mis-invocation (empty run id), 2 = unknown op. resolve validate + dedupe the task list and resolve each task route-reason write the route reason from the capture, mode and drift probe metrics append one .spur/memory/wrapup-metrics.jsonl row per task doc-sync-snapshot record the working listing at doc-sync entry doc-sync-scope fail on doc-sync writes outside docs/** (minus the corpus) doc-supersession re-run the supersession pin after doc-sync drift-probe classify doc-ownership drift and project mode=fast when clean Flags override the workflow env names: __runId, tasks, mode, spurBin. | `--mode` `--run-id` `--spur-bin` `--tasks` |
 <!-- /generated:inventory:noun:task -->

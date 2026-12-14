@@ -15,6 +15,8 @@ spur self maintain [options]
 | Flag | Description |
 | --- | --- |
 | `--vacuum` | Run VACUUM defragmentation and page compaction |
+| `--reset-history` | Destructively wipe every `history_*` table (requires `--yes`; not with `--vacuum`/`--retention`) |
+| `--yes` | Confirm `--reset-history` |
 | `--retention` | Purge expired rows and backup files (data-plane retention) |
 | `--json` | Output machine-readable JSON where supported |
 | `--json-envelope` | With `--json`, wrap output in the standard `{ok, data\|error}` envelope |

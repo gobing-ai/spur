@@ -48,7 +48,7 @@ record saves the returned table under `docs/reports/`; the doctor creates no art
 - **Recurring reflection loops and coordination go to `sp:super-planner`** or a workflow — one
   bounded evaluation pass per invocation.
 - **Forbidden surface: `spur agent loop`** (supervisor-internal). Agent specs are read only through
-  `spur agent list --specs --json`.
+  `spur agent status --json`.
 
 ## Evidence per noun
 
@@ -58,7 +58,7 @@ record saves the returned table under `docs/reports/`; the doctor creates no art
 | feature | `spur feature check <id> --json` |
 | rule | `spur rule trace --json`, `spur rule validate` |
 | workflow | `spur workflow validate --json` (findings by `level`), `spur workflow profile <workflow> --json` |
-| agent spec | `spur agent list --specs --json` |
+| agent spec | `spur agent status --json` |
 | decision | `spur decision status --json`, `spur decision status --reliability --json`, `spur decision show <id> --json` |
 | history | A `sp:history-anatomy` report ([../history-anatomy/SKILL.md](../history-anatomy/SKILL.md)), never raw history records |
 | plan/design Markdown | The file itself, the project constitution, the relevant spur-dev template, and inbound index/links; no new CLI needed |

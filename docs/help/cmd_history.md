@@ -112,6 +112,9 @@ the next run with no gap and no double-count.
 
 ## spur history reset
 
+Hidden alias since A372 1594: `spur self maintain --reset-history --yes` is the visible spelling.
+Both call one function and print identical output; the verb is removed one release later (C7-b).
+
 ```
 spur history reset [options]
 ```

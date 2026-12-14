@@ -8,7 +8,8 @@ import {
     runRetention,
 } from '@gobing-ai/spur-domain';
 import type { CliContext } from '../../context';
-import { toEnvelopeJson } from '../../output';
+import { toEnvelopeJson, writeJsonError } from '../../output';
+import { runHistoryReset } from '../history/reset';
 import { SHARED_OPTIONS } from '../shared-options';
 
 /**
@@ -30,13 +31,38 @@ export function registerMaintainCommand(
         .summary('run database maintenance (optimize, WAL checkpoint truncation, optional VACUUM, retention)')
         .description(
             'Run database maintenance: PRAGMA optimize, WAL checkpoint truncation; optionally VACUUM compaction ' +
-                'and row retention (expired queue jobs, rule evaluations, import-ledger rows, backups).',
+                'and row retention (expired queue jobs, rule evaluations, import-ledger rows, backups). ' +
+                '--reset-history wipes every history_* table instead (destructive; requires --yes).',
         )
         .option('--vacuum', 'Run VACUUM defragmentation and page compaction', false)
         .option('--retention', 'Purge expired rows and backup files (data-plane retention)', false)
+        // A372 1594 (consent row (c)): the destructive history wipe lives here now, one maintenance
+        // verb for the operator's database. `history reset` stays a hidden alias for one release.
+        .option('--reset-history', 'Destructively wipe every history_* table (requires --yes)', false)
+        .option('--yes', 'Confirm --reset-history', false)
         .option(...SHARED_OPTIONS.jsonSupported)
         .option(...SHARED_OPTIONS.jsonEnvelope)
         .action(async (options) => {
+            if (options.resetHistory === true) {
+                // A wipe is not a maintenance pass: combining them would leave the caller unsure
+                // which one populated the output, so the combination is a usage error (exit 2).
+                if (options.vacuum === true || options.retention === true) {
+                    writeJsonError(
+                        context.output,
+                        options,
+                        '--reset-history cannot be combined with --vacuum or --retention',
+                        'VALIDATION_FAILED',
+                    );
+                    context.setExitCode(2);
+                    return;
+                }
+                await runHistoryReset(context, {
+                    yes: options.yes === true,
+                    json: options.json === true,
+                    jsonEnvelope: options.jsonEnvelope === true,
+                });
+                return;
+            }
             const db = await context.getDb();
             const dbPath = context.env.DATABASE_URL ?? join(context.cwd, DEFAULT_DATABASE_URL);
             // Retention runs first so its deletes are checkpointed by the maintenance below

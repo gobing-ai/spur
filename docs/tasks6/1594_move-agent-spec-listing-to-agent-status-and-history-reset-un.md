@@ -1,10 +1,10 @@
 ---
 schema_version: 1
 name: Move agent-spec listing to agent status and history reset under self maintain
-status: todo
+status: done
 template: feature-impl
 created_at: 2026-12-14T07:50:06.009Z
-updated_at: "2026-12-14T16:53:29.846Z"
+updated_at: "2026-12-14T23:28:41.768Z"
 feature_id: A372
 priority: P2
 tags:
@@ -14,6 +14,8 @@ tags:
 
 dependencies: ["1592"]
 estimate_hours: 4
+done_forced: "false"
+done_reason: unforced close
 ---
 
 ## 1594. Move agent-spec listing to agent status and history reset under self maintain
@@ -30,15 +32,15 @@ Covers A372 R3, R4, R11. `agent list --specs` duplicates the spec view that `age
 
 ### Requirements
 
-- [ ] R3. Hide the `agent list --specs` option from help (commander `Option.hideHelp()`); it stays accepted for one release and its output is unchanged.
+- [x] R3. Hide the `agent list --specs` option from help (commander `Option.hideHelp()`); it stays accepted for one release and its output is unchanged.
   - `agent list` help says it lists detected coding agents only.
   - `agent status` output is unchanged.
   - `sp_agent_status` output is unchanged.
-- [ ] R4. `spur self maintain --reset-history --yes [--json|--json-envelope]` performs the same wipe as `history reset --yes`, with identical output.
+- [x] R4. `spur self maintain --reset-history --yes [--json|--json-envelope]` performs the same wipe as `history reset --yes`, with identical output.
   - Without `--yes`, it refuses with the same message, JSON error and exit 1.
   - `--reset-history` cannot be combined with `--vacuum` or `--retention`; the combination exits 2 with a usage error.
   - `history reset` stays registered with `{ hidden: true }`.
-- [ ] R11. Live callers name the surviving spelling:
+- [x] R11. Live callers name the surviving spelling:
   - `plugins/sp/agents/expert-spur.md:95`
   - `plugins/sp/skills/spur-doctor/SKILL.md:51,61`
   - `plugins/sp/tests/skill-structure.test.ts:2408,2441`
@@ -52,9 +54,9 @@ Covers A372 R3, R4, R11. `agent list --specs` duplicates the spec view that `age
 
 ### Acceptance Criteria
 
-- [ ] AC1 — agent status owns agent-spec listing and agent list keeps detected agents only (req: R3)
-- [ ] AC2 — history reset moves under self maintain with a hidden alias (req: R4)
-- [ ] AC3 — Callers and docs follow each surface change in the same task (req: R11)
+- [x] AC1 — agent status owns agent-spec listing and agent list keeps detected agents only (req: R3)
+- [x] AC2 — history reset moves under self maintain with a hidden alias (req: R4)
+- [x] AC3 — Callers and docs follow each surface change in the same task (req: R11)
 
 ### Q&A
 
@@ -108,18 +110,72 @@ Covers A372 R3, R4, R11. `agent list --specs` duplicates the spec view that `age
 
 ### Solution
 
-<!-- Filled during implementation: file:line change map and concise rationale. -->
+Two surface moves granted in 1592 (consent rows (b) and (c)), each built by extracting the existing body into one exported function so both spellings cannot drift.
+
+**Change map**
+
+- `apps/cli/src/commands/history/reset.ts:15` — `runHistoryReset(context, { yes, json, jsonEnvelope })` is the command body moved without change (the `--yes` guard, the refusal JSON error, `svc.resetHistory()`, the cleared/skipped/unknown rendering). `:63` registers `history reset` with `{ hidden: true }`. The guard stays in the CLI: `HistoryService` is left guard-free as the design requires.
+- `apps/cli/src/commands/self/maintain.ts:41` — `self maintain` gains `--reset-history` and `--yes`. `:46` routes a reset to `runHistoryReset`; `:53` rejects `--reset-history` combined with `--vacuum` or `--retention` with exit 2. Without `--reset-history`, maintenance behaviour is untouched.
+- `apps/cli/src/commands/agent/list.ts:96` — description now names detected coding agents only and points at `agent status`; `:105` hides `--specs` with `.hideHelp()` (still accepted, unchanged output). The `--server` help text dropped its "(with --specs)" parenthetical so help no longer advertises a hidden flag.
+- Docs swept (R11): `docs/help/{cmd_maintain,cmd_history,cmd_agent}.md`, `docs/help2/{maintain,history,agent,workflow,daily-development-workflow}.md`, `docs/help/spur-cli-matrix.md` (the two verbs leave the visible matrix and its counts; a note names both hidden aliases), `docs/help/how_to_use_spur_for_daily_software_development.md`, `docs/design/{history-cli-contracts,cli-contracts}.md`, `docs/04_DESIGN.md`, `plugins/sp/skills/spur-cli/references/{agent,history,self,serve}.md`, `plugins/sp/agents/expert-spur.md`, `plugins/sp/skills/spur-doctor/SKILL.md`, `plugins/sp/skills/spur-composer/SKILL.md`, `plugins/sp/tests/skill-structure.test.ts`. The generated reference inventories were regenerated (`reference-inventory`).
+- Tests: `apps/cli/tests/commands/self/maintain.test.ts` pins the move — `--reset-history --yes --json` equals `history reset --yes --json`, the refusal without `--yes` is exit 1 with the same message, `--vacuum` is exit 2, and `history reset` is hidden yet registered. `apps/cli/tests/commands/agent/list.test.ts` pins `--specs` hidden in `--help` and still working.
+
+**Not touched, by scope:** `HistoryService.resetHistory`, `FleetService.listAgentSpecs`, the MCP `sp_agent_status` tool (it reads `listAgentSpecs()` directly), alias removal (A371 / C7-b), dated history rows.
 
 ### Testing
 
-<!-- Filled during verification: commands run, outcomes, coverage claim or N/A. -->
+**Pipeline verify results**
+
+- Verdict: PASS (from verdict artifact)
+
+| Requirement | Status | Evidence |
+|-------------|--------|----------|
+| R3 | MET | `apps/cli/src/commands/agent/list.ts:96` description names detected agents only; `:105` hides `--specs` (`.hideHelp()`, still accepted); `agent status` and `sp_agent_status` untouched; `agent/list.test.ts` pins `--help` omits `--specs` while `--specs --json` still lists the specs |
+| R4 | MET | `apps/cli/src/commands/history/reset.ts:15` is the shared guard+render; `self/maintain.ts:41` adds `--reset-history` + `--yes`, `:46` routes to it, `:53` rejects `--vacuum`/`--retention` at exit 2; `:63` keeps `history reset` hidden; `maintain.test.ts` pins identical JSON, the refusal (exit 1) and the combination (exit 2) |
+| R11 | MET | docs swept: `docs/help/{cmd_maintain,cmd_history,cmd_agent}.md`, `docs/help2/{maintain,history,agent,workflow,daily-development-workflow}.md`, `docs/help/spur-cli-matrix.md`, `docs/design/{history-cli-contracts,cli-contracts}.md`, `docs/04_DESIGN.md`, `plugins/sp/skills/spur-cli/references/{agent,history,self,serve}.md`, `plugins/sp/agents/expert-spur.md`, `spur-doctor/SKILL.md`, `spur-composer/SKILL.md`, `skill-structure.test.ts` |
+
+| Acceptance Criteria | Status | Evidence Type | Evidence |
+|---------------------|--------|---------------|----------|
+| AC1 — agent status owns agent-spec listing and agent list keeps detected agents only | MET | command | `cd apps/cli && bun test tests/commands/agent/list.test.ts` → 11 pass |
+| AC2 — history reset moves under self maintain with a hidden alias | MET | command | `cd apps/cli && bun test tests/commands/self/maintain.test.ts` → 11 pass (4 new A372 cases) |
+| AC3 — Callers and docs follow each surface change in the same task | MET | command | `bun test plugins/sp/tests/{help-docs-parity,command-flag-parity,skill-structure,cli-surface-parity}.test.ts` → 246 pass; `bun run reference-inventory-check` → PASS; `bun run lint` green |
+- Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
 
-<!-- Filled during review: P1-P4 findings, residual risk, and final disposition. -->
+Verdict: PASS
+
+#### Functional traceability
+
+| Requirement | Status | Evidence |
+|---|---|---|
+| R3 — hide `agent list --specs` from help, keep it accepted and unchanged; `agent list` help names detected agents only; `agent status` and `sp_agent_status` unchanged | MET | `agent/list.ts:96,105`; `--server`'s help no longer advertises the hidden flag; `list.test.ts` asserts both the omission and the working alias; no change to `agent/status.ts`, `listAgentSpecs`, or `tools-coordination.ts` |
+| R4 — `self maintain --reset-history --yes` wipes like `history reset --yes` with identical output; refusal without `--yes`; exit 2 when combined with `--vacuum`/`--retention`; `history reset` hidden | MET | `history/reset.ts:15,63`, `self/maintain.ts:41,46,53`; `maintain.test.ts` compares the JSON payloads across both spellings and pins the refusal and the usage error |
+| R11 — live callers name the surviving spellings | MET | docs list in the Solution; `skill-structure.test.ts` updated to require `spur agent status`; help-docs parity, command-flag parity and cli-surface parity all green after regenerating the reference inventories |
+
+#### SECUA
+
+- **Correctness** — the `--yes` guard lives in the one shared function, so `self maintain --reset-history` cannot bypass it; the combination guard runs before the wipe so a usage error can never destroy anything.
+- **Usability** — help stops advertising a hidden option, and the hidden `history reset` page says which command owns the wipe now.
+- **Consistency** — `docs/help/spur-cli-matrix.md` drops both verbs from the visible matrix and adjusts the counts (history 7→6, workflow 13→12, unique 61→59, cells 86→84); a note names the hidden aliases. Generated reference regions were regenerated, not hand-edited.
+- **Scope** — no change to `HistoryService`, `FleetService`, the MCP tool, or alias removal.
+
+#### Findings
+
+- **P2 (recorded, not fixed — same gap as 1592/1593):** this task also ran on the deferred (light-tier) gate lane (`1594-gate-mode.txt` → `deferred`), so the attempt manifest holds only `gate:missing` and the typed cert cannot resolve any gate entry. The review therefore certifies through the Markdown input. The fix belongs to the verdict surface: accept a light/deferred receipt bound to the same captured tree.
+- **P3 (fixed during implementation):** `agent list`'s `--server` help still said "(with --specs)", which kept a hidden flag visible in `--help` and failed the omission assertion. The parenthetical is gone; the option text now describes only the live behaviour.
+
+#### Residual risk
+
+`--specs` and `history reset` remain callable and hidden until C7-b removes them; their byte-identity is protected by the shared function and the two new test cases. The matrix note is prose, so a future surface move must remember to update it alongside the counts.
 
 ### References
 
 <!-- Links to the parent feature, design docs, related tasks, or external references. -->
 
 ### History
+
+- 2026-12-14T23:27:27.839Z todo → wip (system)
+- 2026-12-14T23:28:35.186Z wip → testing (system)
+- 2026-12-14T23:28:41.762Z testing → done (system)
+

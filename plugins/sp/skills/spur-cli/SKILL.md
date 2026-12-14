@@ -184,6 +184,21 @@ and spreading it; full contract in `docs/04_DESIGN.md` §1.0.1.
   `reviewer` / `planner`, one per tier). The facade's nouns/verbs serve those roles; the table is
   the role vocabulary, the operator config maps tiers to executors.
 
+## Retirement preconditions (A372 1596)
+
+This skill stays while the CLI is the only complete surface. It may be retired only when **all**
+of these hold, each with the evidence that proves it:
+
+| Precondition | Proof |
+| --- | --- |
+| MCP is on by default, or the CLI fallback has moved | the default in `packages/config` (`bootstrap.mcp` / serve config) is on, and `plugins/sp/skills/spur-cli/references/mcp-tools.md` no longer reads as an opt-in |
+| `bun run mcp-agent-interop` passes for every supported platform | the command exits 0 on the B92 task-1598 receipt |
+| The authoring references have moved | `references/*/` (tasks, features, rules, workflows, decision, …authoring guides) live in their new home and every `see_also` link resolves |
+| The parity tests and the reference generator point to the new home | `plugins/sp/tests/{cli-surface-parity,help-docs-parity,command-flag-parity}.test.ts`, `apps/cli/tests/spur-cli-parity.test.ts` and `scripts/commands/reference-inventory.ts` name the new owner, and `bun run reference-inventory-check` passes |
+
+Until then, every MCP-covered operation keeps its CLI fallback line: the `sp_*` tools are opt-in
+and cover about half the surface by design.
+
 ## Platform Notes
 
 ### Claude Code

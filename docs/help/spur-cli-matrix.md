@@ -19,7 +19,7 @@
 
 | Verb \ Noun | agent | builder | decision | feature | history | projects | rule | self | task | workflow |
 |---|---|---|---|---|---|---|---|---|---|---|
-| **Verb count** | **8** | **9** | **5** | **10** | **7** | **7** | **4** | **9** | **14** | **13** |
+| **Verb count** | **8** | **9** | **5** | **10** | **6** | **7** | **4** | **9** | **16** | **12** |
 | **add** |   |   |   |   |   | ✅ |   |   |   |   |
 | **advance** |   |   |   | ✅ |   |   |   |   |   |   |
 | **analyze** |   |   |   |   | ✅ |   |   |   |   |   |
@@ -56,12 +56,11 @@
 | **pr-status** |   | ✅ |   |   |   |   |   |   |   |   |
 | **preflight** |   |   |   |   |   |   |   |   | ✅ |   |
 | **profile** |   |   |   |   |   |   |   |   |   | ✅ |
-| **progress** |   |   |   |   |   |   |   |   |   | ✅ |
 | **publish** |   | ✅ |   |   |   |   |   |   |   |   |
 | **refresh** |   |   |   | ✅ |   |   |   |   | ✅ |   |
+| **record** |   |   |   |   |   |   |   |   | ✅ |   |
 | **remove** |   |   |   |   |   | ✅ |   |   |   |   |
 | **report** |   |   |   |   | ✅ |   |   |   |   |   |
-| **reset** |   |   |   |   | ✅ |   |   |   |   |   |
 | **resolve** |   |   |   |   |   |   |   |   | ✅ |   |
 | **run** | ✅ |   | ✅ |   |   |   | ✅ |   |   | ✅ |
 | **search** |   |   |   |   |   |   |   | ✅ |   |   |
@@ -81,7 +80,8 @@
 | **update** |   |   |   | ✅ |   |   |   |   | ✅ |   |
 | **usage** | ✅ |   |   |   |   |   |   |   |   |   |
 | **validate** |   |   |   |   |   |   | ✅ |   |   | ✅ |
-| **Verb count** | **8** | **9** | **5** | **10** | **7** | **7** | **4** | **9** | **14** | **13** |
+| **verdict** |   |   |   |   |   |   |   |   | ✅ |   |
+| **Verb count** | **8** | **9** | **5** | **10** | **6** | **7** | **4** | **9** | **16** | **12** |
 
 ## Legacy nouns — removed (task 1388)
 
@@ -97,7 +97,11 @@ aliases of `spur self <verb>` and are **gone**: `init`, `maintain`, `migrate`, `
 | Compound nouns (with verbs) | **10** |   |   |   |   |   |   |   |   |   |
 | Hidden legacy aliases | **5** |   |   |   |   |   |   |   |   |   |
 | Unique verbs | **61** |   |   |   |   |   |   |   |   |   |
-| Total noun×verb cells | **86** |   |   |   |   |   |   |   |   |   |
+| Total noun×verb cells | **86** |
+
+> **Hidden since A372 1594:** `workflow progress` (now `workflow trace <run-id> --view progress`) and
+> `history reset` (now `spur self maintain --reset-history --yes`) are still registered aliases but no
+> longer count as visible verbs.   |   |   |   |   |   |   |   |   |
 
 > [!NOTE]
 > `task` has the richest surface at 24 verbs, followed by `workflow` (25; the four A94 1413 leaves `eval`/`promote-check`/`promote-evaluate`/`promote-resolve` joined it, including the flat `commit-guard-start`/`commit-guard-stage`/`commit-guard-check` transport, the flat WT-4 `persist-out`/`persist-check` landing verbs, the `summary`/`profile` measurements, `cost`, and the I622 RSI proposal-queue verbs `proposals`/`proposal-ingest`/`memory`/`trial-record`), `history` (15, including the flat `anatomy-<op>` verbs), `agent` (11, including `doctor-hosts`, the shipped host-capability probe, `dogfood-gate`/`dogfood-validate-report`; the four fleet plumbing verbs `join`/`leave`/`wait`/`report` are hidden from help per ADR-148) and `feature` (11). Their nested spellings (`workflow commit-guard <op>`, `agent dogfood <op>`, `history anatomy <op>`, `task batch-plan task-children`) were removed in task 1290. `builder` (18 verbs) hosts the release plumbing promoted from `spur-dev`, the flat PR-review verbs and — from A93 — the six artifact verbs `build-cli`, `build-server`, `build-binaries` (`--source-root <dir>`) plus `bundle-config`, `bundle-web` and `verify-pack`, which absorbed the repository build/staging scripts behind the shipped surface; A94 added `bundle-plugins`, `emit-board-types` and `emit-migration-sql` (`--source-root <dir>`), plus `check-deps` (which absorbed the repository `link-check` and `dependency-drift-check` scripts). `decision` (5 verbs: `list`, `outcome`, `run`, `show`, `status`) is the decision-catalog transport (task 1093; `outcome` by task 1263). Several verbs are shared across nouns — e.g., `list` (7 nouns), `run`/`show` (4 nouns each), `check`/`clean`/`create`/`migrate`/`refresh`/`start`/`stop`/`trace`/`update`/`validate` (2 nouns each). `self` (10 verbs) hosts every self-management operation, including the `exec` action runner, the `search` hybrid rg/zg query verb, the `install` machine-setup verb (A93, which also installs the gateway LaunchAgent with `--daemon`), the `uninstall` remover and the `status` readiness aggregate that reports the LaunchAgent's state (K4).

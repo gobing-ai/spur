@@ -1,4 +1,4 @@
-import type { Command } from '@commander-js/extra-typings';
+import { type Command, Option } from '@commander-js/extra-typings';
 import { AgentService, FleetService } from '@gobing-ai/spur-app';
 import type { MemberSessionObservation } from '@gobing-ai/spur-domain';
 import type { CliContext } from '../../context';
@@ -93,13 +93,20 @@ async function runAgentList(
 export function registerAgentListCommand(agent: Command, context: CliContext): void {
     agent
         .command('list')
-        .description('List detected coding agents, or agent specs with --specs.')
+        .description('List detected coding agents. Agent specs are listed by `spur agent status`.')
         .option(...SHARED_OPTIONS.json)
         .option(...SHARED_OPTIONS.jsonEnvelope)
-        .option('--specs', 'List agent specs instead of detected agents')
+        // A372 1594 (consent row (b)): `agent status` owns the spec view; the option stays accepted
+        // for one release with unchanged output, hidden from help.
+        .addOption(
+            new Option(
+                '--specs',
+                'List agent specs instead of detected agents (hidden alias; use `agent status`)',
+            ).hideHelp(),
+        )
         .option(
             '--server <url>',
-            "Server API URL for live run status (with --specs) (default: this project's registered serve, else http://localhost:3000/api)",
+            "Server API URL for live run status (default: this project's registered serve, else http://localhost:3000/api)",
         )
         .action(async (options) => {
             const svc = new AgentService({ cwd: context.cwd, env: context.env, output: context.output });

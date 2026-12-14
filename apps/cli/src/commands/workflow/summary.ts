@@ -17,7 +17,7 @@ export function registerWorkflowSummaryCommand(workflow: Command, context: CliCo
         .summary('Measured execution summary of workflow runs (or a batch roll-up)')
         .description(
             [
-                'Measure one or more runs from `spur workflow progress <run-id> --json` files plus the host',
+                'Measure one or more runs from `spur workflow trace <run-id> --view progress --json` files plus the host',
                 'transcript (JSON, or a table with --markdown), OR roll up close-written',
                 '.spur/run/<run>-summary.json files with --rollup. Without a host transcript, engine timings remain available.',
                 'Exit: 0 summary (or n/a), 2 usage error or unreadable input.',

@@ -17,7 +17,7 @@ function bareAnchor(ref: string): string {
 /** Register `spur task verdict` and the hidden `spur task review-evidence` capture. */
 export function registerTaskVerdictCommand(task: Command, context: CliContext): void {
     // ── verdict ──
-    task.command('verdict', { hidden: true })
+    task.command('verdict')
         .summary('Derive PASS/PARTIAL/FAIL/UNKNOWN verdict from verify answer text (replaces pipeline grep/shell).')
         .argument('<wbs>', 'Task WBS number')
         .option('--from-answer <path>', 'Path to verify answer text file')

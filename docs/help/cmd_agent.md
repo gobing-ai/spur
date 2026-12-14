@@ -154,7 +154,7 @@ spur agent list [options]
 
 | Flag | Description |
 |---|---|
-| `--specs` | List agent specs instead of detected agents (see [Agent spec sources](#agent-spec-sources)) |
+| `--specs` | Hidden since A372 1594: agent specs are listed by `spur agent status`; the flag is still accepted with unchanged output |
 | `--server <url>` | With `--specs`: supervisor API for live run status (default: registered local project's canonical gateway API, `http://localhost:<gateway.port><prefix>/api`; direct `http://localhost:<server.port>/api` only for an unregistered project) |
 | `--json` | Output machine-readable JSON |
 | `--json-envelope` | With `--json`, wrap output in the `{ok, data\|error}` envelope |
@@ -312,7 +312,7 @@ retired `validate-report.ts`). Exit `0` clean, `2` validation failed (error code
 ## Agent spec sources
 
 An agent spec is the addressable identity behind `--spec`, `wait`, `start`/`stop`, and
-`message --to`. `spur agent list --specs` merges two sources:
+`message --to`. `spur agent status` merges two sources:
 
 1. Hand-authored `.spur/agents/*.yaml` files.
 2. Members declared under `agent.fleet.members` in project config. Spec ids are

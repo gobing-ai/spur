@@ -139,7 +139,7 @@ at all (its inserted DB row still counts in `persisted` — 0984 R5). Any failur
 exits 1 printing `{"ok":false,"error":<message>}` (a worktree DB run id that is not a single safe
 filename component is rejected before any target write). Any persist-out failure
 routes to **WT-5** — worktree and branch retained — the same copy-out-first contract as the
-verdict persistence above. After a green persist-out, `spur workflow progress --json` in the
+verdict persistence above. After a green persist-out, `spur workflow trace <run-id> --view progress --json` in the
 invoking tree shows the merged run `done` with its per-action rows.
 
 **Batch roll-up (1146 R3).** After the last run closes, print one `### Execution summary` block per run

@@ -11,7 +11,9 @@ import {
     type WorkflowProgressProjection,
 } from '@gobing-ai/spur-app';
 import { createMigratedDb, RunDao } from '@gobing-ai/spur-domain';
-import { main } from '../../../src/index';
+import { createCliContext } from '../../../src/context';
+import { buildProgram, main } from '../../../src/index';
+import type { CommandOutput } from '../../../src/output';
 import { createCapturedOutput, createTempProject } from '../../helpers';
 
 // Warn-once shim markers (bare-binary, legacy executor) are process-global; bun
@@ -260,5 +262,63 @@ terminalStates:
         expect(text).toContain('External jobs:');
         expect(text).toContain('replicate no job yet at render (render:job) — waiting on resource colab-gpu (1/1)');
         await rm(dir, { recursive: true, force: true });
+    });
+
+    // ── A372 1593: one projection, two spellings ──────────────────────────
+    test('A372 1593 R1: `trace --view progress` prints exactly what `progress` prints, both formats', async () => {
+        const { dir, dbUrl } = await progressFixture();
+        const seed = createCapturedOutput();
+        await main(
+            ['workflow', 'run', '--run-id', 'progress-view', join(dir, '.spur', 'workflows', 'progress-flow.yaml')],
+            { output: seed, cwd: dir, dbUrl },
+        );
+
+        const capture = async (argv: string[]): Promise<{ code: number; text: string }> => {
+            const output = createCapturedOutput();
+            const code = await main(argv, { output, cwd: dir, dbUrl });
+            return { code, text: output.messages.join('') };
+        };
+        const progressJson = await capture(['workflow', 'progress', 'progress-view', '--json']);
+        const viewJson = await capture(['workflow', 'trace', 'progress-view', '--view', 'progress', '--json']);
+        expect(viewJson.code).toBe(0);
+        expect(progressJson.code).toBe(0);
+        // Byte-identical apart from the projection timestamp each call stamps.
+        const withoutTimestamp = (text: string) => text.replace(/"projectedAt": *"[^"]+"/g, '"projectedAt":"<t>"');
+        expect(withoutTimestamp(viewJson.text)).toBe(withoutTimestamp(progressJson.text));
+
+        const progressHuman = await capture(['workflow', 'progress', 'progress-view']);
+        const viewHuman = await capture(['workflow', 'trace', 'progress-view', '--view', 'progress']);
+        expect(viewHuman.code).toBe(0);
+        expect(viewHuman.text).toBe(progressHuman.text);
+        await rm(dir, { recursive: true, force: true });
+    });
+
+    test('A372 1593 R1: the two --view misuses exit 2 with a named error', async () => {
+        const { dir, dbUrl } = await progressFixture();
+        const noRunId = createCapturedOutput();
+        expect(await main(['workflow', 'trace', '--view', 'progress'], { output: noRunId, cwd: dir, dbUrl })).toBe(2);
+        expect(noRunId.errors.join(' ')).toContain('--view progress requires a <run-id>');
+
+        const withFollow = createCapturedOutput();
+        expect(
+            await main(['workflow', 'trace', 'some-run', '--view', 'progress', '--follow'], {
+                output: withFollow,
+                cwd: dir,
+                dbUrl,
+            }),
+        ).toBe(2);
+        expect(withFollow.errors.join(' ')).toContain('cannot be combined with --follow');
+        await rm(dir, { recursive: true, force: true });
+    });
+
+    test('A372 1593 R1: the progress verb is hidden from --help but still registered', () => {
+        const output: CommandOutput = { write: () => {}, error: () => {} };
+        const program = buildProgram(createCliContext({ output }), output) as unknown as {
+            commands: Array<{ name(): string; commands: Array<{ name(): string; _hidden?: boolean }> }>;
+        };
+        const workflow = program.commands.find((c) => c.name() === 'workflow');
+        const progress = workflow?.commands.find((c) => c.name() === 'progress');
+        expect(progress).toBeDefined();
+        expect(progress?._hidden).toBe(true);
     });
 });
