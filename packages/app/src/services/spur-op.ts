@@ -312,3 +312,75 @@ export function parseStoredSpurOp(raw: string | null): SpurOp | null {
         return null;
     }
 }
+
+/** The corpus readers one done evaluation needs (task 1582). Injected so this module owns no I/O. */
+export interface SpurOpDoneDeps {
+    /** The task's current corpus status, or null when it does not resolve. */
+    taskStatus(wbs: string): Promise<string | null>;
+    /** True when the task passes its structural check as `todo` (the refine done condition). */
+    taskReady(wbs: string): Promise<boolean>;
+    /** True when the task's verdict artifact reads PASS. */
+    verdictPass(wbs: string): Promise<boolean>;
+    /** True when the task's `## Review` section is written (not a placeholder). */
+    reviewWritten(wbs: string): Promise<boolean>;
+    /** True when the feature still has a task in `backlog`. */
+    featureHasBacklog(featureId: string): Promise<boolean>;
+}
+
+/** The evaluation outcome. `detail` always names the corpus fact that decided it. */
+export interface SpurOpDoneResult {
+    done: boolean;
+    detail: string;
+}
+
+/**
+ * Evaluate one op's done condition from Spur's own records (task 1582 R1).
+ *
+ * An A2A terminal task state means only that the member's turn ended. This is the one place the
+ * corpus decides: a `task.run` is done when the task reads `done`, a `task.verify` when its verdict
+ * is PASS, and so on per the row's `done` condition. Evaluation never fails open — an error or an
+ * unreadable input is `done: false` with the reason as detail.
+ */
+export async function evaluateSpurOpDone(op: SpurOp, deps: SpurOpDoneDeps): Promise<SpurOpDoneResult> {
+    const row = findSpurOpRow(op.type, op.action);
+    if (row === undefined) return { done: false, detail: `unregistered operation ${op.type}.${op.action}` };
+    try {
+        switch (row.done) {
+            case 'task-done': {
+                const status = await deps.taskStatus(op.id);
+                return { done: status === 'done', detail: `task ${op.id} status ${status ?? 'not found'}` };
+            }
+            case 'task-ready': {
+                const ready = await deps.taskReady(op.id);
+                return {
+                    done: ready,
+                    detail: `task ${op.id} ${ready ? 'passes' : 'fails'} its structural check as todo`,
+                };
+            }
+            case 'verify-pass': {
+                const pass = await deps.verdictPass(op.id);
+                return { done: pass, detail: `task ${op.id} verdict ${pass ? 'PASS' : 'not PASS'}` };
+            }
+            case 'review-written': {
+                const written = await deps.reviewWritten(op.id);
+                return { done: written, detail: `task ${op.id} Review ${written ? 'written' : 'not written'}` };
+            }
+            case 'feature-refined': {
+                const backlog = await deps.featureHasBacklog(op.id);
+                return {
+                    done: !backlog,
+                    detail: `feature ${op.id} ${backlog ? 'still has backlog tasks' : 'has no backlog tasks'}`,
+                };
+            }
+            default:
+                // stage.run: the parent pipeline's own guard owns completion, so there is nothing
+                // this evaluator may claim.
+                return { done: false, detail: `${op.type}.${op.action} completion is owned by its pipeline` };
+        }
+    } catch (error) {
+        return {
+            done: false,
+            detail: `done evaluation failed: ${error instanceof Error ? error.message : String(error)}`,
+        };
+    }
+}

@@ -94,6 +94,13 @@ export interface A2aTaskMetadata {
     runStopped?: boolean;
     /** The typed operation this task carries (1580 R5), when it was sent as a SpurOp. */
     op?: { type: string; id: string; action: string };
+    /**
+     * 1582 R2: whether the op's corpus condition holds once the turn is over. `done` is corpus
+     * truth; `turn-finished-not-done` means only the member's turn ended.
+     */
+    opDone?: 'done' | 'turn-finished-not-done';
+    /** The corpus fact behind {@link opDone}, e.g. `task 1580 status testing`. */
+    opDoneDetail?: string;
     /** The persisted input-required handle, when the task is waiting for an answer. */
     inputRequired?: A2aInputRequiredMetadata;
 }

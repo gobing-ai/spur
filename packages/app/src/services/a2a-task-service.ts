@@ -25,6 +25,7 @@ import {
 import { InboxService } from './inbox-service';
 import {
     acceptsRow,
+    evaluateSpurOpDone,
     findSpurOpRow,
     opSkillId,
     parseStoredSpurOp,
@@ -32,6 +33,7 @@ import {
     SPUR_OP_MEDIA_TYPE,
     SPUR_OP_REGISTRY,
     type SpurOp,
+    type SpurOpDoneDeps,
     validateSpurOp,
 } from './spur-op';
 
@@ -184,6 +186,11 @@ export interface A2aTaskServiceDeps {
     onRequest?: (event: A2aRequestEvent) => void;
     /** Real local continuation receiver; absence is a configuration refusal before answer write. */
     continueTask?: (request: A2aContinuationRequest) => Promise<void>;
+    /**
+     * 1582: corpus readers for op done evaluation. Absent means the projection reports no
+     * `opDone` rather than guessing — a receiver that cannot read the corpus claims nothing.
+     */
+    opDone?: SpurOpDoneDeps;
 }
 
 /** How many typed artifacts one task read projects (G82 1547 R1). */
@@ -1070,8 +1077,20 @@ export class A2aTaskService {
             ...structured,
         ];
         const op = parseStoredSpurOp(message.op);
+        // 1582 R2: an A2A COMPLETED state only means the turn ended. Evaluate the row's corpus
+        // condition lazily on read, so a task that lands later flips to `done` on the next get.
+        const opDone =
+            op === null || state !== 'TASK_STATE_COMPLETED' || this.deps.opDone === undefined
+                ? null
+                : await evaluateSpurOpDone(op, this.deps.opDone);
         const metadata: A2aTaskMetadata = {
             ...(op === null ? {} : { op: { type: op.type, id: op.id, action: op.action } }),
+            ...(opDone === null
+                ? {}
+                : {
+                      opDone: opDone.done ? ('done' as const) : ('turn-finished-not-done' as const),
+                      opDoneDetail: opDone.detail,
+                  }),
             ...(branch === null ? {} : { remoteBranch: branch }),
         };
         return {

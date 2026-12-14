@@ -1,10 +1,10 @@
 ---
 schema_version: 1
 name: SpurOp done evaluation from corpus truth
-status: todo
+status: done
 template: feature-impl
 created_at: 2026-12-14T06:45:40.745Z
-updated_at: "2026-12-14T06:59:01.671Z"
+updated_at: "2026-12-14T07:53:12.576Z"
 feature_id: G84
 priority: P1
 tags:
@@ -14,6 +14,8 @@ tags:
 estimate_hours: 3
 
 dependencies: ["1580"]
+done_forced: "false"
+done_reason: unforced close
 ---
 
 ## 1582. SpurOp done evaluation from corpus truth
@@ -30,12 +32,12 @@ G84: an A2A terminal state only means the turn ended. Done must be the corpus, a
 
 ### Requirements
 
-- [ ] R1. `evaluateSpurOpDone(op, deps)` in `spur-op.ts` evaluates the row's `done` condition through existing services: task.run → task status `done`; task.refine → `task check --as todo` passes; task.verify → `readVerdict` PASS; task.review → `## Review` section non-placeholder; feature.refine → no task of the feature in `backlog`; stage.run → not evaluated (pipeline owns it).
-- [ ] R2. When an op task is A2A-completed, the projection sets additive `metadata.opDone: 'done' | 'turn-finished-not-done'` plus `metadata.opDoneDetail` naming the observed corpus fact (e.g. `task 1580 status testing`); non-op and non-completed tasks carry neither field. Evaluation errors yield `turn-finished-not-done` with the error as detail, never `done`.
+- [x] R1. `evaluateSpurOpDone(op, deps)` in `spur-op.ts` evaluates the row's `done` condition through existing services: task.run → task status `done`; task.refine → `task check --as todo` passes; task.verify → `readVerdict` PASS; task.review → `## Review` section non-placeholder; feature.refine → no task of the feature in `backlog`; stage.run → not evaluated (pipeline owns it).
+- [x] R2. When an op task is A2A-completed, the projection sets additive `metadata.opDone: 'done' | 'turn-finished-not-done'` plus `metadata.opDoneDetail` naming the observed corpus fact (e.g. `task 1580 status testing`); non-op and non-completed tasks carry neither field. Evaluation errors yield `turn-finished-not-done` with the error as detail, never `done`.
 
 ### Acceptance Criteria
 
-- [ ] AC1 — Done is read from the corpus, not from the turn ending (req: R1, R2)
+- [x] AC1 — Done is read from the corpus, not from the turn ending (req: R1, R2)
 
 ### Q&A
 
@@ -71,15 +73,46 @@ G84: an A2A terminal state only means the turn ended. Done must be the corpus, a
 
 ### Solution
 
-<!-- Filled during implementation: file:line change map and concise rationale. -->
+**What changed.** An op task's *done* is read from Spur's corpus, lazily, on the A2A task projection — never from the turn ending.
+
+| File | Change | Why |
+| --- | --- | --- |
+| `packages/app/src/services/spur-op.ts:320-395` | `SpurOpDoneDeps`, `SpurOpDoneResult`, `evaluateSpurOpDone` (one switch over `row.done`: task status, structural check as todo, verdict PASS, `## Review` written, feature backlog, stage owned by its pipeline; a throwing reader is `done: false` with the reason) | One evaluator every sender reads; injection keeps this module free of I/O and lets the server wire real services |
+| `packages/app/src/services/a2a-task-service.ts:187-193` | `A2aTaskServiceDeps.opDone` | A receiver without corpus readers reports nothing instead of guessing |
+| `a2a-task-service.ts:1078-1096` | evaluates only for a stored op task in `TASK_STATE_COMPLETED`; sets `metadata.opDone` + `opDoneDetail` | Evaluated on read, so a task that lands later flips without a writer; a terminal turn alone never claims done |
+| `packages/app/src/services/a2a-task-mapping.ts:96-105` | `A2aTaskMetadata.opDone` / `opDoneDetail` | Additive projection field beside `outcome`/`remoteBranch`; `A2ATask` unchanged |
+| `apps/server/src/modules/a2a/index.ts:104-152` | `buildOpDoneDeps` from the context's own services (`taskService().show/list`, `checkService().check({asStatus:'todo'})`, `readVerdict`, `## Review` reader); each reader degrades to not-done | No new store, no new service; an unreadable corpus never reports completion |
+| `packages/app/tests/services/spur-op.test.ts` | +4 cases | Every row's condition, `stage.run` claiming nothing, a throwing reader |
+| `packages/app/tests/services/a2a-task-service.test.ts` | +3 cases | `turn-finished-not-done` flips to `done` on land, an evaluator error is never done, text-only and reader-less tasks carry no `opDone` |
+| `docs/design/spur-op-dispatch.md` §4.4 | landed-status note | T3 satellite |
+
+**Notes.** Nothing is persisted: the answer is always current, which is why no writer and no schema were added. `stage.run` is deliberately unevaluated (its pipeline guard owns it).
 
 ### Testing
 
-<!-- Filled during verification: commands run, outcomes, coverage claim or N/A. -->
+**Pipeline verify results**
+
+- Verdict: PASS (from verdict artifact)
+
+| Requirement | Status | Evidence |
+|-------------|--------|----------|
+| R1 | MET | `packages/app/src/services/spur-op.ts:344` `evaluateSpurOpDone` covers all six `row.done` conditions (`task-done`, `task-ready`, `verify-pass`, `review-written`, `feature-refined`, `stage-result`); `:317` `SpurOpDoneDeps`; `packages/app/tests/services/spur-op.test.ts` — one case per condition, `stage.run` claiming nothing, and a throwing reader |
+| R2 | MET | `packages/app/src/services/a2a-task-service.ts:1082` evaluates only for a completed op task; `packages/app/src/services/a2a-task-mapping.ts:101-103` `opDone`/`opDoneDetail`; `apps/server/src/modules/a2a/index.ts:112` wires real readers; `packages/app/tests/services/a2a-task-service.test.ts` — "a finished turn with the task still in testing is turn-finished-not-done, and flips on land", "an evaluator error is never done and names the error", "a text-only task and a receiver without corpus readers carry no opDone" |
+
+| Acceptance Criteria | Status | Evidence Type | Evidence |
+|---------------------|--------|---------------|----------|
+| AC1 | MET | test | `packages/app/tests/services/a2a-task-service.test.ts` — the turn-finished case asserts `opDone: 'turn-finished-not-done'` with `opDoneDetail` naming `testing`, then `done` after the corpus status lands; the error case asserts the error text, never `done` |
+- Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
 
-<!-- Filled during review: P1-P4 findings, residual risk, and final disposition. -->
+<!-- spur:record-review -->
+
+**SECU findings** (pipeline verify step — verdict: PASS)
+
+| Priority | Dimension | Location | Finding |
+|----------|-----------|----------|----------|
+| P4 | — | — | No findings (verify verdict PASS) |
 
 ### References
 
@@ -88,4 +121,7 @@ G84: an A2A terminal state only means the turn ended. Done must be the corpus, a
 ### History
 
 - 2026-12-14T06:59:01.671Z backlog → todo (system)
+- 2026-12-14T07:52:24.780Z todo → wip (system)
+- 2026-12-14T07:53:10.507Z wip → testing (system)
+- 2026-12-14T07:53:12.571Z testing → done (system)
 

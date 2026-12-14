@@ -2,8 +2,14 @@ import { describe, expect, test } from 'bun:test';
 import { join } from 'node:path';
 import { CoordinationRunDao, createMigratedDb, type DbAdapter, InboxDao, RunDao } from '@gobing-ai/spur-domain';
 import { createNodeFileSystem, type FileSystem } from '@gobing-ai/ts-runtime';
-import { type A2aContinuationRequest, type A2aMember, A2aTaskService } from '../../src/services/a2a-task-service';
+import {
+    type A2aContinuationRequest,
+    type A2aMember,
+    A2aTaskService,
+    type A2aTaskServiceDeps,
+} from '../../src/services/a2a-task-service';
 import { InboxService } from '../../src/services/inbox-service';
+import type { SpurOpDoneDeps } from '../../src/services/spur-op';
 
 /**
  * The one app-layer A2A task service (feature G81 R1–R4, task 1510).
@@ -22,6 +28,7 @@ const MEMBER: A2aMember = { instanceId: 'proj-coder', executor: 'claude', role: 
 async function harness(
     fsOverrides: Partial<FileSystem> = {},
     clock: { now?: () => number; sleep?: (ms: number) => Promise<void> } = {},
+    extra: Partial<A2aTaskServiceDeps> = {},
 ) {
     let db: DbAdapter | undefined;
     const getDb = async () => (db ??= await createMigratedDb({ url: ':memory:' }));
@@ -34,6 +41,7 @@ async function harness(
         members: async () => [MEMBER],
         ...(clock.now === undefined ? {} : { now: clock.now }),
         sleep: clock.sleep ?? (async () => undefined),
+        ...extra,
     });
     return { service, getDb, fs, inbox: new InboxService({ getDb }) };
 }
@@ -550,5 +558,75 @@ describe('1547 R1: typed artifacts on the task', () => {
         const sent = await service.send(MEMBER, { messageId: 'm-noart', from: 'a2a', body: 'hi' });
         const read = await service.get(MEMBER, sent.task?.id ?? '');
         expect(read?.state).toBe('TASK_STATE_SUBMITTED');
+    });
+});
+
+describe('1582 R2: done is corpus truth, not the turn ending', () => {
+    const opDoneFor = (status: () => string, fail = false): SpurOpDoneDeps => ({
+        taskStatus: async () => {
+            if (fail) throw new Error('corpus unreadable');
+            return status();
+        },
+        taskReady: async () => false,
+        verdictPass: async () => false,
+        reviewWritten: async () => false,
+        featureHasBacklog: async () => false,
+    });
+
+    async function completedTask(extra: Partial<A2aTaskServiceDeps>, body: Record<string, unknown>) {
+        const h = await harness({}, {}, extra);
+        const sent = await h.service.send(MEMBER, {
+            messageId: `m-${String(body.action)}`,
+            from: 'a2a',
+            body: 'dispatch',
+            op: { schema: 'spur.op/v1', type: 'task', id: '1234', ...body } as never,
+        });
+        const taskId = sent.task?.id ?? '';
+        const runDao = new CoordinationRunDao(await h.getDb());
+        const runId = `run-${taskId}`;
+        await runDao.insertStart({
+            specId: MEMBER.instanceId,
+            agentKind: 'claude-code',
+            processId: null,
+            runId,
+            generation: 1,
+            startedAt: new Date().toISOString(),
+            messageIds: [taskId],
+        });
+        await runDao.updateExit(runId, 'exited', new Date().toISOString(), '[]', {
+            messageIds: [taskId],
+            outcome: 'run-exit-only',
+        });
+        return { ...h, taskId };
+    }
+
+    test('a finished turn with the task still in testing is turn-finished-not-done, and flips on land', async () => {
+        let status = 'testing';
+        const { service, taskId } = await completedTask({ opDone: opDoneFor(() => status) }, { action: 'run' });
+        const first = await service.get(MEMBER, taskId);
+        expect(first?.task?.metadata?.opDone).toBe('turn-finished-not-done');
+        expect(first?.task?.metadata?.opDoneDetail).toContain('testing');
+        // The evaluation is read lazily: a later landing needs no writer to flip the answer.
+        status = 'done';
+        const second = await service.get(MEMBER, taskId);
+        expect(second?.task?.metadata?.opDone).toBe('done');
+    });
+
+    test('an evaluator error is never done and names the error', async () => {
+        const { service, taskId } = await completedTask({ opDone: opDoneFor(() => 'done', true) }, { action: 'run' });
+        const read = await service.get(MEMBER, taskId);
+        expect(read?.task?.metadata?.opDone).toBe('turn-finished-not-done');
+        expect(read?.task?.metadata?.opDoneDetail).toContain('corpus unreadable');
+    });
+
+    test('a text-only task and a receiver without corpus readers carry no opDone', async () => {
+        const plain = await harness({}, {}, { opDone: opDoneFor(() => 'done') });
+        const sent = await plain.service.send(MEMBER, { messageId: 'm-plain', from: 'a2a', body: 'hello' });
+        const read = await plain.service.get(MEMBER, sent.task?.id ?? '');
+        expect(read?.task?.metadata?.opDone).toBeUndefined();
+
+        const noReaders = await completedTask({}, { action: 'verify' });
+        const withoutReaders = await noReaders.service.get(MEMBER, noReaders.taskId);
+        expect(withoutReaders?.task?.metadata?.opDone).toBeUndefined();
     });
 });

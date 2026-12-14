@@ -161,6 +161,15 @@ An A2A terminal state reports only that the turn ended. The sender reports
 For a remote member, the corpus check runs against the receiver's reported task state until 1579
 binds an exact commit.
 
+**Landed (task 1582):** `evaluateSpurOpDone(op, deps)` in `packages/app/src/services/spur-op.ts`
+reads the row's condition through injected readers (`taskStatus`, `taskReady`, `verdictPass`,
+`reviewWritten`, `featureHasBacklog`). The A2A task projection evaluates it lazily whenever a stored
+op task is `TASK_STATE_COMPLETED` and sets `metadata.opDone` (`done` |
+`turn-finished-not-done`) plus `metadata.opDoneDetail` naming the observed fact. An evaluation error,
+an unreadable reader and a context without readers all leave the task not-done (or carry no
+`opDone`), never `done`; no evaluation is persisted, so a task that lands later flips on the next
+get.
+
 ### 4.5 Migration
 
 | Today | After |

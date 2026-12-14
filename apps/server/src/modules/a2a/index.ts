@@ -1,3 +1,4 @@
+import { join } from 'node:path';
 import {
     type A2aContinuationRequest,
     type A2aMember,
@@ -13,8 +14,10 @@ import {
     findSpurOpRow,
     normalizeProjectPath,
     ProjectRegistry,
+    readVerdict,
     SPUR_OP_MEDIA_TYPE,
     type SpurOp,
+    type SpurOpDoneDeps,
     validateSpurOp,
     workForRow,
 } from '@gobing-ai/spur-app';
@@ -94,6 +97,63 @@ function a2aSettings(ctx: ServerContext): {
     };
 }
 
+/** The `## Review` body of one task file, or null when the section is absent or a placeholder. */
+function reviewSection(content: string): string | null {
+    const match = /^###?\s+Review\s*$([\s\S]*?)(?=^###?\s|Z)/m.exec(content);
+    if (match === null) return null;
+    const body = (match[1] ?? '').replace(/<!--[\s\S]*?-->/g, '').trim();
+    return body === '' ? null : body;
+}
+
+/**
+ * The corpus readers `evaluateSpurOpDone` needs (1582). Each reader degrades to "not done" instead
+ * of throwing, so an unreadable corpus never reports work as complete.
+ */
+function buildOpDoneDeps(ctx: ServerContext): SpurOpDoneDeps | undefined {
+    return {
+        taskStatus: async (wbs) => {
+            try {
+                return (await ctx.taskService().show(wbs)).status;
+            } catch {
+                return null;
+            }
+        },
+        taskReady: async (wbs) => {
+            const check = ctx.checkService?.();
+            if (check === undefined) return false;
+            try {
+                const shown = await ctx.taskService().show(wbs);
+                return (await check.check(shown.filePath, wbs, { asStatus: 'todo' })).pass === true;
+            } catch {
+                return false;
+            }
+        },
+        verdictPass: async (wbs) => {
+            try {
+                const verdict = await readVerdict(ctx.fs, join(ctx.runDir, `${wbs}-verdict.json`), wbs);
+                return verdict.verdict === 'PASS';
+            } catch {
+                return false;
+            }
+        },
+        reviewWritten: async (wbs) => {
+            try {
+                return reviewSection((await ctx.taskService().show(wbs)).content) !== null;
+            } catch {
+                return false;
+            }
+        },
+        featureHasBacklog: async (featureId) => {
+            try {
+                const tasks = await ctx.taskService().list({ featureId });
+                return tasks.some((task) => task.status === 'backlog');
+            } catch {
+                return false;
+            }
+        },
+    };
+}
+
 /**
  * The task service over this server's ports. Member resolution reads the fleet declaration and
  * keeps only enabled members, so a disabled member is not addressable over the wire.
@@ -137,6 +197,9 @@ function taskService(ctx: ServerContext) {
             },
         }),
     });
+    // 1582: the corpus is the only definition of done, so the projection reads it through the
+    // services this context already owns. A context that cannot read a fact reports it as not done.
+    const opDone = buildOpDoneDeps(ctx);
     const tasks = new A2aTaskService({
         getDb: () => ctx.getDb(),
         fs: ctx.fs,
@@ -161,6 +224,7 @@ function taskService(ctx: ServerContext) {
         // Tests/embedders may override the receiver, but the real server always binds the
         // persisted coordination row to the nested A2A transport before answering a task.
         continueTask: continuation ?? productionContinuation,
+        ...(opDone === undefined ? {} : { opDone }),
     });
     return {
         tasks,

@@ -8,6 +8,7 @@
 import { describe, expect, test } from 'bun:test';
 import {
     acceptsRow,
+    evaluateSpurOpDone,
     findSpurOpRow,
     opSkillId,
     parseStoredSpurOp,
@@ -16,6 +17,7 @@ import {
     SPUR_OP_SCHEMA_ID,
     SPUR_OP_TYPES,
     type SpurOp,
+    type SpurOpDoneDeps,
     validateAcceptGlobs,
     validateSpurOp,
     workForRow,
@@ -158,5 +160,63 @@ describe('1581 — targeting helpers (R2, R5)', () => {
         expect(parseStoredSpurOp(null)).toBeNull();
         expect(parseStoredSpurOp('not json')).toBeNull();
         expect(parseStoredSpurOp('{"schema":"spur.op/v1"}')).toBeNull();
+    });
+});
+
+describe('1582 — done is read from the corpus, per row (R1/R2)', () => {
+    const deps = (overrides: Partial<SpurOpDoneDeps> = {}): SpurOpDoneDeps => ({
+        taskStatus: async () => 'done',
+        taskReady: async () => true,
+        verdictPass: async () => true,
+        reviewWritten: async () => true,
+        featureHasBacklog: async () => false,
+        ...overrides,
+    });
+
+    test('task.run is done only when the task reads done', async () => {
+        expect(await evaluateSpurOpDone(op(), deps({ taskStatus: async () => 'done' }))).toEqual({
+            done: true,
+            detail: 'task 1234 status done',
+        });
+        expect(await evaluateSpurOpDone(op(), deps({ taskStatus: async () => 'testing' }))).toEqual({
+            done: false,
+            detail: 'task 1234 status testing',
+        });
+        expect((await evaluateSpurOpDone(op(), deps({ taskStatus: async () => null }))).detail).toContain('not found');
+    });
+
+    test('each remaining row evaluates its own corpus condition', async () => {
+        expect((await evaluateSpurOpDone(op({ action: 'refine' }), deps({ taskReady: async () => false }))).done).toBe(
+            false,
+        );
+        expect(
+            (await evaluateSpurOpDone(op({ action: 'verify' }), deps({ verdictPass: async () => false }))).done,
+        ).toBe(false);
+        expect(
+            (await evaluateSpurOpDone(op({ action: 'review' }), deps({ reviewWritten: async () => false }))).done,
+        ).toBe(false);
+        const feature = { schema: 'spur.op/v1', type: 'feature', id: 'G84', action: 'refine' } as SpurOp;
+        expect((await evaluateSpurOpDone(feature, deps({ featureHasBacklog: async () => true }))).done).toBe(false);
+        expect((await evaluateSpurOpDone(feature, deps({ featureHasBacklog: async () => false }))).done).toBe(true);
+    });
+
+    test('stage.run claims nothing — its pipeline owns completion', async () => {
+        const stage = { schema: 'spur.op/v1', type: 'stage', id: 's1', action: 'run' } as SpurOp;
+        const result = await evaluateSpurOpDone(stage, deps());
+        expect(result.done).toBe(false);
+        expect(result.detail).toContain('stage.run');
+    });
+
+    test('a reader that throws is not done and names the failure, never done', async () => {
+        const result = await evaluateSpurOpDone(
+            op(),
+            deps({
+                taskStatus: async () => {
+                    throw new Error('db locked');
+                },
+            }),
+        );
+        expect(result.done).toBe(false);
+        expect(result.detail).toContain('db locked');
     });
 });

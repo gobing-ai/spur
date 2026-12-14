@@ -1096,6 +1096,7 @@ export {
 } from './services/slash-commands-service';
 export {
     acceptsRow,
+    evaluateSpurOpDone,
     findSpurOpRow,
     opSkillId,
     parseStoredSpurOp,
@@ -1106,6 +1107,8 @@ export {
     SPUR_OP_TYPES,
     type SpurOp,
     type SpurOpDone,
+    type SpurOpDoneDeps,
+    type SpurOpDoneResult,
     type SpurOpFlag,
     type SpurOpMutation,
     SpurOpPayloadSchema,
