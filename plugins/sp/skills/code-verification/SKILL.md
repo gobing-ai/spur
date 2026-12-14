@@ -414,6 +414,10 @@ gate is **active**, evaluate feature AC satisfaction via the existing CLI.
    edits, residual closures, doc rows) before the first `spur feature check <id> --verify`; after
    it, write only task/feature corpus or learnings. A full rerun after `L4.feature-receipt-stale`
    means a code/config write slipped past this line: batch any remaining writes, then rerun once.
+   Validate edited workflows before that pass. When a previous run found an independent failing
+   gate such as `spur workflow cost --budget config/pipeline-budgets.json`, rerun that exact check
+   on the current inputs before launching the full suite again. A persistent failure blocks
+   shippability until it is resolved.
 2. Run (0568 R6 monorepo-safe: SPUR_BIN env > local CLI > PATH):
 
    ```bash
