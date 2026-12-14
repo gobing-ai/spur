@@ -43,6 +43,29 @@ export function mapFleetExecutorVar(callerVars: Record<string, string> | undefin
 }
 
 /**
+ * The fleet surface as a config-tier default for `executor` (1584 R1/R2).
+ *
+ * With `agent.fleet.enabled: true` every `agent.run` stage delegates to the fleet unless the caller
+ * chose a surface. Three cases are deliberately left alone: an explicit `executor` or `agent` in the
+ * caller vars (the operator's choice always wins), a process running INSIDE a member (`SPUR_SPEC_ID`
+ * is set — injecting there would have a member dispatch to itself), and a disabled or undeclared
+ * fleet, which keeps the subprocess path. The value lands at the same precedence tier as
+ * `agent.default`, so the caller still overrides config.
+ */
+export function fleetDefaultExecutorVar(
+    config: Pick<SpurConfig, 'agent'> | null | undefined,
+    callerVars: Record<string, string> | undefined,
+    env: Record<string, string | undefined>,
+): Record<string, string> {
+    if (config?.agent?.fleet?.enabled !== true) return {};
+    if (callerVars?.executor !== undefined || callerVars?.agent !== undefined) return {};
+    // A member's own stage runs go through `engine.run` with an explicit subprocess executor; this
+    // guard is for the member's own nested `spur workflow run`, which must never dispatch to fleet.
+    if ((env.SPUR_SPEC_ID ?? '') !== '') return {};
+    return { executor: 'fleet' };
+}
+
+/**
  * Resolve the `agent` / `implementAgent` run vars from `.spur/config.yaml`
  * `agent.default`, so the configured default executor reaches a workflow's
  * `agent.run` steps — including the implement hop, which previously read only the

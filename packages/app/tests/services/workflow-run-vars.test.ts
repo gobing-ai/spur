@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import {
+    fleetDefaultExecutorVar,
     mapFleetExecutorVar,
     mergeWorkflowRunVars,
     resolveDefaultAgentVar,
@@ -51,5 +52,30 @@ describe('resolveDefaultAgentVar', () => {
         expect(resolveDefaultAgentVar({ agent: { default: 'nope-xyz' } } as never, undefined, warn)).toEqual({});
         expect(warnings).toHaveLength(1);
         expect(warnings[0]).toContain('agent.default "nope-xyz"');
+    });
+});
+
+describe('fleetDefaultExecutorVar (1584 R1/R2)', () => {
+    const fleetConfig = (enabled: boolean) => ({ agent: { fleet: { enabled } } }) as never;
+
+    test('a fleet-enabled project with no caller surface delegates to the fleet', () => {
+        expect(fleetDefaultExecutorVar(fleetConfig(true), undefined, {})).toEqual({ executor: 'fleet' });
+        expect(fleetDefaultExecutorVar(fleetConfig(true), { wbs: '1584' }, {})).toEqual({ executor: 'fleet' });
+    });
+
+    test('an explicit caller executor or agent always wins', () => {
+        expect(fleetDefaultExecutorVar(fleetConfig(true), { executor: 'host' }, {})).toEqual({});
+        expect(fleetDefaultExecutorVar(fleetConfig(true), { executor: 'subprocess' }, {})).toEqual({});
+        expect(fleetDefaultExecutorVar(fleetConfig(true), { agent: 'claude' }, {})).toEqual({});
+    });
+
+    test('a disabled or undeclared fleet keeps the subprocess path', () => {
+        expect(fleetDefaultExecutorVar(fleetConfig(false), undefined, {})).toEqual({});
+        expect(fleetDefaultExecutorVar(null, undefined, {})).toEqual({});
+        expect(fleetDefaultExecutorVar({ agent: {} } as never, undefined, {})).toEqual({});
+    });
+
+    test('a process running inside a member never injects the fleet surface', () => {
+        expect(fleetDefaultExecutorVar(fleetConfig(true), undefined, { SPUR_SPEC_ID: 'proj-coder' })).toEqual({});
     });
 });

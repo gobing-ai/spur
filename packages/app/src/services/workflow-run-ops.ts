@@ -1,3 +1,4 @@
+import { getEnvVars } from '@gobing-ai/spur-config';
 import { createId, ResourceLeaseDao, RunDao, TaskRunLinkDao } from '@gobing-ai/spur-domain';
 import { type WorkflowRunResult as EngineWorkflowRunResult, loadWorkflowDef } from '@gobing-ai/ts-dual-workflow-engine';
 import { createNodeFileSystem, NodeProcessExecutor } from '@gobing-ai/ts-runtime';
@@ -11,7 +12,12 @@ import { bridgeEventBus, dropRetiredActionBoundaryAliases, withWorkflowIdentity 
 import { runStoragePaths } from './run-storage';
 import type { WorkflowEngineFactory } from './workflow-engine-factory';
 import { signalSubprocess, workflowVersionLiteral } from './workflow-run-recording';
-import { mapFleetExecutorVar, mergeWorkflowRunVars, resolveDefaultAgentVar } from './workflow-run-vars';
+import {
+    fleetDefaultExecutorVar,
+    mapFleetExecutorVar,
+    mergeWorkflowRunVars,
+    resolveDefaultAgentVar,
+} from './workflow-run-vars';
 import type {
     PausedRun,
     WorkflowAppServiceContext,
@@ -120,6 +126,9 @@ export class WorkflowRunOps {
                 // R5 var precedence: workflow defaults < source-run effective vars (already
                 // stripped of engine-internal `__*` keys) < caller `--vars`.
                 ...resolveDefaultAgentVar(this.ctx.spurConfig ?? null, mergedCallerVars, (m) => warnings.push(m)),
+                // 1584: a fleet-enabled project delegates `agent.run` stages by default. Caller
+                // vars win (they are spread after), so an explicit surface is never overridden.
+                ...fleetDefaultExecutorVar(this.ctx.spurConfig ?? null, mergedCallerVars, getEnvVars()),
                 ...mergedCallerVars,
             }),
             __runId: runId,

@@ -128,3 +128,30 @@ describe('WorkflowRunOps', () => {
         expect(after?.metadata_json ?? '').toContain('boom');
     });
 });
+
+describe('1584: a fleet-enabled project delegates agent.run stages by default', () => {
+    test('the run records executor=fleet when the project enables the fleet and the caller chose no surface', async () => {
+        // Fleet enabled on the config the run-ops seam reads; the workflow itself declares nothing.
+        const fleetCtx = {
+            ...ctx,
+            spurConfig: { agent: { fleet: { enabled: true } } },
+        } as unknown as WorkflowAppServiceContext;
+        const fleetOps = new WorkflowRunOps(fleetCtx, new WorkflowEngineFactory(fleetCtx));
+        const result = await fleetOps.run(wfPath, { runId: 'ro-fleet' });
+        expect(result.status).toBe('done');
+        // R3: the injected var is part of the run's effective vars, so the choice is auditable.
+        const { effectiveVarsOf } = await import('./workflow-run-ops.helpers');
+        expect((await effectiveVarsOf(fleetCtx, 'ro-fleet')).executor).toBe('fleet');
+    });
+
+    test('an explicit caller surface survives the fleet default', async () => {
+        const fleetCtx = {
+            ...ctx,
+            spurConfig: { agent: { fleet: { enabled: true } } },
+        } as unknown as WorkflowAppServiceContext;
+        const fleetOps = new WorkflowRunOps(fleetCtx, new WorkflowEngineFactory(fleetCtx));
+        expect((await fleetOps.run(wfPath, { runId: 'ro-host', vars: { executor: 'host' } })).status).toBe('done');
+        const { effectiveVarsOf } = await import('./workflow-run-ops.helpers');
+        expect((await effectiveVarsOf(fleetCtx, 'ro-host')).executor).toBe('host');
+    });
+});

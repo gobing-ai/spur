@@ -191,6 +191,10 @@ dispatch path — `stage.run` stays refused over the inbound HTTP route (1580 R4
 - **Fleet as default delegated surface.** With `agent.fleet.enabled` and no `executor` var,
   `agent.run` selects `fleet`; `host` stays explicit; subprocess stays for fleet-less projects.
   Staged: default flip first, subprocess-path removal later and separately consented.
+  **Landed (task 1584):** `fleetDefaultExecutorVar` in `workflow-run-vars.ts` is merged at the
+  run-ops var seam beside `agent.default`; it injects nothing when the caller set `executor`/`agent`,
+  when `SPUR_SPEC_ID` marks a process already inside a member, or when the fleet is off/undeclared.
+  The injected value lands in the run's persisted `effectiveVars`, so the choice is auditable.
 - **Durable pipeline handle.** Starting a pipeline on the orchestrator member returns the A2A task
   id and workflow run id at acceptance; observation is `tasks/get` + `workflow trace`.
 - **Reviewer eligibility before lane claim.** GTD holds a P0/P1 task when no fresh,

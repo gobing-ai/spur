@@ -49,7 +49,11 @@ grandfathered nested CLI groups (ADR-051 amendment), and fleet-only workflow cat
   `AgentRunActionRunner` and, for fleet, at
   [agent-run.ts:687](../../packages/app/src/workflow/actions/agent-run.ts) (`context.vars.executor === 'fleet'`),
   falling back to the traditional subprocess path with a recorded `executorFallback` reason. Host
-  execution exists only as the inline driver — outside the engine.
+  execution exists only as the inline driver — outside the engine. Since task 1584 a project with
+  `agent.fleet.enabled: true` selects the fleet surface by default:
+  `fleetDefaultExecutorVar` (`workflow-run-vars.ts`) injects `executor: fleet` at the run-ops var
+  seam unless the caller set `executor`/`agent`, the process already runs inside a member
+  (`SPUR_SPEC_ID`), or the fleet is off/undeclared.
 - **Current pause machinery.** `hitl.input` pauses a run and resumes it through
   `spur workflow continue --answer-text`
   ([continue.ts:68](../../apps/cli/src/commands/workflow/continue.ts)); the resume is claimed with a
