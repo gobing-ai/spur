@@ -9043,3 +9043,39 @@ Artifact: `/Users/robin/xprojects/spur-new-runall-k47-852e/.spur/run/b3997dd1-18
 ## 2026-12-12 — Task 1572 test lanes
 
 - The test lane generator refreshes the root subprocess lane and preserves heavy classifications. Record a new Chromium test in the heavy manifest as well.
+## 2026-12-13 · 1589 (F97)
+
+- **A task that edits the workflow running it drifts its own run.** `task-pipeline.yaml` is part of
+  the launched definition digest, so every resume after the edit needs `--force`
+  (`workflow continue … --force`) and the warning records both digests. Expected for this task
+  class, not a defect — but budget for it instead of treating the refusal as a blocker.
+- **`context.fs.resolve()` is project-rooted while `context.fs.writeFile(relative)` is
+  process-cwd-rooted.** A run artifact written by the first rule and read by the second lands
+  somewhere else, and the symptom is a `manifest-missing` rejection that looks like a logic bug.
+  Pick one root per artifact and use it on both sides.
+- **Workflow validation (1233 R2) tracks prompt-named paths, not gate producers.** A path an
+  `agent.run` prompt names must be declared in its `inputs:` (or produced by a tracked step); a new
+  `command.gate` that writes it does not count.
+- **`task verdict --json` prints the artifact body, not an envelope.** Parse the whole stdout;
+  slicing from the last `{` yields invalid JSON. `--json-envelope` is the opt-in wrapper.
+
+## 2026-12-13 · 1590 (P13)
+
+- **The action-budget ratchet is a change record, not a wall.** A new pipeline action means raising
+  `TASK_ACTION_BUDGET` with a comment naming the task and the reason — the same file that pins the
+  budget pins the rationale.
+- **Degradation sources are worth keeping distinct.** `missing-catalog` vs the catalog's own
+  fallback vs `no-evidence` vs `disabled` all resolve to `insufficient`, but only the distinct
+  reason lets a later evaluation attribute an observation instead of guessing.
+
+## 2026-12-13 · 1591 (P2)
+
+- **A green gate can hide a later phase.** `test-post-check` rules run only after the suite passes,
+  so a pre-existing `every-export-has-tsdoc` violation on the base tree stayed invisible until the
+  tests went green. When a gate flips from red-in-tests to red-in-rules, suspect a pre-existing
+  defect rather than your own change.
+- **Fixture servers must not inherit the ambient environment.** `env-var-hygiene` fails a test that
+  reads `process.env`; a `spawnSync` without `env` already inherits what git needs.
+- **Behavioral tests that spawn the real gate need a bound sized for load, not for a quiet box.**
+  Measured 10s alone and ~40s inside the loaded suite; a 30s bound is a flake generator.
+

@@ -212,6 +212,20 @@ The `decide` options become a union.
 - The catalog sets `defaults.minConfidence: 0.8`, keeping today's threshold over upstream's 0.7
   default.
 
+**Optional catalog fallback (P13 1590).** A catalog layer wins per file basename, so a project
+override that replaces `task-pipeline.yaml` cannot define a decision it never heard of. A decide
+action may therefore declare `optionalCatalogFallback: <literal>`: when its id is absent from every
+loaded layer — or the decision service is unavailable — the action writes a degraded row with
+`value: <literal>`, `reason: missing-catalog` and `invocationId: null` instead of failing the
+pipeline. Composition lint tolerates the absent id only for such an action; a declared id with a
+non-decidable type is still diagnosed, and every action without the option keeps strict lookup.
+
+The shipped instance is `task-evidence-support`, run by the review state as an opt-in shadow
+(`verificationEvidenceShadow`, off by default) after the review verdict and approval folds, with
+its row read by no lifecycle guard. Extract this policy into a shared `task-verification.yaml` when
+a second verification consumer needs it or verification grows several independently evaluated
+decisions.
+
 ### 3.6 DecisionMaker selection in config
 
 ```yaml
