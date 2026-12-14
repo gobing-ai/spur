@@ -1,0 +1,181 @@
+---
+kind: design
+title: SpurOp — typed fleet operations over A2A
+status: proposed
+created_at: 2026-12-13
+updated_at: 2026-12-13
+related:
+  - docs/features/G84_spurop-typed-fleet-operations-over-a2a-for-task-and-feature-driven-execution.md
+  - docs/00_ADR.md#adr-161-fleet-work-travels-as-a-registered-spurop-over-the-one-a2a-task-service
+  - docs/design/unified-mcp-a2a-orchestration.md
+  - docs/design/a2a-member-transport.md
+  - docs/design/fleet-orchestration-lanes.md
+  - docs/design/inter-agent-control-plane.md
+  - docs/reports/2026-12-13-fleet-orchestration-readiness.md
+tags: [G84, agent, a2a, fleet]
+---
+
+# SpurOp — typed fleet operations over A2A
+
+## 1. Issue and scope
+
+The fleet already has one dispatch plane, `A2aTaskService` (G81, ADR-160). What it carries is
+still untyped:
+
+- **GTD sends free text.** A whole-task dispatch is `/sp:dev-run <wbs> --auto` plus an English
+  lane instruction (`packages/app/src/services/strategy-runtime.ts:666`). The receiving agent must
+  read the prose correctly; the readiness pilot showed a fleet-assigned task whose review stage was
+  not fleet-adjudicated.
+- **Stage dispatch sends a local path.** The typed work item is written to a sidecar file and the
+  message names its path (`packages/app/src/workflow/fleet-work-item.ts`). A peer on another
+  machine cannot read it.
+- **There is no per-instance action control.** A sender cannot pin one action to one instance, and
+  a receiver cannot declare which actions it takes.
+
+Feature G84 introduces **SpurOp**: one registered operation primitive for task- and
+feature-driven work on local and remote members. This design is **proposed**; nothing below is
+implemented unless marked.
+
+## 2. Context and constraints
+
+- `A2APart` already admits `{ data, mediaType? }` (`a2a-task-mapping.ts:36`), but the inbound HTTP
+  route reads text parts only (`apps/server/src/modules/a2a/index.ts:248`). Typed **output**
+  artifacts already exist (`spur.delegation-result/v1`, `spur.handoff/v1`, ADR-160); SpurOp is the
+  matching typed **input**.
+- Fleet members already carry `a2a:` (Agent Card host or URL), `project`/`member`, `authEnv` /
+  `tokenCommand` (`packages/config/src/index.ts:540-577`). Cross-machine addressing needs no new
+  field.
+- The Agent Card already lists one role skill per member (`a2a-task-service.ts:684`) and the
+  write-fencing extension when a lane exists.
+- Capability preflight before enqueue already shipped (G761 task 1575).
+- Constraints: reuse `/sp:dev-*` slash commands as the execution contract; reuse the corpus as the
+  definition of done; no new table, transport, SDK, or pipeline FSM change (ADR-160 out-of-scope
+  list stands). A new `(type, action)` row is a public surface (ADR-051 consent).
+
+## 3. Solution
+
+```text
+sender (GTD tick | pipeline stage | MCP | CLI)
+  │  build SpurOp ──► registry.validate(type, action, payload)      ✗ → refuse, nothing enqueued
+  │  resolve target: `to` pinned  |  role + capability + accepts filter
+  ▼
+A2aTaskService.send(member, message{ parts: [text summary, data: SpurOp] })
+  │  local: in-process inbox row       remote: HTTP POST message:send (card URL from `a2a:`)
+  ▼
+receiver member
+  │  accepts(type.action)?  remote && row.mutates != none?           ✗ → task REJECTED, no agent turn
+  │  render row.command(id, payload)  → `/sp:dev-run 1579 --auto --continue`
+  ▼
+agent turn (existing member runtime) ──► A2A task terminal state  (= turn finished)
+  ▼
+sender evaluates row.done against the corpus                        (= work done)
+```
+
+**Ownership.**
+
+| Concern | Owner |
+| --- | --- |
+| Envelope schema and registry table | `packages/app` (new `spur-op.ts`), exported type in `packages/contracts` only if a transport needs it |
+| Validate, resolve, send, read state | `A2aTaskService` (unchanged plane) |
+| `accepts` enforcement, rendering | receiver path in `A2aTaskService` / member drain, before any agent invocation |
+| Done evaluation | the sender, through existing `spur task show` / `task check` / `feature check` services |
+| HTTP binding | `apps/server/src/modules/a2a` — reads the data part, adds nothing else |
+
+## 4. Contract and compatibility
+
+### 4.1 Envelope
+
+```ts
+interface SpurOp {
+    schema: 'spur.op/v1';   // same convention as spur.handoff/v1
+    to?: string;            // local member id or fleet peer alias; absent = resolver chooses
+    type: string;           // task | feature (registry-closed)
+    id: string;             // task WBS | feature id
+    action: string;         // registry-closed per type
+    payload?: {
+        flags?: Record<string, string | boolean>; // only flags the row declares
+        vars?: Record<string, string>;            // workflow vars, e.g. deferFeatureSync
+        workItem?: FleetWorkItem;                 // stage dispatch only (replaces the sidecar path)
+    };
+}
+```
+
+- Carried as an A2A data part with `mediaType: application/vnd.spur.op+json`, plus a text part
+  (`task.run 1579 → /sp:dev-run 1579 --auto`) for non-Spur readers.
+- **Not in the body:** project (the A2A route is the address), request id (A2A `messageId` stays the
+  idempotency key, `a2a:<instanceId>:<messageId>`), status (A2A task state).
+- The operator's draft used `v: 1`; `schema: 'spur.op/v1'` keeps one convention with existing
+  typed artifacts.
+
+### 4.2 Action registry (initial rows)
+
+| type.action | Renders to | Mutates | Done when |
+| --- | --- | --- | --- |
+| `task.run` | `/sp:dev-run {id} --auto [--continue]` | code | task status `done` and verdict PASS |
+| `task.refine` | `/sp:dev-refine {id} --auto` | corpus | `spur task check {id}` clean |
+| `task.verify` | `/sp:dev-verify {id}` | none | verdict artifact exists for `{id}` |
+| `task.review` | `/sp:dev-review {id}` | corpus | task `## Review` section present |
+| `feature.refine` | `/sp:dev-refine --all --feature {id} --auto` | corpus | `spur feature check {id}` clean |
+| `stage.run` | stage work item (pipeline-internal) | per work item | parent pipeline guard (unchanged) |
+
+- Unknown pair, undeclared flag, or a non-string var → refused **before** enqueue (no inbox row,
+  no coordination run).
+- Adding a row requires operator consent (ADR-051); the table is the only place a new action lands.
+- `feature.run` is intentionally absent until `/sp:dev-run`'s feature-scoped flag is confirmed.
+
+### 4.3 Targeting and acceptance
+
+- **Pinned:** `to` resolves through the existing member-address resolver (local id or peer alias;
+  peers use `a2a:` / `project`+`member`). A refusal fails the op; it never reroutes.
+- **Selected:** no `to` → existing role and capability resolution, then the `accepts` filter.
+  Skipped members are named in the resolution diagnostic.
+- **`accepts`** (new optional fleet-member field): glob list over `type.action`, e.g.
+  `["task.*"]`. Absent = today's behavior (accepts every registered row) for compatibility.
+  Advertised as Agent Card `skills` (one per accepted row); senders may pre-filter on the card; the
+  receiver check is authoritative.
+- **Remote mutation guard:** a request arriving over HTTP whose row mutates `code` is refused until
+  task 1579 lands remote write landing. Corpus-mutating rows follow the same rule unless the peer
+  is write-fenced.
+
+### 4.4 Done
+
+An A2A terminal state reports only that the turn ended. The sender reports
+`turn-finished-not-done` until the row's done condition holds in the corpus. No new receipt schema.
+For a remote member, the corpus check runs against the receiver's reported task state until 1579
+binds an exact commit.
+
+### 4.5 Migration
+
+| Today | After |
+| --- | --- |
+| GTD body `/sp:dev-run <wbs> --auto` + prose lane line | `task.run` SpurOp, `payload.vars.deferFeatureSync="true"` |
+| Stage message naming a sidecar path | `stage.run` SpurOp with `payload.workItem` inline |
+| Text-only inbound message | still accepted (legacy path) for one release; logged as untyped |
+
+### 4.6 Readiness follow-ups carried by G84
+
+- **Fleet as default delegated surface.** With `agent.fleet.enabled` and no `executor` var,
+  `agent.run` selects `fleet`; `host` stays explicit; subprocess stays for fleet-less projects.
+  Staged: default flip first, subprocess-path removal later and separately consented.
+- **Durable pipeline handle.** Starting a pipeline on the orchestrator member returns the A2A task
+  id and workflow run id at acceptance; observation is `tasks/get` + `workflow trace`.
+- **Reviewer eligibility before lane claim.** GTD holds a P0/P1 task when no fresh,
+  distinct-profile reviewer is eligible, before opening a lane or claiming a slot.
+- **Precheck rerun safety.** Inventory precheck side effects, declare an idempotent checkpoint, and
+  allow resume of a run killed during precheck.
+- **Auth posture (document only).** Set `SPUR_A2A_TOKEN` / `SPUR_MCP_TOKEN` and turn
+  `allowUnauthenticated` off; with it on and no token, any local process can enqueue work.
+
+## 5. Tradeoffs and open questions
+
+- **Why a closed registry, not free payload:** a free `{type, action, payload}` is an RPC that
+  bypasses public-surface consent and receiver-side safety. The registry keeps mutation class and
+  done condition next to the command.
+- **Why globs, not a bitmask:** new types do not renumber anything.
+- **Why no central instance registry:** the sender's peer alias plus the card URL is unique enough;
+  revisit if more than a handful of machines join.
+- **Rejected:** CloudEvents adoption (event spec, A2A already supplies id/time); a new A2A table;
+  an external A2A SDK.
+- **Open:** the exact `task.review` done signal (section presence vs review verdict artifact) —
+  settle in the registry task. Whether `feature.run` maps to a batch `/sp:dev-run` — settle when a
+  feature-scoped flag is confirmed.

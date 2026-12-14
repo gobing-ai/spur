@@ -3149,3 +3149,26 @@ Full text moved to [docs/00_ADR-history.md#adr-141-answer-confidence-is-derived-
 - **Detail:** [Unified MCP and A2A orchestration](design/unified-mcp-a2a-orchestration.md) §§1–4.
 
 
+
+## ADR-161: Fleet Work Travels as a Registered SpurOp over the One A2A Task Service
+
+- **Status:** Proposed (design only; G84) · **Date:** 2026-12-13
+- **Context:** `A2aTaskService` is the single dispatch plane (ADR-160), but its input is untyped:
+  GTD sends a free-text `/sp:dev-run` body plus a prose lane instruction, stage dispatch names a
+  local sidecar path a remote peer cannot read, and nothing lets a sender pin one action to one
+  instance or a receiver declare which actions it takes.
+- **Decision:** Fleet work is a `spur.op/v1` envelope `{to?, type, id, action, payload?}` sent as an
+  A2A data part beside a text part. A closed registry maps each `(type, action)` to an existing
+  `/sp:dev-*` slash command with a mutation class and a corpus done condition; unknown pairs are
+  refused before enqueue and new rows need operator consent (ADR-051). A2A `messageId` stays the
+  idempotency key and A2A task state the turn status; corpus truth decides done. Targeting reuses
+  member ids, peer aliases and the existing `a2a:` card field; members gain a receiver-enforced
+  `accepts` glob allowlist advertised as Agent Card skills; remote peers take no code-mutating
+  action until remote write landing (task 1579).
+- **Alternatives:** a free `{type, action, payload}` RPC bypasses surface consent and receiver
+  safety; an action bitmask renumbers on every new type; a central instance registry duplicates
+  fleet config; CloudEvents describes events, not commands; a new A2A table or SDK duplicates
+  `inbox_messages`/`coordination_runs` and the native client.
+- **Consequence:** no new table, transport, SDK or pipeline FSM change. Text-only inbound messages
+  remain accepted for one release. Remote peers stay read-only for code until 1579.
+- **Detail:** [SpurOp dispatch](design/spur-op-dispatch.md) §§3–4.
