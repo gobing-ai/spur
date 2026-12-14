@@ -399,7 +399,10 @@ describe('1555 AC4 production strategy/feature composition', () => {
             setEnvVar('qualityGateCmd', originalGate);
             rig.runtime.stop();
         }
-    }, 20_000);
+        // This case spawns the real CLI through a `#!/bin/sh` wrapper, so its wall time moves with
+        // host load: measured ~6 s alone and past the old 20 s bound inside a coverage-instrumented
+        // batch on a contended box. The bound is sized for load, not for a quiet machine.
+    }, 60_000);
 
     test.each(['done', 'deprecated'])(
         'lands, syncs, recovers with a %s sibling, and does not repeat its generation',
