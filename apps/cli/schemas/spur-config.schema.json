@@ -460,6 +460,11 @@
                                         "type": "string",
                                         "description": "Free-form member purpose; `orchestrator` is the value the orchestrator pointer binds to."
                                     },
+                                    "accepts": {
+                                        "type": "array",
+                                        "description": "<type>.<action> globs this member accepts as typed fleet work (G84 1581). Absent accepts every registered SpurOp. Enforced by the receiver and advertised as Agent Card skills; an entry matching no registered row fails load.",
+                                        "items": { "type": "string", "minLength": 1 }
+                                    },
                                     "enabled": {
                                         "type": "boolean",
                                         "description": "Default true. False preserves the member's derived id index without materializing it."

@@ -3152,7 +3152,7 @@ Full text moved to [docs/00_ADR-history.md#adr-141-answer-confidence-is-derived-
 
 ## ADR-161: Fleet Work Travels as a Registered SpurOp over the One A2A Task Service
 
-- **Status:** Proposed (design only; G84) · **Date:** 2026-12-13
+- **Status:** Accepted (implemented by G84 tasks 1580–1583) · **Date:** 2026-12-13 (accepted 2026-12-14)
 - **Context:** `A2aTaskService` is the single dispatch plane (ADR-160), but its input is untyped:
   GTD sends a free-text `/sp:dev-run` body plus a prose lane instruction, stage dispatch names a
   local sidecar path a remote peer cannot read, and nothing lets a sender pin one action to one

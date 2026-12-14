@@ -355,6 +355,10 @@
                 "reason": "direct"
             },
             {
+                "path": "packages/app/tests/services/strategy-runtime.test.ts",
+                "reason": "direct"
+            },
+            {
                 "path": "packages/app/tests/services/task-record.test.ts",
                 "reason": "direct"
             },

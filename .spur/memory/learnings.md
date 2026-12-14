@@ -9043,3 +9043,125 @@ Artifact: `/Users/robin/xprojects/spur-new-runall-k47-852e/.spur/run/b3997dd1-18
 ## 2026-12-12 — Task 1572 test lanes
 
 - The test lane generator refreshes the root subprocess lane and preserves heavy classifications. Record a new Chromium test in the heavy manifest as well.
+## 2026-12-13 — G84 batch wrap (1580, 1581, 1582, 1583, 1584, 1586, 1588)
+
+### 1580 — SpurOp envelope, registry, receiver rendering
+- Render typed input at the accept boundary, not in the drain: `A2aTaskService.send` writes
+  `renderSpurOp(op)` into the ordinary inbox body, so every existing consumer (agent loop, CLI drain,
+  replay) kept working and the op column became pure identity.
+- A new inbox column follows the 1555 R10 precedent: guarded `alter table … add column` migration plus
+  an `addColumnIfMissing` journal entry, and the ts-db mirror DDL stays untouched.
+- Case-insensitive secret heuristics fire on filenames: the `sk-` key pattern matched
+  `spur…for-task-and-…`; verify each hit before treating it as a credential.
+- `Bun.Glob` exposes `match`, not `matches` (bun 1.4 typings).
+
+### 1581 — allowlist, card skills, mutation fencing
+- A typed rejection needs an order, not just a code: validate the envelope first, then the receiver's
+  allowlist, then the mutation guard — otherwise a malformed op hears a misleading fencing reason.
+- Deriving a work shape from a row class is cheaper than a second fencing rule; the existing
+  `a2aMutationReason` + `writeFenced` pair already expressed it.
+- `zod` v4 here needs both key and value schemas: `z.record(z.string(), …)`.
+
+### 1582 — corpus-truth done
+- Evaluate on read, never persist: the projection flips to `done` as soon as the corpus does, with no
+  writer and no schema.
+- "Fails closed" has to be structural: a missing reader, a throwing reader and an absent dependency
+  bundle all yield not-done by construction rather than by an extra branch.
+
+### 1583 — GTD and stage dispatch migration
+- Byte-identical body rendering is what makes a transport migration safe: the member's view never
+  changed while the inbox row became typed.
+- The `sp-inbox-dao-owner` rule is real: a new reader in the workflow layer must go through
+  `InboxService`, not `InboxDao`.
+- A stage op stays local: `stage.run` is internal and still refused by the inbound HTTP route.
+
+### 1584 — fleet as the agent.run default
+- Put a default where config and caller vars meet (the run-ops seam), not inside surface selection:
+  one merge line, no stage changes, and the caller keeps precedence by spread order.
+- Re-entrancy guards read identity, not intent: `SPUR_SPEC_ID` is what tells "already a member" apart
+  from "a project that wants the fleet".
+- `env-var-hygiene` forbids `process.env` outside the accessor, including in tests.
+
+### 1586 — reviewer eligibility before lane claim
+- A gate that is locally correct can deadlock a fleet: gating P0/P1 lanes on a reviewer that a fleet
+  never declared stopped every lane dispatch in the 1555 suite. Scope a new hold to the configuration
+  that can satisfy it.
+- Lane-mode tests need a real git repo with one commit, or `git worktree add` fails before the
+  assertion under test.
+
+### 1588 — auth posture documentation
+- Documentation claims age silently: the transport satellite asserted a config-load failure that the
+  schema contradicts. Read the loader before restating its rule.
+- A docs criterion's evidence type is `command` (the grep that shows the text), not `static-ref`;
+  certification refuses a behavior-shaped AC with only a static reference.
+
+### Batch-level
+- The coverage-instrumented 8-file `packages/app` composition fails 1555's landing-gate case on every
+  run with a different symptom (20 s timeout, deleted temp cwd, missing integration row) while the same
+  command without `--coverage` and the same file alone both pass. Pre-existing test-isolation hazard;
+  it exhausted the per-task gate retries for 1581, 1583 and 1586, which were then certified through the
+  documented A5 recovery and recorded as run-failed-recovered.
+- `proto trust <worktree>/.prototools` is required before the `cog` commit hook runs in a fresh
+  worktree; `bun install --ignore-scripts` is how a worktree gets its own node_modules.
+
+## 2026-12-13 — G84 batch wrap (1580, 1581, 1582, 1583, 1584, 1586, 1588)
+
+### 1580 — SpurOp envelope, registry, receiver rendering
+- Render typed input at the accept boundary, not in the drain: `A2aTaskService.send` writes
+  `renderSpurOp(op)` into the ordinary inbox body, so every existing consumer (agent loop, CLI drain,
+  replay) kept working and the op column became pure identity.
+- A new inbox column follows the 1555 R10 precedent: guarded `alter table … add column` migration plus
+  an `addColumnIfMissing` journal entry, and the ts-db mirror DDL stays untouched.
+- Case-insensitive secret heuristics fire on filenames: the `sk-` key pattern matched
+  `spur…for-task-and-…`; verify each hit before treating it as a credential.
+- `Bun.Glob` exposes `match`, not `matches` (bun 1.4 typings).
+
+### 1581 — allowlist, card skills, mutation fencing
+- A typed rejection needs an order, not just a code: validate the envelope first, then the receiver's
+  allowlist, then the mutation guard — otherwise a malformed op hears a misleading fencing reason.
+- Deriving a work shape from a row class is cheaper than a second fencing rule; the existing
+  `a2aMutationReason` + `writeFenced` pair already expressed it.
+- `zod` v4 here needs both key and value schemas: `z.record(z.string(), …)`.
+
+### 1582 — corpus-truth done
+- Evaluate on read, never persist: the projection flips to `done` as soon as the corpus does, with no
+  writer and no schema.
+- "Fails closed" has to be structural: a missing reader, a throwing reader and an absent dependency
+  bundle all yield not-done by construction rather than by an extra branch.
+
+### 1583 — GTD and stage dispatch migration
+- Byte-identical body rendering is what makes a transport migration safe: the member's view never
+  changed while the inbox row became typed.
+- The `sp-inbox-dao-owner` rule is real: a new reader in the workflow layer must go through
+  `InboxService`, not `InboxDao`.
+- A stage op stays local: `stage.run` is internal and still refused by the inbound HTTP route.
+
+### 1584 — fleet as the agent.run default
+- Put a default where config and caller vars meet (the run-ops seam), not inside surface selection:
+  one merge line, no stage changes, and the caller keeps precedence by spread order.
+- Re-entrancy guards read identity, not intent: `SPUR_SPEC_ID` is what tells "already a member" apart
+  from "a project that wants the fleet".
+- `env-var-hygiene` forbids `process.env` outside the accessor, including in tests.
+
+### 1586 — reviewer eligibility before lane claim
+- A gate that is locally correct can deadlock a fleet: gating P0/P1 lanes on a reviewer that a fleet
+  never declared stopped every lane dispatch in the 1555 suite. Scope a new hold to the configuration
+  that can satisfy it.
+- Lane-mode tests need a real git repo with one commit, or `git worktree add` fails before the
+  assertion under test.
+
+### 1588 — auth posture documentation
+- Documentation claims age silently: the transport satellite asserted a config-load failure that the
+  schema contradicts. Read the loader before restating its rule.
+- A docs criterion's evidence type is `command` (the grep that shows the text), not `static-ref`;
+  certification refuses a behavior-shaped AC with only a static reference.
+
+### Batch-level
+- The coverage-instrumented 8-file `packages/app` composition fails 1555's landing-gate case on every
+  run with a different symptom (20 s timeout, deleted temp cwd, missing integration row) while the same
+  command without `--coverage` and the same file alone both pass. Pre-existing test-isolation hazard;
+  it exhausted the per-task gate retries for 1581, 1583 and 1586, which were then certified through the
+  documented A5 recovery and recorded as run-failed-recovered.
+- `proto trust <worktree>/.prototools` is required before the `cog` commit hook runs in a fresh
+  worktree; `bun install --ignore-scripts` is how a worktree gets its own node_modules.
+

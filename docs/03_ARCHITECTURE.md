@@ -953,7 +953,17 @@ sender consults the card before enqueue and before send: write-shaped work is ad
 member that fences itself. A completed task returns its answer, its typed `DataPart` artifacts and the
 remote branch; the sender records the branch and never fetches or merges it. A member that answers
 `TASK_STATE_INPUT_REQUIRED` retains its task, context, member, answer round and child workflow
-identity. Local members pause a lane-pinned nested workflow; remote continuations use the verified
+identity. **Typed fleet operations (G84, ADR-161).** Crew work now travels as a `spur.op/v1` envelope
+in an A2A data part beside the display text: `spur-op.ts` holds the closed `(type, action)` registry,
+validates an envelope before admission and renders the receiving command into the inbox body (stored
+beside the op in `inbox_messages.op`, migration 0064), so every existing drain, receipt and replay
+path keeps consuming text. GTD sends `task.run`, stage dispatch sends `stage.run` with its work item
+inline, and a receiver enforces its `agents.fleet.members[].accepts` allowlist (advertised as
+`spur.op:<type>.<action>` card skills) while a code-shaped row still needs a write-fenced tree. Done
+is read from the corpus on every completed-op read, never from the A2A terminal state. A fleet-enabled
+project also selects the fleet surface for `agent.run` by default, and GTD holds a P0/P1 task when no
+fresh, distinct-profile reviewer exists. Detail:
+[SpurOp dispatch](design/spur-op-dispatch.md). Local members pause a lane-pinned nested workflow; remote continuations use the verified
 remote identity persisted on the coordination row while the proxy retains its local identity.
 Answers resume the accepted delivery without member or subprocess fallback. Durable answer digests
 allow the same answer to reattach after a lost terminal response. The
