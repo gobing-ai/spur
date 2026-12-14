@@ -387,6 +387,18 @@ export function filterTools<T extends { name: string }>(tools: T[], query: strin
     return needle === '' ? tools : tools.filter((tool) => tool.name.toLowerCase().includes(needle));
 }
 
+/** Summary surface rows matching `query` across label, endpoint, auth variable, or state. */
+export function filterSummaryRows<T extends { label: string; endpoint: string; envName: string; state: string }>(
+    rows: readonly T[],
+    query: string,
+): T[] {
+    const needle = query.trim().toLowerCase();
+    if (needle === '') return [...rows];
+    return rows.filter((row) =>
+        [row.label, row.endpoint, row.envName, row.state].some((field) => field.toLowerCase().includes(needle)),
+    );
+}
+
 /** A windowed latency in milliseconds; `null` is unavailable and reads as an em dash, never `0ms`. */
 export function formatLatency(ms: number | null): string {
     return ms === null ? '—' : `${Math.round(ms)}ms`;
@@ -396,6 +408,15 @@ export function formatLatency(ms: number | null): string {
 export function formatLatencyMs(ms: number | null): string {
     return ms === null ? '—' : String(Math.round(ms));
 }
+
+export type SortDirection = 'asc' | 'desc';
+
+export interface TableSort<K extends string = string> {
+    column: K;
+    dir: SortDirection;
+}
+
+export type SortValue = string | number | null | undefined;
 
 export type McpToolSortColumn =
     | 'name'
@@ -408,37 +429,64 @@ export type McpToolSortColumn =
     | 'lastCall'
     | 'schema';
 
-export type SortDirection = 'asc' | 'desc';
-
-export interface McpToolSort {
-    column: McpToolSortColumn;
-    dir: SortDirection;
-}
+export type McpToolSort = TableSort<McpToolSortColumn>;
 
 /** Toggle sort column/direction matching `DatabaseView`: new column starts `'asc'`, same column flips `'asc'`/`'desc'`. */
-export function toggleToolSort(prev: McpToolSort | null, column: McpToolSortColumn): McpToolSort {
+export function toggleTableSort<K extends string>(prev: TableSort<K> | null, column: K): TableSort<K> {
     if (prev?.column === column) {
         return { column, dir: prev.dir === 'desc' ? 'asc' : 'desc' };
     }
     return { column, dir: 'asc' };
 }
 
-function parseTimestampMs(value: string | null | undefined): number | null {
+/** Toggle sort column/direction for the MCP tools table. */
+export function toggleToolSort(prev: McpToolSort | null, column: McpToolSortColumn): McpToolSort {
+    return toggleTableSort(prev, column);
+}
+
+/** Parse an ISO timestamp string into epoch milliseconds, returning `null` when absent or invalid. */
+export function parseTimestampMs(value: string | null | undefined): number | null {
     if (value === null || value === undefined || value === '') return null;
     const parsed = Date.parse(value);
     return Number.isFinite(parsed) ? parsed : null;
 }
 
-function compareNullableNumbers(a: number | null, b: number | null, dir: SortDirection): number {
-    if (a === null && b === null) return 0;
-    if (a === null) return 1;
-    if (b === null) return -1;
-    return dir === 'asc' ? a - b : b - a;
+function isMissingSortValue(value: SortValue): value is null | undefined | '' {
+    return (
+        value === null || value === undefined || value === '' || (typeof value === 'number' && !Number.isFinite(value))
+    );
 }
 
-function compareStrings(a: string, b: string, dir: SortDirection): number {
-    const cmp = a.localeCompare(b);
+function compareSortValues(a: SortValue, b: SortValue, dir: SortDirection): number {
+    const missingA = isMissingSortValue(a);
+    const missingB = isMissingSortValue(b);
+    if (missingA && missingB) return 0;
+    if (missingA) return 1;
+    if (missingB) return -1;
+    if (typeof a === 'number' && typeof b === 'number') {
+        return dir === 'asc' ? a - b : b - a;
+    }
+    const cmp = String(a).localeCompare(String(b));
     return dir === 'asc' ? cmp : -cmp;
+}
+
+/**
+ * Sort rows by an arbitrary column selector with deterministic tie-breaking.
+ * Missing values (`null`, `undefined`, `''`, `NaN`) always sort after populated rows.
+ */
+export function sortRowsBy<T, K extends string>(
+    rows: readonly T[],
+    sort: TableSort<K> | null,
+    getValue: (row: T, column: K) => SortValue,
+    tieBreaker: (row: T) => string,
+): T[] {
+    if (sort === null) return [...rows];
+    const { column, dir } = sort;
+    return [...rows].sort((a, b) => {
+        const cmp = compareSortValues(getValue(a, column), getValue(b, column), dir);
+        if (cmp !== 0) return cmp;
+        return tieBreaker(a).localeCompare(tieBreaker(b));
+    });
 }
 
 /**
@@ -450,58 +498,34 @@ export function sortTools<T extends IntegrationsStatus['mcp']['tools'][number]>(
     usageByName: ReadonlyMap<string, IntegrationsUsage['tools'][number]>,
     sort: McpToolSort | null,
 ): T[] {
-    if (sort === null) return [...tools];
-    const { column, dir } = sort;
-    return [...tools].sort((a, b) => {
-        const rowA = usageByName.get(a.name);
-        const rowB = usageByName.get(b.name);
-        let cmp = 0;
-        switch (column) {
-            case 'name':
-                cmp = compareStrings(a.name, b.name, dir);
-                break;
-            case 'origin':
-                cmp = compareStrings(a.origin, b.origin, dir);
-                break;
-            case 'access':
-                cmp = compareStrings(
-                    a.annotations.readOnlyHint ? 'read' : 'write',
-                    b.annotations.readOnlyHint ? 'read' : 'write',
-                    dir,
-                );
-                break;
-            case 'calls': {
-                const callsA = rowA?.calls ?? 0;
-                const callsB = rowB?.calls ?? 0;
-                cmp = dir === 'asc' ? callsA - callsB : callsB - callsA;
-                break;
+    return sortRowsBy(
+        tools,
+        sort,
+        (tool, column) => {
+            const row = usageByName.get(tool.name);
+            switch (column) {
+                case 'name':
+                    return tool.name;
+                case 'origin':
+                    return tool.origin;
+                case 'access':
+                    return tool.annotations.readOnlyHint ? 'read' : 'write';
+                case 'calls':
+                    return row?.calls ?? 0;
+                case 'failures':
+                    return row?.failures ?? 0;
+                case 'p50':
+                    return row?.p50Ms ?? null;
+                case 'p95':
+                    return row?.p95Ms ?? null;
+                case 'lastCall':
+                    return parseTimestampMs(row?.lastCalledAt);
+                case 'schema':
+                    return JSON.stringify(tool.inputSchema ?? null);
             }
-            case 'failures': {
-                const failA = rowA?.failures ?? 0;
-                const failB = rowB?.failures ?? 0;
-                cmp = dir === 'asc' ? failA - failB : failB - failA;
-                break;
-            }
-            case 'p50':
-                cmp = compareNullableNumbers(rowA?.p50Ms ?? null, rowB?.p50Ms ?? null, dir);
-                break;
-            case 'p95':
-                cmp = compareNullableNumbers(rowA?.p95Ms ?? null, rowB?.p95Ms ?? null, dir);
-                break;
-            case 'lastCall':
-                cmp = compareNullableNumbers(
-                    parseTimestampMs(rowA?.lastCalledAt),
-                    parseTimestampMs(rowB?.lastCalledAt),
-                    dir,
-                );
-                break;
-            case 'schema':
-                cmp = compareStrings(JSON.stringify(a.inputSchema ?? null), JSON.stringify(b.inputSchema ?? null), dir);
-                break;
-        }
-        if (cmp !== 0) return cmp;
-        return a.name.localeCompare(b.name);
-    });
+        },
+        (tool) => tool.name,
+    );
 }
 
 /** A timestamp rendered compactly; an absent one reads `—` rather than an empty cell. */

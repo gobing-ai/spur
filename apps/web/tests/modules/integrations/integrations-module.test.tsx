@@ -760,8 +760,22 @@ describe('1439 — selected-window usage detail (R1)', () => {
     test('Summary shows all six slices, with empty states where a slice is empty', async () => {
         const view = render(<IntegrationsModule seams={makeSeams()} />);
         await waitFor(() => expect(view.getByTestId('integrations-usage-tools')).toBeTruthy());
-        expect(view.getByTestId('integrations-usage-tools').textContent).toContain('sp_task_list');
-        expect(view.getByTestId('integrations-usage-tools').textContent).toContain('4ms');
+        const usageTools = view.getByTestId('integrations-usage-tools');
+        expect(usageTools.textContent).toContain('sp_task_list');
+        const usageHeaders = Array.from(usageTools.querySelectorAll('thead th'));
+        expect(usageHeaders.map((th) => th.textContent)).toEqual([
+            'Tool',
+            'Calls',
+            'Failures',
+            'P50(ms)',
+            'P95(ms)',
+            'Measured',
+        ]);
+        const usageCells = usageTools.querySelectorAll('tbody tr td');
+        expect(usageCells[3]?.textContent).toBe('4');
+        expect(usageCells[4]?.textContent).toBe('9');
+        expect(usageCells[3]?.className).toContain('text-right');
+        expect(usageCells[4]?.className).toContain('text-right');
         expect(view.getByTestId('integrations-usage-actors-empty')).toBeTruthy();
         expect(view.getByTestId('integrations-usage-resources-empty')).toBeTruthy();
         expect(view.getByTestId('integrations-usage-clusters-empty')).toBeTruthy();
@@ -1302,5 +1316,131 @@ describe('MCP toolbar layout, split P50(ms)/P95(ms) columns, and column sorting'
         const schemaHeader = headers[8]?.querySelector('button') as HTMLButtonElement;
         fireEvent.click(schemaHeader);
         expect(rowNames(view)).toEqual(['ops_daily_report', 'sp_task_list', 'sp_idle_tool']);
+    });
+});
+
+describe('Summary and A2A alignment with MCP toolbar, split P50(ms)/P95(ms), and column sorting', () => {
+    function summaryRowIds(view: ReturnType<typeof render>): string[] {
+        return Array.from(view.getByTestId('integrations-summary-table').querySelectorAll('tbody tr')).map(
+            (tr) => tr.getAttribute('data-testid')?.replace('integrations-row-', '') ?? '',
+        );
+    }
+
+    test('Summary places Filter surfaces beside Summary details, filters rows, and sorts every column', async () => {
+        const view = render(<IntegrationsModule seams={makeSeams()} />);
+        await waitFor(() => expect(view.getByTestId('integrations-summary-table')).toBeTruthy());
+
+        const filterInput = view.getByTestId('integrations-summary-filter');
+        const detailsButton = view.getByRole('button', { name: 'Summary details' });
+        const summaryTable = view.getByTestId('integrations-summary-table');
+
+        expect(filterInput.parentElement).toBe(detailsButton.parentElement);
+        expect(summaryTable.closest('.card')?.contains(filterInput)).toBe(false);
+        expect(view.getByTestId('integrations-summary-count').textContent).toBe('3 / 4 on');
+
+        const headers = Array.from(summaryTable.querySelectorAll('thead th'));
+        expect(headers.map((th) => th.textContent)).toEqual([
+            'Surface',
+            'State',
+            'Endpoint',
+            'Auth',
+            'Calls',
+            'Error rate',
+            'Last call',
+            'Auth denials',
+        ]);
+        expect(headers[4]?.className).toContain('text-right');
+        expect(headers[5]?.className).toContain('text-right');
+        expect(headers[7]?.className).toContain('text-right');
+
+        // Default order: project-mcp, gateway-mcp, a2a-inbound, a2a-outbound.
+        expect(summaryRowIds(view)).toEqual(['project-mcp', 'gateway-mcp', 'a2a-inbound', 'a2a-outbound']);
+
+        // Sort by Surface ascending then descending.
+        const surfaceBtn = headers[0]?.querySelector('button') as HTMLButtonElement;
+        fireEvent.click(surfaceBtn);
+        expect(headers[0]?.getAttribute('aria-sort')).toBe('ascending');
+        expect(surfaceBtn.textContent).toContain('▲');
+        expect(summaryRowIds(view)).toEqual(['a2a-inbound', 'a2a-outbound', 'gateway-mcp', 'project-mcp']);
+
+        fireEvent.click(surfaceBtn);
+        expect(headers[0]?.getAttribute('aria-sort')).toBe('descending');
+        expect(surfaceBtn.textContent).toContain('▼');
+        expect(summaryRowIds(view)).toEqual(['project-mcp', 'gateway-mcp', 'a2a-outbound', 'a2a-inbound']);
+
+        // Sort by Calls descending: gateway-mcp (5) > a2a-inbound (4) > a2a-outbound (3) > project-mcp (3).
+        const callsBtn = headers[4]?.querySelector('button') as HTMLButtonElement;
+        fireEvent.click(callsBtn);
+        fireEvent.click(callsBtn);
+        expect(summaryRowIds(view)).toEqual(['gateway-mcp', 'a2a-inbound', 'a2a-outbound', 'project-mcp']);
+
+        // Filter surfaces; empty match renders no-match copy.
+        fireEvent.focusIn(filterInput);
+        fireEvent.change(filterInput, { target: { value: 'gateway' } });
+        fireEvent.keyUp(filterInput);
+        expect(summaryRowIds(view)).toEqual(['gateway-mcp']);
+
+        fireEvent.change(filterInput, { target: { value: 'does-not-exist' } });
+        fireEvent.keyUp(filterInput);
+        expect(view.getByTestId('integrations-summary-no-match')).toBeTruthy();
+    });
+
+    test('Summary details and A2A configuration drawer tables support clickable column sorting', async () => {
+        overrides.usage = () => ({
+            ...USAGE,
+            tools: [
+                {
+                    tool: 'sp_slow',
+                    calls: 2,
+                    failures: 0,
+                    failureRate: 0,
+                    p50Ms: 50,
+                    p95Ms: 120,
+                    durationUnmeasured: 0,
+                    lastCalledAt: '2026-11-22T01:00:00.000Z',
+                },
+                {
+                    tool: 'sp_fast',
+                    calls: 10,
+                    failures: 1,
+                    failureRate: 0.09,
+                    p50Ms: 5,
+                    p95Ms: 15,
+                    durationUnmeasured: 0,
+                    lastCalledAt: '2026-11-22T02:00:00.000Z',
+                },
+            ],
+            a2a: [
+                { member: 'proj-zeta', received: 1, replayed: 0, conflict: 0, cancelled: 0 },
+                { member: 'proj-alpha', received: 5, replayed: 1, conflict: 0, cancelled: 0 },
+            ],
+        });
+        const view = render(<IntegrationsModule seams={makeSeams()} />);
+        await waitFor(() => expect(view.getByTestId('integrations-usage-tools')).toBeTruthy());
+
+        // Sort Summary details > Tool latency by P50(ms) ascending.
+        const usageTools = view.getByTestId('integrations-usage-tools');
+        const p50Btn = usageTools.querySelectorAll('thead th button')[3] as HTMLButtonElement;
+        fireEvent.click(p50Btn);
+        const toolRows = Array.from(usageTools.querySelectorAll('tbody tr td:first-child')).map((td) => td.textContent);
+        expect(toolRows).toEqual(['sp_fast', 'sp_slow']);
+
+        // Switch to A2A tab and sort Intake and A2A tasks tables inside A2A configuration.
+        fireEvent.click(view.getByRole('tab', { name: 'A2A' }));
+        await waitFor(() => expect(view.getByTestId('integrations-a2a-usage-members')).toBeTruthy());
+
+        const intake = view.getByTestId('integrations-a2a-usage-members');
+        const receivedBtn = intake.querySelectorAll('thead th button')[1] as HTMLButtonElement;
+        fireEvent.click(receivedBtn);
+        fireEvent.click(receivedBtn);
+        const intakeRows = Array.from(intake.querySelectorAll('tbody tr td:first-child')).map((td) => td.textContent);
+        expect(intakeRows).toEqual(['proj-alpha', 'proj-zeta']);
+
+        const tasks = view.getByTestId('integrations-a2a-tasks');
+        const msgBtn = tasks.querySelectorAll('thead th button')[0] as HTMLButtonElement;
+        fireEvent.click(msgBtn);
+        fireEvent.click(msgBtn);
+        const taskRows = Array.from(tasks.querySelectorAll('tbody tr td:first-child')).map((td) => td.textContent);
+        expect(taskRows).toEqual(['m-old', 'm-a2a']);
     });
 });

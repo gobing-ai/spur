@@ -760,6 +760,8 @@ export function A2aSequence({
     window: range,
     client = SEQUENCE_CLIENT,
     fetchCard,
+    toolbarEnd,
+    banner,
 }: {
     status: IntegrationsStatus;
     /** The module header's window: the sequence's lower time bound. */
@@ -767,6 +769,10 @@ export function A2aSequence({
     client?: SequenceClient;
     /** The Agent Card read; defaults to the production fetch (1440 R1). */
     fetchCard?: (url: string) => Promise<Response>;
+    /** Trailing toolbar control rendered at the top-right beside the filter row. */
+    toolbarEnd?: ReactNode;
+    /** Optional status banner placed between the toolbar and the sequence body. */
+    banner?: ReactNode;
 }) {
     const [filters, setFilters] = useState<A2aFilters>(initialFilters);
     const [expandLanes, setExpandLanes] = useState(false);
@@ -955,92 +961,96 @@ export function A2aSequence({
 
     return (
         <div className="flex flex-col gap-3" data-testid="integrations-a2a-sequence">
-            <div className="flex flex-wrap items-end gap-3" data-testid="integrations-a2a-filters">
-                <FilterField id="integrations-a2a-filter-member" label="Agent">
-                    <select
-                        id="integrations-a2a-filter-member"
-                        className="bg-base-100 border border-base-content/20 rounded px-2 py-1 text-xs cursor-pointer"
-                        data-testid="integrations-a2a-filter-member"
-                        value={filters.members?.[0] ?? ''}
-                        onChange={(event) =>
-                            update({ members: event.currentTarget.value === '' ? [] : [event.currentTarget.value] })
-                        }
-                    >
-                        <option value="">any agent</option>
-                        {agents.map((agent) => (
-                            <option key={agent} value={agent}>
-                                {agent}
-                            </option>
-                        ))}
-                    </select>
-                </FilterField>
-                <FilterField id="integrations-a2a-filter-direction" label="Direction">
-                    <select
-                        id="integrations-a2a-filter-direction"
-                        className="bg-base-100 border border-base-content/20 rounded px-2 py-1 text-xs cursor-pointer"
-                        data-testid="integrations-a2a-filter-direction"
-                        value={filters.direction ?? ''}
-                        onChange={(event) =>
-                            update({ direction: event.currentTarget.value as A2aFilters['direction'] })
-                        }
-                    >
-                        <option value="">both</option>
-                        <option value="in">in</option>
-                        <option value="out">out</option>
-                    </select>
-                </FilterField>
-                <FilterField id="integrations-a2a-filter-kind" label="Kind">
-                    <select
-                        id="integrations-a2a-filter-kind"
-                        className="bg-base-100 border border-base-content/20 rounded px-2 py-1 text-xs cursor-pointer"
-                        data-testid="integrations-a2a-filter-kind"
-                        value={filters.kind ?? ''}
-                        onChange={(event) => update({ kind: event.currentTarget.value as A2aFilters['kind'] })}
-                    >
-                        <option value="">any kind</option>
-                        <option value="chat">chat</option>
-                        <option value="request">request</option>
-                    </select>
-                </FilterField>
-                <FilterField id="integrations-a2a-filter-status" label="Status">
-                    <select
-                        id="integrations-a2a-filter-status"
-                        className="bg-base-100 border border-base-content/20 rounded px-2 py-1 text-xs cursor-pointer"
-                        data-testid="integrations-a2a-filter-status"
-                        value={filters.status ?? ''}
-                        onChange={(event) => update({ status: event.currentTarget.value as A2aFilters['status'] })}
-                    >
-                        <option value="">any status</option>
-                        <option value="queued">queued</option>
-                        <option value="claimed">claimed</option>
-                        <option value="delivered">delivered</option>
-                        <option value="failed">failed</option>
-                    </select>
-                </FilterField>
-                <FilterField id="integrations-a2a-filter-thread" label="Thread">
-                    <ThreadFilter value={filters.threadId ?? ''} onCommit={(threadId) => update({ threadId })} />
-                </FilterField>
-                {filtered ? (
-                    <Button
-                        size="sm"
-                        variant="ghost"
-                        onClick={clearFilters}
-                        data-testid="integrations-a2a-filter-clear"
-                    >
-                        Clear filters
-                    </Button>
-                ) : null}
-                {compact || hiddenLanes === 0 ? null : (
-                    <Button
-                        size="sm"
-                        variant="ghost"
-                        onClick={() => setExpandLanes((current) => !current)}
-                        data-testid="integrations-a2a-lane-toggle"
-                    >
-                        {expandLanes ? 'Show fewer lifelines' : `Show ${hiddenLanes} more lifelines`}
-                    </Button>
-                )}
+            <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-end gap-3" data-testid="integrations-a2a-filters">
+                    <FilterField id="integrations-a2a-filter-member" label="Agent">
+                        <select
+                            id="integrations-a2a-filter-member"
+                            className="bg-base-100 border border-base-content/20 rounded px-2 py-1 text-xs cursor-pointer"
+                            data-testid="integrations-a2a-filter-member"
+                            value={filters.members?.[0] ?? ''}
+                            onChange={(event) =>
+                                update({ members: event.currentTarget.value === '' ? [] : [event.currentTarget.value] })
+                            }
+                        >
+                            <option value="">any agent</option>
+                            {agents.map((agent) => (
+                                <option key={agent} value={agent}>
+                                    {agent}
+                                </option>
+                            ))}
+                        </select>
+                    </FilterField>
+                    <FilterField id="integrations-a2a-filter-direction" label="Direction">
+                        <select
+                            id="integrations-a2a-filter-direction"
+                            className="bg-base-100 border border-base-content/20 rounded px-2 py-1 text-xs cursor-pointer"
+                            data-testid="integrations-a2a-filter-direction"
+                            value={filters.direction ?? ''}
+                            onChange={(event) =>
+                                update({ direction: event.currentTarget.value as A2aFilters['direction'] })
+                            }
+                        >
+                            <option value="">both</option>
+                            <option value="in">in</option>
+                            <option value="out">out</option>
+                        </select>
+                    </FilterField>
+                    <FilterField id="integrations-a2a-filter-kind" label="Kind">
+                        <select
+                            id="integrations-a2a-filter-kind"
+                            className="bg-base-100 border border-base-content/20 rounded px-2 py-1 text-xs cursor-pointer"
+                            data-testid="integrations-a2a-filter-kind"
+                            value={filters.kind ?? ''}
+                            onChange={(event) => update({ kind: event.currentTarget.value as A2aFilters['kind'] })}
+                        >
+                            <option value="">any kind</option>
+                            <option value="chat">chat</option>
+                            <option value="request">request</option>
+                        </select>
+                    </FilterField>
+                    <FilterField id="integrations-a2a-filter-status" label="Status">
+                        <select
+                            id="integrations-a2a-filter-status"
+                            className="bg-base-100 border border-base-content/20 rounded px-2 py-1 text-xs cursor-pointer"
+                            data-testid="integrations-a2a-filter-status"
+                            value={filters.status ?? ''}
+                            onChange={(event) => update({ status: event.currentTarget.value as A2aFilters['status'] })}
+                        >
+                            <option value="">any status</option>
+                            <option value="queued">queued</option>
+                            <option value="claimed">claimed</option>
+                            <option value="delivered">delivered</option>
+                            <option value="failed">failed</option>
+                        </select>
+                    </FilterField>
+                    <FilterField id="integrations-a2a-filter-thread" label="Thread">
+                        <ThreadFilter value={filters.threadId ?? ''} onCommit={(threadId) => update({ threadId })} />
+                    </FilterField>
+                    {filtered ? (
+                        <Button
+                            size="sm"
+                            variant="ghost"
+                            onClick={clearFilters}
+                            data-testid="integrations-a2a-filter-clear"
+                        >
+                            Clear filters
+                        </Button>
+                    ) : null}
+                    {compact || hiddenLanes === 0 ? null : (
+                        <Button
+                            size="sm"
+                            variant="ghost"
+                            onClick={() => setExpandLanes((current) => !current)}
+                            data-testid="integrations-a2a-lane-toggle"
+                        >
+                            {expandLanes ? 'Show fewer lifelines' : `Show ${hiddenLanes} more lifelines`}
+                        </Button>
+                    )}
+                </div>
+                {toolbarEnd === undefined ? null : <div className="ml-auto shrink-0">{toolbarEnd}</div>}
             </div>
+            {banner}
 
             {error !== null ? (
                 <div>

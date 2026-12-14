@@ -269,6 +269,10 @@ describe('1454 — the sequence leads the A2A tab (R1)', () => {
         expect(drawer.hasAttribute('open')).toBe(false);
         // DOCUMENT_POSITION_FOLLOWING: the grid follows the details control.
         expect(drawer.compareDocumentPosition(grid) & 4).toBe(4);
+        // The A2A configuration button lives in the same top toolbar row as the sequence filters.
+        const filters = view.getByTestId('integrations-a2a-filters');
+        const configBtn = view.getByRole('button', { name: 'A2A configuration' });
+        expect(filters.parentElement?.contains(configBtn)).toBe(true);
         // No capability loss: the moved content is still in the document, under its own testids.
         expect(view.getByTestId('integrations-a2a-members')).toBeTruthy();
     });

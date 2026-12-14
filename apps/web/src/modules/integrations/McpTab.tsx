@@ -5,7 +5,6 @@ import {
     clusterRange,
     discoverProbe,
     filterTools,
-    formatLatency,
     formatLatencyMs,
     formatWhen,
     gatewayMcpCommand,
@@ -18,11 +17,15 @@ import {
     type ProtocolEventRow,
     projectMcpCommand,
     renderClientConfig,
+    sortRowsBy,
     sortTools,
+    type TableSort,
+    toggleTableSort,
     toggleToolSort,
     unmeasuredLabel,
 } from './helpers';
 import { IntegrationDetails } from './IntegrationDetails';
+import { type SortableColumn, SortableTableHead } from './SortableTableHead';
 
 /** The transport choices the Client config card offers, in recommendation order. */
 const MCP_TRANSPORTS: ReadonlyArray<{ id: McpClientTransport; label: string }> = [
@@ -32,21 +35,34 @@ const MCP_TRANSPORTS: ReadonlyArray<{ id: McpClientTransport; label: string }> =
 ];
 
 /** Column definitions for the advertised MCP tools table. */
-const MCP_TOOL_COLUMNS: ReadonlyArray<{
-    key: McpToolSortColumn;
-    label: string;
-    unit?: string;
-    align?: 'right';
-}> = [
+const MCP_TOOL_COLUMNS: ReadonlyArray<SortableColumn<McpToolSortColumn>> = [
     { key: 'name', label: 'Tool' },
     { key: 'origin', label: 'Origin' },
     { key: 'access', label: 'Access' },
-    { key: 'calls', label: 'Calls' },
-    { key: 'failures', label: 'Failures' },
+    { key: 'calls', label: 'Calls', align: 'right' },
+    { key: 'failures', label: 'Failures', align: 'right' },
     { key: 'p50', label: 'P50', unit: '(ms)', align: 'right' },
     { key: 'p95', label: 'P95', unit: '(ms)', align: 'right' },
     { key: 'lastCall', label: 'Last call' },
     { key: 'schema', label: 'Schema' },
+];
+
+type UnadvertisedToolColumn = 'tool' | 'calls' | 'failures' | 'p50' | 'p95' | 'measured';
+const UNADVERTISED_TOOL_COLUMNS: ReadonlyArray<SortableColumn<UnadvertisedToolColumn>> = [
+    { key: 'tool', label: 'Tool' },
+    { key: 'calls', label: 'Calls', align: 'right' },
+    { key: 'failures', label: 'Failures', align: 'right' },
+    { key: 'p50', label: 'P50', unit: '(ms)', align: 'right' },
+    { key: 'p95', label: 'P95', unit: '(ms)', align: 'right' },
+    { key: 'measured', label: 'Measured' },
+];
+
+type RecentCallColumn = 'tool' | 'duration' | 'outcome' | 'errorCode';
+const RECENT_CALL_COLUMNS: ReadonlyArray<SortableColumn<RecentCallColumn>> = [
+    { key: 'tool', label: 'Tool' },
+    { key: 'duration', label: 'Duration', align: 'right' },
+    { key: 'outcome', label: 'Outcome' },
+    { key: 'errorCode', label: 'Error code' },
 ];
 
 /** How a readiness state reads as a badge tone. */
@@ -90,6 +106,8 @@ export function McpTab({
 }) {
     const [query, setQuery] = useState('');
     const [toolSort, setToolSort] = useState<McpToolSort | null>(null);
+    const [unadvertisedSort, setUnadvertisedSort] = useState<TableSort<UnadvertisedToolColumn> | null>(null);
+    const [recentCallSort, setRecentCallSort] = useState<TableSort<RecentCallColumn> | null>(null);
     const [clientAgent, setClientAgent] = useState<McpClientAgent>('claude');
     const [transport, setTransport] = useState<McpClientTransport>('gateway-stdio');
     const view = renderClientConfig(status, clientAgent, transport, fallbackOrigin);
@@ -99,7 +117,44 @@ export function McpTab({
     const usageByName = new Map(toolUsage.map((row) => [row.tool, row]));
     const tools = sortTools(filterTools(status.mcp.tools, query), usageByName, toolSort);
     const advertised = new Set(status.mcp.tools.map((tool) => tool.name));
-    const unadvertisedUsage = toolUsage.filter((row) => !advertised.has(row.tool));
+    const unadvertisedUsage = sortRowsBy(
+        toolUsage.filter((row) => !advertised.has(row.tool)),
+        unadvertisedSort,
+        (row, column) => {
+            switch (column) {
+                case 'tool':
+                    return row.tool;
+                case 'calls':
+                    return row.calls;
+                case 'failures':
+                    return row.failures;
+                case 'p50':
+                    return row.p50Ms;
+                case 'p95':
+                    return row.p95Ms;
+                case 'measured':
+                    return row.durationUnmeasured;
+            }
+        },
+        (row) => row.tool,
+    );
+    const sortedRecentCalls = sortRowsBy(
+        events,
+        recentCallSort,
+        (event, column) => {
+            switch (column) {
+                case 'tool':
+                    return event.tool ?? event.eventName;
+                case 'duration':
+                    return event.durationMs ?? null;
+                case 'outcome':
+                    return event.outcome ?? null;
+                case 'errorCode':
+                    return event.errorCode ?? null;
+            }
+        },
+        (event) => event.id,
+    );
     // Attempts in the window, so a failing tool still reads as traffic (1446 R5).
     const totalCalls = toolUsage.reduce((sum, row) => sum + row.calls + row.failures, 0);
     const resourceUsage = usage?.resources ?? [];
@@ -181,54 +236,25 @@ export function McpTab({
                         ) : (
                             <div className="min-h-0 max-h-[70vh] flex-1 overflow-auto">
                                 <table className="table table-sm w-full" data-testid="integrations-mcp-usage-tools">
-                                    <thead className="sticky top-0 z-10 bg-base-200">
-                                        <tr className="text-xs text-base-content/60">
-                                            <th
-                                                scope="col"
-                                                className="whitespace-nowrap font-mono text-xs font-semibold uppercase tracking-wide"
-                                            >
-                                                Tool
-                                            </th>
-                                            <th
-                                                scope="col"
-                                                className="whitespace-nowrap font-mono text-xs font-semibold uppercase tracking-wide"
-                                            >
-                                                Calls
-                                            </th>
-                                            <th
-                                                scope="col"
-                                                className="whitespace-nowrap font-mono text-xs font-semibold uppercase tracking-wide"
-                                            >
-                                                Failures
-                                            </th>
-                                            <th
-                                                scope="col"
-                                                className="whitespace-nowrap font-mono text-xs font-semibold uppercase tracking-wide"
-                                            >
-                                                p50
-                                            </th>
-                                            <th
-                                                scope="col"
-                                                className="whitespace-nowrap font-mono text-xs font-semibold uppercase tracking-wide"
-                                            >
-                                                p95
-                                            </th>
-                                            <th
-                                                scope="col"
-                                                className="whitespace-nowrap font-mono text-xs font-semibold uppercase tracking-wide"
-                                            >
-                                                Measured
-                                            </th>
-                                        </tr>
-                                    </thead>
+                                    <SortableTableHead
+                                        columns={UNADVERTISED_TOOL_COLUMNS}
+                                        sort={unadvertisedSort}
+                                        onSort={(column) =>
+                                            setUnadvertisedSort((prev) => toggleTableSort(prev, column))
+                                        }
+                                    />
                                     <tbody>
                                         {unadvertisedUsage.map((tool) => (
                                             <tr className="hover:bg-base-200/70" key={tool.tool}>
                                                 <td className="font-mono text-xs">{tool.tool}</td>
-                                                <td>{tool.calls}</td>
-                                                <td>{tool.failures}</td>
-                                                <td>{formatLatency(tool.p50Ms)}</td>
-                                                <td>{formatLatency(tool.p95Ms)}</td>
+                                                <td className="text-right font-mono tabular-nums">{tool.calls}</td>
+                                                <td className="text-right font-mono tabular-nums">{tool.failures}</td>
+                                                <td className="text-right font-mono tabular-nums">
+                                                    {formatLatencyMs(tool.p50Ms)}
+                                                </td>
+                                                <td className="text-right font-mono tabular-nums">
+                                                    {formatLatencyMs(tool.p95Ms)}
+                                                </td>
                                                 <td className="text-xs">{unmeasuredLabel(tool.durationUnmeasured)}</td>
                                             </tr>
                                         ))}
@@ -296,39 +322,16 @@ export function McpTab({
                         ) : (
                             <div className="min-h-0 max-h-[70vh] flex-1 overflow-auto">
                                 <table className="table table-sm w-full" data-testid="integrations-mcp-calls">
-                                    <thead className="sticky top-0 z-10 bg-base-200">
-                                        <tr className="text-xs text-base-content/60">
-                                            <th
-                                                scope="col"
-                                                className="whitespace-nowrap font-mono text-xs font-semibold uppercase tracking-wide"
-                                            >
-                                                Tool
-                                            </th>
-                                            <th
-                                                scope="col"
-                                                className="whitespace-nowrap font-mono text-xs font-semibold uppercase tracking-wide"
-                                            >
-                                                Duration
-                                            </th>
-                                            <th
-                                                scope="col"
-                                                className="whitespace-nowrap font-mono text-xs font-semibold uppercase tracking-wide"
-                                            >
-                                                Outcome
-                                            </th>
-                                            <th
-                                                scope="col"
-                                                className="whitespace-nowrap font-mono text-xs font-semibold uppercase tracking-wide"
-                                            >
-                                                Error code
-                                            </th>
-                                        </tr>
-                                    </thead>
+                                    <SortableTableHead
+                                        columns={RECENT_CALL_COLUMNS}
+                                        sort={recentCallSort}
+                                        onSort={(column) => setRecentCallSort((prev) => toggleTableSort(prev, column))}
+                                    />
                                     <tbody>
-                                        {events.map((event) => (
+                                        {sortedRecentCalls.map((event) => (
                                             <tr className="hover:bg-base-200/70" key={event.id}>
                                                 <td className="font-mono text-xs">{event.tool ?? event.eventName}</td>
-                                                <td>
+                                                <td className="text-right font-mono tabular-nums">
                                                     {event.durationMs === null || event.durationMs === undefined
                                                         ? '—'
                                                         : `${event.durationMs}ms`}
@@ -530,52 +533,12 @@ export function McpTab({
                     ) : (
                         <div className="min-h-0 max-h-[70vh] flex-1 overflow-auto">
                             <table className="table table-sm w-full" data-testid="integrations-mcp-tools">
-                                <thead className="sticky top-0 z-10 bg-base-200">
-                                    <tr className="text-xs text-base-content/60">
-                                        {MCP_TOOL_COLUMNS.map((column) => {
-                                            const sorted = toolSort?.column === column.key;
-                                            const dir = toolSort?.dir ?? 'asc';
-                                            const ariaSort = sorted
-                                                ? dir === 'desc'
-                                                    ? 'descending'
-                                                    : 'ascending'
-                                                : 'none';
-                                            return (
-                                                <th
-                                                    key={column.key}
-                                                    scope="col"
-                                                    aria-sort={ariaSort}
-                                                    className={
-                                                        column.align === 'right'
-                                                            ? 'whitespace-nowrap text-right'
-                                                            : 'whitespace-nowrap'
-                                                    }
-                                                >
-                                                    <button
-                                                        type="button"
-                                                        onClick={() =>
-                                                            setToolSort((prev) => toggleToolSort(prev, column.key))
-                                                        }
-                                                        data-mcp-tools-sort={column.key}
-                                                        className={`flex items-center gap-1 font-mono text-xs font-semibold uppercase tracking-wide cursor-pointer${
-                                                            column.align === 'right' ? ' ml-auto justify-end' : ''
-                                                        }`}
-                                                    >
-                                                        <span>
-                                                            {column.label}
-                                                            {column.unit === undefined ? null : (
-                                                                <span className="normal-case">{column.unit}</span>
-                                                            )}
-                                                        </span>
-                                                        {sorted && (
-                                                            <span aria-hidden="true">{dir === 'desc' ? '▼' : '▲'}</span>
-                                                        )}
-                                                    </button>
-                                                </th>
-                                            );
-                                        })}
-                                    </tr>
-                                </thead>
+                                <SortableTableHead
+                                    columns={MCP_TOOL_COLUMNS}
+                                    sort={toolSort}
+                                    onSort={(column) => setToolSort((prev) => toggleToolSort(prev, column))}
+                                    sortAttr="data-mcp-tools-sort"
+                                />
                                 <tbody>
                                     {tools.map((tool) => {
                                         const row = usageByName.get(tool.name);
@@ -608,8 +571,10 @@ export function McpTab({
                                                         {tool.annotations.readOnlyHint ? 'read' : 'write'}
                                                     </Badge>
                                                 </td>
-                                                <td>{row?.calls ?? 0}</td>
-                                                <td>{row?.failures ?? 0}</td>
+                                                <td className="text-right font-mono tabular-nums">{row?.calls ?? 0}</td>
+                                                <td className="text-right font-mono tabular-nums">
+                                                    {row?.failures ?? 0}
+                                                </td>
                                                 <td className="text-right font-mono tabular-nums">
                                                     {formatLatencyMs(row?.p50Ms ?? null)}
                                                 </td>

@@ -17,6 +17,8 @@ import {
     decodeA2aFilters,
     enablementKeys,
     encodeA2aFilters,
+    filterSummaryRows,
+    formatLatency,
     formatLatencyMs,
     formatUptime,
     type InboxRow,
@@ -25,13 +27,16 @@ import {
     MCP_CLIENT_AGENTS,
     mergeTimelinePages,
     OVERFLOW_LANE,
+    parseTimestampMs,
     projectProtocolEvent,
     renderClientConfig,
     requestState,
     sinceForWindow,
+    sortRowsBy,
     sortTools,
     surfaceState,
     systemEventLink,
+    toggleTableSort,
     toggleToolSort,
 } from '../../../src/modules/integrations/helpers';
 import { registerHappyDom, teardownHappyDom } from '../../happy-dom';
@@ -637,6 +642,69 @@ describe('MCP tools latency formatting and sorting', () => {
         expect(formatLatencyMs(0)).toBe('0');
         expect(formatLatencyMs(25.4)).toBe('25');
         expect(formatLatencyMs(80.6)).toBe('81');
+        expect(formatLatency(null)).toBe('—');
+        expect(formatLatency(25.4)).toBe('25ms');
+    });
+
+    test('generic table sorting helpers handle strings, numbers, missing values, and summary filtering', () => {
+        expect(parseTimestampMs(null)).toBeNull();
+        expect(parseTimestampMs('')).toBeNull();
+        expect(parseTimestampMs('not-a-date')).toBeNull();
+        expect(parseTimestampMs('2026-11-22T01:30:00.000Z')).toBe(Date.parse('2026-11-22T01:30:00.000Z'));
+
+        const s1 = toggleTableSort(null, 'calls');
+        expect(s1).toEqual({ column: 'calls', dir: 'asc' });
+        expect(toggleTableSort(s1, 'calls')).toEqual({ column: 'calls', dir: 'desc' });
+
+        const rows = [
+            {
+                id: 'b',
+                label: 'Beta',
+                endpoint: '/b',
+                envName: 'TOK_B',
+                state: 'on',
+                calls: 10,
+                ms: null as number | null,
+            },
+            { id: 'a', label: 'Alpha', endpoint: '/a', envName: '', state: 'off', calls: 2, ms: 15 },
+            {
+                id: 'c',
+                label: 'Gamma',
+                endpoint: '/c',
+                envName: 'TOK_C',
+                state: 'on · token unset',
+                calls: Number.NaN,
+                ms: 5,
+            },
+        ];
+        expect(filterSummaryRows(rows, '').map((r) => r.id)).toEqual(['b', 'a', 'c']);
+        expect(filterSummaryRows(rows, 'tok_b').map((r) => r.id)).toEqual(['b']);
+        expect(filterSummaryRows(rows, 'unset').map((r) => r.id)).toEqual(['c']);
+
+        expect(
+            sortRowsBy(
+                rows,
+                { column: 'ms', dir: 'asc' },
+                (r) => r.ms,
+                (r) => r.id,
+            ).map((r) => r.id),
+        ).toEqual(['c', 'a', 'b']);
+        expect(
+            sortRowsBy(
+                rows,
+                { column: 'calls', dir: 'desc' },
+                (r) => r.calls,
+                (r) => r.id,
+            ).map((r) => r.id),
+        ).toEqual(['b', 'a', 'c']);
+        expect(
+            sortRowsBy(
+                rows,
+                { column: 'label', dir: 'asc' },
+                (r) => r.label,
+                (r) => r.id,
+            ).map((r) => r.id),
+        ).toEqual(['a', 'b', 'c']);
     });
 
     test('toggleToolSort starts ascending on a new column and flips on repeat clicks', () => {

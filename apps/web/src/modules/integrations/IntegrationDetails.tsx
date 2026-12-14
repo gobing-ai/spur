@@ -6,42 +6,51 @@ export function IntegrationDetails({
     title,
     leading,
     controls,
+    inline = false,
     children,
 }: {
     title: string;
     leading?: ReactNode;
     controls?: ReactNode;
+    inline?: boolean;
     children: ReactNode;
 }) {
     const dialog = useRef<HTMLDialogElement>(null);
+    const trigger = (
+        <Button
+            size="sm"
+            variant="ghost"
+            className="aspect-square px-0 shrink-0"
+            aria-label={title}
+            aria-haspopup="dialog"
+            title={title}
+            onClick={(event) => {
+                event.currentTarget.focus();
+                dialog.current?.showModal();
+            }}
+        >
+            <PanelRightOpen size={18} aria-hidden="true" />
+        </Button>
+    );
     return (
         <>
-            <div
-                className={
-                    leading === undefined
-                        ? 'flex flex-wrap items-center justify-end gap-2'
-                        : 'flex flex-wrap items-center justify-between gap-2'
-                }
-            >
-                {leading === undefined ? null : <div className="min-w-0">{leading}</div>}
-                <div className="flex items-center gap-2 ml-auto">
-                    {controls}
-                    <Button
-                        size="sm"
-                        variant="ghost"
-                        className="aspect-square px-0 shrink-0"
-                        aria-label={title}
-                        aria-haspopup="dialog"
-                        title={title}
-                        onClick={(event) => {
-                            event.currentTarget.focus();
-                            dialog.current?.showModal();
-                        }}
-                    >
-                        <PanelRightOpen size={18} aria-hidden="true" />
-                    </Button>
+            {inline ? (
+                trigger
+            ) : (
+                <div
+                    className={
+                        leading === undefined
+                            ? 'flex flex-wrap items-center justify-end gap-2'
+                            : 'flex flex-wrap items-center justify-between gap-2'
+                    }
+                >
+                    {leading === undefined ? null : <div className="min-w-0">{leading}</div>}
+                    <div className="flex items-center gap-2 ml-auto">
+                        {controls}
+                        {trigger}
+                    </div>
                 </div>
-            </div>
+            )}
             <dialog
                 ref={dialog}
                 aria-label={title}

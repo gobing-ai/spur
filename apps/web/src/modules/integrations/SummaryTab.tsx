@@ -1,18 +1,25 @@
 import type { IntegrationsStatus, IntegrationsUsage } from '@gobing-ai/spur-contracts';
-import type { ReactNode } from 'react';
+import { type ReactNode, useState } from 'react';
 import { Badge, Card, CardBody, Diagnostic } from '../../components/module-kit';
 import {
     clusterRange,
-    formatLatency,
+    filterSummaryRows,
+    formatLatencyMs,
     formatWhen,
     gatewayWithoutProjectMcp,
     outboundMembers,
     type ProtocolEventRow,
+    parseTimestampMs,
+    type SortValue,
+    sortRowsBy,
     stateTone,
     surfaceState,
+    type TableSort,
+    toggleTableSort,
     unmeasuredLabel,
 } from './helpers';
 import { IntegrationDetails } from './IntegrationDetails';
+import { type SortableColumn, SortableTableHead } from './SortableTableHead';
 
 /**
  * Integrations › Summary (task 1424 R3).
@@ -135,43 +142,122 @@ function chipClass(state: SummaryRow['state']): string {
     return tone === 'success' ? 'badge-success' : 'badge-ghost';
 }
 
-/** One usage slice: a titled table, or its empty state when the window holds no rows. */
-function Slice({
+type SummarySortColumn = 'surface' | 'state' | 'endpoint' | 'auth' | 'calls' | 'errorRate' | 'lastCall' | 'authDenials';
+
+const SUMMARY_COLUMNS: ReadonlyArray<SortableColumn<SummarySortColumn>> = [
+    { key: 'surface', label: 'Surface' },
+    { key: 'state', label: 'State' },
+    { key: 'endpoint', label: 'Endpoint' },
+    { key: 'auth', label: 'Auth' },
+    { key: 'calls', label: 'Calls', align: 'right' },
+    { key: 'errorRate', label: 'Error rate', align: 'right' },
+    { key: 'lastCall', label: 'Last call' },
+    { key: 'authDenials', label: 'Auth denials', align: 'right' },
+];
+
+type ToolLatencyColumn = 'tool' | 'calls' | 'failures' | 'p50' | 'p95' | 'measured';
+const TOOL_LATENCY_COLUMNS: ReadonlyArray<SortableColumn<ToolLatencyColumn>> = [
+    { key: 'tool', label: 'Tool' },
+    { key: 'calls', label: 'Calls', align: 'right' },
+    { key: 'failures', label: 'Failures', align: 'right' },
+    { key: 'p50', label: 'P50', unit: '(ms)', align: 'right' },
+    { key: 'p95', label: 'P95', unit: '(ms)', align: 'right' },
+    { key: 'measured', label: 'Measured' },
+];
+
+type ResourceReadColumn = 'uri' | 'reads' | 'failures';
+const RESOURCE_READ_COLUMNS: ReadonlyArray<SortableColumn<ResourceReadColumn>> = [
+    { key: 'uri', label: 'Resource' },
+    { key: 'reads', label: 'Reads', align: 'right' },
+    { key: 'failures', label: 'Failures', align: 'right' },
+];
+
+type ActorColumn = 'actor' | 'calls' | 'failures';
+const ACTOR_COLUMNS: ReadonlyArray<SortableColumn<ActorColumn>> = [
+    { key: 'actor', label: 'Actor' },
+    { key: 'calls', label: 'Calls', align: 'right' },
+    { key: 'failures', label: 'Failures', align: 'right' },
+];
+
+type A2aIntakeColumn = 'member' | 'received' | 'replayed' | 'conflict' | 'cancelled';
+const A2A_INTAKE_COLUMNS: ReadonlyArray<SortableColumn<A2aIntakeColumn>> = [
+    { key: 'member', label: 'Member' },
+    { key: 'received', label: 'Received', align: 'right' },
+    { key: 'replayed', label: 'Replayed', align: 'right' },
+    { key: 'conflict', label: 'Conflict', align: 'right' },
+    { key: 'cancelled', label: 'Cancelled', align: 'right' },
+];
+
+type AuthDenialColumn = 'surface' | 'reason' | 'count';
+const AUTH_DENIAL_COLUMNS: ReadonlyArray<SortableColumn<AuthDenialColumn>> = [
+    { key: 'surface', label: 'Surface' },
+    { key: 'reason', label: 'Reason' },
+    { key: 'count', label: 'Count', align: 'right' },
+];
+
+type ClusterColumn = 'tool' | 'errorCode' | 'count' | 'window';
+const CLUSTER_COLUMNS: ReadonlyArray<SortableColumn<ClusterColumn>> = [
+    { key: 'tool', label: 'Tool' },
+    { key: 'errorCode', label: 'Error code' },
+    { key: 'count', label: 'Count', align: 'right' },
+    { key: 'window', label: 'Window' },
+];
+
+/** One usage slice: a titled sortable table, or its empty state when the window holds no rows. */
+function SortableSlice<T, K extends string>({
     title,
     testId,
-    isEmpty,
+    rows,
     empty,
-    head,
-    children,
+    columns,
+    getValue,
+    tieBreaker,
+    rowKey,
+    rowTestId,
+    renderRow,
 }: {
     title: string;
     testId: string;
-    isEmpty: boolean;
+    rows: readonly T[];
     empty: string;
-    head: string[];
-    children: ReactNode;
+    columns: readonly SortableColumn<K>[];
+    getValue: (row: T, column: K) => SortValue;
+    tieBreaker: (row: T) => string;
+    rowKey: (row: T) => string;
+    rowTestId?: (row: T) => string;
+    renderRow: (row: T) => ReactNode;
 }) {
+    const [sort, setSort] = useState<TableSort<K> | null>(null);
+    const sorted = sortRowsBy(rows, sort, getValue, tieBreaker);
     return (
         <Card>
             <CardBody>
                 <h3 className="text-sm font-semibold mb-2">{title}</h3>
-                {isEmpty ? (
+                {sorted.length === 0 ? (
                     <p className="text-sm text-base-content/70" data-testid={`${testId}-empty`}>
                         {empty}
                     </p>
                 ) : (
-                    <table className="table table-sm w-full" data-testid={testId}>
-                        <thead>
-                            <tr>
-                                {head.map((column) => (
-                                    <th key={column} scope="col">
-                                        {column}
-                                    </th>
+                    <div className="min-h-0 max-h-[70vh] flex-1 overflow-auto">
+                        <table className="table table-sm w-full" data-testid={testId}>
+                            <SortableTableHead
+                                columns={columns}
+                                sort={sort}
+                                onSort={(column) => setSort((prev) => toggleTableSort(prev, column))}
+                            />
+                            <tbody>
+                                {sorted.map((row) => (
+                                    <tr
+                                        key={rowKey(row)}
+                                        className="hover:bg-base-200/70"
+                                        data-testid={rowTestId?.(row)}
+                                    >
+                                        {renderRow(row)}
+                                    </tr>
                                 ))}
-                            </tr>
-                        </thead>
-                        <tbody>{children}</tbody>
-                    </table>
+                            </tbody>
+                        </table>
+                    </div>
                 )}
             </CardBody>
         </Card>
@@ -190,7 +276,35 @@ export function SummaryTab({
     mcpEvents: ProtocolEventRow[];
     a2aEvents: ProtocolEventRow[];
 }) {
-    const rows = summaryRows(status, usage, mcpEvents, a2aEvents);
+    const [query, setQuery] = useState('');
+    const [summarySort, setSummarySort] = useState<TableSort<SummarySortColumn> | null>(null);
+    const allRows = summaryRows(status, usage, mcpEvents, a2aEvents);
+    const activeCount = allRows.filter((row) => row.state !== 'off').length;
+    const rows = sortRowsBy(
+        filterSummaryRows(allRows, query),
+        summarySort,
+        (row, column) => {
+            switch (column) {
+                case 'surface':
+                    return row.label;
+                case 'state':
+                    return row.state;
+                case 'endpoint':
+                    return row.endpoint;
+                case 'auth':
+                    return row.envName;
+                case 'calls':
+                    return row.calls;
+                case 'errorRate':
+                    return row.errorRate;
+                case 'lastCall':
+                    return parseTimestampMs(row.lastCall);
+                case 'authDenials':
+                    return row.authDenials;
+            }
+        },
+        (row) => row.surface,
+    );
     const tools = usage?.tools ?? [];
     const resources = usage?.resources ?? [];
     const actors = usage?.byActor ?? [];
@@ -199,108 +313,208 @@ export function SummaryTab({
     const clusters = usage?.failureClusters ?? [];
     return (
         <div className="flex flex-col gap-4">
-            <IntegrationDetails title="Summary details">
-                <Slice
+            <IntegrationDetails
+                title="Summary details"
+                leading={
+                    <div className="flex items-center gap-2">
+                        <h2 className="text-sm font-semibold">Surfaces</h2>
+                        <Badge variant="ghost" size="sm" data-testid="integrations-summary-count">
+                            {activeCount} / {allRows.length} on
+                        </Badge>
+                    </div>
+                }
+                controls={
+                    <input
+                        type="search"
+                        className="input input-sm w-48 sm:w-64"
+                        placeholder="Filter surfaces"
+                        aria-label="Filter surfaces"
+                        data-testid="integrations-summary-filter"
+                        value={query}
+                        onChange={(event) => setQuery(event.target.value)}
+                    />
+                }
+            >
+                <SortableSlice
                     title="Tool latency"
                     testId="integrations-usage-tools"
-                    isEmpty={tools.length === 0}
+                    rows={tools}
                     empty="No MCP tool calls in this window."
-                    head={['Tool', 'Calls', 'Failures', 'p50', 'p95', 'Measured']}
-                >
-                    {tools.map((tool) => (
-                        <tr key={tool.tool} data-testid={`integrations-usage-tool-${tool.tool}`}>
+                    columns={TOOL_LATENCY_COLUMNS}
+                    rowKey={(tool) => tool.tool}
+                    rowTestId={(tool) => `integrations-usage-tool-${tool.tool}`}
+                    tieBreaker={(tool) => tool.tool}
+                    getValue={(tool, column) => {
+                        switch (column) {
+                            case 'tool':
+                                return tool.tool;
+                            case 'calls':
+                                return tool.calls;
+                            case 'failures':
+                                return tool.failures;
+                            case 'p50':
+                                return tool.p50Ms;
+                            case 'p95':
+                                return tool.p95Ms;
+                            case 'measured':
+                                return tool.durationUnmeasured;
+                        }
+                    }}
+                    renderRow={(tool) => (
+                        <>
                             <td className="font-mono text-xs">{tool.tool}</td>
-                            <td>{tool.calls}</td>
-                            <td>{tool.failures}</td>
-                            <td>{formatLatency(tool.p50Ms)}</td>
-                            <td>{formatLatency(tool.p95Ms)}</td>
+                            <td className="text-right font-mono tabular-nums">{tool.calls}</td>
+                            <td className="text-right font-mono tabular-nums">{tool.failures}</td>
+                            <td className="text-right font-mono tabular-nums">{formatLatencyMs(tool.p50Ms)}</td>
+                            <td className="text-right font-mono tabular-nums">{formatLatencyMs(tool.p95Ms)}</td>
                             <td className="text-xs">{unmeasuredLabel(tool.durationUnmeasured)}</td>
-                        </tr>
-                    ))}
-                </Slice>
+                        </>
+                    )}
+                />
 
-                <Slice
+                <SortableSlice
                     title="Resource reads"
                     testId="integrations-usage-resources"
-                    isEmpty={resources.length === 0}
+                    rows={resources}
                     empty="No resource reads in this window."
-                    head={['Resource', 'Reads', 'Failures']}
-                >
-                    {resources.map((resource) => (
-                        <tr key={resource.uri}>
+                    columns={RESOURCE_READ_COLUMNS}
+                    rowKey={(resource) => resource.uri}
+                    tieBreaker={(resource) => resource.uri}
+                    getValue={(resource, column) => {
+                        switch (column) {
+                            case 'uri':
+                                return resource.uri;
+                            case 'reads':
+                                return resource.reads;
+                            case 'failures':
+                                return resource.failures;
+                        }
+                    }}
+                    renderRow={(resource) => (
+                        <>
                             <td className="font-mono text-xs break-all">{resource.uri}</td>
-                            <td>{resource.reads}</td>
-                            <td>{resource.failures}</td>
-                        </tr>
-                    ))}
-                </Slice>
+                            <td className="text-right font-mono tabular-nums">{resource.reads}</td>
+                            <td className="text-right font-mono tabular-nums">{resource.failures}</td>
+                        </>
+                    )}
+                />
 
-                <Slice
+                <SortableSlice
                     title="Actor attribution"
                     testId="integrations-usage-actors"
-                    isEmpty={actors.length === 0}
+                    rows={actors}
                     empty="No actor attribution in this window."
-                    head={['Actor', 'Calls', 'Failures']}
-                >
-                    {actors.map((actor) => (
-                        <tr key={actor.actor}>
+                    columns={ACTOR_COLUMNS}
+                    rowKey={(actor) => actor.actor}
+                    tieBreaker={(actor) => actor.actor}
+                    getValue={(actor, column) => {
+                        switch (column) {
+                            case 'actor':
+                                return actor.actor;
+                            case 'calls':
+                                return actor.calls;
+                            case 'failures':
+                                return actor.failures;
+                        }
+                    }}
+                    renderRow={(actor) => (
+                        <>
                             <td className="font-mono text-xs">{actor.actor}</td>
-                            <td>{actor.calls}</td>
-                            <td>{actor.failures}</td>
-                        </tr>
-                    ))}
-                </Slice>
+                            <td className="text-right font-mono tabular-nums">{actor.calls}</td>
+                            <td className="text-right font-mono tabular-nums">{actor.failures}</td>
+                        </>
+                    )}
+                />
 
-                <Slice
+                <SortableSlice
                     title="A2A intake"
                     testId="integrations-usage-a2a"
-                    isEmpty={members.length === 0}
+                    rows={members}
                     empty="No A2A intake in this window."
-                    head={['Member', 'Received', 'Replayed', 'Conflict', 'Cancelled']}
-                >
-                    {members.map((member) => (
-                        <tr key={member.member}>
+                    columns={A2A_INTAKE_COLUMNS}
+                    rowKey={(member) => member.member}
+                    tieBreaker={(member) => member.member}
+                    getValue={(member, column) => {
+                        switch (column) {
+                            case 'member':
+                                return member.member;
+                            case 'received':
+                                return member.received;
+                            case 'replayed':
+                                return member.replayed;
+                            case 'conflict':
+                                return member.conflict;
+                            case 'cancelled':
+                                return member.cancelled;
+                        }
+                    }}
+                    renderRow={(member) => (
+                        <>
                             <td className="font-mono text-xs">{member.member}</td>
-                            <td>{member.received}</td>
-                            <td>{member.replayed}</td>
-                            <td>{member.conflict}</td>
-                            <td>{member.cancelled}</td>
-                        </tr>
-                    ))}
-                </Slice>
+                            <td className="text-right font-mono tabular-nums">{member.received}</td>
+                            <td className="text-right font-mono tabular-nums">{member.replayed}</td>
+                            <td className="text-right font-mono tabular-nums">{member.conflict}</td>
+                            <td className="text-right font-mono tabular-nums">{member.cancelled}</td>
+                        </>
+                    )}
+                />
 
-                <Slice
+                <SortableSlice
                     title="Auth refusals"
                     testId="integrations-usage-denials"
-                    isEmpty={denials.length === 0}
+                    rows={denials}
                     empty="No refused credentials in this window."
-                    head={['Surface', 'Reason', 'Count']}
-                >
-                    {denials.map((denial) => (
-                        <tr key={`${denial.surface}:${denial.reason}`}>
+                    columns={AUTH_DENIAL_COLUMNS}
+                    rowKey={(denial) => `${denial.surface}:${denial.reason}`}
+                    tieBreaker={(denial) => `${denial.surface}:${denial.reason}`}
+                    getValue={(denial, column) => {
+                        switch (column) {
+                            case 'surface':
+                                return denial.surface;
+                            case 'reason':
+                                return denial.reason;
+                            case 'count':
+                                return denial.count;
+                        }
+                    }}
+                    renderRow={(denial) => (
+                        <>
                             <td>{denial.surface}</td>
                             <td>{denial.reason}</td>
-                            <td>{denial.count}</td>
-                        </tr>
-                    ))}
-                </Slice>
+                            <td className="text-right font-mono tabular-nums">{denial.count}</td>
+                        </>
+                    )}
+                />
 
-                <Slice
+                <SortableSlice
                     title="Repeated failures"
                     testId="integrations-usage-clusters"
-                    isEmpty={clusters.length === 0}
+                    rows={clusters}
                     empty="No repeated failure pair in this window."
-                    head={['Tool', 'Error code', 'Count', 'Window']}
-                >
-                    {clusters.map((cluster) => (
-                        <tr key={`${cluster.tool}:${cluster.errorCode}`}>
+                    columns={CLUSTER_COLUMNS}
+                    rowKey={(cluster) => `${cluster.tool}:${cluster.errorCode}`}
+                    tieBreaker={(cluster) => `${cluster.tool}:${cluster.errorCode}`}
+                    getValue={(cluster, column) => {
+                        switch (column) {
+                            case 'tool':
+                                return cluster.tool;
+                            case 'errorCode':
+                                return cluster.errorCode;
+                            case 'count':
+                                return cluster.count;
+                            case 'window':
+                                return parseTimestampMs(cluster.lastAt);
+                        }
+                    }}
+                    renderRow={(cluster) => (
+                        <>
                             <td className="font-mono text-xs">{cluster.tool}</td>
                             <td className="font-mono text-xs">{cluster.errorCode}</td>
-                            <td>{cluster.count}</td>
+                            <td className="text-right font-mono tabular-nums">{cluster.count}</td>
                             <td className="text-xs">{clusterRange(cluster)}</td>
-                        </tr>
-                    ))}
-                </Slice>
+                        </>
+                    )}
+                />
 
                 {status.gateway.served ? (
                     <Card>
@@ -360,39 +574,51 @@ export function SummaryTab({
                 </div>
             ) : null}
             <Card>
-                <CardBody>
-                    <table className="table table-sm w-full" data-testid="integrations-summary-table">
-                        <thead>
-                            <tr>
-                                <th scope="col">Surface</th>
-                                <th scope="col">State</th>
-                                <th scope="col">Endpoint</th>
-                                <th scope="col">Auth</th>
-                                <th scope="col">Calls</th>
-                                <th scope="col">Error rate</th>
-                                <th scope="col">Last call</th>
-                                <th scope="col">Auth denials</th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            {rows.map((row) => (
-                                <tr key={row.surface} data-testid={`integrations-row-${row.surface}`}>
-                                    <td className="font-semibold">{row.label}</td>
-                                    <td>
-                                        <Badge className={chipClass(row.state)} size="sm">
-                                            {row.state}
-                                        </Badge>
-                                    </td>
-                                    <td className="font-mono text-xs break-all">{row.endpoint}</td>
-                                    <td className="font-mono text-xs">{row.envName === '' ? '—' : row.envName}</td>
-                                    <td>{row.calls ?? '—'}</td>
-                                    <td>{row.errorRate === null ? '—' : `${Math.round(row.errorRate * 100)}%`}</td>
-                                    <td>{formatWhen(row.lastCall)}</td>
-                                    <td>{row.authDenials ?? '—'}</td>
-                                </tr>
-                            ))}
-                        </tbody>
-                    </table>
+                <CardBody className={rows.length === 0 ? undefined : 'p-0'}>
+                    {rows.length === 0 ? (
+                        <p className="text-sm text-base-content/70" data-testid="integrations-summary-no-match">
+                            No surface matches “{query}”.
+                        </p>
+                    ) : (
+                        <div className="min-h-0 max-h-[70vh] flex-1 overflow-auto">
+                            <table className="table table-sm w-full" data-testid="integrations-summary-table">
+                                <SortableTableHead
+                                    columns={SUMMARY_COLUMNS}
+                                    sort={summarySort}
+                                    onSort={(column) => setSummarySort((prev) => toggleTableSort(prev, column))}
+                                    sortAttr="data-summary-sort"
+                                />
+                                <tbody>
+                                    {rows.map((row) => (
+                                        <tr
+                                            key={row.surface}
+                                            className="hover:bg-base-200/70"
+                                            data-testid={`integrations-row-${row.surface}`}
+                                        >
+                                            <td className="font-semibold">{row.label}</td>
+                                            <td>
+                                                <Badge className={chipClass(row.state)} size="sm">
+                                                    {row.state}
+                                                </Badge>
+                                            </td>
+                                            <td className="font-mono text-xs break-all">{row.endpoint}</td>
+                                            <td className="font-mono text-xs">
+                                                {row.envName === '' ? '—' : row.envName}
+                                            </td>
+                                            <td className="text-right font-mono tabular-nums">{row.calls ?? '—'}</td>
+                                            <td className="text-right font-mono tabular-nums">
+                                                {row.errorRate === null ? '—' : `${Math.round(row.errorRate * 100)}%`}
+                                            </td>
+                                            <td>{formatWhen(row.lastCall)}</td>
+                                            <td className="text-right font-mono tabular-nums">
+                                                {row.authDenials ?? '—'}
+                                            </td>
+                                        </tr>
+                                    ))}
+                                </tbody>
+                            </table>
+                        </div>
+                    )}
                 </CardBody>
             </Card>
         </div>

@@ -9,10 +9,31 @@ import {
     inboxLink,
     type ProtocolEventRow,
     requestState,
+    sortRowsBy,
     systemEventLink,
+    type TableSort,
+    toggleTableSort,
     traceLink,
 } from './helpers';
 import { IntegrationDetails } from './IntegrationDetails';
+import { type SortableColumn, SortableTableHead } from './SortableTableHead';
+
+type A2aIntakeColumn = 'member' | 'received' | 'replayed' | 'conflict' | 'cancelled';
+const A2A_INTAKE_COLUMNS: ReadonlyArray<SortableColumn<A2aIntakeColumn>> = [
+    { key: 'member', label: 'Member' },
+    { key: 'received', label: 'Received', align: 'right' },
+    { key: 'replayed', label: 'Replayed', align: 'right' },
+    { key: 'conflict', label: 'Conflict', align: 'right' },
+    { key: 'cancelled', label: 'Cancelled', align: 'right' },
+];
+
+type A2aTaskColumn = 'messageId' | 'requestKey' | 'runState' | 'runId';
+const A2A_TASK_COLUMNS: ReadonlyArray<SortableColumn<A2aTaskColumn>> = [
+    { key: 'messageId', label: 'Message' },
+    { key: 'requestKey', label: 'Request key' },
+    { key: 'runState', label: 'Run state' },
+    { key: 'runId', label: 'Run' },
+];
 
 /** The inspector's one-shot state: nothing fetched yet, in flight, the JSON text, or the failure. */
 type CardState =
@@ -148,6 +169,7 @@ export function A2aConfigDrawer({
     events,
     usage,
     fetchCard,
+    inline = false,
 }: {
     status: IntegrationsStatus;
     requests: InboxRequestRow[];
@@ -155,12 +177,50 @@ export function A2aConfigDrawer({
     events: ProtocolEventRow[];
     usage: IntegrationsUsage | null;
     fetchCard?: (url: string) => Promise<Response>;
+    inline?: boolean;
 }) {
-    const members = usage?.a2a ?? [];
+    const [intakeSort, setIntakeSort] = useState<TableSort<A2aIntakeColumn> | null>(null);
+    const [taskSort, setTaskSort] = useState<TableSort<A2aTaskColumn> | null>(null);
+    const members = sortRowsBy(
+        usage?.a2a ?? [],
+        intakeSort,
+        (member, column) => {
+            switch (column) {
+                case 'member':
+                    return member.member;
+                case 'received':
+                    return member.received;
+                case 'replayed':
+                    return member.replayed;
+                case 'conflict':
+                    return member.conflict;
+                case 'cancelled':
+                    return member.cancelled;
+            }
+        },
+        (member) => member.member,
+    );
+    const sortedRequests = sortRowsBy(
+        requests,
+        taskSort,
+        (request, column) => {
+            switch (column) {
+                case 'messageId':
+                    return request.messageId;
+                case 'requestKey':
+                    return request.requestKey;
+                case 'runState':
+                    return requestState(request);
+                case 'runId':
+                    return request.runId;
+            }
+        },
+        (request) => request.messageId,
+    );
     // Only this surface's refusals: an mcp denial is the MCP tab's to explain (1439 R1).
     const denials = (usage?.authDenied ?? []).filter((entry) => entry.surface === 'a2a');
     return (
-        <IntegrationDetails title="A2A configuration">
+        <IntegrationDetails title="A2A configuration" inline={inline}>
             <Card>
                 <CardBody>
                     <h3 className="text-sm font-semibold mb-2">Members</h3>
@@ -239,28 +299,26 @@ export function A2aConfigDrawer({
                             No A2A intake in this window.
                         </p>
                     ) : (
-                        <table className="table table-sm w-full" data-testid="integrations-a2a-usage-members">
-                            <thead>
-                                <tr>
-                                    <th scope="col">Member</th>
-                                    <th scope="col">Received</th>
-                                    <th scope="col">Replayed</th>
-                                    <th scope="col">Conflict</th>
-                                    <th scope="col">Cancelled</th>
-                                </tr>
-                            </thead>
-                            <tbody>
-                                {members.map((member) => (
-                                    <tr key={member.member}>
-                                        <td className="font-mono text-xs">{member.member}</td>
-                                        <td>{member.received}</td>
-                                        <td>{member.replayed}</td>
-                                        <td>{member.conflict}</td>
-                                        <td>{member.cancelled}</td>
-                                    </tr>
-                                ))}
-                            </tbody>
-                        </table>
+                        <div className="min-h-0 max-h-[70vh] flex-1 overflow-auto">
+                            <table className="table table-sm w-full" data-testid="integrations-a2a-usage-members">
+                                <SortableTableHead
+                                    columns={A2A_INTAKE_COLUMNS}
+                                    sort={intakeSort}
+                                    onSort={(column) => setIntakeSort((prev) => toggleTableSort(prev, column))}
+                                />
+                                <tbody>
+                                    {members.map((member) => (
+                                        <tr key={member.member} className="hover:bg-base-200/70">
+                                            <td className="font-mono text-xs">{member.member}</td>
+                                            <td className="text-right font-mono tabular-nums">{member.received}</td>
+                                            <td className="text-right font-mono tabular-nums">{member.replayed}</td>
+                                            <td className="text-right font-mono tabular-nums">{member.conflict}</td>
+                                            <td className="text-right font-mono tabular-nums">{member.cancelled}</td>
+                                        </tr>
+                                    ))}
+                                </tbody>
+                            </table>
+                        </div>
                     )}
                 </CardBody>
             </Card>
@@ -290,45 +348,44 @@ export function A2aConfigDrawer({
                     {requests.length === 0 ? (
                         <p className="text-sm text-base-content/70">No A2A tasks yet.</p>
                     ) : (
-                        <table className="table table-sm w-full" data-testid="integrations-a2a-tasks">
-                            <thead>
-                                <tr>
-                                    <th scope="col">Message</th>
-                                    <th scope="col">Request key</th>
-                                    <th scope="col">Run state</th>
-                                    <th scope="col">Run</th>
-                                </tr>
-                            </thead>
-                            <tbody>
-                                {requests.map((request) => {
-                                    const link = traceLink(request.runId);
-                                    return (
-                                        <tr key={request.messageId}>
-                                            <td className="font-mono text-xs">
-                                                <a className="link" href={inboxLink()}>
-                                                    {request.messageId}
-                                                </a>
-                                            </td>
-                                            <td className="font-mono text-xs">{request.requestKey ?? '—'}</td>
-                                            <td>{requestState(request)}</td>
-                                            <td className="font-mono text-xs">
-                                                {link === null ? (
-                                                    (request.runId ?? '—')
-                                                ) : (
-                                                    <a
-                                                        className="link"
-                                                        href={link}
-                                                        data-testid={`integrations-a2a-run-${request.messageId}`}
-                                                    >
-                                                        {request.runId}
+                        <div className="min-h-0 max-h-[70vh] flex-1 overflow-auto">
+                            <table className="table table-sm w-full" data-testid="integrations-a2a-tasks">
+                                <SortableTableHead
+                                    columns={A2A_TASK_COLUMNS}
+                                    sort={taskSort}
+                                    onSort={(column) => setTaskSort((prev) => toggleTableSort(prev, column))}
+                                />
+                                <tbody>
+                                    {sortedRequests.map((request) => {
+                                        const link = traceLink(request.runId);
+                                        return (
+                                            <tr key={request.messageId} className="hover:bg-base-200/70">
+                                                <td className="font-mono text-xs">
+                                                    <a className="link" href={inboxLink()}>
+                                                        {request.messageId}
                                                     </a>
-                                                )}
-                                            </td>
-                                        </tr>
-                                    );
-                                })}
-                            </tbody>
-                        </table>
+                                                </td>
+                                                <td className="font-mono text-xs">{request.requestKey ?? '—'}</td>
+                                                <td>{requestState(request)}</td>
+                                                <td className="font-mono text-xs">
+                                                    {link === null ? (
+                                                        (request.runId ?? '—')
+                                                    ) : (
+                                                        <a
+                                                            className="link"
+                                                            href={link}
+                                                            data-testid={`integrations-a2a-run-${request.messageId}`}
+                                                        >
+                                                            {request.runId}
+                                                        </a>
+                                                    )}
+                                                </td>
+                                            </tr>
+                                        );
+                                    })}
+                                </tbody>
+                            </table>
+                        </div>
                     )}
                 </CardBody>
             </Card>
