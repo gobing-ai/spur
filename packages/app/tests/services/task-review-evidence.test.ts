@@ -20,7 +20,10 @@ import { finalizeVerdictRows } from '../../src/services/task-verdict';
 const TASK_AC = ['- [ ] AC1 — Typed rows resolve to evidence', '- [ ] AC2 — Projection stays deterministic'].join('\n');
 const TASK_REQS = ['- [ ] R1. Certify only with current evidence.', '- [ ] R2. Preserve Markdown parity.'].join('\n');
 
-const DECLARED = declaredCriteria(TASK_REQS, TASK_AC);
+const DECLARED = declaredCriteria(TASK_REQS, TASK_AC, [
+    'R7 — Projection stays deterministic',
+    'R9 — Typed rows resolve to evidence',
+]);
 
 const TREE = 'tree-abc';
 
@@ -122,6 +125,7 @@ describe('typed review validation', () => {
             certJson({
                 requirements: [
                     { id: 'R1', status: 'MET', evidenceType: 'test', evidenceRefs: ['test:covers verdict rows'] },
+                    { id: 'R2', status: 'MET', evidenceType: 'command', evidenceRefs: ['gate:test'] },
                 ],
                 acceptanceCriteria: [
                     { id: 'AC1', status: 'MET', evidenceType: 'command', evidenceRefs: ['gate:test'] },
@@ -139,6 +143,31 @@ describe('typed review validation', () => {
         expect(result.acceptanceCriteria.map((row) => row.evidence)).toEqual([
             'bun run test (PASS)',
             'apps/cli/src/commands/task/verdict.ts:10',
+        ]);
+    });
+
+    test('requires every declared criterion and projects resolved rows in task order', () => {
+        const result = validate(
+            parseTypedReviewCert(
+                certJson({
+                    requirements: [
+                        { id: 'R2', status: 'PARTIAL', evidenceType: 'test', evidenceRefs: ['test:missing'] },
+                        {
+                            id: 'R1',
+                            status: 'PARTIAL',
+                            evidenceType: 'test',
+                            evidenceRefs: ['test:covers verdict rows'],
+                        },
+                    ],
+                }),
+            ),
+        );
+        expect(result.rejections).toContain('missing-id:AC1');
+        expect(result.rejections).toContain('missing-id:AC2');
+        expect(result.rejections).toContain('foreign-ref:test:missing');
+        expect(result.requirements.map(({ id, evidence }) => [id, evidence])).toEqual([
+            ['R1', 'covers verdict rows (pass)'],
+            ['R2', ''],
         ]);
     });
 
@@ -245,13 +274,10 @@ describe('typed review validation', () => {
                 ],
             }),
         );
-        const validation = validate(cert);
-        const finalized = finalizeVerdictRows({
-            requirements: validation.requirements,
-            acceptanceCriteria: validation.acceptanceCriteria,
-            taskCheckPassed: true,
-            checks: validation.checks,
+        const validation = validate(cert, {
+            declared: declaredCriteria('- [ ] R1. Certify only with current evidence.', TASK_AC.split('\n')[0] ?? ''),
         });
+        const finalized = finalizeVerdictRows({ ...validation, taskCheckPassed: true });
         // R2 parity: the Markdown path downgrades the same row, so both intakes agree.
         expect(finalized.verdict).toBe('PARTIAL');
         expect(finalized.acceptanceCriteria?.[0]?.status).toBe('PARTIAL');
@@ -260,7 +286,9 @@ describe('typed review validation', () => {
 
 describe('declared criteria and aliases', () => {
     test('canonicalizes AC-N and scenario-title aliases onto the declared AC identity', () => {
-        expect(canonicalRowId('AC-2', DECLARED)).toBe('AC2');
+        expect(canonicalRowId('AC-1', DECLARED)).toBe('AC2');
+        expect(canonicalRowId('AC-2', DECLARED)).toBe('AC1');
+        expect(canonicalRowId('R7 — Projection stays deterministic', DECLARED)).toBe('AC2');
         expect(canonicalRowId('AC1 — Typed rows resolve to evidence', DECLARED)).toBe('AC1');
         expect(canonicalRowId('typed rows resolve to evidence', DECLARED)).toBe('AC1');
         expect(canonicalRowId('no such criterion', DECLARED)).toBeNull();
@@ -280,6 +308,11 @@ describe('typed cert parsing', () => {
     test('a malformed JSON body fails closed instead of falling back to Markdown', () => {
         const parsed = parseTypedReviewCert('{"runId": "run-1", oops');
         expect(parsed).not.toBeNull();
+        expect(parsed?.requirements).toEqual([]);
+    });
+
+    test('rejects a typed cert that mixes valid rows with malformed rows', () => {
+        const parsed = parseTypedReviewCert(certJson({ requirements: [{ id: 'R1', status: 'MET' }, null] }));
         expect(parsed?.requirements).toEqual([]);
     });
 });

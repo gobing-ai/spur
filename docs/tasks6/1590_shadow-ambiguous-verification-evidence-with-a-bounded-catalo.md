@@ -4,7 +4,7 @@ name: Shadow ambiguous verification evidence with a bounded catalog decision
 status: done
 template: feature-impl
 created_at: 2026-12-14T06:58:41.693Z
-updated_at: "2026-12-14T08:39:03.312Z"
+updated_at: "2026-12-14T22:35:41.504Z"
 feature_id: P13
 priority: P2
 estimate_hours: 5
@@ -91,17 +91,17 @@ The candidate file carries the validated row identity and its cited evidence; th
 
 **Pipeline verify results**
 
-- Verdict: PASS (from verdict artifact)
+- Verdict: PARTIAL (from verdict artifact)
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | cd packages/app && bun test --timeout 20000 --coverage --coverage-reporter=text tests/services/feature-check-reopen-guard.test.ts tests/services/feature-check.test.ts tests/services/task-review-evidence.test.ts tests/services/task-verdict.test.ts tests/workflow/actions/decide-catalog.test.ts tests/workflow/actions/decide-optional-catalog.test.ts tests/workflow/actions/decide.test.ts tests/workflow/composition-lint-job-await.test.ts tests/workflow/composition-lint.test.ts tests/workflow/decide-validate-catalog.test.ts tests/workflow/decide.test.ts tests/workflow/pipeline-action-budget.test.ts tests/workflow/task-pipeline-proof-chain.test.ts tests/workflow/task-pipeline-proportional-routing.test.ts (PASS) |
-| R2 | MET | cd packages/app && bun test --timeout 20000 --coverage --coverage-reporter=text tests/services/feature-check-reopen-guard.test.ts tests/services/feature-check.test.ts tests/services/task-review-evidence.test.ts tests/services/task-verdict.test.ts tests/workflow/actions/decide-catalog.test.ts tests/workflow/actions/decide-optional-catalog.test.ts tests/workflow/actions/decide.test.ts tests/workflow/composition-lint-job-await.test.ts tests/workflow/composition-lint.test.ts tests/workflow/decide-validate-catalog.test.ts tests/workflow/decide.test.ts tests/workflow/pipeline-action-budget.test.ts tests/workflow/task-pipeline-proof-chain.test.ts tests/workflow/task-pipeline-proportional-routing.test.ts (PASS), bun run test-pre-check (PASS) |
+| R1 | PARTIAL | `packages/app/tests/workflow/task-pipeline-proof-chain.test.ts` confirms one opt-in shadow step after approval with no lifecycle consumers. The workflow can still select a PARTIAL row rendered from legacy Markdown or a rejected typed verdict and can expose an earlier shadow result after a failed retry. The workflow edit awaits explicit authorization. |
+| R2 | MET | `packages/app/tests/workflow/actions/decide-optional-catalog.test.ts` and `packages/app/tests/workflow/actions/decide-catalog.test.ts` verify optional absent-policy fallback, disabled and unavailable paths, validation, and diagnostics for invalid definitions. |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 | MET | command | cd packages/app && bun test --timeout 20000 --coverage --coverage-reporter=text tests/services/feature-check-reopen-guard.test.ts tests/services/feature-check.test.ts tests/services/task-review-evidence.test.ts tests/services/task-verdict.test.ts tests/workflow/actions/decide-catalog.test.ts tests/workflow/actions/decide-optional-catalog.test.ts tests/workflow/actions/decide.test.ts tests/workflow/composition-lint-job-await.test.ts tests/workflow/composition-lint.test.ts tests/workflow/decide-validate-catalog.test.ts tests/workflow/decide.test.ts tests/workflow/pipeline-action-budget.test.ts tests/workflow/task-pipeline-proof-chain.test.ts tests/workflow/task-pipeline-proportional-routing.test.ts (PASS) |
-| AC2 | MET | command | bun run test-pre-check (PASS) |
+| R1 — Ambiguous evidence receives a bounded decision without completion authority | PARTIAL | test | The workflow proof-chain passes. The candidate extraction still needs to require a valid typed verdict from this review attempt. |
+| R2 — Pipeline-local catalog policy respects project overrides | MET | test | `bun test tests/workflow/actions/decide-optional-catalog.test.ts tests/workflow/actions/decide-catalog.test.ts` in packages/app passed. |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review

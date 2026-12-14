@@ -304,21 +304,29 @@ describe('task-pipeline.yaml structure (task 0062)', () => {
 
     test('R4: approve is a HITL gate (hitl.confirm)', () => {
         // D65 1239 R1/R5 (ADR-140 item 5): the standalone `approve` state became a decision
-        // point at the END of `review`, after certification. Same confirmation, same three
+        // point in `review`, after certification. Same confirmation, same three
         // outcomes (accept / deny / cancel) routed by the review guards.
         expect(stateIds).not.toContain('approve');
         const reviewSteps = yaml.states.find((s) => s.id === 'review')?.onEnter ?? [];
         const hitl = reviewSteps.find((a) => a.kind === 'hitl.confirm');
         expect(hitl).toBeDefined();
         // It runs AFTER the certification fold: asking before the verdict/residual check would
-        // approve a task the review had not yet certified. The only action that follows it is
-        // the answer's fold into the approval token (it reads what the decision point captured).
+        // approve a task the review had not yet certified. The approval token is folded before
+        // the advisory shadow decision reads its own evidence.
         const hitlIdx = reviewSteps.indexOf(hitl as { kind: string });
         const certifyIdx = reviewSteps.findIndex((a) => String(a.options?.command ?? '').includes('-review.status'));
         expect(certifyIdx).toBeGreaterThanOrEqual(0);
         expect(hitlIdx).toBeGreaterThan(certifyIdx);
-        // Order stays: ... hitl.confirm → answer fold.
-        expect(reviewSteps.slice(hitlIdx + 1).map((a) => a.kind)).toEqual(['shell']);
+        const [fold, candidate, shadow, ...remaining] = reviewSteps.slice(hitlIdx + 1);
+        expect(fold?.kind).toBe('shell');
+        expect(String(fold?.options?.command)).toContain('-approval.status');
+        expect(candidate?.kind).toBe('shell');
+        expect(String(candidate?.options?.command)).toContain('-verification-evidence-candidate.md');
+        expect(shadow).toMatchObject({
+            kind: 'decide',
+            options: { id: 'verification-evidence-shadow', skipWhenEvidenceEmpty: true },
+        });
+        expect(remaining).toEqual([]);
         expect(String(hitl?.options?.prompt ?? '')).toContain(tpl('wbs'));
         // 1236: answered through the decision-point responder, not a `pause: true` state.
         expect(String(JSON.stringify(hitl?.options?.decision ?? {}))).toContain('"mode":"evidence"');

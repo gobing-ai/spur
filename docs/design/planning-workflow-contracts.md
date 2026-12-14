@@ -496,6 +496,14 @@ malformed answer. The current precheck is the single `task check --precheck` gua
 `spur task verdict --from-answer` then owned answer linting; the slim-harness refactor retired answer
 linting entirely — `--from-answer` only derives the verdict.
 
+**Typed review certification (F97 1589).** The review pipeline captures a manifest for the
+workflow run and current Git tree. A full gate receipt contributes command rows only when the
+gate's reuse check accepts its task and tree. Named tests come from that tree's gate output.
+The typed cert must name the current task and run and cover every declared requirement and AC
+once. Resolved rows are emitted in task order and pass through the same evidence rules as
+Markdown. A present typed file that fails validation writes a non-PASS verdict. The pipeline
+uses its Markdown cert when the typed file is absent, and standalone Markdown remains supported.
+
 **Run status (ADR-044):** terminal states partition into success and failure via an optional
 `failureStates` subset of `terminalStates` (declared per workflow; absent ⇒ today's behavior). Landing
 in a failure terminal finalizes the run as `status: "failed"` through `lifecycle.fail` — the persisted

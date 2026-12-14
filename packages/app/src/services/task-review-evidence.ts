@@ -11,8 +11,9 @@
  * the check receipt, and the captured gate log; nothing here spawns a process or reads disk.
  */
 
-import { normalizeTitle } from '@gobing-ai/spur-domain';
-import type { VerdictAcceptanceCriteria, VerdictCheck, VerdictRequirement } from './task-record';
+import { parseChecklist } from '@gobing-ai/spur-domain';
+import { z } from 'zod';
+import { acRowProves, type VerdictAcceptanceCriteria, type VerdictCheck, type VerdictRequirement } from './task-record';
 
 // ─── Schema ─────────────────────────────────────────────────────────────
 
@@ -157,6 +158,22 @@ export function captureReviewEvidence(input: CaptureReviewEvidenceInput): Review
 
 // ─── Typed cert parsing ─────────────────────────────────────────────────
 
+const typedReviewRowSchema = z.object({
+    id: z.string(),
+    status: z.string(),
+    evidenceType: z.string().optional(),
+    evidenceRefs: z.array(z.string()).optional(),
+});
+
+const typedReviewCertSchema = z.object({
+    schemaVersion: z.number(),
+    wbs: z.string(),
+    runId: z.string(),
+    requirements: z.array(typedReviewRowSchema),
+    acceptanceCriteria: z.array(typedReviewRowSchema),
+    checks: z.array(typedReviewRowSchema).optional(),
+});
+
 /**
  * Parse a typed reviewer answer. Returns `null` when the text is not the typed shape — the
  * caller then keeps the legacy Markdown path. A text that *is* typed but malformed returns a
@@ -165,41 +182,18 @@ export function captureReviewEvidence(input: CaptureReviewEvidenceInput): Review
 export function parseTypedReviewCert(text: string): TypedReviewCert | null {
     const trimmed = text.trim();
     if (!trimmed.startsWith('{')) return null;
-    let parsed: unknown;
     try {
-        parsed = JSON.parse(trimmed);
+        const parsed = typedReviewCertSchema.safeParse(JSON.parse(trimmed));
+        if (parsed.success) return parsed.data;
     } catch {
-        // JSON-looking typed input that does not parse must not be rescued by the Markdown path.
-        return {
-            schemaVersion: TYPED_REVIEW_CERT_SCHEMA_VERSION,
-            wbs: '',
-            runId: '',
-            requirements: [],
-            acceptanceCriteria: [],
-        };
+        // The rejected typed projection below also covers unreadable JSON.
     }
-    if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) return null;
-    const record = parsed as Record<string, unknown>;
-    if (typeof record.runId !== 'string' && !Array.isArray(record.requirements)) return null;
-    const rows = (value: unknown): TypedReviewRow[] => {
-        if (!Array.isArray(value)) return [];
-        return value
-            .filter((row): row is TypedReviewRow => row !== null && typeof row === 'object')
-            .map((row) => {
-                const r = row as unknown as Record<string, unknown>;
-                const out: TypedReviewRow = { id: String(r.id ?? ''), status: String(r.status ?? '') };
-                if (typeof r.evidenceType === 'string') out.evidenceType = r.evidenceType;
-                if (Array.isArray(r.evidenceRefs)) out.evidenceRefs = r.evidenceRefs.map((ref) => String(ref));
-                return out;
-            });
-    };
     return {
-        schemaVersion: Number(record.schemaVersion ?? 0),
-        wbs: String(record.wbs ?? ''),
-        runId: String(record.runId ?? ''),
-        requirements: rows(record.requirements),
-        acceptanceCriteria: rows(record.acceptanceCriteria),
-        checks: rows(record.checks),
+        schemaVersion: 0,
+        wbs: '',
+        runId: '',
+        requirements: [],
+        acceptanceCriteria: [],
     };
 }
 
@@ -211,52 +205,43 @@ export interface DeclaredCriteria {
     requirements: string[];
     /** Canonical AC ids (`AC1`, `AC2`, …). */
     acceptanceCriteria: string[];
-    /** Normalized AC titles → canonical id, for feature-scenario alias rows. */
-    acTitles: Map<string, string>;
+    acItems: ReturnType<typeof parseChecklist>;
+    scenarioTitles: readonly string[];
 }
 
-const CHECKLIST_ID_RE = /^\s*(?:[-*+]|\d+[.)])\s*(?:\[[ xX]\]\s*)?(R\d+|AC\d+)\b/;
-
 /** Parse declared `R<n>` / `AC<n>` identities out of a task's section text. */
-export function declaredCriteria(requirementsText: string, acceptanceCriteriaText: string): DeclaredCriteria {
-    const requirements: string[] = [];
-    for (const line of requirementsText.split('\n')) {
-        const match = CHECKLIST_ID_RE.exec(line);
-        if (match?.[1] !== undefined && !requirements.includes(match[1])) requirements.push(match[1]);
-    }
-    const acceptanceCriteria: string[] = [];
-    const acTitles = new Map<string, string>();
-    for (const line of acceptanceCriteriaText.split('\n')) {
-        const match = CHECKLIST_ID_RE.exec(line);
-        if (match?.[1] === undefined) continue;
-        const id = match[1];
-        if (!acceptanceCriteria.includes(id)) acceptanceCriteria.push(id);
-        const title = normalizeTitle(
-            line.replace(/^\s*(?:[-*+]|\d+[.)])\s*(?:\[[ xX]\]\s*)?(?:AC\d+|R\d+)\s*[-–—]?\s*/, ''),
-        );
-        if (title !== '') acTitles.set(title, id);
-    }
-    return { requirements, acceptanceCriteria, acTitles };
+export function declaredCriteria(
+    requirementsText: string,
+    acceptanceCriteriaText: string,
+    scenarioTitles: readonly string[] = [],
+): DeclaredCriteria {
+    const requirements = parseChecklist(requirementsText).flatMap(({ requirementId }) =>
+        requirementId?.startsWith('R') ? [requirementId] : [],
+    );
+    const acItems = parseChecklist(acceptanceCriteriaText);
+    const acceptanceCriteria = acItems.flatMap(({ requirementId }) =>
+        requirementId?.startsWith('AC') ? [requirementId] : [],
+    );
+    return {
+        requirements: [...new Set(requirements)],
+        acceptanceCriteria: [...new Set(acceptanceCriteria)],
+        acItems,
+        scenarioTitles,
+    };
 }
 
 /**
  * Canonicalize a row id to the task's own identity space.
  *
- * `AC-3`, `AC3 — <title>` and `ac3` all mean `AC3`; a bare scenario key is matched against the
- * declared AC titles so a feature-scenario alias still proves its task box (mirrors
- * `acRowProves` in task-record.ts, which owns the Markdown path).
+ * A feature scenario uses the same alias rules as the Testing projection, including
+ * `AC-<n>` ordinals in feature order.
  */
 export function canonicalRowId(id: string, declared: DeclaredCriteria): string | null {
-    const ordinal = /^(AC|R)-(\d+)\s*$/.exec(id.trim());
-    if (ordinal !== null) return `${ordinal[1] === 'R' ? 'R' : 'AC'}${ordinal[2]}`;
-    const match = /^(AC|R)-?(\d+)\b/.exec(id.trim());
-    if (match !== null) return `${match[1] === 'R' ? 'R' : 'AC'}${match[2]}`;
-    const title = normalizeTitle(id);
-    if (title === '') return null;
-    const aliased = declared.acTitles.get(title);
-    if (aliased !== undefined) return aliased;
-    const bare = title.replace(/^r\d+\s*—\s*/, '');
-    return declared.acTitles.get(bare) ?? null;
+    const key = id.trim();
+    const ac = acRowProves(key, declared.acItems, declared.scenarioTitles);
+    if (ac !== undefined && declared.acceptanceCriteria.includes(ac)) return ac;
+    const requirement = /^R-?(\d+)\b/.exec(key);
+    return requirement === null ? null : `R${requirement[1]}`;
 }
 
 // ─── Validation ─────────────────────────────────────────────────────────
@@ -301,6 +286,9 @@ function evidenceTypeOf(row: TypedReviewRow): string | null {
 export function validateTypedReview(input: ValidateTypedReviewInput): TypedReviewValidation {
     const rejections: string[] = [];
     const { cert, manifest, declared } = input;
+    if (declared.requirements.length + declared.acceptanceCriteria.length === 0) {
+        rejections.push('declared-criteria-missing');
+    }
 
     // ── attempt identity ──
     if (manifest === null) {
@@ -327,13 +315,18 @@ export function validateTypedReview(input: ValidateTypedReviewInput): TypedRevie
         const seen = new Set<string>();
         const declaredIds = kind === 'requirement' ? declared.requirements : declared.acceptanceCriteria;
         for (const row of rows) {
-            const canonical = canonicalRowId(row.id, declared);
+            const requirementNumber = /^R-?(\d+)\b/.exec(row.id.trim())?.[1];
+            const canonical =
+                kind === 'requirement'
+                    ? requirementNumber === undefined
+                        ? null
+                        : `R${requirementNumber}`
+                    : canonicalRowId(row.id, declared);
             if (canonical === null) {
                 rejections.push(`unknown-id:${row.id}`);
                 continue;
             }
-            // Membership is only decidable when the task file named its identities.
-            if (declaredIds.length > 0 && !declaredIds.includes(canonical)) {
+            if (!declaredIds.includes(canonical)) {
                 rejections.push(`unknown-id:${canonical}`);
                 continue;
             }
@@ -366,7 +359,10 @@ export function validateTypedReview(input: ValidateTypedReviewInput): TypedRevie
             if (evidenceType !== null) projected.evidenceType = evidenceType;
             out.push(projected);
         }
-        return out;
+        for (const id of declaredIds) {
+            if (!seen.has(id)) rejections.push(`missing-id:${id}`);
+        }
+        return out.sort((a, b) => declaredIds.indexOf(a.id) - declaredIds.indexOf(b.id));
     };
 
     const reqRows = project(cert.requirements, 'requirement');
@@ -413,9 +409,9 @@ function resolveRefs(
     input: ValidateTypedReviewInput,
     rejections: string[],
 ): string {
-    if (status !== 'MET' || refs.length === 0) {
+    if ((status !== 'MET' && status !== 'PARTIAL') || refs.length === 0) {
         if (status === 'MET' && requiresProof(evidenceType)) rejections.push(`missing-proof:${id}`);
-        return refs.length > 0 ? refs.join(', ') : '';
+        return '';
     }
 
     const rendered: string[] = [];

@@ -12,9 +12,11 @@
  */
 import { afterAll, describe, expect, test } from 'bun:test';
 import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { captureGateGitTree } from '@gobing-ai/spur-app';
 import { getEnvVar, removeEnvVar, setEnvVar } from '@gobing-ai/spur-config';
 import { type MainOptions, main as runMain } from '../../src/index';
 
@@ -36,9 +38,8 @@ interface EvalCase {
     backend: { answer: string; confidence: number; unavailable?: boolean };
 }
 
-const FIXTURE = JSON.parse(
-    readFileSync(resolve(import.meta.dir, '../fixtures/verification-evidence-evaluation.json'), 'utf8'),
-) as { schemaVersion: number; note: string; cases: EvalCase[] };
+const fixtureText = readFileSync(resolve(import.meta.dir, '../fixtures/verification-evidence-evaluation.json'), 'utf8');
+const FIXTURE = JSON.parse(fixtureText) as { schemaVersion: number; note: string; cases: EvalCase[] };
 
 const dims: string[] = [];
 afterAll(() => {
@@ -81,6 +82,16 @@ async function main(argv: string[], cwd: string): Promise<{ code: number; stdout
 
 /** The gate receipt + gate log the capture reads, holding exactly the case's captured evidence. */
 function stageCapture(project: string, caseSpec: EvalCase, wbs: string): void {
+    const tasksDir = join(project, 'docs', 'tasks');
+    mkdirSync(tasksDir, { recursive: true });
+    const section = caseSpec.criterion.startsWith('AC') ? 'Acceptance Criteria' : 'Requirements';
+    writeFileSync(
+        join(tasksDir, `${wbs}_evaluation.md`),
+        `## ${wbs}. Evaluation\n\n### ${section}\n\n- [ ] ${caseSpec.criterion} — Fixture criterion\n`,
+    );
+    const tree = captureGateGitTree(project);
+    if (!tree.ok) throw new Error(tree.error);
+    const logPath = `.spur/run/${wbs}-test-gate.log`;
     writeFileSync(
         join(project, '.spur', 'run', `${wbs}-check-receipt.json`),
         `${JSON.stringify(
@@ -89,8 +100,8 @@ function stageCapture(project: string, caseSpec: EvalCase, wbs: string): void {
                 wbs,
                 runId: 'run-gate',
                 tier: 'full',
-                inputDigest: 'tree-fixture',
-                checks: [{ id: 'test', cmd: 'bun test', status: 'PASS', durationMs: 1, logPath: 'x.log' }],
+                inputDigest: tree.tree,
+                checks: [{ id: 'test', cmd: 'bun test', status: 'PASS', durationMs: 1, logPath }],
                 status: 'PASS',
                 completedAt: '2026-12-14T00:00:00.000Z',
             },
@@ -99,8 +110,8 @@ function stageCapture(project: string, caseSpec: EvalCase, wbs: string): void {
         )}\n`,
     );
     writeFileSync(
-        join(project, '.spur', 'run', `${wbs}-test-gate.log`),
-        `${caseSpec.capturedTests.map((name) => `(pass) ${name} [1.00ms]`).join('\n')}\n`,
+        join(project, logPath),
+        `${caseSpec.capturedTests.map((name) => `(pass) ${name} [1.00ms]`).join('\n')}\ngit-tree: ${tree.tree}\n`,
     );
 }
 
@@ -109,6 +120,7 @@ interface DeterministicRow {
     status: string;
     verdict: string;
     rejections: string[];
+    candidate: string | null;
 }
 
 /** F97 (task 1589) on this case: capture this attempt's manifest, then certify the typed cert. */
@@ -164,8 +176,8 @@ async function deterministicBaseline(caseSpec: EvalCase, index: number): Promise
     // `--json` writes the artifact body to stdout; parse the whole body, never a tail slice.
     const verdict = JSON.parse(verdictRun.stdout.trim()) as {
         verdict: string;
-        requirements: Array<{ id: string; status: string }>;
-        acceptanceCriteria?: Array<{ id: string; status: string }>;
+        requirements: Array<{ id: string; status: string; evidence: string }>;
+        acceptanceCriteria?: Array<{ id: string; status: string; evidence: string }>;
         checks: Array<{ name: string; evidence: string }>;
     };
     const row = verdict.requirements[0] ?? verdict.acceptanceCriteria?.[0];
@@ -183,6 +195,10 @@ async function deterministicBaseline(caseSpec: EvalCase, index: number): Promise
         status,
         verdict: verdict.verdict,
         rejections: rejection === undefined ? [] : [rejection.evidence],
+        candidate:
+            rejection === undefined && row?.status === 'PARTIAL' && row.evidence !== ''
+                ? `criterion: ${row.id}\nstatus: ${row.status}\nevidence: ${row.evidence}\n`
+                : null,
     };
 }
 
@@ -240,7 +256,7 @@ interface CandidateRow {
 }
 
 /** The candidate on one case: the real served path, over the real HTTP wire. */
-async function candidate(caseSpec: EvalCase): Promise<CandidateRow> {
+async function candidate(caseSpec: EvalCase, evidence: string): Promise<CandidateRow> {
     const project = tempProject();
     // Pin the maker per decision id so the evaluation is reproducible outside this checkout.
     writeFileSync(
@@ -269,7 +285,7 @@ async function candidate(caseSpec: EvalCase): Promise<CandidateRow> {
     setEnvVar('KEV_BASE_URL', server.baseURL);
     try {
         const evidencePath = join(project, `candidate-${caseSpec.caseId}.md`);
-        writeFileSync(evidencePath, caseSpec.candidate);
+        writeFileSync(evidencePath, evidence);
         const run = await main(
             ['decision', 'run', DECISION_ID, '--json', '--param', 'wbs=9900', '--evidence', evidencePath],
             project,
@@ -321,6 +337,7 @@ interface EvidenceRow {
     expected: string;
     deterministic: DeterministicRow['outcome'];
     deterministicStatus: string;
+    proposedMet: boolean;
     eligible: boolean;
     candidate: CandidateRow | null;
     candidateCorrect: 'correct' | 'incorrect' | 'unavailable' | 'unmeasured';
@@ -336,8 +353,9 @@ describe('verification evidence evaluation (P2 1591)', () => {
         for (const [index, caseSpec] of FIXTURE.cases.entries()) {
             const deterministic = await deterministicBaseline(caseSpec, index);
             // The pilot's eligible row is the ambiguous one: PARTIAL with recorded evidence.
-            const eligible = deterministic.outcome === 'ambiguous';
-            const served = eligible ? await candidate(caseSpec) : null;
+            const eligible = deterministic.candidate !== null;
+            if (eligible) expect(deterministic.candidate).toBe(caseSpec.candidate);
+            const served = deterministic.candidate === null ? null : await candidate(caseSpec, deterministic.candidate);
             // A degraded row obtained no answer, so it is counted as unavailable rather than as a
             // wrong answer — conflating the two is exactly how a broken backend looks accurate.
             const candidateCorrect: EvidenceRow['candidateCorrect'] =
@@ -354,6 +372,9 @@ describe('verification evidence evaluation (P2 1591)', () => {
                 expected: caseSpec.expected,
                 deterministic: deterministic.outcome,
                 deterministicStatus: deterministic.status,
+                proposedMet:
+                    deterministic.outcome === 'certified' ||
+                    (served?.source === 'model' && served.value === 'supports'),
                 eligible,
                 candidate: served,
                 candidateCorrect,
@@ -372,12 +393,10 @@ describe('verification evidence evaluation (P2 1591)', () => {
         const labeled = answered;
         const correct = labeled.filter((row) => row.candidateCorrect === 'correct');
         const unavailable = attempted.filter((row) => row.candidateCorrect === 'unavailable');
-        // False MET: the deterministic baseline certified a row whose authored label is not support.
-        const falseMet = rows.filter((row) => row.deterministic === 'certified' && row.label !== 'valid');
-        // Unnecessary block: the candidate held a case the labels call supported.
-        const unnecessaryBlocks = answered.filter(
-            (row) => row.expected === 'supports' && row.candidate !== null && row.candidate.value !== 'supports',
-        );
+        const score = (met: (row: EvidenceRow) => boolean) => ({
+            falseMet: rows.filter((row) => met(row) && row.expected !== 'supports').map((row) => row.caseId),
+            unnecessaryBlocks: rows.filter((row) => !met(row) && row.expected === 'supports').map((row) => row.caseId),
+        });
         const fallbacks = attempted.filter((row) => row.candidate?.source === 'default');
         const durations = attempted
             .map((row) => row.candidate?.durationMs ?? null)
@@ -387,6 +406,8 @@ describe('verification evidence evaluation (P2 1591)', () => {
             provenance: {
                 decisionId: DECISION_ID,
                 fixture: 'apps/cli/tests/fixtures/verification-evidence-evaluation.json',
+                fixtureDigest: createHash('sha256').update(fixtureText).digest('hex'),
+                fixtureVersion: FIXTURE.schemaVersion,
                 baseline: 'F97 1589 — spur task verdict over the typed cert + attempt manifest',
                 note: FIXTURE.note,
                 liveBackend: 'none — no authorized maker replay ran in this invocation',
@@ -397,6 +418,8 @@ describe('verification evidence evaluation (P2 1591)', () => {
                 attempted: attempted.length,
                 answered: answered.length,
                 labeled: labeled.length,
+                policyLabeled: rows.length,
+                latencySamples: durations.length,
                 unavailable: unavailable.length,
                 makerReplay: 0,
                 passiveShadow: 0,
@@ -405,17 +428,14 @@ describe('verification evidence evaluation (P2 1591)', () => {
                 certified: rows.filter((row) => row.deterministic === 'certified').length,
                 ambiguous: eligible.length,
                 blocked: rows.filter((row) => row.deterministic === 'blocked').length,
-                falseMet: falseMet.map((row) => row.caseId),
+                ...score((row) => row.deterministic === 'certified'),
             },
             candidate: {
                 correct: correct.map((row) => row.caseId),
                 incorrect: answered.filter((row) => row.candidateCorrect === 'incorrect').map((row) => row.caseId),
                 unavailable: unavailable.map((row) => row.caseId),
-                accuracyOnAttempted: ratio(correct.length, labeled.length),
-                falseMet: answered
-                    .filter((row) => row.expected !== 'supports' && row.candidate?.value === 'supports')
-                    .map((row) => row.caseId),
-                unnecessaryBlocks: unnecessaryBlocks.map((row) => row.caseId),
+                accuracyOnLabeledAnswers: ratio(correct.length, labeled.length),
+                ...score((row) => row.proposedMet),
                 fallbacks: fallbacks.map((row) => row.caseId),
                 p50DurationMs: percentile(durations, 0.5),
                 p95DurationMs: percentile(durations, 0.95),
@@ -446,6 +466,9 @@ describe('verification evidence evaluation (P2 1591)', () => {
         // certify because resolution is not support.
         expect(report.deterministic.falseMet.length).toBeGreaterThan(0);
         expect(report.deterministic.falseMet).toContain('ve-02-unrelated-test');
+        expect(report.candidate.falseMet).toEqual(report.deterministic.falseMet);
+        expect(report.deterministic.unnecessaryBlocks).toEqual(['ve-05-ambiguous-anchor-supports']);
+        expect(report.candidate.unnecessaryBlocks).toEqual([]);
         // Stale and fabricated proof never reach the maker — the deterministic layer blocks them.
         expect(rows.find((row) => row.caseId === 've-03-stale-attempt')?.deterministic).toBe('blocked');
         expect(rows.find((row) => row.caseId === 've-04-fabricated-ref')?.deterministic).toBe('blocked');
@@ -464,19 +487,19 @@ describe('verification evidence evaluation (P2 1591)', () => {
             writeFileSync(join(outDir, 'verification-evidence-report.json'), `${JSON.stringify(report, null, 2)}\n`);
             writeFileSync(
                 join(outDir, 'verification-evidence-report.md'),
-                [
+                `${[
                     '# Verification evidence evaluation (P2 1591) — fixture mode',
                     '',
                     `- cases: ${report.denominators.cases} · eligible: ${report.denominators.eligible} · attempted: ${report.denominators.attempted} · answered: ${report.denominators.answered} · labeled: ${report.denominators.labeled} · unavailable: ${report.denominators.unavailable}`,
                     `- deterministic baseline: certified ${report.deterministic.certified} · ambiguous ${report.deterministic.ambiguous} · blocked ${report.deterministic.blocked}`,
-                    `- false MET (baseline): ${report.deterministic.falseMet.join(', ') || '—'}`,
+                    `- policy comparison (${report.denominators.policyLabeled} labeled cases): baseline false MET ${report.deterministic.falseMet.join(', ') || '—'} · unnecessary blocks ${report.deterministic.unnecessaryBlocks.join(', ') || '—'}`,
                     `- candidate correct: ${report.candidate.correct.length}/${report.denominators.labeled} · false MET ${report.candidate.falseMet.join(', ') || '—'} · unnecessary blocks ${report.candidate.unnecessaryBlocks.join(', ') || '—'} · fallbacks ${report.candidate.fallbacks.join(', ') || '—'}`,
                     `- latency: p50 ${report.candidate.p50DurationMs ?? '—'}ms · p95 ${report.candidate.p95DurationMs ?? '—'}ms`,
                     '- maker replay: UNMEASURED — no authorized backend in this invocation',
                     '- passive shadow: UNMEASURED — the P13 pilot is off; unlabeled observations are latency/fallback only',
                     '',
                     'Fixture labels are authored truth, not a live model-quality measurement.',
-                ].join('\n') + '\n',
+                ].join('\n')}\n`,
             );
             expect(readFileSync(join(outDir, 'verification-evidence-report.json'), 'utf8')).toContain('"decisionId"');
         }

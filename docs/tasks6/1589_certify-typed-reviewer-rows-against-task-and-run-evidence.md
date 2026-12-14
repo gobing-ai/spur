@@ -4,7 +4,7 @@ name: Certify typed reviewer rows against task and run evidence
 status: done
 template: feature-impl
 created_at: 2026-12-14T06:58:41.690Z
-updated_at: "2026-12-14T08:29:55.809Z"
+updated_at: "2026-12-14T22:35:40.261Z"
 feature_id: F97
 priority: P2
 estimate_hours: 6
@@ -91,13 +91,13 @@ Typed reviewer handoff plus an attempt-bound evidence plane the rows must resolv
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | spur self exec check (PASS) |
-| R2 | MET | spur self exec check (PASS) |
+| R1 | MET | `apps/cli/tests/commands/task/verdict.test.ts` exercises stale gate receipts, foreign task and run IDs, malformed typed answers, and current-tree evidence. `packages/app/tests/services/task-review-evidence.test.ts` verifies complete declared criteria, aliases, order and captured references. |
+| R2 | MET | `apps/cli/tests/commands/task/verdict.test.ts` verifies the canonical verdict file, legacy Markdown, rejected evidence replacing a prior PASS, and shared evidence rules. The pipeline proof-chain suite verifies approval sequencing and terminal re-entry. |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 | MET | command | spur self exec check (PASS) |
-| AC2 | MET | command | spur self exec check (PASS) |
+| R1 — Typed reviewer rows resolve to task criteria and current-run evidence | MET | test | `bun test tests/commands/task/verdict.test.ts` in apps/cli and `bun test tests/services/task-review-evidence.test.ts` in packages/app passed. |
+| R2 — Verdict calculation and Testing projection remain deterministic | MET | test | `bun test tests/services/task-verdict.test.ts tests/workflow/task-pipeline-proof-chain.test.ts` in packages/app passed. |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review

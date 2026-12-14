@@ -4,7 +4,7 @@ name: Evaluate verification evidence decisions with labeled replay
 status: done
 template: feature-impl
 created_at: 2026-12-14T06:58:41.694Z
-updated_at: "2026-12-14T16:54:15.906Z"
+updated_at: "2026-12-14T22:35:42.726Z"
 feature_id: P2
 priority: P2
 estimate_hours: 4
@@ -86,12 +86,12 @@ The evaluation that decides whether the verification-evidence decision earns ado
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | cd apps/cli && bun test --timeout 20000 --coverage --coverage-reporter=text tests/commands/task/verdict.test.ts tests/commands/verification-evidence-evaluation.e2e.test.ts (PASS) |
-| R2 | MET | cd apps/cli && bun test --timeout 20000 --coverage --coverage-reporter=text tests/commands/task/verdict.test.ts tests/commands/verification-evidence-evaluation.e2e.test.ts (PASS), bun run test-pre-check (PASS) |
+| R1 | MET | The CLI fixture evaluation compares both policies on six frozen labels and records false MET, unnecessary blocks, fallback, answered and latency sample counts. The candidate consumes the actual validated PARTIAL evidence projected by the CLI. |
+| R2 | MET | `.spur/run/1591-verification/verification-evidence-report.json` and the Markdown export record the fixture digest, case provenance and separate observation modes. Maker replay and passive shadow are recorded as unmeasured. |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 | MET | command | cd apps/cli && bun test --timeout 20000 --coverage --coverage-reporter=text tests/commands/task/verdict.test.ts tests/commands/verification-evidence-evaluation.e2e.test.ts (PASS) |
+| R4 — Labeled replay and shadow observations inform adoption | MET | test | `bun test tests/commands/verification-evidence-evaluation.e2e.test.ts` in apps/cli passed and exported the fixture report. |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review

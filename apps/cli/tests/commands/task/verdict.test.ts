@@ -10,6 +10,7 @@ import { spawnSync } from 'node:child_process';
 import { rmSync } from 'node:fs';
 import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
+import { captureGateGitTree } from '@gobing-ai/spur-app';
 import { main } from '../../../src/index';
 import { type CapturedOutput, createCapturedOutput } from '../../helpers';
 
@@ -48,15 +49,6 @@ function lastMessage(output: CapturedOutput): string {
 }
 
 describe('spur task CLI', () => {
-    // ── verdict ──
-    // The verdict command reads the answer file and writes .spur/run/<wbs>-verdict.json
-    // relative to the process cwd (not the test cwd), so we pass an absolute --from-answer
-    // and clean the emitted artifact afterward to keep the repo tree clean.
-    const verdictArtifacts: string[] = [];
-    afterAll(() => {
-        for (const p of verdictArtifacts) rmSync(p, { force: true });
-    });
-
     test('verdict derives PASS from an all-MET answer table and writes the artifact', async () => {
         const answerPath = join(cwd, '8001-verify-answer.txt');
         await Bun.write(answerPath, '| Req | Status | Evidence |\n|-----|--------|----------|\n| R1 | MET | done |\n');
@@ -65,7 +57,6 @@ describe('spur task CLI', () => {
             cwd,
             output,
         });
-        verdictArtifacts.push(join(process.cwd(), '.spur', 'run', '8001-verdict.json'));
         expect(exitCode).toBe(0);
         const parsed = JSON.parse(lastMessage(output));
         expect(parsed.verdict).toBe('PASS');
@@ -77,7 +68,6 @@ describe('spur task CLI', () => {
         await Bun.write(answerPath, '| Req | Status | Evidence |\n|-----|--------|----------|\n| R1 | MET | done |\n');
         const output = createCapturedOutput();
         const exitCode = await main(['task', 'verdict', '8002', '--from-answer', answerPath], { cwd, output });
-        verdictArtifacts.push(join(process.cwd(), '.spur', 'run', '8002-verdict.json'));
         expect(exitCode).toBe(0);
         expect(lastMessage(output)).toContain('Verdict: PASS');
     });
@@ -88,7 +78,6 @@ describe('spur task CLI', () => {
         await Bun.write(answerPath, '| Req | Status | Evidence |\n|-----|--------|----------|\n| R1 | MET |  |\n');
         const output = createCapturedOutput();
         const exitCode = await main(['task', 'verdict', '8002b', '--from-answer', answerPath], { cwd, output });
-        verdictArtifacts.push(join(process.cwd(), '.spur', 'run', '8002b-verdict.json'));
         expect(exitCode).toBe(1);
         expect(lastMessage(output)).toContain('Verdict: PARTIAL');
     });
@@ -111,7 +100,6 @@ describe('spur task CLI', () => {
             cwd,
             output,
         });
-        verdictArtifacts.push(join(process.cwd(), '.spur', 'run', '8005-verdict.json'));
         expect(exitCode).toBe(1);
         const parsed = JSON.parse(lastMessage(output));
         expect(parsed.verdict).toBe('PARTIAL');
@@ -153,7 +141,6 @@ describe('spur task CLI', () => {
             await main(['task', 'verdict', wbs, '--from-answer', answerPath, '--json'], { cwd, output });
             return JSON.parse(lastMessage(output));
         };
-        verdictArtifacts.push(join(process.cwd(), '.spur', 'run', `${wbs}-verdict.json`));
 
         const untagged = await runVerdict('The help text names the verb');
         expect(untagged.verdict).toBe('PARTIAL');
@@ -171,7 +158,6 @@ describe('spur task CLI', () => {
             cwd,
             output,
         });
-        verdictArtifacts.push(join(process.cwd(), '.spur', 'run', '8003-verdict.json'));
         expect(exitCode).toBe(1);
         expect(JSON.parse(lastMessage(output)).verdict).toBe('UNKNOWN');
     });
@@ -194,15 +180,6 @@ describe('spur task verdict — typed review certification', () => {
     let repo: string;
     const git = (...args: string[]) => spawnSync('git', args, { cwd: repo, encoding: 'utf8' });
 
-    const artifacts: string[] = [];
-    afterAll(() => {
-        // Run artifacts land under the process cwd (the CLI's run-artifact root).
-        for (const name of ['run-1-review-evidence.json', '1589-verdict.json']) {
-            artifacts.push(join(process.cwd(), '.spur', 'run', name));
-        }
-        for (const path of artifacts) rmSync(path, { force: true });
-    });
-
     beforeAll(async () => {
         repo = join(cwd, 'typed-repo');
         await mkdir(join(repo, '.spur', 'run'), { recursive: true });
@@ -210,12 +187,25 @@ describe('spur task verdict — typed review certification', () => {
         // `.spur/` stays out of the tree hash, so capture and verdict see the same tree.
         await Bun.write(join(repo, '.gitignore'), '.spur/\n');
         await Bun.write(join(repo, 'src', 'mod.ts'), 'export const x = 1;\n');
+        await mkdir(join(repo, 'docs', 'tasks'), { recursive: true });
+        await mkdir(join(repo, 'docs', 'features'), { recursive: true });
+        await Bun.write(
+            join(repo, 'docs', 'tasks', '1589_typed-review.md'),
+            '---\nfeature_id: F97\n---\n\n## 1589. Typed review\n\n### Requirements\n\n- [ ] **R1.** Compare the rows.\n\n### Acceptance Criteria\n\n- [ ] AC2 — Capture proof (req: R1)\n',
+        );
+        await Bun.write(
+            join(repo, 'docs', 'features', 'F97_typed-review.md'),
+            '# F97. Typed review\n\n## Acceptance Criteria\n\nScenario: R7 — Capture proof\n',
+        );
         git('init', '-q');
         git('add', '-A');
         git('-c', 'user.email=t@example.com', '-c', 'user.name=tester', 'commit', '-qm', 'base');
     });
 
     test('captures the gate receipt rows and named test results into the manifest', async () => {
+        const tree = captureGateGitTree(repo);
+        if (!tree.ok) throw new Error(tree.error);
+        const logPath = '.spur/run/1589-test-gate.log';
         await Bun.write(
             join(repo, '.spur', 'run', '1589-check-receipt.json'),
             JSON.stringify({
@@ -223,13 +213,13 @@ describe('spur task verdict — typed review certification', () => {
                 wbs: '1589',
                 runId: 'run-0',
                 tier: 'full',
-                inputDigest: 'tree-abc',
-                checks: [{ id: 'test', cmd: 'bun run test', status: 'PASS', durationMs: 1, logPath: 'x.log' }],
+                inputDigest: tree.tree,
+                checks: [{ id: 'test', cmd: 'bun run test', status: 'PASS', durationMs: 1, logPath }],
                 status: 'PASS',
                 completedAt: '2026-12-14T00:00:00.000Z',
             }),
         );
-        await Bun.write(join(repo, '.spur', 'run', '1589-test-gate.log'), '(pass) typed rows resolve [1.10ms]\n');
+        await Bun.write(join(repo, logPath), `(pass) typed rows resolve [1.10ms]\ngit-tree: ${tree.tree}\n`);
 
         const output = createCapturedOutput();
         const exitCode = await main(['task', 'review-evidence', '1589', '--run', 'run-1', '--json'], {
@@ -260,7 +250,7 @@ describe('spur task verdict — typed review certification', () => {
                     { id: 'R1', status: 'MET', evidenceType: 'test', evidenceRefs: ['test:typed rows resolve'] },
                 ],
                 acceptanceCriteria: [
-                    { id: 'AC1', status: 'MET', evidenceType: 'command', evidenceRefs: ['gate:test'] },
+                    { id: 'AC-1', status: 'MET', evidenceType: 'command', evidenceRefs: ['gate:test'] },
                 ],
             }),
         );
@@ -271,13 +261,14 @@ describe('spur task verdict — typed review certification', () => {
             output,
         });
 
-        expect(exitCode).toBe(0);
         const verdict = JSON.parse(lastMessage(output));
-        expect(verdict.verdict).toBe('PASS');
+        expect(verdict).toMatchObject({ verdict: 'PASS', checks: [] });
+        expect(exitCode).toBe(0);
         expect(verdict.requirements[0].evidence).toBe('typed rows resolve (pass)');
+        expect(verdict.acceptanceCriteria[0].id).toBe('AC2');
         expect(verdict.acceptanceCriteria[0].evidence).toBe('bun run test (PASS)');
         // `spur task record` reads the canonical verdict artifact at this relative path.
-        const artifact = await Bun.file(join(process.cwd(), '.spur', 'run', '1589-verdict.json')).text();
+        const artifact = await Bun.file(join(repo, '.spur', 'run', '1589-verdict.json')).text();
         expect(JSON.parse(artifact).verdict).toBe('PASS');
     });
 
@@ -330,5 +321,51 @@ describe('spur task verdict — typed review certification', () => {
 
         expect(exitCode).toBe(0);
         expect(JSON.parse(lastMessage(output)).verdict).toBe('PASS');
+    });
+
+    test.each(['markdown', 'foreign-task', 'foreign-run'])('rejects %s at the typed cert path', async (variant) => {
+        const manifest = await Bun.file(join(repo, '.spur', 'run', 'run-1-review-evidence.json')).json();
+        const certPath = join(repo, '.spur', 'run', 'other-review-cert.json');
+        const fallbackPath = join(repo, '.spur', 'run', 'other-review-cert.md');
+        const markdown = '| Req | Status | Evidence |\n|---|---|---|\n| R1 | MET | test covers it |\n';
+        const wbs = variant === 'foreign-task' ? '9999' : '1589';
+        const runId = variant === 'foreign-run' ? 'run-1' : 'other';
+        if (variant === 'foreign-task') {
+            await Bun.write(
+                join(repo, '.spur', 'run', 'other-review-evidence.json'),
+                JSON.stringify({ ...manifest, wbs, runId }),
+            );
+        }
+        await Bun.write(fallbackPath, markdown);
+        await Bun.write(
+            certPath,
+            variant === 'markdown'
+                ? markdown
+                : JSON.stringify({
+                      schemaVersion: 1,
+                      wbs,
+                      runId,
+                      requirements: [{ id: 'R1', status: 'MET', evidenceType: 'command', evidenceRefs: ['gate:test'] }],
+                      acceptanceCriteria: [],
+                  }),
+        );
+        const output = createCapturedOutput();
+        const exitCode = await main(
+            ['task', 'verdict', '1589', '--from-answer', certPath, '--fallback-answer', fallbackPath, '--json'],
+            { cwd: repo, output },
+        );
+        expect(exitCode).toBe(1);
+        expect(JSON.parse(lastMessage(output)).checks[0]?.name).toBe('typed-review-rejected');
+    });
+
+    test('ignores results from a gate receipt for a different tree', async () => {
+        await Bun.write(join(repo, 'src', 'mod.ts'), 'export const x = 2;\n');
+        const output = createCapturedOutput();
+        const exitCode = await main(['task', 'review-evidence', '1589', '--run', 'run-after-edit', '--json'], {
+            cwd: repo,
+            output,
+        });
+        expect(exitCode).toBe(0);
+        expect(JSON.parse(lastMessage(output)).entries.map((e: { id: string }) => e.id)).toEqual(['gate:missing']);
     });
 });
