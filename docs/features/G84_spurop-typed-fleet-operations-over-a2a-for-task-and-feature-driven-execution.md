@@ -6,7 +6,7 @@ status: backlog
 priority: P2
 tags: []
 created_at: "2026-12-14T06:43:01.050Z"
-updated_at: "2026-12-14T06:43:42.400Z"
+updated_at: "2026-12-14T07:16:09.567Z"
 ---
 
 # G84: SpurOp: typed fleet operations over A2A for task- and feature-driven execution
@@ -15,7 +15,7 @@ updated_at: "2026-12-14T06:43:42.400Z"
 
 Make task- and feature-driven work run on any Spur instance, local or on another machine, through one typed operation primitive over the existing A2A task service instead of free-text prompts.
 
-Today GTD hands a member a prose `/sp:dev-run` line with lane instructions in English, and stage dispatch names a local sidecar file path that a remote peer cannot read. A sender cannot pin one action to one instance or know whether that instance accepts it before sending. SpurOp (`{v, to?, type, id, action, payload?}`) closes these gaps. It reuses the `/sp:dev-*` slash commands as the execution contract, the corpus as the definition of done, and the A2A message id and task state as identity and status. Each receiving instance carries an `accepts` allowlist that decides which actions it takes.
+Today GTD hands a member a prose `/sp:dev-run` line with lane instructions in English, and stage dispatch names a local sidecar file path that a remote peer cannot read. A sender cannot pin one action to one instance or know whether that instance accepts it before sending. SpurOp (`{schema: "spur.op/v1", to?, type, id, action, payload?}`) closes these gaps. It reuses the `/sp:dev-*` slash commands as the execution contract, the corpus as the definition of done, and the A2A message id and task state as identity and status. Each receiving instance carries an `accepts` allowlist that decides which actions it takes.
 
 ## Scope
 
@@ -26,12 +26,13 @@ Today GTD hands a member a prose `/sp:dev-run` line with lane instructions in En
   - `to` pins a local member id or fleet peer alias. A pinned op that is refused fails and never reroutes. Peers on other machines reuse the existing member `a2a:` Agent Card field.
   - A member `accepts` glob allowlist, advertised as Agent Card skills and enforced by the receiver. Remote peers are limited to non-mutating actions until task 1579.
   - Migrate GTD whole-task dispatch and the stage fleet-work-item sidecar path onto SpurOp.
-  - Readiness-report follow-ups: fleet as the default delegated `agent.run` surface when `agent.fleet.enabled` (staged per project), the pipeline run as an async A2A task with a durable handle, fresh reviewer eligibility before lane claim, precheck rerun safety, and documenting the A2A/MCP auth posture.
+  - Readiness-report follow-ups: fleet as the default delegated `agent.run` surface when `agent.fleet.enabled` (staged per project), fresh reviewer eligibility before lane claim, and documenting the A2A/MCP auth posture.
 - Out:
   - Replacing the task-pipeline state machine with A2A, adding a new A2A task table, or adopting an external A2A SDK.
   - Remote write landing and peer-to-Git-remote binding (task 1579).
   - Capability preflight before enqueue (already shipped in G761 task 1575).
   - Editing operator config or secrets; auth posture is documented only.
+  - Durable pipeline handle and precheck rerun safety (already shipped by tasks 1578 and 1577; the G84 duplicates 1585 and 1587 are cancelled).
 
 ## Acceptance Criteria
 
@@ -139,28 +140,12 @@ Feature: SpurOp: typed fleet operations over A2A for task- and feature-driven ex
     And a project without a fleet keeps the subprocess surface, and executor=host keeps the host surface
 
   @core
-  Scenario: R13 — Starting a pipeline returns a durable handle before the run finishes
-    # covers: I10
-    Given an MCP client starting task-pipeline for a task on the orchestrator member
-    When the start request is accepted
-    Then the client receives an A2A task id and workflow run id immediately
-    And it can observe the run through task get and workflow trace after disconnecting
-
-  @core
   Scenario: R14 — A write lane is not claimed when no eligible fresh reviewer exists
     # covers: I11
     Given a P1 task whose only reviewer member runs in resume session mode with the coder's executor profile
     When GTD considers admitting the task to a write lane
     Then the task is held with a reason naming the missing fresh distinct-profile reviewer
     And no lane is opened and no slot is claimed
-
-  @core
-  Scenario: R15 — A worker killed during precheck resumes the same run without duplicate side effects
-    # covers: I12
-    Given a detached task-pipeline run whose worker is killed during precheck
-    When the same run id is resumed
-    Then precheck reruns from its declared idempotent checkpoint
-    And each precheck side effect is recorded exactly once
 
   @core
   Scenario: R16 — The A2A and MCP auth posture is documented with the token-required setting
@@ -176,15 +161,15 @@ Feature: SpurOp: typed fleet operations over A2A for task- and feature-driven ex
 <!-- AUTO-GENERATED by spur feature refresh -->
 | WBS | Task | Status |
 | --- | ---- | ------ |
-| 1583 | Migrate GTD and stage dispatch to SpurOp | backlog |
-| 1588 | Document the A2A and MCP token-required auth posture | backlog |
-| 1585 | Durable pipeline handle on the orchestrator member | backlog |
-| 1587 | Make task-pipeline precheck safe to rerun after a worker crash | backlog |
-| 1584 | Fleet as the default agent.run surface for fleet-enabled projects | backlog |
-| 1581 | SpurOp targeting: pinned to, accepts allowlist, card skills and remote mutation guard | backlog |
-| 1582 | SpurOp done evaluation from corpus truth | backlog |
-| 1586 | Hold lane admission when no fresh distinct-profile reviewer is eligible | backlog |
-| 1580 | SpurOp envelope, action registry and receiver rendering | backlog |
+| 1583 | Migrate GTD and stage dispatch to SpurOp | todo |
+| 1588 | Document the A2A and MCP token-required auth posture | todo |
+| 1585 | Durable pipeline handle on the orchestrator member | cancelled |
+| 1587 | Make task-pipeline precheck safe to rerun after a worker crash | cancelled |
+| 1584 | Fleet as the default agent.run surface for fleet-enabled projects | todo |
+| 1581 | SpurOp targeting: pinned to, accepts allowlist, card skills and remote mutation guard | todo |
+| 1582 | SpurOp done evaluation from corpus truth | todo |
+| 1586 | Hold lane admission when no fresh distinct-profile reviewer is eligible | todo |
+| 1580 | SpurOp envelope, action registry and receiver rendering | todo |
 <!-- END AUTO-GENERATED -->
 
 ## Notes

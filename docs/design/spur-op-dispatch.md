@@ -62,13 +62,13 @@ sender (GTD tick | pipeline stage | MCP | CLI)
 A2aTaskService.send(member, message{ parts: [text summary, data: SpurOp] })
   │  local: in-process inbox row       remote: HTTP POST message:send (card URL from `a2a:`)
   ▼
-receiver member
-  │  accepts(type.action)?  remote && row.mutates != none?           ✗ → task REJECTED, no agent turn
-  │  render row.command(id, payload)  → `/sp:dev-run 1579 --auto --continue`
+receiving A2aTaskService.send (before any inbox write)
+  │  accepts(type.action)?  cross-machine && row mutates code && !writeFenced?  ✗ → refused, nothing enqueued
+  │  body := render(row, op) → `/sp:dev-run 1579 --auto --continue`; op JSON kept in inbox_messages.op
   ▼
-agent turn (existing member runtime) ──► A2A task terminal state  (= turn finished)
+agent turn (existing member drain, unchanged) ──► A2A task terminal state  (= turn finished)
   ▼
-sender evaluates row.done against the corpus                        (= work done)
+A2A task projection evaluates row.done against the corpus → metadata.opDone (= work done)
 ```
 
 **Ownership.**
@@ -77,9 +77,10 @@ sender evaluates row.done against the corpus                        (= work done
 | --- | --- |
 | Envelope schema and registry table | `packages/app` (new `spur-op.ts`), exported type in `packages/contracts` only if a transport needs it |
 | Validate, resolve, send, read state | `A2aTaskService` (unchanged plane) |
-| `accepts` enforcement, rendering | receiver path in `A2aTaskService` / member drain, before any agent invocation |
-| Done evaluation | the sender, through existing `spur task show` / `task check` / `feature check` services |
-| HTTP binding | `apps/server/src/modules/a2a` — reads the data part, adds nothing else |
+| `accepts` enforcement, rendering | `A2aTaskService.send` at enqueue (drains consume the rendered body unchanged) |
+| Done evaluation | the A2A task projection (`metadata.opDone`), through existing task status / `readVerdict` / task check services |
+| HTTP binding | `apps/server/src/modules/a2a` — reads the data part and passes the row's `work` to the existing mutation guard |
+| Storage | one additive nullable `inbox_messages.op` column (next migration); part of the request-key sameness check. No new table |
 
 ## 4. Contract and compatibility
 
@@ -111,17 +112,17 @@ interface SpurOp {
 
 | type.action | Renders to | Mutates | Done when |
 | --- | --- | --- | --- |
-| `task.run` | `/sp:dev-run {id} --auto [--continue]` | code | task status `done` and verdict PASS |
-| `task.refine` | `/sp:dev-refine {id} --auto` | corpus | `spur task check {id}` clean |
-| `task.verify` | `/sp:dev-verify {id}` | none | verdict artifact exists for `{id}` |
-| `task.review` | `/sp:dev-review {id}` | corpus | task `## Review` section present |
-| `feature.refine` | `/sp:dev-refine --all --feature {id} --auto` | corpus | `spur feature check {id}` clean |
-| `stage.run` | stage work item (pipeline-internal) | per work item | parent pipeline guard (unchanged) |
+| `task.run` | `/sp:dev-run {id} --auto [--continue]` | code | task status `done` (the `done` guard already requires a PASS verdict) |
+| `task.refine` | `/sp:dev-refine {id} --auto [--depth <v>]` | corpus | `spur task check {id} --as todo` passes |
+| `task.verify` | `/sp:dev-verify {id}` | corpus | verdict artifact for `{id}` reads PASS |
+| `task.review` | `/sp:dev-review {id}` | corpus | task `## Review` section non-placeholder |
+| `feature.refine` | `/sp:dev-refine --all --feature {id} --auto [--depth <v>]` | corpus | no task of `{id}` left in `backlog` (`feature check` passes even when every task is unrefined) |
+| `stage.run` | stage work item (pipeline-internal; refused over HTTP) | code | parent pipeline guard (unchanged) |
 
 - Unknown pair, undeclared flag, or a non-string var → refused **before** enqueue (no inbox row,
   no coordination run).
 - Adding a row requires operator consent (ADR-051); the table is the only place a new action lands.
-- `feature.run` is intentionally absent until `/sp:dev-run`'s feature-scoped flag is confirmed.
+- `feature.run` is intentionally absent. `/sp:dev-run --all --feature <id>` exists; adding the row still needs operator consent.
 
 ### 4.3 Targeting and acceptance
 
@@ -133,14 +134,17 @@ interface SpurOp {
   `["task.*"]`. Absent = today's behavior (accepts every registered row) for compatibility.
   Advertised as Agent Card `skills` (one per accepted row); senders may pre-filter on the card; the
   receiver check is authoritative.
-- **Remote mutation guard:** a request arriving over HTTP whose row mutates `code` is refused until
-  task 1579 lands remote write landing. Corpus-mutating rows follow the same rule unless the peer
-  is write-fenced.
+- **Remote mutation guard:** on the two cross-machine paths (inbound HTTP and the remote-member
+  turn) a `code` row maps to `work: {requireDiff: true}` and the existing `a2aMutationReason`
+  refuses it unless the target is write-fenced; remote members are never fenced until task 1579.
+  Corpus and none rows pass. Local in-project sends are unchanged (a non-lane GTD `task.run` must
+  not be refused).
 
 ### 4.4 Done
 
-An A2A terminal state reports only that the turn ended. The sender reports
-`turn-finished-not-done` until the row's done condition holds in the corpus. No new receipt schema.
+An A2A terminal state reports only that the turn ended. The A2A task projection evaluates the
+row's done condition on read and reports `metadata.opDone: turn-finished-not-done` until it holds
+in the corpus; an evaluation error never reports `done`. No new receipt schema.
 For a remote member, the corpus check runs against the receiver's reported task state until 1579
 binds an exact commit.
 
@@ -149,7 +153,7 @@ binds an exact commit.
 | Today | After |
 | --- | --- |
 | GTD body `/sp:dev-run <wbs> --auto` + prose lane line | `task.run` SpurOp, `payload.vars.deferFeatureSync="true"` |
-| Stage message naming a sidecar path | `stage.run` SpurOp with `payload.workItem` inline |
+| Stage message naming a sidecar path | `stage.run` SpurOp with `payload.workItem` inline (input only; routing/result files stay local until 1579) |
 | Text-only inbound message | still accepted (legacy path) for one release; logged as untyped |
 
 ### 4.6 Readiness follow-ups carried by G84
@@ -157,12 +161,12 @@ binds an exact commit.
 - **Fleet as default delegated surface.** With `agent.fleet.enabled` and no `executor` var,
   `agent.run` selects `fleet`; `host` stays explicit; subprocess stays for fleet-less projects.
   Staged: default flip first, subprocess-path removal later and separately consented.
-- **Durable pipeline handle.** Starting a pipeline on the orchestrator member returns the A2A task
-  id and workflow run id at acceptance; observation is `tasks/get` + `workflow trace`.
+- **Durable pipeline handle.** Shipped by task 1578: `sp_workflow_run` with `background: true`
+  returns the run handle at acceptance; observation is `workflow status` / `trace`.
 - **Reviewer eligibility before lane claim.** GTD holds a P0/P1 task when no fresh,
   distinct-profile reviewer is eligible, before opening a lane or claiming a slot.
-- **Precheck rerun safety.** Inventory precheck side effects, declare an idempotent checkpoint, and
-  allow resume of a run killed during precheck.
+- **Precheck rerun safety.** Shipped by task 1577: `precheck` declares `resumeRerun: true` and each
+  side effect is guarded.
 - **Auth posture (document only).** Set `SPUR_A2A_TOKEN` / `SPUR_MCP_TOKEN` and turn
   `allowUnauthenticated` off; with it on and no token, any local process can enqueue work.
 

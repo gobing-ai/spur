@@ -3169,6 +3169,7 @@ Full text moved to [docs/00_ADR-history.md#adr-141-answer-confidence-is-derived-
   safety; an action bitmask renumbers on every new type; a central instance registry duplicates
   fleet config; CloudEvents describes events, not commands; a new A2A table or SDK duplicates
   `inbox_messages`/`coordination_runs` and the native client.
-- **Consequence:** no new table, transport, SDK or pipeline FSM change. Text-only inbound messages
+- **Consequence:** no new table, transport, SDK or pipeline FSM change; one additive nullable
+  `inbox_messages.op` column keeps the typed op beside the rendered body. Text-only inbound messages
   remain accepted for one release. Remote peers stay read-only for code until 1579.
 - **Detail:** [SpurOp dispatch](design/spur-op-dispatch.md) §§3–4.
