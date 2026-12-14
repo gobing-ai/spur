@@ -100,9 +100,10 @@ issues with its evidence. Notes stay report-only.
    while the session had operator prompts is an unreadable or stale adapter, not an empty session:**
    check `spur --version` against this tree's release and upgrade the CLI before reporting
    numbers; report `n/a` until then.
-   The transcript resolves from `--transcript`, else `CLAUDE_CODE_SESSION_ID`, else `PI_SESSION_FILE`
-   (the pi host sets it and no Claude session id); with none of them the measurement reports
-   `available:false` with a reason and the table renders `n/a` instead of guessing. A pi
+   Transcript lookup uses `--transcript`, `CLAUDE_CODE_SESSION_ID`, `PI_SESSION_FILE`, then
+   `CODEX_SESSION_ID`. If no transcript resolves, the measurement reports `available:false`
+   with a reason and the table renders `n/a`. Codex measures idle between prompts. Inline
+   approval time stays in work when the recorded activity cannot attribute it separately. A pi
    `<skill name="…">` wrapper row is the OPERATOR'S own `/skill` invocation, not an injected body:
    it opens a segment rendered `/<name> <args>` (or `/<name>` when no arguments follow the closing
    tag), and the wrapper body never appears in the prompt excerpt. Only the operator's prompts

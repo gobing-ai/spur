@@ -56,9 +56,9 @@ as `M:SS` below one hour and `H:MM:SS` at one hour or above; unavailable measure
 Operator waits remain separate from execution bottlenecks. Improvements use the shared
 environment-improvement placement rule and remain proposals only.
 
-The transcript is resolved from `--transcript`, else `CLAUDE_CODE_SESSION_ID`, else `PI_SESSION_FILE`
-(the pi host exports `PI_SESSION_ID`/`PI_SESSION_FILE` and no Claude session id; the path is not
-derivable from the id, so the exact file variable is the lookup). With none of them the measurement
+Transcript lookup uses `--transcript`, `CLAUDE_CODE_SESSION_ID`, `PI_SESSION_FILE`, then
+`CODEX_SESSION_ID`. Pi supplies the exact path because its timestamped filename cannot be
+derived from its session ID. If no transcript resolves, the measurement
 reports `available:false` with a reason. A pi `role:"user"` row whose first text block opens with
 `<skill name="X"` is the OPERATOR'S own `/skill` invocation (pi injects no skill bodies as user
 rows), so it opens a segment rendered `/X` followed by the text after the closing `</skill>` — or
@@ -66,6 +66,10 @@ rows), so it opens a segment rendered `/X` followed by the text after the closin
 A zero-segment result is always `available:false` naming what was detected — the format and row
 count for a recognised transcript, or a top-5 row-type census for an unrecognised one — so
 a transcript that parses to nothing can never render as an authoritative all-zero timeline.
+
+In Codex, completed operator-message items start segments, and per-response usage is counted
+once by response ID. Time between turns is measured separately. Inline approval time stays in
+work when the rollout contains no synchronous question-and-answer pair to attribute it.
 
 ## Boundaries
 

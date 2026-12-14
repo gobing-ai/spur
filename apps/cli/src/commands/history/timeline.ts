@@ -16,7 +16,7 @@ export function registerHistoryTimelineCommand(history: Command, context: CliCon
         .description(
             [
                 'Read the active host transcript read-only (CLAUDE_CODE_SESSION_ID under ~/.claude/projects,',
-                'PI_SESSION_FILE, or --transcript) and print one JSON timeline: a segment per operator prompt,',
+                'PI_SESSION_FILE, CODEX_SESSION_ID, or --transcript) and print one JSON timeline: a segment per operator prompt,',
                 'optional --group stages, and totals. No transcript → {"available":false,...}, exit 0.',
                 'Exit: 0 timeline (or unavailable), 2 invalid --group or unreadable transcript.',
             ].join('\n'),

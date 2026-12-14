@@ -54,13 +54,13 @@ export type ResolvedTranscript = { ok: true; path: string } | { ok: false; reaso
 
 /**
  * Resolution order: explicit override → `CLAUDE_CODE_SESSION_ID` under `projectsRoot` →
- * `PI_SESSION_FILE` (1138 R1). `PI_SESSION_ID` is never used for lookup: pi's filename embeds a
- * timestamp, so the path is not derivable from the id.
+ * `PI_SESSION_FILE` (1138 R1), then the active Codex rollout for timeline consumers.
  */
 export function resolveTranscript(
     env: Record<string, string | undefined>,
     projectsRoot = join(homedir(), '.claude', 'projects'),
     override?: string,
+    includeCodex = false,
 ): ResolvedTranscript {
     if (override) return existsSync(override) ? { ok: true, path: override } : { ok: false, reason: 'no transcript' };
     const id = env.CLAUDE_CODE_SESSION_ID;
@@ -70,6 +70,24 @@ export function resolveTranscript(
             return existsSync(piFile)
                 ? { ok: true, path: piFile }
                 : { ok: false, reason: `PI_SESSION_FILE ${piFile} does not exist` };
+        }
+        const codexId = env.CODEX_SESSION_ID;
+        if (includeCodex && codexId) {
+            if (!SESSION_ID.test(codexId)) return { ok: false, reason: 'refusing a session id with path characters' };
+            const sessions = join(env.CODEX_HOME || join(homedir(), '.codex'), 'sessions');
+            if (!existsSync(sessions)) return { ok: false, reason: `no transcript root ${sessions}` };
+            const files = [
+                ...new Bun.Glob(`**/rollout-????-??-??T??-??-??-${codexId}.jsonl`).scanSync({
+                    cwd: sessions,
+                    absolute: true,
+                    onlyFiles: true,
+                }),
+            ];
+            if (files.length === 1 && files[0] !== undefined) return { ok: true, path: files[0] };
+            return {
+                ok: false,
+                reason: files.length === 0 ? 'no Codex transcript for active session' : 'ambiguous Codex transcript',
+            };
         }
         return {
             ok: false,

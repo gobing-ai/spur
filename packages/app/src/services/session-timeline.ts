@@ -1,8 +1,7 @@
 /**
  * `spur history timeline` — measured time and token evidence for the sp:session-review Time
  * breakdown. The visible conversation carries no timestamps or usage; the host transcript carries
- * both. Reads the active Claude Code JSONL read-only
- * (`~/.claude/projects/<slug>/<CLAUDE_CODE_SESSION_ID>.jsonl`, `PI_SESSION_FILE`, or `--transcript`),
+ * both. Reads the active Claude Code, pi or Codex JSONL without modifying it,
  * one segment per operator prompt: work = prompt → last activity; wait = idle until the next prompt
  * plus time spent answering an AskUserQuestion; tokens counted once per message id and rendered
  * `<total> / <non-cached>`. `--group "1-3,4"` sums segments into stages. No transcript →
@@ -64,13 +63,83 @@ interface Open extends Acc {
     prompt: string;
 }
 
+interface CodexRow extends Row {
+    payload?: {
+        type?: string;
+        role?: string;
+        call_id?: string;
+        name?: string;
+        response_id?: string;
+        item?: { type?: string; content?: { type?: string; text?: string }[] };
+        usage?: Record<string, number | undefined>;
+    };
+}
+
+/** Adapt the rollout's operator items and per-response usage to the existing timeline fold. */
+function codexTimelineRow(row: CodexRow): Row | undefined {
+    const data = row.payload;
+    if (data === undefined) return undefined;
+    if (row.type === 'event_msg' && data.type === 'item_completed' && data.item?.type === 'UserMessage') {
+        const prompt = Array.isArray(data.item.content)
+            ? data.item.content.find((item) => item?.type === 'text' && typeof item.text === 'string')?.text
+            : undefined;
+        return prompt === undefined ? undefined : { type: 'user', message: { content: prompt } };
+    }
+    if (row.type === 'token_usage_record' && typeof data.response_id === 'string' && data.usage !== undefined) {
+        const {
+            input_tokens = 0,
+            cached_input_tokens = 0,
+            cache_write_input_tokens = 0,
+            output_tokens = 0,
+        } = data.usage;
+        if (
+            ![input_tokens, cached_input_tokens, cache_write_input_tokens, output_tokens].every(
+                (n) => Number.isFinite(n) && n >= 0,
+            )
+        ) {
+            return undefined;
+        }
+        return {
+            type: 'assistant',
+            message: {
+                id: data.response_id,
+                usage: {
+                    input_tokens: Math.max(0, input_tokens - cached_input_tokens - cache_write_input_tokens),
+                    cache_creation_input_tokens: cache_write_input_tokens,
+                    cache_read_input_tokens: cached_input_tokens,
+                    output_tokens,
+                },
+            },
+        };
+    }
+    if (row.type === 'response_item') {
+        if (data.type === 'function_call' || data.type === 'custom_tool_call') {
+            return {
+                type: 'assistant',
+                message: { content: [{ type: 'tool_use', id: data.call_id, name: data.name }] },
+            };
+        }
+        if (data.type === 'function_call_output' || data.type === 'custom_tool_call_output') {
+            return { type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: data.call_id }] } };
+        }
+        if (data.role === 'assistant' || data.type === 'reasoning') return { type: 'assistant' };
+    }
+    if (row.type === 'event_msg' && data.type === 'task_complete') return { type: 'system' };
+    return undefined;
+}
+
 /** Build the per-prompt timeline from raw transcript lines, optionally grouped into stages. */
 export function buildTimeline(lines: string[], group?: string): Timeline {
     const open: Open[] = [];
     const { rows, skippedLines, format } = parseTranscriptRows(lines);
     const isPi = format === 'pi';
+    const isCodex =
+        format === 'unknown' &&
+        rows.some(([row]) => row.type === 'event_msg' && (row as CodexRow).payload?.item?.type === 'UserMessage');
 
-    for (const [row, ts] of rows) {
+    for (const [rawRow, ts] of rows) {
+        const row = isCodex ? codexTimelineRow(rawRow) : rawRow;
+        if (row === undefined) continue;
         const prompt = promptText(row);
         if (prompt !== undefined) {
             open.push({ start: ts, prompt, ...newAcc(ts) });
@@ -172,7 +241,7 @@ export function runSessionTimelineCli(argv: string[], io: SessionTimelineCliIo):
             return 2;
         }
     }
-    const resolved = resolveTranscript(env, projectsRoot, transcript);
+    const resolved = resolveTranscript(env, projectsRoot, transcript, true);
     if (!resolved.ok) {
         write(`${JSON.stringify({ available: false, reason: resolved.reason })}\n`);
         return 0;

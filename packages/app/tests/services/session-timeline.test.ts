@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
@@ -73,6 +73,65 @@ const usage = (out: number) => ({
     cache_creation_input_tokens: 100,
     cache_read_input_tokens: 1000,
     output_tokens: out,
+});
+
+test('Codex timeline measures operator items and deduplicates response usage without counting injected messages', () => {
+    const row = (s: number, type: string, payload: unknown) => JSON.stringify({ timestamp: at(s), type, payload });
+    const operator = (s: number, text: string) =>
+        row(s, 'event_msg', {
+            type: 'item_completed',
+            item: { type: 'UserMessage', content: [{ type: 'text', text }] },
+        });
+    const tokens = {
+        response_id: 'response-1',
+        usage: { input_tokens: 100, cached_input_tokens: 40, cache_write_input_tokens: 10, output_tokens: 20 },
+    };
+    const result = buildTimeline(
+        [
+            operator(0, 'one'),
+            row(1, 'response_item', {
+                type: 'message',
+                role: 'user',
+                content: [{ type: 'input_text', text: 'injected' }],
+            }),
+            row(2, 'response_item', { type: 'function_call', call_id: 'call-1', name: 'exec_command' }),
+            row(3, 'response_item', { type: 'function_call_output', call_id: 'call-1' }),
+            row(4, 'token_usage_record', tokens),
+            row(5, 'token_usage_record', tokens),
+            row(6, 'event_msg', { type: 'task_complete' }),
+            row(19, 'event_msg', { type: 'task_started' }),
+            operator(20, 'two'),
+            row(23, 'event_msg', { type: 'task_complete' }),
+        ],
+        '1,2',
+    );
+    expect(result.segments.map((s) => [s.prompt, s.workMs, s.waitMs, s.toolCalls])).toEqual([
+        ['one', 6000, 14000, 1],
+        ['two', 3000, 0, 0],
+    ]);
+    expect(result.totals).toMatchObject({ elapsedMs: 23000, token: '120 / 80' });
+    expect(result.stages).toHaveLength(2);
+});
+
+test('resolves only the matching active Codex session in a configured home', () => {
+    const home = mkdtempSync(join(tmpdir(), 'spur-codex-timeline-'));
+    const dir = join(home, 'sessions', '2026', '12', '14');
+    try {
+        mkdirSync(dir, { recursive: true });
+        const path = join(dir, 'rollout-2026-12-14T11-03-30-test-session.jsonl');
+        writeFileSync(path, '');
+        expect(
+            resolveTranscript({ CODEX_HOME: home, CODEX_SESSION_ID: 'test-session' }, undefined, undefined, true),
+        ).toEqual({
+            ok: true,
+            path,
+        });
+        expect(
+            resolveTranscript({ CODEX_HOME: home, CODEX_SESSION_ID: 'session' }, undefined, undefined, true).ok,
+        ).toBe(false);
+    } finally {
+        rmSync(home, { recursive: true, force: true });
+    }
 });
 
 function fixture(): string[] {
