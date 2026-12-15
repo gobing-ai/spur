@@ -36,10 +36,6 @@ function install(extraEnv: Record<string, string> = {}) {
             HOME: root,
             SPUR_INSTALL: bin,
             SPUR_RELEASE_URL: `file://${release}`,
-            // Off by default: the optional CLI step would otherwise reach the host's
-            // package managers and network, making every test host-dependent.
-            SPUR_INSTALL_ZG: '0',
-            SPUR_INSTALL_A2A: '0',
             ...extraEnv,
         },
     });
@@ -130,45 +126,31 @@ describe('scripts/install.sh checksum verification (task 0971)', () => {
     });
 });
 
-// The helper defaults the optional CLI step off; these tests opt back in to cover the default.
-const OPTIONAL_ON = { SPUR_INSTALL_ZG: '1', SPUR_INSTALL_A2A: '1' };
-
 describe('scripts/install.sh delegates machine setup to the installed binary (A93 1353)', () => {
-    test('the shell defaults become explicit --with requests for `self install`', () => {
+    test('default setup requests rule tools and Kev; native A2A needs no installer', () => {
         writeSums(`${sha256(FAKE_BIN)}  ${ASSET}\n`);
-        const { code, stdout, stderr } = install({ PATH: `${HOST_PATH}`, ...OPTIONAL_ON });
+        const { code, stdout, stderr } = install();
         expect(code, stderr).toBe(0);
-        expect(stdout).toContain('fake-spur self install --with zg --with a2a');
+        expect(stdout).toContain('fake-spur self install --with rg --with sg --with kev');
+        expect(stdout).not.toContain('--with a2a');
         expect(existsSync(target)).toBe(true);
     });
 
-    test('each dependency keeps an independent opt-out', () => {
+    test('CLI-only setup skips tool installs, and zg remains available on request', () => {
         writeSums(`${sha256(FAKE_BIN)}  ${ASSET}\n`);
-        const zgOff = install({ PATH: HOST_PATH, SPUR_INSTALL_ZG: '0', SPUR_INSTALL_A2A: '1' });
-        expect(zgOff.code, zgOff.stderr).toBe(0);
-        expect(zgOff.stdout).toContain('SPUR_INSTALL_ZG=0');
-        expect(zgOff.stdout).toContain('fake-spur self install --with a2a');
-        expect(zgOff.stdout).not.toContain('--with zg');
-
-        const a2aOff = install({ PATH: HOST_PATH, SPUR_INSTALL_ZG: '1', SPUR_INSTALL_A2A: '0' });
-        expect(a2aOff.code, a2aOff.stderr).toBe(0);
-        expect(a2aOff.stdout).toContain('SPUR_INSTALL_A2A=0');
-        expect(a2aOff.stdout).toContain('fake-spur self install --with zg');
-        expect(a2aOff.stdout).not.toContain('--with a2a');
-    });
-
-    test('both opt-outs run a bare `self install` (no network work requested)', () => {
-        writeSums(`${sha256(FAKE_BIN)}  ${ASSET}\n`);
-        const { code, stdout } = install({ PATH: HOST_PATH, SPUR_INSTALL_ZG: '0', SPUR_INSTALL_A2A: '0' });
-        expect(code).toBe(0);
-        expect(stdout).toContain('fake-spur self install\n');
-        expect(stdout).not.toContain('--with');
+        const cliOnly = { SPUR_INSTALL_SEARCH: '0', SPUR_INSTALL_KEV: '0' };
+        const bare = install(cliOnly);
+        expect(bare.code, bare.stderr).toBe(0);
+        expect(bare.stdout).toContain('fake-spur self install\n');
+        const zg = install({ ...cliOnly, SPUR_INSTALL_ZG: '1' });
+        expect(zg.code, zg.stderr).toBe(0);
+        expect(zg.stdout).toContain('fake-spur self install --with zg\n');
     });
 
     test("a failing setup is not swallowed: the binary stays and the exit code is the CLI's", () => {
         writeFileSync(join(release, ASSET), '#!/bin/sh\nexit 7\n');
         writeSums(`${sha256('#!/bin/sh\nexit 7\n')}  ${ASSET}\n`);
-        const { code, stderr } = install({ PATH: HOST_PATH, SPUR_INSTALL_ZG: '0', SPUR_INSTALL_A2A: '0' });
+        const { code, stderr } = install();
         expect(code).toBe(7);
         expect(stderr).toContain('machine setup reported a failure (exit 7)');
         expect(stderr).toContain('spur self install');

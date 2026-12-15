@@ -1,5 +1,5 @@
 #!/usr/bin/env sh
-# Install and register the local Kev decision server (`kev.serve`) as a macOS LaunchAgent.
+# Install and start the local Kev decision server (macOS LaunchAgent; Linux/WSL background process).
 #
 # Mirrors `packages/app/src/services/gateway-daemon.ts`:
 #   - macOS-only (`gui/$UID` launchd domain, `RunAtLoad` + `KeepAlive`, `ThrottleInterval: 10`)
@@ -8,31 +8,43 @@
 #     and rollback on failed update
 #
 # Usage:
-#   ./scripts/install-kev.sh                # install/update ~/tools/kev and LaunchAgent on :8008
+#   ./scripts/install-kev.sh                # install ~/tools/kev and start it on :8008
 #   ./scripts/install-kev.sh --uninstall    # unload and remove the LaunchAgent plist
 #
 # Overrides:
 #   KEV_DIR     checkout directory         (default: ~/tools/kev)
 #   KEV_REPO    git clone URL              (default: https://github.com/jaredpalmer/kev.git)
-#   KEV_RUN     model / run id             (default: jaredpalmer/kev-0.8b)
+#   KEV_RUN     model / run id             (default: jaredpalmer/kev-0.8b@v1.0)
 #   KEV_HOST    bind host                  (default: 127.0.0.1)
 #   KEV_PORT    bind port                  (default: 8008)
 #   KEV_LABEL   launchd label              (default: ai.gobing.kev.serve)
-#   KEV_UPDATE  1 to git pull if present   (default: 1; set 0 to skip pull)
+#   KEV_UPDATE  1 to git pull if present   (default: 0)
+#   KEV_BASE_URL  reuse an existing endpoint (default: http://127.0.0.1:8008)
 set -eu
 
 KEV_DIR="${KEV_DIR:-${HOME}/tools/kev}"
 KEV_REPO="${KEV_REPO:-https://github.com/jaredpalmer/kev.git}"
-KEV_RUN="${KEV_RUN:-jaredpalmer/kev-0.8b}"
+KEV_RUN="${KEV_RUN:-jaredpalmer/kev-0.8b@v1.0}"
 KEV_HOST="${KEV_HOST:-127.0.0.1}"
 KEV_PORT="${KEV_PORT:-8008}"
 KEV_LABEL="${KEV_LABEL:-ai.gobing.kev.serve}"
-KEV_UPDATE="${KEV_UPDATE:-1}"
+KEV_UPDATE="${KEV_UPDATE:-0}"
+os=$(uname -s)
+local_url="http://${KEV_HOST}:${KEV_PORT}"
+endpoint="${KEV_BASE_URL:-${local_url}}"
+endpoint="${endpoint%/}"
+endpoint="${endpoint%/v1}"
+PATH="${PATH}:${HOME}/.local/bin"
+export PATH
 
 UID_NUM="$(id -u)"
 PLIST_DIR="${HOME}/Library/LaunchAgents"
 PLIST_PATH="${PLIST_DIR}/${KEV_LABEL}.plist"
-LOG_DIR="${HOME}/Library/Logs/spur"
+if [ "${os}" = Darwin ]; then
+    LOG_DIR="${HOME}/Library/Logs/spur"
+else
+    LOG_DIR="${XDG_STATE_HOME:-${HOME}/.local/state}/spur"
+fi
 OUT_LOG="${LOG_DIR}/kev.out.log"
 ERR_LOG="${LOG_DIR}/kev.err.log"
 
@@ -52,7 +64,7 @@ xml_escape() {
 assert_macos() {
     os="$(uname -s)"
     if [ "${os}" != 'Darwin' ]; then
-        err "Kev LaunchAgent is macOS-only (detected ${os}). Run 'uv run --extra serve python -m kev.serve --host ${KEV_HOST} --port ${KEV_PORT}' under your own supervisor instead."
+        err "Kev LaunchAgent is macOS-only (detected ${os}). Run 'uv run --extra serve --no-dev python -m kev.serve --host ${KEV_HOST} --port ${KEV_PORT}' under your own supervisor instead."
     fi
 }
 
@@ -103,12 +115,40 @@ case "${1:-}" in
         ;;
 esac
 
-assert_macos
+command -v curl >/dev/null 2>&1 || err 'curl is required'
+ready() {
+    # Feed the header on stdin so the key stays out of process arguments and logs.
+    if [ -n "${KEV_API_KEY:-}" ]; then
+        printf 'Authorization: Bearer %s\n' "${KEV_API_KEY}" |
+            curl -fsS --proto '=http,https' --max-time 3 -H @- -- "${endpoint}/v1/models" >/dev/null 2>&1
+    else
+        curl -fsS --proto '=http,https' --max-time 3 -- "${endpoint}/v1/models" >/dev/null 2>&1
+    fi
+}
 
-command -v git >/dev/null 2>&1 || err "git is required on PATH"
-UV_BIN="$(command -v uv 2>/dev/null || true)"
-[ -n "${UV_BIN}" ] || err "uv is required on PATH (install from https://docs.astral.sh/uv/)"
-command -v launchctl >/dev/null 2>&1 || err "launchctl is required"
+if ready && { [ "${KEV_UPDATE}" != '1' ] || [ "${endpoint}" != "${local_url}" ]; }; then
+    info 'reusing an available Kev endpoint'
+    exit 0
+fi
+[ "${endpoint}" = "${local_url}" ] || err 'KEV_BASE_URL is unavailable; check the configured endpoint and credentials'
+
+case "${os}" in
+    Darwin) command -v launchctl >/dev/null 2>&1 || err 'launchctl is required' ;;
+    Linux) command -v flock >/dev/null 2>&1 || err 'flock from util-linux is required' ;;
+    *) err "unsupported OS: ${os} (use macOS, Linux or WSL)" ;;
+esac
+
+command -v git >/dev/null 2>&1 || err 'git is required on PATH'
+if ! command -v uv >/dev/null 2>&1; then
+    info 'installing uv from Astral into ~/.local/bin'
+    uv_script=$(mktemp)
+    trap 'rm -f "${uv_script}"' EXIT
+    curl -fsSL https://astral.sh/uv/install.sh -o "${uv_script}"
+    UV_UNMANAGED_INSTALL="${HOME}/.local/bin" sh "${uv_script}"
+    rm -f "${uv_script}"
+    trap - EXIT
+fi
+UV_BIN=$(command -v uv) || err 'uv is required on PATH'
 
 # Refuse to clobber a foreign process already listening on KEV_PORT.
 if command -v lsof >/dev/null 2>&1; then
@@ -137,13 +177,46 @@ elif [ -e "${KEV_DIR}" ]; then
 else
     info "cloning ${KEV_REPO} -> ${KEV_DIR}"
     mkdir -p "$(dirname "${KEV_DIR}")"
-    git clone "${KEV_REPO}" "${KEV_DIR}"
+    if [ "${KEV_REPO}" = 'https://github.com/jaredpalmer/kev.git' ]; then
+        git clone --branch kev-1.0 --depth 1 -- "${KEV_REPO}" "${KEV_DIR}"
+    else
+        git clone -- "${KEV_REPO}" "${KEV_DIR}"
+    fi
 fi
 
 [ -f "${KEV_DIR}/pyproject.toml" ] || err "${KEV_DIR}/pyproject.toml not found"
 
-info "syncing Python environment (uv sync --extra serve)"
-(cd "${KEV_DIR}" && "${UV_BIN}" sync --extra serve)
+info "syncing Python environment (uv sync --extra serve --no-dev)"
+(cd "${KEV_DIR}" && "${UV_BIN}" sync --extra serve --no-dev)
+
+wait_for_kev() {
+    info 'waiting for Kev (first run downloads the model)'
+    remaining=45
+    while [ "${remaining}" -gt 0 ]; do
+        if ready; then
+            info 'Kev endpoint is ready'
+            return
+        fi
+        sleep 1
+        remaining=$((remaining - 1))
+    done
+    err "Kev did not become ready; inspect ${ERR_LOG} and retry setup"
+}
+
+if [ "${os}" = Linux ]; then
+    mkdir -p "${LOG_DIR}"
+    # The lock stays held by flock while Kev runs, including during a slow first model load.
+    if flock -n "${LOG_DIR}/kev.lock" true; then
+        (
+            cd "${KEV_DIR}"
+            nohup flock -n "${LOG_DIR}/kev.lock" "${UV_BIN}" run --extra serve --no-dev python -m kev.serve \
+                --run "${KEV_RUN}" --fallback "${KEV_RUN}" --host "${KEV_HOST}" --port "${KEV_PORT}" \
+                </dev/null >>"${OUT_LOG}" 2>>"${ERR_LOG}" &
+        )
+    fi
+    wait_for_kev
+    exit 0
+fi
 
 # 2. Render LaunchAgent plist (fixed key order, XML-escaped, matching gateway-daemon.ts).
 mkdir -p "${PLIST_DIR}" "${LOG_DIR}"
@@ -169,6 +242,7 @@ cat > "${TMP_PLIST}" <<EOF
         <string>run</string>
         <string>--extra</string>
         <string>serve</string>
+        <string>--no-dev</string>
         <string>python</string>
         <string>-m</string>
         <string>kev.serve</string>
@@ -246,23 +320,4 @@ fi
 
 rm -f "${BACKUP_PLIST}"
 
-# 3. Quick readiness check (first run may take time to download the model).
-if command -v curl >/dev/null 2>&1; then
-    info "waiting up to 15s for http://${KEV_HOST}:${KEV_PORT}/v1/models ..."
-    ready=0
-    i=0
-    while [ "${i}" -lt 30 ]; do
-        if curl -fsS "http://${KEV_HOST}:${KEV_PORT}/v1/models" >/dev/null 2>&1; then
-            ready=1
-            break
-        fi
-        sleep 0.5
-        i=$((i + 1))
-    done
-    if [ "${ready}" = '1' ]; then
-        info "Kev server is ready at http://${KEV_HOST}:${KEV_PORT}"
-    else
-        info "Kev server is still starting (first run downloads ${KEV_RUN}). Check logs:"
-        info "  tail -f ${ERR_LOG}"
-    fi
-fi
+wait_for_kev
