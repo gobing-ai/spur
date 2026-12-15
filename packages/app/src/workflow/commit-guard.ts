@@ -246,7 +246,12 @@ export function commitGuardStage(
         const why = dirtyAtStart.has(path) ? 'foreign — dirty at start, untouched by this run' : 'unchanged since base';
         return `commit-guard: refused ${path} (${why})`;
     });
-    if (staged.length > 0 && context.git(['add', '--', ...staged]).status !== 0) {
+    // `-f` because a tracked path can match a repo-local exclude rule (`.spur/memory/`): plain
+    // `git add` then warns, exits 1, and still stages the file — the guard would report a failed
+    // stage that actually succeeded (E21 batch close-out, 2026-12-14). `staged` is already
+    // filtered to `written` (changed-since-base, untracked-ignored paths never enter it), so
+    // `-f` cannot add an artifact the guard never saw.
+    if (staged.length > 0 && context.git(['add', '-f', '--', ...staged]).status !== 0) {
         return refusedEarly(report(1, [], [...stderr, 'commit-guard: git add failed — nothing staged']));
     }
     const foreign = refused.filter((path) => dirtyAtStart.has(path));
