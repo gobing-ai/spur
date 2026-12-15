@@ -1,9 +1,9 @@
 /// <reference path="../../config/shell-assets.d.ts" />
 import type { Command } from '@commander-js/extra-typings';
 import { type GatewayDaemonDeps, INSTALL_TOOLS, type InstallTool, installSelf } from '@gobing-ai/spur-app';
-// Bun embeds this shell source in both the npm bundle and compiled binary.
-import kevInstaller from '../../../../../scripts/install-kev.sh' with { type: 'text' };
 import { bootFree } from '../../boot-free-route';
+// Bun embeds this shell source in both the npm bundle and compiled binary.
+import kevInstaller from '../../config/install-kev.sh' with { type: 'text' };
 import type { CliContext } from '../../context';
 import { toEnvelopeJson, toJson } from '../../output';
 import { SHARED_OPTIONS } from '../shared-options';
