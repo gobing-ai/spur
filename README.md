@@ -55,7 +55,7 @@ plugin, and wire up MCP.
 
 ```bash
 bun add -g @gobing-ai/spur @gobing-ai/superskill
-spur self install --with sp-plugin
+spur self install --with rg --with sg --with kev --with sp-plugin
 spur self init --minimal
 ```
 
@@ -66,7 +66,7 @@ curl -fsSL https://raw.githubusercontent.com/gobing-ai/spur/main/scripts/install
 ```
 
 See [`apps/cli/README.md`](apps/cli/README.md#if-you-dont-have-bun--standalone-binary) for
-checksum verification, `SPUR_VERSION` pinning, and optional `zg` / `a2a` setup.
+checksum verification, release pinning, rule tools and Kev setup. WSL uses the Linux binary.
 
 > **Spur vs. Superskill:** Spur owns the project lifecycle, corpus, gates, and runtime;
 > `@gobing-ai/superskill` owns cross-agent plugin installation and per-platform adapter generation.

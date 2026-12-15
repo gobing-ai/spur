@@ -8,7 +8,7 @@ checks, and conversation-history analytics.
 ## Install
 
 Pick the path that matches your setup. Both give you a global `spur` command and seed the default
-config into `~/.config/spur/` on first run.
+config into `~/.config/spur/` when you run machine setup. See the [full install guide](../../docs/install.md).
 
 ### If you have Bun (`bun >= 1.3.0`) — recommended
 
@@ -16,8 +16,9 @@ The npm package ships a Bun bundle and runs under the Bun runtime you already ha
 
 ```bash
 # Install globally → use the `spur` command everywhere
-bun install -g @gobing-ai/spur
-spur --help
+export PATH="$HOME/.local/bin:${BUN_INSTALL:-$HOME/.bun}/bin:$PATH"
+bun add -g @gobing-ai/spur
+spur self install --with rg --with sg --with kev
 
 # …or run ad-hoc with no install
 bunx @gobing-ai/spur --help
@@ -30,12 +31,12 @@ into your supported coding agents without cloning this repository:
 
 ```bash
 # point superskill at the installed @gobing-ai/spur package root
-superskill install sp --marketplace $(npm root -g)/@gobing-ai/spur
+bun add -g @gobing-ai/superskill
+spur self install --with sp-plugin
 ```
 
-(With Bun: `bun install -g @gobing-ai/spur`; the package root is `$(npm root -g)/@gobing-ai/spur`
-or `$(bun pm bin -g)/../lib/node_modules/@gobing-ai/spur`.) This registers the marketplace and
-installs the `sp` plugin to Claude Code, Codex, Gemini CLI, pi, omp, OpenCode, Antigravity, etc.
+This installs the `sp` plugin for Superskill's configured targets. Use
+[the install guide](../../docs/install.md) to select a specific agent or install the shared `cc` plugin.
 
 ### If you don't have Bun — standalone binary
 
@@ -70,12 +71,12 @@ is a release you cannot safely install. `SPUR_SKIP_VERIFY=1` is the single expli
 prints a warning — keep it for local or air-gapped installs, and pipe the script into `sh` only from
 a source you trust.
 
-**Optional external CLIs.** After the verified install, `scripts/install.sh` independently detects
-`zg` (used by hybrid search) and `a2a` (used by fleet transport). If either is missing, it uses
-Homebrew when available, npm for zg otherwise, and the official a2a installer otherwise. A
-requested setup step that fails leaves the verified binary installed and returns a nonzero exit.
-Disable either optional step with `SPUR_INSTALL_ZG=0` or `SPUR_INSTALL_A2A=0`; re-running the
-installer is idempotent.
+**Machine setup.** The shell installer requests ripgrep, ast-grep and Kev after installing the
+verified binary. A failed setup step returns nonzero and leaves the verified binary in place.
+Set `SPUR_INSTALL_SEARCH=0` or `SPUR_INSTALL_KEV=0` to skip those steps, or
+`SPUR_INSTALL_ZG=1` to request the optional hybrid-search CLI. See the
+[install guide](../../docs/install.md#dependencies-credentials-and-readiness) for platform
+prerequisites, PATH and live checks.
 
 **Releasing standalone binaries.** Run `bun run build:binaries` in `apps/cli`, then upload **all**
 of `dist/cli/spur-*` **and** `dist/cli/SHA256SUMS` to the GitHub Release for the tag. A release
@@ -102,7 +103,7 @@ spur self init     # scaffold .spur/ from bundled config/ + seed ~/.config/spur/
 spur self serve    # local board at http://localhost:3000/board (uses package web/)
 ```
 
-The standalone installer runs `spur self init` for you; the Bun install does it on your first `spur self init`.
+Run `spur self init` from each project you want to scaffold.
 
 ## Usage
 

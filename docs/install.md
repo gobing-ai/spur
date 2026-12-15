@@ -9,23 +9,75 @@ that supports the commands below and preserve existing project and agent setting
 
 ## 1. Install and initialize
 
-With Bun on PATH, install whichever of these CLIs are missing or need an update:
+Run these steps on macOS, Linux or inside the WSL distribution where the coding agent runs.
+Verify `git --version` and `curl --version`. Add the user bin directories to the shell and
+to the environment that launches the coding agent. Put them before the system directories
+because Linux also ships an unrelated `sg` command.
 
 ```sh
-bun add -g @gobing-ai/spur @gobing-ai/superskill
-spur self install --with sp-plugin --json
+export PATH="$HOME/.local/bin:${BUN_INSTALL:-$HOME/.bun}/bin:$PATH"
 ```
 
-`self install` seeds machine defaults and delegates the `sp` plugin install to Superskill for
-its configured targets. To limit the install to one agent, run `spur self install --json` and
-`superskill install sp --marketplace gobing-ai/spur --targets <target>`. Check
-`superskill install --help` and use the target ID supported by that installation.
+### Bun packages and coding-agent adapters
 
-For a CLI-only setup without Bun on macOS or Linux, download
-[`scripts/install.sh`](https://raw.githubusercontent.com/gobing-ai/spur/main/scripts/install.sh)
-and run `SPUR_INSTALL_ZG=0 SPUR_INSTALL_A2A=0 sh <downloaded-installer>`. The installer verifies the
-release checksum and seeds machine defaults. Add its bin directory to PATH if needed. See the
-[standalone installer instructions](../apps/cli/README.md#if-you-dont-have-bun--standalone-binary).
+Install [Bun](https://bun.com/docs/installation) if needed. These commands use Bun's default
+global package directory. If your Bun configuration changes the directory, use the actual
+package roots containing `.claude-plugin/marketplace.json`.
+
+```sh
+bun add -g @gobing-ai/superskill @gobing-ai/spur
+marketplace="${BUN_INSTALL:-$HOME/.bun}/install/global/node_modules/@gobing-ai"
+superskill install cc --verbose --magent team-stark-children --marketplace "$marketplace/superskill"
+superskill install sp --verbose --marketplace "$marketplace/spur"
+spur self install --with rg --with sg --with kev --json
+```
+
+The two Superskill commands install agent adapters. `team-stark-children` also installs a
+main-agent configuration, so omit the `cc` command if you need to preserve an existing persona
+or already have the shared skills you want. To limit the `sp` install to your agent, add
+`--targets <target>` using a target from `superskill install --help`. Alternatively,
+`spur self install --with rg --with sg --with kev --with sp-plugin --json` can delegate `sp`
+installation to Superskill using the bundled marketplace.
+
+### Standalone binary
+
+On macOS or Linux (including WSL), the shell installer checks the binary's release checksum,
+seeds machine defaults and requests ripgrep, ast-grep and Kev setup. It uses your existing
+tools where possible and returns a nonzero exit if a selected step needs attention.
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/gobing-ai/spur/main/scripts/install.sh | sh
+```
+
+To install the binary and seeds only, download the script and use
+`SPUR_INSTALL_SEARCH=0 SPUR_INSTALL_KEV=0 sh ./install.sh`. Install the Bun packages and
+adapters above when you want to connect a coding agent. See the
+[standalone release and installer options](../apps/cli/README.md#if-you-dont-have-bun--standalone-binary).
+
+### Dependencies, credentials and readiness
+
+- Check `rg --version` for `ripgrep` and `sg --version` for `ast-grep`. On macOS with
+  [Homebrew](https://brew.sh/), `brew install ripgrep ast-grep` provides both. On Ubuntu/Debian/WSL, use
+  `sudo apt-get update && sudo apt-get install -y ripgrep` if the noninteractive installer
+  needs privileges. After Kev setup provides uv, `uv tool install ast-grep-cli` installs
+  the Linux `sg`; make sure `~/.local/bin` is ahead of `/usr/bin`. See
+  [ripgrep installation](https://github.com/BurntSushi/ripgrep#installation) for other Linux distributions, and
+  [ast-grep installation](https://ast-grep.github.io/guide/quick-start.html#installation).
+- Fresh Spur configs use `kev-local`. Setup reuses a reachable `KEV_BASE_URL` or installs
+  [Kev 0.8B](https://github.com/jaredpalmer/kev/releases/tag/kev-1.0) on
+  `http://127.0.0.1:8008`. It uses [uv](https://docs.astral.sh/uv/getting-started/installation/)
+  for Python and downloads the model on first start. macOS uses a user LaunchAgent.
+  Linux/WSL starts a background process with `flock` from util-linux. Rerun
+  `spur self install --with kev` after that process stops or WSL shuts down. For a slow
+  initial download, inspect the Kev logs printed by setup and retry. A local Kev install
+  needs no API key. For an existing authenticated Kev server, supply `KEV_BASE_URL` and
+  `KEV_API_KEY` through your environment or `~/.config/spur/.env`.
+- Install and sign in to the coding agent you use. Hosted decision makers require their own
+  credentials only when selected. For example, TypeSafe uses `TYPESAFE_API_KEY`; see
+  [enable Jev in Spur](help/how_to_enable_jev_in_spur.md). Let the operator enter secrets in
+  the provider's login flow or local env file. Keep them out of logs, YAML and reports.
+- `zg` is optional for hybrid search. Run `spur self install --with zg` if you use it.
+  Spur uses native HTTP+JSON for A2A and needs no external `a2a` command.
 
 If `.spur/config.yaml` is missing, run:
 
@@ -33,7 +85,9 @@ If `.spur/config.yaml` is missing, run:
 spur self init --minimal --json
 ```
 
-Check `spur self status --json` from the project root. This completes CLI-only setup. For MCP,
+From the project root, run `spur self status --json`, `spur agent doctor --json` and
+`spur decision status --probe --json`. Inspect `probes` for the effective maker and whether it served a live answer.
+A fallback result means the configured maker still needs attention. For MCP,
 register the repo locally if its path is absent from `spur projects list --json`:
 
 ```sh
@@ -61,10 +115,10 @@ server:
         enabled: true
         authEnv: SPUR_MCP_TOKEN   # the NAME of a variable, never the token
         allowUnauthenticated: true
-    a2a:                         # the A2A fleet surface (`spur self serve`); off by default
-        enabled: true
+    a2a:                         # enable for installs that receive fleet work
+        enabled: false
         authEnv: SPUR_A2A_TOKEN   # the NAME of a variable, never the token
-        allowUnauthenticated: true
+        allowUnauthenticated: false
     # gateway:
     #     port: 3000             # set only when 3000 is taken; the bridge reads the same value
 ```
@@ -83,14 +137,14 @@ To require a token instead, set `allowUnauthenticated: false` and put the token 
 `~/.config/spur/.env` — the machine-wide env file the CLI and the LaunchAgent gateway both read:
 
 ```sh
-cp .env.example ~/.config/spur/.env   # once; then uncomment and generate
+openssl rand -hex 32
+# Privately save the generated value as SPUR_MCP_TOKEN=<value> in ~/.config/spur/.env.
+# For token-protected A2A, generate a separate value for SPUR_A2A_TOKEN.
 chmod 600 ~/.config/spur/.env
-# in that file: SPUR_MCP_TOKEN="$(openssl rand -hex 32)"
-# and, when the A2A surface is enabled: SPUR_A2A_TOKEN="$(openssl rand -hex 32)"
 ```
 
-**Why token-required matters.** With `allowUnauthenticated: true` (the shipped default) *any local
-process* can call the endpoint: MCP can drive an agent and A2A can enqueue work into a project's
+With `allowUnauthenticated: true` (the shipped MCP default), any local process can call
+the endpoint. MCP can drive an agent, and an enabled A2A endpoint can enqueue work into a project's
 inbox. Loopback binding is then the only barrier, and every local user or process shares it. Setting
 `allowUnauthenticated: false` plus a token closes that: an enabled endpoint without a token variable
 fails the config load rather than accepting everyone
@@ -104,7 +158,7 @@ for one session. Config and env are read at startup, so restart the gateway afte
 
 ### 2.2 Keep the gateway running
 
-On macOS, install the LaunchAgent once; it survives logout and reboot:
+On macOS, install the LaunchAgent once so the gateway starts at login:
 
 ```sh
 spur self install --daemon --json
@@ -125,8 +179,7 @@ parse; fix it before going on, or the gateway runs with every surface off.
 
 ### 2.3 Add the agent entry
 
-Run `spur self install --with sp-plugin --json` (or `superskill install sp --marketplace
-gobing-ai/spur --targets <target>`) first: Superskill translates the
+Use the adapter installation from step 1. Superskill translates the
 [plugin MCP manifest](../plugins/sp/mcp.json) into each target's native config and is idempotent.
 Inspect the target file it wrote. Add the entry by hand only where Superskill generated none, and
 keep any other servers already in that file.
