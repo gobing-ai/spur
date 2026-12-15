@@ -57,6 +57,7 @@ Feature: Repurpose dev-gtd as fleet-aware GTD sweep and closeout controller
 | WBS | Task | Status |
 | --- | ---- | ------ |
 | 1566 | Repurpose /sp:dev-gtd as GTD sweep and closeout controller with --all and subset selectors | done |
+| 1568 | Close post-release GTD fleet admission and gate receipt gaps | done |
 <!-- END AUTO-GENERATED -->
 
 ## Notes

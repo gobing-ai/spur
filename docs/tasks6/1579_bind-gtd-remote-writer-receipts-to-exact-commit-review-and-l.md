@@ -4,9 +4,10 @@ name: Bind GTD remote writer receipts to exact-commit review and landing
 status: backlog
 template: standard
 created_at: 2026-12-13T22:02:05.358Z
-updated_at: "2026-12-13T22:02:43.741Z"
+updated_at: "2026-12-15T04:48:18.986Z"
 
 priority: P1
+feature_id: G762
 ---
 
 ## 1579. Bind GTD remote writer receipts to exact-commit review and landing

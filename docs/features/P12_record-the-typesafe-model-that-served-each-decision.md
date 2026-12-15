@@ -53,6 +53,8 @@ Feature: Record the TypeSafe model that served each decision
 | --- | ---- | ------ |
 | 1467 | Log and show the served model on decision_logs rows | done |
 | 1466 | Expose the TypeSafe served model as optional answer metadata in ts-ai-decision | done |
+| 1528 | Release ts-libs 0.9.0 and deprecate the five retired decision packages | done |
+| 1529 | Adopt the ts-libs 0.9.0 decision plane in packages/app | done |
 <!-- END AUTO-GENERATED -->
 
 ## Notes
