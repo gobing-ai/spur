@@ -27,7 +27,6 @@ see_also:
   - sp:brainstorm
   - sp:spur-dev
   - sp:spur-cli
-  - sp:code-implementation
   - sp:spec-decomposition
 ---
 
@@ -140,7 +139,7 @@ Invoked when a map already exists (operator provides the feature ID). A ticket i
    | Ticket Type | Resolution method | Records |
    |---|---|---|
    | **Research** | Fact-finding, doc reading, API exploration. Delegate to `sp:brainstorm` or deep-research via `spur agent run`. | Linked summary as a task artifact |
-   | **Prototype** | Cheap, rough, concrete artifact to react to — an outline, stub, or rough implementation via `sp:code-implementation`. | Linked prototype as a task artifact |
+   | **Prototype** | Sketch, outline, pseudocode, or similar research artifact to react to. | Linked artifact |
    | **Task** | Literal manual work — nothing to prototype or research. Moving data, provisioning access. | Checklist in task body; resolved when done |
 
    **Search routing** (ADR-147). For concept or cross-file questions, use
@@ -152,7 +151,8 @@ Invoked when a map already exists (operator provides the feature ID). A ticket i
    — no task is claimed, and it does not consume the session's one ticket.
 
    **Boundary.** A resolution authors research/specification sections — it never implements, so
-   never invoke `/sp:dev-run` or `/sp:dev-run --all` from one. Work from local reads and the `spur`
+   never invoke `/sp:dev-run` or `/sp:dev-run --all` from one. File executable prototypes as
+   separate implementation tasks with their own acceptance criteria and lifecycle. Use local reads and the `spur`
    CLI; no network search, no MCP tools. Write Solution/Testing/Review with
    `spur task update <wbs> --section <name> --from-file <path>`, keeping the existing Requirements
    and AC.
@@ -161,12 +161,10 @@ Invoked when a map already exists (operator provides the feature ID). A ticket i
    — and never copy a line number from another ticket's example. Re-read each cited line before
    finishing and confirm it names the requirement's subject.
 
-5. **Record and verify.** Post the answer and its evidence in the task body. Run
-   `spur task update <wbs> testing`, then verify with `/sp:dev-verify <wbs>`. Advance from
-   `testing` to `done` only when the normal gate accepts the recorded PASS evidence. If either
-   gate refuses the transition, report the missing evidence and leave the ticket at its current
-   status. Once it is `done`, append its linked WBS and title to **## Decisions so far** with a
-   one-line answer summary.
+5. **Record and verify.** Save the answer and evidence. Run `spur task update <wbs> testing`,
+   then `/sp:dev-verify <wbs>`. With recorded PASS and status `testing`, run
+   `spur task update <wbs> done`. Report denied transitions. Once `done`, link the answer
+   from **## Decisions so far**.
 6. **Graduate fog into new tickets.** Any fog the answer has made specifiable becomes fresh child tasks (create-then-wire). Clear each graduated patch from **### Not yet specified** so it lives only as its new ticket. Doing half of this — deleting the fog without creating the ticket — destroys the only record the work was ever identified; the `corpus.ungraduated-fog` sweep retired in 0775 — enforcement is review-time discipline.
 7. **Rule out mis-scoped tickets.** If the answer reveals a ticket sits beyond the destination, close it and add one line to **### Out of scope** (the gist + why it's out of scope, linking the closed ticket). A scope boundary is not a step on the route — it stays out of **## Decisions so far**.
 8. **Stop after ONE ticket.** Never resolve more than one per session.
@@ -178,7 +176,7 @@ Each ticket carries its type in the task body or a tag, signaling which skill re
 | Type | Label | Resolved by | When to use |
 |------|-------|-------------|-------------|
 | Research | `wayfinder:research` | `sp:brainstorm` / `spur agent run` | Knowledge outside the current working directory is required |
-| Prototype | `wayfinder:prototype` | `sp:code-implementation` (rough take) | "How should it look/behave?" is the key question |
+| Prototype | `wayfinder:prototype` | Research artifact | "How should it look/behave?" is the key question |
 | Task | `wayfinder:task` | Manual checklist | Literal work with nothing to decide, prototype, or research |
 
 ### Fog of War
@@ -291,7 +289,6 @@ The operator invokes this skill directly: `Skill(skill="sp:wayfinder", args="<lo
 ### Claude Code
 
 - Use `Skill(skill="sp:brainstorm", args="dev-brainstorm --context ...")` for research tickets
-- Use `Skill(skill="sp:code-implementation", ...)` for prototype tickets
 - Use `AskUserQuestion` to settle the map's open questions — they are conversations, not tickets
 - Use `Bash` with `spur` CLI for all task/feature operations
 - Use `AskUserQuestion` for the scope-check confirmation
