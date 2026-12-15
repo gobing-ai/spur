@@ -73,20 +73,9 @@ The run-once daily pipeline: import-all (checkpoint resume — a missed night se
 next run) → analyze → write artifact → prune reports older than 90 days. `--mode forensics`
 additionally renders the artifact as a markdown sidecar.
 
-## spur history reset (hidden alias)
+## History maintenance
 
-Canonical since A372 1594: `spur self maintain --reset-history --yes`.
-
-```bash
-spur history reset [--yes] [--json]
-```
-
-Destructively wipes every history table (normalized rows, ETL state, rollups, checkpoints).
-Requires `--yes`. Task corpus and run provenance are untouched; a full `spur history import`
-rebuilds everything.
-
-> **POLA:** import is incremental and checkpointed — re-running `import` or `daily` never
-> double-counts. `reset` is the only destructive verb in this noun.
+See [database maintenance](maintain.md) for the confirmed history wipe.
 
 ## See also
 

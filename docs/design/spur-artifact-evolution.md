@@ -64,7 +64,7 @@ specs; doctor also reads history findings and plan/design Markdown.
 | feature | `spur feature check <id> --json` |
 | rule | `spur rule trace --json`, `spur rule validate` |
 | workflow | `spur workflow list --json`, `spur workflow validate --json`, `spur workflow trace --json`, the step profile (§10) |
-| agent spec | `spur agent list --specs --json` (§9) |
+| agent spec | `spur agent status --json` (§9) |
 | decision | `spur decision status --json`, `spur decision status --reliability --json`, `spur decision show <id> --json` |
 | history | A `sp:history-anatomy` report, never raw history records |
 | plan/design Markdown | File content, constitution, spur-dev template, and inbound index/links |
@@ -178,7 +178,7 @@ inter-agent control plane (`OccupantRef.specId`, [inter-agent control plane](int
 `.spur/agents/<id>.yaml` or derived in memory from the `agent.fleet` declaration (G72, task 1079):
 fleet specs are never written to disk, the declaration wins an id clash, and a stale
 `fleet:generated` file is ignored. Composer and doctor read them only through
-`spur agent list --specs`, whose rows carry `source: file|fleet`.
+`spur agent status`, whose rows carry `source: file|fleet`.
 
 ## 10. Composition budgets and step evidence (ADR-115)
 

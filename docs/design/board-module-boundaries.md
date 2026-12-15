@@ -201,7 +201,7 @@ Reasoning, against ADR-051's rule that "a new first-layer noun is justified only
 noun can host the action":
 
 - Role is already a first-class *value* in `spur agent run --agent <role>` (`agent.ts:56`,
-  `agent.ts:167-181`) and a column in `spur agent list --specs` (`agent.ts:216-223`). There is no
+  `agent.ts:167-181`) and a column in `spur agent status` (`agent.ts:216-223`). There is no
   *action* on a role that an `agent` verb cannot host.
 - The role vocabulary is config (`DEFAULT_AGENT_ROLES`, `packages/config/src/index.ts`; human view
   `plugins/sp/references/roles.md`), not a mutable corpus. A `role` noun would expose

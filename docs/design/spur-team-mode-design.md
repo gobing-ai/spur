@@ -499,7 +499,7 @@ spur agent run --task 0005
 
 **Deliverables:**
 - `ts-ai-runner`: `AgentSpec` type + YAML load/save
-- CLI: `spur agent create`, `spur agent edit`, `spur agent list --specs`
+- CLI: `spur agent create`, `spur agent edit`, `spur agent status`
 - CLI: `spur team assign <task-id> <agent-id>`
 - CLI: `--task <task-id>` flag on `spur agent run`
 

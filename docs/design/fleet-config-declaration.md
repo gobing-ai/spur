@@ -266,7 +266,7 @@ clears the resume id; the next drain opens a fresh session.
 Observability rides the existing read surfaces — no new endpoint (ADR-057: durable artifacts, no
 terminal scraping): `FleetService.resolve()` joins the newest session row per member, so
 `GET /api/project/fleet` member entries carry `session: { mode, id? }`; the `GET /api/processes`
-supervised entries carry the same field; `spur agent status` / `spur agent list --specs` render
+supervised entries carry the same field; `spur agent status` renders
 mode + a shortened id (8 chars) and carry the full object under `--json`; the Board roster
 (`AgentsView` / `MemberDetail`) shows the mode as read-only text. Members that never ran carry no
 session field.

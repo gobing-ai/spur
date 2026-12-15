@@ -110,23 +110,9 @@ the next run with no gap and no double-count.
 | `--mode <name>` | Report mode sidecar pass-through (`default` \| `forensics`) |
 | `--json` | Output machine-readable JSON |
 
-## spur history reset
+## History maintenance
 
-Hidden alias since A372 1594: `spur self maintain --reset-history --yes` is the visible spelling.
-Both call one function and print identical output; the verb is removed one release later (C7-b).
-
-```
-spur history reset [options]
-```
-
-| Flag | Description |
-|---|---|
-| `--yes` | Confirm the destructive wipe |
-| `--json` | Output machine-readable JSON |
-
-Destructively wipe every `history_*` table: normalized rows, per-source ETL, board rollups,
-daily stats, and importer checkpoints/ledger. The task corpus and run provenance
-(`task_run_links`) are untouched; a full `spur history import` rebuilds everything.
+See [database maintenance](cmd_maintain.md) for the confirmed history wipe.
 
 ## spur history anatomy-digest | anatomy-check | anatomy-paths | anatomy-assert-clean | anatomy-probe | anatomy-stamp | anatomy-refresh | anatomy-publish
 

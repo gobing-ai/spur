@@ -4,7 +4,7 @@ name: Fold workflow progress, profile and cost into trace and summary flags with
 status: done
 template: feature-impl
 created_at: 2026-12-14T07:50:06.009Z
-updated_at: "2026-12-14T23:19:46.339Z"
+updated_at: "2026-12-15T00:07:47.122Z"
 feature_id: A372
 priority: P2
 tags:
@@ -122,17 +122,17 @@ Covers A372 R1 and R11. Plan C7 keeps one visible verb per read model. `workflow
 
 **Pipeline verify results**
 
-- Verdict: PASS (from verdict artifact)
+- Verdict: PARTIAL (from verdict artifact)
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | `apps/cli/src/commands/workflow/progress.ts:84` is the one projection+renderer; `apps/cli/src/commands/workflow/trace.ts:472` routes `--view progress` to it; `progress.test.ts` asserts byte-identical `--json` and human output and both exit-2 misuses; `surface-visibility.test.ts` pins progress hidden + registered |
-| R11 | MET | `summary.ts:20` help text; `plugins/sp/skills/spur-cli/references/workflows.md:119,287`; `plugins/sp/skills/spur-dev/references/{dev-operations,execution-batch-report}.md`; the six `docs/design/*.md` satellites; `docs/help/cmd_workflow.md` (`--view` row + hidden-alias note) |
+| R1 | PARTIAL | `apps/cli/tests/commands/workflow/progress.test.ts:268-318` passed byte comparison for human output, JSON equality after normalizing projectedAt, usage rejection and hidden visibility. Each invocation stamps a new projectedAt at `packages/app/src/workflow/progress-projection.ts:336`, so literal byte identity across separate calls is partial. |
+| R11 | MET | Plugin help, CLI surface, flag and skill parity passed. The canonical examples are in `docs/help/cmd_workflow.md:409`, `docs/help2/workflow.md:253`, and `docs/design/cli-contracts.md:777`. |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 — workflow progress survives as a trace view with a byte-identical hidden alias | MET | command | `cd apps/cli && bun test tests/commands/workflow/progress.test.ts` → 9 pass (incl. the 3 new A372 cases); `bun test tests/commands/surface-visibility.test.ts` → 1 pass |
-| AC2 — Callers and docs follow each surface change in the same task | MET | command | `bun run reference-inventory-check` → PASS (9 regions / 13 files); `bun test plugins/sp/tests/cli-surface-parity.test.ts` → 34 pass; `bun run lint` green |
+| R1 — workflow progress survives as a trace view with a byte-identical hidden alias | PARTIAL | test | `apps/cli/tests/commands/workflow/progress.test.ts:268-318` passed byte comparison for human output, JSON equality after normalizing projectedAt, usage rejection and hidden visibility. Each invocation stamps a new projectedAt at `packages/app/src/workflow/progress-projection.ts:336`, so literal byte identity across separate calls is partial. |
+| R11 — Callers and docs follow each surface change in the same task | MET | test | Plugin help, CLI surface, flag and skill parity passed. The canonical examples are in `docs/help/cmd_workflow.md:409`, `docs/help2/workflow.md:253`, and `docs/design/cli-contracts.md:777`. |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review

@@ -98,7 +98,7 @@ consent item, never a side effect.
 | Real usage (`.spur/spur.db`, `runs`) | task-lifecycle 860, task-pipeline 646, feature-lifecycle 631, wrapup 267, history-anatomy 158, idea 145, **rsi-loop 7** |
 | Decisions used | task-semantic-risk 121, failure-class 103, idea-recommendation 32, needs-design 32 — catalog is live and load-bearing |
 | Messaging used | `inbox_messages`: 9 rows (chat only); `coordination_runs`: 169 |
-| Real verb usage (`history_tool_call.args_raw`, 2026-04-19 → 2026-12-14, 96,222 calls naming `spur`) | Core: `task update` 17,318, `task show` 13,548, `task check` 13,171. Hidden plumbing still hot: `task verdict` 4,803, `task record` 3,457, `task run-link` 989, `commit-guard-*` ~710, `persist-*` ~376. Read views: `workflow trace` 1,905, `progress` 461, `summary` 95, `cost` 75, `profile` 20. Guessed non-verbs: `task transition` 11, `task refine` 11, `task assign` 11, `workflow resume` 11, `agent show` 11, `task status` 5. Counts include sessions that built the verbs (inflated for new verbs). The counts come from timestamped sources only: claude, codex and agy `history_tool_call` rows carry a NULL `started_at` until E21 lands (task 1600), so those three sources are undercounted here |
+| Real verb usage (`history_tool_call.args_raw`, 2026-04-19 → 2026-12-14, 96,222 calls naming `spur`) | Core: `task update` 17,318, `task show` 13,548, `task check` 13,171. Hidden plumbing still hot: `task verdict` 4,803, `task record` 3,457, `task run-link` 989, `commit-guard-*` ~710, `persist-*` ~376. Read views: `workflow trace` 1,905, `progress` 461, `summary` 95, `cost` 75, `profile` 20. Guessed non-verbs: `task transition` 11, `task refine` 11, `task assign` 11, `workflow resume` 11, `agent show` 11, `task status` 5. Counts include sessions that built the verbs (inflated for new verbs). The counts come from timestamped sources only: claude, codex and agy `history_tool_call` rows carry a NULL `started_at` until [E21](../features/E21_history-tool-call-import-leaves-started-at-null-for-claude-codex-and-agy-sources.md) lands (task 1600), so those three sources are undercounted here |
 | Evolution data | 15 proposals, 8 trials total |
 | Orchestration prose still present after ADR-149 | `execution-worktree.md` 498, `execution-worktree-landing.md` 565, `execution-batch.md` 662 lines; ADR-149 §P3 planned their deletion; G76 is `done` |
 | Decision switches | `workflows.hitlDecisionMaker`, `workflows.decideDecisionMaker` (`packages/config/src/index.ts:888-890`) plus `decisions.maker` (ADR-134) |
@@ -132,19 +132,18 @@ are called only from workflow YAML or skill prose (caller counts from `rg "spur 
 1. Mark them `{ hidden: true }` in commander. Zero behavior change; help shrinks 143 → ~96.
 2. For each YAML caller: switch to the existing builtin where one exists; otherwise add the step as
    a builtin only if ≥2 workflows call it (else keep the hidden verb — YAGNI). **Audited 2026-12-14
-   (A372 task 1592):** the hot plumbing verbs are *not* YAML callers — `task run-link`,
+   (A372 task 1592):** these plumbing verbs have no YAML callers — `task run-link`,
    `task verifyall-aggregate`, `workflow commit-guard-*` and `workflow persist-*` appear in zero
    workflow YAMLs. The two that are called are `task verdict`
-   (`config/workflows/task-pipeline.yaml:755`) and `task record` (`:834`), both `command.gate` args
-   of the review and done states. Their visibility — not a builtin move — is A372 task 1595's
-   subject (consent row (d): both granted visible). No workflow YAML needs a builtin for the rest.
+   (`config/workflows/task-pipeline.yaml:755`) and `task record` (`:844`), both `command.gate` args. A372 task 1595 covers their visibility under
+   consent row (d).
 3. For each skill caller: point prose at the `sp_*` MCP tool when the session exposes it (the
    existing `mcp-tools.md` map), CLI otherwise — no new tools unless a skill call has no equivalent.
 4. Regenerate `spur-cli` references from commander metadata + `mcp-tools.yaml` instead of
    hand-maintained prose. Keep only semantics help cannot carry (lifecycle rules, guard meaning).
 5. **Consent item C1-b (optional, later):** delete hidden verbs with zero callers after one release.
 
-**Keep visible:** `task gate`, `task preflight`, `task batch-plan`, `workflow progress/summary/cost/profile/eval`
+**Keep visible:** `task gate`, `task preflight`, `task batch-plan`, `workflow trace`, `workflow summary`, `workflow cost`, `workflow profile`, `workflow eval`
 — operators use them directly.
 
 **Exit:** `validate-commands` + `flag-contract-parity` green; hidden-verb smoke (each still runs);

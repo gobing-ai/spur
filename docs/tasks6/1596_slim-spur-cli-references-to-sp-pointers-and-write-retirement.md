@@ -4,7 +4,7 @@ name: Slim spur-cli references to sp_* pointers and write retirement preconditio
 status: done
 template: feature-impl
 created_at: 2026-12-14T07:50:06.010Z
-updated_at: "2026-12-14T23:38:53.199Z"
+updated_at: "2026-12-15T00:07:48.882Z"
 feature_id: A372
 priority: P3
 tags:
@@ -120,19 +120,19 @@ The final surface documented in the `spur-cli` skill: MCP-covered operations poi
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R9 | MET | pointer tables at `references/{tasks,features,rules,workflows,decision,agent,self,builder}.md:10` cover all 37 `sp_*` rows of `mcp-tools.md` in the frozen row shape with the CLI fallback kept; `wc -l` delta recorded (+124 vs 3403) |
-| R10 | MET | `plugins/sp/skills/spur-cli/SKILL.md:187` lists the four retirement preconditions, each with the file or command that proves it |
-| R7 | MET | all 11 kept verbs verified `hidden=false` with unchanged flags via `commandSurface`; the task changes only `.md` files |
-| R12 | MET | the branch diff `main..HEAD` touches none of the listed files (checked explicitly) |
-| R11 | MET | `cli-surface-parity`+`help-docs-parity`+`command-flag-parity` 140 pass; `spur-cli-parity` 10 pass; `reference-inventory-check` PASS |
+| R9 | MET | Live fallback audit: 37 mapped tools in .spur/run/A372-mcp-fallbacks.json. Reference-inventory --check and 252 plugin/generator tests passed. Top-level wc -l: 3399, down 4 from the recorded 3403 baseline and 130 from the pre-fix 3529. The host receipt is retained at `plugins/sp/skills/spur-cli/references/workflows.md:352`. |
+| R10 | MET | `plugins/sp/skills/spur-cli/SKILL.md:166-176` names all four proofs. The source config confirms current opt-in at `packages/config/src/index.ts:1709`; the parity and link checks passed. |
+| R7 | MET | The live capture in .spur/run/A372-kept-surface.json asserts all 11 kept verbs visible. Git comparison against 4a5001348^ shows only the progress help example changed in `apps/cli/src/commands/workflow/summary.ts:20` among their registration sources. |
+| R12 | MET | git diff --name-only 4a5001348^ with all eight R12 paths returned no files. |
+| R11 | MET | Help, flag, and CLI surface parity passed. The generated rows and visibility markers match the live snapshot via `scripts/commands/reference-inventory.ts:65`; reference-inventory --check passed. |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 — references point at sp_* tools for MCP-covered operations and keep CLI-only knowledge | MET | command | `bun test plugins/sp/tests/help-docs-parity.test.ts` → 3 pass; pointer tables present in 8 noun references |
-| AC2 — retirement preconditions are written and checkable | MET | command | `spur-cli/SKILL.md:187` table with proof column |
-| AC3 — verbs kept on purpose stay visible and unchanged | MET | command | `commandSurface` snapshot: `task resolve/path`, `decision outcome`, `feature advance/handoff`, `builder pr-open`, `workflow eval/profile/cost/summary`, `agent usage` all `hidden=false` |
-| AC4 — name-only spur-cli matches left unchanged | MET | command | `git diff --name-only main..HEAD -- <R12 files>` → empty |
-| AC5 — callers and docs follow each surface change | MET | command | `bun run reference-inventory-check` PASS; `cd apps/cli && bun test tests/spur-cli-parity.test.ts` → 10 pass |
+| R9 — spur-cli references point at sp_* tools for MCP-covered operations and keep CLI-only knowledge | MET | command | Live fallback audit: 37 mapped tools in .spur/run/A372-mcp-fallbacks.json. Reference-inventory --check and 252 plugin/generator tests passed. Top-level wc -l: 3399, down 4 from the recorded 3403 baseline and 130 from the pre-fix 3529. The host receipt is retained at `plugins/sp/skills/spur-cli/references/workflows.md:352`. |
+| R10 — spur-cli retirement preconditions are written and checkable | MET | test+static-ref | `plugins/sp/skills/spur-cli/SKILL.md:166-176` names all four proofs. The source config confirms current opt-in at `packages/config/src/index.ts:1709`; the parity and link checks passed. |
+| R7 — Verbs kept on purpose stay visible and unchanged | MET | command | The live capture in .spur/run/A372-kept-surface.json asserts all 11 kept verbs visible. Git comparison against 4a5001348^ shows only the progress help example changed in `apps/cli/src/commands/workflow/summary.ts:20` among their registration sources. |
+| R12 — Name-only spur-cli matches are left unchanged | MET | command | git diff --name-only 4a5001348^ with all eight R12 paths returned no files. |
+| R11 — Callers and docs follow each surface change in the same task | MET | test | Help, flag, and CLI surface parity passed. The generated rows and visibility markers match the live snapshot via `scripts/commands/reference-inventory.ts:65`; reference-inventory --check passed. |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review

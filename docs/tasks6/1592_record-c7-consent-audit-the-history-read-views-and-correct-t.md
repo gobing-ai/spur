@@ -4,7 +4,7 @@ name: Record C7 consent, audit the history read views and correct the convergenc
 status: done
 template: feature-impl
 created_at: 2026-12-14T07:50:06.005Z
-updated_at: "2026-12-14T22:53:38.274Z"
+updated_at: "2026-12-15T00:07:46.530Z"
 feature_id: A372
 priority: P2
 tags:
@@ -143,19 +143,19 @@ No code, no alias removal (that is C7-b / A371), no re-litigation of A37's C1 gr
 
 **Pipeline verify results**
 
-- Verdict: PASS (from verdict artifact)
+- Verdict: PARTIAL (from verdict artifact)
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R5 | MET | `docs/plans/2026-12-02-capability-convergence-simplification.md:312` records the three entry points (report.ts:2 `runHistoryReport`, summary.ts:30 `@gobing-ai/spur-app/daily-summary`, timeline.ts:27 `@gobing-ai/spur-app/session-timeline`) and the keep-all-three decision |
-| R8 | MET | `docs/design/harness-surface-governance.md:286` records each row's dated outcome; plan §5 answers at `:405` carry the operator's verbatim answers; the withdrawn `summary --by` row is recorded, not asked |
-| R13 | MET | plan `:134` (C1 step 2 corrected), `:322`, `:381`, and `:101` (usage counts qualified + E21 link) |
+| R5 | MET | `docs/plans/2026-12-02-capability-convergence-simplification.md:311` records the three distinct inputs. The CLI history report, summary and timeline tests passed in the 25-test history run. |
+| R8 | MET | `docs/design/harness-surface-governance.md:286` and `docs/plans/2026-12-02-capability-convergence-simplification.md:404` record the dated C7 grants, per-verb visibility decisions and the withdrawn fold. |
+| R13 | PARTIAL | `docs/plans/2026-12-02-capability-convergence-simplification.md:133-139` and `docs/plans/2026-12-02-capability-convergence-simplification.md:101` document the caller audit and link E21. The literal no-caller criterion conflicts with the two real commands at `config/workflows/task-pipeline.yaml:755` and `config/workflows/task-pipeline.yaml:844`. |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 — The history read-view merge is decided by a recorded audit | MET | command | `spur feature check A372 --strict --json` → pass true; the audit paragraph is in the plan at line 312 |
-| AC2 — Every changed public-surface row carries recorded consent | MET | command | governance row `:286` lists (a)(b)(c)(d) with dated answers and the two rows never asked |
-| AC3 — The convergence plan states the discovery facts | MET | command | `rg -n "Audited 2026-12-14 |
+| R5 — The history read-view merge is decided by a recorded audit | MET | test+command | `docs/plans/2026-12-02-capability-convergence-simplification.md:311` records the three distinct inputs. The CLI history report, summary and timeline tests passed in the 25-test history run. |
+| R8 — Every changed public-surface row carries recorded consent | MET | command | `docs/design/harness-surface-governance.md:286` and `docs/plans/2026-12-02-capability-convergence-simplification.md:404` record the dated C7 grants, per-verb visibility decisions and the withdrawn fold. The completion rules were checked with the recorded grants present. |
+| R13 — The convergence plan states the discovery facts | PARTIAL | static-ref | `docs/plans/2026-12-02-capability-convergence-simplification.md:133-139` and `docs/plans/2026-12-02-capability-convergence-simplification.md:101` document the caller audit and link E21. The literal no-caller criterion conflicts with the two real commands at `config/workflows/task-pipeline.yaml:755` and `config/workflows/task-pipeline.yaml:844`. |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review

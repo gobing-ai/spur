@@ -92,9 +92,9 @@ SQLite lock cause. Delivery depends on compatible released upstream capabilities
 | Agent detection / health                                   | `spur agent list\|doctor`                          | `ts-ai-runner`                             |
 | Agent run execution                                        | `spur agent run`                                   | `ts-ai-runner` (`AiRunner`)                |
 | Executor availability and quota-driven project updates      | Existing executor config, routing, and `spur agent doctor` | B5/B6 (ownership-scoped recovery; account-wide fan-out deferred) |
-| Agent spec management                                      | `spur agent list --specs` (fleet-derived)           | `ts-ai-runner` spec helpers                |
+| Agent spec management                                      | `spur agent status` (fleet-derived)           | `ts-ai-runner` spec helpers                |
 | Inter-agent durable tasks                                  | `spur agent run` / A2A task APIs                  | `A2aTaskService` + private inbox/coordination ledger |
-| Team coordination                                          | `spur task update --assignee`, `spur agent list --specs\|start\|stop` | `AgentCoordinationService` + `SupervisorService` (`spur self serve`) |
+| Team coordination                                          | `spur task update --assignee`, `spur agent status\|start\|stop` | `AgentCoordinationService` + `SupervisorService` (`spur self serve`) |
 | Inter-agent control plane (task identity, coordination artifacts, outcome wait) | `spur agent` / MCP and A2A task APIs (no new noun) | ADR-057, ADR-160; G4, G82 |
 | Project-scoped fleet composition                              | Spur Board Projects (Conversation / Agents / Processes); `agent.fleet` in the project config | `FleetService` (`spur self serve`); ADR-116 as amended by G65 |
 | Constraint rule evaluation / discovery / validation        | `spur rule run\|list\|validate`                    | `ts-rule-engine`                           |

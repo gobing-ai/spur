@@ -4,7 +4,7 @@ name: Apply the visibility decision for hot hidden agent-stage verbs
 status: done
 template: feature-impl
 created_at: 2026-12-14T07:50:06.010Z
-updated_at: "2026-12-14T23:34:33.744Z"
+updated_at: "2026-12-15T00:07:48.346Z"
 feature_id: A372
 priority: P2
 tags:
@@ -122,13 +122,13 @@ The visibility decision of consent row (d) applied as recorded: `task record` an
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R6 | MET | consent row (d) recorded in `docs/design/harness-surface-governance.md:286` ("Unhide record + verdict"); applied at `apps/cli/src/commands/task/record.ts:17` and `verdict.ts:20`; `command-surface.test.ts` pins the two visible and the other seven hidden |
-| R11 | MET | `plugins/sp/skills/spur-cli/references/tasks.md` rows lose the plumbing prefix; generated regions regenerated (`reference-inventory --check` PASS); `docs/help/spur-cli-matrix.md` rows + counts; `docs/help2/task.md` documents `--fallback-answer`; parity suites green |
+| R6 | MET | `docs/design/harness-surface-governance.md:286`; `apps/cli/tests/command-surface.test.ts:33` passed for record/verdict and the seven remaining hidden verbs. The plugin CLI and flag parity checks passed. |
+| R11 | MET | Help, flag, and CLI surface parity passed. The generated rows and visibility markers match the live snapshot via `scripts/commands/reference-inventory.ts:65`; reference-inventory --check passed. |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 — Each hot hidden verb has a consented visibility decision and matching callers | MET | command | `cd apps/cli && bun test tests/command-surface.test.ts tests/commands/surface-visibility.test.ts` → 3 pass; `plugins/sp/tests/cli-surface-parity.test.ts` green |
-| AC2 — Callers and docs follow each surface change in the same task | MET | command | `bun test plugins/sp/tests/{cli-surface-parity,help-docs-parity,command-flag-parity,skill-structure}.test.ts` → 246 pass; `bun run reference-inventory-check` PASS; `bun run lint` green |
+| R6 — Each hot hidden verb has a consented visibility decision and matching callers | MET | test | `docs/design/harness-surface-governance.md:286`; `apps/cli/tests/command-surface.test.ts:33` passed for record/verdict and the seven remaining hidden verbs. The plugin CLI and flag parity checks passed. |
+| R11 — Callers and docs follow each surface change in the same task | MET | test | Help, flag, and CLI surface parity passed. The generated rows and visibility markers match the live snapshot via `scripts/commands/reference-inventory.ts:65`; reference-inventory --check passed. |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review

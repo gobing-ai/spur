@@ -354,7 +354,7 @@ There is no `history_tool_call (message_hash)` or `(tool_name)` index in the cur
 
 ## 7. Safe Historical Replay & Upgrade Procedure (E93 task 1030)
 
-When capability extraction or rollup semantics change — E93 task 1028 (invocation identity + origin classification) and task 1029 (representative-based skill rollup grain) both did — already-imported history must be brought to the new semantics **without ad hoc surgery**. The upgrade path is composed entirely from existing seams: importer full mode (checkpoint short-circuit bypass + source-scoped reconciliation) and the rollup definition bump (watermark definition version). Deleting checkpoint/ledger rows, hand-editing `history_skill_call`, or running `history reset` are all prohibited moves; they are unnecessary because full mode already does the work.
+When capability extraction or rollup semantics change — E93 task 1028 (invocation identity + origin classification) and task 1029 (representative-based skill rollup grain) both did — already-imported history must be brought to the new semantics **without ad hoc surgery**. The upgrade path is composed entirely from existing seams: importer full mode (checkpoint short-circuit bypass + source-scoped reconciliation) and the rollup definition bump (watermark definition version). Deleting checkpoint/ledger rows, hand-editing `history_skill_call`, or running `spur self maintain --reset-history --yes` are all prohibited moves; they are unnecessary because full mode already does the work.
 
 ### 7.1 Procedure
 
@@ -374,6 +374,6 @@ The pinned end-to-end exercise is `packages/app/tests/services/history-capabilit
 ### 7.2 Prohibited actions
 
 - **No manual deletes/updates** against `history_skill_call`, `history_import_ledger`, or `history_import_checkpoint` as an upgrade step — reconciliation owns stale-row retirement by record hash.
-- **No `history reset`** as part of an upgrade; it destroys checkpoint/derived state that the procedure above deliberately reuses.
+- **No `spur self maintain --reset-history --yes`** as part of an upgrade; it destroys checkpoint/derived state that the procedure above deliberately reuses.
 - **No ambient-history reads during the replay test** — contexts inject `historyHome`/`cwd`; a replay run that discovers the operator own session history is a test bug.
 - **No partial-source full replay** — see 7.1 step 4; scope is the whole source population or nothing.

@@ -91,7 +91,7 @@ graph TD
 
     C --> FIX1[Update Importer Parser & Field Mappings]
     D --> FIX2[Document Host Omission & Digest Fallback]
-    E --> FIX3[Run spur history reset + re-import]
+    E --> FIX3[Follow the safe replay procedure]
 ```
 
 ### 4.1 Gap Type 1: Importer Parser Gap (Recoverable)
@@ -156,13 +156,8 @@ Check if the raw line contains tool arguments under alternative property names:
 2. If the fix resolves a previously broken command evidence channel, declare a `MIN_SAFE_<SOURCE>_IMPORTER_VERSION` in `packages/app/src/services/history-service.ts` (as done for Pi in `MIN_SAFE_PI_BASH_IMPORTER_VERSION = '0.4.49'`).
 3. Add unit test fixtures in `packages/domain/tests/analytics/forensic-query-history.test.ts`.
 
-### Step 5: Reset & Re-import Source
-Execute the safe re-import cycle:
-```bash
-spur history reset --source agy
-spur history import --source agy
-spur history analyze
-```
+### Step 5: Replay the Source
+Follow the [safe historical replay procedure](history-data-processing.md#7-safe-historical-replay--upgrade-procedure-e93-task-1030) for a backed-up, complete source replay.
 
 ---
 

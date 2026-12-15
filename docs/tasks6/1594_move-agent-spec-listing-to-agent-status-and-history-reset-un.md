@@ -4,7 +4,7 @@ name: Move agent-spec listing to agent status and history reset under self maint
 status: done
 template: feature-impl
 created_at: 2026-12-14T07:50:06.009Z
-updated_at: "2026-12-14T23:28:41.768Z"
+updated_at: "2026-12-15T00:07:47.820Z"
 feature_id: A372
 priority: P2
 tags:
@@ -130,15 +130,15 @@ Two surface moves granted in 1592 (consent rows (b) and (c)), each built by extr
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R3 | MET | `apps/cli/src/commands/agent/list.ts:96` description names detected agents only; `:105` hides `--specs` (`.hideHelp()`, still accepted); `agent status` and `sp_agent_status` untouched; `agent/list.test.ts` pins `--help` omits `--specs` while `--specs --json` still lists the specs |
-| R4 | MET | `apps/cli/src/commands/history/reset.ts:15` is the shared guard+render; `self/maintain.ts:41` adds `--reset-history` + `--yes`, `:46` routes to it, `:53` rejects `--vacuum`/`--retention` at exit 2; `:63` keeps `history reset` hidden; `maintain.test.ts` pins identical JSON, the refusal (exit 1) and the combination (exit 2) |
-| R11 | MET | docs swept: `docs/help/{cmd_maintain,cmd_history,cmd_agent}.md`, `docs/help2/{maintain,history,agent,workflow,daily-development-workflow}.md`, `docs/help/spur-cli-matrix.md`, `docs/design/{history-cli-contracts,cli-contracts}.md`, `docs/04_DESIGN.md`, `plugins/sp/skills/spur-cli/references/{agent,history,self,serve}.md`, `plugins/sp/agents/expert-spur.md`, `spur-doctor/SKILL.md`, `spur-composer/SKILL.md`, `skill-structure.test.ts` |
+| R3 | MET | `apps/cli/tests/commands/agent/list.test.ts:94`, `apps/cli/tests/commands/agent/list.test.ts:259` and `apps/cli/tests/commands/agent/list.test.ts:281` passed for legacy specs, status and hidden help. The targeted MCP roster test at `apps/server/tests/modules/mcp-module.test.ts:2204` passed. |
+| R4 | MET | `apps/cli/tests/commands/self/maintain.test.ts:152-205` passed for reset parity on isolated migrated SQLite databases, confirmation, exclusion and hidden help. The history reset tests at `apps/cli/tests/commands/history/reset.test.ts:20-67` also passed. |
+| R11 | MET | Plugin help, CLI surface, flag and skill parity passed. The canonical examples are in `docs/help/cmd_workflow.md:409`, `docs/help2/workflow.md:253`, and `docs/design/cli-contracts.md:777`. |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 — agent status owns agent-spec listing and agent list keeps detected agents only | MET | command | `cd apps/cli && bun test tests/commands/agent/list.test.ts` → 11 pass |
-| AC2 — history reset moves under self maintain with a hidden alias | MET | command | `cd apps/cli && bun test tests/commands/self/maintain.test.ts` → 11 pass (4 new A372 cases) |
-| AC3 — Callers and docs follow each surface change in the same task | MET | command | `bun test plugins/sp/tests/{help-docs-parity,command-flag-parity,skill-structure,cli-surface-parity}.test.ts` → 246 pass; `bun run reference-inventory-check` → PASS; `bun run lint` green |
+| R3 — agent status owns agent-spec listing and agent list keeps detected agents only | MET | test | `apps/cli/tests/commands/agent/list.test.ts:94`, `apps/cli/tests/commands/agent/list.test.ts:259` and `apps/cli/tests/commands/agent/list.test.ts:281` passed for legacy specs, status and hidden help. The targeted MCP roster test at `apps/server/tests/modules/mcp-module.test.ts:2204` passed. |
+| R4 — history reset moves under self maintain with a hidden alias | MET | test | `apps/cli/tests/commands/self/maintain.test.ts:152-205` passed for reset parity on isolated migrated SQLite databases, confirmation, exclusion and hidden help. The history reset tests at `apps/cli/tests/commands/history/reset.test.ts:20-67` also passed. |
+| R11 — Callers and docs follow each surface change in the same task | MET | test | Plugin help, CLI surface, flag and skill parity passed. The canonical examples are in `docs/help/cmd_workflow.md:409`, `docs/help2/workflow.md:253`, and `docs/design/cli-contracts.md:777`. |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review

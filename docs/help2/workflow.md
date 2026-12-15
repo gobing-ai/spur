@@ -247,10 +247,10 @@ runs the per-pipeline budget gate instead: exit `1` on over-budget, missing-budg
 silent-raise failure. `--json` emits the byte-stable baseline payload (workflow + state rows,
 key-sorted). Absorbed from the retired `real-run-cost` / `pipeline-budgets` scripts (PR-9).
 
-## spur workflow progress
+## Progress view
 
 ```bash
-spur workflow progress <run-id> [--json]
+spur workflow trace <run-id> --view progress [--json]
 ```
 
 Read-only projection of one run: the current state, every declared action with its recorded
@@ -260,7 +260,7 @@ A running or incomplete run exits `0` and prints unanswered values as `unknown`;
 run id exits `1` with `Run <run-id> not found.`
 
 ```bash
-spur workflow progress <run-id> --json
+spur workflow trace <run-id> --view progress --json
 ```
 
 ## spur workflow proposals

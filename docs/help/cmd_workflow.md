@@ -372,13 +372,13 @@ spur workflow trace <run-id> --follow --output   # tail the consolidated run log
 spur workflow trace <run-id> --follow --timeout 600000  # bounded wait; timeout never cancels the run
 ```
 
-## spur workflow progress
+### Progress view
 
-Hidden alias since A372 1593: `spur workflow trace <run-id> --view progress` is the visible spelling.
-Both call one function and print byte-identical output; the verb is removed one release later (C7-b).
+`spur workflow trace <run-id> --view progress` and its hidden alias share a renderer.
+Each JSON projection records its own `projectedAt` timestamp. Alias removal is tracked under C7-b.
 
 ```
-spur workflow progress [options] <run-id>
+spur workflow trace <run-id> --view progress [options]
 ```
 
 | Argument | Description |
@@ -406,7 +406,7 @@ empty success.
 ### Example
 
 ```bash
-spur workflow progress <run-id> --json
+spur workflow trace <run-id> --view progress --json
 ```
 
 ## spur workflow summary
@@ -417,7 +417,7 @@ spur workflow summary (--progress <[label=]file>... | --rollup <[label=]file>...
 
 | Flag | Description |
 |---|---|
-| `--progress <[label=]file>` | `spur workflow progress <run-id> --json` output of a run (repeatable) |
+| `--progress <[label=]file>` | `spur workflow trace <run-id> --view progress --json` output of a run (repeatable) |
 | `--rollup <[label=]file>` | Close-written `.spur/run/<run>-summary.json` (repeatable; excludes `--progress`) |
 | `--transcript <path>` | Transcript JSONL path (default: the active host session) |
 | `--since <iso>` | Measure from this instant |
