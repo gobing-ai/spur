@@ -107,8 +107,13 @@ spur self uninstall                 # stop and remove the LaunchAgent
 ```
 
 When developing Spur from this checkout, run `bun run restart-daemon` to rebuild `apps/cli/spur.js`,
-stop every project serve and restart the LaunchAgent (projects restart lazily on the next request;
-`bun run restart` restarts only this checkout's serve, `bun run restart:all` every local project eagerly) (run `bun run build:all` first if you changed the Board UI, workflows,
+stop every project serve and restart the LaunchAgent — `kickstart` when launchd has the label loaded,
+`bootstrap` of the installed plist when this login session never registered it (projects restart
+lazily on the next request; `bun run restart` restarts only this checkout's serve, `bun run
+restart:all` every local project eagerly). The rebuild only reaches the gateway when the plist names
+this checkout's bundle; the script warns when the agent runs another spur build (re-point it with
+`bun apps/cli/spur.js self install --daemon`, passing the same `--port` and
+`SPUR_GATEWAY_ALLOWED_HOSTS`). Run `bun run build:all` first if you changed the Board UI, workflows,
 rules, or bundled plugin surfaces). Full gateway details live in
 [`docs/design/project-gateway.md`](docs/design/project-gateway.md).
 

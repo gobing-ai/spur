@@ -309,6 +309,12 @@ describe('spur projects --all fleet lifecycle', () => {
         expect(script.indexOf('projects stop --all')).toBeLessThan(script.indexOf('launchctl kickstart'));
         // A refused stop must not block the gateway restart.
         expect(script).toMatch(/\(bun run [^)]*projects stop --all \|\| /);
+        // A login session that never registered the agent must not turn the restart into exit 113:
+        // `kickstart` only addresses a loaded label, so the plist bootstrap follows as the fallback.
+        expect(script).toMatch(/launchctl kickstart -k [^|]*\|\| launchctl bootstrap gui\/\$\(id -u\) /);
+        // The rebuilt bundle is only what the agent serves when the plist names it; say so otherwise.
+        expect(script).toContain('apps/cli/spur.js');
+        expect(script.indexOf('launchctl print')).toBeGreaterThan(script.indexOf('launchctl bootstrap'));
     });
 
     it('restart rolls the current project through the registry, not a foreground serve', () => {

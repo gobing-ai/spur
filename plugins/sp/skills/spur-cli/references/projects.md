@@ -122,8 +122,11 @@ refused stop preserves the port. `--all` combined with `<target>`, and on `start
 `--gateway`, is refused before the registry is read.
 
 `restart-daemon` (`package.json`) rebuilds `apps/cli/spur.js` (`build:daemon`), runs `projects stop --all`
-(a refused stop is reported but does not block), then kickstarts the gateway, so every project serve
-rolls onto the rebuilt binary on its next lazy start. `restart` runs `projects stop .` then
+(a refused stop is reported but does not block), then restarts the gateway: `launchctl kickstart -k`
+when the label is loaded, and `launchctl bootstrap` of the installed plist when the login session never
+registered it (a bare kickstart exits 113 there). A rebuild only reaches the daemon when the plist
+names this checkout's bundle; otherwise the script warns and names the re-pointing command. Every
+project serve then rolls onto the rebuilt binary on its next lazy start. `restart` runs `projects stop .` then
 `projects start .` (detached, honoring a pinned port); `restart:all` does the same eagerly for every
 local entry.
 
