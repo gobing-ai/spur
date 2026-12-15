@@ -285,6 +285,19 @@ describe('fleet lanes (G76 1341)', () => {
         rig.runtime.stop();
     });
 
+    test('reconcile never prunes a worktree it did not create, even one named like an attempt lane', async () => {
+        // A member writer lane (`lane/<localId>`, hand-made so the card advertises write fencing)
+        // named `<repo>-coder-1` parses as task "coder" attempt 1 — it must survive reconcile.
+        const rig = await makeRig({ maxWriters: 2, coders: 1, tasks: {} });
+        const writerLane = lanePath(rig.project, undefined, 'coder', 1);
+        await mkdir(join(writerLane, '..'), { recursive: true });
+        git(rig.project, 'worktree', 'add', '-b', 'lane/coder-1', writerLane);
+        await rig.runtime.tick(rig.project, tickOpts);
+        expect(existsSync(writerLane)).toBe(true);
+        expect(git(rig.project, 'branch', '--list', 'lane/coder-1')).not.toBe('');
+        rig.runtime.stop();
+    });
+
     test('receipt: 3 independent tasks on 2 coders with maxWriters 2 → peak 2 lanes, zero orphans', async () => {
         const rig = await makeRig({
             maxWriters: 2,

@@ -192,7 +192,13 @@ export class WorktreeLaneService {
             const state = await attemptOf(lane.wbs, lane.attempt);
             if (state === 'open') {
                 await this.emit('fleet.lane.opened', { ...lane, reused: true });
-            } else if (state === 'none' && (await this.git('rev-list', '--count', `HEAD..${lane.branch}`)) === '0') {
+            } else if (
+                state === 'none' &&
+                // Only Spur's own attempt branch is an orphan to prune: a member writer lane
+                // (`lane/<localId>`) can share the `<repo>-<x>-<n>` name and is not ours to remove.
+                lane.branch === laneBranch(lane.wbs, lane.attempt) &&
+                (await this.git('rev-list', '--count', `HEAD..${lane.branch}`)) === '0'
+            ) {
                 await this.dispose(lane.wbs, lane.attempt, 'orphan');
             }
         }
