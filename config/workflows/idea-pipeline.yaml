@@ -525,4 +525,3 @@ transitions:
   - {from: handoff-confirm, to: handoff, guard: {kind: always}}
   - {from: handoff-dispatch, to: handoff, guard: {kind: always}}
   - {from: handoff-finalize, to: handoff, guard: {kind: always}}
-  - {from: handoff-finalize, to: handoff, guard: {kind: always}}
