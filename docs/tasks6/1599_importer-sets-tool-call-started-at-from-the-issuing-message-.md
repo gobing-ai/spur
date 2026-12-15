@@ -4,7 +4,7 @@ name: Importer sets tool-call started_at from the issuing message timestamp
 status: done
 template: feature-impl
 created_at: 2026-12-14T07:56:09.827Z
-updated_at: "2026-12-14T23:58:25.927Z"
+updated_at: "2026-12-15T00:52:28.066Z"
 feature_id: E21
 priority: P3
 tags:
@@ -126,13 +126,13 @@ Release-ready commit in `ts-libs`: `14afaad2` (main, after 0.9.3). The operator 
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | ts-libs `packages/llm-jsonl-importer/src/mappers.ts:1307` (claude), `:1435` (pi), `:1571` (omp), `:1907` (codex), `:2049` (agy), `:2261` (deepseek) — each tool-call record sets `started_at` to the issuing message's `ts` (gemini/grok untouched); tests `packages/llm-jsonl-importer/tests/mappers.test.ts:1468`, `tests/deepseek-importer.test.ts:270`; `cd packages/llm-jsonl-importer && bun test` → 424 pass |
-| R2 | MET | ts-libs `packages/llm-jsonl-importer/src/jsonl-importer-dao.ts:530` — `SET started_at = COALESCE(?, started_at), completed_at = ?, duration_ms = ?`; frozen-contract comment `src/importer.ts:66-80`; tests `tests/importer.test.ts:2006` (wall-time keeps the message start, `completed_at` NULL), `:2047` (fallback has both bounds); existing native pi `toolMetadata` bounds test still replaces the start; `bun run spur-check` → 3311 pass |
+| R1 | MET | ts-libs `packages/llm-jsonl-importer/tests/mappers.test.ts` line 1468 and `packages/llm-jsonl-importer/tests/deepseek-importer.test.ts` line 270 cover the issuing timestamps; the source diff at 14afaad2 updates six mappers and leaves Gemini and Grok intact. Importer workspace suite: 424 pass, 0 fail. |
+| R2 | MET | ts-libs `packages/llm-jsonl-importer/src/jsonl-importer-dao.ts` line 530 preserves a prior start with COALESCE. The 424-test suite passed, including `packages/llm-jsonl-importer/tests/importer.test.ts` lines 1950, 2006, and 2047 for native pi bounds, wall time, and fallback. The ts-libs spur-check passed 3311 tests and the workspace build passed. |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 — Tool calls are imported with the issuing message's timestamp | MET | command | `cd /Users/robin/xprojects/ts-libs/packages/llm-jsonl-importer && bun test` → 424 pass, 0 fail; per-source started_at tests in `tests/mappers.test.ts:1468` and `tests/deepseek-importer.test.ts:270` |
-| AC2 — Native wall-time rows stay distinguishable and are never reset to NULL | MET | command | `cd /Users/robin/xprojects/ts-libs && bun run spur-check` → 3311 pass, 0 fail; wall-time/fallback/native-bounds tests in `tests/importer.test.ts:2006,2047,1950` |
+| R1 — Tool calls are imported with the issuing message's timestamp | MET | test | ts-libs `packages/llm-jsonl-importer/tests/mappers.test.ts` line 1468 and `packages/llm-jsonl-importer/tests/deepseek-importer.test.ts` line 270 cover the issuing timestamps; the source diff at 14afaad2 updates six mappers and leaves Gemini and Grok intact. Importer workspace suite: 424 pass, 0 fail. |
+| R2 — Native wall-time rows stay distinguishable and are never reset to NULL | MET | test | ts-libs `packages/llm-jsonl-importer/src/jsonl-importer-dao.ts` line 530 preserves a prior start with COALESCE. The 424-test suite passed, including `packages/llm-jsonl-importer/tests/importer.test.ts` lines 1950, 2006, and 2047 for native pi bounds, wall time, and fallback. The ts-libs spur-check passed 3311 tests and the workspace build passed. |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review

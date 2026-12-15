@@ -546,7 +546,7 @@ describe('db migrations', () => {
             // applies behind the column guard.
             // 0059 creates the evolution ledger tables (standalone, no guard needed).
             // 0061 drops the redundant history indexes (standalone, IF EXISTS — no guard needed).
-            expect(applied).toBe(61);
+            expect(applied).toBe(62);
             // 0005 and 0007 backfilled columns on the legacy runs table.
             const cols = await adapter.queryAll<{ name: string }>('PRAGMA table_info(runs)');
             expect(cols.some((c) => c.name === 'pid')).toBe(true);
@@ -604,7 +604,7 @@ describe('db migrations', () => {
             // 0057 adds decision_logs.served_model — journaled; applied where the table exists.
             // 0059 creates the evolution ledger — journaled and applied (standalone CREATE).
             // 0061 drops redundant history indexes — journaled and applied (DROP IF EXISTS).
-            expect(applied).toBe(64);
+            expect(applied).toBe(65);
             await adapter.run(
                 'INSERT INTO inbox_messages (id, from_id, to_id, body, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)',
                 'm1',
@@ -933,10 +933,45 @@ describe('db migrations', () => {
             adapter.close();
         });
 
-        test('upgraded DB journaled through 0021 receives 0022-0064 and converges with a fresh DB', async () => {
+        test('0065 backfills only timestamped tool calls with neither time bound', async () => {
+            const adapter = await createDbAdapter({ driver: 'bun-sqlite', url: ':memory:' });
+            try {
+                const migration = CLI_MIGRATIONS.find(({ id }) => id === '0065_spur_cli_backfill_tool_call_started_at');
+                if (!migration) throw new Error('missing tool-call start backfill migration');
+                await adapter.exec(`
+                    CREATE TABLE history_message (record_hash TEXT PRIMARY KEY, ts TEXT);
+                    CREATE TABLE history_tool_call (record_hash TEXT PRIMARY KEY, message_hash TEXT, started_at TEXT, completed_at TEXT);
+                    INSERT INTO history_message VALUES ('issued', '2026-12-15T00:00:00Z'), ('missing-time', NULL);
+                    INSERT INTO history_tool_call VALUES
+                        ('fill', 'issued', NULL, NULL),
+                        ('keep-completion', 'issued', NULL, '2026-12-15T00:00:02Z'),
+                        ('keep-start', 'issued', '2026-12-15T00:00:01Z', NULL),
+                        ('no-message', 'missing', NULL, NULL),
+                        ('no-time', 'missing-time', NULL, NULL);
+                `);
+                expect(await applyCliMigrations(adapter, [migration])).toBe(1);
+                expect(
+                    await adapter.queryAll(
+                        'SELECT record_hash, started_at, completed_at FROM history_tool_call ORDER BY record_hash',
+                    ),
+                ).toEqual([
+                    { record_hash: 'fill', started_at: '2026-12-15T00:00:00Z', completed_at: null },
+                    { record_hash: 'keep-completion', started_at: null, completed_at: '2026-12-15T00:00:02Z' },
+                    { record_hash: 'keep-start', started_at: '2026-12-15T00:00:01Z', completed_at: null },
+                    { record_hash: 'no-message', started_at: null, completed_at: null },
+                    { record_hash: 'no-time', started_at: null, completed_at: null },
+                ]);
+                await adapter.exec(migration.sql);
+                expect(await adapter.queryFirst('SELECT changes() AS n')).toEqual({ n: 0 });
+            } finally {
+                adapter.close();
+            }
+        });
+
+        test('upgraded DB journaled through 0021 receives all remaining migrations and converges with a fresh DB', async () => {
             const upgraded = await createDbAdapter({ driver: 'bun-sqlite', url: ':memory:' });
             await applyCliMigrations(upgraded, CLI_MIGRATIONS.slice(0, 22));
-            expect(await applyCliMigrations(upgraded)).toBe(43);
+            expect(await applyCliMigrations(upgraded)).toBe(44);
 
             const fresh = await createDbAdapter({ driver: 'bun-sqlite', url: ':memory:' });
             await applyCliMigrations(fresh);

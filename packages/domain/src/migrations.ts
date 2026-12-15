@@ -660,6 +660,14 @@ export const HISTORY_TOOL_CALL_CALL_ID_SCHEMA_SQL = `
 ALTER TABLE history_tool_call ADD COLUMN call_id TEXT;
 `;
 
+// Completion-only calls carry no known start time. Backfill calls with neither bound.
+const HISTORY_TOOL_CALL_STARTED_AT_BACKFILL_SQL = `
+UPDATE history_tool_call
+   SET started_at = (SELECT m.ts FROM history_message m WHERE m.record_hash = history_tool_call.message_hash)
+ WHERE started_at IS NULL AND completed_at IS NULL
+   AND EXISTS (SELECT 1 FROM history_message m WHERE m.record_hash = history_tool_call.message_hash AND m.ts IS NOT NULL);
+`;
+
 /**
  * Add the `request_id` column to the forensic `history_message` table (task 0624
  * R1). Stores the API request id (`req_…`) that produced the message so the
@@ -1916,6 +1924,10 @@ export const CLI_MIGRATIONS: CliMigration[] = [
         sql: INBOX_MESSAGES_OP_SCHEMA_SQL,
         addColumnIfMissing: { table: 'inbox_messages', column: 'op' },
     },
+    {
+        id: '0065_spur_cli_backfill_tool_call_started_at',
+        sql: HISTORY_TOOL_CALL_STARTED_AT_BACKFILL_SQL,
+    },
 ];
 
 /** Filename marker for regenerated CLI-owned migrations. */
@@ -2211,6 +2223,11 @@ export async function applyCliMigrations(adapter: DbAdapter, migrations = CLI_MI
             (!(await tableExists(adapter, 'history_message')) ||
                 !(await columnExists(adapter, 'history_message', 'model')));
 
+        const historyToolCallStartedAtBackfillSkip =
+            migration.id === '0065_spur_cli_backfill_tool_call_started_at' &&
+            (!(await columnExists(adapter, 'history_message', 'ts')) ||
+                !(await tableExists(adapter, 'history_tool_call')));
+
         if (
             shouldApplySql &&
             !sequenceIndexSkip &&
@@ -2236,7 +2253,8 @@ export async function applyCliMigrations(adapter: DbAdapter, migrations = CLI_MI
             !historyRollupWatermarkSkip &&
             !boundedRollupDerivationsSkip &&
             !historyModelFallbackIndexSkip &&
-            !historySessionModelIndexSkip
+            !historySessionModelIndexSkip &&
+            !historyToolCallStartedAtBackfillSkip
         ) {
             for (const statement of splitSqlStatements(migration.sql)) {
                 await adapter.exec(statement);
