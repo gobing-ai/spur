@@ -8,6 +8,131 @@
 - ship the module-kit declaration mirror behind the CLI package's `./board/ui` export
   <!-- src: packages/app/src/builder/emit-board-types.ts:76 · confidence: HIGH -->
 
+## [0.4.65] - 2026-12-15
+
+### Added
+- make the MCP tool table sortable with split latency columns (461464893)
+  <!-- src: apps/web/src/modules/integrations/McpTab.tsx:38, apps/web/src/modules/integrations/helpers.ts:395 · confidence: HIGH -->
+- add a shared sticky sortable table header and one toolbar across the Integrations tabs (e14f3a2dd)
+  <!-- src: apps/web/src/modules/integrations/SortableTableHead.tsx:4, apps/web/src/modules/integrations/A2aConfigDrawer.tsx:21 · confidence: HIGH -->
+- carry typed SpurOp work over A2A, storing the op envelope beside the rendered body (5c5a1e6f8)
+  <!-- src: packages/app/src/services/a2a-task-service.ts:112, drizzle/0064_spur_cli_inbox_messages_op.sql:5 · confidence: HIGH -->
+- enforce a receiver `accepts` allowlist and fence `code` rows to a write-fenced tree (e5b5124c4)
+  <!-- src: apps/server/src/modules/a2a/index.ts:409, packages/app/src/services/spur-op.ts:275, packages/app/src/services/spur-op.ts:306 · confidence: HIGH -->
+- evaluate SpurOp done from corpus truth instead of the caller's report (0c374f23e)
+  <!-- src: packages/app/src/services/spur-op.ts:351, apps/server/src/modules/a2a/index.ts:202 · confidence: HIGH -->
+- dispatch GTD and stage work as typed SpurOps (ea595d6f1)
+  <!-- src: packages/app/src/workflow/fleet-work-item.ts:341, packages/app/src/workflow/fleet-dispatch.ts:717 · confidence: HIGH -->
+- default `agent.run` to the fleet surface when the fleet is enabled (772bbd616)
+  <!-- src: packages/app/src/services/workflow-run-vars.ts:55, packages/app/src/services/workflow-run-ops.ts:129 · confidence: HIGH -->
+- hold lane admission when no fresh distinct-profile reviewer is available (48abfae83)
+  <!-- src: packages/app/src/services/strategy-runtime.ts:83, packages/app/src/workflow/fleet-dispatch.ts:266 · confidence: HIGH -->
+- move the feature status filter into the tree dock (be56c36d8)
+  <!-- src: apps/web/src/modules/features/FeaturesShell.tsx:311 · confidence: HIGH -->
+- certify task verdicts against attempt-bound review evidence, including the new shadow-answer step (801898be4)
+  <!-- src: apps/cli/src/commands/task/verdict.ts:159, config/decisions/task-pipeline.yaml:44 · confidence: HIGH -->
+- complete G84 SpurOp targeting, fleet lanes and done guards (f94e461a9)
+  <!-- src: apps/server/src/modules/a2a/index.ts:234, apps/server/src/modules/a2a/index.ts:438 · confidence: HIGH -->
+- certify typed review evidence against the gated tree (1757e25c2)
+  <!-- src: apps/cli/src/commands/task/verdict.ts:89, config/workflows/task-pipeline.yaml:666 · confidence: HIGH -->
+- certify the shadow candidate against the executed review (b747ada93)
+  <!-- src: apps/cli/src/commands/task/verdict.ts:89, config/workflows/task-pipeline.yaml:802 · confidence: HIGH -->
+- expand the matching branches when the status filter applies (6d73e77f2)
+  <!-- src: apps/web/src/modules/features/FeatureTree.tsx:31 · confidence: HIGH -->
+- filter project files by name across nested paths (a9678c35c)
+  <!-- src: packages/app/src/services/project-files.ts:95, apps/web/src/modules/files/FilesShell.tsx:238 · confidence: HIGH -->
+- filter features by id, name and slug (d8c2e3dc6)
+  <!-- src: apps/web/src/modules/features/FeaturesShell.tsx:22, apps/web/src/modules/features/FeatureTree.tsx:29 · confidence: HIGH -->
+- measure Codex session timelines, resolving the transcript by `CODEX_SESSION_ID` (f0496edc1)
+  <!-- src: packages/app/src/services/session-timeline.ts:66, packages/app/src/workflow/transcript.ts:74 · confidence: HIGH -->
+- apply the A372 C7 surface decisions: `workflow trace --view progress`, agent specs on `agent status`, `self maintain --reset-history`, and visible `task record` / `task verdict` (4a5001348)
+  <!-- src: apps/cli/src/commands/history/reset.ts:8, apps/cli/src/commands/agent/list.ts:99 · confidence: HIGH -->
+- point the generated noun inventory rows at their MCP tools (1faf0bec5)
+  <!-- src: scripts/commands/reference-inventory.ts:65 · confidence: HIGH -->
+- enable the `gemini-api` and `fx` drivers in agent doctor and selector resolution (210df2dea)
+  <!-- src: config/config.global.yaml:80, apps/cli/schemas/spur-config.schema.json:300 · confidence: HIGH -->
+- add migration 0065 to backfill history tool-call `started_at` (f02afc174)
+  <!-- src: drizzle/0065_spur_cli_backfill_tool_call_started_at.sql:2, packages/domain/src/migrations.ts:1927 · confidence: HIGH -->
+- support a machine-local peer address through `a2aEnv` and a configurable gateway bind host (70b655807)
+  <!-- src: packages/config/src/index.ts:566, packages/config/src/index.ts:1414 · confidence: HIGH -->
+
+### Fixed
+- accept a light-tier check receipt as review evidence (d6dc07c7f)
+  <!-- src: packages/app/src/services/quality-gate.ts:421 · confidence: HIGH -->
+- align the task-batch template enum with the task variants and keep the retry error for a rejected idea batch (66cd1650b)
+  <!-- src: apps/cli/schemas/task-batch.schema.json:59, config/workflows/idea-pipeline.yaml:349 · confidence: HIGH -->
+- declare task-local Gherkin `Scenario:` AC ids in typed review (6afadf56d)
+  <!-- src: packages/app/src/services/task-review-evidence.ts:222 · confidence: HIGH -->
+- name the failing stage and per-run log in a feature-verify rejection (76884e7d4)
+  <!-- src: packages/app/src/workflow/feature-verification-receipt.ts:474 · confidence: HIGH -->
+- anchor the gitmsg token regex so a `task-<slug>` path no longer reads as a secret, and force `git add` for tracked paths matched by an ignore rule (82d26c147)
+  <!-- src: plugins/sp/skills/spur-dev/references/dev-operations.md:692 · confidence: HIGH -->
+- make fleet reconcile prune only Spur's own attempt-lane branch, leaving a member writer lane alone (d65d6f6e3)
+  <!-- src: packages/app/src/services/worktree-lane-service.ts:197 · confidence: HIGH -->
+
+### Removed
+- **Breaking:** retire the hidden `spur history anatomy-digest` verb, so it is now an unknown command; the other hidden `history anatomy-*` verbs stay callable (9af03aba4)
+  <!-- src: apps/cli/src/commands/history/anatomy.ts:19, docs/design/harness-surface-governance.md:287 · confidence: HIGH -->
+
+### Other
+- guard restart-daemon's unloaded-agent fallback in the projects-all suite (dd449dcd9)
+  <!-- src: apps/cli/tests/commands/projects-all.test.ts:312 · confidence: HIGH -->
+- cover the E21 tool-call timestamp import for every source (baf05da31)
+  <!-- src: apps/cli/tests/commands/history/import.test.ts:646 · confidence: HIGH -->
+- assert no leaked `decision_logs` rows instead of comparing database mtime (206adb680)
+  <!-- src: apps/cli/tests/commands/decision-evaluation.e2e.test.ts:716 · confidence: HIGH -->
+- relax the strategy-runtime production timeout under coverage load (56e6f896c)
+  <!-- src: packages/app/tests/services/strategy-runtime-feature-production.test.ts:402 · confidence: HIGH -->
+- link orphan tasks to owning features and re-home L (f14a2c4f8)
+- record the linked feature and re-verified evidence (33ec520fd)
+- record SpurOp as the typed fleet dispatch decision (a42d584cb)
+- plan SpurOp and evidence-grounded verification features (9e1db5c84)
+- split L into F97 and P13 evidence features (29aaa5931)
+- re-home evidence tasks and freeze implement-ready plans (dee2a22d7)
+- document the A2A and MCP token-required posture (4ad93f39b)
+- G84 batch close-out — docs, learnings, lane manifest, config schema (3130a8007)
+- record the SpurOp inbox op column and remote mutation guard (1f84972ef)
+- plan CLI surface convergence phase 2 and the history started-at fix (f7e31b94f)
+- dev-run --all 1589,1590,1591 close-out writes (3e939dc04)
+- merge 'main' into the G84 run branch (ae3808bf7)
+- merge 'main' into the G84 run branch (b38e24607)
+- upgrade project dependencies (75216d731)
+- plan Gemini CLI and fx wrappers as feature B82 and task 1601 (987122662)
+- refine the 1597 batch template parity requirements (0856b37ff)
+- withdraw the A372 R2 workflow profile/cost merge (d787459a1)
+- correct the batch-create template parity checklist (faa5caf6e)
+- rerun a previously failing independent gate before the full suite (83149f7dc)
+- dev-run --all A372 close-out writes (8b1d566e3)
+- regenerate the history reference inventory after the rebase (bfb3cf981)
+- record the A372 C7 surface moves and their evidence (71f4f61ad)
+- dev-run --all feature:E21 close-out writes (c57c1b40a)
+- record 1599 done and park 1600 on the importer release (8fc46bf4e)
+- refresh the Claude Code MCP adoption verdict from a new receipt (b8ecad299)
+- 1601 close-out — learnings and design doc sync (c5e9fbf0b)
+- 1597 close-out — done record, learnings and design doc sync (5b689b4c0)
+- upgrade project dependencies (7600e69b8)
+- upgrade project dependencies (fc48c3a30)
+- document the hidden history reset and workflow progress flags (621da2ab1)
+- link the interop receipt and close out 1598 (d4d84c555)
+- refresh 1597 and 1601 verify evidence (04a65f942)
+- upgrade project dependencies (0f6104432)
+- merge origin/main into main (292dec08b)
+- record the folded agent-spec and workflow-progress surfaces (fc85ff0a0)
+- repair heading anchors, relative links and authority wording (ffc40c5f0)
+- simplify the wayfinder search routing guidance (0afa9a19c)
+- sync feature statuses and register G762 and task 1602 (af175e1bc)
+- rebaseline the history-anatomy wall-clock budget (ca816d4a9)
+- refine 1602 to the anatomy-digest retirement scope (040523990)
+- sync A371 to verifying after the 1602 close-out (1808e8847)
+- 1602 close-out — learnings and doc-sync repairs (42f7d5631)
+- sync feature statuses to done and refresh the 1602 evidence (25444fd40)
+- close remaining verified features and refresh rosters (f77388696)
+- fall back to task-file commits in the WBS diff scope (471cce3d9)
+- add, then drop, per-member edge-gateway headers for peers behind Cloudflare Access (24011cdae, 51cbc4560)
+- point macmini-coder at the mini's spur project and shared A2A token (cc2e4b692)
+- close remaining verified features and refresh the INDEX (227c6ce92)
+- declare the macmini-coder peer by machine-local address (eb9d11f56)
+
 ## [0.4.63] - 2026-12-13
 
 ### Added
