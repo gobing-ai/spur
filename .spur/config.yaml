@@ -273,6 +273,7 @@ agent:
       - { role: coder, id: coder-1 }
       - { role: reviewer, id: reviewer-1 }
       - { id: tslibs-coder, enabled: false, project: ts-libs, member: coder-1, authEnv: SPUR_A2A_TOKEN } # outbound A2A peer → ts-libs coder-1 (address spur-new-tslibs-coder)
+      - { id: macmini-coder, a2aEnv: MACMINI_A2A_URL, authEnv: SPUR_A2A_TOKEN } # remote peer; URL is per-machine in ~/.config/spur/.env
 
   # Routing-ladder kill-switch (111 R1) — merges into the global agent.executors entry by
   # name: the agy-gemini flash-high reviewer burned its turn budget on 1276's large diff
