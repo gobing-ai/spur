@@ -4,12 +4,13 @@ name: Make fresh Spur installs ready for Kev and the rule toolchain
 status: done
 template: standard
 created_at: 2026-12-15T21:46:54.064Z
-updated_at: "2026-12-15T22:37:36.594Z"
+updated_at: "2026-12-15T22:41:56.005Z"
 
 ac_altitude: task-local
 ac_numbering: task-local
 done_forced: "false"
 done_reason: unforced close
+feature_id: A93
 ---
 
 ## 1603. Make fresh Spur installs ready for Kev and the rule toolchain
@@ -94,7 +95,8 @@ The shell and package setups delegate their machine work to self install. The st
 
 ### References
 
-<!-- Links to features, docs, ADRs, related tasks, or external references. -->
+- [A93 — Concrete Spur self installation and readiness](../features/A93_concrete-spur-self-installation-consolidated-readiness-and-tooling-absorption.md). Task AC1 follows A93 R5 for verified bootstrap and machine setup. Task AC2 follows A93 R6 for repeatable setup and retries.
+- [Spur install guide](../install.md).
 
 ### History
 
