@@ -1,6 +1,7 @@
+import { Database } from 'bun:sqlite';
 import { afterAll, describe, expect, test } from 'bun:test';
 import { createHash } from 'node:crypto';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -544,9 +545,11 @@ describe('decision evaluation (P2 1561)', () => {
 
     test('twelve labeled cases produce a repeatable, isolated, outcome-backed report', async () => {
         expect(FIXTURE.cases).toHaveLength(12);
-        // The invoking project's database is the production evidence plane; a replay must not touch it.
+        // The invoking project's database is the production evidence plane; a replay must not write
+        // to it. Other worktrees and pipeline runs share this file, so its mtime proves nothing: assert
+        // instead that no decision_logs row from this replay's temp catalogs landed there.
         const sourceDb = resolve(import.meta.dir, '../../../../.spur/spur.db');
-        const sourceDbBefore = statSync(sourceDb, { throwIfNoEntry: false })?.mtimeMs ?? null;
+        const replayStartedAt = new Date().toISOString();
 
         const rows: CaseRow[] = [];
         const calls = { primary: 0, shadow: 0 };
@@ -697,7 +700,25 @@ describe('decision evaluation (P2 1561)', () => {
         expect(calls.shadow).toBeLessThanOrEqual(2);
 
         // --- isolation: production evidence untouched, no fabricated shadow rows ---
-        expect(statSync(sourceDb, { throwIfNoEntry: false })?.mtimeMs ?? null).toBe(sourceDbBefore);
+        if (existsSync(sourceDb)) {
+            const db = new Database(sourceDb, { readonly: true });
+            try {
+                const hasTable = db
+                    .query("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'decision_logs'")
+                    .get();
+                // Match the temp-project marker, not the tmpdir prefix: macOS may record /private/var.
+                const leaked = hasTable
+                    ? (db
+                          .query(
+                              "SELECT COUNT(*) AS n FROM decision_logs WHERE started_at >= ? AND catalog_source LIKE '%spur-decision-eval-%'",
+                          )
+                          .get(replayStartedAt) as { n: number })
+                    : { n: 0 };
+                expect(leaked.n).toBe(0);
+            } finally {
+                db.close();
+            }
+        }
         expect(JSON.stringify(report.cases)).not.toContain(
             '"role":"shadow","decisionId":"failure-class","maker":"unknown"',
         );
