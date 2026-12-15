@@ -54,6 +54,8 @@ export interface Row {
     cache_read_tokens?: number;
     output_tokens?: number;
     tool_calls?: Array<{ name?: string }>;
+    /** Claude tool_result rows: who approved the call; a `user*` source means an interactive prompt. */
+    permissionDecision?: { source?: string };
     message?: {
         id?: string;
         role?: string;
@@ -72,6 +74,8 @@ export interface Acc {
     last: number;
     askMs: number;
     asks: Map<string, number>;
+    /** Claude tool_use start times, so an interactively approved call's prompt time can be wait. */
+    calls: Map<string, number>;
     toolIds: Set<string>;
     messages: Map<string, Tokens>;
     compactions: number;
@@ -203,6 +207,7 @@ export const newAcc = (ts: number): Acc => ({
     last: ts,
     askMs: 0,
     asks: new Map(),
+    calls: new Map(),
     toolIds: new Set(),
     messages: new Map(),
     compactions: 0,
@@ -260,9 +265,14 @@ export function accumulate(acc: Acc, row: Row, ts: number): void {
     for (const b of blocks) {
         if (b.type === 'tool_use' && b.id) {
             acc.toolIds.add(b.id);
+            acc.calls.set(b.id, ts);
             if (b.name && OPERATOR_TOOLS.has(b.name)) acc.asks.set(b.id, ts);
         } else if (b.type === 'tool_result' && b.tool_use_id && acc.asks.has(b.tool_use_id)) {
             acc.askMs += ts - (acc.asks.get(b.tool_use_id) ?? ts);
+        } else if (b.type === 'tool_result' && b.tool_use_id && row.permissionDecision?.source?.startsWith('user')) {
+            // ponytail: the transcript stamps only call and result, so the approved command's own
+            // run time is counted as wait too; split it when the host records the approval time.
+            acc.askMs += ts - (acc.calls.get(b.tool_use_id) ?? ts);
         }
     }
     const u = row.message?.usage;

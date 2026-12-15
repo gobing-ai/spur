@@ -612,6 +612,30 @@ test('time answering an AskUserQuestion inside a segment is wait, not work (F9)'
     expect(buildTimeline(rows).segments[0]).toMatchObject({ workMs: 30_000, waitMs: 120_000, toolCalls: 1 });
 });
 
+test('an interactive permission approval is wait; an auto-approved call stays work (F12)', () => {
+    // Observed: one `git commit` left at a permission prompt overnight read as an 8:22:58 "work" segment.
+    const call = (s: number, id: string) => ({
+        type: 'assistant',
+        timestamp: at(s),
+        message: { id: `m-${id}`, content: [{ type: 'tool_use', id, name: 'Bash' }] },
+    });
+    const result = (s: number, id: string, source: string) => ({
+        type: 'user',
+        timestamp: at(s),
+        permissionDecision: { decision: 'accept', source },
+        message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id }] },
+    });
+    const rows = [
+        { type: 'user', timestamp: at(0), message: { role: 'user', content: 'commit it' } },
+        call(10, 'b1'),
+        result(3_610, 'b1', 'user_temporary'), // an hour at the prompt
+        call(3_620, 'b2'),
+        result(3_680, 'b2', 'config'), // a minute of real, rule-approved execution
+        { type: 'assistant', timestamp: at(3_700), message: { id: 'a9', content: [{ type: 'text' }] } },
+    ].map((r) => JSON.stringify(r));
+    expect(buildTimeline(rows).segments[0]).toMatchObject({ workMs: 100_000, waitMs: 3_600_000, toolCalls: 2 });
+});
+
 describe('token split (F10)', () => {
     test('formatTokens renders compact units', () => {
         expect(formatTokens(950)).toBe('950');
