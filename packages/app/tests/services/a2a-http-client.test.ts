@@ -18,6 +18,8 @@ interface Recorded {
     method: string;
     path: string;
     authorization?: string;
+    /** Cloudflare Access client id, recorded only when sent (edge headers). */
+    edgeId?: string;
     body?: unknown;
 }
 
@@ -47,6 +49,9 @@ function startServer(): Server {
                 ...(request.headers.get('authorization') === null
                     ? {}
                     : { authorization: request.headers.get('authorization') as string }),
+                ...(request.headers.get('cf-access-client-id') === null
+                    ? {}
+                    : { edgeId: request.headers.get('cf-access-client-id') as string }),
                 ...(text === '' ? {} : { body: JSON.parse(text) as unknown }),
             });
             const streams = streamResponses.get(url.pathname);
@@ -256,6 +261,63 @@ class FakeProcess implements ProcessExecutor {
         return this.answer;
     }
 }
+
+describe('edge-gateway headers (headersEnv, e.g. Cloudflare Access)', () => {
+    const EDGE = { 'CF-Access-Client-Id': 'CF_ID', 'CF-Access-Client-Secret': 'CF_SECRET' };
+    const ENV = { REMOTE_TOKEN: 'secret-value', CF_ID: 'edge-id', CF_SECRET: 'edge-secret' };
+
+    test('every request, including the public card GET, carries the edge headers', async () => {
+        const s = server();
+        s.respond('/.well-known/agent-card.json', { body: CARD });
+        s.respond('/message:send', { body: { task: { id: 'task-1', contextId: 'ctx-1' } } });
+        const client = new A2aHttpClient({ env: ENV });
+        const member = memberFor(s.url, { headersEnv: EDGE });
+        await client.card(member);
+        await client.send(member, 'read only', 'msg-1');
+        // The card stays credential-free for Spur's own auth; the edge header is the gateway's.
+        expect(s.calls[0]).toEqual({ method: 'GET', path: '/.well-known/agent-card.json', edgeId: 'edge-id' });
+        expect(s.calls[1]?.edgeId).toBe('edge-id');
+        expect(s.calls[1]?.authorization).toBe('Bearer secret-value');
+    });
+
+    test('a redirect is refused, so the edge secret never follows it to another host', async () => {
+        const seen: string[] = [];
+        const elsewhere = Bun.serve({
+            hostname: '127.0.0.1',
+            port: 0,
+            fetch(request) {
+                seen.push(request.headers.get('cf-access-client-secret') ?? '');
+                return Response.json(CARD);
+            },
+        });
+        const edge = Bun.serve({
+            hostname: '127.0.0.1',
+            port: 0,
+            fetch: () =>
+                new Response('', { status: 302, headers: { location: `http://localhost:${elsewhere.port}/` } }),
+        });
+        try {
+            const client = new A2aHttpClient({ env: ENV });
+            const error = await client
+                .card(memberFor(`http://127.0.0.1:${edge.port}`, { headersEnv: EDGE }))
+                .catch((e: unknown) => e);
+            expect(error).toBeInstanceOf(Error);
+            expect(seen).toHaveLength(0);
+        } finally {
+            await edge.stop(true);
+            await elsewhere.stop(true);
+        }
+    });
+
+    test('an unset edge variable fails closed before any request, naming the variable', async () => {
+        const s = server();
+        s.respond('/.well-known/agent-card.json', { body: CARD });
+        const client = new A2aHttpClient({ env: { CF_ID: 'edge-id' } });
+        const error = await client.card(memberFor(s.url, { headersEnv: EDGE })).catch((e: unknown) => e);
+        expect(String(error)).toContain('"CF_SECRET" is unset');
+        expect(s.calls).toHaveLength(0);
+    });
+});
 
 describe('1546 R1/R3: pluggable tokenCommand auth', () => {
     test('the argv runs without a shell and its trimmed stdout is the bearer token', async () => {

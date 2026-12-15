@@ -517,4 +517,60 @@ describe('agent doctor — member delivery block (1333 R6/AC4)', () => {
             rmSync(root, { recursive: true, force: true });
         }
     }, 60_000);
+
+    test('a member behind an edge gateway reaches its card only with the declared headersEnv', async () => {
+        // A stand-in for Cloudflare Access: without the service-token pair it redirects to a login page.
+        const gateway = Bun.serve({
+            hostname: '127.0.0.1',
+            port: 0,
+            fetch(request) {
+                if (new URL(request.url).pathname === '/cdn-cgi/access/login') {
+                    return new Response('<html>login</html>', { headers: { 'content-type': 'text/html' } });
+                }
+                if (
+                    request.headers.get('cf-access-client-id') !== 'edge-id' ||
+                    request.headers.get('cf-access-client-secret') !== 'edge-secret'
+                ) {
+                    return new Response('', { status: 302, headers: { location: '/cdn-cgi/access/login' } });
+                }
+                return Response.json({ supportedInterfaces: [{ protocolVersion: '1.0' }], capabilities: {} });
+            },
+        });
+        const root = mkdtempSync(join(tmpdir(), 'spur-member-doctor-edge-'));
+        const cwd = join(root, 'proj');
+        mkdirSync(join(cwd, '.spur'), { recursive: true });
+        writeFileSync(
+            join(cwd, '.spur', 'config.yaml'),
+            [
+                'agent:',
+                '  fleet:',
+                '    members:',
+                '      - id: edge',
+                `        a2a: http://127.0.0.1:${gateway.port}`,
+                '        headersEnv:',
+                '          CF-Access-Client-Id: CF_ID',
+                '          CF-Access-Client-Secret: CF_SECRET',
+                '      - id: bare',
+                `        a2a: http://127.0.0.1:${gateway.port}`,
+                '',
+            ].join('\n'),
+        );
+        setAgentServerFetchForTesting(
+            stubFetch(async () => new Response(JSON.stringify({ processes: [] }), { status: 200 })),
+        );
+        const output = captureOutput();
+        try {
+            await main(['agent', 'doctor'], {
+                output,
+                cwd,
+                env: { SPUR_SKIP_GLOBAL_CONFIG: 'true', CF_ID: 'edge-id', CF_SECRET: 'edge-secret' },
+            });
+            const text = output.stdout.join('\n');
+            expect(text).toMatch(/proj-edge\tremote\t.*card reachable; protocol 1\.0/);
+            expect(text).toMatch(/proj-bare\tremote\t.*card unreachable/);
+        } finally {
+            await gateway.stop(true);
+            rmSync(root, { recursive: true, force: true });
+        }
+    }, 60_000);
 });

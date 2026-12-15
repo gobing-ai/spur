@@ -154,6 +154,8 @@ export interface ResolvedFleetMember {
     authEnv?: string;
     /** Credential command (argv, no shell) whose trimmed stdout is the bearer token (G82 1546). */
     tokenCommand?: string[];
+    /** Edge-gateway header name → variable NAME, sent on every request (e.g. Cloudflare Access). */
+    headersEnv?: Record<string, string>;
     /** `<type>.<action>` globs this member accepts (1581 R2); absent means every registered row. */
     accepts?: readonly string[];
     enabled: boolean;
@@ -247,6 +249,8 @@ export interface RosterMember extends MemberIdentity {
     authEnv?: string;
     /** Credential command (argv, no shell) whose trimmed stdout is the bearer token (G82 1546). */
     tokenCommand?: string[];
+    /** Edge-gateway header name → variable NAME, sent on every request (e.g. Cloudflare Access). */
+    headersEnv?: Record<string, string>;
     /** Fleet-only (0835): `false` keeps the derived id but leaves the member out of the derived specs. */
     enabled?: boolean;
 }
@@ -406,6 +410,7 @@ export function materializeRoster(params: MaterializeRosterParams): RosterProjec
                     ...(member.member !== undefined ? { member: member.member } : {}),
                     ...(member.authEnv !== undefined ? { authEnv: member.authEnv } : {}),
                     ...(member.tokenCommand !== undefined ? { tokenCommand: member.tokenCommand } : {}),
+                    ...(member.headersEnv !== undefined ? { headersEnv: member.headersEnv } : {}),
                     ...(member.role !== undefined ? { role: member.role } : {}),
                 },
             });
@@ -677,6 +682,7 @@ export class FleetService {
                     ...(member.member !== undefined ? { member: member.member } : {}),
                     ...(member.authEnv !== undefined ? { authEnv: member.authEnv } : {}),
                     ...(member.tokenCommand !== undefined ? { tokenCommand: member.tokenCommand } : {}),
+                    ...(member.headersEnv !== undefined ? { headersEnv: member.headersEnv } : {}),
                     ...(member.accepts !== undefined ? { accepts: member.accepts } : {}),
                     enabled: false,
                     writeCapable: false,
@@ -697,6 +703,7 @@ export class FleetService {
                     ...(member.member !== undefined ? { member: member.member } : {}),
                     ...(member.authEnv !== undefined ? { authEnv: member.authEnv } : {}),
                     ...(member.tokenCommand !== undefined ? { tokenCommand: member.tokenCommand } : {}),
+                    ...(member.headersEnv !== undefined ? { headersEnv: member.headersEnv } : {}),
                     ...(member.accepts !== undefined ? { accepts: member.accepts } : {}),
                     enabled: true,
                     writeCapable: false,

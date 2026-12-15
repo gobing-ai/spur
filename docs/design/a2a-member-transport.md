@@ -182,6 +182,13 @@ mechanism, zero cloud SDKs). The resolved token is cached in memory for `TOKEN_T
 re-minted once on a 401, and redacted from every error string; nothing is written to disk. Card
 discovery stays public, so the first request of a turn carries no credential.
 
+**Edge-gateway headers.** A peer behind an access proxy (Cloudflare Access, for example) rejects
+every request, card discovery included, before Spur's bearer auth is ever read. `headersEnv` maps
+header names to environment variable NAMES (`CF-Access-Client-Id: CF_ACCESS_CLIENT_ID`) and the
+transport sends them on every request to that member. An unset variable fails before any request;
+`Authorization`, `Content-Type` and `Accept` are refused at load; and a member with edge headers
+refuses redirects, because `fetch` forwards custom headers to whatever host a redirect names.
+
 Artifact text lands at `.spur/run/<runId>/a2a-result.md`, and both warm and in-process commands read it
 back as the turn output.
 

@@ -57,7 +57,8 @@ agent:
   A2A turn driver (ADR-148); write-shaped work is admitted only when the member's card declares
   `urn:spur:write-fencing:v1` (it fences its own tree). `a2a` and `executor` are mutually exclusive.
   `authEnv` is an environment variable NAME only (`[A-Za-z_][A-Za-z0-9_]*`); the credential value is
-  never configuration.
+  never configuration. `headersEnv` (header name → variable NAME) adds edge-gateway headers such as
+  Cloudflare Access service-token headers to every request (`docs/design/a2a-member-transport.md`).
 
 - `version` is dropped (the config file has its own); `FleetDeclarationSchema` / `FleetDeclaration` are deleted.
 - Zod issues keep their `agent.fleet.<path>` so an invalid section names every issue (R8).

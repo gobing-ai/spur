@@ -572,6 +572,29 @@ export const FleetMemberSchema = z.object({
      * every error, log and receipt.
      */
     tokenCommand: z.array(z.string().min(1)).min(1).optional(),
+    /**
+     * Edge-gateway headers sent on EVERY request to this member, card discovery included: header
+     * name → NAME of the variable holding its value. For a peer behind an access proxy such as
+     * Cloudflare Access (`CF-Access-Client-Id` / `CF-Access-Client-Secret`), which rejects the
+     * request before Spur's own bearer auth is ever seen. Headers the transport owns are refused.
+     */
+    headersEnv: z
+        .record(
+            z
+                .string()
+                .regex(/^[A-Za-z0-9!#$%&'*+.^_`|~-]+$/, 'headersEnv keys must be HTTP header names')
+                .refine(
+                    (name) => !['authorization', 'content-type', 'accept'].includes(name.toLowerCase()),
+                    'headersEnv cannot set Authorization, Content-Type or Accept — the transport owns them',
+                ),
+            z
+                .string()
+                .regex(
+                    /^[A-Za-z_][A-Za-z0-9_]*$/,
+                    'headersEnv values must be environment variable names (for example CF_ACCESS_CLIENT_ID)',
+                ),
+        )
+        .optional(),
     purpose: z.string().optional(),
     /**
      * `<type>.<action>` globs this member accepts (G84 1581 R2), e.g. `["task.*"]`. Absent accepts
