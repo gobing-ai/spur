@@ -1,6 +1,6 @@
 import { basename, isAbsolute, relative, sep } from 'node:path';
 import type { Command } from '@commander-js/extra-typings';
-import { readReceiptStatus, resolvePlanningFolders } from '@gobing-ai/spur-app';
+import { readReceiptEvidenceStatus, resolvePlanningFolders } from '@gobing-ai/spur-app';
 import type { CliContext } from '../../context';
 import { writeJsonError } from '../../output';
 import { SHARED_OPTIONS } from '../shared-options';
@@ -246,7 +246,9 @@ async function readReceipt(
     treeDigest: string,
 ): Promise<{ runId?: string; checks: { id: string; cmd: string; status: string }[] } | null> {
     const path = context.fs.resolve(`.spur/run/${wbs}-check-receipt.json`);
-    if (!readReceiptStatus(path, treeDigest, wbs).reuse) return null;
+    // Evidence, not gate reuse: a deferred/light receipt bound to this tree is valid proof
+    // (2026-12-15). The gate's own reuse decision still refuses a light receipt.
+    if (!readReceiptEvidenceStatus(path, treeDigest, wbs).reuse) return null;
     const text = await readText(context, path);
     if (text === null) return null;
     try {

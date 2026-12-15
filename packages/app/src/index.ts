@@ -960,6 +960,7 @@ export {
     type LightScope,
     lightScope,
     parseCoverageThreshold,
+    readReceiptEvidenceStatus,
     readReceiptStatus,
     readWorkspaceGraph,
     scanCoverageShortfalls,

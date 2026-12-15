@@ -418,6 +418,31 @@ function readContendedRetryDigest(markerPath: string): string {
  * (1234).
  */
 export function readReceiptStatus(receiptPath: string, currentDigest: string, wbs: string): ReceiptReadStatus {
+    return receiptVerdict(receiptPath, currentDigest, wbs, true);
+}
+
+/**
+ * Evidence verdict for the same receipt used as *this attempt's* review proof (task 1589's typed
+ * cert), not as a gate-reuse claim.
+ *
+ * Identical binding — schema, PASS, same tree digest, same wbs, at least one passing check row —
+ * minus the full-tier requirement. A deferred (light-tier) gate is the whole evidence a docs-only
+ * lane produces, and the tree digest is what binds it to this attempt; refusing it left the review
+ * manifest with `gate:missing` and forced every deferred-lane task onto the Markdown cert.
+ * The gate's own reuse decision (`readReceiptStatus`) is unchanged: a light receipt still never
+ * flips a reuse (0939).
+ */
+export function readReceiptEvidenceStatus(receiptPath: string, currentDigest: string, wbs: string): ReceiptReadStatus {
+    return receiptVerdict(receiptPath, currentDigest, wbs, false);
+}
+
+/** The one binding rule behind both verdicts; `requireFullTier` is the only difference. */
+function receiptVerdict(
+    receiptPath: string,
+    currentDigest: string,
+    wbs: string,
+    requireFullTier: boolean,
+): ReceiptReadStatus {
     const receipt = readReceipt(receiptPath);
     if (receipt === null || receipt.schemaVersion !== RECEIPT_SCHEMA_VERSION) {
         return { reuse: false, reason: 'missing' };
@@ -426,7 +451,7 @@ export function readReceiptStatus(receiptPath: string, currentDigest: string, wb
     if (currentDigest.length === 0 || receipt.inputDigest !== currentDigest || receipt.wbs !== wbs) {
         return { reuse: false, reason: 'stale' };
     }
-    if (receipt.tier !== 'full') return { reuse: false, reason: 'light-only' };
+    if (requireFullTier && receipt.tier !== 'full') return { reuse: false, reason: 'light-only' };
     if (
         !Array.isArray(receipt.checks) ||
         receipt.checks.length === 0 ||

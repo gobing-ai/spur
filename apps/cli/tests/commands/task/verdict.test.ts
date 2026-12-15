@@ -10,7 +10,7 @@ import { spawnSync } from 'node:child_process';
 import { rmSync } from 'node:fs';
 import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
-import { captureGateGitTree } from '@gobing-ai/spur-app';
+import { captureGateGitTree, readReceiptStatus } from '@gobing-ai/spur-app';
 import { main } from '../../../src/index';
 import { type CapturedOutput, createCapturedOutput } from '../../helpers';
 
@@ -359,6 +359,43 @@ describe('spur task verdict — typed review certification', () => {
         );
         expect(exitCode).toBe(1);
         expect(JSON.parse(lastMessage(output)).checks[0]?.name).toBe('typed-review-rejected');
+    });
+
+    test('a deferred (light-tier) receipt bound to this tree is accepted as review evidence (2026-12-15)', async () => {
+        const tree = captureGateGitTree(repo);
+        if (!tree.ok) throw new Error(tree.error);
+        const logPath = '.spur/run/1589-test-gate.log';
+        await Bun.write(
+            join(repo, '.spur', 'run', '1589-check-receipt.json'),
+            JSON.stringify({
+                schemaVersion: 'check-receipt/v1',
+                wbs: '1589',
+                runId: 'run-light',
+                tier: 'light',
+                inputDigest: tree.tree,
+                checks: [{ id: 'rules:pre', cmd: 'bun run test-pre-check', status: 'PASS', durationMs: 1, logPath }],
+                status: 'PASS',
+                completedAt: '2026-12-14T00:00:00.000Z',
+            }),
+        );
+        await Bun.write(join(repo, logPath), `All rules passed\ngit-tree: ${tree.tree}\n`);
+
+        const output = createCapturedOutput();
+        const exitCode = await main(['task', 'review-evidence', '1589', '--run', 'run-light-evidence', '--json'], {
+            cwd: repo,
+            output,
+        });
+        expect(exitCode).toBe(0);
+        const manifest = JSON.parse(lastMessage(output));
+        // Before the fix this was `gate:missing`: a light receipt was refused as evidence even
+        // though its digest is this tree, which left every deferred-lane review without proof.
+        expect(manifest.entries.map((e: { id: string }) => e.id)).toContain('gate:rules:pre');
+
+        // The gate's own reuse decision is untouched: the light receipt still never flips reuse.
+        expect(readReceiptStatus(join(repo, '.spur', 'run', '1589-check-receipt.json'), tree.tree, '1589')).toEqual({
+            reuse: false,
+            reason: 'light-only',
+        });
     });
 
     test('ignores results from a gate receipt for a different tree', async () => {
