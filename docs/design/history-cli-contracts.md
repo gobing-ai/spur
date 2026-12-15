@@ -3,7 +3,7 @@ kind: design
 title: "History CLI and refresh contracts"
 status: implemented
 created_at: 2026-09-09
-updated_at: 2026-11-10
+updated_at: 2026-12-14
 related: ["1326"]
 tags: [contract, history, cli]
 ---
@@ -256,8 +256,8 @@ every other zero-data selector (`--task`, `--run`, a date window, an empty datab
 A source imported with a source-file context — pi included — stores `session_id` as the transcript
 basename without `.jsonl`, so a bare uuid misses and the suggestion is the file stem.
 
-**Tool-call digest and pi duration (importer 0.5.19).** The root catalog pins
-`@gobing-ai/ts-llm-jsonl-importer` at `^0.5.19`. `args_digest` is the sha256 of key-sorted stable
+**Tool-call digest and pi duration (importer 0.5.19).** The root catalog pin for
+`@gobing-ai/ts-llm-jsonl-importer` lives in `package.json` `workspaces.catalog`. `args_digest` is the sha256 of key-sorted stable
 JSON after `DEFAULT_REDACTION_RULES` substring replacement on string leaves only: no length
 collapse and no whole-value token-class collapse. Q4 loops (`GROUP BY` source, session, tool, and
 `args_digest`, count ≥ 3) therefore group calls that still match after that redaction. A secret

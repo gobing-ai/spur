@@ -2,7 +2,7 @@
 kind: design
 title: "History Data Processing Architecture — Ingestion, Materialization, and Query Plane"
 created_at: 2026-08-22
-updated_at: 2026-10-08
+updated_at: 2026-12-14
 related: [E9, E93, "0631", "0632", "0633", "0712", "0722", "1028", "1029", "1030"]
 tags: [system, E9, history]
 ---
@@ -153,7 +153,7 @@ covers the source-local `bun run apps/cli/src/index.ts task …` spelling). The 
   per-source and receive only the mapper's split record (never the raw JSONL line), and a
   source-level `args_raw` transform also fires on `history_message` rows and makes the typed
   insert throw (`Typed table "history_message" has unknown columns: args_raw`; reproduced against
-  0.4.48). The installed importer (`0.5.19`) writes the column inside `piSplit`: `maybeArgsRaw`
+  0.4.48). The installed importer writes the column inside `piSplit`: `maybeArgsRaw`
   keeps the shell command string for bash/shell/exec/command tools (capped at 8192 characters)
   and bounded JSON otherwise. Rows imported before that retention stay NULL until the file is
   re-imported (`--mode force-file`, or a source-complete `--mode full`). Until that replay,

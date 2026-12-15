@@ -9182,3 +9182,29 @@ Artifact: `/Users/robin/xprojects/spur-new-runall-k47-852e/.spur/run/b3997dd1-18
   so the review certifies through the Markdown input. Recorded as a P2 finding in all five reviews;
   the fix belongs to the verdict surface.
 
+**Doc drift repaired (docs/design only, 2 files):**
+
+- `docs/design/history-cli-contracts.md:259` — live pin claim `^0.5.19` contradicted `package.json:37` (`0.9.3`) → now points at `workspaces.catalog`; `updated_at` → 2026-12-14. The epoch label `(importer 0.5.19)` kept as a historical claim (§6.5).
+- `docs/design/history-data-processing.md:156` — "installed importer (`0.5.19`)" contradicted installed `node_modules` `0.9.3` → version literal dropped; `updated_at` → 2026-12-14.
+
+**Zero-delta checks:** no `started_at` statement in `docs/00_ADR.md`, `03_ARCHITECTURE.md`, `04_DESIGN.md`; no ADR trigger (T1 not justified — engine bugfix restoring an existing contract); no 03/04 surface change. Task 1599's new `started_at` contract is not in the pinned `0.9.3`, so no satellite sentence added — the trigger is the pin bump in task 1600.
+
+Scope: `git status` shows only the two `docs/design/` files from me (features/tasks6 changes were pre-existing pipeline writes).
+
+Skipped: no `spur-check` / doc-contract command run — the edit is two prose sentences with no code surface. Risk: the `started_at` contract sentence must be added to `history-cli-contracts.md` when 1600 bumps the pin, or the satellite will describe 0.9.3 behavior against a 0.9.4 engine.
+
+# Wrap-up learnings — tasks 1599 (feature E21)
+
+## 2026-12-14 · 1599 — Importer sets tool-call started_at from the issuing message timestamp
+
+- **Fix released engines at the engine, not in Spur.** AGENTS.md says reusable engines are released `@gobing-ai/ts-*` packages: the fix landed in `ts-libs/packages/llm-jsonl-importer` (commit `14afaad2`), not as a Spur-side workaround.
+- **Enumerate all mapper sites before editing.** The original site list named four tool-call records; grepping `started_at: undefined` in `mappers.ts` found six (`claudeSplit`, `piSplit`, `ompSplit`, `codexSplit`, `agySplit`, `dshSplit`). A partial site list understates the change — derive it from the code, and state per-source exclusions with a reason (grok `tool_call_update` completion records, gemini's single `started_at = completed_at = timestamp`) so nobody re-adds them.
+- **Never stamp a completion record with the message timestamp.** Doing so would label the completion time as the start; sources that already carry one honest bound stay untouched.
+- **Keep an update op additive.** `toolCallDurationUpdateOp` went from overwriting `started_at` to `started_at = COALESCE(?, started_at)`, so a wall-time attach keeps the mapper's start, native pi `toolMetadata` bounds (non-null) still win, fallback rows keep both bounds, and wall-time rows keep `completed_at` NULL. One SQL change carried the whole rule.
+- **Update the frozen-contract comment with the behavior change.** `src/importer.ts:55-80` documents the row-time contract; a mapper/DAO change that contradicts it is drift inside the engine.
+- **Measure blast radius before assigning priority.** Checking shipped readers first (`forensic-query.ts` already uses `COALESCE(tc.started_at, m.ts)`; the tool 5m rollup buckets by message) turned an "every tool call has no start time" bug into a raw-column contract gap at P3 — no user-visible wrong answer shipped.
+- **Local DB counts make the case concrete.** Per-source NULL counts (claude 70,253 / codex 99,749 / agy 193,487 / pi 298,063 / omp 50,383 / deepseek 130) sized the backfill and later became task 1600's scope.
+- **Release stays operator-run.** Lockstep publish is `bun run bump-ver <x.y.z> --push` (`ts-libs/AGENTS.md:52`, `docs/PACKAGE_RELEASE.md`); the task ends at a release-ready commit with a root `CHANGELOG.md` entry naming the contract change, and the pin bump + backfill is a separate task (1600).
+- **Docs follow the pin, not the upstream commit.** `docs/design/history-cli-contracts.md` and `docs/design/history-data-processing.md` had hard-coded catalog/installed importer versions (`^0.5.19`) while `package.json:37` and `node_modules` were at `0.9.3`. Replaced the live-version literals with a pointer to `package.json` `workspaces.catalog` so the claim cannot re-stale on the next bump; the epoch label `(importer 0.5.19)` stays as a historical claim.
+- **Do not document an unreleased importer behavior as current.** The new `started_at` contract is not in the pinned `0.9.3`; the owning satellite sentence lands with the pin bump in 1600. §6.5 separates proposed from current behavior — write it when the shipped pin changes.
+- **Verification lived in the sibling repo:** `(cd packages/llm-jsonl-importer && bun test)` → 424 pass; `(cd ts-libs && bun run spur-check)` → 3311 pass. The Spur worktree diff for this task was task-file-only, so the light gate tier ran here.
