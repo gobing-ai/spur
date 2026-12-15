@@ -35,7 +35,6 @@ const PLUMBING_BY_NOUN: Record<string, readonly string[]> = {
         'trial-record',
     ],
     history: [
-        'anatomy-digest',
         'anatomy-check',
         'anatomy-paths',
         'anatomy-assert-clean',

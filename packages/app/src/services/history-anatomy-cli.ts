@@ -81,7 +81,9 @@ export function runCacheCli(argv: string[], deps: HistoryAnatomyCliDeps = {}): c
     switch (cmd) {
         case 'digest': {
             if (a === undefined) {
-                return { exitCode: 1, stdout: '', stderr: 'usage: spur history anatomy-digest <artifact.json>\n' };
+                // Task 1602 retired the `spur history anatomy-digest` verb; this retained adapter
+                // stays the single digest seam for package callers.
+                return { exitCode: 1, stdout: '', stderr: "usage: runCacheCli(['digest', '<artifact.json>'])\n" };
             }
             let artifact: unknown;
             try {

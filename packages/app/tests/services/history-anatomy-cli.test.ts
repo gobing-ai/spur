@@ -38,10 +38,10 @@ function cli([op, ...argv]: string[]): {
 }
 
 describe('semanticArtifactDigest CLI parity (0669 R2, spur history anatomy)', () => {
-    // R2 backstop (task 0669 Q&A): the shipped CLI entry must digest exactly like the core. This
-    // invokes `spur history anatomy-digest` as a process and requires the same hex as the
-    // in-process implementation over an identical fixture.
-    test('the CLI digests identically (R2)', () => {
+    // R2 backstop (task 0669 Q&A): the digest adapter must digest exactly like the core. Task
+    // 1602 retired the `anatomy-digest` CLI verb, so parity is pinned at the retained
+    // `runCacheCli` seam over an identical fixture.
+    test('the cache CLI adapter digests identically (R2)', () => {
         const dir = mkdtempSync(join(tmpdir(), 'ha-twin-'));
         const fixturePath = join(dir, 'fixture.json');
         const fixtureJson = JSON.stringify({
@@ -50,11 +50,9 @@ describe('semanticArtifactDigest CLI parity (0669 R2, spur history anatomy)', ()
         });
         writeFileSync(fixturePath, fixtureJson);
         try {
-            const proc = cli(['digest', fixturePath]);
-            if (proc.exitCode !== 0) {
-                throw new Error(`spur history anatomy-digest failed: ${proc.stderr.toString()}`);
-            }
-            expect(proc.stdout.toString().trim()).toBe(semanticArtifactDigest(JSON.parse(fixtureJson)));
+            const result = runCacheCli(['digest', fixturePath]);
+            expect(result.exitCode).toBe(0);
+            expect(result.stdout.trim()).toBe(semanticArtifactDigest(JSON.parse(fixtureJson)));
         } finally {
             rmSync(dir, { recursive: true, force: true });
         }

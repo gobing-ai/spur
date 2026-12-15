@@ -1,15 +1,17 @@
 ---
 schema_version: 1
 name: Retire eligible zero-caller hidden plumbing verbs after one release
-status: todo
+status: done
 template: feature-impl
 created_at: 2026-12-15T04:48:20.000Z
-updated_at: "2026-12-15T05:01:26.834Z"
+updated_at: "2026-12-15T05:37:32.154Z"
 feature_id: A371
 
 dependencies: ["1517", "1518", "1595"]
 priority: P2
 estimate_hours: 2.5
+done_forced: "false"
+done_reason: unforced close
 ---
 
 ## 1602. Retire eligible zero-caller hidden plumbing verbs after one release
@@ -25,13 +27,13 @@ A371 tracks C1-b, the follow-up to hiding the A37 plumbing commands in task 1517
 
 ### Requirements
 
-- [ ] R1. Record a passing compatibility-release check, a fresh zero-caller proof, and explicit ADR-051 consent for `spur history anatomy-digest` before removing its registration, help entries, and generated inventory row. A failed or missing prerequisite leaves the verb registered.
+- [x] R1. Record a passing compatibility-release check, a fresh zero-caller proof, and explicit ADR-051 consent for `spur history anatomy-digest` before removing its registration, help entries, and generated inventory row. A failed or missing prerequisite leaves the verb registered.
   - Keep the remaining `history anatomy-*` registrations hidden and callable and preserve the shared digest behavior and package entry point.
   - Scope excludes other C1 or C7-b candidates, MCP changes and workflow YAML edits.
 
 ### Acceptance Criteria
 
-- [ ] AC1 — Only hidden verbs with eligible release and caller evidence are removed (req: R1)
+- [x] AC1 — Only hidden verbs with eligible release and caller evidence are removed (req: R1)
 
   Given the compatibility release elapsed and the recorded caller sweep and ADR-051 decision approve this exact verb,
   when the source-local CLI is rebuilt,
@@ -68,15 +70,63 @@ A371 tracks C1-b, the follow-up to hiding the A37 plumbing commands in task 1517
 
 ### Solution
 
-<!-- Filled during implementation: file:line change map and concise rationale. -->
+Task 1602 retires the hidden `spur history anatomy-digest` verb: registration, help entries, generated inventory row and visibility fixture, while the app-package `runCacheCli(['digest', ...])` adapter and domain digest stay callable. The operator granted the per-verb ADR-051 C1-b consent (ledger row `docs/design/harness-surface-governance.md:287`, granted 2026-12-14 in the 1602 dev-run session).
+
+**Prerequisites recorded (R1)**
+
+- Checked Git SHA: `0405239901a6d345bdcd7964ca33862bbc8575e4` (`main`). Compatibility window: hidden since `@gobing-ai/spur-v0.4.55` (tag commit `d8ba2a3207ccce65ab210cfaa1a28e9fd0800884`), later `@gobing-ai/spur-v0.4.64` (`4f8c82df0a0f47e5f3d6bf02b55d4221126acb3b`); the 1602 refine record confirms both npm gitHeads match these local annotated tags.
+- Exact-spelling sweep: `rg -l "anatomy-digest" config/workflows plugins/sp scripts .github package.json apps/cli/src packages/app/src` → only `packages/app/src/services/history-anatomy-cli.ts` (internal `runCacheCli` usage string, since updated) and the generated `plugins/sp/skills/spur-cli/references/history.md` row (regenerated). No workflow, plugin, script, CI or package-script caller.
+- Token / dynamic sweep: `rg -n "\banatomy-\$\{|\"anatomy-\"|'anatomy-'|anatomy-digest" config/workflows plugins/sp scripts .github package.json apps packages/app/src` → no real caller; remaining hits are the registration (`apps/cli/src/commands/history/anatomy.ts`), the help/inventory docs updated here, and the CLI regression test. `config/workflows/history-anatomy.yaml` calls `anatomy-paths`, `-probe`, `-assert-clean`, `-check`, `-refresh`, `-stamp`, `-publish` — never `-digest`.
+- MCP surface: `rg -n "anatomy" packages/app/src/services/mcp-builtin-tools.ts` → no hits.
+- Live CLI after removal: `bun apps/cli/src/index.ts history anatomy-digest a.json --no-logo` → exit 1, stderr `error: unknown command 'anatomy-digest'`.
+
+**Change map**
+
+| File | What / why |
+| --- | --- |
+| `apps/cli/src/commands/history/anatomy.ts:19` | Drop the `digest` entry from `OPS`; the remaining seven `anatomy-*` verbs stay registered and hidden. |
+| `packages/app/src/services/history-anatomy-cli.ts:84` | Retained `digest` adapter keeps its behavior; only its stale CLI usage text now names the adapter seam. |
+| `apps/cli/tests/commands/history/anatomy.test.ts:22` | The E2E case now exercises `history anatomy-digest` at normal CLI dispatch and asserts an unknown-command failure. |
+| `apps/cli/tests/commands/surface-visibility.test.ts:37` | Remove `anatomy-digest` from the keep-hidden fixture; the other seven stay pinned. |
+| `packages/app/tests/services/history-anatomy-cli.test.ts:44` | Subprocess digest parity moved to the retained `runCacheCli` seam with the same hex-equality assertion. |
+| `docs/help/cmd_history.md:16`, `docs/help2/history.md:15` | Drop `anatomy-digest` from the subcommand summary, the anatomy section heading and the op list. |
+| `docs/help/spur-cli-matrix.md:107` | History registered-verb count 15 → 14 in the summary note. |
+| `plugins/sp/skills/spur-cli/references/history.md:25` | Regenerated inventory region no longer lists `anatomy-digest`. |
+| `docs/design/harness-surface-governance.md:287` | Dated ADR-051 C1-b consent row for task 1602. |
+
+**Verification (light, inside implement)**
+
+- `(cd apps/cli && bun test tests/commands/history/anatomy.test.ts tests/commands/surface-visibility.test.ts)` → 5 pass / 0 fail.
+- `(cd packages/app && bun test tests/services/history-anatomy-cli.test.ts)` → 38 pass / 0 fail.
+- `(cd plugins/sp && bun test tests/help-docs-parity.test.ts)` → 3 pass / 0 fail.
+- `bun scripts/spur-dev.ts reference-inventory` → 9 regions updated; `bun run reference-inventory-check` → PASS.
+- `bun apps/cli/src/index.ts self exec lint` → biome clean (2127 files), all workspaces typecheck clean.
 
 ### Testing
 
-<!-- Filled during verification: commands run, outcomes, coverage claim or N/A. -->
+**Pipeline verify results**
+
+- Verdict: PASS (from verdict artifact)
+
+| Requirement | Status | Evidence |
+|-------------|--------|----------|
+| R1 | MET | bun run test-pre-check (PASS), cd apps/cli && bun test --timeout 20000 --coverage --coverage-reporter=text tests/commands/history/anatomy.test.ts tests/commands/surface-visibility.test.ts (PASS), cd packages/app && bun test --timeout 20000 --coverage --coverage-reporter=text tests/services/history-anatomy-cli.test.ts (PASS), cd plugins/sp && bun test --timeout 20000 --coverage --coverage-reporter=text tests/skill-structure.test.ts (PASS) |
+
+| Acceptance Criteria | Status | Evidence Type | Evidence |
+|---------------------|--------|---------------|----------|
+| AC1 | MET | command | bun run test-pre-check (PASS), cd apps/cli && bun test --timeout 20000 --coverage --coverage-reporter=text tests/commands/history/anatomy.test.ts tests/commands/surface-visibility.test.ts (PASS), cd packages/app && bun test --timeout 20000 --coverage --coverage-reporter=text tests/services/history-anatomy-cli.test.ts (PASS), cd plugins/sp && bun test --timeout 20000 --coverage --coverage-reporter=text tests/skill-structure.test.ts (PASS) |
+- Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
 
-<!-- Filled during review: P1-P4 findings, residual risk, and final disposition. -->
+**SECU findings** (pipeline review step — verdict: PASS)
+
+| Priority | Dimension | Location | Finding |
+|----------|-----------|----------|----------|
+| P4 | — | — | No findings (review verdict PASS) |
+
+- Functional traceability: R1 MET (consent ledger row `docs/design/harness-surface-governance.md:287`; prerequisite evidence and caller-sweep commands recorded in Solution; registration, help, inventory and visibility fixture updated; remaining `history anatomy-*` verbs and the `runCacheCli` digest seam preserved).
+- SECUA: security unaffected; no new dependency or API; stale digest usage text corrected at `packages/app/src/services/history-anatomy-cli.ts:84`; docs, generated inventory and help parity consistent.
 
 ### References
 
@@ -87,4 +137,7 @@ A371 tracks C1-b, the follow-up to hiding the A37 plumbing commands in task 1517
 ### History
 
 - 2026-12-15T05:01:11.825Z backlog → todo (system)
+- 2026-12-15T05:35:27.992Z todo → wip (system)
+- 2026-12-15T05:37:26.667Z wip → testing (system)
+- 2026-12-15T05:37:32.146Z testing → done (system)
 

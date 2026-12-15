@@ -19,14 +19,14 @@ async function run(argv: string[], cwd = tmpdir()) {
 }
 
 describe('spur history anatomy-<op>', () => {
-    test('digest passes through and prints the hex digest (exit 0)', async () => {
+    test('the retired `anatomy-digest` verb is an unknown command (1602)', async () => {
         const dir = mkdtempSync(join(tmpdir(), 'cli-ha-'));
         try {
             const artifact = join(dir, 'a.json');
             writeFileSync(artifact, '{"totals":{"messages":1}}');
             const r = await run(['history', 'anatomy-digest', artifact]);
-            expect(r.exitCode).toBe(0);
-            expect(r.stdout).toMatch(/^[0-9a-f]{64}$/);
+            expect(r.exitCode).not.toBe(0);
+            expect(r.stderr).toContain('unknown command');
         } finally {
             rmSync(dir, { recursive: true, force: true });
         }

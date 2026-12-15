@@ -1,6 +1,6 @@
 /**
  * `spur history anatomy-<op>` — the history-anatomy report cache ops (feature I8, ADR-079):
- * digest, check, paths, assert-clean, probe, stamp, refresh, publish. Absorbed from the retired
+ * check, paths, assert-clean, probe, stamp, refresh, publish. Absorbed from the retired
  * `plugins/sp/scripts/history-anatomy-cache.ts` (script-absorption PR-6). Thin adapter over
  * `@gobing-ai/spur-app/history-anatomy-cli`: each op keeps its own argv grammar and exit codes.
  */
@@ -17,7 +17,6 @@ export function spurEntryPath(argv: readonly string[] = process.argv, execPath =
 
 /** op → its argv synopsis (the verb summary). */
 const OPS: Record<string, string> = {
-    digest: '<artifact.json> — semantic artifact digest',
     check: '<report.md> — report-contract structure gate (PASS/FAIL)',
     paths: '--out <env> [--skill-dir d] ... — resolve the run paths into an env file',
     'assert-clean': '--baseline <porcelain> [--expect <path>]... — fail on undeclared writes',

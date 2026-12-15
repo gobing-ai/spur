@@ -12,7 +12,7 @@ a local SQLite corpus you can query for spend, cache efficiency, and per-task fo
 | `reset` | Hidden alias since A372 1594 — use `spur self maintain --reset-history --yes` |
 | `report` | Render a previously generated artifact as a spend + forensic report |
 | `daily` | Run-once pipeline: import-all → analyze → write artifact → prune old reports |
-| `anatomy-<op>` | history-anatomy cache ops, one verb each (`anatomy-digest`, `-check`, `-paths`, `-assert-clean`, `-probe`, `-stamp`, `-refresh`, `-publish`) |
+| `anatomy-<op>` | history-anatomy cache ops, one verb each (`anatomy-check`, `-paths`, `-assert-clean`, `-probe`, `-stamp`, `-refresh`, `-publish`) |
 | `timeline` | Per-prompt work/wait time and tokens from the host transcript (JSON) |
 | `summary` | Daily summary report: tokens, git activity, history health, annotations |
 
@@ -88,14 +88,14 @@ docs/help carry-over (accuracy) > DeepWiki TOC (structure signal only).
 Verified: every command, verb, and flag above matches the live snapshots.
 -->
 
-## spur history anatomy-digest | anatomy-check | anatomy-paths | anatomy-assert-clean | anatomy-probe | anatomy-stamp | anatomy-refresh | anatomy-publish
+## spur history anatomy-check | anatomy-paths | anatomy-assert-clean | anatomy-probe | anatomy-stamp | anatomy-refresh | anatomy-publish
 
 ```bash
 spur history anatomy-<op> [op flags...]
 ```
 
-Deterministic cache ops behind the `history-anatomy` workflow, one verb per op: `anatomy-digest`,
-`anatomy-check`, `anatomy-paths`, `anatomy-assert-clean`, `anatomy-probe`, `anatomy-stamp`,
+Deterministic cache ops behind the `history-anatomy` workflow, one verb per op: `anatomy-check`,
+`anatomy-paths`, `anatomy-assert-clean`, `anatomy-probe`, `anatomy-stamp`,
 `anatomy-refresh`, `anatomy-publish`. Exit `0` ok, `1` usage or op failure.
 
 ## spur history timeline

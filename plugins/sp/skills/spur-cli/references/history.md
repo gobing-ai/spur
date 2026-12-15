@@ -22,7 +22,6 @@ live in `packages/app/src/services/history-service.ts` (`FanOutResult`, `DailyRe
 | `analyze` | Aggregate imported history with SQL and write a versioned JSON artifact (Q1-Q10 forensic query set). | `--json` `--json-envelope` `--out` `--run` `--session` `--since` `--source` `--task` `--top` `--until` |
 | `anatomy-assert-clean` | *Plumbing (hidden).* history-anatomy cache op (ADR-079): assert-clean --baseline <porcelain> [--expect <path>]... — fail on undeclared writes Exit: 0 ok, 1 usage or op failure. | — |
 | `anatomy-check` | *Plumbing (hidden).* history-anatomy cache op (ADR-079): check <report.md> — report-contract structure gate (PASS/FAIL) Exit: 0 ok, 1 usage or op failure. | — |
-| `anatomy-digest` | *Plumbing (hidden).* history-anatomy cache op (ADR-079): digest <artifact.json> — semantic artifact digest Exit: 0 ok, 1 usage or op failure. | — |
 | `anatomy-paths` | *Plumbing (hidden).* history-anatomy cache op (ADR-079): paths --out <env> [--skill-dir d] ... — resolve the run paths into an env file Exit: 0 ok, 1 usage or op failure. | — |
 | `anatomy-probe` | *Plumbing (hidden).* history-anatomy cache op (ADR-079): probe --artifact a --target t ... — cache disposition + provenance Exit: 0 ok, 1 usage or op failure. | — |
 | `anatomy-publish` | *Plumbing (hidden).* history-anatomy cache op (ADR-079): publish <candidate.md> <target.md> — atomic publish Exit: 0 ok, 1 usage or op failure. | — |

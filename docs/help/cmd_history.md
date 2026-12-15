@@ -13,7 +13,7 @@
 | `report` | Render a previously-generated artifact as a spend + forensic report (pure renderer — never opens the DB) |
 | `daily` | Run-once daily pipeline: import-all → analyze → write artifact → prune reports older than 90 days |
 | `reset` | Destructively wipe every history table (requires `--yes`); task corpus and run provenance are untouched |
-| `anatomy-<op>` | history-anatomy report cache ops, one verb each (`anatomy-digest`, `-check`, `-paths`, `-assert-clean`, `-probe`, `-stamp`, `-refresh`, `-publish`) behind the `history-anatomy` workflow |
+| `anatomy-<op>` | history-anatomy report cache ops, one verb each (`anatomy-check`, `-paths`, `-assert-clean`, `-probe`, `-stamp`, `-refresh`, `-publish`) behind the `history-anatomy` workflow |
 | `timeline` | Per-prompt work/wait time and tokens from the host transcript (JSON) for `sp:session-review` |
 | `summary` | Daily summary report: tokens (ccusage), git activity, history health, annotations |
 
@@ -119,7 +119,7 @@ Compatibility alias. Use [database maintenance](cmd_maintain.md) to run `spur se
 | `--yes` | Confirm the history wipe |
 | `--json` | Output machine-readable JSON |
 
-## spur history anatomy-digest | anatomy-check | anatomy-paths | anatomy-assert-clean | anatomy-probe | anatomy-stamp | anatomy-refresh | anatomy-publish
+## spur history anatomy-check | anatomy-paths | anatomy-assert-clean | anatomy-probe | anatomy-stamp | anatomy-refresh | anatomy-publish
 
 ```
 spur history anatomy-<op> [op flags...]
@@ -127,7 +127,6 @@ spur history anatomy-<op> [op flags...]
 
 | Verb | Operands and flags |
 |---|---|
-| `anatomy-digest` | `<artifact.json>` — semantic artifact digest |
 | `anatomy-check` | `<report.md>` — report-contract structure gate (`PASS`/`FAIL`) |
 | `anatomy-paths` | `--out <env> [--skill-dir d] [--helper p] ...` — resolve the run paths into an env file |
 | `anatomy-assert-clean` | `--baseline <porcelain> [--expect p]...` — fail on undeclared writes |
