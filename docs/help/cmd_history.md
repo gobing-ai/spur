@@ -110,9 +110,14 @@ the next run with no gap and no double-count.
 | `--mode <name>` | Report mode sidecar pass-through (`default` \| `forensics`) |
 | `--json` | Output machine-readable JSON |
 
-## History maintenance
+## spur history reset
 
-See [database maintenance](cmd_maintain.md) for the confirmed history wipe.
+Compatibility alias. Use [database maintenance](cmd_maintain.md) to run `spur self maintain --reset-history --yes`.
+
+| Flag | Description |
+|---|---|
+| `--yes` | Confirm the history wipe |
+| `--json` | Output machine-readable JSON |
 
 ## spur history anatomy-digest | anatomy-check | anatomy-paths | anatomy-assert-clean | anatomy-probe | anatomy-stamp | anatomy-refresh | anatomy-publish
 

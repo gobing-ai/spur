@@ -409,6 +409,14 @@ empty success.
 spur workflow trace <run-id> --view progress --json
 ```
 
+## spur workflow progress
+
+Compatibility alias for `spur workflow trace <run-id> --view progress`.
+
+| Flag | Description |
+|---|---|
+| `--json` | Output the progress projection as JSON |
+
 ## spur workflow summary
 
 ```
