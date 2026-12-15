@@ -1,6 +1,6 @@
 # Spur GLOBAL configuration — `~/.config/spur/config.yaml`
 #
-# Seeded here by `spur self init` on first run (never overwritten once it exists —
+# Seeded by `spur self install` or `spur self init` (never overwritten once it exists —
 # you own this file). It is the DEFAULT layer: every project's
 # `.spur/config.yaml` is merged OVER it, so a project config only needs to carry
 # its delta.
@@ -19,12 +19,8 @@
 # Only machine-wide keys belong in this file. Project-shaped keys — `name`,
 # `bootstrap`, `rules`, `redaction`, `tasks`, `features` — resolve against a
 # project's own folder structure and must stay in `.spur/config.yaml`. The agent
-# roster is not a config key at all any more: it is the project-layer `agent.fleet`
-# section of `.spur/config.yaml` (ADR-116 carrier moved by 0858; it replaced
-# `<projectPath>/.spur/fleet.json`). The retired team roster key is gone: a leftover
-# block fails the load and names `agent.fleet` as the replacement (0857), a leftover
-# `fleet.json` fails it too (0858), and the `spur team` noun was removed at the G64
-# cutover.
+# roster belongs under project-layer `agent.fleet` in `.spur/config.yaml`. The
+# loader rejects the retired team key and `.spur/fleet.json`.
 
 $schema: "@gobing-ai/spur/schemas/spur-config.schema.json"
 
@@ -178,10 +174,9 @@ decisions:
     # TYPESAFE_DEFAULT_MODEL (falls back to `jev-latest`) — both process env, never config. Do not
     # pin the model through a catalog `model:` field: the hub forwards it to every maker, and
     # the provider treats a per-call model as its own selector (task 1436 R6).
-    # 1559: the implicit floor for a fresh installation. The caller runs Kev themselves
-    # (`KEV_BASE_URL`, default `http://127.0.0.1:8008`) — Spur never starts it, downloads a model
-    # or escalates to a hosted maker. With no reachable Kev every decision serves its declared
-    # fallback with a `no-backend` reason. Set `maker:` below to any built-in to override.
+    # `spur self install --with kev` installs or reuses the server at KEV_BASE_URL
+    # (default http://127.0.0.1:8008). A decision with an unavailable backend serves
+    # its catalog fallback. To choose a different backend, override maker or makers.
     maker: kev-local
     # makers:
     #     failure-class: laya-local
@@ -206,7 +201,8 @@ server:
         enabled: true
         authEnv: SPUR_MCP_TOKEN
         allowUnauthenticated: true
+    # Enable the peer-facing A2A endpoint only on installs that receive fleet work.
     a2a:
-        enabled: true
+        enabled: false
         authEnv: SPUR_A2A_TOKEN
-        allowUnauthenticated: true
+        allowUnauthenticated: false

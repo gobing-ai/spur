@@ -76,10 +76,15 @@ function load(rel: string): JsonNode {
     return (parseYaml(readFileSync(join(REPO_ROOT, rel), 'utf8')) ?? {}) as JsonNode;
 }
 
+const publishedSchema = JSON.parse(readFileSync(join(REPO_ROOT, 'apps/cli/schemas/spur-config.schema.json'), 'utf8'));
+
 describe('shipped config files match the latest config schema', () => {
     for (const rel of SHIPPED) {
         test(`${rel} validates against the schema`, () => {
-            expect(validateJsonSchema(load(rel), schema as never)).toEqual([]);
+            const config = load(rel);
+            expect(validateJsonSchema(config, schema as never)).toEqual([]);
+            expect(validateJsonSchema(config, publishedSchema)).toEqual([]);
+            expect(spurConfigSchema.safeParse(config).success).toBe(true);
         });
 
         test(`${rel} declares no key that zod would strip`, () => {

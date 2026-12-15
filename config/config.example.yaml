@@ -1,8 +1,8 @@
 # Spur project configuration example
 # Reference for a project's `.spur/config.yaml` — every key below is legal at the
 # project layer. The GLOBAL default layer is `config/config.global.yaml`, which
-# `spur self init` seeds as `~/.config/spur/config.yaml` on first run (never
-# overwritten); this file is a reference, never seeded anywhere.
+# `spur self install` and `spur self init` seed as `~/.config/spur/config.yaml`
+# when absent. This file is a reference for project overrides.
 
 $schema: "@gobing-ai/spur/schemas/spur-config.schema.json"
 # Config schema version (string). Current recommended: "1.2".
@@ -84,8 +84,8 @@ agent:
   # role, and pin the executor with --agent <name>).
   default: coder
 
-  # Role → tier map (SSOT: DEFAULT_AGENT_ROLES in packages/config, task 0572 /
-  # ADR-061; plugins/sp/references/roles.md is a parity-gated projection).
+  # The shipped global config owns the role-to-tier table. The built-in
+  # DEFAULT_AGENT_ROLES fallback matches it (ADR-078).
   # Resolution: role → tier → cheapest USABLE executor whose tier >= the role's
   # tier, climbing the ladder across gaps. Declare at least one usable executor
   # at or above each rung or that role fails loudly at dispatch:
@@ -134,83 +134,25 @@ agent:
   # invents capable-2/3. Stage routing starts on the cheapest executor whose
   # tier >= min_tier; same exact tier ties break by array order.
   # Legacy bare `capable` is accepted at runtime as synonym for capable-1.
-  executors:
-    # cheap rung is optional: with none declared, scribe-role work starts one
-    # rung up at the cheapest standard executor. Add one when transcript-heavy
-    # mechanical commands (changelog/gitmsg/handover) get noisy on cost.
-    # - name: minimax
-    #   agent: omp
-    #   model: minimax/MiniMax-M3
-    #   tier: cheap
-    # A disabled profile stays visible to `spur agent doctor` but never routes
-    # (no role, team, stage, or explicit selection). Flip back to enabled by
-    # removing the line or setting disabled: false.
-    # Quota refresh is external: schedule `spur agent usage` (cron/launchd) to
-    # capture provider usage and record quota-owned availability observations.
-    # spur self serve never runs it (B6 0892; docs/design/session-pinned-dispatch.md §3.4).
-    # A bare `true` is operator-owned (only humans write booleans). Automatic
-    # writers (quota/probe checks) emit the ownership object instead; an
-    # operator-owned disable is never auto-re-enabled (B6 0890).
-    # - name: retired-profile
-    #   agent: omp
-    #   disabled: true
-    # - name: quota-limited
-    #   agent: omp
-    #   disabled: { owner: quota, since: 2026-02-14T09:30:00.000Z, reason: agent.quota.exhausted quota-limited }
-    - name: pi-dsv4-flash-volc
-      agent: pi
-      model: volc/deepseek-v4-1-flash-261017
-      tier: standard
-      executionCapabilities:
-        version: 1
-        axes:
-          fsRead:
-            state: available
-            provenance: native-known
-          fsWrite:
-            state: available
-            provenance: native-known
-          processSpawn:
-            state: available
-            provenance: native-known
-    # - name: omp-zai
-    #   agent: omp
-    #   model: zai/glm-5.2
-    #   tier: standard
-    - name: pi
-      agent: pi
-      model: kimi/k3.1-pro-highspeed
-      tier: capable-1
-    - name: grok
-      agent: grok
-      model: grok-4.6
-      tier: capable-2
-    - name: claude
-      agent: claude
-      model: claude-opus-5-5
-      tier: capable-3
-    - name: codex
-      agent: codex
-      model: gpt-5.6
-      tier: capable-3
-    # dsh (DeepSeek Harness): disabled and tier-less by default (ADR-153: the 1458 E2E
-    # proves the wrap; joining a rung is an operator opt-in), so nothing routes to it.
-    # Enabling it also needs an `executionCapabilities` attestation — the dispatch
-    # preflight fails closed on an unattested executor.
-    - name: deepseek
-      agent: deepseek
-      model: deepseek-chat
-      disabled: true
+  # Inherit the machine's executor profiles. Un-comment to add a project profile
+  # or override the specific fields of a profile with the same name.
+  # executors:
+  #   - name: codex
+  #     agent: codex
+  #     model: gpt-5.6
+  #     tier: capable-3
+  #   - name: retired-profile
+  #     agent: omp
+  #     model: example-model
+  #     disabled: true
 
   # `default-by-phase` was REMOVED in 0452 and is NOT read — a leftover block is
   # silently stripped at config load. Route by executor `tier` + stage-registry
   # model_policy instead.
 
-  # A project's agent roster is a **fleet** declared in the project's own
-  # `.spur/config.yaml` under `agent.fleet` — never in this global file, and never
-  # in the retired `<projectPath>/.spur/fleet.json` (ADR-116 carrier moved by task
-  # 0858). Materialized and autostarted at `spur self serve` start only when
-  # `agent.fleet.enabled` is true; preview with `spur projects list --fleet`.
+  # Declare this project's agent roster under `agent.fleet`. Spur starts the
+  # fleet at `spur self serve` only when `agent.fleet.enabled` is true.
+  # Preview the roster with `spur projects list --fleet`.
   # Shape (project layer; a member declares role or executor):
   #   agent:
   #     fleet:
@@ -231,9 +173,36 @@ rules:
   paths:
     - .spur/rules/**/*.yaml
 
+# Spur discovers .spur/workflows automatically. Use paths for extra catalogs.
 workflows:
-  paths:
-    - .spur/workflows/
+  paths: []
+
+# The shipped global layer and the built-in baseline select kev-local.
+# The project can omit this block or override the maker for the whole project
+# or for a single catalog decision ID. Store API keys in the environment.
+# decisions:
+#   maker: kev-local
+#   paths: []
+#   makers:
+#     failure-class: kev-local
+#   outcomeMap:
+#     failure-class:
+#       fix: [fixed]
+#       stop: [not-fixed]
+
+# The machine enables loopback MCP and leaves A2A off. Configure the
+# gateway/client protocol defaults in the global layer for all projects.
+# server:
+#   gateway:
+#     port: 3000
+#   mcp:
+#     enabled: true
+#     authEnv: SPUR_MCP_TOKEN
+#     allowUnauthenticated: true
+#   a2a:
+#     enabled: false
+#     authEnv: SPUR_A2A_TOKEN
+#     allowUnauthenticated: false
 
 redaction:
   enabled: false
