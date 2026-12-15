@@ -2,11 +2,11 @@
 schema_version: 1
 id: "E21"
 name: "History tool-call import leaves started_at NULL for claude, codex and agy sources"
-status: active
+status: done
 priority: P2
 tags: []
 created_at: "2026-12-14T07:46:57.966Z"
-updated_at: "2026-12-14T23:58:24.709Z"
+updated_at: "2026-12-15T06:21:16.813Z"
 ---
 
 # E21: History tool-call import leaves started_at NULL for claude, codex and agy sources
@@ -84,4 +84,6 @@ Feature: History tool-call import records when each call happened
 ## History
 
 - 2026-12-14T23:58:24.709Z backlog → active (system)
+- 2026-12-15T06:21:15.634Z active → verifying (system)
+- 2026-12-15T06:21:16.813Z verifying → done (system)
 

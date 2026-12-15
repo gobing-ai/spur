@@ -2,11 +2,11 @@
 schema_version: 1
 id: "A822"
 name: "Cross-project A2A sequence stitching"
-status: active
+status: done
 priority: P2
 tags: []
 created_at: "2026-11-25T23:51:53.020Z"
-updated_at: "2026-11-27T20:19:12.565Z"
+updated_at: "2026-12-15T06:21:08.802Z"
 ---
 
 # A822: Cross-project A2A sequence stitching
@@ -74,4 +74,6 @@ Feature: Cross-project A2A sequence stitching
 
 - 2026-11-27T07:31:36.168Z moved T → A822 (system)
 - 2026-11-27T20:19:12.565Z backlog → active (system)
+- 2026-12-15T06:21:07.735Z active → verifying (system)
+- 2026-12-15T06:21:08.802Z verifying → done (system)
 

@@ -2,11 +2,11 @@
 schema_version: 1
 id: "E11"
 name: "dsh history import source"
-status: active
+status: done
 priority: P2
 tags: []
 created_at: "2026-11-26T19:33:43.381Z"
-updated_at: "2026-11-27T22:04:16.456Z"
+updated_at: "2026-12-15T06:22:20.276Z"
 ---
 
 # E11: dsh history import source
@@ -57,4 +57,6 @@ Re-scoped 2026-11-26 during the B81 ready refine. The planned "Zstandard importe
 - 2026-11-26T21:03:52.262Z moved U2 → B812 (system)
 - 2026-11-26T21:03:53.945Z moved B812 → E11 (system)
 - 2026-11-27T22:04:16.456Z backlog → active (system)
+- 2026-12-15T06:22:19.189Z active → verifying (system)
+- 2026-12-15T06:22:20.276Z verifying → done (system)
 

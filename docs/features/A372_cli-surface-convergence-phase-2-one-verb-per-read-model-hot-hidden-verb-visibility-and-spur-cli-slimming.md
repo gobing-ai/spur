@@ -2,11 +2,11 @@
 schema_version: 1
 id: "A372"
 name: "CLI surface convergence phase 2: one verb per read model, hot hidden verb visibility, and spur-cli slimming"
-status: active
+status: done
 priority: P2
 tags: []
 created_at: "2026-12-14T07:46:57.532Z"
-updated_at: "2026-12-14T23:30:25.005Z"
+updated_at: "2026-12-15T06:21:00.302Z"
 ---
 
 # A372: CLI surface convergence phase 2: one verb per read model, hot hidden verb visibility, and spur-cli slimming
@@ -143,4 +143,6 @@ Feature: CLI surface convergence phase 2
 ## History
 
 - 2026-12-14T22:53:36.795Z backlog → active (system)
+- 2026-12-15T06:20:59.012Z active → verifying (system)
+- 2026-12-15T06:21:00.302Z verifying → done (system)
 

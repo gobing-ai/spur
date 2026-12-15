@@ -2,11 +2,11 @@
 schema_version: 1
 id: "F43"
 name: "Task-level deprecated status: frozen-but-retained task lifecycle state with guarded consumers"
-status: active
+status: done
 priority: P2
 tags: []
 created_at: "2026-10-13T16:46:48.295Z"
-updated_at: "2026-11-22T17:31:00.880Z"
+updated_at: "2026-12-15T06:23:09.183Z"
 ---
 
 # F43: Task-level deprecated status: frozen-but-retained task lifecycle state with guarded consumers
@@ -128,4 +128,6 @@ Follow-up: inspect the feature’s receipt findings, run `/sp-dev-verify --all -
 ## History
 
 - 2026-10-13T18:10:55.597Z backlog → active (system)
+- 2026-12-15T06:23:07.812Z active → verifying (system)
+- 2026-12-15T06:23:09.183Z verifying → done (system)
 

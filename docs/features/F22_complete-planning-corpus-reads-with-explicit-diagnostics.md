@@ -2,11 +2,11 @@
 schema_version: 1
 id: "F22"
 name: "Complete planning corpus reads with explicit diagnostics"
-status: active
+status: done
 priority: P1
 tags: []
 created_at: "2026-11-05T19:58:26.056Z"
-updated_at: "2026-11-22T17:31:14.402Z"
+updated_at: "2026-12-15T06:23:00.687Z"
 ---
 
 # F22: Complete planning corpus reads with explicit diagnostics
@@ -68,4 +68,6 @@ Follow-up: inspect the feature’s receipt findings, run `/sp-dev-verify --all -
 ## History
 
 - 2026-11-05T23:53:39.167Z backlog → active (system)
+- 2026-12-15T06:22:59.531Z active → verifying (system)
+- 2026-12-15T06:23:00.687Z verifying → done (system)
 

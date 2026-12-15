@@ -2,11 +2,11 @@
 schema_version: 1
 id: "F52"
 name: "Replayable task pipeline prechecks"
-status: active
+status: done
 priority: P2
 tags: []
 created_at: "2026-12-14T05:27:35.579Z"
-updated_at: "2026-12-14T05:29:17.945Z"
+updated_at: "2026-12-15T06:23:17.727Z"
 ---
 
 # F52: Replayable task pipeline prechecks
@@ -69,4 +69,6 @@ Feature: Replayable task pipeline prechecks
 ## History
 
 - 2026-12-14T05:29:17.287Z backlog → active (system)
+- 2026-12-15T06:23:16.534Z active → verifying (system)
+- 2026-12-15T06:23:17.727Z verifying → done (system)
 

@@ -2,11 +2,11 @@
 schema_version: 1
 id: "A951"
 name: "PR review and branch topology for daily use"
-status: verifying
+status: done
 priority: P2
 tags: []
 created_at: "2026-10-16T18:12:23.631Z"
-updated_at: "2026-11-27T07:31:32.256Z"
+updated_at: "2026-12-15T06:21:22.578Z"
 ---
 
 # A951: PR review and branch topology for daily use
@@ -189,4 +189,5 @@ Follow-up: inspect the feature’s receipt findings, run `/sp-dev-verify --all -
 - 2026-10-16T21:21:15.189Z backlog → active (system)
 - 2026-10-17T00:40:56.315Z active → verifying (system)
 - 2026-11-27T07:31:32.256Z moved L1 → A951 (system)
+- 2026-12-15T06:21:22.578Z verifying → done (system)
 

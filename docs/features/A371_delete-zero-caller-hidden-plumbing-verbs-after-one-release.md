@@ -2,11 +2,11 @@
 schema_version: 1
 id: "A371"
 name: "Delete zero-caller hidden plumbing verbs after one release"
-status: verifying
+status: done
 priority: P2
 tags: []
 created_at: "2026-12-03T00:15:18.785Z"
-updated_at: "2026-12-15T05:55:54.261Z"
+updated_at: "2026-12-15T06:20:51.972Z"
 ---
 
 # A371: Delete zero-caller hidden plumbing verbs after one release
@@ -56,4 +56,5 @@ Feature: Delete zero-caller hidden plumbing verbs after one release
 
 - 2026-12-15T05:37:30.058Z backlog → active (system)
 - 2026-12-15T05:55:54.261Z active → verifying (system)
+- 2026-12-15T06:20:51.972Z verifying → done (system)
 

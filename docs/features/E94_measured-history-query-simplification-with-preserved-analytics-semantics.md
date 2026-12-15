@@ -2,11 +2,11 @@
 schema_version: 1
 id: "E94"
 name: "Measured history query simplification with preserved analytics semantics"
-status: active
+status: done
 priority: P3
 tags: []
 created_at: "2026-11-05T19:58:30.307Z"
-updated_at: "2026-11-22T17:31:13.053Z"
+updated_at: "2026-12-15T06:22:45.041Z"
 ---
 
 # E94: Measured history query simplification with preserved analytics semantics
@@ -67,4 +67,6 @@ Follow-up: inspect the feature’s receipt findings, run `/sp-dev-verify --all -
 ## History
 
 - 2026-11-06T08:05:21.759Z backlog → active (system)
+- 2026-12-15T06:22:43.917Z active → verifying (system)
+- 2026-12-15T06:22:45.041Z verifying → done (system)
 

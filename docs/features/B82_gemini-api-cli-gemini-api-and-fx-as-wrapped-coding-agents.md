@@ -2,11 +2,11 @@
 schema_version: 1
 id: "B82"
 name: "Gemini API CLI (gemini-api) and fx as wrapped coding agents"
-status: active
+status: done
 priority: P2
 tags: []
 created_at: "2026-12-14T22:40:52.763Z"
-updated_at: "2026-12-14T22:59:38.196Z"
+updated_at: "2026-12-15T06:21:47.075Z"
 ---
 
 # B82: Gemini API CLI (gemini-api) and fx as wrapped coding agents
@@ -67,4 +67,6 @@ Feature: Gemini API CLI (gemini-api) and fx as wrapped coding agents
 ## History
 
 - 2026-12-14T22:59:38.196Z backlog → active (system)
+- 2026-12-15T06:21:45.929Z active → verifying (system)
+- 2026-12-15T06:21:47.075Z verifying → done (system)
 

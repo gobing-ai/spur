@@ -2,11 +2,11 @@
 schema_version: 1
 id: "B92"
 name: "MCP as the primary agent interface: guarded corpus write tools and adoption"
-status: active
+status: done
 priority: P2
 tags: []
 created_at: "2026-11-18T05:29:32.106Z"
-updated_at: "2026-12-14T07:54:10.752Z"
+updated_at: "2026-12-15T06:22:04.349Z"
 ---
 
 # B92: MCP as the primary agent interface: guarded corpus write tools and adoption
@@ -83,4 +83,6 @@ Phase 2 of the protocol-surfaces roadmap (2026-11-17 planning session).
 - 2026-11-24T04:35:45.044Z done → active (system)
 - 2026-11-24T09:03:50.266Z active → verifying (system)
 - 2026-12-14T07:54:10.752Z verifying → active (system)
+- 2026-12-15T06:22:03.315Z active → verifying (system)
+- 2026-12-15T06:22:04.349Z verifying → done (system)
 

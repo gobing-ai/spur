@@ -2,11 +2,11 @@
 schema_version: 1
 id: "F8"
 name: "Features board module"
-status: active
+status: done
 priority: P2
 tags: []
 created_at: "2026-07-03T23:28:30.995Z"
-updated_at: "2026-11-22T17:31:09.077Z"
+updated_at: "2026-12-15T06:23:34.171Z"
 ---
 
 # F8: Features board module
@@ -106,4 +106,6 @@ Follow-up: inspect the feature’s receipt findings, run `/sp-dev-verify --all -
 - 2026-08-24T17:41:12.819Z backlog → active (system)
 - 2026-08-24T17:41:13.161Z active → verifying (system)
 - 2026-11-05T19:58:36.031Z verifying → active (system)
+- 2026-12-15T06:23:33.123Z active → verifying (system)
+- 2026-12-15T06:23:34.171Z verifying → done (system)
 

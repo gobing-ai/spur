@@ -2,11 +2,11 @@
 schema_version: 1
 id: "B6"
 name: "Executor availability lifecycle: disable ownership, recovery, global-config persistence, and an explicit usage producer"
-status: active
+status: done
 priority: P2
 tags: []
 created_at: "2026-09-17T23:02:01.980Z"
-updated_at: "2026-11-22T17:30:36.558Z"
+updated_at: "2026-12-15T06:21:31.080Z"
 ---
 
 # B6: Executor availability lifecycle: disable ownership, recovery, global-config persistence, and an explicit usage producer
@@ -145,4 +145,6 @@ Follow-up: inspect the feature’s receipt findings, run `/sp-dev-verify --all -
 - 2026-10-19T16:54:26.808Z active → verifying (system)
 - 2026-10-19T16:54:28.216Z verifying → done (system)
 - 2026-11-21T04:33:00.419Z done → active (system)
+- 2026-12-15T06:21:29.954Z active → verifying (system)
+- 2026-12-15T06:21:31.080Z verifying → done (system)
 

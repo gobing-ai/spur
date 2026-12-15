@@ -4,7 +4,7 @@ name: Retire eligible zero-caller hidden plumbing verbs after one release
 status: done
 template: feature-impl
 created_at: 2026-12-15T04:48:20.000Z
-updated_at: "2026-12-15T05:37:32.154Z"
+updated_at: "2026-12-15T06:00:20.249Z"
 feature_id: A371
 
 dependencies: ["1517", "1518", "1595"]
@@ -110,11 +110,11 @@ Task 1602 retires the hidden `spur history anatomy-digest` verb: registration, h
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | bun run test-pre-check (PASS), cd apps/cli && bun test --timeout 20000 --coverage --coverage-reporter=text tests/commands/history/anatomy.test.ts tests/commands/surface-visibility.test.ts (PASS), cd packages/app && bun test --timeout 20000 --coverage --coverage-reporter=text tests/services/history-anatomy-cli.test.ts (PASS), cd plugins/sp && bun test --timeout 20000 --coverage --coverage-reporter=text tests/skill-structure.test.ts (PASS) |
+| R1 | MET | Consent row `docs/design/harness-surface-governance.md:287`; `digest` absent from `OPS` at `apps/cli/src/commands/history/anatomy.ts:19-27` (7 retained); retained adapter `packages/app/src/services/history-anatomy-cli.ts:82-86`; rejection test `apps/cli/tests/commands/history/anatomy.test.ts:22-33`; seam parity `packages/app/tests/services/history-anatomy-cli.test.ts:44-59`; fixture `apps/cli/tests/commands/surface-visibility.test.ts:38-44`; re-sweep `rg -n "anatomy-digest" config/workflows plugins/sp scripts .github package.json apps packages/app/src docs/help docs/help2` → only the adapter comment and the rejection test; MCP `rg anatomy packages/app/src/services/mcp-builtin-tools.ts` → no hits |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 | MET | command | bun run test-pre-check (PASS), cd apps/cli && bun test --timeout 20000 --coverage --coverage-reporter=text tests/commands/history/anatomy.test.ts tests/commands/surface-visibility.test.ts (PASS), cd packages/app && bun test --timeout 20000 --coverage --coverage-reporter=text tests/services/history-anatomy-cli.test.ts (PASS), cd plugins/sp && bun test --timeout 20000 --coverage --coverage-reporter=text tests/skill-structure.test.ts (PASS) |
+| AC1 | MET | command | `bun apps/cli/src/index.ts history anatomy-digest a.json --no-logo` → exit 1 `error: unknown command 'anatomy-digest'`; `(cd apps/cli && bun test tests/commands/history/anatomy.test.ts tests/commands/surface-visibility.test.ts)` 5 pass/0 fail; `(cd packages/app && bun test tests/services/history-anatomy-cli.test.ts)` 38 pass/0 fail; `(cd plugins/sp && bun test tests/help-docs-parity.test.ts)` 3 pass/0 fail; `bun run reference-inventory-check` PASS; help omits verb `docs/help/cmd_history.md:16`, `docs/help2/history.md:15` |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review

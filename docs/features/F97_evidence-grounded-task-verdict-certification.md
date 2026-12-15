@@ -2,11 +2,11 @@
 schema_version: 1
 id: "F97"
 name: "Evidence-grounded task verdict certification"
-status: active
+status: done
 priority: P2
 tags: []
 created_at: "2026-12-14T07:04:49.978Z"
-updated_at: "2026-12-14T08:29:54.873Z"
+updated_at: "2026-12-15T06:23:42.487Z"
 ---
 
 # F97: Evidence-grounded task verdict certification
@@ -56,4 +56,6 @@ Task 1589 provides the validated evidence view for the shadow decision in P13 (1
 ## History
 
 - 2026-12-14T08:29:54.873Z backlog → active (system)
+- 2026-12-15T06:23:41.424Z active → verifying (system)
+- 2026-12-15T06:23:42.487Z verifying → done (system)
 

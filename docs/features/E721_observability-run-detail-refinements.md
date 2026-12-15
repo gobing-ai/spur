@@ -2,11 +2,11 @@
 schema_version: 1
 id: "E721"
 name: "Observability run-detail refinements"
-status: active
+status: done
 priority: P2
 tags: []
 created_at: "2026-10-05T01:58:58.049Z"
-updated_at: "2026-11-27T18:05:00.130Z"
+updated_at: "2026-12-15T06:22:36.888Z"
 ---
 
 # E721: Observability run-detail refinements
@@ -74,4 +74,6 @@ E72 task 1085 implements the single-action retry grouping and has regression cov
 
 - 2026-11-27T07:31:33.305Z moved O → E721 (system)
 - 2026-11-27T18:05:00.130Z backlog → active (system)
+- 2026-12-15T06:22:35.243Z active → verifying (system)
+- 2026-12-15T06:22:36.888Z verifying → done (system)
 

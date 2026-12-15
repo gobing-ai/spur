@@ -2,11 +2,11 @@
 schema_version: 1
 id: "D95"
 name: "Cross-process resource admission for external jobs"
-status: active
+status: done
 priority: P2
 tags: []
 created_at: "2026-11-29T00:47:37.375Z"
-updated_at: "2026-11-29T04:29:25.444Z"
+updated_at: "2026-12-15T06:22:12.155Z"
 ---
 
 # D95: Cross-process resource admission for external jobs
@@ -110,4 +110,6 @@ Feature: Cross-process resource admission for external jobs
 ## History
 
 - 2026-11-29T04:29:25.444Z backlog → active (system)
+- 2026-12-15T06:22:11.062Z active → verifying (system)
+- 2026-12-15T06:22:12.155Z verifying → done (system)
 

@@ -2,11 +2,11 @@
 schema_version: 1
 id: "B91"
 name: "MCP plugin-namespaced tools and opt-in workflow tools"
-status: active
+status: done
 priority: P1
 tags: []
 created_at: "2026-11-18T05:29:23.038Z"
-updated_at: "2026-12-14T05:30:26.492Z"
+updated_at: "2026-12-15T06:21:56.228Z"
 ---
 
 # B91: MCP plugin-namespaced tools and opt-in workflow tools
@@ -96,4 +96,6 @@ Phase 1 of the protocol-surfaces roadmap (2026-11-17 planning session).
 - 2026-11-19T06:46:14.344Z active → verifying (system)
 - 2026-11-19T07:27:24.832Z verifying → done (system)
 - 2026-11-24T05:27:43.629Z done → active (system)
+- 2026-12-15T06:21:55.065Z active → verifying (system)
+- 2026-12-15T06:21:56.228Z verifying → done (system)
 
