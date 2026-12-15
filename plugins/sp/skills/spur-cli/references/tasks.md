@@ -7,25 +7,6 @@ see_also:
 
 # spur task — the task-file CLI
 
-## MCP tools → CLI fallback
-
-Prefer the `sp_*` tool when the harness exposes it; otherwise run the CLI verb — the result
-shapes match. Mapping SSOT: [mcp-tools.md](mcp-tools.md).
-
-| Tool | CLI fallback |
-| --- | --- |
-| `sp_task_show` (MCP) | CLI fallback: `spur task show <wbs>` |
-| `sp_task_list` (MCP) | CLI fallback: `spur task list` |
-| `sp_task_create` (MCP) | CLI fallback: `spur task create <title>` |
-| `sp_task_update` (MCP) | CLI fallback: `spur task update <wbs> [status]` |
-| `sp_task_transition` (MCP) | CLI fallback: `spur task update <wbs> [status]` |
-| `sp_task_check` (MCP) | CLI fallback: `spur task check [wbs]` |
-| `sp_task_sections` (MCP) | CLI fallback: `spur task sections <wbs> <op> [name]` |
-| `sp_task_deps` (MCP) | CLI fallback: `spur task deps <wbs> <op> [values…]` |
-| `sp_task_preflight` (MCP) | CLI fallback: `spur task preflight [wbs]` |
-| `sp_task_batch_plan` (MCP) | CLI fallback: `spur task batch-plan <mode>` |
-
-
 `spur task` is the CLI for the **task corpus** — the markdown task files under `docs/tasks/` (DD-08).
 Each verb is deterministic and machine-gated: WBS allocation is race-safe, section edits are
 file-wins, `record` writes pipeline verdicts mechanically, and `check` is the four-layer readiness
@@ -102,17 +83,17 @@ content up front — not to accumulate more into one oversized task.
 | Verb | Purpose | Key flags |
 | --- | --- | --- |
 | `batch-create` | — | `--agent` `--file` `--folder` `--json` `--json-envelope` `--skip-ready` |
-| `batch-plan` | Batch plan projection (JSON on stdout): waves --tasks <file> {wbs,name}[] → { waves } (A Prepare batch, B..Y tasks, Z report) order --tasks <file> [--concurrency n] {wbs,dependencies?,files?}[] → { order, waves, cycle, overlaps, mode, reason } Exit: 0 success, 1 unreadable/invalid input, 2 usage error. | `--concurrency` `--tasks` |
+| `batch-plan` | `sp_task_batch_plan` (MCP) — CLI fallback: `spur task batch-plan <mode>` | `--concurrency` `--tasks` |
 | `batch-plan-children` | *Plumbing (hidden).* Task-row phase digits (JSON on stdout) from a `spur workflow show --format todo --json` payload or a bare plan array. Exit: 0 success, 1 unreadable/invalid input, 2 usage error. | `--letter` `--plan` |
-| `check` | — | `--as` `--corpus` `--fix` `--folder` `--json` `--json-envelope` `--precheck` `--since` `--strict` `--strict-core` |
-| `create` | — | `--agent` `--allow-duplicate-name` `--dedupe-within` `--feature` `--folder` `--json` `--json-envelope` `--no-reopen` `--parent` `--plan` `--requirements` `--skip-ready` `--template` |
-| `deps` | Mutate the `dependencies[]` array on an existing task. Operations: set <wbs...> — replace the array with the given WBS values add <wbs...> — append the given values (deduped) remove <wbs...> — drop the given values clear — empty the array Validation: WBS format, existence, self-edge, duplicates, cycle detection, and the ADR-137 freeze (a new edge onto a `deprecated` task is refused) all run BEFORE any write (atomic — R2). Exit codes: 0 success, 1 generic error, 2 usage error, 3 validation error. | `--folder` `--json` `--json-envelope` |
+| `check` | `sp_task_check` (MCP) — CLI fallback: `spur task check [wbs] --json` | `--as` `--corpus` `--fix` `--folder` `--json` `--json-envelope` `--precheck` `--since` `--strict` `--strict-core` |
+| `create` | `sp_task_create` (MCP) — CLI fallback: `spur task create <title> --json` | `--agent` `--allow-duplicate-name` `--dedupe-within` `--feature` `--folder` `--json` `--json-envelope` `--no-reopen` `--parent` `--plan` `--requirements` `--skip-ready` `--template` |
+| `deps` | `sp_task_deps` (MCP) — CLI fallback: `spur task deps <wbs> <op> [values…] --json` | `--folder` `--json` `--json-envelope` |
 | `diffstat` | *Plumbing (hidden).* Diff the working tree against the run base .spur/run/<wbs>-base.sha and write .spur/run/<wbs>-diffstat.json {files, insertions, deletions, paths, sensitive}. Fail safe: a missing or malformed base or a failing git call writes sensitive:true and exits 0. Exit codes: 0 written, 1 stdout redirected onto the artifact. | — |
 | `gate` | Run one quality-gate mode for <wbs>, writing .spur/run/<wbs>-test-gate.{log,findings,status,attempt}: run full tier: qualityGateCmd, retried and bounded; writes a check receipt keyed by the git tree it captures recheck full tier, skipping the receipt preconditions light changed-scope tier (lint-changed on changed files, typecheck-changed and test-changed per touched workspace) deferred light tier with a DEFERRED/FAIL status token (feature-level gate pending) status print the {reuse, reason} receipt verdict and exit 0 Inputs come from the env (qualityGateCmd, gateProbeCmd, runId); the flags override them. The receipt key is the gate's own git tree hash (corpus paths excluded) — it is computed, never supplied. Exit codes: 0 PASS/DEFERRED/status, 1 FAIL, 2 usage error. | `--cmd` `--probe-cmd` `--run-id` |
-| `list` | — | `--feature` `--folder` `--json` `--json-envelope` `--parent` `--phase` `--status` |
+| `list` | `sp_task_list` (MCP) — CLI fallback: `spur task list --json` | `--feature` `--folder` `--json` `--json-envelope` `--parent` `--phase` `--status` |
 | `migrate` | *Plumbing (hidden).* — | `--dry-run` `--folder` `--json` `--json-envelope` |
 | `path` | — | `--folder` `--json` `--json-envelope` |
-| `preflight` | Read-only admission decision for one task (the batch driver runs it before a launch). Status and dependencies come from the task corpus unless --status / --deps / --dep-status are given. spur task preflight 0101 TABLE A STOP evaluation (run \| skip <code>) spur task preflight 0101 --operation verify quick command-aware readiness spur task preflight 0101 --recovery one-shot /sp:dev-* recovery hop spur task preflight --classify-feature '<json>' split feature findings into aborting / non-aborting Exit: 0 = run (or recovery hint printed); 2 = skip; 1 = usage or an aborting classification. | `--classify-feature` `--dep-status` `--deps` `--filtered-count` `--folder` `--force` `--json` `--operation` `--present-sections` `--recovery` `--required-sections` `--status` |
+| `preflight` | `sp_task_preflight` (MCP) — CLI fallback: `spur task preflight [wbs] --json` | `--classify-feature` `--dep-status` `--deps` `--filtered-count` `--folder` `--force` `--json` `--operation` `--present-sections` `--recovery` `--required-sections` `--status` |
 | `record` | — | `--folder` `--json` `--json-envelope` `--no-lifecycle` `--solution-from-diff` `--transition` `--verdict-file` |
 | `refresh` | — | `--folder` `--json` `--json-envelope` |
 | `refresh-roster` | *Plumbing (hidden).* — | `--folder` `--json` `--json-envelope` |
@@ -120,9 +101,9 @@ content up front — not to accumulate more into one oversized task.
 | `review-evidence` | *Plumbing (hidden).* — | `--folder` `--json` `--run` |
 | `run-link` | *Plumbing (hidden).* — | `--json` `--json-envelope` `--run-id` `--source` |
 | `scaffold-tests` | *Plumbing (hidden).* — | `--file` `--folder` `--json` `--json-envelope` |
-| `sections` | CLI-safe mutation of canonical task sections. Operations: init — add every required section for the task's current status that is not already present (idempotent) add <name> — add a single canonical section (rejects unknown/forbidden; idempotent if already present) list — read-only: resolve the matrix entry for variant + status and return required/optional/forbidden, present, missing Section names are validated against TASK_CANONICAL_SECTIONS (closed-world) and against the variant/status matrix entry. Universal sections (History, References, Notes) are always allowed. All writes go through the existing planning-write-service.updateSection pipeline — phantom-section guards, atomic writes, history, and timestamps are inherited. Exit codes: 0 success, 1 generic error, 2 usage error, 3 validation error. | `--folder` `--json` `--json-envelope` |
-| `show` | — | `--folder` `--json` `--json-envelope` `--section` `--sections` `--summary` |
-| `update` | — | `--ac-altitude` `--ac-numbering` `--add-tag` `--append` `--assignee` `--estimate-hours` `--feature` `--folder` `--force-done` `--from-file` `--json` `--json-envelope` `--no-lifecycle` `--no-reopen` `--priority` `--provenance-bypass` `--reason` `--remove-tag` `--section` `--verdict-dir` |
+| `sections` | `sp_task_sections` (MCP) — CLI fallback: `spur task sections <wbs> <op> [name] --json` | `--folder` `--json` `--json-envelope` |
+| `show` | `sp_task_show` (MCP) — CLI fallback: `spur task show <wbs> --json` | `--folder` `--json` `--json-envelope` `--section` `--sections` `--summary` |
+| `update` | `sp_task_update`, `sp_task_transition` (MCP) — CLI fallback: `spur task update <wbs> [status] --json` | `--ac-altitude` `--ac-numbering` `--add-tag` `--append` `--assignee` `--estimate-hours` `--feature` `--folder` `--force-done` `--from-file` `--json` `--json-envelope` `--no-lifecycle` `--no-reopen` `--priority` `--provenance-bypass` `--reason` `--remove-tag` `--section` `--verdict-dir` |
 | `verdict` | — | `--fallback-answer` `--folder` `--from-answer` `--json` `--json-envelope` |
 | `verifyall-aggregate` | *Plumbing (hidden).* Reads a JSON array of per-task outcomes ({wbs,outcome}) and emits the batch verdict with NOT-STARTED tasks excluded from the rollup. Replaces agent-discretion rollup prose (dev-operations.md §3a) with deterministic code (task 0341). | `--from-file` `--json` `--json-envelope` |
 | `wrapup` | *Plumbing (hidden).* Deterministic wrapup-pipeline steps; each writes its .spur/run/<runId>-* artifact. Exit 1 = validation failure or mis-invocation (empty run id), 2 = unknown op. resolve validate + dedupe the task list and resolve each task route-reason write the route reason from the capture, mode and drift probe metrics append one .spur/memory/wrapup-metrics.jsonl row per task doc-sync-snapshot record the working listing at doc-sync entry doc-sync-scope fail on doc-sync writes outside docs/** (minus the corpus) doc-supersession re-run the supersession pin after doc-sync drift-probe classify doc-ownership drift and project mode=fast when clean Flags override the workflow env names: __runId, tasks, mode, spurBin. | `--mode` `--run-id` `--spur-bin` `--tasks` |

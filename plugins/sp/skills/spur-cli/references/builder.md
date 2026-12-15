@@ -7,17 +7,6 @@ see_also:
 
 # spur builder - release plumbing
 
-## MCP tools → CLI fallback
-
-Prefer the `sp_*` tool when the harness exposes it; otherwise run the CLI verb — the result
-shapes match. Mapping SSOT: [mcp-tools.md](mcp-tools.md).
-
-| Tool | CLI fallback |
-| --- | --- |
-| `sp_builder_check_deps` (MCP) | CLI fallback: `spur builder check-deps` |
-| `sp_builder_show_branches` (MCP) | CLI fallback: `spur builder show-branches` |
-
-
 `spur builder` is the CLI for **version bumps and release tags**, plus the PR-review loop and the
 read-only branch report. It wraps the internal
 `release-ops` implementation behind a public eight-verb surface. The repo-local release forwarder
@@ -50,7 +39,7 @@ The former `pr <op>` pass-through was removed by task 1290 (two-level `spur <nou
 | `bundle-config` | *Plumbing (hidden).* — | `--json` `--json-envelope` `--source-root` |
 | `bundle-plugins` | *Plumbing (hidden).* — | `--json` `--json-envelope` `--source-root` |
 | `bundle-web` | *Plumbing (hidden).* — | `--json` `--json-envelope` `--source-root` |
-| `check-deps` | — | `--json` `--json-envelope` `--scope` |
+| `check-deps` | `sp_builder_check_deps` (MCP) — CLI fallback: `spur builder check-deps --json` | `--json` `--json-envelope` `--scope` |
 | `drop-tags` | Delete one package release tag (or every released tag plus the aggregate with --all / a bare version). Use --remote to also delete on origin. | `--all` `--json` `--json-envelope` `--remote` |
 | `emit-board-types` | *Plumbing (hidden).* — | `--json` `--json-envelope` `--source-root` |
 | `emit-migration-sql` | *Plumbing (hidden).* — | `--json` `--json-envelope` `--source-root` |
@@ -59,7 +48,7 @@ The former `pr <op>` pass-through was removed by task 1290 (two-level `spur <nou
 | `pr-review` | Post the `@codex review` request (per-HEAD dedupe unless --force), poll for the result, then collect it. An already-reviewed HEAD is collected without a new request; an in-flight request or --no-wait returns PENDING. Exit codes: 0 ok · 2 hard failure · 3 wait timeout (verdict PENDING — pending, never failure). | `--focus` `--force` `--interval` `--json` `--no-wait` `--status-file` `--timeout` |
 | `pr-status` | Read-only composition of the status and collect operations: repository, branch, PR/base, local changes, CI and Codex state, plus `review` — the current-HEAD Codex record when the branch has a PR, else null. Writes no verdict: a status probe is not a gate. Exit codes: 0 ok · 2 probe failure. | `--head` `--json` `--since` `--status-file` |
 | `publish` | CI publish for npm Trusted Publishing (OIDC): rewrite workspace:/catalog: ranges in <dir>/package.json, run `bun run build:bundle`, `npm publish --access public`, and restore the manifest on every exit path. | `--otp` |
-| `show-branches` | Report every branch against a base ref, read-only: fork point, commits ahead/behind, contained flag, last commit, worktree binding, and (with --pr) open pull-request state. Base resolution: --base, else the origin/HEAD target, else main. markdown (default) prints the summary table and one condensed mermaid gitGraph; json prints the raw BranchTopology object; text prints the aligned table only. Exit codes: 0 ok · 1 usage (bad --format/--limit/--max-commits, unknown base ref, --local with --remote) · 2 git failure (not a repository, git missing). | `--base` `--format` `--hide-contained` `--json` `--limit` `--local` `--max-commits` `--pr` `--remote` `--theme` |
+| `show-branches` | `sp_builder_show_branches` (MCP) — CLI fallback: `spur builder show-branches --json` | `--base` `--format` `--hide-contained` `--json` `--limit` `--local` `--max-commits` `--pr` `--remote` `--theme` |
 | `verify-pack` | *Plumbing (hidden).* — | `--json` `--json-envelope` `--require` |
 <!-- /generated:inventory:noun:builder -->
 

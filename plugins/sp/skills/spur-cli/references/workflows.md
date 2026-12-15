@@ -7,22 +7,6 @@ see_also:
 
 # spur workflow — the dual-mode workflow CLI
 
-## MCP tools → CLI fallback
-
-Prefer the `sp_*` tool when the harness exposes it; otherwise run the CLI verb — the result
-shapes match. Mapping SSOT: [mcp-tools.md](mcp-tools.md).
-
-| Tool | CLI fallback |
-| --- | --- |
-| `sp_workflow_status` (MCP) | CLI fallback: `spur workflow trace [run-id]` |
-| `sp_workflow_run` (MCP) | CLI fallback: `spur workflow run <file>` |
-| `sp_workflow_continue` (MCP) | CLI fallback: `spur workflow continue [run-id]` |
-| `sp_workflow_list` (MCP) | CLI fallback: `spur workflow list` |
-| `sp_workflow_show` (MCP) | CLI fallback: `spur workflow show <file>` |
-| `sp_workflow_validate` (MCP) | CLI fallback: `spur workflow validate <file>` |
-| `sp_workflow_cancel` (MCP) | CLI fallback: `spur workflow cancel <run-id>` |
-
-
 `spur workflow` runs declarative YAML workflows (powered by `@gobing-ai/ts-dual-workflow-engine`) that
 orchestrate a multi-step process — an implement→check→fix loop, an import→validate→transform→write
 pipeline, an approval gate. The engine executes **two distinct workflow kinds**, and choosing between
@@ -124,14 +108,14 @@ The skill's logic divides by **whether the LLM adds value**:
 
 | Operation | Backed by | Input | Output (done-when) |
 | --------- | --------- | ----- | ------------------ |
-| `validate` | `spur workflow validate` (CLI) | `<file> [--no-schema]` | Schema + semantic verdict |
-| `show` | `spur workflow show` (CLI) | `<file> [--format <mermaid\|todo>] [--json]` | Rendered definition: the FSM diagram or the declared-step checklist |
-| `run` | `spur workflow run` (CLI) | `<file> [--run-id <id>] [--vars <json>] [--dry-run] [--async] [--no-plan] [--quiet/--silent/--verbose] [--detail <level>] [--trace-file] [--no-log] [--no-summary] [--steer]` | Terminal state reached (sync) or run started (async); trace readable |
-| `continue` | `spur workflow continue` (CLI) | `[run-id] [--yes] [--answer <yes\|no\|cancel>] [--answer-text <text>] [--async] [--no-log] [--no-summary]` | Resume a paused or interrupted run (omit id -> most recent resumable); `--answer` injects a confirm/select gate answer and `--answer-text` supplies input-gate text (H1 R27) or a host-work-item JSON receipt path, both before guard re-evaluation; one of them is required headless (0901 R3) and each is validated against the pending gate kind; `--async` detaches the resume (0901 R4) |
-| `cancel` | `spur workflow cancel` (CLI) | `<run-id>` | Single non-terminal run marked failed (SIGTERM async worker when live) |
+| `validate` | `sp_workflow_validate` (MCP) — CLI fallback: `spur workflow validate <file> --json` | `<file> [--no-schema]` | Schema + semantic verdict |
+| `show` | `sp_workflow_show` (MCP) — CLI fallback: `spur workflow show <file> --json` | `<file> [--format <mermaid\|todo>] [--json]` | Rendered definition: the FSM diagram or the declared-step checklist |
+| `run` | `sp_workflow_run` (MCP) — CLI fallback: `spur workflow run <file> --json` | `<file> [--run-id <id>] [--vars <json>] [--dry-run] [--async] [--no-plan] [--quiet/--silent/--verbose] [--detail <level>] [--trace-file] [--no-log] [--no-summary] [--steer]` | Terminal state reached (sync) or run started (async); trace readable |
+| `continue` | `sp_workflow_continue` (MCP) — CLI fallback: `spur workflow continue [run-id] --json` | `[run-id] [--yes] [--answer <yes\|no\|cancel>] [--answer-text <text>] [--async] [--no-log] [--no-summary]` | Resume a paused or interrupted run (omit id -> most recent resumable); `--answer` injects a confirm/select gate answer and `--answer-text` supplies input-gate text (H1 R27) or a host-work-item JSON receipt path, both before guard re-evaluation; one of them is required headless (0901 R3) and each is validated against the pending gate kind; `--async` detaches the resume (0901 R4) |
+| `cancel` | `sp_workflow_cancel` (MCP) — CLI fallback: `spur workflow cancel <run-id> --json` | `<run-id>` | Single non-terminal run marked failed (SIGTERM async worker when live) |
 | `clean` | `spur workflow clean` (CLI) | `[--older-than <min>] [--force] [--logs] [--dry-run]` | Bulk-finalize stale `running`/`pending` runs as failed **and** reclaim retained run logs older than `workflows.logRetentionDays` (30d default) |
-| `list` | `spur workflow list` (CLI) | — | Available workflow **YAML definition files** (not run records) |
-| `trace` | `spur workflow trace` (CLI) | `[run-id] [--workflow <n>] [--status <s>] [--since <iso>] [--last <n>] [--follow] [--poll <ms>] [--output] [--timeout <ms>]` | Run history list or per-run timeline |
+| `list` | `sp_workflow_list` (MCP) — CLI fallback: `spur workflow list --json` | — | Available workflow **YAML definition files** (not run records) |
+| `trace` | `sp_workflow_status` (MCP) — CLI fallback: `spur workflow trace [run-id] --json` | `[run-id] [--workflow <n>] [--status <s>] [--since <iso>] [--last <n>] [--follow] [--poll <ms>] [--output] [--timeout <ms>]` | Run history list or per-run timeline |
 | `progress` | `spur workflow trace <run-id> --view progress` (CLI; `workflow progress <run-id>` is a hidden alias) | `<run-id>` | The `projectWorkflowProgress` projection for that run — current state, per-action attempts, candidate next transitions, diagnostics. Read-only; the verb renders, `packages/app` derives. Unknown run id exits 1 with `Run <id> not found.` |
 | `summary` | `spur workflow summary` (CLI) | `--progress <[label=]file>`… \| `--rollup <[label=]file>`… `[--transcript] [--since] [--markdown]` | Measured execution summary (per-stage time, wait, tool calls, tokens, actor split) or the batch roll-up `/sp:dev-run --all` prints. `n/a` exit 0 without a transcript; exit 2 on usage or unreadable input |
 | `profile` | `spur workflow profile` (CLI) | `<workflow> [--last n] [--window sec] [--spur-bin cmd] [--json]` | Read-only per-node step profile from `spur workflow trace` with the ADR-115 cache-window flags, for `sp:spur-doctor`. Exit 1 when a trace read fails |

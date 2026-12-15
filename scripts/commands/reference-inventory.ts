@@ -62,17 +62,30 @@ export function renderMcpToolsRegion(
     return lines.join('\n');
 }
 
-export function renderNounInventoryRegion(noun: string, surface: readonly CommandSurfaceRow[]): string {
+export function renderNounInventoryRegion(
+    noun: string,
+    surface: readonly CommandSurfaceRow[],
+    toolVerbs: Readonly<Record<string, string | null>> = MCP_BUILTIN_TOOL_VERBS,
+): string {
     const rows = surface.filter((row) => row.noun === noun).sort((a, b) => a.verb.localeCompare(b.verb));
     if (rows.length === 0) {
         throw new Error(`reference-inventory: unknown noun "${noun}"`);
     }
+    const verbArgs = captureVerbArgs();
     const lines = ['| Verb | Purpose | Key flags |', '| --- | --- | --- |'];
     for (const row of rows) {
         const label = row.verb === '' ? noun : row.verb;
         const prefix = row.hidden ? '*Plumbing (hidden).* ' : '';
         const flags = row.flags.length > 0 ? row.flags.map((f) => `\`${f}\``).join(' ') : '—';
-        lines.push(`| \`${label}\` | ${prefix}${oneLine(row.summary)} | ${flags} |`);
+        const target = `${noun} ${row.verb}`.trim();
+        const tools = Object.keys(toolVerbs).filter((tool) => toolVerbs[tool] === target);
+        const fallback = [target, verbArgs.get(target), row.flags.includes('--json') ? '--json' : undefined]
+            .filter(Boolean)
+            .join(' ');
+        const purpose = tools.length
+            ? `${tools.map((tool) => `\`${tool}\``).join(', ')} (MCP) — CLI fallback: \`spur ${fallback}\``
+            : oneLine(row.summary);
+        lines.push(`| \`${label}\` | ${prefix}${purpose} | ${flags} |`);
     }
     return lines.join('\n');
 }
@@ -83,7 +96,8 @@ export function renderRegion(
     toolVerbs: Readonly<Record<string, string | null>> = MCP_BUILTIN_TOOL_VERBS,
 ): string {
     if (regionId === 'mcp-tools') return renderMcpToolsRegion(surface, toolVerbs);
-    if (regionId.startsWith('noun:')) return renderNounInventoryRegion(regionId.slice('noun:'.length), surface);
+    if (regionId.startsWith('noun:'))
+        return renderNounInventoryRegion(regionId.slice('noun:'.length), surface, toolVerbs);
     throw new Error(`reference-inventory: unknown region id "${regionId}"`);
 }
 

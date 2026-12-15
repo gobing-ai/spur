@@ -7,18 +7,6 @@ see_also:
 
 # spur rule — the constraint quality gate
 
-## MCP tools → CLI fallback
-
-Prefer the `sp_*` tool when the harness exposes it; otherwise run the CLI verb — the result
-shapes match. Mapping SSOT: [mcp-tools.md](mcp-tools.md).
-
-| Tool | CLI fallback |
-| --- | --- |
-| `sp_rule_list` (MCP) | CLI fallback: `spur rule list` |
-| `sp_rule_validate` (MCP) | CLI fallback: `spur rule validate [file-or-preset]` |
-| `sp_rule_run` (MCP) | CLI fallback: `spur rule run` |
-
-
 `spur rule` runs declarative YAML constraint rules (powered by `@gobing-ai/ts-rule-engine`) over the
 working tree and reports policy violations. It is the **deterministic verifier** in an LLM delivery
 loop: a coding agent is overconfident, the rule engine is not. Putting the deterministic check inside
@@ -68,9 +56,9 @@ The skill's logic divides by **whether the LLM adds value**:
 
 | Operation | Backed by | Input | Output (done-when) |
 | --------- | --------- | ----- | ------------------ |
-| `run` | `spur rule run` (CLI) | `[--preset <name>] [--rule <id>] [--file <path>] [--fail-on <sev>] [--stop-on-first [<sev>]] [--fix-mode none\|suggest\|auto] [--dry-run] [--verbose]` | Gate to exit 0; findings interpreted, code fixed, re-run clean (the harness loop below) |
-| `validate` | `spur rule validate` (CLI) | `[file-or-preset] [--file <path>] [--preset <name>] [--kind file\|preset] [--no-schema]` | Schema + Zod verdict |
-| `list` | `spur rule list` (CLI) | `[--preset <name>]` | Discovered files + source layer, or resolved rules for a preset |
+| `run` | `sp_rule_run` (MCP) — CLI fallback: `spur rule run --json` | `[--preset <name>] [--rule <id>] [--file <path>] [--fail-on <sev>] [--stop-on-first [<sev>]] [--fix-mode none\|suggest\|auto] [--dry-run] [--verbose]` | Gate to exit 0; findings interpreted, code fixed, re-run clean (the harness loop below) |
+| `validate` | `sp_rule_validate` (MCP) — CLI fallback: `spur rule validate [file-or-preset] --json` | `[file-or-preset] [--file <path>] [--preset <name>] [--kind file\|preset] [--no-schema]` | Schema + Zod verdict |
+| `list` | `sp_rule_list` (MCP) — CLI fallback: `spur rule list --json` | `[--preset <name>]` | Discovered files + source layer, or resolved rules for a preset |
 | `check-shims` | `spur rule check-shims` (CLI) | `[--manifest <path>]` | *Plumbing (hidden).* Two-sided shim ledger verified: unregistered markers, stale entries and incomplete entries all fail; a missing manifest passes (A94 1412) |
 | `check-coverage-cert` | `spur rule check-coverage-cert` (CLI) | `[--lcov <path>]` | *Plumbing (hidden).* Coverage evidence certified against the current tracefile bytes and tree, or a `coverage-artifact:` refusal naming the recovery (A94 1412) |
 | `certify-coverage` | `spur rule certify-coverage` (CLI) | `-- <command…>` `[--lcov <path>]` | *Plumbing (hidden).* The command ran against `{coverageDir}` and its LCOV was certified + published; a non-zero child exits with its own code and certifies nothing (A94 1412) |

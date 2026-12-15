@@ -7,16 +7,6 @@ see_also:
 
 # spur agent - the coding-agent execution surface
 
-## MCP tools → CLI fallback
-
-Prefer the `sp_*` tool when the harness exposes it; otherwise run the CLI verb — the result
-shapes match. Mapping SSOT: [mcp-tools.md](mcp-tools.md).
-
-| Tool | CLI fallback |
-| --- | --- |
-| `sp_agent_status` (MCP) | CLI fallback: `spur agent status` |
-
-
 `spur agent` is the CLI for **running and inspecting coding agents**. It wraps the agents the
 operator already has installed (Claude Code, Codex, omp, OpenCode, Antigravity, etc.) behind a
 uniform run, wait, and supervision surface, so the rest of the harness can dispatch work without
@@ -43,7 +33,7 @@ ADR-148): operator conversations flow through A2A `contextId` threads (`a2a.thre
 | `loop` | *Plumbing (hidden).* Run the persistent self-draining loop for a supervised agent spec. | `--poll` `--spec` |
 | `run` | Execute a prompt or slash command via a coding agent. | `--agent` `--continue` `--cwd` `--drain` `--json` `--json-envelope` `--mode` `--model` `--spec` |
 | `start` | Start a supervised agent process (requires spur self serve). | `--json` `--json-envelope` `--server` |
-| `status` | Show agent specs with live process status and member session (requires spur self serve). | `--json` `--json-envelope` `--server` |
+| `status` | `sp_agent_status` (MCP) — CLI fallback: `spur agent status --json` | `--json` `--json-envelope` `--server` |
 | `stop` | Stop a supervised agent process (requires spur self serve). | `--json` `--json-envelope` `--server` |
 | `trace` | Print one execution record: the run, its dispatch lineage, session ids and streams. | `--follow` `--json` `--timeout` |
 | `usage` | Run-once provider usage capture (codexbar) that refreshes quota-owned executor availability. Schedule it externally (cron/launchd); spur self serve never runs it. | `--dry-run` `--json` `--json-envelope` `--source` |
@@ -152,7 +142,7 @@ exits 2 naming the accepted vocabulary. Resolution collapses onto the same ident
 | `timeout` | 1 | Caller `--timeout` elapsed (or aborted via SIGINT). |
 | `usage` | 2 | Invalid flags, or `--until blocked` as the sole target (no first-class signal in wave 2). |
 
-## `list` - detected agents and agent specs
+## `list` - detected coding agents
 
 ```bash
 spur agent list              # detected coding agents on this machine
@@ -433,7 +423,7 @@ one never re-sends settled work; only never-started deliveries release and redel
 
 | Stage | How | Gate / evidence |
 | --- | --- | --- |
-| **Create** | Prefer an `agent.fleet.members` entry; hand-author `.spur/agents/<id>.yaml` only for a spec the fleet cannot express | `spur agent list --specs --json` shows the row with the intended `source` |
+| **Create** | Prefer an `agent.fleet.members` entry; hand-author `.spur/agents/<id>.yaml` only for a spec the fleet cannot express | `spur agent status --json` shows the row with the intended `source` |
 | **Evaluate** | `spur agent doctor [agent] --json` for the executor; `spur agent status --json` for the live process and member session | Executor ready; spec resolves |
 | **Triage** | Run failed → `spur agent trace <runId> --json`; stuck occupant → `spur agent wait <specId> --until <state> --timeout <ms>`; supervisor unreachable → `spur self serve` | Lineage names the failing dispatch |
 | **Enhance** | Change one field (executor, model, role) and re-run the same prompt | Compare the two `trace` records |

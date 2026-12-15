@@ -79,6 +79,8 @@ describe('A37 1518 — reference-inventory generator & tool-to-verb map', () => 
             expect(afterFirst).toContain('# Header (hand-owned)');
             expect(afterFirst).toContain('Footer (hand-owned)');
             expect(afterFirst).toContain('*Plumbing (hidden).*');
+            expect(afterFirst).toContain('`sp_agent_status` (MCP) — CLI fallback: `spur agent status --json`');
+            expect(afterFirst).toContain('| `run` | Execute a prompt or slash command via a coding agent.');
 
             // --check passes after write, and second write is idempotent
             expect(runReferenceInventory({ check: true, referencesDir: dir, surface })).toBe(0);

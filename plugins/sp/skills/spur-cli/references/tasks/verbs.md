@@ -328,8 +328,9 @@ submissions record a blocking check and a non-PASS verdict; they are never re-re
 Hidden companion verb (`.spur/run/<runId>-review-evidence.json`). Captures the host-owned evidence
 plane **before** reviewer dispatch: the gate's tree digest, the check-receipt rows (keeping the
 origin run id of a reused receipt), and every named `(pass)`/`(fail)` result in the captured gate
-log. It also clears the previous attempt's reviewer outputs, so a later attempt cannot be certified
-by an earlier one's artifacts.
+log. A deferred (light-tier) receipt counts too, as long as its `inputDigest` is the captured tree
+— the gate's own reuse decision still refuses a light receipt. It also clears the previous
+attempt's reviewer outputs, so a later attempt cannot be certified by an earlier one's artifacts.
 
 | Flag | Effect |
 | ---- | ------ |

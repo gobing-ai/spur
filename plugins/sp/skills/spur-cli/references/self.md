@@ -7,17 +7,6 @@ see_also:
 
 # spur self - self-management verbs
 
-## MCP tools → CLI fallback
-
-Prefer the `sp_*` tool when the harness exposes it; otherwise run the CLI verb — the result
-shapes match. Mapping SSOT: [mcp-tools.md](mcp-tools.md).
-
-| Tool | CLI fallback |
-| --- | --- |
-| `sp_self_status` (MCP) | CLI fallback: `spur self status [path]` |
-| `sp_self_search` (MCP) | CLI fallback: `spur self search [query]` |
-
-
 `spur self` is the sole home for all nine self-management verbs (`exec`, `init`, `install`,
 `maintain`, `migrate`, `search`, `serve`, `status`, `uninstall`). The five legacy top-level
 hidden aliases (`init`, `maintain`, `migrate`, `serve`, `status`) were removed in task 1388
@@ -33,9 +22,9 @@ hidden aliases (`init`, `maintain`, `migrate`, `serve`, `status`) were removed i
 | `install` | Copy the shipped global rules and config into the machine config root (never overwriting existing files) and report optional tool readiness. Repeat --with to also install an optional tool: zg, a2a, or the sp plugin adapters (delegated to superskill). | `--daemon` `--json` `--json-envelope` `--port` `--with` |
 | `maintain` | Run database maintenance: PRAGMA optimize, WAL checkpoint truncation; optionally VACUUM compaction and row retention (expired queue jobs, rule evaluations, import-ledger rows, backups). --reset-history wipes every history_* table instead (destructive; requires --yes). | `--json` `--json-envelope` `--reset-history` `--retention` `--vacuum` `--yes` |
 | `migrate` | Apply CLI-owned schema migrations and repair the importer schema ledger (stale or shadowed version stamps). With --check, only report: exit 1 when the recorded importer schema version drifts from the installed importer (no writes; an absent database is OK and is not created). | `--check` `--json` `--json-envelope` |
-| `search` | Search docs and code through the hybrid backend: ripgrep for exact matches, zg for indexed semantic matches. A missing or unindexed backend degrades to the exact route with a printed hint (never an install or index run). | `--glob` `--json` `--json-envelope` `--limit` `--mode` `--regex` `--scope` `--status` |
+| `search` | `sp_self_search` (MCP) — CLI fallback: `spur self search [query] --json` | `--glob` `--json` `--json-envelope` `--limit` `--mode` `--regex` `--scope` `--status` |
 | `serve` | — | `--cwd` `--gateway` `--host` `--json` `--json-envelope` `--no-open` `--port` |
-| `status` | — | `--json` `--json-envelope` |
+| `status` | `sp_self_status` (MCP) — CLI fallback: `spur self status [path] --json` | `--json` `--json-envelope` |
 | `uninstall` | Remove the macOS user LaunchAgent that keeps the project gateway on. The CLI binary itself is removed by your package manager, and project files are never touched. `--daemon` names the target explicitly. | `--daemon` `--json` `--json-envelope` `--port` |
 <!-- /generated:inventory:noun:self -->
 

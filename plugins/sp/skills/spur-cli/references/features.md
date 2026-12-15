@@ -7,23 +7,6 @@ see_also:
 
 # spur feature — the feature CLI
 
-## MCP tools → CLI fallback
-
-Prefer the `sp_*` tool when the harness exposes it; otherwise run the CLI verb — the result
-shapes match. Mapping SSOT: [mcp-tools.md](mcp-tools.md).
-
-| Tool | CLI fallback |
-| --- | --- |
-| `sp_feature_check` (MCP) | CLI fallback: `spur feature check [id]` |
-| `sp_feature_show` (MCP) | CLI fallback: `spur feature show <id>` |
-| `sp_feature_list` (MCP) | CLI fallback: `spur feature list` |
-| `sp_feature_create` (MCP) | CLI fallback: `spur feature create <name>` |
-| `sp_feature_update` (MCP) | CLI fallback: `spur feature update <id> [status]` |
-| `sp_feature_transition` (MCP) | CLI fallback: `spur feature update <id> [status]` |
-| `sp_feature_sync` (MCP) | CLI fallback: `spur feature sync [id]` |
-| `sp_feature_refresh` (MCP) | CLI fallback: `spur feature refresh` |
-
-
 `spur feature` is the CLI for the **feature tree** — the markdown feature files that capture intent
 (`Goal` / `Scope`) and acceptance criteria, organized by hierarchical IDs (DD-14). Features are the
 *why* and *what-done-looks-like*; tasks (see `spur task`) are the *how*.
@@ -40,15 +23,15 @@ what* or *how to write a scenario*, this skill.
 | Verb | Purpose | Key flags |
 | --- | --- | --- |
 | `advance` | — | `--folder` `--json` `--json-envelope` `--to` |
-| `check` | — | `--as` `--cmd` `--fix` `--folder` `--inventory` `--json` `--json-envelope` `--run-id` `--strict` `--verify` |
-| `create` | — | `--folder` `--json` `--json-envelope` `--parent` |
+| `check` | `sp_feature_check` (MCP) — CLI fallback: `spur feature check [id] --json` | `--as` `--cmd` `--fix` `--folder` `--inventory` `--json` `--json-envelope` `--run-id` `--strict` `--verify` |
+| `create` | `sp_feature_create` (MCP) — CLI fallback: `spur feature create <name> --json` | `--folder` `--json` `--json-envelope` `--parent` |
 | `handoff` | Reads .spur/run/<runId>-idea-{task-batch,batch-create-result,task-order}.json (and the optional -idea-ready.json), applies dependencies, refreshes the roster, checks each task and writes .spur/run/<runId>-idea-handoff.md with one recommended next command. Exit: 0 success; 1 failure (missing ids or inputs, a mapping or CLI error). Flags fall back to the workflow env names: featureId, __runId, spurBin. | `--run-id` `--spur-bin` |
-| `list` | — | `--folder` `--json` `--json-envelope` `--priority` `--status` |
+| `list` | `sp_feature_list` (MCP) — CLI fallback: `spur feature list --json` | `--folder` `--json` `--json-envelope` `--priority` `--status` |
 | `move` | — | `--dry-run` `--folder` `--json` `--json-envelope` `--parent` |
-| `refresh` | Regenerate derived views so feature markdown matches the task graph: • docs/features/INDEX.md (ID-encoded tree) • each feature ## Tasks auto-gen region (WBS / title / status from feature_id edges) Scope is explicit (task 0625 R5a, ADR-051 consent): pass --feature <id> to rewrite one feature, or --all to sweep every feature. A bare invocation refuses to sweep — the all-features rewrite silently touched unrelated features during the A3 run. Does NOT change feature frontmatter status. For lifecycle alignment use `spur feature sync`. Use after task create/link/done when the ## Tasks table is stale. | `--all` `--feature` `--folder` `--json` `--json-envelope` |
-| `show` | — | `--folder` `--json` `--json-envelope` |
-| `sync` | Derive a feature status proposal from linked task statuses and apply legal hops (e.g. all tasks done → advance toward done; reopened work → reopen the feature). Applies real lifecycle transitions — gates such as dogfood, one-active-goal, and L4 AC readiness may deny a hop. Preview with --dry-run first. Does NOT rewrite INDEX.md or ## Tasks tables. For stale rosters use `spur feature refresh --feature <id>`. | `--all` `--dry-run` `--folder` `--force` `--json` `--json-envelope` |
-| `update` | — | `--field` `--folder` `--from-file` `--json` `--json-envelope` `--section` `--value` |
+| `refresh` | `sp_feature_refresh` (MCP) — CLI fallback: `spur feature refresh --json` | `--all` `--feature` `--folder` `--json` `--json-envelope` |
+| `show` | `sp_feature_show` (MCP) — CLI fallback: `spur feature show <id> --json` | `--folder` `--json` `--json-envelope` |
+| `sync` | `sp_feature_sync` (MCP) — CLI fallback: `spur feature sync [id] --json` | `--all` `--dry-run` `--folder` `--force` `--json` `--json-envelope` |
+| `update` | `sp_feature_update`, `sp_feature_transition` (MCP) — CLI fallback: `spur feature update <id> [status] --json` | `--field` `--folder` `--from-file` `--json` `--json-envelope` `--section` `--value` |
 | `verify` | *Plumbing (hidden).* DEPRECATED: use `spur feature check <id> --verify` instead. Retained for one release as an alias. Runs the selected feature-verification definition’s command once (or --cmd) and writes the run-scoped + feature-latest receipts and .spur/run/<runId>-feature-verification.status. Exit: 0 after a completed pass (PASS or FAIL); 1 when the pass could not run. Without --run-id the pass opens and finalizes its own feature-lifecycle run row. Flags fall back to the workflow env names: featureId, __runId. | `--cmd` `--run-id` |
 <!-- /generated:inventory:noun:feature -->
 

@@ -163,27 +163,6 @@ re-declare a shared flag inline — `apps/cli/tests/shared-option-parity.test.ts
 declaration of a flag string in `SHARED_OPTION_FLAGS`. Add a new shared option by adding the entry
 and spreading it; full contract in `docs/04_DESIGN.md` §1.0.1.
 
-## See also
-
-- **[references/agent.md](references/agent.md)** - coding-agent execution surface (`run`, `wait`,
-  `list --specs`, `start`/`stop`). Cross-references the
-  [dispatch-surface rule](../parallel-execution/references/dispatch-surface.md).
-- **[references/decision.md](references/decision.md)** - decision catalog (`list`, `show`, `run`,
-  `status`); with no reachable backend each decision serves its declared fallback. Authoring and
-  tuning: [references/decision/lifecycle.md](references/decision/lifecycle.md).
-- **[references/self.md](references/self.md)** - `spur self exec|init|install|maintain|migrate|search|serve|status|uninstall` CLI verbs
-  (`spur self` is the sole home; legacy top-level aliases were removed in task 1388). `self init` runs post-scaffold init
-  validation (Phase 1.5/1.6 probes).
-- **[references/history.md](references/history.md)** - history import, forensic artifact analysis,
-  pure report rendering, and the daily pipeline.
-- **[references/projects.md](references/projects.md)** - local multi-project registry and server
-  lifecycle.
-- **`sp:spur-dev`** - the spine that dispatches these verbs into the planning +
-  execution lifecycle. Use it to *drive* work; use this facade to *look up or operate a verb*.
-- **`plugins/sp/references/roles.md`** — the Layer-1 role→tier table (`scribe` / `coder` /
-  `reviewer` / `planner`, one per tier). The facade's nouns/verbs serve those roles; the table is
-  the role vocabulary, the operator config maps tiers to executors.
-
 ## Retirement preconditions (A372 1596)
 
 This skill stays while the CLI is the only complete surface. It may be retired only when **all**
@@ -191,8 +170,8 @@ of these hold, each with the evidence that proves it:
 
 | Precondition | Proof |
 | --- | --- |
-| MCP is on by default, or the CLI fallback has moved | the default in `packages/config` (`bootstrap.mcp` / serve config) is on, and `plugins/sp/skills/spur-cli/references/mcp-tools.md` no longer reads as an opt-in |
-| the MCP interop e2e passes for every supported platform | the `mcp-agent-interop` receipt of B92 task 1598 reports exit 0 |
+| MCP is on by default, or the CLI fallback has moved | `packages/config/src/index.ts` defaults `server.mcp.enabled` to true, or `references/mcp-tools.md` links to the new home of the CLI fallback |
+| MCP interop passes for every declared platform | The `mcp-agent-interop` receipt in `docs/reports/mcp-agent-interop-receipt.json` records a passing case for each platform (B92 task 1598). The source-checkout procedure is in `docs/design/mcp-agent-adoption.md`. |
 | The authoring references have moved | `references/*/` (tasks, features, rules, workflows, decision, …authoring guides) live in their new home and every `see_also` link resolves |
 | The parity tests and the reference generator point to the new home | `plugins/sp/tests/{cli-surface-parity,help-docs-parity,command-flag-parity}.test.ts`, `apps/cli/tests/spur-cli-parity.test.ts` and `scripts/commands/reference-inventory.ts` name the new owner, and the reference-inventory generator's `--check` mode reports no drift |
 
