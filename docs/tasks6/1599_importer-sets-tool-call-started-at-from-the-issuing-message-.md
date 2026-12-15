@@ -1,10 +1,10 @@
 ---
 schema_version: 1
 name: Importer sets tool-call started_at from the issuing message timestamp
-status: todo
+status: done
 template: feature-impl
 created_at: 2026-12-14T07:56:09.827Z
-updated_at: "2026-12-14T18:22:02.822Z"
+updated_at: "2026-12-14T23:58:25.927Z"
 feature_id: E21
 priority: P3
 tags:
@@ -13,6 +13,8 @@ tags:
   - ts-libs
 
 estimate_hours: 3
+done_forced: "false"
+done_reason: unforced close
 ---
 
 ## 1599. Importer sets tool-call started_at from the issuing message timestamp
@@ -38,8 +40,8 @@ Covers E21 R1 and R2. In @gobing-ai/ts-llm-jsonl-importer 0.9.2 the tool-call ma
 
 ### Requirements
 
-- [ ] R1. In `packages/llm-jsonl-importer/src/mappers.ts`, the tool-call records of `claudeSplit`, `piSplit`, `ompSplit`, `codexSplit`, `agySplit` and `dshSplit` set `started_at` to the issuing message's timestamp: the same `ts` the mapper writes on that message's `history_message` row. When the message has no timestamp, the value stays `undefined`. `geminiSplit` and `grokSplit` are unchanged.
-- [ ] R2. `toolCallDurationUpdateOp` (`src/jsonl-importer-dao.ts:520-531`) writes `started_at = COALESCE(?, started_at)`. A wall-time attach therefore keeps the mapper's start time and leaves `completed_at` NULL.
+- [x] R1. In `packages/llm-jsonl-importer/src/mappers.ts`, the tool-call records of `claudeSplit`, `piSplit`, `ompSplit`, `codexSplit`, `agySplit` and `dshSplit` set `started_at` to the issuing message's timestamp: the same `ts` the mapper writes on that message's `history_message` row. When the message has no timestamp, the value stays `undefined`. `geminiSplit` and `grokSplit` are unchanged.
+- [x] R2. `toolCallDurationUpdateOp` (`src/jsonl-importer-dao.ts:520-531`) writes `started_at = COALESCE(?, started_at)`. A wall-time attach therefore keeps the mapper's start time and leaves `completed_at` NULL.
   - Native pi `toolMetadata` bounds still replace the start time, because a non-null value wins.
   - Fallback rows keep both bounds.
   - The frozen-contract comment at `src/importer.ts:55-80` states the new rule.
@@ -47,8 +49,8 @@ Covers E21 R1 and R2. In @gobing-ai/ts-llm-jsonl-importer 0.9.2 the tool-call ma
 
 ### Acceptance Criteria
 
-- [ ] AC1 — Tool calls are imported with the issuing message's timestamp (req: R1)
-- [ ] AC2 — Native wall-time rows stay distinguishable and are never reset to NULL (req: R2)
+- [x] AC1 — Tool calls are imported with the issuing message's timestamp (req: R1)
+- [x] AC2 — Native wall-time rows stay distinguishable and are never reset to NULL (req: R2)
 
 ### Q&A
 
@@ -99,18 +101,74 @@ Covers E21 R1 and R2. In @gobing-ai/ts-llm-jsonl-importer 0.9.2 the tool-call ma
 
 ### Solution
 
-<!-- Filled during implementation: file:line change map and concise rationale. -->
+| File:line | What / Why |
+|-----------|-------------|
+| `ts-libs/packages/llm-jsonl-importer/src/mappers.ts:1307` | claude `tool_use` rows now set `started_at: ts` (the issuing message's own timestamp) — E21 R1 |
+| `ts-libs/packages/llm-jsonl-importer/src/mappers.ts:1435` | pi toolCall rows set `started_at: ts` |
+| `ts-libs/packages/llm-jsonl-importer/src/mappers.ts:1571` | omp toolCall rows set `started_at: ts` |
+| `ts-libs/packages/llm-jsonl-importer/src/mappers.ts:1907` | codex function_call rows set `started_at: ts` |
+| `ts-libs/packages/llm-jsonl-importer/src/mappers.ts:2049` | agy tool_calls rows set `started_at: ts` |
+| `ts-libs/packages/llm-jsonl-importer/src/mappers.ts:2261` | deepseek `dshSplit` tool-call record sets `started_at: timestampOf(raw.time, data.time, msg.time)` |
+| `ts-libs/packages/llm-jsonl-importer/src/jsonl-importer-dao.ts:530` | `toolCallDurationUpdateOp` writes `started_at = COALESCE(?, started_at)` so a wall-time attach keeps the mapper start and never NULLs it; native pi bounds still win (non-null) and `completed_at` stays NULL for wall-time rows |
+| `ts-libs/packages/llm-jsonl-importer/src/importer.ts:55-80` | frozen-contract comment states the new start/completion rule |
+| `ts-libs/packages/llm-jsonl-importer/tests/mappers.test.ts` | E21 R1 per-source tests: claude, pi, omp, codex, agy inherit the message ts; claude no-ts stays undefined; grok `tool_call_update` keeps no `started_at` |
+| `ts-libs/packages/llm-jsonl-importer/tests/deepseek-importer.test.ts` | deepseek `dshSplit` started_at test |
+| `ts-libs/packages/llm-jsonl-importer/tests/importer.test.ts` | E21 R2 attach tests: wall-time keeps the message start with `completed_at` NULL; pi fallback has both bounds; pi native `toolMetadata` bounds still replace the start |
+| `ts-libs/CHANGELOG.md:9-14` | Unreleased Fixed entry naming the contract change |
+
+Release-ready commit in `ts-libs`: `14afaad2` (main, after 0.9.3). The operator runs `bun run bump-ver <x.y.z> --push` to publish.
 
 ### Testing
 
-<!-- Filled during verification: commands run, outcomes, coverage claim or N/A. -->
+**Pipeline verify results**
+
+- Verdict: PASS (from verdict artifact)
+
+| Requirement | Status | Evidence |
+|-------------|--------|----------|
+| R1 | MET | ts-libs `packages/llm-jsonl-importer/src/mappers.ts:1307` (claude), `:1435` (pi), `:1571` (omp), `:1907` (codex), `:2049` (agy), `:2261` (deepseek) — each tool-call record sets `started_at` to the issuing message's `ts` (gemini/grok untouched); tests `packages/llm-jsonl-importer/tests/mappers.test.ts:1468`, `tests/deepseek-importer.test.ts:270`; `cd packages/llm-jsonl-importer && bun test` → 424 pass |
+| R2 | MET | ts-libs `packages/llm-jsonl-importer/src/jsonl-importer-dao.ts:530` — `SET started_at = COALESCE(?, started_at), completed_at = ?, duration_ms = ?`; frozen-contract comment `src/importer.ts:66-80`; tests `tests/importer.test.ts:2006` (wall-time keeps the message start, `completed_at` NULL), `:2047` (fallback has both bounds); existing native pi `toolMetadata` bounds test still replaces the start; `bun run spur-check` → 3311 pass |
+
+| Acceptance Criteria | Status | Evidence Type | Evidence |
+|---------------------|--------|---------------|----------|
+| AC1 — Tool calls are imported with the issuing message's timestamp | MET | command | `cd /Users/robin/xprojects/ts-libs/packages/llm-jsonl-importer && bun test` → 424 pass, 0 fail; per-source started_at tests in `tests/mappers.test.ts:1468` and `tests/deepseek-importer.test.ts:270` |
+| AC2 — Native wall-time rows stay distinguishable and are never reset to NULL | MET | command | `cd /Users/robin/xprojects/ts-libs && bun run spur-check` → 3311 pass, 0 fail; wall-time/fallback/native-bounds tests in `tests/importer.test.ts:2006,2047,1950` |
+- Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
 
-<!-- Filled during review: P1-P4 findings, residual risk, and final disposition. -->
+#### Review Report — 1599
+**Scope:** 1599 diff — task `docs/tasks6/1599_importer-sets-tool-call-started-at-from-the-issuing-message-.md` (`## Solution`) plus the implementation in the sibling `ts-libs` repo, `packages/llm-jsonl-importer` (commit `14afaad2`)
+**Dimensions:** functional
+**Verdict:** PASS
+
+##### Findings (ranked)
+
+| # | Priority | Dimension | Finding | Location | Disposition | Enforce |
+|---|----------|-----------|---------|----------|-------------|---------|
+| 1 | P4 (advisory) | functional | The implementation and its tests live in the sibling `ts-libs` repo (commit `14afaad2`), outside this worktree's git tree; the attempt-bound review-evidence manifest therefore carries no `test:`/`gate:` rows (the gate ran the light tier over the task-file-only diff) and the cert is submitted in the Markdown form. The owning gate ran by this review turn: `cd /Users/robin/xprojects/ts-libs && bun run spur-check` → 3311 pass / 0 fail, and `cd /Users/robin/xprojects/ts-libs/packages/llm-jsonl-importer && bun test` → 424 pass / 0 fail. | `docs/tasks6/1599_importer-sets-tool-call-started-at-from-the-issuing-message-.md:104` | ACCEPTED | prose |
+
+##### Functional Traceability
+
+| Req | Status | Evidence |
+|-----|--------|----------|
+| R1 | MET | ts-libs `packages/llm-jsonl-importer/src/mappers.ts:1307` (claude), `:1435` (pi), `:1571` (omp), `:1907` (codex), `:2049` (agy), `:2261` (deepseek) — each tool-call record sets `started_at` to the issuing message's `ts` (gemini/grok untouched); tests `packages/llm-jsonl-importer/tests/mappers.test.ts:1468`, `tests/deepseek-importer.test.ts:270`; `cd packages/llm-jsonl-importer && bun test` → 424 pass |
+| R2 | MET | ts-libs `packages/llm-jsonl-importer/src/jsonl-importer-dao.ts:530` — `SET started_at = COALESCE(?, started_at), completed_at = ?, duration_ms = ?`; frozen-contract comment `src/importer.ts:66-80`; tests `tests/importer.test.ts:2006` (wall-time keeps the message start, `completed_at` NULL), `:2047` (fallback has both bounds); existing native pi `toolMetadata` bounds test still replaces the start; `bun run spur-check` → 3311 pass |
+
+| AC | Status | Evidence Type | Evidence |
+|----|--------|---------------|----------|
+| AC1 — Tool calls are imported with the issuing message's timestamp | MET | command | `cd /Users/robin/xprojects/ts-libs/packages/llm-jsonl-importer && bun test` → 424 pass, 0 fail; per-source started_at tests in `tests/mappers.test.ts:1468` and `tests/deepseek-importer.test.ts:270` |
+| AC2 — Native wall-time rows stay distinguishable and are never reset to NULL | MET | command | `cd /Users/robin/xprojects/ts-libs && bun run spur-check` → 3311 pass, 0 fail; wall-time/fallback/native-bounds tests in `tests/importer.test.ts:2006,2047,1950` |
+
+Verdict: PASS
 
 ### References
 
 <!-- Links to the parent feature, design docs, related tasks, or external references. -->
 
 ### History
+
+- 2026-12-14T23:55:19.654Z todo → wip (system)
+- 2026-12-14T23:58:22.888Z wip → testing (system)
+- 2026-12-14T23:58:25.922Z testing → done (system)
+

@@ -1,10 +1,10 @@
 ---
 schema_version: 1
 name: Bump the importer, backfill tool-call started_at and add the import timestamp check
-status: todo
+status: wip
 template: feature-impl
 created_at: 2026-12-14T07:56:09.832Z
-updated_at: "2026-12-14T18:22:05.914Z"
+updated_at: "2026-12-15T00:00:10.495Z"
 feature_id: E21
 priority: P3
 tags:
@@ -108,3 +108,6 @@ The correlated form avoids depending on `UPDATE … FROM`. `history_message.reco
 <!-- Links to the parent feature, design docs, related tasks, or external references. -->
 
 ### History
+
+- 2026-12-15T00:00:10.495Z todo → wip (system)
+
