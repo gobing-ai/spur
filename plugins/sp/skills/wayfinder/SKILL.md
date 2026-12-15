@@ -161,7 +161,12 @@ Invoked when a map already exists (operator provides the feature ID). A ticket i
    — and never copy a line number from another ticket's example. Re-read each cited line before
    finishing and confirm it names the requirement's subject.
 
-5. **Record the resolution.** Post the answer in the task body, then `spur task update <wbs> done`. Append the WBS and title to the map's **## Decisions so far**, linked to the task record and followed by a one-line summary of the answer.
+5. **Record and verify.** Post the answer and its evidence in the task body. Run
+   `spur task update <wbs> testing`, then verify with `/sp:dev-verify <wbs>`. Advance from
+   `testing` to `done` only when the normal gate accepts the recorded PASS evidence. If either
+   gate refuses the transition, report the missing evidence and leave the ticket at its current
+   status. Once it is `done`, append its linked WBS and title to **## Decisions so far** with a
+   one-line answer summary.
 6. **Graduate fog into new tickets.** Any fog the answer has made specifiable becomes fresh child tasks (create-then-wire). Clear each graduated patch from **### Not yet specified** so it lives only as its new ticket. Doing half of this — deleting the fog without creating the ticket — destroys the only record the work was ever identified; the `corpus.ungraduated-fog` sweep retired in 0775 — enforcement is review-time discipline.
 7. **Rule out mis-scoped tickets.** If the answer reveals a ticket sits beyond the destination, close it and add one line to **### Out of scope** (the gist + why it's out of scope, linking the closed ticket). A scope boundary is not a step on the route — it stays out of **## Decisions so far**.
 8. **Stop after ONE ticket.** Never resolve more than one per session.
