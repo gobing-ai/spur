@@ -81,8 +81,51 @@ jobs:
                   PACK_LIST=$(npm pack --dry-run 2>&1)
                   echo "$PACK_LIST" | grep -q 'config/rules/recommended-pre-check.yaml'
                   echo "$PACK_LIST" | grep -q 'web/index.html'
-                  ! echo "$PACK_LIST" | grep -q 'spur-cli/config'
+                  if grep -q 'spur-cli/config' <<< "$PACK_LIST"; then
+                      echo "Package contains the legacy spur-cli/config path" >&2
+                      exit 1
+                  fi
                   echo "Release assets OK (config/ + web/ present in pack)"
 
             - name: Publish spur-cli
               run: bun apps/cli/src/index.ts builder publish apps/cli --no-logo
+
+    standalone:
+        needs: publish
+        if: github.ref_type == 'tag' && startsWith(github.ref_name, '@gobing-ai/spur-v')
+        runs-on: ubuntu-latest
+        permissions:
+            contents: write
+        steps:
+            - name: Checkout
+              uses: actions/checkout@v6
+              with:
+                  persist-credentials: false
+
+            - name: Setup Bun
+              uses: oven-sh/setup-bun@v2
+              with:
+                  bun-version: 1.4.3
+
+            - name: Install dependencies
+              run: bun install --frozen-lockfile --os='*'
+
+            - name: Build standalone release assets
+              working-directory: apps/cli
+              run: bun run build:binaries
+
+            - name: Verify and smoke-test standalone install
+              run: |
+                  (cd dist/cli && sha256sum --strict --check SHA256SUMS)
+                  smoke_home="$(mktemp -d "${RUNNER_TEMP}/spur-install.XXXXXX")"
+                  export SPUR_RELEASE_URL="file://${GITHUB_WORKSPACE}/dist/cli"
+                  HOME="$smoke_home" SPUR_INSTALL_SEARCH=0 SPUR_INSTALL_KEV=0 PATH=/usr/bin:/bin sh scripts/install.sh
+                  test -s "$smoke_home/.config/spur/config.yaml"
+                  test "$("$smoke_home/.local/bin/spur" --no-logo --version)" = "${GITHUB_REF_NAME#@gobing-ai/spur-v}"
+
+            - name: Publish standalone GitHub release
+              env:
+                  GH_TOKEN: ${{ github.token }}
+              run: |
+                  gh release create "${GITHUB_REF_NAME}" --verify-tag --generate-notes \
+                      dist/cli/spur-* dist/cli/SHA256SUMS

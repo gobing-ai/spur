@@ -78,9 +78,10 @@ Set `SPUR_INSTALL_SEARCH=0` or `SPUR_INSTALL_KEV=0` to skip those steps, or
 [install guide](../../docs/install.md#dependencies-credentials-and-readiness) for platform
 prerequisites, PATH and live checks.
 
-**Releasing standalone binaries.** Run `bun run build:binaries` in `apps/cli`, then upload **all**
-of `dist/cli/spur-*` **and** `dist/cli/SHA256SUMS` to the GitHub Release for the tag. A release
-without `SHA256SUMS` makes the installer fail by default.
+**Releasing standalone binaries.** For each Spur version tag, the publish workflow builds and
+checks the binaries, runs the Linux standalone installer against those assets, and attaches the
+binaries and `SHA256SUMS` to the GitHub Release. To build the same assets locally, run
+`bun run build:binaries` in `apps/cli`.
 
 ### Package layout (what ships)
 

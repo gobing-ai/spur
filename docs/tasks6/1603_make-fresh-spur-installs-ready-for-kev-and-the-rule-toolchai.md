@@ -1,13 +1,15 @@
 ---
 schema_version: 1
 name: Make fresh Spur installs ready for Kev and the rule toolchain
-status: testing
+status: done
 template: standard
 created_at: 2026-12-15T21:46:54.064Z
-updated_at: "2026-12-15T22:21:25.864Z"
+updated_at: "2026-12-15T22:37:36.594Z"
 
 ac_altitude: task-local
 ac_numbering: task-local
+done_forced: "false"
+done_reason: unforced close
 ---
 
 ## 1603. Make fresh Spur installs ready for Kev and the rule toolchain
@@ -18,7 +20,7 @@ Captured from the creation title: "Make fresh Spur installs ready for Kev and th
 
 ### Requirements
 
-- [ ] R1. Route agent-assisted, verified standalone and Bun package installs through documented machine setup and live readiness checks.
+- [x] R1. Route agent-assisted, verified standalone and Bun package installs through documented machine setup and live readiness checks.
 - [x] R2. Provision or report actionable prerequisites for Kev, ripgrep and ast-grep on macOS and Linux/WSL without replacing existing settings.
 - [x] R3. Validate shipped global and project YAML against the current loader and editor schema, with consistent Kev-first defaults.
 
@@ -65,16 +67,18 @@ The shell and package setups delegate their machine work to self install. The st
 
 **Pipeline verify results**
 
-- Verdict: PARTIAL (from verdict artifact)
+- Verdict: PASS (from verdict artifact)
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | PARTIAL | `docs/install.md:32`, `scripts/commands/install-sh.test.ts:135`. From separate temporary homes, installed both Superskill plugins from the package directory, initialized a project, listed the live MCP catalog, and installed a checksummed standalone binary through the same shell script using a local release. The public GitHub SHA256SUMS endpoint still returns HTTP 404. All six local release checksums matched. |
+| R1 | MET | `docs/install.md:10`, `docs/install.md:32`, `scripts/commands/install-sh.test.ts:130`, `.github/workflows/publish.yml:117`. Separate clean homes proved the documented Bun and Superskill setup and the checksummed standalone installer. The installed package answered a live Kev decision and the MCP bridge discovered 38 tools. A fresh standalone replay without Bun on PATH seeded config and matched the package version. All six release checksums matched and actionlint passed. |
 | R2 | MET | `apps/cli/tests/commands/self/install.e2e.test.ts:158`, `apps/cli/tests/commands/self/install.e2e.test.ts:179`, `packages/app/tests/decision/decision-service.test.ts:619`. Verified tool versions, executable Linux fixture paths, a live local Kev answer, and a bearer-protected fixture decision and probe. All 14,480 repository tests, certified coverage, lint, typechecks, pre-check, post-check, Cloudflare tests and plugin smoke passed. |
 | R3 | MET | `apps/cli/tests/config/shipped-config-alignment.test.ts:83`, `config/config.global.yaml:180`. Both YAMLs passed the runtime and shipped JSON schemas and the stripped-key check. |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
+| AC1 | MET | test | `scripts/commands/install-sh.test.ts:135`. The packed and compiled CLI separately seeded clean homes. |
+| AC2 | MET | test | `apps/cli/tests/commands/self/install.e2e.test.ts:179`. A retry reused the running endpoint and preserved settings. |
 | AC3 | MET | test | `apps/cli/tests/config/shipped-config-alignment.test.ts:83`. Both schemas validated the shipped files. |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
@@ -82,11 +86,11 @@ The shell and package setups delegate their machine work to self install. The st
 
 <!-- spur:record-review -->
 
-**SECU findings** (pipeline verify step — verdict: PARTIAL)
+**SECU findings** (pipeline verify step — verdict: PASS)
 
 | Priority | Dimension | Location | Finding |
 |----------|-----------|----------|----------|
-| P1 | ac-row-dropped | — | 2 AC row(s) could not be parsed and were omitted from the verdict: AC1 (unrecognised evidence type "e2e"); AC2 (unrecognised evidence type "e2e"). Accepted evidence types: test, command, static-ref (aliases: static, doc, docs, documentation), manual-review, llm-judge, n/a. Accepted statuses: MET, PARTIAL, UNMET, N/A. |
+| P4 | — | — | No findings (verify verdict PASS) |
 
 ### References
 
@@ -97,4 +101,5 @@ The shell and package setups delegate their machine work to self install. The st
 - 2026-12-15T21:54:03.423Z backlog → todo (system)
 - 2026-12-15T21:54:04.519Z todo → wip (system)
 - 2026-12-15T21:59:18.988Z wip → testing (system)
+- 2026-12-15T22:37:36.301Z testing → done (system)
 
