@@ -3,7 +3,7 @@ kind: design
 title: "Feature sync and agent command contracts"
 status: implemented
 created_at: 2026-09-09
-updated_at: 2026-11-05
+updated_at: 2026-12-14
 related: []
 tags: [contract, planning, cli]
 ---
@@ -196,7 +196,7 @@ step 4 assigned — T3 with valid AC and zero tasks → `/sp:dev-plan --feature 
 `/sp:dev-refineall --feature <id> --auto --depth ready`; T1 → refineall only (a live frontier already
 exists; a second decomposition duplicates it); T3 with invalid AC → stop with next-router's B4 hop,
 never inventing idea text; T2 (blocked) and T4 (stale-done) → refuse with the reason. The skill
-**creates no tasks itself** — decomposition and the `task-batch.schema.json` gate belong to
+**creates no tasks itself** — decomposition and the `spur task batch-create` schema gate belong to
 `/sp:dev-plan`. Confirm is interactive by default; **`--auto` auto-accepts the offered target**
 (rank-1 or the explicit `--task <id>`) as operator pre-consent to take the ranking's recommendation
 and is forwarded to the dispatched children. T2/T4 refuse and invalid-AC stop still apply under

@@ -1,15 +1,17 @@
 ---
 schema_version: 1
 name: Align task-batch template enum with TASK_VARIANTS and decomposition docs
-status: wip
+status: done
 template: issue
 created_at: 2026-12-14T07:54:01.354Z
-updated_at: "2026-12-15T00:10:51.838Z"
+updated_at: "2026-12-15T00:40:21.915Z"
 
 ac_altitude: task-local
 ac_numbering: task-local
 priority: P3
 estimate_hours: 2
+done_forced: "false"
+done_reason: unforced close
 ---
 
 ## 1597. Align task-batch template enum with TASK_VARIANTS and decomposition docs
@@ -34,9 +36,9 @@ Observed in idea run e30927a1 (feature A372), 2026-12-14. A decomposition batch 
 
 ### Requirements
 
-- [ ] R1. `apps/cli/schemas/task-batch.schema.json`'s `items.properties.template.enum` equals `TASK_VARIANTS` (`packages/domain/src/planning/schema.ts:124`) in order, and its `items.properties` key set equals `taskBatchItemSchema`'s shape keys; a parity test fails when either drifts.
-- [ ] R2. `plugins/sp/skills/spec-decomposition/references/decomposition.md:175,579` and `plugins/sp/skills/spur-dev/references/gate-checklists.md:59` name the same six variants, with `standard` (not `default`) as the unlinked default.
-- [ ] R3. When `spur task batch-create` fails inside idea-pipeline `batch-create-run`, its `--json` error output is kept at `.spur/run/<runId>-idea-batch-create-error.json`, survives the decompose re-entry cleanup, and the decompose prompt tells the retry to read it and fix the named items.
+- [x] R1. `apps/cli/schemas/task-batch.schema.json`'s `items.properties.template.enum` equals `TASK_VARIANTS` (`packages/domain/src/planning/schema.ts:124`) in order, and its `items.properties` key set equals `taskBatchItemSchema`'s shape keys; a parity test fails when either drifts.
+- [x] R2. `plugins/sp/skills/spec-decomposition/references/decomposition.md:175,579` and `plugins/sp/skills/spur-dev/references/gate-checklists.md:59` name the same six variants, with `standard` (not `default`) as the unlinked default.
+- [x] R3. When `spur task batch-create` fails inside idea-pipeline `batch-create-run`, its `--json` error output is kept at `.spur/run/<runId>-idea-batch-create-error.json`, survives the decompose re-entry cleanup, and the decompose prompt tells the retry to read it and fix the named items.
 
 ### Acceptance Criteria
 
@@ -114,7 +116,22 @@ The runtime gate (`taskBatchItemSchema`, Zod) was already correct; only the edit
 
 ### Testing
 
-<!-- Filled during verification: regression command(s), outcomes, coverage claim or N/A. -->
+**Pipeline verify results**
+
+- Verdict: PASS (from verdict artifact)
+
+| Requirement | Status | Evidence |
+|-------------|--------|----------|
+| R1 | MET | `apps/cli/schemas/task-batch.schema.json:59` enum equals `TASK_VARIANTS` in order; parity test `packages/app/tests/workflow/idea-pipeline-definition.test.ts:663` pins enum and item-key parity with `taskBatchItemSchema.shape` |
+| R2 | MET | `plugins/sp/skills/spec-decomposition/references/decomposition.md:175,579` and `plugins/sp/skills/spur-dev/references/gate-checklists.md:59` name the six variants with `standard` as the unlinked default |
+| R3 | MET | `config/workflows/idea-pipeline.yaml:385` moves the failed `--json` capture to `$P-error.json` (`.spur/run/<runId>-idea-batch-create-error.json`), decompose cleanup leaves it and `:346` tells the retry to read it; pinned by `packages/app/tests/workflow/idea-pipeline-definition.test.ts:516` |
+
+| Acceptance Criteria | Status | Evidence Type | Evidence |
+|---------------------|--------|---------------|----------|
+| AC1 — Batch schema template enum matches TASK_VARIANTS (req: R1) | MET | command | `bun test tests/workflow/idea-pipeline-definition.test.ts` passed (55 tests, incl. parity test at `:663`) |
+| AC2 — Decomposition guidance names the six variants (req: R2) | MET | command | `bun test tests/workflow/self-contained-stage.test.ts` and `bun test tests/commands/workflow/index.test.ts` passed (workflow validate + self-contained rules) |
+| AC3 — A failed idea batch keeps its error for the retry (req: R3) | MET | command | `bun test tests/workflow/idea-pipeline-definition.test.ts` passed (R3 test at `:516`) |
+- Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
 
@@ -128,9 +145,9 @@ Verdict: PASS
 
 | AC | Status | Evidence Type | Evidence |
 |----|--------|---------------|----------|
-| AC1 — Batch schema template enum matches TASK_VARIANTS (req: R1) | MET | static-ref | `apps/cli/schemas/task-batch.schema.json:59`, `packages/app/tests/workflow/idea-pipeline-definition.test.ts:663` |
-| AC2 — Decomposition guidance names the six variants (req: R2) | MET | static-ref | `plugins/sp/skills/spec-decomposition/references/decomposition.md:175`, `plugins/sp/skills/spur-dev/references/gate-checklists.md:59` |
-| AC3 — A failed idea batch keeps its error for the retry (req: R3) | MET | static-ref | `config/workflows/idea-pipeline.yaml:385`, `packages/app/tests/workflow/idea-pipeline-definition.test.ts:516` |
+| AC1 — Batch schema template enum matches TASK_VARIANTS (req: R1) | MET | command | `bun test tests/workflow/idea-pipeline-definition.test.ts` passed (55 tests, incl. parity test at `:663`) |
+| AC2 — Decomposition guidance names the six variants (req: R2) | MET | command | `bun test tests/workflow/self-contained-stage.test.ts` and `bun test tests/commands/workflow/index.test.ts` passed (workflow validate + self-contained rules) |
+| AC3 — A failed idea batch keeps its error for the retry (req: R3) | MET | command | `bun test tests/workflow/idea-pipeline-definition.test.ts` passed (R3 test at `:516`) |
 
 No P1–P3 findings. SECUA: the failure branch keeps error handling (tmp file is always created by the redirect, so `mv` is safe; success clears the error), no secrets, no new dependency, no API break. Architecture: parity lives beside the existing schema test and the workflow error capture stays inside the one shell action that owns `$P`.
 
@@ -141,4 +158,6 @@ No P1–P3 findings. SECUA: the failure branch keeps error handling (tmp file is
 ### History
 
 - 2026-12-14T23:24:10.166Z todo → wip (system)
+- 2026-12-15T00:40:20.563Z wip → testing (system)
+- 2026-12-15T00:40:21.818Z testing → done (system)
 

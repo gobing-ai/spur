@@ -9252,3 +9252,46 @@ Skipped: repository-wide drift sweep and any doc gate (no code changed; edits ar
 
 - `docs/design/agent-doctor-inspection-surface.md` still read "Accepted design; implementation pending (feature B4)" while B4 and 0681–0684 were done and `cli-contracts.md` documented the shipped columns/flags/cache. Lesson: a feature satellite's Status line goes stale as soon as its tasks close — check it against `spur feature show` and the owning `04` satellite, then repoint to the current contract and mark the body as the pre-change record.
 - `docs/design/dsh-agent-integration.md` said "the other ten agents" — a hard-coded roster count drifts on every new shim. Write "the other wrapped agents" instead of a count.
+Drift repaired for task 1597 — three satellite projections corrected, no ADR (no boundary changed), no `04` index edit (pointers unchanged; absent rows left absent), zero corpus writes.
+
+| Finding | Code says | Doc said | Repair |
+| --- | --- | --- | --- |
+| `docs/design/planning-record-contracts.md:73` | runtime gate is Zod `taskBatchItemSchema` (`template: z.enum(TASK_VARIANTS)`); `apps/cli/schemas/task-batch.schema.json`'s `items.properties.template.enum` is the 6-variant enum, parity-pinned at `packages/app/tests/workflow/idea-pipeline-definition.test.ts:663` | "validated against `apps/cli/schemas/task-batch.schema.json`" | names the Zod gate, the `[<index>.<field>]` error shape, and the JSON schema as the parity-pinned editor/CI copy |
+| `docs/design/planning-command-contracts.md:199` | same gate | "the `task-batch.schema.json` gate" | "the `spur task batch-create` schema gate" |
+| `docs/design/e2e-workflow-for-system-development.md:222-223` | `config/workflows/idea-pipeline.yaml:346,351,385` keeps the failed `--json` capture at `<runId>-idea-batch-create-error.json`, decompose prompt reads it | capture behavior absent | both stage rows updated; `updated_at` → 2026-12-14 on all three |
+
+Checks: `apps/cli/tests/consistency.test.ts` 3 pass; `packages/app/tests/workflow/idea-pipeline-definition.test.ts` 41 pass incl. the 1597 R1/R3 tests. `biome check` ignores `docs/**/*.md`, so no formatter gate exists for these edits.
+
+Skipped: `docs/design/run-record-contract.md:187` (dated `ls .spur/run/` snapshot, not a live inventory) and `docs/00_ADR.md` / `docs/03_ARCHITECTURE.md` (no owned fact changed). Risk: the error artifact is only documented in the e2e stage table, not in a dedicated run-artifact contract.
+
+## Learnings — wrap-up run 6577e798-367b-40ab-bfd5-0076e78a58f2
+
+Captured for task WBS 1597 (`docs/tasks6/1597_align-task-batch-template-enum-with-task-variants-and-decomp.md`).
+
+### 2026-12-14 — 1597 (Align task-batch template enum with TASK_VARIANTS and decomposition docs)
+
+**Conventions**
+
+- Task template variants are exactly six: `standard`, `feature-impl`, `issue`, `review`, `meta`, `brainstorm` (`TASK_VARIANTS` in `packages/domain/src/planning/schema.ts:124`). `standard` is the default when no feature is set; `feature-impl` when `--feature` is set. The variant `default` does **not** exist anywhere.
+- `spur task batch-create` validates each item with the Zod `taskBatchItemSchema` (`template: z.enum(TASK_VARIANTS)`), not the JSON schema. `apps/cli/schemas/task-batch.schema.json` is a hand-authored editor/CI shape copy: keep its per-field agent-guidance descriptions, and pin it to Zod with a parity test (enum order + `items.properties` key set) rather than generating it from Zod. Decision recorded in the task Q&A (2026-12-14).
+- Parity test placement: `packages/app/tests/workflow/idea-pipeline-definition.test.ts` — `packages/app` can import `TASK_VARIANTS` / `taskBatchItemSchema` from `@gobing-ai/spur-domain`; `apps/cli` has no direct domain dependency and already reads the JSON schema through `packages/app`.
+- `config/workflows/@gobing-ai/spur/schemas/` is a gitignored leftover (`.gitignore:218`, dated Sep 4) that nothing reads — not a third schema source. `$schema` specifiers resolve through the `./schemas/*` package export to `apps/cli/schemas/`.
+- Run-scoped workflow failure artifacts: a failed `batch-create-run` moves its `--json` capture to `.spur/run/<runId>-idea-batch-create-error.json` (`$P-error.json`) instead of deleting it; decompose's onEnter cleanup deliberately does not list it, so the retry survives; the next success removes it; the decompose `agent.run` prompt declares it under `inputs:` and tells the retry to read it and fix the named items.
+
+**Errors fixed and patterns that caught them**
+
+- Lost-round failure mode: `batch-create-run` captured the CLI `--json` output to a tmp file, then on failure ran `rm -f "$P-result.json.tmp"` before writing `.failed`; decompose's onEnter then deleted the batch file, so the retry had neither input nor error. The run recorded only a `.failed` sentinel and one decompose round was lost silently. Fix pattern: retain the error envelope (it names item index, field and allowed values), drop everything else.
+- Do not keep the rejected batch file as well: a second stale artifact confuses the retry about which file is its own output (task Q&A decision). The error alone is enough to regenerate.
+- Drift class: a hand-copied JSON schema sitting next to a Zod enum, plus docs (`spec-decomposition/references/decomposition.md:175,579`, `spur-dev/references/gate-checklists.md:59`) that invented `default`. When adding or renaming a `TASK_VARIANTS` member, touch the JSON schema enum, both plugin reference lists, and any satellite naming the validation gate.
+- Documentation claims that mislead: `docs/design/planning-record-contracts.md` said batch-create is "validated against `apps/cli/schemas/task-batch.schema.json`" — the JSON schema is the editor/CI copy, the Zod schema is the gate.
+
+**Doc-evolve repair (this wrap-up, docs/design only — no ADR, no 04 index change)**
+
+- T1 not applicable: no architecture boundary or invariant changed — an existing gate got a parity pin, and error retention stayed inside one shell action that already owned `$P`.
+- Repaired projections, `updated_at` bumped to 2026-12-14 on each: `docs/design/planning-record-contracts.md:73` (names Zod `taskBatchItemSchema` as the runtime gate, JSON schema as parity-pinned editor/CI copy), `docs/design/planning-command-contracts.md:199` ("the `spur task batch-create` schema gate"), `docs/design/e2e-workflow-for-system-development.md:222-223` (decompose prompt names the error file; failed attempt keeps `idea-batch-create-error.json`, cleared on success).
+- Deliberately untouched: `docs/04_DESIGN.md` (satellite rows and pointers unchanged; absent rows for superseded satellites stay absent) and `docs/design/run-record-contract.md:187` (a dated `ls .spur/run/` snapshot, not a live inventory); `docs/design/rd3-migration-design.md` keeps its historical claims.
+
+**Checks run**
+
+- `(cd apps/cli && bun test tests/consistency.test.ts)` → 3 pass (the only doc-adjacent gate; `biome check` ignores `docs/**/*.md`).
+- `(cd packages/app && bun test tests/workflow/idea-pipeline-definition.test.ts)` → 41 pass, 0 fail, including `task-batch.schema.json template enum and item keys match the Zod source of truth (1597 R1)` and `batch-create-run keeps the CLI error for the next decompose attempt (1597 R3)`.
