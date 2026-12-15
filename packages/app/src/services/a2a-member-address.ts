@@ -66,7 +66,7 @@ export async function resolveProjectGatewayBase(input: {
     project: string;
     gatewayPort: number;
     listProjects: () => Promise<ProjectEntry[]>;
-    fetchImpl?: typeof fetch;
+    fetchImpl?: (url: string, init?: RequestInit) => Promise<Response>;
 }): Promise<ProjectGatewayBase> {
     const wanted = input.project.trim();
     const asPrefix = normalizePrefix(wanted);
@@ -117,7 +117,10 @@ export async function resolveProjectGatewayBase(input: {
 }
 
 /** A gateway must be answering on its own port, or the resolved URL would dead-end (R2). */
-async function probeGateway(port: number, fetchImpl: typeof fetch): Promise<string | null> {
+async function probeGateway(
+    port: number,
+    fetchImpl: NonNullable<Parameters<typeof resolveProjectGatewayBase>[0]['fetchImpl']>,
+): Promise<string | null> {
     let response: Response;
     try {
         response = await fetchImpl(`http://localhost:${port}/api/health`, {

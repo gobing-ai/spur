@@ -585,6 +585,18 @@ describe('1468 — integrations.remoteDialog (R3/R4)', () => {
         return (await outboundMembers(ctx)).map((entry) => entry.member);
     }
 
+    function stubRemoteGateway(port: number): string[] {
+        const requested: string[] = [];
+        setGatewayProbeFetchForTesting(async (input, init) => {
+            const url = new URL(input);
+            if (url.origin !== `http://localhost:${port}`) return new Response(null, { status: 404 });
+            if (url.pathname === '/api/health') return Response.json({ ok: true, gateway: true });
+            requested.push(`${init?.method} ${url.pathname}`);
+            return Response.json(REMOTE_THREAD);
+        });
+        return requested;
+    }
+
     test('an a2a-kind peer is marked outside the gateway, never guessed', async () => {
         const { ctx, close } = await makeCtx({
             a2a: { enabled: false, authEnv: null },
@@ -613,7 +625,7 @@ describe('1468 — integrations.remoteDialog (R3/R4)', () => {
     });
 
     test('a same-gateway project member reads the remote thread through the gateway', async () => {
-        const dir = await mkdtempSync(join(tmpdir(), 'remote-dialog-'));
+        const dir = mkdtempSync(join(tmpdir(), 'remote-dialog-'));
         const registryPath = join(dir, 'projects.json');
         // The supported writer (the same one `serve` and the neighbour tests use).
         await new ProjectRegistry(registryPath).upsert({
@@ -622,22 +634,13 @@ describe('1468 — integrations.remoteDialog (R3/R4)', () => {
             prefix: '/tslibs',
             port: 0,
         });
-        const requested: string[] = [];
-        const gateway = Bun.serve({
-            port: 0,
-            hostname: '127.0.0.1',
-            fetch: (req) => {
-                const url = new URL(req.url);
-                if (url.pathname === '/api/health') return Response.json({ ok: true, gateway: true });
-                requested.push(`${req.method} ${url.pathname}`);
-                return Response.json(REMOTE_THREAD);
-            },
-        });
+        const port = 4123;
         const { ctx, close } = await makeCtx({
             a2a: { enabled: false, authEnv: null },
-            env: { SPUR_PROJECTS_FILE: registryPath, SPUR_GATEWAY_PORT: String(gateway.port) },
+            env: { SPUR_PROJECTS_FILE: registryPath, SPUR_GATEWAY_PORT: String(port) },
             config: { agent: { fleet: { members: [{ id: 'tslibs-coder', project: 'ts-libs', member: 'coder' }] } } },
         });
+        const requested = stubRemoteGateway(port);
         try {
             const outbound = await outboundMembers(ctx);
             expect(outbound).toHaveLength(1);
@@ -650,7 +653,7 @@ describe('1468 — integrations.remoteDialog (R3/R4)', () => {
             expect(result.messages?.map((m) => m.id)).toEqual(['msg-root']);
             expect(requested).toEqual(['GET /tslibs/api/inbox/messages/ctx-1/thread']);
         } finally {
-            gateway.stop(true);
+            setGatewayProbeFetchForTesting(undefined);
             await close();
             rmSync(dir, { recursive: true, force: true });
         }
@@ -665,22 +668,13 @@ describe('1468 — integrations.remoteDialog (R3/R4)', () => {
             prefix: '/tslibs',
             port: 0,
         });
-        const requested: string[] = [];
-        const gateway = Bun.serve({
-            port: 0,
-            hostname: '127.0.0.1',
-            fetch: (req) => {
-                const url = new URL(req.url);
-                if (url.pathname === '/api/health') return Response.json({ ok: true, gateway: true });
-                requested.push(`${req.method} ${url.pathname}`);
-                return Response.json(REMOTE_THREAD);
-            },
-        });
+        const port = 4123;
         const { ctx, close } = await makeCtx({
             a2a: { enabled: false, authEnv: null },
             env: { SPUR_PROJECTS_FILE: registryPath },
             config: { agent: { fleet: { members: [{ id: 'tslibs-coder', project: 'ts-libs', member: 'coder' }] } } },
         });
+        const requested = stubRemoteGateway(port);
         try {
             const outbound = await outboundMembers(ctx);
             const res = (await appFor(ctx).fetch(
@@ -688,7 +682,7 @@ describe('1468 — integrations.remoteDialog (R3/R4)', () => {
                     `http://127.0.0.1:3007/api/integrations/remote-dialog?member=${encodeURIComponent(outbound[0]?.member ?? '')}&remoteContextId=ctx-1`,
                     {
                         headers: {
-                            'x-forwarded-host': `localhost:${gateway.port}`,
+                            'x-forwarded-host': `localhost:${port}`,
                             'x-forwarded-prefix': '/integrations-test',
                         },
                     },
@@ -699,7 +693,7 @@ describe('1468 — integrations.remoteDialog (R3/R4)', () => {
             expect(result.status).toBe('remote');
             expect(requested).toEqual(['GET /tslibs/api/inbox/messages/ctx-1/thread']);
         } finally {
-            gateway.stop(true);
+            setGatewayProbeFetchForTesting(undefined);
             await close();
             rmSync(dir, { recursive: true, force: true });
         }

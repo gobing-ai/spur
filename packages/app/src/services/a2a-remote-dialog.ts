@@ -24,7 +24,7 @@ export interface ReadRemoteDialogInput {
     remoteContextId: string | null | undefined;
     gatewayPort: number;
     listProjects: () => Promise<ProjectEntry[]>;
-    fetchImpl?: typeof fetch;
+    fetchImpl?: Parameters<typeof resolveProjectGatewayBase>[0]['fetchImpl'];
 }
 
 /**

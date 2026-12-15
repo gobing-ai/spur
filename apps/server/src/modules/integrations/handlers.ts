@@ -66,7 +66,7 @@ function tokenPresent(
 }
 
 /**
- * Test seam for the gateway probe (the same injectable-fetch shape `apps/web/src/lib/rpc-fetch.ts`
+ * Test seam for gateway requests (the same injectable-fetch shape `apps/web/src/lib/rpc-fetch.ts`
  * uses): a real gateway is not reachable from a test process, and mutating the global fetch is
  * banned by the strict HTTP-boundary rules.
  */
@@ -79,7 +79,7 @@ let probeFetch: ((input: string, init?: RequestInit) => Promise<Response>) | und
  */
 const platformFetch: (input: string, init?: RequestInit) => Promise<Response> = globalThis.fetch;
 
-/** Replace the gateway probe's fetch; call with `undefined` to restore the platform one. */
+/** Replace gateway fetch in tests; call with `undefined` to restore the platform one. */
 export function setGatewayProbeFetchForTesting(
     fn: ((input: string, init?: RequestInit) => Promise<Response>) | undefined,
 ): void {
@@ -318,6 +318,7 @@ export function createIntegrationsHandlers(ctx: ServerContext) {
                 remoteContextId: input.remoteContextId,
                 gatewayPort: gatewayPort(env, boot?.gateway, reqCtx.forwardedHost),
                 listProjects: async () => registry.peek().projects,
+                fetchImpl: probeFetch ?? platformFetch,
             });
         }),
     };
