@@ -1,14 +1,16 @@
 ---
 schema_version: 1
 name: Refresh the Claude Code MCP adoption verdict from a new interop receipt
-status: wip
+status: done
 template: feature-impl
 created_at: 2026-12-14T07:54:10.699Z
-updated_at: "2026-12-15T00:51:24.946Z"
+updated_at: "2026-12-15T01:37:47.631Z"
 feature_id: B92
 
 priority: P3
 estimate_hours: 1
+done_forced: "false"
+done_reason: unforced close
 ---
 
 ## 1598. Refresh the Claude Code MCP adoption verdict from a new interop receipt
@@ -26,16 +28,16 @@ B92 is in verifying, and its tasks 1392, 1393, 1394 and 1445 are done. `docs/des
 
 ### Requirements
 
-- [ ] R1. The operator runs `bun run mcp-agent-interop --agents=claude`, which makes billable model turns. The rewritten `docs/reports/mcp-agent-interop-receipt.json` carries a new Claude Code row, and the other rows are byte-identical to the previous receipt.
-- [ ] R2. The Claude Code row in each of these places in `docs/design/mcp-agent-adoption.md` is updated from the receipt: §1 Matrix (line 16), §2 Verdicts (line 51), the §3 cause note (line 67), and the Claude Code version in §1a (line 41).
+- [x] R1. The operator runs `bun run mcp-agent-interop --agents=claude`, which makes billable model turns. The rewritten `docs/reports/mcp-agent-interop-receipt.json` carries a new Claude Code row, and the other rows are byte-identical to the previous receipt.
+- [x] R2. The Claude Code row in each of these places in `docs/design/mcp-agent-adoption.md` is updated from the receipt: §1 Matrix (line 16), §2 Verdicts (line 51), the §3 cause note (line 67), and the Claude Code version in §1a (line 41).
   - Each cites the receipt path and the new `generatedAt`.
   - The "Checked" line names both dates.
   - The verdict becomes `mcp-stdio-bridge` only when the receipt records a completed stdio call. Otherwise it stays `cli-only`, with the new cause.
-- [ ] R3. `plugins/sp/skills/spur-cli/SKILL.md` §"MCP-first when the tools are present" and `references/mcp-tools.md` contain no sentence that contradicts the new verdict.
+- [x] R3. `plugins/sp/skills/spur-cli/SKILL.md` §"MCP-first when the tools are present" and `references/mcp-tools.md` contain no sentence that contradicts the new verdict.
 
 ### Acceptance Criteria
 
-- [ ] AC1 — Adoption matrix records verified MCP support per agent (req: R3)
+- [x] AC1 — Adoption matrix records verified MCP support per agent (req: R3)
 
 ### Q&A
 
@@ -89,15 +91,30 @@ R3 needed no edit: `plugins/sp/skills/spur-cli/SKILL.md`'s MCP-first section and
 
 ### Testing
 
-Implemented: evidence-only refresh; the gate was NOT green on the full suite.
+**Pipeline verify results**
 
-- `(cd packages/app && bun test tests/services/agent-mcp-readiness.test.ts)` — 10 pass.
-- `bun test plugins/sp/tests/help-docs-parity.test.ts` — 3 pass.
-- `bun apps/cli/src/index.ts self exec check` (run `dev-run-1598-51dd`) — FAIL, 2 of 14437 tests: `apps/cli/tests/commands/agent/fleet-runtime-production.test.ts:398` (expected `verifying`, got `active`) and `packages/app/tests/services/strategy-runtime-feature-production.test.ts:392` (`fleet.task.integrated` count 0, expected 1). Both pass in isolation on this same tree and are unrelated to this docs-only change — known 1555 full-suite cross-file interference. Two full-gate runs failed identically; receipts at `.spur/run/1598-check-receipt.fail-{flake-1555,run2}-20261214.json` and `.spur/run/1598-report.txt`.
+- Verdict: PASS (from verdict artifact)
+
+| Requirement | Status | Evidence |
+|-------------|--------|----------|
+| R1 | MET | `docs/reports/mcp-agent-interop-receipt.json:3` is the completed operator-run receipt. The Git diff and a byte-preserving serialized comparison confirmed all 18 non-Claude rows stayed identical. The global config integrity check passed. |
+| R2 | MET | `docs/design/mcp-agent-adoption.md:16` and `docs/design/mcp-agent-adoption.md:52` agree with the receipt. The version and cause notes now link and date the exact receipt. The CLI-only verdict follows the failed stdio call, despite 38 tools being listed. |
+| R3 | MET | `plugins/sp/skills/spur-cli/SKILL.md:74` gates MCP on actual tool availability and `plugins/sp/skills/spur-cli/references/mcp-tools.md:9` links the matrix. The receipt audit and MCP readiness tests passed; Claude Code remains cli-only. |
+
+| Acceptance Criteria | Status | Evidence Type | Evidence |
+|---------------------|--------|---------------|----------|
+| R3 — Adoption matrix records verified MCP support per agent | MET | test+command | `plugins/sp/skills/spur-cli/SKILL.md:74` gates MCP on actual tool availability and `plugins/sp/skills/spur-cli/references/mcp-tools.md:9` links the matrix. The receipt audit and MCP readiness tests passed; Claude Code remains cli-only. |
+- Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
 
-<!-- Filled during review: P1-P4 findings, residual risk, and final disposition. -->
+<!-- spur:record-review -->
+
+**SECU findings** (pipeline verify step — verdict: PASS)
+
+| Priority | Dimension | Location | Finding |
+|----------|-----------|----------|----------|
+| P4 | repo-wide-gate | — | Lint, typecheck, and 49 pre-check rules passed. The canonical test runner declined concurrent coverage publication because run adc901aa holds the workspace lock. No full-suite PASS is claimed. |
 
 ### References
 
@@ -107,4 +124,6 @@ Implemented: evidence-only refresh; the gate was NOT green on the full suite.
 
 - 2026-12-14T18:25:13.117Z backlog → todo (system)
 - 2026-12-14T23:34:33.703Z todo → wip (system)
+- 2026-12-15T01:37:46.687Z wip → testing (system)
+- 2026-12-15T01:37:47.540Z testing → done (system)
 

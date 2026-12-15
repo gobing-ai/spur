@@ -40,7 +40,7 @@ plugin manifest. Use the [install guide](../install.md) to verify the entry for 
 **Verified 2026-11-20 (task 1417).** Codex CLI 0.171.0 discovered the ten built-ins and a fixture
 workflow through the Superskill-generated stdio entry. Claude Code reported
 `plugin:sp:spur` connected after installing the native plugin (2.1.221 at this check; the
-2026-12-14 receipt records 2.1.346, which lists 38 tools over the stdio bridge). These checks used
+2026-12-14 [receipt](../reports/mcp-agent-interop-receipt.json), generated at `2026-12-14T23:33:49.806Z`, records 2.1.346 and 38 tools over the stdio bridge). These checks used
 the stdio bridge and a local gateway.
 
 ## 2. Verdicts (consumed by 1394)
@@ -65,7 +65,7 @@ Rule: `mcp-http` iff HTTP is `pass`; otherwise `mcp-stdio-bridge` iff stdio is `
 ## 3. Recorded causes and limits
 
 - **Codex:** 0.171.0 supports isolated HTTP TOML overrides. The previous configuration failure merged HTTP into an existing stdio entry; it was a harness defect. The corrected native client sends header-less `initialize` with revision `2025-06-18`; the proxy records `400 PROTOCOL_VERSION_UNSUPPORTED`. Its native app-server API lists ten tools and calls `sp_task_list` through the bridge, so the working path is proved by requests, not configuration alone.
-- **Claude Code and pi HTTP:** the receipt records legacy-initialize rejection (`400 PROTOCOL_VERSION_UNSUPPORTED` at `serverProtocolFloor` `2026-07-28`). pi completes the stdio call. Claude (2.1.346) lists 38 tools over stdio but records `callOutcome: fail` with `Not logged in · Please run /login` from the isolated `CLAUDE_CONFIG_DIR` run, so it stays `cli-only`; only a completed stdio call would move this verdict to `mcp-stdio-bridge`.
+- **Claude Code and pi HTTP:** the receipt records legacy-initialize rejection (`400 PROTOCOL_VERSION_UNSUPPORTED` at `serverProtocolFloor` `2026-07-28`). pi completes the stdio call. The Claude Code [receipt](../reports/mcp-agent-interop-receipt.json), generated at `2026-12-14T23:33:49.806Z`, records 38 tools over stdio and `callOutcome: fail` with `Not logged in · Please run /login` from the isolated `CLAUDE_CONFIG_DIR` run. The verdict stays `cli-only` pending a completed stdio call.
 - **Gemini:** the account/client eligibility error occurs before a request reaches the proxy. **OpenCode:** insufficient model-provider balance prevents the attempt from reaching MCP. **OpenClaw:** the corrected local invocation and stdio config reach a missing-provider-authentication error. No account credentials were copied or changed to hide those outcomes.
 - **Grok:** project-scoped TOML is supported and was injected for both transports. The headless run exposes no Spur tools and sends no request to the recording proxy. This observation supports CLI fallback here; it is not a claim that Grok lacks MCP support.
 - **Antigravity and Hermes:** their configured binary names are absent. They remain `not-installed (unobserved)`; the harness does not install them.
