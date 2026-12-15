@@ -157,7 +157,7 @@ describe('commit-guard (1129 R1–R4, AC1–AC3)', () => {
         writeFileSync(join(cwd, '.spur', 'memory', 'learnings.md'), 'first\nsecond\n');
 
         const stage = commitGuardStage('rexclude', ['.spur/memory/learnings.md'], { cwd });
-        expect(stage.exitCode).toBe(0);
+        expect(stage.exitCode, err(stage)).toBe(0);
         expect(JSON.parse(out(stage))).toEqual({ staged: ['.spur/memory/learnings.md'], foreign: [] });
         expect(staged(cwd)).toEqual(['.spur/memory/learnings.md']);
     });
