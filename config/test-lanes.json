@@ -215,6 +215,10 @@
                 "reason": "direct"
             },
             {
+                "path": "apps/server/tests/modules/feature/transition-gate.test.ts",
+                "reason": "direct"
+            },
+            {
                 "path": "apps/server/tests/modules/health.test.ts",
                 "reason": "direct"
             },
