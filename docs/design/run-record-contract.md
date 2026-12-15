@@ -3,7 +3,7 @@ kind: design
 title: "Run record — two-file contract + the Observability read plane"
 status: implemented
 created_at: 2026-08-18
-updated_at: 2026-11-22
+updated_at: 2026-12-14
 related: [E7, I6, D3, "0598", "0610", "0683", "0709", "0712", "0925", "1051", "1053", "1064", "1134", "1136"]
 tags: [contract, E7, I6, workflow, observability]
 ---
@@ -12,7 +12,7 @@ tags: [contract, E7, I6, workflow, observability]
 
 **Area:** `.spur/run` artifact consolidation (two-file run record), mid-run reader inventory, retention proposal, and the History/Observability read plane (tab dispositions + required contracts).
 **Status:** historical 0598 analysis plus the current E7 contract below. Sections 0–9 retain the original design evidence; where they differ from the current contract, the current contract governs.
-**Authority:** elaborates `docs/04_DESIGN.md` §2.3 (run-artifact path model) and the E1/E2 history data plane. Cross-references `docs/design/event-tracking.md` (0597, event 5W1H SSOT) and `docs/design/dev-spine-cost-and-drift.md` (0594). On conflict, `04_DESIGN.md` wins (lower number wins on content, constitution §4.1).
+**Authority:** owns the run-record contract indexed by [04 Design](../04_DESIGN.md#0-design-satellites-docsdesign). [Event tracking](event-tracking.md) owns event payloads, and [Dev Spine cost and drift](dev-spine-cost-and-drift.md) covers automation cost and drift.
 
 ---
 
@@ -89,7 +89,7 @@ availability fact they may produce lives in `agent_executor_updates` + project c
 
 **1317 worker-lost reap and non-engine record projection (2026-11-07).** A run's status was whatever its worker last wrote, so a follower could not tell "slow" from "dead": run `6a2b4bd8` stayed `running` for ~2.5h after its worker pid died, and its `.state.json` still read `running` after the operator cancelled the row.
 
-1. **Reap on the single-run read path.** `reapIfWorkerLost(db, cwd, runId)` (`packages/app/src/services/workflow-clean-ops.ts`) reads the row plus `runs.pid` and reaps only when the status is `running`/`pending` and `isPidAlive(pid)` is false — `running` → `interrupted` through the engine's `interruptRun` (same owner-lost path as `workflow clean`, so the run stays resumable), `pending` → `failed` through `RunDao.finalizeStale`. Either way `metadata.staleReason = "worker-lost: pid <n> not alive"`. Rows with no pid, a live pid, or a terminal/paused status are untouched, and only the existing status-guarded writes are issued, so a run that settles mid-probe keeps its terminal state. Both single-run read paths call it: `WorkflowAppService.trace(runId)` (which every follower — `followTrace`, `followRunLog`, the Board — routes through) and `spur workflow progress`. The list branch is deliberately not reaped: an N-row listing owes no N liveness probes.
+1. **Reap on the single-run read path.** `reapIfWorkerLost(db, cwd, runId)` (`packages/app/src/services/workflow-clean-ops.ts`) reads the row plus `runs.pid` and reaps only when the status is `running`/`pending` and `isPidAlive(pid)` is false — `running` → `interrupted` through the engine's `interruptRun` (same owner-lost path as `workflow clean`, so the run stays resumable), `pending` → `failed` through `RunDao.finalizeStale`. Either way `metadata.staleReason = "worker-lost: pid <n> not alive"`. Rows with no pid, a live pid, or a terminal/paused status are untouched, and only the existing status-guarded writes are issued, so a run that settles mid-probe keeps its terminal state. Both single-run read paths call it: `WorkflowAppService.trace(runId)` (which every follower — `followTrace`, `followRunLog`, the Board — routes through) and `spur workflow trace <run-id> --view progress` (with its hidden alias). The list branch is deliberately not reaped: an N-row listing owes no N liveness probes.
 2. **Non-engine terminal writes reach the record.** `projectRunStateStatus(dir, runId, status, at)` in `WorkflowRunLogSink`'s module sets `status`/`updatedAt`/`finalizedAt` on an existing `.state.json` through the same same-directory temp+rename write the sink uses, carrying every other field forward. `cancel`, `clean` and the reaper call it after their DB write; an absent record stays absent and a projection failure never undoes the DB write. The DB row remains the lifecycle authority — the record is a summary of it.
 3. **Why the reason is visible.** `rowToTraceEntry` falls back to `metadata.staleReason` when `metadata.failureReason` is absent, so `spur workflow trace` and a `--follow` watch print WHY a non-engine-settled run ended. A follow whose first read already finds a terminal run now writes the same `Run finalized: …` line instead of stopping silently.
 

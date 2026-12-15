@@ -3,7 +3,7 @@ kind: design
 title: "CLI grammar, initialization, agents, teams and rules"
 status: implemented
 created_at: 2026-09-09
-updated_at: 2026-11-30
+updated_at: 2026-12-14
 related: ["0822", "0850", "0856", "0857", "0860", "0861", "1064", "1080", "1081", "1326"]
 tags: [contract, cli, agent]
 ---
@@ -631,15 +631,18 @@ correlation window's end — never treated as matching everything after it.
 Exit 0 on success, 1 on agent-not-found, 2 on invalid arguments, 3 on agent execution failure.
 
 <a id="spur-agent-list---json---specs"></a>
+<a id="spur-agent-list---json---specs---server-url"></a>
 
-#### `spur agent list [--json] [--specs] [--server <url>]`
+#### `spur agent list [--json] [--server <url>]`
 
 Detect installed agents; prints `ok|missing <name> [version]`. Backed by `ts-ai-runner`
 `AgentDetector` / `DISPLAY_ORDER`. Canonical agents (ts-ai-runner 0.9.3): `claude`, `codex`, `gemini`,
 `gemini-api`, `pi`, `omp`, `opencode`, `antigravity-cli`, `openclaw`, `hermes`, `grok`, `deepseek`, `fx`,
 `fm` (`antigravity` is a deprecated alias of `antigravity-cli`; `gemini-api-cli` is an alias of
-`gemini-api`). With `--specs`, lists the project's addressable agent specs — the
-declared `agent.fleet` members plus hand-authored `.spur/agents/` files (G72 R2) — instead
+`gemini-api`). Use `spur agent status` to list addressable agent specs.
+
+The hidden compatibility option `agent list --specs` lists declared `agent.fleet` members and
+hand-authored `.spur/agents/` files (G72 R2)
 (`<id> <type> <role> <executor> <purpose>` — role and executor are distinct columns; an undeclared
 role renders `unset`, 0544 R2/R4; `--json` includes the spec path plus `role`/`executor` fields,
 omitted when unset). Since 0848 `--specs` also merges live run status from the `spur self serve`
@@ -962,7 +965,7 @@ copy cannot shadow the bundled presets; the bundled fallback still applies. An e
 
 <a id="spur-workflow-show-workflowyaml---format-mermaidtodo---json--spur-workflow-validate-workflowyaml---json---no-schema--spur-workflow-run-workflowyaml---run-id-id---vars-json---dry-run---async---from-state-id---from-run-run-id---no-plan---detail-minimalinvocationfull---quiet--silent--verbose---trace-file---steer---no-log---json--spur-workflow-continue-run-id---yes---answer-yesnocancel----answer-text-text---async---no-log---json--spur-workflow-cancel-run-id---json--spur-workflow-list---json--spur-workflow-trace-run-id---workflow-name---status-s---since-date---last-n---follow---poll-ms---output---timeout-ms---json--spur-workflow-clean---older-than-minutes---force---logs---dry-run---json--spur-workflow-progress-run-id---json"></a>
 
-#### `spur workflow show <workflow.yaml> [--format <mermaid|todo>] [--json]` · `spur workflow validate <workflow.yaml> [--json] [--no-schema]` · `spur workflow run <workflow.yaml> [--run-id <id>] [--vars <json>] [--dry-run] [--async] [--from <state-id>] [--from-run <run-id>] [--no-plan] [--detail <minimal|invocation|full>] [--quiet|--silent|--verbose] [--trace-file] [--steer] [--no-log] [--json]` · `spur workflow continue [run-id] [--yes] [--answer <yes|no|cancel> | --answer-text <text>] [--async] [--no-log] [--json]` · `spur workflow cancel <run-id> [--json]` · `spur workflow list [--json]` · `spur workflow trace [run-id] [--workflow <name>] [--status <s>] [--since <date>] [--last <n>] [--follow] [--poll <ms>] [--output] [--timeout <ms>] [--json]` · `spur workflow clean [--older-than <minutes>] [--force] [--logs] [--dry-run] [--json]` · `spur workflow progress <run-id> [--json]`
+#### `spur workflow show <workflow.yaml> [--format <mermaid|todo>] [--json]` · `spur workflow validate <workflow.yaml> [--json] [--no-schema]` · `spur workflow run <workflow.yaml> [--run-id <id>] [--vars <json>] [--dry-run] [--async] [--from <state-id>] [--from-run <run-id>] [--no-plan] [--detail <minimal|invocation|full>] [--quiet|--silent|--verbose] [--trace-file] [--steer] [--no-log] [--json]` · `spur workflow continue [run-id] [--yes] [--answer <yes|no|cancel> | --answer-text <text>] [--async] [--no-log] [--json]` · `spur workflow cancel <run-id> [--json]` · `spur workflow list [--json]` · `spur workflow trace [run-id] [--workflow <name>] [--status <s>] [--since <date>] [--last <n>] [--view progress] [--follow] [--poll <ms>] [--output] [--timeout <ms>] [--json]` · `spur workflow clean [--older-than <minutes>] [--force] [--logs] [--dry-run] [--json]`
 
 > **Shipped surface (ADR-045 / feature D2, tasks 0426–0429):** `run --no-log` opts out of the
 > consolidated `.spur/run/<RUNID>.log` (retained by default otherwise); `trace --follow --output`
@@ -970,6 +973,9 @@ copy cannot shadow the bundled presets; the bundled fallback still applies. An e
 clean` reclaims retained logs older than `workflows.logRetentionDays` (default 30 days). Shapes:
 > [`design/workflow-run-log.md`](workflow-run-log.md).
 
+- `trace <run-id> --view progress` renders the workflow progress projection. The hidden
+  `workflow progress <run-id>` alias uses the same renderer. The view requires a run ID and
+  rejects `--follow` and `--output`.
 - `show <file> [--format <mermaid|todo>] [--json]` — read-only projection of a definition (0695/D7).
   Default prints the fenced mermaid FSM diagram, byte-identical to the pre-flag output (0620).
   `--format todo` prints a declared-step checklist — one `- [ ] <id>` per state/node in declaration
