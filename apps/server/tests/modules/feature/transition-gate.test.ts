@@ -82,11 +82,17 @@ const CLEAN_FEATURE = (id: string, status: string): string =>
         '',
     ].join('\n');
 
-/**
- * Both P2 tests reach the D63 completion gate, which captures a real git-tree proof digest over the
- * whole checkout (measured 0.4-0.9 s warm; the whole-suite CI run pushes it past bun's 5 s default).
- */
-const PROOF_CAPTURE_TIMEOUT_MS = 30_000;
+/** Give the receipt guard stable Git inputs in the same project as the feature and run store. */
+function initProofRepo(root: string): void {
+    for (const args of [
+        ['init', '--quiet'],
+        ['-c', 'user.name=Test', '-c', 'user.email=test@example.com', 'commit', '--allow-empty', '-qm', 'fixture'],
+    ]) {
+        const result = Bun.spawnSync(['git', ...args], { cwd: root });
+        expect(result.exitCode, result.stderr.toString()).toBe(0);
+    }
+    writeFileSync(join(root, '.git', 'info', 'exclude'), '/.spur/run/\n', { flag: 'a' });
+}
 
 /** Hermetic synthetic project; dir names deliberately avoid the real corpus layout. */
 function makeCtx(features: Record<string, string>, content: (id: string, status: string) => string = FEATURE) {
@@ -121,9 +127,7 @@ function makeCtx(features: Record<string, string>, content: (id: string, status:
 /**
  * Record a current PASS receipt backed by a terminal run row + registered
  * artifact, exactly as the production verification pass would (D63 task 0915).
- * The guard's in-process check captures its digest against the PROCESS cwd, so
- * the fixture mirrors that while the receipt itself lives under the project's
- * run dir and the server's own DB holds the recording run.
+ * The digest and the receipt both belong to the project served by the context.
  */
 async function recordServerReceipt(
     ctx: ServerContext,
@@ -135,12 +139,12 @@ async function recordServerReceipt(
     const raw = readFileSync(featureFile, 'utf8');
     let learnings: string | undefined;
     try {
-        learnings = readFileSync(join(process.cwd(), '.spur', 'context', 'learnings.md'), 'utf8');
+        learnings = readFileSync(join(root, '.spur', 'context', 'learnings.md'), 'utf8');
     } catch {
         learnings = undefined;
     }
-    const inputDigest = await captureFeatureReceiptDigest(process.cwd(), raw, learnings);
-    const selected = await resolveWorkflowDefinition(process.cwd(), 'feature-lifecycle');
+    const inputDigest = await captureFeatureReceiptDigest(root, raw, learnings);
+    const selected = await resolveWorkflowDefinition(root, 'feature-lifecycle');
     const verificationCmd = DEFAULT_FEATURE_VERIFICATION_CMD;
     const runId = `run-${featureId.toLowerCase()}`;
     const running = await startFeatureVerificationReceipt(fs, ctx.runDir, {
@@ -222,41 +226,35 @@ describe('server feature.transition guard (task 1137 R2)', () => {
         }
     });
 
-    test(
-        'P2 remediation — a receipt-less verifying → done over the server path is denied',
-        async () => {
-            // Strict-clean: without wiring runDir + the run-store port, the D63 receipt
-            // gate never fires and this hop would commit unguarded.
-            const { ctx, featurePath, cleanup } = makeCtx({ F9: 'verifying' }, CLEAN_FEATURE);
-            try {
-                const before = readFileSync(featurePath('F9'), 'utf8');
-                await expect(ctx.transitionFeature({ id: 'F9', to: 'done' })).rejects.toThrow(GuardDeniedError);
-                await expect(ctx.transitionFeature({ id: 'F9', to: 'done' })).rejects.toThrow(
-                    /completion evidence rejected/,
-                );
-                expect(readFileSync(featurePath('F9'), 'utf8')).toBe(before);
-            } finally {
-                cleanup();
-            }
-        },
-        PROOF_CAPTURE_TIMEOUT_MS,
-    );
+    test('P2 remediation — a receipt-less verifying → done over the server path is denied', async () => {
+        // Strict-clean: without wiring runDir + the run-store port, the D63 receipt
+        // gate never fires and this hop would commit unguarded.
+        const { ctx, root, featurePath, cleanup } = makeCtx({ F9: 'verifying' }, CLEAN_FEATURE);
+        try {
+            initProofRepo(root);
+            const before = readFileSync(featurePath('F9'), 'utf8');
+            await expect(ctx.transitionFeature({ id: 'F9', to: 'done' })).rejects.toThrow(GuardDeniedError);
+            await expect(ctx.transitionFeature({ id: 'F9', to: 'done' })).rejects.toThrow(
+                /completion evidence rejected/,
+            );
+            expect(readFileSync(featurePath('F9'), 'utf8')).toBe(before);
+        } finally {
+            cleanup();
+        }
+    });
 
-    test(
-        'P2 remediation — a current PASS receipt validates over the server path (runDir + run-store port wired)',
-        async () => {
-            const { ctx, root, featurePath, cleanup } = makeCtx({ F9: 'verifying' }, CLEAN_FEATURE);
-            try {
-                await recordServerReceipt(ctx, root, featurePath('F9'), 'F9');
-                const result = await ctx.transitionFeature({ id: 'F9', to: 'done' });
-                expect(result.toStatus).toBe('done');
-                expect(readFileSync(featurePath('F9'), 'utf8')).toContain('status: done');
-            } finally {
-                cleanup();
-            }
-        },
-        PROOF_CAPTURE_TIMEOUT_MS,
-    );
+    test('P2 remediation — a current PASS receipt validates over the server path (runDir + run-store port wired)', async () => {
+        const { ctx, root, featurePath, cleanup } = makeCtx({ F9: 'verifying' }, CLEAN_FEATURE);
+        try {
+            initProofRepo(root);
+            await recordServerReceipt(ctx, root, featurePath('F9'), 'F9');
+            const result = await ctx.transitionFeature({ id: 'F9', to: 'done' });
+            expect(result.toStatus).toBe('done');
+            expect(readFileSync(featurePath('F9'), 'utf8')).toContain('status: done');
+        } finally {
+            cleanup();
+        }
+    });
 
     test('AC5 — the task→feature reopen hook still reopens verifying → active with one History line', async () => {
         const { ctx, featurePath, cleanup } = makeCtx({ F2: 'verifying' });

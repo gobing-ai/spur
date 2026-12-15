@@ -657,7 +657,7 @@ export function createServerContext(appRt: ApplicationRuntime, options: CreateSe
             // directly. 1137 P2: wire the same `runDir` + run-store port the CLI's
             // shell guards pass, or the D63 completion receipt never fires over HTTP
             // and a receipt-less feature could reach `done`.
-            featureCheckSvc ??= new FeatureCheckService(fs);
+            featureCheckSvc ??= new FeatureCheckService(fs, undefined, cwd);
             const tasksDirs = [...new Set([folders.tasksDir, ...Object.keys(folders.foldersConfig.folders)])];
             return transitionFeatureGuarded(
                 {
