@@ -39,7 +39,7 @@ Preserve top-level ok/packageJson/spurConfig/git/agentSpecs/decisionMaker/target
 | installation | Running executable/version, source versus packed/standalone provenance, PATH resolution, known installed asset locations; no network update check |
 | configuration | Existing merged config metadata, global/project locations and load errors; no secret values or config write |
 | schema | Existing database/ledger inspection, reusing migrate --check and CLI ledger reads without getDb creation/migration |
-| dependencies | PATH/readiness for required tools and optional rg/zg/a2a/Superskill; no installation, embedding/index refresh or authentication |
+| dependencies | PATH/readiness for required tools and optional rg/sg/zg/Superskill; no installation, embedding/index refresh or authentication |
 | projects | Existing registry/server readiness; no start, stop or registry refresh writes |
 | agents | Same spec/process data as agent status with bounded existing server request; no doctor execution or quota refresh |
 | decisions | Same maker/catalog/readiness data as decision status, retaining current decisionMaker summary; never execute a decision |
@@ -54,20 +54,24 @@ The current decision status handler calls getDb(), and openExistingDb is not a s
 
 ## 4. Self install target and lifecycle split
 
-Choose a new flat verb: `spur self install [--with <tool>...] [--json] [--json-envelope]`. Tool choices are zg, a2a and sp-plugin. Bare install converges Spur's machine-owned global seeds and reports missing optional tools; explicit --with selects network/package-manager work. It never scaffolds cwd, edits a shell profile, migrates a project DB or replaces a running binary. Keep project init and schema migrate contracts separate.
+`spur self install [--with <tool>...] [--json] [--json-envelope]` handles machine setup.
+Bare install seeds global rules and config, preserving existing files. The selectable tools are
+`rg`, `sg`, `kev`, `zg` and `sp-plugin`. The first two verify the actual tool version.
+`kev` reuses an available endpoint or runs the shipped installer. The installer uses a LaunchAgent
+on macOS and a background process on Linux/WSL. `sp-plugin` delegates to Superskill using the
+bundled marketplace root. Spur's A2A transport uses native HTTP+JSON.
 
-Use existing global seed code, extracting it from init into app/config services as needed. Preserve custom config by default. Existing init --adopt-global-config remains the explicit backed-up replacement path; install introduces no force overwrite. Optional plugin setup invokes the supported Superskill install contract only on explicit selection; missing Superskill is an actionable step failure, never a silent adapter copy. Determine supported flags from installed CLI help at implementation time.
+The report is `{ok, changed, steps: [{name, state, required, message}]}`, with state
+`created|unchanged|skipped|failed`. Exit 0 means every required or selected step succeeded.
+Exit 1 reports a setup failure. Invalid operands exit 2 before setup. This command leaves project
+scaffolding to `self init` and database migration to `self migrate`.
 
-Step results: {name, state: created|unchanged|skipped|failed, required, message}, with ok and changed summary. Exit 0 if required seeds succeed and every explicitly selected step succeeds; exit 1 for a required or selected failure, exit 2 for invalid usage. Unselected optional tools appear skipped with instructions. Existing healthy binaries are detected before invoking package managers. Avoid a separate install database/journal: filesystem/config/PATH observations are the resume authority. Repeated install must leave healthy Spur-owned seed bytes and mtimes unchanged and avoid duplicate registration/PATH/plugin entries. Superskill owns adapter convergence; its supported installer may refresh timestamps, so do not infer a reliable adapter stamp or require cross-tool timestamp identity. The supported delegation is superskill install sp --marketplace <bundled marketplace directory>; use its default configured targets and do not invent a JSON flag. Missing bundled seed assets are a required failure, not successful zero-file seeding. Install also bypasses project DB boot before dispatch.
-
-The POSIX installer remains the unavoidable first-binary bootstrap: OS/arch selection, download/checksum verification, atomic rename and cleanup. Delegate ALL post-download setup to the installed `self install` (absolute installed binary path). Preserve SPUR_VERSION, SPUR_INSTALL, SPUR_RELEASE_URL and existing verification behavior. Translate SPUR_INSTALL_ZG/A2A defaults to explicit --with requests to retain shell-installer compatibility; direct self install remains opt-in for optional tools. Stop swallowing required setup failures. If a requested optional tool fails after binary acquisition, retain the verified binary, show all step outcomes and return nonzero; a repeat retries the failed step. The bootstrap's acquisition checks cannot be delegated before the first binary exists; document this exception instead of copying a second downloader into the CLI.
-
-Source, npm and standalone invocations must converge on identical setup services and resolve shipped assets independently of source-tree-relative paths.
-
-Standalone compilation stages the same filtered config tree as package bundling and embeds it with
-Bun's `--asset` option. Rule seeding falls back to that shipped `config/rules` tree when the rule
-engine's development assets are absent. No generated asset copy or post-install download is needed.
-The no-Homebrew A2A route retains the existing curl/bash installer and `SPUR_INSTALL` destination.
+The shell installer verifies and atomically installs the release binary, then delegates setup to
+that binary with `--with rg --with sg --with kev`. `SPUR_INSTALL_SEARCH=0` and
+`SPUR_INSTALL_KEV=0` skip the corresponding tools, while `SPUR_INSTALL_ZG=1` selects zg.
+If setup fails, the verified binary is still available for retry. Standalone builds embed the
+filtered config tree and the same Kev installer used by the npm bundle. The Bun package and
+Superskill adapter installations are followed by an explicit `spur self install` invocation.
 
 ## 5. Builder target and source bootstrap
 

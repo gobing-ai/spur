@@ -155,6 +155,67 @@ describe('spur self install — usage validation', () => {
 });
 
 describe('spur self install — selected optional tools', () => {
+    test('checks actual rg and ast-grep executables and reuses an available Kev endpoint', async () => {
+        const fx = await fixture();
+        try {
+            await fixtureBin(fx.root, 'rg', "echo 'ripgrep 15.0.0'");
+            await fixtureBin(fx.root, 'sg', "echo 'ast-grep 0.50.0'");
+            await fixtureBin(fx.root, 'curl', 'case "$*" in */v1/models) exit 0 ;; *) exit 1 ;; esac');
+            const result = await runCli(
+                ['self', 'install', '--with', 'rg', '--with', 'sg', '--with', 'kev', '--json'],
+                fx.cwd,
+                fx.env,
+            );
+            expect(result.code, result.stderr).toBe(0);
+            const report = result.json as InstallJson;
+            for (const tool of ['rg', 'sg', 'kev']) {
+                expect(report.steps.find((step) => step.name === tool)?.state).toBe('unchanged');
+            }
+        } finally {
+            await fx.cleanup();
+        }
+    });
+
+    test('starts Kev on Linux without systemd and reuses it on the next install', async () => {
+        const fx = await fixture();
+        try {
+            const checkout = join(fx.home, 'tools', 'kev');
+            await mkdir(join(checkout, '.git'), { recursive: true });
+            await writeFile(join(checkout, 'pyproject.toml'), '');
+            await fixtureBin(fx.root, 'uname', 'echo Linux');
+            await fixtureBin(fx.root, 'curl', 'test -f "$HOME/kev-ready"');
+            await fixtureBin(fx.root, 'flock', 'shift 2; exec "$@"');
+            await fixtureBin(fx.root, 'uv', 'if [ "$1" = run ]; then touch "$HOME/kev-ready"; fi');
+            const args = ['self', 'install', '--with', 'kev', '--json'];
+            for (const state of ['created', 'unchanged'] as const) {
+                const result = await runCli(args, fx.cwd, fx.env);
+                const report = result.json as InstallJson;
+                const kev = report.steps.find((step) => step.name === 'kev');
+                expect(result.code, kev?.message).toBe(0);
+                expect(kev?.state).toBe(state);
+            }
+        } finally {
+            await fx.cleanup();
+        }
+    });
+
+    test('a configured but unavailable Kev endpoint fails instead of starting a different local server', async () => {
+        const fx = await fixture();
+        try {
+            await fixtureBin(fx.root, 'curl', 'exit 7');
+            const result = await runCli(['self', 'install', '--with', 'kev', '--json'], fx.cwd, {
+                ...fx.env,
+                KEV_BASE_URL: 'http://kev.example:8008',
+            });
+            const report = result.json as InstallJson;
+            expect(result.code).toBe(1);
+            expect(report.steps.find((step) => step.name === 'kev')?.message).toContain('KEV_BASE_URL is unavailable');
+            expect(existsSync(join(fx.home, 'tools', 'kev'))).toBe(false);
+        } finally {
+            await fx.cleanup();
+        }
+    });
+
     test('rejects retired --with a2a with exit 2 because A2A uses native HTTP+JSON fetch', async () => {
         const fx = await fixture();
         try {

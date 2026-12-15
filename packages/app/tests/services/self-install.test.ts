@@ -73,8 +73,16 @@ describe('installSelf — seeds', () => {
         const report = await installSelf({ cwd: fx.root, env: fx.env }, { tools: [] });
         expect(report.ok).toBe(true);
         expect(report.changed).toBe(true);
-        expect(report.steps.map((step) => step.name)).toEqual(['rules', 'config', 'zg', 'sp-plugin']);
-        expect(report.steps.filter((step) => step.state === 'skipped')).toHaveLength(2);
+        expect(report.steps.map((step) => step.name)).toEqual([
+            'rules',
+            'config',
+            'rg',
+            'kev',
+            'sg',
+            'zg',
+            'sp-plugin',
+        ]);
+        expect(report.steps.filter((step) => step.state === 'skipped')).toHaveLength(5);
     });
 
     test('a rerun reports unchanged and changed=false', async () => {
@@ -150,7 +158,7 @@ describe('installSelf — optional tools', () => {
         );
         const zg = report.steps.find((step) => step.name === 'zg');
         expect(zg?.state).toBe('failed');
-        expect(zg?.message).toContain('not on PATH');
+        expect(zg?.message).toContain('unavailable on PATH');
     });
 
     test('a non-zero installer exit reports its last line and the manual remedy', async () => {
@@ -210,15 +218,16 @@ describe('installSelf — optional tools', () => {
             {
                 cwd: fx.root,
                 env: fx.env,
-                marketplaceDir: null,
+                fs: fakeFs([]),
                 runCommand: recordingRun({ exitCode: 0, stdout: '', stderr: '' }, calls),
             },
             { tools: ['sp-plugin'] },
         );
-        // `null` means "resolve it yourself"; resolution walks the real tree, so this asserts the
-        // step either found the bundled marketplace or failed loudly — never silently skipped.
         const plugin = report.steps.find((step) => step.name === 'sp-plugin');
-        expect(['unchanged', 'failed']).toContain(plugin?.state ?? '');
+        expect(plugin?.state).toBe('failed');
+        expect(plugin?.message).toContain('bundled marketplace');
+        expect(report.ok).toBe(false);
+        expect(calls).toEqual([]);
     });
 
     test('a missing superskill is a failure even when the tool is selected', async () => {
@@ -235,7 +244,7 @@ describe('installSelf — helpers', () => {
     test('the bundled marketplace directory resolves in this checkout', async () => {
         const { createNodeFileSystem } = await import('@gobing-ai/ts-runtime');
         const resolved = await resolveBundledMarketplaceDir(createNodeFileSystem(), import.meta.dir, process.execPath);
-        expect(resolved === null || resolved.endsWith('.claude-plugin')).toBe(true);
+        expect(resolved).toBe(join(import.meta.dir, '../../../..'));
     });
 
     test('the default runner reports the real exit code', async () => {

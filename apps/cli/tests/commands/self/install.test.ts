@@ -63,7 +63,7 @@ describe('spur self install — output', () => {
                 data: { ok: boolean; changed: boolean; steps: unknown[] };
             };
             expect(envelope.data.ok).toBe(true);
-            expect(envelope.data.steps).toHaveLength(4);
+            expect(envelope.data.steps).toHaveLength(7);
         } finally {
             await fx.cleanup();
         }

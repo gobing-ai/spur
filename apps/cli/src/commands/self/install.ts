@@ -1,5 +1,8 @@
+/// <reference path="../../config/shell-assets.d.ts" />
 import type { Command } from '@commander-js/extra-typings';
 import { type GatewayDaemonDeps, INSTALL_TOOLS, type InstallTool, installSelf } from '@gobing-ai/spur-app';
+// Bun embeds this shell source in both the npm bundle and compiled binary.
+import kevInstaller from '../../../../../scripts/install-kev.sh' with { type: 'text' };
 import { bootFree } from '../../boot-free-route';
 import type { CliContext } from '../../context';
 import { toEnvelopeJson, toJson } from '../../output';
@@ -26,7 +29,7 @@ export function registerInstallCommand(
     bootFree(self.command('install'))
         .summary('converge machine-wide Spur setup (global rules/config, optional tools)')
         .description(
-            'Copy the shipped global rules and config into the machine config root (never overwriting existing files) and report optional tool readiness. Repeat --with to also install an optional tool: zg, a2a, or the sp plugin adapters (delegated to superskill).',
+            'Copy the shipped global rules and config into the machine config root (never overwriting existing files) and report optional tool readiness. Repeat --with to also install an optional tool: rg, sg, Kev, zg, or the sp plugin adapters (delegated to Superskill).',
         )
         .option(
             '--with <tool>',
@@ -51,7 +54,7 @@ export function registerInstallCommand(
             }
 
             const report = await installSelf(
-                { cwd: context.cwd, env: context.env, fs: context.fs },
+                { cwd: context.cwd, env: context.env, fs: context.fs, kevInstaller },
                 { tools: dedupe(requested as InstallTool[]) },
             );
 

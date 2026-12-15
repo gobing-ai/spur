@@ -96,7 +96,7 @@ export interface SelfStatusAggregate {
 
 /** Tools Spur needs on PATH, and the optional ones it reports without installing. */
 const REQUIRED_TOOLS = ['git', 'bun'] as const;
-const OPTIONAL_TOOLS = ['rg', 'zg', 'a2a', 'superskill'] as const;
+const OPTIONAL_TOOLS = ['rg', 'sg', 'zg', 'superskill'] as const;
 
 /** A section that could not answer within the deadline, or that has no safe reader at all. */
 function unavailable(scope: SelfStatusScope, source: string, message: string): SelfStatusSection {
@@ -408,8 +408,12 @@ export async function collectSelfStatus(ctx: SelfStatusContext): Promise<SelfSta
                   message: 'no project database yet; `spur self migrate` creates it',
               };
 
+        const compiled = entry?.startsWith('/$bunfs/') === true;
         const required = await Promise.all(
-            REQUIRED_TOOLS.map(async (name) => ({ name, path: await whichOnPath(fs, name, ctx.env) })),
+            REQUIRED_TOOLS.filter((name) => name !== 'bun' || !compiled).map(async (name) => ({
+                name,
+                path: await whichOnPath(fs, name, ctx.env),
+            })),
         );
         const optional = await Promise.all(
             OPTIONAL_TOOLS.map(async (name) => ({ name, path: await whichOnPath(fs, name, ctx.env) })),

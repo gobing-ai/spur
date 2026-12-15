@@ -16,7 +16,7 @@ import {
  *  - **Machine seeds** (required): the shipped global rules and config layer, copied once and never
  *    overwritten. A seed pass that finds no bundled assets is a *failed* required step — zero files
  *    copied is broken packaging, not success.
- *  - **Optional tools** (`--with zg|sp-plugin`): network/package-manager work happens only when
+ *  - **Optional tools** (`--with rg|sg|kev|zg|sp-plugin`): network/package-manager work happens only when
  *    explicitly selected. A healthy binary is detected first and reported `unchanged`.
  *  - **Adapters** belong to Superskill: `sp-plugin` shells the supported
  *    `superskill install sp --marketplace <dir>` contract and reports the delegation instead of
@@ -25,7 +25,7 @@ import {
  * Nothing here scaffolds a project, migrates SQL, edits a shell profile or replaces a running
  * binary, and there is no install journal: the filesystem and PATH are the resume authority.
  */
-export const INSTALL_TOOLS = ['zg', 'sp-plugin'] as const;
+export const INSTALL_TOOLS = ['rg', 'kev', 'sg', 'zg', 'sp-plugin'] as const;
 
 /** Optional machine tools `spur self install --with <tool>` can install or verify. */
 export type InstallTool = (typeof INSTALL_TOOLS)[number];
@@ -65,17 +65,45 @@ export interface SelfInstallContext extends SeedContext {
     runCommand?: RunCommand;
     /** Directory holding `.claude-plugin/marketplace.json`; defaults to the bundled lookup. */
     marketplaceDir?: string | null;
+    /** Shell asset embedded by the CLI so compiled and packaged installs use the same installer. */
+    kevInstaller?: string;
 }
 
 /** Recipe for one optional tool: detection binary, installer commands, manual fallback text. */
 interface ToolRecipe {
     binary: string;
     /** Package manager that must exist for the automatic route, and its commands. */
-    managers: { manager: string; commands: string[][] }[];
+    managers: { manager: string; commands: string[][]; system?: boolean }[];
     manual: string;
 }
 
-const RECIPES: Record<Exclude<InstallTool, 'sp-plugin'>, ToolRecipe> = {
+const RECIPES: Record<Exclude<InstallTool, 'kev' | 'sp-plugin'>, ToolRecipe> = {
+    rg: {
+        binary: 'rg',
+        managers: [
+            { manager: 'brew', commands: [['install', 'ripgrep']] },
+            ...(process.platform === 'linux'
+                ? [
+                      { manager: 'apt-get', commands: [['install', '-y', 'ripgrep']], system: true },
+                      { manager: 'dnf', commands: [['install', '-y', 'ripgrep']], system: true },
+                      { manager: 'pacman', commands: [['-S', '--needed', '--noconfirm', 'ripgrep']], system: true },
+                      { manager: 'zypper', commands: [['--non-interactive', 'install', 'ripgrep']], system: true },
+                  ]
+                : []),
+            { manager: 'cargo', commands: [['install', '--locked', 'ripgrep']] },
+        ],
+        manual: 'brew install ripgrep (macOS) or sudo apt-get install ripgrep (Debian/Ubuntu/WSL); see https://github.com/BurntSushi/ripgrep#installation',
+    },
+    sg: {
+        binary: 'sg',
+        managers: [
+            { manager: 'brew', commands: [['install', 'ast-grep']] },
+            { manager: 'uv', commands: [['tool', 'install', 'ast-grep-cli']] },
+            { manager: 'npm', commands: [['install', '-g', '@ast-grep/cli']] },
+            { manager: 'cargo', commands: [['install', '--locked', 'ast-grep']] },
+        ],
+        manual: 'install ast-grep and put its sg before the system sg on PATH; see https://ast-grep.github.io/guide/quick-start.html',
+    },
     zg: {
         binary: 'zg',
         managers: [
@@ -114,20 +142,18 @@ export async function resolveBundledMarketplaceDir(
 ): Promise<string | null> {
     let dir = moduleDir;
     for (;;) {
-        if (await fs.exists(join(dir, '.claude-plugin', 'marketplace.json'))) return join(dir, '.claude-plugin');
+        if (await fs.exists(join(dir, '.claude-plugin', 'marketplace.json'))) return dir;
         const parent = dirname(dir);
         if (parent === dir) break;
         dir = parent;
     }
     const beside = dirname(execPath);
-    return (await fs.exists(join(beside, '.claude-plugin', 'marketplace.json')))
-        ? join(beside, '.claude-plugin')
-        : null;
+    return (await fs.exists(join(beside, '.claude-plugin', 'marketplace.json'))) ? beside : null;
 }
 
-/** First non-empty stderr/stdout line, for an actionable one-line step message. */
+/** Last non-empty stderr/stdout line, for an actionable one-line step message. */
 function lastLine(result: CommandResult): string {
-    const text = `${result.stderr}\n${result.stdout}`;
+    const text = result.stderr.trim() || result.stdout;
     return (
         text
             .split('\n')
@@ -184,6 +210,25 @@ async function toolStep(
         };
     }
 
+    if (tool === 'kev') {
+        if (ctx.kevInstaller === undefined) {
+            return {
+                name: tool,
+                state: 'failed',
+                required,
+                message: 'bundled Kev installer is missing; reinstall Spur',
+            };
+        }
+        const result = await run('sh', ['-c', ctx.kevInstaller, 'install-kev']);
+        const existing = result.stdout.startsWith('install-kev: reusing ');
+        return {
+            name: tool,
+            state: result.exitCode !== 0 ? 'failed' : existing ? 'unchanged' : 'created',
+            required,
+            message: lastLine(result) || `Kev installer exited ${result.exitCode}`,
+        };
+    }
+
     if (tool === 'sp-plugin') {
         const marketplace =
             ctx.marketplaceDir ?? (await resolveBundledMarketplaceDir(fs, import.meta.dirname, process.execPath));
@@ -223,8 +268,14 @@ async function toolStep(
     }
 
     const recipe = RECIPES[tool];
-    const existing = which(recipe.binary, ctx.env);
-    if (existing !== null) {
+    const ready = async () => {
+        const binary = which(recipe.binary, ctx.env);
+        if (binary === null) return false;
+        if (tool === 'zg') return true;
+        const version = await run(binary, ['--version']);
+        return version.exitCode === 0 && version.stdout.startsWith(tool === 'rg' ? 'ripgrep ' : 'ast-grep ');
+    };
+    if (await ready()) {
         return { name: tool, state: 'unchanged', required, message: `${recipe.binary} already on PATH` };
     }
     let route: ToolRecipe['managers'][number] | undefined;
@@ -242,8 +293,10 @@ async function toolStep(
             message: `no supported package manager on PATH; install manually: ${recipe.manual}`,
         };
     }
+    const manager = route.system === true && process.getuid?.() !== 0 ? 'sudo' : route.manager;
     for (const args of route.commands) {
-        const result = await run(route.manager, args);
+        const commandArgs = manager === 'sudo' ? ['-n', route.manager, ...args] : args;
+        const result = await run(manager, commandArgs);
         if (result.exitCode !== 0) {
             return {
                 name: tool,
@@ -253,13 +306,13 @@ async function toolStep(
             };
         }
     }
-    if (which(recipe.binary, ctx.env) === null) {
+    if (!(await ready())) {
         // The package manager exited 0 but the binary is still not resolvable — report what is true.
         return {
             name: tool,
             state: 'failed',
             required,
-            message: `${route.manager} reported success but ${recipe.binary} is not on PATH; open a new shell or add its bin directory`,
+            message: `${route.manager} reported success but ${recipe.binary} is unavailable on PATH; add its bin directory before any conflicting binary`,
         };
     }
     return { name: tool, state: 'created', required, message: `installed via ${route.manager}` };

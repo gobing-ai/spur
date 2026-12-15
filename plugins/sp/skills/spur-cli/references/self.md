@@ -178,15 +178,15 @@ the resolved port/url without starting the server). Full flag semantics: **[serv
 ```bash
 spur self install                          # converge machine seeds, report optional tools
 spur self install --with zg                # also install the zg hybrid-search CLI
-spur self install --with zg --with a2a     # repeatable; one flag per tool
+spur self install --with rg --with sg --with kev   # repeatable; default harness toolchain
 spur self install --json                   # machine-readable report
 ```
 
 Owns the machine layer only: it copies the shipped global rules and config into the machine config
 root (`SPUR_GLOBAL_RULES_DIR` when set, else `~/.config/spur`), never overwriting an existing file,
-and reports the optional tools (`zg`, `a2a`, `sp-plugin`) it did not touch. `--with <tool>` is what
+and reports the optional tools (`rg`, `sg`, `kev`, `zg`, `sp-plugin`) it did not touch. `--with <tool>` is what
 performs network or package-manager work; a tool already on PATH reports `unchanged` and nothing is
-installed. `sp-plugin` delegates to `superskill install sp --marketplace <dir>` — Superskill owns
+installed. `kev` requires a ready endpoint and installs a local server when needed. `sp-plugin` delegates to `superskill install sp --marketplace <dir>` — Superskill owns
 adapter state, so this verb never copies adapters itself.
 
 It never scaffolds the current directory (`spur self init`), migrates SQL (`spur self migrate`),
