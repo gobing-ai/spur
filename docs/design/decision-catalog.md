@@ -235,7 +235,7 @@ decisions.
 # ~/.config/spur/config.yaml (documented in the shipped config/config.global.yaml)
 decisions:
     paths: []                # optional extra catalog folders (registered layer)
-    maker: kev-local         # default DecisionMaker for every decision point (1559)
+    maker: kev-local         # KEV_BASE_URL and optional KEV_API_KEY are environment variables         # default DecisionMaker for every decision point (1559)
     makers:                  # per-decision-point overrides
         failure-class: laya-local
 ```

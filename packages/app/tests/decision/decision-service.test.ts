@@ -567,7 +567,7 @@ decisions:
 `;
 
     const clearEnv = (): void => {
-        for (const key of ['TYPESAFE_API_KEY', 'KEV_BASE_URL', 'LAYA_MODEL_DIR', 'GEMINI_API_KEY']) {
+        for (const key of ['TYPESAFE_API_KEY', 'KEV_BASE_URL', 'KEV_API_KEY', 'LAYA_MODEL_DIR', 'GEMINI_API_KEY']) {
             removeEnvVar(key);
         }
     };
@@ -614,6 +614,43 @@ decisions:
         });
         // The per-call flag still outranks every configured source (single-name semantics).
         expect((await configured.decide('pick-lane', {}, { maker: 'gemini' })).maker).toBe('gemini');
+    });
+
+    test('uses the configured Kev bearer for both decisions and readiness probes', async () => {
+        const expectedKey = 'fixture-kev-token';
+        const server = Bun.serve({
+            port: 0,
+            hostname: '127.0.0.1',
+            fetch: (request) => {
+                if (request.headers.get('authorization') !== `Bearer ${expectedKey}`) {
+                    return new Response(null, { status: 401 });
+                }
+                return Response.json({
+                    model: 'kev-latest',
+                    answers: {
+                        'pick-lane': {
+                            type: 'choice',
+                            choice: 'fast',
+                            confidence: 0.93,
+                            probabilities: { fast: 0.93, slow: 0.07 },
+                        },
+                    },
+                });
+            },
+        });
+        try {
+            await withEnv({ KEV_BASE_URL: `http://127.0.0.1:${server.port}`, KEV_API_KEY: expectedKey }, async () => {
+                const root = await newRoot();
+                roots.push(root);
+                await writeCatalog(root, 'floor.yaml', FLOOR_CATALOG);
+                const service = await getDecisionService(null, root, join(root, 'shared'));
+                expect(await service.decide('pick-lane', {})).toMatchObject({ source: 'model', value: 'fast' });
+                expect(await service.probeMaker('pick-lane', 'kev-local', {}, 2_000)).toMatchObject({ ok: true });
+                expect(JSON.stringify(service.status())).not.toContain(expectedKey);
+            });
+        } finally {
+            server.stop(true);
+        }
     });
 
     test('R3: a caller-managed Kev answers over the real wire and an outage serves the declared fallback', async () => {

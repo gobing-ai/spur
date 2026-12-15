@@ -721,6 +721,7 @@ function buildRegistry(
 ): DecisionMakerRegistry {
     const providerOptions: BuiltinProviderOptions = {
         ...overrides,
+        'kev-local': { apiKey: env.KEV_API_KEY?.trim() || undefined, ...overrides['kev-local'] },
         clef: { accountId: env.CLOUDFLARE_ACCOUNT_ID, apiToken: env.CLOUDFLARE_AUTH_TOKEN ?? '' },
     };
     return new DecisionMakerRegistry({ builtins: { providerOptions, env } });
@@ -733,7 +734,7 @@ function buildRegistry(
  */
 const MAKER_REQUIREMENTS: Record<string, readonly string[]> = {
     typesafe: ['TYPESAFE_API_KEY'],
-    'kev-local': ['a caller-managed Kev server at KEV_BASE_URL (default http://127.0.0.1:8008)'],
+    'kev-local': ['a reachable Kev server at KEV_BASE_URL (default http://127.0.0.1:8008); KEV_API_KEY if required'],
     'llm-agent': ['an installed, configured coding-agent CLI'],
     'fm-local': ['the local foundation-model runtime'],
     'laya-local': ['LAYA_MODEL_DIR'],
