@@ -273,15 +273,6 @@ agent:
       - { role: coder, id: coder-1 }
       - { role: reviewer, id: reviewer-1 }
       - { id: tslibs-coder, enabled: false, project: ts-libs, member: coder-1, authEnv: SPUR_A2A_TOKEN } # outbound A2A peer → ts-libs coder-1 (address spur-new-tslibs-coder)
-      # Separate-host peer (task 1579 AC4): the Mac mini's spur-new coder-1 behind Cloudflare
-      # Access. Writer branches land on the shared GitHub origin. Enable once the three variables exist.
-      - id: macmini-coder
-        enabled: false
-        a2a: https://spur.robinmin.net/spur/a2a/members/spur-coder-1
-        authEnv: SPUR_A2A_TOKEN
-        headersEnv:
-          CF-Access-Client-Id: CF_ACCESS_CLIENT_ID
-          CF-Access-Client-Secret: CF_ACCESS_CLIENT_SECRET
 
   # Routing-ladder kill-switch (111 R1) — merges into the global agent.executors entry by
   # name: the agy-gemini flash-high reviewer burned its turn budget on 1276's large diff

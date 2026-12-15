@@ -456,15 +456,6 @@
                                         "items": { "type": "string", "minLength": 1 },
                                         "minItems": 1
                                     },
-                                    "headersEnv": {
-                                        "type": "object",
-                                        "description": "Edge-gateway headers sent on every request to this member, card discovery included: header name -> NAME of the environment variable holding its value (for example Cloudflare Access CF-Access-Client-Id / CF-Access-Client-Secret). Authorization, Content-Type and Accept are refused; a redirect is refused so the values never follow it.",
-                                        "propertyNames": { "pattern": "^[A-Za-z0-9!#$%&'*+.^_`|~-]+$" },
-                                        "additionalProperties": {
-                                            "type": "string",
-                                            "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
-                                        }
-                                    },
                                     "purpose": {
                                         "type": "string",
                                         "description": "Free-form member purpose; `orchestrator` is the value the orchestrator pointer binds to."

@@ -39,8 +39,6 @@ export interface A2aMemberRef {
     authEnv?: string;
     /** Credential command (argv, no shell) whose stdout is the bearer token (1546 R1/R3). */
     tokenCommand?: string[];
-    /** Edge-gateway header name → variable NAME, sent on every request (e.g. Cloudflare Access). */
-    headersEnv?: Record<string, string>;
 }
 
 /**
@@ -394,26 +392,6 @@ export class A2aHttpClient implements A2aClient {
         return withScheme.replace(/\/+$/, '').replace(/\/\.well-known\/agent-card\.json$/, '');
     }
 
-    /**
-     * The member's edge-gateway headers (`headersEnv`), read per request and never cached. An unset
-     * variable throws before any request: a half-credentialed call would only reach a login page.
-     * With edge headers a redirect is refused, because `fetch` would forward custom headers (unlike
-     * Authorization) to whatever host the redirect names.
-     */
-    private edgeHeaders(member: A2aMemberRef): { headers: Record<string, string>; init: { redirect?: 'error' } } {
-        const entries = Object.entries(member.headersEnv ?? {});
-        if (entries.length === 0) return { headers: {}, init: {} };
-        const headers: Record<string, string> = {};
-        for (const [name, variable] of entries) {
-            const value = this.env[variable];
-            if (value === undefined || value === '') {
-                throw new Error(`member "${member.instanceId}" edge header variable "${variable}" is unset`);
-            }
-            headers[name] = value;
-        }
-        return { headers, init: { redirect: 'error' } };
-    }
-
     private cardRef(member: A2aMemberRef): string {
         if (member.a2a === undefined || member.a2a === '') {
             throw new Error(`member "${member.instanceId}" has no a2a Agent Card declaration`);
@@ -451,13 +429,10 @@ export class A2aHttpClient implements A2aClient {
                 ? undefined
                 : setTimeout(() => localController.abort(), Math.max(0, deadline - this.now()));
         try {
-            const edge = this.edgeHeaders(member);
             const send = async (token: string | undefined): Promise<Response> =>
                 await this.fetchImpl(`${this.baseUrl(member)}${path}`, {
                     method: init.method,
-                    ...edge.init,
                     headers: {
-                        ...edge.headers,
                         accept: 'application/json',
                         ...(init.body === undefined ? {} : { 'content-type': 'application/json' }),
                         ...(token === undefined ? {} : { authorization: `Bearer ${token}` }),
@@ -600,12 +575,9 @@ export class A2aHttpClient implements A2aClient {
      */
     async *subscribe(member: A2aMemberRef, taskId: string, signal?: AbortSignal): AsyncGenerator<A2aClientTask> {
         const token = await this.token(member, signal === undefined ? {} : { signal });
-        const edge = this.edgeHeaders(member);
         const response = await this.fetchImpl(`${this.baseUrl(member)}/tasks/${encodeURIComponent(taskId)}:subscribe`, {
             method: 'POST',
-            ...edge.init,
             headers: {
-                ...edge.headers,
                 accept: 'text/event-stream',
                 'content-type': 'application/json',
                 ...(token === undefined ? {} : { authorization: `Bearer ${token}` }),

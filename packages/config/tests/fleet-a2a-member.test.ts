@@ -31,26 +31,6 @@ describe('1334 R1: A2A fleet member declaration', () => {
         }
     });
 
-    test('headersEnv maps edge-gateway header names to variable NAMES (e.g. Cloudflare Access)', () => {
-        const member = FleetMemberSchema.parse({
-            a2a: 'https://spur.example.test',
-            authEnv: 'REMOTE_A2A_TOKEN',
-            headersEnv: { 'CF-Access-Client-Id': 'CF_ACCESS_CLIENT_ID', 'CF-Access-Client-Secret': 'CF_ACCESS_SECRET' },
-        });
-        expect(member.headersEnv).toEqual({
-            'CF-Access-Client-Id': 'CF_ACCESS_CLIENT_ID',
-            'CF-Access-Client-Secret': 'CF_ACCESS_SECRET',
-        });
-        // A value is a variable name, never the credential itself.
-        expect(() => FleetMemberSchema.parse({ a2a: './card.json', headersEnv: { 'X-Edge': 'abc=def' } })).toThrow();
-        // Not an HTTP header name.
-        expect(() => FleetMemberSchema.parse({ a2a: './card.json', headersEnv: { 'X Edge': 'EDGE' } })).toThrow();
-        // Headers the transport owns cannot be overridden: Authorization stays authEnv/tokenCommand's.
-        for (const reserved of ['Authorization', 'content-type', 'Accept']) {
-            expect(() => FleetMemberSchema.parse({ a2a: './card.json', headersEnv: { [reserved]: 'EDGE' } })).toThrow();
-        }
-    });
-
     test('1546 R1: tokenCommand is an argv array, never a shell string', () => {
         const member = FleetMemberSchema.parse({
             id: 'remote',
