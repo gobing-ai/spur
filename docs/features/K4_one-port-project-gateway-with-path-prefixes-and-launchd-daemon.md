@@ -2,11 +2,11 @@
 schema_version: 1
 id: "K4"
 name: "One-port project gateway with path prefixes and launchd daemon"
-status: active
+status: done
 priority: P2
 tags: []
 created_at: "2026-11-17T00:02:35.082Z"
-updated_at: "2026-11-22T17:31:25.952Z"
+updated_at: "2026-12-15T06:24:43.246Z"
 ---
 
 # K4: One-port project gateway with path prefixes and launchd daemon
@@ -172,4 +172,6 @@ Follow-up: inspect the feature’s receipt findings, run `/sp-dev-verify --all -
 
 - 2026-11-17T00:21:24.181Z moved Q → K4 (system)
 - 2026-11-17T01:11:13.400Z backlog → active (system)
+- 2026-12-15T06:24:42.228Z active → verifying (system)
+- 2026-12-15T06:24:43.246Z verifying → done (system)
 

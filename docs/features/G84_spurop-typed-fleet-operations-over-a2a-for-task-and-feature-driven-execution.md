@@ -2,11 +2,11 @@
 schema_version: 1
 id: "G84"
 name: "SpurOp: typed fleet operations over A2A for task- and feature-driven execution"
-status: verifying
+status: done
 priority: P2
 tags: []
 created_at: "2026-12-14T06:43:01.050Z"
-updated_at: "2026-12-14T08:35:28.153Z"
+updated_at: "2026-12-15T06:26:05.078Z"
 ---
 
 # G84: SpurOp: typed fleet operations over A2A for task- and feature-driven execution
@@ -175,3 +175,6 @@ Feature: SpurOp: typed fleet operations over A2A for task- and feature-driven ex
 ## Notes
 
 ## History
+
+- 2026-12-15T06:26:05.078Z verifying → done (system)
+

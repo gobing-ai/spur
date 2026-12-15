@@ -2,11 +2,11 @@
 schema_version: 1
 id: "G68"
 name: "Repurpose dev-gtd as fleet-aware GTD sweep and closeout controller"
-status: verifying
+status: done
 priority: P2
 tags: []
 created_at: "2026-12-11T00:38:19.302Z"
-updated_at: "2026-12-11T01:26:08.902Z"
+updated_at: "2026-12-15T06:26:00.242Z"
 ---
 
 # G68: Repurpose dev-gtd as fleet-aware GTD sweep and closeout controller
@@ -66,4 +66,5 @@ Feature: Repurpose dev-gtd as fleet-aware GTD sweep and closeout controller
 
 - 2026-12-11T00:39:04.648Z backlog → active (system)
 - 2026-12-11T01:26:08.902Z active → verifying (system)
+- 2026-12-15T06:26:00.242Z verifying → done (system)
 

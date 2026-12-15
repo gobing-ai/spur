@@ -2,11 +2,11 @@
 schema_version: 1
 id: "I625"
 name: "RSI Follow-up: Positive Promoted-Trial Recall in SIM"
-status: active
+status: done
 priority: P2
 tags: []
 created_at: "2026-12-02T05:31:29.759Z"
-updated_at: "2026-12-02T06:34:17.890Z"
+updated_at: "2026-12-15T06:24:35.786Z"
 ---
 
 # I625: RSI Follow-up: Positive Promoted-Trial Recall in SIM
@@ -85,4 +85,6 @@ Feature: I625 — RSI Follow-up: Positive Promoted-Trial Recall in SIM
 ## History
 
 - 2026-12-02T06:34:17.890Z backlog → active (system)
+- 2026-12-15T06:24:34.820Z active → verifying (system)
+- 2026-12-15T06:24:35.786Z verifying → done (system)
 

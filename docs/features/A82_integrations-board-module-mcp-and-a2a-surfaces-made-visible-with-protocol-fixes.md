@@ -2,11 +2,11 @@
 schema_version: 1
 id: "A82"
 name: "Integrations Board module: MCP and A2A surfaces made visible, with protocol fixes"
-status: active
+status: done
 priority: P2
 tags: []
 created_at: "2026-11-22T02:05:52.821Z"
-updated_at: "2026-12-14T05:30:26.139Z"
+updated_at: "2026-12-15T06:25:18.666Z"
 ---
 
 # A82: Integrations Board module: MCP and A2A surfaces made visible, with protocol fixes
@@ -242,4 +242,6 @@ Follow-up: inspect the feature’s receipt findings, run `/sp-dev-verify --all -
 - 2026-11-23T05:23:13.358Z active → verifying (system)
 - 2026-11-23T05:23:14.876Z verifying → done (system)
 - 2026-11-24T04:35:45.969Z done → active (system)
+- 2026-12-15T06:25:17.689Z active → verifying (system)
+- 2026-12-15T06:25:18.666Z verifying → done (system)
 

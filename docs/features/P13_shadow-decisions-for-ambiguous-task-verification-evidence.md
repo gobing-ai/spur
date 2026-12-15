@@ -2,11 +2,11 @@
 schema_version: 1
 id: "P13"
 name: "Shadow decisions for ambiguous task verification evidence"
-status: active
+status: done
 priority: P2
 tags: []
 created_at: "2026-12-14T07:04:50.342Z"
-updated_at: "2026-12-14T08:39:02.359Z"
+updated_at: "2026-12-15T06:24:57.582Z"
 ---
 
 # P13: Shadow decisions for ambiguous task verification evidence
@@ -56,4 +56,6 @@ Depends on F97 (1589) for validated evidence. P2 (1591) evaluates the resulting 
 ## History
 
 - 2026-12-14T08:39:02.359Z backlog → active (system)
+- 2026-12-15T06:24:56.609Z active → verifying (system)
+- 2026-12-15T06:24:57.582Z verifying → done (system)
 

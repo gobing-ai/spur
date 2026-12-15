@@ -2,11 +2,11 @@
 schema_version: 1
 id: "H54"
 name: "Enforce task pipeline spec gates, verdict cross-checks, and verdict write guards"
-status: active
+status: done
 priority: P2
 tags: []
 created_at: "2026-12-11T01:39:09.791Z"
-updated_at: "2026-12-11T01:41:09.561Z"
+updated_at: "2026-12-15T06:24:28.968Z"
 ---
 
 # H54: Enforce task pipeline spec gates, verdict cross-checks, and verdict write guards
@@ -60,4 +60,6 @@ Feature: Enforce task pipeline spec gates, verdict cross-checks, and verdict wri
 ## History
 
 - 2026-12-11T01:41:09.561Z backlog → active (system)
+- 2026-12-15T06:24:27.764Z active → verifying (system)
+- 2026-12-15T06:24:28.968Z verifying → done (system)
 

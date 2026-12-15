@@ -2,11 +2,11 @@
 schema_version: 1
 id: "A37"
 name: "Hide CLI plumbing verbs behind MCP tools and builtins"
-status: active
+status: done
 priority: P2
 tags: []
 created_at: "2026-12-02T23:51:38.028Z"
-updated_at: "2026-12-03T21:32:10.249Z"
+updated_at: "2026-12-15T06:25:11.686Z"
 ---
 
 # A37: Hide CLI plumbing verbs behind MCP tools and builtins
@@ -105,4 +105,6 @@ Feature: Hide CLI plumbing verbs behind MCP tools and builtins
 
 - 2026-12-03T00:03:46.403Z moved L1 → A37 (system)
 - 2026-12-03T21:32:10.249Z backlog → active (system)
+- 2026-12-15T06:25:10.830Z active → verifying (system)
+- 2026-12-15T06:25:11.686Z verifying → done (system)
 

@@ -2,11 +2,11 @@
 schema_version: 1
 id: "G65"
 name: "Fleet declaration in spur config"
-status: verifying
+status: done
 priority: P2
 tags: []
 created_at: "2026-09-15T05:09:07.437Z"
-updated_at: "2026-11-22T17:31:03.193Z"
+updated_at: "2026-12-15T06:25:55.562Z"
 ---
 
 # G65: Fleet declaration in spur config
@@ -142,4 +142,5 @@ Follow-up: inspect the feature’s receipt findings, run `/sp-dev-verify --all -
 
 - 2026-09-15T07:06:14.503Z backlog → active (system)
 - 2026-09-15T18:00:59.878Z active → verifying (system)
+- 2026-12-15T06:25:55.562Z verifying → done (system)
 

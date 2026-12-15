@@ -2,11 +2,11 @@
 schema_version: 1
 id: "G4"
 name: "Inter-agent control plane"
-status: verifying
+status: done
 priority: P2
 tags: []
 created_at: "2026-08-13T04:47:58.316Z"
-updated_at: "2026-11-22T17:30:51.878Z"
+updated_at: "2026-12-15T06:25:50.708Z"
 ---
 
 # G4: Inter-agent control plane
@@ -134,3 +134,5 @@ Follow-up: inspect the feature’s receipt findings, run `/sp-dev-verify --all -
 
 - 2026-08-13T06:51:42.173Z backlog → active (system)
 - 2026-08-24T17:41:02.584Z active → verifying (system)
+- 2026-12-15T06:25:50.708Z verifying → done (system)
+

@@ -2,11 +2,11 @@
 schema_version: 1
 id: "A95"
 name: "spur builder release and repository plumbing"
-status: active
+status: done
 priority: P2
 tags: ["builder", "cli", "release"]
 created_at: "2026-10-16T18:23:10.180Z"
-updated_at: "2026-11-27T18:00:56.960Z"
+updated_at: "2026-12-15T06:25:32.585Z"
 ---
 
 # A95: spur builder release and repository plumbing
@@ -73,4 +73,6 @@ Children: A951 — PR review and branch topology for daily use (tasks 1218, 1219
 
 - 2026-11-27T07:31:32.256Z moved L → A95 (system)
 - 2026-11-27T18:00:56.960Z backlog → active (system)
+- 2026-12-15T06:25:31.720Z active → verifying (system)
+- 2026-12-15T06:25:32.585Z verifying → done (system)
 

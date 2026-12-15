@@ -2,11 +2,11 @@
 schema_version: 1
 id: "H11"
 name: "Semantic conflict finder: authority-aware indexed audit and confirmed remediation"
-status: active
+status: done
 priority: P2
 tags: []
 created_at: "2026-08-09T03:34:12.390Z"
-updated_at: "2026-12-15T04:56:46.251Z"
+updated_at: "2026-12-15T06:24:14.325Z"
 ---
 
 # H11: Semantic conflict finder: authority-aware indexed audit and confirmed remediation
@@ -139,4 +139,6 @@ Follow-up: inspect the feature’s receipt findings, run `/sp-dev-verify --all -
 - 2026-08-24T17:40:57.802Z backlog → active (system)
 - 2026-08-24T17:40:58.172Z active → verifying (system)
 - 2026-12-02T04:53:30.656Z verifying → active (system)
+- 2026-12-15T06:24:13.307Z active → verifying (system)
+- 2026-12-15T06:24:14.325Z verifying → done (system)
 

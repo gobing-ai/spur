@@ -2,11 +2,11 @@
 schema_version: 1
 id: "G761"
 name: "Fleet dispatch readiness: capability preflight and A2A writer identity"
-status: active
+status: done
 priority: P2
 tags: []
 created_at: "2026-12-14T05:27:36.057Z"
-updated_at: "2026-12-14T05:29:17.619Z"
+updated_at: "2026-12-15T06:24:06.448Z"
 ---
 
 # G761: Fleet dispatch readiness: capability preflight and A2A writer identity
@@ -112,4 +112,6 @@ Feature: Fleet dispatch readiness: capability preflight and A2A writer identity
 ## History
 
 - 2026-12-14T05:29:02.901Z backlog → active (system)
+- 2026-12-15T06:24:05.396Z active → verifying (system)
+- 2026-12-15T06:24:06.448Z verifying → done (system)
 
