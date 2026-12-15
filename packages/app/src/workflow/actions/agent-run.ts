@@ -414,12 +414,14 @@ export class AgentRunActionRunner implements ActionRunner {
         if (!capabilities.ok) return { result: { ok: false, error: `agent.run: ${capabilities.error}` } };
         // 1333 R5 / ADR-148 §3.1: a step may name the MEMBER it dispatches to. Any other
         // selector is still refused — the fleet uses the declared member executor, never a
-        // locally resolved one.
+        // locally resolved one. A Layer-1 role name is a ladder selector, never a member id:
+        // `agent.default: coder` reaches every stage's `agent:` var, so a `role: reviewer`
+        // stage on the (1584 default) fleet surface must route by its own role.
         const addressed =
             typeof options.agent === 'string' &&
             options.agent !== '' &&
             options.agent !== 'auto' &&
-            options.agent !== role
+            !isDeclaredRoleValid(options.agent)
                 ? options.agent
                 : undefined;
         const delegated = [

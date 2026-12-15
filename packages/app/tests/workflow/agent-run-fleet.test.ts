@@ -353,6 +353,42 @@ describe('agent.run fleet executor surface (0942/ADR-126, G71 R2/R5)', () => {
         }
     });
 
+    test('a different role selector routes by the step role, never as a member address', async () => {
+        // 2026-12-15 daily-improvement-review: `agent.default: coder` lands in `vars.agent`, the
+        // 1584 fleet default selects the fleet surface, and a `role: reviewer` stage must not
+        // treat the role name `coder` as a member id ("no declared fleet member \"coder\"").
+        const workdir = mkdtempSync(join(tmpdir(), 'agent-run-fleet-role-mismatch-'));
+        try {
+            const deps = fleetDeps(workdir, {
+                members: [
+                    member(),
+                    member({
+                        instanceId: 'proj-reviewer-1',
+                        localId: 'reviewer-1',
+                        role: 'reviewer',
+                        executor: 'codex',
+                    }),
+                ],
+            });
+            deps.tasks.awaitOutcome = async () => {
+                writeFileSync(
+                    join(workdir, '.spur/run/test-1/prompts/s1.result.json'),
+                    JSON.stringify({ ok: true, data: { outcome: 'completed' } }),
+                );
+                return completedTask('msg-fleet-1', { runId: 'run-1' });
+            };
+            const result = await newRunner(subprocessSpy().svc, deps).execute(
+                { role: 'reviewer', agent: 'coder', input: 'review this' },
+                makeCtx({ workdir, vars: { executor: 'fleet' } }),
+            );
+            expect(result.error).toBeUndefined();
+            expect(result.ok).toBe(true);
+            expect(deps.dispatchCalls[0]?.member).toBe('proj-reviewer-1');
+        } finally {
+            rmSync(workdir, { recursive: true, force: true });
+        }
+    });
+
     test('an explicit agent selector cannot silently replace the declared fleet executor', async () => {
         const workdir = mkdtempSync(join(tmpdir(), 'agent-run-fleet-pin-'));
         const deps = fleetDeps(workdir);
