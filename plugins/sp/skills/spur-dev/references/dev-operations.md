@@ -689,7 +689,7 @@ host instructions does not add one. An opt-in gate is explicit: `gitmsg --check 
      [ "$ALL" = 0 ] && { echo "## partially staged"; comm -12 <(git diff --cached --name-only | sort) <(git diff --name-only | sort); }
      echo "## secret hits"
      stream | awk '/^\+\+\+ /{f=substr($0,7)} /^\+[^+]/{print f": "$0}' \
-       | grep -E '(password|passwd|secret|api[_-]?key|access[_-]?token|auth[_-]?token)["'"'"']?[[:space:]]*[:=][[:space:]]*["'"'"'][^"'"'"'[:space:]]{12,}|BEGIN [A-Z ]*PRIVATE KEY|(ghp_[A-Za-z0-9]{36}|github_pat_[A-Za-z0-9_]{40,}|sk-[A-Za-z0-9_-]{20,}|AKIA[0-9A-Z]{16})' | head -5
+       | grep -E '(password|passwd|secret|api[_-]?key|access[_-]?token|auth[_-]?token)["'"'"']?[[:space:]]*[:=][[:space:]]*["'"'"'][^"'"'"'[:space:]]{12,}|BEGIN [A-Z ]*PRIVATE KEY|(^|[^A-Za-z0-9_-])(ghp_[A-Za-z0-9]{36}|github_pat_[A-Za-z0-9_]{40,}|sk-[A-Za-z0-9_-]{20,}|AKIA[0-9A-Z]{16})' | head -5
      echo "## diff (-U0, ≤80 lines/file, ≤40 KB)"
      stream | awk '/^diff --git/{n=0} n++<80' | head -c 40000
      EOF
@@ -722,11 +722,11 @@ host instructions does not add one. An opt-in gate is explicit: `gitmsg --check 
      - `## secret hits` is non-empty → print each `file: line`, commit nothing;
      - `--commit` would split (more than one group) and `## partially staged` is non-empty → splitting would widen those `git add -p` stagings to whole files; print the paths and commit nothing (`--squash` is allowed — it commits the index as staged).
 
-     Otherwise run the commits in one heredoc — `--all` first stages the scope (`git add -A -- "$SCOPE"`); a single group or `--squash` is one `git commit -F -`; multiple groups commit in dependency order:
+     Otherwise run the commits in one heredoc — `--all` first stages the scope (`git add -f -A -- "$SCOPE"`; `-f` so a tracked path matched by an ignore rule does not make `git add` exit 1); a single group or `--squash` is one `git commit -F -`; multiple groups commit in dependency order:
 
      ```bash
      bash <<'EOF'
-     git reset -q -- :/ && git add -A -- <group-1 paths> && git commit -q -F - <<'MSG'
+     git reset -q -- :/ && git add -f -A -- <group-1 paths> && git commit -q -F - <<'MSG'
      <group-1 message>
      MSG
      # …repeat per group…
