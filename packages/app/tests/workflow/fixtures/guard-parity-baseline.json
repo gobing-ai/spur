@@ -343,12 +343,6 @@
             "to": "handoff",
             "kind": "always",
             "command": null
-        },
-        {
-            "from": "handoff-finalize",
-            "to": "handoff",
-            "kind": "always",
-            "command": null
         }
     ]
 }
