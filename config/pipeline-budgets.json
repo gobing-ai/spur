@@ -34,10 +34,14 @@
         },
         "history-anatomy": {
             "modelQueries": 3,
-            "wallClockMs": 1287600,
+            "wallClockMs": 1576800,
             "tokenCostUsd": 0.7807,
-            "source": "Coverage entry (0826 R2): the live definition's model-query count (extractResolvedWorkflowFacts). 0920 recount 2026-09-23: 4 -> 3 \u2014 the resolve-scope model hop was removed. 2026-11-29 (1488): measured at last \u2014 p50 1,073,000 ms and per-run median cost USD 0.650528 over 70 cost-mapped terminal runs (118 terminal runs); ceilings are p50 \u00d7 1.2.",
-            "decision": null
+            "source": "0826 and 0920 established the live model-query count. The USD ceiling still uses the 2026-11-29 (1488) per-run median of USD 0.650528 over 70 cost-mapped terminal runs. The 2026-12-14 wall-clock rebaseline uses the full-cohort nearest-rank p50 of 1,314,000 ms over 131 terminal non-dry runs, with 20% headroom.",
+            "decision": {
+                "date": "2026-12-14",
+                "wbs": "1488",
+                "note": "Operator authorized up to doubling the history-anatomy ceiling to retry feature verification. Adopted the smaller measured 1,576,800 ms ceiling (1,314,000 ms p50 × 1.2). The newer 14-run cohort still measured a 2,220,000 ms p50. Keep that regression visible. Model-query and USD ceilings are unchanged."
+            }
         },
         "delegate-upstream-fix": {
             "modelQueries": 1,
