@@ -4,7 +4,7 @@ name: Enable spur agent to use gemini-api and fx drivers
 status: done
 template: standard
 created_at: 2026-12-14T22:17:38.803Z
-updated_at: "2026-12-14T23:50:43.327Z"
+updated_at: "2026-12-15T01:37:23.057Z"
 
 ac_altitude: task-local
 ac_numbering: task-local
@@ -116,15 +116,15 @@ Notes: the catalog pin in `package.json:32` was already `@gobing-ai/ts-ai-runner
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | `apps/cli/tests/commands/agent/doctor.test.ts:179` — end-to-end through `main()`: a no-executor project's `agent doctor --json` lists `gemini-api` and `fx` rows; catalog pin `@gobing-ai/ts-ai-runner` 0.9.3 already in `package.json:32`; `spur self exec lint` typecheck clean |
-| R2 | MET | `apps/cli/tests/commands/agent/run.test.ts:480` — `--agent gemini-api-cli` resolves to canonical `gemini-api` with a mocked runner, no real binary spawned |
-| R3 | MET | `apps/cli/schemas/spur-config.schema.json:300`, `config/config.global.yaml:79`, `config/config.example.yaml:109`, `docs/design/cli-contracts.md:638` — all list the 14-id 0.9.3 DISPLAY_ORDER; `apps/cli/config/` regenerated with `bun run --filter @gobing-ai/spur build:bundle` |
+| R1 | MET | `package.json:32` and the installed runner both report 0.9.3. The main-driven test at `apps/cli/tests/commands/agent/doctor.test.ts:168` passed for gemini-api and fx. Repository typecheck passed. |
+| R2 | MET | `apps/cli/tests/commands/agent/run.test.ts:480` passed through main with a runner stub that resolves gemini-api-cli to gemini-api. |
+| R3 | MET | The ordered 14-name DISPLAY_ORDER comparison against the installed runner passed for `apps/cli/schemas/spur-config.schema.json:300`, `config/config.global.yaml:79` and `config/config.example.yaml:109`. Receipt: .spur/run/verify-1597-1598-1601-evidence.json. |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| R1 — Doctor reports gemini-api and fx after the runner bump | MET | test | `apps/cli/tests/commands/agent/doctor.test.ts` — 25 pass / 0 fail (deferred light gate, this run) |
-| R2 — The gemini-api-cli alias resolves through agent run | MET | test | `apps/cli/tests/commands/agent/run.test.ts` — 25 pass / 0 fail (deferred light gate, this run) |
-| R3 — Canonical agent lists match the runner display order | MET | test | `apps/cli/schemas/spur-config.schema.json:300`, `config/config.global.yaml:79`, `config/config.example.yaml:109`, `docs/design/cli-contracts.md:638` |
+| R1 — Doctor reports gemini-api and fx after the runner bump | MET | test | `package.json:32` and the installed runner both report 0.9.3. The main-driven test at `apps/cli/tests/commands/agent/doctor.test.ts:168` passed for gemini-api and fx. Repository typecheck passed. |
+| R2 — The gemini-api-cli alias resolves through agent run | MET | test | `apps/cli/tests/commands/agent/run.test.ts:480` passed through main with a runner stub that resolves gemini-api-cli to gemini-api. |
+| R3 — Canonical agent lists match the runner display order | MET | command | The ordered 14-name DISPLAY_ORDER comparison against the installed runner passed for `apps/cli/schemas/spur-config.schema.json:300`, `config/config.global.yaml:79` and `config/config.example.yaml:109`. Receipt: .spur/run/verify-1597-1598-1601-evidence.json. |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review

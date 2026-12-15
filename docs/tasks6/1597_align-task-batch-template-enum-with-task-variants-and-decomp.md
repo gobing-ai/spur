@@ -4,7 +4,7 @@ name: Align task-batch template enum with TASK_VARIANTS and decomposition docs
 status: done
 template: issue
 created_at: 2026-12-14T07:54:01.354Z
-updated_at: "2026-12-15T00:40:21.915Z"
+updated_at: "2026-12-15T01:37:21.896Z"
 
 ac_altitude: task-local
 ac_numbering: task-local
@@ -122,15 +122,15 @@ The runtime gate (`taskBatchItemSchema`, Zod) was already correct; only the edit
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | `apps/cli/schemas/task-batch.schema.json:59` enum equals `TASK_VARIANTS` in order; parity test `packages/app/tests/workflow/idea-pipeline-definition.test.ts:663` pins enum and item-key parity with `taskBatchItemSchema.shape` |
-| R2 | MET | `plugins/sp/skills/spec-decomposition/references/decomposition.md:175,579` and `plugins/sp/skills/spur-dev/references/gate-checklists.md:59` name the six variants with `standard` as the unlinked default |
-| R3 | MET | `config/workflows/idea-pipeline.yaml:385` moves the failed `--json` capture to `$P-error.json` (`.spur/run/<runId>-idea-batch-create-error.json`), decompose cleanup leaves it and `:346` tells the retry to read it; pinned by `packages/app/tests/workflow/idea-pipeline-definition.test.ts:516` |
+| R1 | MET | `packages/app/tests/workflow/idea-pipeline-definition.test.ts:669` passed and compares the ordered enum and exact property-key set against the Zod item schema. |
+| R2 | MET | `plugins/sp/skills/spec-decomposition/references/decomposition.md:175`, `plugins/sp/skills/spec-decomposition/references/decomposition.md:578` and `plugins/sp/skills/spur-dev/references/gate-checklists.md:59` passed the six-name and standard-default assertions in .spur/run/verify-1597-1598-1601.ts. |
+| R3 | MET | `packages/app/tests/workflow/idea-pipeline-definition.test.ts:517` passed. The real workflow shell in `config/workflows/idea-pipeline.yaml:384` invoked the source CLI in a temporary project; it recorded [0.template], wrote the failure sentinel, and preserved the same bytes through decompose cleanup. Receipt: .spur/run/verify-1597-1598-1601-evidence.json. |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 — Batch schema template enum matches TASK_VARIANTS (req: R1) | MET | command | `bun test tests/workflow/idea-pipeline-definition.test.ts` passed (55 tests, incl. parity test at `:663`) |
-| AC2 — Decomposition guidance names the six variants (req: R2) | MET | command | `bun test tests/workflow/self-contained-stage.test.ts` and `bun test tests/commands/workflow/index.test.ts` passed (workflow validate + self-contained rules) |
-| AC3 — A failed idea batch keeps its error for the retry (req: R3) | MET | command | `bun test tests/workflow/idea-pipeline-definition.test.ts` passed (R3 test at `:516`) |
+| AC1 — Batch schema template enum matches TASK_VARIANTS | MET | test | `packages/app/tests/workflow/idea-pipeline-definition.test.ts:669` passed and compares the ordered enum and exact property-key set against the Zod item schema. |
+| AC2 — Decomposition guidance names the six variants | MET | command | `plugins/sp/skills/spec-decomposition/references/decomposition.md:175`, `plugins/sp/skills/spec-decomposition/references/decomposition.md:578` and `plugins/sp/skills/spur-dev/references/gate-checklists.md:59` passed the six-name and standard-default assertions in .spur/run/verify-1597-1598-1601.ts. |
+| AC3 — A failed idea batch keeps its error for the retry | MET | test+command | `packages/app/tests/workflow/idea-pipeline-definition.test.ts:517` passed. The real workflow shell in `config/workflows/idea-pipeline.yaml:384` invoked the source CLI in a temporary project; it recorded [0.template], wrote the failure sentinel, and preserved the same bytes through decompose cleanup. Receipt: .spur/run/verify-1597-1598-1601-evidence.json. |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
