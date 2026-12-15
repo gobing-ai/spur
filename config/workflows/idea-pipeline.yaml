@@ -343,9 +343,13 @@ states:
       - kind: agent.run
         options:
           agent: ${vars.planningAgent}
-          input: "The operator's ask of record is .spur/run/${vars.__runId}-idea-input.md (the idea argument persisted verbatim at start; authoritative). Run sp:spec-decomposition for feature ${vars.featureId} per skill references/decomposition.md § Idea-pipeline emission: sizing first, then the batch JSON at .spur/run/${vars.__runId}-idea-task-batch.json and the private task-order sidecar at .spur/run/${vars.__runId}-idea-task-order.json."
+          input: "The operator's ask of record is .spur/run/${vars.__runId}-idea-input.md (the idea argument persisted verbatim at start; authoritative). Run sp:spec-decomposition for feature ${vars.featureId} per skill references/decomposition.md § Idea-pipeline emission: sizing first, then the batch JSON at .spur/run/${vars.__runId}-idea-task-batch.json and the private task-order sidecar at .spur/run/${vars.__runId}-idea-task-order.json. If .spur/run/${vars.__runId}-idea-batch-create-error.json exists, the previous batch was rejected: read it and fix the named items."
           role: planner
           session: fresh
+          # Produced by batch-create-run on a rejected attempt; declared so the retry prompt may name it (1233 R2 / 1597 R3).
+          inputs:
+            - path: .spur/run/${vars.__runId}-idea-batch-create-error.json
+              kind: artifact
           expectFile: .spur/run/${vars.__runId}-idea-task-batch.json
           timeoutMs: ${vars.stepTimeoutMs}
       # R1 (0518): the sidecar is the ordering contract for handoff-finalize. Fail closed on the
@@ -375,13 +379,13 @@ states:
           command: >-
             P=".spur/run/$__runId-idea-batch-create" &&
             test ! -f "$P.done" || exit 0 &&
-            rm -f "$P.failed" "$P-result.json" "$P-result.json.tmp" &&
+            rm -f "$P.failed" "$P-result.json" "$P-result.json.tmp" "$P-error.json" &&
             if $spurBin task batch-create --file .spur/run/$__runId-idea-task-batch.json --skip-ready --json > "$P-result.json.tmp" &&
               jq -e ".created == (.wbs | length)" "$P-result.json.tmp" >/dev/null 2>&1; then
               mv "$P-result.json.tmp" "$P-result.json" &&
               date -u +%Y-%m-%dT%H:%M:%SZ > "$P.done";
             else
-              rm -f "$P-result.json.tmp" &&
+              mv "$P-result.json.tmp" "$P-error.json" &&
               date -u +%Y-%m-%dT%H:%M:%SZ > "$P.failed";
             fi
 

@@ -13,6 +13,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { getEnvVars } from '@gobing-ai/spur-config';
+import { TASK_VARIANTS, taskBatchItemSchema } from '@gobing-ai/spur-domain';
 import { parse as parseYaml } from 'yaml';
 
 interface Guard {
@@ -33,6 +34,7 @@ interface Action {
         expectFile?: string;
         expectFiles?: string[];
         prompt?: string;
+        inputs?: { path?: string; kind?: string }[];
     };
 }
 interface WorkflowDef {
@@ -185,7 +187,12 @@ describe('idea-pipeline definition — run-scoped artifacts (R4 of 0425)', () =>
         // Every former fixed idea-* run path must carry the run-id prefix.
         // 0824: batch-create-run condenses the sentinel/result paths behind the shared base
         // `P=".spur/run/$__runId-idea-batch-create"`; those stems stay run-scoped through $P.
-        const pDerivedStems = ['idea-batch-create-result.json', 'idea-batch-create.done', 'idea-batch-create.failed'];
+        const pDerivedStems = [
+            'idea-batch-create-result.json',
+            'idea-batch-create.done',
+            'idea-batch-create.failed',
+            'idea-batch-create-error.json',
+        ];
         for (const stem of [
             'idea-precheck-doctor.status',
             'idea-eval-report.md',
@@ -204,6 +211,7 @@ describe('idea-pipeline definition — run-scoped artifacts (R4 of 0425)', () =>
             'idea-batch-create-result.json',
             'idea-batch-create.done',
             'idea-batch-create.failed',
+            'idea-batch-create-error.json',
             'idea-handoff.md',
         ]) {
             // Two spellings are both run-scoped and both valid: engine template resolution
@@ -506,6 +514,23 @@ describe('idea-pipeline definition — task ordering, roster refresh, handoff re
         expect(batchRunCmd).toContain('.created == (.wbs | length)');
     });
 
+    test('batch-create-run keeps the CLI error for the next decompose attempt (1597 R3)', () => {
+        expect(batchRunCmd).toContain('mv "$P-result.json.tmp" "$P-error.json"');
+        expect(batchRunCmd).not.toContain('rm -f "$P-result.json.tmp"');
+        // Re-entry cleanup must not delete the kept error; the retry prompt names it.
+        const cleanup = decomposeActions.find(
+            (a) => a.kind === 'shell' && a.command.includes('idea-decompose-retry-count'),
+        );
+        expect(cleanup?.command).not.toContain('idea-batch-create-error');
+        const agent = decomposeActions.find((a) => a.kind === 'agent.run');
+        expect(agent?.input).toContain(`\${vars.__runId}-idea-batch-create-error.json`);
+        expect(
+            stateActions('decompose')
+                .find((a) => a.kind === 'agent.run')
+                ?.options?.inputs?.map((i) => i.path),
+        ).toContain(`.spur/run/\${vars.__runId}-idea-batch-create-error.json`);
+    });
+
     test('batch-create-run success flows through ready-prepare to finalize, then terminal handoff', () => {
         const toPrepare = edgeIndex('batch-create-run', 'ready-prepare');
         const prepareToFinalize = edgeIndex('ready-prepare', 'handoff-finalize');
@@ -639,6 +664,16 @@ describe('idea-pipeline definition — regression invariants and no-surface guar
         for (const leaked of ['depends_on_names', 'dependencies', 'dependsOnNames', 'order']) {
             expect(schema.items.properties, `schema must not expose "${leaked}"`).not.toHaveProperty(leaked);
         }
+    });
+
+    test('task-batch.schema.json template enum and item keys match the Zod source of truth (1597 R1)', () => {
+        const schemaPath = join(import.meta.dir, '../../../../apps', 'cli', 'schemas', 'task-batch.schema.json');
+        const schema = JSON.parse(readFileSync(schemaPath, 'utf8')) as {
+            items: { properties: Record<string, unknown> & { template: { enum: string[] } } };
+        };
+
+        expect(schema.items.properties.template.enum).toEqual([...TASK_VARIANTS]);
+        expect(Object.keys(schema.items.properties).sort()).toEqual(Object.keys(taskBatchItemSchema.shape).sort());
     });
 });
 

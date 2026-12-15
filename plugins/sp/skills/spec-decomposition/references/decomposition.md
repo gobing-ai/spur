@@ -172,7 +172,7 @@ Which sections actually appear is **status-driven** by the runtime matrix — qu
 | `brainstorm` | Minimal idea capture |
 
 Selection on the CLI: `spur task create "<title>" --template <variant>`; in a batch item: the
-`template` field. A `--feature` link defaults the variant to `feature-impl`; otherwise `default`.
+`template` field. A `--feature` link defaults the variant to `feature-impl`; otherwise `standard`.
 
 ## Scenario-to-task mapping
 
@@ -576,7 +576,7 @@ it is private workflow data, not part of task-batch.schema.json.
 | Violation | Fix |
 |-----------|-----|
 | `name` is empty or missing | Every task must have a name. |
-| `template` value not in the enum | Use one of: `default`, `feature-impl`, `issue`, `review`, `meta`. |
+| `template` value not in the enum | Use one of: `standard`, `feature-impl`, `issue`, `review`, `meta`, `brainstorm`. |
 | `feature_id` references a non-existent feature | Run `spur feature list --json` to confirm the ID exists. |
 | `priority` not `P0`–`P3` | Use the canonical priority scale. |
 | Unknown field (e.g. `sections`, `dependencies`, `tasks` wrapper) | The item schema is strict — use only the documented fields; the payload is a bare array. |

@@ -56,7 +56,7 @@ decomposition gate `/sp:dev-plan` also routes through since D5-K).
 - [ ] Each entry has a non-empty `name` (required).
 - [ ] `feature_id` matches an existing feature (or is intentionally deferred with operator awareness).
 - [ ] `parent_wbs` is set when the task is a child of a decomposition parent.
-- [ ] `template` is one of `feature-impl`, `issue`, `review`, `meta` — chosen per task shape.
+- [ ] `template` is one of `standard`, `feature-impl`, `issue`, `review`, `meta`, `brainstorm` — chosen per task shape (`standard` is the default).
 - [ ] Requirements, AC, Design, and Plan section bodies are filled (not template placeholder comments) — schema permits empty but execution cannot run against empty sections.
 - [ ] Dependencies are encoded in Background/Plan prose (the CLI does not expose `dependencies` as a field).
 - [ ] On a `batch-create` failure, read the error envelope: it names each rejected item as `[<index>.<field>]` with the allowed values. There is no dry-run; the create is atomic, so a failed call writes nothing and can be retried.

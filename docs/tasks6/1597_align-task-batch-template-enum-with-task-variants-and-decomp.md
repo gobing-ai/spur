@@ -1,10 +1,10 @@
 ---
 schema_version: 1
 name: Align task-batch template enum with TASK_VARIANTS and decomposition docs
-status: todo
+status: wip
 template: issue
 created_at: 2026-12-14T07:54:01.354Z
-updated_at: "2026-12-14T22:50:12.068Z"
+updated_at: "2026-12-15T00:10:51.838Z"
 
 ac_altitude: task-local
 ac_numbering: task-local
@@ -100,7 +100,17 @@ Two independent defects, both reproduced 2026-12-14:
 
 ### Solution
 
-<!-- Filled during implementation: file:line change map and concise rationale. -->
+**Change map**
+
+- `apps/cli/schemas/task-batch.schema.json:61` — `items.properties.template.enum` is `["standard","feature-impl","issue","review","meta","brainstorm"]`, the `TASK_VARIANTS` order; the item key set already matched `taskBatchItemSchema.shape`.
+- `packages/app/tests/workflow/idea-pipeline-definition.test.ts:663` — parity test: the schema's `template.enum` equals `[...TASK_VARIANTS]` and its `items.properties` key set equals `taskBatchItemSchema.shape` keys, so either drift fails.
+- `packages/app/tests/workflow/idea-pipeline-definition.test.ts:516` — R3 assertions: the failure branch moves `$P-result.json.tmp` to `$P-error.json`, decompose's re-entry cleanup does not delete it, and the decompose prompt names the error file. The error artifact is registered in the run-scoped artifact list (`:190`).
+- `config/workflows/idea-pipeline.yaml:378,382,385` — `batch-create-run` clears `$P-error.json` on entry, moves the tmp capture to `.spur/run/$__runId-idea-batch-create-error.json` on failure instead of deleting it, and removes it on success; `:347` (decompose input) tells the retry to read the error file and fix the named items. Decompose's onEnter `rm -f` list is unchanged, so the error survives re-entry.
+- `plugins/sp/skills/spec-decomposition/references/decomposition.md:175,579` and `plugins/sp/skills/spur-dev/references/gate-checklists.md:59` — name the six variants, with `standard` as the unlinked default.
+
+**Notes**
+
+The runtime gate (`taskBatchItemSchema`, Zod) was already correct; only the editor/CI JSON schema and the docs drifted. The kept error file is replaced on the next `batch-create-run` attempt and removed on success, so a stale error never outlives the attempt that produced it.
 
 ### Testing
 
@@ -108,10 +118,27 @@ Two independent defects, both reproduced 2026-12-14:
 
 ### Review
 
-<!-- Filled during review: P1-P4 findings, residual risk, and final disposition. -->
+Verdict: PASS
+
+| Req | Status | Evidence |
+|---|---|---|
+| R1 | MET | `apps/cli/schemas/task-batch.schema.json:59` enum equals `TASK_VARIANTS` in order; parity test `packages/app/tests/workflow/idea-pipeline-definition.test.ts:663` pins enum and item-key parity with `taskBatchItemSchema.shape` |
+| R2 | MET | `plugins/sp/skills/spec-decomposition/references/decomposition.md:175,579` and `plugins/sp/skills/spur-dev/references/gate-checklists.md:59` name the six variants with `standard` as the unlinked default |
+| R3 | MET | `config/workflows/idea-pipeline.yaml:385` moves the failed `--json` capture to `$P-error.json` (`.spur/run/<runId>-idea-batch-create-error.json`), decompose cleanup leaves it and `:346` tells the retry to read it; pinned by `packages/app/tests/workflow/idea-pipeline-definition.test.ts:516` |
+
+| AC | Status | Evidence Type | Evidence |
+|----|--------|---------------|----------|
+| AC1 — Batch schema template enum matches TASK_VARIANTS (req: R1) | MET | static-ref | `apps/cli/schemas/task-batch.schema.json:59`, `packages/app/tests/workflow/idea-pipeline-definition.test.ts:663` |
+| AC2 — Decomposition guidance names the six variants (req: R2) | MET | static-ref | `plugins/sp/skills/spec-decomposition/references/decomposition.md:175`, `plugins/sp/skills/spur-dev/references/gate-checklists.md:59` |
+| AC3 — A failed idea batch keeps its error for the retry (req: R3) | MET | static-ref | `config/workflows/idea-pipeline.yaml:385`, `packages/app/tests/workflow/idea-pipeline-definition.test.ts:516` |
+
+No P1–P3 findings. SECUA: the failure branch keeps error handling (tmp file is always created by the redirect, so `mv` is safe; success clears the error), no secrets, no new dependency, no API break. Architecture: parity lives beside the existing schema test and the workflow error capture stays inside the one shell action that owns `$P`.
 
 ### References
 
 <!-- Links to failing logs, related issues, tasks, docs, or external references. -->
 
 ### History
+
+- 2026-12-14T23:24:10.166Z todo → wip (system)
+

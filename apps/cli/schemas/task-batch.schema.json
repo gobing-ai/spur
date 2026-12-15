@@ -56,7 +56,7 @@
             },
             "template": {
                 "type": "string",
-                "enum": ["feature-impl", "issue", "review", "meta"],
+                "enum": ["standard", "feature-impl", "issue", "review", "meta", "brainstorm"],
                 "description": "Template variant for section structure (default: the standard template)."
             },
             "estimate_hours": {
