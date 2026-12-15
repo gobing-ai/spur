@@ -157,6 +157,18 @@ describe('server.gateway.allowedHosts (tunnel hostnames)', () => {
     });
 });
 
+describe('server.gateway.host (gateway bind address only)', () => {
+    test('is unset by default, so the gateway keeps binding server.host', () => {
+        expect(buildConfigFromEnv({}).server.gateway.host).toBeUndefined();
+    });
+
+    test('a file value binds the gateway alone and leaves server.host for project serves', () => {
+        const cfg = buildConfigFromEnv({}, { server: { host: '127.0.0.1', gateway: { host: '::' } } } as never);
+        expect(cfg.server.gateway.host).toBe('::');
+        expect(cfg.server.host).toBe('127.0.0.1');
+    });
+});
+
 // ─── K44 1450: one server.mcp drives both MCP endpoints ───
 // The failure modes: a legacy `server.gateway.mcp` block or `SPUR_GATEWAY_MCP_*` variable still
 // switching the gateway root `/mcp` on or off independently, or naming a second token variable.

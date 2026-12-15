@@ -146,6 +146,8 @@ export interface ResolvedFleetMember {
     model?: string;
     /** Agent Card host, URL or local path (ADR-148); presence selects the A2A turn driver. */
     a2a?: string;
+    /** Variable naming the card address on each machine; kept so an unset one is reported by name. */
+    a2aEnv?: string;
     /** Registered local project owning the target member (1395) — resolved to a card URL per dispatch. */
     project?: string;
     /** Target member's local id inside {@link project}. */
@@ -678,6 +680,7 @@ export class FleetService {
                     ...(member.authEnv !== undefined ? { authEnv: member.authEnv } : {}),
                     ...(member.tokenCommand !== undefined ? { tokenCommand: member.tokenCommand } : {}),
                     ...(member.accepts !== undefined ? { accepts: member.accepts } : {}),
+                    ...(member.a2aEnv !== undefined ? { a2aEnv: member.a2aEnv } : {}),
                     enabled: false,
                     writeCapable: false,
                     capabilityState: 'unknown',

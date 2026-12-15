@@ -445,6 +445,11 @@
                                         "minLength": 1,
                                         "description": "Target member's local id inside project (e.g. coder-1)."
                                     },
+                                    "a2aEnv": {
+                                        "type": "string",
+                                        "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
+                                        "description": "NAME of the environment variable holding the card address (machine-local a2a, set in ~/.config/spur/.env). Unset on a host disables the member there. Mutually exclusive with a2a, executor and project."
+                                    },
                                     "authEnv": {
                                         "type": "string",
                                         "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
@@ -481,6 +486,9 @@
                                         "required": ["a2a"]
                                     },
                                     {
+                                        "required": ["a2aEnv"]
+                                    },
+                                    {
                                         "required": ["project", "member", "authEnv"]
                                     },
                                     {
@@ -498,6 +506,9 @@
                                             "required": ["a2a", "executor"]
                                         }
                                     },
+                                    { "not": { "required": ["a2aEnv", "a2a"] } },
+                                    { "not": { "required": ["a2aEnv", "executor"] } },
+                                    { "not": { "required": ["a2aEnv", "project"] } },
                                     {
                                         "not": {
                                             "required": ["project", "a2a"]
@@ -926,6 +937,11 @@
                             "type": "integer",
                             "minimum": 1,
                             "description": "One-port gateway listen port (env: SPUR_GATEWAY_PORT)."
+                        },
+                        "host": {
+                            "type": "string",
+                            "minLength": 1,
+                            "description": "Gateway bind address only (e.g. :: to admit LAN peers); defaults to server.host. Project serves keep server.host."
                         },
                         "allowedHosts": {
                             "type": "array",

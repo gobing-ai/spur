@@ -137,6 +137,11 @@ describe('named-member card routing (G81 1511, ADR-148 §3.2)', () => {
         expect(ephemeral.route).toBe('local');
         expect(ephemeral.reason).toContain("executor 'codex'");
         expect(memberDelivery(member({ enabled: false }), true).route).toBe('unavailable');
+        // An a2aEnv member whose variable is unset on this host names the variable, not "disabled".
+        const unaddressed = memberDelivery(member({ enabled: false, a2aEnv: 'PEER_A2A_URL' }), true);
+        expect(unaddressed.route).toBe('unavailable');
+        expect(unaddressed.reason).toContain('PEER_A2A_URL');
+        expect(unaddressed.reason).not.toContain('enabled: false');
         expect(memberDelivery(member({ executor: '' }), false).reason).toContain('no resolved executor');
         expect(memberDelivery(remote(), false).route).toBe('remote');
         expect(memberDelivery(remote(), true).route).toBe('remote');

@@ -113,7 +113,7 @@ export function registerServeCommand(
                     }
                     const gatewayConfig = buildConfigFromEnv(env, spurConfig);
                     const gatewayPort = options.port ?? gatewayConfig.server.gateway.port;
-                    const gatewayHost = options.host ?? gatewayConfig.server.host;
+                    const gatewayHost = options.host ?? gatewayConfig.server.gateway.host ?? gatewayConfig.server.host;
                     if (options.json) {
                         // Dry probe, like the project serve: nothing is bound, so nothing is running.
                         context.output.write(

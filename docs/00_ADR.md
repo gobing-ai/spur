@@ -1805,6 +1805,13 @@ fleet's agent instances are **derived** from that declaration plus occupancy and
 delinked from `04_DESIGN` (ADR-086 A3, G72 R2 2026-10-05). The `.spur/fleet.json` and `agent.team`
 descriptions above record earlier stages, not supported configuration.
 
+> **Amendment (2026-12-15 · G762 peer setup):** The roster stays a project fact; **where a peer lives
+> is a machine fact**. A remote member may name its card address by variable — `a2aEnv: <VAR>` — with
+> the value in each host's `~/.config/spur/.env` (ADR-120) beside its `authEnv` credential. A host
+> without the variable sees the member disabled, with the variable named, instead of a load error,
+> so the tracked config never carries one machine's LAN address. `agent.fleet` remains project-only;
+> reaching a peer through an edge proxy (Cloudflare Access, VPN) is deployment, not Spur's concern.
+
 ## ADR-117: Trace Emission Is an Obligation of Every Execution Surface, Not of the Engine
 
 - **Status:** Accepted · **Date:** 2026-09-16 · **Feature:** D62 · **Amends:** ADR-047

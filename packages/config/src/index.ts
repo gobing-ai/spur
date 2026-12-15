@@ -557,6 +557,16 @@ export const FleetMemberSchema = z.object({
     project: z.string().min(1).optional(),
     /** Target member's local id inside `project` — the `-<member>` half of the remote instance id. */
     member: z.string().min(1).optional(),
+    /**
+     * NAME of the environment variable holding the card address — the machine-local form of `a2a`.
+     * The roster is a project fact, but where a peer lives is a fact of each machine (ADR-116
+     * amendment): the value comes from `~/.config/spur/.env` or the process environment, and a
+     * host without it sees the member disabled instead of failing the load.
+     */
+    a2aEnv: z
+        .string()
+        .regex(/^[A-Za-z_][A-Za-z0-9_]*$/, 'a2aEnv must be an environment variable name (for example PEER_A2A_URL)')
+        .optional(),
     /** NAME of the environment variable holding the A2A credential — never the credential itself. */
     authEnv: z
         .string()
@@ -609,6 +619,16 @@ export type FleetStrategy = (typeof FLEET_STRATEGIES)[number];
  * `agent.fleet.members.<n>` paths.
  */
 const FleetMemberEntrySchema = FleetMemberSchema.superRefine((member, ctx) => {
+    if (member.a2aEnv !== undefined) {
+        for (const other of ['a2a', 'executor', 'project'] as const) {
+            if (member[other] === undefined) continue;
+            ctx.addIssue({
+                code: z.ZodIssueCode.custom,
+                path: ['a2aEnv'],
+                message: `a2aEnv and ${other} are mutually exclusive — a2aEnv names where the member's card lives, so declare one target`,
+            });
+        }
+    }
     if (member.a2a !== undefined && member.executor !== undefined) {
         ctx.addIssue({
             code: z.ZodIssueCode.custom,
@@ -666,6 +686,7 @@ const FleetMemberEntrySchema = FleetMemberSchema.superRefine((member, ctx) => {
         member.role === undefined &&
         member.executor === undefined &&
         member.a2a === undefined &&
+        member.a2aEnv === undefined &&
         member.project === undefined
     ) {
         ctx.addIssue({
@@ -673,6 +694,11 @@ const FleetMemberEntrySchema = FleetMemberSchema.superRefine((member, ctx) => {
             message: 'must declare a role or an executor (or an a2a card, or a project) — at least one is required',
         });
     }
+}).transform((member) => {
+    if (member.a2aEnv === undefined) return member;
+    // Resolved at load, so every consumer keeps reading `a2a`; the variable stays for diagnostics.
+    const address = getEnvVars()[member.a2aEnv]?.trim();
+    return address ? { ...member, a2a: address } : { ...member, enabled: false };
 });
 
 /**
@@ -1385,6 +1411,8 @@ export const serverProtocolConfigSchema = z
         gateway: z
             .object({
                 port: z.coerce.number().int().positive().optional(),
+                /** Gateway bind address only (e.g. `::` for LAN peers); project serves keep `server.host`. */
+                host: z.string().min(1).optional(),
                 allowedHosts: z.array(z.string().min(1)).optional(),
             })
             .optional(),
@@ -1696,6 +1724,7 @@ export const configSchema = z.object({
             gateway: z
                 .object({
                     port: z.coerce.number().int().positive().default(3000),
+                    host: z.string().min(1).optional(),
                     allowedHosts: z.array(z.string().min(1)).default([]),
                 })
                 .default({ port: 3000, allowedHosts: [] }),
@@ -1793,6 +1822,7 @@ export function buildConfigFromEnv(
             },
             gateway: {
                 port: env[SPUR_ENV_VARS.gatewayPort] ?? fileServer?.gateway?.port,
+                host: fileServer?.gateway?.host,
                 allowedHosts: envAllowedHosts.length > 0 ? envAllowedHosts : (fileServer?.gateway?.allowedHosts ?? []),
             },
         },

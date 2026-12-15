@@ -75,7 +75,10 @@ forwarded scheme/host. Remote entries and internal start/diagnostic URLs are unc
 Config (`packages/config/src/index.ts` `server` section): `server.gateway.port` (default **3000**,
 set with `SPUR_GATEWAY_PORT` for both the gateway and MCP bridge),
 `server.gateway.allowedHosts: string[]` (tunnel hostnames, default `[]`, mapped from the
-comma-separated `SPUR_GATEWAY_ALLOWED_HOSTS`). The gateway has no MCP config of its own: since K44
+comma-separated `SPUR_GATEWAY_ALLOWED_HOSTS`), and `server.gateway.host` (the gateway's bind address
+only, e.g. `::` to admit LAN peers; precedence `--host` → `server.gateway.host` → `server.host`, so
+project serves keep their loopback bind). Set both in `~/.config/spur/config.yaml` so a daemon
+reinstall keeps them. The gateway has no MCP config of its own: since K44
 (task 1450) `server.mcp` drives the gateway root `/mcp` as well as every `/<prefix>/mcp`. The K41
 `server.gateway.mcp` block and the `SPUR_GATEWAY_MCP_*` variables are gone; a leftover block is
 dropped by the schema and has no effect.

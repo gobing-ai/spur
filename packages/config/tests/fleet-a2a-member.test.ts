@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { AgentFleetSchema, FleetMemberSchema } from '../src';
+import { AgentFleetSchema, FleetMemberSchema, getEnvVar, removeEnvVar, setEnvVar } from '../src';
 
 describe('1334 R1: A2A fleet member declaration', () => {
     test('an A2A member needs no local executor and keeps only the credential variable NAME', () => {
@@ -61,6 +61,56 @@ describe('1334 R1: A2A fleet member declaration', () => {
                 ],
             }),
         ).toThrow(/mutually exclusive/);
+    });
+
+    describe('a2aEnv: the card address is a machine fact read from the environment', () => {
+        const VAR = 'SPUR_TEST_PEER_A2A_URL';
+        const withEnv = <T>(value: string | undefined, fn: () => T): T => {
+            const prev = getEnvVar(VAR);
+            if (value === undefined) removeEnvVar(VAR);
+            else setEnvVar(VAR, value);
+            try {
+                return fn();
+            } finally {
+                if (prev === undefined) removeEnvVar(VAR);
+                else setEnvVar(VAR, prev);
+            }
+        };
+        const parse = (member: Record<string, unknown>) =>
+            AgentFleetSchema.parse({ members: [{ id: 'peer', authEnv: 'PEER_TOKEN', ...member }] }).members[0];
+
+        test('a set variable becomes the member card address', () => {
+            const m = withEnv('http://peer.lan:3070/p/a2a/members/p-coder-1', () => parse({ a2aEnv: VAR }));
+            expect(m?.a2a).toBe('http://peer.lan:3070/p/a2a/members/p-coder-1');
+            expect(m?.enabled).not.toBe(false);
+            expect(m?.a2aEnv).toBe(VAR);
+        });
+
+        test('an unset or blank variable disables the member on this host instead of failing the load', () => {
+            for (const value of [undefined, '', '   ']) {
+                const m = withEnv(value, () => parse({ a2aEnv: VAR }));
+                expect(m?.a2a).toBeUndefined();
+                expect(m?.enabled).toBe(false);
+                expect(m?.a2aEnv).toBe(VAR);
+            }
+        });
+
+        test('an explicit enabled: false stays disabled even when the variable is set', () => {
+            const m = withEnv('http://peer.lan:3070', () => parse({ a2aEnv: VAR, enabled: false }));
+            expect(m?.enabled).toBe(false);
+        });
+
+        test('a2aEnv satisfies the "declare a target" rule and excludes the other targets', () => {
+            withEnv('http://peer.lan:3070', () => {
+                expect(() => parse({ a2aEnv: VAR, a2a: 'http://x' })).toThrow(/a2aEnv.*a2a|mutually exclusive/);
+                expect(() => parse({ a2aEnv: VAR, executor: 'codex' })).toThrow(/mutually exclusive/);
+                expect(() => parse({ a2aEnv: VAR, project: 'p', member: 'coder-1' })).toThrow(/mutually exclusive/);
+            });
+        });
+
+        test('a2aEnv is a variable name, never a URL', () => {
+            expect(() => parse({ a2aEnv: 'http://peer.lan:3070' })).toThrow();
+        });
     });
 
     test('1546 R1: a project member authenticates by authEnv OR tokenCommand', () => {

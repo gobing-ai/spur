@@ -123,6 +123,12 @@ export function memberDelivery(
     member: ResolvedFleetMember,
     live: boolean,
 ): { route: 'local' | 'remote'; reason: string } | { route: 'unavailable'; reason: string } {
+    if (!member.enabled && member.a2aEnv !== undefined && member.a2a === undefined) {
+        return {
+            route: 'unavailable',
+            reason: `card address ${member.a2aEnv} is unset on this host — set it in ~/.config/spur/.env to reach this member`,
+        };
+    }
     if (!member.enabled) {
         return {
             route: 'unavailable',

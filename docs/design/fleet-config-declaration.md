@@ -136,6 +136,25 @@ every CLI command and `spur self serve` fail the same way:
 
 No converter: no registered project carries a fleet declaration. `misplacedGlobalKeys` drops its `agent.team` branch.
 
+### Machine-local peer address (`a2aEnv`, ADR-116 amendment 2026-12-15)
+
+The roster is tracked; a peer's address is not. A remote member names the variable that holds its card
+URL, and each machine sets it in `~/.config/spur/.env`:
+
+```yaml
+# .spur/config.yaml (tracked)
+- { id: macmini-coder, a2aEnv: MACMINI_A2A_URL, authEnv: SPUR_A2A_TOKEN }
+```
+
+```bash
+# ~/.config/spur/.env (this machine only)
+MACMINI_A2A_URL=http://mac.lan:3070/spur/a2a/members/spur-coder-1
+```
+
+The loader resolves `a2aEnv` into `a2a` at parse time, so every consumer reads one field. Unset or blank
+→ the member resolves `enabled: false` and `spur agent doctor` reports `card address MACMINI_A2A_URL is
+unset on this host`. `a2aEnv` is mutually exclusive with `a2a`, `executor` and `project`.
+
 ## 3. Serve start sequence
 
 `apps/server/src/serve.ts`, replacing the `fs.exists(.spur/fleet.json)` gate and the `resolveAutostartSet` block:

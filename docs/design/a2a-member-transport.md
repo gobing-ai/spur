@@ -309,6 +309,7 @@ Failure modes:
 | `members[].a2a` | Agent Card host, URL or local card path; presence makes the member an A2A member |
 | `members[].project` | alternative to `a2a` (task 1395): a registered LOCAL project — registry name or gateway prefix — whose member this declaration addresses |
 | `members[].member` | required with `project`; the target member's local id, so the remote instance id is `<projectRegistryName>-<member>` |
+| `members[].a2aEnv` | the NAME of an environment variable holding the card address — the machine-local form of `a2a` (ADR-116 amendment). Resolved into `a2a` at load; unset on a host disables the member there, named by `spur agent doctor`. Exclusive with `a2a`, `executor`, `project` |
 | `members[].authEnv` | the NAME of an environment variable holding the credential. Required with `project`; optional with `a2a`. Must match `[A-Za-z_][A-Za-z0-9_]*`; inline values and assignments are invalid |
 
 `a2a`, `project` and `executor` are pairwise mutually exclusive on one member — one target, never two;
