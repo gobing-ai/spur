@@ -354,8 +354,10 @@ with `cancel <run-id>`; bulk-finalize orphans stuck in
 When `executor=host` pauses at an `agent.run` stage, perform the returned work item in its launch
 workspace, then write a **JSON** receipt file there. Markdown and free-text progress notes are
 not receipts. Read the current work item at every pause; use its exact `runId` and `state`, actual
-stage timestamps, and paths to the files produced by that stage. Create the receipt directory
-before writing the file. A complete example shape is:
+stage timestamps, and paths to the files produced by that stage. Every `files` path must resolve
+inside the pinned launch workspace — one outside it (e.g. a sibling-repo artifact) is refused as
+`receipt artifact ... outside the pinned launch workspace` and the resume does not advance. Create
+the receipt directory before writing the file. A complete example shape is:
 
 ```json
 {

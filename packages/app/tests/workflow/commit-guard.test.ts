@@ -144,6 +144,24 @@ describe('commit-guard (1129 R1–R4, AC1–AC3)', () => {
         expect(err(stage)).toContain('.spur/memory/runs-scratch.json');
     });
 
+    test('a tracked path matched by an exclude rule still stages', () => {
+        const cwd = makeRepo();
+        mkdirSync(join(cwd, '.spur', 'memory'), { recursive: true });
+        writeFileSync(join(cwd, '.spur', 'memory', 'learnings.md'), 'first\n');
+        git(cwd, ['add', '-f', '.spur/memory/learnings.md']);
+        git(cwd, ['commit', '-qm', 'tracked learnings']);
+        // A repo-local exclude matching a tracked file makes plain `git add` print the ignore
+        // warning and exit 1 even though it stages the file (E21 batch close-out, 2026-12-14).
+        writeFileSync(join(cwd, '.git', 'info', 'exclude'), '.spur/memory/\n', { flag: 'a' });
+        expect(start(cwd, 'rexclude')).toBe(0);
+        writeFileSync(join(cwd, '.spur', 'memory', 'learnings.md'), 'first\nsecond\n');
+
+        const stage = commitGuardStage('rexclude', ['.spur/memory/learnings.md'], { cwd });
+        expect(stage.exitCode).toBe(0);
+        expect(JSON.parse(out(stage))).toEqual({ staged: ['.spur/memory/learnings.md'], foreign: [] });
+        expect(staged(cwd)).toEqual(['.spur/memory/learnings.md']);
+    });
+
     test('an unchanged listed path is refused (exit 2) but is not foreign', () => {
         const cwd = makeRepo();
         expect(start(cwd, 'r2u')).toBe(0);
