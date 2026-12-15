@@ -3,8 +3,9 @@
  * Behavioral tests for HistoryService live in packages/app/tests/services/history-service.test.ts.
  */
 
+import { Database } from 'bun:sqlite';
 import { describe, expect, spyOn, test } from 'bun:test';
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -639,6 +640,93 @@ describe('history import error branches (per-verb split)', () => {
             expect(lines.join('')).not.toContain('unsafe-history-importer');
         } finally {
             spy.mockRestore();
+        }
+    });
+});
+
+describe('history import records tool-call timestamps (E21 R4)', () => {
+    const ts = '2026-08-07T00:00:00.000Z';
+    const args = { command: 'ls' };
+    const fixtures = {
+        claude: {
+            sessionId: 'sess-e21',
+            type: 'assistant',
+            timestamp: ts,
+            content: [{ type: 'tool_use', id: 'call-e21', name: 'Bash', input: args }],
+        },
+        codex: {
+            session_id: 'sess-e21',
+            type: 'assistant',
+            timestamp: ts,
+            payload: { content: 'running', response_item: { function_call: { name: 'Bash', arguments: args } } },
+        },
+        agy: {
+            type: 'PLANNER_RESPONSE',
+            step_index: 3,
+            created_at: ts,
+            content: 'plan',
+            tool_calls: [{ name: 'run', arguments: args }],
+        },
+        pi: {
+            id: 'sess-e21',
+            type: 'assistant',
+            timestamp: ts,
+            content: [{ type: 'toolCall', id: 'call-e21', name: 'Bash', input: args }],
+        },
+        omp: {
+            id: 'sess-e21',
+            type: 'assistant',
+            ts,
+            content: [{ toolCall: { name: 'Bash', input: args } }],
+        },
+        deepseek: {
+            type: 'assistant/message',
+            seq: 2,
+            time: Date.parse(ts),
+            data: {
+                message: {
+                    role: 'assistant',
+                    content: [{ type: 'tool-call', id: 'call-e21', name: 'read', arguments: '{"file":"a"}' }],
+                },
+            },
+        },
+    };
+
+    test.each(Object.entries(fixtures))('%s tool call inherits its message time', async (source, fixture) => {
+        const cwd = mkdtempSync(join(tmpdir(), 'spur-e21-import-'));
+        const fixturePath = join(cwd, 'fixture.jsonl');
+        const dbUrl = join(cwd, 'history.db');
+        const { output, lines } = capturingOutput();
+        try {
+            writeFileSync(fixturePath, `${JSON.stringify(fixture)}\n`);
+            const exitCode = await main(['history', 'import', '--source', source, '--file', fixturePath, '--json'], {
+                cwd,
+                dbUrl,
+                output,
+            });
+            expect(exitCode, lines.join('\n')).toBe(0);
+            const db = new Database(dbUrl, { readonly: true });
+            try {
+                const counts = db
+                    .query<{ total: number; missing: number; matching: number }, [string]>(`
+                    SELECT COUNT(*) AS total,
+                           COALESCE(SUM(t.started_at IS NULL AND t.completed_at IS NULL), 0) AS missing,
+                           COALESCE(SUM(t.started_at = m.ts), 0) AS matching
+                      FROM history_tool_call AS t
+                      JOIN history_message AS m ON m.record_hash = t.message_hash
+                     WHERE t.source = ? AND m.ts IS NOT NULL
+                `)
+                    .get(source);
+                expect(counts?.total, `${source}: fixture must import one call linked to a timestamped message`).toBe(
+                    1,
+                );
+                expect(counts?.missing, `${source}: ${counts?.missing} tool calls without a time bound`).toBe(0);
+                expect(counts?.matching, `${source}: tool-call start must match its parent timestamp`).toBe(1);
+            } finally {
+                db.close();
+            }
+        } finally {
+            rmSync(cwd, { recursive: true, force: true });
         }
     });
 });

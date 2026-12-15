@@ -1,10 +1,10 @@
 ---
 schema_version: 1
 name: Bump the importer, backfill tool-call started_at and add the import timestamp check
-status: wip
+status: done
 template: feature-impl
 created_at: 2026-12-14T07:56:09.832Z
-updated_at: "2026-12-15T00:50:08.993Z"
+updated_at: "2026-12-15T04:14:41.274Z"
 feature_id: E21
 priority: P3
 tags:
@@ -13,6 +13,8 @@ tags:
 
 dependencies: ["1599"]
 estimate_hours: 3
+done_forced: "false"
+done_reason: unforced close
 ---
 
 ## 1600. Bump the importer, backfill tool-call started_at and add the import timestamp check
@@ -32,16 +34,16 @@ Covers E21 R3 and R4. Re-importing a file does not update rows that already exis
 
 ### Requirements
 
-- [ ] R3. Migration `0065_spur_cli_backfill_tool_call_started_at` sets `started_at` to the parent `history_message.ts` for every `history_tool_call` row where `started_at IS NULL AND completed_at IS NULL` and the parent `ts IS NOT NULL`.
+- [x] R3. Migration `0065_spur_cli_backfill_tool_call_started_at` sets `started_at` to the parent `history_message.ts` for every `history_tool_call` row where `started_at IS NULL AND completed_at IS NULL` and the parent `ts IS NOT NULL`.
   - It is a single idempotent statement, so a second run changes no row.
   - Rows whose parent has no `ts` stay NULL. Their per-source counts are recorded in Solution.
-- [ ] R4. An E2E test in `apps/cli/tests/commands/history/import.test.ts` imports one timestamped tool-call fixture per source (claude, codex, agy, pi, omp, deepseek) through the bumped importer. It fails with a message naming the source and the count of tool-call rows that have neither `started_at` nor `completed_at` while their parent message has `ts`.
+- [x] R4. An E2E test in `apps/cli/tests/commands/history/import.test.ts` imports one timestamped tool-call fixture per source (claude, codex, agy, pi, omp, deepseek) through the bumped importer. It fails with a message naming the source and the count of tool-call rows that have neither `started_at` nor `completed_at` while their parent message has `ts`.
 - Bump `@gobing-ai/ts-llm-jsonl-importer` in the root `package.json` catalog (`:37`) to the 1599 release, then run `bun install`.
 
 ### Acceptance Criteria
 
-- [ ] AC1 — Existing tool-call rows are backfilled from their parent message (req: R3)
-- [ ] AC2 — An import that drops timestamps from a timestamp-carrying source fails a check (req: R4)
+- [x] AC1 — Existing tool-call rows are backfilled from their parent message (req: R3)
+- [x] AC2 — An import that drops timestamps from a timestamp-carrying source fails a check (req: R4)
 
 ### Q&A
 
@@ -93,34 +95,52 @@ The correlated form avoids depending on `UPDATE … FROM`. `history_message.reco
 
 ### Solution
 
-<!-- Filled during implementation: file:line change map and concise rationale. -->
+Migration 0065 updates tool calls with neither time bound when the parent message carries a timestamp. The embedded registration is in `packages/domain/src/migrations.ts:1928` and the SQL mirror is `drizzle/0065_spur_cli_backfill_tool_call_started_at.sql`. The migration suite checks fresh and legacy databases, existing bounds, missing parents, and a zero-change second SQL run.
+
+A SQLite online backup opened the project database read-only. Running the migration SQL against the temporary copy updated 713,553 rows on the first run and zero on the second. The 89,023 completion-only Grok rows retained their bounds.
+
+| Source | Starts backfilled | Known-null rows after replay |
+| --- | ---: | ---: |
+| agy | 194,319 | 0 |
+| claude | 70,461 | 0 |
+| codex | 100,194 | 429 |
+| deepseek | 131 | 0 |
+| gemini | 0 | 0 |
+| grok | 0 | 0 |
+| omp | 50,383 | 0 |
+| opencode | 0 | 0 |
+| pi | 298,065 | 0 |
+
+The copy receipt is `.spur/run/E21-backfill-real-copy.json`. The Spur catalog and lockfile use published importer 0.9.4, which contains ts-libs `14afaad2`. The tracked six-source CLI regression in `apps/cli/tests/commands/history/import.test.ts:647` runs the installed package through `history import` and checks persisted tool-call starts against the parent message timestamps in isolated SQLite databases. The 0.9.3 draft reproduced the six missing timestamps. The same six cases passed with the released 0.9.4, without a module override. The public timestamp contract is documented in `docs/design/history-cli-contracts.md:105`.
+
+The help-parity gate also exposed two missing compatibility flag tables. `docs/help/cmd_history.md` and `docs/help/cmd_workflow.md` now document the registered hidden flags while pointing readers at the current command spellings.
 
 ### Testing
 
 **Pipeline verify results**
 
-- Verdict: FAIL (from verdict artifact)
+- Verdict: PASS (from verdict artifact)
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R3 | PARTIAL | The draft SQL was exercised with bun .spur/run/E21-backfill-proof.ts: one eligible row updated, zero on replay, existing bounds preserved and known-null sources counted. The product migration is absent; slot 0064 is occupied at `packages/domain/src/migrations.ts:1915`. Task 1600 now specifies slot 0065. |
-| R4 | UNMET | npm view returned 0.9.3 at gitHead 87ab8aec7be2d470096297ebf4ba3192f15fcd0b, before the fix at 14afaad2. The catalog still pins 0.9.3 at `package.json:37`. The published-version import E2E is absent from `apps/cli/tests/commands/history/import.test.ts:1`. |
+| R3 | MET | Registered in `packages/domain/src/migrations.ts:1928` with mirror `drizzle/0065_spur_cli_backfill_tool_call_started_at.sql:2`. Migration/ownership tests: 80 passed. Read-only SQLite online backup replay updated 713553 rows, then zero; 429 codex parent timestamps remain missing, 89023 completion-only Grok rows preserved. Counts: .spur/run/E21-backfill-real-copy.json. |
+| R4 | MET | Published importer 0.9.4 at npm gitHead 51855701ee0684bc2a57ffe407030a64e61ed803 contains ts-libs fix 14afaad2. Spur pins it in `package.json:37` and `bun.lock:226`. All six real CLI imports at `apps/cli/tests/commands/history/import.test.ts:647` passed against the published package. The CLI and help suites passed 34 tests, and the migration/ownership suites passed 80. Importer schema check passed against an isolated migrated database. Final bun run spur-check passed: 14466 tests, 0 failures, certified coverage, and green pre/post rules. Log: .spur/run/1600-spur-check-0.9.4-postfix.log. |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| R3 — Existing tool-call rows are backfilled from their parent message | PARTIAL | command | The draft SQL was exercised with bun .spur/run/E21-backfill-proof.ts: one eligible row updated, zero on replay, existing bounds preserved and known-null sources counted. The product migration is absent; slot 0064 is occupied at `packages/domain/src/migrations.ts:1915`. Task 1600 now specifies slot 0065. |
-| R4 — An import that drops timestamps from a timestamp-carrying source fails a check | UNMET | command | npm view returned 0.9.3 at gitHead 87ab8aec7be2d470096297ebf4ba3192f15fcd0b, before the fix at 14afaad2. The catalog still pins 0.9.3 at `package.json:37`. The published-version import E2E is absent from `apps/cli/tests/commands/history/import.test.ts:1`. |
+| R3 — Existing tool-call rows are backfilled from their parent message | MET | command | Registered in `packages/domain/src/migrations.ts:1928` with mirror `drizzle/0065_spur_cli_backfill_tool_call_started_at.sql:2`. Migration/ownership tests: 80 passed. Read-only SQLite online backup replay updated 713553 rows, then zero; 429 codex parent timestamps remain missing, 89023 completion-only Grok rows preserved. Counts: .spur/run/E21-backfill-real-copy.json. |
+| R4 — An import that drops timestamps from a timestamp-carrying source fails a check | MET | test+command | Published importer 0.9.4 at npm gitHead 51855701ee0684bc2a57ffe407030a64e61ed803 contains ts-libs fix 14afaad2. Spur pins it in `package.json:37` and `bun.lock:226`. All six real CLI imports at `apps/cli/tests/commands/history/import.test.ts:647` passed against the published package. The CLI and help suites passed 34 tests, and the migration/ownership suites passed 80. Importer schema check passed against an isolated migrated database. Final bun run spur-check passed: 14466 tests, 0 failures, certified coverage, and green pre/post rules. Log: .spur/run/1600-spur-check-0.9.4-postfix.log. |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
 
 <!-- spur:record-review -->
 
-**SECU findings** (pipeline verify step — verdict: FAIL)
+**SECU findings** (pipeline verify step — verdict: PASS)
 
 | Priority | Dimension | Location | Finding |
 |----------|-----------|----------|----------|
-| P1 | design-conformance | — | The draft is independently checked; migration registration and integration remain blocked on task 1599’s release. |
+| P4 | — | — | No findings (verify verdict PASS) |
 
 ### References
 
@@ -129,4 +149,6 @@ The correlated form avoids depending on `UPDATE … FROM`. `history_message.reco
 ### History
 
 - 2026-12-15T00:00:10.495Z todo → wip (system)
+- 2026-12-15T04:04:34.857Z wip → testing (system)
+- 2026-12-15T04:04:35.676Z testing → done (system)
 

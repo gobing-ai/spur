@@ -138,7 +138,7 @@ describe('db migrations', () => {
         });
 
         test('has foundation through History Board indexes, rollups, checkpoint identity, the history-refresh single-flight index, the 0722 task↔session attribution table, the 0817 queue-jobs deadline/lease columns, the 0832 inbox request key, the 0833 coordination-runs receipt columns, the 0836 project_claims table, the 0838 project_strategy table, the 0863 scheduler-custom single-flight index, and the 0890 executor-update owner columns, the 0058 resource-lease mirror, the 0059 evolution ledger, and the 0060 improvement campaigns', () => {
-            expect(CLI_MIGRATIONS).toHaveLength(65);
+            expect(CLI_MIGRATIONS).toHaveLength(66);
             expect(CLI_MIGRATIONS[0]?.id).toBe('0000_spur_cli_foundation');
             expect(CLI_MIGRATIONS[1]?.id).toBe('0001_spur_cli_team_inbox');
             expect(CLI_MIGRATIONS[2]?.id).toBe('0002_spur_cli_rule_history');
@@ -389,7 +389,6 @@ describe('db migrations', () => {
         });
 
         test('AC4 (I622 1490): the evolution ledger byte-matches its drizzle file', async () => {
-            expect(CLI_MIGRATIONS).toHaveLength(65);
             expect(CLI_MIGRATIONS[59]?.id).toBe('0059_spur_cli_evolution_ledger');
             expect(CLI_MIGRATIONS[59]?.sql).toBe(EVOLUTION_LEDGER_SCHEMA_SQL);
             expect(CLI_MIGRATIONS[60]?.id).toBe('0060_spur_cli_improvement_campaigns');
@@ -412,7 +411,6 @@ describe('db migrations', () => {
         });
 
         test('R2/R3 (I67 1539): the improvement-campaign migration byte-matches its drizzle file and is idempotent', async () => {
-            expect(CLI_MIGRATIONS).toHaveLength(65);
             expect(CLI_MIGRATIONS[60]?.id).toBe('0060_spur_cli_improvement_campaigns');
             expect(CLI_MIGRATIONS[60]?.sql).toBe(IMPROVEMENT_CAMPAIGN_SCHEMA_SQL);
 
@@ -877,7 +875,7 @@ describe('db migrations', () => {
             // + 0059 evolution ledger (journaled and applied: standalone CREATE TABLE IF NOT EXISTS).
             // + 0061 redundant history index drops (journaled and applied: DROP INDEX IF EXISTS,
             //   no guard needed — the 0054 precedent).
-            expect(await applyCliMigrations(adapter)).toBe(56);
+            expect(await applyCliMigrations(adapter)).toBe(57);
             // 0061 removed the (provenance, run_id) index this journal's 0009 created.
             const indexes = await adapter.queryAll<{ name: string }>('PRAGMA index_list(history_message)');
             expect(indexes.map((index) => index.name)).not.toContain('idx_history_message_provenance_run');
@@ -938,10 +936,14 @@ describe('db migrations', () => {
             try {
                 const migration = CLI_MIGRATIONS.find(({ id }) => id === '0065_spur_cli_backfill_tool_call_started_at');
                 if (!migration) throw new Error('missing tool-call start backfill migration');
+                await adapter.exec('CREATE TABLE history_message (record_hash TEXT PRIMARY KEY, ts TEXT)');
+                await adapter.exec(
+                    'CREATE TABLE history_tool_call (record_hash TEXT PRIMARY KEY, message_hash TEXT, started_at TEXT, completed_at TEXT)',
+                );
+                await adapter.exec(
+                    "INSERT INTO history_message VALUES ('issued', '2026-12-15T00:00:00Z'), ('missing-time', NULL)",
+                );
                 await adapter.exec(`
-                    CREATE TABLE history_message (record_hash TEXT PRIMARY KEY, ts TEXT);
-                    CREATE TABLE history_tool_call (record_hash TEXT PRIMARY KEY, message_hash TEXT, started_at TEXT, completed_at TEXT);
-                    INSERT INTO history_message VALUES ('issued', '2026-12-15T00:00:00Z'), ('missing-time', NULL);
                     INSERT INTO history_tool_call VALUES
                         ('fill', 'issued', NULL, NULL),
                         ('keep-completion', 'issued', NULL, '2026-12-15T00:00:02Z'),

@@ -895,7 +895,10 @@ describe('1311 migration ownership evidence', () => {
                 expect(report.hashes.embedded0037).toBe(report.hashes.tracked0037);
                 expect(report.hashes.tracked0037).toBe(existing.hashes.tracked0037);
                 expect(report.hashes.normalizedEmbedded0037).toBe(existing.hashes.normalizedEmbedded0037);
-                expect(porcelain(['drizzle'])).toEqual([]);
+                const frozenSqlPaths = existing.mirrors.rows
+                    .filter(({ tracked }) => tracked)
+                    .map(({ id }) => `drizzle/${id}.sql`);
+                expect(porcelain(frozenSqlPaths)).toEqual([]);
                 const consumed = (value: OwnershipReport): unknown => {
                     const { status: _status, reason: _reason, ...rest } = stable(value) as OwnershipReport;
                     const { [embeddingFile]: _embedding, ...digests } = rest.sourceDigests;

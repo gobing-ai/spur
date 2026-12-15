@@ -102,6 +102,13 @@ all-source/source-root full write. The error names both alternatives: add `--dry
 or use `--mode force-file` to import one file. `--file --mode full --dry-run`, `--file --mode
 force-file`, and all-source/source-root full writes are unchanged.
 
+**Tool-call timestamps (E21, importer 0.9.4).** Claude, Codex, AGY, pi, omp, and DeepSeek tool calls
+inherit the issuing message's timestamp when it exists. Native pi bounds take precedence. A native
+wall-time result without an end timestamp keeps `completed_at` NULL and preserves `started_at`.
+Migration `0065_spur_cli_backfill_tool_call_started_at` fills existing calls with neither time bound
+from the parent message timestamp. Calls without a parent timestamp or with an existing bound retain
+their stored values.
+
 **Exit-code contract (R3, amended 0504 R2) — replaced the old "exit 1 if any errors":** `0` every
 source ok/empty, `2` at least one failed **and** at least one not (or any source `degraded`), `1`
 every source failed. A source is `failed` only if it threw or hit its timeout. Before 0504, parse
