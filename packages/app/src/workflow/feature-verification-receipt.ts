@@ -471,10 +471,14 @@ export async function validateFeatureVerificationReceipt(
         };
     }
     if (latest.status === 'FAIL') {
+        // Name the failing stage and the per-run log: the receipt keeps verdicts only, so without
+        // this pointer the diagnosis (which test failed) is undiscoverable from the rejection.
+        const failed = latest.stages?.find((s) => s.status === 'FAIL');
+        const log = featureReceiptPaths(options.runDir, latest.featureId, latest.runId).log;
         return {
             ok: false,
             reason: 'failed',
-            detail: `verification pass recorded FAIL (started ${latest.startedAt}, ended ${latest.completedAt})`,
+            detail: `verification pass recorded FAIL (started ${latest.startedAt}, ended ${latest.completedAt})${failed ? `; failed stage \`${failed.cmd}\`` : ''}${latest.failureReason ? ` (${latest.failureReason})` : ''}; log ${log}`,
         };
     }
     if (latest.status === 'RUNNING') {

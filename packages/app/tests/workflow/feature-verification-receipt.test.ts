@@ -226,10 +226,21 @@ describe('feature verification receipt (0915, v1 contract)', () => {
                 verificationCmd: DEFAULT_FEATURE_VERIFICATION_CMD,
                 inputDigest: digest,
             });
-            await completeFeatureVerificationReceipt(fs, runDir, running, { status: 'FAIL' });
+            await completeFeatureVerificationReceipt(fs, runDir, running, {
+                status: 'FAIL',
+                stages: [
+                    { id: 'step-1-bun-run', cmd: 'bun run lint', status: 'PASS', durationMs: 1 },
+                    { id: 'step-2-bun-run', cmd: 'bun run test', status: 'FAIL', durationMs: 2 },
+                ],
+            });
             const result = await validate(repo);
             expect(result.ok).toBe(false);
-            if (!result.ok) expect(result.reason).toBe('failed');
+            if (!result.ok) {
+                expect(result.reason).toBe('failed');
+                // The rejection must lead the operator to the diagnosis, not just the verdict.
+                expect(result.detail).toContain('failed stage `bun run test`');
+                expect(result.detail).toContain(join(runDir, 'run-1-feature-verification.log'));
+            }
         } finally {
             rmSync(repo, { recursive: true, force: true });
         }
