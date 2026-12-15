@@ -108,7 +108,7 @@
         "restart": "bun run apps/cli/src/index.ts projects stop . && bun run apps/cli/src/index.ts projects start .",
         "restart:all": "bun run apps/cli/src/index.ts projects stop --all && bun run apps/cli/src/index.ts projects start --all",
         "build:daemon": "bun build apps/cli/src/index.ts --target=bun --outfile apps/cli/spur.js --external @johnhenry/backend-webgpu",
-        "restart-daemon": "bun run build:daemon && (bun run apps/cli/src/index.ts projects stop --all || echo 'restart-daemon: some projects did not stop; restarting the gateway anyway') && launchctl kickstart -k gui/$(id -u)/ai.gobing.spur.gateway && bun run apps/cli/src/index.ts projects list"
+        "restart-daemon": "bun run build:daemon && (bun run apps/cli/src/index.ts projects stop --all || echo 'restart-daemon: some projects did not stop; restarting the gateway anyway') && (launchctl kickstart -k gui/$(id -u)/ai.gobing.spur.gateway 2>/dev/null || launchctl bootstrap gui/$(id -u) \"$HOME/Library/LaunchAgents/ai.gobing.spur.gateway.plist\") && (launchctl print gui/$(id -u)/ai.gobing.spur.gateway | grep -q 'apps/cli/spur.js' || echo 'restart-daemon: warning: the LaunchAgent runs a spur build outside this checkout, so the rebuilt bundle is not what it serves; re-point it with: bun apps/cli/spur.js self install --daemon (same --port and SPUR_GATEWAY_ALLOWED_HOSTS)' >&2) && bun run apps/cli/src/index.ts projects list"
     },
     "dependencies": {
         "@gobing-ai/spur-app": "workspace:",
