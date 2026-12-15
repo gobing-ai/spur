@@ -2,7 +2,7 @@
 
 Transport verdicts come from the real-agent interoperability receipt. A classification describes this environment and client version; `cli-only` means no completed MCP tool call was observed, not that the agent can never support MCP.
 
-- **Checked:** 2026-11-22; receipt `generatedAt` `2026-11-22T18:47:43.429Z`.
+- **Checked:** Claude Code 2026-12-14 (receipt `generatedAt` `2026-12-14T23:33:49.806Z`); every other row still 2026-11-22 (receipt `generatedAt` `2026-11-22T18:47:43.429Z`).
 - **Server policy:** Spur accepts stateless HTTP revisions at or above `2026-07-28`. Legacy clients use `spur mcp`; [ADR-152](../00_ADR.md) owns this Spur policy.
 - **Evidence:** ten agents × two transports. Each row has its own `observedAt`; subset reruns retain earlier observations instead of pretending they were rerun.
 - **Config integrity:** the final native guard checked ten global config paths and found no change. Earlier eight-path runs plus the additional native-path audit also found no change.
@@ -13,7 +13,7 @@ Transport verdicts come from the real-agent interoperability receipt. A classifi
 
 | Agent | HTTP client | stdio client | Highest revision claimed (observed wire) | Stateless HTTP works | Tools seen (HTTP / stdio) | Receipt outcomes (HTTP / stdio) | Evidence |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| Claude Code | observed | observed | HTTP: `2025-11-25`; bridge upstream: `2026-07-28` | rejected-legacy-revision | — / 10 | `rejected-legacy-revision` / `call-failed` | [receipt](../reports/mcp-agent-interop-receipt.json), `2026-11-22T18:47:43.429Z` |
+| Claude Code | observed | observed | HTTP: `2025-11-25`; bridge upstream: `2026-07-28` | rejected-legacy-revision | — / 38 | `rejected-legacy-revision` / `call-failed` | [receipt](../reports/mcp-agent-interop-receipt.json), `2026-12-14T23:33:49.806Z` |
 | Codex CLI | observed | observed | HTTP: `2025-06-18`; bridge upstream: `2026-07-28` | rejected-legacy-revision | — / 10 | `rejected-legacy-revision` / `pass` | [receipt](../reports/mcp-agent-interop-receipt.json), `2026-11-22T18:47:43.429Z` |
 | Gemini CLI | not observed | not observed | not observed | no-request | — / — | `no-request` / `no-request` | [receipt](../reports/mcp-agent-interop-receipt.json), `2026-11-22T18:47:43.429Z` |
 | pi | observed | observed | HTTP: `2025-11-25`; bridge upstream: `2026-07-28` | rejected-legacy-revision | 10 / 10 | `rejected-legacy-revision` / `pass` | [receipt](../reports/mcp-agent-interop-receipt.json), `2026-11-22T18:47:43.429Z` |
@@ -38,9 +38,10 @@ second install leaving both counts unchanged. Claude Code loads the entry throug
 plugin manifest. Use the [install guide](../install.md) to verify the entry for your target.
 
 **Verified 2026-11-20 (task 1417).** Codex CLI 0.171.0 discovered the ten built-ins and a fixture
-workflow through the Superskill-generated stdio entry. Claude Code 2.1.221 reported
-`plugin:sp:spur` connected after installing the native plugin. These checks used the stdio bridge
-and a local gateway.
+workflow through the Superskill-generated stdio entry. Claude Code reported
+`plugin:sp:spur` connected after installing the native plugin (2.1.221 at this check; the
+2026-12-14 receipt records 2.1.346, which lists 38 tools over the stdio bridge). These checks used
+the stdio bridge and a local gateway.
 
 ## 2. Verdicts (consumed by 1394)
 
@@ -48,7 +49,7 @@ Rule: `mcp-http` iff HTTP is `pass`; otherwise `mcp-stdio-bridge` iff stdio is `
 
 | Agent | Verdict | Evidence |
 | --- | --- | --- |
-| Claude Code | cli-only | [receipt](../reports/mcp-agent-interop-receipt.json), `2026-11-22T18:47:43.429Z` |
+| Claude Code | cli-only | [receipt](../reports/mcp-agent-interop-receipt.json), `2026-12-14T23:33:49.806Z` |
 | Codex CLI | mcp-stdio-bridge | [receipt](../reports/mcp-agent-interop-receipt.json), `2026-11-22T18:47:43.429Z` |
 | Gemini CLI | cli-only | [receipt](../reports/mcp-agent-interop-receipt.json), `2026-11-22T18:47:43.429Z` |
 | pi | mcp-stdio-bridge | [receipt](../reports/mcp-agent-interop-receipt.json), `2026-11-22T18:47:43.429Z` |
@@ -64,7 +65,7 @@ Rule: `mcp-http` iff HTTP is `pass`; otherwise `mcp-stdio-bridge` iff stdio is `
 ## 3. Recorded causes and limits
 
 - **Codex:** 0.171.0 supports isolated HTTP TOML overrides. The previous configuration failure merged HTTP into an existing stdio entry; it was a harness defect. The corrected native client sends header-less `initialize` with revision `2025-06-18`; the proxy records `400 PROTOCOL_VERSION_UNSUPPORTED`. Its native app-server API lists ten tools and calls `sp_task_list` through the bridge, so the working path is proved by requests, not configuration alone.
-- **Claude Code and pi HTTP:** the receipt records legacy-initialize rejection. pi completes the stdio call. Claude discovers ten tools but does not complete the required call in this run, so it is not promoted.
+- **Claude Code and pi HTTP:** the receipt records legacy-initialize rejection. pi completes the stdio call. Claude (2.1.346) lists 38 tools over stdio but does not complete the required call — the isolated `CLAUDE_CONFIG_DIR` is not logged in (`Not logged in · Please run /login`) — so it stays `cli-only`. The server code is unchanged since 2026-11-22 and the protocol floor is still `2026-07-28`, so direct HTTP stays rejected; only a completed stdio call could move this verdict to `mcp-stdio-bridge`.
 - **Gemini:** the account/client eligibility error occurs before a request reaches the proxy. **OpenCode:** insufficient model-provider balance prevents the attempt from reaching MCP. **OpenClaw:** the corrected local invocation and stdio config reach a missing-provider-authentication error. No account credentials were copied or changed to hide those outcomes.
 - **Grok:** project-scoped TOML is supported and was injected for both transports. The headless run exposes no Spur tools and sends no request to the recording proxy. This observation supports CLI fallback here; it is not a claim that Grok lacks MCP support.
 - **Antigravity and Hermes:** their configured binary names are absent. They remain `not-installed (unobserved)`; the harness does not install them.

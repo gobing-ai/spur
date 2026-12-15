@@ -1,6 +1,6 @@
 {
     "artifact": "mcp-agent-interop",
-    "generatedAt": "2026-11-22T18:47:43.429Z",
+    "generatedAt": "2026-12-14T23:33:49.806Z",
     "serverProtocolFloor": "2026-07-28",
     "completed": true,
     "globalConfigIntegrity": {
@@ -8,7 +8,7 @@
         "unchanged": true
     },
     "context": {
-        "port": 57988,
+        "port": 52642,
         "project": "(removed)"
     },
     "rows": [
@@ -46,8 +46,8 @@
         },
         {
             "agent": "claude",
-            "version": "2.1.330 (Claude Code)",
-            "observedAt": "2026-11-22T18:43:46.597Z",
+            "version": "2.1.346 (Claude Code)",
+            "observedAt": "2026-12-14T23:33:45.030Z",
             "transport": "http",
             "installed": true,
             "configMethod": "per-invocation --mcp-config + --strict-mcp-config, CLAUDE_CONFIG_DIR into the temp project",
@@ -78,7 +78,7 @@
                     "method": "",
                     "revision": null,
                     "requestedRevision": null,
-                    "status": 200,
+                    "status": 404,
                     "errorCode": null,
                     "toolName": null,
                     "toolCount": null,
@@ -93,8 +93,8 @@
         },
         {
             "agent": "claude",
-            "version": "2.1.330 (Claude Code)",
-            "observedAt": "2026-11-22T18:43:47.461Z",
+            "version": "2.1.346 (Claude Code)",
+            "observedAt": "2026-12-14T23:33:45.812Z",
             "transport": "stdio",
             "installed": true,
             "configMethod": "per-invocation --mcp-config + --strict-mcp-config, CLAUDE_CONFIG_DIR into the temp project",
@@ -128,12 +128,12 @@
                     "status": 200,
                     "errorCode": null,
                     "toolName": null,
-                    "toolCount": 10,
+                    "toolCount": 38,
                     "responseOk": true
                 }
             ],
             "requestCount": 3,
-            "toolsSeen": 10,
+            "toolsSeen": 38,
             "callOutcome": "fail",
             "classification": "call-failed",
             "errorExcerpt": "Not logged in · Please run /login"

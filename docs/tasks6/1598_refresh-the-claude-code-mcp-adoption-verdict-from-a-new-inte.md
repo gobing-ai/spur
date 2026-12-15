@@ -1,10 +1,10 @@
 ---
 schema_version: 1
 name: Refresh the Claude Code MCP adoption verdict from a new interop receipt
-status: todo
+status: wip
 template: feature-impl
 created_at: 2026-12-14T07:54:10.699Z
-updated_at: "2026-12-14T18:25:13.117Z"
+updated_at: "2026-12-15T00:38:42.440Z"
 feature_id: B92
 
 priority: P3
@@ -74,11 +74,26 @@ B92 is in verifying, and its tasks 1392, 1393, 1394 and 1445 are done. `docs/des
 
 ### Solution
 
-<!-- Filled during implementation: file:line change map and concise rationale. -->
+**Change map**
+
+- `docs/reports/mcp-agent-interop-receipt.json:3,49-50,81,96-97,131,135` — rewritten by the operator's `bun run mcp-agent-interop --agents=claude` run: new `generatedAt`, Claude Code 2.1.346 rows (HTTP `404`, stdio `toolsSeen`/`toolCount` 38, error excerpt `Not logged in · Please run /login`); every other agent row is untouched.
+- `docs/design/mcp-agent-adoption.md:5` — the "Checked" line names both dates (Claude Code 2026-12-14, others still 2026-11-22).
+- `docs/design/mcp-agent-adoption.md:16` — §1 matrix Claude Code row copies the receipt cells (10 → 38 tools, new `generatedAt`).
+- `docs/design/mcp-agent-adoption.md:42-43` — §1a keeps the 2.1.221 check and records 2.1.346 / 38 tools from the new receipt.
+- `docs/design/mcp-agent-adoption.md:52` — §2 verdict stays `cli-only` with the new receipt date.
+- `docs/design/mcp-agent-adoption.md:68` — §3 cause note records the unauthenticated isolated `CLAUDE_CONFIG_DIR`, unchanged server code, and the unchanged `2026-07-28` protocol floor.
+
+**Notes**
+
+R3 needed no edit: `plugins/sp/skills/spur-cli/SKILL.md`'s MCP-first section and `references/mcp-tools.md` name no agent and contradict nothing. Evidence-only refresh — no code changed.
 
 ### Testing
 
-<!-- Filled during verification: commands run, outcomes, coverage claim or N/A. -->
+Implemented: evidence-only refresh; the gate was NOT green on the full suite.
+
+- `(cd packages/app && bun test tests/services/agent-mcp-readiness.test.ts)` — 10 pass.
+- `bun test plugins/sp/tests/help-docs-parity.test.ts` — 3 pass.
+- `bun apps/cli/src/index.ts self exec check` (run `dev-run-1598-51dd`) — FAIL, 2 of 14437 tests: `apps/cli/tests/commands/agent/fleet-runtime-production.test.ts:398` (expected `verifying`, got `active`) and `packages/app/tests/services/strategy-runtime-feature-production.test.ts:392` (`fleet.task.integrated` count 0, expected 1). Both pass in isolation on this same tree and are unrelated to this docs-only change — known 1555 full-suite cross-file interference. Two full-gate runs failed identically; receipts at `.spur/run/1598-check-receipt.fail-{flake-1555,run2}-20261214.json` and `.spur/run/1598-report.txt`.
 
 ### Review
 
@@ -91,4 +106,5 @@ B92 is in verifying, and its tasks 1392, 1393, 1394 and 1445 are done. `docs/des
 ### History
 
 - 2026-12-14T18:25:13.117Z backlog → todo (system)
+- 2026-12-14T23:34:33.703Z todo → wip (system)
 
