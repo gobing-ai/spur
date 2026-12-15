@@ -298,6 +298,19 @@ describe('declared criteria and aliases', () => {
         expect(DECLARED.requirements).toEqual(['R1', 'R2']);
         expect(DECLARED.acceptanceCriteria).toEqual(['AC1', 'AC2']);
     });
+
+    test('declares task-local Gherkin Scenario AC ids (1597 review gap)', () => {
+        const gherkinAc = [
+            'Scenario: AC1 — Batch schema template enum matches TASK_VARIANTS (req: R1)',
+            '  Given a schema',
+            'Scenario: AC2 — Decomposition guidance names the six variants (req: R2)',
+        ].join('\n');
+        const declared = declaredCriteria(TASK_REQS, gherkinAc, []);
+
+        expect(declared.acceptanceCriteria).toEqual(['AC1', 'AC2']);
+        expect(canonicalRowId('AC1', declared)).toBe('AC1');
+        expect(canonicalRowId('AC2 — Decomposition guidance names the six variants', declared)).toBe('AC2');
+    });
 });
 
 describe('typed cert parsing', () => {

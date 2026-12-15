@@ -219,9 +219,16 @@ export function declaredCriteria(
         requirementId?.startsWith('R') ? [requirementId] : [],
     );
     const acItems = parseChecklist(acceptanceCriteriaText);
-    const acceptanceCriteria = acItems.flatMap(({ requirementId }) =>
-        requirementId?.startsWith('AC') ? [requirementId] : [],
+    // Task-local Gherkin ACs carry their identity in the `Scenario:` title
+    // (`Scenario: AC1 — … (req: R1)`), the preferred form in ac-style-guide.md;
+    // checkbox rows and Scenario titles are the two declared AC forms.
+    const scenarioAc = [...acceptanceCriteriaText.matchAll(/^\s*Scenario(?: Outline)?:\s*(AC\d+)\b/gim)].flatMap(
+        (match) => (match[1] === undefined ? [] : [match[1]]),
     );
+    const acceptanceCriteria = [
+        ...acItems.flatMap(({ requirementId }) => (requirementId?.startsWith('AC') ? [requirementId] : [])),
+        ...scenarioAc,
+    ];
     return {
         requirements: [...new Set(requirements)],
         acceptanceCriteria: [...new Set(acceptanceCriteria)],
