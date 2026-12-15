@@ -3,7 +3,7 @@ kind: design
 title: "History anatomy: daily cache, ad-hoc diagnosis, and bounded migration"
 status: implemented
 created_at: 2026-08-24
-updated_at: 2026-11-10
+updated_at: 2026-12-14
 related: [I8, "0657", "0658", "0659", "0660", "0661", "0669", "1326"]
 tags: [system, I8, history]
 ---
@@ -40,7 +40,7 @@ Baseline artifacts: `.spur/run/7fa52fa5-…-idea-eval-report.md` (idea evaluatio
 | `/sp:dev-find --lens issue` | Discoverability, argument hint, `reviewer` role, one skill invocation | Any analysis logic |
 | `sp:history-anatomy` | Mode validation, evidence policy, finding taxonomy, comparison semantics, report contract, `enrich` and `validate` rubrics | Cache branching, retry policy, publication |
 | `history-anatomy.yaml` | Cache decision, stage ordering, executor dispatch, two-pass correction budget, terminal status, atomic publication | Any finding, severity, or remediation judgment |
-| Cache helper (`.mjs` twin per ADR-065) | Normalized semantic digest, metadata comparison, structural checks, atomic replace | Anything interpretive |
+| Cache helper (`runCacheCli` in `@gobing-ai/spur-app/history-anatomy-cli`; the ADR-065 `.mjs` twin was retired by script absorption) | Normalized semantic digest, metadata comparison, structural checks, atomic replace | Anything interpretive |
 | `spur history analyze` | DB aggregation → versioned JSON artifact | Rendering |
 | `spur history report --mode forensics <path>` | Deterministic rendering of one explicit artifact | DB access |
 | `bun run load-history` / History UI | Import freshness | Reporting |

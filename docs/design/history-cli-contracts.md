@@ -478,9 +478,11 @@ remains packaged and directly invocable under the bounded coexistence and retire
 **History-anatomy surfaces (HA-S1 0658/0660):** skill `plugins/sp/skills/history-anatomy/` owns
 interpretation (mode contract, finding taxonomy, twelve-section report contract, `enrich`/`validate`
 rubrics); workflow `config/workflows/history-anatomy.yaml` owns the cache branch, deterministic stage
-ordering, a shared two-pass correction budget, and atomic publication — the cache/digest/structure/publish
+ordering, a shared two-pass correction budget, and atomic publication — the cache-probe/structure/publish
 determinism is `spur history anatomy-<op>` (ADR-079 digest-truth; the `history-anatomy-cache`
-plugin script and its `.mjs` twin were absorbed by script-absorption PR-6). Publication is reachable only from a passing validation
+plugin script and its `.mjs` twin were absorbed by script-absorption PR-6). The semantic digest
+itself has no CLI verb since task 1602: package callers use the retained `runCacheCli(['digest', …])`
+seam. Publication is reachable only from a passing validation
 state; a hit reuses model enrichment only and refreshes `validated_at` + the imported-snapshot banner
 without claiming a later import.
 
@@ -513,9 +515,10 @@ are never consulted, task 0970); and
 `report-contract.md` to name every entry of both — full single-owner treatment of the report
 vocabulary was deferred as it has never drifted.
 
-**Helper verb surface and stage order (0659/0660, corrected 2026-08-25).** The helper's CLI is
-`paths | probe | stamp | refresh | digest | check | publish`— every stage in the workflow is one
-invocation of one of these (ADR-069 R1 glue length). Stage order is
+**Helper verb surface and stage order (0659/0660, corrected 2026-08-25; digest-only seam since 1602).** The
+helper seam's CLI is `paths | probe | stamp | refresh | digest | check | publish` — every stage in the
+workflow is one invocation of one of these (ADR-069 R1 glue length), and the CLI registers every op
+except `digest`. Stage order is
 `resolve-scope → resolve-paths → analyze → cache-probe → {hit: refresh-provenance | miss: render →
 enrich → structure-gate → validate → stamp} → publish`. **`analyze` precedes `cache-probe`
 deliberately:** ADR-079 makes validity a *derived* fact, so the semantic digest must come from the

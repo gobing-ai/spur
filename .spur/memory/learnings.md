@@ -9295,3 +9295,63 @@ Captured for task WBS 1597 (`docs/tasks6/1597_align-task-batch-template-enum-wit
 
 - `(cd apps/cli && bun test tests/consistency.test.ts)` → 3 pass (the only doc-adjacent gate; `biome check` ignores `docs/**/*.md`).
 - `(cd packages/app && bun test tests/workflow/idea-pipeline-definition.test.ts)` → 41 pass, 0 fail, including `task-batch.schema.json template enum and item keys match the Zod source of truth (1597 R1)` and `batch-create-run keeps the CLI error for the next decompose attempt (1597 R3)`.
+I'll start by loading the doc-evolve skill and reading the task capture file.
+## Doc-sync wrap for task 1602
+
+**Audited owner set:** `docs/00_ADR.md` (ADR-051/079), `docs/03_ARCHITECTURE.md` (§20.4 workflow topology), `docs/04_DESIGN.md` (index rows + history CLI sections), `docs/design/history-anatomy.md`, `docs/design/history-cli-contracts.md`, `docs/design/harness-surface-governance.md`, and the gated help trees.
+
+**Repaired (all inside `docs/`, no task/feature corpus writes):**
+
+| File | Defect | Repair |
+| --- | --- | --- |
+| `docs/00_ADR.md:1039` | ADR-079's 2026-08-25 amendment named `plugins/sp/lib/artifact-digest.generated.mjs` + `bun run build:plugin-lib` as current; both were deleted by script absorption (no generated bundles under `plugins/sp/lib/`, no such script in `package.json`) | Added a **Current reading** line: the app core imports the domain digest in-process; the decision and recorded `artifactDigest` values are unchanged. `updated_at` → 2026-12-14 |
+| `docs/design/history-anatomy.md:43` | Ownership row described the cache helper as the retired ADR-065 `.mjs` twin | Row now names the `runCacheCli` seam in `@gobing-ai/spur-app/history-anatomy-cli`; `updated_at` → 2026-12-14 |
+| `docs/design/history-cli-contracts.md:482,518` | Claimed "cache/digest/structure/publish determinism is `spur history anatomy-<op>`" after the digest verb was retired, and described the helper CLI without noting `digest` is seam-only | Split the claim (`cache-probe/structure/publish`), recorded that the semantic digest has no CLI verb since 1602 and that package callers use `runCacheCli(['digest', …])` |
+| `docs/help/spur-cli-matrix.md:94` | Summary table carried 9 stray empty columns and the A372 note ended in a run of pipes | Removed the padding; values unchanged |
+
+**Deliberately untouched:** `docs/04_DESIGN.md` (pointer rows unchanged; the absent row for the superseded satellite stays absent), `docs/03_ARCHITECTURE.md` (no owned mechanism changed — §20.4's history-anatomy state-machine statement still holds), and `docs/design/harness-surface-governance.md:283` (the 2026-11-03 flattening row is history; row 287 owns the retirement consent).
+
+**Verification:** `(cd plugins/sp && bun test tests/help-docs-parity.test.ts)` → 3 pass / 0 fail both before and after the matrix reformat; it gates help-tree coverage, every documented invocation, and every matrix count against the live surface. `biome check` ignores `docs/**/*.md`, so no formatter gate applies. `docs/03_ARCHITECTURE.md` and `docs/04_DESIGN.md` mtimes confirm they were not modified.
+
+Artifact written to `/Users/robin/xprojects/spur-new/.spur/run/6637484a-556b-43f9-bd8b-e5c4aa0311fb-wrapup-learnings.md`.
+
+Captured for task WBS 1602 (`docs/tasks6/1602_retire-eligible-zero-caller-hidden-plumbing-verbs-after-one-.md`), grouped by date and task WBS.
+
+### 2026-12-14 — 1602 (Retire the hidden `spur history anatomy-digest` verb after the compatibility window — A371 / C1-b)
+
+**Conventions**
+
+- Retiring a hidden verb needs three recorded prerequisites, in order: an elapsed compatibility window (more than one checked-in release since the hide), a fresh zero-caller proof, and a dated ADR-051 per-verb consent row in the `docs/design/harness-surface-governance.md` §4 ledger. The ledger row is recorded before the runtime registration is touched; the task record carries the tag/SHA evidence.
+- "Compatibility window elapsed" means published tags, not dates: `@gobing-ai/spur-v0.4.55` (the first release containing the hide commit) and `v0.4.64`, with npm `gitHead` values matched to the local annotated tags.
+- Zero-caller proof is three sweeps, not one: exact spelling (`anatomy-digest`), token/dynamic dispatch (`anatomy-${`, `"anatomy-"`, `'anatomy-'`), and the MCP tool map (`packages/app/src/services/mcp-builtin-tools.ts`). Classify every hit as real caller, registration, test, help, or historical before declaring zero.
+- A C1-b retirement removes the transport, not the behavior: keep the app-package seam (`runCacheCli(['digest', …])` in `packages/app/src/services/history-anatomy-cli.ts`) and the domain digest, and drop only the Commander entry in `OPS` (`apps/cli/src/commands/history/anatomy.ts`). No shim, no alias, no replacement verb.
+- One verb removal touches five surfaces that must agree: CLI registration, both help trees (`docs/help/cmd_<noun>.md`, `docs/help2/<noun>.md`), the generated `sp:spur-cli` inventory, the surface-visibility keep-hidden fixture, and the matrix verb counts.
+
+**Errors fixed and the patterns that caught them**
+
+- Stale usage text in the retained seam: the `digest` adapter still printed `usage: spur history anatomy-digest …` after the verb was gone. A retained adapter must name its own invocation style (`runCacheCli(['digest', '<artifact.json>'])`), never the retired CLI spelling.
+- Subprocess parity dies with the verb: the digest-equality test ran a real `spur history anatomy-digest` subprocess. Move that assertion to the retained in-process seam with the same hex-equality check, and keep real subprocess coverage only for verbs that still exist.
+- "Retired" is proven at normal dispatch: the CLI test runs `spur history anatomy-digest <artifact>` and asserts exit 1 with `error: unknown command`, not the absence of a name in a registration list.
+- Stale implementation pointers survive in ADRs: ADR-079's 2026-08-25 amendment still named `plugins/sp/lib/artifact-digest.generated.mjs` and `bun run build:plugin-lib`, both deleted by script absorption. When an amendment records a generated twin or build script, re-verify it against `plugins/sp/lib/` and `package.json` whenever the digest surface is touched.
+
+**Gotchas**
+
+- `plugins/sp/skills/spur-cli/references/*.md` inventory rows are generated (`bun scripts/spur-dev.ts reference-inventory`, then `bun run reference-inventory-check`); hand-editing them desyncs the regenerated regions.
+- `docs/help/spur-cli-matrix.md` numeric claims are gated by `plugins/sp/tests/help-docs-parity.test.ts` R3 against the live command-surface snapshot, which includes hidden verbs. A hidden-verb retirement therefore changes "Unique verbs" and "Total noun×verb cells" even though `--help` never listed the verb.
+- Hidden verbs stay callable for one release by design: do not sweep the sibling `history anatomy-*` verbs in the same change. Each needs its own caller proof and its own consent row; seven carry explicit A372 retain decisions.
+- Workflow YAML is the fastest caller check: `config/workflows/history-anatomy.yaml` calls paths, probe, assert-clean, check, refresh, stamp and publish — never `digest`.
+- A verification fixture can hide the loss of coverage: removing the verb from the surface-visibility keep-hidden list is correct only because the other seven stay pinned in the same fixture.
+
+**Doc-evolve repair (this wrap, writes confined to `docs/`)**
+
+- T3 for the surface change was already satisfied by the task: dated consent row at `docs/design/harness-surface-governance.md:287`, both help trees, and the regenerated plugin inventory. This wrap repaired stale projections only:
+  - `docs/00_ADR.md` ADR-079 — added a **Current reading** line: script absorption (tasks 1005/1213) retired the plugin script, its `.mjs` twin and the `build:plugin-lib` generated copy described by the 2026-08-25 amendment; `packages/app/src/services/history-anatomy.ts` imports `packages/domain/src/analytics/artifact-digest.ts` in-process. The decision and recorded `artifactDigest` values are unchanged. `updated_at` → 2026-12-14.
+  - `docs/design/history-anatomy.md` ownership table — the "Cache helper (`.mjs` twin per ADR-065)" row now names the `runCacheCli` seam in `@gobing-ai/spur-app/history-anatomy-cli` and records the twin retirement. `updated_at` → 2026-12-14.
+  - `docs/design/history-cli-contracts.md` — the HA-S1 paragraph no longer claims digest determinism is reachable through `spur history anatomy-<op>`; it now says cache-probe/structure/publish, and that the semantic digest has no CLI verb since 1602 (package callers use `runCacheCli(['digest', …])`). The helper-surface paragraph records `digest` as a seam-only op.
+  - `docs/help/spur-cli-matrix.md` — removed the stray empty summary-table columns and the trailing pipe run on the A372 note (formatting debris; all values unchanged).
+- Deliberately untouched: `docs/04_DESIGN.md` (the `history-anatomy.md` index row and pointers are unchanged; an absent row for a superseded satellite stays absent), `docs/03_ARCHITECTURE.md` (no owned mechanism changed; §20.4's "history anatomy" state-machine statement still holds), and `docs/design/harness-surface-governance.md:283` (the 2026-11-03 flattening row is history; row 287 records the retirement).
+
+**Checks run**
+
+- `(cd plugins/sp && bun test tests/help-docs-parity.test.ts)` → 3 pass / 0 fail, before and after the matrix reformat; it validates help-tree coverage, every documented invocation, and every matrix count against the live surface.
+- Task-recorded gates (not re-run in this wrap): `(cd apps/cli && bun test tests/commands/history/anatomy.test.ts tests/commands/surface-visibility.test.ts)` → 5 pass; `(cd packages/app && bun test tests/services/history-anatomy-cli.test.ts)` → 38 pass; `bun run reference-inventory-check` → PASS; `spur self exec lint` → clean (biome ignores `docs/**/*.md`, so no formatter gate applies to these edits).

@@ -4,7 +4,7 @@ owns: WHY — lasting architectural choices, context and tradeoffs
 authority: authoritative
 version: 1.83.0
 owner: Robin Min
-updated_at: 2026-12-07
+updated_at: 2026-12-14
 read_before: any structural change; before diverging from a decision
 edit_rules: 99 §6.1
 sync: [T1, T2]
@@ -1035,6 +1035,11 @@ the `HistoryArtifact` type; an unclassified array field fails `tsc`). The plugin
 generated committed copy (`plugins/sp/lib/artifact-digest.generated.mjs`, `bun run build:plugin-lib`)
 so the ADR-065 twin keeps running under bare node with no monorepo dependency; digests are unchanged
 (proven by fixture parity), so no published report's recorded `artifactDigest` is invalidated.
+
+**Current reading:** script absorption (tasks 1005/1213) retired the plugin script, its `.mjs` twin
+and the `build:plugin-lib` generated copy named above; the application core
+(`packages/app/src/services/history-anatomy.ts`) imports the domain module in-process. Digest
+authority and recorded `artifactDigest` values are unchanged.
 
 **Detail:** `docs/design/history-anatomy.md` §Cache contract — identity tuple, frontmatter
 provenance fields, provisional-versus-closed day semantics, and the invalidation matrix.
