@@ -102,12 +102,14 @@ Determine which files the task changed. This step is the SSOT scope recipe:
 scope first" defer here and must not restate it.
 
 WBS mode — the union of files changed by the task's implementation commits, identified by the
-`(<wbs>)` subject tag, excluding the task file itself:
+`(<wbs>)` subject tag (else by commits that touched the task file), excluding the task file itself:
 
 ```bash
 ROOT=$(git rev-parse --show-toplevel)
 TASK_FILE=$(cd "$ROOT" && spur task show <wbs> --json | jq -r .filePath)
 COMMITS=$(git log --format='%H %s' | grep -F "(<wbs>)" | cut -d' ' -f1)
+# Untagged subjects (e.g. `feat(cli)!: …`): fall back to commits that also touched the task file.
+[ -z "$COMMITS" ] && COMMITS=$(git log --format='%H' -- "$TASK_FILE")
 for c in $COMMITS; do git diff-tree --no-commit-id --name-only -r "$c"; done \
   | sort -u | grep -vxF "${TASK_FILE#$ROOT/}"
 # Empty scope → working-tree diff.
