@@ -268,7 +268,7 @@ spur self search <query> [--mode exact|fuzzy|auto] [--scope docs|code|all]
 - **Parse CLI markdown vs MCP server:** the choice is CLI parsing behind one adapter, guarded by
   golden fixtures. It needs no daemon management, and zg's own auto transport still uses its
   server when one is running. The upgrade path is to switch the adapter to `zg server` MCP (or a
-  restored `--json`) without changing the DTO. Decision: [ADR-147](../00_ADR.md#adr-147).
+  restored `--json`) without changing the DTO. Decision: [ADR-147](../00_ADR.md#adr-147-zg-is-an-optional-external-search-dependency-behind-one-adapter).
 - **`auto` vs `both`:** an explicit "both" mode would fail or skip noisily on zg-absent projects.
   `auto` gives agents one default that is always safe. `exact` and `fuzzy` remain explicit
   overrides.

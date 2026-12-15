@@ -3,7 +3,7 @@ kind: design
 title: "Event tracking — System Event 5W1H SSOT"
 status: implemented
 created_at: 2026-08-18
-updated_at: 2026-10-05
+updated_at: 2026-12-14
 related: [I6, J9, "0597", "0601", "0602", "0605", "0806", "0807", "1080"]
 tags: [contract, I6, J9, observability]
 ---
@@ -12,7 +12,7 @@ tags: [contract, I6, J9, observability]
 
 **Area:** System Event catalog (`SYSTEM_EVENT_CATALOG`), 5W1H payload contract, `*.updated` field-level diff, `workflow.*` legibility.
 **Status:** current audit baseline (task 0597) + J9 built (tasks 0601/0602, ADR-066/067/068); J91 table-legibility built (ADR-073/074; task 0605).
-**Authority:** elaborates `docs/04_DESIGN.md` §7.9 (authoritative on the catalog surface) and `docs/design/actionable-observability-context.md` (authoritative on the v2 envelope and projection policy). This doc does **not** restate their contracts — it defines the *per-event* contract the other two deliberately leave abstract. On conflict, `04_DESIGN.md` §7.9 wins (lower number wins on content, constitution §4.1); on envelope mechanics, `actionable-observability-context.md` wins.
+**Authority:** elaborates `docs/04_DESIGN.md` §7.9 (authoritative on the catalog surface) and `docs/design/actionable-observability-context.md` (authoritative on the v2 envelope and projection policy). This doc does **not** restate their contracts — it defines the *per-event* contract the other two deliberately leave abstract. Resolve disagreements through the relevant subject owner (constitution §2). The catalog contract governs event identity, and `actionable-observability-context.md` governs envelope mechanics.
 
 ## 1. Scope and non-goals
 

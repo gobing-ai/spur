@@ -496,6 +496,8 @@ Rules:
    `Cached = ~0` — per the anti-fiction rule in
    [monitor-ledger.md](references/monitor-ledger.md).
 
+<a id="next-chain-stop-at-testing"></a>
+
 ## `--next` chain stop-at-testing
 
 When a dogfood testee ends in `--next` (refine→run, run→verify, idea→plan→run), the chain runs

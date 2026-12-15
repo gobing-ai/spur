@@ -226,6 +226,8 @@ route: add|extend|covered|not-a-rule }`. The user picks which to act on; accepte
 `add`/`refine`. The list is a **proposal set**: no candidate is applied by the scan, and a rule file
 is written only by `add` after the operator confirms it (R4).
 
+<a id="validate"></a>
+
 ## validate / list (direct CLI — no command, no procedure)
 
 Deterministic single-verb CLI calls. Run them straight; the skill interprets results when asked.

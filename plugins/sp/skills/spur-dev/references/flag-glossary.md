@@ -36,6 +36,8 @@ as a follow-up, not quietly left inconsistent.
 
 ### `--file <path>` — specify the operation's input or output file
 
+<a id="flag-file"></a>
+
 **Anchor:** `#flag-file`.
 
 Resolve relative paths against the invocation directory before switching to an execution
@@ -50,6 +52,8 @@ using the [job-dump contract](dev-operations.md#11a-job-dump); it supplements th
 and is unavailable when the required real feature/task identity is missing.
 
 ### `--agent <inline|auto|name>` — name who does the model-bearing work
+
+<a id="flag-agent"></a>
 
 **Anchor:** `#flag-agent`.
 
@@ -93,6 +97,8 @@ are unchanged. Contract: [fleet-config-declaration.md](../../../../../docs/desig
 
 #### `--inline` (removed — collapsed into `--agent`)
 
+<a id="flag-inline"></a>
+
 **Anchor:** `#flag-inline` (stub retained to avoid dangling external links).
 
 Removed in feature H82 (task 0413). `--inline` is now `--agent inline`. See
@@ -101,6 +107,8 @@ Removed in feature H82 (task 0413). `--inline` is now `--agent inline`. See
 
 #### `--subprocess` (removed — collapsed into `--agent`)
 
+<a id="flag-subprocess"></a>
+
 **Anchor:** `#flag-subprocess` (stub retained to avoid dangling external links).
 
 Removed in feature H82 (task 0413). `--subprocess` is now `--agent auto`. See
@@ -108,6 +116,8 @@ Removed in feature H82 (task 0413). `--subprocess` is now `--agent auto`. See
 [cross-cutting.md](cross-cutting.md#inline-default-execution-surface) for the full contract.
 
 ### `--next` — chain-to-completion with propagation
+
+<a id="flag-next"></a>
 
 **Anchor:** `#flag-next`.
 
@@ -126,6 +136,8 @@ implement-only mode are the only genuinely breaking case; the replacement is `--
 
 ### `--json` — emit machine-readable output
 
+<a id="flag-json"></a>
+
 **Anchor:** `#flag-json`.
 
 Emit the command's result as structured JSON a script can consume, instead of the human-readable
@@ -133,6 +145,8 @@ default. Only declared where the command already produces a structured result; d
 implies building a new output shape.
 
 ### `--auto` — skip objective HITL confirmations
+
+<a id="flag-auto"></a>
 
 **Anchor:** `#flag-auto`.
 
@@ -150,6 +164,8 @@ for a human. With `--agent auto` the driver also pins ONE executor for the batch
 re-resolves it, exactly once (1318 R1–R3).
 
 ### `--keep-going` — batch failure policy: skip dependents, continue independents
+
+<a id="flag-keep-going"></a>
 
 **Anchor:** `#flag-keep-going`.
 
@@ -188,9 +204,13 @@ one full gate from N worktrees to the one place the integrated tree exists. Unde
 applies only if the batch resolves to parallel; a sequential resolution drops it with a report note.
 Sequential and inline batches never set the var. ADR-124 carries the dated clarification.
 
+<a id="flag-defer-gate"></a>
+
 **Anchor:** `#flag-defer-gate`.
 
 ### `--concurrency <n>` — parallel batch worker bound
+
+<a id="flag-concurrency"></a>
 
 **Anchor:** `#flag-concurrency`.
 
@@ -203,6 +223,8 @@ the host has the CPU for it.
 
 ### `--continue` — resume an interrupted batch from checkpoint
 
+<a id="flag-continue"></a>
+
 **Anchor:** `#flag-continue`.
 
 Resume a batch (`dev-run --all`) or task (`dev-run`) that was interrupted mid-run, picking up from the
@@ -211,6 +233,8 @@ recorded checkpoint rather than restarting. Orthogonal to `--next` (lifecycle ch
 offers `--continue` and `--next` as competing options only when the batch was interrupted mid-run.
 
 ### `--wrap` — run the wrap hop after the main step
+
+<a id="flag-wrap"></a>
 
 **Anchor:** `#flag-wrap`.
 
@@ -223,6 +247,8 @@ Mutually exclusive with `--wrap-pr`.
 
 ### `--wrap-pr` — run wrap hop, push branch, and create a Pull Request
 
+<a id="flag-wrap-pr"></a>
+
 **Anchor:** `#flag-wrap-pr`.
 
 After the main step completes, run the wrap hop (learnings, metrics, doc-sync) and close-out commit,
@@ -234,6 +260,8 @@ On `dev-run --all`, PR creation runs **once for the batch** over the `done` subs
 
 ### `--force` — bypass a named guard
 
+<a id="flag-force"></a>
+
 **Anchor:** `#flag-force`.
 
 Bypass a specific named guard that would otherwise stop the command (e.g. a shippable check on
@@ -242,6 +270,8 @@ the command documentation states which guard is forced. Never bypasses lifecycle
 or irreversible HITL gates.
 
 ### `--feature <id>` — scope the operation to a feature
+
+<a id="flag-feature"></a>
 
 **Anchor:** `#flag-feature`.
 
@@ -252,6 +282,8 @@ sugar for the union of the `feature:<id>` sets, resolved once and frozen.
 
 ### `--check <cmd>` — validation command for iterate-and-check loops
 
+<a id="flag-check"></a>
+
 **Anchor:** `#flag-check`.
 
 Verification command a command iterates against (`dev-simplify`, `dev-refactor`, `dev-gitmsg`). The command
@@ -260,6 +292,8 @@ establishes a baseline with it before the first change and re-runs it after each
 fix loop. A command without `--check` in its contract runs no gate.
 
 ### `--focus <dims>` — constrain the operation to specific dimensions
+
+<a id="flag-focus"></a>
 
 **Anchor:** `#flag-focus`.
 
@@ -275,6 +309,8 @@ all dimensions.
 
 ### `--scope <path>` — limit the operation to a path
 
+<a id="flag-scope"></a>
+
 **Anchor:** `#flag-scope`.
 
 Limit the operation to a file or directory path (`dev-arch`, `dev-debug`, `dev-find`, `dev-fixall`, `dev-gitmsg`, `dev-refactor`, `dev-review`, `dev-simplify`) to
@@ -283,6 +319,8 @@ normalized, nested and duplicate paths merged; `dev-review` runs one advisory su
 surviving path seeds one audit with all of them.
 
 ### `--all` — widen the operation to everything in its domain
+
+<a id="flag-all"></a>
 
 **Anchor:** `#flag-all`.
 
@@ -304,6 +342,8 @@ Two senses, one rule: drop the default narrowing and operate on the full set. De
 
 ### `--lens <conflict|issue|next|way>` — select the dev-find lens
 
+<a id="flag-lens"></a>
+
 **Anchor:** `#flag-lens`.
 
 Pick which lens `dev-find` routes to: `conflict` (`sp:conflict-finding`), `issue`
@@ -313,6 +353,8 @@ skill; an unknown value prints the lens table and stops (task 1477).
 
 ### `--pillar <source|tasks|features|authority|all>` — audit pillar selection
 
+<a id="flag-pillar"></a>
+
 **Anchor:** `#flag-pillar`.
 
 On the conflict lens (`dev-find --lens conflict`, formerly `dev-find-conflict`): which pillar pair the
@@ -320,6 +362,8 @@ authority-aware audit compares. `all` (the default) walks every pair; naming one
 audit to conflicts that touch it, which is how a focused re-audit stays cheap after a scoped fix.
 
 ### `--recompute` — ignore the cache branch and recompute
+
+<a id="flag-recompute"></a>
 
 **Anchor:** `#flag-recompute`.
 
@@ -329,6 +373,8 @@ cached branch no longer matches the data; the default reuses the cache.
 
 ### `--resolve` — open the confirmation workflow for repairs
 
+<a id="flag-resolve"></a>
+
 **Anchor:** `#flag-resolve`.
 
 On the conflict lens (`dev-find --lens conflict`, formerly `dev-find-conflict`): a confirmed finding may be
@@ -337,12 +383,16 @@ read-only — it reports and never mutates.
 
 ### `--dry-run` — print the plan without executing
 
+<a id="flag-dry-run"></a>
+
 **Anchor:** `#flag-dry-run`.
 
 Resolve and print what the command would do, without dispatching or mutating state. The plan output
 is the contract; divergence between `--dry-run` and the real run is a bug.
 
 ### `--tasks <selector>` — explicit task selector for a batch
+
+<a id="flag-tasks"></a>
 
 **Anchor:** `#flag-tasks`.
 
@@ -356,6 +406,8 @@ one of a required pair — supply exactly one of `--feature` or `--tasks`.
 
 ### `--mode <kind>` — select an execution mode
 
+<a id="flag-mode"></a>
+
 **Anchor:** `#flag-mode`.
 
 Select an execution mode: `full|implement` on `dev-run` (full pipeline vs implement-only),
@@ -368,6 +420,8 @@ to `--next`.
 
 ### `--date <YYYY-MM-DD>` — local calendar day selection
 
+<a id="flag-date"></a>
+
 **Anchor:** `#flag-date`.
 
 Select a local calendar day on `dev-find --lens issue` (daily mode) and `dev-daily` (report date). DST-aware:
@@ -375,6 +429,8 @@ Select a local calendar day on `dev-find --lens issue` (daily mode) and `dev-dai
 fixed 24-hour offset.
 
 ### `--task <wbs>` — task work or task narrowing
+
+<a id="flag-task"></a>
 
 **Anchor:** `#flag-task`.
 
@@ -395,6 +451,8 @@ the effect are per-command — this flag is a family, not one behavior:
 
 ### `--since <ref>` — lower bound on a range
 
+<a id="flag-since"></a>
+
 **Anchor:** `#flag-since`.
 
 Lower bound on a range: a git ref on `dev-changelog`, or an ISO date on `dev-find --lens issue` and
@@ -402,6 +460,8 @@ Lower bound on a range: a git ref on `dev-changelog`, or an ISO date on `dev-fin
 tasks by `updated_at >= date`).
 
 ### `--fix <policy>` — remediation policy
+
+<a id="flag-fix"></a>
 
 **Anchor:** `#flag-fix`.
 
@@ -415,12 +475,16 @@ fixes every actionable finding inline and files no task. Deprecated on `dev-revi
 
 ### `--until <ref>` — upper bound on a range
 
+<a id="flag-until"></a>
+
 **Anchor:** `#flag-until`.
 
 Upper bound on a range: a git ref on `dev-changelog` (defaults to `HEAD`), or an ISO date on
 `dev-find --lens issue` (defaults to now).
 
 ### `--source <source>` — agent source to scope the operation
+
+<a id="flag-source"></a>
 
 **Anchor:** `#flag-source`.
 
@@ -431,6 +495,8 @@ retain their own `--source` handling.
 
 ### `--status <s>` — filter by task or feature status
 
+<a id="flag-status"></a>
+
 **Anchor:** `#flag-status`.
 
 Filter the operation by canonical status (`dev-wrap --all` default `done`; `dev-refine --all` to target a
@@ -439,12 +505,16 @@ specific task status slice; `dev-gtd` accepts a comma list of canonical task or 
 
 ### `--skip-shippable` — skip the shippable check
 
+<a id="flag-skip-shippable"></a>
+
 **Anchor:** `#flag-skip-shippable`.
 
 Skip the shippable guard on verify-family commands (`dev-verify`, `dev-verify --all`). Used when
 verifying a task whose artifact is intentionally not yet shippable (e.g. a doc-only task).
 
 ### `--no-summary` — skip the execution summary
+
+<a id="flag-no-summary"></a>
 
 **Anchor:** `#flag-no-summary`.
 
@@ -454,12 +524,16 @@ tokens from the host transcript. Procedure: [dev-operations.md § Execution summ
 
 ### `--skip-design` — omit the design package
 
+<a id="flag-skip-design"></a>
+
 **Anchor:** `#flag-skip-design`.
 
 Omit the design package (system-design satellite + task `### Design`) on planning commands
 (`dev-plan`, `dev-idea`). The task is created without the design section; refine supplies it later.
 
 ### `--from-file <path>` — read the idea from a file (dev-idea)
+
+<a id="flag-from-file"></a>
 
 **Anchor:** `#flag-from-file`.
 
@@ -471,6 +545,8 @@ that are awkward to quote (0887 R7).
 
 ### `--output <path>` — write the result to a path
 
+<a id="flag-output"></a>
+
 **Anchor:** `#flag-output`.
 
 Write the command's result to a file path (`dev-daily`, `dev-find`, `dev-reverse`) instead of
@@ -478,12 +554,16 @@ stdout. On `dev-find --lens issue` (ad-hoc mode) an explicit path replaces the d
 
 ### `--merge` — trigger branch cleanup
 
+<a id="flag-merge"></a>
+
 **Anchor:** `#flag-merge`.
 
 Trigger branch cleanup after wrap (`dev-wrap`, `dev-wrap --all`). Irreversible HITL gate — always
 pauses, even under `--auto`.
 
 ### `--max-retry <n>` — bound the retry loop
+
+<a id="flag-max-retry"></a>
 
 **Anchor:** `#flag-max-retry`.
 
@@ -494,12 +574,16 @@ the default is `2` (fix mode) and `--max-retry 0` selects observe-only — match
 
 ### `--no-push` — commit locally, stop before push
 
+<a id="flag-no-push"></a>
+
 **Anchor:** `#flag-no-push`.
 
 Commit the fixes locally but do not `git push` or run the post-push `gh` verification
 (`dev-fixgha`). The report lists the unpushed commits.
 
 ### `--max-items <n>` — bound actionable items per sweep
+
+<a id="flag-max-items"></a>
 
 **Anchor:** `#flag-max-items`.
 
@@ -508,6 +592,8 @@ Cap the number of actionable features/tasks processed in one `/sp:dev-gtd` sweep
 handoff for `/sp:dev-job-continue`.
 
 ### `--full` — rewrite a `--next` run as full pipeline
+
+<a id="flag-full"></a>
 
 **Anchor:** `#flag-full`.
 
@@ -522,6 +608,8 @@ Argument Flags row states its own meaning and this entry records that they diffe
 
 ### `--description <text>` — supply a description
 
+<a id="flag-description"></a>
+
 **Anchor:** `#flag-description`.
 
 Supply a description (`dev-refine` / `dev-refine --all` focus description). Used when the operator
@@ -529,6 +617,8 @@ wants to inject a specific framing rather than derive it from context. `dev-idea
 a positional argument, not via this flag.
 
 ### `--depth <…>` — depth control (context-specific values)
+
+<a id="flag-depth"></a>
 
 **Anchor:** `#flag-depth`.
 
@@ -555,12 +645,16 @@ Full checklist: [dev-operations.md](dev-operations.md) § refine (depth ready).
 
 ### `--bdd` — use BDD scenarios as the verification lens
 
+<a id="flag-bdd"></a>
+
 **Anchor:** `#flag-bdd`.
 
 Use the task's Gherkin scenarios as the verification lens on verify-family commands (`dev-verify`,
 `dev-verify --all`).
 
 ### `--triage` — fix small findings, file the rest as tasks
+
+<a id="flag-triage"></a>
 
 **Anchor:** `#flag-triage`.
 
@@ -573,6 +667,8 @@ the stricter direct-fix bar (pure docs / one-to-two-line fixes), and there `--tr
 of `--fix auto` ([`--fix`](#flag-fix)).
 
 ### `--worktree [<name>]` — run the batch in an isolated worktree (create or reuse)
+
+<a id="flag-worktree"></a>
 
 **Anchor:** `#flag-worktree`.
 

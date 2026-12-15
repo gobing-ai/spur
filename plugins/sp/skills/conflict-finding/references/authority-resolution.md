@@ -36,9 +36,9 @@ Read in order, before interpreting any difference:
 
 1. `AGENTS.md` (project root or nearest ancestor) — project entry, routing, and any project-local
    override rules.
-2. `docs/99_PROJECT_CONSTITUTION.md` (when present) — the process SSOT. Per the Spur documentation
-   map, **lower-numbered numbered docs win on content; `99` owns process**. It may declare
-   precedence boundaries, ownership, and change authority that the fallback matrix must respect.
+2. `docs/99_PROJECT_CONSTITUTION.md` (when present) — the process SSOT. Under Spur's constitution §2,
+   the designated subject owner governs and `99` owns document maintenance.
+   Apply project-specific ownership and change authority before the fallback matrix.
 
 `AGENTS.md` and the constitution declare **project-local rules**. When those rules are explicit
 about a claim type, they win over the fallback matrix in §2. When they are silent or merely restate
@@ -114,9 +114,8 @@ decision in a finding must cite the project rule or documented fallback that jus
 ### Rule 1 — Lower-numbered docs do not globally beat everything
 
 A lower-numbered numbered document (e.g. `docs/00_ADR.md` vs `docs/04_DESIGN.md`) does **not**
-automatically win every argument. The constitution's documented precedence applies **only within
-its stated boundary** (typically "lower number wins on content; `99` owns process"). Outside that
-boundary the fallback matrix (§2) decides by claim type. Do not map "lower number ⇒ more
+automatically win every argument. Use the subject owner named in the project authority model. When it leaves a claim type
+open, use the fallback matrix (§2). Do not map "lower number ⇒ more
 authoritative" as a global ranking.
 
 ### Rule 2 — Code is authoritative for what happens, not what should happen

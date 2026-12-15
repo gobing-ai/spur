@@ -113,6 +113,8 @@ The shared verification core. Inputs: a workflow file path + the expected termin
 > idempotent and side-effect-light, or stub them with a `note` action while verifying shape, then
 > swap the real command in once the path is proven. Never point a dry-run at a destructive command.
 
+<a id="validate--list-direct-cli"></a>
+
 ## validate / list / trace / continue / cancel / clean (direct CLI)
 
 Deterministic single-verb CLI calls. Run them straight; the skill interprets results when asked.

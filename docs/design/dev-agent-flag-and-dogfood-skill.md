@@ -48,8 +48,7 @@ Two coupled gaps in the `/sp:dev-*` surface:
 
 1. **`--agent` inconsistency.** `dev-run`/`verify`/`unit`/`review` expose `--agent`; the model-heavy
    `dev-refine`/`dev-plan`/`dev-brainstorm` did not — the operator could not steer which agent does
-   AC generation, decomposition, refine synthesis, or ideation. Worse, a baseline dogfood
-   ([`2026-06-25-dev-refine-0125-baseline-dogfood.md`](../dogfood/2026-06-25-dev-refine-0125-baseline-dogfood.md))
+   AC generation, decomposition, refine synthesis, or ideation. Worse, a baseline dogfood recorded in [task 0125](../tasks/0125_add-agent-to-critical-dev-commands-extract-sp-dogfood-testin.md#testing)
    showed the backing skills' `spur agent run` calls were **bare** — adding the flag to commands
    alone would be theater (the skill ignores it).
 2. **`dev-dogfood` fat-file debt.** `dev-dogfood.md` was the lone fat inline `sp:*` command, a
@@ -125,8 +124,7 @@ resolution already exists — we only forward the selector).
 
 ## References
 
-- Baseline dogfood that surfaced the P1 catalog gap:
-  [`2026-06-25-dev-refine-0125-baseline-dogfood.md`](../dogfood/2026-06-25-dev-refine-0125-baseline-dogfood.md).
+- [Task 0125’s testing record](../tasks/0125_add-agent-to-critical-dev-commands-extract-sp-dogfood-testin.md#testing) summarizes the baseline dogfood that surfaced the P1 catalog gap.
 - `plugins/sp/commands/dev-verify.md` — the canonical `--agent` block.
 - `plugins/sp/skills/spur-dev/references/cross-cutting.md` §Inline-default execution surface — the threading rule.
 - `plugins/sp/skills/dogfood-testing/SKILL.md` — the extracted backbone skill.

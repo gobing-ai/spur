@@ -637,6 +637,8 @@ Before launching a full `spur-check:full`:
 
 See [§ `--schedule parallel` — engine-owned](#-schedule-parallel--engine-owned-g76-134113421343).
 
+<a id="-schedule-parallel--engine-owned-g76-134113421343"></a>
+
 ## `--schedule parallel` — engine-owned (G76 1341/1342/1343)
 
 Parallel mode is engine-owned (`packages/app/src/services/worktree-lane-service.ts`,
