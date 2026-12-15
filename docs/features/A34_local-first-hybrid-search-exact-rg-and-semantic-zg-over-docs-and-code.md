@@ -2,11 +2,11 @@
 schema_version: 1
 id: "A34"
 name: "Local-first hybrid search: exact (rg) and semantic (zg) over docs and code"
-status: verifying
+status: done
 priority: P2
 tags: []
 created_at: "2026-11-03T16:48:14.451Z"
-updated_at: "2026-11-22T17:30:37.877Z"
+updated_at: "2026-12-15T16:28:56.369Z"
 ---
 
 # A34: Local-first hybrid search: exact (rg) and semantic (zg) over docs and code
@@ -203,4 +203,5 @@ Follow-up: inspect the feature’s receipt findings, run `/sp-dev-verify --all -
 - 2026-11-03T20:20:06.746Z active → verifying (system)
 - 2026-11-05T19:58:33.867Z verifying → active (system)
 - 2026-11-16T06:07:58.034Z active → verifying (system)
+- 2026-12-15T16:28:56.369Z verifying → done (system)
 

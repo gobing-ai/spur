@@ -2,11 +2,11 @@
 schema_version: 1
 id: "J2"
 name: "System Events Payload and Wiring Enrichment"
-status: verifying
+status: done
 priority: P2
 tags: []
 created_at: "2026-07-09T22:47:56.455Z"
-updated_at: "2026-11-22T17:31:06.621Z"
+updated_at: "2026-12-15T16:30:49.822Z"
 ---
 
 # L: System Events Payload and Wiring Enrichment
@@ -163,6 +163,9 @@ Observed by the saved read-only feature-sync dry-run: `L4.feature-receipt-missin
 Follow-up: inspect the feature’s receipt findings, run `/sp-dev-verify --all --feature J2 --agent inline --auto --force --focus all --fix all`, then `spur feature sync J2`. No feature completion PASS or status override is asserted by this Notes entry.
 
 ## History
+
 - 2026-07-09T23:06:50.530Z backlog → active (system)
 - 2026-07-25T19:33:15.814Z active → verifying (system)
 - 2026-07-28T00:31:32.943Z moved L → J2 (system)
+- 2026-12-15T16:30:49.822Z verifying → done (system)
+

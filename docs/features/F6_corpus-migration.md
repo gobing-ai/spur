@@ -2,11 +2,11 @@
 schema_version: 1
 id: F6
 name: Corpus migration
-status: verifying
+status: done
 priority: P1
 tags: [rd3-migration, wave-0]
 created_at: 2026-06-12T23:45:00.000Z
-updated_at: "2026-11-22T17:31:33.003Z"
+updated_at: "2026-12-15T16:29:52.365Z"
 ---
 
 # F6: Corpus migration
@@ -68,3 +68,5 @@ Follow-up: inspect the feature’s receipt findings, run `/sp-dev-verify --all -
 - 2026-06-12 — created (rd3-migration feature finalizing)
 - 2026-07-25T19:33:21.709Z backlog → active (system)
 - 2026-07-25T19:33:21.942Z active → verifying (system)
+- 2026-12-15T16:29:52.365Z verifying → done (system)
+

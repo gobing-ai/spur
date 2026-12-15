@@ -2,11 +2,11 @@
 schema_version: 1
 id: "J5"
 name: "Actionable observability context across System Events and traces"
-status: verifying
+status: done
 priority: P2
 tags: []
 created_at: "2026-08-12T13:20:43.346Z"
-updated_at: "2026-11-22T17:30:34.146Z"
+updated_at: "2026-12-15T16:31:02.535Z"
 ---
 
 # J5: Actionable observability context across System Events and traces
@@ -134,5 +134,8 @@ Observed by the saved read-only feature-sync dry-run: `L4.feature-receipt-missin
 Follow-up: inspect the feature’s receipt findings, run `/sp-dev-verify --all --feature J5 --agent inline --auto --force --focus all --fix all`, then `spur feature sync J5`. No feature completion PASS or status override is asserted by this Notes entry.
 
 ## History
+
 - 2026-08-12T13:25:01.024Z backlog → active (system)
 - 2026-08-12T16:55:01.138Z active → verifying (system)
+- 2026-12-15T16:31:02.535Z verifying → done (system)
+

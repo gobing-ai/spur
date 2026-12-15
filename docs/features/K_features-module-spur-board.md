@@ -2,11 +2,11 @@
 schema_version: 1
 id: "K"
 name: "Features module (Spur Board)"
-status: verifying
+status: done
 priority: P2
 tags: []
 created_at: "2026-07-29T23:10:15.460Z"
-updated_at: "2026-11-22T17:31:19.533Z"
+updated_at: "2026-12-15T16:31:15.227Z"
 ---
 
 # K: Features module (Spur Board)
@@ -71,5 +71,8 @@ Observed by the saved read-only feature-sync dry-run: `L4.feature-receipt-missin
 Follow-up: inspect the feature’s receipt findings, run `/sp-dev-verify --all --feature K --agent inline --auto --force --focus all --fix all`, then `spur feature sync K`. No feature completion PASS or status override is asserted by this Notes entry.
 
 ## History
+
 - 2026-08-12T07:52:15.301Z backlog → active (system)
 - 2026-08-12T07:52:15.566Z active → verifying (system)
+- 2026-12-15T16:31:15.227Z verifying → done (system)
+

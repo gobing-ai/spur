@@ -2,11 +2,11 @@
 schema_version: 1
 id: "I627"
 name: "Improvement Review: evidence triage and approval routing"
-status: verifying
+status: done
 priority: P2
 tags: []
 created_at: "2026-12-08T05:04:48.877Z"
-updated_at: "2026-12-08T07:31:29.344Z"
+updated_at: "2026-12-15T16:30:16.793Z"
 ---
 
 # I627: Improvement Review: evidence triage and approval routing
@@ -109,4 +109,5 @@ Feature: Improvement Review: evidence triage and approval routing
 
 - 2026-12-08T05:16:06.202Z backlog → active (system)
 - 2026-12-08T07:31:29.344Z active → verifying (system)
+- 2026-12-15T16:30:16.793Z verifying → done (system)
 

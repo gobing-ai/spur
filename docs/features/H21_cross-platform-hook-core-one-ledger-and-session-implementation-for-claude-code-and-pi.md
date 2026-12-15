@@ -2,11 +2,11 @@
 schema_version: 1
 id: "H21"
 name: "Cross-platform hook core: one ledger and session implementation for Claude Code and Pi"
-status: verifying
+status: done
 priority: P2
 tags: []
 created_at: "2026-09-26T06:12:07.748Z"
-updated_at: "2026-11-22T17:30:39.281Z"
+updated_at: "2026-12-15T16:29:57.863Z"
 ---
 
 # H21: Cross-platform hook core: one ledger and session implementation for Claude Code and Pi
@@ -79,4 +79,5 @@ Follow-up: inspect the feature’s receipt findings, run `/sp-dev-verify --all -
 - 2026-10-07T00:12:19.643Z active → verifying (system)
 - 2026-10-10T07:29:39.184Z verifying → active (system)
 - 2026-10-10T22:56:09.851Z active → verifying (system)
+- 2026-12-15T16:29:57.863Z verifying → done (system)
 

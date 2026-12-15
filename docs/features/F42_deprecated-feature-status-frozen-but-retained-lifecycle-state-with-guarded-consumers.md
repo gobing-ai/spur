@@ -2,11 +2,11 @@
 schema_version: 1
 id: "F42"
 name: "Deprecated feature status: frozen-but-retained lifecycle state with guarded consumers"
-status: verifying
+status: done
 priority: P2
 tags: []
 created_at: "2026-10-12T05:18:10.497Z"
-updated_at: "2026-11-22T17:30:57.243Z"
+updated_at: "2026-12-15T16:29:46.725Z"
 ---
 
 # F42: Deprecated feature status: frozen-but-retained lifecycle state with guarded consumers
@@ -112,4 +112,5 @@ Follow-up: inspect the feature’s receipt findings, run `/sp-dev-verify --all -
 
 - 2026-10-12T06:18:50.837Z backlog → active (system)
 - 2026-10-12T08:41:48.453Z active → verifying (system)
+- 2026-12-15T16:29:46.725Z verifying → done (system)
 

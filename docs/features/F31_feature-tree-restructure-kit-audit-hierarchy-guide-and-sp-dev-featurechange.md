@@ -2,11 +2,11 @@
 schema_version: 1
 id: "F31"
 name: "Feature tree restructure kit: audit, hierarchy guide, and /sp:dev-feature-change"
-status: verifying
+status: done
 priority: P2
 tags: []
 created_at: "2026-07-27T23:59:30.558Z"
-updated_at: "2026-11-22T17:30:35.340Z"
+updated_at: "2026-12-15T16:29:41.122Z"
 ---
 
 # F31: Feature tree restructure kit: audit, hierarchy guide, and /sp:dev-featurechange
@@ -140,6 +140,9 @@ Observed by the saved read-only feature-sync dry-run: `L4.feature-receipt-missin
 Follow-up: inspect the feature’s receipt findings, run `/sp-dev-verify --all --feature F31 --agent inline --auto --force --focus all --fix all`, then `spur feature sync F31`. No feature completion PASS or status override is asserted by this Notes entry.
 
 ## History
+
 - 2026-07-28T00:00:44.344Z backlog → active (system)
 - 2026-07-28T00:10:09.694Z moved S → F31 (system)
 - 2026-08-24T17:40:55.605Z active → verifying (system)
+- 2026-12-15T16:29:41.122Z verifying → done (system)
+

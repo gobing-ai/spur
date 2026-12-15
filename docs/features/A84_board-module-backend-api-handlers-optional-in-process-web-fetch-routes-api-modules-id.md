@@ -2,11 +2,11 @@
 schema_version: 1
 id: "A84"
 name: "Board module backend API handlers: optional in-process Web-Fetch routes (/api/modules/:id/*)"
-status: verifying
+status: done
 priority: P1
 tags: []
 created_at: "2026-11-26T18:58:44.414Z"
-updated_at: "2026-11-26T20:03:35.929Z"
+updated_at: "2026-12-15T16:29:02.056Z"
 ---
 
 # A84: Board module backend API handlers: optional in-process Web-Fetch routes (/api/modules/:id/*)
@@ -102,4 +102,5 @@ Feature: Board module backend API handlers: optional in-process Web-Fetch routes
 
 - 2026-11-26T20:02:51.078Z backlog → active (system)
 - 2026-11-26T20:03:35.929Z active → verifying (system)
+- 2026-12-15T16:29:02.056Z verifying → done (system)
 

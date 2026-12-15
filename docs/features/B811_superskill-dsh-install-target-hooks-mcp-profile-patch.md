@@ -2,11 +2,11 @@
 schema_version: 1
 id: "B811"
 name: Superskill dsh install target (MCP profile patch)
-status: verifying
+status: done
 priority: P2
 tags: []
 created_at: "2026-11-26T19:33:43.033Z"
-updated_at: "2026-11-28T04:57:50.742Z"
+updated_at: "2026-12-15T16:29:07.571Z"
 ---
 
 # B811: Superskill dsh install target (hooks + MCP profile patch)
@@ -67,4 +67,5 @@ Feature: Superskill dsh install target (MCP profile patch)
 - 2026-11-26T21:03:52.262Z moved U1 → B811 (system)
 - 2026-11-28T04:57:46.107Z backlog → active (system)
 - 2026-11-28T04:57:50.742Z active → verifying (system)
+- 2026-12-15T16:29:07.571Z verifying → done (system)
 

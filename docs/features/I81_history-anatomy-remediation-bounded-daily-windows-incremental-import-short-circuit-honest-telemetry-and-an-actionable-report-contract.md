@@ -2,11 +2,11 @@
 schema_version: 1
 id: "I81"
 name: "History-anatomy remediation: bounded daily windows, incremental import short-circuit, honest telemetry, and an actionable report contract"
-status: verifying
+status: done
 priority: P2
 tags: []
 created_at: "2026-08-26T05:33:47.266Z"
-updated_at: "2026-11-22T17:31:04.341Z"
+updated_at: "2026-12-15T16:30:37.151Z"
 ---
 
 # I81: History-anatomy remediation: bounded daily windows, incremental import short-circuit, honest telemetry, and an actionable report contract
@@ -246,4 +246,5 @@ Follow-up: inspect the feature’s receipt findings, run `/sp-dev-verify --all -
 - 2026-08-26T18:20:24.169Z active → verifying (system)
 - 2026-11-10T17:58:26.847Z verifying → active (system)
 - 2026-11-10T20:11:37.295Z active → verifying (system)
+- 2026-12-15T16:30:37.151Z verifying → done (system)
 

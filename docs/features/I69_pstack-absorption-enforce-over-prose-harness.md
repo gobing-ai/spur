@@ -2,11 +2,11 @@
 schema_version: 1
 id: "I69"
 name: "pstack absorption: enforce-over-prose harness"
-status: verifying
+status: done
 priority: P2
 tags: []
 created_at: "2026-12-09T23:57:00.874Z"
-updated_at: "2026-12-10T05:05:21.451Z"
+updated_at: "2026-12-15T16:30:22.993Z"
 ---
 
 # I69: pstack absorption: enforce-over-prose harness
@@ -95,4 +95,5 @@ Feature: pstack absorption: enforce-over-prose harness
 - 2026-12-10T01:38:16.484Z moved L → I69 (system)
 - 2026-12-10T04:33:50.403Z backlog → active (system)
 - 2026-12-10T05:05:21.451Z active → verifying (system)
+- 2026-12-15T16:30:22.993Z verifying → done (system)
 

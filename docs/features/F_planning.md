@@ -2,11 +2,11 @@
 schema_version: 1
 id: F
 name: Planning
-status: verifying
+status: done
 priority: P2
 tags: [group, rd3-migration]
 created_at: 2026-06-12T23:45:00.000Z
-updated_at: "2026-11-22T17:31:07.770Z"
+updated_at: "2026-12-15T16:29:24.230Z"
 ---
 
 # F: Planning
@@ -57,3 +57,5 @@ Follow-up: inspect the feature’s receipt findings, run `/sp-dev-verify --all -
 
 - 2026-06-12 — created (rd3-migration feature finalizing)
 - 2026-08-24T17:41:12.266Z active → verifying (system)
+- 2026-12-15T16:29:24.230Z verifying → done (system)
+

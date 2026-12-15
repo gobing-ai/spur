@@ -2,11 +2,11 @@
 schema_version: 1
 id: "J6"
 name: "Role routing attribution: record and query which executor served which role"
-status: verifying
+status: done
 priority: P2
 tags: []
 created_at: "2026-08-14T00:18:07.003Z"
-updated_at: "2026-11-22T17:31:15.615Z"
+updated_at: "2026-12-15T16:31:08.823Z"
 ---
 
 # J6: Role routing attribution: record and query which executor served which role
@@ -187,5 +187,8 @@ Observed by the saved read-only feature-sync dry-run: `L4.feature-receipt-missin
 Follow-up: inspect the feature’s receipt findings, run `/sp-dev-verify --all --feature J6 --agent inline --auto --force --focus all --fix all`, then `spur feature sync J6`. No feature completion PASS or status override is asserted by this Notes entry.
 
 ## History
+
 - 2026-08-14T22:31:27.396Z backlog → active (system)
 - 2026-08-24T17:41:17.284Z active → verifying (system)
+- 2026-12-15T16:31:08.823Z verifying → done (system)
+

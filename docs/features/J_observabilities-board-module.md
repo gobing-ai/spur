@@ -2,11 +2,11 @@
 schema_version: 1
 id: "J"
 name: Observability board module
-status: verifying
+status: done
 priority: P2
 tags: []
 created_at: "2026-07-03T23:28:28.509Z"
-updated_at: "2026-11-22T17:31:16.826Z"
+updated_at: "2026-12-15T16:30:43.392Z"
 ---
 
 # J: Observabilities board module
@@ -149,5 +149,8 @@ Observed by the saved read-only feature-sync dry-run: `L4.feature-receipt-missin
 Follow-up: inspect the feature’s receipt findings, run `/sp-dev-verify --all --feature J --agent inline --auto --force --focus all --fix all`, then `spur feature sync J`. No feature completion PASS or status override is asserted by this Notes entry.
 
 ## History
+
 - 2026-07-13T23:29:36.969Z backlog → active (system)
 - 2026-08-24T17:41:18.267Z active → verifying (system)
+- 2026-12-15T16:30:43.392Z verifying → done (system)
+

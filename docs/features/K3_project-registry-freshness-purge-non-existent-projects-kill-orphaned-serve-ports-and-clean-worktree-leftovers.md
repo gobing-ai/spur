@@ -2,11 +2,11 @@
 schema_version: 1
 id: "K3"
 name: "Project registry freshness: purge non-existent projects, kill orphaned serve ports, and clean worktree leftovers"
-status: verifying
+status: done
 priority: P2
 tags: []
 created_at: "2026-09-22T17:57:17.763Z"
-updated_at: "2026-11-22T17:30:32.898Z"
+updated_at: "2026-12-15T16:31:20.882Z"
 ---
 
 # K3: Project registry freshness: purge non-existent projects, kill orphaned serve ports, and clean worktree leftovers
@@ -99,4 +99,5 @@ Follow-up: inspect the feature’s receipt findings, run `/sp-dev-verify --all -
 - 2026-09-22T18:44:03.299Z verifying → done (system)
 - 2026-10-10T07:29:30.051Z done → active (system)
 - 2026-11-22T08:00:50.168Z active → verifying (system)
+- 2026-12-15T16:31:20.882Z verifying → done (system)
 

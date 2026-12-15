@@ -2,11 +2,11 @@
 schema_version: 1
 id: F3
 name: Feature management CLI
-status: verifying
+status: done
 priority: P1
 tags: [rd3-migration, wave-2]
 created_at: 2026-06-12T23:45:00.000Z
-updated_at: "2026-11-22T17:31:05.477Z"
+updated_at: "2026-12-15T16:29:35.460Z"
 ---
 
 # F3: Feature management CLI
@@ -83,3 +83,5 @@ Follow-up: inspect the feature’s receipt findings, run `/sp-dev-verify --all -
 - 2026-06-12 — created (rd3-migration feature finalizing)
 - 2026-08-24T17:41:09.471Z backlog → active (system)
 - 2026-08-24T17:41:09.807Z active → verifying (system)
+- 2026-12-15T16:29:35.460Z verifying → done (system)
+
