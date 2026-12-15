@@ -277,8 +277,8 @@ agent:
       # Access. Writer branches land on the shared GitHub origin. Enable once the three variables exist.
       - id: macmini-coder
         enabled: false
-        a2a: https://spur.robinmin.net/spur-new/a2a/members/spur-new-coder-1
-        authEnv: MACMINI_A2A_TOKEN
+        a2a: https://spur.robinmin.net/spur/a2a/members/spur-coder-1
+        authEnv: SPUR_A2A_TOKEN
         headersEnv:
           CF-Access-Client-Id: CF_ACCESS_CLIENT_ID
           CF-Access-Client-Secret: CF_ACCESS_CLIENT_SECRET
