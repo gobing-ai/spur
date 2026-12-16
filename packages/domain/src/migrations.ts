@@ -2092,6 +2092,109 @@ async function allMigrationsJournaled(adapter: DbAdapter, migrations: CliMigrati
     return true;
 }
 
+const splitSqlCache = new WeakMap<CliMigration, string[]>();
+
+function getSplitMigrationSql(migration: CliMigration): string[] {
+    let cached = splitSqlCache.get(migration);
+    if (cached === undefined) {
+        cached = splitSqlStatements(migration.sql);
+        splitSqlCache.set(migration, cached);
+    }
+    return cached;
+}
+
+interface FreshCliSnapshot {
+    ddlScript: string;
+    ddlStatements: string[];
+    journalIds: string[];
+    templateBytes: Uint8Array | null;
+}
+
+let freshCliSnapshotPromise: Promise<FreshCliSnapshot> | undefined;
+
+async function hasAnyTables(adapter: DbAdapter): Promise<boolean> {
+    const row = await adapter.queryFirst<{ name: string }>(
+        "SELECT name FROM sqlite_master WHERE type = 'table' LIMIT 1",
+    );
+    return row != null;
+}
+
+async function buildFreshCliSnapshot(): Promise<FreshCliSnapshot> {
+    const { createDbAdapter } = await import('@gobing-ai/ts-db');
+    const scratch = await createDbAdapter({ driver: 'bun-sqlite', url: ':memory:' });
+    try {
+        await applyCliMigrationsLoop(scratch, CLI_MIGRATIONS);
+        const masterRows = await scratch.queryAll<{ type: string; sql: string | null }>(
+            `SELECT type, sql FROM sqlite_master
+             WHERE sql IS NOT NULL
+               AND name NOT LIKE 'sqlite_%'
+               AND name != '__spur_cli_migrations'
+             ORDER BY CASE type WHEN 'table' THEN 0 WHEN 'index' THEN 1 WHEN 'trigger' THEN 2 ELSE 3 END, rowid ASC`,
+        );
+        const ddlStatements = masterRows.map((row) => row.sql?.trim() ?? '').filter((stmt) => stmt.length > 0);
+        const ddlScript = `${ddlStatements.join(';\n')};`;
+        const journalRows = await scratch.queryAll<{ id: string }>(
+            'SELECT id FROM "__spur_cli_migrations" ORDER BY rowid ASC',
+        );
+        const journalIds = journalRows.map((row) => row.id);
+        let templateBytes: Uint8Array | null = null;
+        const rawSqlite = (scratch as { sqlite?: { exec?: (sql: string) => void; serialize?: () => Uint8Array } })
+            .sqlite;
+        if (typeof rawSqlite?.serialize === 'function') {
+            rawSqlite.exec?.('VACUUM');
+            templateBytes = rawSqlite.serialize();
+        }
+        return { ddlScript, ddlStatements, journalIds, templateBytes };
+    } finally {
+        await scratch.close();
+    }
+}
+
+function getFreshCliSnapshot(): Promise<FreshCliSnapshot> {
+    if (freshCliSnapshotPromise === undefined) {
+        freshCliSnapshotPromise = buildFreshCliSnapshot().catch((err) => {
+            freshCliSnapshotPromise = undefined;
+            throw err;
+        });
+    }
+    return freshCliSnapshotPromise;
+}
+
+/**
+ * Return serialized SQLite bytes of a freshly migrated CLI database (lazily derived
+ * once per process from `CLI_MIGRATIONS` so there is zero schema drift).
+ */
+export async function getFreshCliDbTemplateBytes(): Promise<Uint8Array | null> {
+    return (await getFreshCliSnapshot()).templateBytes;
+}
+
+async function applyFreshCliSnapshot(adapter: DbAdapter): Promise<number> {
+    const snapshot = await getFreshCliSnapshot();
+    const now = Date.now();
+    const rawSqlite = (adapter as { sqlite?: { exec?: (sql: string) => void } }).sqlite;
+    if (typeof rawSqlite?.exec === 'function') {
+        const journalValues = snapshot.journalIds.map((id) => `('${id.replaceAll("'", "''")}', ${now})`).join(', ');
+        rawSqlite.exec(
+            `BEGIN IMMEDIATE;\n` +
+                `CREATE TABLE IF NOT EXISTS "__spur_cli_migrations" (id TEXT PRIMARY KEY, applied_at INTEGER NOT NULL);\n` +
+                `${snapshot.ddlScript}\n` +
+                `INSERT INTO "__spur_cli_migrations" (id, applied_at) VALUES ${journalValues};\n` +
+                `COMMIT;`,
+        );
+        return CLI_MIGRATIONS.length;
+    }
+    await adapter.exec(
+        'CREATE TABLE IF NOT EXISTS "__spur_cli_migrations" (id TEXT PRIMARY KEY, applied_at INTEGER NOT NULL)',
+    );
+    for (const stmt of snapshot.ddlStatements) {
+        await adapter.exec(stmt);
+    }
+    for (const id of snapshot.journalIds) {
+        await adapter.run('INSERT INTO "__spur_cli_migrations" (id, applied_at) VALUES (?, ?)', id, now);
+    }
+    return CLI_MIGRATIONS.length;
+}
+
 /** Apply CLI-owned migrations with an isolated journal table. */
 export async function applyCliMigrations(adapter: DbAdapter, migrations = CLI_MIGRATIONS): Promise<number> {
     // Read-only fast path. EVERY CLI invocation calls this, including read-only ones
@@ -2102,6 +2205,17 @@ export async function applyCliMigrations(adapter: DbAdapter, migrations = CLI_MI
     // every migration there is no work to do, so answer from a read and take no lock.
     if (await allMigrationsJournaled(adapter, migrations)) return 0;
 
+    // Fresh-DB fast path: when migrating an empty database with the canonical CLI_MIGRATIONS,
+    // replay the once-per-process self-derived DDL snapshot in one transaction instead of
+    // executing 67 sequential migrations + ~180 PRAGMA probes every time.
+    if (migrations === CLI_MIGRATIONS && !(await hasAnyTables(adapter))) {
+        return applyFreshCliSnapshot(adapter);
+    }
+
+    return applyCliMigrationsLoop(adapter, migrations);
+}
+
+async function applyCliMigrationsLoop(adapter: DbAdapter, migrations: CliMigration[]): Promise<number> {
     await adapter.exec(
         'CREATE TABLE IF NOT EXISTS "__spur_cli_migrations" (id TEXT PRIMARY KEY, applied_at INTEGER NOT NULL)',
     );
@@ -2178,7 +2292,7 @@ export async function applyCliMigrations(adapter: DbAdapter, migrations = CLI_MI
         const historyToolIdentitySkip = migration.id === '0034_spur_cli_history_tool_identity' && !preconditionMet;
 
         if (shouldApplySql && preconditionMet) {
-            for (const statement of splitSqlStatements(migration.sql)) {
+            for (const statement of getSplitMigrationSql(migration)) {
                 if (migration.id === '0066_spur_cli_runtime_and_skill_indexes') {
                     const match = /\bON\s+([a-zA-Z_][a-zA-Z0-9_]*)\b/i.exec(statement);
                     if (match?.[1] && !(await tableExists(adapter, match[1]))) continue;

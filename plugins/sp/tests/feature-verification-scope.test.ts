@@ -107,11 +107,16 @@ describe('feature-verification scope split (task 0872)', () => {
         expect(scripts['test-repo-wide']).toContain('repo-wide-tests');
     });
 
-    test('1154 R3: default, coverage and full scripts stay serial until the speed bar is measured', () => {
+    test('1154 R3: default test script uses measured parallel shared-module mode; coverage/full stay serial recovery', () => {
         const scripts = readScripts();
-        for (const key of ['test', 'test:coverage', 'test:full']) {
-            expect(scripts[key], `${key} must not pass --parallel`).not.toContain('--parallel');
-            expect(scripts[key], `${key} must retain file isolation`).not.toContain('--no-isolate');
+        // Measured on 10-core host: `--parallel=4 --no-isolate` cuts full suite from ~571s to ~190s
+        // (3.0x) with identical merged LCOV coverage; pairing `--parallel` with `--no-isolate` avoids
+        // the slow per-file module reload regression that forced the original serial rollback.
+        expect(scripts.test).toContain('--parallel=4');
+        expect(scripts.test).toContain('--no-isolate');
+        for (const key of ['test:coverage', 'test:full']) {
+            expect(scripts[key], `${key} stays serial as canonical recovery`).not.toContain('--parallel');
+            expect(scripts[key], `${key} retains default isolation`).not.toContain('--no-isolate');
         }
     });
 

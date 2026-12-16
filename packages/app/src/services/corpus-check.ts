@@ -254,6 +254,11 @@ interface TreeReader {
     list(dir: string): Promise<string[]>;
     /** File content, or null when it does not exist in this tree. */
     read(path: string): Promise<string | null>;
+    /**
+     * Optional fast-path: repo-relative paths under `dir` that differ between this tree and the
+     * working tree. When available, unchanged pre-existing files need not be read on either side.
+     */
+    changedFiles?(dir: string): Promise<Set<string> | null>;
 }
 
 /** Run git, returning stdout or null when the command failed (missing ref, no repo, …). */
@@ -288,11 +293,15 @@ function diskReader(cwd: string): TreeReader {
 
 function gitReader(cwd: string, ref: string): TreeReader {
     const listed = new Map<string, string[]>();
+    const changedCache = new Map<string, Set<string> | null>();
     return {
         list: async (dir) => {
             let files = listed.get(dir);
             if (files === undefined) {
-                files = ((await git(cwd, ['ls-tree', '-r', '--name-only', ref, '--', dir])) ?? '')
+                files = (
+                    (await git(cwd, ['-c', 'core.quotepath=false', 'ls-tree', '-r', '--name-only', ref, '--', dir])) ??
+                    ''
+                )
                     .split('\n')
                     .filter(Boolean);
                 listed.set(dir, files);
@@ -300,6 +309,13 @@ function gitReader(cwd: string, ref: string): TreeReader {
             return files;
         },
         read: (path) => git(cwd, ['show', `${ref}:${path}`]),
+        changedFiles: async (dir) => {
+            if (!changedCache.has(dir)) {
+                const diff = await git(cwd, ['-c', 'core.quotepath=false', 'diff', '--name-only', ref, '--', dir]);
+                changedCache.set(dir, diff === null ? null : new Set(diff.split('\n').filter(Boolean)));
+            }
+            return changedCache.get(dir) ?? null;
+        },
     };
 }
 
@@ -408,8 +424,12 @@ async function taskAddedForFeature(
 ): Promise<boolean> {
     for (const dir of taskDirs) {
         const existedBefore = new Set(await before.list(dir));
+        const changed = before.changedFiles ? await before.changedFiles(dir) : null;
         for (const file of await after.list(dir)) {
             if (!file.endsWith('.md')) continue;
+            // Pre-existing unchanged file: frontmatter in `before` and `after` is identical,
+            // so it cannot have been created or reparented onto `featureId` in this range.
+            if (existedBefore.has(file) && changed !== null && !changed.has(file)) continue;
             const md = await after.read(file);
             if (md === null || frontmatterFeatureId(md) !== featureId) continue;
             if (!existedBefore.has(file)) return true;

@@ -84,7 +84,12 @@ process.env.SPUR_SKIP_PROJECT_CONFIG = 'true';
 const launcherRegistryDir =
     process.env.SPUR_PROJECTS_FILE === undefined ? null : dirname(process.env.SPUR_PROJECTS_FILE);
 const testRegistryDir = launcherRegistryDir ?? mkdtempSync(join(tmpdir(), 'spur-test-projects-'));
-const testRegistryFile = process.env.SPUR_PROJECTS_FILE ?? join(testRegistryDir, 'projects.json');
+// Scope shared launcher registry files per worker PID so `--parallel` workers never contend
+// on the same projects.json / slash_commands.json (matching SPUR_GATE_LOCK_DIR below).
+const testRegistryFile =
+    launcherRegistryDir !== null
+        ? join(launcherRegistryDir, `projects-${process.pid}.json`)
+        : join(testRegistryDir, 'projects.json');
 process.env.SPUR_PROJECTS_FILE = testRegistryFile;
 // 1089 R5: the same hermeticity for the second global file a mounted server writes.
 // `apps/server/src/modules/commands` generates the slash-command catalog through
@@ -92,7 +97,10 @@ process.env.SPUR_PROJECTS_FILE = testRegistryFile;
 // (`packages/config/src/slash-commands.ts`). Without this the isolated registry above
 // was still accompanied by a real `~/.config/spur/slash_commands.json`, so
 // `HOME=$(mktemp -d) cd apps/server && bun test` left a `.config/spur/` directory behind.
-const testSlashCommandsFile = process.env.SPUR_SLASH_COMMANDS_FILE ?? join(testRegistryDir, 'slash_commands.json');
+const testSlashCommandsFile =
+    launcherRegistryDir !== null
+        ? join(launcherRegistryDir, `slash_commands-${process.pid}.json`)
+        : (process.env.SPUR_SLASH_COMMANDS_FILE ?? join(testRegistryDir, 'slash_commands.json'));
 process.env.SPUR_SLASH_COMMANDS_FILE = testSlashCommandsFile;
 // Task 1127 (restored by D65 1235): ordinary tests must never contend for the host-wide full-gate
 // lock — a real gate on this host may legitimately hold it for many minutes. Point each test

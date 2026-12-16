@@ -1,7 +1,7 @@
 import type { DbAdapter } from '@gobing-ai/ts-db';
 import type { JobQueue, QueueConsumer, QueueConsumerConfig } from '@gobing-ai/ts-infra';
 import type { DatabaseConfig } from '@gobing-ai/ts-runtime';
-import { applyCliMigrations } from './migrations';
+import { applyCliMigrations, getFreshCliDbTemplateBytes } from './migrations';
 
 /** Options for creating the Spur domain database. */
 export interface CreateDomainDbOptions {
@@ -63,6 +63,20 @@ async function tuneConnectionPragmas(connection: PragmaExecutor): Promise<void> 
  * Bun adapter is actually constructed — never on the Workers path.
  */
 export async function createMigratedDb(options: CreateDomainDbOptions): Promise<DbAdapter> {
+    if (options.url !== ':memory:' && options.url.length > 0 && !options.url.startsWith('file:')) {
+        try {
+            const { existsSync, writeFileSync } = await import('node:fs');
+            if (!existsSync(options.url)) {
+                const templateBytes = await getFreshCliDbTemplateBytes();
+                if (templateBytes !== null) {
+                    writeFileSync(options.url, templateBytes, { flag: 'wx' });
+                }
+            }
+        } catch {
+            // Concurrent opener created the file first, or parent dir is not yet ready;
+            // fall through to normal adapter open + migration path.
+        }
+    }
     const { createDbAdapter } = await import('@gobing-ai/ts-db');
     const adapter = await createDbAdapter({ driver: 'bun-sqlite', url: options.url });
     // Concurrent spur processes (or a stale WAL lock) retry within

@@ -2,6 +2,7 @@ import { afterAll, describe, expect, test } from 'bun:test';
 import {
     chmodSync,
     closeSync,
+    cpSync,
     existsSync,
     mkdirSync,
     mkdtempSync,
@@ -41,36 +42,58 @@ function newFixture(): string {
     fixtures.push(dir);
     return dir;
 }
+const fixtureTemplates = new Map<string, string>();
 afterAll(() => {
     for (const dir of fixtures) rmSync(dir, { recursive: true, force: true });
+    for (const dir of fixtureTemplates.values()) rmSync(dir, { recursive: true, force: true });
 });
 
 /** Minimal git repo + bunfig so a bounded `bun test` run writes .coverage/lcov.info.
  *  The test imports a source file so the measured set is non-empty (an all-test
  *  run measures nothing and Bun emits no tracefile at all). */
 function initFixtureRepo(testBody: string, sleepMs = 0): string {
-    const dir = newFixture();
-    writeFileSync(join(dir, '.gitignore'), '.coverage/\n');
-    mkdirSync(join(dir, 'case'), { recursive: true });
-    writeFileSync(
-        join(dir, 'bunfig.toml'),
-        '[test]\ncoverage = true\ncoverageReporter = ["lcov"]\ncoverageDir = ".coverage"\n',
-    );
-    writeFileSync(join(dir, 'case', 'tiny.ts'), 'export const answer = () => 1;\n');
-    const prelude = "import { test, expect } from 'bun:test';\nimport { answer } from './tiny';\n";
-    writeFileSync(
-        join(dir, 'case', 'tiny.test.ts'),
-        sleepMs > 0
-            ? `${prelude}test('bounded', async () => { await new Promise((r) => setTimeout(r, ${sleepMs})); expect(answer()).toBe(1); });\n`
-            : `${prelude}test('bounded', () => { expect(answer()).toBe(1); });\n`,
-    );
-    if (testBody !== '') {
-        writeFileSync(join(dir, 'case', 'failing.test.ts'), testBody);
+    const key = `${sleepMs}\0${testBody}`;
+    let template = fixtureTemplates.get(key);
+    if (template === undefined) {
+        template = mkdtempSync(join(tmpdir(), 'cov-cert-tpl-'));
+        writeFileSync(join(template, '.gitignore'), '.coverage/\n');
+        mkdirSync(join(template, 'case'), { recursive: true });
+        writeFileSync(
+            join(template, 'bunfig.toml'),
+            '[test]\ncoverage = true\ncoverageReporter = ["lcov"]\ncoverageDir = ".coverage"\n',
+        );
+        writeFileSync(join(template, 'case', 'tiny.ts'), 'export const answer = () => 1;\n');
+        const prelude = "import { test, expect } from 'bun:test';\nimport { answer } from './tiny';\n";
+        writeFileSync(
+            join(template, 'case', 'tiny.test.ts'),
+            sleepMs > 0
+                ? `${prelude}test('bounded', async () => { await new Promise((r) => setTimeout(r, ${sleepMs})); expect(answer()).toBe(1); });\n`
+                : `${prelude}test('bounded', () => { expect(answer()).toBe(1); });\n`,
+        );
+        if (testBody !== '') {
+            writeFileSync(join(template, 'case', 'failing.test.ts'), testBody);
+        }
+        const git = (args: string[]) =>
+            Bun.spawnSync(['git', ...args], { cwd: template, stdout: 'ignore', stderr: 'ignore' });
+        git(['init', '-q', '-b', 'main']);
+        git(['-c', 'user.email=f@f', '-c', 'user.name=f', 'add', '-A']);
+        git([
+            '-c',
+            'maintenance.auto=false',
+            '-c',
+            'gc.auto=0',
+            '-c',
+            'user.email=f@f',
+            '-c',
+            'user.name=f',
+            'commit',
+            '-qm',
+            'init',
+        ]);
+        fixtureTemplates.set(key, template);
     }
-    const git = (args: string[]) => Bun.spawnSync(['git', ...args], { cwd: dir, stdout: 'ignore', stderr: 'ignore' });
-    git(['init', '-q', '-b', 'main']);
-    git(['-c', 'user.email=f@f', '-c', 'user.name=f', 'add', '-A']);
-    git(['-c', 'user.email=f@f', '-c', 'user.name=f', 'commit', '-qm', 'init']);
+    const dir = newFixture();
+    cpSync(template, dir, { recursive: true });
     return dir;
 }
 
@@ -369,7 +392,19 @@ describe('canonical certification producer (task 1203)', () => {
             Bun.spawnSync(['git', ...args], { cwd: dir, stdout: 'ignore', stderr: 'ignore' });
         git(['init', '-q', '-b', 'main']);
         git(['-c', 'user.email=f@f', '-c', 'user.name=f', 'add', '-A']);
-        git(['-c', 'user.email=f@f', '-c', 'user.name=f', 'commit', '-qm', 'init']);
+        git([
+            '-c',
+            'maintenance.auto=false',
+            '-c',
+            'gc.auto=0',
+            '-c',
+            'user.email=f@f',
+            '-c',
+            'user.name=f',
+            'commit',
+            '-qm',
+            'init',
+        ]);
         const proc = Bun.spawnSync([process.execPath, PRODUCER, '--publish-coverage', 'test', join(dir, 'case')], {
             cwd: dir,
             env: getEnvVars(),

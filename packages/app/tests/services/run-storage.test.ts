@@ -11,6 +11,7 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { getEnvVar, removeEnvVar, setEnvVar } from '@gobing-ai/spur-config';
 import { applyCliMigrations } from '@gobing-ai/spur-domain';
 import { createDbAdapter } from '@gobing-ai/ts-db';
 import { createNodeFileSystem } from '@gobing-ai/ts-runtime';
@@ -41,11 +42,16 @@ function silenceStdout<T>(run: () => T): T {
 }
 
 test('run storage root never latches onto the shared OS temp dir, marker or not', () => {
-    const root = mkdtempSync(join(tmpdir(), 'run-storage-tmpguard-'));
-    const sharedSpur = join(tmpdir(), '.spur');
-    const created = !existsSync(sharedSpur);
+    // Isolate TMPDIR per test so concurrent `--parallel` workers never observe a stray `.spur`
+    // in the shared OS tmpdir while still exercising `resolveRunStorageRoot`'s tmpdir() guard.
+    const prevTmpdir = getEnvVar('TMPDIR');
+    const baseTmp = process.platform === 'win32' ? tmpdir() : '/tmp';
+    const isolatedTmp = mkdtempSync(join(baseTmp, 'run-storage-tmproot-'));
+    const root = mkdtempSync(join(isolatedTmp, 'run-storage-tmpguard-'));
+    const sharedSpur = join(isolatedTmp, '.spur');
     try {
-        if (created) mkdirSync(sharedSpur, { recursive: true });
+        setEnvVar('TMPDIR', isolatedTmp);
+        mkdirSync(sharedSpur, { recursive: true });
         // With the marker present, the walk must still refuse tmpdir() as project root:
         // otherwise every unmarked temp project re-roots to the shared dir (CI: /tmp).
         expect(runStoragePaths(root).projectRoot).toBe(root);
@@ -53,8 +59,9 @@ test('run storage root never latches onto the shared OS temp dir, marker or not'
         const canonical = realpathSync(root);
         expect(runStoragePaths(canonical).projectRoot).toBe(canonical);
     } finally {
-        if (created) rmSync(sharedSpur, { recursive: true, force: true });
-        rmSync(root, { recursive: true, force: true });
+        if (prevTmpdir === undefined) removeEnvVar('TMPDIR');
+        else setEnvVar('TMPDIR', prevTmpdir);
+        rmSync(isolatedTmp, { recursive: true, force: true });
     }
 });
 

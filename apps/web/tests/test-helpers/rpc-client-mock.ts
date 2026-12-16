@@ -98,7 +98,9 @@ const defaultApi = {
 /** Build a complete rpc-client mock surface. Pass `api` to override the default. */
 export function buildFullRpcMock(overrides?: { api?: unknown }): Record<string, unknown> {
     return {
-        resolveApiUrl: () => 'http://localhost:3000/api',
+        // Pure inline fallback avoids Bun's circular live-binding re-export recursion when
+        // mocking `rpc-client` (which re-exports `resolveApiUrl` from `base-path`).
+        resolveApiUrl: (explicitUrl?: string) => explicitUrl || 'http://localhost:3000/api',
         DEFAULT_FETCH_TIMEOUT_MS,
         fetchWithTimeout,
         apiFetchWithTimeout,

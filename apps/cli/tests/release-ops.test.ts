@@ -1,5 +1,5 @@
-import { afterEach, describe, expect, setDefaultTimeout, spyOn, test } from 'bun:test';
-import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { afterAll, afterEach, describe, expect, setDefaultTimeout, spyOn, test } from 'bun:test';
+import { cpSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { NodeProcessExecutor } from '@gobing-ai/ts-runtime';
@@ -31,9 +31,11 @@ function sh(cwd: string, cmd: string[]): string {
     return result.stdout.toString().trim();
 }
 
-function mkRepo(): { repo: string; origin: string } {
-    const root = join(tmpdir(), `spur-builder-${crypto.randomUUID()}`);
-    repos.push(root);
+let templateRoot: string | undefined;
+
+function getTemplateRoot(): string {
+    if (templateRoot !== undefined) return templateRoot;
+    const root = join(tmpdir(), `spur-builder-tpl-${crypto.randomUUID()}`);
     const repo = join(root, 'repo');
     const origin = join(root, 'origin.git');
     mkdirSync(join(repo, 'pkgs', 'lib'), { recursive: true });
@@ -55,9 +57,17 @@ function mkRepo(): { repo: string; origin: string } {
         `${JSON.stringify({ name: '@demo/app', version: '0.1.0', dependencies: { '@demo/lib': 'workspace:0.1.0' } }, null, 4)}\n`,
     );
     sh(repo, ['git', 'add', '.']);
-    sh(repo, ['git', 'commit', '-m', 'init']);
-    sh(repo, ['git', 'remote', 'add', 'origin', origin]);
-    return { repo, origin };
+    sh(repo, ['git', '-c', 'maintenance.auto=false', '-c', 'gc.auto=0', 'commit', '-m', 'init']);
+    sh(repo, ['git', 'remote', 'add', 'origin', '../origin.git']);
+    templateRoot = root;
+    return root;
+}
+
+function mkRepo(): { repo: string; origin: string } {
+    const root = join(tmpdir(), `spur-builder-${crypto.randomUUID()}`);
+    repos.push(root);
+    cpSync(getTemplateRoot(), root, { recursive: true });
+    return { repo: join(root, 'repo'), origin: join(root, 'origin.git') };
 }
 function localTags(cwd: string): string[] {
     return Bun.spawnSync(['git', 'tag', '-l'], { cwd })
@@ -78,6 +88,9 @@ function remoteTags(cwd: string): string[] {
 
 afterEach(() => {
     for (const dir of repos.splice(0)) rmSync(dir, { recursive: true, force: true });
+});
+afterAll(() => {
+    if (templateRoot !== undefined) rmSync(templateRoot, { recursive: true, force: true });
 });
 
 describe('builder bump-ver', () => {
