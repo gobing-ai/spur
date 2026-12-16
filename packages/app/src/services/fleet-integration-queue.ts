@@ -325,7 +325,6 @@ export class FleetIntegrationQueue {
         if (!recovering) {
             if (pinned !== undefined) {
                 if (!(await cleanPin())) return refuse('remote lane changed during the integration gate');
-                await this.emit(REMOTE_LANDING_PREPARED, { wbs, attempt, ...pinned });
                 if (!(await renew())) return refuse('remote integration claim expired');
                 if (
                     (await this.git(['rev-parse', 'HEAD'], base)) !== pinned.base ||
@@ -335,6 +334,7 @@ export class FleetIntegrationQueue {
                 ) {
                     return refuse('remote receipt base moved during integration');
                 }
+                await this.emit(REMOTE_LANDING_PREPARED, { wbs, attempt, ...pinned });
             }
             try {
                 await this.git(['merge', '--ff-only', pinned?.commit ?? branch], base);

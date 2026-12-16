@@ -4,7 +4,7 @@ name: Bind GTD remote writer receipts to exact-commit review and landing
 status: testing
 template: standard
 created_at: 2026-12-13T22:02:05.358Z
-updated_at: "2026-12-16T00:47:56.133Z"
+updated_at: "2026-12-16T05:34:33.249Z"
 
 priority: P1
 feature_id: G762
@@ -69,7 +69,7 @@ Use an opted-in, explicitly assigned fleet peer with an authenticated Agent Card
 |---------------------|--------|---------------|----------|
 | AC1 | MET | test | `packages/app/tests/services/fleet-lanes-e2e.test.ts:229` and `packages/app/tests/services/remote-writer-receipt.test.ts:8`. |
 | AC2 | MET | test | `packages/app/tests/services/fleet-integration-queue.test.ts:402` and `apps/server/tests/modules/a2a/routes.test.ts:515`. |
-| AC3 | PARTIAL | test | `packages/app/tests/services/fleet-integration-queue.test.ts:379` and `packages/app/tests/services/fleet-integration-queue.test.ts:425` prove unchanged SHA and recovery with injected reviewer and gate. Live named-member review is still pending. |
+| AC3 | PARTIAL | test | `packages/app/tests/services/fleet-integration-queue.test.ts:379` and `packages/app/tests/services/fleet-integration-queue.test.ts:460` prove unchanged SHA and recovery with injected reviewer and gate. Live named-member review is still pending. |
 | AC4 | PARTIAL | test | `packages/app/tests/services/fleet-lanes-e2e.test.ts:229` proves sender restart in a same-host fixture. The separate-host pilot is still pending. |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
@@ -82,6 +82,8 @@ Use an opted-in, explicitly assigned fleet peer with an authenticated Agent Card
 | Priority | Dimension | Location | Finding |
 |----------|-----------|----------|----------|
 | P4 | — | — | No findings (verify verdict PARTIAL) |
+
+Session review fixed a premature recovery marker when the destination checkout became dirty during review. The Git-backed regression test checks that the destination HEAD stays at the original base and no prepared event is recorded. The moving-ref test now advances the actual remote ref and checks the fetch-time refusal. All 21 queue tests passed. The Mac mini pilot remains pending.
 
 ### References
 

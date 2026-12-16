@@ -409,17 +409,52 @@ describe('remote writer branches (G76 1345)', () => {
                 throw new Error('unexpected review');
             },
         });
+        const tree = await git(remote, 'rev-parse', `${commit}^{tree}`);
+        const moved = await git(
+            remote,
+            '-c',
+            'user.email=t@t',
+            '-c',
+            'user.name=t',
+            'commit-tree',
+            tree,
+            '-p',
+            commit,
+            '-m',
+            'moved ref',
+        );
+        await git(remote, 'update-ref', 'refs/heads/writer-0601', moved, commit);
         rig.candidates.push({
             wbs: '0601',
             attempt: 1,
             remoteBranch: 'origin/writer-0601',
-            pinned: { commit: base, base },
+            pinned: { commit, base },
         });
-        expect(await queue.drainOne(rig.project, { ownerEpoch: 1 })).toMatchObject({ kind: 'not-started' });
-        rig.candidates[0] = { wbs: '0601', attempt: 1, remoteBranch: 'origin/writer-0601', pinned: { commit, base } };
+        expect(await queue.drainOne(rig.project, { ownerEpoch: 1 })).toMatchObject({
+            kind: 'not-started',
+            reason: 'fetched ref does not match the pinned commit',
+        });
+        await git(remote, 'update-ref', 'refs/heads/writer-0601', commit, moved);
         await git(rig.project, 'commit', '--allow-empty', '-qm', 'base advanced');
         expect(await queue.drainOne(rig.project, { ownerEpoch: 1 })).toMatchObject({ kind: 'not-started' });
         expect(rig.gate.calls).toHaveLength(0);
+    });
+
+    test('1579 — a dirty landing checkout leaves no prepared recovery record', async () => {
+        const rig = await makeRig();
+        const remote = await remoteWithBranch(join(rig.project, '..'), rig.project, 'src/remote.ts', 'export {};\n');
+        const commit = await git(remote, 'rev-parse', 'refs/heads/writer-0601');
+        const base = await git(rig.project, 'rev-parse', 'HEAD');
+        rig.candidates.push({ wbs: '0601', attempt: 1, remoteBranch: 'origin/writer-0601', pinned: { commit, base } });
+        const queue = rig.buildQueue({
+            reviewRemote: async () => {
+                await writeFile(join(rig.project, 'src', 'a.ts'), '// concurrent local edit\n');
+                return 'PASS';
+            },
+        });
+        expect(await queue.drainOne(rig.project, { ownerEpoch: 1 })).toMatchObject({ kind: 'not-started' });
+        expect(await git(rig.project, 'rev-parse', 'HEAD')).toBe(base);
+        expect(await new SystemEventDao(rig.db).query({ name: 'fleet.remote-landing.prepared' })).toEqual([]);
     });
 
     test('1579 — restart after fast-forward records the landing without reviewing or gating again', async () => {
