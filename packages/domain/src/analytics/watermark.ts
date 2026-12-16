@@ -99,6 +99,82 @@ const KEY = (sessionId: string, source: string): string => `${sessionId}\0${sour
 export async function sessionWatermarks(db: DbAdapter, sel: ArtifactSelector): Promise<SessionWatermark[]> {
     const { clauses, params } = buildMessageWhereClauses(sel, 'm');
     const where = clauses.length > 0 ? `WHERE ${clauses.join(' AND ')}` : '';
+    const hasFilter = where !== '';
+
+    // When a selector filters history_message (e.g. a 1d/7d time window), materializing
+    // the filtered slice once lets SQLite use idx_history_message_ts instead of scanning
+    // all rows via idx_history_message_session across 3 separate queries (80x+ faster).
+    if (hasFilter) {
+        const rows = await db.queryAll<{
+            sessionId: string;
+            source: string;
+            maxSeq: number;
+            lastRole: string | null;
+            lastHasToolCall: number;
+            hasLast: number;
+            closerSeq: number | null;
+        }>(
+            `WITH scoped AS MATERIALIZED (
+                 SELECT m.session_id, m.source, m.seq, m.role, m.disposition, m.record_hash
+                 FROM history_message m
+                 ${where}
+             ),
+             ranked AS (
+                 SELECT session_id, source, seq, role, record_hash,
+                        ROW_NUMBER() OVER (PARTITION BY session_id, source ORDER BY seq DESC) AS rn
+                 FROM scoped
+                 WHERE disposition != 'meta'
+             ),
+             last_msg AS (
+                 SELECT session_id, source, role,
+                        EXISTS(SELECT 1 FROM history_tool_call tc WHERE tc.message_hash = ranked.record_hash) AS has_tool_call
+                 FROM ranked
+                 WHERE rn = 1
+             ),
+             closers AS (
+                 SELECT s.session_id, s.source, MAX(s.seq) AS closer_seq
+                 FROM scoped s
+                 WHERE s.role = 'assistant' AND s.disposition != 'meta'
+                   AND NOT EXISTS (SELECT 1 FROM history_tool_call tc WHERE tc.message_hash = s.record_hash)
+                 GROUP BY s.session_id, s.source
+             ),
+             max_seq AS (
+                 SELECT session_id, source, MAX(seq) AS max_seq
+                 FROM scoped
+                 GROUP BY session_id, source
+             )
+             SELECT ms.session_id AS sessionId,
+                    ms.source AS source,
+                    ms.max_seq AS maxSeq,
+                    lm.role AS lastRole,
+                    COALESCE(lm.has_tool_call, 0) AS lastHasToolCall,
+                    CASE WHEN lm.session_id IS NOT NULL THEN 1 ELSE 0 END AS hasLast,
+                    c.closer_seq AS closerSeq
+             FROM max_seq ms
+             LEFT JOIN last_msg lm ON lm.session_id = ms.session_id AND lm.source = ms.source
+             LEFT JOIN closers c ON c.session_id = ms.session_id AND c.source = ms.source`,
+            ...params,
+        );
+
+        return rows.map((row) => {
+            const complete =
+                row.hasLast === 1 &&
+                row.lastHasToolCall === 0 &&
+                (row.lastRole === 'assistant' ||
+                    row.lastRole === undefined ||
+                    row.lastRole === null ||
+                    row.lastRole === '' ||
+                    row.lastRole === 'unknown');
+            const watermarkSeq = complete ? row.maxSeq : (row.closerSeq ?? row.maxSeq);
+            return {
+                sessionId: row.sessionId,
+                source: row.source,
+                state: complete ? 'complete' : 'in-progress',
+                watermarkSeq,
+            };
+        });
+    }
+
     const m2Clauses = buildMessageWhereClauses(sel, 'm2').clauses;
     const m2Where = m2Clauses.length > 0 ? ` AND ${m2Clauses.join(' AND ')}` : '';
 
@@ -143,12 +219,6 @@ export async function sessionWatermarks(db: DbAdapter, sel: ArtifactSelector): P
     for (const row of maxRows) {
         const key = KEY(row.sessionId, row.source);
         const last = lastByKey.get(key);
-        // Degrade rule (documented above): a source with no tool-call rows cannot see an open
-        // tool call, so the completeness predicate is "last message is assistant-like with no
-        // open tool call". The role label is unreliable — the claude mapper writes 'unknown'
-        // for role-less messages and imported rows commonly lack a role — so assistant-like
-        // includes 'unknown'/missing. A trailing user message is a real unanswered turn and
-        // stays in-progress.
         const complete =
             last !== undefined &&
             !last.hasToolCall &&
@@ -157,9 +227,6 @@ export async function sessionWatermarks(db: DbAdapter, sel: ArtifactSelector): P
                 last.role === null ||
                 last.role === '' ||
                 last.role === 'unknown');
-        // Fail-open (task 0576): a session with no turn closer gives no evidence of
-        // where a trailing partial turn begins — exclude nothing. 0550's purpose is
-        // to shave a trailing partial turn, never to drop a source from analytics.
         const watermarkSeq = complete ? row.maxSeq : (closerByKey.get(key) ?? row.maxSeq);
         result.push({
             sessionId: row.sessionId,

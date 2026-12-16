@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Loading } from '@/ui';
 import { PinnableTooltip } from '../../components/ui/PinnableTooltip';
+import { formatLocalTime, formatDuration as sharedFormatDuration } from '../../lib/format';
 import { subscribePlanningConnection, subscribePlanningEvents } from '../../lib/planning-events';
 import { fetchWithTimeout } from '../../lib/rpc-client';
 import ColumnCustomizer, {
@@ -517,28 +518,7 @@ function systemEventData(payload: Record<string, unknown> | null): Record<string
     return asRecord(payload.data);
 }
 
-/** Format ISO timestamp to local "MMM D HH:mm:ss" (no year). */
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-function formatLocalTime(iso: string): string {
-    const d = new Date(iso);
-    if (Number.isNaN(d.getTime())) return iso; // fallback for unparseable
-    const mo = MONTHS[d.getMonth()];
-    const day = d.getDate();
-    const hh = String(d.getHours()).padStart(2, '0');
-    const mm = String(d.getMinutes()).padStart(2, '0');
-    const ss = String(d.getSeconds()).padStart(2, '0');
-    return `${mo} ${day} ${hh}:${mm}:${ss}`;
-}
-
-/**
- * Format milliseconds into a compact human-readable duration string.
- * Returns null for non-numeric / non-finite values so callers can drop the pair.
- */
-export function formatDuration(ms: unknown): string | null {
-    if (typeof ms !== 'number' || !Number.isFinite(ms)) return null;
-    if (ms < 1000) return `${ms}ms`;
-    return `${(ms / 1000).toFixed(1)}s`;
-}
+export const formatDuration = sharedFormatDuration;
 
 /**
  * Board glyph for a missing or unusable projected field.

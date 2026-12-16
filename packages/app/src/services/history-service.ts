@@ -926,50 +926,64 @@ export class HistoryService {
         // sessions (task 0550), which crashed every message query. A crashed mid-batch
         // run self-heals: the next materialize resets via CREATE IF NOT EXISTS + DELETE.
         const dropWatermarkExclude = await materializeWatermarkExclude(db, watermarks);
-        // SEQUENTIAL, never `Promise.all` (2026-12-08): the adapter is one synchronous
-        // `bun:sqlite` connection, so a concurrent batch buys no parallelism — each query
-        // merely suspends at its first `await` and leaves its statement (and its sorter)
-        // open while the next one starts. On the 11 GiB dogfood corpus that kept 22 sorter
-        // spills alive at once and reached 33 GiB of `etilqs_*` temp files, which exhausted
-        // a ~30 GiB-free host volume and surfaced as `SQLITE_FULL` — "database or disk is
-        // full" — failing every scheduled history refresh. Awaiting one at a time bounds the
-        // peak spill to the single heaviest query.
-        const mRows = await messageRollup(db, selector, queryOpts);
-        const tRows = await toolRollup(db, selector, queryOpts);
-        const toolRows = await byTool(db, selector, top, queryOpts);
-        const sessionRows = await bySession(db, selector, top, queryOpts);
-        const loopRows = await loops(db, selector, queryOpts);
-        const driftRows = await drift(db, selector, queryOpts);
-        // sourceSummary is import coverage - not watermarked, stays import-faithful.
-        const sourceRows = await sourceSummary(db, selector);
-        const spanRows = await sessionSpans(db, selector, queryOpts);
-        const toolDurRows = await sessionToolDurations(db, selector, queryOpts);
-        const todoRows = await todoToolCalls(db, selector, undefined, queryOpts);
-        // feature J8 R1: per-(executor, role) pairing stats over the same selector window
-        // (system_events plane, not the message plane).
-        const pairings = await pairingSummary(db, {
-            since: selector.since ?? undefined,
-            until: selector.until ?? undefined,
-        });
-        // task 1398: protocol usage (mcp/a2a/auth) over the same window, same plane.
-        const protocolUsage = await protocolUsageSummary(db, {
-            since: selector.since ?? undefined,
-            until: selector.until ?? undefined,
-        });
-        // task 1399: authored-surface usage over the same window; the inventory is ours to build.
-        const surfaceUsage = await surfaceUsageSummary(db, {
-            since: selector.since ?? undefined,
-            until: selector.until ?? undefined,
-            inventory: surfaceInventory(),
-        });
-        // task 0581: per-step rankings + support verdicts, all LIMIT-bounded (R2).
-        const stepTokenRows = await topStepsByTokens(db, selector, top, queryOpts);
-        const stepDurationRows = await topStepsByDuration(db, selector, top, queryOpts);
-        const cacheWasteAggRow = await cacheWasteAggregate(db, selector, queryOpts);
-        const cacheWasteRows = await topCacheWasteSteps(db, selector, top, queryOpts);
-        const stepSupportRows = await stepSupport(db, selector, queryOpts);
-        const population = await selectionPopulation(db, selector, queryOpts);
-        await dropWatermarkExclude();
+        let mRows: Awaited<ReturnType<typeof messageRollup>>;
+        let tRows: Awaited<ReturnType<typeof toolRollup>>;
+        let toolRows: Awaited<ReturnType<typeof byTool>>;
+        let sessionRows: Awaited<ReturnType<typeof bySession>>;
+        let loopRows: Awaited<ReturnType<typeof loops>>;
+        let driftRows: Awaited<ReturnType<typeof drift>>;
+        let sourceRows: Awaited<ReturnType<typeof sourceSummary>>;
+        let spanRows: Awaited<ReturnType<typeof sessionSpans>>;
+        let toolDurRows: Awaited<ReturnType<typeof sessionToolDurations>>;
+        let todoRows: Awaited<ReturnType<typeof todoToolCalls>>;
+        let pairings: Awaited<ReturnType<typeof pairingSummary>>;
+        let protocolUsage: Awaited<ReturnType<typeof protocolUsageSummary>>;
+        let surfaceUsage: Awaited<ReturnType<typeof surfaceUsageSummary>>;
+        let stepTokenRows: Awaited<ReturnType<typeof topStepsByTokens>>;
+        let stepDurationRows: Awaited<ReturnType<typeof topStepsByDuration>>;
+        let cacheWasteAggRow: Awaited<ReturnType<typeof cacheWasteAggregate>>;
+        let cacheWasteRows: Awaited<ReturnType<typeof topCacheWasteSteps>>;
+        let stepSupportRows: Awaited<ReturnType<typeof stepSupport>>;
+        let population: Awaited<ReturnType<typeof selectionPopulation>>;
+        try {
+            mRows = await messageRollup(db, selector, queryOpts);
+            tRows = await toolRollup(db, selector, queryOpts);
+            toolRows = await byTool(db, selector, top, queryOpts);
+            sessionRows = await bySession(db, selector, top, queryOpts);
+            loopRows = await loops(db, selector, queryOpts);
+            driftRows = await drift(db, selector, queryOpts);
+            // sourceSummary is import coverage - not watermarked, stays import-faithful.
+            sourceRows = await sourceSummary(db, selector);
+            spanRows = await sessionSpans(db, selector, queryOpts);
+            toolDurRows = await sessionToolDurations(db, selector, queryOpts);
+            todoRows = await todoToolCalls(db, selector, undefined, queryOpts);
+            // feature J8 R1: per-(executor, role) pairing stats over the same selector window
+            // (system_events plane, not the message plane).
+            pairings = await pairingSummary(db, {
+                since: selector.since ?? undefined,
+                until: selector.until ?? undefined,
+            });
+            // task 1398: protocol usage (mcp/a2a/auth) over the same window, same plane.
+            protocolUsage = await protocolUsageSummary(db, {
+                since: selector.since ?? undefined,
+                until: selector.until ?? undefined,
+            });
+            // task 1399: authored-surface usage over the same window; the inventory is ours to build.
+            surfaceUsage = await surfaceUsageSummary(db, {
+                since: selector.since ?? undefined,
+                until: selector.until ?? undefined,
+                inventory: surfaceInventory(),
+            });
+            // task 0581: per-step rankings + support verdicts, all LIMIT-bounded (R2).
+            stepTokenRows = await topStepsByTokens(db, selector, top, queryOpts);
+            stepDurationRows = await topStepsByDuration(db, selector, top, queryOpts);
+            cacheWasteAggRow = await cacheWasteAggregate(db, selector, queryOpts);
+            cacheWasteRows = await topCacheWasteSteps(db, selector, top, queryOpts);
+            stepSupportRows = await stepSupport(db, selector, queryOpts);
+            population = await selectionPopulation(db, selector, queryOpts);
+        } finally {
+            await dropWatermarkExclude();
+        }
 
         const totals = foldTotals(mRows, tRows);
         const bySource = foldGrouped(

@@ -242,9 +242,8 @@ export function validateStageRegistryGraph(
         }
     }
 
-    // ── 2. Cross-record identity (non-throwing re-implementation) ──────
+    // ── 2. Cross-record identity (permutation-invariant two-pass check) ──
     const idIndex = new Map<string, number>();
-    const aliasOwner = new Map<string, string>();
     for (let i = 0; i < records.length; i += 1) {
         const record = records[i];
         if (record === undefined) continue;
@@ -256,6 +255,11 @@ export function validateStageRegistryGraph(
         } else {
             idIndex.set(record.id, i);
         }
+    }
+    const aliasOwner = new Map<string, string>();
+    for (let i = 0; i < records.length; i += 1) {
+        const record = records[i];
+        if (record === undefined) continue;
         for (const alias of record.aliases) {
             const owner = aliasOwner.get(alias);
             if (owner !== undefined && owner !== record.id) {

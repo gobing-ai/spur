@@ -97,6 +97,11 @@ export class AgentResolver {
      */
     private rosterOverride?: AgentExecutorConfig[];
 
+    /** Authoritative executor roster: honors an active {@link withRosterOverride} across all paths. */
+    private effectiveExecutors(): AgentExecutorConfig[] | undefined {
+        return this.rosterOverride ?? this.ctx.agentConfig?.executors;
+    }
+
     /**
      * Run `fn` with the executors roster temporarily replaced by `executors`.
      * Scoped + always restored, so no other dispatch on this service instance
@@ -209,7 +214,7 @@ export class AgentResolver {
         // the pin-attach below assumes the selector IS the executor name, so it
         // applies only to executor/binary pins (0536 R1).
         if (stageRecord !== undefined && base.source !== 'role') {
-            const executors = this.ctx.agentConfig?.executors;
+            const executors = this.effectiveExecutors();
             const pinned = executors?.find((e) => e.name === selector);
             const tier = pinned !== undefined ? getExecutorTier(pinned) : stageRecord.model_policy.min_tier;
             return {
@@ -390,7 +395,7 @@ export class AgentResolver {
         doctorRunner: DoctorRunner,
         exclude?: ReadonlySet<string>,
     ): Promise<AgentResolveResult | undefined> {
-        const executors = this.ctx.agentConfig?.executors;
+        const executors = this.effectiveExecutors();
         if (!executors || executors.length === 0) {
             return undefined;
         }
@@ -681,7 +686,7 @@ export class AgentResolver {
             );
         }
 
-        const executor = this.ctx.agentConfig?.executors?.find((e) => e.name === selector);
+        const executor = this.effectiveExecutors()?.find((e) => e.name === selector);
         const phaseSuffix = phase !== undefined ? ` for phase '${phase}'` : '';
 
         if (executor !== undefined) {
@@ -775,7 +780,7 @@ export class AgentResolver {
             // not look like an opaque failure. The agent-name space is open, so
             // name the closed role vocabulary and the configured executors.
             const roleNames = this.ctx.roles !== undefined ? [...this.ctx.roles.keys()].join(', ') : '';
-            const names = this.ctx.agentConfig?.executors?.map((e) => e.name) ?? [];
+            const names = this.effectiveExecutors()?.map((e) => e.name) ?? [];
             const roleList = roleNames !== '' ? `role (${roleNames})` : 'a role';
             const executorList =
                 names.length > 0 ? `configured executor (${names.join(', ')})` : 'a configured executor';
@@ -821,10 +826,7 @@ export class AgentResolver {
         // eligible candidate could have served. Absent (the pre-1255 contract) walks unchanged.
         requires?: Partial<RequiresCapabilities>,
     ): Promise<AgentResolveResult> {
-        // B7 R6 (task 0895): a fresh-roster re-resolve temporarily overrides the
-        // construction-time executors so the eligibility walk sees a mid-run
-        // disable; see {@link withRosterOverride}.
-        const executors = this.rosterOverride ?? this.ctx.agentConfig?.executors;
+        const executors = this.effectiveExecutors();
         if (executors === undefined || executors.length === 0) {
             return {
                 ok: false,

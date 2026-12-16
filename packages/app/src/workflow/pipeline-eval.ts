@@ -68,6 +68,9 @@ function roots(): EvalRoots {
  * the verb renders for its exit-2 unknown-fixture case.
  */
 export function resolveEvalFixture(projectRoot: string, name: string): string {
+    if (name === '' || name === '.' || name === '..' || /[\\/\0]/.test(name) || name.includes('..')) {
+        throw new EvalUsageError(`eval: invalid fixture name "${name}"`);
+    }
     const projectLayer = join(projectRoot, '.spur/templates/pipeline-eval', `${name}.md`);
     if (existsSync(projectLayer)) return projectLayer;
     const bundledRoot = bundledConfigRoot();
@@ -656,18 +659,25 @@ export function parseArgs(argv: string[]): Args {
             if (v === undefined) throw new EvalUsageError(`eval-pipeline: ${a} requires a value`);
             return v;
         };
-        if (a === '--label') args.label = next();
-        else if (a === '--fixture') args.fixtures.push(next());
+        if (a === '--label') {
+            const label = next();
+            if (label === '' || /[\\/\0]/.test(label) || label.includes('..')) {
+                throw new EvalUsageError(`eval: invalid --label value "${label}"`);
+            }
+            args.label = label;
+        } else if (a === '--fixture') args.fixtures.push(next());
         else if (a === '--split') {
             const value = next();
             if (value !== 'tuning' && value !== 'holdout' && value !== 'all') {
                 throw new EvalUsageError(`eval: unknown --split value ${value} (expected tuning|holdout|all)`);
             }
             args.split = value;
-        } else if (a === '--runs') args.runs = Number.parseInt(next(), 10);
-        else if (a === '--keep') args.keep = true;
+        } else if (a === '--runs') {
+            const rawRuns = next();
+            args.runs = /^\d+$/.test(rawRuns) ? Number.parseInt(rawRuns, 10) : Number.NaN;
+        } else if (a === '--keep') args.keep = true;
         else if (a === '--dry-run') args.dry = true;
-        else if (a?.startsWith('--') === true) throw new Error(`eval: unknown option ${a}`);
+        else if (a?.startsWith('--') === true) throw new EvalUsageError(`eval: unknown option ${a}`);
         else if (a !== undefined) args.pipelines.push(a);
     }
     if (args.pipelines.length === 0) args.pipelines.push(roots().defaultPipeline);
@@ -816,12 +826,27 @@ async function createFixture(templateName: string, run: EvalRun, bodyPath?: stri
         );
     }
     if (!wbs) throw new Error(`eval-pipeline: fixture create output missing wbs for ${templateName}`);
-    // Fill sections by splitting the template on its ### headings.
-    const sections = body.split(/^### /m).slice(1);
-    for (const section of sections) {
-        const nl = section.indexOf('\n');
-        const name = section.slice(0, nl).trim();
-        const content = section.slice(nl + 1).replace(/\n+$/, '');
+    // Fill sections by splitting the template on top-level `### ` headings outside code fences.
+    const sections: Array<{ name: string; content: string }> = [];
+    let currentName: string | null = null;
+    let currentLines: string[] = [];
+    let inFence = false;
+    for (const line of body.split(/\r?\n/)) {
+        if (/^(?:`{3,}|~{3,})/.test(line.trim())) inFence = !inFence;
+        if (!inFence && line.startsWith('### ')) {
+            if (currentName !== null) {
+                sections.push({ name: currentName, content: currentLines.join('\n').replace(/\n+$/, '') });
+            }
+            currentName = line.slice(4).trim();
+            currentLines = [];
+        } else if (currentName !== null) {
+            currentLines.push(line);
+        }
+    }
+    if (currentName !== null) {
+        sections.push({ name: currentName, content: currentLines.join('\n').replace(/\n+$/, '') });
+    }
+    for (const { name, content } of sections) {
         const tmp = join(run.projectDir, '.spur', `eval-${wbs}-${name.replace(/\s+/g, '-')}.md`);
         await writeFile(tmp, `${content}\n`, 'utf-8');
         const r = spur(['task', 'update', wbs, '--section', name, '--from-file', tmp], {
@@ -1000,12 +1025,16 @@ export function assertNotNested(): void {
  */
 export async function evalPipeline(argv: string[], options: EvalOptions): Promise<EvalOutcome> {
     configureEvalRoots(options.projectRoot);
-    if (options.spurArgv !== undefined) spurArgvOverride = [...options.spurArgv];
+    const prevArgv = spurArgvOverride;
+    spurArgvOverride = options.spurArgv !== undefined ? [...options.spurArgv] : undefined;
+    keptWorktrees.length = 0;
+    warnings.length = 0;
     assertNotNested();
     setEnvVar(NESTING_ENV, '1');
     try {
         return await runEval(argv, options);
     } finally {
+        spurArgvOverride = prevArgv;
         // The guard is per-invocation: children spawned during the call inherit it, and the next
         // invocation in the same process (tests, a long-lived host) must start clean.
         setEnvVar(NESTING_ENV, '');
@@ -1032,18 +1061,17 @@ async function runEval(argv: string[], options: EvalOptions): Promise<EvalOutcom
     );
     const breakdown = Object.fromEntries(args.pipelines.map((p) => [p, describeBreakdown(workflowFacts, p)]));
     const first = byPipeline[0] ?? [];
+    const fixtureCount = fixtures.length;
     const variance: { wallClockMs: Record<string, number> } | null =
-        args.runs > 1 && first.length > 0
+        args.runs > 1 && first.length > 0 && fixtureCount > 0
             ? {
                   wallClockMs: Object.fromEntries(
-                      first.map((rec, i) => [
-                          `fixture${i + 1}`,
-                          Math.round(
-                              records
-                                  .filter((r) => r.pipeline === rec.pipeline && r.wbs === rec.wbs)
-                                  .reduce((acc, r) => acc + r.wallClockMs, 0) / args.runs,
-                          ),
-                      ]),
+                      Array.from({ length: fixtureCount }, (_, fi) => {
+                          const samples = first.filter((_, idx) => idx % fixtureCount === fi).map((r) => r.wallClockMs);
+                          const mean = samples.reduce((a, b) => a + b, 0) / Math.max(1, samples.length);
+                          const sqDiff = samples.reduce((a, b) => a + (b - mean) ** 2, 0) / Math.max(1, samples.length);
+                          return [`fixture${fi + 1}`, Math.round(Math.sqrt(sqDiff))];
+                      }),
                   ),
               }
             : null;

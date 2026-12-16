@@ -7,9 +7,17 @@ export interface TocHeading {
     level: number;
 }
 
-/**
- * Deterministically extract headings from Markdown source, ignoring fenced code blocks.
- */
+/** Strip inline markdown formatting so TOC labels and slug IDs stay consistent. */
+export function cleanHeadingText(raw: string): string {
+    return raw
+        .replace(/\*\*([^*]+)\*\*/g, '$1')
+        .replace(/\*([^*]+)\*/g, '$1')
+        .replace(/`([^`]+)`/g, '$1')
+        .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+        .trim();
+}
+
+/** Deterministically extract headings from Markdown source, ignoring fenced code blocks. */
 export function extractHeadings(markdown: string): TocHeading[] {
     if (!markdown) return [];
     const lines = markdown.split(/\r?\n/);
@@ -18,8 +26,7 @@ export function extractHeadings(markdown: string): TocHeading[] {
     let inFence = false;
 
     for (const line of lines) {
-        const trimmed = line.trim();
-        if (trimmed.startsWith('```')) {
+        if (line.trim().startsWith('```')) {
             inFence = !inFence;
             continue;
         }
@@ -28,14 +35,7 @@ export function extractHeadings(markdown: string): TocHeading[] {
         const match = line.match(/^(#{1,6})\s+(.+)$/);
         if (match?.[1] && match[2]) {
             const level = match[1].length;
-            const rawText = match[2].trim();
-            const cleanText = rawText
-                .replace(/\*\*([^*]+)\*\*/g, '$1')
-                .replace(/\*([^*]+)\*/g, '$1')
-                .replace(/`([^`]+)`/g, '$1')
-                .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
-                .trim();
-
+            const cleanText = cleanHeadingText(match[2].trim());
             const baseSlug = cleanText
                 .toLowerCase()
                 .replace(/[^\w\s-]/g, '')
@@ -43,9 +43,7 @@ export function extractHeadings(markdown: string): TocHeading[] {
             const slug = baseSlug || `heading-${headings.length + 1}`;
             const count = slugCounts.get(slug) ?? 0;
             slugCounts.set(slug, count + 1);
-            const id = count === 0 ? slug : `${slug}-${count}`;
-
-            headings.push({ id, text: cleanText, level });
+            headings.push({ id: count === 0 ? slug : `${slug}-${count}`, text: cleanText, level });
         }
     }
 
@@ -68,17 +66,17 @@ export function createSlugTracker() {
     };
 }
 
-interface PlanTocProps {
+interface PlanningDocTocProps {
+    dockId: string;
     markdown: string;
     scrollContainerRef?: React.RefObject<HTMLDivElement | null>;
     onClose?: () => void;
 }
 
-export default function PlanToc({ markdown, scrollContainerRef, onClose }: PlanTocProps) {
+export default function PlanningDocToc({ dockId, markdown, scrollContainerRef, onClose }: PlanningDocTocProps) {
     const headings = useMemo(() => extractHeadings(markdown), [markdown]);
     const [activeId, setActiveId] = useState<string | null>(null);
 
-    // Scrollspy: update active heading based on viewport scroll position
     useEffect(() => {
         const container = scrollContainerRef?.current;
         if (!container || headings.length === 0) return;
@@ -86,20 +84,13 @@ export default function PlanToc({ markdown, scrollContainerRef, onClose }: PlanT
         const handleScroll = () => {
             const containerTop = container.getBoundingClientRect().top;
             let currentActive: string | null = null;
-
             for (const h of headings) {
                 const el = document.getElementById(h.id);
-                if (el) {
-                    const rect = el.getBoundingClientRect();
-                    if (rect.top - containerTop <= 100) {
-                        currentActive = h.id;
-                    }
+                if (el && el.getBoundingClientRect().top - containerTop <= 100) {
+                    currentActive = h.id;
                 }
             }
-
-            if (currentActive) {
-                setActiveId(currentActive);
-            }
+            if (currentActive) setActiveId(currentActive);
         };
 
         container.addEventListener('scroll', handleScroll, { passive: true });
@@ -109,18 +100,15 @@ export default function PlanToc({ markdown, scrollContainerRef, onClose }: PlanT
 
     const scrollToHeading = (id: string) => {
         setActiveId(id);
-        const el = document.getElementById(id);
-        if (el) {
-            el.scrollIntoView({ behavior: 'smooth', block: 'start' });
-        }
+        document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
     };
 
     return (
         <aside
-            id="plan-toc-dock"
+            id={dockId}
             aria-label="Table of Contents"
             className="w-64 lg:w-72 shrink-0 rounded-lg border border-spur-border bg-base-200 shadow-xs flex flex-col overflow-hidden 3xl:absolute 3xl:top-0 3xl:bottom-0 3xl:left-[calc(100%_+_12px)] 3xl:z-20 3xl:w-72 4xl:w-80 3xl:shadow-xl"
-            data-testid="plan-toc-dock"
+            data-testid={dockId}
         >
             <div className="flex items-center justify-between px-3 py-2 border-b border-spur-border bg-base-300/60 shrink-0">
                 <span className="text-xs font-semibold text-spur-text flex items-center gap-1.5">
@@ -153,10 +141,14 @@ export default function PlanToc({ markdown, scrollContainerRef, onClose }: PlanT
                 ) : (
                     headings.map((h) => {
                         const isActive = activeId === h.id;
-                        let indentClass = 'pl-2 text-xs font-semibold';
-                        if (h.level === 2) indentClass = 'pl-4 text-xs font-medium';
-                        else if (h.level === 3) indentClass = 'pl-6 text-xs text-spur-text-muted';
-                        else if (h.level >= 4) indentClass = 'pl-8 text-[11px] text-spur-text-muted';
+                        const indentClass =
+                            h.level === 2
+                                ? 'pl-4 text-xs font-medium'
+                                : h.level === 3
+                                  ? 'pl-6 text-xs text-spur-text-muted'
+                                  : h.level >= 4
+                                    ? 'pl-8 text-[11px] text-spur-text-muted'
+                                    : 'pl-2 text-xs font-semibold';
 
                         return (
                             <button

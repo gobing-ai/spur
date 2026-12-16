@@ -5,15 +5,25 @@
  * and BC-10 (Locks/Storage/Migrations), plus verified counterexample witnesses.
  */
 import { describe, expect, test } from 'bun:test';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createDbAdapter } from '@gobing-ai/ts-db';
 import { cacheHitRatio, computeRecordCost } from '../../src/analytics/costs';
+import { bySession, bySessionPage } from '../../src/analytics/forensic-query';
+import {
+    historyBoardBucketsFromRollup,
+    historyBoardKpiTrendFromRollup,
+    historyBoardSessionsFromRollup,
+    historyBoardSummaryFromRollup,
+} from '../../src/analytics/history-board-rollup';
 import { parseFeature } from '../../src/bdd/parser';
-import { applyCliMigrations } from '../../src/migrations';
-import { isProcessAlive, uniqueTempPath } from '../../src/planning/locks';
+import { SystemEventDao } from '../../src/dao/system-event-dao';
+import { applyCliMigrations, splitSqlStatements } from '../../src/migrations';
+import { atomicWriteFileSync, isProcessAlive, uniqueTempPath } from '../../src/planning/locks';
 import { MarkdownDocument } from '../../src/planning/markdown-document';
+import { parseStageRecord } from '../../src/stage-registry/schema';
+import { validateStageRegistryGraph } from '../../src/stage-registry/validator';
 import { arb, checkProperty, proveExhaustive } from './pbt';
 
 describe('Domain Property Tests & Formal Invariants (BC-08, BC-09, BC-10)', () => {
@@ -305,5 +315,277 @@ describe('Domain Property Tests & Formal Invariants (BC-08, BC-09, BC-10)', () =
         // Verify proveExhaustive refutes false theorems and rejects empty domains
         await expect(proveExhaustive('refuted', [1, 2], (x) => x !== 2)).rejects.toThrow(/REFUTED/);
         await expect(proveExhaustive('empty', [], () => true)).rejects.toThrow(/vacuously checked 0 states/);
+    });
+
+    // ── Round 2 Formal Proofs & Property Tests ──────────────────────────────────
+
+    test('R2 BC-09 [THEOREM]: analytics session paging is immune to SQL injection and prototype keys', async () => {
+        const db = await createDbAdapter({ driver: 'bun-sqlite', url: ':memory:' });
+        try {
+            await applyCliMigrations(db);
+            const adversarialKeys = [
+                'toString',
+                'constructor',
+                '__proto__',
+                'start; DROP TABLE history_message; --',
+                '',
+            ];
+            const adversarialDirs = ['DESC; DROP TABLE history_message; --', 'asc', 'DESC', 'invalid'];
+            const pairs: Array<[string, string]> = [];
+            for (const k of adversarialKeys) for (const d of adversarialDirs) pairs.push([k, d]);
+
+            const emptySel = {
+                since: null,
+                until: null,
+                sources: null,
+                models: null,
+                tools: null,
+                skills: null,
+                sessionId: null,
+                runId: null,
+                taskWbs: null,
+            };
+            await proveExhaustive('analytics-sql-safety', pairs, async ([sortBy, sortDir]) => {
+                const rawPage = await bySessionPage(db, emptySel, {
+                    limit: 10,
+                    offset: 0,
+                    sortBy: sortBy as never,
+                    sortDir: sortDir as never,
+                });
+                const rollupPage = await historyBoardSessionsFromRollup(db, emptySel, {
+                    page: 1,
+                    pageSize: 10,
+                    sortBy,
+                    sortDir: sortDir as never,
+                });
+                expect(rawPage.items).toEqual([]);
+                expect(rollupPage.items).toEqual([]);
+                return true;
+            });
+        } finally {
+            await db.close();
+        }
+    });
+
+    test('R2 BC-09: bySession & bySessionPage preserve assistant model over NULL user rows and exclude poll-duplicate duration', async () => {
+        const db = await createDbAdapter({ driver: 'bun-sqlite', url: ':memory:' });
+        try {
+            await applyCliMigrations(db);
+            const now = '2026-06-01T10:00:00.000Z';
+            await db.run(
+                `INSERT INTO history_message (record_hash, source, source_file, source_line, record_type, provenance, session_id, seq, role, model, ts, input_tokens, output_tokens, duration_ms, disposition, imported_at)
+                 VALUES (?, 'claude', 'f1.jsonl', 1, 'message', 'interactive', 'sess-1', 1, 'user', NULL, ?, 10, 0, NULL, 'normal', ?),
+                        (?, 'claude', 'f1.jsonl', 2, 'message', 'interactive', 'sess-1', 2, 'assistant', 'claude-sonnet-4', ?, 50, 20, 400, 'normal', ?),
+                        (?, 'claude', 'f1.jsonl', 3, 'message', 'interactive', 'sess-1', 3, 'assistant', 'claude-sonnet-4', ?, 0, 0, 9999, 'poll-duplicate', ?)`,
+                'h1',
+                now,
+                now,
+                'h2',
+                now,
+                now,
+                'h3',
+                now,
+                now,
+            );
+            const sel = {
+                since: null,
+                until: null,
+                sources: null,
+                models: null,
+                tools: null,
+                skills: null,
+                sessionId: null,
+                runId: null,
+                taskWbs: null,
+            };
+            const top = await bySession(db, sel, 10);
+            const page = await bySessionPage(db, sel, { limit: 10, offset: 0, sortBy: 'start', sortDir: 'desc' });
+            expect(top).toHaveLength(1);
+            expect(top[0]?.model).toBe('claude-sonnet-4');
+            expect(top[0]?.assistantDurationMs).toBe(400);
+            expect(page.items).toEqual(top);
+        } finally {
+            await db.close();
+        }
+    });
+
+    test('R2 BC-09: rollup buckets respect tool filter parity and kpiTrend preserves tool-only days', async () => {
+        const db = await createDbAdapter({ driver: 'bun-sqlite', url: ':memory:' });
+        try {
+            await applyCliMigrations(db);
+            await db.run(
+                `INSERT INTO history_board_tool_5m (bucket_start, session_id, source, model, tool_name, skill_name, fresh_input_tokens_alloc, cache_read_tokens_alloc, cache_write_tokens_alloc, output_tokens_alloc, calls, errors, duration_ms)
+                 VALUES ('2026-06-01T10:00:00Z', 's1', 'claude', 'm1', 'bash', '', 100, 0, 0, 50, 3, 0, 300),
+                        ('2026-06-02T10:00:00Z', 's2', 'claude', 'm1', 'read', '', 40, 0, 0, 10, 2, 0, 100)`,
+            );
+            await db.run(
+                `INSERT INTO history_board_message_5m (bucket_start, session_id, source, model, fresh_input_tokens, cache_read_tokens, cache_write_tokens, output_tokens, messages, assistant_duration_ms, assistant_duration_samples)
+                 VALUES ('2026-06-01T10:00:00Z', 's1', 'claude', 'm1', 100, 0, 0, 50, 1, 300, 1)`,
+            );
+            const sel = {
+                since: null,
+                until: null,
+                sources: null,
+                models: null,
+                tools: ['bash'],
+                skills: null,
+                sessionId: null,
+                runId: null,
+                taskWbs: null,
+            };
+            const buckets = await historyBoardBucketsFromRollup(db, sel, '1d', 'model');
+            const summary = await historyBoardSummaryFromRollup(db, sel, '1d', 'model');
+            expect(buckets).toEqual(summary.buckets);
+            expect(buckets).toHaveLength(1);
+            expect(buckets[0]?.freshInputTokens).toBe(100);
+
+            const trend = await historyBoardKpiTrendFromRollup(db, { ...sel, tools: null });
+            const totalTrendCalls = trend.reduce((acc, r) => acc + r.toolCalls, 0);
+            expect(totalTrendCalls).toBe(5);
+            expect(trend.map((r) => r.day)).toEqual(['2026-06-01', '2026-06-02']);
+        } finally {
+            await db.close();
+        }
+    });
+
+    test('R2 BC-10: SystemEventDao.eventSummary conservation holds for sub-second windows & adversarial bucketMs, and pruneQuotas isolates LIKE metacharacters', async () => {
+        const db = await createDbAdapter({ driver: 'bun-sqlite', url: ':memory:' });
+        try {
+            await applyCliMigrations(db);
+            const dao = new SystemEventDao(db);
+            await dao.insert({
+                id: 'e1',
+                event_name: 'a_b.one',
+                occurred_at: '2026-06-01T10:00:00.950Z',
+                payload_json: JSON.stringify({ presentation: { severity: 'info' } }),
+            });
+            await dao.insert({
+                id: 'e2',
+                event_name: 'axb.two',
+                occurred_at: '2026-06-01T10:00:00.980Z',
+                payload_json: JSON.stringify({ presentation: { severity: 'error' } }),
+            });
+
+            await proveExhaustive(
+                'eventSummary-conservation',
+                [100, 1000, Number.POSITIVE_INFINITY, Number.NaN, 0, -50],
+                async (bucketMs) => {
+                    const res = await dao.eventSummary({
+                        since: '2026-06-01T10:00:00.900Z',
+                        until: '2026-06-01T10:00:01.000Z',
+                        bucketMs,
+                    });
+                    const bucketSum = res.eventVolumeBuckets.reduce((s, b) => s + b.total, 0);
+                    expect(res.totalEvents).toBe(2);
+                    expect(bucketSum).toBe(res.totalEvents);
+                    return true;
+                },
+            );
+
+            const deleted = await dao.pruneQuotas([{ prefix: 'a_b', quota: 0 }]);
+            expect(deleted).toBe(1);
+            const remaining = await dao.query({ limit: 10 });
+            expect(remaining.map((r) => r.event_name)).toEqual(['axb.two']);
+        } finally {
+            await db.close();
+        }
+    });
+
+    test('R2 BC-10 [THEOREM]: validateStageRegistryGraph is permutation-invariant across all alias/ID collision orders', async () => {
+        const makeRec = (id: string, aliases: string[]) =>
+            parseStageRecord({
+                schema_version: { major: 1, minor: 0 },
+                id,
+                aliases,
+                description: `stage ${id}`,
+                reasoning_skill: 'sp-code-implementation',
+                mutation_class: 'none',
+                execution: { kind: 'inline', current_agent_allowed: true },
+                artifacts: [{ kind: 'report', direction: 'output', required: true }],
+                retry: { max_attempts: 1, terminal_stop: 'fail' },
+                model_policy: { min_tier: 'cheap', fallback: [] },
+            });
+        const base = [makeRec('stage-a', ['stage-b']), makeRec('stage-b', []), makeRec('stage-c', ['stage-a'])];
+        const perms = [
+            [0, 1, 2],
+            [0, 2, 1],
+            [1, 0, 2],
+            [1, 2, 0],
+            [2, 0, 1],
+            [2, 1, 0],
+        ];
+        const resolver = {
+            hasSkill: () => true,
+            hasCommand: () => true,
+            hasArtifact: () => true,
+            hasGate: () => true,
+            hasWorkflow: () => true,
+            hasAdapter: () => true,
+            hasArtifactPath: () => true,
+        };
+        await proveExhaustive('stage-registry-permutation', perms, (order) => {
+            const ordered = order.flatMap((idx) => {
+                const rec = base[idx];
+                return rec ? [rec] : [];
+            });
+            const res = validateStageRegistryGraph(ordered, { resolver });
+            expect(res.ok).toBe(false);
+            expect(res.diagnostics.some((d) => d.code === 'duplicate-id')).toBe(true);
+            return true;
+        });
+    });
+
+    test('R2 BC-10: splitSqlStatements preserves string/comment/trigger semicolons and applyCliMigrations survives missing optional tables', async () => {
+        const script = [
+            'INSERT INTO t VALUES (\'a;b\', "c;d");',
+            '-- comment with ; semicolon',
+            'CREATE TRIGGER trg AFTER INSERT ON t BEGIN INSERT INTO log VALUES (1); UPDATE t SET x = 2; END;',
+            '/* block ; comment */ SELECT 1;',
+        ].join('\n');
+        const stmts = splitSqlStatements(script);
+        expect(stmts).toHaveLength(3);
+        expect(stmts[0]).toContain("'a;b'");
+        expect(stmts[1]).toContain('CREATE TRIGGER trg');
+        expect(stmts[1]).toContain('END');
+        expect(stmts[2]).toContain('SELECT 1');
+
+        // Partial-schema foundation-only DB lacking inbox_messages / coordination_runs / decision_logs
+        const db = await createDbAdapter({ driver: 'bun-sqlite', url: ':memory:' });
+        try {
+            await db.exec('CREATE TABLE "__spur_cli_migrations" (id TEXT PRIMARY KEY, applied_at INTEGER NOT NULL);');
+            await db.run(
+                'INSERT INTO "__spur_cli_migrations" (id, applied_at) VALUES (?, ?), (?, ?)',
+                '0000_spur_cli_foundation',
+                Date.now(),
+                '0001_spur_cli_team_inbox',
+                Date.now(),
+            );
+            // Must converge without throwing `SQLiteError: no such table`
+            await applyCliMigrations(db);
+            expect(await applyCliMigrations(db)).toBe(0);
+        } finally {
+            await db.close();
+        }
+    });
+
+    test('R2 BC-10: atomicWriteFileSync roundtrips arbitrary UTF-8 payloads with zero leftover temp files', async () => {
+        const dir = mkdtempSync(join(tmpdir(), 'spur-pbt-atomic-'));
+        try {
+            const dest = join(dir, 'nested', 'payload.txt');
+            await checkProperty(
+                'atomicWriteFileSync roundtrip',
+                arb.adversarialString(),
+                (content) => {
+                    atomicWriteFileSync(dest, content, 'pbt');
+                    expect(readFileSync(dest, 'utf8')).toBe(content);
+                    const entries = readdirSync(join(dir, 'nested'));
+                    expect(entries).toEqual(['payload.txt']);
+                    return true;
+                },
+                { numRuns: 40, seed: 2026 },
+            );
+        } finally {
+            rmSync(dir, { recursive: true, force: true });
+        }
     });
 });

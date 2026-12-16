@@ -1583,6 +1583,18 @@ CREATE INDEX IF NOT EXISTS idx_history_message_session_model
     WHERE model IS NOT NULL AND model != '' AND model != 'unknown';
 `;
 
+export const RUNTIME_AND_SKILL_INDEXES_SQL = `
+CREATE INDEX IF NOT EXISTS idx_action_runs_run_id ON action_runs (run_id);
+CREATE INDEX IF NOT EXISTS idx_workflow_states_run_id ON workflow_states (run_id);
+CREATE INDEX IF NOT EXISTS idx_transition_runs_run_id ON transition_runs (run_id);
+CREATE INDEX IF NOT EXISTS idx_phase_runs_run_id ON phase_runs (run_id);
+CREATE INDEX IF NOT EXISTS idx_artifacts_run_id ON artifacts (run_id);
+CREATE INDEX IF NOT EXISTS idx_rule_runs_started_at ON rule_runs (started_at DESC);
+CREATE INDEX IF NOT EXISTS idx_task_run_links_wbs_created ON task_run_links (wbs, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_task_run_links_run_id ON task_run_links (run_id);
+CREATE INDEX IF NOT EXISTS idx_history_skill_call_started_at ON history_skill_call (started_at);
+`;
+
 export const CLI_MIGRATIONS: CliMigration[] = [
     { id: '0000_spur_cli_foundation', sql: CLI_SCHEMA_SQL },
     // Renamed from `0001_spur_team_inbox` so the filename carries the
@@ -1928,7 +1940,126 @@ export const CLI_MIGRATIONS: CliMigration[] = [
         id: '0065_spur_cli_backfill_tool_call_started_at',
         sql: HISTORY_TOOL_CALL_STARTED_AT_BACKFILL_SQL,
     },
+    {
+        id: '0066_spur_cli_runtime_and_skill_indexes',
+        sql: RUNTIME_AND_SKILL_INDEXES_SQL,
+    },
 ];
+
+/** Migration precondition table: a migration executes only when all declared prerequisites hold. */
+interface MigrationPrecondition {
+    tables?: readonly string[];
+    columns?: ReadonlyArray<readonly [table: string, column: string]>;
+    absentTables?: readonly string[];
+    absentColumns?: ReadonlyArray<readonly [table: string, column: string]>;
+    notNullColumns?: ReadonlyArray<readonly [table: string, column: string]>;
+}
+
+const MIGRATION_PRECONDITIONS: Readonly<Record<string, MigrationPrecondition>> = {
+    '0011_spur_cli_system_events_sequence_idx': { tables: ['system_events'] },
+    '0012_spur_cli_history_tool_call_args_raw': { tables: ['history_tool_call'] },
+    '0014_spur_cli_system_events_name_occurred_idx': { tables: ['system_events'] },
+    '0015_spur_cli_history_tool_call_call_id': { tables: ['history_tool_call'] },
+    '0016_spur_cli_history_message_ts_nullable': {
+        tables: ['history_message'],
+        notNullColumns: [['history_message', 'ts']],
+    },
+    '0017_spur_cli_runs_status_completed_to_done': {
+        tables: ['runs'],
+        columns: [['runs', 'status']],
+    },
+    '0020_spur_cli_history_board_query_indexes': {
+        tables: ['history_message'],
+        columns: [
+            ['history_message', 'seq'],
+            ['history_message', 'duration_ms'],
+            ['history_message', 'role'],
+            ['history_message', 'input_tokens'],
+            ['history_message', 'cache_read_tokens'],
+        ],
+    },
+    '0022_spur_cli_history_performance_indexes': {
+        tables: ['history_message', 'history_tool_call'],
+        columns: [
+            ['history_message', 'ts'],
+            ['history_message', 'model'],
+        ],
+    },
+    '0027_spur_cli_history_refresh_active_unique': { tables: ['queue_jobs'] },
+    '0029_spur_cli_history_tool_call_indexes': {
+        tables: ['history_message', 'history_tool_call'],
+        columns: [['history_message', 'ts']],
+    },
+    '0030_spur_cli_history_board_covering_indexes': {
+        tables: [
+            'history_daily_stats',
+            'history_board_tool_5m',
+            'history_board_message_5m',
+            'history_board_session_stats',
+            'history_board_source_daily',
+            'history_tool_call',
+            'history_task_session',
+        ],
+    },
+    '0031_spur_cli_history_board_tool_stats_columns': {
+        tables: ['history_board_tool_stats'],
+        absentColumns: [['history_board_tool_stats', 'fresh_input_tokens']],
+    },
+    '0034_spur_cli_history_tool_identity': { tables: ['history_tool_call'] },
+    '0035_spur_cli_history_measure_vector': {
+        tables: ['history_board_message_5m'],
+        absentColumns: [['history_board_message_5m', 'cache_write_tokens']],
+    },
+    '0036_spur_cli_history_rollup_watermark': {
+        absentTables: ['history_board_rollup_watermark'],
+        tables: ['history_message'],
+        columns: [['history_message', 'imported_at']],
+    },
+    '0039_spur_cli_bounded_rollup_derivations': {
+        tables: ['history_message', 'history_board_source_daily'],
+        columns: [['history_message', 'source_file']],
+    },
+    '0041_spur_cli_queue_jobs_deadline_lease_columns': { tables: ['queue_jobs'] },
+    '0042_spur_cli_history_model_fallback_index': {
+        tables: ['history_message'],
+        columns: [['history_message', 'model']],
+    },
+    '0043_spur_cli_inbox_messages_request_key': { tables: ['inbox_messages'] },
+    '0044_spur_cli_coordination_runs_receipt_columns': { tables: ['coordination_runs'] },
+    '0047_spur_cli_scheduler_custom_active_unique': { tables: ['queue_jobs'] },
+    '0049_spur_cli_runs_terminal_reason': { tables: ['runs'] },
+    '0050_spur_cli_history_board_skill_5m_capability_grain': { tables: ['history_board_skill_5m'] },
+    '0053_spur_cli_inbox_messages_read_at': { tables: ['inbox_messages'] },
+    '0062_spur_cli_restore_history_session_model_index': {
+        tables: ['history_message'],
+        columns: [['history_message', 'model']],
+    },
+    '0063_spur_cli_inbox_messages_context_id': { tables: ['inbox_messages'] },
+    '0065_spur_cli_backfill_tool_call_started_at': {
+        tables: ['history_tool_call'],
+        columns: [['history_message', 'ts']],
+    },
+};
+
+async function satisfiesPrecondition(adapter: DbAdapter, cond: MigrationPrecondition | undefined): Promise<boolean> {
+    if (!cond) return true;
+    for (const table of cond.tables ?? []) {
+        if (!(await tableExists(adapter, table))) return false;
+    }
+    for (const table of cond.absentTables ?? []) {
+        if (await tableExists(adapter, table)) return false;
+    }
+    for (const [table, column] of cond.columns ?? []) {
+        if (!(await columnExists(adapter, table, column))) return false;
+    }
+    for (const [table, column] of cond.absentColumns ?? []) {
+        if (await columnExists(adapter, table, column)) return false;
+    }
+    for (const [table, column] of cond.notNullColumns ?? []) {
+        if (!(await columnNotNull(adapter, table, column))) return false;
+    }
+    return true;
+}
 
 /** Filename marker for regenerated CLI-owned migrations. */
 export const CLI_MIGRATION_FILE_MARKER = '_spur_cli_';
@@ -2039,224 +2170,19 @@ export async function applyCliMigrations(adapter: DbAdapter, migrations = CLI_MI
 
         const addColumnGuard = migration.addColumnIfMissing;
         const shouldApplySql =
-            addColumnGuard === undefined || !(await columnExists(adapter, addColumnGuard.table, addColumnGuard.column));
+            addColumnGuard === undefined ||
+            ((await tableExists(adapter, addColumnGuard.table)) &&
+                !(await columnExists(adapter, addColumnGuard.table, addColumnGuard.column)));
 
-        // Migration 0016 rebuilds history_message for a nullable ts — skip when the
-        // table is absent (legacy/foundation-only DBs, the 0012/0015 shape) or when
-        // ts is already nullable (fresh DBs created from the 0.4.38+ importer DDL).
-        const tsNullableSkip =
-            migration.id === '0016_spur_cli_history_message_ts_nullable' &&
-            (!(await tableExists(adapter, 'history_message')) ||
-                !(await columnNotNull(adapter, 'history_message', 'ts')));
-        // exist. A DB whose journal claims 0000–0008 but has no system_events
-        // table (the 0009 simulation shape: foreign/legacy foundation) journals
-        // 0011 without executing; the index lands on any DB where the ledger
-        // exists (fresh DBs get it from SYSTEM_EVENTS_SCHEMA_SQL, and 0006
-        // restores the table for genuinely older ledgers). Never block later
-        // migrations on a dropped/missing ledger — the follow tolerates it.
-        const sequenceIndexSkip =
-            migration.id === '0011_spur_cli_system_events_sequence_idx' &&
-            !(await tableExists(adapter, 'system_events'));
+        const preconditionMet = await satisfiesPrecondition(adapter, MIGRATION_PRECONDITIONS[migration.id]);
+        const historyToolIdentitySkip = migration.id === '0034_spur_cli_history_tool_identity' && !preconditionMet;
 
-        // Migration 0012 adds args_raw to history_tool_call — the importer table
-        // may not exist on legacy/foundation-only DBs. Journal without executing
-        // if the table is absent; fresh DBs get the column from the importer DDL.
-        const argsRawSkip =
-            migration.id === '0012_spur_cli_history_tool_call_args_raw' &&
-            !(await tableExists(adapter, 'history_tool_call'));
-
-        // Migration 0015 adds call_id to history_tool_call — same table-absence
-        // shape as 0012 (task 0564 R1). Journal without executing on
-        // legacy/foundation-only DBs; fresh DBs get the column from the importer DDL.
-        const callIdSkip =
-            migration.id === '0015_spur_cli_history_tool_call_call_id' &&
-            !(await tableExists(adapter, 'history_tool_call'));
-
-        // Migration 0014 indexes (event_name, occurred_at) on system_events —
-        // same ledger-absence shape as 0011. Journal without executing when the
-        // table is missing; the index lands on any DB where the ledger exists
-        // (fresh DBs get it from SYSTEM_EVENTS_SCHEMA_SQL, 0006 restores the
-        // table for older ledgers).
-        const nameOccurredIndexSkip =
-            migration.id === '0014_spur_cli_system_events_name_occurred_idx' &&
-            !(await tableExists(adapter, 'system_events'));
-
-        const historyBoardQueryIndexesSkip =
-            migration.id === '0020_spur_cli_history_board_query_indexes' &&
-            (!(await tableExists(adapter, 'history_message')) ||
-                !(await columnExists(adapter, 'history_message', 'seq')) ||
-                !(await columnExists(adapter, 'history_message', 'duration_ms')) ||
-                !(await columnExists(adapter, 'history_message', 'role')) ||
-                !(await columnExists(adapter, 'history_message', 'input_tokens')) ||
-                !(await columnExists(adapter, 'history_message', 'cache_read_tokens')));
-
-        // Migration 0022 indexes the E9 History read paths — legacy stub
-        // history_message tables (the 0000/0001 shape) lack `ts`/`model`, and
-        // history_tool_call may be absent. Journal without executing in those
-        // shapes; real DBs and fresh DBs (importer DDL) always have the columns.
-        const historyPerformanceIndexesSkip =
-            migration.id === '0022_spur_cli_history_performance_indexes' &&
-            (!(await tableExists(adapter, 'history_message')) ||
-                !(await columnExists(adapter, 'history_message', 'ts')) ||
-                !(await columnExists(adapter, 'history_message', 'model')) ||
-                !(await tableExists(adapter, 'history_tool_call')));
-
-        // Migration 0029 composite indexes for history_tool_call and history_message.
-        const historyToolCallIndexesSkip =
-            migration.id === '0029_spur_cli_history_tool_call_indexes' &&
-            (!(await tableExists(adapter, 'history_message')) ||
-                !(await columnExists(adapter, 'history_message', 'ts')) ||
-                !(await tableExists(adapter, 'history_tool_call')));
-
-        // Migration 0030 covering indexes for rollups, tool calls, and session attribution.
-        const historyBoardCoveringIndexesSkip =
-            migration.id === '0030_spur_cli_history_board_covering_indexes' &&
-            (!(await tableExists(adapter, 'history_daily_stats')) ||
-                !(await tableExists(adapter, 'history_board_tool_5m')) ||
-                !(await tableExists(adapter, 'history_board_message_5m')) ||
-                !(await tableExists(adapter, 'history_board_session_stats')) ||
-                !(await tableExists(adapter, 'history_board_source_daily')) ||
-                !(await tableExists(adapter, 'history_tool_call')) ||
-                !(await tableExists(adapter, 'history_task_session')));
-
-        // Migration 0017 retires the legacy `completed` runs status — a DML
-        // against a table foreign/legacy journals may not have (the 0009
-        // simulation shape: journaled foundation, no engine tables) or whose
-        // `runs` predates the `status` column (the 0000/0001 stub shape). Journal
-        // without executing when `runs` is absent or lacks `status`; real DBs
-        // always have the column.
-        const runsStatusDoneSkip =
-            migration.id === '0017_spur_cli_runs_status_completed_to_done' &&
-            (!(await tableExists(adapter, 'runs')) || !(await columnExists(adapter, 'runs', 'status')));
-
-        // Migration 0031 token and duration columns on history_board_tool_stats.
-        const historyBoardToolStatsColumnsSkip =
-            migration.id === '0031_spur_cli_history_board_tool_stats_columns' &&
-            (!(await tableExists(adapter, 'history_board_tool_stats')) ||
-                (await columnExists(adapter, 'history_board_tool_stats', 'fresh_input_tokens')));
-
-        // Migration 0027 retires duplicate ACTIVE history.refresh rows and swaps
-        // the pending-only unique index for the active one — DDL/DML against
-        // queue_jobs, which the loadSqlMigrations path (drizzle/, which excludes
-        // 0004) may never have created. Journal without executing when the table
-        // is absent; fresh DBs get the active index from QUEUE_JOBS_SCHEMA_SQL.
-        const queueJobsActiveIndexSkip =
-            migration.id === '0027_spur_cli_history_refresh_active_unique' &&
-            !(await tableExists(adapter, 'queue_jobs'));
-
-        // Migration 0041 ALTERs queue_jobs — same table-absence shape as 0027.
-        // Migration 0047 makes the configured-scheduler single-flight an index on
-        // queue_jobs — same table-absence shape as 0027/0041 (the loadSqlMigrations
-        // path may never have created the table; fresh DBs get the index from
-        // QUEUE_JOBS_SCHEMA_SQL).
-        const schedulerCustomActiveIndexSkip =
-            migration.id === '0047_spur_cli_scheduler_custom_active_unique' &&
-            !(await tableExists(adapter, 'queue_jobs'));
-
-        const queueJobsDeadlineLeaseSkip =
-            migration.id === '0041_spur_cli_queue_jobs_deadline_lease_columns' &&
-            !(await tableExists(adapter, 'queue_jobs'));
-
-        // 0049 ALTERs runs — same table-absence shape as 0041/0043: a journal whose
-        // foundation predates the runs table journals without executing.
-        const runsTerminalReasonSkip =
-            migration.id === '0049_spur_cli_runs_terminal_reason' && !(await tableExists(adapter, 'runs'));
-
-        // 0050 rebuilds history_board_skill_5m — same table-absence shape as 0041/0049:
-        // a foundation-only journal has no skill rollup to rebuild; fresh DBs create the
-        // extended grain through 0032 and 0050 in order.
-        const skillCapabilityGrainSkip =
-            migration.id === '0050_spur_cli_history_board_skill_5m_capability_grain' &&
-            !(await tableExists(adapter, 'history_board_skill_5m'));
-
-        // 0043 and 0053 ALTER inbox_messages — same table-absence shape as 0041/0027.
-        const inboxColumnSkip =
-            (migration.id === '0043_spur_cli_inbox_messages_request_key' ||
-                migration.id === '0053_spur_cli_inbox_messages_read_at' ||
-                migration.id === '0063_spur_cli_inbox_messages_context_id') &&
-            !(await tableExists(adapter, 'inbox_messages'));
-
-        // 0044 ALTERs coordination_runs — same table-absence shape as 0041/0043
-        // (the drizzle folder-load path has no 0010 step creating the table).
-        const coordinationReceiptColumnsSkip =
-            migration.id === '0044_spur_cli_coordination_runs_receipt_columns' &&
-            !(await tableExists(adapter, 'coordination_runs'));
-
-        const historyToolIdentitySkip =
-            migration.id === '0034_spur_cli_history_tool_identity' &&
-            !(await tableExists(adapter, 'history_tool_call'));
-
-        const historyMeasureVectorSkip =
-            migration.id === '0035_spur_cli_history_measure_vector' &&
-            (!(await tableExists(adapter, 'history_board_message_5m')) ||
-                (await columnExists(adapter, 'history_board_message_5m', 'cache_write_tokens')));
-
-        const historyRollupWatermarkSkip =
-            migration.id === '0036_spur_cli_history_rollup_watermark' &&
-            ((await tableExists(adapter, 'history_board_rollup_watermark')) ||
-                !(await tableExists(adapter, 'history_message')) ||
-                !(await columnExists(adapter, 'history_message', 'imported_at')));
-
-        // Migration 0039 adds idx_history_message_source_file plus two columns on
-        // history_board_source_daily. The index requires history_message.source_file,
-        // which legacy/foundation-only DBs lack (the 0012/0015 shape), and the ALTERs
-        // require the board table — journal without executing when either prerequisite
-        // is absent; fresh DBs create both columns and the index here.
-        const boundedRollupDerivationsSkip =
-            migration.id === '0039_spur_cli_bounded_rollup_derivations' &&
-            (!(await tableExists(adapter, 'history_message')) ||
-                !(await columnExists(adapter, 'history_message', 'source_file')) ||
-                !(await tableExists(adapter, 'history_board_source_daily')));
-
-        // 0042 partial index for the rollup effective_model fallback subquery.
-        // Journaled without executing when the legacy history_message predates the
-        // model column — fresh/importer-provisioned DBs ship it (0022 precedent).
-        const historyModelFallbackIndexSkip =
-            migration.id === '0042_spur_cli_history_model_fallback_index' &&
-            (!(await tableExists(adapter, 'history_message')) ||
-                !(await columnExists(adapter, 'history_message', 'model')));
-
-        // 0062 restores the session-model partial index 0061 dropped — the same `model`
-        // prerequisite as 0042, so the same table/column-absence skip applies.
-        const historySessionModelIndexSkip =
-            migration.id === '0062_spur_cli_restore_history_session_model_index' &&
-            (!(await tableExists(adapter, 'history_message')) ||
-                !(await columnExists(adapter, 'history_message', 'model')));
-
-        const historyToolCallStartedAtBackfillSkip =
-            migration.id === '0065_spur_cli_backfill_tool_call_started_at' &&
-            (!(await columnExists(adapter, 'history_message', 'ts')) ||
-                !(await tableExists(adapter, 'history_tool_call')));
-
-        if (
-            shouldApplySql &&
-            !sequenceIndexSkip &&
-            !argsRawSkip &&
-            !runsStatusDoneSkip &&
-            !nameOccurredIndexSkip &&
-            !historyBoardQueryIndexesSkip &&
-            !historyPerformanceIndexesSkip &&
-            !historyToolCallIndexesSkip &&
-            !historyBoardCoveringIndexesSkip &&
-            !historyBoardToolStatsColumnsSkip &&
-            !callIdSkip &&
-            !tsNullableSkip &&
-            !queueJobsActiveIndexSkip &&
-            !schedulerCustomActiveIndexSkip &&
-            !queueJobsDeadlineLeaseSkip &&
-            !runsTerminalReasonSkip &&
-            !skillCapabilityGrainSkip &&
-            !inboxColumnSkip &&
-            !coordinationReceiptColumnsSkip &&
-            !historyToolIdentitySkip &&
-            !historyMeasureVectorSkip &&
-            !historyRollupWatermarkSkip &&
-            !boundedRollupDerivationsSkip &&
-            !historyModelFallbackIndexSkip &&
-            !historySessionModelIndexSkip &&
-            !historyToolCallStartedAtBackfillSkip
-        ) {
+        if (shouldApplySql && preconditionMet) {
             for (const statement of splitSqlStatements(migration.sql)) {
+                if (migration.id === '0066_spur_cli_runtime_and_skill_indexes') {
+                    const match = /\bON\s+([a-zA-Z_][a-zA-Z0-9_]*)\b/i.exec(statement);
+                    if (match?.[1] && !(await tableExists(adapter, match[1]))) continue;
+                }
                 await adapter.exec(statement);
             }
         }
@@ -2336,9 +2262,103 @@ async function tableExists(adapter: DbAdapter, table: string): Promise<boolean> 
     return row != null;
 }
 
+/**
+ * Split a SQL script into executable statements, respecting single/double-quoted
+ * literals, `--` line comments, `/* ... *\/` block comments, and `BEGIN ... END;`
+ * trigger blocks.
+ */
 export function splitSqlStatements(sql: string): string[] {
-    return sql
-        .split(';')
-        .map((statement) => statement.trim())
-        .filter(Boolean);
+    const statements: string[] = [];
+    let start = 0;
+    let inSingle = false;
+    let inDouble = false;
+    let inLineComment = false;
+    let inBlockComment = false;
+    let beginDepth = 0;
+
+    const isWordBoundary = (ch: string | undefined): boolean => !ch || !/[A-Za-z0-9_]/.test(ch);
+
+    for (let i = 0; i < sql.length; i += 1) {
+        const ch = sql[i];
+        const next = sql[i + 1];
+
+        if (inLineComment) {
+            if (ch === '\n') inLineComment = false;
+            continue;
+        }
+        if (inBlockComment) {
+            if (ch === '*' && next === '/') {
+                inBlockComment = false;
+                i += 1;
+            }
+            continue;
+        }
+        if (inSingle) {
+            if (ch === "'" && next === "'") {
+                i += 1;
+            } else if (ch === "'") {
+                inSingle = false;
+            }
+            continue;
+        }
+        if (inDouble) {
+            if (ch === '"' && next === '"') {
+                i += 1;
+            } else if (ch === '"') {
+                inDouble = false;
+            }
+            continue;
+        }
+
+        if (ch === '-' && next === '-') {
+            inLineComment = true;
+            i += 1;
+            continue;
+        }
+        if (ch === '/' && next === '*') {
+            inBlockComment = true;
+            i += 1;
+            continue;
+        }
+        if (ch === "'") {
+            inSingle = true;
+            continue;
+        }
+        if (ch === '"') {
+            inDouble = true;
+            continue;
+        }
+
+        if (isWordBoundary(sql[i - 1])) {
+            const slice5 = sql.slice(i, i + 5).toUpperCase();
+            if (slice5 === 'BEGIN' && isWordBoundary(sql[i + 5])) {
+                const head = sql.slice(start, i);
+                if (/\bCREATE\s+(?:TEMP\s+|TEMPORARY\s+)?TRIGGER\b/i.test(head)) {
+                    beginDepth += 1;
+                    i += 4;
+                    continue;
+                }
+            }
+            const slice3 = sql.slice(i, i + 3).toUpperCase();
+            if (slice3 === 'END' && isWordBoundary(sql[i + 3]) && beginDepth > 0) {
+                beginDepth -= 1;
+                i += 2;
+                continue;
+            }
+        }
+
+        if (ch === ';' && beginDepth === 0) {
+            const stmt = sql.slice(start, i).trim();
+            if (stmt.length > 0 && !/^(?:--[^\n]*(?:\n|$)|\s|\/\*[\s\S]*?\*\/)*$/.test(stmt)) {
+                statements.push(stmt);
+            }
+            start = i + 1;
+        }
+    }
+
+    const tail = sql.slice(start).trim();
+    if (tail.length > 0 && !/^(?:--[^\n]*(?:\n|$)|\s|\/\*[\s\S]*?\*\/)*$/.test(tail)) {
+        statements.push(tail);
+    }
+    return statements;
 }

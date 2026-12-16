@@ -330,10 +330,14 @@ export function hasCurrentCleanReview(reviews: readonly GhReview[], since: strin
     return reviews.some((review) => isFresh(review.submitted_at, since) && isExplicitCleanReview(review, head));
 }
 
-/** Extract a severity badge from a Codex comment body (`**P1**`, `P2`, …) else `unrated`. */
+/** Extract the highest severity badge (`P0` > `P1` > `P2` > `P3`, case-insensitive) from a Codex comment body, else `unrated`. */
 export function extractSeverity(body: string): string {
-    const match = body.match(/\bP([0-3])\b/);
-    return match ? `P${match[1]}` : 'unrated';
+    let best = Number.POSITIVE_INFINITY;
+    for (const match of body.matchAll(/\bP([0-3])\b/gi)) {
+        const rank = Number(match[1]);
+        if (rank < best) best = rank;
+    }
+    return Number.isFinite(best) ? `P${best}` : 'unrated';
 }
 
 // ─── Request body ───────────────────────────────────────────────────────────
@@ -832,7 +836,7 @@ function cmdWait(rt: SpineRuntime, args: ParsedArgs): void {
             );
             throw new ScriptExit('', 3, args.booleans.has('--json'));
         }
-        const sleepMs = intervalSec * 1000;
+        const sleepMs = Math.min(intervalSec * 1000, Math.max(0, deadline - Date.now()));
         if (sleepMs > 0) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, sleepMs);
     }
 }

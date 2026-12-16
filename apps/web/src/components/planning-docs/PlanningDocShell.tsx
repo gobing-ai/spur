@@ -1,21 +1,74 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { Button } from '@/ui';
-import DocumentMetadataModal from '../../components/DocumentMetadataModal';
-import ModuleIcon from '../../components/ModuleIcon';
-import { ModuleHeader, ModuleShell } from '../../components/module-kit';
 import { parseMarkdownFrontmatter } from '../../lib/frontmatter';
-import { loadPlanContent, loadPlanFiles, type PlanFileDetail, type PlanFileSummary } from '../../lib/plan-client';
-import PlanFileList from './PlanFileList';
-import PlanMarkdownBody from './PlanMarkdownBody';
-import PlanToc from './PlanToc';
+import {
+    loadPlanningDocContent,
+    loadPlanningDocFiles,
+    type PlanningDocDetail,
+    type PlanningDocSummary,
+} from '../../lib/planning-doc-client';
+import DocumentMetadataModal from '../DocumentMetadataModal';
+import ModuleIcon from '../ModuleIcon';
+import { ModuleHeader, ModuleShell } from '../module-kit';
+import PlanningDocList, { type PlanningDocGroupSpec } from './PlanningDocList';
+import PlanningDocMarkdownBody from './PlanningDocMarkdownBody';
+import PlanningDocToc from './PlanningDocToc';
 
-export default function PlansShell() {
+interface PlanningDocVariant {
+    kind: 'plan' | 'design';
+    moduleId: 'plans' | 'designs';
+    title: string;
+    subtitle: string;
+    showHeaderSubtitle?: boolean;
+    dockTitle: string;
+    dockEmoji: string;
+    filterPlaceholder: string;
+    groups: readonly PlanningDocGroupSpec[];
+}
+
+const VARIANTS: Record<'plan' | 'design', PlanningDocVariant> = {
+    plan: {
+        kind: 'plan',
+        moduleId: 'plans',
+        title: 'Plans',
+        subtitle: 'Project roadmap, release commitments, and execution proposals',
+        dockTitle: 'Plan Docs',
+        dockEmoji: '🧭',
+        filterPlaceholder: 'Filter plans...',
+        groups: [
+            { label: 'Core Roadmap', match: (f) => f.category === 'roadmap', icon: () => '🧭', boldTitle: true },
+            { label: 'Execution Plans', match: (f) => f.category === 'plan', icon: () => '📄' },
+        ],
+    },
+    design: {
+        kind: 'design',
+        moduleId: 'designs',
+        title: 'Designs',
+        subtitle: 'Design documents, architecture specifications, and surface contracts',
+        showHeaderSubtitle: true,
+        dockTitle: 'Design Docs',
+        dockEmoji: '📐',
+        filterPlaceholder: 'Filter design docs...',
+        groups: [
+            {
+                label: 'Core Specifications',
+                match: (f) => f.category === 'root' || f.category === 'architecture',
+                icon: (f) => (f.name === 'DESIGN.md' ? '🎨' : '📐'),
+                boldTitle: true,
+            },
+            { label: 'Design Satellites', match: (f) => f.category === 'satellite', icon: () => '📄' },
+        ],
+    },
+};
+
+export default function PlanningDocShell({ kind }: { kind: 'plan' | 'design' }) {
+    const v = VARIANTS[kind];
     const [searchParams, setSearchParams] = useSearchParams();
-    const [files, setFiles] = useState<PlanFileSummary[] | null>(null);
+    const [files, setFiles] = useState<PlanningDocSummary[] | null>(null);
     const [selectedPath, setSelectedPath] = useState<string | null>(() => searchParams.get('file'));
-    const contentCacheRef = useRef<Record<string, PlanFileDetail>>({});
-    const [contentCache, setContentCache] = useState<Record<string, PlanFileDetail>>({});
+    const contentCacheRef = useRef<Record<string, PlanningDocDetail>>({});
+    const [contentCache, setContentCache] = useState<Record<string, PlanningDocDetail>>({});
     const [isListOpen, setIsListOpen] = useState(true);
     const [isTocOpen, setIsTocOpen] = useState(true);
     const [showMetadataModal, setShowMetadataModal] = useState(false);
@@ -28,73 +81,65 @@ export default function PlansShell() {
     const mainContentScrollRef = useRef<HTMLDivElement | null>(null);
     const bodyAreaRef = useRef<HTMLDivElement | null>(null);
 
-    // Initial files load
-    const loadFiles = useCallback(async (signal?: AbortSignal) => {
-        try {
-            setLoadingFiles(true);
-            const data = await loadPlanFiles(signal);
-            setFiles(data);
-            setError(null);
-            return data;
-        } catch (err) {
-            if (signal?.aborted) return null;
-            setError(err instanceof Error ? err.message : String(err));
-            return null;
-        } finally {
-            setLoadingFiles(false);
-        }
-    }, []);
+    const loadFiles = useCallback(
+        async (signal?: AbortSignal) => {
+            try {
+                setLoadingFiles(true);
+                const data = await loadPlanningDocFiles(kind, signal);
+                setFiles(data);
+                setError(null);
+                return data;
+            } catch (err) {
+                if (signal?.aborted) return null;
+                setError(err instanceof Error ? err.message : String(err));
+                return null;
+            } finally {
+                setLoadingFiles(false);
+            }
+        },
+        [kind],
+    );
 
-    // Load content for selected file
-    const loadContent = useCallback(async (path: string, signal?: AbortSignal) => {
-        if (contentCacheRef.current[path]) {
-            return;
-        }
-        try {
-            setLoadingContent(true);
-            setContentError(null);
-            const detail = await loadPlanContent(path, signal);
-            contentCacheRef.current[path] = detail;
-            setContentCache((prev) => ({ ...prev, [path]: detail }));
-        } catch (err) {
-            if (signal?.aborted) return;
-            setContentError(err instanceof Error ? err.message : String(err));
-        } finally {
-            setLoadingContent(false);
-        }
-    }, []);
+    const loadContent = useCallback(
+        async (path: string, signal?: AbortSignal) => {
+            if (contentCacheRef.current[path]) return;
+            try {
+                setLoadingContent(true);
+                setContentError(null);
+                const detail = await loadPlanningDocContent(kind, path, signal);
+                contentCacheRef.current[path] = detail;
+                setContentCache((prev) => ({ ...prev, [path]: detail }));
+            } catch (err) {
+                if (signal?.aborted) return;
+                setContentError(err instanceof Error ? err.message : String(err));
+            } finally {
+                setLoadingContent(false);
+            }
+        },
+        [kind],
+    );
 
-    // URL search param sync
     const fileParam = searchParams.get('file');
 
-    // Initial mount load
     useEffect(() => {
         const controller = new AbortController();
         void (async () => {
             const loadedFiles = await loadFiles(controller.signal);
             if (loadedFiles && loadedFiles.length > 0) {
-                const matched = fileParam && loadedFiles.some((f) => f.path === fileParam);
-                if (matched) {
+                if (fileParam && loadedFiles.some((f) => f.path === fileParam)) {
                     setSelectedPath(fileParam);
-                } else if (!fileParam) {
-                    const defaultPath = loadedFiles[0]?.path;
-                    if (defaultPath) {
-                        setSelectedPath(defaultPath);
-                    }
+                } else if (!fileParam && loadedFiles[0]?.path) {
+                    setSelectedPath(loadedFiles[0].path);
                 }
             }
         })();
         return () => controller.abort();
     }, [loadFiles, fileParam]);
 
-    // External URL navigation sync
     useEffect(() => {
-        if (fileParam && fileParam !== selectedPath) {
-            setSelectedPath(fileParam);
-        }
+        if (fileParam && fileParam !== selectedPath) setSelectedPath(fileParam);
     }, [fileParam, selectedPath]);
 
-    // Handle selection and content fetch
     useEffect(() => {
         if (!selectedPath) return;
         const controller = new AbortController();
@@ -106,10 +151,7 @@ export default function PlansShell() {
         setSelectedPath(path);
         setIsTocOpen(true);
         setSearchParams({ file: path }, { replace: true });
-        // Scroll main content back to top when switching files
-        if (mainContentScrollRef.current) {
-            mainContentScrollRef.current.scrollTop = 0;
-        }
+        if (mainContentScrollRef.current) mainContentScrollRef.current.scrollTop = 0;
     };
 
     const handleCopyPath = () => {
@@ -120,24 +162,25 @@ export default function PlansShell() {
     };
 
     const activeDetail = selectedPath ? contentCache[selectedPath] : null;
+    const { frontmatterRaw, frontmatter, body } = useMemo(
+        () =>
+            activeDetail?.content
+                ? parseMarkdownFrontmatter(activeDetail.content)
+                : { frontmatterRaw: null, frontmatter: null, body: '' },
+        [activeDetail?.content],
+    );
 
-    const { frontmatterRaw, frontmatter, body } = useMemo(() => {
-        if (!activeDetail?.content) {
-            return { frontmatterRaw: null, frontmatter: null, body: '' };
-        }
-        return parseMarkdownFrontmatter(activeDetail.content);
-    }, [activeDetail?.content]);
+    const shellAttr = kind === 'plan' ? { 'data-plans-shell': '' } : { 'data-designs-shell': '' };
+    const workspaceAttr = kind === 'plan' ? { 'data-plans-workspace': '' } : { 'data-designs-workspace': '' };
+    const actionsAttr = kind === 'plan' ? { 'data-plans-actions': '' } : { 'data-designs-actions': '' };
+    const icon = <ModuleIcon id={v.moduleId} size="lg" className="h-7 w-7 text-spur-accent" aria-hidden="true" />;
 
     if (error) {
         return (
-            <ModuleShell className="relative h-full max-w-none overflow-hidden" data-plans-shell>
-                <ModuleHeader
-                    icon={<ModuleIcon id="plans" size="lg" className="h-7 w-7 text-spur-accent" aria-hidden="true" />}
-                    title="Plans"
-                    subtitle="Project roadmap, release commitments, and execution proposals"
-                />
+            <ModuleShell className="relative h-full max-w-none overflow-hidden" {...shellAttr}>
+                <ModuleHeader icon={icon} title={v.title} subtitle={v.subtitle} />
                 <div className="p-4 text-sm text-error" role="alert">
-                    Failed to load plan documents: {error}
+                    Failed to load {kind} documents: {error}
                 </div>
             </ModuleShell>
         );
@@ -145,41 +188,36 @@ export default function PlansShell() {
 
     if (loadingFiles && files === null) {
         return (
-            <ModuleShell className="relative h-full max-w-none overflow-hidden" data-plans-shell>
-                <ModuleHeader
-                    icon={<ModuleIcon id="plans" size="lg" className="h-7 w-7 text-spur-accent" aria-hidden="true" />}
-                    title="Plans"
-                    subtitle="Project roadmap, release commitments, and execution proposals"
-                />
+            <ModuleShell className="relative h-full max-w-none overflow-hidden" {...shellAttr}>
+                <ModuleHeader icon={icon} title={v.title} subtitle={v.subtitle} />
                 <div className="flex items-center justify-center p-8 text-spur-text-muted text-sm">
-                    Loading plan documents…
+                    Loading {kind} documents…
                 </div>
             </ModuleShell>
         );
     }
 
     return (
-        <ModuleShell className="relative h-full max-w-none overflow-hidden" data-plans-shell>
-            {/* Central Workspace Container */}
+        <ModuleShell className="relative h-full max-w-none overflow-hidden" {...shellAttr}>
             <div
                 className="flex flex-col h-full w-full max-w-full 3xl:max-w-[1200px] 4xl:max-w-[1600px] mx-auto gap-3"
-                data-plans-workspace
+                {...workspaceAttr}
             >
-                {/* Module Header */}
                 <ModuleHeader
-                    icon={<ModuleIcon id="plans" size="lg" className="h-7 w-7 text-spur-accent" aria-hidden="true" />}
-                    title="Plans"
+                    icon={icon}
+                    title={v.title}
+                    {...(v.showHeaderSubtitle ? { subtitle: v.subtitle } : {})}
                     filters={
-                        <div className="flex items-center gap-1" data-plans-actions>
+                        <div className="flex items-center gap-1" {...actionsAttr}>
                             <Button
                                 variant="ghost"
                                 size="xs"
                                 className="text-spur-text-muted hover:text-spur-accent"
                                 onClick={() => setIsListOpen((prev) => !prev)}
-                                aria-label={isListOpen ? 'Collapse plan file list' : 'Expand plan file list'}
+                                aria-label={isListOpen ? `Collapse ${kind} file list` : `Expand ${kind} file list`}
                                 aria-expanded={isListOpen}
-                                aria-controls="plan-files-dock"
-                                title={isListOpen ? 'Collapse plan file list' : 'Expand plan file list'}
+                                aria-controls={`${kind}-files-dock`}
+                                title={isListOpen ? `Collapse ${kind} file list` : `Expand ${kind} file list`}
                             >
                                 {isListOpen ? '◧' : '▶'}
                             </Button>
@@ -191,7 +229,7 @@ export default function PlansShell() {
                                     onClick={() => setIsTocOpen((prev) => !prev)}
                                     aria-label={isTocOpen ? 'Collapse table of contents' : 'Expand table of contents'}
                                     aria-expanded={isTocOpen}
-                                    aria-controls="plan-toc-dock"
+                                    aria-controls={`${kind}-toc-dock`}
                                     title={isTocOpen ? 'Collapse table of contents' : 'Expand table of contents'}
                                 >
                                     {isTocOpen ? '📑' : '📖'}
@@ -205,6 +243,7 @@ export default function PlansShell() {
                                     void (async () => {
                                         await loadFiles();
                                         if (selectedPath) {
+                                            delete contentCacheRef.current[selectedPath];
                                             setContentCache((prev) => {
                                                 const next = { ...prev };
                                                 delete next[selectedPath];
@@ -214,8 +253,8 @@ export default function PlansShell() {
                                         }
                                     })();
                                 }}
-                                aria-label="Refresh plan documents"
-                                title="Refresh plan documents"
+                                aria-label={`Refresh ${kind} documents`}
+                                title={`Refresh ${kind} documents`}
                             >
                                 🔄
                             </Button>
@@ -223,23 +262,21 @@ export default function PlansShell() {
                     }
                 />
 
-                {/* Body Area — 3-zone adaptive layout on laptop (<3xl), floating outside on larger screens (3xl+) */}
                 <div
                     className="flex-1 min-h-0 flex items-stretch gap-3 overflow-hidden 3xl:relative 3xl:block 3xl:overflow-visible"
                     ref={bodyAreaRef}
                 >
-                    {/* Left Dock: Plan Files List */}
                     <div
-                        id="plan-files-dock"
+                        id={`${kind}-files-dock`}
                         hidden={!isListOpen}
                         className={`${
                             isListOpen ? 'flex' : 'hidden'
                         } w-64 lg:w-72 shrink-0 flex-col overflow-hidden rounded-lg border border-spur-border bg-base-200 shadow-xs 3xl:absolute 3xl:right-[calc(100%_+_12px)] 3xl:top-0 3xl:bottom-0 3xl:z-20 3xl:w-72 4xl:w-80 3xl:shadow-xl`}
-                        data-testid="plan-files-dock"
+                        data-testid={`${kind}-files-dock`}
                     >
                         <div className="flex items-center justify-between px-3 py-2 border-b border-spur-border bg-base-300/60 shrink-0">
                             <span className="text-xs font-semibold text-spur-text flex items-center gap-1.5">
-                                <span>🧭</span> Plan Docs
+                                <span>{v.dockEmoji}</span> {v.dockTitle}
                             </span>
                             {files && files.length > 0 && (
                                 <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-spur-accent/15 text-spur-accent font-semibold">
@@ -249,22 +286,30 @@ export default function PlansShell() {
                         </div>
                         <div className="flex-1 overflow-hidden">
                             {files && files.length > 0 ? (
-                                <PlanFileList files={files} selectedPath={selectedPath} onSelect={handleSelectFile} />
+                                <PlanningDocList
+                                    kind={kind}
+                                    placeholder={v.filterPlaceholder}
+                                    emptyLabel={`No ${kind} documents found.`}
+                                    groups={v.groups}
+                                    files={files}
+                                    selectedPath={selectedPath}
+                                    onSelect={handleSelectFile}
+                                />
                             ) : (
-                                <div className="p-3 text-xs text-spur-text-muted italic">No plan documents found.</div>
+                                <div className="p-3 text-xs text-spur-text-muted italic">
+                                    No {kind} documents found.
+                                </div>
                             )}
                         </div>
                     </div>
 
-                    {/* Central Workspace Main Panel */}
                     <div
                         className="flex-1 min-w-0 h-full overflow-hidden rounded-lg border border-spur-border bg-base-100 relative 3xl:w-full 3xl:flex-none"
-                        data-testid="plan-workspace"
+                        data-testid={`${kind}-workspace`}
                     >
                         <div className="w-full h-full overflow-y-auto" ref={mainContentScrollRef}>
                             {selectedPath ? (
                                 <div className="flex flex-col min-h-full">
-                                    {/* Document Header Bar */}
                                     <div className="sticky top-0 z-10 flex items-center justify-between px-6 py-3 border-b border-spur-border bg-base-100/90 backdrop-blur-xs">
                                         <div className="flex items-center gap-2 min-w-0">
                                             <span className="text-xs font-mono px-2 py-0.5 rounded bg-base-200 text-spur-text-muted border border-spur-border shrink-0">
@@ -301,8 +346,7 @@ export default function PlansShell() {
                                         </div>
                                     </div>
 
-                                    {/* Document Body */}
-                                    <div className="p-6 md:p-8 flex-1" data-testid="plan-body-container">
+                                    <div className="p-6 md:p-8 flex-1" data-testid={`${kind}-body-container`}>
                                         {loadingContent && !activeDetail ? (
                                             <div className="flex items-center justify-center py-20 text-spur-text-muted text-sm">
                                                 Loading document content…
@@ -312,24 +356,24 @@ export default function PlansShell() {
                                                 Failed to load document: {contentError}
                                             </div>
                                         ) : activeDetail ? (
-                                            <PlanMarkdownBody source={body} />
+                                            <PlanningDocMarkdownBody kind={kind} source={body} />
                                         ) : null}
                                     </div>
                                 </div>
                             ) : (
                                 <div className="flex flex-col items-center justify-center h-full text-spur-text-muted gap-2">
                                     <span className="text-3xl" aria-hidden="true">
-                                        🧭
+                                        {v.dockEmoji}
                                     </span>
-                                    <span className="text-sm font-medium">Select a plan document to view</span>
+                                    <span className="text-sm font-medium">Select a {kind} document to view</span>
                                 </div>
                             )}
                         </div>
                     </div>
 
-                    {/* Right Dock: Table of Contents */}
                     {selectedPath && activeDetail?.content && isTocOpen && (
-                        <PlanToc
+                        <PlanningDocToc
+                            dockId={`${kind}-toc-dock`}
                             markdown={body}
                             scrollContainerRef={mainContentScrollRef}
                             onClose={() => setIsTocOpen(false)}
@@ -338,7 +382,6 @@ export default function PlansShell() {
                 </div>
             </div>
 
-            {/* Document Metadata Popup Modal */}
             <DocumentMetadataModal
                 open={showMetadataModal}
                 onClose={() => setShowMetadataModal(false)}

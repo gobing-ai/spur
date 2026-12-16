@@ -24,20 +24,29 @@ import { createNodeFileSystem } from '@gobing-ai/ts-runtime';
 import { arb, checkProperty, proveExhaustive } from '../../../domain/tests/property/pbt';
 import { configuredSecretValues, redactAndBound, redactStreamingValue } from '../../src/observability/agent-execution';
 import { checkShims } from '../../src/rules/transition-shims';
+import { A2aHttpClient } from '../../src/services/a2a-member-transport';
+import { A2aTaskService } from '../../src/services/a2a-task-service';
 import {
     evaluateDoneTransition,
     extractTaskSpecSummary,
     type VerdictArtifact,
 } from '../../src/services/done-transition-guard';
 import { FleetIntegrationQueue } from '../../src/services/fleet-integration-queue';
+import { parsePorcelainV1, parsePorcelainZRaw } from '../../src/services/git-context';
+import { extractSeverity, isExplicitCleanReview } from '../../src/services/pr-review';
+import { createGatewayHandler, rebaseHtml } from '../../src/services/project-gateway';
+import { planLightChecks } from '../../src/services/quality-gate';
 import { remoteWriterReceipt } from '../../src/services/remote-writer-receipt';
+import { shQuote, shQuoteStrict } from '../../src/services/shell-quote';
 import { TaskCheckService } from '../../src/services/task-check';
 import { TaskFiles } from '../../src/services/task-files';
 import { TaskLocator } from '../../src/services/task-locator';
 import { isProjectLane, lanePath, resolveLaneRoot } from '../../src/services/worktree-lane-service';
 import { WriteSlotService } from '../../src/services/write-slot-service';
+import { collectUndeclaredShellVarViolations } from '../../src/workflow/composition-lint';
 import { validateFeatureVerificationReceipt } from '../../src/workflow/feature-verification-receipt';
 import { resolveConfinedPath } from '../../src/workflow/physical-path';
+import { resolveEvalFixture } from '../../src/workflow/pipeline-eval';
 import {
     evaluateTripWires,
     TRIPWIRE_POLICY_IDS,
@@ -450,5 +459,224 @@ describe('App Property Tests & Formal Finite-State Proofs (BC-01..BC-16)', () =>
         } finally {
             rmSync(dir, { recursive: true, force: true });
         }
+    });
+
+    // ── Round 2 Formal Proofs & Property Tests ──────────────────────────────────
+
+    test('R2 [THEOREM]: extractSeverity is case-insensitive, returns highest severity (min P0..P3), and agrees with isExplicitCleanReview', async () => {
+        const severities = ['P0', 'P1', 'P2', 'P3', 'p0', 'p1', 'p2', 'p3'] as const;
+        await checkProperty(
+            'extractSeverity lattice',
+            arb.array(arb.oneOf(...severities), { minLength: 1, maxLength: 5 }),
+            (badges) => {
+                const body = `Review notes: ${badges.join(' and ')} found`;
+                const expectedMin = Math.min(...badges.map((b) => Number(b.slice(1))));
+                expect(extractSeverity(body)).toBe(`P${expectedMin}`);
+                const clean = isExplicitCleanReview(
+                    {
+                        user: { login: 'codex[bot]' },
+                        commit_id: 'abc',
+                        state: 'COMMENTED',
+                        body: `LGTM no issues ${body}`,
+                    },
+                    'abc',
+                );
+                expect(clean).toBe(false);
+                return true;
+            },
+            { numRuns: 150, seed: 3001 },
+        );
+    });
+
+    test('R2: planLightChecks preserves root-level, colocated, and workspace test paths without truncation', () => {
+        const plans = planLightChecks(
+            {
+                files: ['foo.test.ts', 'scripts/commands/bar.test.ts', 'packages/app/tests/baz.test.ts'],
+                workspaces: [],
+                tests: ['foo.test.ts', 'scripts/commands/bar.test.ts', 'packages/app/tests/baz.test.ts'],
+            },
+            () => false,
+        );
+        const testPlans = plans.filter((p) => p.id.startsWith('test:'));
+        expect(testPlans.map((p) => p.id).sort()).toEqual(['test:.', 'test:packages/app', 'test:scripts']);
+        const rootPlan = testPlans.find((p) => p.id === 'test:.');
+        expect(rootPlan?.cmd).toContain('foo.test.ts');
+    });
+
+    test('R2: resolveEvalFixture fails closed on every path traversal payload', async () => {
+        const dir = mkdtempSync(join(tmpdir(), 'spur-pbt-eval-'));
+        try {
+            await proveExhaustive(
+                'eval-fixture-traversal',
+                ['../README', '../../etc/passwd', 'a/b', 'a\\b', '', '.', '..'],
+                (bad) => {
+                    expect(() => resolveEvalFixture(dir, bad)).toThrow();
+                    return true;
+                },
+            );
+        } finally {
+            rmSync(dir, { recursive: true, force: true });
+        }
+    });
+
+    test('R2: collectUndeclaredShellVarViolations handles POSIX expansions, apostrophes inside double quotes, and backslash parity', () => {
+        const baseDef = (command: string) =>
+            ({
+                kind: 'transition-flow' as const,
+                name: 'pbt-wf',
+                version: '1.0',
+                vars: { declaredVar: 'x' },
+                nodes: [{ id: 'n1', action: { kind: 'shell', options: { command } } }],
+                edges: [],
+            }) as never;
+
+        // Valid POSIX expansions on declared var produce zero violations
+        const posixCmd = ['echo "$', '{declaredVar:-fallback}" "$', '{#declaredVar}"'].join('');
+        expect(collectUndeclaredShellVarViolations(baseDef(posixCmd))).toEqual([]);
+        // Apostrophe inside double quotes must NOT blind the scanner to $undeclared
+        expect(
+            collectUndeclaredShellVarViolations(baseDef('echo "don\'t leak $undeclaredVar"')).length,
+        ).toBeGreaterThan(0);
+        // Single backslash escapes $, double backslash does NOT escape $
+        expect(collectUndeclaredShellVarViolations(baseDef('echo \\$undeclaredVar'))).toEqual([]);
+        expect(collectUndeclaredShellVarViolations(baseDef('echo \\\\$undeclaredVar')).length).toBeGreaterThan(0);
+    });
+
+    test('R2: ProjectGateway rebaseHtml is idempotent over imports AND scopes; manifest proxy tolerates 404/304/HEAD/non-JSON and preserves multi Set-Cookie', async () => {
+        const html =
+            '<html><head><script type="importmap">{"imports":{"app":"/app.js"},"scopes":{"/admin/":{"lib":"/lib.js"}}}</script></head><body><a href="/x">x</a></body></html>';
+        const once = rebaseHtml(html, '/proj');
+        const twice = rebaseHtml(once, '/proj');
+        expect(once).toContain('"/proj/admin/"');
+        expect(once).toContain('"/proj/lib.js"');
+        expect(twice).toBe(once);
+
+        const handler = createGatewayHandler({
+            port: 49999,
+            listProjects: async () => [
+                { name: 'demo', path: '/tmp/demo', port: 50000, prefix: '/demo', host: '127.0.0.1' },
+            ],
+            ensureUpstream: async () => 50000,
+            fetchUpstream: (async () => {
+                const headers = new Headers({
+                    'content-type': 'text/plain',
+                    connection: 'x-secret-hop',
+                    'x-secret-hop': 'must-strip',
+                });
+                headers.append('set-cookie', 'a=1; Path=/');
+                headers.append('set-cookie', 'b=2; Path=/');
+                return new Response('not-json-404', { status: 404, headers });
+            }) as unknown as typeof fetch,
+        });
+        const res = await handler(new Request('http://127.0.0.1:49999/demo/site.webmanifest'));
+        expect(res.status).toBe(404);
+        expect(await res.text()).toBe('not-json-404');
+        expect(res.headers.get('x-secret-hop')).toBeNull();
+        const cookies = (res.headers as Headers & { getSetCookie?: () => string[] }).getSetCookie?.() ?? [];
+        expect(cookies).toEqual(['a=1; Path=/', 'b=2; Path=/']);
+    });
+
+    test('R2: A2aHttpClient SSE framing handles arbitrary chunk splits across both \\n\\n and \\r\\n\\r\\n, and redacts bearer tokens on errors', async () => {
+        const secretToken = 'tok_super_secret_999';
+        const payload = JSON.stringify({
+            id: 't1',
+            contextId: 'c1',
+            status: { state: 'TASK_STATE_COMPLETED' },
+        });
+        const sseText = `data: ${payload}\r\n\r\ndata: [DONE]\r\n\r\n`;
+        // Feed 1 byte per chunk to stress every possible \r | \n chunk boundary split!
+        const bytes = new TextEncoder().encode(sseText);
+        const client = new A2aHttpClient({
+            env: { A2A_TOK: secretToken },
+            fetch: (async (url: string | URL | Request) => {
+                if (String(url).includes(':subscribe')) {
+                    const stream = new ReadableStream<Uint8Array>({
+                        start(controller) {
+                            for (let i = 0; i < bytes.length; i += 1) {
+                                controller.enqueue(bytes.slice(i, i + 1));
+                            }
+                            controller.close();
+                        },
+                    });
+                    return new Response(stream, {
+                        status: 200,
+                        headers: { 'content-type': 'text/event-stream' },
+                    });
+                }
+                return new Response(JSON.stringify({ error: `leaked ${secretToken}` }), { status: 500 });
+            }) as unknown as typeof fetch,
+        });
+        const member = {
+            instanceId: 'remote-1',
+            a2a: 'http://127.0.0.1:9999',
+            authEnv: 'A2A_TOK',
+        };
+        const yielded: string[] = [];
+        for await (const task of client.subscribe(member, 't1')) {
+            yielded.push(task.id);
+        }
+        expect(yielded).toEqual(['t1']);
+
+        // Verify error envelope redacts token
+        let caught = '';
+        try {
+            await client.get(member, 't1');
+        } catch (err) {
+            caught = err instanceof Error ? err.message : String(err);
+        }
+        expect(caught).not.toContain(secretToken);
+    });
+
+    test('R2: A2aTaskService.awaitOutcome denies cross-member task ownership and fails closed on traversal IDs', async () => {
+        const dir = mkdtempSync(join(tmpdir(), 'spur-pbt-a2a-'));
+        const db = await createDbAdapter({ driver: 'bun-sqlite', url: ':memory:' });
+        try {
+            await applyCliMigrations(db);
+            const svc = new A2aTaskService({
+                cwd: dir,
+                runDir: join(dir, '.spur', 'run'),
+                fs: createNodeFileSystem(dir),
+                getDb: async () => db,
+            });
+            const memberA = { instanceId: 'member-a', role: 'coder', executor: 'claude' };
+            const memberB = { instanceId: 'member-b', role: 'coder', executor: 'claude' };
+            const sent = await svc.send(memberA, { messageId: 'msg-1', from: 'op', body: 'hi' });
+            const taskId = sent.task?.id ?? '';
+            expect(taskId).not.toBe('');
+
+            // Member B must NOT receive TASK_STATE_WORKING / outcome-unknown for member A's task
+            const cross = await svc.awaitOutcome(memberB, taskId, { timeoutMs: 0, pollMs: 1 });
+            expect(cross.metadata.outcome).toBe('not-started');
+            expect(await svc.get(memberB, taskId)).toBeNull();
+        } finally {
+            await db.close();
+            rmSync(dir, { recursive: true, force: true });
+        }
+    });
+
+    test('R2: shared shQuote/shQuoteStrict and parsePorcelainV1/parsePorcelainZRaw satisfy round-trip & safety invariants', async () => {
+        await checkProperty(
+            'shQuoteStrict never leaves unescaped single quotes',
+            arb.adversarialString(),
+            (input) => {
+                const strict = shQuoteStrict(input);
+                expect(strict.startsWith("'")).toBe(true);
+                expect(strict.endsWith("'")).toBe(true);
+                const smart = shQuote(input);
+                if (/^[\w./@+-]+$/.test(input)) expect(smart).toBe(input);
+                else expect(smart).toBe(strict);
+                return true;
+            },
+            { numRuns: 200, seed: 3002 },
+        );
+
+        const v1 = parsePorcelainV1(' M src/a.ts\nR  old.ts -> new.ts\n?? "spaced file.ts"\n');
+        expect(v1).toEqual([
+            { path: 'src/a.ts', untracked: false },
+            { path: 'new.ts', untracked: false },
+            { path: 'spaced file.ts', untracked: true },
+        ]);
+        const z = parsePorcelainZRaw('M  a.ts\0R  new.ts\0old.ts\0?? .spur/tmp\0', (p) => p.startsWith('.spur/'));
+        expect(z).toEqual(['a.ts', 'new.ts']);
     });
 });

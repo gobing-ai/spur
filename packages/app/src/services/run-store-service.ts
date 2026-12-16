@@ -340,25 +340,45 @@ export class RunStoreService {
      * Unknown WBS → empty list (not an error).
      */
     async listByWbs(wbs: string, limitRaw?: number): Promise<{ wbs: string; links: RunStoreWbsLink[]; count: number }> {
+        const map = await this.listByWbsBatch([wbs], limitRaw);
+        const links = map.get(wbs) ?? [];
+        return { wbs, links, count: links.length };
+    }
+
+    /**
+     * Batched `listByWbs` for multiple WBS numbers via {@link TaskRunLinkDao.listWithRunsByWbsBatch},
+     * eliminating N+1 queries during readiness sweeps while keeping all SQL in `@gobing-ai/spur-domain`.
+     */
+    async listByWbsBatch(wbsList: readonly string[], limitRaw?: number): Promise<Map<string, RunStoreWbsLink[]>> {
         const limit = clampRunStoreLimit(limitRaw, {
             defaultLimit: RUN_STORE_WBS_DEFAULT_LIMIT,
             maxLimit: RUN_STORE_WBS_MAX_LIMIT,
         });
         const db = await this.ctx.getDb();
-        const linkRows = await new TaskRunLinkDao(db).listByWbs(wbs, limit);
-        const runDao = new RunDao(db);
-
-        const links: RunStoreWbsLink[] = [];
-        for (const link of linkRows) {
-            const runRow = await runDao.traceRowById(link.run_id);
-            links.push({
-                runId: link.run_id,
-                kind: link.kind,
-                linkedAt: link.created_at,
-                run: runRow ? toListEntry(runRow) : null,
-            });
+        const grouped = await new TaskRunLinkDao(db).listWithRunsByWbsBatch(wbsList, limit);
+        const result = new Map<string, RunStoreWbsLink[]>();
+        for (const [wbs, rows] of grouped.entries()) {
+            result.set(
+                wbs,
+                rows.map((row) => ({
+                    runId: row.run_id,
+                    kind: row.kind,
+                    linkedAt: row.created_at,
+                    run:
+                        row.r_id !== null
+                            ? {
+                                  id: row.r_id,
+                                  workflowName: row.r_workflow_name,
+                                  status: row.r_status ?? 'unknown',
+                                  mode: row.r_mode,
+                                  agent: row.r_agent,
+                                  startedAt: row.r_started_at ?? '',
+                                  completedAt: row.r_completed_at,
+                              }
+                            : null,
+                })),
+            );
         }
-
-        return { wbs, links, count: links.length };
+        return result;
     }
 }

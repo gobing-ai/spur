@@ -27,6 +27,7 @@ import { join } from 'node:path';
 import { getEnvVar } from '@gobing-ai/spur-config';
 import { uniqueTempPath } from '@gobing-ai/spur-domain';
 import { NodeSyncProcessExecutor } from '@gobing-ai/ts-runtime';
+import { parsePorcelainZRaw } from '../services/git-context';
 
 /** Base directory for the probes; `git` is the test seam (a fake runner instead of spawning). */
 export interface CommitGuardOptions {
@@ -97,17 +98,7 @@ function hashPath(path: string, git: GitRunner): string | null {
 /** `parsePorcelainZ` output: one path per changed entry, bookkeeping artifacts dropped.
  * Only an UNTRACKED bookkeeping path is an artifact; a tracked one (`M`/`D`) is corpus. */
 export function parsePorcelainZ(stdout: string): string[] {
-    const tokens = stdout.split('\u0000');
-    const paths: string[] = [];
-    for (let i = 0; i < tokens.length; i++) {
-        const entry = tokens[i] ?? '';
-        if (entry.length < 4) continue;
-        const path = entry.slice(3);
-        if (entry.slice(0, 2) === '??' && isBookkeeping(path)) continue;
-        paths.push(path);
-        if (/[RC]/.test(entry.slice(0, 2))) i++;
-    }
-    return paths;
+    return parsePorcelainZRaw(stdout, isBookkeeping);
 }
 /** An unresolved conflict marker: an opener or closer line, or a `=======` between them — a `===`
  * setext underline in prose is not a marker without an opener. */

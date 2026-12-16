@@ -35,7 +35,7 @@ export interface PlanningReadinessContext {
     featuresDir?: string;
     matrix?: SectionMatrix;
     severityOverrides?: Record<string, Severity | 'off'>;
-    runStore: Pick<RunStoreService, 'listByWbs'>;
+    runStore: Pick<RunStoreService, 'listByWbs'> & Partial<Pick<RunStoreService, 'listByWbsBatch'>>;
 }
 
 /** Pin corpus reads to this operation; evidence outside the corpus keeps the existing filesystem seam. */
@@ -102,10 +102,26 @@ export class PlanningReadinessService {
         const tasks = snapshot.tasks
             .filter((task) => selected === undefined || dirname(task.filePath) === selected)
             .sort((a, b) => a.wbs.localeCompare(b.wbs) || a.filePath.localeCompare(b.filePath));
+        const dedupedTasks = [];
         const seen = new Set<string>();
         for (const task of tasks) {
             if (seen.has(task.wbs)) continue;
             seen.add(task.wbs);
+            dedupedTasks.push(task);
+        }
+        let batchedLinks: Map<string, Awaited<ReturnType<RunStoreService['listByWbs']>>['links']> | null = null;
+        let batchFailed = false;
+        if (runStore.listByWbsBatch && dedupedTasks.length > 0) {
+            try {
+                batchedLinks = await runStore.listByWbsBatch(
+                    dedupedTasks.map((t) => t.wbs),
+                    RUN_STORE_WBS_MAX_LIMIT,
+                );
+            } catch {
+                batchFailed = true;
+            }
+        }
+        for (const task of dedupedTasks) {
             const reasons: PlanningReadinessReason[] = [];
             if (task.status !== 'todo')
                 reasons.push({ code: `status-${task.status}`, message: `Task status is ${task.status}` });
@@ -162,7 +178,11 @@ export class PlanningReadinessService {
                 }
             }
             try {
-                const { links } = await runStore.listByWbs(task.wbs, RUN_STORE_WBS_MAX_LIMIT);
+                if (batchFailed) throw new Error('batch run lookup failed');
+                const links =
+                    batchedLinks !== null
+                        ? (batchedLinks.get(task.wbs) ?? [])
+                        : (await runStore.listByWbs(task.wbs, RUN_STORE_WBS_MAX_LIMIT)).links;
                 if (links.length >= RUN_STORE_WBS_MAX_LIMIT)
                     reasons.push({
                         code: 'run-links-incomplete',

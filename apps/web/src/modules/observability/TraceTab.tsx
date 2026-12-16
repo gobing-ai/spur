@@ -2,6 +2,7 @@ import { type WorkflowProgressProjectionDto, workflowProgressProjectionSchema } 
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { Badge, Button, Card, CardBody, Loading } from '@/ui';
+import { formatLocalTime, statusBadgeVariant } from '../../lib/format';
 import { fetchWithTimeout, resolveApiUrl } from '../../lib/rpc-client';
 import { timeRangeSince } from './ObservabilityFilters';
 import {
@@ -143,28 +144,6 @@ function parseRunRecordOutcome(v: unknown): RunRecordOutcome | null {
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
-
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-
-function formatLocalTime(iso: string): string {
-    const d = new Date(iso);
-    if (Number.isNaN(d.getTime())) return iso;
-    const mo = MONTHS[d.getMonth()];
-    const day = d.getDate();
-    const hh = String(d.getHours()).padStart(2, '0');
-    const mm = String(d.getMinutes()).padStart(2, '0');
-    const ss = String(d.getSeconds()).padStart(2, '0');
-    return `${mo} ${day} ${hh}:${mm}:${ss}`;
-}
-
-function statusBadgeVariant(status: string): 'neutral' | 'info' | 'success' | 'warning' | 'error' {
-    const s = status.toLowerCase();
-    if (s === 'completed' || s === 'done' || s === 'succeeded' || s === 'passed') return 'success';
-    if (s === 'failed' || s === 'error' || s === 'cancelled') return 'error';
-    if (s === 'running' || s === 'active' || s === 'processing') return 'info';
-    if (s === 'paused' || s === 'pending' || s === 'waiting' || s === 'interrupted') return 'warning';
-    return 'neutral';
-}
 
 /** Filter shape of the run list query, exported for URL-level tests. */
 export interface TraceRunsQuery {

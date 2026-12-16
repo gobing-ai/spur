@@ -14,7 +14,7 @@ import type {
     HistoryToolSequenceResponse,
     HistoryTriggerImportResponse,
 } from '@gobing-ai/spur-contracts';
-import type { HistoryBoardService } from '../services/history-board-service';
+import type { HistoryBoardService } from '../../src/services/history-board-service';
 
 interface RawMockSession {
     id: string;

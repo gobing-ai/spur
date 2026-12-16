@@ -9,5 +9,10 @@
  * Plain paths pass through unchanged to keep receipts readable.
  */
 export function shQuote(arg: string): string {
-    return /^[\w./@+-]+$/.test(arg) ? arg : `'${arg.replace(/'/g, `'\\''`)}'`;
+    return /^[\w./@+-]+$/.test(arg) ? arg : shQuoteStrict(arg);
+}
+
+/** Unconditional POSIX single-quote for `sh -c` argv embedding. */
+export function shQuoteStrict(value: string): string {
+    return `'${value.replaceAll("'", `'\\''`)}'`;
 }

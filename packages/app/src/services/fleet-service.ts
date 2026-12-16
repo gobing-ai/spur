@@ -608,7 +608,7 @@ export class FleetService {
         }
         // Synthesis is the only path that needs config, so it is the only path that loads it.
         const agentConfig = loadedAgentConfig ?? (await this.effectiveConfig())?.agent;
-        const enabledExecutors = (agentConfig?.executors ?? []).filter((executor) => executor.disabled === false);
+        const enabledExecutors = (agentConfig?.executors ?? []).filter((executor) => executor.disabled !== true);
         if (enabledExecutors.length === 0) return { members: [] };
         let healthy: readonly string[];
         let diagnostic: string | undefined;

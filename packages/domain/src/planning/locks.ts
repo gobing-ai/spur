@@ -98,6 +98,33 @@ export function uniqueTempPath(dest: string, tag?: string): string {
 }
 
 /**
+ * Crash-safe synchronous atomic file write (write to collision-free sibling temp file,
+ * fsync, atomic rename, best-effort temp cleanup on failure). Shared across services that
+ * persist receipts, caches, and ledger files outside `PlanningWriteService`.
+ */
+export function atomicWriteFileSync(dest: string, content: string, tag?: string): void {
+    mkdirSync(dirname(dest), { recursive: true });
+    const tmp = uniqueTempPath(dest, tag);
+    try {
+        const fd = openSync(tmp, 'w');
+        try {
+            writeSync(fd, content, 0, 'utf-8');
+            fsyncSync(fd);
+        } finally {
+            closeSync(fd);
+        }
+        renameSync(tmp, dest);
+    } catch (err) {
+        try {
+            unlinkSync(tmp);
+        } catch {
+            // Best-effort cleanup of temp file.
+        }
+        throw err;
+    }
+}
+
+/**
  * Check whether an existing lock is stale: either its PID is dead, or its timestamp
  * is older than the TTL.
  */

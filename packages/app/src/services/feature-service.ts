@@ -673,21 +673,31 @@ export class FeatureService {
      * or a one-active-goal conflict clears the state (conflicts are external corpus state the
      * fingerprint cannot invalidate).
      */
-    async syncFeature(featureId: string, options?: FeatureSyncOptions): Promise<FeatureSyncResult> {
+    async syncFeature(
+        featureId: string,
+        options?: FeatureSyncOptions & { verdictMtimeVector?: string[] },
+    ): Promise<FeatureSyncResult> {
         const snapshot = options?.snapshot ?? (await this.planningSnapshot());
         // forceConfirm is an explicit re-attempt of a deferred hop — it must bypass the replay
         // exactly like --force, or a confirmed reopen would replay the prior deferral.
         const suppressible = options?.force !== true && options?.dryRun !== true && options?.forceConfirm !== true;
         if (suppressible) {
-            const replay = await this.replaySuppressedBlocked(featureId, snapshot);
+            const replay = await this.replaySuppressedBlocked(featureId, snapshot, options?.verdictMtimeVector);
             if (replay) return { ...replay, suppressed: true };
         }
 
-        const result = await this.runSyncFeature(featureId, options);
+        const result = await this.runSyncFeature(featureId, { ...options, snapshot });
         // State management runs on every fresh (non-dry-run) outcome: a forced non-blocked
         // result must still clear a stale blocked state, and a forced blocked result
         // re-persists with the fresh fingerprint (dry-run never touches the state).
-        if (options?.dryRun !== true) await this.recordBlockedSyncState(featureId, result);
+        if (options?.dryRun !== true) {
+            await this.recordBlockedSyncState(
+                featureId,
+                result,
+                result.applied ? undefined : snapshot,
+                options?.verdictMtimeVector,
+            );
+        }
         return result;
     }
 
@@ -747,7 +757,7 @@ export class FeatureService {
             // reaches here). R2: anything short of the receipt-gated `done` hop leaves the feature
             // in `verifying` and names both the receipt finding and the rework edge.
             if (proposal.receiptPending === true && appliedHops.at(-1) === 'verifying') {
-                const next = await this.deriveFeatureStatus(featureId, options);
+                const next = await this.deriveFeatureStatus(featureId, { ...options, snapshot: undefined });
                 if (next.to === 'done' && next.hops?.length === 1 && next.hops[0] === 'done') {
                     await this.transition(featureId, 'done');
                     appliedHops.push('done');
@@ -783,6 +793,7 @@ export class FeatureService {
     private async replaySuppressedBlocked(
         featureId: string,
         snapshot: PlanningSnapshot,
+        verdictMtimeVector?: string[],
     ): Promise<FeatureSyncResult | null> {
         const statePath = blockedStateFile(featureId, defaultVerdictRunDir(this.ctx.tasksDir));
         let prior: ReturnType<typeof parseBlockedState> = null;
@@ -792,7 +803,7 @@ export class FeatureService {
             return null;
         }
         if (!prior) return null;
-        const inputs = await this.syncFingerprintInputs(featureId, snapshot);
+        const inputs = await this.syncFingerprintInputs(featureId, snapshot, verdictMtimeVector);
         if (inputs === null) return null;
         return computeSyncFingerprint(inputs) === prior.inputFingerprint ? prior.result : null;
     }
@@ -802,14 +813,14 @@ export class FeatureService {
      * non-BLOCKED outcome. Persistence is best-effort — a failed write degrades to the
      * pre-1004 invoke-every-time behavior, never to a wrong result.
      */
-    private async recordBlockedSyncState(featureId: string, result: FeatureSyncResult): Promise<void> {
+    private async recordBlockedSyncState(
+        featureId: string,
+        result: FeatureSyncResult,
+        snapshot?: PlanningSnapshot,
+        verdictMtimeVector?: string[],
+    ): Promise<void> {
         const runDir = defaultVerdictRunDir(this.ctx.tasksDir);
         const statePath = blockedStateFile(featureId, runDir);
-        // 0411 classification parity: gateBlocked wins (a partial hop can report applied:true
-        // and still be gate-blocked); then an unapplied from!==to (requiresConfirm deferral).
-        // A one-active-goal conflict is NEVER persisted: it reflects other features' corpus
-        // state, which the fingerprint inputs (this feature's content/tasks/verdict mtimes)
-        // cannot see — a persisted conflict would replay stale after the goal slot frees.
         const blocked =
             result.goalConflict === undefined &&
             (result.proposal.gateBlocked === true || (!result.applied && result.proposal.from !== result.proposal.to));
@@ -821,7 +832,7 @@ export class FeatureService {
             }
             return;
         }
-        const inputs = await this.syncFingerprintInputs(featureId);
+        const inputs = await this.syncFingerprintInputs(featureId, snapshot, verdictMtimeVector);
         if (inputs === null) return;
         const state = {
             featureId: result.proposal.featureId,
@@ -843,6 +854,7 @@ export class FeatureService {
     private async syncFingerprintInputs(
         featureId: string,
         snapshot?: PlanningSnapshot,
+        verdictMtimeVector?: string[],
     ): Promise<SyncFingerprintInput | null> {
         const current = snapshot ?? (await this.planningSnapshot());
         const feature = current.features.find((candidate) => candidate.id === featureId);
@@ -851,7 +863,9 @@ export class FeatureService {
         return {
             featureContentHash: createHash('sha256').update(feature.raw).digest('hex'),
             taskStatusVector: tasks.map((t) => `${t.wbs}:${t.status}`),
-            verdictMtimeVector: await readVerdictMtimeVector(this.ctx.fs, defaultVerdictRunDir(this.ctx.tasksDir)),
+            verdictMtimeVector:
+                verdictMtimeVector ??
+                (await readVerdictMtimeVector(this.ctx.fs, defaultVerdictRunDir(this.ctx.tasksDir))),
         };
     }
 
@@ -883,6 +897,7 @@ export class FeatureService {
      */
     async syncAllFeatures(options?: FeatureSyncOptions): Promise<FeatureSyncAllResult> {
         const snapshot = await this.planningSnapshot();
+        const verdictMtimeVector = await readVerdictMtimeVector(this.ctx.fs, defaultVerdictRunDir(this.ctx.tasksDir));
         const allFeatures = snapshot.features;
         const tasksByFeature = snapshot.tasksByFeature;
         const evaluated = allFeatures.filter((f) => (tasksByFeature.get(f.id) ?? []).length > 0);
@@ -892,7 +907,7 @@ export class FeatureService {
 
         for (const f of evaluated) {
             try {
-                const res = await this.syncFeature(f.id, { ...options, snapshot });
+                const res = await this.syncFeature(f.id, { ...options, snapshot, verdictMtimeVector });
                 if (res.applied) updatedCount++;
                 results.push(res);
             } catch (err) {

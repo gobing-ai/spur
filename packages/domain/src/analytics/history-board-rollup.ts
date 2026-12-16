@@ -909,12 +909,9 @@ export async function historyBoardBucketsFromRollup(
     bucket: HistoryBucket,
     dimension: HistoryDimension,
 ): Promise<BucketedTokenRow[]> {
-    const seriesTable =
-        dimension === 'tool' || dimension === 'skill'
-            ? 'history_board_tool_5m'
-            : bucket === '1d'
-              ? 'history_daily_stats'
-              : 'history_board_message_5m';
+    const useDaily = bucket === '1d' && (sel.tools?.length ?? 0) === 0 && (sel.skills?.length ?? 0) === 0;
+    const aggregateTable = useDaily ? 'history_daily_stats' : filteredTokenTable(sel);
+    const seriesTable = dimension === 'tool' || dimension === 'skill' ? 'history_board_tool_5m' : aggregateTable;
     const seriesIsTool = seriesTable === 'history_board_tool_5m';
     const seriesUsesDaily = seriesTable === 'history_daily_stats';
     const seriesWhere = buildRollupWhere(sel, 'r', {
@@ -1011,8 +1008,10 @@ export async function historyBoardSessionsFromRollup(
 ): Promise<HistoryBoardSessionPage> {
     const spec = buildSessionWhere(sel);
     const sortKey = input.sortBy ?? input.sortField ?? 'start';
-    const order = SESSION_ORDER_COLUMNS[sortKey] ?? SESSION_ORDER_COLUMNS.start;
-    const sortDir = (input.sortDir ?? 'desc').toUpperCase();
+    const order = Object.hasOwn(SESSION_ORDER_COLUMNS, sortKey)
+        ? SESSION_ORDER_COLUMNS[sortKey]
+        : SESSION_ORDER_COLUMNS.start;
+    const sortDir = (input.sortDir ?? 'desc').toLowerCase() === 'asc' ? 'ASC' : 'DESC';
     const offset = (input.page - 1) * input.pageSize;
     const [items, total] = await Promise.all([
         db.queryAll<HistoryBoardSessionRollupRow>(
@@ -1086,6 +1085,10 @@ export async function historyHealthSchemaPresent(db: DbAdapter): Promise<boolean
     return rows.length === HISTORY_HEALTH_TABLES.length;
 }
 
+function escapeLikePrefix(prefix: string): string {
+    return `${prefix.replaceAll('\\', '\\\\').replaceAll('%', '\\%').replaceAll('_', '\\_')}%`;
+}
+
 /**
  * Read the day's loop findings for the daily report. Filters on the finding's own
  * `started_at` (untimed findings always included) and keeps the most-repeated first; this
@@ -1102,9 +1105,9 @@ export async function historyBoardDailyLoopFindings(
                 session_id AS sessionId, first_seq AS firstSeq, last_seq AS lastSeq,
                 started_at AS startedAt
          FROM history_board_loop_findings
-         WHERE started_at IS NULL OR started_at LIKE ?
+         WHERE started_at IS NULL OR started_at LIKE ? ESCAPE '\\'
          ORDER BY repeats DESC LIMIT ?`,
-        `${day}%`,
+        escapeLikePrefix(day),
         limit,
     );
 }
@@ -1117,8 +1120,8 @@ export async function historyBoardDailyToolTotals(
     const row = await db.queryFirst<{ calls: number | null; errors: number | null }>(
         `SELECT SUM(calls) AS calls, SUM(errors) AS errors
          FROM history_board_tool_5m
-         WHERE bucket_start LIKE ?`,
-        `${day}%`,
+         WHERE bucket_start LIKE ? ESCAPE '\\'`,
+        escapeLikePrefix(day),
     );
     return { calls: row?.calls ?? 0, errors: row?.errors ?? 0 };
 }
@@ -1411,8 +1414,26 @@ export async function historyBoardKpiTrendFromRollup(
             ...calls.params,
         ),
     ]);
-    const callsByDay = new Map(callRows.map((row) => [row.day, row.toolCalls]));
-    return tokenRows.map((row) => ({ ...row, toolCalls: callsByDay.get(row.day) ?? 0 }));
+    const byDay = new Map<string, HistoryBoardKpiTrendRow>();
+    for (const row of tokenRows) {
+        byDay.set(row.day, { ...row, toolCalls: 0 });
+    }
+    for (const row of callRows) {
+        const existing = byDay.get(row.day);
+        if (existing) {
+            existing.toolCalls = row.toolCalls;
+        } else {
+            byDay.set(row.day, {
+                day: row.day,
+                freshInputTokens: 0,
+                cacheReadTokens: 0,
+                outputTokens: 0,
+                sessions: 0,
+                toolCalls: row.toolCalls,
+            });
+        }
+    }
+    return Array.from(byDay.values()).sort((a, b) => a.day.localeCompare(b.day));
 }
 
 // ---------------------------------------------------------------------------

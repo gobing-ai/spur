@@ -6,6 +6,7 @@ import {
     type InboxClaim,
     ProjectClaimDao,
     SystemEventDao,
+    uniqueTempPath,
 } from '@gobing-ai/spur-domain';
 import { type AgentName, type AgentProcessOptions, type AgentSpec, AiRunner } from '@gobing-ai/ts-ai-runner';
 import { EventBus } from '@gobing-ai/ts-infra';
@@ -922,8 +923,9 @@ export async function runAgentLoopCore(deps: AgentLoopDeps, input: AgentLoopRunI
                                     const dir = join(projectPath, '.spur', 'run', runId, 'artifacts');
                                     await fs.ensureDir(dir);
                                     const path = join(dir, `${REMOTE_WRITER_ARTIFACT}.json`);
-                                    await fs.writeFile(`${path}.tmp`, JSON.stringify(receipt));
-                                    await fs.rename(`${path}.tmp`, path);
+                                    const tmp = uniqueTempPath(path, 'writer');
+                                    await fs.writeFile(tmp, JSON.stringify(receipt));
+                                    await fs.rename(tmp, path);
                                 }
                             }
                             if (

@@ -31,6 +31,7 @@ import {
     type SessionCapabilityRecord,
 } from '../../services/capability-attestation';
 import { classifyDispatch, permissionFailureEvidence } from '../../services/failure-classification';
+import { parsePorcelainV1 } from '../../services/git-context';
 import {
     checkExecutorIndependence,
     parseAgentRoutingIdentity,
@@ -2815,16 +2816,7 @@ async function gitNonCorpusChangedFiles(
  * the guard only needs a comparable prefix, not a byte-exact filename.
  */
 function parsePorcelainPaths(stdout: string): ChangedPath[] {
-    const paths: ChangedPath[] = [];
-    for (const line of stdout.split('\n')) {
-        if (line.length < 4) continue;
-        let path = line.slice(3);
-        const arrow = path.indexOf(' -> ');
-        if (arrow !== -1) path = path.slice(arrow + 4);
-        path = path.trim().replace(/^"|"$/g, '');
-        if (path) paths.push({ path, untracked: line.startsWith('??') });
-    }
-    return paths;
+    return parsePorcelainV1(stdout);
 }
 
 /** One exact file or explicit directory/glob prefix declared by the target task. */

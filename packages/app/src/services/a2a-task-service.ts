@@ -568,8 +568,11 @@ export class A2aTaskService {
             if (current !== null && isTerminalTaskState(current.state)) return current;
             if (options.signal?.aborted === true || this.now() >= deadline) {
                 const message = await this.message(taskId);
-                if (message === null) return notStarted(`task "${taskId}" was not found`);
+                if (message === null || message.toId !== member.instanceId) {
+                    return notStarted(`task "${taskId}" was not found for member "${member.instanceId}"`);
+                }
                 const latest = await this.get(member, taskId);
+                if (latest !== null && latest.state === 'TASK_STATE_INPUT_REQUIRED') return latest;
                 if (latest !== null && isTerminalTaskState(latest.state)) return latest;
                 if (message.status === 'queued' && latest?.metadata.runId === undefined) {
                     return notStarted(`member "${member.instanceId}" did not claim request ${taskId}`);
@@ -801,9 +804,20 @@ export class A2aTaskService {
      * to {@link MAX_RUN_ARTIFACTS} files so one runaway run cannot turn a task read into a directory
      * walk; a malformed or oversized file is skipped rather than failing the task projection.
      */
+    /** Reject path-traversal tokens before joining under `runDir`. */
+    private safeRunSubpath(token: string, ...segments: string[]): string | null {
+        if (token === '' || token === '.' || token === '..' || /[\\/\0]/.test(token)) return null;
+        const candidate = join(this.deps.runDir, token, ...segments);
+        const lexical = relative(resolve(this.deps.runDir), resolve(candidate));
+        return lexical !== '' && lexical !== '..' && !lexical.startsWith(`..${sep}`) && !isAbsolute(lexical)
+            ? candidate
+            : null;
+    }
+
     private async runArtifacts(runId: string | undefined): Promise<{ artifactId: string; parts: A2APart[] }[]> {
         if (runId === undefined || runId === '') return [];
-        const dir = join(this.deps.runDir, runId, 'artifacts');
+        const dir = this.safeRunSubpath(runId, 'artifacts');
+        if (dir === null) return [];
         let names: string[];
         try {
             names = (await this.deps.fs.readDir(dir))
@@ -838,12 +852,17 @@ export class A2aTaskService {
 
     /** A cancel intent, written before the request so a restart still reads `canceled` (R4/R5). */
     private cancelMarkerPath(messageId: string): string {
+        if (messageId === '' || /[\\/\0]/.test(messageId) || messageId.includes('..')) {
+            throw new Error(`invalid message id for cancel marker: ${messageId}`);
+        }
         return join(this.deps.runDir, `a2a-canceled-${messageId}`);
     }
 
     /** The project-side alias for a local input-required handle. */
     private inputRequiredPath(runId: string): string {
-        return join(this.deps.runDir, runId, 'input-required.json');
+        const path = this.safeRunSubpath(runId, 'input-required.json');
+        if (path === null) throw new Error(`invalid run id for input-required handle: ${runId}`);
+        return path;
     }
 
     private async readCanceled(messageId: string): Promise<boolean> {
@@ -982,7 +1001,9 @@ export class A2aTaskService {
 
     /** The per-run marker a live drain polls; the run id makes it impossible to abort a later run. */
     private cancelRequestPath(runId: string): string {
-        return join(this.deps.runDir, runId, 'cancel-requested');
+        const path = this.safeRunSubpath(runId, 'cancel-requested');
+        if (path === null) throw new Error(`invalid run id for cancel marker: ${runId}`);
+        return path;
     }
 
     /**
@@ -990,18 +1011,21 @@ export class A2aTaskService {
      * for its coordination row to leave `running`. Nothing here touches the member process, so the
      * loop keeps running and claims its next request; `false` means the row did not clear in time.
      */
-    private async requestRunCancel(runId: string, messageId: string): Promise<boolean> {
+    private async requestRunCancel(runId: string, _messageId: string): Promise<boolean> {
+        const runSubdir = this.safeRunSubpath(runId);
+        if (runSubdir === null) return false;
         try {
-            await this.deps.fs.ensureDir(join(this.deps.runDir, runId));
+            await this.deps.fs.ensureDir(runSubdir);
             await this.deps.fs.writeFile(this.cancelRequestPath(runId), `${new Date(this.now()).toISOString()}\n`);
         } catch {
             return false;
         }
         const deadline = this.now() + CANCEL_WAIT_MS;
+        const runs = new CoordinationRunDao(await this.deps.getDb());
         while (this.now() < deadline) {
-            await this.sleep(CANCEL_POLL_MS);
-            const row = await this.latestRun(messageId);
-            if (row === null || row.run_id !== runId || row.status !== 'running') return true;
+            await this.sleep(Math.min(CANCEL_POLL_MS, Math.max(0, deadline - this.now())));
+            const row = await runs.getByRunId(runId);
+            if (row === null || row.status !== 'running') return true;
         }
         return false;
     }
@@ -1010,8 +1034,8 @@ export class A2aTaskService {
     private async remoteBranch(runId: string | undefined): Promise<string | null> {
         try {
             if (runId !== undefined) {
-                const path = join(this.deps.runDir, runId, 'a2a-branch');
-                if (await this.deps.fs.exists(path)) {
+                const path = this.safeRunSubpath(runId, 'a2a-branch');
+                if (path !== null && (await this.deps.fs.exists(path))) {
                     const branch = (await this.deps.fs.readFile(path)).trim();
                     if (branch !== '') return branch;
                 }
@@ -1033,8 +1057,8 @@ export class A2aTaskService {
 
     private async readExitMeta(runId: string): Promise<{ exitCode?: number; reason?: string } | null> {
         try {
-            const path = join(this.deps.runDir, runId, 'exit.json');
-            if (!(await this.deps.fs.exists(path))) return null;
+            const path = this.safeRunSubpath(runId, 'exit.json');
+            if (path === null || !(await this.deps.fs.exists(path))) return null;
             const parsed = JSON.parse(await this.deps.fs.readFile(path)) as { exitCode?: unknown; reason?: unknown };
             return {
                 ...(typeof parsed.exitCode === 'number' ? { exitCode: parsed.exitCode } : {}),

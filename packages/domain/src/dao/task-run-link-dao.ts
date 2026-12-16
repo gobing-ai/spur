@@ -18,6 +18,21 @@ export interface CreateTaskRunLinkInput {
     created_at: string;
 }
 
+/** Joined task_run_links + optional runs digest row returned by {@link TaskRunLinkDao.listWithRunsByWbsBatch}. */
+export interface TaskRunLinkWithRunRow {
+    wbs: string;
+    run_id: string;
+    kind: string;
+    created_at: string;
+    r_id: string | null;
+    r_workflow_name: string | null;
+    r_status: string | null;
+    r_mode: string | null;
+    r_agent: string | null;
+    r_started_at: string | null;
+    r_completed_at: string | null;
+}
+
 /** DAO for the task_run_links traceability table (D06). */
 export class TaskRunLinkDao {
     constructor(private readonly db: DbAdapter) {}
@@ -71,6 +86,51 @@ export class TaskRunLinkDao {
         } catch (error) {
             if (error instanceof Error && error.message.includes('no such table: task_run_links')) {
                 return [];
+            }
+            throw error;
+        }
+    }
+
+    /**
+     * Batch-read `task_run_links` LEFT JOIN `runs` for multiple WBS numbers in chunked queries,
+     * eliminating N+1 queries during planning readiness sweeps.
+     */
+    async listWithRunsByWbsBatch(
+        wbsList: readonly string[],
+        limitPerWbs: number,
+    ): Promise<Map<string, TaskRunLinkWithRunRow[]>> {
+        const unique = Array.from(new Set(wbsList));
+        const grouped = new Map<string, TaskRunLinkWithRunRow[]>();
+        for (const wbs of unique) grouped.set(wbs, []);
+        if (unique.length === 0) return grouped;
+
+        const CHUNK_SIZE = 400;
+        try {
+            for (let i = 0; i < unique.length; i += CHUNK_SIZE) {
+                const chunk = unique.slice(i, i + CHUNK_SIZE);
+                const placeholders = chunk.map(() => '?').join(', ');
+                const rows = await this.db.queryAll<TaskRunLinkWithRunRow>(
+                    `SELECT l.wbs, l.run_id, l.kind, l.created_at,
+                            r.id AS r_id, r.workflow_name AS r_workflow_name, r.status AS r_status,
+                            r.mode AS r_mode, r.agent AS r_agent,
+                            r.started_at AS r_started_at, r.completed_at AS r_completed_at
+                     FROM task_run_links l
+                     LEFT JOIN runs r ON r.id = l.run_id
+                     WHERE l.wbs IN (${placeholders})
+                     ORDER BY l.wbs ASC, l.created_at DESC, l.id DESC`,
+                    ...chunk,
+                );
+                for (const row of rows) {
+                    const bucket = grouped.get(row.wbs);
+                    if (bucket && bucket.length < limitPerWbs) {
+                        bucket.push(row);
+                    }
+                }
+            }
+            return grouped;
+        } catch (error) {
+            if (error instanceof Error && error.message.includes('no such table: task_run_links')) {
+                return grouped;
             }
             throw error;
         }

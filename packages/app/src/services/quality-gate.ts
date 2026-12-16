@@ -61,7 +61,7 @@ import {
 import { homedir, tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import type { BuilderConfig, ScopeTestMapEntry } from '@gobing-ai/spur-config';
-import { isProcessAlive } from '@gobing-ai/spur-domain';
+import { atomicWriteFileSync, isProcessAlive } from '@gobing-ai/spur-domain';
 import { getEnvVar, getEnvVars } from '@gobing-ai/ts-utils';
 import { DEFAULT_EXCLUDE_GLOBS } from '../workflow/proof-input-fingerprint';
 import { renderScoped, resolveAction, type ScopedValues } from './sdlc-actions';
@@ -834,11 +834,13 @@ export function planLightChecks(
     const testsByWorkspace = new Map<string, string[]>();
     for (const test of scope.tests) {
         // `<ws>/tests/**` for workspace suites; a colocated suite (`scripts/commands/*.test.ts`)
-        // runs from its top-level directory, which carries the bunfig preload.
+        // runs from its top-level directory; a root-level suite (`foo.test.ts`) runs from `.`.
         const cut = test.indexOf('/tests/');
-        const workspace = test.slice(0, cut >= 0 ? cut : test.indexOf('/'));
+        const slash = test.indexOf('/');
+        const workspace = cut >= 0 ? test.slice(0, cut) : slash >= 0 ? test.slice(0, slash) : '.';
+        const relPath = workspace === '.' ? test : test.slice(workspace.length + 1);
         const paths = testsByWorkspace.get(workspace) ?? [];
-        paths.push(test.slice(workspace.length + 1));
+        paths.push(relPath);
         testsByWorkspace.set(workspace, paths);
     }
     for (const [workspace, paths] of testsByWorkspace) {
@@ -1011,7 +1013,11 @@ export function runLightGate(env: QualityGateEnv, options: QualityGateOptions = 
     if (digest.length > 0) {
         try {
             const prior = JSON.parse(readFileSync(abs(receiptFile), 'utf8')) as CheckReceipt;
-            if (prior?.schemaVersion === RECEIPT_SCHEMA_VERSION && prior.inputDigest === digest) {
+            if (
+                prior?.schemaVersion === RECEIPT_SCHEMA_VERSION &&
+                prior.wbs === env.wbs &&
+                prior.inputDigest === digest
+            ) {
                 if (prior.tier === 'full') {
                     // A full-tier receipt at the same tree is boundary evidence read by status
                     // mode (0940/0943); light must never demote it to a tier-light receipt.
@@ -1037,7 +1043,7 @@ export function runLightGate(env: QualityGateEnv, options: QualityGateOptions = 
             continue;
         }
         const priorRow = reusable.get(plan.id);
-        if (priorRow !== undefined) {
+        if (priorRow !== undefined && priorRow.cmd === plan.cmd) {
             checks.push(priorRow);
             skipped++;
             // 0940 R3: accumulation reuse is observable in the gate log and on stdout (the
@@ -1086,7 +1092,7 @@ export function runLightGate(env: QualityGateEnv, options: QualityGateOptions = 
                 ` skipped: ${skipped}, unbound: ${unbound}; receipt: none (git tree capture failed); log: ${logFile})\n`,
         );
     } else {
-        writeFileSync(abs(receiptFile), `${JSON.stringify(receipt, null, 2)}\n`);
+        atomicWriteFileSync(abs(receiptFile), `${JSON.stringify(receipt, null, 2)}\n`, 'receipt');
         process.stdout.write(
             `light gate ${receipt.status} (${scope.files.length} changed files; checks: ${checks.length},` +
                 ` skipped: ${skipped}, unbound: ${unbound}; receipt: ${receiptFile}; log: ${logFile})\n`,
@@ -1135,9 +1141,11 @@ export function runShellCommand(
             env: extraEnv === undefined ? undefined : { ...getEnvVars(), ...extraEnv },
             ...(timeoutMs !== undefined ? { timeout: timeoutMs, killSignal: 'SIGKILL' as const } : {}),
         });
-        // A SIGKILL death is how spawnSync reports its own deadline (ETIMEDOUT rides `error`).
+        // A SIGKILL death is only a timeout when a deadline was actually armed; an OOM-kill
+        // on an unbounded run must surface as a non-zero exit, not a false timeout.
         const timedOut =
-            (result.error as NodeJS.ErrnoException | undefined)?.code === 'ETIMEDOUT' || result.signal === 'SIGKILL';
+            (result.error as NodeJS.ErrnoException | undefined)?.code === 'ETIMEDOUT' ||
+            (timeoutMs !== undefined && result.signal === 'SIGKILL');
         if (result.error !== undefined && !timedOut) {
             return { output: `sh -c failed: ${result.error.message}\n`, code: 1, timedOut: false };
         }

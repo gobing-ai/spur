@@ -8,6 +8,7 @@ import type {
 } from '@gobing-ai/ts-dual-workflow-engine';
 import { createNodeFileSystem } from '@gobing-ai/ts-runtime';
 import { StageHandoffSchema, settledStageHandoffPath } from '../workflow/stage-handoff';
+import { shQuoteStrict as shellQuote } from './shell-quote';
 import { WorkflowEngineFactory } from './workflow-engine-factory';
 import type { WorkflowAppServiceContext } from './workflow-service';
 
@@ -61,10 +62,6 @@ function confinedPath(root: string, candidate: string, label: string): string {
         throw new Error(`member workflow ${label} escapes its lane workspace`);
     }
     return absolute;
-}
-
-function shellQuote(value: string): string {
-    return `'${value.replaceAll("'", "'\\''")}'`;
 }
 
 function asActionResult(value: string | null): ActionResult | undefined {

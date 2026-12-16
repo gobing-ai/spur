@@ -468,11 +468,14 @@ export class A2aHttpClient implements A2aClient {
                     response = await send(token);
                 }
             } catch (error) {
-                throw new Error(`A2A ${init.method} ${path} to "${member.instanceId}" failed: ${errorText(error)}`);
+                throw new Error(
+                    `A2A ${init.method} ${path} to "${member.instanceId}" failed: ${errorText(error, token)}`,
+                );
             }
             if (!response.ok) {
                 const body = await response.text().catch(() => '');
-                const message = errorEnvelopeMessage(body);
+                const rawMessage = errorEnvelopeMessage(body);
+                const message = rawMessage === undefined ? undefined : errorText(rawMessage, token);
                 throw new Error(
                     `A2A ${init.method} ${path} to "${member.instanceId}" answered ${response.status}${
                         message === undefined ? '' : `: ${message}`
@@ -616,7 +619,8 @@ export class A2aHttpClient implements A2aClient {
             for (;;) {
                 const chunk = await reader.read();
                 if (chunk.done) return;
-                buffer += decoder.decode(chunk.value, { stream: true });
+                // Normalize CRLF line endings on the accumulated buffer so even a `\r` | `\n` split across chunks frames cleanly.
+                buffer = (buffer + decoder.decode(chunk.value, { stream: true })).replaceAll('\r\n', '\n');
                 let boundary = buffer.indexOf('\n\n');
                 while (boundary !== -1) {
                     const frame = buffer.slice(0, boundary);
@@ -1182,7 +1186,7 @@ export class A2aMemberTransport {
                 };
             }
             if (this.now() >= deadline) break;
-            await this.sleep(this.pollIntervalMs);
+            await this.sleep(Math.min(this.pollIntervalMs, Math.max(0, deadline - this.now())));
         }
         return unknownTurn(messageId, {
             reason: 'the resumed task did not reach a terminal state within the wait budget',
@@ -1511,7 +1515,9 @@ export class A2aMemberTransport {
         }
         const inbox = new InboxService({ getDb: this.deps.getDb });
         const runs = new CoordinationRunDao(await this.deps.getDb());
-        const existing = (await runs.listByMessageId(messageId)).find((row) => row.spec_id === member.instanceId);
+        const existing = (await runs.listByMessageId(messageId))
+            .filter((row) => row.spec_id === member.instanceId)
+            .sort((a, b) => b.started_at.localeCompare(a.started_at) || b.run_id.localeCompare(a.run_id))[0];
         if (existing?.status === 'exited') {
             let remoteBranch: string | undefined;
             try {
@@ -1745,7 +1751,7 @@ export class A2aMemberTransport {
                     if (claim !== null) await inbox.settle([claim], 'accepted');
                     return unknownTurn(messageId, { runId, remoteTaskId });
                 }
-                await this.sleep(this.pollIntervalMs);
+                await this.sleep(Math.min(this.pollIntervalMs, Math.max(0, deadline - this.now())));
             }
         } catch (error) {
             const reason = `member "${member.instanceId}" A2A turn: ${errorText(error, secret)}`;

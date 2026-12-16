@@ -7,6 +7,7 @@ import { GATEWAY_LABEL, type GatewayDaemonDeps, gatewayDaemonStatus } from './ga
 import { createPsProcessIdentityReader, type ProcessFingerprint, type ProcessIdentityReader } from './process-identity';
 import { findListeningPid, isPortAvailable } from './project-process';
 import { isLocalHost, isPidAlive, isPortLive, normalizeProjectPath, ProjectRegistry } from './project-registry';
+import { shQuoteStrict as shQuote } from './shell-quote';
 import { readSupervisorLedger, userGatewayLedgerPath, writeSupervisorLedger } from './supervisor-ledger';
 
 /** Result of starting (or attaching to) a registered project serve instance. */
@@ -91,11 +92,6 @@ export interface ProjectStartOptions {
     identityReader?: ProcessIdentityReader;
     /** Injectable served-PID lookup for tests (defaults to `readOwnerClaimPid`). */
     resolveServedPid?: (projectRoot: string) => number | null;
-}
-
-/** POSIX single-quote for embedding in `sh -c`. */
-function shQuote(value: string): string {
-    return `'${value.replace(/'/g, `'\\''`)}'`;
 }
 
 /** Flatten process env to string map for ProcessExecutor. */

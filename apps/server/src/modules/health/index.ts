@@ -632,6 +632,27 @@ export const healthModule: ServerModule = {
         });
 
         // ── Project and global configuration files ──
+        const readConfigLayer = async (path: string, displayPath: string) => {
+            let exists = false;
+            let content = '';
+            let sizeBytes = 0;
+            let updatedAt: string | null = null;
+            try {
+                if (ctx?.fs && (await ctx.fs.exists(path))) {
+                    exists = true;
+                    content = await ctx.fs.readFile(path);
+                    const stat = await ctx.fs.stat(path);
+                    if (stat) {
+                        sizeBytes = stat.size;
+                        updatedAt = stat.mtimeMs ? new Date(stat.mtimeMs).toISOString() : null;
+                    }
+                }
+            } catch {
+                // file read error
+            }
+            return { path, displayPath, exists, content, sizeBytes, updatedAt };
+        };
+
         const configsHandler = async (c: { json: (data: unknown) => Response }) => {
             if (!ctx) {
                 return c.json({
@@ -653,64 +674,11 @@ export const healthModule: ServerModule = {
                     },
                 });
             }
-
-            const projectPath = join(ctx.cwd, '.spur', 'config.yaml');
-            const globalPath = join(homedir(), '.config', 'spur', 'config.yaml');
-
-            let projectExists = false;
-            let projectContent = '';
-            let projectSizeBytes = 0;
-            let projectUpdatedAt: string | null = null;
-            try {
-                if (ctx.fs && (await ctx.fs.exists(projectPath))) {
-                    projectExists = true;
-                    projectContent = await ctx.fs.readFile(projectPath);
-                    const stat = await ctx.fs.stat(projectPath);
-                    if (stat) {
-                        projectSizeBytes = stat.size;
-                        projectUpdatedAt = stat.mtimeMs ? new Date(stat.mtimeMs).toISOString() : null;
-                    }
-                }
-            } catch {
-                // file read error
-            }
-
-            let globalExists = false;
-            let globalContent = '';
-            let globalSizeBytes = 0;
-            let globalUpdatedAt: string | null = null;
-            try {
-                if (ctx.fs && (await ctx.fs.exists(globalPath))) {
-                    globalExists = true;
-                    globalContent = await ctx.fs.readFile(globalPath);
-                    const stat = await ctx.fs.stat(globalPath);
-                    if (stat) {
-                        globalSizeBytes = stat.size;
-                        globalUpdatedAt = stat.mtimeMs ? new Date(stat.mtimeMs).toISOString() : null;
-                    }
-                }
-            } catch {
-                // file read error
-            }
-
-            return c.json({
-                global: {
-                    path: globalPath,
-                    displayPath: '~/.config/spur/config.yaml',
-                    exists: globalExists,
-                    content: globalContent,
-                    sizeBytes: globalSizeBytes,
-                    updatedAt: globalUpdatedAt,
-                },
-                project: {
-                    path: projectPath,
-                    displayPath: '.spur/config.yaml',
-                    exists: projectExists,
-                    content: projectContent,
-                    sizeBytes: projectSizeBytes,
-                    updatedAt: projectUpdatedAt,
-                },
-            });
+            const [globalLayer, projectLayer] = await Promise.all([
+                readConfigLayer(join(homedir(), '.config', 'spur', 'config.yaml'), '~/.config/spur/config.yaml'),
+                readConfigLayer(join(ctx.cwd, '.spur', 'config.yaml'), '.spur/config.yaml'),
+            ]);
+            return c.json({ global: globalLayer, project: projectLayer });
         };
 
         app.get('/api/project/configs', configsHandler);
@@ -833,56 +801,45 @@ export const healthModule: ServerModule = {
             return c.json({ ok: false, error: error instanceof Error ? error.message : String(error) }, 500);
         };
 
-        const designsHandler = async (c: { json: (data: unknown) => Response }) => {
-            if (!ctx) return c.json({ files: [], total: 0 });
-            try {
-                return c.json(await documents().listDesigns());
-            } catch {
-                return c.json({ files: [], total: 0 });
-            }
+        const registerDocAlias = (
+            kind: 'designs' | 'plans',
+            list: () => Promise<unknown>,
+            show: (path: string | undefined) => Promise<{ ok: true; path: string; title: string; content: string }>,
+        ) => {
+            const listHandler = async (c: { json: (data: unknown) => Response }) => {
+                if (!ctx) return c.json({ files: [], total: 0 });
+                try {
+                    return c.json(await list());
+                } catch {
+                    return c.json({ files: [], total: 0 });
+                }
+            };
+            const fileHandler = async (c: {
+                req: { query: (name: string) => string | undefined };
+                json: (data: unknown, status?: number) => Response;
+            }) => {
+                if (!ctx) return c.json({ ok: false, error: 'ServerContext unavailable' }, 503);
+                try {
+                    return toResponse(c, await show(c.req.query('path')));
+                } catch (error) {
+                    return documentError(c, error);
+                }
+            };
+            app.get(`/api/project/${kind}`, listHandler);
+            app.get(`/api/${kind}`, listHandler);
+            app.get(`/api/project/${kind}/file`, fileHandler);
+            app.get(`/api/${kind}/file`, fileHandler);
         };
 
-        const designFileHandler = async (c: {
-            req: { query: (name: string) => string | undefined };
-            json: (data: unknown, status?: number) => Response;
-        }) => {
-            if (!ctx) return c.json({ ok: false, error: 'ServerContext unavailable' }, 503);
-            try {
-                return toResponse(c, await documents().showDesign(c.req.query('path')));
-            } catch (error) {
-                return documentError(c, error);
-            }
-        };
-
-        app.get('/api/project/designs', designsHandler);
-        app.get('/api/designs', designsHandler);
-        app.get('/api/project/designs/file', designFileHandler);
-        app.get('/api/designs/file', designFileHandler);
-
-        const plansHandler = async (c: { json: (data: unknown) => Response }) => {
-            if (!ctx) return c.json({ files: [], total: 0 });
-            try {
-                return c.json(await documents().listPlans());
-            } catch {
-                return c.json({ files: [], total: 0 });
-            }
-        };
-
-        const planFileHandler = async (c: {
-            req: { query: (name: string) => string | undefined };
-            json: (data: unknown, status?: number) => Response;
-        }) => {
-            if (!ctx) return c.json({ ok: false, error: 'ServerContext unavailable' }, 503);
-            try {
-                return toResponse(c, await documents().showPlan(c.req.query('path')));
-            } catch (error) {
-                return documentError(c, error);
-            }
-        };
-
-        app.get('/api/project/plans', plansHandler);
-        app.get('/api/plans', plansHandler);
-        app.get('/api/project/plans/file', planFileHandler);
-        app.get('/api/plans/file', planFileHandler);
+        registerDocAlias(
+            'designs',
+            () => documents().listDesigns(),
+            (p) => documents().showDesign(p),
+        );
+        registerDocAlias(
+            'plans',
+            () => documents().listPlans(),
+            (p) => documents().showPlan(p),
+        );
     },
 };

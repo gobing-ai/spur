@@ -812,8 +812,17 @@ export class StrategyRuntime {
                 });
                 dispatched.push(decision);
                 // The slot stays held until the receipt lands: the orchestrator keeps it
-                // alive across the gap before the member picks the message up.
-                this.startHeartbeat(normalized, decision.instanceId, opts.ownerEpoch, slotPath);
+                // alive across the gap before the member picks the message up, fenced to
+                // the write lease's own holder, epoch, and slot path (read-only dispatches
+                // hold no write lease and start no heartbeat).
+                if (claim.lease !== undefined) {
+                    this.startHeartbeat(
+                        normalized,
+                        claim.lease.holderId,
+                        claim.lease.ownerEpoch,
+                        claim.lease.projectPath,
+                    );
+                }
             } catch (error) {
                 // Nothing was enqueued, so the slot must not stay claimed — a dead
                 // dispatch channel must not wedge the project for a TTL.
@@ -918,7 +927,12 @@ export class StrategyRuntime {
     private startHeartbeat(projectPath: string, member: string, ownerEpoch: number, slotPath?: string): void {
         // Keyed by the claim's path: one timer per lane in lane mode (G76 1341), the db stays the base's.
         const key = slotPath ?? projectPath;
-        if (this.heartbeats.has(key)) return;
+        const prev = this.heartbeats.get(key);
+        if (prev !== undefined) {
+            if (prev.member === member && prev.ownerEpoch === ownerEpoch) return;
+            clearInterval(prev.timer);
+            this.heartbeats.delete(key);
+        }
         const timer = setInterval(() => {
             void this.ctx
                 .openDb(projectPath)
@@ -927,7 +941,7 @@ export class StrategyRuntime {
         }, WRITE_SLOT_TTL_MS / 3);
         // A standby heartbeat must never hold the host process open by itself.
         (timer as { unref?: () => void }).unref?.();
-        this.heartbeats.set(key, { timer });
+        this.heartbeats.set(key, { timer, member, ownerEpoch });
     }
 
     /** Stop the standby heartbeat — the member owns the slot now, or the dispatch settled. */
@@ -945,7 +959,10 @@ export class StrategyRuntime {
     }
 
     /** Standby write-slot heartbeats, one per project path. */
-    private readonly heartbeats = new Map<string, { timer: ReturnType<typeof setInterval> }>();
+    private readonly heartbeats = new Map<
+        string,
+        { timer: ReturnType<typeof setInterval>; member: string; ownerEpoch: number }
+    >();
 
     /** Concurrent first calls share startup recovery; later polls must not prune an enqueueing lane. */
     private readonly laneReconciliations = new Map<string, Promise<void>>();
@@ -1111,7 +1128,8 @@ export class StrategyRuntime {
                     state.attempt < MAX_DISPATCH_ATTEMPTS &&
                     parseStoredSpurOp(latest?.row.op ?? null)?.payload?.vars?.gtdWriterBase === undefined);
             try {
-                const eligible = retryable && (await this.ctx.ready?.(candidate)) === true;
+                const isReady = this.ctx.ready === undefined ? true : (await this.ctx.ready(candidate)) === true;
+                const eligible = retryable && isReady;
                 ready.set(candidate.wbs, eligible);
                 if (eligible) blocked.set(candidate.wbs, await this.ctx.dependencyBlocked(normalized, candidate.wbs));
             } catch {
@@ -1163,9 +1181,40 @@ export class StrategyRuntime {
                 if (await fs.exists(join(normalized, file))) declared.push(file);
             files.set(candidate.wbs, declared);
         }
-        const inUse = [...dispatchAttempts.entries()]
-            .filter(([, state]) => state.receipt === undefined)
-            .map(([wbs]) => ({ wbs, files: files.get(wbs) ?? [] }));
+        const inUseByWbs = new Map<string, string[]>();
+        for (const [wbs, state] of dispatchAttempts.entries()) {
+            if (state.receipt === undefined) inUseByWbs.set(wbs, files.get(wbs) ?? []);
+        }
+        // Account for live lanes whose task moved out of todo/wip (e.g. testing/review)
+        // while still executing without a definite receipt, so maxWriters and file-overlap
+        // admission hold across intermediate task statuses.
+        const db = await this.ctx.openDb(normalized);
+        const inbox = new InboxService({ getDb: async () => db });
+        for (const lane of await lanes.service.list()) {
+            if (inUseByWbs.has(lane.wbs)) continue;
+            const attempts = await this.readAttempts(inbox, lane.wbs);
+            if (attempts.latest === null) continue;
+            const receipt = await this.receiptFor(attempts.latest.row.toId, attempts.latest.row.id);
+            if (receipt !== null && !unknownOutcome(receipt)) continue;
+            let declared = files.get(lane.wbs);
+            if (declared === undefined) {
+                declared = [];
+                try {
+                    const all = await this.ctx.tasks.list({});
+                    const found = all.find((t) => t.wbs === lane.wbs);
+                    if (found?.filePath !== undefined) {
+                        const content = await fs.readFile(found.filePath);
+                        for (const file of declaredTaskFiles(content)) {
+                            if (await fs.exists(join(normalized, file))) declared.push(file);
+                        }
+                    }
+                } catch {
+                    // Best-effort declared file lookup for non-candidate in-flight lane.
+                }
+            }
+            inUseByWbs.set(lane.wbs, declared);
+        }
+        const inUse = [...inUseByWbs.entries()].map(([wbs, wbsFiles]) => ({ wbs, files: wbsFiles }));
         // G76 1342: landing facts, read from receipts plus `fleet.*` events — never corpus status.
         const landing = await this.integrationState(normalized, lanes, candidates);
         const unlanded = new Set([...landing.unlanded.map((entry) => entry.wbs), ...landing.blockedRemote]);
@@ -1204,25 +1253,47 @@ export class StrategyRuntime {
         const integrated = new Set<string>();
         const disposed = new Set<string>();
         const conflicts = new Map<string, { path: string; branch: string }>();
+        // Events arrive newest-first (occurred_at DESC, id DESC): track the latest
+        // attempt state seen per WBS so an older retained conflict never overwrites
+        // a newer integration or disposal of that or a later attempt.
+        const latestHandledAttempt = new Map<string, number>();
         for (const row of events) {
-            const payload = JSON.parse(row.payload_json ?? '{}') as {
+            let payload: {
                 wbs?: unknown;
                 attempt?: unknown;
                 path?: unknown;
                 branch?: unknown;
                 reason?: unknown;
             };
+            try {
+                payload = JSON.parse(row.payload_json ?? '{}') as typeof payload;
+            } catch {
+                continue;
+            }
             const wbs = typeof payload.wbs === 'string' ? payload.wbs : null;
             const attempt = typeof payload.attempt === 'number' ? payload.attempt : null;
             if (wbs === null || attempt === null) continue;
             const key = `${wbs}:${attempt}`;
-            if (row.event_name === 'fleet.task.integrated') integrated.add(key);
-            if (row.event_name === 'fleet.lane.disposed') disposed.add(key);
-            if (
+            const prevHandled = latestHandledAttempt.get(wbs);
+            if (row.event_name === 'fleet.task.integrated') {
+                integrated.add(key);
+                if (prevHandled === undefined || attempt >= prevHandled) {
+                    latestHandledAttempt.set(wbs, attempt);
+                }
+            } else if (row.event_name === 'fleet.lane.disposed') {
+                disposed.add(key);
+                if (prevHandled === undefined || attempt >= prevHandled) {
+                    latestHandledAttempt.set(wbs, attempt);
+                }
+            } else if (
                 row.event_name === 'fleet.lane.retained' &&
                 payload.reason === 'integration-conflict' &&
                 typeof payload.path === 'string' &&
-                typeof payload.branch === 'string'
+                typeof payload.branch === 'string' &&
+                !conflicts.has(wbs) &&
+                !integrated.has(key) &&
+                !disposed.has(key) &&
+                (prevHandled === undefined || attempt > prevHandled)
             ) {
                 conflicts.set(wbs, { path: payload.path, branch: payload.branch });
             }

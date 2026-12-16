@@ -22,11 +22,10 @@ const MIGRATED = [
     'settings/SettingsShell.tsx',
     'task-kanban/TasksShell.tsx',
     'search/index.tsx',
-    // 1427
-    'designs/DesignsShell.tsx',
+    // 1427 (plans & designs unified into shared components/planning-docs/PlanningDocShell.tsx)
+    '../components/planning-docs/PlanningDocShell.tsx',
     'features/FeaturesShell.tsx',
     'history/HistoryShell.tsx',
-    'plans/PlansShell.tsx',
 ];
 
 describe('1426 R5 — no hand-built header or tablist in the migrated modules', () => {
@@ -35,15 +34,14 @@ describe('1426 R5 — no hand-built header or tablist in the migrated modules', 
             const source = readFileSync(join(MODULES_ROOT, relative), 'utf8');
             expect(source).not.toMatch(/<h1[\s>]/);
             expect(source).not.toContain('role="tablist"');
-            expect(source).toContain("from '../../components/module-kit'");
+            expect(source).toMatch(/from ['"](?:\.\.\/)+components\/module-kit['"]|from ['"]\.\.\/module-kit['"]/);
             expect(source).toMatch(/<ModuleShell|ModuleShell\b/);
         });
     }
 
     const THREE_PANE_SHELLS = [
         'features/FeaturesShell.tsx',
-        'designs/DesignsShell.tsx',
-        'plans/PlansShell.tsx',
+        '../components/planning-docs/PlanningDocShell.tsx',
     ] as const;
 
     for (const relative of THREE_PANE_SHELLS) {

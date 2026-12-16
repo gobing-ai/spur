@@ -193,6 +193,42 @@ export async function messageRollup(
     );
 }
 
+/** Maximum bind variables per IN (...) chunk (safely below SQLite's 999 limit). */
+const SQL_IN_CHUNK_SIZE = 500;
+
+async function fetchSessionToolCounts(
+    db: DbAdapter,
+    wm: { where: string; params: unknown[] },
+    baseParams: unknown[],
+    sessionIds: string[],
+): Promise<SessionToolCountRow[]> {
+    if (sessionIds.length === 0) return [];
+    const prefix = wm.where === '' ? 'WHERE' : `${wm.where} AND`;
+    const rows: SessionToolCountRow[] = [];
+    for (let i = 0; i < sessionIds.length; i += SQL_IN_CHUNK_SIZE) {
+        const chunk = sessionIds.slice(i, i + SQL_IN_CHUNK_SIZE);
+        const placeholders = chunk.map(() => '?').join(',');
+        const part = await db.queryAll<SessionToolCountRow>(
+            `WITH filtered_messages AS (
+                 SELECT m.record_hash, m.session_id, m.source
+                 FROM history_message m
+                 ${prefix} m.session_id IN (${placeholders})
+             )
+             SELECT fm.session_id AS sessionId, fm.source AS source,
+                    ${RESOLVED_TOOL_NAME_SQL} AS toolName,
+                    COUNT(*) AS cnt
+             FROM filtered_messages fm
+             CROSS JOIN history_tool_call tc ON tc.message_hash = fm.record_hash
+             GROUP BY fm.session_id, fm.source, ${RESOLVED_TOOL_NAME_SQL}`,
+            ...baseParams,
+            ...wm.params,
+            ...chunk,
+        );
+        rows.push(...part);
+    }
+    return rows;
+}
+
 /** Tool-call rollup per (source, model, day) — the duration/toolCall side of the buckets. */
 export async function toolRollup(
     db: DbAdapter,
@@ -201,19 +237,24 @@ export async function toolRollup(
 ): Promise<ToolRollupRow[]> {
     const { where, params } = buildMessageWhere(sel);
     const wm = applyWatermarkToWhere(where, opts?.watermark);
+    const mat = wm.where !== '' ? 'MATERIALIZED ' : '';
     return db.queryAll<ToolRollupRow>(
-        `WITH filtered_messages AS (
-             SELECT m.record_hash, m.source, m.session_id,
-                    COALESCE(
-                        NULLIF(NULLIF(m.model, ''), 'unknown'),
-                        MAX(CASE WHEN m.model IS NOT NULL AND m.model != '' AND m.model != 'unknown' THEN m.model END)
-                            OVER (PARTITION BY m.source, m.session_id),
-                        NULLIF(m.model, ''),
-                        'unknown'
-                    ) AS model,
-                    m.ts
+        `WITH scoped AS ${mat}(
+             SELECT m.record_hash, m.source, m.session_id, m.model, m.ts
              FROM history_message m
              ${wm.where}
+         ),
+         filtered_messages AS (
+             SELECT s.record_hash, s.source, s.session_id,
+                    COALESCE(
+                        NULLIF(NULLIF(s.model, ''), 'unknown'),
+                        MAX(CASE WHEN s.model IS NOT NULL AND s.model != '' AND s.model != 'unknown' THEN s.model END)
+                            OVER (PARTITION BY s.source, s.session_id),
+                        NULLIF(s.model, ''),
+                        'unknown'
+                    ) AS model,
+                    s.ts
+             FROM scoped s
          )
          SELECT fm.source AS source, fm.model AS model, DATE(fm.ts) AS day,
                 COUNT(*) AS toolCalls,
@@ -332,9 +373,8 @@ export async function bySession(
          message_stats AS (
              SELECT source, session_id,
                     COALESCE(
-                        m.model,
-                        MAX(CASE WHEN m.model IS NOT NULL AND m.model != '' AND m.model != 'unknown' THEN m.model END)
-                            OVER (PARTITION BY m.source, m.session_id),
+                        MAX(CASE WHEN m.model IS NOT NULL AND m.model != '' AND m.model != 'unknown' THEN m.model END),
+                        NULLIF(MAX(m.model), ''),
                         'unknown'
                     ) AS model,
                     MIN(ts) AS started_at, MAX(ts) AS ended_at, COUNT(*) AS messages,
@@ -381,80 +421,8 @@ export async function bySession(
     // watermark-filtered query doesn't read unbounded tool calls or count
     // tool calls outside the window (F1).
     const sessionIds = Array.from(new Set(msgRows.map((m) => m.sessionId)));
-    const toolRows =
-        sessionIds.length === 0
-            ? []
-            : await db.queryAll<{ sessionId: string; source: string; toolName: string; cnt: number }>(
-                  `WITH filtered_messages AS (
-             SELECT m.record_hash, m.session_id, m.source
-             FROM history_message m
-             ${wm.where}${wm.where === '' ? 'WHERE' : ' AND'} m.session_id IN (${sessionIds.map(() => '?').join(',')})
-         )
-         SELECT fm.session_id AS sessionId, fm.source AS source,
-                ${RESOLVED_TOOL_NAME_SQL} AS toolName,
-                COUNT(*) AS cnt
-         FROM filtered_messages fm
-         CROSS JOIN history_tool_call tc ON tc.message_hash = fm.record_hash
-         GROUP BY fm.session_id, fm.source, ${RESOLVED_TOOL_NAME_SQL}`,
-                  ...params,
-                  ...wm.params,
-                  ...sessionIds,
-              );
-
-    // Build per-session tool counts from the flat (session, tool) rows.
-    const toolMap = new Map<string, Map<string, number>>();
-    for (const row of toolRows) {
-        const key = `${row.sessionId}\0${row.source}`;
-        let tools = toolMap.get(key);
-        if (!tools) {
-            tools = new Map();
-            toolMap.set(key, tools);
-        }
-        tools.set(row.toolName, (tools.get(row.toolName) ?? 0) + row.cnt);
-    }
-
-    // Merge message stats with tool stats; pick the most frequent tool per session
-    // (ties broken by tool_name ASC, matching the old SQL `ORDER BY COUNT(*) DESC, tc2.tool_name`).
-    return msgRows.map((msg) => {
-        const key = `${msg.sessionId}\0${msg.source}`;
-        const tools = toolMap.get(key);
-        let toolCalls = 0;
-        let topTool: string | null = null;
-        let maxCount = -1;
-        if (tools) {
-            for (const [name, count] of tools) {
-                toolCalls += count;
-                if (
-                    topTool === null ||
-                    (topTool === 'unknown' && name !== 'unknown') ||
-                    (name !== 'unknown' && count > maxCount) ||
-                    (name !== 'unknown' && count === maxCount && name < topTool) ||
-                    (topTool === 'unknown' && count > maxCount)
-                ) {
-                    maxCount = count;
-                    topTool = name;
-                }
-            }
-        }
-        return {
-            sessionId: msg.sessionId,
-            source: msg.source,
-            model: msg.model,
-            startedAt: msg.startedAt,
-            endedAt: msg.endedAt,
-            messages: msg.messages,
-            toolCalls,
-            topTool,
-            tokens: msg.tokens,
-            inputTokens: msg.inputTokens,
-            cacheReadTokens: msg.cacheReadTokens,
-            outputTokens: msg.outputTokens,
-            costUsd: msg.costUsd,
-            assistantDurationMs: msg.assistantDurationMs,
-            assistantDurationUnmeasured: msg.assistantDurationUnmeasured,
-            state: msg.state,
-        };
-    });
+    const toolRows = await fetchSessionToolCounts(db, wm, params, sessionIds);
+    return mergeSessionToolCounts(msgRows, toolRows);
 }
 
 /**
@@ -595,8 +563,10 @@ export async function bySessionPage(
             ? "WHERE m.session_id NOT IN ('', 'unknown', 'session')"
             : `${wm.where} AND m.session_id NOT IN ('', 'unknown', 'session')`;
 
-    const orderColumn = SESSION_SORT_COLUMNS[input.sortBy] ?? SESSION_SORT_COLUMNS.start;
-    const dir = input.sortDir.toUpperCase();
+    const orderColumn = Object.hasOwn(SESSION_SORT_COLUMNS, input.sortBy)
+        ? SESSION_SORT_COLUMNS[input.sortBy]
+        : SESSION_SORT_COLUMNS.start;
+    const dir = input.sortDir.toLowerCase() === 'asc' ? 'ASC' : 'DESC';
 
     const msgRows = await db.queryAll<SessionMessageStatRow>(
         `WITH filtered AS (
@@ -614,9 +584,8 @@ export async function bySessionPage(
          message_stats AS (
              SELECT m.source, m.session_id,
                     COALESCE(
-                        m.model,
-                        MAX(CASE WHEN m.model IS NOT NULL AND m.model != '' AND m.model != 'unknown' THEN m.model END)
-                            OVER (PARTITION BY m.source, m.session_id),
+                        MAX(CASE WHEN m.model IS NOT NULL AND m.model != '' AND m.model != 'unknown' THEN m.model END),
+                        NULLIF(MAX(m.model), ''),
                         'unknown'
                     ) AS model,
                     MIN(m.ts) AS started_at, MAX(m.ts) AS ended_at, COUNT(*) AS messages,
@@ -625,8 +594,8 @@ export async function bySessionPage(
                     SUM(COALESCE(m.cache_read_tokens, 0)) AS cache_read_tokens,
                     SUM(COALESCE(m.output_tokens, 0)) AS output_tokens,
                     SUM(m.cost_usd) AS cost_usd,
-                    SUM(CASE WHEN m.role = 'assistant' THEN COALESCE(m.duration_ms, 0) ELSE 0 END) AS assistant_duration_ms,
-                    SUM(CASE WHEN m.role = 'assistant' AND m.duration_ms IS NULL THEN 1 ELSE 0 END) AS assistant_duration_unmeasured,
+                    SUM(CASE WHEN m.role = 'assistant' AND m.disposition <> 'poll-duplicate' THEN COALESCE(m.duration_ms, 0) ELSE 0 END) AS assistant_duration_ms,
+                    SUM(CASE WHEN m.role = 'assistant' AND m.duration_ms IS NULL AND m.disposition <> 'poll-duplicate' THEN 1 ELSE 0 END) AS assistant_duration_unmeasured,
                     COALESCE(tc_counts.cnt, 0) AS tool_calls
              FROM selected m
              LEFT JOIN (
@@ -671,22 +640,7 @@ export async function bySessionPage(
     if (msgRows.length === 0) return { items: [], total: totalRow?.n ?? 0 };
 
     const sessionIds = Array.from(new Set(msgRows.map((m) => m.sessionId)));
-    const toolRows = await db.queryAll<SessionToolCountRow>(
-        `WITH filtered_messages AS (
-             SELECT m.record_hash, m.session_id, m.source
-             FROM history_message m
-             ${wm.where}${wm.where === '' ? 'WHERE' : ' AND'} m.session_id IN (${sessionIds.map(() => '?').join(',')})
-         )
-         SELECT fm.session_id AS sessionId, fm.source AS source,
-                ${RESOLVED_TOOL_NAME_SQL} AS toolName,
-                COUNT(*) AS cnt
-         FROM filtered_messages fm
-         CROSS JOIN history_tool_call tc ON tc.message_hash = fm.record_hash
-         GROUP BY fm.session_id, fm.source, ${RESOLVED_TOOL_NAME_SQL}`,
-        ...params,
-        ...wm.params,
-        ...sessionIds,
-    );
+    const toolRows = await fetchSessionToolCounts(db, wm, params, sessionIds);
 
     return {
         items: mergeSessionToolCounts(msgRows, toolRows),
@@ -713,15 +667,21 @@ export async function selectionPopulation(
             ? "WHERE m.session_id NOT IN ('', 'unknown', 'session')"
             : `${wm.where} AND m.session_id NOT IN ('', 'unknown', 'session')`;
 
+    const mat = wm.where !== '' ? 'MATERIALIZED ' : '';
     const [sessionRow, toolRow] = await Promise.all([
         db.queryFirst<{ n: number }>(
-            `SELECT COUNT(DISTINCT m.session_id) AS n FROM history_message m ${sessionWhere} LIMIT ?`,
+            `WITH scoped AS ${mat}(
+                 SELECT m.session_id
+                 FROM history_message m
+                 ${sessionWhere}
+             )
+             SELECT COUNT(DISTINCT session_id) AS n FROM scoped LIMIT ?`,
             ...params,
             ...wm.params,
             1,
         ),
         db.queryFirst<{ n: number }>(
-            `WITH filtered_messages AS (
+            `WITH filtered_messages AS ${mat}(
                  SELECT m.record_hash
                  FROM history_message m
                  ${wm.where}
@@ -1282,15 +1242,20 @@ export async function sessionSpans(
 ): Promise<SessionSpanRow[]> {
     const { where, params } = buildMessageWhere(sel);
     const wm = applyWatermarkToWhere(where, opts?.watermark);
+    const mat = wm.where !== '' ? 'MATERIALIZED ' : '';
     return db.queryAll<SessionSpanRow>(
-        `SELECT m.session_id AS sessionId, m.source AS source,
-                MIN(CASE WHEN m.ts <> '1970-01-01T00:00:00.000Z' AND m.ts LIKE '____-__-__T%' THEN m.ts END) AS firstTs,
-                MAX(CASE WHEN m.ts <> '1970-01-01T00:00:00.000Z' AND m.ts LIKE '____-__-__T%' THEN m.ts END) AS lastTs,
-                SUM(CASE WHEN m.role = 'assistant' THEN m.duration_ms END) AS assistantDurationMs,
-                SUM(CASE WHEN m.role = 'assistant' THEN m.duration_ms IS NULL END) AS assistantDurationUnmeasured
-         FROM history_message m
-         ${wm.where}
-         GROUP BY m.session_id, m.source`,
+        `WITH scoped AS ${mat}(
+             SELECT m.session_id, m.source, m.ts, m.role, m.duration_ms
+             FROM history_message m
+             ${wm.where}
+         )
+         SELECT s.session_id AS sessionId, s.source AS source,
+                MIN(CASE WHEN s.ts <> '1970-01-01T00:00:00.000Z' AND s.ts LIKE '____-__-__T%' THEN s.ts END) AS firstTs,
+                MAX(CASE WHEN s.ts <> '1970-01-01T00:00:00.000Z' AND s.ts LIKE '____-__-__T%' THEN s.ts END) AS lastTs,
+                SUM(CASE WHEN s.role = 'assistant' THEN s.duration_ms END) AS assistantDurationMs,
+                SUM(CASE WHEN s.role = 'assistant' THEN s.duration_ms IS NULL END) AS assistantDurationUnmeasured
+         FROM scoped s
+         GROUP BY s.session_id, s.source`,
         ...params,
         ...wm.params,
     );
@@ -1304,14 +1269,19 @@ export async function sessionToolDurations(
 ): Promise<SessionToolDurationRow[]> {
     const { where, params } = buildMessageWhere(sel);
     const wm = applyWatermarkToWhere(where, opts?.watermark);
+    const mat = wm.where !== '' ? 'MATERIALIZED ' : '';
     return db.queryAll<SessionToolDurationRow>(
-        `SELECT m.session_id AS sessionId, m.source AS source,
+        `WITH fm AS ${mat}(
+             SELECT m.record_hash, m.session_id, m.source
+             FROM history_message m
+             ${wm.where}
+         )
+         SELECT fm.session_id AS sessionId, fm.source AS source,
                 SUM(tc.duration_ms) AS toolDurationMs,
                 SUM(tc.duration_ms IS NULL) AS toolDurationUnmeasured
-         FROM history_tool_call tc
-         JOIN history_message m ON m.record_hash = tc.message_hash
-         ${wm.where}
-         GROUP BY m.session_id, m.source`,
+         FROM fm
+         CROSS JOIN history_tool_call tc ON tc.message_hash = fm.record_hash
+         GROUP BY fm.session_id, fm.source`,
         ...params,
         ...wm.params,
     );
@@ -1329,18 +1299,21 @@ export async function todoToolCalls(
 ): Promise<TodoToolCallRow[]> {
     const { where, params } = buildMessageWhere(sel);
     const wm = applyWatermarkToWhere(where, opts?.watermark);
-    // Built outside the SQL template: a nested backtick expression inside the literal
-    // would break the R2 source scan (which treats backticks as query boundaries).
-    const whereClause = wm.where ? `${wm.where} AND tc.args_raw IS NOT NULL` : 'WHERE tc.args_raw IS NOT NULL';
+    const mat = wm.where !== '' ? 'MATERIALIZED ' : '';
     return db.queryAll<TodoToolCallRow>(
-        `SELECT tc.session_id AS sessionId, tc.source AS source,
-                m.ts AS ts,
+        `WITH fm AS ${mat}(
+             SELECT m.record_hash, m.ts
+             FROM history_message m
+             ${wm.where}
+         )
+         SELECT tc.session_id AS sessionId, tc.source AS source,
+                fm.ts AS ts,
                 tc.tool_name AS toolName,
                 tc.args_raw AS argsRaw
-         FROM history_tool_call tc
-         JOIN history_message m ON m.record_hash = tc.message_hash
-         ${whereClause}
-         ORDER BY tc.session_id, m.ts
+         FROM fm
+         CROSS JOIN history_tool_call tc ON tc.message_hash = fm.record_hash
+         WHERE tc.args_raw IS NOT NULL
+         ORDER BY tc.session_id, fm.ts
          LIMIT ?`,
         ...params,
         ...wm.params,
@@ -1520,7 +1493,7 @@ export async function bucketedTokenSeries(
 
     const keyExpr =
         dim === 'model'
-            ? "COALESCE(m.model, MAX(CASE WHEN m.model IS NOT NULL AND m.model != '' AND m.model != 'unknown' THEN m.model END) OVER (PARTITION BY m.source, m.session_id), 'unknown')"
+            ? "COALESCE(NULLIF(NULLIF(m.model, ''), 'unknown'), MAX(CASE WHEN m.model IS NOT NULL AND m.model != '' AND m.model != 'unknown' THEN m.model END) OVER (PARTITION BY m.source, m.session_id), NULLIF(m.model, ''), 'unknown')"
             : 'm.source';
     return db.queryAll<BucketedTokenRow>(
         `WITH filtered AS (
@@ -2047,7 +2020,8 @@ export async function dailyTokenMatrix(db: DbAdapter, days = HISTORY_BOARD_ACTIV
              GROUP BY m.source, DATE(m.ts)
          ), tools AS (
              SELECT m.source, DATE(m.ts) AS day, COUNT(*) AS toolCalls
-             FROM history_tool_call tc JOIN history_message m ON m.record_hash = tc.message_hash
+             FROM history_message m
+             CROSS JOIN history_tool_call tc ON tc.message_hash = m.record_hash
              WHERE m.ts >= datetime('now', '-' || ? || ' days') AND ${MESSAGE_DEDUP}
              GROUP BY m.source, DATE(m.ts)
          )

@@ -11,16 +11,15 @@ import {
 } from '@gobing-ai/spur-app';
 import type { CapabilityPreflightOptions } from '@gobing-ai/spur-app/capability-preflight';
 import { writeRunCloseSummary } from '@gobing-ai/spur-app/close-summary';
+import { shQuoteStrict } from '@gobing-ai/spur-app/shell-quote';
 import { getAppOptions, getEnvVar, getEnvVars, removeEnvVar, type SpurConfig } from '@gobing-ai/spur-config';
 import { NodeProcessExecutor } from '@gobing-ai/ts-runtime';
 import { EMBEDDED_SPUR_SCHEMAS } from '../../config/embedded-schemas';
 import type { CliContext } from '../../context';
 import { makeTaskLocator } from '../task';
 
-/** POSIX single-quote for `sh -c` argv embedding. */
-export function shQuote(value: string): string {
-    return `'${value.replace(/'/g, `'\\''`)}'`;
-}
+/** POSIX single-quote for `sh -c` argv embedding (re-exported from `@gobing-ai/spur-app/shell-quote`). */
+export const shQuote = shQuoteStrict;
 
 /**
  * Consume the launcher→worker handshake once (task 1117): `spawnAsyncWorkflowWorker`

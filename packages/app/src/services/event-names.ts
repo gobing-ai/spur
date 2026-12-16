@@ -75,6 +75,12 @@ interface SourceProfile {
 }
 
 const field = (path: string, label: string): SystemEventMetadataField => ({ path, label });
+const f = (...pairs: ReadonlyArray<readonly [string, string]>): SystemEventMetadataField[] =>
+    pairs.map(([path, label]) => ({ path, label }));
+const derived = (derive: (input: SystemEventPresentationInput) => string | undefined): SystemEventOutcomeSpec => ({
+    support: 'derived',
+    derive,
+});
 
 const SOURCE_PROFILES: Record<SystemEventSource, SourceProfile> = {
     planning: { producerPackage: 'spur', subsystem: 'planning', remediationKind: 'prefix-filter' },
@@ -512,100 +518,60 @@ export const SYSTEM_EVENT_PRESENTERS: Record<SystemEventName, SystemEventPresent
         ]),
     ) as Record<SystemEventName, SystemEventPresenterSpec>),
     // ── planning ──────────────────────────────────────────────────────────
-    'task.created': {
-        description: 'A task file was created with a new WBS id.',
-        fields: [field('entity.kind', 'Entity kind'), field('entity.id', 'Entity')],
-        summary: ({ data, correlation }) => `[task] ${entityId({ data, correlation })} created`,
-        outcome: unsupported,
-    },
-    'task.updated': {
-        description: 'An existing task file was updated in place, naming the section that changed.',
-        fields: [
-            field('entity.kind', 'Entity kind'),
-            field('entity.id', 'Entity'),
-            field('field', 'Field'),
-            field('data.mutation.name', 'Section'),
-            field('data.after', 'After'),
-            field('data.diff', 'Diff'),
-        ],
-        summary: ({ data, correlation }) => {
-            const section = s(data, 'data.mutation.name');
-            const id = entityId({ data, correlation });
-            return section !== undefined ? `[task] ${section}` : `[task] ${id || 'updated'}`;
-        },
-        outcome: unsupported,
-    },
-    'task.transitioned': {
-        description: 'A task moved between lifecycle states, naming both the previous and new status.',
-        fields: [
-            field('entity.kind', 'Entity kind'),
-            field('entity.id', 'Entity'),
-            field('from', 'From'),
-            field('to', 'To'),
-        ],
-        summary: ({ data, correlation }) => {
-            const id = entityId({ data, correlation });
-            const from = s(data, 'from');
-            const to = s(data, 'to');
-            return from !== undefined && to !== undefined
-                ? `[task] ${id} : ${from} -> ${to}`
-                : `[task] ${id} transitioned`;
-        },
-        outcome: { support: 'derived', derive: ({ data }) => s(data, 'to') },
-    },
-    'feature.created': {
-        description: 'A feature file was created with a new feature id.',
-        fields: [field('entity.kind', 'Entity kind'), field('entity.id', 'Entity')],
-        summary: ({ data, correlation }) => `[feature] ${entityId({ data, correlation })} created`,
-        outcome: unsupported,
-    },
-    'feature.updated': {
-        description: 'An existing feature file was updated in place, naming the section that changed.',
-        fields: [
-            field('entity.kind', 'Entity kind'),
-            field('entity.id', 'Entity'),
-            field('field', 'Field'),
-            field('data.mutation.name', 'Section'),
-            field('data.after', 'After'),
-            field('data.diff', 'Diff'),
-        ],
-        summary: ({ data, correlation }) => {
-            const section = s(data, 'data.mutation.name');
-            const id = entityId({ data, correlation });
-            return section !== undefined ? `[feature] ${section}` : `[feature] ${id || 'updated'}`;
-        },
-        outcome: unsupported,
-    },
-    'feature.transitioned': {
-        description: 'A feature moved between lifecycle states, naming both the previous and new status.',
-        fields: [
-            field('entity.kind', 'Entity kind'),
-            field('entity.id', 'Entity'),
-            field('from', 'From'),
-            field('to', 'To'),
-        ],
-        summary: ({ data, correlation }) => {
-            const id = entityId({ data, correlation });
-            const from = s(data, 'from');
-            const to = s(data, 'to');
-            return from !== undefined && to !== undefined
-                ? `[feature] ${id} : ${from} -> ${to}`
-                : `[feature] ${id} transitioned`;
-        },
-        outcome: { support: 'derived', derive: ({ data }) => s(data, 'to') },
-    },
+    ...(() => {
+        const make = <K extends 'task' | 'feature'>(kind: K, idLabel: string) => ({
+            [`${kind}.created`]: {
+                description: `A ${kind} file was created with a new ${idLabel}.`,
+                fields: f(['entity.kind', 'Entity kind'], ['entity.id', 'Entity']),
+                summary: ({ data, correlation }: SystemEventPresentationInput) =>
+                    `[${kind}] ${entityId({ data, correlation })} created`,
+                outcome: unsupported,
+            },
+            [`${kind}.updated`]: {
+                description: `An existing ${kind} file was updated in place, naming the section that changed.`,
+                fields: f(
+                    ['entity.kind', 'Entity kind'],
+                    ['entity.id', 'Entity'],
+                    ['field', 'Field'],
+                    ['data.mutation.name', 'Section'],
+                    ['data.after', 'After'],
+                    ['data.diff', 'Diff'],
+                ),
+                summary: ({ data, correlation }: SystemEventPresentationInput) => {
+                    const section = s(data, 'data.mutation.name');
+                    const id = entityId({ data, correlation });
+                    return section !== undefined ? `[${kind}] ${section}` : `[${kind}] ${id || 'updated'}`;
+                },
+                outcome: unsupported,
+            },
+            [`${kind}.transitioned`]: {
+                description: `A ${kind} moved between lifecycle states, naming both the previous and new status.`,
+                fields: f(['entity.kind', 'Entity kind'], ['entity.id', 'Entity'], ['from', 'From'], ['to', 'To']),
+                summary: ({ data, correlation }: SystemEventPresentationInput) => {
+                    const id = entityId({ data, correlation });
+                    const from = s(data, 'from');
+                    const to = s(data, 'to');
+                    return from !== undefined && to !== undefined
+                        ? `[${kind}] ${id} : ${from} -> ${to}`
+                        : `[${kind}] ${id} transitioned`;
+                },
+                outcome: derivedFrom('to'),
+            },
+        });
+        return { ...make('task', 'WBS id'), ...make('feature', 'feature id') };
+    })(),
 
     // ── queue + scheduler ─────────────────────────────────────────────────
     'queue.consumer.started': {
         description: 'The configured queue consumer began polling its named queue.',
-        fields: [
-            field('queueName', 'Queue'),
-            field('startedAt', 'Started'),
-            field('pollInterval', 'Poll interval'),
-            field('batchSize', 'Batch size'),
-            field('maxConcurrency', 'Max concurrency'),
-            field('visibilityTimeout', 'Visibility timeout'),
-        ],
+        fields: f(
+            ['queueName', 'Queue'],
+            ['startedAt', 'Started'],
+            ['pollInterval', 'Poll interval'],
+            ['batchSize', 'Batch size'],
+            ['maxConcurrency', 'Max concurrency'],
+            ['visibilityTimeout', 'Visibility timeout'],
+        ),
         summary: ({ data }) => {
             const name = s(data, 'queueName');
             return name !== undefined ? `[queue] ${name} : consumer started` : '[queue] consumer started';
@@ -617,30 +583,27 @@ export const SYSTEM_EVENT_PRESENTERS: Record<SystemEventName, SystemEventPresent
     },
     'queue.consumer.stopped': {
         description: 'The queue consumer stopped, reporting whether it drained in-flight work.',
-        fields: [
-            field('queueName', 'Queue'),
-            field('stoppedAt', 'Stopped'),
-            field('drainTimeoutMs', 'Drain timeout'),
-            field('inFlightAtStop', 'In flight'),
-            field('drained', 'Drained'),
-        ],
+        fields: f(
+            ['queueName', 'Queue'],
+            ['stoppedAt', 'Stopped'],
+            ['drainTimeoutMs', 'Drain timeout'],
+            ['inFlightAtStop', 'In flight'],
+            ['drained', 'Drained'],
+        ),
         summary: ({ data }) => {
             const name = s(data, 'queueName');
             return name !== undefined ? `[queue] ${name} : consumer stopped` : '[queue] consumer stopped';
         },
-        outcome: {
-            support: 'derived',
-            derive: ({ data }) => {
-                const drained = at(data, 'drained');
-                if (drained === true) return 'drained';
-                if (drained === false) return 'timeout';
-                return undefined;
-            },
-        },
+        outcome: derived(({ data }) => {
+            const drained = at(data, 'drained');
+            if (drained === true) return 'drained';
+            if (drained === false) return 'timeout';
+            return undefined;
+        }),
     },
     'queue.job.enqueued': {
         description: 'A job was enqueued onto the job queue for later processing.',
-        fields: [field('jobId', 'Job'), field('type', 'Type'), field('nextRetryAt', 'Next retry')],
+        fields: f(['jobId', 'Job'], ['type', 'Type'], ['nextRetryAt', 'Next retry']),
         summary: ({ data }) => {
             const type = s(data, 'type');
             const jobId = s(data, 'jobId');
@@ -652,7 +615,7 @@ export const SYSTEM_EVENT_PRESENTERS: Record<SystemEventName, SystemEventPresent
     },
     'queue.job.started': {
         description: 'A queued job handler began executing (job identity and phase anchor).',
-        fields: [field('jobId', 'Job'), field('type', 'Type'), field('name', 'Name')],
+        fields: f(['jobId', 'Job'], ['type', 'Type'], ['name', 'Name']),
         summary: ({ data }) => {
             const type = s(data, 'type');
             const jobId = s(data, 'jobId');
@@ -700,14 +663,14 @@ export const SYSTEM_EVENT_PRESENTERS: Record<SystemEventName, SystemEventPresent
     },
     'queue.job.retrying': {
         description: 'A queued job failed once and is scheduled for another attempt.',
-        fields: [
-            field('jobId', 'Job'),
-            field('type', 'Type'),
-            field('attempt', 'Attempt'),
-            field('maxRetries', 'Max retries'),
-            field('nextRetryAt', 'Next retry'),
-            field('error', 'Error'),
-        ],
+        fields: f(
+            ['jobId', 'Job'],
+            ['type', 'Type'],
+            ['attempt', 'Attempt'],
+            ['maxRetries', 'Max retries'],
+            ['nextRetryAt', 'Next retry'],
+            ['error', 'Error'],
+        ),
         summary: ({ data }) => {
             const type = s(data, 'type');
             const jobId = s(data, 'jobId');
@@ -715,31 +678,23 @@ export const SYSTEM_EVENT_PRESENTERS: Record<SystemEventName, SystemEventPresent
                 ? `[queue] ${type} · job ${jobId} retrying`
                 : '[queue] job retrying';
         },
-        outcome: {
-            support: 'derived',
-            derive: ({ data }) => {
-                const attempt = at(data, 'attempt');
-                const max = at(data, 'maxRetries');
-                if (
-                    typeof attempt === 'number' &&
-                    typeof max === 'number' &&
-                    Number.isFinite(attempt) &&
-                    Number.isFinite(max)
-                ) {
-                    return `retrying ${attempt}/${max}`;
-                }
-                return s(data, 'error');
-            },
-        },
+        outcome: derived(({ data }) => {
+            const attempt = at(data, 'attempt');
+            const max = at(data, 'maxRetries');
+            if (
+                typeof attempt === 'number' &&
+                typeof max === 'number' &&
+                Number.isFinite(attempt) &&
+                Number.isFinite(max)
+            ) {
+                return `retrying ${attempt}/${max}`;
+            }
+            return s(data, 'error');
+        }),
     },
     'queue.stats': {
         description: 'Periodic job-queue statistics across ready, running, completed, and failed counts.',
-        fields: [
-            field('ready', 'Ready'),
-            field('running', 'Running'),
-            field('completed', 'Completed'),
-            field('failed', 'Failed'),
-        ],
+        fields: f(['ready', 'Ready'], ['running', 'Running'], ['completed', 'Completed'], ['failed', 'Failed']),
         summary: () => '[queue] stats',
         outcome: unsupported,
     },
@@ -764,7 +719,7 @@ export const SYSTEM_EVENT_PRESENTERS: Record<SystemEventName, SystemEventPresent
     // ── message ───────────────────────────────────────────────────────────
     'message.sent': {
         description: 'A team message was sent from one member to another.',
-        fields: [field('msgId', 'Message'), field('fromId', 'From'), field('toId', 'To'), field('threadId', 'Thread')],
+        fields: f(['msgId', 'Message'], ['fromId', 'From'], ['toId', 'To'], ['threadId', 'Thread']),
         summary: ({ data }) => {
             const from = s(data, 'fromId');
             const to = s(data, 'toId');
@@ -774,7 +729,7 @@ export const SYSTEM_EVENT_PRESENTERS: Record<SystemEventName, SystemEventPresent
     },
     'message.replied': {
         description: 'A member replied to an existing message thread.',
-        fields: [field('msgId', 'Message'), field('fromId', 'From'), field('toId', 'To'), field('threadId', 'Thread')],
+        fields: f(['msgId', 'Message'], ['fromId', 'From'], ['toId', 'To'], ['threadId', 'Thread']),
         summary: ({ data }) => {
             const from = s(data, 'fromId');
             const thread = s(data, 'threadId');
@@ -786,12 +741,7 @@ export const SYSTEM_EVENT_PRESENTERS: Record<SystemEventName, SystemEventPresent
     },
     'message.read': {
         description: 'The recipient marked a message read (first read only).',
-        fields: [
-            field('msgId', 'Message'),
-            field('fromId', 'From'),
-            field('toId', 'Reader'),
-            field('threadId', 'Thread'),
-        ],
+        fields: f(['msgId', 'Message'], ['fromId', 'From'], ['toId', 'Reader'], ['threadId', 'Thread']),
         summary: ({ data }) => {
             const reader = s(data, 'toId');
             const msg = s(data, 'msgId');
@@ -801,13 +751,13 @@ export const SYSTEM_EVENT_PRESENTERS: Record<SystemEventName, SystemEventPresent
     },
     'message.claimed': {
         description: 'A member claimed a queued inbox message; the delivery budget was charged.',
-        fields: [
-            field('msgId', 'Message'),
-            field('fromId', 'From'),
-            field('toId', 'Member'),
-            field('threadId', 'Thread'),
-            field('status', 'Status'),
-        ],
+        fields: f(
+            ['msgId', 'Message'],
+            ['fromId', 'From'],
+            ['toId', 'Member'],
+            ['threadId', 'Thread'],
+            ['status', 'Status'],
+        ),
         summary: ({ data }) => {
             const to = s(data, 'toId');
             return to !== undefined ? `[message] ${to} claimed` : '[message] claimed';
@@ -816,13 +766,13 @@ export const SYSTEM_EVENT_PRESENTERS: Record<SystemEventName, SystemEventPresent
     },
     'message.delivered': {
         description: 'A claimed message was delivered to its member.',
-        fields: [
-            field('msgId', 'Message'),
-            field('fromId', 'From'),
-            field('toId', 'Member'),
-            field('threadId', 'Thread'),
-            field('status', 'Status'),
-        ],
+        fields: f(
+            ['msgId', 'Message'],
+            ['fromId', 'From'],
+            ['toId', 'Member'],
+            ['threadId', 'Thread'],
+            ['status', 'Status'],
+        ),
         summary: ({ data }) => {
             const to = s(data, 'toId');
             return to !== undefined ? `[message] ${to} delivered` : '[message] delivered';
@@ -831,13 +781,13 @@ export const SYSTEM_EVENT_PRESENTERS: Record<SystemEventName, SystemEventPresent
     },
     'message.failed': {
         description: 'A message could not be delivered — the attempt budget was spent or the run errored.',
-        fields: [
-            field('msgId', 'Message'),
-            field('fromId', 'From'),
-            field('toId', 'Member'),
-            field('threadId', 'Thread'),
-            field('status', 'Status'),
-        ],
+        fields: f(
+            ['msgId', 'Message'],
+            ['fromId', 'From'],
+            ['toId', 'Member'],
+            ['threadId', 'Thread'],
+            ['status', 'Status'],
+        ),
         summary: ({ data }) => {
             const to = s(data, 'toId');
             return to !== undefined ? `[message] ${to} delivery failed` : '[message] failed';
@@ -846,13 +796,13 @@ export const SYSTEM_EVENT_PRESENTERS: Record<SystemEventName, SystemEventPresent
     },
     'message.requeued': {
         description: 'A claim expired or was released, returning the message to the member queue.',
-        fields: [
-            field('msgId', 'Message'),
-            field('fromId', 'From'),
-            field('toId', 'Member'),
-            field('threadId', 'Thread'),
-            field('status', 'Status'),
-        ],
+        fields: f(
+            ['msgId', 'Message'],
+            ['fromId', 'From'],
+            ['toId', 'Member'],
+            ['threadId', 'Thread'],
+            ['status', 'Status'],
+        ),
         summary: ({ data }) => {
             const to = s(data, 'toId');
             return to !== undefined ? `[message] ${to} requeued` : '[message] requeued';
@@ -863,7 +813,7 @@ export const SYSTEM_EVENT_PRESENTERS: Record<SystemEventName, SystemEventPresent
     // ── process ───────────────────────────────────────────────────────────
     'process.spawned': {
         description: 'A supervised process was spawned with a new pid.',
-        fields: [field('label', 'Label'), field('pid', 'PID'), field('agentId', 'Agent')],
+        fields: f(['label', 'Label'], ['pid', 'PID'], ['agentId', 'Agent']),
         summary: ({ data }) => {
             const label = s(data, 'label') ?? n(data, 'pid');
             return label !== undefined ? `[process] ${label} spawned` : '[process] spawned';
@@ -884,22 +834,19 @@ export const SYSTEM_EVENT_PRESENTERS: Record<SystemEventName, SystemEventPresent
             const label = s(data, 'label') ?? n(data, 'pid');
             return label !== undefined ? `[process] ${label} exited` : '[process] exited';
         },
-        outcome: {
-            support: 'derived',
-            derive: ({ data }) => {
-                const reason = s(data, 'reason');
-                if (reason !== undefined) return reason;
-                const signal = s(data, 'signal');
-                if (signal !== undefined) return `signal ${signal}`;
-                const code = at(data, 'exitCode');
-                if (typeof code === 'number' && Number.isFinite(code)) return code === 0 ? 'ok' : `exit ${code}`;
-                return undefined;
-            },
-        },
+        outcome: derived(({ data }) => {
+            const reason = s(data, 'reason');
+            if (reason !== undefined) return reason;
+            const signal = s(data, 'signal');
+            if (signal !== undefined) return `signal ${signal}`;
+            const code = at(data, 'exitCode');
+            if (typeof code === 'number' && Number.isFinite(code)) return code === 0 ? 'ok' : `exit ${code}`;
+            return undefined;
+        }),
     },
     'process.stopped': {
         description: 'A supervised process was stopped, naming the stopping reason.',
-        fields: [field('label', 'Label'), field('pid', 'PID'), field('signal', 'Signal'), field('reason', 'Reason')],
+        fields: f(['label', 'Label'], ['pid', 'PID'], ['signal', 'Signal'], ['reason', 'Reason']),
         summary: ({ data }) => {
             const label = s(data, 'label') ?? n(data, 'pid');
             return label !== undefined ? `[process] ${label} stopped` : '[process] stopped';
@@ -908,7 +855,7 @@ export const SYSTEM_EVENT_PRESENTERS: Record<SystemEventName, SystemEventPresent
     },
     'process.started': {
         description: 'A process executor started a process with a new pid.',
-        fields: [field('label', 'Label'), field('pid', 'PID')],
+        fields: f(['label', 'Label'], ['pid', 'PID']),
         summary: ({ data }) => {
             const label = s(data, 'label') ?? n(data, 'pid');
             return label !== undefined ? `[process] ${label} started` : '[process] started';
@@ -919,14 +866,14 @@ export const SYSTEM_EVENT_PRESENTERS: Record<SystemEventName, SystemEventPresent
     // ── agent ─────────────────────────────────────────────────────────────
     'agent.invoke.start': {
         description: 'An agent invocation began, naming the agent and its operation.',
-        fields: [
-            field('agent', 'Agent'),
-            field('operation', 'Operation'),
-            field('routing.role', 'Role'),
-            field('routing.tier', 'Tier'),
-            field('routing.executor', 'Executor'),
-            field('routing.source', 'Selection source'),
-        ],
+        fields: f(
+            ['agent', 'Agent'],
+            ['operation', 'Operation'],
+            ['routing.role', 'Role'],
+            ['routing.tier', 'Tier'],
+            ['routing.executor', 'Executor'],
+            ['routing.source', 'Selection source'],
+        ),
         summary: ({ data }) => {
             const agent = s(data, 'agent');
             const operation = s(data, 'operation');
@@ -938,16 +885,16 @@ export const SYSTEM_EVENT_PRESENTERS: Record<SystemEventName, SystemEventPresent
     },
     'agent.invoke.exit': {
         description: 'An agent invocation exited, reporting its exit code or signal.',
-        fields: [
-            field('agent', 'Agent'),
-            field('operation', 'Operation'),
-            field('exitCode', 'Exit code'),
-            field('signal', 'Signal'),
-            field('routing.role', 'Role'),
-            field('routing.tier', 'Tier'),
-            field('routing.executor', 'Executor'),
-            field('routing.source', 'Selection source'),
-        ],
+        fields: f(
+            ['agent', 'Agent'],
+            ['operation', 'Operation'],
+            ['exitCode', 'Exit code'],
+            ['signal', 'Signal'],
+            ['routing.role', 'Role'],
+            ['routing.tier', 'Tier'],
+            ['routing.executor', 'Executor'],
+            ['routing.source', 'Selection source'],
+        ),
         summary: ({ data }) => {
             const agent = s(data, 'agent');
             const operation = s(data, 'operation');
@@ -955,26 +902,23 @@ export const SYSTEM_EVENT_PRESENTERS: Record<SystemEventName, SystemEventPresent
                 ? `[agent] ${agent} · ${operation} exited`
                 : '[agent] invocation exited';
         },
-        outcome: {
-            support: 'derived',
-            derive: ({ data }) => {
-                const signal = s(data, 'signal');
-                if (signal !== undefined) return `signal ${signal}`;
-                const code = at(data, 'exitCode');
-                if (typeof code === 'number' && Number.isFinite(code)) return code === 0 ? 'ok' : `exit ${code}`;
-                return undefined;
-            },
-        },
+        outcome: derived(({ data }) => {
+            const signal = s(data, 'signal');
+            if (signal !== undefined) return `signal ${signal}`;
+            const code = at(data, 'exitCode');
+            if (typeof code === 'number' && Number.isFinite(code)) return code === 0 ? 'ok' : `exit ${code}`;
+            return undefined;
+        }),
     },
     'agent.invoke.escalated': {
         description: 'An agent invocation escalated from one executor tier to another.',
-        fields: [
-            field('fromExecutor', 'From executor'),
-            field('fromTier', 'From tier'),
-            field('toExecutor', 'To executor'),
-            field('toTier', 'To tier'),
-            field('trigger', 'Trigger'),
-        ],
+        fields: f(
+            ['fromExecutor', 'From executor'],
+            ['fromTier', 'From tier'],
+            ['toExecutor', 'To executor'],
+            ['toTier', 'To tier'],
+            ['trigger', 'Trigger'],
+        ),
         summary: ({ data }) => {
             const from = s(data, 'fromExecutor');
             const to = s(data, 'toExecutor');
@@ -987,14 +931,14 @@ export const SYSTEM_EVENT_PRESENTERS: Record<SystemEventName, SystemEventPresent
     },
     'agent.invoke.exhausted': {
         description: 'An agent invocation exhausted every eligible executor tier without success.',
-        fields: [
-            field('stage', 'Stage'),
-            field('attempts', 'Attempts'),
-            field('fromTier', 'From tier'),
-            field('toTier', 'To tier'),
-            field('fromExecutor', 'From executor'),
-            field('toExecutor', 'To executor'),
-        ],
+        fields: f(
+            ['stage', 'Stage'],
+            ['attempts', 'Attempts'],
+            ['fromTier', 'From tier'],
+            ['toTier', 'To tier'],
+            ['fromExecutor', 'From executor'],
+            ['toExecutor', 'To executor'],
+        ),
         summary: ({ data }) => {
             const stage = s(data, 'stage');
             return stage !== undefined ? `[agent] ${stage} escalation exhausted` : '[agent] escalation exhausted';
@@ -1003,7 +947,7 @@ export const SYSTEM_EVENT_PRESENTERS: Record<SystemEventName, SystemEventPresent
     },
     'agent.started': {
         description: 'An agent started, carrying its id and type.',
-        fields: [field('agentId', 'Agent'), field('agentType', 'Agent type'), field('pid', 'PID')],
+        fields: f(['agentId', 'Agent'], ['agentType', 'Agent type'], ['pid', 'PID']),
         summary: ({ data }) => {
             const id = s(data, 'agentId');
             return id !== undefined ? `[agent] ${id} started` : '[agent] started';
@@ -1013,16 +957,16 @@ export const SYSTEM_EVENT_PRESENTERS: Record<SystemEventName, SystemEventPresent
     'agent.execution': {
         description:
             'One bounded, redacted dispatch-lifecycle mark from an agent execution (started, output chunk, heartbeat, dropped, phase, finished).',
-        fields: [
-            field('kind', 'Kind'),
-            field('agent', 'Agent'),
-            field('model', 'Model'),
-            field('runId', 'Run'),
-            field('executionId', 'Execution'),
-            field('stream', 'Stream'),
-            field('outcome', 'Outcome'),
-            field('durationMs', 'Duration'),
-        ],
+        fields: f(
+            ['kind', 'Kind'],
+            ['agent', 'Agent'],
+            ['model', 'Model'],
+            ['runId', 'Run'],
+            ['executionId', 'Execution'],
+            ['stream', 'Stream'],
+            ['outcome', 'Outcome'],
+            ['durationMs', 'Duration'],
+        ),
         summary: ({ data }) => {
             const kind = s(data, 'kind') ?? 'event';
             const agent = s(data, 'agent');
@@ -1032,7 +976,7 @@ export const SYSTEM_EVENT_PRESENTERS: Record<SystemEventName, SystemEventPresent
     },
     'agent.stopped': {
         description: 'An agent stopped, reporting its exit code.',
-        fields: [field('agentId', 'Agent'), field('exitCode', 'Exit code')],
+        fields: f(['agentId', 'Agent'], ['exitCode', 'Exit code']),
         summary: ({ data }) => {
             const id = s(data, 'agentId');
             return id !== undefined ? `[agent] ${id} stopped` : '[agent] stopped';
@@ -1041,11 +985,7 @@ export const SYSTEM_EVENT_PRESENTERS: Record<SystemEventName, SystemEventPresent
     },
     'strategy.changed': {
         description: 'A project strategy changed (0838), minting a new strategy version for dispatch fencing.',
-        fields: [
-            field('data.projectPath', 'Project'),
-            field('data.strategy', 'Strategy'),
-            field('data.version', 'Version'),
-        ],
+        fields: f(['data.projectPath', 'Project'], ['data.strategy', 'Strategy'], ['data.version', 'Version']),
         summary: ({ data }) => {
             const strategy = s(data, 'data.strategy');
             const version = s(data, 'data.version');
@@ -1057,11 +997,7 @@ export const SYSTEM_EVENT_PRESENTERS: Record<SystemEventName, SystemEventPresent
     },
     'fleet.capacity.changed': {
         description: 'The project write slot was claimed or released (0837), changing dispatch capacity.',
-        fields: [
-            field('data.projectPath', 'Project'),
-            field('data.change', 'Change'),
-            field('data.holderId', 'Holder'),
-        ],
+        fields: f(['data.projectPath', 'Project'], ['data.change', 'Change'], ['data.holderId', 'Holder']),
         summary: ({ data }) => {
             const change = s(data, 'data.change');
             const holder = s(data, 'data.holderId');
@@ -1072,23 +1008,23 @@ export const SYSTEM_EVENT_PRESENTERS: Record<SystemEventName, SystemEventPresent
     'fleet.phase.turn-settled': {
         description:
             "A keyed run's warm turn settled (task 1275; plain task drains since 1283): the turn receipt (acceptance, native terminal, correlation) is recorded separately from the action-contract verdict.",
-        fields: [
-            field('turn.mode', 'Mode'),
-            field('turn.fallbackReason', 'Fallback reason'),
-            field('turn.nativeOutcome', 'Native outcome'),
-            field('turn.requestId', 'Request'),
-            field('turn.attempt', 'Attempt'),
-        ],
-        retain: [
-            field('turn.acceptedAt', 'Accepted at'),
-            field('turn.terminalAt', 'Native terminal at'),
-            field('turn.nativeSessionId', 'Native session'),
-            field('turn.nativeTurnId', 'Native turn'),
-            field('turn.policyDigest', 'Policy digest'),
-            field('turn.memberId', 'Member'),
-            field('turn.ownerEpoch', 'Owner epoch'),
-            field('turn.occupantGeneration', 'Occupant generation'),
-        ],
+        fields: f(
+            ['turn.mode', 'Mode'],
+            ['turn.fallbackReason', 'Fallback reason'],
+            ['turn.nativeOutcome', 'Native outcome'],
+            ['turn.requestId', 'Request'],
+            ['turn.attempt', 'Attempt'],
+        ),
+        retain: f(
+            ['turn.acceptedAt', 'Accepted at'],
+            ['turn.terminalAt', 'Native terminal at'],
+            ['turn.nativeSessionId', 'Native session'],
+            ['turn.nativeTurnId', 'Native turn'],
+            ['turn.policyDigest', 'Policy digest'],
+            ['turn.memberId', 'Member'],
+            ['turn.ownerEpoch', 'Owner epoch'],
+            ['turn.occupantGeneration', 'Occupant generation'],
+        ),
         summary: ({ data }) => {
             const mode = s(data, 'turn.mode');
             const outcome = s(data, 'turn.nativeOutcome');
@@ -1099,19 +1035,19 @@ export const SYSTEM_EVENT_PRESENTERS: Record<SystemEventName, SystemEventPresent
     'fleet.turn.stale': {
         description:
             'Stale or foreign warm-turn evidence (task 1275): a terminal tagged with another request, attempt or occupant identity is diagnostic only and never certifies a turn.',
-        fields: [
-            field('reason', 'Reason'),
-            field('turn.requestId', 'Request'),
-            field('turn.attempt', 'Attempt'),
-            field('turn.memberId', 'Member'),
-        ],
+        fields: f(
+            ['reason', 'Reason'],
+            ['turn.requestId', 'Request'],
+            ['turn.attempt', 'Attempt'],
+            ['turn.memberId', 'Member'],
+        ),
         summary: ({ data }) => `[fleet] stale turn evidence: ${s(data, 'reason') ?? 'unattributable'}`,
         outcome: unsupported,
     },
     'agent.lifecycle.changed': {
         description:
             'A fleet member reported its lifecycle state through a host hook (G73): working, idle, or blocked on a human (a permission prompt).',
-        fields: [field('member', 'Member'), field('state', 'State'), field('seq', 'Sequence')],
+        fields: f(['member', 'Member'], ['state', 'State'], ['seq', 'Sequence']),
         summary: ({ data }) => {
             const member = s(data, 'member');
             const state = s(data, 'state');
@@ -1121,7 +1057,7 @@ export const SYSTEM_EVENT_PRESENTERS: Record<SystemEventName, SystemEventPresent
     },
     'agent.message.sent': {
         description: 'A message was sent to an agent, reporting delivery success.',
-        fields: [field('agentId', 'Agent'), field('ok', 'Delivered')],
+        fields: f(['agentId', 'Agent'], ['ok', 'Delivered']),
         summary: ({ data }) => {
             const id = s(data, 'agentId');
             return id !== undefined ? `[agent] message -> ${id}` : '[agent] message sent';
@@ -1132,12 +1068,7 @@ export const SYSTEM_EVENT_PRESENTERS: Record<SystemEventName, SystemEventPresent
     // ── task.assigned (0860 R2; renamed from the member-scoped assignment event) ──
     'task.assigned': {
         description: 'A task was assigned to an agent, naming the agent when resolved.',
-        fields: [
-            field('memberId', 'Member'),
-            field('agentType', 'Agent type'),
-            field('taskId', 'Task'),
-            field('outcome', 'Outcome'),
-        ],
+        fields: f(['memberId', 'Member'], ['agentType', 'Agent type'], ['taskId', 'Task'], ['outcome', 'Outcome']),
         summary: ({ data }) => {
             const member = s(data, 'memberId');
             const task = s(data, 'taskId');
@@ -1161,13 +1092,13 @@ export const SYSTEM_EVENT_PRESENTERS: Record<SystemEventName, SystemEventPresent
             field('artifactPath', 'Artifact'),
             field('cwd', 'Project root'),
         ],
-        retain: [
-            field('trigger', 'Refresh trigger'),
-            field('windowStart', 'Refresh window start'),
-            field('windowEnd', 'Refresh window end'),
-            field('importMode', 'Import mode'),
-            field('coverage', 'Refresh coverage'),
-        ],
+        retain: f(
+            ['trigger', 'Refresh trigger'],
+            ['windowStart', 'Refresh window start'],
+            ['windowEnd', 'Refresh window end'],
+            ['importMode', 'Import mode'],
+            ['coverage', 'Refresh coverage'],
+        ),
         summary: ({ data }) => {
             const source = s(data, 'source') ?? s(data, 'sources');
             return source !== undefined ? `[history] import · ${source}` : '[history] import completed';
@@ -1183,12 +1114,12 @@ export const SYSTEM_EVENT_PRESENTERS: Record<SystemEventName, SystemEventPresent
             field('exitCode', 'Exit code'),
             field('artifactPath', 'Artifact'),
         ],
-        retain: [
-            field('trigger', 'Refresh trigger'),
-            field('windowStart', 'Refresh window start'),
-            field('windowEnd', 'Refresh window end'),
-            field('importMode', 'Import mode'),
-        ],
+        retain: f(
+            ['trigger', 'Refresh trigger'],
+            ['windowStart', 'Refresh window start'],
+            ['windowEnd', 'Refresh window end'],
+            ['importMode', 'Import mode'],
+        ),
         summary: ({ data }) => {
             const source = s(data, 'source') ?? s(data, 'sources');
             return source !== undefined ? `[history] analyze · ${source}` : '[history] analyze completed';
@@ -1197,19 +1128,19 @@ export const SYSTEM_EVENT_PRESENTERS: Record<SystemEventName, SystemEventPresent
     },
     'history.daily.failed': {
         description: 'The daily history refresh failed, carrying the detail, reason, and exit code.',
-        fields: [
-            field('source', 'Source'),
-            field('sources', 'Sources'),
-            field('detail', 'Detail'),
-            field('reason', 'Reason'),
-            field('exitCode', 'Exit code'),
-        ],
-        retain: [
-            field('trigger', 'Refresh trigger'),
-            field('windowStart', 'Refresh window start'),
-            field('windowEnd', 'Refresh window end'),
-            field('importMode', 'Import mode'),
-        ],
+        fields: f(
+            ['source', 'Source'],
+            ['sources', 'Sources'],
+            ['detail', 'Detail'],
+            ['reason', 'Reason'],
+            ['exitCode', 'Exit code'],
+        ),
+        retain: f(
+            ['trigger', 'Refresh trigger'],
+            ['windowStart', 'Refresh window start'],
+            ['windowEnd', 'Refresh window end'],
+            ['importMode', 'Import mode'],
+        ),
         summary: () => '[history] daily failed',
         outcome: {
             support: 'derived',
@@ -1218,15 +1149,15 @@ export const SYSTEM_EVENT_PRESENTERS: Record<SystemEventName, SystemEventPresent
     },
     'history.refresh.enqueued': {
         description: 'A completion-triggered history refresh was enqueued, naming its window.',
-        fields: [
-            field('trigger', 'Trigger'),
-            field('triggerId', 'Trigger id'),
-            field('jobId', 'Queue job'),
-            field('windowStart', 'Window start'),
-            field('windowEnd', 'Window end'),
-            field('coalesced', 'Coalesced'),
-            field('outcome', 'Outcome'),
-        ],
+        fields: f(
+            ['trigger', 'Trigger'],
+            ['triggerId', 'Trigger id'],
+            ['jobId', 'Queue job'],
+            ['windowStart', 'Window start'],
+            ['windowEnd', 'Window end'],
+            ['coalesced', 'Coalesced'],
+            ['outcome', 'Outcome'],
+        ),
         summary: ({ data }) => {
             const start = s(data, 'windowStart');
             const end = s(data, 'windowEnd');
@@ -1248,7 +1179,7 @@ export const SYSTEM_EVENT_PRESENTERS: Record<SystemEventName, SystemEventPresent
     // ── rule ──────────────────────────────────────────────────────────────
     'rule.run.start': {
         description: 'A rule run began with the rule count it will evaluate.',
-        fields: [field('runId', 'Run'), field('ruleCount', 'Rules'), field('evaluator', 'Evaluator')],
+        fields: f(['runId', 'Run'], ['ruleCount', 'Rules'], ['evaluator', 'Evaluator']),
         summary: ({ data, correlation }) => {
             const run = s(data, 'runId') ?? correlation.runId;
             return run !== undefined ? `[rule] run ${run} started` : '[rule] run started';
@@ -1257,13 +1188,13 @@ export const SYSTEM_EVENT_PRESENTERS: Record<SystemEventName, SystemEventPresent
     },
     'rule.eval.start': {
         description: 'A single rule began evaluating.',
-        fields: [
-            field('runId', 'Run'),
-            field('ruleId', 'Rule'),
-            field('evaluator', 'Evaluator'),
-            field('index', 'Index'),
-            field('total', 'Total'),
-        ],
+        fields: f(
+            ['runId', 'Run'],
+            ['ruleId', 'Rule'],
+            ['evaluator', 'Evaluator'],
+            ['index', 'Index'],
+            ['total', 'Total'],
+        ),
         summary: ({ data }) => {
             const id = s(data, 'ruleId');
             return id !== undefined ? `[rule] ${id} evaluating` : '[rule] evaluating';
@@ -1288,12 +1219,7 @@ export const SYSTEM_EVENT_PRESENTERS: Record<SystemEventName, SystemEventPresent
     },
     'rule.eval.error': {
         description: 'A rule evaluation failed with an error.',
-        fields: [
-            field('runId', 'Run'),
-            field('ruleId', 'Rule'),
-            field('evaluator', 'Evaluator'),
-            field('error', 'Error'),
-        ],
+        fields: f(['runId', 'Run'], ['ruleId', 'Rule'], ['evaluator', 'Evaluator'], ['error', 'Error']),
         summary: ({ data }) => {
             const id = s(data, 'ruleId');
             return id !== undefined ? `[rule] ${id} error` : '[rule] error';
@@ -1322,12 +1248,7 @@ export const SYSTEM_EVENT_PRESENTERS: Record<SystemEventName, SystemEventPresent
     // ── workflow ──────────────────────────────────────────────────────────
     'workflow.run.started': {
         description: 'A workflow run started, naming the workflow definition.',
-        fields: [
-            field('runId', 'Run'),
-            field('workflowName', 'Workflow'),
-            field('mode', 'Mode'),
-            field('dryRun', 'Dry run'),
-        ],
+        fields: f(['runId', 'Run'], ['workflowName', 'Workflow'], ['mode', 'Mode'], ['dryRun', 'Dry run']),
         summary: (input) => {
             const name = humanWorkflowTitle(input);
             return name !== '' ? `[workflow] ${name} started` : '[workflow] started';
@@ -1336,12 +1257,12 @@ export const SYSTEM_EVENT_PRESENTERS: Record<SystemEventName, SystemEventPresent
     },
     'workflow.run.done': {
         description: 'A workflow run reached a done terminal state.',
-        fields: [
-            field('runId', 'Run'),
-            field('workflowName', 'Workflow'),
-            field('finalState', 'Final state'),
-            field('transitionsTaken', 'Transitions'),
-        ],
+        fields: f(
+            ['runId', 'Run'],
+            ['workflowName', 'Workflow'],
+            ['finalState', 'Final state'],
+            ['transitionsTaken', 'Transitions'],
+        ),
         summary: (input) => {
             const name = humanWorkflowTitle(input);
             return name !== '' ? `[workflow] ${name} done` : '[workflow] done';
@@ -1350,12 +1271,7 @@ export const SYSTEM_EVENT_PRESENTERS: Record<SystemEventName, SystemEventPresent
     },
     'workflow.run.failed': {
         description: 'A workflow run failed with a terminal failure reason.',
-        fields: [
-            field('runId', 'Run'),
-            field('workflowName', 'Workflow'),
-            field('finalState', 'Final state'),
-            field('reason', 'Reason'),
-        ],
+        fields: f(['runId', 'Run'], ['workflowName', 'Workflow'], ['finalState', 'Final state'], ['reason', 'Reason']),
         summary: (input) => {
             const name = humanWorkflowTitle(input);
             return name !== '' ? `[workflow] ${name} failed` : '[workflow] failed';
@@ -1364,7 +1280,7 @@ export const SYSTEM_EVENT_PRESENTERS: Record<SystemEventName, SystemEventPresent
     },
     'workflow.run.finalized': {
         description: 'A workflow run settled on a terminal status.',
-        fields: [field('runId', 'Run'), field('workflowName', 'Workflow'), field('status', 'Status')],
+        fields: f(['runId', 'Run'], ['workflowName', 'Workflow'], ['status', 'Status']),
         summary: (input) => {
             const name = humanWorkflowTitle(input);
             return name !== '' ? `[workflow] ${name} finalized` : '[workflow] finalized';
@@ -1373,13 +1289,13 @@ export const SYSTEM_EVENT_PRESENTERS: Record<SystemEventName, SystemEventPresent
     },
     'workflow.escalation.created': {
         description: 'A canonical escalation packet was projected from existing run evidence.',
-        fields: [
-            field('runId', 'Run'),
-            field('workflowName', 'Workflow'),
-            field('fingerprint', 'Fingerprint'),
-            field('artifactPath', 'Artifact'),
-            field('decision', 'Decision'),
-        ],
+        fields: f(
+            ['runId', 'Run'],
+            ['workflowName', 'Workflow'],
+            ['fingerprint', 'Fingerprint'],
+            ['artifactPath', 'Artifact'],
+            ['decision', 'Decision'],
+        ),
         summary: (input) => {
             const name = humanWorkflowTitle(input);
             const decision =
@@ -1392,19 +1308,19 @@ export const SYSTEM_EVENT_PRESENTERS: Record<SystemEventName, SystemEventPresent
     },
     'workflow.escalation.projection_failed': {
         description: 'Escalation packet projection failed; the original failure is preserved untouched.',
-        fields: [field('runId', 'Run'), field('workflowName', 'Workflow'), field('error', 'Error')],
+        fields: f(['runId', 'Run'], ['workflowName', 'Workflow'], ['error', 'Error']),
         summary: () => '[workflow] escalation packet projection failed',
         outcome: derivedFrom('error'),
     },
     'workflow.run.paused': {
         description: 'A workflow run paused at a step, naming the step when available.',
-        fields: [
-            field('runId', 'Run'),
-            field('workflowName', 'Workflow'),
-            field('nodeLabel', 'Step'),
-            field('node', 'Node'),
-            field('transitionsTaken', 'Transitions'),
-        ],
+        fields: f(
+            ['runId', 'Run'],
+            ['workflowName', 'Workflow'],
+            ['nodeLabel', 'Step'],
+            ['node', 'Node'],
+            ['transitionsTaken', 'Transitions'],
+        ),
         summary: (input) => {
             const name = humanWorkflowTitle(input);
             const step = humanStepLabel(input.data);
@@ -1415,12 +1331,7 @@ export const SYSTEM_EVENT_PRESENTERS: Record<SystemEventName, SystemEventPresent
     },
     'workflow.run.resumed': {
         description: 'A paused workflow run resumed at a step, naming the step when available.',
-        fields: [
-            field('runId', 'Run'),
-            field('workflowName', 'Workflow'),
-            field('nodeLabel', 'Step'),
-            field('node', 'Node'),
-        ],
+        fields: f(['runId', 'Run'], ['workflowName', 'Workflow'], ['nodeLabel', 'Step'], ['node', 'Node']),
         summary: (input) => {
             const name = humanWorkflowTitle(input);
             const step = humanStepLabel(input.data);
@@ -1431,12 +1342,7 @@ export const SYSTEM_EVENT_PRESENTERS: Record<SystemEventName, SystemEventPresent
     },
     'workflow.run.reseeded': {
         description: 'A workflow run was reseeded to a new state, naming the transition.',
-        fields: [
-            field('runId', 'Run'),
-            field('workflowName', 'Workflow'),
-            field('fromState', 'From'),
-            field('toState', 'To'),
-        ],
+        fields: f(['runId', 'Run'], ['workflowName', 'Workflow'], ['fromState', 'From'], ['toState', 'To']),
         summary: (input) => {
             const name = humanWorkflowTitle(input);
             const from = s(input.data, 'fromState');
@@ -1450,13 +1356,13 @@ export const SYSTEM_EVENT_PRESENTERS: Record<SystemEventName, SystemEventPresent
     },
     'workflow.node.enter': {
         description: 'The engine entered a workflow node, naming the step when available.',
-        fields: [
-            field('runId', 'Run'),
-            field('workflowName', 'Workflow'),
-            field('nodeLabel', 'Step'),
-            field('node', 'Node'),
-            field('transitionsTaken', 'Transitions'),
-        ],
+        fields: f(
+            ['runId', 'Run'],
+            ['workflowName', 'Workflow'],
+            ['nodeLabel', 'Step'],
+            ['node', 'Node'],
+            ['transitionsTaken', 'Transitions'],
+        ),
         summary: (input) => {
             const name = humanWorkflowTitle(input);
             const step = humanStepLabel(input.data);
@@ -1467,12 +1373,7 @@ export const SYSTEM_EVENT_PRESENTERS: Record<SystemEventName, SystemEventPresent
     },
     'workflow.phase': {
         description: 'A workflow phase changed status, naming the phase.',
-        fields: [
-            field('runId', 'Run'),
-            field('workflowName', 'Workflow'),
-            field('phase', 'Phase'),
-            field('status', 'Status'),
-        ],
+        fields: f(['runId', 'Run'], ['workflowName', 'Workflow'], ['phase', 'Phase'], ['status', 'Status']),
         summary: (input) => {
             const name = humanWorkflowTitle(input);
             const phase = s(input.data, 'phase');
@@ -1483,13 +1384,13 @@ export const SYSTEM_EVENT_PRESENTERS: Record<SystemEventName, SystemEventPresent
     },
     'workflow.node.transition': {
         description: 'A workflow transitioned between nodes, naming the from and to states.',
-        fields: [
-            field('runId', 'Run'),
-            field('workflowName', 'Workflow'),
-            field('from', 'From'),
-            field('to', 'To'),
-            field('trigger', 'Trigger'),
-        ],
+        fields: f(
+            ['runId', 'Run'],
+            ['workflowName', 'Workflow'],
+            ['from', 'From'],
+            ['to', 'To'],
+            ['trigger', 'Trigger'],
+        ),
         summary: (input) => {
             const name = humanWorkflowTitle(input);
             const from = s(input.data, 'from');
@@ -1503,13 +1404,13 @@ export const SYSTEM_EVENT_PRESENTERS: Record<SystemEventName, SystemEventPresent
     },
     'workflow.transition': {
         description: 'A workflow state transition was committed.',
-        fields: [
-            field('runId', 'Run'),
-            field('workflowName', 'Workflow'),
-            field('from', 'From'),
-            field('to', 'To'),
-            field('trigger', 'Trigger'),
-        ],
+        fields: f(
+            ['runId', 'Run'],
+            ['workflowName', 'Workflow'],
+            ['from', 'From'],
+            ['to', 'To'],
+            ['trigger', 'Trigger'],
+        ),
         summary: (input) => {
             const name = humanWorkflowTitle(input);
             const from = s(input.data, 'from');
@@ -1523,13 +1424,13 @@ export const SYSTEM_EVENT_PRESENTERS: Record<SystemEventName, SystemEventPresent
     },
     'workflow.transition.requested': {
         description: 'A workflow transition was requested and accepted for evaluation.',
-        fields: [
-            field('runId', 'Run'),
-            field('workflowName', 'Workflow'),
-            field('from', 'From'),
-            field('to', 'To'),
-            field('trigger', 'Trigger'),
-        ],
+        fields: f(
+            ['runId', 'Run'],
+            ['workflowName', 'Workflow'],
+            ['from', 'From'],
+            ['to', 'To'],
+            ['trigger', 'Trigger'],
+        ),
         summary: (input) => {
             const name = humanWorkflowTitle(input);
             const from = s(input.data, 'from');
@@ -1545,13 +1446,7 @@ export const SYSTEM_EVENT_PRESENTERS: Record<SystemEventName, SystemEventPresent
     },
     'workflow.transition.denied': {
         description: 'A workflow transition was denied with a reason.',
-        fields: [
-            field('runId', 'Run'),
-            field('workflowName', 'Workflow'),
-            field('from', 'From'),
-            field('to', 'To'),
-            field('reason', 'Reason'),
-        ],
+        fields: f(['runId', 'Run'], ['workflowName', 'Workflow'], ['from', 'From'], ['to', 'To'], ['reason', 'Reason']),
         summary: (input) => {
             const name = humanWorkflowTitle(input);
             const from = s(input.data, 'from');
@@ -1567,19 +1462,15 @@ export const SYSTEM_EVENT_PRESENTERS: Record<SystemEventName, SystemEventPresent
     },
     'workflow.action.started': {
         description: 'A workflow action began executing, naming the step and kind.',
-        fields: [
-            field('runId', 'Run'),
-            field('workflowName', 'Workflow'),
-            field('nodeLabel', 'Step'),
-            field('node', 'Node'),
-            field('actionId', 'Action'),
-            field('kind', 'Kind'),
-        ],
-        retain: [
-            field('metadata.agent', 'Agent'),
-            field('metadata.role', 'Role'),
-            field('routing.executor', 'Executor'),
-        ],
+        fields: f(
+            ['runId', 'Run'],
+            ['workflowName', 'Workflow'],
+            ['nodeLabel', 'Step'],
+            ['node', 'Node'],
+            ['actionId', 'Action'],
+            ['kind', 'Kind'],
+        ),
+        retain: f(['metadata.agent', 'Agent'], ['metadata.role', 'Role'], ['routing.executor', 'Executor']),
         summary: (input) => {
             const name = humanWorkflowTitle(input);
             const step = humanStepLabel(input.data);
@@ -1600,11 +1491,7 @@ export const SYSTEM_EVENT_PRESENTERS: Record<SystemEventName, SystemEventPresent
             field('durationMs', 'Duration (ms)'),
             field('status', 'Status'),
         ],
-        retain: [
-            field('metadata.agent', 'Agent'),
-            field('metadata.role', 'Role'),
-            field('routing.executor', 'Executor'),
-        ],
+        retain: f(['metadata.agent', 'Agent'], ['metadata.role', 'Role'], ['routing.executor', 'Executor']),
         summary: (input) => {
             const name = humanWorkflowTitle(input);
             const step = humanStepLabel(input.data);
@@ -1618,14 +1505,14 @@ export const SYSTEM_EVENT_PRESENTERS: Record<SystemEventName, SystemEventPresent
     },
     'workflow.action.output': {
         description: 'A running workflow action streamed one bounded, redacted stdout/stderr chunk.',
-        fields: [
-            field('runId', 'Run'),
-            field('workflowName', 'Workflow'),
-            field('node', 'Node'),
-            field('actionId', 'Action'),
-            field('kind', 'Kind'),
-            field('stream', 'Stream'),
-        ],
+        fields: f(
+            ['runId', 'Run'],
+            ['workflowName', 'Workflow'],
+            ['node', 'Node'],
+            ['actionId', 'Action'],
+            ['kind', 'Kind'],
+            ['stream', 'Stream'],
+        ),
         summary: (input) => {
             const name = humanWorkflowTitle(input);
             const stream = s(input.data, 'stream') ?? 'output';
@@ -1635,19 +1522,15 @@ export const SYSTEM_EVENT_PRESENTERS: Record<SystemEventName, SystemEventPresent
     },
     'workflow.action.failed_continue': {
         description: 'A workflow action failed but the workflow continued, carrying the error.',
-        fields: [
-            field('runId', 'Run'),
-            field('workflowName', 'Workflow'),
-            field('nodeLabel', 'Step'),
-            field('node', 'Node'),
-            field('transitionsTaken', 'Transitions'),
-            field('error', 'Error'),
-        ],
-        retain: [
-            field('metadata.agent', 'Agent'),
-            field('metadata.role', 'Role'),
-            field('routing.executor', 'Executor'),
-        ],
+        fields: f(
+            ['runId', 'Run'],
+            ['workflowName', 'Workflow'],
+            ['nodeLabel', 'Step'],
+            ['node', 'Node'],
+            ['transitionsTaken', 'Transitions'],
+            ['error', 'Error'],
+        ),
+        retain: f(['metadata.agent', 'Agent'], ['metadata.role', 'Role'], ['routing.executor', 'Executor']),
         summary: (input) => {
             const name = humanWorkflowTitle(input);
             const step = humanStepLabel(input.data);
@@ -1660,14 +1543,14 @@ export const SYSTEM_EVENT_PRESENTERS: Record<SystemEventName, SystemEventPresent
     },
     'workflow.guard.evaluated': {
         description: 'A workflow guard was evaluated for a transition, reporting whether it passed.',
-        fields: [
-            field('runId', 'Run'),
-            field('workflowName', 'Workflow'),
-            field('from', 'From'),
-            field('to', 'To'),
-            field('kind', 'Kind'),
-            field('passed', 'Passed'),
-        ],
+        fields: f(
+            ['runId', 'Run'],
+            ['workflowName', 'Workflow'],
+            ['from', 'From'],
+            ['to', 'To'],
+            ['kind', 'Kind'],
+            ['passed', 'Passed'],
+        ),
         summary: (input) => {
             const name = humanWorkflowTitle(input);
             const from = s(input.data, 'from');
@@ -1681,13 +1564,13 @@ export const SYSTEM_EVENT_PRESENTERS: Record<SystemEventName, SystemEventPresent
     },
     'workflow.hitl.ask': {
         description: 'A workflow paused for human input, naming the step and kind.',
-        fields: [
-            field('runId', 'Run'),
-            field('workflowName', 'Workflow'),
-            field('nodeLabel', 'Step'),
-            field('node', 'Node'),
-            field('kind', 'Kind'),
-        ],
+        fields: f(
+            ['runId', 'Run'],
+            ['workflowName', 'Workflow'],
+            ['nodeLabel', 'Step'],
+            ['node', 'Node'],
+            ['kind', 'Kind'],
+        ),
         summary: (input) => {
             const name = humanWorkflowTitle(input);
             const step = humanStepLabel(input.data);
@@ -1698,13 +1581,13 @@ export const SYSTEM_EVENT_PRESENTERS: Record<SystemEventName, SystemEventPresent
     },
     'workflow.hitl.response': {
         description: 'Human input was received for a paused workflow step.',
-        fields: [
-            field('runId', 'Run'),
-            field('workflowName', 'Workflow'),
-            field('nodeLabel', 'Step'),
-            field('node', 'Node'),
-            field('ok', 'Accepted'),
-        ],
+        fields: f(
+            ['runId', 'Run'],
+            ['workflowName', 'Workflow'],
+            ['nodeLabel', 'Step'],
+            ['node', 'Node'],
+            ['ok', 'Accepted'],
+        ),
         summary: (input) => {
             const name = humanWorkflowTitle(input);
             const step = humanStepLabel(input.data);
@@ -1715,12 +1598,7 @@ export const SYSTEM_EVENT_PRESENTERS: Record<SystemEventName, SystemEventPresent
     },
     'workflow.hitl.note': {
         description: 'A note was recorded on a paused workflow step.',
-        fields: [
-            field('runId', 'Run'),
-            field('workflowName', 'Workflow'),
-            field('nodeLabel', 'Step'),
-            field('node', 'Node'),
-        ],
+        fields: f(['runId', 'Run'], ['workflowName', 'Workflow'], ['nodeLabel', 'Step'], ['node', 'Node']),
         summary: (input) => {
             const name = humanWorkflowTitle(input);
             const step = humanStepLabel(input.data);
@@ -1731,7 +1609,7 @@ export const SYSTEM_EVENT_PRESENTERS: Record<SystemEventName, SystemEventPresent
     },
     'workflow.custom': {
         description: 'A custom workflow event was emitted, naming the custom event.',
-        fields: [field('runId', 'Run'), field('workflowName', 'Workflow'), field('name', 'Event')],
+        fields: f(['runId', 'Run'], ['workflowName', 'Workflow'], ['name', 'Event']),
         summary: (input) => {
             const name = humanWorkflowTitle(input);
             const custom = s(input.data, 'name');
@@ -1742,19 +1620,15 @@ export const SYSTEM_EVENT_PRESENTERS: Record<SystemEventName, SystemEventPresent
     },
     'workflow.agent': {
         description: 'A workflow-dispatched agent execution lifecycle event, discriminated by kind.',
-        fields: [
-            field('runId', 'Run'),
-            field('executionId', 'Execution'),
-            field('actionId', 'Action'),
-            field('kind', 'Kind'),
-            field('agent', 'Agent'),
-            field('model', 'Model'),
-        ],
-        retain: [
-            field('metadata.agent', 'Agent'),
-            field('metadata.role', 'Role'),
-            field('routing.executor', 'Executor'),
-        ],
+        fields: f(
+            ['runId', 'Run'],
+            ['executionId', 'Execution'],
+            ['actionId', 'Action'],
+            ['kind', 'Kind'],
+            ['agent', 'Agent'],
+            ['model', 'Model'],
+        ),
+        retain: f(['metadata.agent', 'Agent'], ['metadata.role', 'Role'], ['routing.executor', 'Executor']),
         summary: (input) => {
             const name = humanWorkflowTitle(input);
             const kind = s(input.data, 'kind');
@@ -1770,15 +1644,15 @@ export const SYSTEM_EVENT_PRESENTERS: Record<SystemEventName, SystemEventPresent
     },
     'workflow.steering': {
         description: 'A steering command was acknowledged for a workflow action boundary.',
-        fields: [
-            field('runId', 'Run'),
-            field('actionId', 'Action'),
-            field('operation', 'Operation'),
-            field('actor', 'Actor'),
-            field('accepted', 'Accepted'),
-            field('state', 'State'),
-            field('reason', 'Reason'),
-        ],
+        fields: f(
+            ['runId', 'Run'],
+            ['actionId', 'Action'],
+            ['operation', 'Operation'],
+            ['actor', 'Actor'],
+            ['accepted', 'Accepted'],
+            ['state', 'State'],
+            ['reason', 'Reason'],
+        ),
         summary: (input) => {
             const name = humanWorkflowTitle(input);
             const operation = s(input.data, 'operation');
@@ -1787,30 +1661,27 @@ export const SYSTEM_EVENT_PRESENTERS: Record<SystemEventName, SystemEventPresent
             );
             return parts.length > 0 ? `[workflow] ${parts.join(' · ')}` : '[workflow] steering';
         },
-        outcome: {
-            support: 'derived',
-            derive: ({ data }) => {
-                const reason = s(data, 'reason');
-                if (reason !== undefined) return reason;
-                const accepted = at(data, 'accepted');
-                if (accepted === true) return 'accepted';
-                if (accepted === false) return 'rejected';
-                return s(data, 'state');
-            },
-        },
+        outcome: derived(({ data }) => {
+            const reason = s(data, 'reason');
+            if (reason !== undefined) return reason;
+            const accepted = at(data, 'accepted');
+            if (accepted === true) return 'accepted';
+            if (accepted === false) return 'rejected';
+            return s(data, 'state');
+        }),
     },
 
     // ── api ───────────────────────────────────────────────────────────────
     'api.request.error': {
         description: 'An API request failed, naming the method, path, and status or error code.',
-        fields: [
-            field('method', 'Method'),
-            field('path', 'Path'),
-            field('status', 'Status'),
-            field('code', 'Code'),
-            field('requestId', 'Request'),
-            field('error', 'Error'),
-        ],
+        fields: f(
+            ['method', 'Method'],
+            ['path', 'Path'],
+            ['status', 'Status'],
+            ['code', 'Code'],
+            ['requestId', 'Request'],
+            ['error', 'Error'],
+        ),
         summary: ({ data }) => {
             const method = s(data, 'method');
             const path = s(data, 'path');
@@ -1857,7 +1728,7 @@ export const SYSTEM_EVENT_PRESENTERS: Record<SystemEventName, SystemEventPresent
     },
     'bus.handler.async.enqueued': {
         description: 'An event-bus handler was enqueued for asynchronous processing.',
-        fields: [field('event', 'Event'), field('handlers', 'Handlers')],
+        fields: f(['event', 'Event'], ['handlers', 'Handlers']),
         summary: ({ data }) => {
             const event = s(data, 'event');
             return event !== undefined ? `[bus] ${event} handlers enqueued` : '[bus] handlers enqueued';
@@ -1870,24 +1741,24 @@ export const SYSTEM_EVENT_PRESENTERS: Record<SystemEventName, SystemEventPresent
     // Payloads are metadata-only; retained fields survive projection as bounded scalars.
     'decision.start': {
         description: 'A decision invocation began — a maker is about to be asked.',
-        fields: [
-            field('decisionId', 'Decision'),
-            field('type', 'Type'),
-            field('maker', 'Maker'),
-            field('makerSource', 'Maker source'),
-            field('catalogLayer', 'Catalog layer'),
-            field('minConfidence', 'Min confidence'),
-        ],
-        retain: [
-            field('invocationId', 'Invocation'),
-            field('caller', 'Caller'),
-            field('inputKeys', 'Input keys'),
-            field('evidenceDigest', 'Evidence digest'),
-            field('correlation.runId', 'Run'),
-            field('correlation.workflowName', 'Workflow'),
-            field('correlation.nodeId', 'Node'),
-            field('correlation.wbs', 'WBS'),
-        ],
+        fields: f(
+            ['decisionId', 'Decision'],
+            ['type', 'Type'],
+            ['maker', 'Maker'],
+            ['makerSource', 'Maker source'],
+            ['catalogLayer', 'Catalog layer'],
+            ['minConfidence', 'Min confidence'],
+        ),
+        retain: f(
+            ['invocationId', 'Invocation'],
+            ['caller', 'Caller'],
+            ['inputKeys', 'Input keys'],
+            ['evidenceDigest', 'Evidence digest'],
+            ['correlation.runId', 'Run'],
+            ['correlation.workflowName', 'Workflow'],
+            ['correlation.nodeId', 'Node'],
+            ['correlation.wbs', 'WBS'],
+        ),
         summary: ({ data }) => {
             const id = s(data, 'decisionId');
             const maker = s(data, 'maker');
@@ -1899,20 +1770,15 @@ export const SYSTEM_EVENT_PRESENTERS: Record<SystemEventName, SystemEventPresent
     },
     'decision.success': {
         description: 'A decision invocation returned an accepted model answer (no fallback).',
-        fields: [
-            field('decisionId', 'Decision'),
-            field('value', 'Answer'),
-            field('confidence', 'Confidence'),
-            field('maker', 'Maker'),
-        ],
-        retain: [
-            field('invocationId', 'Invocation'),
-            field('caller', 'Caller'),
-            field('correlation.runId', 'Run'),
-            field('correlation.workflowName', 'Workflow'),
-            field('correlation.nodeId', 'Node'),
-            field('correlation.wbs', 'WBS'),
-        ],
+        fields: f(['decisionId', 'Decision'], ['value', 'Answer'], ['confidence', 'Confidence'], ['maker', 'Maker']),
+        retain: f(
+            ['invocationId', 'Invocation'],
+            ['caller', 'Caller'],
+            ['correlation.runId', 'Run'],
+            ['correlation.workflowName', 'Workflow'],
+            ['correlation.nodeId', 'Node'],
+            ['correlation.wbs', 'WBS'],
+        ),
         summary: ({ data }) => {
             const id = s(data, 'decisionId');
             const value = s(data, 'value');
@@ -1924,22 +1790,22 @@ export const SYSTEM_EVENT_PRESENTERS: Record<SystemEventName, SystemEventPresent
     },
     'decision.failure': {
         description: 'A decision invocation served the declared fallback instead of a model answer.',
-        fields: [
-            field('decisionId', 'Decision'),
-            field('reason', 'Reason'),
-            field('fallbackValue', 'Fallback'),
-            field('confidence', 'Confidence'),
-            field('maker', 'Maker'),
-            field('error', 'Error'),
-        ],
-        retain: [
-            field('invocationId', 'Invocation'),
-            field('caller', 'Caller'),
-            field('correlation.runId', 'Run'),
-            field('correlation.workflowName', 'Workflow'),
-            field('correlation.nodeId', 'Node'),
-            field('correlation.wbs', 'WBS'),
-        ],
+        fields: f(
+            ['decisionId', 'Decision'],
+            ['reason', 'Reason'],
+            ['fallbackValue', 'Fallback'],
+            ['confidence', 'Confidence'],
+            ['maker', 'Maker'],
+            ['error', 'Error'],
+        ),
+        retain: f(
+            ['invocationId', 'Invocation'],
+            ['caller', 'Caller'],
+            ['correlation.runId', 'Run'],
+            ['correlation.workflowName', 'Workflow'],
+            ['correlation.nodeId', 'Node'],
+            ['correlation.wbs', 'WBS'],
+        ),
         summary: ({ data }) => {
             const id = s(data, 'decisionId');
             const reason = s(data, 'reason');
@@ -1951,23 +1817,23 @@ export const SYSTEM_EVENT_PRESENTERS: Record<SystemEventName, SystemEventPresent
     },
     'decision.end': {
         description: 'A decision invocation finished, with the outcome source and wall-clock duration.',
-        fields: [
-            field('decisionId', 'Decision'),
-            field('durationMs', 'Duration ms'),
-            field('value', 'Answer'),
-            field('source', 'Source'),
-            field('reason', 'Reason'),
-            field('maker', 'Maker'),
-            field('confidence', 'Confidence'),
-        ],
-        retain: [
-            field('invocationId', 'Invocation'),
-            field('caller', 'Caller'),
-            field('correlation.runId', 'Run'),
-            field('correlation.workflowName', 'Workflow'),
-            field('correlation.nodeId', 'Node'),
-            field('correlation.wbs', 'WBS'),
-        ],
+        fields: f(
+            ['decisionId', 'Decision'],
+            ['durationMs', 'Duration ms'],
+            ['value', 'Answer'],
+            ['source', 'Source'],
+            ['reason', 'Reason'],
+            ['maker', 'Maker'],
+            ['confidence', 'Confidence'],
+        ),
+        retain: f(
+            ['invocationId', 'Invocation'],
+            ['caller', 'Caller'],
+            ['correlation.runId', 'Run'],
+            ['correlation.workflowName', 'Workflow'],
+            ['correlation.nodeId', 'Node'],
+            ['correlation.wbs', 'WBS'],
+        ),
         summary: ({ data }) => {
             const id = s(data, 'decisionId');
             const source = s(data, 'source');
@@ -1980,16 +1846,16 @@ export const SYSTEM_EVENT_PRESENTERS: Record<SystemEventName, SystemEventPresent
     // 1263 R2: what actually happened after the decision, recorded by the caller that observed it.
     'evolution.promoted': {
         description: 'A Canary Watch window completed without regression and the promotion was locked.',
-        fields: [field('proposalId', 'Proposal'), field('trialId', 'Trial'), field('targetPath', 'Target')],
-        retain: [field('targetPath', 'Target')],
+        fields: f(['proposalId', 'Proposal'], ['trialId', 'Trial'], ['targetPath', 'Target']),
+        retain: f(['targetPath', 'Target']),
         summary: ({ data }) =>
             `[evolution] promoted ${s(data, 'targetPath') ?? 'target'} (${s(data, 'proposalId') ?? '?'})`,
         outcome: { support: 'unsupported' },
     },
     'evolution.rollback': {
         description: 'A promoted candidate regressed inside its Canary Watch window and was rolled back.',
-        fields: [field('proposalId', 'Proposal'), field('trialId', 'Trial'), field('targetPath', 'Target')],
-        retain: [field('targetPath', 'Target')],
+        fields: f(['proposalId', 'Proposal'], ['trialId', 'Trial'], ['targetPath', 'Target']),
+        retain: f(['targetPath', 'Target']),
         summary: ({ data }) =>
             `[evolution] rolled back ${s(data, 'targetPath') ?? 'target'} (${s(data, 'proposalId') ?? '?'})`,
         outcome: { support: 'unsupported' },
@@ -1997,13 +1863,13 @@ export const SYSTEM_EVENT_PRESENTERS: Record<SystemEventName, SystemEventPresent
 
     'decision.outcome': {
         description: 'A recorded outcome for a served decision invocation (fixed, not-fixed, a review severity, …).',
-        fields: [
-            field('decisionId', 'Decision'),
-            field('invocationId', 'Invocation'),
-            field('outcome', 'Outcome'),
-            field('source', 'Source'),
-        ],
-        retain: [field('source', 'Source')],
+        fields: f(
+            ['decisionId', 'Decision'],
+            ['invocationId', 'Invocation'],
+            ['outcome', 'Outcome'],
+            ['source', 'Source'],
+        ),
+        retain: f(['source', 'Source']),
         summary: ({ data }) => {
             const id = s(data, 'decisionId');
             const outcome = s(data, 'outcome');
@@ -2015,20 +1881,15 @@ export const SYSTEM_EVENT_PRESENTERS: Record<SystemEventName, SystemEventPresent
     },
     'decision.rejected': {
         description: 'A caller mistake refused a decision before any maker call (unknown id, maker, or parse).',
-        fields: [
-            field('decisionId', 'Decision'),
-            field('errorKind', 'Error kind'),
-            field('message', 'Message'),
-            field('maker', 'Maker'),
-        ],
-        retain: [
-            field('invocationId', 'Invocation'),
-            field('caller', 'Caller'),
-            field('correlation.runId', 'Run'),
-            field('correlation.workflowName', 'Workflow'),
-            field('correlation.nodeId', 'Node'),
-            field('correlation.wbs', 'WBS'),
-        ],
+        fields: f(['decisionId', 'Decision'], ['errorKind', 'Error kind'], ['message', 'Message'], ['maker', 'Maker']),
+        retain: f(
+            ['invocationId', 'Invocation'],
+            ['caller', 'Caller'],
+            ['correlation.runId', 'Run'],
+            ['correlation.workflowName', 'Workflow'],
+            ['correlation.nodeId', 'Node'],
+            ['correlation.wbs', 'WBS'],
+        ),
         summary: ({ data }) => {
             const id = s(data, 'decisionId');
             const kind = s(data, 'errorKind');
@@ -2052,7 +1913,7 @@ export const SYSTEM_EVENT_PRESENTERS: Record<SystemEventName, SystemEventPresent
             field('via', 'Delivered via'),
             field('actor', 'Actor'),
         ],
-        retain: [field('wbs', 'WBS'), field('runId', 'Run')],
+        retain: f(['wbs', 'WBS'], ['runId', 'Run']),
         summary: ({ data }) => {
             const tool = s(data, 'tool');
             const duration = n(data, 'durationMs');
@@ -2075,7 +1936,7 @@ export const SYSTEM_EVENT_PRESENTERS: Record<SystemEventName, SystemEventPresent
             field('access', 'Access'),
             field('via', 'Delivered via'),
         ],
-        retain: [field('actor', 'Actor'), field('wbs', 'WBS'), field('runId', 'Run')],
+        retain: f(['actor', 'Actor'], ['wbs', 'WBS'], ['runId', 'Run']),
         summary: ({ data }) => {
             const tool = s(data, 'tool');
             const duration = n(data, 'durationMs');
@@ -2151,7 +2012,7 @@ export const SYSTEM_EVENT_PRESENTERS: Record<SystemEventName, SystemEventPresent
     'auth.denied': {
         description:
             'A bearer-authenticated protocol surface refused a request; the reason is structural (missing/mismatch/unset), never token material.',
-        fields: [field('surface', 'Surface'), field('reason', 'Reason'), field('path', 'Path')],
+        fields: f(['surface', 'Surface'], ['reason', 'Reason'], ['path', 'Path']),
         summary: ({ data }) => {
             const surface = s(data, 'surface');
             const reason = s(data, 'reason');
@@ -2165,13 +2026,13 @@ export const SYSTEM_EVENT_PRESENTERS: Record<SystemEventName, SystemEventPresent
     'a2a.message.received': {
         description:
             'An authenticated A2A SendMessage resolved into one inbox request, naming the member, message id and the inbox dedup outcome.',
-        fields: [
-            field('member', 'Member'),
-            field('messageId', 'Message id'),
-            field('requestKey', 'Request key'),
-            field('outcome', 'Outcome'),
-            field('inboxMessageId', 'Inbox message'),
-        ],
+        fields: f(
+            ['member', 'Member'],
+            ['messageId', 'Message id'],
+            ['requestKey', 'Request key'],
+            ['outcome', 'Outcome'],
+            ['inboxMessageId', 'Inbox message'],
+        ),
         summary: ({ data }) => {
             const member = s(data, 'member');
             const messageId = s(data, 'messageId');
@@ -2186,12 +2047,7 @@ export const SYSTEM_EVENT_PRESENTERS: Record<SystemEventName, SystemEventPresent
     'a2a.task.cancelled': {
         description:
             'An accepted A2A CancelTask recorded its cancel intent, naming the run it targeted and whether that run actually stopped.',
-        fields: [
-            field('member', 'Member'),
-            field('taskId', 'Task id'),
-            field('runId', 'Run id'),
-            field('runStopped', 'Run stopped'),
-        ],
+        fields: f(['member', 'Member'], ['taskId', 'Task id'], ['runId', 'Run id'], ['runStopped', 'Run stopped']),
         summary: ({ data }) => {
             const member = s(data, 'member');
             const taskId = s(data, 'taskId');

@@ -41,16 +41,15 @@ const LOCAL_RULES_DIR = join('.spur', 'rules');
 /** Global user rules root, relative to the home directory. */
 const GLOBAL_RULES_DIR = join('.config', 'spur', 'rules');
 
-/** Root-level directories pruned during rule evaluation walks (gitignored state + read-only vendors). */
-const RULE_WALK_ROOT_EXCLUDES = new Set(['.spur', 'vendors']);
+/** Directories pruned at any depth during rule evaluation walks (gitignored/tool state + read-only vendors). */
+const RULE_WALK_EXCLUDES = new Set(['.spur', 'vendors', '.rulesync', '.tmp', '.zvec-grep']);
 
 /**
- * Wrap a FileSystem for one read-only rule-engine run: memoizes `readDir` and `stat` across all
- * sequential rules in the preset and prunes root-level `.spur/` and `vendors/` so `discoverFiles`
- * does not re-walk hundreds of thousands of gitignored/vendor files on every rule.
+ * Wrap a FileSystem for one read-only rule-engine run: memoizes `readDir`, `stat`, and `readFile`
+ * across all rules in the preset and prunes `.spur/`, `vendors/`, `.rulesync/`, `.tmp/`, and
+ * `.zvec-grep/` at any depth so `discoverFiles` never walks gitignored or vendor subtrees.
  */
-function createCachedRuleFileSystem(base: FileSystem, cwd: string): FileSystem {
-    const resolvedRoot = resolve(cwd);
+function createCachedRuleFileSystem(base: FileSystem, _cwd: string): FileSystem {
     const dirCache = new Map<string, Promise<string[]>>();
     const statCache = new Map<string, Promise<Awaited<ReturnType<FileSystem['stat']>>>>();
     const fileCache = new Map<string, Promise<string>>();
@@ -84,7 +83,7 @@ function createCachedRuleFileSystem(base: FileSystem, cwd: string): FileSystem {
             let cached = dirCache.get(key);
             if (cached === undefined) {
                 cached = Promise.resolve(base.readDir(path)).then((entries) =>
-                    key === resolvedRoot ? entries.filter((name) => !RULE_WALK_ROOT_EXCLUDES.has(name)) : entries,
+                    entries.filter((name) => !RULE_WALK_EXCLUDES.has(name)),
                 );
                 dirCache.set(key, cached);
             }

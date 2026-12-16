@@ -108,26 +108,68 @@ export class WorkflowInspectOps {
         const workflow = resolved.workflow;
 
         try {
-            // Post-schema shell syntax validation (R3, task 0453): walk the def for
-            // shell-kind actions and guards, run `sh -n` on each command.
+            // Post-schema shell syntax validation (R3, task 0453): batch valid non-heredoc
+            // commands into one `sh -n` pass (~30x faster than N serial spawns), falling
+            // back to parallel per-command `sh -n` only if the batch reports an error so
+            // per-action error locations and stderr messages remain exact.
             const shellErrors: string[] = [];
-            const commands = collectShellCommands(workflow);
-            const executor = new NodeProcessExecutor();
-            for (const { stateId, kind, index, command } of commands) {
-                if (!command || command.trim().length === 0) continue;
-                try {
-                    const result = await executor.run({
-                        command: 'sh',
-                        args: ['-n', '-c', command],
-                        rejectOnError: false,
-                    });
-                    if (result.exitCode !== 0) {
-                        const stderr = (result.stderr ?? '').trim();
-                        const location = stateId ? `${stateId}/${kind}[${index}]` : `${kind}[${index}]`;
-                        shellErrors.push(`Shell syntax error at ${location}: ${stderr || 'non-zero exit'}`);
+            const nonEmptyCommands = collectShellCommands(workflow).filter(
+                (entry) => entry.command && entry.command.trim().length > 0,
+            );
+            if (nonEmptyCommands.length > 0) {
+                const executor = new NodeProcessExecutor();
+                const batchable = nonEmptyCommands.filter((entry) => !entry.command.includes('<<'));
+                const individual: typeof nonEmptyCommands = nonEmptyCommands.filter((entry) =>
+                    entry.command.includes('<<'),
+                );
+
+                if (batchable.length > 1) {
+                    const combined = batchable
+                        .map((entry, i) => `__spur_sh_chk_${i}() {\n${entry.command}\n}`)
+                        .join('\n');
+                    let batchPassed = false;
+                    try {
+                        const batchResult = await executor.run({
+                            command: 'sh',
+                            args: ['-n', '-c', combined],
+                            rejectOnError: false,
+                        });
+                        batchPassed = batchResult.exitCode === 0;
+                    } catch {
+                        batchPassed = false;
                     }
-                } catch {
-                    shellErrors.push(`Shell syntax check failed at ${stateId}/${kind}[${index}]: process error`);
+                    if (!batchPassed) {
+                        individual.push(...batchable);
+                    }
+                } else if (batchable.length === 1) {
+                    individual.push(...batchable);
+                }
+
+                if (individual.length > 0) {
+                    const orderMap = new Map(nonEmptyCommands.map((entry, idx) => [entry, idx]));
+                    individual.sort((a, b) => (orderMap.get(a) ?? 0) - (orderMap.get(b) ?? 0));
+                    const checked = await Promise.all(
+                        individual.map(async ({ stateId, kind, index, command }) => {
+                            try {
+                                const result = await executor.run({
+                                    command: 'sh',
+                                    args: ['-n', '-c', command],
+                                    rejectOnError: false,
+                                });
+                                if (result.exitCode !== 0) {
+                                    const stderr = (result.stderr ?? '').trim();
+                                    const location = stateId ? `${stateId}/${kind}[${index}]` : `${kind}[${index}]`;
+                                    return `Shell syntax error at ${location}: ${stderr || 'non-zero exit'}`;
+                                }
+                                return null;
+                            } catch {
+                                return `Shell syntax check failed at ${stateId}/${kind}[${index}]: process error`;
+                            }
+                        }),
+                    );
+                    for (const err of checked) {
+                        if (err !== null) shellErrors.push(err);
+                    }
                 }
             }
 

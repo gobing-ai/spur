@@ -752,15 +752,31 @@ export function collectUndeclaredShellVarViolations(def: WorkflowDef): string[] 
     const violations: string[] = [];
 
     const visitCommand = (location: string, command: string): void => {
-        // Mask single-quoted spans first — sh treats them as literal text (jq/awk program bodies).
+        // Mask single-quoted spans outside double quotes — sh treats single quotes as literal
+        // text only outside `"..."`; an apostrophe inside `"don't $var"` does not mask `$var`.
         let masked = '';
-        let open = false;
-        for (const ch of command) {
-            if (ch === "'") open = !open;
-            else if (!open) masked += ch;
+        let inSingle = false;
+        let inDouble = false;
+        for (let i = 0; i < command.length; i += 1) {
+            const ch = command[i] as string;
+            if (!inSingle && ch === '\\' && i + 1 < command.length) {
+                masked += ch + (command[i + 1] as string);
+                i += 1;
+                continue;
+            }
+            if (!inDouble && ch === "'") {
+                inSingle = !inSingle;
+                continue;
+            }
+            if (!inSingle && ch === '"') {
+                inDouble = !inDouble;
+                masked += ch;
+                continue;
+            }
+            if (!inSingle) masked += ch;
         }
         const assigned = new Set<string>();
-        for (const m of command.matchAll(/\b(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=\S/g)) {
+        for (const m of masked.matchAll(/\b(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=\S/g)) {
             assigned.add(m[1] as string);
         }
         for (const m of masked.matchAll(/(?:^|\s)(?:--arg|--argjson|--slurpfile)\s+([A-Za-z_][A-Za-z0-9_]*)\b/g)) {
@@ -775,10 +791,20 @@ export function collectUndeclaredShellVarViolations(def: WorkflowDef): string[] 
             for (const v of ((m[1] as string) ?? '').split(/\s+/)) assigned.add(v);
         }
         for (const m of masked.matchAll(/\$(?:\{([^}]*)\}|([A-Za-z_][A-Za-z0-9_]*))/g)) {
-            const raw = (m[1] ?? m[2]) as string;
+            const idx = m.index ?? 0;
+            // Count consecutive preceding backslashes: odd = escaped `\$`, even = unescaped `\\$`.
+            let backslashes = 0;
+            for (let k = idx - 1; k >= 0 && masked[k] === '\\'; k -= 1) backslashes += 1;
+            if (backslashes % 2 === 1) continue;
+            let raw = (m[1] ?? m[2]) as string;
+            if (m[1] !== undefined) {
+                // Support POSIX parameter expansion (`${#var}`, `${var:-default}`, `${var##pat}`, etc.).
+                const stripped = raw.replace(/^#/, '');
+                const nameMatch = /^([A-Za-z_][A-Za-z0-9_.]*)(?:[:#%/=-].*)?$/.exec(stripped);
+                if (nameMatch?.[1]) raw = nameMatch[1];
+            }
             if (raw.includes('.')) continue;
             if (/^[A-Z][A-Z0-9_]*$/.test(raw)) continue;
-            if ((masked[(m.index ?? 0) - 1] ?? '') === '\\') continue;
             if (declared.has(raw) || assigned.has(raw)) continue;
             violations.push(
                 `Shell command at ${location} references $${raw}, which is not declared in the workflow's vars: block (0674 R5) — declare it or provide it locally`,

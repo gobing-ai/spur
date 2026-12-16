@@ -348,18 +348,30 @@ export function rebaseHtml(html: string, prefix: string): string {
     return /<head[^>]*>/i.test(out) ? out.replace(/<head([^>]*)>/i, `<head$1>${meta}`) : `${meta}${out}`;
 }
 
-/** Prefix every root-absolute string in an import map, recursing one level into `imports`/`scopes`. */
+/** Prefix every root-absolute string in an import map, recursing into `imports` and `scopes`. */
 function rebaseImportMap(map: Record<string, unknown>, prefix: string): Record<string, unknown> {
+    const rebaseMapping = (record: Record<string, unknown>): Record<string, unknown> =>
+        Object.fromEntries(
+            Object.entries(record).map(([spec, target]) => [
+                rebaseUrl(spec, prefix),
+                typeof target === 'string' ? rebaseUrl(target, prefix) : target,
+            ]),
+        );
     const rebased: Record<string, unknown> = {};
     for (const [key, value] of Object.entries(map)) {
-        if (key === 'imports' && value !== null && typeof value === 'object') {
-            const entries = Object.fromEntries(
-                Object.entries(value as Record<string, unknown>).map(([spec, target]) => [
-                    rebaseUrl(spec, prefix),
-                    typeof target === 'string' ? rebaseUrl(target, prefix) : target,
+        if (key === 'imports' && value !== null && typeof value === 'object' && !Array.isArray(value)) {
+            rebased[key] = rebaseMapping(value as Record<string, unknown>);
+            continue;
+        }
+        if (key === 'scopes' && value !== null && typeof value === 'object' && !Array.isArray(value)) {
+            rebased[key] = Object.fromEntries(
+                Object.entries(value as Record<string, unknown>).map(([scopeKey, scopeVal]) => [
+                    rebaseUrl(scopeKey, prefix),
+                    scopeVal !== null && typeof scopeVal === 'object' && !Array.isArray(scopeVal)
+                        ? rebaseMapping(scopeVal as Record<string, unknown>)
+                        : scopeVal,
                 ]),
             );
-            rebased[key] = entries;
             continue;
         }
         rebased[key] = typeof value === 'string' ? rebaseUrl(value, prefix) : value;
@@ -391,10 +403,30 @@ export function rebaseManifest(manifest: string, prefix: string): string {
 
 function stripHeaders(headers: Headers, extra: readonly string[] = []): Headers {
     const out = new Headers();
+    // RFC 7230 §6.1: strip headers nominated in `Connection` as well as static hop-by-hop headers.
+    const nominated = new Set<string>(extra);
+    const conn = headers.get('connection');
+    if (conn !== null) {
+        for (const token of conn.split(',')) {
+            const name = token.trim().toLowerCase();
+            if (name !== '') nominated.add(name);
+        }
+    }
+    // Preserve multi-value headers (e.g. multiple `Set-Cookie` headers) via append rather than set.
+    const setCookies =
+        typeof (headers as Headers & { getSetCookie?: () => string[] }).getSetCookie === 'function'
+            ? (headers as Headers & { getSetCookie: () => string[] }).getSetCookie()
+            : [];
     for (const [key, value] of headers) {
         const lower = key.toLowerCase();
-        if (HOP_BY_HOP.has(lower) || extra.includes(lower)) continue;
-        out.set(key, value);
+        if (HOP_BY_HOP.has(lower) || nominated.has(lower)) continue;
+        if (lower === 'set-cookie' && setCookies.length > 0) continue;
+        out.append(key, value);
+    }
+    if (!nominated.has('set-cookie')) {
+        for (const cookie of setCookies) {
+            out.append('set-cookie', cookie);
+        }
     }
     return out;
 }
@@ -444,12 +476,23 @@ async function adaptResponse(upstreamRes: Response, prefix: string, rest: string
     if (!isHtml && !isManifest) {
         return new Response(method === 'HEAD' ? null : upstreamRes.body, { status, statusText, headers });
     }
+    if (method === 'HEAD' || status === 204 || status === 304) {
+        return new Response(null, { status, statusText, headers });
+    }
     const body = await upstreamRes.text();
-    return new Response(isHtml ? rebaseHtml(body, prefix) : rebaseManifest(body, prefix), {
-        status,
-        statusText,
-        headers,
-    });
+    if (isHtml) {
+        return new Response(rebaseHtml(body, prefix), { status, statusText, headers });
+    }
+    // Non-2xx or non-JSON manifest bodies pass through without throwing a 500 JSON.parse error.
+    let adapted = body;
+    if (status >= 200 && status < 300 && body.trim() !== '') {
+        try {
+            adapted = rebaseManifest(body, prefix);
+        } catch {
+            adapted = body;
+        }
+    }
+    return new Response(adapted, { status, statusText, headers });
 }
 
 /**
@@ -515,9 +558,10 @@ export function createGatewayHandler(deps: GatewayDeps): (req: Request) => Promi
             sample.lastCall = now;
         }
         mcpTimes.set(second, bucket);
-        for (const oldest of mcpTimes.keys()) {
-            if (oldest >= second - maxMcpWindowSeconds) break;
-            mcpTimes.delete(oldest);
+        for (const key of [...mcpTimes.keys()]) {
+            if (key < second - maxMcpWindowSeconds || key > second) {
+                mcpTimes.delete(key);
+            }
         }
     }
 
@@ -875,6 +919,9 @@ export function createGatewayHandler(deps: GatewayDeps): (req: Request) => Promi
                         { status: 409 },
                     );
                 }
+                const key = identityKey(entry);
+                inFlight.delete(key);
+                familyByEntry.delete(key);
                 if (action === 'stop') return Response.json({ ok: true });
             }
             const port = await ensureUpstream(entry);
@@ -924,33 +971,34 @@ export function createGatewayHandler(deps: GatewayDeps): (req: Request) => Promi
      * project and no cache can go stale.
      */
     async function mcpRoutes(fs: FileSystem, entries?: ProjectEntry[]): Promise<GatewayMcpRoute[]> {
-        const routes: GatewayMcpRoute[] = [];
-        for (const { entry, prefix } of await localEntries(entries)) {
-            const { namespace } = await resolveMcpNamespace({
-                configured: deps.projectMcpNamespace,
-                projectRoot: entry.path,
-                fs,
-            });
-            const resolved =
-                namespace === null
-                    ? { workflowTools: [], manifestTools: [] }
-                    : await resolveProjectMcpTools({
-                          cwd: entry.path,
-                          config: (await deps.loadProjectConfig?.(entry.path)) ?? null,
-                          namespace,
-                          fs,
-                      });
-            routes.push({
-                entry,
-                prefix,
-                namespace,
-                tools: [
-                    ...resolved.workflowTools.map(workflowToolDescriptor),
-                    ...resolved.manifestTools.map(manifestToolDescriptor),
-                ],
-            });
-        }
-        return routes;
+        const locals = await localEntries(entries);
+        return Promise.all(
+            locals.map(async ({ entry, prefix }) => {
+                const { namespace } = await resolveMcpNamespace({
+                    configured: deps.projectMcpNamespace,
+                    projectRoot: entry.path,
+                    fs,
+                });
+                const resolved =
+                    namespace === null
+                        ? { workflowTools: [], manifestTools: [] }
+                        : await resolveProjectMcpTools({
+                              cwd: entry.path,
+                              config: (await deps.loadProjectConfig?.(entry.path)) ?? null,
+                              namespace,
+                              fs,
+                          });
+                return {
+                    entry,
+                    prefix,
+                    namespace,
+                    tools: [
+                        ...resolved.workflowTools.map(workflowToolDescriptor),
+                        ...resolved.manifestTools.map(manifestToolDescriptor),
+                    ],
+                };
+            }),
+        );
     }
 
     /** Namespaces claimed by 2+ local projects (task 1383 R2): ambiguous, so their tools are withheld. */

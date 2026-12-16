@@ -31,7 +31,7 @@
         "./system-event-tap": "./src/services/system-event-tap.ts",
         "./system-events": "./src/services/system-events.ts",
         "./task-diffstat": "./src/workflow/task-diffstat.ts",
-        "./testing": "./src/testing/history-board-mock.ts"
+        "./testing": "./tests/fixtures/history-board-mock.ts"
     },
     "scripts": {
         "build": "bun build src/index.ts --outdir dist --target bun",

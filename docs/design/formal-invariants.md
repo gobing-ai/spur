@@ -114,3 +114,35 @@ formal proofs (exhaustive finite-state model checks and structural-induction pro
 | **BC-15** CLI Transport / Envelopes / Exit Codes / Flags | 33 | `apps/cli/src/boot-free-route.ts` + CLI contract tests |
 | **BC-16** Build / Release / Packaging / Deps / CI / Plugins | 186 | `bun run spur-check` + `build:bundle` + `plugin-smoke` |
 | **Total** | **1,406** | **100% mapped** |
+
+---
+
+## 4. Round 2 Deep Architectural Invariants & Verified Counterexamples (24 Additional Fixes)
+
+### Theorem 9 — Analytics SQL Safety, Attribution Parity & Conservation (`forensic-query.ts`, `history-board-rollup.ts`, `system-event-dao.ts`)
+- **Invariants:**
+  1. `bySessionPage` and `historyBoardSessionsFromRollup` strictly allowlist `sortBy` via `Object.hasOwn` and `sortDir ∈ {'ASC', 'DESC'}` (exhaustive proof over adversarial SQL injection & prototype keys).
+  2. `bySession` and `bySessionPage` agree exactly on session `model` (using group aggregate `MAX` rather than post-`GROUP BY` window `OVER`) and exclude `poll-duplicate` assistant durations.
+  3. `historyBoardBucketsFromRollup` agrees with `historyBoardSummaryFromRollup` when `tools`/`skills` filters are active; `sum(kpiTrend.toolCalls) === sum(history_board_tool_5m.calls)` even on tool-only days.
+  4. `SystemEventDao.eventSummary` satisfies exact bucket conservation $\sum_i \text{buckets}[i].\text{total} = \text{totalEvents}$ across sub-second windows and adversarial `bucketMs` (`Infinity`, `NaN`, `<= 0`); `pruneQuotas` escapes LIKE metacharacters (`_`, `%`, `\`) so sibling prefixes are isolated.
+
+### Theorem 10 — Stage Registry Permutation Invariance & Migration Soundness (`stage-registry/validator.ts`, `migrations.ts`)
+- **Invariants:**
+  1. `validateStageRegistryGraph(π(R)).ok === validateStageRegistryGraph(R).ok` for all permutations $\pi$ (exhaustive proof over all $3! = 6$ orderings of alias/ID collisions; fixed via two-pass ID indexing).
+  2. `splitSqlStatements` preserves semicolons inside `'...'`/`"..."` literals, `--`/`/* ... */` comments, and `CREATE TRIGGER ... BEGIN ...; END;` blocks.
+  3. `applyCliMigrations` guards `addColumnIfMissing` with `tableExists` and declarative `MIGRATION_PRECONDITIONS` so foundation-only DBs missing optional tables converge idempotently without `SQLiteError: no such table`.
+
+### Theorem 11 — Strategy Runtime Fencing, Roster Override & Fleet Auto-Synthesis (`strategy-runtime.ts`, `agent-resolver.ts`, `fleet-service.ts`)
+- **Counterexamples fixed:**
+  - Write-slot standby heartbeat now fences with `claim.lease.ownerEpoch` (never orchestrator `opts.ownerEpoch`), skips read-only dispatches with no write lease, and replaces stale timers on holder/epoch changes.
+  - Lane admission (`maxWriters` & file disjointness) now inspects live worktrees whose tasks left `todo`/`wip` (`testing`/`review`) while still unreceipted.
+  - `integrationState` guards `JSON.parse` and enforces chronological attempt monotonicity so older `integration-conflict` events never overwrite newer `integrated`/`disposed` resolutions; omitted `ctx.ready` defaults open.
+  - `AgentResolver.withRosterOverride` now governs all paths (`resolvePinned`, `resolveStageModelPolicy`, `resolveExecutorSelector`, `resolveRole`) via `effectiveExecutors()`.
+  - `FleetService.effectiveMembers` treats omitted `executor.disabled` as enabled (`disabled !== true`).
+
+### Theorem 12 — Gateway Proxy, A2A Transport, Quality Gate & Workflow Hygiene (`project-gateway.ts`, `a2a-task-service.ts`, `a2a-member-transport.ts`, `quality-gate.ts`, `pr-review/index.ts`, `pipeline-eval.ts`, `composition-lint.ts`)
+- **Counterexamples fixed & proved:**
+  - `ProjectGateway`: safe non-JSON/304/404/HEAD `site.webmanifest` pass-through; `rebaseImportMap` recurses into both `imports` and `scopes` (idempotent `rebaseHtml`); `stripHeaders` preserves multi-value `Set-Cookie` headers and strips RFC 7230 `Connection`-nominated hop-by-hop headers; `stop`/`restart` clear `inFlight`/`familyByEntry`; `countMcp` prunes across backward clock steps.
+  - `A2aTaskService` & `A2aMemberTransport`: path-traversal rejection (`safeRunSubpath`), cross-member `awaitOutcome` returning `not-started`, preserving `TASK_STATE_INPUT_REQUIRED` at deadline, `requestRunCancel` polling `getByRunId`, SSE `\r\n\r\n` + arbitrary split-chunk framing, token redaction on HTTP errors, clamped poll sleeps, sorted latest run lookup.
+  - `QualityGate` & `PR Review` & `Pipeline Eval` & `Composition Lint`: root-level test paths (`foo.test.ts`), `wbs`+`cmd`-bound light receipt reuse + atomic `atomicWriteFileSync` writes, OOM `SIGKILL` not misclassified as `timedOut`, case-insensitive max-severity `extractSeverity` agreeing with `isExplicitCleanReview`, clamped wait sleep, `resolveEvalFixture`/`--label` path confinement, true per-fixture standard deviation in `variance`, fence-aware `### ` split, POSIX `${var:-default}`/`${#var}` & quote-state shell-var scanning, and `try/finally` watermark temp-table cleanup in `HistoryService`.
+

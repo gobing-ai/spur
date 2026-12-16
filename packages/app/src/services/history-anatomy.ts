@@ -17,23 +17,13 @@
  * (script-absorption PR-6 retired the plugin script and its generated bundle).
  */
 import { createHash } from 'node:crypto';
-import {
-    closeSync,
-    existsSync,
-    fsyncSync,
-    openSync,
-    readdirSync,
-    readFileSync,
-    renameSync,
-    rmSync,
-    statSync,
-    writeFileSync,
-} from 'node:fs';
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
+import { atomicWriteFileSync } from '@gobing-ai/spur-domain';
 // Leaf import, not the @gobing-ai/spur-domain barrel: this module is bundled standalone for
 // plugins/sp (task 1005), and the barrel would drag the whole domain graph into the generated lib.
 import { semanticArtifactDigest } from '@gobing-ai/spur-domain/artifact-digest';
-import { porcelainPath } from '../workflow/wrapup/steps';
+import { parsePorcelainV1 } from './git-context';
 /** The frozen cache identity vocabulary (0658/0660): what the cached report was generated from. */
 export interface CacheIdentity {
     contractVersion: string;
@@ -1201,24 +1191,7 @@ export function refreshReport(publishedMarkdown: string, validatedAt: string, di
  * byte-identical on any failure.
  */
 export function publishAtomically(candidatePath: string, targetPath: string): void {
-    const tmpPath = `${targetPath}.tmp`;
-    try {
-        writeFileSync(tmpPath, readFileSync(candidatePath));
-        const fd = openSync(tmpPath, 'r');
-        try {
-            fsyncSync(fd);
-        } finally {
-            closeSync(fd);
-        }
-        renameSync(tmpPath, targetPath);
-    } catch (err) {
-        try {
-            rmSync(tmpPath, { force: true });
-        } catch {
-            // best-effort cleanup
-        }
-        throw err;
-    }
+    atomicWriteFileSync(targetPath, readFileSync(candidatePath, 'utf-8'), 'publish');
 }
 
 // ── CLI entry ─────────────────────────────────────────────────────────────────────────────────
@@ -1235,12 +1208,7 @@ export interface CacheCliResult {
  * kept ` M x` as `M x` and made a staged/unstaged flip look like a new write.
  */
 export function porcelainPaths(text: string): Set<string> {
-    return new Set(
-        text
-            .split('\n')
-            .filter((line) => line.length > 3)
-            .map(porcelainPath),
-    );
+    return new Set(parsePorcelainV1(text).map((entry) => entry.path));
 }
 
 /** Paths present now but absent from the baseline and not declared outputs (0676 R3). */

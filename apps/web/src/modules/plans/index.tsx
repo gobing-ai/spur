@@ -1,14 +1,11 @@
+import PlanningDocShell from '../../components/planning-docs/PlanningDocShell';
 import type { WebModule } from '../types';
-import PlansShell from './PlansShell';
 
-/**
- * Plans board module.
- *
- * Auto-discovered via the `WebModule` contract. Presents a three-zone layout:
- * - Floating left dock for plan file list (docs/02_ROADMAP.md, docs/plans/*.md).
- * - Central full-width workspace rendering the selected markdown document.
- * - Floating right dock automatically presenting the document's Table of Contents (TOC).
- */
+function PlansShell() {
+    return <PlanningDocShell kind="plan" />;
+}
+
+/** Plans board module — delegates to the shared PlanningDocShell. */
 export const module: WebModule = {
     id: 'plans',
     name: 'Plans',
