@@ -560,6 +560,7 @@ version: 1
 decisions:
     pick-lane:
         type: choice
+        instructions: "Gate output: \${params.instructions}"
         criteria:
             fast: go fast
             slow: go slow
@@ -580,10 +581,14 @@ decisions:
         const server = Bun.serve({
             port: 0,
             hostname: '127.0.0.1',
-            fetch: async () =>
-                new Response(JSON.stringify({ answers: answer, model: 'kev-latest' }), {
-                    headers: { 'content-type': 'application/json' },
-                }),
+            fetch: async (request) => {
+                if (request.headers.has('content-encoding')) {
+                    return Response.json({ detail: 'There was an error parsing the body' }, { status: 400 });
+                }
+                const body = (await request.json()) as { questions: Record<string, { instructions: string }> };
+                expect(body.questions['pick-lane']?.instructions).toContain('type error in source.ts:12 '.repeat(60));
+                return Response.json({ answers: answer, model: 'kev-latest' });
+            },
         });
         try {
             await fn(`http://127.0.0.1:${server.port}`);
@@ -670,7 +675,9 @@ decisions:
             async (baseURL) => {
                 await withEnv({ KEV_BASE_URL: baseURL }, async () => {
                     const service = await getDecisionService(null as never, root, join(root, 'shared'));
-                    const served = await service.decide('pick-lane', {});
+                    const served = await service.decide('pick-lane', {
+                        instructions: 'type error in source.ts:12 '.repeat(60),
+                    });
                     expect(served).toMatchObject({
                         value: 'fast',
                         source: 'model',

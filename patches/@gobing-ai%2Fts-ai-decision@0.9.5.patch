@@ -1,0 +1,65 @@
+diff --git a/dist/providers/kev.js b/dist/providers/kev.js
+--- a/dist/providers/kev.js
++++ b/dist/providers/kev.js
+@@ -15,6 +15,8 @@
+         apiKey: options.apiKey ?? 'local',
+         baseURL: options.baseURL ?? 'http://127.0.0.1:8008',
+         model: options.model ?? 'kev-latest',
++        // Kev expects plain JSON; the SDK compresses larger bodies by default.
++        compression: false,
+         ...(options.timeoutMs !== undefined ? { timeoutMs: options.timeoutMs } : {}),
+         ...(options.fetch !== undefined ? { fetch: options.fetch } : {}),
+     });
+diff --git a/dist/providers/typesafe.d.ts b/dist/providers/typesafe.d.ts
+--- a/dist/providers/typesafe.d.ts
++++ b/dist/providers/typesafe.d.ts
+@@ -12,6 +12,7 @@
+     baseURL?: string;
+     timeoutMs?: number;
+     maxRetries?: number;
++    compression?: false;
+     fetch?: typeof fetch;
+ }
+ /**
+diff --git a/dist/providers/typesafe.js b/dist/providers/typesafe.js
+--- a/dist/providers/typesafe.js
++++ b/dist/providers/typesafe.js
+@@ -41,6 +41,7 @@
+             baseURL: config.baseURL,
+             defaultModel: config.model,
+             timeout: config.timeoutMs,
++            compression: config.compression,
+             retry: config.maxRetries === undefined ? undefined : { maxRetries: config.maxRetries },
+             fetch: streamBackedFetch(config.fetch ?? fetch),
+         });
+diff --git a/src/providers/kev.ts b/src/providers/kev.ts
+--- a/src/providers/kev.ts
++++ b/src/providers/kev.ts
+@@ -32,6 +32,8 @@
+         apiKey: options.apiKey ?? 'local',
+         baseURL: options.baseURL ?? 'http://127.0.0.1:8008',
+         model: options.model ?? 'kev-latest',
++        // Kev expects plain JSON; the SDK compresses larger bodies by default.
++        compression: false,
+         ...(options.timeoutMs !== undefined ? { timeoutMs: options.timeoutMs } : {}),
+         ...(options.fetch !== undefined ? { fetch: options.fetch } : {}),
+     });
+diff --git a/src/providers/typesafe.ts b/src/providers/typesafe.ts
+--- a/src/providers/typesafe.ts
++++ b/src/providers/typesafe.ts
+@@ -43,6 +43,7 @@
+     baseURL?: string;
+     timeoutMs?: number;
+     maxRetries?: number;
++    compression?: false;
+     fetch?: typeof fetch;
+ }
+ 
+@@ -97,6 +98,7 @@
+             baseURL: config.baseURL,
+             defaultModel: config.model,
+             timeout: config.timeoutMs,
++            compression: config.compression,
+             retry: config.maxRetries === undefined ? undefined : { maxRetries: config.maxRetries },
+             fetch: streamBackedFetch(config.fetch ?? fetch),
+         });
