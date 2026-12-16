@@ -8,6 +8,18 @@
 - ship the module-kit declaration mirror behind the CLI package's `./board/ui` export
   <!-- src: packages/app/src/builder/emit-board-types.ts:76 · confidence: HIGH -->
 
+## [0.4.66] - 2026-12-15
+
+### Added
+- bind remote writer receipts to exact-commit review and landing: require a bound authenticated writer peer and sender Git remote, and land only after independent exact-commit review and the integration gate (6524724af)
+  <!-- src: packages/app/src/services/remote-writer-receipt.ts:52, packages/app/src/services/strategy-runtime.ts:87, packages/app/src/services/fleet-integration-queue.ts:327 · confidence: HIGH -->
+
+### Other
+- upgrade project dependencies (5dfdd7142)
+- cover the agent server-resolution registry fallback and the shared `errorText` / `mapServerStatus` / `parseTimeout` helpers (f48dca60e)
+  <!-- src: apps/cli/tests/commands/agent/shared.test.ts:157, apps/cli/tests/commands/agent/shared.test.ts:328 · confidence: HIGH -->
+- record public installer verification and close A93 (5b682efcd)
+
 ## [0.4.65] - 2026-12-15
 
 ### Added
