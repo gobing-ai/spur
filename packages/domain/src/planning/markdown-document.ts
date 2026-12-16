@@ -124,7 +124,7 @@ function updateFenceState(rawLine: string, state: FenceState): boolean {
         state.len = marker.length;
         return true;
     }
-    if (state.char === ch && marker.length >= state.len && rest.trim() === '') {
+    if (state.char === ch && marker.length >= state.len) {
         state.char = null;
         state.len = 0;
         return true;
@@ -708,8 +708,14 @@ export class MarkdownDocument {
      * @param value - scalar value to write after `<key>: `; a number is written as a bare YAML number
      */
 
-    setFrontmatterField(key: string, value: string | number): void {
-        const fieldLine = `${key}: ${typeof value === 'number' ? String(value) : formatYamlScalarForField(value)}`;
+    setFrontmatterField(key: string, value: string | number, options?: { quote?: boolean }): void {
+        const formatted =
+            typeof value === 'number'
+                ? String(value)
+                : options?.quote === true
+                  ? JSON.stringify(value)
+                  : formatYamlScalarForField(value);
+        const fieldLine = `${key}: ${formatted}`;
 
         if (this._frontmatter === null) {
             const raw = fieldLine;

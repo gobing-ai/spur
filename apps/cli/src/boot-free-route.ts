@@ -10,13 +10,18 @@ export function bootFree<T extends object>(command: T, mode: BootFreeMode = 'bar
 }
 
 /** Read the policy from the same command tree that will parse the invocation. */
-export function bootFreeMode(program: Command, argv: readonly string[]): BootFreeMode | undefined {
+export function bootFreeMode(
+    program: Command,
+    argv: readonly string[],
+    opts?: { allowFlagFastPath?: boolean },
+): BootFreeMode | undefined {
     const filtered = argv.filter((token) => !['--no-logo', '--cli-verbose', '-v'].includes(token));
     if (
-        filtered.length === 0 ||
-        filtered.includes('--help') ||
-        filtered.includes('-h') ||
-        (filtered.length === 1 && (filtered[0] === '--version' || filtered[0] === '-V'))
+        opts?.allowFlagFastPath !== false &&
+        (filtered.length === 0 ||
+            filtered.includes('--help') ||
+            filtered.includes('-h') ||
+            (filtered.length === 1 && (filtered[0] === '--version' || filtered[0] === '-V')))
     ) {
         return 'bare';
     }

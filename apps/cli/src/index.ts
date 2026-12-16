@@ -81,11 +81,15 @@ export async function main(argv = process.argv.slice(2), options: MainOptions = 
         startServer: options.startServer,
         loadProjectConfig: loadProjectConfigOrNull,
     });
-    const mode = bootFreeMode(bootProgram, argv);
+    // Fast-path `--help`/`--version` without booting SQLite or loading config unless the caller
+    // explicitly injected a DB adapter (e.g. bootstrap lifecycle tests verifying DB close).
+    const mode = bootFreeMode(bootProgram, argv, { allowFlagFastPath: options.db === undefined });
     if (mode !== undefined) {
         if (mode === 'config' || mode === 'status') {
             try {
-                bootContext.spurConfig = await loadSpurConfig(options.cwd, { embeddedSchemas: EMBEDDED_SPUR_SCHEMAS });
+                bootContext.spurConfig = await loadSpurConfig(options.cwd, {
+                    embeddedSchemas: EMBEDDED_SPUR_SCHEMAS,
+                });
             } catch (error) {
                 const message = errorMessage(error);
                 if (mode === 'status' && argv.includes('--json')) {

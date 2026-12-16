@@ -1067,7 +1067,7 @@ export class FeatureService {
                 if (newId === undefined) continue;
                 const raw = await this.ctx.fs.readFile(f.filePath);
                 const doc = MarkdownDocument.parse(raw, 'feature');
-                doc.setFrontmatterField('id', `"${newId}"`);
+                doc.setFrontmatterField('id', newId, { quote: true });
                 doc.setFrontmatterField('updated_at', now);
                 appendFeatureHistory(doc, now, `moved ${f.id} → ${newId}`);
                 const slug = basename(f.filePath)

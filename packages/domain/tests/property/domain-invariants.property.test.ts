@@ -285,4 +285,25 @@ describe('Domain Property Tests & Formal Invariants (BC-08, BC-09, BC-10)', () =
             await db.close();
         }
     });
+
+    test('PBT engine self-verification: shrinks counterexamples and rejects refuted/empty theorems', async () => {
+        // Verify checkProperty catches falsified predicate and shrinks integers/strings/arrays/records
+        await expect(
+            checkProperty(
+                'false-integer',
+                arb.record({
+                    n: arb.integer(1, 50),
+                    b: arb.boolean(),
+                    s: arb.string({ minLength: 1, maxLength: 10, alphabet: 'ab' }),
+                    xs: arb.array(arb.integer(1, 10), { minLength: 1, maxLength: 4 }),
+                }),
+                ({ n, b, s, xs }) => n < 1 && !b && s.length === 0 && xs.length === 0,
+                { numRuns: 10, seed: 42 },
+            ),
+        ).rejects.toThrow(/Minimal counterexample/);
+
+        // Verify proveExhaustive refutes false theorems and rejects empty domains
+        await expect(proveExhaustive('refuted', [1, 2], (x) => x !== 2)).rejects.toThrow(/REFUTED/);
+        await expect(proveExhaustive('empty', [], () => true)).rejects.toThrow(/vacuously checked 0 states/);
+    });
 });

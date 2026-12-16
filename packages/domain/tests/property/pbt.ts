@@ -50,10 +50,6 @@ export interface Arbitrary<T> {
 
 /** Generators namespace (`arb.*`). */
 export const arb = {
-    constant<T>(value: T): Arbitrary<T> {
-        return { generate: () => value };
-    },
-
     boolean(): Arbitrary<boolean> {
         return {
             generate: (rng) => rng.next() < 0.5,
@@ -71,8 +67,6 @@ export const arb = {
                 if (min <= 0 && max >= 0) yield 0;
                 const half = Math.trunc(v / 2);
                 if (half !== v && half >= min && half <= max) yield half;
-                const step = v > 0 ? v - 1 : v + 1;
-                if (step !== v && step >= min && step <= max) yield step;
             },
         };
     },
@@ -80,12 +74,6 @@ export const arb = {
     oneOf<T>(...items: readonly T[]): Arbitrary<T> {
         return {
             generate: (rng) => rng.pick(items),
-        };
-    },
-
-    fromArbitraries<T>(...arbs: readonly Arbitrary<T>[]): Arbitrary<T> {
-        return {
-            generate: (rng) => rng.pick(arbs).generate(rng),
         };
     },
 
@@ -246,8 +234,7 @@ export const arb = {
     chunkPartition(text: string, maxChunks = 8): Arbitrary<string[]> {
         return {
             generate(rng) {
-                if (text.length === 0) return [''];
-                const chunks = rng.int(1, Math.min(maxChunks, text.length));
+                const chunks = rng.int(1, Math.min(maxChunks, Math.max(1, text.length)));
                 const cuts = new Set<number>();
                 while (cuts.size < chunks - 1) {
                     cuts.add(rng.int(1, text.length - 1));
@@ -259,12 +246,6 @@ export const arb = {
                 }
                 return out;
             },
-        };
-    },
-
-    map<A, B>(base: Arbitrary<A>, fn: (a: A) => B): Arbitrary<B> {
-        return {
-            generate: (rng) => fn(base.generate(rng)),
         };
     },
 };
