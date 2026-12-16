@@ -25,6 +25,8 @@
 #   SPUR_INSTALL_SEARCH  install ripgrep and ast-grep (default: 1)
 #   SPUR_INSTALL_KEV     install/start Kev (default: 1)
 #   SPUR_INSTALL_ZG      install optional hybrid-search CLI (default: 0)
+#   SPUR_INSTALL_DAEMON  macOS only: install the gateway LaunchAgent (default: 1; port from
+#                        server.gateway.port / SPUR_GATEWAY_PORT)
 #   SPUR_SKIP_VERIFY  set to 1 to install WITHOUT checksum verification
 set -eu
 
@@ -87,6 +89,10 @@ if [ "${SPUR_INSTALL_KEV:-1}" != '0' ]; then
 fi
 if [ "${SPUR_INSTALL_ZG:-0}" != '0' ]; then
     set -- "$@" --with zg
+fi
+# launchd is macOS-only; Linux/WSL users start the gateway themselves (docs/install.md §2.2).
+if [ "${os}" = 'darwin' ] && [ "${SPUR_INSTALL_DAEMON:-1}" != '0' ]; then
+    set -- "$@" --daemon
 fi
 
 mkdir -p "${INSTALL_DIR}"

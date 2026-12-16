@@ -29,7 +29,7 @@ bun add -g @gobing-ai/superskill @gobing-ai/spur
 marketplace="${BUN_INSTALL:-$HOME/.bun}/install/global/node_modules/@gobing-ai"
 superskill install cc --verbose --magent team-stark-children --marketplace "$marketplace/superskill"
 superskill install sp --verbose --marketplace "$marketplace/spur"
-spur self install --with rg --with sg --with kev --json
+spur self install --with rg --with sg --with kev --daemon --json   # drop --daemon off macOS
 ```
 
 The two Superskill commands install agent adapters. `team-stark-children` also installs a
@@ -42,7 +42,8 @@ installation to Superskill using the bundled marketplace.
 ### Standalone binary
 
 On macOS or Linux (including WSL), the shell installer checks the binary's release checksum,
-seeds machine defaults and requests ripgrep, ast-grep and Kev setup. It uses your existing
+seeds machine defaults and requests ripgrep, ast-grep and Kev setup. On macOS it also installs
+the gateway LaunchAgent ([§2.2](#22-keep-the-gateway-running)); set `SPUR_INSTALL_DAEMON=0` to skip it. It uses your existing
 tools where possible and returns a nonzero exit if a selected step needs attention.
 
 ```sh
@@ -50,7 +51,7 @@ curl -fsSL https://raw.githubusercontent.com/gobing-ai/spur/main/scripts/install
 ```
 
 To install the binary and seeds only, download the script and use
-`SPUR_INSTALL_SEARCH=0 SPUR_INSTALL_KEV=0 sh ./install.sh`. Install the Bun packages and
+`SPUR_INSTALL_SEARCH=0 SPUR_INSTALL_KEV=0 SPUR_INSTALL_DAEMON=0 sh ./install.sh`. Install the Bun packages and
 adapters above when you want to connect a coding agent. See the
 [standalone release and installer options](../apps/cli/README.md#if-you-dont-have-bun--standalone-binary).
 
@@ -160,14 +161,43 @@ for one session. Config and env are read at startup, so restart the gateway afte
 
 ### 2.2 Keep the gateway running
 
-On macOS, install the LaunchAgent once so the gateway starts at login:
+On macOS, install the LaunchAgent once so the gateway starts at login (the shell installer and
+the Bun command in step 1 already do this):
 
 ```sh
 spur self install --daemon --json
 ```
 
-For a port other than 3000, pass `--port <n>` and set the same `server.gateway.port` in the YAML:
-the bridges read the port from config, not from the LaunchAgent.
+The LaunchAgent uses `server.gateway.port` from the YAML (default 3000). To change the port,
+change that setting and rerun the command; the bridges read the same setting. Rerunning is
+idempotent: an unchanged plist is left alone, a changed one is reloaded.
+
+On macOS, Spur keeps two user LaunchAgents running. Check both after setup or a reboot:
+
+| LaunchAgent | Installed by | Serves |
+| --- | --- | --- |
+| `ai.gobing.spur.gateway` | `spur self install --daemon` | the gateway, which starts project servers and their schedulers |
+| `ai.gobing.kev.serve` | `spur self install --with kev` | the local Kev decision maker on `127.0.0.1:8008` |
+
+```sh
+launchctl list | grep ai.gobing                      # both listed with a PID
+spur self status --json                              # gateway daemon state
+curl -fsS http://127.0.0.1:8008/v1/models >/dev/null && echo kev-ready
+```
+
+Both plists are generated, so reinstall with the commands above instead of copying or editing
+them. Two pitfalls:
+
+- **Credentials:** keep keys such as `TYPESAFE_API_KEY` in `~/.config/spur/.env`, never in a
+  plist, crontab or shell profile. Every `spur` process reads that file at startup, but a
+  variable that is already set wins, and an empty value counts as set. One `TYPESAFE_API_KEY=`
+  in a job's environment hides the file and turns every TypeSafe decision into a fallback.
+  `spur decision status` checks the shell you run it from, not the LaunchAgent's environment.
+- **Kev model cache on an external drive:** if `~/.cache/huggingface` points to a volume under
+  `/Volumes`, macOS asks for permission the first time Kev reads it from launchd. Until someone
+  allows it on that Mac's screen, Kev hangs at startup without logging anything. Allow Python
+  under System Settings → Privacy & Security → Files and Folders → Removable Volumes (or grant
+  Full Disk Access), then run `launchctl kickstart -k gui/$(id -u)/ai.gobing.kev.serve`.
 
 Elsewhere, or for a one-off session, run it in the background of the shell that launches your
 agents and wait for its startup message:

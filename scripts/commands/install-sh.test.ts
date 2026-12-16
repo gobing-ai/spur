@@ -131,20 +131,35 @@ describe('scripts/install.sh delegates machine setup to the installed binary (A9
         writeSums(`${sha256(FAKE_BIN)}  ${ASSET}\n`);
         const { code, stdout, stderr } = install();
         expect(code, stderr).toBe(0);
-        expect(stdout).toContain('fake-spur self install --with rg --with sg --with kev');
+        // macOS also keeps the gateway up through its LaunchAgent; elsewhere there is no LaunchAgent.
+        const daemon = process.platform === 'darwin' ? ' --daemon' : '';
+        expect(stdout).toContain(`fake-spur self install --with rg --with sg --with kev${daemon}\n`);
         expect(stdout).not.toContain('--with a2a');
         expect(existsSync(target)).toBe(true);
     });
 
     test('CLI-only setup skips tool installs, and zg remains available on request', () => {
         writeSums(`${sha256(FAKE_BIN)}  ${ASSET}\n`);
-        const cliOnly = { SPUR_INSTALL_SEARCH: '0', SPUR_INSTALL_KEV: '0' };
+        const cliOnly = { SPUR_INSTALL_SEARCH: '0', SPUR_INSTALL_KEV: '0', SPUR_INSTALL_DAEMON: '0' };
         const bare = install(cliOnly);
         expect(bare.code, bare.stderr).toBe(0);
         expect(bare.stdout).toContain('fake-spur self install\n');
         const zg = install({ ...cliOnly, SPUR_INSTALL_ZG: '1' });
         expect(zg.code, zg.stderr).toBe(0);
         expect(zg.stdout).toContain('fake-spur self install --with zg\n');
+    });
+
+    test('SPUR_INSTALL_DAEMON=0 opts out of the gateway LaunchAgent; the port comes from config, not a flag', () => {
+        writeSums(`${sha256(FAKE_BIN)}  ${ASSET}\n`);
+        const optedOut = install({ SPUR_INSTALL_DAEMON: '0' });
+        expect(optedOut.code, optedOut.stderr).toBe(0);
+        expect(optedOut.stdout).toContain('fake-spur self install --with rg --with sg --with kev\n');
+        const daemonOnly = install({ SPUR_INSTALL_SEARCH: '0', SPUR_INSTALL_KEV: '0' });
+        expect(daemonOnly.code, daemonOnly.stderr).toBe(0);
+        expect(daemonOnly.stdout).toContain(
+            process.platform === 'darwin' ? 'fake-spur self install --daemon\n' : 'fake-spur self install\n',
+        );
+        expect(daemonOnly.stdout).not.toContain('--port');
     });
 
     test("a failing setup is not swallowed: the binary stays and the exit code is the CLI's", () => {
