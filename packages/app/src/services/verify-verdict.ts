@@ -288,7 +288,13 @@ export function aggregateVerifyVerdict(input: AggregateVerdictInput): VerdictAgg
 
     if (reqs.length === 0 && acs.length === 0) return 'UNKNOWN';
 
-    if (reqs.some((r) => NORM(r.status) === 'UNMET') || acs.some((a) => NORM(a.status) === 'UNMET')) return 'FAIL';
+    // Closed-world fail-closed check: only 'MET', 'PARTIAL', and 'N/A' are non-failing row statuses.
+    // Any 'UNMET', 'NOT_MET', 'FAIL', empty, or unrecognized status fails closed as FAIL.
+    const isRowFail = (row: { status?: unknown }): boolean => {
+        const s = NORM(row.status);
+        return s !== 'MET' && s !== 'PARTIAL' && s !== 'N/A';
+    };
+    if (reqs.some(isRowFail) || acs.some(isRowFail)) return 'FAIL';
 
     let majorBlocked = false;
     for (const c of checks) {

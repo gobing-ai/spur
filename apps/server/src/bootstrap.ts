@@ -30,7 +30,11 @@ export { serverBootstrapConfig } from './server-config';
 export function createApp(appRt?: ApplicationRuntime, opts?: { fs?: FileSystem; ctx?: ServerContext }): Hono {
     const app = new Hono();
     mountMiddleware(app, appRt);
-    app.get('/openapi.json', async (c) => c.json(await generateOpenApiSpec({})));
+    let cachedOpenApiSpec: Promise<Awaited<ReturnType<typeof generateOpenApiSpec>>> | undefined;
+    app.get('/openapi.json', async (c) => {
+        cachedOpenApiSpec ??= generateOpenApiSpec({});
+        return c.json(await cachedOpenApiSpec);
+    });
     const ctx: ServerContext | undefined = opts?.ctx;
     const webDistPath = ctx?.webDistPath;
 

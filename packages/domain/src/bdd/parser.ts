@@ -62,6 +62,7 @@ export function parseFeature(content: string): ParsedFeature | null {
     let currentScenario: ParsedScenario | null = null;
     let inBackground = false;
     let inDocString = false;
+    let docStringIndent = 0;
     let docStringLines: string[] = [];
     let currentStep: ParsedStep | null = null;
     let currentTags: string[] = [];
@@ -84,13 +85,19 @@ export function parseFeature(content: string): ParsedFeature | null {
                 inDocString = false;
             } else {
                 inDocString = true;
+                docStringIndent = (raw ?? '').search(/\S|$/);
                 docStringLines = [];
             }
             continue;
         }
 
         if (inDocString) {
-            docStringLines.push(trimmed);
+            const rawLine = raw ?? '';
+            const stripped =
+                docStringIndent > 0 && rawLine.slice(0, docStringIndent).trim() === ''
+                    ? rawLine.slice(docStringIndent)
+                    : rawLine;
+            docStringLines.push(stripped);
             continue;
         }
 
@@ -107,13 +114,14 @@ export function parseFeature(content: string): ParsedFeature | null {
 
         // Feature
         if (trimmed.startsWith('Feature:')) {
+            descriptionLines.length = 0;
             feature = {
                 name: trimmed.substring(8).trim(),
                 ...(currentTags.length > 0 ? { tags: [...currentTags] } : {}),
                 scenarios: [],
             };
             currentTags = [];
-            // descriptionLines already initialized; keep collecting until first Scenario/Background
+            // descriptionLines reset for this Feature; keep collecting until first Scenario/Background
             continue;
         }
 
@@ -178,12 +186,9 @@ export function parseFeature(content: string): ParsedFeature | null {
             continue;
         }
 
-        // Data table / Examples rows
+        // Data table / Examples rows (preserve escaped `\|` inside cells)
         if (trimmed.startsWith('|')) {
-            const cells = trimmed
-                .split('|')
-                .slice(1, -1)
-                .map((c) => c.trim());
+            const cells = splitGherkinRow(trimmed);
 
             if (inExamples && currentScenario?.outline) {
                 if (exampleHeaders.length === 0) {
@@ -237,4 +242,38 @@ export function parseFeature(content: string): ParsedFeature | null {
     }
 
     return feature;
+}
+
+/**
+ * Split a Gherkin data-table row on unescaped `|` delimiters, preserving escaped `\|`
+ * and `\\` sequences inside cells.
+ */
+function splitGherkinRow(row: string): string[] {
+    const cells: string[] = [];
+    let current = '';
+    let inRow = false;
+    for (let i = 0; i < row.length; i++) {
+        const ch = row[i];
+        if (ch === '\\' && i + 1 < row.length) {
+            const next = row[i + 1];
+            if (next === '|' || next === '\\') {
+                current += next;
+                i++;
+                continue;
+            }
+            if (next === 'n') {
+                current += '\n';
+                i++;
+                continue;
+            }
+        }
+        if (ch === '|') {
+            if (inRow) cells.push(current.trim());
+            inRow = true;
+            current = '';
+            continue;
+        }
+        if (inRow) current += ch;
+    }
+    return cells;
 }

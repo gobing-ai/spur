@@ -186,40 +186,50 @@ export class TaskQueryOps {
         }
         const tasks: TaskSummary[] = [];
 
-        for (const name of entries) {
-            const [, wbs] = /^(\d{4})_.+\.md$/.exec(name) ?? [];
-            if (!wbs) continue;
-            // Read each file from the listed folder — not tasksDir — so a non-default
-            // `folder` lists and reads consistently from the same directory.
-            const actualPath = `${dir}/${name}`;
-            try {
-                const raw = await this.ctx.fs.readFile(actualPath);
-                const doc = MarkdownDocument.parse(raw, 'task');
-                const fm = doc.frontmatterData ?? {};
-                const { status, featureId } = taskMetadata(fm);
-                const parentWbs = (fm.parent_wbs as string | null) ?? undefined;
+        const candidates = entries
+            .map((name) => ({ name, wbs: /^(\d{4})_.+\.md$/.exec(name)?.[1] }))
+            .filter((entry): entry is { name: string; wbs: string } => entry.wbs !== undefined);
 
-                if (wantStatus !== undefined && wantStatus !== status) continue;
-                if (filters?.parentWbs !== undefined && filters.parentWbs !== parentWbs) continue;
-                if (filters?.featureId !== undefined && filters.featureId !== featureId) continue;
-                if (wantPhase !== undefined && wantPhase !== status) continue;
+        const BATCH = 32;
+        for (let i = 0; i < candidates.length; i += BATCH) {
+            const batch = candidates.slice(i, i + BATCH);
+            const batchRows = await Promise.all(
+                batch.map(async ({ name, wbs }) => {
+                    // Read each file from the listed folder — not tasksDir — so a non-default
+                    // `folder` lists and reads consistently from the same directory.
+                    const actualPath = `${dir}/${name}`;
+                    try {
+                        const raw = await this.ctx.fs.readFile(actualPath);
+                        const fm = MarkdownDocument.parseFrontmatterOnly(raw) ?? {};
+                        const { status, featureId } = taskMetadata(fm);
+                        const parentWbs = (fm.parent_wbs as string | null) ?? undefined;
 
-                // Promote the two fields every documented projection reads (session review):
-                // `dependencies[]` and `feature_id` used to be reachable only via `.frontmatter`.
-                const declaredDeps = Array.isArray(fm.dependencies)
-                    ? (fm.dependencies as unknown[]).filter((dep): dep is string => typeof dep === 'string')
-                    : [];
-                tasks.push({
-                    wbs,
-                    name: (fm.name as string) ?? name,
-                    status,
-                    filePath: actualPath,
-                    dependencies: declaredDeps,
-                    feature_id: (featureId as string | undefined) ?? null,
-                    frontmatter: fm as Record<string, unknown>,
-                });
-            } catch (error) {
-                throw new PlanningReadError(actualPath, error);
+                        if (wantStatus !== undefined && wantStatus !== status) return null;
+                        if (filters?.parentWbs !== undefined && filters.parentWbs !== parentWbs) return null;
+                        if (filters?.featureId !== undefined && filters.featureId !== featureId) return null;
+                        if (wantPhase !== undefined && wantPhase !== status) return null;
+
+                        // Promote the two fields every documented projection reads (session review):
+                        // `dependencies[]` and `feature_id` used to be reachable only via `.frontmatter`.
+                        const declaredDeps = Array.isArray(fm.dependencies)
+                            ? (fm.dependencies as unknown[]).filter((dep): dep is string => typeof dep === 'string')
+                            : [];
+                        return {
+                            wbs,
+                            name: (fm.name as string) ?? name,
+                            status,
+                            filePath: actualPath,
+                            dependencies: declaredDeps,
+                            feature_id: (featureId as string | undefined) ?? null,
+                            frontmatter: fm as Record<string, unknown>,
+                        };
+                    } catch (error) {
+                        throw new PlanningReadError(actualPath, error);
+                    }
+                }),
+            );
+            for (const row of batchRows) {
+                if (row !== null) tasks.push(row);
             }
         }
         return tasks;

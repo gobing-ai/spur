@@ -25,6 +25,7 @@
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { getEnvVar } from '@gobing-ai/spur-config';
+import { uniqueTempPath } from '@gobing-ai/spur-domain';
 import { NodeSyncProcessExecutor } from '@gobing-ai/ts-runtime';
 
 /** Base directory for the probes; `git` is the test seam (a fake runner instead of spawning). */
@@ -199,8 +200,9 @@ export function commitGuardStart(run: string, options: CommitGuardOptions = {}):
     };
     const abs = at(options, artifactPath(run));
     mkdirSync(join(abs, '..'), { recursive: true });
-    writeFileSync(`${abs}.tmp`, `${JSON.stringify(snapshot, null, 2)}\n`);
-    renameSync(`${abs}.tmp`, abs); // atomic: a concurrent reader never sees a half-written snapshot
+    const tmp = uniqueTempPath(abs, 'guard');
+    writeFileSync(tmp, `${JSON.stringify(snapshot, null, 2)}\n`);
+    renameSync(tmp, abs); // atomic: a concurrent reader never sees a half-written snapshot
     return report(0);
 }
 

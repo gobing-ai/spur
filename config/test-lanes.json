@@ -359,6 +359,10 @@
                 "reason": "direct"
             },
             {
+                "path": "packages/app/tests/services/remote-writer-receipt.test.ts",
+                "reason": "direct"
+            },
+            {
                 "path": "packages/app/tests/services/run-storage.test.ts",
                 "reason": "direct"
             },

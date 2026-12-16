@@ -17,17 +17,32 @@ export interface RemoteWriterReceipt {
     executor: string;
 }
 
+/** Strict Git ref-format check for `lane/<name>` branches (rejects `..`, `@{`, `.lock`, trailing `/`, spaces). */
+function isValidLaneBranch(branch: string): boolean {
+    if (!branch.startsWith('lane/') || branch.length <= 'lane/'.length) return false;
+    if (branch.endsWith('/') || branch.endsWith('.') || branch.endsWith('.lock')) return false;
+    if (branch.includes('..') || branch.includes('//') || branch.includes('@{') || branch.includes('\\')) return false;
+    for (let i = 0; i < branch.length; i++) {
+        const code = branch.charCodeAt(i);
+        if (code <= 0x20 || code === 0x7f) return false;
+    }
+    if (/[~^:?*[]/.test(branch)) return false;
+    const segments = branch.split('/');
+    return segments.every((seg) => seg.length > 0 && !seg.startsWith('.') && !seg.endsWith('.lock'));
+}
+
 /** Narrow untrusted receipt JSON onto a pinned commit; reject anything not descended from a base id. */
 export function remoteWriterReceipt(value: unknown): RemoteWriterReceipt | undefined {
     if (value === null || typeof value !== 'object') return undefined;
     const { branch, base, commit, executor } = value as Partial<RemoteWriterReceipt>;
     if (
         typeof branch !== 'string' ||
-        !branch.startsWith('lane/') ||
+        !isValidLaneBranch(branch) ||
         typeof base !== 'string' ||
         !GIT_OBJECT_ID.test(base) ||
         typeof commit !== 'string' ||
         !GIT_OBJECT_ID.test(commit) ||
+        base.length !== commit.length ||
         base === commit ||
         typeof executor !== 'string' ||
         executor.trim() === ''

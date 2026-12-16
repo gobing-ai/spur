@@ -43,6 +43,7 @@
 
 import { hostname } from 'node:os';
 import { basename, dirname, join } from 'node:path';
+import { uniqueTempPath } from '@gobing-ai/spur-domain';
 import type { FileSystem } from '@gobing-ai/ts-runtime';
 import { ensureDurablePlaneIgnored } from '../services/durable-plane-ignore';
 import { resolveDurableArtifactPath } from './actions/run-path';
@@ -191,7 +192,7 @@ async function atomicWriteReceipt(fs: FileSystem, path: string, receipt: Feature
     ensureDurablePlaneIgnored(receipt.workdir);
     await fs.ensureDir(dirname(path));
     const body = `${JSON.stringify(receipt, null, 4)}\n`;
-    const tmp = `${path}.tmp`;
+    const tmp = uniqueTempPath(path, 'receipt');
     await fs.writeFile(tmp, body);
     await fs.rename(tmp, path);
 }
@@ -444,7 +445,16 @@ export async function validateFeatureVerificationReceipt(
         };
     }
 
-    const paths = featureReceiptPaths(options.runDir, options.featureId, latest.runId);
+    let paths: FeatureReceiptPaths;
+    try {
+        paths = featureReceiptPaths(options.runDir, options.featureId, latest.runId);
+    } catch (err) {
+        return {
+            ok: false,
+            reason: 'malformed',
+            detail: String(err),
+        };
+    }
     try {
         const runScoped = await readReceiptCopy(fs, paths.runScoped, 'run-scoped');
         if (JSON.stringify(runScoped) !== JSON.stringify(latest)) {

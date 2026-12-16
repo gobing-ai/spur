@@ -1,5 +1,5 @@
 import type { Command } from '@commander-js/extra-typings';
-import { FeatureCheckService, isFeatureFile, resolvePlanningFolders } from '@gobing-ai/spur-app';
+import { FeatureCheckService, isFeatureFile, readPlanningSnapshot, resolvePlanningFolders } from '@gobing-ai/spur-app';
 import type { CliContext } from '../../context';
 import { toEnvelopeJson, writeJsonError } from '../../output';
 import { SHARED_OPTIONS } from '../shared-options';
@@ -63,6 +63,18 @@ export function registerFeatureCheckCommand(feature: Command, context: CliContex
                           .filter((n): n is string => n !== undefined);
 
                 const results = [];
+                const receiptRunPort = await makeReceiptRunPort(context);
+                // When checking multiple features, build ONE shared snapshot so L4 task linkage
+                // resolves in O(1) per feature instead of re-reading every task folder F times.
+                const snapshot =
+                    ids.length > 1 && options.fix !== true
+                        ? await readPlanningSnapshot({
+                              fs: context.fs,
+                              taskDirs: tasksDirs,
+                              featuresDir,
+                              tolerant: true,
+                          })
+                        : undefined;
                 for (const fid of ids) {
                     const fileName = entries.find((n) => isFeatureFile(n, fid));
                     if (!fileName) {
@@ -80,7 +92,8 @@ export function registerFeatureCheckCommand(feature: Command, context: CliContex
                         // Receipt validation (0915) needs the run store: terminal
                         // recording-run status, persisted definition identity and
                         // artifact registration.
-                        receiptRunPort: await makeReceiptRunPort(context),
+                        receiptRunPort,
+                        ...(snapshot !== undefined ? { snapshot } : {}),
                         severityOverrides: resolved.severityOverrides,
                         asStatus: options.as,
                         fix: options.fix === true,

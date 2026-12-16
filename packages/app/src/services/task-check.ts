@@ -19,6 +19,7 @@ import {
     type SectionMatrix,
     type Severity,
 } from './planning-check-base';
+import type { PlanningSnapshot } from './planning-snapshot';
 import { applyStructuralRepairs, type StructuralRepair } from './structural-repair';
 import { evaluateTaskEvidence, type TaskEvidenceDeps } from './task-evidence-precheck';
 import { isTaskFrozen, undeprecateTaskCommand } from './task-freeze';
@@ -126,6 +127,12 @@ export class TaskCheckService extends PlanningCheckService {
              * Absent -> the original per-check scan, unchanged.
              */
             childIndex?: ReadonlyMap<string, ReadonlyArray<{ wbs: string; status: string }>>;
+            /**
+             * Operation-scoped corpus snapshot. When supplied, L1 WBS collision checks and all L4
+             * relational lookups (feature status, parent_wbs, dependencies, rollup, readiness)
+             * resolve in O(1) from the snapshot instead of re-walking the corpus per task.
+             */
+            snapshot?: PlanningSnapshot;
             /** Repair structural findings (heading presence/level/order, R-item checkboxes) in place before validating (task 0619). */
             fix?: boolean;
             /**
@@ -144,7 +151,12 @@ export class TaskCheckService extends PlanningCheckService {
         },
     ): Promise<CheckResult> {
         const strict = options?.strict === true;
-        const rawSource = await this.fs.readFile(filePath);
+        const snapshot = options?.snapshot;
+        const snapshotRecord = snapshot?.tasksByWbs.get(wbs)?.find((t) => t.filePath === filePath);
+        const rawSource =
+            options?.fix === true || snapshotRecord === undefined
+                ? await this.fs.readFile(filePath)
+                : snapshotRecord.raw;
         let raw = rawSource;
         let repairs: StructuralRepair[] = [];
         if (options?.fix === true) {
@@ -190,7 +202,7 @@ export class TaskCheckService extends PlanningCheckService {
         // enforced the invariant on the per-task path every pipeline guard actually runs — which is
         // how two `1183` files reached an integration in this repo (see execution-worktree-landing.md
         // § WT-4 for the sweep the same gap required before this check existed).
-        await this.runWbsCollisionCheck(dirname(filePath), wbs, findings);
+        await this.runWbsCollisionCheck(dirname(filePath), wbs, findings, snapshot);
 
         // ── L2: Section presence (warning-first, gate:true hard) ──
         this.runL2(doc, entry, findings, raw);
@@ -200,16 +212,16 @@ export class TaskCheckService extends PlanningCheckService {
         // ── L4: Traceability — feature_id edges, parent_wbs, dependencies, AC coverage
         const tasksDir = dirname(filePath);
         const featuresDir = join(dirname(tasksDir), 'features');
-        await this.runL4(fm, effectiveStatus, findings, featuresDir, tasksDir, wbs);
+        await this.runL4(fm, effectiveStatus, findings, featuresDir, tasksDir, wbs, snapshot);
 
         // ── L4 roll-up (0121, R1–R3): parent↔child status drift + roster presence.
         // Inert unless one or more sibling tasks declare parent_wbs == this wbs.
-        await this.runL4Rollup(wbs, effectiveStatus, findings, tasksDir, options?.childIndex);
+        await this.runL4Rollup(wbs, effectiveStatus, findings, tasksDir, options?.childIndex ?? snapshot?.childIndex);
 
         // ── L4 readiness (0211/R4): dependencies and gate-like prose are prerequisites.
         // Terminal tasks are completion records, not readiness candidates.
         if (!['done', 'cancelled', 'deprecated'].includes(effectiveStatus)) {
-            await this.runL4Readiness(fm, wbs, effectiveStatus, findings, tasksDir);
+            await this.runL4Readiness(fm, wbs, effectiveStatus, findings, tasksDir, snapshot);
         }
 
         // ── Implement-readiness prechecks (1002 R1): size limits + evidence channel.
@@ -299,8 +311,16 @@ export class TaskCheckService extends PlanningCheckService {
      * folders. Reuses {@link TaskLocator.findDuplicateWbs} — the same scan `task check` (corpus
      * mode) reports from, so the per-task gate and the corpus report cannot disagree.
      */
-    private async runWbsCollisionCheck(tasksDir: string, wbs: string, findings: CheckFindings[]): Promise<void> {
-        const group = (await this.locatorFor(tasksDir).findDuplicateWbs()).find((hits) => hits[0]?.wbs === wbs);
+    private async runWbsCollisionCheck(
+        tasksDir: string,
+        wbs: string,
+        findings: CheckFindings[],
+        snapshot?: PlanningSnapshot,
+    ): Promise<void> {
+        const group =
+            snapshot !== undefined
+                ? snapshot.tasksByWbs.get(wbs)?.map((hit) => ({ filePath: hit.filePath }))
+                : (await this.locatorFor(tasksDir).findDuplicateWbs()).find((hits) => hits[0]?.wbs === wbs);
         if (group === undefined || group.length < 2) return;
         findings.push({
             layer: 'L1',
@@ -373,6 +393,7 @@ export class TaskCheckService extends PlanningCheckService {
         featuresDir: string,
         tasksDir: string,
         wbs: string,
+        snapshot?: PlanningSnapshot,
     ): Promise<void> {
         // Resolve feature_id from either snake_case or legacy kebab-case key.
         const featureId = (fm.feature_id as string | undefined) ?? (fm['feature-id'] as string | undefined);
@@ -381,7 +402,11 @@ export class TaskCheckService extends PlanningCheckService {
 
         // ── feature_id edge ──
         if (featureId && featureId.length > 0) {
-            const featurePath = await this.findFeatureFile(featuresDir, featureId);
+            const snapFeature = snapshot?.featuresById?.get(featureId)?.[0];
+            const featurePath =
+                snapshot?.featuresById !== undefined
+                    ? (snapFeature?.filePath ?? null)
+                    : await this.findFeatureFile(featuresDir, featureId);
             if (featurePath === null) {
                 findings.push({
                     layer: 'L4',
@@ -391,7 +416,10 @@ export class TaskCheckService extends PlanningCheckService {
                     message: `Feature "${featureId}" not found in ${featuresDir}`,
                 });
             } else {
-                const featureStatus = await this.readFeatureStatus(featurePath);
+                const featureStatus =
+                    snapFeature !== undefined
+                        ? ((snapFeature.frontmatter.status as string | undefined) ?? null)
+                        : await this.readFeatureStatus(featurePath);
                 // Task 0339 (R1/R2): a terminal task under a terminal feature is the
                 // correct end state — flag only when the task itself is still live
                 // (backlog/todo/wip/testing/blocked), since that genuinely needs re-parenting.
@@ -439,7 +467,10 @@ export class TaskCheckService extends PlanningCheckService {
 
         // ── parent_wbs edge ──
         if (parentWbs && parentWbs.length > 0) {
-            const parentPath = await this.findTaskFile(tasksDir, parentWbs);
+            const parentPath =
+                snapshot !== undefined
+                    ? (snapshot.tasksByWbs.get(parentWbs)?.[0]?.filePath ?? null)
+                    : await this.findTaskFile(tasksDir, parentWbs);
             if (parentPath === null) {
                 findings.push({
                     layer: 'L4',
@@ -465,7 +496,11 @@ export class TaskCheckService extends PlanningCheckService {
                 if (wbsMatch) {
                     const depWbs = wbsMatch[1];
                     if (!depWbs) continue;
-                    const depPath = await this.findTaskFile(tasksDir, depWbs);
+                    const snapDep = snapshot?.tasksByWbs.get(depWbs)?.[0];
+                    const depPath =
+                        snapshot !== undefined
+                            ? (snapDep?.filePath ?? null)
+                            : await this.findTaskFile(tasksDir, depWbs);
                     if (depPath === null) {
                         findings.push({
                             layer: 'L4',
@@ -479,11 +514,14 @@ export class TaskCheckService extends PlanningCheckService {
                     if (!taskLive) continue;
                     // Read the already-resolved file rather than re-locating it via readTaskSnapshot.
                     let depStatus: unknown;
-                    try {
-                        depStatus = MarkdownDocument.parse(await this.fs.readFile(depPath), 'task').frontmatterData
-                            ?.status;
-                    } catch {
-                        continue;
+                    if (snapDep !== undefined) {
+                        depStatus = snapDep.frontmatter.status;
+                    } else {
+                        try {
+                            depStatus = MarkdownDocument.parseFrontmatterOnly(await this.fs.readFile(depPath))?.status;
+                        } catch {
+                            continue;
+                        }
                     }
                     if (!isTaskFrozen(typeof depStatus === 'string' ? depStatus : null)) continue;
                     findings.push({
@@ -567,6 +605,7 @@ export class TaskCheckService extends PlanningCheckService {
         status: string,
         findings: CheckFindings[],
         tasksDir: string,
+        snapshot?: PlanningSnapshot,
     ): Promise<void> {
         if (status === 'blocked') {
             findings.push({
@@ -580,7 +619,16 @@ export class TaskCheckService extends PlanningCheckService {
 
         for (const depWbs of this.extractDependencyWbs(fm.dependencies)) {
             if (depWbs === wbs) continue;
-            await this.checkDependencyReadiness(depWbs, wbs, findings, tasksDir, new Set([wbs]), false);
+            await this.checkDependencyReadiness(
+                depWbs,
+                wbs,
+                findings,
+                tasksDir,
+                new Set([wbs]),
+                false,
+                false,
+                snapshot,
+            );
         }
     }
 
@@ -612,6 +660,7 @@ export class TaskCheckService extends PlanningCheckService {
         seen: Set<string>,
         transitive: boolean,
         proseSeeded = false,
+        snapshot?: PlanningSnapshot,
     ): Promise<string | null> {
         if (seen.has(depWbs)) {
             // R3: report a cycle only when it rests on at least one frontmatter
@@ -629,7 +678,10 @@ export class TaskCheckService extends PlanningCheckService {
             return null;
         }
 
-        const dep = await this.readTaskSnapshot(tasksDir, depWbs);
+        const dep =
+            snapshot?.taskSnapshotByWbs !== undefined
+                ? (snapshot.taskSnapshotByWbs.get(depWbs) ?? null)
+                : await this.readTaskSnapshot(tasksDir, depWbs);
         if (dep === null) return null;
 
         let firstBlocked: string | null = null;
@@ -646,8 +698,10 @@ export class TaskCheckService extends PlanningCheckService {
 
         const nextSeen = new Set(seen);
         nextSeen.add(depWbs);
+        // Always traverse transitive dependencies even when `firstBlocked` is already set so
+        // prerequisite cycles and deeper blockers are never silently skipped by `??=` short-circuiting.
         for (const childDep of dep.dependencies) {
-            firstBlocked ??= await this.checkDependencyReadiness(
+            const childBlocked = await this.checkDependencyReadiness(
                 childDep,
                 rootWbs,
                 findings,
@@ -655,7 +709,11 @@ export class TaskCheckService extends PlanningCheckService {
                 nextSeen,
                 true,
                 proseSeeded,
+                snapshot,
             );
+            if (firstBlocked === null && childBlocked !== null) {
+                firstBlocked = childBlocked;
+            }
         }
         return firstBlocked;
     }
@@ -695,7 +753,7 @@ export class TaskCheckService extends PlanningCheckService {
         if (path === null) return null;
         try {
             const raw = await this.fs.readFile(path);
-            const fm = MarkdownDocument.parse(raw, 'task').frontmatterData ?? {};
+            const fm = MarkdownDocument.parseFrontmatterOnly(raw) ?? {};
             return {
                 wbs,
                 status: (fm.status as string | undefined) ?? 'backlog',
@@ -712,7 +770,7 @@ export class TaskCheckService extends PlanningCheckService {
      * skipped; a missing/unreadable dir yields no sub-tasks (the check stays inert).
      */
     private async findChildren(tasksDir: string, wbs: string): Promise<{ wbs: string; status: string }[]> {
-        const kids: { wbs: string; status: string }[] = [];
+        const candidates: Array<{ filePath: string; kidWbs: string }> = [];
         for (const dir of this.locatorFor(tasksDir).folderDirs()) {
             let entries: string[];
             try {
@@ -725,15 +783,31 @@ export class TaskCheckService extends PlanningCheckService {
                 if (m === null) continue;
                 const kidWbs = m[1];
                 if (kidWbs === undefined || kidWbs === wbs) continue; // skip self
-                try {
-                    const raw = await this.fs.readFile(`${dir}/${name}`);
-                    const fm = MarkdownDocument.parse(raw, 'task').frontmatterData ?? {};
-                    const parent = (fm.parent_wbs as string | undefined) ?? (fm['parent-wbs'] as string | undefined);
-                    if (parent !== wbs) continue;
-                    kids.push({ wbs: kidWbs, status: (fm.status as string) ?? 'backlog' });
-                } catch {
-                    // Unreadable/malformed sibling — skip; it surfaces under its own check.
-                }
+                candidates.push({ filePath: `${dir}/${name}`, kidWbs });
+            }
+        }
+        const kids: { wbs: string; status: string }[] = [];
+        const BATCH = 32;
+        for (let i = 0; i < candidates.length; i += BATCH) {
+            const batch = candidates.slice(i, i + BATCH);
+            const batchKids = await Promise.all(
+                batch.map(async ({ filePath, kidWbs }) => {
+                    try {
+                        const raw = await this.fs.readFile(filePath);
+                        if (!raw.includes(wbs)) return null;
+                        const fm = MarkdownDocument.parseFrontmatterOnly(raw) ?? {};
+                        const parent =
+                            (fm.parent_wbs as string | undefined) ?? (fm['parent-wbs'] as string | undefined);
+                        if (parent !== wbs) return null;
+                        return { wbs: kidWbs, status: (fm.status as string) ?? 'backlog' };
+                    } catch {
+                        // Unreadable/malformed sibling — skip; it surfaces under its own check.
+                        return null;
+                    }
+                }),
+            );
+            for (const kid of batchKids) {
+                if (kid !== null) kids.push(kid);
             }
         }
         return kids;
@@ -758,8 +832,7 @@ export class TaskCheckService extends PlanningCheckService {
     private async readFeatureStatus(featurePath: string): Promise<string | null> {
         try {
             const raw = await this.fs.readFile(featurePath);
-            const doc = MarkdownDocument.parse(raw, 'feature');
-            const fm = doc.frontmatterData ?? {};
+            const fm = MarkdownDocument.parseFrontmatterOnly(raw) ?? {};
             return (fm.status as string) ?? null;
         } catch {
             return null;

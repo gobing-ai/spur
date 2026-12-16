@@ -839,6 +839,15 @@ export {
 export { BusPlanningEventEmitter, type PlanningEventMap } from './services/planning-events';
 export type { PlanningReadiness, PlanningReadinessContext } from './services/planning-readiness';
 export { PlanningReadinessService } from './services/planning-readiness';
+export {
+    assertPlanningSnapshotComplete,
+    type PlanningDiagnostic,
+    type PlanningFeatureRecord,
+    type PlanningSnapshot,
+    type PlanningTaskEdgeSnapshot,
+    type PlanningTaskRecord,
+    readPlanningSnapshot,
+} from './services/planning-snapshot';
 export type {
     CapturingEmitter,
     EntityRef,

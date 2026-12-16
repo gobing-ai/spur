@@ -100,7 +100,7 @@ export function extractTaskSpecSummary(raw: string): TaskSpecSummary {
         const declaredRequirements: string[] = [];
         if (reqBody !== null && !requirementsEmpty) {
             const seen = new Set<string>();
-            for (const match of reqBody.matchAll(/^\s*-\s*\[[ xX]\]\s*(R\d+)\b/gm)) {
+            for (const match of reqBody.matchAll(/^\s*-\s*(?:\[[ xX]\]\s*)?(R\d+)\b/gm)) {
                 const id = match[1]?.toUpperCase();
                 if (id && !seen.has(id)) {
                     seen.add(id);
@@ -180,6 +180,15 @@ async function readVerdictFrom(fs: FileSystem, path: string, wbs: string): Promi
     }
     if (typeof parsed !== 'object' || parsed === null || !('verdict' in parsed)) {
         return { artifact: undefined, path, readError: 'missing required `verdict` field', missing: false };
+    }
+    const rawVerdict = (parsed as { verdict?: unknown }).verdict;
+    if (rawVerdict !== 'PASS' && rawVerdict !== 'PARTIAL' && rawVerdict !== 'FAIL' && rawVerdict !== 'UNKNOWN') {
+        return {
+            artifact: undefined,
+            path,
+            readError: `invalid verdict value ${JSON.stringify(rawVerdict)} (expected PASS, PARTIAL, FAIL, or UNKNOWN)`,
+            missing: false,
+        };
     }
     // 1042 R1: bind the artifact's explicit identity to the requested WBS before
     // its rows can authorize anything. A present `wbs` must match exactly;
@@ -489,8 +498,11 @@ export function evaluateDoneTransition(input: GuardInput): GuardOutcome {
     };
 }
 
-/** Pick the harsher of two verdicts (FAIL > PARTIAL > UNKNOWN > PASS). */
+/** Pick the harsher of two verdicts (FAIL > PARTIAL > UNKNOWN > PASS). Unknown strings fail closed as FAIL. */
 function harshnessMax(a: VerdictAggregate, b: VerdictAggregate): VerdictAggregate {
-    const rank: Record<VerdictAggregate, number> = { PASS: 0, UNKNOWN: 1, PARTIAL: 2, FAIL: 3 };
-    return rank[a] >= rank[b] ? a : b;
+    const rank: Record<string, number> = { PASS: 0, UNKNOWN: 1, PARTIAL: 2, FAIL: 3 };
+    const rankA = Object.hasOwn(rank, a) ? (rank[a] as number) : 3;
+    const rankB = Object.hasOwn(rank, b) ? (rank[b] as number) : 3;
+    if (!Object.hasOwn(rank, a) || !Object.hasOwn(rank, b)) return 'FAIL';
+    return rankA >= rankB ? a : b;
 }

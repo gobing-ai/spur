@@ -14,8 +14,16 @@
  */
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
-import ts from 'typescript';
+import type * as TypeScript from 'typescript';
 import type { BuildArtifact, BuildResult } from './compile';
+
+let cachedTs: typeof TypeScript | undefined;
+function getTs(): typeof TypeScript {
+    if (cachedTs === undefined) {
+        cachedTs = require('typescript') as typeof TypeScript;
+    }
+    return cachedTs;
+}
 
 /** Declared shape the generated artifact must contain (frozen output, task 0988). */
 export const BOARD_DECLARATION_REQUIRED_LINES: readonly string[] = [
@@ -108,6 +116,7 @@ export interface EmitKitTypesOptions {
  * Fails loudly if the compiler did not produce exactly one declaration file.
  */
 export function renderBoardDeclaration(sourceRoot: string): string {
+    const ts = getTs();
     const authoringSource = boardAuthoringSource(sourceRoot);
     const program = ts.createProgram({ rootNames: [authoringSource], options: declarationOptions() });
     const source = program.getSourceFile(authoringSource);
@@ -142,7 +151,8 @@ export function renderBoardDeclaration(sourceRoot: string): string {
 }
 
 /** Compiler options for a declaration-only emit (no project tsconfig is loaded here). */
-function declarationOptions(): ts.CompilerOptions {
+function declarationOptions(): TypeScript.CompilerOptions {
+    const ts = getTs();
     return {
         declaration: true,
         emitDeclarationOnly: true,
@@ -159,6 +169,7 @@ function declarationOptions(): ts.CompilerOptions {
 
 /** Kit declarations: path relative to {@link kitSourceRoot} -> declaration text. */
 export function renderKitDeclarations(sourceRoot: string): Map<string, string> {
+    const ts = getTs();
     const authoringSource = kitAuthoringSource(sourceRoot);
     const sourceRootComponents = kitSourceRoot(sourceRoot);
     const program = ts.createProgram({ rootNames: [authoringSource], options: declarationOptions() });
@@ -259,7 +270,7 @@ export async function emitBoardDeclarations(options: EmitBoardTypesOptions): Pro
 }
 
 /** Formatting host for compiler diagnostics (no project tsconfig is loaded here). */
-function hostFor(source: ts.SourceFile): ts.FormatDiagnosticsHost {
+function hostFor(source: TypeScript.SourceFile): TypeScript.FormatDiagnosticsHost {
     return {
         getCanonicalFileName: (f) => f,
         getCurrentDirectory: () => dirname(source.fileName),

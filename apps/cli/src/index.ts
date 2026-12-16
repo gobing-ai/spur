@@ -16,9 +16,6 @@ import { getEnvVar, getEnvVars, type SpurAppConfig, type SpurConfig } from '@gob
 import { loadSpurConfig, resolveConfigFile } from '@gobing-ai/spur-config/loader';
 import type { DbAdapter } from '@gobing-ai/spur-domain';
 import type { ApplicationRuntime } from '@gobing-ai/ts-infra/application';
-import { runNodeApplication } from '@gobing-ai/ts-infra/application-node';
-import figlet from 'figlet';
-import standard from 'figlet/fonts/Standard';
 import { bootFreeMode } from './boot-free-route';
 import { registerAgentCommand } from './commands/agent';
 import { registerBuilderCommand } from './commands/builder';
@@ -148,6 +145,7 @@ export async function main(argv = process.argv.slice(2), options: MainOptions = 
 
     try {
         if (configFile !== undefined) {
+            const { runNodeApplication } = await import('@gobing-ai/ts-infra/application-node');
             // Bootstrap through runNodeApplication — standard path (R1).
             // `bootstrap` is project-shaped (0641 split); the app section comes from
             // the merged load, so the appConfig validator is dropped and
@@ -271,10 +269,18 @@ async function runCommandDispatch(
     }
 }
 
-/** Render the startup ASCII banner without runtime font file I/O. */
+/** Pre-rendered figlet Standard banner for `spur` (byte-identical to figlet.textSync). */
+const SPUR_BANNER =
+    '                       \n' +
+    '  ___ _ __  _   _ _ __ \n' +
+    " / __| '_ \\| | | | '__|\n" +
+    ' \\__ \\ |_) | |_| | |   \n' +
+    ' |___/ .__/ \\__,_|_|   \n' +
+    '     |_|               ';
+
+/** Render the startup ASCII banner without runtime font parsing or file I/O. */
 export function bannerText(): string {
-    figlet.parseFont('Standard', standard);
-    return figlet.textSync(CLI_CONFIG.binaryLabel, { font: 'Standard' });
+    return SPUR_BANNER;
 }
 
 /**

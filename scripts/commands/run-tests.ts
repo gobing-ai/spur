@@ -50,6 +50,7 @@ import {
     startCanonicalRun,
 } from '@gobing-ai/spur-app';
 import { getEnvVar, getEnvVars } from '@gobing-ai/spur-config';
+import { isProcessAlive } from '@gobing-ai/spur-domain';
 import { heavyFiles, LANE_MANIFEST_PATH } from './test-lanes';
 import { windowsTestSuiteTermination } from './test-suite-termination';
 
@@ -368,17 +369,6 @@ async function runHeavyPhases(isolatedConfig: string, suiteArgs: string[], phase
         if (firstFailure === 0) firstFailure = code;
     }
     return firstFailure;
-}
-
-function isProcessAlive(pid: number): boolean {
-    if (!Number.isInteger(pid) || pid <= 0) return false;
-    try {
-        process.kill(pid, 0);
-        return true;
-    } catch (error) {
-        // EPERM means the process exists under another user; ESRCH means it is gone.
-        return (error as NodeJS.ErrnoException).code === 'EPERM';
-    }
 }
 
 // Canonical coverage window (task 1203 R1): invalidate prior certification and capture

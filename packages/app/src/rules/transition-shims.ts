@@ -21,7 +21,7 @@
  * code (0 pass, 1 findings, 2 usage).
  */
 
-import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
 
 const MARKER_RE = /@transition-shim\(\s*([a-z0-9][a-z0-9-]*)\s*\)/g;
@@ -68,10 +68,22 @@ interface Violation {
 /** Default manifest, relative to the checked project root. */
 export const DEFAULT_SHIM_MANIFEST = 'config/transition-shims.json';
 
-/** Walk a root and return marker id -> repo-relative files. */
+const MARKER_NEEDLE = '@transition-shim(';
+const MAX_SHIM_SCAN_BYTES = 2 * 1024 * 1024;
+
+/** Walk a root and return marker id -> repo-relative files. Guards against symlink cycles. */
 function scanMarkers(cwd: string, roots: string[]): Map<string, Set<string>> {
     const found = new Map<string, Set<string>>();
+    const visitedDirs = new Set<string>();
     const walk = (dir: string): void => {
+        let realDir: string;
+        try {
+            realDir = realpathSync(dir);
+        } catch {
+            return;
+        }
+        if (visitedDirs.has(realDir)) return;
+        visitedDirs.add(realDir);
         let entries: string[];
         try {
             entries = readdirSync(dir);
@@ -91,7 +103,7 @@ function scanMarkers(cwd: string, roots: string[]): Map<string, Set<string>> {
                 walk(abs);
                 continue;
             }
-            if (!st.isFile()) continue;
+            if (!st.isFile() || st.size > MAX_SHIM_SCAN_BYTES) continue;
             // Test files legitimately embed shim markers as fixtures; the gate's own
             // test lives beside it since the W1 relocation (1001).
             if (/\.test\.tsx?$/.test(name)) continue;
@@ -101,6 +113,8 @@ function scanMarkers(cwd: string, roots: string[]): Map<string, Set<string>> {
             } catch {
                 continue; // binary or unreadable — markers are text only
             }
+            // Fast substring rejection avoids regex allocation on 99.9% of source files.
+            if (!text.includes(MARKER_NEEDLE)) continue;
             for (const m of text.matchAll(MARKER_RE)) {
                 const id = m[1] as string;
                 const file = relative(cwd, abs);
@@ -124,33 +138,46 @@ function loadManifest(path: string): { entries: ManifestEntry[]; raw: string | n
     } catch (error) {
         return { entries: [], raw: `malformed JSON at ${path}: ${String(error)}` };
     }
-    const entries = (parsed as { entries?: unknown[] }).entries;
+    if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
+        return { entries: [], raw: `${path}: manifest root must be a JSON object` };
+    }
+    const entries = (parsed as { entries?: unknown }).entries;
     if (!Array.isArray(entries)) return { entries: [], raw: `${path}: missing "entries" array` };
     return { entries: entries as ManifestEntry[], raw: null };
 }
 
-function validateEntry(e: ManifestEntry, violations: Violation[]): void {
+function validateEntry(e: unknown, violations: Violation[]): string | null {
+    if (e === null || typeof e !== 'object' || Array.isArray(e)) {
+        violations.push({
+            kind: 'incomplete',
+            id: '<invalid>',
+            message: 'manifest entry must be a non-null object',
+        });
+        return '<invalid>';
+    }
+    const entry = e as Partial<ManifestEntry>;
     const field = (key: keyof ManifestEntry, value: unknown, why: string): void => {
         if (typeof value !== 'string' || value.trim() === '') {
             violations.push({
                 kind: 'incomplete',
-                id: typeof e.id === 'string' ? e.id : '<missing>',
-                message: `manifest entry ${JSON.stringify(e.id ?? null)} is missing required field "${key}"${why}`,
+                id: typeof entry.id === 'string' ? entry.id : '<missing>',
+                message: `manifest entry ${JSON.stringify(entry.id ?? null)} is missing required field "${key}"${why}`,
             });
         }
     };
-    field('id', e.id, '');
-    field('wbs', e.wbs, ` in entry ${JSON.stringify(e.id ?? null)}`);
-    field('file', e.file, ` in entry ${JSON.stringify(e.id ?? null)}`);
-    field('keepsWorking', e.keepsWorking, ` in entry ${JSON.stringify(e.id ?? null)}`);
-    field('removalCondition', e.removalCondition, ` in entry ${JSON.stringify(e.id ?? null)}`);
-    if (typeof e.id === 'string' && e.id !== '' && !ID_RE.test(e.id)) {
+    field('id', entry.id, '');
+    field('wbs', entry.wbs, ` in entry ${JSON.stringify(entry.id ?? null)}`);
+    field('file', entry.file, ` in entry ${JSON.stringify(entry.id ?? null)}`);
+    field('keepsWorking', entry.keepsWorking, ` in entry ${JSON.stringify(entry.id ?? null)}`);
+    field('removalCondition', entry.removalCondition, ` in entry ${JSON.stringify(entry.id ?? null)}`);
+    if (typeof entry.id === 'string' && entry.id !== '' && !ID_RE.test(entry.id)) {
         violations.push({
             kind: 'incomplete',
-            id: e.id,
-            message: `manifest entry id ${JSON.stringify(e.id)} is not lowercase-kebab (^[a-z0-9][a-z0-9-]*$)`,
+            id: entry.id,
+            message: `manifest entry id ${JSON.stringify(entry.id)} is not lowercase-kebab (^[a-z0-9][a-z0-9-]*$)`,
         });
     }
+    return typeof entry.id === 'string' ? entry.id : '<missing>';
 }
 
 /** One shim-ledger violation, shaped for the `--json` findings envelope and the text renderer. */
@@ -196,15 +223,32 @@ export function checkShims(options: CheckShimsOptions): CheckShimsResult {
         };
     }
 
+    const seenManifestIds = new Set<string>();
+    const validEntries: ManifestEntry[] = [];
     for (const e of entries) {
         const before = violations.length;
-        validateEntry(e, violations);
-        if (violations.length > before) incomplete.add(String(e.id));
+        const entryId = validateEntry(e, violations);
+        if (violations.length > before) {
+            if (entryId !== null) incomplete.add(entryId);
+            continue;
+        }
+        const valid = e as ManifestEntry;
+        if (seenManifestIds.has(valid.id)) {
+            violations.push({
+                kind: 'incomplete',
+                id: valid.id,
+                message: `duplicate manifest entry id ${JSON.stringify(valid.id)} in ${manifest}`,
+            });
+            incomplete.add(valid.id);
+            continue;
+        }
+        seenManifestIds.add(valid.id);
+        validEntries.push(valid);
     }
 
     const markers = scanMarkers(cwd, roots);
     const observedIds = new Set(markers.keys());
-    const manifestIds = new Set(entries.filter((e) => !incomplete.has(String(e.id))).map((e) => e.id));
+    const manifestIds = new Set(validEntries.filter((e) => !incomplete.has(e.id)).map((e) => e.id));
 
     for (const [id, files] of markers) {
         if (manifestIds.has(id)) continue;
@@ -215,14 +259,15 @@ export function checkShims(options: CheckShimsOptions): CheckShimsResult {
             message: `new unregistered shim @transition-shim(${id}) in ${file} — add an entry to ${manifest} or remove the marker`,
         });
     }
-    for (const e of entries) {
+    for (const e of validEntries) {
         if (incomplete.has(e.id)) continue;
-        if (observedIds.has(e.id)) continue;
-        violations.push({
-            kind: 'stale',
-            id: e.id,
-            message: `stale manifest entry ${e.id} (wbs ${e.wbs}) — @transition-shim(${e.id}) no longer appears in source; remove the entry, its removal condition was: ${e.removalCondition}`,
-        });
+        if (!observedIds.has(e.id)) {
+            violations.push({
+                kind: 'stale',
+                id: e.id,
+                message: `stale manifest entry ${e.id} (wbs ${e.wbs}) — @transition-shim(${e.id}) no longer appears in source; remove the entry, its removal condition was: ${e.removalCondition}`,
+            });
+        }
     }
 
     const unregistered = violations.filter((v) => v.kind === 'unregistered');

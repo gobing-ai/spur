@@ -255,7 +255,11 @@ export class WorkflowResumeOps {
         // 0784 R2: on consented drift the executed digest overrides the proof
         // binding var (__definitionDigest) for this resume only. (Answer vars were
         // resolved and validated above, before any metadata mutation.)
-        if (persistedDigest !== null && persistedDigest !== resolved.digest && 'resumeDefinitionDigest' in rawMeta) {
+        if (
+            persistedDigest !== null &&
+            persistedDigest !== resolved.digest &&
+            (resumeIdentityMetadata?.resumeDefinitionDigest !== undefined || 'resumeDefinitionDigest' in rawMeta)
+        ) {
             resumeVars.__definitionDigest = resolved.digest;
         }
         // 1555 R11: recheck the pause at the resume claim. A competing continuation may have consumed

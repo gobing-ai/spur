@@ -16,7 +16,7 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { getEnvVar } from '@gobing-ai/spur-config';
-import { type DbAdapter, SystemEventDao } from '@gobing-ai/spur-domain';
+import { type DbAdapter, ProjectClaimDao, SystemEventDao } from '@gobing-ai/spur-domain';
 import {
     FLEET_AUTO_TAG,
     FleetIntegrationQueue,
@@ -86,6 +86,8 @@ async function makeRig(): Promise<Rig> {
     const project = normalizeProjectPath(repo);
     const laneRoot = join(base, 'lanes');
     const db = await createMigratedDb();
+    // Acquire the live orchestrator claim (epoch 1) that fences `FleetIntegrationQueue.drainOne`.
+    await new ProjectClaimDao(db).claim(project, 'orchestrator', 'test-orchestrator', 600_000);
     const lanes = new WorktreeLaneService({ projectPath: project, laneRoot, getDb: async () => db });
     const gate: Rig['gate'] = { verdict: 'PASS', calls: [] };
     const synced: string[] = [];
