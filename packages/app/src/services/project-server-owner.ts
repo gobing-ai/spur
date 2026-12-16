@@ -1,5 +1,6 @@
 import { existsSync, mkdirSync, readdirSync, realpathSync, rmdirSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { isProcessAlive } from '@gobing-ai/spur-domain';
 
 /** Exclusive project runtime claim; live owners never expire. */
 export interface ProjectServerOwner {
@@ -24,16 +25,6 @@ const HANDOFF_POLL_MS = 50;
 /** Blocking sleep — the claim is taken before any runtime work is scheduled. */
 function sleepSync(ms: number): void {
     Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
-}
-
-/** Signal-0 existence probe; unknown failures (EPERM) fail closed as a live owner. */
-function isProcessAlive(pid: number): boolean {
-    try {
-        process.kill(pid, 0);
-        return true;
-    } catch (error) {
-        return (error as NodeJS.ErrnoException).code !== 'ESRCH';
-    }
 }
 
 /**

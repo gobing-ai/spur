@@ -441,30 +441,77 @@ export function configuredSecretValues(env: Record<string, string | undefined>):
         .map(([, value]) => value as string);
 }
 
-/** Redact known values and common credential forms before applying the size bound. */
+/**
+ * Redact known values and common credential forms before applying the size bound.
+ * Explicit secrets are applied longest-first via a single combined regex so shorter
+ * substring secrets never break longer ones and never corrupt prior `[REDACTED]` markers.
+ */
 export function redactAndBound(value: string, secrets: readonly string[], maxChars: number): string {
-    let redacted = value.replace(SECRET_PATTERN, '[REDACTED]');
-    for (const secret of secrets) {
-        if (secret !== '') redacted = redacted.split(secret).join('[REDACTED]');
+    const orderedSecrets = [...new Set(secrets.filter((s) => s !== ''))].sort((a, b) => b.length - a.length);
+    let redacted = value;
+    if (orderedSecrets.length > 0) {
+        const escaped = orderedSecrets.map((s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+        const explicitRe = new RegExp(escaped.join('|'), 'g');
+        redacted = redacted.replace(explicitRe, '[REDACTED]');
     }
+    redacted = redacted.replace(SECRET_PATTERN, '[REDACTED]');
     return redacted.length <= maxChars ? redacted : `${redacted.slice(0, maxChars)}…`;
+}
+
+const STREAM_PATTERN_PREFIXES = ['api_key', 'api-key', 'apikey', 'token', 'secret', 'password', 'bearer', 'sk-'];
+const STREAM_PATTERN_OPEN_RE =
+    /(?:(?:api[_-]?key|token|secret|password)\s*(?:[:=]\s*\S*)?|\bbearer\s+\S*|\bsk-[a-z0-9_-]*)$/i;
+const MAX_STREAM_PATTERN_CARRY = 128;
+
+/** Longest suffix of `text` that could still grow into a `SECRET_PATTERN` match in the next chunk. */
+function secretPatternCarryLength(text: string): number {
+    let carry = 0;
+    const openMatch = STREAM_PATTERN_OPEN_RE.exec(text);
+    if (openMatch !== null && openMatch[0].length <= MAX_STREAM_PATTERN_CARRY) {
+        carry = Math.max(carry, openMatch[0].length);
+    }
+    const lower = text.toLowerCase();
+    for (const prefix of STREAM_PATTERN_PREFIXES) {
+        const maxLen = Math.min(prefix.length, lower.length);
+        for (let len = 1; len <= maxLen; len += 1) {
+            if (!lower.endsWith(prefix.slice(0, len))) continue;
+            // Require word boundary (or start of text) before the candidate keyword prefix.
+            const prevIdx = lower.length - len - 1;
+            if (prevIdx >= 0 && /[a-z0-9_]/i.test(lower[prevIdx] ?? '')) continue;
+            carry = Math.max(carry, len);
+        }
+    }
+    return carry;
 }
 
 /**
  * Streaming redaction primitive (0901 R5): redacts what is certainly complete and
- * carries back a suffix that could be the prefix of a configured secret. The
- * caller holds the carry per stream and flushes it at stream end.
+ * carries back a suffix that could be the prefix of either a configured secret or
+ * a pattern-matched credential (`sk-...`, `api_key=...`, `Bearer ...`). The caller
+ * holds the carry per stream and flushes it at stream end.
  */
 export function redactStreamingValue(value: string, secrets: readonly string[]): { ready: string; carry: string } {
-    const redacted = redactAndBound(value, secrets, Number.MAX_SAFE_INTEGER);
-    let carryLength = 0;
-    for (const secret of secrets) {
-        for (let length = 1; length < secret.length && length <= redacted.length; length += 1) {
-            if (redacted.endsWith(secret.slice(0, length))) carryLength = Math.max(carryLength, length);
+    const orderedSecrets = [...new Set(secrets.filter((s) => s !== ''))].sort((a, b) => b.length - a.length);
+    let redacted = value;
+    if (orderedSecrets.length > 0) {
+        const escaped = orderedSecrets.map((s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+        redacted = redacted.replace(new RegExp(escaped.join('|'), 'g'), '[REDACTED]');
+    }
+    // Hold back any open trailing credential prefix/token BEFORE applying SECRET_PATTERN so a
+    // credential split across arbitrary chunk boundaries is redacted as one complete match.
+    let carryLength = secretPatternCarryLength(redacted);
+    const prefix = carryLength === 0 ? redacted : redacted.slice(0, -carryLength);
+    const tail = carryLength === 0 ? '' : redacted.slice(-carryLength);
+    const safePrefix = prefix.replace(SECRET_PATTERN, '[REDACTED]');
+    const combined = safePrefix + tail;
+
+    for (const secret of orderedSecrets) {
+        for (let length = 1; length < secret.length && length <= combined.length; length += 1) {
+            if (combined.endsWith(secret.slice(0, length))) carryLength = Math.max(carryLength, length);
         }
     }
     return {
-        ready: carryLength === 0 ? redacted : redacted.slice(0, -carryLength),
-        carry: carryLength === 0 ? '' : redacted.slice(-carryLength),
+        ready: carryLength === 0 ? combined : combined.slice(0, -carryLength),
+        carry: carryLength === 0 ? '' : combined.slice(-carryLength),
     };
 }

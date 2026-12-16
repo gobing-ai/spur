@@ -191,12 +191,24 @@ export class WriteSlotService {
         // The existing durable capacity receipt pins the originating owner without
         // another claim-table migration. Missing/pruned evidence fails closed.
         const owner = await new ProjectClaimDao(db).get(base, 'orchestrator');
-        const [event] = await new SystemEventDao(db).query({
+        const events = await new SystemEventDao(db).query({
             names: ['fleet.capacity.changed'],
             actor: instanceId,
-            limit: 1,
+            limit: 50,
         });
-        const origin = event?.payload_json ? JSON.parse(event.payload_json) : null;
+        let origin: Record<string, unknown> | null = null;
+        for (const event of events) {
+            if (!event?.payload_json) continue;
+            try {
+                const parsed = JSON.parse(event.payload_json) as Record<string, unknown>;
+                if (parsed?.projectPath === normalized && parsed?.change === 'claim') {
+                    origin = parsed;
+                    break;
+                }
+            } catch {
+                // Skip malformed historical event rows.
+            }
+        }
         if (
             row !== null &&
             row.expiresAt > Date.now() &&

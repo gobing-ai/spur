@@ -53,16 +53,31 @@ function createCachedRuleFileSystem(base: FileSystem, cwd: string): FileSystem {
     const resolvedRoot = resolve(cwd);
     const dirCache = new Map<string, Promise<string[]>>();
     const statCache = new Map<string, Promise<Awaited<ReturnType<FileSystem['stat']>>>>();
+    const fileCache = new Map<string, Promise<string>>();
 
     const readFileStream = base.readFileStream?.bind(base);
     const realPath = base.realPath?.bind(base);
 
     return {
         exists: (path) => base.exists(path),
-        readFile: (path) => base.readFile(path),
+        readFile: (path) => {
+            const key = resolve(path);
+            let cached = fileCache.get(key);
+            if (cached === undefined) {
+                cached = Promise.resolve(base.readFile(path));
+                fileCache.set(key, cached);
+            }
+            return cached;
+        },
         ...(readFileStream ? { readFileStream } : {}),
-        writeFile: (path, content) => base.writeFile(path, content),
-        appendFile: (path, content) => base.appendFile(path, content),
+        writeFile: (path, content) => {
+            fileCache.delete(resolve(path));
+            return base.writeFile(path, content);
+        },
+        appendFile: (path, content) => {
+            fileCache.delete(resolve(path));
+            return base.appendFile(path, content);
+        },
         ensureDir: (path) => base.ensureDir(path),
         readDir: (path) => {
             const key = resolve(path);
@@ -416,7 +431,9 @@ export class RuleService {
 
         if (enabledCount === 0) {
             serviceResult.exitCode = 1;
-        } else if (result.findings.some((f) => SEVERITY_RANK[f.severity] >= SEVERITY_RANK[failOn])) {
+        } else if (
+            result.findings.some((f) => f.kind === 'error' || SEVERITY_RANK[f.severity] >= SEVERITY_RANK[failOn])
+        ) {
             serviceResult.exitCode = 1;
         }
 

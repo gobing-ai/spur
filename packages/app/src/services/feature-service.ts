@@ -313,27 +313,37 @@ export class FeatureService {
             if ((error as NodeJS.ErrnoException).code === 'ENOENT') return [];
             throw new PlanningReadError(this.ctx.featuresDir, error);
         }
-        for (const name of names) {
-            const match = name.match(FEATURE_FILE_RE);
-            if (!match) continue;
-            const eid = match[1];
-            const eslug = match[2];
-            if (!eid || !eslug) continue;
-            const filePath = `${this.ctx.featuresDir}/${name}`;
-            try {
-                const raw = await this.ctx.fs.readFile(filePath);
-                const doc = MarkdownDocument.parse(raw, 'feature');
-                results.push({
-                    id: eid,
-                    name: (doc.frontmatterData?.name as string) ?? eslug,
-                    status: (doc.frontmatterData?.status as string) ?? 'backlog',
-                    priority: (doc.frontmatterData?.priority as string) ?? 'P2',
-                    filePath,
-                    frontmatter: (doc.frontmatterData ?? {}) as Record<string, unknown>,
-                });
-            } catch (error) {
-                throw new PlanningReadError(filePath, error);
-            }
+        const featureEntries = names
+            .map((name) => {
+                const match = name.match(FEATURE_FILE_RE);
+                const eid = match?.[1];
+                const eslug = match?.[2];
+                return eid && eslug ? { name, eid, eslug } : null;
+            })
+            .filter((entry): entry is { name: string; eid: string; eslug: string } => entry !== null);
+        const BATCH = 32;
+        for (let i = 0; i < featureEntries.length; i += BATCH) {
+            const batch = featureEntries.slice(i, i + BATCH);
+            const batchResults = await Promise.all(
+                batch.map(async ({ name, eid, eslug }) => {
+                    const filePath = `${this.ctx.featuresDir}/${name}`;
+                    try {
+                        const raw = await this.ctx.fs.readFile(filePath);
+                        const fm = MarkdownDocument.parseFrontmatterOnly(raw) ?? {};
+                        return {
+                            id: eid,
+                            name: (fm.name as string) ?? eslug,
+                            status: (fm.status as string) ?? 'backlog',
+                            priority: (fm.priority as string) ?? 'P2',
+                            filePath,
+                            frontmatter: fm as Record<string, unknown>,
+                        };
+                    } catch (error) {
+                        throw new PlanningReadError(filePath, error);
+                    }
+                }),
+            );
+            results.push(...batchResults);
         }
         return results;
     }
@@ -421,7 +431,7 @@ export class FeatureService {
         for (const feature of targets) {
             const rows = tasksByFeature.get(feature.id) ?? [];
             const table = renderTasksTable(rows);
-            const raw = await this.ctx.fs.readFile(feature.filePath);
+            const raw = feature.raw;
             const doc = MarkdownDocument.parse(raw, 'feature');
             if (doc.unclosedFenceLine() !== null) {
                 skipped.push({ id: feature.id, reason: 'unclosed-code-fence' });
@@ -1057,7 +1067,7 @@ export class FeatureService {
                 if (newId === undefined) continue;
                 const raw = await this.ctx.fs.readFile(f.filePath);
                 const doc = MarkdownDocument.parse(raw, 'feature');
-                doc.setFrontmatterField('id', `"${newId}"`);
+                doc.setFrontmatterField('id', newId, { quote: true });
                 doc.setFrontmatterField('updated_at', now);
                 appendFeatureHistory(doc, now, `moved ${f.id} → ${newId}`);
                 const slug = basename(f.filePath)

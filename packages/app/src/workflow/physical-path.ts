@@ -13,10 +13,14 @@ import type { FileSystem } from '@gobing-ai/ts-runtime';
 export async function resolveConfinedPath(fs: FileSystem, root: string, requested: string): Promise<string> {
     if (requested === '') throw new Error('physical path is empty');
     const rootPath = resolve(root);
-    const lexical = isAbsolute(requested) ? resolve(requested) : resolve(rootPath, requested);
-    assertLexicallyConfined(rootPath, lexical);
-
     const canonicalRoot = canonical(fs, rootPath);
+    const lexical = isAbsolute(requested) ? resolve(requested) : resolve(rootPath, requested);
+    // Allow either the caller's lexical root spelling OR its canonical physical root spelling
+    // (e.g. macOS `/var/...` vs `/private/var/...` when a caller passes `realpathSync(file)`).
+    if (!isLexicallyInside(rootPath, lexical) && !isLexicallyInside(canonicalRoot, lexical)) {
+        throw new Error(`physical path '${lexical}' escapes its workspace`);
+    }
+
     let probe = lexical;
     const missing: string[] = [];
     while (!(await fs.exists(probe))) {
@@ -53,11 +57,9 @@ function canonical(fs: FileSystem, path: string): string {
     }
 }
 
-function assertLexicallyConfined(root: string, target: string): void {
+function isLexicallyInside(root: string, target: string): boolean {
     const relation = relative(root, target);
-    if (relation === '..' || relation.startsWith(`..${sep}`) || isAbsolute(relation)) {
-        throw new Error(`physical path '${target}' escapes its workspace`);
-    }
+    return !(relation === '..' || relation.startsWith(`..${sep}`) || isAbsolute(relation));
 }
 
 function assertPhysicallyConfined(root: string, target: string, requested: string): void {

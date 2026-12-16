@@ -1,4 +1,5 @@
 import { join } from 'node:path';
+import { MarkdownDocument } from '@gobing-ai/spur-domain';
 import type { FileSystem } from '@gobing-ai/ts-runtime';
 import { z } from 'zod';
 import { resolveConfinedPath } from './physical-path';
@@ -357,32 +358,31 @@ export async function validateWorkItemReceipt(
 
 /**
  * Absent body for one markdown section: no heading, or a body that is only
- * whitespace/comments — an unfilled template placeholder is not written work.
+ * whitespace, HTML comments, or `> TBD` placeholders. Reuses {@link MarkdownDocument.parse}
+ * so headings inside fenced code blocks (backticks, nested fences, tildes) never spoof or
+ * prematurely truncate a section.
  */
 function isEmptySection(markdown: string, section: string): boolean {
-    const lines = markdown.split(/\r?\n/);
     const wanted = section.trim().toLowerCase();
-    let start = -1;
-    let level = 0;
-    for (let index = 0; index < lines.length; index += 1) {
-        const heading = /^(#{2,4})\s+(.*?)\s*$/.exec(lines[index] ?? '');
-        if (heading === null) continue;
-        if (start < 0) {
-            if ((heading[2] ?? '').toLowerCase() === wanted) {
-                start = index;
-                level = (heading[1] ?? '').length;
+    for (const domain of ['task', 'feature'] as const) {
+        const doc = MarkdownDocument.parse(markdown, domain);
+        for (const name of doc.sectionNames) {
+            if (name.toLowerCase() === wanted) {
+                const body = doc.getSection(name);
+                return body === null || bodyIsEmpty(body);
             }
-            continue;
-        }
-        if ((heading[1] ?? '').length <= level) {
-            return bodyIsEmpty(lines.slice(start + 1, index).join('\n'));
         }
     }
-    return start < 0 || bodyIsEmpty(lines.slice(start + 1).join('\n'));
+    return true;
 }
 
 function bodyIsEmpty(body: string): boolean {
-    return body.replace(/<!--[\s\S]*?-->/g, '').trim() === '';
+    return (
+        body
+            .replace(/<!--[\s\S]*?-->/g, '')
+            .replace(/^\s*>\s*TBD\s*$/gim, '')
+            .trim() === ''
+    );
 }
 
 function parseInput(raw: unknown): WorkItemInput | null {

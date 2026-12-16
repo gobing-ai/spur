@@ -10,7 +10,7 @@ import {
     stopRegisteredProject,
 } from '@gobing-ai/spur-app';
 import { buildConfigFromEnv, DEFAULT_DATABASE_URL, getEnvVars } from '@gobing-ai/spur-config';
-import { type StartGatewayOptions, startGateway, startServer } from '@gobing-ai/spur-server';
+import type { StartGatewayOptions, startGateway, startServer } from '@gobing-ai/spur-server';
 import { createNodeFileSystem, NodeProcessExecutor } from '@gobing-ai/ts-runtime';
 import { bootFree } from '../../boot-free-route';
 import { EMBEDDED_SPUR_SCHEMAS } from '../../config/embedded-schemas';
@@ -77,8 +77,6 @@ export function registerServeCommand(
     context: Pick<CliContext, 'cwd' | 'output' | 'env' | 'setExitCode'>,
     registration: RegisterServeOptions = {},
 ): void {
-    const launch = registration.startServer ?? startServer;
-    const launchGateway = registration.startGateway ?? startGateway;
     bootFree(program.command('serve'))
         .summary('start the Spur web server (local fallback)')
         .option(...SHARED_OPTIONS.portServe, parseInt)
@@ -131,6 +129,8 @@ export function registerServeCommand(
                     }
                     const registry = new ProjectRegistry();
                     const gatewayOwner = await createPsProcessIdentityReader().read(process.pid);
+                    const launchGateway =
+                        registration.startGateway ?? (await import('@gobing-ai/spur-server')).startGateway;
                     const handle = launchGateway({
                         port: gatewayPort,
                         host: gatewayHost,
@@ -207,6 +207,7 @@ export function registerServeCommand(
 
                 context.output.write(`Starting Spur server on http://${host}:${port} …`);
 
+                const launch = registration.startServer ?? (await import('@gobing-ai/spur-server')).startServer;
                 await launch({
                     port,
                     host,

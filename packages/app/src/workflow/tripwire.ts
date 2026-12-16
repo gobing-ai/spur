@@ -121,11 +121,15 @@ const bound = (value: string): string =>
 
 /**
  * Evaluate the given signals against the closed catalog. Deterministic:
- * the first signal (in argument order) that maps to a catalog policy wins;
- * a signal carrying an unknown policy id yields a fail-closed decision
- * naming the unknown id, so a drifted emitter can never silently pass (R8).
+ * any signal carrying an unknown policy id fails closed immediately (R8);
+ * any fatal `fail` policy strictly dominates a `continue` policy (`output-drop`)
+ * regardless of argument order; within the same response tier, the first signal
+ * in argument order wins. Both `observed` and `reason` are length-bounded.
  */
 export function evaluateTripWires(signals: readonly TripWireSignal[]): TripWireDecision {
+    let bestSignal: TripWireSignal | undefined;
+    let bestPolicy: TripWirePolicy | undefined;
+
     for (const signal of signals) {
         const policy = (TRIPWIRE_CATALOG as Record<string, TripWirePolicy | undefined>)[signal.policy];
         if (policy === undefined) {
@@ -136,13 +140,21 @@ export function evaluateTripWires(signals: readonly TripWireSignal[]): TripWireD
                 evaluationError: 'unknown-policy',
             };
         }
+        if (bestPolicy === undefined || (bestPolicy.response !== 'fail' && policy.response === 'fail')) {
+            bestSignal = signal;
+            bestPolicy = policy;
+        }
+    }
+
+    if (bestPolicy !== undefined && bestSignal !== undefined) {
+        const boundedObserved = bound(bestSignal.observed);
         return {
             fired: true,
-            policy,
-            reason: `trip wire '${policy.id}' fired (v${policy.version}): ${signal.observed}`,
-            observed: bound(signal.observed),
-            ...(signal.threshold !== undefined ? { threshold: bound(signal.threshold) } : {}),
-            ...(signal.evidenceRef !== undefined ? { evidenceRef: bound(signal.evidenceRef) } : {}),
+            policy: bestPolicy,
+            reason: `trip wire '${bestPolicy.id}' fired (v${bestPolicy.version}): ${boundedObserved}`,
+            observed: boundedObserved,
+            ...(bestSignal.threshold !== undefined ? { threshold: bound(bestSignal.threshold) } : {}),
+            ...(bestSignal.evidenceRef !== undefined ? { evidenceRef: bound(bestSignal.evidenceRef) } : {}),
         };
     }
     return { fired: false };

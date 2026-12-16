@@ -1,5 +1,11 @@
 import type { Command } from '@commander-js/extra-typings';
-import { canonicalStatusOrRaw, resolvePlanningFolders, runCorpusCheck, TaskLocator } from '@gobing-ai/spur-app';
+import {
+    canonicalStatusOrRaw,
+    readPlanningSnapshot,
+    resolvePlanningFolders,
+    runCorpusCheck,
+    TaskLocator,
+} from '@gobing-ai/spur-app';
 import { countToolCallArgsRaw, TASK_STATUSES } from '@gobing-ai/spur-domain';
 import type { CliContext } from '../../context';
 import { toEnvelopeJson, writeJsonError } from '../../output';
@@ -177,6 +183,31 @@ export function registerTaskCheckCommand(task: Command, context: CliContext): vo
                         .map((n) => n.match(/^(\d{4})_/)?.[1])
                         .filter((n): n is string => n !== undefined);
 
+                    // Build ONE shared planning snapshot across all registered folders + features
+                    // so checking N tasks resolves L1 collision and L4 relational lookups in O(1)
+                    // instead of paying O(N*M) full-corpus re-reads (design §3).
+                    const taskDirs =
+                        options.folder !== undefined
+                            ? [tasksDir]
+                            : [
+                                  ...new Set([
+                                      tasksDir,
+                                      ...Object.keys(planningFolders.foldersConfig.folders).map((d) =>
+                                          context.fs.resolve(d),
+                                      ),
+                                  ]),
+                              ];
+                    const featuresDir = context.fs.resolve(planningFolders.featuresDir);
+                    const snapshot =
+                        options.fix === true || wbsPattern.length <= 1
+                            ? undefined
+                            : await readPlanningSnapshot({
+                                  fs: context.fs,
+                                  taskDirs,
+                                  tolerant: true,
+                                  ...((await context.fs.exists(featuresDir)) ? { featuresDir } : {}),
+                              });
+
                     for (const w of wbsPattern) {
                         const fileName = entries.find((n) => n.startsWith(`${w}_`) && n.endsWith('.md'));
                         if (!fileName) {
@@ -189,6 +220,7 @@ export function registerTaskCheckCommand(task: Command, context: CliContext): vo
                             asStatus,
                             severityOverrides: planningFolders.severityOverrides,
                             fix: options.fix === true,
+                            ...(snapshot !== undefined ? { snapshot, childIndex: snapshot.childIndex } : {}),
                         });
                         results.push(result);
                         printResult(result);

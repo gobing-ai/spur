@@ -1,7 +1,0 @@
-{
-  "ok": false,
-  "error": {
-    "code": "parent-not-paused",
-    "message": "parent run wfe-clean-host is done, not paused"
-  }
-}

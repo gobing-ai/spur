@@ -131,16 +131,23 @@ export class TaskFiles {
         }
     }
 
-    /** Trees registered under `<commonDir>/worktrees/<id>/gitdir`, each naming a tree's `.git`. */
+    /** Trees registered under `<commonDir>/worktrees/<id>/gitdir`, PLUS the main checkout root. */
     private async readWorktreeRoots(commonDir: string): Promise<string[]> {
         const roots: string[] = [];
+        // Include the main checkout root (`<main>/.git` -> `<main>`) so linked worktrees
+        // always see WBS allocations made in the primary checkout and never collide at merge.
+        const mainRoot = commonDir.replace(/\/\.git\/?$/, '');
+        if (mainRoot && mainRoot !== commonDir) {
+            roots.push(mainRoot);
+        }
         try {
             for (const name of await this.ctx.fs.readDir(`${commonDir}/worktrees`)) {
                 try {
                     const pointer = (await this.ctx.fs.readFile(`${commonDir}/worktrees/${name}/gitdir`))
                         .trim()
                         .replace(/^gitdir:\s*/, '');
-                    roots.push(pointer.replace(/\/\.git\/?$/, ''));
+                    const treeRoot = pointer.replace(/\/\.git\/?$/, '');
+                    if (!roots.includes(treeRoot)) roots.push(treeRoot);
                 } catch {
                     /* skip an unreadable worktree entry */
                 }
@@ -207,11 +214,12 @@ export class TaskFiles {
     }
 
     slugify(title: string): string {
-        return title
+        const slug = title
             .toLowerCase()
             .replace(/[^a-z0-9]+/g, '-')
             .replace(/^-+|-+$/g, '')
             .slice(0, 60);
+        return slug.length > 0 ? slug : 'task';
     }
 
     /**

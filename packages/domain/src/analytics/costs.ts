@@ -27,8 +27,10 @@ export function cacheHitRatio(
     totals: Pick<TokenTotals, 'inputTokens' | 'cacheReadTokens' | 'recordsWithUsage'>,
 ): number | null {
     if (totals.recordsWithUsage === 0) return null;
-    if (totals.inputTokens === 0) return null;
-    return totals.cacheReadTokens / totals.inputTokens;
+    if (totals.inputTokens <= 0) return null;
+    const raw = totals.cacheReadTokens / totals.inputTokens;
+    if (!Number.isFinite(raw)) return null;
+    return Math.min(1, Math.max(0, raw));
 }
 
 /** Format a human-readable analytics summary string. */

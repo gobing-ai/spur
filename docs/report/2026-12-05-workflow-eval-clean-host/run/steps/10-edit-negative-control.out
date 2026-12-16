@@ -1,1 +1,0 @@
-{"phase":"negative","hypothesis":"negative control: skip the wait and report FAIL","changedTargets":["workflows/pipeline.yaml"],"rationale":"negative control: skip the wait and report FAIL"}

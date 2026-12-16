@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { basename, dirname, join, relative, resolve } from 'node:path';
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import type { AgentFleet } from '@gobing-ai/spur-config';
 import { type DbAdapter, SystemEventDao } from '@gobing-ai/spur-domain';
 import { createNodeFileSystem, type FileSystem, NodeProcessExecutor } from '@gobing-ai/ts-runtime';
@@ -11,6 +11,7 @@ import { normalizeProjectPath } from './project-registry';
  */
 
 const KEY_PATTERN = /^fleet:task:([^:]+):(\d+)$/;
+const SAFE_WBS_SEGMENT = /^[A-Za-z0-9._-]+$/;
 
 /** The lane branch for one attempt: `sp/run-<wbs>-<attempt>`. */
 export function laneBranch(wbs: string, attempt: number): string {
@@ -22,7 +23,8 @@ export function resolveLaneRoot(projectPath: string, laneRoot: string | undefine
     const project = normalizeProjectPath(projectPath);
     const root = resolve(project, laneRoot ?? `../${basename(project)}.spur-lanes`);
     const rel = relative(project, root);
-    if (rel === '' || (!rel.startsWith('..') && !rel.startsWith('/'))) {
+    const escapesRepo = rel === '..' || rel.startsWith(`..${sep}`) || isAbsolute(rel);
+    if (rel === '' || !escapesRepo) {
         throw new Error(`agent.fleet.laneRoot must lie outside the repository: ${root} is inside ${project}`);
     }
     return root;
@@ -30,6 +32,9 @@ export function resolveLaneRoot(projectPath: string, laneRoot: string | undefine
 
 /** The lane path for one attempt: `<laneRoot>/<repo>-<wbs>-<attempt>`. */
 export function lanePath(projectPath: string, laneRoot: string | undefined, wbs: string, attempt: number): string {
+    if (!SAFE_WBS_SEGMENT.test(wbs) || wbs === '.' || wbs === '..' || wbs.includes('..')) {
+        throw new Error(`invalid lane wbs segment: ${JSON.stringify(wbs)}`);
+    }
     const project = normalizeProjectPath(projectPath);
     return join(normalizeProjectPath(resolveLaneRoot(project, laneRoot)), `${basename(project)}-${wbs}-${attempt}`);
 }
@@ -59,10 +64,13 @@ export function isProjectLane(
     if (fleetCfg?.maxWriters === undefined) return false;
     const project = normalizeProjectPath(projectPath);
     const candidate = normalizeProjectPath(path);
-    return (
-        dirname(candidate) === normalizeProjectPath(resolveLaneRoot(project, fleetCfg.laneRoot)) &&
-        basename(candidate).startsWith(`${basename(project)}-`)
-    );
+    const repoName = basename(project);
+    const baseName = basename(candidate);
+    if (dirname(candidate) !== normalizeProjectPath(resolveLaneRoot(project, fleetCfg.laneRoot))) return false;
+    if (!baseName.startsWith(`${repoName}-`)) return false;
+    // Require exact `<repo>-<wbs>-<attempt>` shape so sibling project `app-v2-0001-1` is not claimed by `app`.
+    const suffix = baseName.slice(repoName.length + 1);
+    return /^[^-]+-\d+$/.test(suffix);
 }
 
 /** A named A2A member uses its already-registered lane worktree when lane mode is enabled. */

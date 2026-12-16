@@ -105,7 +105,9 @@ export class FleetIntegrationQueue {
         const db = await this.deps.getDb();
         const claims = new ProjectClaimDao(db);
         if (((await claims.get(base, 'integrate'))?.expiresAt ?? 0) > Date.now()) return null;
-        const claim = await claims.claim(base, 'integrate', INTEGRATE_HOLDER, INTEGRATE_TTL_MS, opts.ownerEpoch);
+        const claim = await claims.claim(base, 'integrate', INTEGRATE_HOLDER, INTEGRATE_TTL_MS, undefined, {
+            ownerEpoch: opts.ownerEpoch,
+        });
         if (claim === null) return null;
         const renew = () => claims.heartbeat(base, 'integrate', INTEGRATE_HOLDER, INTEGRATE_TTL_MS, claim.ownerEpoch);
         let heartbeat: ReturnType<typeof setInterval> | undefined;
@@ -114,10 +116,8 @@ export class FleetIntegrationQueue {
             const queued = await this.pending(db);
             const candidate = queued[0];
             if (candidate === undefined) return null;
-            if (candidate.pinned !== undefined) {
-                heartbeat = setInterval(() => void renew().catch(() => false), INTEGRATE_TTL_MS / 3);
-                heartbeat.unref();
-            }
+            heartbeat = setInterval(() => void renew().catch(() => false), INTEGRATE_TTL_MS / 3);
+            heartbeat.unref();
             return await this.land(base, candidate, queued, renew);
         } finally {
             clearInterval(heartbeat);

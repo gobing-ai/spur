@@ -61,6 +61,7 @@ import {
 import { homedir, tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import type { BuilderConfig, ScopeTestMapEntry } from '@gobing-ai/spur-config';
+import { isProcessAlive } from '@gobing-ai/spur-domain';
 import { getEnvVar, getEnvVars } from '@gobing-ai/ts-utils';
 import { DEFAULT_EXCLUDE_GLOBS } from '../workflow/proof-input-fingerprint';
 import { renderScoped, resolveAction, type ScopedValues } from './sdlc-actions';
@@ -1217,24 +1218,6 @@ function gateLockTimeoutMs(): number {
     const raw = Number.parseInt(getEnvVar(GATE_LOCK_TIMEOUT_MS_ENV) ?? '', 10);
     if (!Number.isFinite(raw) || raw < 0) return GATE_LOCK_TIMEOUT_MS_DEFAULT;
     return raw === 0 ? Number.POSITIVE_INFINITY : raw;
-}
-
-/**
- * Signal-0 existence probe; unknown failures (EPERM) fail closed as a live holder.
- *
- * Residual risk (1127 review P4, accepted): liveness is pid-based, so a pid recycled by an
- * unrelated process reads as a live holder and the lock waits until that process exits — bounded
- * now by `SPUR_GATE_LOCK_TIMEOUT_MS`, which names the holder when it expires. The alternative
- * (comparing a recorded start time against the process start time) is not portable across the
- * supported platforms.
- */
-function isProcessAlive(pid: number): boolean {
-    try {
-        process.kill(pid, 0);
-        return true;
-    } catch (error) {
-        return (error as NodeJS.ErrnoException).code !== 'ESRCH';
-    }
 }
 
 /**

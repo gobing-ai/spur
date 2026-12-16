@@ -10,6 +10,7 @@ import { createNodeFileSystem, NodeProcessExecutor } from '@gobing-ai/ts-runtime
 import { parse } from 'yaml';
 import { FeatureCheckService } from './feature-check';
 import type { SectionMatrix } from './planning-check-base';
+import { readPlanningSnapshot } from './planning-snapshot';
 import { TaskCheckService } from './task-check';
 import { TaskLocator } from './task-locator';
 
@@ -69,15 +70,30 @@ async function structuralSweep(projectRoot: string): Promise<{
         tasksDir: activeTasksDir,
         foldersConfig: planning.foldersConfig,
     });
+    const hasFeaturesDir = await fs.exists(featuresDir);
+    // Build ONE shared planning snapshot across all task folders + features so every task and
+    // feature check resolves L1 collision + L4 relational lookups in O(1) instead of O(N*M).
+    const snapshot = await readPlanningSnapshot({
+        fs,
+        taskDirs,
+        tolerant: true,
+        ...(hasFeaturesDir ? { featuresDir } : {}),
+    });
     const taskService = new TaskCheckService(fs, await loadTaskMatrix(projectRoot), locator);
     const findings: CorpusError[] = [];
     for (const tasksDir of [activeTasksDir]) {
         if (!(await fs.exists(tasksDir))) continue;
-        for (const fileName of await fs.readDir(tasksDir)) {
-            const wbs = fileName.match(/^(\d{4})_.+\.md$/)?.[1];
-            if (wbs === undefined) continue;
-            const result = await taskService.check(join(tasksDir, fileName), wbs);
-            for (const finding of result.findings) {
+        const activeFiles = (await fs.readDir(tasksDir))
+            .map((fileName) => ({ fileName, wbs: fileName.match(/^(\d{4})_.+\.md$/)?.[1] }))
+            .filter((entry): entry is { fileName: string; wbs: string } => entry.wbs !== undefined);
+        const taskResults = await Promise.all(
+            activeFiles.map(({ fileName, wbs }) =>
+                taskService.check(join(tasksDir, fileName), wbs, { snapshot, childIndex: snapshot.childIndex }),
+            ),
+        );
+        for (let i = 0; i < taskResults.length; i++) {
+            const wbs = activeFiles[i]?.wbs as string;
+            for (const finding of taskResults[i]?.findings ?? []) {
                 findings.push({
                     kind: 'task',
                     id: wbs,
@@ -89,18 +105,25 @@ async function structuralSweep(projectRoot: string): Promise<{
         }
     }
 
-    if (await fs.exists(featuresDir)) {
+    if (hasFeaturesDir) {
         const featureService = new FeatureCheckService(fs);
-        for (const fileName of await fs.readDir(featuresDir)) {
-            const id = fileName.match(/^([A-Z][0-9]*)_.+\.md$/)?.[1];
-            if (id === undefined) continue;
-            const result = await featureService.check(join(featuresDir, fileName), id, {
-                featuresDir,
-                tasksDir: activeTasksDir,
-                tasksDirs: taskDirs,
-                runDir: fs.resolve('.spur/run'),
-            });
-            for (const finding of result.findings) {
+        const featureFiles = (await fs.readDir(featuresDir))
+            .map((fileName) => ({ fileName, id: fileName.match(/^([A-Z][0-9]*)_.+\.md$/)?.[1] }))
+            .filter((entry): entry is { fileName: string; id: string } => entry.id !== undefined);
+        const featureResults = await Promise.all(
+            featureFiles.map(({ fileName, id }) =>
+                featureService.check(join(featuresDir, fileName), id, {
+                    featuresDir,
+                    tasksDir: activeTasksDir,
+                    tasksDirs: taskDirs,
+                    runDir: fs.resolve('.spur/run'),
+                    snapshot,
+                }),
+            ),
+        );
+        for (let i = 0; i < featureResults.length; i++) {
+            const id = featureFiles[i]?.id as string;
+            for (const finding of featureResults[i]?.findings ?? []) {
                 findings.push({
                     kind: 'feature',
                     id,
@@ -162,7 +185,7 @@ async function duplicateIds(cwd: string, taskDirs: string[], featuresDir: string
 
 /** Explicit audit only: no baseline or severity override can hide findings. */
 export async function runCorpusCheck(cwd: string, since?: string, report?: (message: string) => void) {
-    const projectRoot = resolveProjectRoot(cwd);
+    const projectRoot = await resolveProjectRoot(cwd);
     const sweep = await structuralSweep(projectRoot);
     const fog = await ungraduatedFog(projectRoot, { since, report });
     const findings = [
@@ -186,12 +209,17 @@ export async function runCorpusCheck(cwd: string, since?: string, report?: (mess
     };
 }
 
-function resolveProjectRoot(cwd: string): string {
+async function resolveProjectRoot(cwd: string): Promise<string> {
     const fs = createNodeFileSystem(cwd);
     let current = resolve(cwd);
     while (true) {
-        if (fs.exists(join(current, '.spur', 'config.yaml'))) {
-            return current;
+        try {
+            if (await fs.exists(join(current, '.spur', 'config.yaml'))) {
+                return current;
+            }
+        } catch {
+            // Stop walking when a parent directory is unreadable (e.g. sandboxed /Users or /).
+            return resolve(cwd);
         }
         const parent = dirname(current);
         if (parent === current) return resolve(cwd);
@@ -418,7 +446,7 @@ export async function ungraduatedFog(
         report(`corpus-check: fog check SKIPPED (${range.skip}) — range ${range.spec} was not evaluated.`);
         return [];
     }
-    const fs = createNodeFileSystem(resolveProjectRoot(cwd));
+    const fs = createNodeFileSystem(await resolveProjectRoot(cwd));
     const planning = await resolvePlanningFolders(fs);
     const taskDirs = Object.keys(planning.foldersConfig.folders).map((dir) => relative(cwd, fs.resolve(dir)));
     const featuresDir = relative(cwd, fs.resolve(planning.featuresDir));
@@ -426,12 +454,22 @@ export async function ungraduatedFog(
     const after = opts.head ? gitReader(cwd, opts.head) : diskReader(cwd);
     const spec = opts.head ? range.spec.replace('(working tree)', opts.head) : range.spec;
 
+    // Pre-filter feature files to those actually modified over the range (1 git diff call vs
+    // spawning 280+ `git show` subprocesses for unchanged feature files).
+    const changedFeaturesRaw = opts.head
+        ? await git(cwd, ['diff', '--name-only', range.base, opts.head, '--', featuresDir])
+        : await git(cwd, ['diff', '--name-only', range.base, '--', featuresDir]);
+    const changedFeatures =
+        changedFeaturesRaw === null ? null : new Set(changedFeaturesRaw.split('\n').filter(Boolean));
+
     const errors: CorpusError[] = [];
     let maps = 0;
     for (const file of await after.list(featuresDir)) {
         const id = featureIdOf(file);
-        const endMd = id === null ? null : await after.read(file);
-        if (id === null || endMd === null) continue;
+        if (id === null) continue;
+        if (changedFeatures !== null && !changedFeatures.has(file)) continue;
+        const endMd = await after.read(file);
+        if (endMd === null) continue;
         const startMd = await before.read(file);
         // No file history (new map, tarball checkout of one file) means nothing could be removed.
         const startFog = startMd === null ? null : sectionLabels(startMd, FOG_HEADING);

@@ -99,17 +99,51 @@ interface HeadingHit {
     name: string;
 }
 
+interface FenceState {
+    char: '`' | '~' | null;
+    len: number;
+}
+
+/**
+ * CommonMark fenced code block state transition (up to 3 leading spaces, 3+ backticks or tildes).
+ * A closing fence must use the same fence character and be at least as long as the opening fence
+ * with only trailing whitespace. Shared across heading discovery, unclosed-fence checks, and
+ * heading demotion so all three scans agree on fenced regions.
+ */
+function updateFenceState(rawLine: string, state: FenceState): boolean {
+    const line = rawLine.endsWith('\r') ? rawLine.slice(0, -1) : rawLine;
+    const m = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line);
+    if (m === null) return false;
+    const marker = m[1] as string;
+    const rest = m[2] as string;
+    const ch = marker[0] as '`' | '~';
+    if (state.char === null) {
+        // CommonMark: backtick info string cannot contain backticks.
+        if (ch === '`' && rest.includes('`')) return false;
+        state.char = ch;
+        state.len = marker.length;
+        return true;
+    }
+    if (state.char === ch && marker.length >= state.len) {
+        state.char = null;
+        state.len = 0;
+        return true;
+    }
+    return false;
+}
+
 /**
  * Find all section headings at the given level, skipping fenced code blocks.
  *
- * Scans line by line, tracking ``` toggle state. A heading is any line at
+ * Scans line by line, tracking CommonMark fenced code blocks (backticks & tildes,
+ * arbitrary fence length >= 3, up to 3 leading spaces). A heading is any line at
  * line-start that begins with `<hashes> ` (exact level — `####` won't match
  * a `###` scan). Returns character offsets into `body`.
  */
 function findHeadings(body: string, hashes: string): HeadingHit[] {
     const hits: HeadingHit[] = [];
     const prefix = `${hashes} `;
-    let inCodeBlock = false;
+    const fence: FenceState = { char: null, len: 0 };
     let lineStart = 0;
 
     for (let i = 0; i <= body.length; i++) {
@@ -118,9 +152,9 @@ function findHeadings(body: string, hashes: string): HeadingHit[] {
 
         const line = body.slice(lineStart, i);
 
-        if (line.startsWith('```')) {
-            inCodeBlock = !inCodeBlock;
-        } else if (!inCodeBlock && line.startsWith(prefix)) {
+        if (updateFenceState(line, fence)) {
+            // Fence delimiter line — never a heading.
+        } else if (fence.char === null && line.startsWith(prefix)) {
             const name = line.slice(prefix.length).trim();
             hits.push({ index: lineStart, headingLine: line, name });
         }
@@ -132,12 +166,12 @@ function findHeadings(body: string, hashes: string): HeadingHit[] {
 }
 
 /**
- * Find the 1-based line of an unclosed ``` fence in the given text, or `null`
+ * Find the 1-based line of an unclosed fenced code block in the given text, or `null`
  * when every opened fence is closed (R1, task 1008). Toggles fence state exactly
  * like {@link findHeadings}, so the two scans agree on what is a section.
  */
 function findUnclosedFenceLine(text: string): number | null {
-    let inCodeBlock = false;
+    const fence: FenceState = { char: null, len: 0 };
     let openLine = 0;
     let lineNo = 0;
     let lineStart = 0;
@@ -149,19 +183,15 @@ function findUnclosedFenceLine(text: string): number | null {
         const line = text.slice(lineStart, i);
         lineNo++;
 
-        if (line.startsWith('```')) {
-            if (inCodeBlock) {
-                inCodeBlock = false;
-            } else {
-                inCodeBlock = true;
-                openLine = lineNo;
-            }
+        const wasOpen = fence.char !== null;
+        if (updateFenceState(line, fence) && !wasOpen && fence.char !== null) {
+            openLine = lineNo;
         }
 
         lineStart = i + 1;
     }
 
-    return inCodeBlock ? openLine : null;
+    return fence.char !== null ? openLine : null;
 }
 
 /**
@@ -183,6 +213,26 @@ function normalizeYamlScalars(data: Record<string, unknown>): Record<string, unk
         }
     }
     return out;
+}
+
+const bunYamlParse: ((src: string) => unknown) | undefined =
+    typeof (globalThis as { Bun?: { YAML?: { parse?: (src: string) => unknown } } }).Bun?.YAML?.parse === 'function'
+        ? (globalThis as { Bun: { YAML: { parse: (src: string) => unknown } } }).Bun.YAML.parse
+        : undefined;
+
+/**
+ * Parse YAML using Bun's native Zig parser when running under Bun (60x faster than JS yaml),
+ * falling back to `yaml.parse` on non-Bun runtimes (e.g., Cloudflare Workers) or edge cases.
+ */
+function parseYamlFast(raw: string): unknown {
+    if (bunYamlParse !== undefined) {
+        try {
+            return bunYamlParse(raw);
+        } catch {
+            // Fall through to full JS yaml parser for strict error parity.
+        }
+    }
+    return parseYaml(raw);
 }
 
 /**
@@ -227,6 +277,27 @@ export class MarkdownDocument {
     }
 
     /**
+     * Fast frontmatter-only parser for metadata scans (list, snapshot, child/parent lookup).
+     * Extracts and parses only the leading `--- ... ---` block without scanning the body
+     * for fences or headings. Returns `null` when no frontmatter fence is present or YAML fails.
+     */
+    static parseFrontmatterOnly(content: string): Record<string, unknown> | null {
+        if (!content.startsWith('---')) return null;
+        const fmRe = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/;
+        const fmMatch = fmRe.exec(content);
+        if (!fmMatch) return null;
+        try {
+            const parsed = parseYamlFast(fmMatch[1] ?? '');
+            if (parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed)) {
+                return normalizeYamlScalars(parsed as Record<string, unknown>);
+            }
+            return {};
+        } catch {
+            return {};
+        }
+    }
+
+    /**
      * Parse markdown content into a MarkdownDocument.
      *
      * Extracts optional YAML frontmatter (between `---` fences at the start of
@@ -248,7 +319,7 @@ export class MarkdownDocument {
             const raw = fmMatch[1] ?? '';
             let data: Record<string, unknown> = {};
             try {
-                const parsed = parseYaml(raw);
+                const parsed = parseYamlFast(raw);
                 if (parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed)) {
                     data = normalizeYamlScalars(parsed as Record<string, unknown>);
                 }
@@ -536,14 +607,13 @@ export class MarkdownDocument {
         const prefix = `${'#'.repeat(HEADING_LEVELS[this._domain])} `;
         const lines = body.split('\n');
         const kept: string[] = [];
-        let inCodeBlock = false;
+        const fence: FenceState = { char: null, len: 0 };
         for (const line of lines) {
-            if (line.startsWith('```')) {
-                inCodeBlock = !inCodeBlock;
+            if (updateFenceState(line, fence)) {
                 kept.push(line);
                 continue;
             }
-            if (!inCodeBlock && line.startsWith(prefix)) {
+            if (fence.char === null && line.startsWith(prefix)) {
                 // Demote instead of delete (task 0701 R6): `####` is legal below
                 // the task `###` section level, so the author's sub-structure
                 // survives the write while re-parse still sees no phantom.
@@ -579,6 +649,19 @@ export class MarkdownDocument {
                 at = i;
                 break;
             }
+        }
+        // Ensure a newline boundary before the inserted heading so an un-newlined preceding
+        // section or preamble never glues the new heading mid-line.
+        if (at > 0) {
+            const prev = this._sections[at - 1];
+            if (prev !== undefined) {
+                const prevText = prev.modifiedText ?? prev.originalText;
+                if (prevText.length > 0 && !prevText.endsWith('\n')) {
+                    prev.modifiedText = `${prevText}\n\n`;
+                }
+            }
+        } else if (this._preamble.length > 0 && !this._preamble.endsWith('\n')) {
+            this._preamble = `${this._preamble}\n\n`;
         }
         this._sections.splice(at, 0, newSection);
     }
@@ -625,8 +708,14 @@ export class MarkdownDocument {
      * @param value - scalar value to write after `<key>: `; a number is written as a bare YAML number
      */
 
-    setFrontmatterField(key: string, value: string | number): void {
-        const fieldLine = `${key}: ${typeof value === 'number' ? String(value) : escapeYamlValue(value)}`;
+    setFrontmatterField(key: string, value: string | number, options?: { quote?: boolean }): void {
+        const formatted =
+            typeof value === 'number'
+                ? String(value)
+                : options?.quote === true
+                  ? JSON.stringify(value)
+                  : formatYamlScalarForField(value);
+        const fieldLine = `${key}: ${formatted}`;
 
         if (this._frontmatter === null) {
             const raw = fieldLine;
@@ -636,7 +725,8 @@ export class MarkdownDocument {
         }
 
         const oldRaw = this._frontmatter.raw;
-        const lines = oldRaw.split('\n');
+        const eol = this._frontmatterBlock.includes('\r\n') ? '\r\n' : '\n';
+        const lines = oldRaw.length === 0 ? [] : oldRaw.split(/\r?\n/);
         const keyPrefix = `${key}:`;
         const idx = lines.findIndex((line) => line === keyPrefix || line.startsWith(`${keyPrefix} `));
         if (idx === -1) {
@@ -644,17 +734,9 @@ export class MarkdownDocument {
         } else {
             replaceFieldLines(lines, idx, fieldLine);
         }
-        const raw = lines.join('\n');
+        const raw = lines.join(eol);
         this._frontmatter = { raw, data: { ...this._frontmatter.data, [key]: value } };
-        // Swap only the raw YAML span inside the original fence block so the
-        // opening fence, line-ending style, and trailer bytes stay untouched.
-        const rawStart = this._frontmatterBlock.indexOf(oldRaw);
-        this._frontmatterBlock =
-            rawStart === -1
-                ? `---\n${raw}\n---\n`
-                : this._frontmatterBlock.slice(0, rawStart) +
-                  raw +
-                  this._frontmatterBlock.slice(rawStart + oldRaw.length);
+        this._frontmatterBlock = spliceFrontmatterBlock(this._frontmatterBlock, oldRaw, raw, eol);
     }
 
     /**
@@ -681,7 +763,8 @@ export class MarkdownDocument {
         }
 
         const oldRaw = this._frontmatter.raw;
-        const lines = oldRaw.split('\n');
+        const eol = this._frontmatterBlock.includes('\r\n') ? '\r\n' : '\n';
+        const lines = oldRaw.length === 0 ? [] : oldRaw.split(/\r?\n/);
         const keyPrefix = `${key}:`;
         const idx = lines.findIndex((line) => line === keyPrefix || line.startsWith(`${keyPrefix} `));
         if (idx === -1) {
@@ -689,15 +772,9 @@ export class MarkdownDocument {
         } else {
             replaceFieldLines(lines, idx, fieldLine);
         }
-        const raw = lines.join('\n');
+        const raw = lines.join(eol);
         this._frontmatter = { raw, data: { ...this._frontmatter.data, [key]: values } };
-        const rawStart = this._frontmatterBlock.indexOf(oldRaw);
-        this._frontmatterBlock =
-            rawStart === -1
-                ? `---\n${raw}\n---\n`
-                : this._frontmatterBlock.slice(0, rawStart) +
-                  raw +
-                  this._frontmatterBlock.slice(rawStart + oldRaw.length);
+        this._frontmatterBlock = spliceFrontmatterBlock(this._frontmatterBlock, oldRaw, raw, eol);
     }
 
     /**
@@ -717,6 +794,22 @@ export class MarkdownDocument {
 }
 
 /**
+ * Swap the raw YAML body inside the original `--- ... ---` fence block,
+ * handling empty frontmatter (`oldRaw === ''`) without matching index 0 before the opening `---`.
+ */
+function spliceFrontmatterBlock(block: string, oldRaw: string, nextRaw: string, eol: string): string {
+    const openEnd = block.indexOf('\n');
+    if (openEnd === -1) return `---${eol}${nextRaw}${eol}---${eol}`;
+    const bodyStart = openEnd + 1;
+    if (oldRaw.length === 0) {
+        return `${block.slice(0, bodyStart)}${nextRaw}${block.slice(bodyStart)}`;
+    }
+    const rawStart = block.indexOf(oldRaw, bodyStart);
+    if (rawStart === -1) return `---${eol}${nextRaw}${eol}---${eol}`;
+    return block.slice(0, rawStart) + nextRaw + block.slice(rawStart + oldRaw.length);
+}
+
+/**
  * Replace the field at `lines[idx]` with `fieldLine`, also dropping the old
  * value's continuation lines (block-sequence items `- x`, which YAML allows at
  * the key's own indent, and any more-indented lines). Replacing only the key
@@ -728,35 +821,70 @@ function replaceFieldLines(lines: string[], idx: number, fieldLine: string): voi
     lines.splice(idx, end - idx, fieldLine);
 }
 
+function hasControlChar(value: string): boolean {
+    for (let i = 0; i < value.length; i++) {
+        const code = value.charCodeAt(i);
+        if (code < 0x20 || (code >= 0x7f && code <= 0x9f)) return true;
+    }
+    return false;
+}
+
+/** True when `value` needs YAML double-quoting to preserve its exact string value on round-trip. */
+function needsYamlQuotes(value: string): boolean {
+    if (value.length === 0) return true;
+    if (value.trim() !== value) return true;
+    if (hasControlChar(value) || /[:{}[\],&*?|>!%@`#"'\\~]/.test(value)) return true;
+    if (/^(null|true|false|yes|no|on|off|~|[+-]?(\.inf|\.nan))$/i.test(value)) return true;
+    // Bare YAML numbers (positive, negative, float, hex, octal, scientific) except ISO dates YYYY-MM-DD.
+    if (/^[+-]?(\d|\.\d)/.test(value) && !/^\d{4}-\d{2}-\d{2}$/.test(value)) return true;
+    if (value.startsWith('-') || value.startsWith('+')) return true;
+    return false;
+}
+
+/** Format a logical string value for `setFrontmatterField` — always round-trips verbatim. */
+function formatYamlScalarForField(value: string): string {
+    return needsYamlQuotes(value) ? JSON.stringify(value) : value;
+}
+
+/** True when `inner` contains no unescaped double quotes or control chars. */
+function isValidDoubleQuotedInterior(inner: string): boolean {
+    for (let i = 0; i < inner.length; i++) {
+        const ch = inner[i];
+        if (ch === '\\') {
+            if (i + 1 >= inner.length) return false;
+            i++;
+            continue;
+        }
+        if (ch === '"' || ch === '\n' || ch === '\r') return false;
+    }
+    return true;
+}
+
 /**
  * Write a string as a double-quoted YAML array element, escaping embedded
- * backslashes and double quotes. Always wraps in double quotes so
- * numeric-looking WBS strings (e.g. `0042`) survive a YAML parse round-trip
- * as strings, not numbers.
+ * backslashes, double quotes, and control characters (`\n`, `\r`, `\t`). Always
+ * wraps in double quotes so numeric-looking WBS strings (e.g. `0042`) survive a
+ * YAML parse round-trip as strings, not numbers.
  */
 export function escapeYamlArrayElement(value: string): string {
-    const escaped = value.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
-    return `"${escaped}"`;
+    return JSON.stringify(value);
 }
 
 /**
  * Write `value` as a YAML-safe scalar, quoting when the raw string would be
  * misinterpreted (ISO 8601 timestamps that contain `:`, numeric-looking
- * strings like WBS `0042`, bare YAML literals like `null`/`true`/`false`,
- * and strings with special characters). This keeps the round-tripped
- * frontmatter valid across parse → serialize → parse cycles.
- *
- * When quoting, embedded backslashes and double quotes are escaped
- * so the result is valid YAML double-quoted string syntax.
+ * strings like WBS `0042`, bare YAML literals like `null`/`true`/`false`/`~`,
+ * empty/padded strings, and strings with special or control characters).
  */
 export function escapeYamlValue(value: string): string {
-    // Already double-quoted by the caller — don't wrap again.
-    if (value.startsWith('"') && value.endsWith('"')) return value;
-    if (/[:{}[\],&*?|>!%@`#"'\\\n\r]/.test(value)) {
-        const escaped = value.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
-        return `"${escaped}"`;
+    // Already validly double-quoted by the caller — don't wrap again.
+    if (
+        value.length >= 2 &&
+        value.startsWith('"') &&
+        value.endsWith('"') &&
+        isValidDoubleQuotedInterior(value.slice(1, -1))
+    ) {
+        return value;
     }
-    if (/^(null|true|false|yes|no|on|off)$/i.test(value)) return `"${value}"`;
-    if (/^\d/.test(value) && !/^\d{4}-\d{2}-\d{2}/.test(value)) return `"${value}"`;
-    return value;
+    return needsYamlQuotes(value) ? JSON.stringify(value) : value;
 }

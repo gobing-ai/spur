@@ -22,6 +22,7 @@
  * sync-or-async method contract would silently defeat a sync lock if an async
  * implementation were injected.
  */
+import { randomBytes } from 'node:crypto';
 import { closeSync, fsyncSync, mkdirSync, openSync, readFileSync, renameSync, unlinkSync, writeSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import type { FileSystem } from '@gobing-ai/ts-runtime';
@@ -68,15 +69,32 @@ function serializeLockMetadata(meta: LockMetadata): string {
     return `${meta.pid}:${meta.ts}`;
 }
 
-function isProcessAlive(pid: number): boolean {
-    if (pid === 0) return false;
+/**
+ * Signal-0 process existence check shared across planning locks, server-owner claims,
+ * quality-gate locks, and test-runner coverage windows.
+ *
+ * `EPERM` means the process exists under another user/sandbox and fails closed as alive;
+ * `ESRCH` (or non-positive/non-integer PID) means dead.
+ */
+export function isProcessAlive(pid: number): boolean {
+    if (!Number.isInteger(pid) || pid <= 0) return false;
     try {
         // signal 0 = existence check, no signal sent
         process.kill(pid, 0);
         return true;
-    } catch {
-        return false;
+    } catch (error) {
+        return (error as NodeJS.ErrnoException).code === 'EPERM';
     }
+}
+
+/**
+ * Build a collision-free sibling temporary path for atomic write-then-rename.
+ * Includes PID and 48 bits of cryptographic randomness so concurrent writers
+ * targeting the same file never clobber each other's temp payload.
+ */
+export function uniqueTempPath(dest: string, tag?: string): string {
+    const suffix = randomBytes(6).toString('hex');
+    return tag ? `${dest}.${tag}.${process.pid}.${suffix}.tmp` : `${dest}.${process.pid}.${suffix}.tmp`;
 }
 
 /**
@@ -196,11 +214,40 @@ function acquireLock(path: string, _fs: FileSystem, ttlMs: number, label: string
             );
         }
 
-        staleWarning = `Broke stale ${label} lock at ${path} (pid ${existing.pid}, age ${Date.now() - existing.ts}ms)`;
+        // Linearize stale-lock breaking with an exclusive `.break` guard so two concurrent
+        // racers observing the same stale lock cannot unlink each other's freshly acquired lock.
+        const breakPath = `${path}.break`;
+        let breakFd: number | undefined;
         try {
-            unlinkSync(path);
-        } catch {
-            // Already gone — the exclusive create on the next attempt decides ownership.
+            breakFd = openSync(breakPath, 'wx');
+        } catch (err) {
+            if ((err as NodeJS.ErrnoException).code === 'EEXIST') {
+                // Another racer is already breaking this stale lock; re-probe on the next attempt.
+                continue;
+            }
+            throw err;
+        }
+        try {
+            const recheckRaw = readLockFileSync(path);
+            const recheck = recheckRaw === null ? { pid: 0, ts: 0 } : parseLockContent(recheckRaw);
+            if (recheckRaw !== null && !isStale(recheck, ttlMs)) {
+                throw new Error(
+                    `Cannot acquire ${label} lock at ${path}: held by pid ${recheck.pid} (age ${Date.now() - recheck.ts}ms)`,
+                );
+            }
+            staleWarning = `Broke stale ${label} lock at ${path} (pid ${recheck.pid}, age ${Date.now() - recheck.ts}ms)`;
+            try {
+                unlinkSync(path);
+            } catch {
+                // Already gone — the exclusive create on the next attempt decides ownership.
+            }
+        } finally {
+            closeSync(breakFd);
+            try {
+                unlinkSync(breakPath);
+            } catch {
+                // Best-effort cleanup of break guard.
+            }
         }
     }
 

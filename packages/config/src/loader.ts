@@ -491,7 +491,7 @@ function mergeDeep(globalValue: unknown, projectValue: unknown, segments: (strin
     if (isPlainObject(globalValue) && isPlainObject(projectValue)) {
         const out: RawConfig = { ...globalValue };
         for (const [key, projectItem] of Object.entries(projectValue)) {
-            out[key] = key in out ? mergeDeep(out[key], projectItem, [...segments, key]) : projectItem;
+            out[key] = Object.hasOwn(out, key) ? mergeDeep(out[key], projectItem, [...segments, key]) : projectItem;
         }
         return out;
     }

@@ -16,9 +16,6 @@ import { getEnvVar, getEnvVars, type SpurAppConfig, type SpurConfig } from '@gob
 import { loadSpurConfig, resolveConfigFile } from '@gobing-ai/spur-config/loader';
 import type { DbAdapter } from '@gobing-ai/spur-domain';
 import type { ApplicationRuntime } from '@gobing-ai/ts-infra/application';
-import { runNodeApplication } from '@gobing-ai/ts-infra/application-node';
-import figlet from 'figlet';
-import standard from 'figlet/fonts/Standard';
 import { bootFreeMode } from './boot-free-route';
 import { registerAgentCommand } from './commands/agent';
 import { registerBuilderCommand } from './commands/builder';
@@ -84,11 +81,15 @@ export async function main(argv = process.argv.slice(2), options: MainOptions = 
         startServer: options.startServer,
         loadProjectConfig: loadProjectConfigOrNull,
     });
-    const mode = bootFreeMode(bootProgram, argv);
+    // Fast-path `--help`/`--version` without booting SQLite or loading config unless the caller
+    // explicitly injected a DB adapter (e.g. bootstrap lifecycle tests verifying DB close).
+    const mode = bootFreeMode(bootProgram, argv, { allowFlagFastPath: options.db === undefined });
     if (mode !== undefined) {
         if (mode === 'config' || mode === 'status') {
             try {
-                bootContext.spurConfig = await loadSpurConfig(options.cwd, { embeddedSchemas: EMBEDDED_SPUR_SCHEMAS });
+                bootContext.spurConfig = await loadSpurConfig(options.cwd, {
+                    embeddedSchemas: EMBEDDED_SPUR_SCHEMAS,
+                });
             } catch (error) {
                 const message = errorMessage(error);
                 if (mode === 'status' && argv.includes('--json')) {
@@ -148,6 +149,7 @@ export async function main(argv = process.argv.slice(2), options: MainOptions = 
 
     try {
         if (configFile !== undefined) {
+            const { runNodeApplication } = await import('@gobing-ai/ts-infra/application-node');
             // Bootstrap through runNodeApplication — standard path (R1).
             // `bootstrap` is project-shaped (0641 split); the app section comes from
             // the merged load, so the appConfig validator is dropped and
@@ -271,10 +273,18 @@ async function runCommandDispatch(
     }
 }
 
-/** Render the startup ASCII banner without runtime font file I/O. */
+/** Pre-rendered figlet Standard banner for `spur` (byte-identical to figlet.textSync). */
+const SPUR_BANNER =
+    '                       \n' +
+    '  ___ _ __  _   _ _ __ \n' +
+    " / __| '_ \\| | | | '__|\n" +
+    ' \\__ \\ |_) | |_| | |   \n' +
+    ' |___/ .__/ \\__,_|_|   \n' +
+    '     |_|               ';
+
+/** Render the startup ASCII banner without runtime font parsing or file I/O. */
 export function bannerText(): string {
-    figlet.parseFont('Standard', standard);
-    return figlet.textSync(CLI_CONFIG.binaryLabel, { font: 'Standard' });
+    return SPUR_BANNER;
 }
 
 /**

@@ -659,46 +659,60 @@ export class FeatureCheckService extends PlanningCheckService {
         let linkedTasks = 0;
         const incompleteTasks: string[] = [];
         if (snapshot !== undefined) {
-            for (const task of snapshot.tasks) {
-                if (task.featureId !== featureId) continue;
+            for (const task of snapshot.tasksByFeature.get(featureId) ?? []) {
                 linkedTasks += 1;
                 if (task.status !== 'done' && task.status !== 'cancelled') {
                     incompleteTasks.push(task.wbs);
                 }
             }
         } else {
+            const taskEntries: Array<{ tasksDir: string; entry: string }> = [];
             for (const tasksDir of tasksDirs) {
                 try {
                     const entries = await this.fs.readDir(tasksDir);
                     for (const entry of entries) {
-                        if (!/^\d{4}_.+\.md$/.test(entry)) continue;
-                        try {
-                            const raw = await this.fs.readFile(`${tasksDir}/${entry}`);
-                            const taskDoc = MarkdownDocument.parse(raw, 'task');
-                            const tfm = taskDoc.frontmatterData ?? {};
-                            const tfid =
-                                (tfm.feature_id as string | undefined) ?? (tfm['feature-id'] as string | undefined);
-                            if (tfid !== featureId) continue;
-                            linkedTasks += 1;
-                            const tStatus = (tfm.status as string | undefined) ?? 'backlog';
-                            const wbs = entry.match(/^(\d{4})_/)?.[1] ?? entry;
-                            if (tStatus !== 'done' && tStatus !== 'cancelled') {
-                                incompleteTasks.push(wbs);
-                            }
-                        } catch {
-                            // A task that references this feature but fails to parse is a
-                            // dangling edge — surface it as a traceability warning.
-                            findings.push({
-                                layer: 'L4',
-                                code: FINDING_CODES.L4_LINKED_TASK_PARSE_FAILED,
-                                severity: 'warning',
-                                section: '',
-                                message: `Linked task file "${entry}" failed to parse — dangling feature_id edge`,
-                            });
-                        }
+                        if (/^\d{4}_.+\.md$/.test(entry)) taskEntries.push({ tasksDir, entry });
                     }
                 } catch {
                     // One phase folder unreadable — continue scanning the others.
+                }
+            }
+            const BATCH = 32;
+            for (let i = 0; i < taskEntries.length; i += BATCH) {
+                const batch = taskEntries.slice(i, i + BATCH);
+                const batchResults = await Promise.all(
+                    batch.map(async ({ tasksDir, entry }) => {
+                        try {
+                            const raw = await this.fs.readFile(`${tasksDir}/${entry}`);
+                            if (!raw.includes(featureId)) return null;
+                            const tfm = MarkdownDocument.parseFrontmatterOnly(raw) ?? {};
+                            const tfid =
+                                (tfm.feature_id as string | undefined) ?? (tfm['feature-id'] as string | undefined);
+                            if (tfid !== featureId) return null;
+                            const tStatus = (tfm.status as string | undefined) ?? 'backlog';
+                            const wbs = entry.match(/^(\d{4})_/)?.[1] ?? entry;
+                            return { kind: 'ok' as const, wbs, tStatus };
+                        } catch {
+                            return { kind: 'err' as const, entry };
+                        }
+                    }),
+                );
+                for (const item of batchResults) {
+                    if (item === null) continue;
+                    if (item.kind === 'err') {
+                        findings.push({
+                            layer: 'L4',
+                            code: FINDING_CODES.L4_LINKED_TASK_PARSE_FAILED,
+                            severity: 'warning',
+                            section: '',
+                            message: `Linked task file "${item.entry}" failed to parse — dangling feature_id edge`,
+                        });
+                    } else {
+                        linkedTasks += 1;
+                        if (item.tStatus !== 'done' && item.tStatus !== 'cancelled') {
+                            incompleteTasks.push(item.wbs);
+                        }
+                    }
                 }
             }
         }
