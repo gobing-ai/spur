@@ -20,6 +20,7 @@ import { type DbAdapter, ProjectClaimDao, ProjectStrategyDao, SystemEventDao } f
 import { createNodeFileSystem } from '@gobing-ai/ts-runtime';
 import { parse as yamlParse } from 'yaml';
 import {
+    A2aMemberTransport,
     type A2aTaskOutcome,
     A2aTaskService,
     FLEET_AUTO_TAG,
@@ -27,9 +28,11 @@ import {
     normalizeProjectPath,
     ProjectRegistry,
     StrategyRuntime,
+    type StrategyRuntimeContext,
     type TaskSummary,
 } from '../../src/index';
 import { InboxService } from '../../src/services/inbox-service';
+import { REMOTE_WRITER_ARTIFACT, REMOTE_WRITER_EXTENSION } from '../../src/services/remote-writer-receipt';
 import { laneBranch, lanePath, WorktreeLaneService } from '../../src/services/worktree-lane-service';
 import { createMigratedDb } from '../helpers';
 import { completed, failed, refused } from '../support/a2a-fakes';
@@ -68,6 +71,7 @@ interface Rig {
     restart: () => StrategyRuntime;
     lanes: WorktreeLaneService;
     cleanup: () => Promise<void>;
+    fleet: FleetService;
 }
 
 const cleanups: Array<() => Promise<void>> = [];
@@ -75,7 +79,19 @@ afterEach(async () => {
     for (const fn of cleanups.splice(0)) await fn();
 });
 
-async function makeRig(opts: { maxWriters: number; coders: number; tasks: Record<string, string[]> }): Promise<Rig> {
+async function makeRig(opts: {
+    maxWriters: number;
+    coders: number;
+    tasks: Record<string, string[]>;
+    peer?: {
+        address: string;
+        deps: (
+            project: string,
+            db: DbAdapter,
+            fleet: FleetService,
+        ) => Pick<StrategyRuntimeContext, 'remoteWrite' | 'integrationGate'>;
+    };
+}): Promise<Rig> {
     const base = await mkdtemp(join(tmpdir(), 'spur-lanes-'));
     const repo = join(base, 'repo');
     await mkdir(join(repo, '.spur'), { recursive: true });
@@ -93,7 +109,11 @@ async function makeRig(opts: { maxWriters: number; coders: number; tasks: Record
             filePath,
             dependencies: [],
             feature_id: null,
-            frontmatter: { tags: [FLEET_AUTO_TAG], priority: 'P1' },
+            frontmatter: {
+                tags: [FLEET_AUTO_TAG],
+                priority: 'P1',
+                ...(opts.peer === undefined ? {} : { assignee: 'repo-peer' }),
+            },
         } as TaskSummary);
     }
     await writeFile(join(repo, '.gitignore'), '.spur/\n');
@@ -106,6 +126,16 @@ async function makeRig(opts: { maxWriters: number; coders: number; tasks: Record
         { id: 'orch', role: 'planner', purpose: 'orchestrator', executor: 'writer' },
         { id: 'reviewer', role: 'reviewer', executor: 'review-profile' },
         ...Array.from({ length: opts.coders }, (_, i) => ({ id: `coder${i + 1}`, executor: 'writer' })),
+        ...(opts.peer === undefined
+            ? []
+            : [
+                  {
+                      id: 'peer',
+                      a2a: opts.peer.address,
+                      authEnv: 'PILOT_TEST_TOKEN',
+                      gtdGitRemote: 'peer-source',
+                  },
+              ]),
     ];
     const baseCfg = spurConfigSchema.parse(yamlParse(EXECUTORS_YAML));
     const spurConfig: SpurConfig = spurConfigSchema.parse({
@@ -159,6 +189,7 @@ async function makeRig(opts: { maxWriters: number; coders: number; tasks: Record
             fleet,
             dependencyBlocked: async () => null,
             dispatch,
+            ...opts.peer?.deps(project, db, fleet),
         });
     // The orchestrator claim is held under the binding's resolved instance id.
     const orch = await fleet.resolveOrchestrator(project);
@@ -179,6 +210,7 @@ async function makeRig(opts: { maxWriters: number; coders: number; tasks: Record
             settled.set(latest.id, status);
         },
         lanes: new WorktreeLaneService({ projectPath: project, getDb: async () => db }),
+        fleet,
         cleanup,
     };
 }
@@ -194,6 +226,128 @@ async function laneEvents(db: DbAdapter, name: string): Promise<Array<Record<str
 }
 
 describe('fleet lanes (G76 1341)', () => {
+    test('1579: GTD reattaches to the accepted writer after restart and lands its reviewed commit once', async () => {
+        let fenced = false;
+        let sends = 0;
+        let receipt: Record<string, string> | undefined;
+        const server = Bun.serve({
+            hostname: '127.0.0.1',
+            port: 0,
+            async fetch(request) {
+                if (new URL(request.url).pathname.endsWith('/.well-known/agent-card.json')) {
+                    return Response.json({
+                        protocolVersion: '1.0',
+                        capabilities: {
+                            extensions: fenced
+                                ? [{ uri: 'urn:spur:write-fencing:v1' }, { uri: REMOTE_WRITER_EXTENSION }]
+                                : [],
+                        },
+                    });
+                }
+                if (request.headers.get('authorization') !== 'Bearer fixture')
+                    return new Response(null, { status: 401 });
+                if (request.method === 'POST') sends++;
+                return Response.json({
+                    task: {
+                        id: 'accepted-writer',
+                        contextId: 'writer-context',
+                        status: { state: receipt === undefined ? 'TASK_STATE_WORKING' : 'TASK_STATE_COMPLETED' },
+                        artifacts:
+                            receipt === undefined
+                                ? []
+                                : [
+                                      {
+                                          artifactId: REMOTE_WRITER_ARTIFACT,
+                                          parts: [{ data: receipt }],
+                                      },
+                                  ],
+                    },
+                });
+            },
+        });
+        cleanups.push(async () => {
+            await server.stop(true);
+        });
+        const reviewed: string[] = [];
+        const gated: string[] = [];
+        const transport = (project: string, db: DbAdapter, fleet: FleetService) =>
+            new A2aMemberTransport({
+                cwd: project,
+                getDb: async () => db,
+                members: () => fleet.listFleetMembers(project),
+                env: { PILOT_TEST_TOKEN: 'fixture' },
+                pollIntervalMs: 100,
+            });
+        const rig = await makeRig({
+            maxWriters: 1,
+            coders: 0,
+            tasks: { '0601': ['src/a.ts'] },
+            peer: {
+                address: `${server.url.origin}/a2a/members/writer`,
+                deps(project, db, fleet) {
+                    const client = transport(project, db, fleet);
+                    return {
+                        remoteWrite: {
+                            ready: (member) => client.supportsGtdWriter(member),
+                            refresh: (runId) => client.refresh(runId),
+                            review: async (member, _wbs, cwd) => {
+                                expect(member.executor).toBe('review-profile');
+                                reviewed.push(git(cwd, 'rev-parse', 'HEAD'));
+                                return 'PASS';
+                            },
+                        },
+                        integrationGate: async (_wbs, cwd) => {
+                            gated.push(git(cwd, 'rev-parse', 'HEAD'));
+                            return 'PASS';
+                        },
+                    };
+                },
+            },
+        });
+        try {
+            const remote = join(rig.project, '..', 'remote');
+            git(rig.project, 'clone', '-q', '.', remote);
+            git(rig.project, 'remote', 'add', 'peer-source', remote);
+            const base = git(rig.project, 'rev-parse', 'HEAD');
+            const inbox = new InboxService({ getDb: async () => rig.db });
+            expect((await rig.runtime.tick(rig.project, tickOpts)).dispatched).toEqual([]);
+            expect((await inbox.attempts('0601')).count).toBe(0);
+            fenced = true;
+            expect(await rig.runtime.tick(rig.project, tickOpts)).toMatchObject({
+                holds: [],
+                dispatched: [{ instanceId: 'repo-peer' }],
+            });
+            const request = (await inbox.attempts('0601')).latest;
+            const peer = (await rig.fleet.listFleetMembers(rig.project)).find((member) => member.localId === 'peer');
+            if (request === null || peer === undefined) throw new Error('missing dispatched peer');
+            const outcome = await transport(rig.project, rig.db, rig.fleet).runMessage(peer, request.id, {
+                timeoutMs: 1200,
+            });
+            expect(outcome.remoteTaskId).toBe('accepted-writer');
+            expect(sends).toBe(1);
+            rig.runtime.stop();
+
+            git(remote, 'switch', '-qc', 'lane/writer');
+            await writeFile(join(remote, 'src', 'a.ts'), '// committed by remote writer\n');
+            git(remote, '-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-qam', 'remote change');
+            const commit = git(remote, 'rev-parse', 'HEAD');
+            receipt = { branch: 'lane/writer', base, commit, executor: 'remote-profile' };
+            const restarted = rig.restart();
+            await restarted.tick(rig.project, tickOpts);
+            await restarted.tick(rig.project, tickOpts);
+            restarted.stop();
+            expect(sends).toBe(1);
+            expect(reviewed).toEqual([commit]);
+            expect(gated).toEqual([commit]);
+            expect(git(rig.project, 'rev-parse', 'HEAD')).toBe(commit);
+            expect(await laneEvents(rig.db, 'fleet.task.integrated')).toMatchObject([
+                { baseBefore: base, baseAfter: commit },
+            ]);
+        } finally {
+            rig.runtime.stop();
+        }
+    });
+
     test('F1: two independent tasks dispatch concurrently into isolated lanes', async () => {
         const rig = await makeRig({ maxWriters: 2, coders: 2, tasks: { '0101': ['src/a.ts'], '0102': ['src/b.ts'] } });
         const report = await rig.runtime.tick(rig.project, tickOpts);

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { GIT_OBJECT_ID } from './remote-writer-receipt';
 
 /**
  * The typed fleet operation envelope (feature G84, ADR-161).
@@ -83,7 +84,7 @@ export const SPUR_OP_REGISTRY: readonly SpurOpRow[] = [
         action: 'run',
         command: '/sp:dev-run {id} --auto',
         flags: { continue: { kind: 'boolean', token: '--continue' } },
-        vars: ['deferFeatureSync'],
+        vars: ['deferFeatureSync', 'gtdWriterBase', 'gtdWriterBinding', 'gtdWriterReviewer'],
         mutation: 'code',
         done: 'task-done',
         role: 'coder',
@@ -224,6 +225,15 @@ export function validateSpurOp(input: unknown): SpurOpValidation {
     for (const name of Object.keys(op.payload?.vars ?? {})) {
         if (!row.vars.includes(name)) return refused(`var "${name}" is not declared by ${op.type}.${op.action}`);
     }
+    const vars = op.payload?.vars;
+    if (
+        vars !== undefined &&
+        Object.keys(vars).some((name) => name.startsWith('gtdWriter')) &&
+        (!GIT_OBJECT_ID.test(vars.gtdWriterBase ?? '') ||
+            !/^[a-f0-9]{64}$/.test(vars.gtdWriterBinding ?? '') ||
+            !vars.gtdWriterReviewer)
+    )
+        return refused('GTD writer requests require a full base commit, binding digest and reviewer');
     return { ok: true, op };
 }
 
@@ -253,10 +263,13 @@ export function renderSpurOp(op: SpurOp): string {
         command += ` ${declaration.token} ${String(value)}`;
     }
     const vars = op.payload?.vars ?? {};
-    const names = Object.keys(vars);
+    const names = Object.keys(vars).filter((name) => !name.startsWith('gtdWriter'));
     if (names.length > 0) {
         const rendered = names.map((name) => `${name}: ${JSON.stringify(vars[name])}`).join(', ');
         command += `\n${FLEET_VARS_INSTRUCTION.replace('{VARS}', `{${rendered}}`)}`;
+    }
+    if (vars.gtdWriterBase !== undefined) {
+        command += '\nCommit the completed task in the current writer worktree. Leave the worktree clean.';
     }
     return command;
 }

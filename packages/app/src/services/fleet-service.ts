@@ -148,6 +148,7 @@ export interface ResolvedFleetMember {
     a2a?: string;
     /** Variable naming the card address on each machine; kept so an unset one is reported by name. */
     a2aEnv?: string;
+    gtdGitRemote?: string;
     /** Registered local project owning the target member (1395) — resolved to a card URL per dispatch. */
     project?: string;
     /** Target member's local id inside {@link project}. */
@@ -702,6 +703,7 @@ export class FleetService {
                     ...(member.tokenCommand !== undefined ? { tokenCommand: member.tokenCommand } : {}),
                     ...(member.accepts !== undefined ? { accepts: member.accepts } : {}),
                     enabled: true,
+                    ...(member.gtdGitRemote === undefined ? {} : { gtdGitRemote: member.gtdGitRemote }),
                     writeCapable: false,
                     capabilityState: 'unavailable',
                 });

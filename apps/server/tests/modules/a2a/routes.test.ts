@@ -10,7 +10,14 @@ import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { lanePath, ProjectRegistry, registerSystemEventTap, resolveLaneRoot } from '@gobing-ai/spur-app';
+import {
+    lanePath,
+    ProjectRegistry,
+    registerSystemEventTap,
+    resolveLaneRoot,
+    SPUR_OP_MEDIA_TYPE,
+    SPUR_OP_SCHEMA_ID,
+} from '@gobing-ai/spur-app';
 import { removeEnvVar, setEnvVar } from '@gobing-ai/spur-config';
 import { SystemEventDao } from '@gobing-ai/spur-domain';
 import { EventBus } from '@gobing-ai/ts-infra';
@@ -80,6 +87,7 @@ async function makeHarness(
         cwd: tempDir,
         fs,
         runDir: join(tempDir, '.spur', 'run'),
+        ...(options.laneMode === true ? { spurConfig: { agent: { fleet: { maxWriters: 2 } } } } : {}),
         getDb: async () => db,
         inbox: () => inbox,
         supervisor: () => ({
@@ -543,6 +551,81 @@ describe('a2a module — GetTask reads the receipt (R4)', () => {
                 metadata?: { remoteBranch?: string };
             };
             expect(task.metadata?.remoteBranch).toBe('lane/coder');
+            const card = (await (await harness.app.request(cardUrl())).json()) as {
+                capabilities: { extensions: { uri: string }[] };
+            };
+            expect(card.capabilities.extensions.map((extension) => extension.uri)).toContain(
+                'urn:spur:gtd-writer-receipt:v1',
+            );
+
+            const base = Bun.spawnSync(['git', 'rev-parse', 'HEAD'], { cwd: lane }).stdout.toString().trim();
+            const response = await harness.app.request(
+                memberUrl('message:send'),
+                authed({
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        message: {
+                            messageId: 'm-pinned',
+                            role: 'user',
+                            parts: [
+                                {
+                                    mediaType: SPUR_OP_MEDIA_TYPE,
+                                    data: {
+                                        schema: SPUR_OP_SCHEMA_ID,
+                                        type: 'task',
+                                        action: 'run',
+                                        id: '0601',
+                                        payload: {
+                                            vars: {
+                                                gtdWriterBase: base,
+                                                gtdWriterBinding: 'a'.repeat(64),
+                                                gtdWriterReviewer: 'sender-reviewer',
+                                            },
+                                        },
+                                    },
+                                },
+                            ],
+                        },
+                    }),
+                }),
+            );
+            expect(response.ok).toBe(true);
+            const accepted = (await response.json()) as { task: { id: string } };
+            await harness.inbox.claimById(accepted.task.id);
+            const pinnedRun = await seedRun(accepted.task.id, 'exited');
+            const readPinned = async () =>
+                await (await harness.app.request(memberUrl(`tasks/${accepted.task.id}`), authed())).json();
+            expect(await readPinned()).toMatchObject({ status: { state: 'TASK_STATE_WORKING' } });
+            const commitResult = Bun.spawnSync(
+                [
+                    'git',
+                    '-c',
+                    'user.name=Fixture',
+                    '-c',
+                    'user.email=fixture@example.test',
+                    'commit',
+                    '--allow-empty',
+                    '-m',
+                    'candidate',
+                ],
+                { cwd: lane },
+            );
+            expect(commitResult.exitCode).toBe(0);
+            const pinned = {
+                base,
+                commit: Bun.spawnSync(['git', 'rev-parse', 'HEAD'], { cwd: lane }).stdout.toString().trim(),
+                branch: 'lane/coder',
+                executor: 'fixture-executor',
+            };
+            await Bun.write(
+                join(tempDir, '.spur', 'run', pinnedRun, 'artifacts', 'spur-remote-writer.json'),
+                JSON.stringify(pinned),
+            );
+            expect(await readPinned()).toMatchObject({
+                status: { state: 'TASK_STATE_COMPLETED' },
+                artifacts: [{ artifactId: 'spur-remote-writer', parts: [{ data: pinned }] }],
+            });
         } finally {
             rmSync(laneRoot, { recursive: true, force: true });
         }

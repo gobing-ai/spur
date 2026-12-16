@@ -102,6 +102,7 @@ Validation is by Zod in `packages/config`. A value outside these bounds fails co
 | `fleet.lane.retained` | A failure, conflict or outcome-unknown result leaves a lane in place |
 | `fleet.lane.disposed` | A lane is removed after landing |
 | `fleet.task.integrated` | The landing receipt: wbs, attempt, base before and after, tree hash, gate receipt id |
+| `fleet.remote-landing.prepared` | Independent review and the gate passed for the pinned remote commit |
 
 These events, together with the existing dispatch and receipt events, are all a client needs to render a batch report.
 
@@ -112,6 +113,22 @@ These events, together with the existing dispatch and receipt events, are all a 
 3. A dependent is dispatched only after its prerequisite's `fleet.task.integrated` event.
 4. No automatic conflict resolution, and no replay of an outcome-unknown writing turn.
 5. A lane is disposed only after a landing receipt. Every other terminal outcome retains it.
+
+#### Remote GTD landing
+
+The sender binds the assigned peer to its configured Git remote and records that binding,
+the current base commit and the selected reviewer on the keyed writer request. The receiver
+runs in its linked writer lane and supplies the starting base, final commit, branch and
+executor profile with the completed A2A task. The remote must expose the writer branch to
+the sender. Git authentication uses the operator's Git setup.
+
+The queue fetches the named branch and compares it with the recorded commit. It opens a
+checkout at that commit for a fresh reviewer with a distinct executor profile, then runs
+the existing integration gate and fast-forwards the same commit. A moved base, a different
+fetch result or a checkout changed by review or the gate holds the attempt. After sender
+restart, an accepted task is read using its stored A2A task ID and context. The queue
+records a prepared landing before fast-forward so it can finish recording a landing
+after a crash between Git and the integration event.
 
 ### 4.5 Crash reconciliation (on tick-host start)
 

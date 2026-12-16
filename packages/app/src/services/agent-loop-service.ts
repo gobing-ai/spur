@@ -23,6 +23,8 @@ import { InboxService } from './inbox-service';
 import type { MemberAgentProcess, MemberSessionDeps } from './member-session';
 import { MemberSession } from './member-session';
 import { normalizeProjectPath } from './project-registry';
+import { REMOTE_WRITER_ARTIFACT, readWriterGit, remoteWriterReceipt } from './remote-writer-receipt';
+import { parseStoredSpurOp } from './spur-op';
 import type { StrategyRuntime } from './strategy-runtime';
 import { FOLLOW_POLL_INTERVAL_MS } from './system-event-follow';
 import type { SystemEventBus } from './system-event-tap';
@@ -670,11 +672,14 @@ export async function runAgentLoopCore(deps: AgentLoopDeps, input: AgentLoopRunI
                     // request key — the write claim is keyed by the lane realpath.
                     const firstKey = requestKeys?.[0];
                     const firstClaim = claimed[0];
+                    const a2aMessage =
+                        firstClaim !== undefined && firstKey?.startsWith('a2a:')
+                            ? await new InboxService({ getDb: deps.getDb }).get(firstClaim.id)
+                            : null;
                     const isA2aRequest =
                         (firstKey?.startsWith(`a2a:${recipient}:`) === true ||
                             firstKey?.startsWith('a2a::') === true) &&
-                        firstClaim !== undefined &&
-                        (await new InboxService({ getDb: deps.getDb }).get(firstClaim.id))?.fromId === 'a2a';
+                        a2aMessage?.fromId === 'a2a';
                     const isA2a = declaration?.maxWriters !== undefined && isA2aRequest;
                     const taskLane = keyed && firstKey ? laneForRequestKey(projectPath, declaration, firstKey) : null;
                     const a2aLane =
@@ -696,6 +701,18 @@ export async function runAgentLoopCore(deps: AgentLoopDeps, input: AgentLoopRunI
                         deps.error(
                             `member ${recipient}: write lane ${lane ?? 'for the A2A request'} is missing; request not started`,
                         );
+                        drainFailed = true;
+                        return false;
+                    }
+                    const writerBase = parseStoredSpurOp(a2aMessage?.op ?? null)?.payload?.vars?.gtdWriterBase;
+                    if (
+                        writerBase !== undefined &&
+                        (!isA2aRequest ||
+                            laneCwd === null ||
+                            (await readWriterGit(laneCwd, ['rev-parse', 'HEAD'])) !== writerBase ||
+                            (await readWriterGit(laneCwd, ['status', '--porcelain'])) !== '')
+                    ) {
+                        deps.error(`member ${recipient}: GTD writer lane must start clean at the requested base`);
                         drainFailed = true;
                         return false;
                     }
@@ -885,6 +902,30 @@ export async function runAgentLoopCore(deps: AgentLoopDeps, input: AgentLoopRunI
                                 }
                             }
                             drainFailed = exitCode !== 0 || !invocationStarted;
+                            if (!drainFailed && writerBase !== undefined && runId !== undefined && laneCwd !== null) {
+                                const branch = await readWriterGit(laneCwd, ['branch', '--show-current']);
+                                const receipt = remoteWriterReceipt({
+                                    branch,
+                                    base: writerBase,
+                                    commit: await readWriterGit(laneCwd, ['rev-parse', 'HEAD']),
+                                    executor: rewritten.agent,
+                                });
+                                if (
+                                    receipt === undefined ||
+                                    branch !== a2aLane?.branch ||
+                                    (await readWriterGit(laneCwd, ['status', '--porcelain'])) !== ''
+                                ) {
+                                    drainFailed = true;
+                                    deps.error(`member ${recipient}: GTD writer did not leave a clean committed lane`);
+                                } else {
+                                    const fs = createNodeFileSystem(projectPath);
+                                    const dir = join(projectPath, '.spur', 'run', runId, 'artifacts');
+                                    await fs.ensureDir(dir);
+                                    const path = join(dir, `${REMOTE_WRITER_ARTIFACT}.json`);
+                                    await fs.writeFile(`${path}.tmp`, JSON.stringify(receipt));
+                                    await fs.rename(`${path}.tmp`, path);
+                                }
+                            }
                             if (
                                 isA2aRequest &&
                                 firstClaim !== undefined &&

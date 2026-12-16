@@ -7,6 +7,7 @@ import {
     captureFeatureReceiptDigest,
     completeFeatureVerificationReceipt,
     DEFAULT_FEATURE_VERIFICATION_CMD,
+    FleetService,
     featureReceiptPaths,
     resolveWorkflowDefinition,
     startFeatureVerificationReceipt,
@@ -283,6 +284,149 @@ async function recordFeatureReceipt(root: string, db: Awaited<ReturnType<typeof 
         kind: 'evidence',
     });
 }
+
+describe('makeFleetRuntime remote review composition (1579)', () => {
+    type ReviewFn = (
+        member: unknown,
+        wbs: string,
+        cwd: string,
+        commit: string,
+        base: string,
+    ) => Promise<'PASS' | 'FAIL'>;
+
+    /** Run the composed review seam against a settled reviewer run whose answer file ends with `answer`. */
+    async function runReview(
+        f: Awaited<ReturnType<typeof fixture>>,
+        answer: string,
+    ): Promise<{ verdict: 'PASS' | 'FAIL'; runId: string; receipt: Record<string, unknown> }> {
+        const context = createCliContext({
+            cwd: f.root,
+            db: f.db,
+            output: createCapturedOutput(),
+            spurConfig: f.cfg,
+        });
+        const runtime = await makeFleetRuntime(context);
+        const review = (runtime as unknown as { ctx: { remoteWrite: { review: ReviewFn } } }).ctx.remoteWrite.review;
+        const fleet = new FleetService({ ...context, openDb: () => context.getDb() });
+        const reviewer = (await fleet.listFleetMembers(f.root)).find((member) => member.executor === 'review-profile');
+        if (reviewer === undefined) throw new Error('reviewer member is missing');
+        const base = git(f.root, 'rev-parse', 'HEAD');
+        const commit = base;
+        const verdictPromise = review(reviewer, '0001', f.root, commit, base);
+
+        let request: { id: string; request_key: string } | undefined;
+        const deadline = Date.now() + 5000;
+        while (Date.now() < deadline) {
+            const rows = await f.db.queryAll<{ id: string; request_key: string }>(
+                "SELECT id, request_key FROM inbox_messages WHERE request_key LIKE '%/review'",
+            );
+            if (rows.length > 0) {
+                request = rows[0];
+                break;
+            }
+            await Bun.sleep(5);
+        }
+        if (request === undefined) throw new Error('review request was not dispatched');
+        const runId = request.request_key.split('/')[0] ?? '';
+        // Answer before the awaited run settles, so the closure reads the final file.
+        await writeFile(
+            join(f.root, '.spur', 'run', runId, 'review-answer.txt'),
+            `Reviewed the pinned commit.\n${answer}\n`,
+        );
+        const runDao = new CoordinationRunDao(f.db);
+        await runDao.insertStart({
+            specId: reviewer.instanceId,
+            agentKind: reviewer.executor,
+            processId: null,
+            runId: 'child-review-run',
+            generation: 1,
+            startedAt: new Date().toISOString(),
+            messageIds: [request.id],
+        });
+        await runDao.updateExit('child-review-run', 'exited', new Date().toISOString(), '[]', {
+            messageIds: [request.id],
+            outcome: 'verified',
+        });
+        const verdict = await verdictPromise;
+        const receipt = JSON.parse(await readFile(join(f.root, '.spur', 'run', runId, 'gtd-review.json'), 'utf8'));
+        runtime.stop();
+        return { verdict, runId, receipt };
+    }
+
+    test('a correlated child run with a PASS answer lands PASS and records the receipt', async () => {
+        const f = await fixture();
+        const previousCwd = process.cwd();
+        process.chdir(f.root);
+        try {
+            const base = git(f.root, 'rev-parse', 'HEAD');
+            const { verdict, receipt } = await runReview(f, `PASS ${base}`);
+            expect(verdict).toBe('PASS');
+            expect(receipt).toMatchObject({
+                wbs: '0001',
+                executor: 'review-profile',
+                base,
+                commit: base,
+                childRunId: 'child-review-run',
+                verdict: 'PASS',
+            });
+        } finally {
+            process.chdir(previousCwd);
+        }
+    });
+
+    test('an answer that does not end with PASS <commit> lands FAIL', async () => {
+        const f = await fixture();
+        const previousCwd = process.cwd();
+        process.chdir(f.root);
+        try {
+            const { verdict, receipt } = await runReview(f, 'PASS a-different-commit');
+            expect(verdict).toBe('FAIL');
+            expect(receipt.verdict).toBe('FAIL');
+        } finally {
+            process.chdir(previousCwd);
+        }
+    });
+
+    test('remoteWrite ready/refresh bind the member transport over the CLI context', async () => {
+        const f = await fixture();
+        const previousCwd = process.cwd();
+        process.chdir(f.root);
+        try {
+            const context = createCliContext({
+                cwd: f.root,
+                db: f.db,
+                output: createCapturedOutput(),
+                spurConfig: f.cfg,
+            });
+            const runtime = await makeFleetRuntime(context);
+            const remoteWrite = (
+                runtime as unknown as {
+                    ctx: {
+                        remoteWrite: {
+                            ready: (member: unknown) => Promise<boolean>;
+                            refresh: (runId: string) => Promise<Record<string, unknown>>;
+                        };
+                    };
+                }
+            ).ctx.remoteWrite;
+            const fleet = new FleetService({ ...context, openDb: () => context.getDb() });
+            const reviewer = (await fleet.listFleetMembers(f.root)).find(
+                (member) => member.executor === 'review-profile',
+            );
+            if (reviewer === undefined) throw new Error('reviewer member is missing');
+            // A member with no A2A surface is not an admitted remote GTD writer.
+            expect(await remoteWrite.ready(reviewer).catch(() => false)).toBe(false);
+            expect(await remoteWrite.refresh('missing-run')).toMatchObject({
+                runId: 'missing-run',
+                status: 'outcome-unknown',
+                refreshError: 'no coordination run "missing-run"',
+            });
+            runtime.stop();
+        } finally {
+            process.chdir(previousCwd);
+        }
+    });
+});
 
 describe('makeFleetRuntime production composition (1555 R3/R4/R15)', () => {
     test('doctor-backed synthesis fails closed with a visible diagnostic and no dispatch writes', async () => {

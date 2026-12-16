@@ -26,6 +26,12 @@ export {
 
 import type { ResolvedFleetMember } from './fleet-service';
 import { InboxService } from './inbox-service';
+import {
+    REMOTE_WRITER_ARTIFACT,
+    REMOTE_WRITER_EXTENSION,
+    remoteWriterBinding,
+    remoteWriterReceipt,
+} from './remote-writer-receipt';
 import { findSpurOpRow, parseStoredSpurOp, SPUR_OP_MEDIA_TYPE, type SpurOp, workForRow } from './spur-op';
 
 /** The declaration slice an A2A member needs. Only the credential variable NAME is ever read here. */
@@ -247,6 +253,15 @@ function dataArtifactsOf(artifacts: unknown): {
         }
     }
     return found.length === 0 ? {} : { dataArtifacts: found };
+}
+
+function writerArtifactRefs(
+    task: A2aClientTask,
+): Array<{ kind: string; receipt: NonNullable<ReturnType<typeof remoteWriterReceipt>> }> {
+    if (task.state !== 'TASK_STATE_COMPLETED') return [];
+    const parts = task.dataArtifacts?.filter((part) => part.artifactId === REMOTE_WRITER_ARTIFACT);
+    const receipt = parts?.length === 1 ? remoteWriterReceipt(parts[0]?.data) : undefined;
+    return receipt === undefined ? [] : [{ kind: REMOTE_WRITER_ARTIFACT, receipt }];
 }
 
 function textParts(value: unknown): string[] {
@@ -773,9 +788,22 @@ export class A2aMemberTransport {
         const remoteTaskId = row.remote_task_id;
         try {
             const target = await this.withCardRef(member);
-            const task = await this.client.get(target, remoteTaskId);
+            const messageId = messageIdsOf(row.message_ids_json)[0];
+            const message =
+                messageId === undefined ? null : await new InboxService({ getDb: this.deps.getDb }).get(messageId);
+            const writer = parseStoredSpurOp(message?.op ?? null)?.payload?.vars;
+            const gtd = writer?.gtdWriterBase !== undefined;
+            if (gtd && (await remoteWriterBinding(this.deps.cwd, member)) !== writer.gtdWriterBinding) {
+                return { ...base, refreshError: 'GTD writer no longer matches its authenticated Git binding' };
+            }
+            const task = await this.client.get(target, remoteTaskId, gtd ? { timeoutMs: 5000 } : undefined);
+            if (gtd && (task.id !== remoteTaskId || task.contextId !== row.remote_context_id)) {
+                throw new Error('GTD writer response does not match the accepted A2A task and context');
+            }
             const mapped = terminalOf(task);
-            if (mapped === null) return { ...base, remoteState: task.state };
+            if (mapped === null || (gtd && mapped.state === 'TASK_STATE_INPUT_REQUIRED')) {
+                return { ...base, remoteState: task.state };
+            }
             const refs = JSON.stringify([
                 {
                     kind: 'result',
@@ -783,6 +811,7 @@ export class A2aMemberTransport {
                     mediaType: 'text/markdown',
                     ...(mapped.remoteBranch !== undefined ? { remoteBranch: mapped.remoteBranch } : {}),
                 },
+                ...(gtd ? writerArtifactRefs(task) : []),
             ]);
             await this.fs.writeFile(this.fs.resolve('.spur/run', runId, 'a2a-result.md'), mapped.output ?? '');
             await runs.updateExit(
@@ -792,8 +821,10 @@ export class A2aMemberTransport {
                 refs,
                 {
                     messageIds: messageIdsOf(row.message_ids_json),
+                    ...(row.task_id === null ? {} : { taskId: row.task_id }),
                     outcome: mapped.state === 'TASK_STATE_COMPLETED' ? 'run-exit-only' : 'errored',
                 },
+                gtd,
             );
             return {
                 ...base,
@@ -1345,6 +1376,18 @@ export class A2aMemberTransport {
         return a2aWriteFencingSupported(await this.client.card(await this.withCardRef(member)));
     }
 
+    async supportsGtdWriter(member: ResolvedFleetMember): Promise<boolean> {
+        return await this.withinBudget(this.now() + 5_000, async (budget) => {
+            const target = await this.withCardRef(member);
+            if (!(await this.client.token?.(target, budget))) return false;
+            const card = await this.client.card(target, budget);
+            return (
+                a2aWriteFencingSupported(card) &&
+                (card.capabilities?.extensions?.some((extension) => extension.uri === REMOTE_WRITER_EXTENSION) ?? false)
+            );
+        });
+    }
+
     /** Doctor readiness: binary, card and protocol are observed independently (R10). */
     /**
      * A2A readiness without any external binary (G82 1546 R4): the card is discovered over HTTP and
@@ -1523,6 +1566,20 @@ export class A2aMemberTransport {
             // explicit work declaration, so a local in-project send keeps today's behavior.
             const rowOfOp = parseStoredSpurOp(message.op);
             const row = rowOfOp === null ? undefined : findSpurOpRow(rowOfOp.type, rowOfOp.action);
+            const writer = rowOfOp?.payload?.vars;
+            if (writer?.gtdWriterBase !== undefined) {
+                const binding = await remoteWriterBinding(this.deps.cwd, member);
+                if (
+                    binding === undefined ||
+                    binding !== writer.gtdWriterBinding ||
+                    (remoteTaskId === undefined && !(await this.supportsGtdWriter(member)))
+                ) {
+                    const reason = 'GTD writer no longer matches its authenticated Git binding';
+                    if (remoteTaskId !== undefined) return unknownTurn(messageId, { reason, remoteTaskId });
+                    if (claim !== null) await inbox.settle([claim], 'not-started', reason);
+                    return notStartedTurn(messageId, reason);
+                }
+            }
             const derivedWork = options.work ?? (row === undefined ? undefined : workForRow(row));
             const mutation = a2aMutationReason(derivedWork, a2aWriteFencingSupported(card));
             if (mutation !== null) {
@@ -1606,6 +1663,8 @@ export class A2aMemberTransport {
                     task = await this.withinBudget(deadline, (budget) => this.client.get(target, remoteId, budget));
                 }
                 const mapped = terminalOf(task);
+                if (writer?.gtdWriterBase !== undefined && (task.id !== remoteId || task.contextId !== remoteContextId))
+                    throw new Error('GTD writer response does not match the accepted A2A task and context');
                 if (mapped !== null && mapped.state === 'TASK_STATE_INPUT_REQUIRED') {
                     // G82 1547 R4: keep the remote task alive. The question and its context are
                     // persisted so the resumed stage can answer the SAME contextId; the inbox row
@@ -1652,6 +1711,7 @@ export class A2aMemberTransport {
                                 mediaType: 'text/markdown',
                                 ...(mapped.remoteBranch !== undefined ? { remoteBranch: mapped.remoteBranch } : {}),
                             },
+                            ...(writer?.gtdWriterBase === undefined ? [] : writerArtifactRefs(task)),
                         ]);
                     }
                     await runs.updateExit(
@@ -1664,6 +1724,7 @@ export class A2aMemberTransport {
                             ...(message.taskId !== null ? { taskId: message.taskId } : {}),
                             outcome: mapped.state === 'TASK_STATE_COMPLETED' ? 'run-exit-only' : 'errored',
                         },
+                        writer?.gtdWriterBase !== undefined,
                     );
                     if (claim !== null) await inbox.settle([claim], 'accepted');
                     if (mapped.state === 'TASK_STATE_COMPLETED')

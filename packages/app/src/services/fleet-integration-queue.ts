@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { type DbAdapter, ProjectClaimDao, SystemEventDao } from '@gobing-ai/spur-domain';
 import { createNodeFileSystem, NodeProcessExecutor } from '@gobing-ai/ts-runtime';
 import { normalizeProjectPath } from './project-registry';
+import { GIT_OBJECT_ID } from './remote-writer-receipt';
 import { laneBranch, type WorktreeLaneService } from './worktree-lane-service';
 import { persistWorktreeRuns } from './worktree-persist';
 
@@ -22,6 +23,7 @@ export interface IntegrationCandidate {
      * `sp/remote-<wbs>-<attempt>` and lands through the identical path; absent = a local lane.
      */
     remoteBranch?: string;
+    pinned?: { commit: string; base: string };
 }
 
 /** What one drain did: a landing, a retained rebase conflict, or a retained gate failure. */
@@ -54,6 +56,7 @@ export interface FleetIntegrationQueueDeps {
     candidates: () => Promise<IntegrationCandidate[]>;
     /** Runs the project gate for one wbs in one tree; its receipt is keyed by that tree's hash. */
     runGate: (wbs: string, cwd: string) => Promise<IntegrationGateVerdict>;
+    reviewRemote?: (candidate: IntegrationCandidate, cwd: string) => Promise<IntegrationGateVerdict>;
     /** The task's linked feature, so a feature syncs once after its last landing. */
     featureOf: (wbs: string) => Promise<string | null>;
     syncFeature: (featureId: string, landedWbs?: string) => Promise<void>;
@@ -75,6 +78,7 @@ const INTEGRATE_TTL_MS = 5 * 60_000;
 
 /** The integrated marker: a landed attempt is never re-queued. */
 const INTEGRATED_EVENT = 'fleet.task.integrated';
+const REMOTE_LANDING_PREPARED = 'fleet.remote-landing.prepared';
 
 /**
  * The feature-completion marker (1555 R4). Landing and feature completion are two durable steps;
@@ -100,37 +104,23 @@ export class FleetIntegrationQueue {
         const base = normalizeProjectPath(projectPath);
         const db = await this.deps.getDb();
         const claims = new ProjectClaimDao(db);
-        if ((await claims.get(base, 'integrate')) !== null) return null;
-        const queued = await this.pending(db);
-        const candidate = queued[0];
-        if (candidate === undefined) {
-            // 1555 R4: a tick with nothing to land still heals a feature whose last task landed
-            // before a crash took the completion step with it.
-            await this.underClaim(base, claims, opts, async () => await this.reconcileFeatureCompletion(db));
-            return null;
-        }
+        if (((await claims.get(base, 'integrate'))?.expiresAt ?? 0) > Date.now()) return null;
         const claim = await claims.claim(base, 'integrate', INTEGRATE_HOLDER, INTEGRATE_TTL_MS, opts.ownerEpoch);
         if (claim === null) return null;
+        const renew = () => claims.heartbeat(base, 'integrate', INTEGRATE_HOLDER, INTEGRATE_TTL_MS, claim.ownerEpoch);
+        let heartbeat: ReturnType<typeof setInterval> | undefined;
         try {
             await this.reconcileFeatureCompletion(db);
-            return await this.land(base, candidate, queued);
+            const queued = await this.pending(db);
+            const candidate = queued[0];
+            if (candidate === undefined) return null;
+            if (candidate.pinned !== undefined) {
+                heartbeat = setInterval(() => void renew().catch(() => false), INTEGRATE_TTL_MS / 3);
+                heartbeat.unref();
+            }
+            return await this.land(base, candidate, queued, renew);
         } finally {
-            await claims.release(base, 'integrate', INTEGRATE_HOLDER, claim.ownerEpoch);
-        }
-    }
-
-    /** Run one recovery pass under the same serialized claim a landing takes. */
-    private async underClaim(
-        base: string,
-        claims: ProjectClaimDao,
-        opts: { ownerEpoch: number },
-        run: () => Promise<void>,
-    ): Promise<void> {
-        const claim = await claims.claim(base, 'integrate', INTEGRATE_HOLDER, INTEGRATE_TTL_MS, opts.ownerEpoch);
-        if (claim === null) return;
-        try {
-            await run();
-        } finally {
+            clearInterval(heartbeat);
             await claims.release(base, 'integrate', INTEGRATE_HOLDER, claim.ownerEpoch);
         }
     }
@@ -247,14 +237,46 @@ export class FleetIntegrationQueue {
         base: string,
         candidate: IntegrationCandidate & { branch?: string; path?: string },
         queued: IntegrationCandidate[],
+        renew: () => Promise<boolean>,
     ): Promise<IntegrationOutcome> {
         const { wbs, attempt } = candidate;
+        const { pinned } = candidate;
+        const refuse = (reason: string): IntegrationOutcome => ({ kind: 'not-started', wbs, attempt, reason });
+        const baseBefore = await this.git(['rev-parse', 'HEAD'], base);
+        let recovering = false;
+        if (pinned !== undefined) {
+            if (
+                !GIT_OBJECT_ID.test(pinned.base) ||
+                !GIT_OBJECT_ID.test(pinned.commit) ||
+                pinned.commit === pinned.base
+            ) {
+                return refuse('remote receipt must pin distinct, full Git object IDs');
+            }
+            if (baseBefore === pinned.commit) {
+                const prepared = await new SystemEventDao(await this.deps.getDb()).query({
+                    name: REMOTE_LANDING_PREPARED,
+                    entity_kind: 'task',
+                    entity_id: wbs,
+                    limit: 100,
+                });
+                recovering = prepared.some((row) => {
+                    const payload = JSON.parse(row.payload_json ?? '{}');
+                    return (
+                        payload.attempt === attempt && payload.commit === pinned.commit && payload.base === pinned.base
+                    );
+                });
+            }
+            if (!recovering && baseBefore !== pinned.base) return refuse('remote receipt base no longer matches HEAD');
+            if (candidate.remoteBranch === undefined || this.deps.reviewRemote === undefined) {
+                return refuse('pinned remote landing requires a Git source and independent review');
+            }
+        }
         // G76 1345: a remote writer's branch is fetched into the queue's own namespace and opened
         // as the lane. A missing branch or an unknown remote is `not-started` for INTEGRATION — the
         // remote turn is never replayed (ADR-126 A4).
         let lane = { branch: candidate.branch ?? '', path: candidate.path ?? '' };
         if (lane.path === '' && candidate.remoteBranch !== undefined) {
-            const fetched = await this.fetchRemote(base, candidate.remoteBranch, wbs, attempt);
+            const fetched = await this.fetchRemote(base, candidate.remoteBranch, wbs, attempt, pinned?.commit);
             if ('reason' in fetched) return { kind: 'not-started', wbs, attempt, reason: fetched.reason };
             try {
                 const opened = await this.deps.lanes.open(wbs, attempt, { branch: fetched.branch });
@@ -270,29 +292,56 @@ export class FleetIntegrationQueue {
         }
         if (lane.path === '') return { kind: 'not-started', wbs, attempt, reason: 'no lane for this attempt' };
         const { branch, path } = lane;
-        const baseBefore = await this.git(['rev-parse', 'HEAD'], base);
-        // 1. Rebase the lane onto the base tip. A conflict aborts and retains — never a resolution.
-        try {
-            await this.git(['rebase', this.deps.baseBranch], path);
-        } catch {
-            await this.git(['rebase', '--abort'], path).catch(() => '');
-            await this.deps.lanes.retain(wbs, attempt, 'integration-conflict');
-            return { kind: 'conflict', wbs, attempt, path, branch };
+        const cleanPin = async (): Promise<boolean> =>
+            (await this.git(['rev-parse', 'HEAD'], path)) === pinned?.commit &&
+            (await this.git(['status', '--porcelain'], path)) === '';
+        if (pinned !== undefined) {
+            if (!(await cleanPin())) return refuse('remote lane no longer matches the pinned commit');
+            if ((await this.git(['merge-base', pinned.base, pinned.commit], path).catch(() => '')) !== pinned.base) {
+                return refuse('pinned remote commit is not descended from its recorded base');
+            }
+            if (!recovering && (await this.deps.reviewRemote?.(candidate, path)) !== 'PASS') {
+                return refuse('independent review of the pinned commit did not pass');
+            }
+            if (!(await cleanPin())) return refuse('remote lane changed during review');
+        } else {
+            try {
+                await this.git(['rebase', this.deps.baseBranch], path);
+            } catch {
+                await this.git(['rebase', '--abort'], path).catch(() => '');
+                await this.deps.lanes.retain(wbs, attempt, 'integration-conflict');
+                return { kind: 'conflict', wbs, attempt, path, branch };
+            }
         }
         // 2. Gate the rebased tree. The gate's receipt is keyed by the tree hash, so an unchanged
         //    tree reuses its PASS and a moved tree is gated again — no second hash mechanism here.
-        const verdict = await this.deps.runGate(wbs, path);
+        const verdict = recovering ? 'PASS' : await this.deps.runGate(wbs, path);
         const receipt = await this.gateReceipt(path, wbs);
         if (verdict !== 'PASS') {
             await this.deps.lanes.retain(wbs, attempt, 'gate-failed');
             return { kind: 'gate-failed', wbs, attempt, gateReceiptId: receipt.path };
         }
         // 3. Fast-forward only: no merge commit, and a base that moved under us retains the lane.
-        try {
-            await this.git(['merge', '--ff-only', branch], base);
-        } catch {
-            await this.deps.lanes.retain(wbs, attempt, 'integration-conflict');
-            return { kind: 'conflict', wbs, attempt, path, branch };
+        if (!recovering) {
+            if (pinned !== undefined) {
+                if (!(await cleanPin())) return refuse('remote lane changed during the integration gate');
+                await this.emit(REMOTE_LANDING_PREPARED, { wbs, attempt, ...pinned });
+                if (!(await renew())) return refuse('remote integration claim expired');
+                if (
+                    (await this.git(['rev-parse', 'HEAD'], base)) !== pinned.base ||
+                    (await this.git(['symbolic-ref', '--short', 'HEAD'], base).catch(() => '')) !==
+                        this.deps.baseBranch ||
+                    (await this.git(['status', '--porcelain'], base)) !== ''
+                ) {
+                    return refuse('remote receipt base moved during integration');
+                }
+            }
+            try {
+                await this.git(['merge', '--ff-only', pinned?.commit ?? branch], base);
+            } catch {
+                await this.deps.lanes.retain(wbs, attempt, 'integration-conflict');
+                return { kind: 'conflict', wbs, attempt, path, branch };
+            }
         }
         // 4. Evidence before disposal: a throw here must not lose the lane's run rows.
         const taskFile = await this.deps.taskFileOf?.(wbs);
@@ -311,7 +360,7 @@ export class FleetIntegrationQueue {
             kind: 'landed',
             wbs,
             attempt,
-            baseBefore,
+            baseBefore: pinned?.base ?? baseBefore,
             baseAfter,
             treeHash: receipt.treeHash,
             gateReceiptId: receipt.path,
@@ -357,6 +406,7 @@ export class FleetIntegrationQueue {
         remoteBranch: string,
         wbs: string,
         attempt: number,
+        commit?: string,
     ): Promise<{ branch: string } | { reason: string }> {
         const [remote, ...rest] = remoteBranch.split('/');
         const source = rest.join('/');
@@ -370,7 +420,32 @@ export class FleetIntegrationQueue {
         }
         const branch = `sp/remote-${wbs}-${attempt}`;
         try {
-            await this.git(['fetch', remote, `${source}:${branch}`], base);
+            if (commit === undefined) await this.git(['fetch', remote, `${source}:${branch}`], base);
+            else {
+                const sourceRef = `refs/heads/${source}`;
+                await this.git(['check-ref-format', sourceRef], base);
+                const receivedRef = `refs/spur/import/${randomUUID()}`;
+                try {
+                    await this.git(
+                        [
+                            'fetch',
+                            '--no-tags',
+                            '--no-recurse-submodules',
+                            '--no-write-fetch-head',
+                            '--',
+                            remote,
+                            `${sourceRef}:${receivedRef}`,
+                        ],
+                        base,
+                    );
+                    if ((await this.git(['rev-parse', receivedRef], base)) !== commit) {
+                        return { reason: 'fetched ref does not match the pinned commit' };
+                    }
+                    await this.git(['branch', '-f', branch, commit], base);
+                } finally {
+                    await this.git(['update-ref', '-d', receivedRef], base);
+                }
+            }
         } catch (error) {
             return {
                 reason: `fetch ${remoteBranch} failed: ${error instanceof Error ? error.message : String(error)}`,

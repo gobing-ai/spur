@@ -155,6 +155,12 @@ The loader resolves `a2aEnv` into `a2a` at parse time, so every consumer reads o
 → the member resolves `enabled: false` and `spur agent doctor` reports `card address MACMINI_A2A_URL is
 unset on this host`. `a2aEnv` is mutually exclusive with `a2a`, `executor` and `project`.
 
+For GTD remote writes, set `gtdGitRemote` on the sender's peer entry to the name of an
+operator-configured Git remote. The peer also needs `a2a` or `a2aEnv` and a credential
+declaration. Assign the `fleet:auto` task to the peer's full instance ID. The receiver
+advertises write fencing and the GTD receipt extension on its authenticated A2A listener.
+See [remote landing](fleet-orchestration-lanes.md#remote-gtd-landing) for the commit checks.
+
 ## 3. Serve start sequence
 
 `apps/server/src/serve.ts`, replacing the `fs.exists(.spur/fleet.json)` gate and the `resolveAutostartSet` block:

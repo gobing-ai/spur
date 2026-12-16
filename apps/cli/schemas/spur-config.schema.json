@@ -450,6 +450,11 @@
                                         "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
                                         "description": "NAME of the environment variable holding the card address (machine-local a2a, set in ~/.config/spur/.env). Unset on a host disables the member there. Mutually exclusive with a2a, executor and project."
                                     },
+                                    "gtdGitRemote": {
+                                        "type": "string",
+                                        "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$",
+                                        "description": "Sender-local Git remote authorized to supply this peer's GTD commits. Requires an explicit A2A address (a2a or a2aEnv) and bearer credential (authEnv or tokenCommand)."
+                                    },
                                     "authEnv": {
                                         "type": "string",
                                         "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",

@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { dirname, join, resolve } from 'node:path';
 import {
     A2aMemberTransport,
@@ -5,6 +6,7 @@ import {
     type AgentLoopDeps,
     type AgentLoopRuntime,
     type AgentRunDeps,
+    completedOutcome,
     createA2aContinuationReceiver,
     createA2aLocalContinuationReceiver,
     DEFAULT_LOOP_POLL_MS,
@@ -24,12 +26,13 @@ import {
     ProjectRegistry,
     resolvePlanningFolders,
     runAgentLoopCore,
+    SPUR_OP_SCHEMA_ID,
     StrategyRuntime,
     SUPERVISOR_RUN_MARKER,
 } from '@gobing-ai/spur-app';
 import { buildConfigFromEnv, ExecutorDisabledError, getEnvVars, resolveExecutor } from '@gobing-ai/spur-config';
 import { isLocalHost, type ProjectEntry, resolveProjectGatewayUrl } from '@gobing-ai/spur-config/loader';
-import type { MemberSessionObservation } from '@gobing-ai/spur-domain';
+import { CoordinationRunDao, type MemberSessionObservation } from '@gobing-ai/spur-domain';
 import { type AgentSpec, isAgentName } from '@gobing-ai/ts-ai-runner';
 import type { CliContext } from '../../context';
 import { toEnvelopeJson, writeJsonError } from '../../output';
@@ -615,6 +618,7 @@ export async function makeFleetRuntime(
         getDb,
         env: context.env,
         cardRefs: projectCardRefs(context),
+        members: () => fleet.listFleetMembers(context.cwd),
     });
     const localContinuation = createA2aLocalContinuationReceiver({
         fs: context.fs,
@@ -628,20 +632,94 @@ export async function makeFleetRuntime(
         transport: a2aTransport,
         local: localContinuation,
     });
+    const dispatch = new A2aTaskService({
+        getDb,
+        fs: context.fs,
+        runDir: join(context.cwd, '.spur', 'run'),
+        cwd: context.cwd,
+        members: () => fleet.listFleetMembers(),
+        continueTask: continuation,
+    });
     return new StrategyRuntime({
         openDb: getDb,
         tasks: taskService,
         fleet,
+        remoteWrite: {
+            ready: (member) => a2aTransport.supportsGtdWriter(member),
+            refresh: (runId) => a2aTransport.refresh(runId),
+            review: async (member, wbs, cwd, commit, base) => {
+                const runId = randomUUID();
+                const requestKey = `${runId}/review`;
+                const directory = join(context.cwd, '.spur', 'run', runId);
+                const answerFile = join('.spur', 'run', runId, 'review-answer.txt');
+                await context.fs.ensureDir(join(directory, 'prompts'));
+                const sent = await dispatch.send(
+                    member,
+                    {
+                        messageId: requestKey,
+                        from: 'spur',
+                        body: `Review the pinned commit for task ${wbs}`,
+                        op: {
+                            schema: SPUR_OP_SCHEMA_ID,
+                            type: 'stage',
+                            action: 'run',
+                            id: 'review',
+                            payload: {
+                                workItem: {
+                                    cwd,
+                                    vars: { wbs },
+                                    options: {
+                                        role: 'reviewer',
+                                        session: 'fresh',
+                                        answerFile,
+                                        input:
+                                            `Review task ${wbs} at commit ${commit} against base ${base} in this checkout. ` +
+                                            'Read the task requirements and inspect the committed diff. Leave the checkout unchanged. ' +
+                                            `Report your findings. End your answer with exactly PASS ${commit} if all requirements pass, or FAIL otherwise.`,
+                                    },
+                                },
+                            },
+                        },
+                    },
+                    { requestKey, parentRunId: runId },
+                );
+                if (sent.task === undefined) return 'FAIL';
+                const settled = await dispatch.awaitOutcome(member, sent.task.id, {
+                    timeoutMs: DEFAULT_TRACE_FOLLOW_TIMEOUT_MS,
+                });
+                const childRunId = settled.metadata.runId;
+                const child =
+                    childRunId === undefined
+                        ? null
+                        : await new CoordinationRunDao(await getDb()).getByRunId(childRunId);
+                const answerPath = join(cwd, answerFile);
+                const reviewAnswer = (await context.fs.exists(answerPath)) ? await context.fs.readFile(answerPath) : '';
+                const verdict =
+                    completedOutcome(settled) &&
+                    child?.spec_id === member.instanceId &&
+                    child.agent_kind === member.executor &&
+                    reviewAnswer.trim().split('\n').at(-1)?.trim() === `PASS ${commit}`
+                        ? 'PASS'
+                        : 'FAIL';
+                await context.fs.writeFile(
+                    join(directory, 'gtd-review.json'),
+                    JSON.stringify({
+                        runId,
+                        childRunId,
+                        wbs,
+                        reviewer: member.instanceId,
+                        executor: member.executor,
+                        base,
+                        commit,
+                        verdict,
+                    }),
+                );
+                return verdict;
+            },
+        },
         // G71 R1 / G82 1545: the one dispatch plane the strategy sends through — without it a
         // tick has decisions but no dispatch path, so it refuses loudly.
-        dispatch: new A2aTaskService({
-            getDb,
-            fs: context.fs,
-            runDir: join(context.cwd, '.spur', 'run'),
-            cwd: context.cwd,
-            members: () => fleet.listFleetMembers(),
-            continueTask: continuation,
-        }),
+        dispatch,
         ...(emitPhase ? { emitPhase } : {}),
         ready: async (candidate) => {
             const check = await makeCheckService(context);

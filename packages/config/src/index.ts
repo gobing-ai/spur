@@ -567,6 +567,11 @@ export const FleetMemberSchema = z.object({
         .string()
         .regex(/^[A-Za-z_][A-Za-z0-9_]*$/, 'a2aEnv must be an environment variable name (for example PEER_A2A_URL)')
         .optional(),
+    /** Sender-local Git remote authorized to supply this peer's GTD commits. */
+    gtdGitRemote: z
+        .string()
+        .regex(/^[A-Za-z0-9][A-Za-z0-9._-]*$/)
+        .optional(),
     /** NAME of the environment variable holding the A2A credential — never the credential itself. */
     authEnv: z
         .string()
@@ -619,6 +624,17 @@ export type FleetStrategy = (typeof FLEET_STRATEGIES)[number];
  * `agent.fleet.members.<n>` paths.
  */
 const FleetMemberEntrySchema = FleetMemberSchema.superRefine((member, ctx) => {
+    if (
+        member.gtdGitRemote !== undefined &&
+        ((member.a2a === undefined && member.a2aEnv === undefined) ||
+            (member.authEnv === undefined && member.tokenCommand === undefined))
+    ) {
+        ctx.addIssue({
+            code: z.ZodIssueCode.custom,
+            path: ['gtdGitRemote'],
+            message: 'gtdGitRemote requires an explicit A2A address and bearer credential',
+        });
+    }
     if (member.a2aEnv !== undefined) {
         for (const other of ['a2a', 'executor', 'project'] as const) {
             if (member[other] === undefined) continue;

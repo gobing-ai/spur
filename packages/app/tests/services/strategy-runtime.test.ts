@@ -123,11 +123,12 @@ function fleetConfig(extra?: Record<string, unknown>): SpurConfig {
 /** A todo candidate with frontmatter knobs; `tags`/`priority` opt it in or out. */
 function task(
     wbs: string,
-    opts?: { status?: string; tags?: string[]; priority?: string },
+    opts?: { status?: string; tags?: string[]; priority?: string; assignee?: string },
 ): Pick<TaskSummary, 'wbs' | 'name' | 'status' | 'filePath' | 'dependencies' | 'feature_id' | 'frontmatter'> {
     const frontmatter: Record<string, unknown> = {};
     if (opts?.tags !== undefined) frontmatter.tags = opts.tags;
     if (opts?.priority !== undefined) frontmatter.priority = opts.priority;
+    if (opts?.assignee !== undefined) frontmatter.assignee = opts.assignee;
     // TaskSummary now promotes the graph and the feature link (session review); a fixture row
     // carries them explicitly so it matches the service's real shape.
     return {
@@ -295,6 +296,34 @@ describe('restStrategy.select (0838 R2)', () => {
 });
 
 describe('gtdStrategy.select (0838 R3/R4)', () => {
+    test('1579: an explicitly assigned remote writer needs a ready binding and a fresh reviewer', () => {
+        const writer = {
+            instanceId: 'remote-coder',
+            a2a: 'http://peer.invalid',
+            executor: '',
+            enabled: true,
+            writeCapable: false,
+            capabilityState: 'unknown' as const,
+        };
+        const reviewer = {
+            instanceId: 'reviewer',
+            role: 'reviewer' as const,
+            executor: 'reviewer-profile',
+            enabled: true,
+            writeCapable: false,
+            capabilityState: 'unavailable' as const,
+        };
+        const context = pureCtx({
+            candidates: [task('0801', { tags: [FLEET_AUTO_TAG], assignee: writer.instanceId })],
+            idleInstances: [writer, reviewer],
+            lanes: { maxWriters: 1, filesOf: () => [], inUse: [] },
+        });
+        expect(gtdStrategy.select(context).decisions).toEqual([]);
+        expect(gtdStrategy.select({ ...context, remoteWriters: new Set([writer.instanceId]) }).decisions).toMatchObject(
+            [{ instanceId: writer.instanceId, requiresWrite: true }],
+        );
+    });
+
     test('1581 R3: a hold names every eligible coder whose allowlist excludes task.run', () => {
         const result = gtdStrategy.select(
             pureCtx({

@@ -23,11 +23,16 @@ import {
 } from './a2a-task-mapping';
 import type { A2aTaskService } from './a2a-task-service';
 import { DeliveryReconciler, type UnresolvedDelivery } from './delivery-reconciler';
-import { FleetIntegrationQueue } from './fleet-integration-queue';
+import {
+    FleetIntegrationQueue,
+    type IntegrationCandidate,
+    type IntegrationGateVerdict,
+} from './fleet-integration-queue';
 import type { FleetService, OrchestratorBinding, ResolvedFleetMember } from './fleet-service';
 import { type InboxMessage, InboxService } from './inbox-service';
 import { normalizeProjectPath } from './project-registry';
-import { acceptsRow, findSpurOpRow, renderSpurOp, SPUR_OP_SCHEMA_ID, type SpurOp } from './spur-op';
+import { readWriterGit, remoteWriterBinding, remoteWriterReceiptOf } from './remote-writer-receipt';
+import { acceptsRow, findSpurOpRow, parseStoredSpurOp, renderSpurOp, SPUR_OP_SCHEMA_ID, type SpurOp } from './spur-op';
 import type { TaskService, TaskSummary } from './task-service';
 import { isProjectLane, type LaneAttemptState, WorktreeLaneService } from './worktree-lane-service';
 import { type DispatchDecision, WRITE_SLOT_TTL_MS, WriteSlotService } from './write-slot-service';
@@ -77,6 +82,19 @@ const WRITE_PILOT_PRIORITIES: readonly string[] = ['P0', 'P1'];
 function isWritePilotPriority(candidate: { frontmatter?: Record<string, unknown> }): boolean {
     const priority = candidate.frontmatter?.priority;
     return typeof priority === 'string' && WRITE_PILOT_PRIORITIES.includes(priority);
+}
+
+function exactCommitReviewer(members: ResolvedFleetMember[], executor?: string): ResolvedFleetMember | undefined {
+    const review = findSpurOpRow('stage', 'run');
+    return members.find(
+        (member) =>
+            member.a2a === undefined &&
+            member.project === undefined &&
+            member.executor !== '' &&
+            review !== undefined &&
+            acceptsRow(member.accepts, review) &&
+            freshReviewerAvailable([member], executor === undefined ? undefined : { executor }).ok,
+    );
 }
 
 /** The reason a strategy kept a task out of the dispatch queue. */
@@ -158,6 +176,7 @@ export interface StrategyContext {
     idleInstances: ResolvedFleetMember[];
     /** Every enabled member (idle or not) — reviewer eligibility is a roster question (1586 R2). */
     members?: ResolvedFleetMember[];
+    remoteWriters?: ReadonlySet<string>;
     /**
      * Injected dependency readiness (Q&A — CLOSED, sourced from
      * `TaskCheckService.firstBlockingPrerequisite` ← task-check.ts L4 rule):
@@ -265,7 +284,9 @@ export const gtdStrategy: Strategy = {
             const assignee = candidate.frontmatter.assignee;
             return typeof assignee === 'string' && assignee !== ''
                 ? member.instanceId === assignee
-                : member.role === undefined || member.role === 'coder';
+                : member.a2a === undefined &&
+                      member.project === undefined &&
+                      (member.role === undefined || member.role === 'coder');
         };
         // G71 R1: one in-flight keyed dispatch blocks every NEW write dispatch — the
         // single write slot is held by that member until a definite receipt lands.
@@ -367,15 +388,26 @@ export const gtdStrategy: Strategy = {
             }
             // 5. Executor resolution — '' is the unresolved marker (0835); the
             //    unusable member stays consumed.
-            if (member.executor === '' || member.capabilityState === 'unknown') {
+            const remote = lanes !== undefined && ctx.remoteWriters?.has(member.instanceId) === true;
+            if (
+                !remote &&
+                (member.a2a !== undefined ||
+                    member.project !== undefined ||
+                    member.executor === '' ||
+                    member.capabilityState === 'unknown')
+            ) {
                 hold('executor-unavailable');
+                continue;
+            }
+            if (remote && exactCommitReviewer(ctx.members ?? idle) === undefined) {
+                hold('reviewer-unavailable', 'GTD requires a fresh local reviewer for the imported commit');
                 continue;
             }
             // 6. Reviewer eligibility (G84 1586 R2). A P0/P1 task opens a write lane whose result
             //     needs a fresh, distinct-profile reviewer; without one the coder would burn a turn
             //     and a slot for work nobody can certify, so the task holds BEFORE the lane opens and
             //     the picked member returns to the idle pool.
-            if (lanes !== undefined && isWritePilotPriority(candidate)) {
+            if (!remote && lanes !== undefined && isWritePilotPriority(candidate)) {
                 const reviewer = freshReviewerAvailable(ctx.members ?? idle, member);
                 if (!reviewer.ok) {
                     idle.splice(0, 0, member);
@@ -391,7 +423,7 @@ export const gtdStrategy: Strategy = {
                 // 0837: requiresWrite mirrors the member's fsWrite attestation —
                 // a proven read-only member claims no slot; anything less proven
                 // is refused at claim time, never here.
-                requiresWrite: member.writeCapable,
+                requiresWrite: remote || member.writeCapable,
                 taskId: candidate.wbs,
             });
             // An admitted lane counts against the cap and overlap for the rest of this pass.
@@ -442,6 +474,17 @@ export interface StrategyRuntimeContext {
      * and therefore reuses a PASS receipt when the rebased tree hash is unchanged.
      */
     integrationGate?: (wbs: string, cwd: string) => Promise<'PASS' | 'FAIL'>;
+    remoteWrite?: {
+        ready(member: ResolvedFleetMember): Promise<boolean>;
+        refresh(runId: string): Promise<unknown>;
+        review(
+            member: ResolvedFleetMember,
+            wbs: string,
+            cwd: string,
+            commit: string,
+            base: string,
+        ): Promise<IntegrationGateVerdict>;
+    };
     /**
      * G76 1342: refresh one feature after its last landing (the once-per-feature sync). Absent
      * means this host owns no feature service — the pipeline's own `done` sync still runs.
@@ -574,7 +617,19 @@ export class StrategyRuntime {
         // Only the fleet's own requests can hold its dispatch; an unscoped scan let a
         // stale ad-hoc message to any agent block GTD forever.
         const unresolved: UnresolvedDelivery[] = [];
+        const inbox = new InboxService({ getDb: async () => this.ctx.openDb(normalized) });
         for (const member of (await this.ctx.fleet.resolve(normalized)).members) {
+            if (!options.readOnly && member.gtdGitRemote !== undefined && this.ctx.remoteWrite !== undefined) {
+                for (const request of await inbox.requests(member.instanceId)) {
+                    if (
+                        request.runStatus === 'running' &&
+                        request.runId !== null &&
+                        request.runRemoteTaskId !== null &&
+                        parseStoredSpurOp(request.op)?.payload?.vars?.gtdWriterBase !== undefined
+                    )
+                        await this.ctx.remoteWrite.refresh(request.runId);
+                }
+            }
             unresolved.push(
                 ...(options.readOnly
                     ? await reconciler.classify(member.instanceId)
@@ -666,6 +721,7 @@ export class StrategyRuntime {
         const inbox = new InboxService({ getDb: async () => db });
         const slots = new WriteSlotService(this.ctx);
         const lanes = await this.laneMode(normalized);
+        const roster = (await this.ctx.fleet.resolve(normalized)).members;
         const dispatched: DispatchDecision[] = [];
         for (const decision of result.decisions) {
             if (decision.ownerEpoch !== opts.ownerEpoch) break;
@@ -675,10 +731,27 @@ export class StrategyRuntime {
             const priorAttempts = (await this.readAttempts(inbox, wbs)).count;
             const resumeHint = statusByWbs.get(wbs) === 'wip' || priorAttempts > 0;
             const attempt = priorAttempts + 1;
+            const member = roster.find((item) => item.instanceId === decision.instanceId);
+            const remote = member?.a2a !== undefined || member?.project !== undefined;
+            let remoteVars: Record<string, string> = {};
+            if (remote && member !== undefined) {
+                const binding = await remoteWriterBinding(normalized, member);
+                const base = await readWriterGit(normalized, ['rev-parse', 'HEAD']);
+                const reviewer = exactCommitReviewer(roster);
+                if (binding === undefined || base === undefined || reviewer === undefined) {
+                    holds.push({
+                        wbs,
+                        reason: 'executor-unavailable',
+                        detail: 'GTD writer binding or reviewer changed',
+                    });
+                    continue;
+                }
+                remoteVars = { gtdWriterBase: base, gtdWriterBinding: binding, gtdWriterReviewer: reviewer.instanceId };
+            }
             // G76 1341: the lane opens BEFORE the claim, which is keyed by its realpath. A
             // lane left by a refused claim has no attempt row, so reconcile prunes it.
             let slotPath: string | undefined;
-            if (lanes !== null) {
+            if (lanes !== null && !remote) {
                 try {
                     slotPath = (await lanes.service.open(wbs, attempt)).path;
                 } catch (error) {
@@ -701,7 +774,7 @@ export class StrategyRuntime {
                 // task, or one that already has a keyed attempt, resumes with `--continue`; a lane
                 // carries the feature-sync deferral as a declared var.
                 const flags = resumeHint ? { continue: true } : undefined;
-                const vars = lanes === null ? undefined : { deferFeatureSync: 'true' };
+                const vars = lanes === null ? undefined : { deferFeatureSync: 'true', ...remoteVars };
                 const payload =
                     flags === undefined && vars === undefined
                         ? undefined
@@ -1000,6 +1073,15 @@ export class StrategyRuntime {
         const dispatchAttempts = new Map<string, DispatchAttemptState>();
         const ready = new Map<string, boolean>();
         const blocked = new Map<string, string | null>();
+        const remoteWriters = new Set<string>();
+        const remoteWrite = this.ctx.remoteWrite;
+        if (lanes !== null && remoteWrite !== undefined) {
+            const assignees = new Set(candidates.map((candidate) => candidate.frontmatter.assignee));
+            for (const member of idleInstances) {
+                if (!assignees.has(member.instanceId) || !(await remoteWriterBinding(normalized, member))) continue;
+                if (await remoteWrite.ready(member).catch(() => false)) remoteWriters.add(member.instanceId);
+            }
+        }
         for (const candidate of candidates) {
             // G71 R1 freshness: the keyed dispatch rows ARE the outstanding-work record
             // (a fleet run carries no task_id until its drain names one), so a restarted
@@ -1025,7 +1107,9 @@ export class StrategyRuntime {
             const retryable =
                 state === undefined ||
                 state.receipt === undefined ||
-                (state.receipt !== 'completed' && state.attempt < MAX_DISPATCH_ATTEMPTS);
+                (state.receipt !== 'completed' &&
+                    state.attempt < MAX_DISPATCH_ATTEMPTS &&
+                    parseStoredSpurOp(latest?.row.op ?? null)?.payload?.vars?.gtdWriterBase === undefined);
             try {
                 const eligible = retryable && (await this.ctx.ready?.(candidate)) === true;
                 ready.set(candidate.wbs, eligible);
@@ -1042,6 +1126,7 @@ export class StrategyRuntime {
             candidates,
             idleInstances,
             members: resolved.members,
+            remoteWriters,
             memberLifecycle,
             dependencyBlocked: (wbs) => blocked.get(wbs) ?? null,
             ready: (wbs) => ready.get(wbs) === true,
@@ -1083,7 +1168,7 @@ export class StrategyRuntime {
             .map(([wbs]) => ({ wbs, files: files.get(wbs) ?? [] }));
         // G76 1342: landing facts, read from receipts plus `fleet.*` events — never corpus status.
         const landing = await this.integrationState(normalized, lanes, candidates);
-        const unlanded = new Map(landing.unlanded.map((entry) => [entry.wbs, entry.wbs]));
+        const unlanded = new Set([...landing.unlanded.map((entry) => entry.wbs), ...landing.blockedRemote]);
         const dependenciesOf = new Map(candidates.map((candidate) => [candidate.wbs, candidate.dependencies]));
         return {
             maxWriters,
@@ -1106,7 +1191,9 @@ export class StrategyRuntime {
         lanes: { service: WorktreeLaneService },
         candidates: TaskSummary[],
     ): Promise<{
-        unlanded: Array<{ wbs: string; attempt: number }>;
+        unlanded: IntegrationCandidate[];
+        remoteReviewers: Map<string, ResolvedFleetMember>;
+        blockedRemote: Set<string>;
         conflicts: Map<string, { path: string; branch: string }>;
     }> {
         const db = await this.ctx.openDb(normalized);
@@ -1140,11 +1227,23 @@ export class StrategyRuntime {
                 conflicts.set(wbs, { path: payload.path, branch: payload.branch });
             }
         }
-        const unlanded: Array<{ wbs: string; attempt: number }> = [];
+        const unlanded: IntegrationCandidate[] = [];
         const watched = new Set<string>();
         for (const lane of await lanes.service.list()) watched.add(lane.wbs);
         for (const candidate of candidates) for (const dependency of candidate.dependencies) watched.add(dependency);
         const inbox = new InboxService({ getDb: async () => db });
+        const remoteReviewers = new Map<string, ResolvedFleetMember>();
+        const blockedRemote = new Set<string>();
+        const roster = (await this.ctx.fleet.resolve(normalized)).members;
+        const peers = roster.filter((member) => member.a2a !== undefined || member.project !== undefined);
+        for (const peer of peers) {
+            for (const request of await inbox.requests(peer.instanceId)) {
+                if (request.taskId !== null && request.requestKey?.startsWith(fleetTaskKeyPrefix(request.taskId))) {
+                    watched.add(request.taskId);
+                }
+            }
+        }
+        const runs = new CoordinationRunDao(db);
         for (const wbs of watched) {
             const attempts = await inbox.attempts(wbs);
             if (attempts.latest === null) continue;
@@ -1152,9 +1251,42 @@ export class StrategyRuntime {
             if (integrated.has(key) || disposed.has(key)) continue;
             const settled = await this.receiptOf(normalized, wbs, inbox);
             if (settled === null || !completedOutcome(settled)) continue;
-            unlanded.push({ wbs, attempt: attempts.count });
+            const request = attempts.latest;
+            const vars = parseStoredSpurOp(request.op)?.payload?.vars;
+            if (vars?.gtdWriterBase === undefined) {
+                if (peers.some((peer) => peer.instanceId === request.toId)) blockedRemote.add(wbs);
+                else unlanded.push({ wbs, attempt: attempts.count });
+                continue;
+            }
+            const peer = peers.find((member) => member.instanceId === request.toId && member.enabled);
+            const run = (await runs.listByMessageId(request.id)).find(
+                (row) => row.spec_id === request.toId && row.status === 'exited' && row.remote_task_id !== null,
+            );
+            const receipt = run === undefined ? undefined : remoteWriterReceiptOf(run.artifact_refs_json);
+            const reviewer = exactCommitReviewer(
+                roster.filter((member) => member.instanceId === vars.gtdWriterReviewer),
+                receipt?.executor,
+            );
+            const binding = peer === undefined ? undefined : await remoteWriterBinding(normalized, peer);
+            if (
+                peer?.gtdGitRemote === undefined ||
+                binding === undefined ||
+                binding !== vars.gtdWriterBinding ||
+                receipt?.base !== vars.gtdWriterBase ||
+                reviewer === undefined
+            ) {
+                blockedRemote.add(wbs);
+                continue;
+            }
+            remoteReviewers.set(key, reviewer);
+            unlanded.push({
+                wbs,
+                attempt: attempts.count,
+                remoteBranch: `${peer.gtdGitRemote}/${receipt.branch}`,
+                pinned: { base: receipt.base, commit: receipt.commit },
+            });
         }
-        return { unlanded, conflicts };
+        return { unlanded, conflicts, remoteReviewers, blockedRemote };
     }
 
     /** The newest attempt's receipt for one task, or null when the attempt never settled. */
@@ -1211,6 +1343,18 @@ export class StrategyRuntime {
                 getDb: () => this.ctx.openDb(normalized),
                 candidates: async () => landing.unlanded,
                 runGate: this.ctx.integrationGate ?? ((wbs, cwd) => this.defaultGate(wbs, cwd)),
+                reviewRemote: async (candidate, cwd) => {
+                    const reviewer = landing.remoteReviewers.get(`${candidate.wbs}:${candidate.attempt}`);
+                    if (reviewer === undefined || candidate.pinned === undefined || this.ctx.remoteWrite === undefined)
+                        return 'FAIL';
+                    return await this.ctx.remoteWrite.review(
+                        reviewer,
+                        candidate.wbs,
+                        cwd,
+                        candidate.pinned.commit,
+                        candidate.pinned.base,
+                    );
+                },
                 featureOf: async (wbs) => tasks.get(wbs)?.feature_id ?? null,
                 taskFileOf: async (wbs) => tasks.get(wbs)?.filePath ?? null,
                 syncFeature: async (featureId, landedWbs) => {

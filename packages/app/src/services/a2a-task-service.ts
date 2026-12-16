@@ -23,6 +23,7 @@ import {
     taskOutcome,
 } from './a2a-task-mapping';
 import { InboxService } from './inbox-service';
+import { REMOTE_WRITER_ARTIFACT, REMOTE_WRITER_EXTENSION } from './remote-writer-receipt';
 import {
     acceptsRow,
     evaluateSpurOpDone,
@@ -501,12 +502,22 @@ export class A2aTaskService {
         const selected = await this.runForTask(message.id, member.instanceId, message.contextId ?? message.threadId);
         const run = selected?.run ?? null;
         const inputRequired = selected?.handle ?? null;
-        const state = projectTaskState({
+        let state = projectTaskState({
             canceled: await this.readCanceled(message.id),
             runStatus: (run?.status as 'running' | 'exited' | 'errored' | undefined) ?? null,
             messageStatus: message.status,
             inputRequired: inputRequired !== null,
         });
+        if (
+            state === 'TASK_STATE_COMPLETED' &&
+            message.fromId === A2A_SENDER &&
+            parseStoredSpurOp(message.op)?.payload?.vars?.gtdWriterBase !== undefined &&
+            !(await this.deps.fs.exists(
+                join(this.deps.runDir, run?.run_id ?? '', 'artifacts', `${REMOTE_WRITER_ARTIFACT}.json`),
+            ))
+        ) {
+            state = message.status === 'delivered' ? 'TASK_STATE_FAILED' : 'TASK_STATE_WORKING';
+        }
         const task = await this.projectTask(inbox, message, run, state, inputRequired);
         const exitMeta = run === null ? null : await this.readExitMeta(run.run_id);
         const metadata: A2aTaskMetadata = {
@@ -698,7 +709,7 @@ export class A2aTaskService {
     }
 
     /** Build one member's Agent Card. Protocol 1.0, HTTP+JSON only, streaming/push absent. */
-    card(member: A2aMember, origin: string, writeFenced = false): Record<string, unknown> {
+    card(member: A2aMember, origin: string, writeFenced = false, authenticated = false): Record<string, unknown> {
         const executor = member.executor ?? '';
         const description = `Spur fleet member ${member.instanceId}${executor === '' ? '' : ` (${executor})`}`;
         // An A2A caller selects work by skill, so the card advertises the member's declared role —
@@ -719,7 +730,10 @@ export class A2aTaskService {
                 streaming: false,
                 pushNotifications: false,
                 extensions: writeFenced
-                    ? [{ uri: A2A_WRITE_FENCING_EXTENSION, description: 'The member fences its own working tree' }]
+                    ? [
+                          { uri: A2A_WRITE_FENCING_EXTENSION, description: 'The member fences its own working tree' },
+                          ...(authenticated ? [{ uri: REMOTE_WRITER_EXTENSION }] : []),
+                      ]
                     : [],
             },
             defaultInputModes: ['text/plain'],

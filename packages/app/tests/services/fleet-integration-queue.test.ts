@@ -20,6 +20,7 @@ import { type DbAdapter, SystemEventDao } from '@gobing-ai/spur-domain';
 import {
     FLEET_AUTO_TAG,
     FleetIntegrationQueue,
+    type FleetIntegrationQueueDeps,
     gtdStrategy,
     type IntegrationCandidate,
     type IntegrationGateVerdict,
@@ -62,6 +63,8 @@ interface Rig {
     buildQueue: (extra?: {
         completeFeature?: (featureId: string) => Promise<boolean | undefined>;
         featureGenerationOf?: (featureId: string) => Promise<string | null>;
+        reviewRemote?: FleetIntegrationQueueDeps['reviewRemote'];
+        taskFileOf?: FleetIntegrationQueueDeps['taskFileOf'];
     }) => FleetIntegrationQueue;
     cleanup: () => Promise<void>;
 }
@@ -92,6 +95,8 @@ async function makeRig(): Promise<Rig> {
         extra: {
             completeFeature?: (featureId: string) => Promise<boolean | undefined>;
             featureGenerationOf?: (featureId: string) => Promise<string | null>;
+            reviewRemote?: FleetIntegrationQueueDeps['reviewRemote'];
+            taskFileOf?: FleetIntegrationQueueDeps['taskFileOf'];
         } = {},
     ) =>
         new FleetIntegrationQueue({
@@ -369,6 +374,119 @@ describe('remote writer branches (G76 1345)', () => {
         expect(rig.gate.calls).toHaveLength(0);
         // No worktree was created for an attempt that never produced a landable branch.
         expect(await rig.lanes.list()).toHaveLength(0);
+    });
+
+    test('1579 — a pinned import goes through review and lands the same commit once', async () => {
+        const rig = await makeRig();
+        const remote = await remoteWithBranch(join(rig.project, '..'), rig.project, 'src/remote.ts', 'export {};\n');
+        const commit = await git(remote, 'rev-parse', 'refs/heads/writer-0601');
+        const base = await git(rig.project, 'rev-parse', 'HEAD');
+        rig.candidates.push({ wbs: '0601', attempt: 1, remoteBranch: 'origin/writer-0601', pinned: { commit, base } });
+        const reviewed: string[] = [];
+        const queue = rig.buildQueue({
+            reviewRemote: async (_candidate, cwd) => {
+                reviewed.push(await git(cwd, 'rev-parse', 'HEAD'));
+                expect(await git(rig.project, 'rev-parse', 'HEAD')).toBe(base);
+                return 'PASS';
+            },
+        });
+        expect(await queue.drainOne(rig.project, { ownerEpoch: 1 })).toMatchObject({
+            kind: 'landed',
+            baseAfter: commit,
+        });
+        expect(await queue.drainOne(rig.project, { ownerEpoch: 1 })).toBeNull();
+        expect(reviewed).toEqual([commit]);
+        expect(rig.gate.calls).toHaveLength(1);
+    });
+
+    test('1579 — changed remote ref or base never reaches review or the gate', async () => {
+        const rig = await makeRig();
+        const remote = await remoteWithBranch(join(rig.project, '..'), rig.project, 'src/remote.ts', 'export {};\n');
+        const commit = await git(remote, 'rev-parse', 'refs/heads/writer-0601');
+        const base = await git(rig.project, 'rev-parse', 'HEAD');
+        const queue = rig.buildQueue({
+            reviewRemote: async () => {
+                throw new Error('unexpected review');
+            },
+        });
+        rig.candidates.push({
+            wbs: '0601',
+            attempt: 1,
+            remoteBranch: 'origin/writer-0601',
+            pinned: { commit: base, base },
+        });
+        expect(await queue.drainOne(rig.project, { ownerEpoch: 1 })).toMatchObject({ kind: 'not-started' });
+        rig.candidates[0] = { wbs: '0601', attempt: 1, remoteBranch: 'origin/writer-0601', pinned: { commit, base } };
+        await git(rig.project, 'commit', '--allow-empty', '-qm', 'base advanced');
+        expect(await queue.drainOne(rig.project, { ownerEpoch: 1 })).toMatchObject({ kind: 'not-started' });
+        expect(rig.gate.calls).toHaveLength(0);
+    });
+
+    test('1579 — restart after fast-forward records the landing without reviewing or gating again', async () => {
+        const rig = await makeRig();
+        const remote = await remoteWithBranch(join(rig.project, '..'), rig.project, 'src/remote.ts', 'export {};\n');
+        const commit = await git(remote, 'rev-parse', 'refs/heads/writer-0601');
+        const base = await git(rig.project, 'rev-parse', 'HEAD');
+        rig.candidates.push({ wbs: '0601', attempt: 1, remoteBranch: 'origin/writer-0601', pinned: { commit, base } });
+        const queue = rig.buildQueue({
+            reviewRemote: async () => 'PASS',
+            taskFileOf: async () => {
+                throw new Error('interrupted after fast-forward');
+            },
+        });
+        await expect(queue.drainOne(rig.project, { ownerEpoch: 1 })).rejects.toThrow('interrupted after fast-forward');
+        expect(await git(rig.project, 'rev-parse', 'HEAD')).toBe(commit);
+        const restarted = rig.buildQueue({
+            reviewRemote: async () => {
+                throw new Error('unexpected second review');
+            },
+        });
+        expect(await restarted.drainOne(rig.project, { ownerEpoch: 1 })).toMatchObject({
+            kind: 'landed',
+            baseBefore: base,
+            baseAfter: commit,
+        });
+        expect(await restarted.drainOne(rig.project, { ownerEpoch: 1 })).toBeNull();
+        expect(rig.gate.calls).toHaveLength(1);
+    });
+
+    test('1579 — a pinned commit not descended from its recorded base is refused before review or gate', async () => {
+        const rig = await makeRig();
+        const base = await git(rig.project, 'rev-parse', 'HEAD');
+        const remote = join(rig.project, '..', 'remote.git');
+        await git(rig.project, 'init', '-q', '--bare', remote);
+        await git(rig.project, 'remote', 'add', 'origin', remote);
+        // An orphan root shares no ancestor with the base it claims to be built on.
+        await git(rig.project, 'checkout', '-q', '--orphan', 'writer-0601');
+        await git(rig.project, 'commit', '--allow-empty', '-qm', 'orphan work');
+        await git(rig.project, 'push', '-q', 'origin', 'writer-0601');
+        const commit = await git(rig.project, 'rev-parse', 'HEAD');
+        await git(rig.project, 'checkout', '-q', 'main');
+        await git(rig.project, 'branch', '-q', '-D', 'writer-0601');
+
+        const queue = rig.buildQueue({ reviewRemote: async () => 'PASS' });
+        rig.candidates.push({ wbs: '0601', attempt: 1, remoteBranch: 'origin/writer-0601', pinned: { commit, base } });
+        const outcome = await queue.drainOne(rig.project, { ownerEpoch: 1 });
+        expect(outcome).toMatchObject({ kind: 'not-started' });
+        if (outcome?.kind !== 'not-started') throw new Error('expected not-started');
+        expect(outcome.reason).toContain('not descended from its recorded base');
+        expect(await git(rig.project, 'rev-parse', 'HEAD')).toBe(base);
+        expect(rig.gate.calls).toHaveLength(0);
+    });
+
+    test('1579 — a pinned landing refuses when the base is detached from its branch', async () => {
+        const rig = await makeRig();
+        const remote = await remoteWithBranch(join(rig.project, '..'), rig.project, 'src/remote.ts', 'export {};\n');
+        const commit = await git(remote, 'rev-parse', 'refs/heads/writer-0601');
+        const base = await git(rig.project, 'rev-parse', 'HEAD');
+        await git(rig.project, 'checkout', '-q', '--detach');
+        const queue = rig.buildQueue({ reviewRemote: async () => 'PASS' });
+        rig.candidates.push({ wbs: '0601', attempt: 1, remoteBranch: 'origin/writer-0601', pinned: { commit, base } });
+        const outcome = await queue.drainOne(rig.project, { ownerEpoch: 1 });
+        expect(outcome).toMatchObject({ kind: 'not-started' });
+        if (outcome?.kind !== 'not-started') throw new Error('expected not-started');
+        expect(outcome.reason).toContain('base moved during integration');
+        expect(await git(rig.project, 'rev-parse', 'HEAD')).toBe(base);
     });
 
     test('R3/R4 — an unknown remote is refused by name, with no credentials involved', async () => {

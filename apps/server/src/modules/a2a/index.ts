@@ -309,6 +309,7 @@ export const a2aModule: ServerModule = {
             });
         }
         const authorize = guard.authorize;
+        const authenticated = guard.configured && !settings.allowUnauthenticated;
         const { tasks, runnableMembers, writeFenced } = taskService(ctx);
 
         app.get(`/a2a/members/:member/${CARD_SUFFIX}`, async (c) => {
@@ -325,7 +326,7 @@ export const a2aModule: ServerModule = {
                 },
                 localCardOrigin(ctx) ?? new URL(c.req.url).origin,
             );
-            return c.json(tasks.card(member, origin, await writeFenced(member.instanceId)));
+            return c.json(tasks.card(member, origin, await writeFenced(member.instanceId), authenticated));
         });
 
         const send = async (c: Context) => {
@@ -365,6 +366,12 @@ export const a2aModule: ServerModule = {
                     );
                 }
                 spurOp = validated.op;
+            }
+            if (spurOp?.payload?.vars?.gtdWriterBase !== undefined && (!authenticated || segment === undefined)) {
+                return c.json(
+                    a2aError(400, 'FAILED_PRECONDITION', 'GTD writes require an authenticated named receiver'),
+                    400,
+                );
             }
             // A pipeline-internal row (stage.run) is never dispatchable over the wire: its work
             // item is local evidence, so a remote caller cannot name it (1580 R4).

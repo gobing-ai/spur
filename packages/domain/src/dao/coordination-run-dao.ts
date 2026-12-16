@@ -134,11 +134,12 @@ export class CoordinationRunDao {
         completedAt: string,
         artifactRefsJson: string,
         receipt: CoordinationRunReceipt,
+        onlyRunning = false,
     ): Promise<void> {
         await this.db.run(
             `UPDATE coordination_runs
              SET status = ?, completed_at = ?, artifact_refs_json = ?, message_ids_json = ?, task_id = ?, outcome = ?
-             WHERE run_id = ?`,
+             WHERE run_id = ? AND (? = 0 OR status = 'running')`,
             status,
             completedAt,
             artifactRefsJson,
@@ -146,6 +147,7 @@ export class CoordinationRunDao {
             receipt.taskId ?? null,
             receipt.outcome,
             runId,
+            onlyRunning ? 1 : 0,
         );
     }
 
