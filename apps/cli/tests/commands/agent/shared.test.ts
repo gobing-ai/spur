@@ -18,6 +18,7 @@ import {
     setAgentServerFetchForTesting,
     startParentWatch,
 } from '../../../src/commands/agent';
+import { errorText, mapServerStatus, parseTimeout } from '../../../src/commands/agent/shared';
 import { createCliContext } from '../../../src/context';
 import { type CapturedOutput, createCapturedOutput } from '../../helpers';
 
@@ -151,6 +152,17 @@ describe('agent server resolution (1088 R1)', () => {
         });
         expect(resolved).toBe('http://localhost:3000/demo/api');
         expect(warnings[0]).toContain('4321');
+    });
+
+    test('resolveAgentServer falls back to the default port when the registry read throws', async () => {
+        const resolved = await resolveAgentServer('/work/demo', undefined, {
+            registry: {
+                peek: () => {
+                    throw new Error('registry locked');
+                },
+            },
+        });
+        expect(resolved).toBe('http://localhost:3000/api');
     });
 
     test('resolving the default server does not mutate the registry (read-only lookup)', async () => {
@@ -310,6 +322,25 @@ describe('agent server resolution (1088 R1)', () => {
         } finally {
             await cleanup();
         }
+    });
+});
+
+describe('agent shared helpers', () => {
+    test('mapServerStatus projects the supervisor status onto the CLI union', () => {
+        expect(mapServerStatus('running')).toBe('running');
+        expect(mapServerStatus('stopped')).toBe('stopped');
+        expect(mapServerStatus('something-else')).toBe('unknown');
+    });
+
+    test('errorText falls back to the error code when the server omits a message', () => {
+        expect(errorText({ message: '', code: 'E_SUPERVISOR' })).toBe('E_SUPERVISOR');
+        expect(errorText(undefined)).toBeUndefined();
+    });
+
+    test('parseTimeout rejects a non-positive or non-numeric value', () => {
+        expect(() => parseTimeout('nope')).toThrow('invalid --timeout');
+        expect(() => parseTimeout('0')).toThrow('invalid --timeout');
+        expect(parseTimeout('1500')).toBe(1500);
     });
 });
 
