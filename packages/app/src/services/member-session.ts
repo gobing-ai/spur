@@ -17,6 +17,7 @@ import {
     TeamAgentProcess,
     type TurnSession,
 } from '@gobing-ai/ts-ai-runner';
+import { FRESH_SESSION_ROLES } from '../workflow/fleet-dispatch';
 import { withAgentIdentity } from './agent-identity';
 import type { SessionCapabilityRecord } from './capability-attestation';
 import type { TurnSessionBinding, WarmTurnSessionHolder } from './warm-turn-dispatch';
@@ -227,6 +228,10 @@ export class MemberSession implements WarmTurnSessionHolder {
      * Sets {@link mode} and returns it — the loop resolves ONCE per lifetime.
      */
     resolveMode(spec: AgentSpec): MemberSessionMode {
+        // Fresh-session roles (e.g. `reviewer`, ADR-121) must never persist or resume across drains;
+        // recording `resume` here would also disqualify the member in `freshReviewerAvailable`.
+        const role = typeof spec.config?.role === 'string' ? spec.config.role : undefined;
+        if (role !== undefined && FRESH_SESSION_ROLES.includes(role)) return 'one-shot';
         const binary = this.binary(spec);
         const canonical = resolveAgentName(binary);
         if (canonical === undefined) return 'one-shot';

@@ -176,6 +176,13 @@ describe('MemberSession mode resolution (G66 R1, G67 R1)', () => {
         expect(h.warnings).toEqual([]);
     });
 
+    test('a fresh-session role (reviewer) resolves one-shot even on a persistent/resume-capable agent', async () => {
+        const h = await harness();
+        expect(h.session.resolveMode(spec({ type: 'claude', config: { role: 'reviewer' } }))).toBe('one-shot');
+        expect(h.session.resolveMode(spec({ type: 'grok', config: { role: 'reviewer' } }))).toBe('one-shot');
+        expect(h.warnings).toEqual([]);
+    });
+
     test('an executor entry names the binary the capability is looked up for', async () => {
         const h = await harness({ executors: [{ name: 'writer', agent: 'omp' }] });
         expect(h.session.resolveMode(spec({ type: 'writer', executor: 'writer' }))).toBe('persistent');
