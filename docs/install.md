@@ -72,6 +72,8 @@ adapters above when you want to connect a coding agent. See the
   initial download, inspect the Kev logs printed by setup and retry. A local Kev install
   needs no API key. For an existing authenticated Kev server, supply `KEV_BASE_URL` and
   `KEV_API_KEY` through your environment or `~/.config/spur/.env`.
+  In a source checkout, `scripts/install-kev.sh` links to the [CLI's Kev installer](../apps/cli/src/config/install-kev.sh).
+  Installed copies of Spur embed that same script and run it through `spur self install --with kev`.
 - Install and sign in to the coding agent you use. Hosted decision makers require their own
   credentials only when selected. For example, TypeSafe uses `TYPESAFE_API_KEY`; see
   [enable Jev in Spur](help/how_to_enable_jev_in_spur.md). Let the operator enter secrets in

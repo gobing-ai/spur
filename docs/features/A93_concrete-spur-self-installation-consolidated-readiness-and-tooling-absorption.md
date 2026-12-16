@@ -2,11 +2,11 @@
 schema_version: 1
 id: "A93"
 name: "Concrete Spur self: installation, consolidated readiness and tooling absorption"
-status: verifying
+status: done
 priority: P2
 tags: []
 created_at: "2026-11-16T22:57:09.147Z"
-updated_at: "2026-12-15T22:54:00.119Z"
+updated_at: "2026-12-16T00:20:12.163Z"
 ---
 
 # A93: Concrete Spur self: installation, consolidated readiness and tooling absorption
@@ -125,4 +125,5 @@ Feature: Concrete Spur self and tooling ownership
 - 2026-11-17T02:18:11.002Z verifying → done (system)
 - 2026-12-15T22:41:54.982Z done → active (system)
 - 2026-12-15T22:54:00.119Z active → verifying (system)
+- 2026-12-16T00:20:12.163Z verifying → done (system)
 

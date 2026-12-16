@@ -4,7 +4,7 @@ name: Make fresh Spur installs ready for Kev and the rule toolchain
 status: done
 template: standard
 created_at: 2026-12-15T21:46:54.064Z
-updated_at: "2026-12-15T22:41:56.005Z"
+updated_at: "2026-12-16T00:07:28.573Z"
 
 ac_altitude: task-local
 ac_numbering: task-local
@@ -72,7 +72,7 @@ The shell and package setups delegate their machine work to self install. The st
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | `docs/install.md:10`, `docs/install.md:32`, `scripts/commands/install-sh.test.ts:130`, `.github/workflows/publish.yml:117`. Separate clean homes proved the documented Bun and Superskill setup and the checksummed standalone installer. The installed package answered a live Kev decision and the MCP bridge discovered 38 tools. A fresh standalone replay without Bun on PATH seeded config and matched the package version. All six release checksums matched and actionlint passed. |
+| R1 | MET | `docs/install.md:10`, `docs/install.md:32`, `scripts/commands/install-sh.test.ts:130`, `.github/workflows/publish.yml:117`. Separate clean homes proved the documented Bun and Superskill setup and the checksummed standalone installer. The installed package answered a live Kev decision and the MCP bridge discovered 38 tools. A fresh standalone replay without Bun on PATH seeded config and matched the package version. All six release checksums matched and actionlint passed. GitHub Actions run 49678759537 passed the native Linux installer smoke and published 0.4.65. A clean macOS home installed 0.4.65 from the public download without Bun on PATH and received a live Kev decision. The published npm 0.4.65 package also passed both Superskill installs, shared machine setup and a live Kev decision in a separate home. |
 | R2 | MET | `apps/cli/tests/commands/self/install.e2e.test.ts:158`, `apps/cli/tests/commands/self/install.e2e.test.ts:179`, `packages/app/tests/decision/decision-service.test.ts:619`. Verified tool versions, executable Linux fixture paths, a live local Kev answer, and a bearer-protected fixture decision and probe. All 14,480 repository tests, certified coverage, lint, typechecks, pre-check, post-check, Cloudflare tests and plugin smoke passed. |
 | R3 | MET | `apps/cli/tests/config/shipped-config-alignment.test.ts:83`, `config/config.global.yaml:180`. Both YAMLs passed the runtime and shipped JSON schemas and the stripped-key check. |
 
