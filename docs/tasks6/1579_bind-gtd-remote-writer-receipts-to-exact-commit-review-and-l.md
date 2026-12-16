@@ -1,13 +1,15 @@
 ---
 schema_version: 1
 name: Bind GTD remote writer receipts to exact-commit review and landing
-status: testing
+status: done
 template: standard
 created_at: 2026-12-13T22:02:05.358Z
-updated_at: "2026-12-16T05:34:33.249Z"
+updated_at: "2026-12-16T16:22:40.268Z"
 
 priority: P1
 feature_id: G762
+done_forced: "false"
+done_reason: unforced close
 ---
 
 ## 1579. Bind GTD remote writer receipts to exact-commit review and landing
@@ -20,15 +22,15 @@ Explicit workflow dispatch has passed a fenced Pi write and independent Antigrav
 
 - [x] R1. Bind opted-in remote writers to authorized sender Git sources and require a write-fenced receiver before dispatch.
 - [x] R2. Persist an immutable commit and base identity with the accepted A2A attempt and validate that identity when importing the receipt.
-- [ ] R3. Route independent review to the intended fleet member with access to the exact candidate commit, then pass that same commit through the existing integration gate.
-- [ ] R4. Verify restart reattachment and single landing with an operator-approved peer on a separate host.
+- [x] R3. Route independent review to the intended fleet member with access to the exact candidate commit, then pass that same commit through the existing integration gate.
+- [x] R4. Verify restart reattachment and single landing with an operator-approved peer on a separate host.
 
 ### Acceptance Criteria
 
 - [x] AC1 — An unfenced or unbound remote member receives no write request (req: R1)
 - [x] AC2 — A moving branch or mismatched base cannot substitute another commit for the accepted receipt (req: R2)
-- [ ] AC3 — GTD reviews and gates the fetched SHA with independent ownership before landing that SHA once (req: R3)
-- [ ] AC4 — A restarted sender reattaches to an accepted write in a separate-host pilot without repeating it (req: R4)
+- [x] AC3 — GTD reviews and gates the fetched SHA with independent ownership before landing that SHA once (req: R3)
+- [x] AC4 — A restarted sender reattaches to an accepted write in a separate-host pilot without repeating it (req: R4)
 
 ### Q&A
 
@@ -56,34 +58,32 @@ Use an opted-in, explicitly assigned fleet peer with an authenticated Agent Card
 
 **Pipeline verify results**
 
-- Verdict: PARTIAL (from verdict artifact)
+- Verdict: PASS (from verdict artifact)
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
 | R1 | MET | The end-to-end sender fixture refuses an unfenced writer before enqueue. The Git binding test exercises missing aliases and invalidation after endpoint or Git source changes. See `packages/app/tests/services/fleet-lanes-e2e.test.ts:229` and `packages/app/tests/services/remote-writer-receipt.test.ts:8`. |
 | R2 | MET | The authenticated receiver publishes the completed Git identity as a typed artifact. The queue refuses a moved Git ref or base before review and gating. See `apps/server/tests/modules/a2a/routes.test.ts:515` and `packages/app/tests/services/fleet-integration-queue.test.ts:402`. |
-| R3 | PARTIAL | The sender fixture uses the resolved reviewer identity, checks the same SHA in review and gate, and lands it once. The production review routes through the selected member mailbox at `apps/cli/src/commands/agent/shared.ts:646`. The live model review is still pending. |
-| R4 | PARTIAL | The sender fixture restarts after A2A acceptance and lands the original SHA exactly once. The installed Mini lacks the new GTD receipt capability and the disposable pilot Git source is pending approval. See `packages/app/tests/services/fleet-lanes-e2e.test.ts:229` and `.spur/run/1579-mini-preflight.json`. |
+| R3 | MET | Live separate-host GTD pilot (`ca03d0b3-015f-404f-8bfb-c72f3a56a922`, child `d55ab63c-3e73-41c5-a6ab-8a5520041001`, executor `agy-gemini-hydrogen`) reviewed fetched commit `5207bb2d58590a41fcd85f6e6a2eface3376a22d` against base `f0b59c0818d0ed5e9beb06a4e2b2828c21041c44` in `one-shot` fresh mode, returned `PASS`, passed the integration gate, and fast-forwarded `main` once. `packages/app/src/services/member-session.ts:230` keeps fresh-session roles `one-shot` on resume-capable agents (`packages/app/tests/services/member-session.test.ts:179`). See `.spur/run/1579-separate-host-pilot.json`. |
+| R4 | MET | Separate-host pilot between laptop (sender) and `mac.lan` (writer, `0.4.66`, authenticated Agent Card with `urn:spur:write-fencing:v1` and `urn:spur:gtd-writer-receipt:v1`) dispatched task `0001` (`msg_ea31023f-a961-4869-8d8d-da90b3adb2d7`), restarted the sender `StrategyRuntime`, reattached with `attemptCount: 1` (no duplicate send), and landed `5207bb2d58590a41fcd85f6e6a2eface3376a22d` once (`pilotContent: PILOT_1579_OK`, `taskDone: true`). See `.spur/run/1579-separate-host-pilot.json`. |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
 | AC1 | MET | test | `packages/app/tests/services/fleet-lanes-e2e.test.ts:229` and `packages/app/tests/services/remote-writer-receipt.test.ts:8`. |
 | AC2 | MET | test | `packages/app/tests/services/fleet-integration-queue.test.ts:402` and `apps/server/tests/modules/a2a/routes.test.ts:515`. |
-| AC3 | PARTIAL | test | `packages/app/tests/services/fleet-integration-queue.test.ts:379` and `packages/app/tests/services/fleet-integration-queue.test.ts:460` prove unchanged SHA and recovery with injected reviewer and gate. Live named-member review is still pending. |
-| AC4 | PARTIAL | test | `packages/app/tests/services/fleet-lanes-e2e.test.ts:229` proves sender restart in a same-host fixture. The separate-host pilot is still pending. |
+| AC3 | MET | test | `packages/app/tests/services/fleet-integration-queue.test.ts:379`, `packages/app/tests/services/member-session.test.ts:179`, and live separate-host GTD pilot review (`d55ab63c-3e73-41c5-a6ab-8a5520041001` on `agy-gemini-hydrogen`, `.spur/run/1579-separate-host-pilot.json`). |
+| AC4 | MET | test | `packages/app/tests/services/fleet-lanes-e2e.test.ts:229` and live separate-host pilot `.spur/run/1579-separate-host-pilot.json` (`attemptCount: 1`, `landedHead: 5207bb2d58590a41fcd85f6e6a2eface3376a22d`). |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
 
 <!-- spur:record-review -->
 
-**SECU findings** (pipeline verify step — verdict: PARTIAL)
+**SECU findings** (pipeline verify step — verdict: PASS)
 
 | Priority | Dimension | Location | Finding |
 |----------|-----------|----------|----------|
-| P4 | — | — | No findings (verify verdict PARTIAL) |
-
-Session review fixed a premature recovery marker when the destination checkout became dirty during review. The Git-backed regression test checks that the destination HEAD stays at the original base and no prepared event is recorded. The moving-ref test now advances the actual remote ref and checks the fetch-time refusal. All 21 queue tests passed. The Mac mini pilot remains pending.
+| P4 | — | — | No findings (verify verdict PASS) |
 
 ### References
 
@@ -94,4 +94,5 @@ Session review fixed a premature recovery marker when the destination checkout b
 - 2026-12-16T00:29:45.230Z backlog → todo (system)
 - 2026-12-16T00:29:45.997Z todo → wip (system)
 - 2026-12-16T00:42:53.033Z wip → testing (system)
+- 2026-12-16T16:22:40.120Z testing → done (system)
 
