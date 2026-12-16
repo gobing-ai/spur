@@ -121,12 +121,29 @@ test('the installed stdio entry initializes and calls tools through a CLI-starte
         stderr: 'pipe',
     });
     try {
+        // Keep draining gateway stdout instead of breaking out of `for await` — cancelling the pipe
+        // closes the read end and can kill the gateway child with SIGPIPE on its next stdout write.
         let startup = '';
-        for await (const chunk of gateway.stdout.pipeThrough(new TextDecoderStream())) {
-            startup += chunk;
-            if (/Spur gateway listening on http:\/\/localhost:\d+/.test(startup)) break;
+        const reader = gateway.stdout.pipeThrough(new TextDecoderStream()).getReader();
+        let port: string | undefined;
+        while (true) {
+            const { value, done } = await reader.read();
+            if (done) break;
+            startup += value;
+            const match = startup.match(/Spur gateway listening on http:\/\/localhost:(\d+)/);
+            if (match !== null) {
+                port = match[1];
+                // Drain remaining output in the background so the child never hits EPIPE/SIGPIPE.
+                void (async () => {
+                    try {
+                        while (!(await reader.read()).done) {}
+                    } catch {
+                        // Stream closed on teardown.
+                    }
+                })();
+                break;
+            }
         }
-        const port = startup.match(/Spur gateway listening on http:\/\/localhost:(\d+)/)?.[1];
         if (port === undefined)
             throw new Error(`Gateway failed to start: ${await new Response(gateway.stderr).text()}`);
         const url = `http://localhost:${port}/mcp`;
