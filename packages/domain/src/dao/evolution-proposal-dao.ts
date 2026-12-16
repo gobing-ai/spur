@@ -74,8 +74,10 @@ export interface EvolutionProposalQuery {
     statuses?: readonly EvolutionProposalStatus[];
     /** Only rows targeting this surface path. */
     targetPath?: string;
-    /** Max rows (newest `updated_at` first). Default 100. */
+    /** Max rows. Default 100. */
     limit?: number;
+    /** Row ordering: newest `updated_at` first (default) or FIFO `created_at` ascending. */
+    order?: 'updated_desc' | 'created_asc';
 }
 
 /** A write the ingest bracket applies atomically — see {@link EvolutionProposalDao.applyIngest}. */
@@ -231,9 +233,10 @@ export class EvolutionProposalDao extends BaseDao {
             params.push(query.targetPath);
         }
         const where = clauses.length > 0 ? `WHERE ${clauses.join(' AND ')}` : '';
+        const orderBy = query.order === 'created_asc' ? 'created_at ASC, id ASC' : 'updated_at DESC, id DESC';
         return this.adapter
             .queryAll<EvolutionProposalRow>(
-                `SELECT ${COLUMNS} FROM evolution_proposals ${where} ORDER BY updated_at DESC, id DESC LIMIT ?`,
+                `SELECT ${COLUMNS} FROM evolution_proposals ${where} ORDER BY ${orderBy} LIMIT ?`,
                 ...params,
                 query.limit ?? 100,
             )

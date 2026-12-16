@@ -1,12 +1,13 @@
 import { randomUUID } from 'node:crypto';
-import { isAbsolute, relative, resolve, sep } from 'node:path';
+import { relative, resolve } from 'node:path';
 import { ActionRunDao, RunDao, type RunDefinitionSource } from '@gobing-ai/spur-domain';
 import type {
     ActionResult,
     WorkflowRunResult as EngineWorkflowRunResult,
     WorkflowDef,
 } from '@gobing-ai/ts-dual-workflow-engine';
-import { createNodeFileSystem } from '@gobing-ai/ts-runtime';
+import { createNodeFileSystem, type FileSystem } from '@gobing-ai/ts-runtime';
+import { resolveConfinedPath } from '../workflow/physical-path';
 import { StageHandoffSchema, settledStageHandoffPath } from '../workflow/stage-handoff';
 import { shQuoteStrict as shellQuote } from './shell-quote';
 import { WorkflowEngineFactory } from './workflow-engine-factory';
@@ -54,14 +55,12 @@ function pathSegment(value: string, name: string): string {
     return value;
 }
 
-function confinedPath(root: string, candidate: string, label: string): string {
-    const rootPath = resolve(root);
-    const absolute = isAbsolute(candidate) ? resolve(candidate) : resolve(rootPath, candidate);
-    const rel = relative(rootPath, absolute);
-    if (rel === '..' || rel.startsWith(`..${sep}`) || isAbsolute(rel)) {
+async function confinedPath(fs: FileSystem, root: string, candidate: string, label: string): Promise<string> {
+    try {
+        return await resolveConfinedPath(fs, root, candidate);
+    } catch {
         throw new Error(`member workflow ${label} escapes its lane workspace`);
     }
-    return absolute;
 }
 
 function asActionResult(value: string | null): ActionResult | undefined {
@@ -74,12 +73,17 @@ function asActionResult(value: string | null): ActionResult | undefined {
     }
 }
 
-function memberQuestionPath(workdir: string, runId: string, options: Record<string, unknown>): string {
+async function memberQuestionPath(
+    fs: FileSystem,
+    workdir: string,
+    runId: string,
+    options: Record<string, unknown>,
+): Promise<string> {
     const configured =
         typeof options.escalationFile === 'string' && options.escalationFile !== ''
             ? options.escalationFile
             : `.spur/run/${runId}/member-question.md`;
-    return confinedPath(workdir, configured, 'question file');
+    return await confinedPath(fs, workdir, configured, 'question file');
 }
 
 /**
@@ -98,10 +102,10 @@ export class WorkflowMemberRunner implements WorkflowMemberContinuationPort {
         const runId = pathSegment(input.runId, 'run id');
         const workdir = resolve(input.workdir);
         pathSegment(input.state, 'state');
-        const questionFile = memberQuestionPath(workdir, runId, input.options);
-        const definitionPath = confinedPath(workdir, `.spur/run/${runId}/member-workflow.json`, 'definition');
-        const definition = this.definition(input, workdir, runId, questionFile);
         const fs = createNodeFileSystem(workdir);
+        const questionFile = await memberQuestionPath(fs, workdir, runId, input.options);
+        const definitionPath = await confinedPath(fs, workdir, `.spur/run/${runId}/member-workflow.json`, 'definition');
+        const definition = this.definition(input, workdir, runId, questionFile);
         await fs.ensureDir(resolve(workdir, '.spur/run', runId));
         await fs.writeFile(definitionPath, `${JSON.stringify(definition, null, 2)}\n`);
         const source: RunDefinitionSource = { path: definitionPath, layer: 'project', workdir };
@@ -141,7 +145,7 @@ export class WorkflowMemberRunner implements WorkflowMemberContinuationPort {
         const evidence = await this.resultWithEvidence(
             run,
             persisted.workdir,
-            this.questionPathFromDefinition(persisted.workflow, persisted.workdir, runId),
+            await this.questionPathFromDefinition(persisted.workflow, persisted.workdir, runId),
         );
         return { ...run, ...(evidence.output === undefined ? {} : { output: evidence.output }) };
     }
@@ -150,7 +154,7 @@ export class WorkflowMemberRunner implements WorkflowMemberContinuationPort {
         const persisted = await this.loadDefinition(runId);
         const row = await new RunDao(await this.ctx.getDb()).traceRowById(runId);
         if (row?.status !== 'paused' && row?.status !== 'interrupted') return null;
-        const questionFile = this.questionPathFromDefinition(persisted.workflow, persisted.workdir, runId);
+        const questionFile = await this.questionPathFromDefinition(persisted.workflow, persisted.workdir, runId);
         const fs = createNodeFileSystem(persisted.workdir);
         if (!(await fs.exists(questionFile))) return { kind: 'hitl.input' };
         return { kind: 'hitl.input', prompt: (await fs.readFile(questionFile)).trim() };
@@ -240,13 +244,14 @@ export class WorkflowMemberRunner implements WorkflowMemberContinuationPort {
         };
     }
 
-    private questionPathFromDefinition(workflow: WorkflowDef, workdir: string, runId: string): string {
+    private async questionPathFromDefinition(workflow: WorkflowDef, workdir: string, runId: string): Promise<string> {
+        const fs = createNodeFileSystem(workdir);
         if (workflow.kind === 'state-machine' || workflow.kind === undefined) {
             const execute = workflow.states.find((state) => state.id === 'execute');
             const action = execute?.onEnter?.find((entry) => entry.kind === 'agent.run');
-            return memberQuestionPath(workdir, runId, action?.options ?? {});
+            return await memberQuestionPath(fs, workdir, runId, action?.options ?? {});
         }
-        return memberQuestionPath(workdir, runId, {});
+        return await memberQuestionPath(fs, workdir, runId, {});
     }
 
     private async resultWithEvidence(
@@ -303,8 +308,9 @@ export class WorkflowMemberRunner implements WorkflowMemberContinuationPort {
             throw new Error(`member workflow run "${runId}" has an invalid definition source`);
         }
         const workdir = resolve(source.workdir);
-        const path = confinedPath(workdir, source.path, 'persisted definition');
-        const raw = await createNodeFileSystem(workdir).readFile(path);
+        const fs = createNodeFileSystem(workdir);
+        const path = await confinedPath(fs, workdir, source.path, 'persisted definition');
+        const raw = await fs.readFile(path);
         const workflow = JSON.parse(raw) as WorkflowDef;
         const layer = source.layer === 'bundled' ? 'shared' : source.layer;
         return { workflow, source: { path, layer, workdir }, workdir };

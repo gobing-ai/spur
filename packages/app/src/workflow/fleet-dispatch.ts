@@ -541,7 +541,6 @@ export async function dispatchToFleet(
         }
         // A persisted selection is an identity pin. Once that member has been read and its request
         // is not a definite retriable/not-started outcome, never fall through to a different member.
-        if (persisted !== null) return result;
         return result;
     }
     return (

@@ -35,16 +35,20 @@ export function fmtPct(n: number, d = 1): string {
 }
 
 export function fmtDur(min: number): string {
+    if (!Number.isFinite(min) || min < 0) return '0m';
     if (min < 1) return '<1m';
-    if (min < 60) return `${Math.round(min)}m`;
-    const h = Math.floor(min / 60);
-    return `${h}h ${Math.round(min - h * 60)}m`;
+    const totalMin = Math.round(min);
+    if (totalMin < 60) return `${totalMin}m`;
+    const h = Math.floor(totalMin / 60);
+    return `${h}h ${totalMin % 60}m`;
 }
 
 export function fmtMs(ms: number): string {
+    if (!Number.isFinite(ms) || ms < 0) return '0ms';
     if (ms < 1000) return `${Math.round(ms)}ms`;
     if (ms < 60000) return `${(ms / 1000).toFixed(1)}s`;
-    return `${Math.floor(ms / 60000)}m ${Math.round((ms % 60000) / 1000)}s`;
+    const totalSec = Math.round(ms / 1000);
+    return `${Math.floor(totalSec / 60)}m ${totalSec % 60}s`;
 }
 
 /**
@@ -52,7 +56,8 @@ export function fmtMs(ms: number): string {
  */
 export function parseUtcDate(ts: string): Date {
     if (!ts) return new Date(Number.NaN);
-    if (ts.endsWith('Z') || ts.includes('+')) return new Date(ts);
+    // Preserve any explicit timezone designator: `Z`, `+HH:MM`, `-HH:MM`, `+HHMM`, `-HHMM`.
+    if (/[Zz]$|[+-]\d{2}:?\d{2}$/.test(ts)) return new Date(ts);
     if (ts.includes('T')) return new Date(`${ts}Z`);
     if (ts.includes(' ')) return new Date(`${ts.replace(' ', 'T')}Z`);
     return new Date(ts);

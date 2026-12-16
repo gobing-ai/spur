@@ -20,7 +20,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { copyFile, mkdir, mkdtemp, readdir, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { dirname, join, relative, sep } from 'node:path';
 import { getEnvVar, setEnvVar } from '@gobing-ai/spur-config';
 import { bundledConfigRoot } from '@gobing-ai/spur-config/bundled-config';
 import { openExistingDb, readHistoryCostInWindow, readRunDefinitionDigest } from '@gobing-ai/spur-domain';
@@ -333,13 +333,13 @@ export async function loadWorkflowFacts(workflowsDir: string): Promise<Record<st
     }
 }
 
-/** Map a pipeline definition path to its workflow key (basename minus `.yaml`). */
+/** Map a pipeline definition path to its workflow key (basename minus `.yaml`/`.yml`). */
 export function workflowKeyForPipeline(pipelinePath: string): string {
     return (
         pipelinePath
             .split('/')
             .pop()
-            ?.replace(/\.yaml$/, '') ?? pipelinePath
+            ?.replace(/\.ya?ml$/, '') ?? pipelinePath
     );
 }
 
@@ -569,9 +569,9 @@ async function stampedDefinitionDigest(dbPath: string, runId: string): Promise<s
 export async function runEvalRequest(
     ctx: EvalRequestContext,
 ): Promise<{ records: EvalRequestRecord[]; warnings: string[] }> {
+    assertNotNested();
     configureEvalRoots(ctx.projectRoot);
     spurArgvOverride = [...ctx.spurArgv];
-    assertNotNested();
     setEnvVar(NESTING_ENV, '1');
     const records: EvalRequestRecord[] = [];
     const startWarnings = warnings.length;
@@ -700,7 +700,7 @@ export async function snapshotDir(root: string): Promise<Record<string, number>>
         for (const e of entries) {
             const full = join(dir, e.name);
             if (e.isDirectory()) await walk(full);
-            else out[full.slice(root.length + 1)] = (await Bun.file(full).stat()).mtimeMs;
+            else out[relative(root, full).replaceAll(sep, '/')] = (await Bun.file(full).stat()).mtimeMs;
         }
     }
     await walk(root);
@@ -864,9 +864,9 @@ async function runOnce(pipeline: string, fixtures: EvalFixtureSelection[], args:
     let before: Record<string, number> = {};
     const records: EvalRecord[] = [];
     try {
-        before = await snapshotDir(run.runDir);
         for (const f of fixtures) created.push({ wbs: await createFixture(f.name, run), split: f.split });
         for (const { wbs, split } of created) {
+            before = await snapshotDir(run.runDir);
             const t0 = Date.now();
             const fromIso = new Date(t0).toISOString();
             let exitCode = 0;

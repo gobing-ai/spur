@@ -1,12 +1,12 @@
 import type { ObservabilitySummaryResponse } from '@gobing-ai/spur-contracts';
-import { type FC, memo, useEffect, useMemo, useRef, useState } from 'react';
+import { type FC, useEffect, useMemo, useRef, useState } from 'react';
 import { Badge } from '@/ui';
+import { DeltaBadge as SharedDeltaBadge, KpiCard as SharedKpiCard } from '../../components/ui/KpiCard';
 import { fetchWithTimeout, resolveApiUrl } from '../../lib/rpc-client';
 import {
     type ChartSeries,
     fmtBucketLabel,
     fmtInt,
-    Sparkline,
     type StackedColumnBucket,
     StackedColumnsChart,
 } from '../history/charts';
@@ -56,40 +56,12 @@ function formatAvgProcessingSeconds(avgDurationMs: number | null | undefined): s
 
 // ─── Delta Badge & KPI Card ──────────────────────────────────────────────────
 
-const deltaPct = (current: number, previous: number | undefined): number | null => {
-    if (previous === undefined || previous === 0) return null;
-    return ((current - previous) / Math.abs(previous)) * 100;
-};
-
-export const DeltaBadge: FC<{ current: number; previous: number | undefined; invert?: boolean }> = memo(
-    ({ current, previous, invert = false }) => {
-        if (previous === undefined) {
-            return <span className="text-[10px] text-base-content/40">No prior baseline</span>;
-        }
-        if (previous === 0) {
-            return (
-                <span className="px-1.5 py-0.5 rounded text-[10px] font-bold font-mono bg-info/15 text-info">new</span>
-            );
-        }
-        const delta = deltaPct(current, previous);
-        if (delta === null) {
-            return <span className="text-[10px] text-base-content/40">No prior baseline</span>;
-        }
-        const up = delta >= 0;
-        const good = invert ? !up : up;
-        return (
-            <span
-                className={`px-1.5 py-0.5 rounded text-[10px] font-bold font-mono ${
-                    good ? 'bg-emerald-500/15 text-emerald-400' : 'bg-error/15 text-error'
-                }`}
-            >
-                {up ? '↑ +' : '↓ '}
-                {Math.abs(delta).toFixed(1)}% vs previous period
-            </span>
-        );
-    },
+/** Re-exported with `showNewOnZeroBaseline` enabled for observability summary/decision cards. */
+export const DeltaBadge: FC<{ current: number; previous: number | undefined; invert?: boolean }> = (props) => (
+    <SharedDeltaBadge {...props} showNewOnZeroBaseline />
 );
 
+/** Re-exported shared KPI card with observability zero-baseline "new" badge behavior. */
 export const KpiCard: FC<{
     label: string;
     value: string;
@@ -101,24 +73,7 @@ export const KpiCard: FC<{
     invert?: boolean;
     testId?: string;
     extra?: React.ReactNode;
-}> = memo(({ label, value, sub, trend, trendColor = '#38bdf8', current, previous, invert, testId, extra }) => (
-    <div className="bg-base-200 rounded-xl shadow-xs border border-base-content/10 p-4" data-testid={testId}>
-        <div className="flex justify-between items-start gap-2">
-            <span className="text-xs font-semibold uppercase tracking-wider text-base-content/60">{label}</span>
-            {extra}
-        </div>
-        <div className="flex items-end justify-between gap-2 mt-1">
-            <div>
-                <div className="text-2xl font-bold font-mono text-primary">{value}</div>
-                <div className="flex items-center gap-1.5 mt-1">
-                    <DeltaBadge current={current} previous={previous} invert={invert} />
-                    <span className="text-xs text-base-content/60">{sub}</span>
-                </div>
-            </div>
-            {trend && trend.length > 1 ? <Sparkline values={trend} color={trendColor} width={100} height={34} /> : null}
-        </div>
-    </div>
-));
+}> = (props) => <SharedKpiCard {...props} showNewOnZeroBaseline />;
 
 // ─── Main Component ──────────────────────────────────────────────────────────
 

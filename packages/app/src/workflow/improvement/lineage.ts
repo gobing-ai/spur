@@ -208,6 +208,36 @@ export function validateMeasurementContext(
             warnings: ['measurementContext must name the profile{id,version} or mark contract:"explicit"'],
         };
     }
+    let normalizedProfile: { id: string; version: number } | undefined;
+    if (profile !== undefined) {
+        if (profile === null || typeof profile !== 'object' || Array.isArray(profile)) {
+            return { status: 'invalid', warnings: ['measurementContext.profile must be an object {id,version}'] };
+        }
+        const p = profile as { id?: unknown; version?: unknown };
+        if (
+            typeof p.id !== 'string' ||
+            p.id.trim() === '' ||
+            typeof p.version !== 'number' ||
+            !Number.isFinite(p.version)
+        ) {
+            return {
+                status: 'invalid',
+                warnings: ['measurementContext.profile must carry a non-empty string id and finite numeric version'],
+            };
+        }
+        normalizedProfile = { id: p.id, version: p.version };
+    }
+    let normalizedRuntime: { runtime: string; identity: string | null } | undefined;
+    if (record.runtime !== undefined) {
+        if (record.runtime === null || typeof record.runtime !== 'object' || Array.isArray(record.runtime)) {
+            return { status: 'invalid', warnings: ['measurementContext.runtime must be an object'] };
+        }
+        const rt = record.runtime as { runtime?: unknown; identity?: unknown };
+        normalizedRuntime = {
+            runtime: typeof rt.runtime === 'string' ? rt.runtime : '',
+            identity: rt.identity === undefined || rt.identity === null ? null : String(rt.identity),
+        };
+    }
     // The context cannot override the resolved experiment: a conflicting label is invalid, not a merge.
     if (record.unit !== resolved.unit || record.aggregation !== resolved.aggregation) {
         return {
@@ -233,31 +263,14 @@ export function validateMeasurementContext(
             direction: record.direction,
             unit: String(record.unit),
             aggregation: String(record.aggregation),
-            ...(profile === undefined
-                ? { contract: 'explicit' as const }
-                : {
-                      profile: {
-                          id: String((profile as { id?: unknown }).id ?? ''),
-                          version: Number((profile as { version?: unknown }).version ?? 0),
-                      },
-                  }),
+            ...(normalizedProfile === undefined ? { contract: 'explicit' as const } : { profile: normalizedProfile }),
             evaluatorIdentity: String(record.evaluatorIdentity),
             inputs: (inputs as Array<{ path: string; hash: string }>).map((item) => ({
                 path: item.path,
                 hash: item.hash,
             })),
             ...(record.settings === undefined ? {} : { settings: record.settings as Record<string, unknown> }),
-            ...(record.runtime === undefined
-                ? {}
-                : {
-                      runtime: {
-                          runtime: String((record.runtime as { runtime?: unknown }).runtime ?? ''),
-                          identity:
-                              (record.runtime as { identity?: unknown }).identity === undefined
-                                  ? null
-                                  : String((record.runtime as { identity?: unknown }).identity),
-                      },
-                  }),
+            ...(normalizedRuntime === undefined ? {} : { runtime: normalizedRuntime }),
         },
     };
 }

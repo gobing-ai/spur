@@ -285,7 +285,7 @@ export function parseHistoryRow(value: unknown): SystemEventRow | null {
             ...optionalCorrelation(runId, entityKind, entityId, sequence),
         };
     }
-    if (typeof payload !== 'object') return null;
+    if (typeof payload !== 'object' || Array.isArray(payload)) return null;
     const rawPayload = payload as Record<string, unknown>;
     const envelope = rawPayload.schemaVersion === 2 ? rawPayload : undefined;
     return {
@@ -355,7 +355,7 @@ function parseSseEnvelope(value: unknown): SseEnvelope | null {
     const actor = obj.actor;
     if (actor !== null && typeof actor !== 'string') return null;
     const payload = obj.payload;
-    if (payload !== null && typeof payload !== 'object') return null;
+    if (payload !== null && (typeof payload !== 'object' || Array.isArray(payload))) return null;
     const rawPayload = payload as Record<string, unknown> | null;
     const envelope = rawPayload?.schemaVersion === 2 ? rawPayload : undefined;
     const payloadRecord = systemEventData(rawPayload);
@@ -822,8 +822,12 @@ export default function SystemEventsTab({ onLivenessChange, timeRange, navIntent
 
     // Initial + filter-change fetch (resets the page to the newest page).
     const fetchIdRef = useRef(0);
+    const loadMoreAbortRef = useRef<AbortController | null>(null);
+    const liveSeqRef = useRef(0);
     useEffect(() => {
         const myId = ++fetchIdRef.current;
+        loadMoreAbortRef.current?.abort();
+        loadMoreAbortRef.current = null;
         const controller = new AbortController();
         setQueryStatus('loading');
         setQueryError(null);
@@ -861,18 +865,25 @@ export default function SystemEventsTab({ onLivenessChange, timeRange, navIntent
         return () => controller.abort();
     }, [activeFilter]);
 
-    // Load older: append the next page via the opaque cursor.
+    // Load older: append the next page via the opaque cursor, fenced to active filter fetchId.
     const loadMore = useCallback(async () => {
         if (!hasMore || loadingMore || nextCursor === null) return;
+        const myId = fetchIdRef.current;
+        loadMoreAbortRef.current?.abort();
+        const controller = new AbortController();
+        loadMoreAbortRef.current = controller;
         setLoadingMore(true);
         try {
             const res = await fetchWithTimeout(
-                new Request(historyUrl({ ...activeFilter, limit: HISTORY_LIMIT, cursor: nextCursor })),
+                new Request(historyUrl({ ...activeFilter, limit: HISTORY_LIMIT, cursor: nextCursor }), {
+                    signal: controller.signal,
+                }),
             );
             if (!res.ok) throw new Error(`history fetch failed: ${res.status}`);
             const raw: unknown = await res.json();
             const body = parseHistoryResponse(raw);
             if (!body) throw new Error('history response failed schema validation');
+            if (controller.signal.aborted || myId !== fetchIdRef.current) return;
             // Append older rows; dedup by id to guard against cursor edge cases.
             setPage((prev) => {
                 const seen = new Set(prev.map((e) => e.id));
@@ -883,9 +894,10 @@ export default function SystemEventsTab({ onLivenessChange, timeRange, navIntent
             setNextCursor(body.nextCursor);
             setHasMore(body.hasMore);
         } catch (err) {
+            if (controller.signal.aborted || myId !== fetchIdRef.current) return;
             setQueryError(err instanceof Error ? err.message : String(err));
         } finally {
-            setLoadingMore(false);
+            if (myId === fetchIdRef.current) setLoadingMore(false);
         }
     }, [hasMore, loadingMore, nextCursor, activeFilter]);
 
@@ -930,8 +942,9 @@ export default function SystemEventsTab({ onLivenessChange, timeRange, navIntent
                 ) {
                     return;
                 }
+                const liveKey = envelope.sequence ?? ++liveSeqRef.current;
                 const row: SystemEventRow = {
-                    id: `live-${envelope.occurredAt}-${envelope.eventName}`,
+                    id: `live-${envelope.occurredAt}-${envelope.eventName}-${liveKey}`,
                     eventName: envelope.eventName,
                     occurredAt: envelope.occurredAt,
                     actor: envelope.actor,
@@ -942,7 +955,7 @@ export default function SystemEventsTab({ onLivenessChange, timeRange, navIntent
                     view: envelope.view,
                     ...optionalCorrelation(envelope.runId, envelope.entityKind, envelope.entityId, envelope.sequence),
                 };
-                setPage((prev) => [row, ...prev]);
+                setPage((prev) => (prev.length >= 1000 ? [row, ...prev.slice(0, 999)] : [row, ...prev]));
                 recordEvent();
             } catch {
                 // Drop malformed frames silently - a bad row must not break the live tail.

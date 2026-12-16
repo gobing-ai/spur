@@ -79,6 +79,7 @@ export default function DecisionDetailDrawer({ row, onClose, onNavigate }: Decis
 
         const controller = new AbortController();
         const fetchId = ++fetchIdRef.current;
+        setDetail(null);
         setError(null);
         (async () => {
             try {

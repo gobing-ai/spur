@@ -85,42 +85,6 @@ type ContractName = 'answerFile' | 'escalationFile' | 'expectFile' | 'requireDif
 type ExecutorDispatchSurface = 'host' | 'fleet' | 'subprocess';
 
 /**
- * Declared admission capabilities per dispatch surface (1305).
- *
- * Models native capability/timeout/usage checks as surface capabilities rather than
- * asserting a host work-item pause offers subprocess enforcement; fleet delegates
- * native capability, reviewer-independence and usage-budget checks to the member's
- * subprocess invocation (`writeFleetWorkItem` → `runFleetWorkItem`).
- */
-interface ExecutorSurfaceCapabilities {
-    readonly requiresWorkItemPrompt: boolean;
-    readonly validatesTimeoutBeforeDispatch: boolean;
-    readonly enforcesNativeCapabilities: boolean;
-    readonly enforcesUsageBudget: boolean;
-}
-
-const EXECUTOR_SURFACE_CAPABILITIES: Record<ExecutorDispatchSurface, ExecutorSurfaceCapabilities> = {
-    host: {
-        requiresWorkItemPrompt: true,
-        validatesTimeoutBeforeDispatch: false,
-        enforcesNativeCapabilities: false,
-        enforcesUsageBudget: false,
-    },
-    fleet: {
-        requiresWorkItemPrompt: true,
-        validatesTimeoutBeforeDispatch: true,
-        enforcesNativeCapabilities: false,
-        enforcesUsageBudget: false,
-    },
-    subprocess: {
-        requiresWorkItemPrompt: false,
-        validatesTimeoutBeforeDispatch: true,
-        enforcesNativeCapabilities: true,
-        enforcesUsageBudget: true,
-    },
-};
-
-/**
  * Private option shape and behavior matrix shared by the existing dispatch surfaces (1305/1306).
  *
  * | Policy | Host | Fleet | Subprocess |
@@ -157,7 +121,6 @@ interface NormalizedAgentInvocation {
     inputs: WorkItem['inputs'];
     ownedSections: string[];
     surface: ExecutorDispatchSurface;
-    surfaceCapabilities: ExecutorSurfaceCapabilities;
     flags: Record<string, string | boolean>;
 }
 
@@ -331,16 +294,6 @@ export class AgentRunActionRunner implements ActionRunner {
     readonly kind = KIND;
 
     private readonly agentService: WorkflowAgentService;
-
-    // 0942 R3: the resolved fleet-fallback reason for the current execute() —
-    // stamped onto every post-fallback row, including the early contract-violation
-    // sub-outcomes that bypass the success-path stamp. Reset per invocation so a
-    // non-fleet row never carries a stale reason.
-    private fleetFallbackReason: string | undefined;
-    // 1333 R3: the resolved member's executor when a definite `not-started` receipt dropped
-    // the stage to the cold subprocess — the workflow counterpart of the CLI's
-    // `flags.agent = member.executor` rewrite (review P2-2). Reset per invocation.
-    private fleetFallbackExecutor: string | undefined;
 
     constructor(
         agentService: WorkflowAgentService,
@@ -549,6 +502,9 @@ export class AgentRunActionRunner implements ActionRunner {
                     error: `agent.run: resumed fleet answer could not be delivered without proving it was not accepted (${dispatch.status === 'unavailable' ? dispatch.reason : 'not-started'}); traditional fallback is refused`,
                 },
             };
+        }
+        if (pending !== null && (dispatch.status === 'completed' || dispatch.status === 'failed')) {
+            await this.clearInputRequired(cwd, context, pending.runId);
         }
         if (
             delegated.length > 0 &&
@@ -877,6 +833,24 @@ export class AgentRunActionRunner implements ActionRunner {
         }
     }
 
+    /** Remove persisted input-required handles once a resumed fleet stage reaches a terminal outcome. */
+    private async clearInputRequired(cwd: string, context: ActionRunContext, runId?: string): Promise<void> {
+        const fs = createNodeFileSystem(cwd);
+        const wbs = String(context.vars.wbs ?? '');
+        const paths = [
+            ...(wbs === '' ? [] : [fs.resolve('.spur', 'run', wbs, 'input-required.json')]),
+            fs.resolve('.spur', 'run', context.runId, 'input-required.json'),
+            ...(runId === undefined ? [] : [fs.resolve('.spur', 'run', runId, 'input-required.json')]),
+        ];
+        for (const path of new Set(paths)) {
+            try {
+                await fs.deleteFile(path);
+            } catch {
+                // Already removed or absent — best-effort cleanup.
+            }
+        }
+    }
+
     /**
      * Write the member's question where the workflow's operator pause reads it (G82 1547 R4). The
      * task pipeline escalates on a non-empty `<wbs>-question.md`; other workflows simply keep the
@@ -988,8 +962,9 @@ export class AgentRunActionRunner implements ActionRunner {
     ): Promise<ActionResult> {
         const startedAt = new Date().toISOString();
         const invocation = normalizeAgentInvocation(options, context, execution?.flags);
-        const dispatched = await this.dispatch(options, context, execution);
-        const result = this.finalizeAgentDispatchResult(invocation, dispatched);
+        const fallbackState: { reason?: string } = {};
+        const dispatched = await this.dispatch(options, context, execution, invocation, fallbackState);
+        const result = this.finalizeAgentDispatchResult(invocation, dispatched, fallbackState.reason);
         return await this.recordReceipt(options, context, startedAt, result);
     }
 
@@ -1013,14 +988,18 @@ export class AgentRunActionRunner implements ActionRunner {
      * Ownership exception (ADR-126 A4): a host pause is not a completion — the HOST writes that
      * receipt and `spur workflow continue` validates it, so the pause row is returned untouched.
      */
-    private finalizeAgentDispatchResult(invocation: NormalizedAgentInvocation, result: ActionResult): ActionResult {
+    private finalizeAgentDispatchResult(
+        invocation: NormalizedAgentInvocation,
+        result: ActionResult,
+        fleetFallbackReason?: string,
+    ): ActionResult {
         if (invocation.surface === 'host' && result.pause === true) return result;
         const data: Record<string, unknown> = { ...(result.data ?? {}) };
         let decorated = false;
         // 0942 R3: one stamp for every row — a declared fleet fallback names WHY the
         // traditional surface ran, including the early contract-violation returns.
-        if (this.fleetFallbackReason !== undefined && data.fallbackReason === undefined) {
-            data.fallbackReason = this.fleetFallbackReason;
+        if (fleetFallbackReason !== undefined && data.fallbackReason === undefined) {
+            data.fallbackReason = fleetFallbackReason;
             decorated = true;
         }
         // 1306: record the classified failure from the row's OWN already-redacted evidence.
@@ -1113,43 +1092,41 @@ export class AgentRunActionRunner implements ActionRunner {
             attempt: handoffAttempt,
             ...(asOptionalString(context.vars?.wbs) !== undefined ? { wbs: String(context.vars.wbs) } : {}),
         };
-        if (escalated) {
-            const pendingHandoff = await writeStageHandoff(handoffFs, handoffRunDir, {
-                runId: context.runId,
-                ...handoffDetails,
-                state: context.stateOrNodeId,
-                outcome: 'paused',
-                filesChanged: (await gitNonCorpusChangedFiles(cwd)).map((change) => change.path),
-                summary: `stage ${context.stateOrNodeId} paused for operator input`,
-                openQuestions: [asOptionalString(result.data?.prompt) ?? 'the stage paused for operator input'],
-            });
-            if (pendingHandoff === null) {
-                throw new Error(`stage handoff for '${context.stateOrNodeId}' could not be persisted`);
-            }
-        } else {
-            // A normal subprocess/fleet receipt is a required settlement. The helper writes the
-            // immutable action-correlated archive before refreshing the mutable state alias, and
-            // throws on persistence failure so a successful action cannot report unproven evidence.
-            // Canonical receipts preserve the caller's declared paths (including legacy absolute
-            // answerFile paths). The structured handoff is a workspace-local contract, so only
-            // artifacts physically under this dispatch cwd are offered to its bounded verdict
-            // reader; a foreign path remains receipt evidence but cannot be dereferenced here.
-            const handoffFiles = receipt.files.filter((path) => {
-                const rel = relative(cwd, resolveUnder(cwd, path));
-                return rel !== '' && !rel.startsWith('..') && !isAbsolute(rel);
-            });
-            await settleStageHandoff(
-                handoffFs,
-                handoffRunDir,
-                { ...receipt, files: handoffFiles },
-                {
+        try {
+            if (escalated) {
+                const pendingHandoff = await writeStageHandoff(handoffFs, handoffRunDir, {
+                    runId: context.runId,
                     ...handoffDetails,
-                    summary: result.ok
-                        ? `stage ${context.stateOrNodeId} completed`
-                        : `stage ${context.stateOrNodeId} failed: ${result.error ?? 'unknown'}`,
-                    openQuestions: [],
-                },
-            );
+                    state: context.stateOrNodeId,
+                    outcome: 'paused',
+                    filesChanged: (await gitNonCorpusChangedFiles(cwd)).map((change) => change.path),
+                    summary: `stage ${context.stateOrNodeId} paused for operator input`,
+                    openQuestions: [asOptionalString(result.data?.prompt) ?? 'the stage paused for operator input'],
+                });
+                if (pendingHandoff === null) {
+                    throw new Error(`stage handoff for '${context.stateOrNodeId}' could not be persisted`);
+                }
+            } else {
+                const handoffFiles = receipt.files.filter((path) => {
+                    const rel = relative(cwd, resolveUnder(cwd, path));
+                    return rel !== '' && !rel.startsWith('..') && !isAbsolute(rel);
+                });
+                await settleStageHandoff(
+                    handoffFs,
+                    handoffRunDir,
+                    { ...receipt, files: handoffFiles },
+                    {
+                        ...handoffDetails,
+                        summary: result.ok
+                            ? `stage ${context.stateOrNodeId} completed`
+                            : `stage ${context.stateOrNodeId} failed: ${result.error ?? 'unknown'}`,
+                        openQuestions: [],
+                    },
+                );
+            }
+        } catch (error) {
+            if (!result.ok) return result;
+            throw error;
         }
         return result;
     }
@@ -1158,12 +1135,10 @@ export class AgentRunActionRunner implements ActionRunner {
         options: Record<string, unknown>,
         context: ActionRunContext,
         execution?: { flags: Record<string, string | boolean>; deps?: AgentRunDeps },
+        preNormalized?: NormalizedAgentInvocation,
+        fallbackState?: { reason?: string },
     ): Promise<ActionResult> {
-        // Per-invocation reset: a prior execute()'s fallback reason must never leak
-        // onto a default-path row.
-        this.fleetFallbackReason = undefined;
-        this.fleetFallbackExecutor = undefined;
-        const invocation = normalizeAgentInvocation(options, context, execution?.flags);
+        const invocation = preNormalized ?? normalizeAgentInvocation(options, context, execution?.flags);
         const { input, agent, role, sessionOption, mode, cwd } = invocation;
         // 0687 R3: explicit `inline` is no longer rejected on dispatch surfaces;
         // it flows to AgentService.resolveAgent which substitutes tier resolution
@@ -1250,7 +1225,7 @@ export class AgentRunActionRunner implements ActionRunner {
         // R1 (0451): config is injected at composition root, not read from a fake cast.
         // Affinity config via this.agentConfig below.
         let dispatchAgent = pin !== undefined ? pin.name : agent;
-        const model = invocation.model ?? pin?.model;
+        let model = invocation.model ?? pin?.model;
 
         const sessionAffinityVar = context.vars.sessionAffinity;
         const affinityDisabled =
@@ -1290,7 +1265,7 @@ export class AgentRunActionRunner implements ActionRunner {
             (canonicalAffinityAgent !== undefined ? getAgentSessionCapability(canonicalAffinityAgent) : undefined);
         // R2: a `false` resume-by-id record means no resume flag of any kind is
         // emitted — the dispatch is fresh and the result records `session: 'fresh'`.
-        const resumeSupported = sessionCaps?.supportsResumeById !== false;
+        let resumeSupported = sessionCaps?.supportsResumeById !== false;
         // B7 R5 (0894): a record without resume-by-id dispatches every stage fresh;
         // the notice is emitted ONCE per run (guarded by the run var), not per stage.
         const noResumeNotYetWarned = !resumeSupported && context.vars.__executorNoResumeWarned !== 'true';
@@ -1413,11 +1388,20 @@ export class AgentRunActionRunner implements ActionRunner {
         if (invocation.surface === 'fleet') {
             const fleet = await this.executeFleetSurface(options, context, invocation, validatedRole);
             if (fleet.result !== undefined) return fleet.result;
-            this.fleetFallbackReason = fleet.fallbackReason;
-            this.fleetFallbackExecutor = fleet.fallbackExecutor;
+            if (fallbackState !== undefined) fallbackState.reason = fleet.fallbackReason;
             // 1333 R3: the cold subprocess runs the MEMBER's executor, outranking the step
-            // selector and the role pin — the member was the declared target (review P2-2).
-            if (this.fleetFallbackExecutor !== undefined) dispatchAgent = this.fleetFallbackExecutor;
+            // selector and the role pin — clear pre-fallback pin metadata so the old pin's
+            // model/session capabilities cannot contaminate the fallback executor.
+            if (fleet.fallbackExecutor !== undefined) {
+                dispatchAgent = fleet.fallbackExecutor;
+                if (pin !== undefined && pin.name !== fleet.fallbackExecutor) {
+                    pin = undefined;
+                    model = invocation.model;
+                    const fbCanonical = resolveAgentName(fleet.fallbackExecutor);
+                    const fbCaps = fbCanonical !== undefined ? getAgentSessionCapability(fbCanonical) : undefined;
+                    resumeSupported = fbCaps?.supportsResumeById !== false;
+                }
+            }
         }
 
         // D65 1232: the host executor surface, beside the fleet branch and selected the
@@ -1642,59 +1626,62 @@ export class AgentRunActionRunner implements ActionRunner {
             for (;;) {
                 steeringNote = undefined;
                 let steeringSignal = this.steeringController?.begin(context.runId, actionId, steeringPolicy);
-                while (true) {
-                    const signal =
-                        context.signal !== undefined && steeringSignal !== undefined
-                            ? AbortSignal.any([context.signal, steeringSignal])
-                            : (context.signal ?? steeringSignal);
-                    try {
-                        traced = await this.agentService.runTraced(briefedInput, flags, execution?.deps, {
-                            beforeDispatch: independenceHook,
-                            // Task 1275: the per-drain warm-turn dispatcher the keyed drain built
-                            // rides the deps bag; the executor branches on it at its dispatch point.
-                            ...(execution?.deps?.dispatchTurn !== undefined
-                                ? { dispatchTurn: execution.deps.dispatchTurn }
-                                : {}),
-                            correlation: {
-                                runId: context.runId,
-                                executionId: crypto.randomUUID(),
-                                actionId,
-                            },
-                            ...(observer !== undefined ? { observer } : {}),
-                            heartbeatMs: AGENT_RUN_PROGRESS_INTERVAL_MS,
-                            ...(signal !== undefined ? { signal } : {}),
-                        });
-                    } catch (error) {
-                        // 1260 R3: a policy refusal raised at the dispatch boundary (or an executor
-                        // surface failure) is a failed action, not an unhandled exception. The real
-                        // executor catches its own hook refusals pre-spawn; this keeps every surface
-                        // (including injected services) fail-closed with a named reason.
-                        return {
-                            ok: false,
-                            error: `agent.run: ${error instanceof Error ? error.message : String(error)}`,
-                        };
+                try {
+                    while (true) {
+                        const signal =
+                            context.signal !== undefined && steeringSignal !== undefined
+                                ? AbortSignal.any([context.signal, steeringSignal])
+                                : (context.signal ?? steeringSignal);
+                        try {
+                            traced = await this.agentService.runTraced(briefedInput, flags, execution?.deps, {
+                                beforeDispatch: independenceHook,
+                                // Task 1275: the per-drain warm-turn dispatcher the keyed drain built
+                                // rides the deps bag; the executor branches on it at its dispatch point.
+                                ...(execution?.deps?.dispatchTurn !== undefined
+                                    ? { dispatchTurn: execution.deps.dispatchTurn }
+                                    : {}),
+                                correlation: {
+                                    runId: context.runId,
+                                    executionId: crypto.randomUUID(),
+                                    actionId,
+                                },
+                                ...(observer !== undefined ? { observer } : {}),
+                                heartbeatMs: AGENT_RUN_PROGRESS_INTERVAL_MS,
+                                ...(signal !== undefined ? { signal } : {}),
+                            });
+                        } catch (error) {
+                            // 1260 R3: a policy refusal raised at the dispatch boundary (or an executor
+                            // surface failure) is a failed action, not an unhandled exception. The real
+                            // executor catches its own hook refusals pre-spawn; this keeps every surface
+                            // (including injected services) fail-closed with a named reason.
+                            return {
+                                ok: false,
+                                error: `agent.run: ${error instanceof Error ? error.message : String(error)}`,
+                            };
+                        }
+                        if (this.steeringController === undefined) break;
+                        const decision = await this.steeringController.boundary(traced.exitCode === 0);
+                        if (decision.reason?.includes('retry-exhausted')) {
+                            steeringFailClosed = decision.reason;
+                        }
+                        if (decision.operation === 'retry') {
+                            steeringSignal = this.steeringController.nextAttempt();
+                            continue;
+                        }
+                        if (decision.operation === 'note') steeringNote = decision.note;
+                        if (decision.operation === 'abort' && traced.exitCode === 0) {
+                            traced = {
+                                ...traced,
+                                exitCode: 3,
+                                signal: 'STEERING_ABORT',
+                                message: 'aborted at steering boundary',
+                            };
+                        }
+                        break;
                     }
-                    if (this.steeringController === undefined) break;
-                    const decision = await this.steeringController.boundary(traced.exitCode === 0);
-                    if (decision.reason?.includes('retry-exhausted')) {
-                        steeringFailClosed = decision.reason;
-                    }
-                    if (decision.operation === 'retry') {
-                        steeringSignal = this.steeringController.nextAttempt();
-                        continue;
-                    }
-                    if (decision.operation === 'note') steeringNote = decision.note;
-                    if (decision.operation === 'abort' && traced.exitCode === 0) {
-                        traced = {
-                            ...traced,
-                            exitCode: 3,
-                            signal: 'STEERING_ABORT',
-                            message: 'aborted at steering boundary',
-                        };
-                    }
-                    break;
+                } finally {
+                    this.steeringController?.complete();
                 }
-                this.steeringController?.complete();
 
                 // Resume-mode fallback: exitCode 2 signals a dispatch error (shim
                 // threw before process launch), not an agent failure or timeout.
@@ -2304,7 +2291,6 @@ function normalizeAgentInvocation(
         inputs: declaredInputs(options.inputs),
         ownedSections: declaredStrings(options.ownedSections),
         surface,
-        surfaceCapabilities: EXECUTOR_SURFACE_CAPABILITIES[surface],
         flags: { ...flags },
     };
 }
@@ -2803,20 +2789,10 @@ async function gitNonCorpusChangedFiles(
             rejectOnError: false,
         });
         if (result.exitCode !== 0) return [];
-        return parsePorcelainPaths(result.stdout);
+        return parsePorcelainV1(result.stdout);
     } catch {
         return [];
     }
-}
-
-/**
- * Repo-relative paths out of `git status --porcelain` v1 lines (`XY <path>`, or
- * `R  <old> -> <new>` for renames — the new path is the one that exists now).
- * Quoted paths (non-ASCII / spaces under core.quotePath) are unquoted shallowly:
- * the guard only needs a comparable prefix, not a byte-exact filename.
- */
-function parsePorcelainPaths(stdout: string): ChangedPath[] {
-    return parsePorcelainV1(stdout);
 }
 
 /** One exact file or explicit directory/glob prefix declared by the target task. */

@@ -348,7 +348,7 @@ export class ImprovementReviewService {
             (async (args, workdir, spurBin) => {
                 const launch = splitLaunchCommand(spurBin, 'improvement-review "spurBin"');
                 if ('error' in launch) throw new ImprovementReviewError('cli-command', launch.error);
-                const result = await new NodeProcessExecutor().run({
+                const result = await this.processExecutor.run({
                     command: launch.command,
                     args: [...launch.leadingArgs, '--no-logo', ...args, '--json'],
                     cwd: workdir,
@@ -603,12 +603,15 @@ export class ImprovementReviewService {
             );
         }
         const priorByKey = new Map((previous?.actions ?? []).map((action) => [action.actionKey, action]));
+        const seenActionKeys = new Set<string>();
         const actions: ImprovementReviewAction[] = [];
         for (const proposal of parsed.items) {
             const evidenceRef = proposal.evidenceRef?.trim() || reportPath;
             const targetPath = relativePath(input.workdir, proposal.targetPath);
             const targetHash = await digestTarget(this.fs, input.workdir, targetPath);
             const actionKey = `ir-action-${hash(canonical({ findingKey: proposal.findingKey, targetPath, evidenceRef, hypothesis: proposal.hypothesis })).slice('sha256:'.length, 24)}`;
+            if (seenActionKeys.has(actionKey)) continue;
+            seenActionKeys.add(actionKey);
             const seed = {
                 actionKey,
                 findingKey: proposal.findingKey,
@@ -689,6 +692,8 @@ export class ImprovementReviewService {
                 `approval receipt does not exist: ${input.approvalPath}`,
             );
         }
+        // Reject symlinks inside workdir that resolve outside the repository root.
+        relativePath(canonicalPath(this.fs, input.workdir), canonicalPath(this.fs, approvalAbsolute));
         let raw: unknown;
         try {
             raw = JSON.parse(await this.fs.readFile(approvalAbsolute)) as unknown;
@@ -744,7 +749,6 @@ export class ImprovementReviewService {
             }
             action.disposition = 'approved';
         }
-        const approved = receipt.actions.some((action) => action.disposition === 'approved');
         const acceptedTargets = receipt.actions
             .filter((action) => action.disposition === 'approved')
             .map((action) => action.targetPath);
@@ -753,8 +757,7 @@ export class ImprovementReviewService {
                 'conflicting-actions',
                 'multiple accepted alternatives touch one target; approve one and defer the others',
             );
-        const stale = receipt.actions.some((action) => action.disposition === 'stale');
-        receipt.status = stale ? 'stale' : approved ? 'approved' : 'no-action';
+        receipt.status = statusFor(receipt);
         receipt.updatedAt = this.now().toISOString();
         await this.writeReceipt(path, receipt);
         return resultFor(receipt, path);

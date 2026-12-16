@@ -18,8 +18,10 @@ import {
     historyBoardSummaryFromRollup,
 } from '../../src/analytics/history-board-rollup';
 import { parseFeature } from '../../src/bdd/parser';
+import { EvolutionProposalDao } from '../../src/dao/evolution-proposal-dao';
 import { SystemEventDao } from '../../src/dao/system-event-dao';
-import { applyCliMigrations, splitSqlStatements } from '../../src/migrations';
+import { createMigratedDb } from '../../src/db';
+import { applyCliMigrations, CLI_MIGRATIONS, splitSqlStatements } from '../../src/migrations';
 import { atomicWriteFileSync, isProcessAlive, uniqueTempPath } from '../../src/planning/locks';
 import { MarkdownDocument } from '../../src/planning/markdown-document';
 import { parseStageRecord } from '../../src/stage-registry/schema';
@@ -586,6 +588,67 @@ describe('Domain Property Tests & Formal Invariants (BC-08, BC-09, BC-10)', () =
             );
         } finally {
             rmSync(dir, { recursive: true, force: true });
+        }
+    });
+
+    // ── Round 3 Property Tests & Equivalence Proofs ──
+    test('R3: fresh-DB snapshot fast path & file-DB template seeding are schema- and journal-identical to full 67-step replay', async () => {
+        const dir = mkdtempSync(join(tmpdir(), 'spur-pbt-freshdb-'));
+        const slowDb = await createDbAdapter({ driver: 'bun-sqlite', url: ':memory:' });
+        const fastMemDb = await createDbAdapter({ driver: 'bun-sqlite', url: ':memory:' });
+        const fastFileDb = await createMigratedDb({ url: join(dir, 'seeded.db') });
+        try {
+            // Copy array reference so slowDb runs the full 67-step loop instead of the CLI_MIGRATIONS fast path.
+            await applyCliMigrations(slowDb, [...CLI_MIGRATIONS]);
+            expect(await applyCliMigrations(fastMemDb)).toBe(CLI_MIGRATIONS.length);
+            expect(await applyCliMigrations(fastMemDb)).toBe(0);
+            expect(await applyCliMigrations(fastFileDb)).toBe(0);
+
+            const masterSql =
+                "SELECT type, name, tbl_name, sql FROM sqlite_master WHERE name NOT LIKE 'sqlite_%' ORDER BY type, name";
+            const journalSql = 'SELECT id FROM "__spur_cli_migrations" ORDER BY id';
+
+            const slowMaster = await slowDb.queryAll(masterSql);
+            expect(await fastMemDb.queryAll(masterSql)).toEqual(slowMaster);
+            expect(await fastFileDb.queryAll(masterSql)).toEqual(slowMaster);
+
+            const slowJournal = await slowDb.queryAll(journalSql);
+            expect(await fastMemDb.queryAll(journalSql)).toEqual(slowJournal);
+            expect(await fastFileDb.queryAll(journalSql)).toEqual(slowJournal);
+        } finally {
+            await slowDb.close();
+            await fastMemDb.close();
+            await fastFileDb.close();
+            rmSync(dir, { recursive: true, force: true });
+        }
+    });
+
+    test('R3: EvolutionProposalDao.list(order: created_asc) guarantees FIFO non-starvation regardless of updated_at skew', async () => {
+        const db = await createMigratedDb({ url: ':memory:' });
+        try {
+            const dao = new EvolutionProposalDao(db);
+            // Insert 6 queued proposals whose updated_at is INVERTED relative to created_at.
+            for (let i = 0; i < 6; i += 1) {
+                const created = new Date(Date.UTC(2026, 0, 1 + i)).toISOString();
+                const updated = new Date(Date.UTC(2026, 5, 20 - i)).toISOString();
+                await dao.insert({
+                    id: `evp-fifo-${i}`,
+                    source: 'history-anatomy',
+                    finding_key: `fk-${i}`,
+                    target_surface: 'code',
+                    target_path: `src/file-${i}.ts`,
+                    autonomy_tier: 1,
+                    hypothesis: `hyp-${i}`,
+                    expected_delta_json: '{}',
+                    status: 'queued',
+                    created_at: created,
+                    updated_at: updated,
+                });
+            }
+            const fifo = await dao.list({ statuses: ['queued'], limit: 3, order: 'created_asc' });
+            expect(fifo.map((r) => r.id)).toEqual(['evp-fifo-0', 'evp-fifo-1', 'evp-fifo-2']);
+        } finally {
+            await db.close();
         }
     });
 });

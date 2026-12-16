@@ -373,23 +373,46 @@ export function evaluateCalcAssertion(expr: string): boolean | undefined {
     }
     const eq = text.match(new RegExp(`^(${NUM}(?:\\s*[-+*/]\\s*${NUM})+)\\s*=\\s*(${NUM})$`));
     if (eq === null) return undefined;
-    const tokens = (eq[1] ?? '').split(/\s*([-+*/])\s*/);
-    // tokens = [number, op, number, op, number …]
-    let acc = Number(tokens[0]);
-    let exact = Number.isInteger(acc);
+    // Tokenize explicitly (number, binary-op, number, …) so unary minus on negative operands
+    // (e.g. `10 * -2`) is preserved, then fold `*`/`/` before `+`/`-` for standard precedence.
+    const lhs = (eq[1] ?? '').trim();
+    const firstMatch = new RegExp(`^(${NUM})`).exec(lhs);
+    if (firstMatch === null) return undefined;
+    const values: number[] = [Number(firstMatch[1])];
+    const ops: string[] = [];
+    let pos = firstMatch[0].length;
+    const stepRe = new RegExp(`^\\s*([-+*/])\\s*(${NUM})`);
+    while (pos < lhs.length) {
+        const step = stepRe.exec(lhs.slice(pos));
+        if (step === null) return undefined;
+        ops.push(step[1] as string);
+        values.push(Number(step[2]));
+        pos += step[0].length;
+    }
+    const exact = values.every((v) => Number.isInteger(v));
     let divided = false;
-    for (let i = 1; i < tokens.length; i += 2) {
-        const op = tokens[i];
-        const operand = Number(tokens[i + 1]);
-        if (op === '+') acc += operand;
-        else if (op === '-') acc -= operand;
-        else if (op === '*') acc *= operand;
-        else {
-            if (operand === 0) return false;
-            acc /= operand;
+    // First pass: fold `*` and `/` left-to-right.
+    const addValues: number[] = [values[0] as number];
+    const addOps: string[] = [];
+    for (let i = 0; i < ops.length; i += 1) {
+        const op = ops[i];
+        const rhs = values[i + 1] as number;
+        if (op === '*') {
+            addValues[addValues.length - 1] = (addValues[addValues.length - 1] as number) * rhs;
+        } else if (op === '/') {
+            if (rhs === 0) return false;
+            addValues[addValues.length - 1] = (addValues[addValues.length - 1] as number) / rhs;
             divided = true;
+        } else {
+            addOps.push(op as string);
+            addValues.push(rhs);
         }
-        exact = exact && Number.isInteger(operand);
+    }
+    // Second pass: fold `+` and `-` left-to-right.
+    let acc = addValues[0] as number;
+    for (let i = 0; i < addOps.length; i += 1) {
+        const rhs = addValues[i + 1] as number;
+        acc = addOps[i] === '+' ? acc + rhs : acc - rhs;
     }
     const expected = Number(eq[2]);
     if (!divided && exact && Number.isInteger(expected)) return acc === expected;

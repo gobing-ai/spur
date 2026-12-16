@@ -392,16 +392,12 @@ export class AgentRunExecutor {
         // run's correlation id, so only executors this run actually drove are
         // captured; the durable application is the separate consumer's job.
         const runQuotaExhaustedExecutors = new Set<string>();
-        const onQuotaExhausted = (event: unknown): void => {
-            const candidate = event as
-                | { attribution?: { executor?: string }; correlation?: { runId?: string } }
-                | undefined;
-            if (candidate?.correlation?.runId !== lifecycle.identity.runId) return;
-            const executor = candidate.attribution?.executor ?? currentExecutor;
-            if (typeof executor === 'string' && executor.length > 0) runQuotaExhaustedExecutors.add(executor);
-        };
-        const quotaEventBridge = this.ctx.events;
-        if (quotaEventBridge !== undefined) quotaEventBridge.on('agent.quota.exhausted', onQuotaExhausted);
+        // Capability gate input (0706 R4): parsed+validated once here BEFORE registering
+        // any listeners or DB rows; invalid shapes fail closed (exit 2) with zero leaked handles.
+        const capabilityFlag = parseRequiresCapabilitiesFlag(flags);
+        if (!capabilityFlag.ok) return capabilityFlag;
+        const requiresCapabilities = capabilityFlag.requiresCapabilities;
+
         // 0540 R2: the tiers in play ride the exhaustion report alongside the
         // executors tried — a bare executor list cannot say how far the ladder
         // climbed.
@@ -442,11 +438,6 @@ export class AgentRunExecutor {
         const sessionId = freshRole
             ? undefined
             : stringFlag(flags, 'session-id', '') || stringFlag(flags, 'sessionId', '') || undefined;
-        // Capability gate input (0706 R4): parsed+validated once here; invalid shapes fail
-        // closed (exit 2) before any resolution/spawn.
-        const capabilityFlag = parseRequiresCapabilitiesFlag(flags);
-        if (!capabilityFlag.ok) return capabilityFlag;
-        const requiresCapabilities = capabilityFlag.requiresCapabilities;
 
         // Lifecycle + signal handlers set up ONCE, shared across all dispatches
         // (0407): a single AgentExecutionLifecycle spans the escalation chain,
@@ -460,6 +451,16 @@ export class AgentRunExecutor {
             configuredSecretValues(this.ctx.env),
             options.execution?.heartbeatMs,
         );
+        const onQuotaExhausted = (event: unknown): void => {
+            const candidate = event as
+                | { attribution?: { executor?: string }; correlation?: { runId?: string } }
+                | undefined;
+            if (candidate?.correlation?.runId !== lifecycle.identity.runId) return;
+            const executor = candidate.attribution?.executor ?? currentExecutor;
+            if (typeof executor === 'string' && executor.length > 0) runQuotaExhaustedExecutors.add(executor);
+        };
+        const quotaEventBridge = this.ctx.events;
+        if (quotaEventBridge !== undefined) quotaEventBridge.on('agent.quota.exhausted', onQuotaExhausted);
         publishPid = (pid) => lifecycle.setPid(pid);
         process.on('SIGTERM', onTerminate);
         process.on('SIGINT', onTerminate);
@@ -499,49 +500,7 @@ export class AgentRunExecutor {
             runId: runCorrelation.runId,
             secrets: configuredSecretValues(this.ctx.env),
         });
-        agentLog.writeHeader(
-            `spur agent run ${coordinationRunId} — ${currentAgent} — started ${new Date().toISOString()}`,
-        );
-        // 1333 R4 / ADR-148 invariant 6: a named-member dispatch records the delivery it took
-        // and why in the run's durable record — the cold rung is never invisible.
-        const dispatchDelivery =
-            stringFlag(flags, 'dispatchDelivery', '') || stringFlag(flags, 'dispatch-delivery', '');
-        if (dispatchDelivery !== '') agentLog.writeHeader(`delivery: ${dispatchDelivery}`);
         let occupantRef: OccupantRef | undefined;
-        if (this.ctx.getDb !== undefined) {
-            receiptRunId = coordinationRunId;
-            try {
-                const dao = new CoordinationRunDao(await this.ctx.getDb());
-                const generation = ((await dao.maxGeneration(specId)) ?? 0) + 1;
-                if (specId !== '')
-                    occupantRef = {
-                        specId,
-                        agentKind: currentAgent,
-                        processId: null,
-                        runId: coordinationRunId,
-                        generation,
-                    };
-                await dao.insertStart({
-                    specId,
-                    agentKind: currentAgent,
-                    processId: null,
-                    runId: coordinationRunId,
-                    generation,
-                    startedAt: new Date().toISOString(),
-                    messageIds: requestMessageIds,
-                    ...(taskId !== undefined ? { taskId } : {}),
-                    ...(parentRunId !== undefined ? { parentRunId } : {}),
-                });
-            } catch (error) {
-                // Non-fatal: the agent run is primary; coordination persistence is secondary.
-                if (!jsonOutput) {
-                    this.ctx.output.error(
-                        `Warning: occupant persist failed: ${error instanceof Error ? error.message : String(error)}`,
-                    );
-                }
-            }
-        }
-
         let result: AgentRunResult | undefined;
         let invocation: AgentRunInvocation | undefined;
         let warmSession: { agent: AgentName; sessionId: string } | undefined;
@@ -550,81 +509,130 @@ export class AgentRunExecutor {
         // `continue` past attempt 0 without dispatching, which must not suppress the run's
         // started event (and its heartbeats) for the executor that actually runs.
         let lifecycleStarted = false;
-
-        // Run→session observation (feature E6 / task 0557). When a DB is
-        // available, watermark the agent's session root at dispatch and record
-        // the run→session mapping at exit. A supplied session id (R2) skips
-        // observation; resolution never fails the run (R5).
-        const getDb = this.ctx.getDb;
         let sessionObserver: RunSessionObserver | undefined;
-        if (getDb !== undefined) {
-            const factory =
-                deps?.sessionObserverFactory ??
-                ((runId: string) =>
-                    new RunSessionObserver({
-                        runId,
-                        getDb,
-                        output: this.ctx.output,
-                        registry: this.sessionRootRegistry,
-                        home: homedir(),
-                        cwd: cwd || this.ctx.cwd,
-                        json: jsonOutput,
-                    }));
-            sessionObserver = factory(lifecycle.identity.runId);
-            if (sessionId !== undefined) {
-                sessionObserver.supply(currentAgent, sessionId);
-            } else {
-                await sessionObserver.watermark(currentAgent, sessionDir);
-            }
-        }
+        let coordinationRowInserted = false;
 
-        // 1323 R1: the run already proved this executor unavailable (an earlier
-        // node or attempt tripped the breaker) — resolve through the stage funnel
-        // with the breaker set excluded instead of re-dispatching into a
-        // guaranteed failure. Retry-bound nodes therefore never re-pay the dead
-        // executor.
-        if (currentStage !== undefined && breaker.executors.has(currentStage.executorName)) {
-            const skippedExecutor = currentStage.executorName;
-            runFlags.signal = 'resource-exhaustion';
-            runFlags['from-executor'] = skippedExecutor;
-            const rerun = await this.resolver.resolveAgent(
-                runFlags,
-                doctorRunner,
-                new Set([...attemptedExecutors, ...breaker.executors]),
-            );
-            if (!rerun.ok || rerun.stage === undefined || breaker.executors.has(rerun.stage.executorName)) {
-                const message =
-                    `executor circuit breaker: every remaining executor for stage '${skippedExecutor}' is ` +
-                    `unavailable for this run (tripped: ${[...breaker.executors].join(', ')})`;
-                this.recordLadderDecision(ladderDecisions, lifecycle.identity, this.ctx.events, {
-                    kind: 'chain-exhausted',
-                    executor: skippedExecutor,
-                    reason: message,
-                });
-                await sessionObserver?.resolve();
-                return { ok: false, exitCode: 2, message };
-            }
-            currentAgent = rerun.agent;
-            currentModel = rerun.model;
-            currentSource = rerun.source;
-            currentStage = rerun.stage;
-            currentRole = rerun.role;
-            currentRoleOrigin = rerun.roleOrigin;
+        const excludedExecutors = (): Set<string> => new Set([...attemptedExecutors, ...breaker.executors]);
+        const applyResolvedAttempt = (
+            next: Extract<Awaited<ReturnType<AgentResolver['resolveAgent']>>, { ok: true }>,
+        ): void => {
+            currentAgent = next.agent;
+            currentModel = next.model;
+            currentSource = next.source;
+            currentStage = next.stage;
+            currentRole = next.role;
+            currentRoleOrigin = next.roleOrigin;
             dispatchExecutor.setRoleEnv(currentRole);
-            currentTier = rerun.tier;
-            currentExecutor = rerun.executor;
-            routing = buildRoutingAttribution(rerun);
-            attemptedExecutors.add(rerun.stage.executorName);
-            tiersAttempted.add(rerun.stage.executorTier);
-            this.recordLadderDecision(ladderDecisions, lifecycle.identity, this.ctx.events, {
-                kind: 'breaker-skip',
-                executor: skippedExecutor,
-                toExecutor: rerun.stage.executorName,
-                reason: 'run-scoped circuit breaker: skipped an executor proven unavailable earlier in this run',
-            });
-        }
+            currentTier = next.tier;
+            currentExecutor = next.executor;
+            routing = buildRoutingAttribution(next);
+            if (next.stage !== undefined) {
+                attemptedExecutors.add(next.stage.executorName);
+                tiersAttempted.add(next.stage.executorTier);
+            }
+        };
 
         try {
+            agentLog.writeHeader(
+                `spur agent run ${coordinationRunId} — ${currentAgent} — started ${new Date().toISOString()}`,
+            );
+            // 1333 R4 / ADR-148 invariant 6: a named-member dispatch records the delivery it took
+            // and why in the run's durable record — the cold rung is never invisible.
+            const dispatchDelivery =
+                stringFlag(flags, 'dispatchDelivery', '') || stringFlag(flags, 'dispatch-delivery', '');
+            if (dispatchDelivery !== '') agentLog.writeHeader(`delivery: ${dispatchDelivery}`);
+            if (this.ctx.getDb !== undefined) {
+                receiptRunId = coordinationRunId;
+                try {
+                    const dao = new CoordinationRunDao(await this.ctx.getDb());
+                    const generation = ((await dao.maxGeneration(specId)) ?? 0) + 1;
+                    if (specId !== '')
+                        occupantRef = {
+                            specId,
+                            agentKind: currentAgent,
+                            processId: null,
+                            runId: coordinationRunId,
+                            generation,
+                        };
+                    await dao.insertStart({
+                        specId,
+                        agentKind: currentAgent,
+                        processId: null,
+                        runId: coordinationRunId,
+                        generation,
+                        startedAt: new Date().toISOString(),
+                        messageIds: requestMessageIds,
+                        ...(taskId !== undefined ? { taskId } : {}),
+                        ...(parentRunId !== undefined ? { parentRunId } : {}),
+                    });
+                    coordinationRowInserted = true;
+                } catch (error) {
+                    // Non-fatal: the agent run is primary; coordination persistence is secondary.
+                    if (!jsonOutput) {
+                        this.ctx.output.error(
+                            `Warning: occupant persist failed: ${error instanceof Error ? error.message : String(error)}`,
+                        );
+                    }
+                }
+            }
+
+            // Run→session observation (feature E6 / task 0557). When a DB is
+            // available, watermark the agent's session root at dispatch and record
+            // the run→session mapping at exit. A supplied session id (R2) skips
+            // observation; resolution never fails the run (R5).
+            const getDb = this.ctx.getDb;
+            if (getDb !== undefined) {
+                const factory =
+                    deps?.sessionObserverFactory ??
+                    ((runId: string) =>
+                        new RunSessionObserver({
+                            runId,
+                            getDb,
+                            output: this.ctx.output,
+                            registry: this.sessionRootRegistry,
+                            home: homedir(),
+                            cwd: cwd || this.ctx.cwd,
+                            json: jsonOutput,
+                        }));
+                sessionObserver = factory(lifecycle.identity.runId);
+                if (sessionId !== undefined) {
+                    sessionObserver.supply(currentAgent, sessionId);
+                } else {
+                    await sessionObserver.watermark(currentAgent, sessionDir);
+                }
+            }
+
+            // 1323 R1: the run already proved this executor unavailable (an earlier
+            // node or attempt tripped the breaker) — resolve through the stage funnel
+            // with the breaker set excluded instead of re-dispatching into a
+            // guaranteed failure. Retry-bound nodes therefore never re-pay the dead
+            // executor.
+            if (currentStage !== undefined && breaker.executors.has(currentStage.executorName)) {
+                const skippedExecutor = currentStage.executorName;
+                runFlags.signal = 'resource-exhaustion';
+                runFlags['from-executor'] = skippedExecutor;
+                const rerun = await this.resolver.resolveAgent(runFlags, doctorRunner, excludedExecutors());
+                if (!rerun.ok || rerun.stage === undefined || breaker.executors.has(rerun.stage.executorName)) {
+                    const message =
+                        `executor circuit breaker: every remaining executor for stage '${skippedExecutor}' is ` +
+                        `unavailable for this run (tripped: ${[...breaker.executors].join(', ')})`;
+                    this.recordLadderDecision(ladderDecisions, lifecycle.identity, this.ctx.events, {
+                        kind: 'chain-exhausted',
+                        executor: skippedExecutor,
+                        reason: message,
+                    });
+                    await sessionObserver?.resolve();
+                    return { ok: false, exitCode: 2, message };
+                }
+                applyResolvedAttempt(rerun);
+                this.recordLadderDecision(ladderDecisions, lifecycle.identity, this.ctx.events, {
+                    kind: 'breaker-skip',
+                    executor: skippedExecutor,
+                    toExecutor: rerun.stage.executorName,
+                    reason: 'run-scoped circuit breaker: skipped an executor proven unavailable earlier in this run',
+                });
+            }
+
             for (let attempt = 0; ; attempt++) {
                 const agent = currentAgent;
                 // 1255 R1/R2: the model preference applies to the initial dispatch only. Every
@@ -660,11 +668,7 @@ export class AgentRunExecutor {
                     const exhaustedExecutor = currentStage.executorName;
                     runFlags.signal = 'timeout';
                     runFlags['from-executor'] = exhaustedExecutor;
-                    const rerun = await this.resolver.resolveAgent(
-                        runFlags,
-                        doctorRunner,
-                        new Set([...attemptedExecutors, ...breaker.executors]),
-                    );
+                    const rerun = await this.resolver.resolveAgent(runFlags, doctorRunner, excludedExecutors());
                     if (
                         rerun.ok &&
                         rerun.stage !== undefined &&
@@ -672,18 +676,7 @@ export class AgentRunExecutor {
                         !attemptedExecutors.has(rerun.stage.executorName) &&
                         !breaker.executors.has(rerun.stage.executorName)
                     ) {
-                        currentAgent = rerun.agent;
-                        currentModel = rerun.model;
-                        currentSource = rerun.source;
-                        currentStage = rerun.stage;
-                        currentRole = rerun.role;
-                        currentRoleOrigin = rerun.roleOrigin;
-                        dispatchExecutor.setRoleEnv(currentRole);
-                        currentTier = rerun.tier;
-                        currentExecutor = rerun.executor;
-                        routing = buildRoutingAttribution(rerun);
-                        attemptedExecutors.add(rerun.stage.executorName);
-                        tiersAttempted.add(rerun.stage.executorTier);
+                        applyResolvedAttempt(rerun);
                         this.recordLadderDecision(ladderDecisions, lifecycle.identity, this.ctx.events, {
                             kind: 'timeout-exhausted-skip',
                             executor: exhaustedExecutor,
@@ -717,6 +710,14 @@ export class AgentRunExecutor {
                         const selector = currentExecutor ?? currentAgent;
                         const diagnostic = capabilityDiagnostic(selector, evaluation);
                         this.ctx.output.error(diagnostic);
+                        if (lifecycleStarted) {
+                            lifecycle.finish({
+                                exitCode: 2,
+                                durationMs: Date.now() - dispatchStartedAt,
+                                reason: diagnostic,
+                            });
+                        }
+                        await sessionObserver?.resolve();
                         return { ok: false, exitCode: 2, message: diagnostic };
                     }
                     // B8 R4 (defense-in-depth): session axes are runner-declared, not
@@ -731,6 +732,14 @@ export class AgentRunExecutor {
                         if (!sessionEvaluation.ok) {
                             const diagnostic = `agent dispatch blocked by session capability (B8 R4): ${sessionEvaluation.reason}. Stage requiresCapabilities names a session axis the runner record does not declare; pick a capable executor or drop the requirement.`;
                             this.ctx.output.error(diagnostic);
+                            if (lifecycleStarted) {
+                                lifecycle.finish({
+                                    exitCode: 2,
+                                    durationMs: Date.now() - dispatchStartedAt,
+                                    reason: diagnostic,
+                                });
+                            }
+                            await sessionObserver?.resolve();
                             return { ok: false, exitCode: 2, message: diagnostic };
                         }
                     }
@@ -777,7 +786,14 @@ export class AgentRunExecutor {
                         );
                     }
                 } catch (error) {
-                    if (attempt === 0) {
+                    if (result === undefined) {
+                        if (lifecycleStarted) {
+                            lifecycle.finish({
+                                exitCode: null,
+                                durationMs: Date.now() - dispatchStartedAt,
+                                reason: error instanceof Error ? error.message : String(error),
+                            });
+                        }
                         await sessionObserver?.resolve();
                         return {
                             ok: false,
@@ -917,7 +933,7 @@ export class AgentRunExecutor {
                                   },
                               });
                 } catch (error) {
-                    if (attempt === 0) {
+                    if (result === undefined) {
                         lifecycle.finish({
                             exitCode: null,
                             durationMs: Date.now() - dispatchStartedAt,
@@ -1031,11 +1047,7 @@ export class AgentRunExecutor {
                 // mirroring the pre-loop breaker-skip seam above.
                 runFlags.signal = escalationSignal;
                 runFlags['from-executor'] = currentStage.executorName;
-                const nextResolved = await this.resolver.resolveAgent(
-                    runFlags,
-                    doctorRunner,
-                    new Set([...attemptedExecutors, ...breaker.executors]),
-                );
+                const nextResolved = await this.resolver.resolveAgent(runFlags, doctorRunner, excludedExecutors());
                 if (
                     !nextResolved.ok ||
                     nextResolved.stage === undefined ||
@@ -1104,20 +1116,7 @@ export class AgentRunExecutor {
                         severity: 'warning',
                     });
                 }
-                currentAgent = nextResolved.agent;
-                currentModel = nextResolved.model;
-                currentSource = nextResolved.source;
-                currentStage = nextResolved.stage;
-                currentRole = nextResolved.role;
-                currentRoleOrigin = nextResolved.roleOrigin;
-                dispatchExecutor.setRoleEnv(currentRole);
-                currentTier = nextResolved.tier;
-                currentExecutor = nextResolved.executor;
-                // 0545 R1: re-stamp the routing context so the next dispatch's
-                // `agent.invoke.*` payloads carry the escalated decision.
-                routing = buildRoutingAttribution(nextResolved);
-                attemptedExecutors.add(nextResolved.stage.executorName);
-                tiersAttempted.add(nextResolved.stage.executorTier);
+                applyResolvedAttempt(nextResolved);
                 this.recordLadderDecision(ladderDecisions, lifecycle.identity, this.ctx.events, {
                     kind: 'escalation',
                     executor: failedExecutor,
@@ -1135,7 +1134,7 @@ export class AgentRunExecutor {
             // 1076 R1: close the durable record first so a trace never reads a live file as a
             // finished run's stream (the coordination row is the state, the file is the stream).
             agentLog.close();
-            if (this.ctx.getDb !== undefined) {
+            if (this.ctx.getDb !== undefined && coordinationRowInserted) {
                 try {
                     const dao = new CoordinationRunDao(await this.ctx.getDb());
                     const status: 'exited' | 'errored' = result?.exitCode === 0 ? 'exited' : 'errored';
@@ -1158,13 +1157,19 @@ export class AgentRunExecutor {
                         JSON.stringify(refs),
                         receipt,
                     );
-                    for (const detail of pendingExits) await this.ctx.events?.emit('agent.invoke.exit', detail);
                 } catch (error) {
                     if (!jsonOutput) {
                         this.ctx.output.error(
                             `Warning: occupant exit persist failed: ${error instanceof Error ? error.message : String(error)}`,
                         );
                     }
+                }
+            }
+            for (const detail of pendingExits) {
+                try {
+                    await this.ctx.events?.emit('agent.invoke.exit', detail);
+                } catch {
+                    // Best-effort exit telemetry must never mask the dispatch outcome.
                 }
             }
         }

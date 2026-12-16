@@ -226,15 +226,6 @@ export interface A2aCancelRefusal {
 /** Result of a cancel attempt: the refreshed task, or the refusal it answered. */
 export type A2aCancelResult = { ok: true; outcome: A2aTaskOutcome } | { ok: false; refusal: A2aCancelRefusal };
 
-/** One Agent Card input, as the HTTP adapter resolved it (origin and header work stay there). */
-export interface A2aCardInput {
-    instanceId: string;
-    executor: string;
-    origin: string;
-    role?: string;
-    purpose?: string;
-}
-
 /** The protocol surfaces this repository speaks (R2 of feature G9). */
 export const A2A_PROTOCOL_VERSION = '1.0';
 

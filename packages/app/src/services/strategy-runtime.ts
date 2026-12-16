@@ -400,17 +400,18 @@ export const gtdStrategy: Strategy = {
                 continue;
             }
             if (remote && exactCommitReviewer(ctx.members ?? idle) === undefined) {
+                idle.splice(memberIndex, 0, member);
                 hold('reviewer-unavailable', 'GTD requires a fresh local reviewer for the imported commit');
                 continue;
             }
             // 6. Reviewer eligibility (G84 1586 R2). A P0/P1 task opens a write lane whose result
             //     needs a fresh, distinct-profile reviewer; without one the coder would burn a turn
             //     and a slot for work nobody can certify, so the task holds BEFORE the lane opens and
-            //     the picked member returns to the idle pool.
+            //     the picked member returns to its original position in the idle pool.
             if (!remote && lanes !== undefined && isWritePilotPriority(candidate)) {
                 const reviewer = freshReviewerAvailable(ctx.members ?? idle, member);
                 if (!reviewer.ok) {
-                    idle.splice(0, 0, member);
+                    idle.splice(memberIndex, 0, member);
                     hold('reviewer-unavailable', reviewer.reason);
                     continue;
                 }
@@ -647,6 +648,7 @@ export class StrategyRuntime {
                             this.attemptState(normalized, wbs, attempt),
                         );
                     } catch (error) {
+                        this.laneReconciliations.delete(normalized);
                         this.ctx.logger?.warn('strategy resume: lane reconcile failed', {
                             error: error instanceof Error ? error.message : String(error),
                         });
@@ -765,6 +767,9 @@ export class StrategyRuntime {
             }
             const claim = await slots.claim(decision, slotPath);
             if (!claim.ok) {
+                if (lanes !== null && slotPath !== undefined) {
+                    await lanes.service.dispose(wbs, attempt).catch(() => undefined);
+                }
                 holds.push({ wbs, reason: 'no-idle-instance', detail: claim.refusal });
                 continue;
             }
@@ -834,6 +839,9 @@ export class StrategyRuntime {
                         claim.lease.projectPath,
                     );
                 }
+                if (lanes !== null && slotPath !== undefined) {
+                    await lanes.service.dispose(wbs, attempt).catch(() => undefined);
+                }
                 holds.push({
                     wbs,
                     reason: 'executor-unavailable',
@@ -866,7 +874,19 @@ export class StrategyRuntime {
         const lanes = await this.laneMode(normalized);
         // One live write holder in-tree, or one per lane in lane mode (G76 1341).
         const holders = await this.liveWriteHolders(normalized, claims, lanes);
-        if (holders.length === 0) this.stopHeartbeat(normalized);
+        const liveHolderPaths = new Set(holders.map((holder) => holder.projectPath));
+        const laneCfg = lanes === null ? null : { maxWriters: lanes.maxWriters, laneRoot: lanes.laneRoot };
+        for (const key of [...this.heartbeats.keys()]) {
+            if (!liveHolderPaths.has(key) && (key === normalized || isProjectLane(normalized, laneCfg, key))) {
+                this.stopHeartbeat(key);
+            }
+        }
+        const laneByPath = new Map<string, { wbs: string; attempt: number }>();
+        if (lanes !== null && holders.some((holder) => holder.projectPath !== normalized)) {
+            for (const lane of await lanes.service.list()) {
+                laneByPath.set(normalizeProjectPath(lane.path), { wbs: lane.wbs, attempt: lane.attempt });
+            }
+        }
         const released: string[] = [];
         const slots = new WriteSlotService(this.ctx);
         const inbox = new InboxService({ getDb: async () => db });
@@ -878,7 +898,14 @@ export class StrategyRuntime {
                 this.stopHeartbeat(holder.projectPath);
                 continue;
             }
-            const pending = (await inbox.requests(holder.holderId)).find((row) => row.taskId !== null);
+            const requests = await inbox.requests(holder.holderId);
+            const laneMeta = slotPath === undefined ? undefined : laneByPath.get(normalizeProjectPath(slotPath));
+            const laneKey =
+                laneMeta === undefined ? undefined : `${fleetTaskKeyPrefix(laneMeta.wbs)}${laneMeta.attempt}`;
+            const pending =
+                (laneKey !== undefined ? requests.find((row) => row.requestKey === laneKey) : undefined) ??
+                (laneMeta !== undefined ? requests.find((row) => row.taskId === laneMeta.wbs) : undefined) ??
+                requests.find((row) => row.taskId !== null);
             if (pending === undefined) continue;
             const receipt = await this.receiptFor(holder.holderId, pending.id);
             if (receipt === null) continue;
@@ -1248,7 +1275,7 @@ export class StrategyRuntime {
         const db = await this.ctx.openDb(normalized);
         const events = await new SystemEventDao(db).query({
             names: ['fleet.task.integrated', 'fleet.lane.retained', 'fleet.lane.disposed'],
-            limit: 500,
+            limit: 5_000,
         });
         const integrated = new Set<string>();
         const disposed = new Set<string>();
@@ -1320,7 +1347,7 @@ export class StrategyRuntime {
             if (attempts.latest === null) continue;
             const key = `${wbs}:${attempts.count}`;
             if (integrated.has(key) || disposed.has(key)) continue;
-            const settled = await this.receiptOf(normalized, wbs, inbox);
+            const settled = await this.receiptFor(attempts.latest.toId, attempts.latest.id);
             if (settled === null || !completedOutcome(settled)) continue;
             const request = attempts.latest;
             const vars = parseStoredSpurOp(request.op)?.payload?.vars;
@@ -1358,15 +1385,6 @@ export class StrategyRuntime {
             });
         }
         return { unlanded, conflicts, remoteReviewers, blockedRemote };
-    }
-
-    /** The newest attempt's receipt for one task, or null when the attempt never settled. */
-    private async receiptOf(normalized: string, wbs: string, inbox?: InboxService): Promise<A2aTaskOutcome | null> {
-        const db = await this.ctx.openDb(normalized);
-        const reader = inbox ?? new InboxService({ getDb: async () => db });
-        const latest = (await reader.attempts(wbs)).latest;
-        if (latest === null) return null;
-        return await this.receiptFor(latest.toId, latest.id);
     }
 
     /**

@@ -716,7 +716,6 @@ function buildRollupWhere(
         dateOnly?: boolean;
         toolFields?: boolean;
         skillOnly?: boolean;
-        toolOnly?: boolean;
     },
 ): WhereSpec {
     const { clauses, params } = buildTimeRangeClauses(sel, {
@@ -783,30 +782,11 @@ export async function historyBoardSummaryFromRollup(
     const useDaily = bucket === '1d' && (sel.tools?.length ?? 0) === 0 && (sel.skills?.length ?? 0) === 0;
     const aggregateTable = useDaily ? 'history_daily_stats' : filteredTokenTable(sel);
     const aggregateIsTool = aggregateTable === 'history_board_tool_5m';
-    const seriesTable = dimension === 'tool' || dimension === 'skill' ? 'history_board_tool_5m' : aggregateTable;
-    const seriesIsTool = seriesTable === 'history_board_tool_5m';
     const aggregateWhere = buildRollupWhere(sel, 'r', {
         timestamp: useDaily ? 'day' : 'bucket_start',
         dateOnly: useDaily,
         toolFields: aggregateIsTool,
     });
-    const seriesUsesDaily = seriesTable === 'history_daily_stats';
-    const seriesWhere = buildRollupWhere(sel, 'r', {
-        timestamp: seriesUsesDaily ? 'day' : 'bucket_start',
-        dateOnly: seriesUsesDaily,
-        toolFields: seriesIsTool,
-        skillOnly: dimension === 'skill',
-        toolOnly: dimension === 'tool',
-    });
-    const seriesKey =
-        dimension === 'model'
-            ? 'r.model'
-            : dimension === 'source'
-              ? 'r.source'
-              : dimension === 'skill'
-                ? 'r.skill_name'
-                : 'r.tool_name';
-    const bucketExpr = seriesUsesDaily ? 'r.day' : bucketExpression(bucket, 'r');
     const tokenSelect = aggregateIsTool
         ? `SUM(r.fresh_input_tokens_alloc) AS freshInputTokens,
            SUM(r.cache_read_tokens_alloc) AS cacheReadTokens,
@@ -814,13 +794,6 @@ export async function historyBoardSummaryFromRollup(
         : `SUM(r.fresh_input_tokens) AS freshInputTokens,
            SUM(r.cache_read_tokens) AS cacheReadTokens,
            SUM(r.output_tokens) AS outputTokens`;
-    const callCountCol = seriesIsTool ? 'r.calls' : 'r.messages';
-    const seriesTokenSelect = seriesIsTool
-        ? `SUM(r.fresh_input_tokens_alloc) AS freshInputTokens,
-           SUM(r.cache_read_tokens_alloc) AS cacheReadTokens,
-           SUM(r.output_tokens_alloc) AS outputTokens,
-           SUM(r.calls) AS calls`
-        : `${tokenSelect}, SUM(${callCountCol}) AS calls`;
 
     const toolWhere = buildRollupWhere(sel, 'r', { timestamp: 'bucket_start', toolFields: true });
     const sessionWhere = buildSessionWhere(sel);
@@ -837,13 +810,7 @@ export async function historyBoardSummaryFromRollup(
         ? 'SUM(r.fresh_input_tokens_alloc) + SUM(r.output_tokens_alloc)'
         : 'SUM(r.fresh_input_tokens) + SUM(r.output_tokens)';
     const [buckets, models, sources, sourceModels, tools, skills, sessionCount] = await Promise.all([
-        db.queryAll<BucketedTokenRow>(
-            `SELECT ${bucketExpr} AS bucketStart, ${seriesKey} AS key, ${seriesTokenSelect}
-             FROM ${seriesTable} r
-             ${seriesWhere.where}
-             GROUP BY bucketStart, key ORDER BY bucketStart ASC`,
-            ...seriesWhere.params,
-        ),
+        historyBoardBucketsFromRollup(db, sel, bucket, dimension),
         db.queryAll<HistoryBoardAggregateRow>(
             `SELECT r.model AS key, ${tokenSelect} FROM ${aggregateTable} r
              ${aggregateWhere.where} GROUP BY r.model ORDER BY ${orderByExpr} DESC`,
@@ -919,7 +886,6 @@ export async function historyBoardBucketsFromRollup(
         dateOnly: seriesUsesDaily,
         toolFields: seriesIsTool,
         skillOnly: dimension === 'skill',
-        toolOnly: dimension === 'tool',
     });
     const seriesKey =
         dimension === 'model'

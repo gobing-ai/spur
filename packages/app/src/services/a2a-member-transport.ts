@@ -120,6 +120,8 @@ export function a2aMemberOf(member: ResolvedFleetMember): import('./a2a-task-ser
         ...(member.project !== undefined ? { project: member.project } : {}),
         ...(targetMember === undefined ? {} : { member: targetMember }),
         ...(member.authEnv !== undefined ? { authEnv: member.authEnv } : {}),
+        ...(member.tokenCommand !== undefined ? { tokenCommand: member.tokenCommand } : {}),
+        ...(member.accepts !== undefined ? { accepts: member.accepts } : {}),
         ...(member.executor !== undefined && member.executor !== '' ? { executor: member.executor } : {}),
         ...(member.role !== undefined ? { role: member.role } : {}),
     };
@@ -722,8 +724,8 @@ export class A2aMemberTransport {
     private readonly now: () => number;
     private readonly sleep: (ms: number) => Promise<void>;
     private readonly pollIntervalMs: number;
-    private readonly cardSkillCache = new Map<string, { skills: string[]; expiresAt: number }>();
-    private readonly streamingCache = new Map<string, { streaming: boolean; expiresAt: number }>();
+    /** Single per-member TTL cache for fetched Agent Cards (shared by streaming/skills/fencing checks). */
+    private readonly cardCache = new Map<string, { card: A2aCard; expiresAt: number }>();
 
     constructor(private readonly deps: A2aMemberTransportDeps) {
         // Native HTTP+JSON by default: no external binary is required (G82 1546).
@@ -1173,6 +1175,19 @@ export class A2aMemberTransport {
                         metadata: { reason: inputRequired.prompt },
                     };
                 }
+                let reason = mapped.reason;
+                if (mapped.cancel) {
+                    try {
+                        await this.withinBudget(deadline, (budget) =>
+                            this.client.cancel(target, handle.taskId, budget),
+                        );
+                    } catch (error) {
+                        reason = `${reason ?? 'interrupted'} (cancel failed: ${errorText(error, secret)})`;
+                    }
+                }
+                if (handle.runId !== undefined) {
+                    await this.clearInputRequired(handle.runId);
+                }
                 return {
                     state: mapped.state,
                     messageId,
@@ -1181,7 +1196,7 @@ export class A2aMemberTransport {
                     ...(mapped.output === undefined ? {} : { output: mapped.output }),
                     metadata: {
                         ...(mapped.remoteBranch === undefined ? {} : { remoteBranch: mapped.remoteBranch }),
-                        ...(mapped.reason === undefined ? {} : { reason: mapped.reason }),
+                        ...(reason === undefined ? {} : { reason }),
                     },
                 };
             }
@@ -1307,9 +1322,14 @@ export class A2aMemberTransport {
      */
     private async withinBudget<T>(deadline: number, call: (budget: A2aCallBudget) => Promise<T>): Promise<T> {
         const remaining = deadline - this.now();
+        if (!Number.isFinite(remaining)) {
+            return await call({});
+        }
         if (remaining <= 0) throw new Error('the A2A dispatch budget is spent');
+        // Clamp to signed 32-bit int ceiling so large deadlines never overflow setTimeout into 1ms.
+        const timerMs = Math.min(remaining, 2_147_483_647);
         const controller = new AbortController();
-        const timer = setTimeout(() => controller.abort(), remaining);
+        const timer = setTimeout(() => controller.abort(), timerMs);
         (timer as { unref?: () => void }).unref?.();
         try {
             return await call({ signal: controller.signal, timeoutMs: remaining });
@@ -1336,19 +1356,23 @@ export class A2aMemberTransport {
         }
     }
 
+    /** Fetch and TTL-cache one member's Agent Card (shared by streaming, skills, and fencing checks). */
+    private async cachedCard(member: ResolvedFleetMember, deadline?: number): Promise<A2aCard> {
+        const cached = this.cardCache.get(member.instanceId);
+        if (cached !== undefined && cached.expiresAt > this.now()) return cached.card;
+        const target = await this.withCardRef(member);
+        const card =
+            deadline === undefined
+                ? await this.client.card(target)
+                : await this.withinBudget(deadline, (budget) => this.client.card(target, budget));
+        this.cardCache.set(member.instanceId, { card, expiresAt: this.now() + CARD_SKILL_TTL_MS });
+        return card;
+    }
+
     /** Whether the member's card advertises `capabilities.streaming` (G82 1547 R2). */
     private async streamsCard(member: ResolvedFleetMember, deadline?: number): Promise<boolean> {
-        const cached = this.streamingCache.get(member.instanceId);
-        if (cached !== undefined && cached.expiresAt > this.now()) return cached.streaming;
         try {
-            const target = await this.withCardRef(member);
-            const card =
-                deadline === undefined
-                    ? await this.client.card(target)
-                    : await this.withinBudget(deadline, (budget) => this.client.card(target, budget));
-            const streaming = card.capabilities?.streaming === true;
-            this.streamingCache.set(member.instanceId, { streaming, expiresAt: this.now() + CARD_SKILL_TTL_MS });
-            return streaming;
+            return (await this.cachedCard(member, deadline)).capabilities?.streaming === true;
         } catch {
             return false;
         }
@@ -1360,16 +1384,12 @@ export class A2aMemberTransport {
      * an ADDITIVE selector, so an unreachable card never silently re-points a role dispatch.
      */
     async cardSkills(member: ResolvedFleetMember): Promise<string[]> {
-        const cached = this.cardSkillCache.get(member.instanceId);
-        if (cached !== undefined && cached.expiresAt > this.now()) return cached.skills;
         try {
-            const card = await this.client.card(await this.withCardRef(member));
-            const skills = (card.skills ?? []).flatMap((skill) => [
+            const card = await this.cachedCard(member);
+            return (card.skills ?? []).flatMap((skill) => [
                 ...(skill.id === undefined ? [] : [skill.id]),
                 ...(skill.tags ?? []),
             ]);
-            this.cardSkillCache.set(member.instanceId, { skills, expiresAt: this.now() + CARD_SKILL_TTL_MS });
-            return skills;
         } catch {
             return [];
         }
@@ -1643,115 +1663,126 @@ export class A2aMemberTransport {
                     Math.min(SUBSCRIBE_BUDGET_MS, (deadline - this.now()) / 2),
                 );
             }
-            for (;;) {
-                let task: A2aClientTask;
-                if (stream !== null) {
-                    const open = stream;
-                    try {
-                        const next = await open.next();
-                        if (next.done === true) {
-                            // The stream closed without a terminal event: poll for the final state.
+            try {
+                for (;;) {
+                    let task: A2aClientTask;
+                    if (stream !== null) {
+                        const open = stream;
+                        try {
+                            const next = await open.next();
+                            if (next.done === true) {
+                                // The stream closed without a terminal event: poll for the final state.
+                                stream = null;
+                                task = await this.withinBudget(deadline, (budget) =>
+                                    this.client.get(target, remoteId, budget),
+                                );
+                            } else {
+                                task = next.value;
+                            }
+                        } catch {
+                            // A silent, malformed or aborted stream is advisory evidence only. Drop it and
+                            // continue on the SAME remaining dispatch budget — never a resubscribe loop.
+                            void open.return(undefined);
                             stream = null;
                             task = await this.withinBudget(deadline, (budget) =>
                                 this.client.get(target, remoteId, budget),
                             );
-                        } else {
-                            task = next.value;
                         }
-                    } catch {
-                        // A silent, malformed or aborted stream is advisory evidence only. Drop it and
-                        // continue on the SAME remaining dispatch budget — never a resubscribe loop.
-                        void open.return(undefined);
-                        stream = null;
+                    } else {
                         task = await this.withinBudget(deadline, (budget) => this.client.get(target, remoteId, budget));
                     }
-                } else {
-                    task = await this.withinBudget(deadline, (budget) => this.client.get(target, remoteId, budget));
-                }
-                const mapped = terminalOf(task);
-                if (writer?.gtdWriterBase !== undefined && (task.id !== remoteId || task.contextId !== remoteContextId))
-                    throw new Error('GTD writer response does not match the accepted A2A task and context');
-                if (mapped !== null && mapped.state === 'TASK_STATE_INPUT_REQUIRED') {
-                    // G82 1547 R4: keep the remote task alive. The question and its context are
-                    // persisted so the resumed stage can answer the SAME contextId; the inbox row
-                    // stays claimed (the work is not finished, and it is not ours to cancel).
-                    const inputRequired = {
-                        prompt: mapped.reason ?? 'the member needs input',
-                        contextId: remoteContextId ?? task.contextId,
-                        taskId: remoteTaskId,
-                        runId,
-                    };
-                    await this.persistInputRequired(runId, inputRequired, member.instanceId);
-                    return {
-                        state: 'TASK_STATE_INPUT_REQUIRED',
-                        messageId,
-                        remoteTaskId,
-                        remoteContextId: inputRequired.contextId,
-                        inputRequired,
-                        metadata: { runId, reason: inputRequired.prompt },
-                    };
-                }
-                if (mapped !== null) {
-                    let reason = mapped.reason;
-                    if (mapped.cancel) {
-                        try {
-                            await this.withinBudget(deadline, (budget) => this.client.cancel(target, remoteId, budget));
-                        } catch (error) {
-                            reason = `${reason ?? 'interrupted'} (cancel failed: ${errorText(error, secret)})`;
-                        }
-                    }
-                    // G82 1547 R1/R5: the remote's typed artifacts are copied into the DISPATCHING
-                    // run's directory, so a workflow reads a structured result instead of scraping
-                    // the reply text. Bounded and best-effort: a copy failure never fails the turn.
-                    if (mapped.state === 'TASK_STATE_COMPLETED' && options.parentRunId !== undefined) {
-                        await this.persistDataArtifacts(options.parentRunId, task);
-                    }
-                    let artifactRefs = '[]';
-                    if (mapped.state === 'TASK_STATE_COMPLETED') {
-                        const outputPath = this.fs.resolve('.spur/run', runId, 'a2a-result.md');
-                        await this.fs.writeFile(outputPath, mapped.output ?? '');
-                        artifactRefs = JSON.stringify([
-                            {
-                                kind: 'result',
-                                path: outputPath,
-                                mediaType: 'text/markdown',
-                                ...(mapped.remoteBranch !== undefined ? { remoteBranch: mapped.remoteBranch } : {}),
-                            },
-                            ...(writer?.gtdWriterBase === undefined ? [] : writerArtifactRefs(task)),
-                        ]);
-                    }
-                    await runs.updateExit(
-                        runId,
-                        mapped.state === 'TASK_STATE_COMPLETED' ? 'exited' : 'errored',
-                        new Date(this.now()).toISOString(),
-                        artifactRefs,
-                        {
-                            messageIds: [messageId],
-                            ...(message.taskId !== null ? { taskId: message.taskId } : {}),
-                            outcome: mapped.state === 'TASK_STATE_COMPLETED' ? 'run-exit-only' : 'errored',
-                        },
-                        writer?.gtdWriterBase !== undefined,
-                    );
-                    if (claim !== null) await inbox.settle([claim], 'accepted');
-                    if (mapped.state === 'TASK_STATE_COMPLETED')
-                        await inbox.reply(messageId, member.instanceId, mapped.output ?? '');
-                    return {
-                        state: mapped.state,
-                        messageId,
-                        remoteTaskId,
-                        metadata: {
+                    const mapped = terminalOf(task);
+                    if (
+                        writer?.gtdWriterBase !== undefined &&
+                        (task.id !== remoteId || task.contextId !== remoteContextId)
+                    )
+                        throw new Error('GTD writer response does not match the accepted A2A task and context');
+                    if (mapped !== null && mapped.state === 'TASK_STATE_INPUT_REQUIRED') {
+                        // G82 1547 R4: keep the remote task alive. The question and its context are
+                        // persisted so the resumed stage can answer the SAME contextId; the inbox row
+                        // stays claimed (the work is not finished, and it is not ours to cancel).
+                        const inputRequired = {
+                            prompt: mapped.reason ?? 'the member needs input',
+                            contextId: remoteContextId ?? task.contextId,
+                            taskId: remoteTaskId,
                             runId,
-                            ...(mapped.remoteBranch === undefined ? {} : { remoteBranch: mapped.remoteBranch }),
-                            ...(reason === undefined ? {} : { reason }),
-                        },
-                        ...(mapped.output !== undefined ? { output: mapped.output } : {}),
-                    };
+                        };
+                        await this.persistInputRequired(runId, inputRequired, member.instanceId);
+                        return {
+                            state: 'TASK_STATE_INPUT_REQUIRED',
+                            messageId,
+                            remoteTaskId,
+                            remoteContextId: inputRequired.contextId,
+                            inputRequired,
+                            metadata: { runId, reason: inputRequired.prompt },
+                        };
+                    }
+                    if (mapped !== null) {
+                        let reason = mapped.reason;
+                        if (mapped.cancel) {
+                            try {
+                                await this.withinBudget(deadline, (budget) =>
+                                    this.client.cancel(target, remoteId, budget),
+                                );
+                            } catch (error) {
+                                reason = `${reason ?? 'interrupted'} (cancel failed: ${errorText(error, secret)})`;
+                            }
+                        }
+                        // G82 1547 R1/R5: the remote's typed artifacts are copied into the DISPATCHING
+                        // run's directory, so a workflow reads a structured result instead of scraping
+                        // the reply text. Bounded and best-effort: a copy failure never fails the turn.
+                        if (mapped.state === 'TASK_STATE_COMPLETED' && options.parentRunId !== undefined) {
+                            await this.persistDataArtifacts(options.parentRunId, task);
+                        }
+                        let artifactRefs = '[]';
+                        if (mapped.state === 'TASK_STATE_COMPLETED') {
+                            const outputPath = this.fs.resolve('.spur/run', runId, 'a2a-result.md');
+                            await this.fs.writeFile(outputPath, mapped.output ?? '');
+                            artifactRefs = JSON.stringify([
+                                {
+                                    kind: 'result',
+                                    path: outputPath,
+                                    mediaType: 'text/markdown',
+                                    ...(mapped.remoteBranch !== undefined ? { remoteBranch: mapped.remoteBranch } : {}),
+                                },
+                                ...(writer?.gtdWriterBase === undefined ? [] : writerArtifactRefs(task)),
+                            ]);
+                        }
+                        await runs.updateExit(
+                            runId,
+                            mapped.state === 'TASK_STATE_COMPLETED' ? 'exited' : 'errored',
+                            new Date(this.now()).toISOString(),
+                            artifactRefs,
+                            {
+                                messageIds: [messageId],
+                                ...(message.taskId !== null ? { taskId: message.taskId } : {}),
+                                outcome: mapped.state === 'TASK_STATE_COMPLETED' ? 'run-exit-only' : 'errored',
+                            },
+                            writer?.gtdWriterBase !== undefined,
+                        );
+                        if (claim !== null) await inbox.settle([claim], 'accepted');
+                        if (mapped.state === 'TASK_STATE_COMPLETED')
+                            await inbox.reply(messageId, member.instanceId, mapped.output ?? '');
+                        return {
+                            state: mapped.state,
+                            messageId,
+                            remoteTaskId,
+                            metadata: {
+                                runId,
+                                ...(mapped.remoteBranch === undefined ? {} : { remoteBranch: mapped.remoteBranch }),
+                                ...(reason === undefined ? {} : { reason }),
+                            },
+                            ...(mapped.output !== undefined ? { output: mapped.output } : {}),
+                        };
+                    }
+                    if (this.now() >= deadline) {
+                        if (claim !== null) await inbox.settle([claim], 'accepted');
+                        return unknownTurn(messageId, { runId, remoteTaskId });
+                    }
+                    await this.sleep(Math.min(this.pollIntervalMs, Math.max(0, deadline - this.now())));
                 }
-                if (this.now() >= deadline) {
-                    if (claim !== null) await inbox.settle([claim], 'accepted');
-                    return unknownTurn(messageId, { runId, remoteTaskId });
-                }
-                await this.sleep(Math.min(this.pollIntervalMs, Math.max(0, deadline - this.now())));
+            } finally {
+                if (stream !== null) void stream.return(undefined);
             }
         } catch (error) {
             const reason = `member "${member.instanceId}" A2A turn: ${errorText(error, secret)}`;
@@ -1837,7 +1868,8 @@ export function createA2aLocalContinuationReceiver(
         const inbox = new InboxService({ getDb: deps.getDb });
         const answerClaim = await inbox.claimById(request.answer.id);
         const workspace = (await deps.workflow.workspacePath?.(workflowRunId)) ?? dirname(dirname(deps.runDir));
-        const handlePaths = [
+        const projectAliasPath = deps.fs.resolve(deps.runDir, request.handle.runId, 'input-required.json');
+        const laneHandlePaths = [
             deps.fs.resolve(workspace, '.spur', 'run', request.handle.runId, 'input-required.json'),
             deps.fs.resolve(workspace, '.spur', 'run', workflowRunId, 'input-required.json'),
         ].filter((path, index, paths) => paths.indexOf(path) === index);
@@ -1850,8 +1882,13 @@ export function createA2aLocalContinuationReceiver(
                     round: Math.max(1, request.handle.round ?? 1) + 1,
                     workflowRunId,
                 };
-                for (const handlePath of handlePaths) {
-                    await deps.fs.writeFile(handlePath, `${JSON.stringify(nextHandle, null, 2)}\n`);
+                const serialized = `${JSON.stringify(nextHandle, null, 2)}\n`;
+                for (const handlePath of laneHandlePaths) {
+                    await deps.fs.writeFile(handlePath, serialized);
+                }
+                // Only refresh a project-side alias if one already existed (never create one for a lane-owned handle).
+                if (!laneHandlePaths.includes(projectAliasPath) && (await deps.fs.exists(projectAliasPath))) {
+                    await deps.fs.writeFile(projectAliasPath, serialized);
                 }
             }
             if (answerClaim !== null) await inbox.settle([answerClaim], 'accepted');
@@ -1878,10 +1915,13 @@ export function createA2aLocalContinuationReceiver(
             },
         );
         if (answerClaim !== null) await inbox.settle([answerClaim], 'accepted');
+        if (request.original.status === 'claimed') {
+            await inbox.settle([{ id: request.original.id, attempts: request.original.attempts }], 'accepted');
+        }
         if (completed) {
             await inbox.reply(request.original.id, request.member.instanceId, output);
         }
-        for (const handlePath of handlePaths) {
+        for (const handlePath of new Set([...laneHandlePaths, projectAliasPath])) {
             try {
                 await deps.fs.deleteFile(handlePath);
             } catch {

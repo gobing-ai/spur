@@ -22,9 +22,10 @@ import { applyCliMigrations, ProjectClaimDao, ProjectStrategyDao, SystemEventDao
 import { createDbAdapter } from '@gobing-ai/ts-db';
 import { createNodeFileSystem } from '@gobing-ai/ts-runtime';
 import { arb, checkProperty, proveExhaustive } from '../../../domain/tests/property/pbt';
+import { childRunIdFor } from '../../src/improvement-campaign/dispatch';
 import { configuredSecretValues, redactAndBound, redactStreamingValue } from '../../src/observability/agent-execution';
 import { checkShims } from '../../src/rules/transition-shims';
-import { A2aHttpClient } from '../../src/services/a2a-member-transport';
+import { A2aHttpClient, a2aMemberOf } from '../../src/services/a2a-member-transport';
 import { A2aTaskService } from '../../src/services/a2a-task-service';
 import {
     evaluateDoneTransition,
@@ -33,6 +34,7 @@ import {
 } from '../../src/services/done-transition-guard';
 import { FleetIntegrationQueue } from '../../src/services/fleet-integration-queue';
 import { parsePorcelainV1, parsePorcelainZRaw } from '../../src/services/git-context';
+import { evaluateCalcAssertion } from '../../src/services/history-anatomy';
 import { extractSeverity, isExplicitCleanReview } from '../../src/services/pr-review';
 import { createGatewayHandler, rebaseHtml } from '../../src/services/project-gateway';
 import { planLightChecks } from '../../src/services/quality-gate';
@@ -45,8 +47,10 @@ import { isProjectLane, lanePath, resolveLaneRoot } from '../../src/services/wor
 import { WriteSlotService } from '../../src/services/write-slot-service';
 import { collectUndeclaredShellVarViolations } from '../../src/workflow/composition-lint';
 import { validateFeatureVerificationReceipt } from '../../src/workflow/feature-verification-receipt';
+import { relativeContractPath } from '../../src/workflow/improvement/contract';
+import { validateMeasurementContext } from '../../src/workflow/improvement/lineage';
 import { resolveConfinedPath } from '../../src/workflow/physical-path';
-import { resolveEvalFixture } from '../../src/workflow/pipeline-eval';
+import { resolveEvalFixture, workflowKeyForPipeline } from '../../src/workflow/pipeline-eval';
 import {
     evaluateTripWires,
     TRIPWIRE_POLICY_IDS,
@@ -678,5 +682,115 @@ describe('App Property Tests & Formal Finite-State Proofs (BC-01..BC-16)', () =>
         ]);
         const z = parsePorcelainZRaw('M  a.ts\0R  new.ts\0old.ts\0?? .spur/tmp\0', (p) => p.startsWith('.spur/'));
         expect(z).toEqual(['a.ts', 'new.ts']);
+    });
+
+    // ── Round 3 Property Tests & Invariant Proofs ──
+    test('R3: childRunIdFor always satisfies the measured-improvement safe run-id grammar /^[A-Za-z0-9_-]+$/', async () => {
+        await checkProperty(
+            'childRunIdFor safe grammar',
+            arb.record({ id: arb.adversarialString(), ordinal: arb.integer(1, 999) }),
+            ({ id, ordinal }) => {
+                const runId = childRunIdFor(id, ordinal);
+                expect(/^[A-Za-z0-9_-]+$/.test(runId)).toBe(true);
+                expect(runId.includes('.')).toBe(false);
+                return true;
+            },
+            { numRuns: 200, seed: 3101 },
+        );
+    });
+
+    test('R3: relativeContractPath returns normalized POSIX paths and rejects traversal/absolute inputs', async () => {
+        const root = '/tmp/spur-contract-root';
+        await checkProperty(
+            'relativeContractPath canonical POSIX normalization',
+            arb.record({
+                a: arb.oneOf('src', 'packages', 'apps'),
+                b: arb.oneOf('a.ts', 'b.yaml', 'sub/c.ts'),
+                prefix: arb.oneOf('', './', './/'),
+                sepStyle: arb.oneOf('/', '//', '\\'),
+            }),
+            ({ a, b, prefix, sepStyle }) => {
+                const raw = `${prefix}${a}${sepStyle}${b}`;
+                const normalized = relativeContractPath(root, raw, 'target');
+                expect(normalized).toBe(`${a}/${b}`);
+                expect(normalized.startsWith('./')).toBe(false);
+                expect(normalized.includes('//')).toBe(false);
+                expect(normalized.includes('\\')).toBe(false);
+                return true;
+            },
+            { numRuns: 100, seed: 3102 },
+        );
+        expect(() => relativeContractPath(root, '../escape.ts', 'target')).toThrow();
+        expect(() => relativeContractPath(root, '/etc/passwd', 'target')).toThrow();
+    });
+
+    test('R3: validateMeasurementContext fails closed on null/malformed profile & runtime and preserves null identity', () => {
+        const resolved = {
+            unit: 'ms',
+            aggregation: 'median',
+            metric: 'minimize',
+        } as unknown as Parameters<typeof validateMeasurementContext>[1];
+        const base = {
+            schemaVersion: 1,
+            metric: 'wall_ms',
+            direction: 'minimize',
+            unit: 'ms',
+            aggregation: 'median',
+            evaluatorIdentity: 'eval-1',
+            inputs: [{ path: 'src/a.ts', hash: 'sha256:abc' }],
+        };
+        expect(validateMeasurementContext({ ...base, profile: null }, resolved).status).toBe('invalid');
+        expect(
+            validateMeasurementContext({ ...base, profile: { id: 'p', version: 'not-a-num' } }, resolved).status,
+        ).toBe('invalid');
+        expect(validateMeasurementContext({ ...base, contract: 'explicit', runtime: null }, resolved).status).toBe(
+            'invalid',
+        );
+        const ok = validateMeasurementContext(
+            { ...base, contract: 'explicit', runtime: { runtime: 'bun', identity: null } },
+            resolved,
+        );
+        expect(ok.status).toBe('ready');
+        if (ok.status === 'ready') {
+            expect(ok.context.runtime?.identity).toBeNull();
+        }
+    });
+
+    test('R3: evaluateCalcAssertion respects unary negatives and * / precedence over + -', async () => {
+        expect(evaluateCalcAssertion('calc: 10 * -2 = -20')).toBe(true);
+        expect(evaluateCalcAssertion('calc: 10 / -2 = -5')).toBe(true);
+        expect(evaluateCalcAssertion('calc: 1 + 2 * 3 = 7')).toBe(true);
+        expect(evaluateCalcAssertion('calc: 1 + 2 * 3 = 9')).toBe(false);
+        expect(evaluateCalcAssertion('calc: 10 / 0 = 0')).toBe(false);
+
+        await checkProperty(
+            'evaluateCalcAssertion signed a + b * c precedence',
+            arb.record({ a: arb.integer(-50, 50), b: arb.integer(-50, 50), c: arb.integer(-50, 50) }),
+            ({ a, b, c }) => {
+                const exact = a + b * c;
+                expect(evaluateCalcAssertion(`calc: ${a} + ${b} * ${c} = ${exact}`)).toBe(true);
+                expect(evaluateCalcAssertion(`calc: ${a} + ${b} * ${c} = ${exact + 1}`)).toBe(false);
+                return true;
+            },
+            { numRuns: 150, seed: 3103 },
+        );
+    });
+
+    test('R3: a2aMemberOf preserves accepts, and workflowKeyForPipeline strips .yaml and .yml', () => {
+        const projected = a2aMemberOf({
+            instanceId: 'peer-1',
+            localId: 'peer-1',
+            enabled: true,
+            executor: 'claude',
+            role: 'reviewer',
+            writeCapable: false,
+            capabilityState: 'verified',
+            a2a: 'http://127.0.0.1:4100',
+            accepts: ['task.review'],
+        } as unknown as Parameters<typeof a2aMemberOf>[0]);
+        expect(projected.accepts).toEqual(['task.review']);
+
+        expect(workflowKeyForPipeline('workflows/task-pipeline.yaml')).toBe('task-pipeline');
+        expect(workflowKeyForPipeline('workflows/custom.yml')).toBe('custom');
     });
 });

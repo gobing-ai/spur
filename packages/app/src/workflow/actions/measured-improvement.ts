@@ -305,9 +305,13 @@ async function sourceIntegrity(fs: FileSystem, state: ImprovementState): Promise
         }
     }
     if (state.contractPath !== null) {
-        await assertRegularFile(fs, join(state.workdir, state.contractPath), 'contractPath', state.workdir);
-        if ((await fileHash(fs, join(state.workdir, state.contractPath))) !== state.contractFileHash) {
-            return 'contract file changed during run';
+        try {
+            await assertRegularFile(fs, join(state.workdir, state.contractPath), 'contractPath', state.workdir);
+            if ((await fileHash(fs, join(state.workdir, state.contractPath))) !== state.contractFileHash) {
+                return 'contract file changed during run';
+            }
+        } catch (error) {
+            return error instanceof Error ? error.message : String(error);
         }
     }
     return null;
@@ -1037,9 +1041,13 @@ export class MeasuredImprovementActionRunner implements ActionRunner {
                 loaded.requestHash,
             );
             let failure: string | null = null;
+            const deadlineMs = Date.parse(pending.deadline);
+            const completedMs = Date.parse(receipt.completedAt);
             if (
-                Date.now() > Date.parse(pending.deadline) ||
-                Date.parse(receipt.completedAt) > Date.parse(pending.deadline)
+                !Number.isFinite(deadlineMs) ||
+                !Number.isFinite(completedMs) ||
+                Date.now() > deadlineMs ||
+                completedMs > deadlineMs
             ) {
                 failure = `late receipt: request ${pending.requestId} deadline ${pending.deadline} passed`;
             } else {
@@ -1327,11 +1335,22 @@ export class MeasuredImprovementActionRunner implements ActionRunner {
                 state,
             };
         }
-        const edit = (await this.fileSystem.exists(state.paths.candidateEditReceipt))
-            ? objectRecord(JSON.parse(await this.fileSystem.readFile(state.paths.candidateEditReceipt)), 'edit receipt')
-            : null;
+        let edit: Record<string, unknown> | null = null;
+        let editReceiptError: string | null = null;
+        if (await this.fileSystem.exists(state.paths.candidateEditReceipt)) {
+            try {
+                edit = objectRecord(
+                    JSON.parse(await this.fileSystem.readFile(state.paths.candidateEditReceipt)),
+                    'edit receipt',
+                );
+            } catch (error) {
+                editReceiptError = `candidate edit receipt is invalid: ${error instanceof Error ? error.message : String(error)}`;
+            }
+        }
         let measurement: MeasurementResult;
-        if (edit?.outcome === 'failed') {
+        if (editReceiptError !== null) {
+            measurement = { measurement: null, reason: editReceiptError };
+        } else if (edit?.outcome === 'failed') {
             measurement = { measurement: null, reason: 'candidate edit reported failure' };
         } else {
             const step = await this.measure(state, state.paths.candidate, 'candidate', 'evaluate');

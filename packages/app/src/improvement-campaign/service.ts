@@ -1,5 +1,5 @@
 import { realpathSync } from 'node:fs';
-import { isAbsolute, join, normalize, relative, sep } from 'node:path';
+import { basename, isAbsolute, join, normalize, relative, sep } from 'node:path';
 import {
     IMPROVEMENT_CAMPAIGN_OPERATIONS,
     IMPROVEMENT_CAMPAIGN_TARGET_SURFACES,
@@ -9,7 +9,13 @@ import {
     type ImprovementCampaignStatus,
     improvementCampaignDefinitionSchema,
 } from '@gobing-ai/spur-config';
-import { createId, type DbAdapter, type EvolutionTargetSurface, ImprovementCampaignDao } from '@gobing-ai/spur-domain';
+import {
+    createId,
+    type DbAdapter,
+    type EvolutionTargetSurface,
+    ImprovementCampaignDao,
+    type RunTraceRow,
+} from '@gobing-ai/spur-domain';
 import { createNodeFileSystem, type FileSystem, parseYamlObject } from '@gobing-ai/ts-runtime';
 import { canonicalJson, sha256 } from '../workflow/improvement/contract';
 
@@ -670,4 +676,30 @@ export class ImprovementCampaignService {
             openAdmissions: experiments.filter((experiment) => experiment.state !== 'closed').length,
         };
     }
+}
+
+/** The child workflow every improvement campaign dispatches. */
+export const CAMPAIGN_CHILD_WORKFLOW = 'measured-improvement.yaml';
+
+/**
+ * Verify a native run row matches the expected measured-improvement child workflow.
+ * Returns `null` when valid, or an explanatory reason string when mismatched/unreadable.
+ */
+export function verifyCampaignChildIdentity(
+    child: RunTraceRow,
+    expectedWorkflow = CAMPAIGN_CHILD_WORKFLOW,
+): string | null {
+    if (child.workflow_name !== null && child.workflow_name !== 'measured-improvement') {
+        return `reserved id owns workflow ${child.workflow_name}, not measured-improvement`;
+    }
+    try {
+        const metadata = JSON.parse(child.metadata_json) as { definitionSource?: { path?: string } };
+        const path = metadata.definitionSource?.path;
+        if (typeof path === 'string' && basename(path) !== expectedWorkflow) {
+            return `reserved id was launched from ${basename(path)}, not ${expectedWorkflow}`;
+        }
+    } catch {
+        return 'native run metadata is unreadable; ownership cannot be proven';
+    }
+    return null;
 }

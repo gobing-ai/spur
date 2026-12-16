@@ -8,6 +8,7 @@ import type {
 import type React from 'react';
 import { memo, useCallback, useMemo, useState } from 'react';
 import { Tooltip } from '@/ui';
+import { DeltaBadge, KpiCard } from '../../components/ui/KpiCard';
 import {
     type ChartSeries,
     fmtBucketLabel,
@@ -16,7 +17,6 @@ import {
     fmtPct,
     fmtTok,
     SparkBar,
-    Sparkline,
     StackedAreaChart,
     type StackedColumnBucket,
     StackedColumnsChart,
@@ -46,61 +46,6 @@ const SERIES_COLORS = [
     '#f59e0b',
     '#10b981',
 ];
-
-const deltaPct = (current: number, previous: number | undefined): number | null => {
-    if (previous === undefined || previous === 0) return null;
-    return ((current - previous) / Math.abs(previous)) * 100;
-};
-
-const DeltaBadge: React.FC<{ current: number; previous: number | undefined; invert?: boolean }> = memo(
-    ({ current, previous, invert = false }) => {
-        const delta = deltaPct(current, previous);
-        if (delta === null) {
-            return <span className="text-[10px] text-base-content/40">No prior baseline</span>;
-        }
-        const up = delta >= 0;
-        const good = invert ? !up : up;
-        return (
-            <span
-                className={`px-1.5 py-0.5 rounded text-[10px] font-bold font-mono ${
-                    good ? 'bg-emerald-500/15 text-emerald-400' : 'bg-error/15 text-error'
-                }`}
-            >
-                {up ? '↑ +' : '↓ '}
-                {Math.abs(delta).toFixed(1)}% vs previous period
-            </span>
-        );
-    },
-);
-
-const KpiCard: React.FC<{
-    label: string;
-    value: string;
-    sub: string;
-    trend: number[];
-    trendColor: string;
-    current: number;
-    previous: number | undefined;
-    invert?: boolean;
-    badge?: React.ReactNode;
-}> = memo(({ label, value, sub, trend, trendColor, current, previous, invert, badge }) => (
-    <div className="bg-base-200 rounded-xl shadow-sm border border-base-content/10 p-4">
-        <div className="flex justify-between items-center">
-            <span className="text-xs font-semibold uppercase tracking-wider text-base-content/60">{label}</span>
-            {badge}
-        </div>
-        <div className="flex items-end justify-between gap-2 mt-1">
-            <div>
-                <div className="text-2xl font-bold font-mono text-primary">{value}</div>
-                <div className="flex items-center gap-1.5 mt-1">
-                    <DeltaBadge current={current} previous={previous} invert={invert} />
-                    <span className="text-xs text-base-content/60">{sub}</span>
-                </div>
-            </div>
-            {trend.length > 1 && <Sparkline values={trend} color={trendColor} width={100} height={34} />}
-        </div>
-    </div>
-));
 
 interface SummaryDimensionBlockProps {
     title: string;

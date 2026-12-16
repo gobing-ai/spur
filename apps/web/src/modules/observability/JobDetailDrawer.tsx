@@ -1,8 +1,9 @@
 import type { QueueJobRow } from '@gobing-ai/spur-contracts';
 import { useEffect, useRef, useState } from 'react';
 import { Badge, Button } from '@/ui';
+import { formatDuration, statusBadgeVariant } from '../../lib/format';
 import { fetchWithTimeout } from '../../lib/rpc-client';
-import { formatDuration, historyUrl, parseHistoryResponse, type SystemEventRow } from './SystemEventsTab';
+import { historyUrl, parseHistoryResponse, type SystemEventRow } from './SystemEventsTab';
 import type { ObservabilityNavIntent } from './tabs';
 
 export interface JobDetailDrawerProps {
@@ -27,19 +28,6 @@ function extractJobId(row: SystemEventRow): string | undefined {
     const correlation = ctx?.correlation as Record<string, unknown> | undefined;
     if (typeof correlation?.jobId === 'string') return correlation.jobId;
     return undefined;
-}
-
-function statusBadgeVariant(status: string): 'neutral' | 'info' | 'success' | 'warning' | 'error' {
-    switch (status) {
-        case 'completed':
-            return 'success';
-        case 'processing':
-            return 'info';
-        case 'failed':
-            return 'error';
-        default:
-            return 'neutral';
-    }
 }
 
 export default function JobDetailDrawer({ job, onClose, onNavigate }: JobDetailDrawerProps) {

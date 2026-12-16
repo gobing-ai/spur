@@ -569,7 +569,9 @@ export async function runFleetWorkItem(input: {
                 {
                     prompt,
                     contextId,
-                    taskId: inboxMessage?.taskId ?? input.messageId,
+                    // A2A protocol task id is always the inbox request message id, never the
+                    // planning WBS stored in inboxMessage.taskId (a2a-task-service validates match).
+                    taskId: input.messageId,
                     memberId: input.recipient,
                     round: 1,
                     runId,

@@ -1,11 +1,11 @@
 import type { DecisionLogListResponse, DecisionLogRow } from '@gobing-ai/spur-contracts';
 import { type FC, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Badge, Button, Input, Loading, Select } from '@/ui';
+import { formatDuration } from '../../lib/format';
 import { fetchWithTimeout, resolveApiUrl } from '../../lib/rpc-client';
 import DecisionDetailDrawer from './DecisionDetailDrawer';
 import { DECISION_RETENTION_COPY, RetentionBadge, SegmentedToggle, timeRangeSince } from './ObservabilityFilters';
 import { KpiCard } from './SummaryTab';
-import { formatDuration } from './SystemEventsTab';
 import type { ObservabilityTabProps } from './tabs';
 
 type OutcomeFilter = 'all' | 'accepted' | 'fallback' | 'rejected';

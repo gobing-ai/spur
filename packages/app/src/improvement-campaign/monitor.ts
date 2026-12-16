@@ -1,4 +1,3 @@
-import { basename } from 'node:path';
 import {
     type DbAdapter,
     EvolutionProposalDao,
@@ -6,8 +5,8 @@ import {
     ImprovementCampaignDao,
     type ImprovementCampaignExperimentRow,
     RunDao,
-    type RunTraceRow,
 } from '@gobing-ai/spur-domain';
+import { CAMPAIGN_CHILD_WORKFLOW, verifyCampaignChildIdentity } from './service';
 
 /**
  * Campaign monitoring and guarded claim settlement (I67 R1/R2/R3, task 1541; design §6).
@@ -163,11 +162,18 @@ export class ImprovementCampaignMonitor {
         experiment: ImprovementCampaignExperimentRow,
     ): Promise<CampaignMonitorRow> {
         const child = await new RunDao(db).traceRowById(experiment.child_run_id);
-        const trials = await new EvolutionTrialDao(db).listForProposal(experiment.proposal_id);
+        const allTrials = await new EvolutionTrialDao(db).listForProposal(experiment.proposal_id);
+        // Only attribute trials belonging to THIS child run (or operator-recorded trials created
+        // at/after this admission) so historical trials from prior runs never prematurely settle it.
+        const matchingTrial = allTrials.find((trial) => {
+            if (trial.run_id !== null) return trial.run_id === experiment.child_run_id;
+            const recordedMs = Date.parse(trial.created_at);
+            return Number.isFinite(recordedMs) && recordedMs >= experiment.created_at;
+        });
         const proposal = await new EvolutionProposalDao(db).findById(experiment.proposal_id);
         const reconciliation = parseReconciliation(experiment.reconciliation_json);
         const evidence = {
-            trialOutcome: trials[0]?.outcome ?? null,
+            trialOutcome: matchingTrial?.outcome ?? null,
             proposalStatus: proposal?.status ?? null,
             cancelRequested: reconciliation.cancelRequested === true,
         };
@@ -207,7 +213,7 @@ export class ImprovementCampaignMonitor {
             );
         }
 
-        const identity = childIdentity(child);
+        const identity = verifyCampaignChildIdentity(child, CAMPAIGN_CHILD_WORKFLOW);
         if (identity !== null) {
             return decide('blocked', 'retain', identity);
         }
@@ -291,23 +297,6 @@ export class ImprovementCampaignMonitor {
             `trial outcome ${evidence.trialOutcome} is not a campaign decision; a human decision is required`,
         );
     }
-}
-
-/** A native row that is not the campaign's child, or unreadable identity, blocks the claim. */
-function childIdentity(child: RunTraceRow): string | null {
-    if (child.workflow_name !== null && child.workflow_name !== 'measured-improvement') {
-        return `reserved id owns workflow ${child.workflow_name}, not measured-improvement`;
-    }
-    try {
-        const metadata = JSON.parse(child.metadata_json) as { definitionSource?: { path?: string } };
-        const path = metadata.definitionSource?.path;
-        if (typeof path === 'string' && basename(path) !== 'measured-improvement.yaml') {
-            return `reserved id was launched from ${basename(path)}`;
-        }
-    } catch {
-        return 'native run metadata is unreadable; ownership cannot be proven';
-    }
-    return null;
 }
 
 function parseReconciliation(json: string | null): { cancelRequested?: boolean } {

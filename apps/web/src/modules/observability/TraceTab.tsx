@@ -409,6 +409,8 @@ export default function TraceTab({ timeRange, onNavigate }: ObservabilityTabProp
     const [expandedRunId, setExpandedRunId] = useState<string | null>(null);
     const [detailCache, setDetailCache] = useState<Map<string, RunDetailState>>(new Map());
     const listAbortRef = useRef<AbortController | null>(null);
+    const listGenRef = useRef(0);
+    const loadMoreAbortRef = useRef<AbortController | null>(null);
 
     const since = useMemo(() => timeRangeSince(timeRange), [timeRange]);
     const queryFilters = useMemo(
@@ -424,7 +426,10 @@ export default function TraceTab({ timeRange, onNavigate }: ObservabilityTabProp
     // effect keys on this callback: every filter and the shell `timeRange` change
     // its identity (E72 R2), and Retry invokes it again after a failed fetch.
     const loadWindow = useCallback(() => {
+        listGenRef.current += 1;
         listAbortRef.current?.abort();
+        loadMoreAbortRef.current?.abort();
+        loadMoreAbortRef.current = null;
         const controller = new AbortController();
         listAbortRef.current = controller;
         setListStatus('loading');
@@ -454,7 +459,10 @@ export default function TraceTab({ timeRange, onNavigate }: ObservabilityTabProp
     // Linked runs ignore the shell time window. Status and workflow stay client-side.
     const loadLinked = useCallback(() => {
         if (linkedWbs === null) return;
+        listGenRef.current += 1;
         listAbortRef.current?.abort();
+        loadMoreAbortRef.current?.abort();
+        loadMoreAbortRef.current = null;
         const controller = new AbortController();
         listAbortRef.current = controller;
         setListStatus('loading');
@@ -515,16 +523,21 @@ export default function TraceTab({ timeRange, onNavigate }: ObservabilityTabProp
         return () => listAbortRef.current?.abort();
     }, [linkedWbs, exactRunId, loadLinked]);
 
-    // Load more: same filters, opaque keyset cursor (E72 R2).
+    // Load more: same filters, opaque keyset cursor (E72 R2), fenced to current list generation.
     const loadMore = useCallback(async () => {
         if (nextCursor === null || !hasMore || loadingMore) return;
+        const myGen = listGenRef.current;
+        loadMoreAbortRef.current?.abort();
+        const controller = new AbortController();
+        loadMoreAbortRef.current = controller;
         setLoadingMore(true);
         try {
             const url = buildRunsUrl(resolveApiUrl(), { ...queryFilters, cursor: nextCursor, limit: RUNS_LIMIT });
-            const res = await fetchWithTimeout(new Request(url));
+            const res = await fetchWithTimeout(new Request(url, { signal: controller.signal }));
             if (!res.ok) throw new Error(`runs fetch failed: ${res.status}`);
             const body = parseRunListResponse(await res.json());
             if (!body) throw new Error('runs response failed schema validation');
+            if (controller.signal.aborted || myGen !== listGenRef.current) return;
             setRuns((prev) => {
                 const seen = new Set(prev.map((run) => run.id));
                 return [...prev, ...body.runs.filter((run) => !seen.has(run.id))];
@@ -532,9 +545,10 @@ export default function TraceTab({ timeRange, onNavigate }: ObservabilityTabProp
             setNextCursor(body.nextCursor);
             setHasMore(body.hasMore);
         } catch (err) {
+            if (controller.signal.aborted || myGen !== listGenRef.current) return;
             setListError(err instanceof Error ? err.message : String(err));
         } finally {
-            setLoadingMore(false);
+            if (myGen === listGenRef.current) setLoadingMore(false);
         }
     }, [nextCursor, hasMore, loadingMore, queryFilters]);
 

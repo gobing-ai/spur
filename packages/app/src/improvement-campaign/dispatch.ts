@@ -1,4 +1,3 @@
-import { basename } from 'node:path';
 import type { ImprovementCampaignDefinition } from '@gobing-ai/spur-config';
 import {
     type DbAdapter,
@@ -13,7 +12,15 @@ import { NodeProcessExecutor, type ProcessExecutor } from '@gobing-ai/ts-runtime
 import { canonicalJson, sha256 } from '../workflow/improvement/contract';
 import { splitLaunchCommand } from '../workflow/split-launch-command';
 import { type CampaignMonitorRow, ImprovementCampaignMonitor } from './monitor';
-import { type CampaignAdmissionInput, ImprovementCampaignError, type ImprovementCampaignService } from './service';
+import {
+    CAMPAIGN_CHILD_WORKFLOW,
+    type CampaignAdmissionInput,
+    ImprovementCampaignError,
+    type ImprovementCampaignService,
+    verifyCampaignChildIdentity,
+} from './service';
+
+export { CAMPAIGN_CHILD_WORKFLOW };
 
 /**
  * Campaign child dispatch and interruption recovery (I67 R2/R3/R4, task 1540; design §5).
@@ -27,9 +34,6 @@ import { type CampaignAdmissionInput, ImprovementCampaignError, type Improvement
  * side of the launch resolves to the SAME id. Nothing here invents a replacement id, refills a
  * budget or answers a child gate; uncertainty becomes `blocked` with the claim retained.
  */
-
-/** The child workflow this campaign dispatches. */
-export const CAMPAIGN_CHILD_WORKFLOW = 'measured-improvement.yaml';
 
 /** Outcome vocabulary of one reconciliation pass over an owned admission. */
 export type CampaignReconciliationKind =
@@ -145,6 +149,7 @@ export class ImprovementCampaignDispatcher {
             ...(this.options.now !== undefined ? { now: this.options.now } : {}),
         }).project({ activationId: result.activationId });
         result.monitoring = report.rows;
+        result.status = report.status;
         return result;
     }
 
@@ -599,17 +604,17 @@ export class ImprovementCampaignDispatcher {
         const allowlist = new Set(input.definition.targetAllowlist);
         const surfaces = new Set(input.definition.proposalFilter.targetSurfaces);
         const ids = input.definition.proposalFilter.proposalIds;
-        const rows = await new EvolutionProposalDao(input.db).list({ statuses: ['queued'], limit: limit + 1 });
+        const rows = await new EvolutionProposalDao(input.db).list({
+            statuses: ['queued'],
+            limit: limit + 1,
+            order: 'created_asc',
+        });
         const scanned = Math.min(rows.length, limit);
         const skipped: string[] = [];
         if (rows.length > limit) {
             skipped.push(`candidate window truncated at ${limit} of ${String(rows.length)} queued proposals`);
         }
-        const ordered = [...rows]
-            .sort((a, b) =>
-                a.created_at === b.created_at ? a.id.localeCompare(b.id) : a.created_at.localeCompare(b.created_at),
-            )
-            .slice(0, limit);
+        const ordered = rows.slice(0, limit);
         for (const proposal of ordered) {
             if (ids !== undefined && !ids.includes(proposal.id)) {
                 skipped.push(`${proposal.id}: outside the proposalIds filter`);
@@ -623,9 +628,12 @@ export class ImprovementCampaignDispatcher {
                 skipped.push(`${proposal.id}: target ${proposal.target_path} outside the allowlist`);
                 continue;
             }
-            if (proposal.cooldown_until !== null && Date.parse(proposal.cooldown_until) > input.now) {
-                skipped.push(`${proposal.id}: cooling down until ${proposal.cooldown_until}`);
-                continue;
+            if (proposal.cooldown_until !== null) {
+                const cooldownMs = Date.parse(proposal.cooldown_until);
+                if (!Number.isFinite(cooldownMs) || cooldownMs > input.now) {
+                    skipped.push(`${proposal.id}: cooling down until ${proposal.cooldown_until}`);
+                    continue;
+                }
             }
             if ((await input.dao.findExperimentByProposal(input.activationId, proposal.id)) !== undefined) {
                 skipped.push(`${proposal.id}: already admitted in this activation`);
@@ -673,26 +681,15 @@ export class ImprovementCampaignDispatcher {
  * free of any candidate-supplied text.
  */
 export function childRunIdFor(activationId: string, ordinal: number): string {
-    const safe = activationId.replace(/[^A-Za-z0-9._-]/g, '-').slice(-24);
+    // Match measured-improvement / prepare safe run-id grammar: /^[A-Za-z0-9_-]+$/ (no dots).
+    const safe = activationId.replace(/[^A-Za-z0-9_-]/g, '-').slice(-24);
     return `camp-${safe}-${ordinal}`;
 }
 
 /** Compare a native run row against the frozen launch spec's identity. */
 function childIdentity(child: RunTraceRow, spec: FrozenLaunchSpec | null): 'match' | string {
     if (spec === null) return 'launch specification is unreadable; ownership cannot be proven';
-    if (child.workflow_name !== null && child.workflow_name !== 'measured-improvement') {
-        return `reserved id owns workflow ${child.workflow_name}, not measured-improvement`;
-    }
-    try {
-        const metadata = JSON.parse(child.metadata_json) as { definitionSource?: { path?: string } };
-        const path = metadata.definitionSource?.path;
-        if (typeof path === 'string' && basename(path) !== spec.child.workflow) {
-            return `reserved id was launched from ${basename(path)}, not ${spec.child.workflow}`;
-        }
-    } catch {
-        return 'native run metadata is unreadable; ownership cannot be proven';
-    }
-    return 'match';
+    return verifyCampaignChildIdentity(child, spec.child.workflow) ?? 'match';
 }
 
 /** Native paused/terminal reading; a `pending`/`running` child is monitored, never relaunched. */

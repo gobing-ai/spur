@@ -273,11 +273,36 @@ function rangeDaysFromSelector(sel: ArtifactSelector): number | null {
 function boundStaleSelector(sel: ArtifactSelector): ArtifactSelector {
     // An unbounded (all) stale read is left intact so it keeps the same data window as the
     // materialized read (task 0629 cold-start equality); the named row cap bounds each raw
-    // analyzer instead. A bounded request older than the time-range cap is clamped to it.
+    // analyzer instead. A bounded request older than the time-range cap is clamped to it without
+    // creating an inverted window (`since > until`).
     if (sel.since === null) return sel;
-    const minSince = new Date(Date.now() - STALE_FALLBACK_MAX_RANGE_DAYS * 86_400_000).toISOString();
-    if (sel.since < minSince) return { ...sel, since: minSince };
+    const sinceMs = Date.parse(sel.since);
+    if (!Number.isFinite(sinceMs)) return sel;
+    const minSinceMs = Date.now() - STALE_FALLBACK_MAX_RANGE_DAYS * 86_400_000;
+    if (sinceMs < minSinceMs) {
+        const clamped = new Date(minSinceMs).toISOString();
+        const untilMs = sel.until === null ? null : Date.parse(sel.until);
+        if (untilMs !== null && Number.isFinite(untilMs) && minSinceMs > untilMs) {
+            return { ...sel, since: sel.until };
+        }
+        return { ...sel, since: clamped };
+    }
     return sel;
+}
+
+/** Shared cache-efficiency metric computation used by top-level and per-dimension breakdowns. */
+function computeCacheMetrics(row: {
+    cacheReadTokens?: number | null;
+    freshInputTokens?: number | null;
+    outputTokens?: number | null;
+}): { savedTokens: number; freshTokens: number; totalRead: number; billedTokens: number; hitRatio: number } {
+    const savedTokens = row.cacheReadTokens ?? 0;
+    const freshTokens = row.freshInputTokens ?? 0;
+    const outputTokens = row.outputTokens ?? 0;
+    const totalRead = savedTokens + freshTokens;
+    const billedTokens = freshTokens + outputTokens;
+    const hitRatio = totalRead > 0 ? Math.round((savedTokens / totalRead) * 100) : 0;
+    return { savedTokens, freshTokens, totalRead, billedTokens, hitRatio };
 }
 
 /** Project a mart KPI-window row into the wire HistorySummaryKpis shape. */
@@ -442,68 +467,45 @@ function projectSummary(rows: HistoryBoardSummaryRollup, extras: SummaryExtras):
                 color: SERIES_COLORS[index % SERIES_COLORS.length] ?? '#3987e5',
                 count: row.calls,
             })),
-        cacheEfficiency: {
-            hitRatio: cacheDenominator > 0 ? Math.round((cacheSavedTokens / cacheDenominator) * 100) : 0,
-            savedTokens: cacheSavedTokens,
-            totalRead: cacheSavedTokens + rows.models.reduce((sum, row) => sum + row.freshInputTokens, 0),
-            bySource: rows.sources.map((row) => {
-                const catalog = AGENT_CATALOG.find((agent) => agent.id === row.key);
-                const savedTokens = row.cacheReadTokens ?? 0;
-                const freshTokens = row.freshInputTokens ?? 0;
-                const outputTokens = row.outputTokens ?? 0;
-                const totalRead = savedTokens + freshTokens;
-                const billedTokens = freshTokens + outputTokens;
-                const hitRatio = totalRead > 0 ? Math.round((savedTokens / totalRead) * 100) : 0;
-                return {
-                    source: row.key,
-                    sourceName: catalog?.name ?? row.key,
-                    color: catalog?.color ?? '#3987e5',
-                    hitRatio,
-                    savedTokens,
-                    freshTokens,
-                    totalRead,
-                    billedTokens,
-                };
-            }),
-            byModel: rows.models.map((row, index) => {
-                const savedTokens = row.cacheReadTokens ?? 0;
-                const freshTokens = row.freshInputTokens ?? 0;
-                const outputTokens = row.outputTokens ?? 0;
-                const totalRead = savedTokens + freshTokens;
-                const billedTokens = freshTokens + outputTokens;
-                const hitRatio = totalRead > 0 ? Math.round((savedTokens / totalRead) * 100) : 0;
-                return {
+        cacheEfficiency: (() => {
+            const totalFresh = rows.models.reduce((sum, row) => sum + (row.freshInputTokens ?? 0), 0);
+            const totalRead = cacheSavedTokens + totalFresh;
+            return {
+                hitRatio: totalRead > 0 ? Math.round((cacheSavedTokens / totalRead) * 100) : 0,
+                savedTokens: cacheSavedTokens,
+                totalRead,
+                bySource: rows.sources.map((row) => {
+                    const catalog = AGENT_CATALOG.find((agent) => agent.id === row.key);
+                    return {
+                        source: row.key,
+                        sourceName: catalog?.name ?? row.key,
+                        color: catalog?.color ?? '#3987e5',
+                        ...computeCacheMetrics(row),
+                    };
+                }),
+                byModel: rows.models.map((row, index) => ({
                     model: row.key,
                     modelName: row.key,
                     color: SERIES_COLORS[index % SERIES_COLORS.length] ?? '#3987e5',
-                    hitRatio,
-                    savedTokens,
-                    freshTokens,
-                    totalRead,
-                    billedTokens,
-                };
-            }),
-            byAgentModel: rows.sourceModels.map((row) => {
-                const catalog = AGENT_CATALOG.find((agent) => agent.id === row.source);
-                const savedTokens = row.cacheReadTokens ?? 0;
-                const freshTokens = row.freshInputTokens ?? 0;
-                const outputTokens = row.outputTokens ?? 0;
-                const totalRead = savedTokens + freshTokens;
-                const billedTokens = freshTokens + outputTokens;
-                const hitRatio = totalRead > 0 ? Math.round((savedTokens / totalRead) * 100) : 0;
-                return {
-                    source: row.source,
-                    sourceName: catalog?.name ?? row.source,
-                    model: row.model,
-                    modelName: row.model,
-                    color: catalog?.color ?? '#3987e5',
-                    hitRatio,
-                    savedTokens,
-                    totalRead,
-                    billedTokens,
-                };
-            }),
-        },
+                    ...computeCacheMetrics(row),
+                })),
+                byAgentModel: rows.sourceModels.map((row) => {
+                    const catalog = AGENT_CATALOG.find((agent) => agent.id === row.source);
+                    const { hitRatio, savedTokens, totalRead: cellRead, billedTokens } = computeCacheMetrics(row);
+                    return {
+                        source: row.source,
+                        sourceName: catalog?.name ?? row.source,
+                        model: row.model,
+                        modelName: row.model,
+                        color: catalog?.color ?? '#3987e5',
+                        hitRatio,
+                        savedTokens,
+                        totalRead: cellRead,
+                        billedTokens,
+                    };
+                }),
+            };
+        })(),
         kpiTrend: extras.kpiTrend,
         previousKpis: extras.previousKpis,
         skillTimeSeries: extras.skillTimeSeries,
@@ -527,13 +529,8 @@ interface SummaryExtras {
 
 /** Trend-selector resolution: end = bounded custom upper bound else current UTC day; start = end - 29d. */
 function resolveTrendSelector(sel: ArtifactSelector): ArtifactSelector & { until: string } {
-    let until = sel.until;
-    if (until === null) {
-        const now = new Date();
-        now.setUTCHours(0, 0, 0, 0);
-        until = now.toISOString();
-    }
-    const end = new Date(until);
+    const parsedUntil = sel.until === null ? Number.NaN : Date.parse(sel.until);
+    const end = Number.isFinite(parsedUntil) ? new Date(parsedUntil) : new Date();
     end.setUTCHours(23, 59, 59, 999);
     const start = new Date(end.getTime() - 29 * 86_400_000);
     start.setUTCHours(0, 0, 0, 0);
@@ -569,8 +566,9 @@ function projectKpiTrend(rows: HistoryBoardKpiTrendRow[], endDay: string): Histo
 /** Shift both time bounds back by the inclusive window duration to get the previous comparable window. */
 function previousWindowSelector(sel: ArtifactSelector): ArtifactSelector | null {
     if (sel.since === null) return null;
-    const until = sel.until === null ? Date.now() : new Date(sel.until).getTime();
-    const since = new Date(sel.since).getTime();
+    const until = sel.until === null ? Date.now() : Date.parse(sel.until);
+    const since = Date.parse(sel.since);
+    if (!Number.isFinite(since) || !Number.isFinite(until) || until < since) return null;
     const duration = until - since + 1;
     return {
         ...sel,

@@ -108,6 +108,9 @@ export function getToolSyntaxRule(toolName: string): ToolSyntaxRule {
  */
 export function getToolCategory(toolName: string): HistoryToolCategory {
     const t = toolName.toLowerCase();
+    // Match backend `history-board-service.ts` precedence: MCP tools stay classified as `mcp`
+    // even when their suffix contains `read`/`write`/`search` (e.g. `mcp_read_file`).
+    if (t.startsWith('mcp') || t.includes('mcp_') || t.includes('call_mcp')) return 'mcp';
     if (t.includes('read') || t.includes('view') || t.includes('cat') || t.includes('get_file')) return 'read';
     if (
         t.includes('write') ||
@@ -126,7 +129,6 @@ export function getToolCategory(toolName: string): HistoryToolCategory {
     )
         return 'bash';
     if (t.includes('search') || t.includes('grep') || t.includes('glob') || t.includes('find')) return 'search';
-    if (t.startsWith('mcp') || t.includes('mcp_') || t.includes('call_mcp')) return 'mcp';
     return 'other';
 }
 
@@ -324,9 +326,9 @@ export const highlightBash = (code: string): React.ReactNode => {
 
     for (const line of lines) {
         const lineKey = `bash-line-${lineIdx++}-${line.slice(0, 16)}`;
-        // Regex for bash tokens
+        // Regex for bash tokens (trailing `|.` guarantees single `&` e.g. `2>&1` or unmatched quotes are never dropped).
         const tokenRegex =
-            /("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|#.*|\$[a-zA-Z_0-9{}]*|--?[a-zA-Z0-9_-]+|&&|\|\||[|>;<]|(?:\b(?:bun|npm|pnpm|npx|node|git|sed|grep|cat|cd|mkdir|rm|cp|mv|echo|export|if|then|else|fi|for|do|done|case|esac|return|exit|spur|superskill)\b)|[^\s"'$#|><;&]+|\s+)/g;
+            /("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|#.*|\$[a-zA-Z_0-9{}]*|--?[a-zA-Z0-9_-]+|&&|\|\||[|>;<&]|(?:\b(?:bun|npm|pnpm|npx|node|git|sed|grep|cat|cd|mkdir|rm|cp|mv|echo|export|if|then|else|fi|for|do|done|case|esac|return|exit|spur|superskill)\b)|[^\s"'$#|><;&]+|\s+|.)/g;
 
         const tokens: React.ReactNode[] = [];
         let tokIdx = 0;

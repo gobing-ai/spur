@@ -228,9 +228,10 @@ export function formatCount(value: number): string {
 /** `1–50 of 4,028,297`, clamped to a zero-row table and to the last page: a stale `?page=` renders before the snap-back. */
 export function rangeLabel(page: number, pageSize: number, total: number): string {
     if (total === 0) return `0 of 0`;
-    const shown = Math.min(page, Math.ceil(total / pageSize));
-    const start = (shown - 1) * pageSize + 1;
-    const end = Math.min(shown * pageSize, total);
+    const safeSize = Math.max(1, pageSize);
+    const shown = Math.max(1, Math.min(page, Math.ceil(total / safeSize)));
+    const start = (shown - 1) * safeSize + 1;
+    const end = Math.min(shown * safeSize, total);
     return `${formatCount(start)}–${formatCount(end)} of ${formatCount(total)}`;
 }
 

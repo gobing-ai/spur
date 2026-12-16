@@ -154,9 +154,7 @@ export class WorkflowEngineFactory {
             evolution: createEvolutionActionsDeps({
                 projectRoot: this.ctx.cwd,
                 getDb: () => this.ctx.getDb(),
-                agentService: this.ctx.agentService(),
                 spurConfig: this.ctx.spurConfig,
-                ...(processExec !== undefined ? { processExecutor: processExec } : {}),
                 ...(canonicalEvents !== undefined
                     ? {
                           emit: async (

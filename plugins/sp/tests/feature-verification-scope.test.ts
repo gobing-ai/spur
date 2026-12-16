@@ -109,10 +109,11 @@ describe('feature-verification scope split (task 0872)', () => {
 
     test('1154 R3: default test script uses measured parallel shared-module mode; coverage/full stay serial recovery', () => {
         const scripts = readScripts();
-        // Measured on 10-core host: `--parallel=4 --no-isolate` cuts full suite from ~571s to ~190s
-        // (3.0x) with identical merged LCOV coverage; pairing `--parallel` with `--no-isolate` avoids
-        // the slow per-file module reload regression that forced the original serial rollback.
-        expect(scripts.test).toContain('--parallel=4');
+        // Measured on 10-core host: `--parallel=3 --no-isolate` cuts full suite from ~571s to ~210s
+        // (~2.7x) with identical merged LCOV coverage and subprocess headroom; pairing `--parallel`
+        // with `--no-isolate` avoids the slow per-file module reload regression that forced the
+        // original serial rollback.
+        expect(scripts.test).toContain('--parallel=3');
         expect(scripts.test).toContain('--no-isolate');
         for (const key of ['test:coverage', 'test:full']) {
             expect(scripts[key], `${key} stays serial as canonical recovery`).not.toContain('--parallel');

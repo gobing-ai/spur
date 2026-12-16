@@ -2,9 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import { EVOLUTION_RSI_DEFAULTS, getEnvVars, type SpurConfig } from '@gobing-ai/spur-config';
 import { type DbAdapter, EvolutionProposalDao, EvolutionTrialDao, SystemEventDao } from '@gobing-ai/spur-domain';
-import type { ProcessExecutor } from '@gobing-ai/ts-runtime';
 import { configuredSecretValues } from '../observability/agent-execution';
-import type { AgentService } from '../services/agent-service';
 import { SYSTEM_EVENT_CATALOG } from '../services/event-names';
 import { EvolutionService } from '../services/evolution-service';
 import { buildSystemEventEnvelope, systemEventProjectContext } from '../services/system-event-envelope';
@@ -17,9 +15,7 @@ import { writeJsonFile } from './snapshot';
 export interface EvolutionProductionOptions {
     projectRoot: string;
     getDb: () => Promise<DbAdapter>;
-    agentService?: AgentService;
     spurConfig?: SpurConfig | null;
-    processExecutor?: ProcessExecutor;
     /** Event transport; absent writes the same catalog envelope to the system-event ledger. */
     emit?: (event: 'evolution.promoted' | 'evolution.rollback', payload: Record<string, unknown>) => Promise<void>;
     now?: () => Date;

@@ -1,6 +1,6 @@
 import type { HistoryTimelineEvent, HistoryTimelineResponse, HistoryTokens } from '@gobing-ai/spur-contracts';
 import type React from 'react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { AgentIcon } from './AgentIcon';
 import { fmtDur, fmtInt, fmtMs, fmtTok } from './charts';
 import TimelineScrubber from './TimelineScrubber';
@@ -304,6 +304,14 @@ export const TimelineTab: React.FC<TimelineTabProps> = ({
     const [hideOtherEmpty, setHideOtherEmpty] = useState(true);
     const [taskWbsDraft, setTaskWbsDraft] = useState(consolidatedTaskWbs);
     const [runIdDraft, setRunIdDraft] = useState(consolidatedRunId);
+
+    useEffect(() => {
+        setTaskWbsDraft(consolidatedTaskWbs);
+    }, [consolidatedTaskWbs]);
+
+    useEffect(() => {
+        setRunIdDraft(consolidatedRunId);
+    }, [consolidatedRunId]);
 
     const activeScopeKey =
         activeSessionId && activeSessionSource ? sessionKey(activeSessionSource, activeSessionId) : 'consolidated';

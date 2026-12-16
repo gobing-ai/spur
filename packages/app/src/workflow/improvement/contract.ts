@@ -450,7 +450,7 @@ export function relativeContractPath(root: string, raw: unknown, label: string):
     if (rel === '' || rel.startsWith(`..${sep}`) || isAbsolute(rel)) {
         throw new MeasuredImprovementError(`${label} must resolve beneath the project root`);
     }
-    return normalizedRaw;
+    return rel.replaceAll(sep, '/');
 }
 
 /** Expected real (symlink-free) path of `path` as seen from `root`. */
