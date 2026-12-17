@@ -7,6 +7,7 @@
  * through their stable gateway paths, with bounded health and history reads.
  */
 import { isLocalHost, type ProjectEntry, resolveProjectPrefix } from '@gobing-ai/spur-config/loader';
+import { probeGatewayHealth } from './project-gateway';
 
 /** One project's status in the daily view. */
 export type ProjectViewState = 'ok' | 'stopped' | 'unreachable' | 'gateway-down' | 'remote-not-proxied';
@@ -84,18 +85,16 @@ export async function collectProjectsView(input: ProjectsViewInput): Promise<Pro
 
 /** Is the gateway itself answering? One probe decides `gateway-down` for every running project. */
 async function probeGateway(input: ProjectsViewInput): Promise<string | null> {
-    const fetchImpl = input.fetchImpl ?? fetch;
-    try {
-        const response = await fetchImpl(`http://localhost:${input.gatewayPort}/api/health`, {
-            redirect: 'error',
-            signal: AbortSignal.timeout(input.timeoutMs ?? PROJECTS_VIEW_TIMEOUT_MS),
-        });
-        const body = (await response.json().catch(() => null)) as { gateway?: unknown } | null;
-        if (response.ok && body?.gateway === true) return null;
-        return `localhost:${input.gatewayPort} answered ${response.status} but is not the gateway — start it with \`spur self serve --gateway\``;
-    } catch (error) {
-        return `no gateway is listening on localhost:${input.gatewayPort} — start it with \`spur self serve --gateway\` (${reasonOf(error)})`;
+    const probe = await probeGatewayHealth(input.gatewayPort, {
+        timeoutMs: input.timeoutMs ?? PROJECTS_VIEW_TIMEOUT_MS,
+        redirect: 'error',
+        fetchImpl: input.fetchImpl ?? fetch,
+    });
+    if (probe.kind === 'gateway') return null;
+    if (probe.kind === 'foreign') {
+        return `localhost:${input.gatewayPort} answered ${probe.status} but is not the gateway — start it with \`spur self serve --gateway\``;
     }
+    return `no gateway is listening on localhost:${input.gatewayPort} — start it with \`spur self serve --gateway\` (${reasonOf(probe.error)})`;
 }
 
 /** One running project: health, then the day's events. Either failure makes the row unreachable. */

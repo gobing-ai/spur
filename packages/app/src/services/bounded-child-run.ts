@@ -178,3 +178,16 @@ export function terminateJobChildren(registry: ProcessRegistry, signal: 'SIGTERM
     }
     return signaled;
 }
+
+/**
+ * Bounded trailing slice of child output for queue/event error messages.
+ * Returns `""` for whitespace-only text; otherwise clips to the last `maxChars`
+ * characters (prefixed with `…` when truncated) and prepends `prefix` if given.
+ */
+export function outputTail(text: string, options: { maxChars?: number; prefix?: string } = {}): string {
+    const trimmed = text.trim();
+    if (trimmed === '') return '';
+    const maxChars = options.maxChars ?? 400;
+    const clipped = trimmed.length > maxChars ? `…${trimmed.slice(-maxChars)}` : trimmed;
+    return `${options.prefix ?? ''}${clipped}`;
+}

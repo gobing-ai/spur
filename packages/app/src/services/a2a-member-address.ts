@@ -6,6 +6,7 @@ import {
     resolveProjectPrefix,
     slugifyProjectName,
 } from '@gobing-ai/spur-config/loader';
+import { probeGatewayHealth } from './project-gateway';
 import { ProjectRegistry } from './project-registry';
 
 /** The card suffix every target serve answers under its member path (mirrors the A2A module). */
@@ -89,15 +90,16 @@ export async function resolveProjectGatewayBase(input: {
             reason: 'no-entry',
         };
     }
-    const remote = matches.find((entry) => !isLocalHost(entry.host));
-    if (remote !== undefined) {
+    const localMatches = matches.filter((entry) => isLocalHost(entry.host));
+    if (localMatches.length === 0) {
+        const remote = matches[0] as ProjectEntry;
         return {
             error: `project "${wanted}" is registered on ${remote.host} — a project-addressed member is local-only; declare its card URL with \`a2a\` instead`,
             reason: 'remote-host',
         };
     }
-    if (matches.length > 1) {
-        const identities = matches
+    if (localMatches.length > 1) {
+        const identities = localMatches
             .map((entry) => `${entry.name} (${resolveProjectPrefix(entry) ?? 'no prefix'})`)
             .join(', ');
         return {
@@ -106,35 +108,29 @@ export async function resolveProjectGatewayBase(input: {
         };
     }
 
-    const entry = matches[0] as ProjectEntry;
-    // Remote entries were refused above, so a local entry always resolves a prefix (default: its slug).
+    const entry = localMatches[0] as ProjectEntry;
+    // Local entry always resolves a prefix (default: its slug).
     const prefix = resolveProjectPrefix(entry) ?? `/${slugifyProjectName(entry.name)}`;
 
-    const gateway = await probeGateway(input.gatewayPort, input.fetchImpl ?? fetch);
-    if (gateway !== null) return { error: gateway, reason: 'no-gateway' };
+    const probe = await probeGatewayHealth(input.gatewayPort, {
+        timeoutMs: 2_000,
+        redirect: 'error',
+        fetchImpl: input.fetchImpl ?? fetch,
+    });
+    if (probe.kind === 'free') {
+        return {
+            error: `no gateway is listening on localhost:${input.gatewayPort} — start it with \`spur self serve --gateway\``,
+            reason: 'no-gateway',
+        };
+    }
+    if (probe.kind === 'foreign') {
+        return {
+            error: `localhost:${input.gatewayPort} is held by a listener that is not the gateway — stop it or change \`server.gateway.port\``,
+            reason: 'no-gateway',
+        };
+    }
 
     return { base: `http://localhost:${input.gatewayPort}${prefix}`, prefix, name: entry.name };
-}
-
-/** A gateway must be answering on its own port, or the resolved URL would dead-end (R2). */
-async function probeGateway(
-    port: number,
-    fetchImpl: NonNullable<Parameters<typeof resolveProjectGatewayBase>[0]['fetchImpl']>,
-): Promise<string | null> {
-    let response: Response;
-    try {
-        response = await fetchImpl(`http://localhost:${port}/api/health`, {
-            redirect: 'error',
-            signal: AbortSignal.timeout(2_000),
-        });
-    } catch {
-        return `no gateway is listening on localhost:${port} — start it with \`spur self serve --gateway\``;
-    }
-    const body = (await response.json().catch(() => null)) as { gateway?: unknown } | null;
-    if (!response.ok || body?.gateway !== true) {
-        return `localhost:${port} is held by a listener that is not the gateway — stop it or change \`server.gateway.port\``;
-    }
-    return null;
 }
 
 /**

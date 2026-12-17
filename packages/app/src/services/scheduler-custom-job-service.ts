@@ -5,6 +5,7 @@ import {
     type BoundedChildResult,
     CHILD_KILL_GRACE_MS,
     describeBoundedFailure,
+    outputTail,
     runBoundedChild,
 } from './bounded-child-run';
 import { normalizeLegacyTimeoutMs, resolveTimeoutOption, type TimeoutPolicyMs } from './execution-policy';
@@ -188,15 +189,6 @@ export function resolveSchedulerJobTimeoutMs(
 
 /** Output cap. Buffered, so an unbounded-output command cannot exhaust server memory. */
 const SCHEDULER_CUSTOM_MAX_OUTPUT = 1_000_000;
-
-/** Bounded tail of child output used as failure detail on queue events (no
- * separator — call sites compose their own `: ` so the timeout path can embed
- * the tail verbatim in {@link describeBoundedFailure}). */
-function outputTail(text: string): string {
-    const trimmed = text.trim();
-    if (trimmed === '') return '';
-    return trimmed.length > 400 ? `…${trimmed.slice(-400)}` : trimmed;
-}
 
 /**
  * Strict validation at the queue boundary. A drifted or malformed payload must fail the

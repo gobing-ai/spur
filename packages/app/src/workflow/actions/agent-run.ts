@@ -25,9 +25,10 @@ import {
     unavailableAgentUsage,
 } from '../../services/agent-usage';
 import {
+    checkSessionCapabilities,
     evaluateSessionCapabilities,
+    hasSessionCapabilityRequirement,
     parseRequiresCapabilities,
-    SESSION_CAPABILITY_AXES,
     type SessionCapabilityRecord,
 } from '../../services/capability-attestation';
 import { classifyDispatch, permissionFailureEvidence } from '../../services/failure-classification';
@@ -1466,7 +1467,7 @@ export class AgentRunActionRunner implements ActionRunner {
         // spawn. An unmet requirement is the ADR-118 contract-violation outcome,
         // naming the executor and the missing capability. A binary unknown to the
         // runner attests nothing — requirements fail closed (0706 R2 rule).
-        if (SESSION_CAPABILITY_AXES.some((axis) => requiresCapabilities.requires[axis] !== undefined)) {
+        if (hasSessionCapabilityRequirement(requiresCapabilities.requires)) {
             let capabilityAgent: string | undefined;
             if (pin !== undefined) {
                 // B7 R1 (0894): the pin IS the precheck resolution — no per-stage call.
@@ -1482,16 +1483,14 @@ export class AgentRunActionRunner implements ActionRunner {
                     capabilityAgent = undefined;
                 }
             }
-            const canonicalCapabilityAgent =
-                capabilityAgent !== undefined ? resolveAgentName(capabilityAgent) : undefined;
-            const capabilityRecord =
-                canonicalCapabilityAgent !== undefined
-                    ? getAgentSessionCapability(canonicalCapabilityAgent)
-                    : undefined;
-            const sessionGate = evaluateSessionCapabilities(
+            const sessionGate = checkSessionCapabilities(
                 requiresCapabilities.requires,
-                capabilityRecord,
-                capabilityAgent ?? agentLabel,
+                capabilityAgent,
+                (name) => {
+                    const canonical = resolveAgentName(name);
+                    return canonical !== undefined ? getAgentSessionCapability(canonical) : undefined;
+                },
+                agentLabel,
             );
             if (!sessionGate.ok) {
                 return this.contractViolation(

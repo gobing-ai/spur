@@ -5,7 +5,7 @@ import { enqueueCoalesced } from '@gobing-ai/spur-domain';
 import type { Job } from '@gobing-ai/ts-infra';
 import type { ProcessExecutor } from '@gobing-ai/ts-runtime';
 import { splitLaunchCommand } from '../workflow/split-launch-command';
-import { type BoundedChildResult, describeBoundedFailure, runBoundedChild } from './bounded-child-run';
+import { type BoundedChildResult, describeBoundedFailure, outputTail, runBoundedChild } from './bounded-child-run';
 import { assertCanonicalTimeoutMs, resolveTimeoutOption, type TimeoutPolicyMs } from './execution-policy';
 import { acquireExclusiveJob, HISTORY_PRODUCER_EXCLUSIVE_KEY, releaseExclusiveJob } from './job-exclusion-guard';
 import { SCHEDULER_CUSTOM_TIMEOUT_MS } from './scheduler-custom-job-service';
@@ -141,13 +141,6 @@ export const HISTORY_REFRESH_CONTEXT_ENV = 'SPUR_HISTORY_REFRESH_CONTEXT';
  * silently truncated here, then rejected as "invalid JSON".
  */
 const HISTORY_REFRESH_MAX_OUTPUT = 1_000_000;
-
-/** Bounded tail of child output used as failure detail on queue events. */
-function outputTail(text: string): string {
-    const trimmed = text.trim();
-    if (trimmed === '') return '';
-    return `: ${trimmed.length > 400 ? `…${trimmed.slice(-400)}` : trimmed}`;
-}
 
 /**
  * Strict validation of the refresh payload at the queue/child boundary. Unlike the
@@ -417,8 +410,8 @@ export async function handleHistoryRefreshJob(deps: HistoryRefreshJobDeps, job: 
     const { result } = outcome;
     // Bounded child output as failure detail for queue events: last 400 chars. The daily
     // summary reports the failing sources on stdout, so it leads; stderr is the fallback.
-    const stderrDetail = outputTail(result.stderr);
-    const stdoutDetail = outputTail(result.stdout);
+    const stderrDetail = outputTail(result.stderr, { prefix: ': ' });
+    const stdoutDetail = outputTail(result.stdout, { prefix: ': ' });
     if (outcome.timedOut) {
         throw new Error(
             describeBoundedFailure({

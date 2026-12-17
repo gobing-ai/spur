@@ -180,18 +180,47 @@ export function setGatewayProbeForTests(probe: ((port: number) => Promise<boolea
  * answer a loaded host delayed — a 200 ms bound refused one that had just served a request. It
  * never starts a gateway, and any failure (refused, timeout, non-2xx, not a gateway) reads `false`.
  */
-export async function isGatewayAnswering(port: number, fetchImpl: typeof fetch = fetch): Promise<boolean> {
-    if (gatewayProbeOverride !== undefined) return gatewayProbeOverride(port);
+/** Outcome of probing `http://localhost:<port>/api/health` for a Spur gateway. */
+export type GatewayHealthProbe =
+    | { kind: 'gateway'; status: number; body: Record<string, unknown> }
+    | { kind: 'foreign'; status: number }
+    | { kind: 'free'; error: unknown };
+
+/** Minimal fetch signature accepted by gateway probe helpers (no Bun-specific extensions). */
+export type GatewayFetchFn = (url: string, init?: RequestInit) => Promise<Response>;
+
+/**
+ * Single canonical loopback probe for a Spur gateway listener. Distinguishes our own
+ * `gateway: true` JSON health response from any other HTTP listener (including non-JSON
+ * 200 responses, which must read `'foreign'`, never `'free'`) and unreachable ports.
+ */
+export async function probeGatewayHealth(
+    port: number,
+    options: { timeoutMs?: number; fetchImpl?: GatewayFetchFn; redirect?: RequestInit['redirect'] } = {},
+): Promise<GatewayHealthProbe> {
+    const fetchImpl = options.fetchImpl ?? fetch;
+    let res: Response;
     try {
-        const res = await fetchImpl(`http://localhost:${port}/api/health`, {
-            signal: AbortSignal.timeout(2000),
+        res = await fetchImpl(`http://localhost:${port}/api/health`, {
+            ...(options.redirect !== undefined ? { redirect: options.redirect } : {}),
+            signal: AbortSignal.timeout(options.timeoutMs ?? 2000),
         });
-        if (!res.ok) return false;
-        const body = (await res.json()) as { gateway?: unknown };
-        return body.gateway === true;
-    } catch {
-        return false;
+    } catch (error) {
+        return { kind: 'free', error };
     }
+    if (!res.ok) return { kind: 'foreign', status: res.status };
+    const body = (await res.json().catch(() => null)) as Record<string, unknown> | null;
+    if (body !== null && typeof body === 'object' && !Array.isArray(body) && body.gateway === true) {
+        return { kind: 'gateway', status: res.status, body };
+    }
+    return { kind: 'foreign', status: res.status };
+}
+
+/** Return true iff a live Spur gateway responds with `gateway: true` on `port`. */
+export async function isGatewayAnswering(port: number, fetchImpl: GatewayFetchFn = fetch): Promise<boolean> {
+    if (gatewayProbeOverride !== undefined) return gatewayProbeOverride(port);
+    const probe = await probeGatewayHealth(port, { timeoutMs: 2000, fetchImpl });
+    return probe.kind === 'gateway';
 }
 
 /**
@@ -203,15 +232,10 @@ export async function isGatewayAnswering(port: number, fetchImpl: typeof fetch =
  */
 export async function probeGatewayPort(
     port: number,
-    fetchImpl: typeof fetch = fetch,
+    fetchImpl: GatewayFetchFn = fetch,
 ): Promise<'gateway' | 'foreign' | 'free'> {
-    try {
-        const res = await fetchImpl(`http://localhost:${port}/api/health`, { signal: AbortSignal.timeout(200) });
-        const body = res.ok ? ((await res.json()) as { gateway?: unknown }) : null;
-        return body?.gateway === true ? 'gateway' : 'foreign';
-    } catch {
-        return 'free';
-    }
+    const probe = await probeGatewayHealth(port, { timeoutMs: 200, fetchImpl });
+    return probe.kind;
 }
 
 /** Where a spawned serve writes its own log — named in the 502 so the operator knows where to look. */

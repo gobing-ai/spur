@@ -206,6 +206,28 @@ export function evaluateSessionCapabilities(
     };
 }
 
+/** True when `requires` declares at least one runner-owned session capability axis. */
+export function hasSessionCapabilityRequirement(requires: Partial<RequiresCapabilities>): boolean {
+    return SESSION_CAPABILITY_AXES.some((axis) => requires[axis] !== undefined);
+}
+
+/**
+ * Single pre-spawn session-capability gate shared by `agent.run` and `AgentRunExecutor` (B8 R4):
+ * resolves the canonical agent record through the supplied lookup and evaluates all requested axes.
+ */
+export function checkSessionCapabilities(
+    requires: Partial<RequiresCapabilities>,
+    agentName: string | undefined,
+    lookupRecord: (name: string) => SessionCapabilityRecord | undefined,
+    fallbackLabel: string,
+): SessionCapabilityEvaluation {
+    if (!hasSessionCapabilityRequirement(requires)) {
+        return { ok: true, reason: '', observed: 'no session-axis requirement' };
+    }
+    const record = agentName !== undefined ? lookupRecord(agentName) : undefined;
+    return evaluateSessionCapabilities(requires, record, agentName ?? fallbackLabel);
+}
+
 /**
  * Parse + validate a `requiresCapabilities` option value (0706 R4/R8). Accepts
  * the object shape at the action boundary and returns a closed-vocabulary

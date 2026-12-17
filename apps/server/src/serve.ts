@@ -631,7 +631,7 @@ function parseEntityActionPayload<K extends 'wbs' | 'featureId'>(
         command: candidate.command,
         channel: typeof candidate.channel === 'string' ? candidate.channel : undefined,
         skipDeps: typeof candidate.skipDeps === 'boolean' ? candidate.skipDeps : undefined,
-    } as Record<K, string> & EntityActionJobBase;
+    } as unknown as Record<K, string> & EntityActionJobBase;
 }
 
 async function runEntityActionJob(

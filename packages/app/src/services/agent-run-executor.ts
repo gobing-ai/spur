@@ -54,9 +54,8 @@ import { normalizeAgentUsage } from './agent-usage';
 import {
     capabilityDiagnostic,
     capabilityEvidence,
+    checkSessionCapabilities,
     evaluateCapabilities,
-    evaluateSessionCapabilities,
-    SESSION_CAPABILITY_AXES,
 } from './capability-attestation';
 import { bridgeEventBus, withInvokeRouting } from './event-bridge';
 import { executorUnavailabilityEvidence, permissionFailureEvidence } from './failure-classification';
@@ -725,23 +724,27 @@ export class AgentRunExecutor {
                     // for THIS attempt's canonical agent, so an escalation to a
                     // different executor cannot land on an incapable agent. Still
                     // pre-spawn: exit 2 before any subprocess is created.
-                    if (SESSION_CAPABILITY_AXES.some((axis) => requiresCapabilities[axis] !== undefined)) {
-                        const canonical = resolveAgentName(agent);
-                        const record = canonical !== undefined ? getAgentSessionCapability(canonical) : undefined;
-                        const sessionEvaluation = evaluateSessionCapabilities(requiresCapabilities, record, agent);
-                        if (!sessionEvaluation.ok) {
-                            const diagnostic = `agent dispatch blocked by session capability (B8 R4): ${sessionEvaluation.reason}. Stage requiresCapabilities names a session axis the runner record does not declare; pick a capable executor or drop the requirement.`;
-                            this.ctx.output.error(diagnostic);
-                            if (lifecycleStarted) {
-                                lifecycle.finish({
-                                    exitCode: 2,
-                                    durationMs: Date.now() - dispatchStartedAt,
-                                    reason: diagnostic,
-                                });
-                            }
-                            await sessionObserver?.resolve();
-                            return { ok: false, exitCode: 2, message: diagnostic };
+                    const sessionEvaluation = checkSessionCapabilities(
+                        requiresCapabilities,
+                        agent,
+                        (name) => {
+                            const canonical = resolveAgentName(name);
+                            return canonical !== undefined ? getAgentSessionCapability(canonical) : undefined;
+                        },
+                        agent,
+                    );
+                    if (!sessionEvaluation.ok) {
+                        const diagnostic = `agent dispatch blocked by session capability (B8 R4): ${sessionEvaluation.reason}. Stage requiresCapabilities names a session axis the runner record does not declare; pick a capable executor or drop the requirement.`;
+                        this.ctx.output.error(diagnostic);
+                        if (lifecycleStarted) {
+                            lifecycle.finish({
+                                exitCode: 2,
+                                durationMs: Date.now() - dispatchStartedAt,
+                                reason: diagnostic,
+                            });
                         }
+                        await sessionObserver?.resolve();
+                        return { ok: false, exitCode: 2, message: diagnostic };
                     }
                     // 0706 R7: bounded redacted attestation evidence rides the
                     // routing attribution onto started/invoke events. The first
