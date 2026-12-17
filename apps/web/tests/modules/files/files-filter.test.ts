@@ -4,22 +4,15 @@ import { afterAll, afterEach, expect, test } from 'bun:test';
 import type { ProjectFileEntry } from '@gobing-ai/spur-contracts';
 import { act, cleanup, fireEvent, render, waitFor, within } from '@testing-library/react';
 import { createElement } from 'react';
-import { api } from '../../../src/lib/rpc-client';
+import { resetFetchForTesting, setFetchForTesting } from '../../../src/lib/rpc-client';
 import FilesShell from '../../../src/modules/files/FilesShell';
 import { registerHappyDom, teardownHappyDom } from '../../happy-dom';
-import '../../test-helpers/rpc-client-mock';
-
-const originalProjectFiles = {
-    list: api.projectFiles.list,
-    preview: api.projectFiles.preview,
-};
 
 afterAll(teardownHappyDom);
 
 afterEach(() => {
     cleanup();
-    api.projectFiles.list = originalProjectFiles.list;
-    api.projectFiles.preview = originalProjectFiles.preview;
+    resetFetchForTesting();
 });
 
 function typeInto(field: HTMLInputElement, value: string): void {
@@ -42,21 +35,28 @@ test('renders file name filter inside left panel, searches via projectFiles.list
     const listCalls: Array<{ path?: string; query?: string }> = [];
     const previewCalls: Array<{ path: string }> = [];
 
-    api.projectFiles.list = (async (input: { path?: string; query?: string }) => {
-        listCalls.push(input);
-        if (input.query === 'guide') {
-            return { entries: NESTED_GUIDE_ENTRIES };
+    setFetchForTesting((async (input: RequestInfo | URL) => {
+        const request = input instanceof Request ? input : new Request(input);
+        const url = new URL(request.url);
+        if (url.pathname === '/api/project/files/preview') {
+            const path = url.searchParams.get('path') ?? '';
+            previewCalls.push({ path });
+            return Response.json({ path, content: '# Guide Content\nHello world\n' });
         }
-        if (input.query === 'nonexistent') {
-            return { entries: [] };
+        const path = url.searchParams.get('path') ?? undefined;
+        const query = url.searchParams.get('query') ?? undefined;
+        const call: { path?: string; query?: string } = {};
+        if (path !== undefined) call.path = path;
+        if (query !== undefined) call.query = query;
+        listCalls.push(call);
+        if (query === 'guide') {
+            return Response.json({ entries: NESTED_GUIDE_ENTRIES });
         }
-        return { entries: ROOT_ENTRIES };
-    }) as typeof api.projectFiles.list;
-
-    api.projectFiles.preview = (async (input: { path: string }) => {
-        previewCalls.push(input);
-        return { path: input.path, content: '# Guide Content\nHello world\n' };
-    }) as typeof api.projectFiles.preview;
+        if (query === 'nonexistent') {
+            return Response.json({ entries: [] });
+        }
+        return Response.json({ entries: ROOT_ENTRIES });
+    }) as typeof fetch);
 
     const view = render(createElement(FilesShell));
     const dock = view.container.querySelector('#files-tree-dock') as HTMLElement | null;

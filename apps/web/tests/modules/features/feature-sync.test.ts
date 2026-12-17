@@ -7,7 +7,6 @@ import { MemoryRouter } from 'react-router';
 import { resetFetchForTesting, setFetchForTesting } from '../../../src/lib/rpc-client';
 import FeatureDetail from '../../../src/modules/features/FeatureDetail';
 import { registerHappyDom, teardownHappyDom } from '../../happy-dom';
-import '../../test-helpers/rpc-client-mock';
 
 /** The panel navigates with the router (K4 base path), so a bare render needs a router. */
 function withRouter(element: ReturnType<typeof createElement>) {

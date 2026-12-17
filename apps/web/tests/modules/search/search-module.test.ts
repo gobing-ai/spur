@@ -4,13 +4,15 @@ import { afterAll, afterEach, describe, expect, test } from 'bun:test';
 import type { SearchHit, SearchResponse, SearchStatus } from '@gobing-ai/spur-contracts';
 import { cleanup, fireEvent, render, waitFor } from '@testing-library/react';
 import { createElement } from 'react';
-import { api } from '../../../src/lib/rpc-client';
+import { resetFetchForTesting, setFetchForTesting } from '../../../src/lib/rpc-client';
 import { HitGroup, module as searchModule } from '../../../src/modules/search/index';
 import { registerHappyDom, teardownHappyDom } from '../../happy-dom';
-import '../../test-helpers/rpc-client-mock';
 
 afterAll(teardownHappyDom);
-afterEach(() => cleanup());
+afterEach(() => {
+    cleanup();
+    resetFetchForTesting();
+});
 
 /**
  * Type into a controlled field. react-dom under happy-dom wires its legacy input
@@ -54,24 +56,20 @@ function makeResponse(): SearchResponse {
     } as SearchResponse;
 }
 
-/** Install a full search api surface on the shared mock (search key absent from defaultApi). */
+/** Intercept Search oRPC HTTP requests via the production fetch seam. */
 function mockSearchApi() {
     const calls: Array<Record<string, unknown>> = [];
-    const apiRecord = api as unknown as Record<string, unknown>;
-    apiRecord.search = {
-        query: (req: unknown) => {
-            calls.push(req as Record<string, unknown>);
-            return Promise.resolve({ data: makeResponse() });
-        },
-        status: () => Promise.resolve({ data: makeStatus() }),
-    };
-    return {
-        searchApi: apiRecord.search as {
-            query: (req: unknown) => Promise<{ data: SearchResponse }>;
-            status: () => Promise<{ data: SearchStatus }>;
-        },
-        calls,
-    };
+    setFetchForTesting((async (input: RequestInfo | URL) => {
+        const request = input instanceof Request ? input : new Request(input);
+        const url = new URL(request.url);
+        if (url.pathname.endsWith('/search/status')) {
+            return Response.json({ ok: true, data: makeStatus() });
+        }
+        const body = (await request.json()) as Record<string, unknown>;
+        calls.push(body);
+        return Response.json({ ok: true, data: makeResponse() });
+    }) as typeof fetch);
+    return { calls };
 }
 
 describe('Search Board Web Module', () => {

@@ -14,9 +14,7 @@
  * buildFullRpcMock with their own `api` overrides or by dynamically importing
  * `api` and swapping individual methods in test bodies.
  */
-import { mock } from 'bun:test';
-
-// Import the dependency-free seam directly: rpc-client itself is mocked below.
+// Import the dependency-free seam directly: isolated subprocess callers may mock rpc-client.
 import {
     apiFetchWithTimeout,
     DEFAULT_FETCH_TIMEOUT_MS,
@@ -117,5 +115,5 @@ export function buildFullRpcMock(overrides?: { api?: unknown }): Record<string, 
     };
 }
 
-// Path from test-helpers/ to src/lib/rpc-client.ts: ../../src/lib/rpc-client
-mock.module('../../src/lib/rpc-client', () => buildFullRpcMock());
+// Intentionally no top-level mock.module(): callers that need a module mock (such as
+// isolated subprocess tests) register mock.module explicitly without polluting --no-isolate workers.
