@@ -4,7 +4,7 @@ name: Add capability preflight and burn down composition-lint advisories across 
 status: todo
 template: feature-impl
 created_at: 2026-12-17T23:12:27.674Z
-updated_at: "2026-12-17T23:12:27.855Z"
+updated_at: "2026-12-17T23:29:30.022Z"
 feature_id: D96
 priority: P2
 tags:
@@ -12,19 +12,29 @@ tags:
   - hygiene
 estimate_hours: 4
 
+dependencies: ["1606", "1607", "1609"]
 ---
 
 ## 1608. Add capability preflight and burn down composition-lint advisories across shipped workflows
 
 ### Background
 
-Only task-pipeline.yaml currently declares `requiresCapabilities`, leaving tree-mutating agent.run steps in idea-pipeline.yaml, wrapup-pipeline.yaml, and measured-improvement.yaml unguarded by capability-preflight.ts. Additionally, collectCompositionAdvisory reports 46 warning-level ADR-115 findings (shell-lines, agent-run-chars, guard-lines) across shipped workflows, and feature-lifecycle.yaml/wrapup-pipeline.yaml/idea-pipeline.yaml still use unbounded shell steps where command.gate or run.artifact apply.
+Only `task-pipeline.yaml` currently declares `requiresCapabilities`, leaving tree-mutating `agent.run` steps in `idea-pipeline.yaml`, `wrapup-pipeline.yaml`, and `measured-improvement.yaml` unguarded by `capability-preflight.ts`. Additionally, `collectCompositionAdvisory` reports 46 warning-level ADR-115 findings across shipped workflows (32 `shell-lines`, 2 `guard-lines`, 12 `agent-run-chars`), and `wrapup-pipeline.yaml` / `idea-pipeline.yaml` still use unbounded shell steps where `command.gate` or `run.artifact` apply.
+
+**Refine corrections (2026-12-17)**
+- Dependencies → added `dependencies: ["1606", "1607", "1609"]` because `1608` touches `history-anatomy.yaml`, `delegate-*.yaml`, `task-pipeline.yaml`, and `idea-pipeline.yaml` after those tasks complete.
+- False premise on `agent-run-chars` 500-char threshold → verified `packages/app/src/workflow/composition-lint.ts:936-966` (`COMPOSITION_CAPS.agentRunInput = { lowSeverityBelow: 200, charsErrorAbove: 1000 }`): there is NO 500-char threshold; **every** non-slash `agent.run` prompt warns regardless of length, and protocol-pinned prompts (`delegate-*` `delegated-from:` prefix, `history-anatomy` prompts pinned in `skill-structure.test.ts:1191-1196` & `history-anatomy-cli.test.ts:832-840,922-934`) cannot start with `/` → revised R3 to burn down all **34 deterministic `shell-lines` (32) + `guard-lines` (2)** advisories to **0**, and convert slash-eligible prompts only where no protocol/test pin forbids it, explicitly accounting for the remaining non-slash protocol warnings.
+- False premise on `feature-lifecycle.yaml:51-53` → verified `env -u __runId $spurBin feature check $featureId --verify --no-logo` is load-bearing (task 1246 R2, `feature-verification-scope.test.ts:315`), `command.gate` cannot unset env vars, and `feature-lifecycle.yaml` already has 0 advisories → removed `feature-lifecycle.yaml` from R2.
+- False premise on `wrapup-pipeline.yaml` `doc-tripwire` → verified `wrapup-pipeline.yaml:180-183` executes an arbitrary user-configured shell string via `sh -c "$docTripwireCmd"` (`command.gate` rejects shell strings; `wrapup-pipeline.test.ts:909-912,975` pins `shellOf`) → removed `doc-tripwire` from R2; kept `metrics-record` (`command.gate` + updating `wrapup-pipeline.test.ts:314`).
+- Guard parity baseline → verified `packages/app/tests/workflow/guard-parity.test.ts:256-315` freezes transitions + guards for `task-pipeline` and `idea-pipeline` (`fixtures/guard-parity-baseline.json`) → tightening `idea-pipeline.yaml` `ac-generate` guards MUST preserve boolean parity or regenerate `guard-parity-baseline.json` in the same commit.
 
 ### Requirements
 
-- [ ] R1. Add `requiresCapabilities` to all tree-mutating `agent.run` steps across `idea-pipeline.yaml`, `wrapup-pipeline.yaml`, and `measured-improvement.yaml`.
-- [ ] R2. Convert deterministic CLI hops (`feature-lifecycle.yaml:51-53` `feature check --verify`, `wrapup-pipeline.yaml` `doc-tripwire`/`metrics-record`, `idea-pipeline.yaml` `feature update`/`task batch-create`) to `command.gate`, and adopt `run.artifact` for learnings/verdict outputs.
-- [ ] R3. Reduce `collectCompositionAdvisory` warnings across `config/workflows/` from 46 to 0 (splitting/tightening oversized `shell-lines`, `agent-run-chars`, and `guard-lines`) and rebuild `apps/cli/config/`.
+- [ ] R1. Add `requiresCapabilities: { fsWrite: available, processSpawn: available }` to all tree-mutating `agent.run` stages in `config/workflows/idea-pipeline.yaml` (`discovery`, `feature-create`, `ac-generate`, `system-design`, `decompose`, `ready-prepare`), `config/workflows/wrapup-pipeline.yaml` (`doc-sync`), and `config/workflows/measured-improvement.yaml` (`negative-control`, `candidate`).
+- [ ] R2. Convert deterministic CLI hops in `config/workflows/wrapup-pipeline.yaml` (`metrics-record`, updating `wrapup-pipeline.test.ts:314`) and `config/workflows/idea-pipeline.yaml` (`feature update`, `task batch-create`) to `command.gate`, and adopt `run.artifact` for key `.spur/run/` outputs in `wrapup-pipeline.yaml` (learnings/metrics) and `task-pipeline.yaml` (verdict/receipts).
+- [ ] R3. Burn down all **34** deterministic `collectCompositionAdvisory` warnings across `config/workflows/` (`32 shell-lines` across `task-pipeline` [17], `idea-pipeline` [7], `wrapup-pipeline` [5], `history-anatomy` [3], plus `2 guard-lines` in `idea-pipeline` `ac-generate`), preserve or regenerate `packages/app/tests/workflow/fixtures/guard-parity-baseline.json`, document any remaining non-slash protocol `agent-run-chars` warnings, and rebuild `apps/cli/config/`.
+
+**Out of scope / Non-goals:** Converting `feature-lifecycle.yaml:51-53` (`env -u __runId` invariant) or `wrapup-pipeline.yaml` `doc-tripwire` (`sh -c "$docTripwireCmd"`) to `command.gate`; rewriting `composition-lint.ts` ADR-115 thresholds; changing `delegate-*` `delegated-from:` or `history-anatomy` test-pinned non-slash prompts.
 
 ### Acceptance Criteria
 
@@ -32,21 +42,31 @@ Only task-pipeline.yaml currently declares `requiresCapabilities`, leaving tree-
 
 ### Q&A
 
-<!-- CLOSED decisions from refinement: what was chosen and why, what was deferred and on what
-     condition. Not a parking lot for open questions — an unanswered question here means the task
-     is not ready to hand off. Keep empty if none. -->
+- **Closed decision (1608-Q1):** Target 0 `shell-lines` and 0 `guard-lines` advisories (burning down all 34 deterministic warnings); leave protocol/test-pinned non-slash `agent.run` prompts intact and documented rather than breaking `delegate-*` or `history-anatomy` pins.
+- **Closed decision (1608-Q2):** Keep `feature-lifecycle.yaml:51-53` (`env -u __runId`) and `wrapup-pipeline.yaml` `doc-tripwire` (`sh -c "$docTripwireCmd"`) as `shell` actions.
 
 ### Design
 
-- **Approach:** Consolidate multi-line shell glue into single bounded CLI calls or typed actions (`command.gate`, `file.exists`, `run.artifact`) and trim verbose non-slash `agent.run` prompts under the 500-char ADR-115 threshold.
-- **Verification:** `composition-advisory.test.ts`, `composition-lint.test.ts`, `composition-baseline.test.ts`, and `spur workflow validate` across all shipped YAMLs.
+- **WHAT / WHY / WHERE:** Complete capability-preflight coverage and eliminate all 34 multi-line shell/guard composition advisories across shipped `config/workflows/*.yaml`.
+- **Frozen names & caps:**
+  - `COMPOSITION_CAPS` (`packages/app/src/workflow/composition-lint.ts`): `shell-lines` ≤ 5 logical commands; `guard-lines` ≤ 3 logical commands; `agent-run-chars` warns on any non-slash prompt.
+  - `requiresCapabilities`: `{ fsWrite: available, processSpawn: available }` (skipped automatically for `executor: host` / `fleet` per `1607`, enforced for subprocess executors).
+  - `run.artifact` paths MUST remain confined under `.spur/run/` (`run-artifact.ts:182-187`).
+- **Algorithm / Tactics for 34-warning burndown:**
+  1. Where a multi-line `shell` step checks a file or reads a var, replace with `file.exists` / `file.read.into-var` / `command.gate` / `run.artifact`.
+  2. Where a `shell` step exceeds 5 logical commands due to boilerplate (`mkdir -p`, multiple `echo`/variable assignments), split into focused <=5-command actions or route through an existing `spur` CLI subcommand (never add new public nouns/verbs without operator consent per `AGENTS.md`).
+  3. For `idea-pipeline.yaml` `ac-generate` guards (4 commands each → ≤3), simplify to read a single status/counter check written during `ac-generate:onEnter`, and verify `packages/app/tests/workflow/guard-parity.test.ts` (regenerating `fixtures/guard-parity-baseline.json` if guard text changes).
+- **Anti-patterns (do NOT implement):** Do NOT weaken `COMPOSITION_CAPS` or add an advisory suppression list (banned by ADR-108 / `composition-advisory.test.ts:385-408`); do NOT touch `feature-lifecycle.yaml:51-53` or `wrapup-pipeline.yaml` `doc-tripwire`; do NOT shorten `agent.run` prompts expecting `agent-run-chars` to disappear (only `/` prefix clears it).
+- **Primary file targets:** `config/workflows/{task-pipeline,idea-pipeline,wrapup-pipeline,measured-improvement,history-anatomy}.yaml`, `packages/app/tests/workflow/wrapup-pipeline.test.ts`, `packages/app/tests/workflow/fixtures/guard-parity-baseline.json` (if regenerated), `apps/cli/config/` (via `build:bundle`).
+- **Dependencies:** Depends on `1606`, `1607`, and `1609` so all workflow structural edits settle before the final advisory sweep.
 
 ### Plan
 
-- [ ] Audit the 46 `collectCompositionAdvisory` warnings per workflow file.
-- [ ] Add `requiresCapabilities`, `command.gate`, and `run.artifact` across `idea-pipeline`, `wrapup-pipeline`, `measured-improvement`, `feature-lifecycle`, and `task-pipeline`.
-- [ ] Tighten oversized shell blocks, guards, and prompts until `collectCompositionAdvisory` returns 0 warnings.
-- [ ] Rebuild `apps/cli/config/` and run all workflow lint/parity tests.
+- [ ] Run a baseline snapshot of `collectCompositionAdvisory` across `config/workflows/*.yaml` after `1606`, `1607`, `1609` land.
+- [ ] R1: Add `requiresCapabilities: { fsWrite: available, processSpawn: available }` to `idea-pipeline.yaml`, `wrapup-pipeline.yaml`, and `measured-improvement.yaml`.
+- [ ] R2: Convert `wrapup-pipeline.yaml` `metrics-record` (+ update `wrapup-pipeline.test.ts:314`) and `idea-pipeline.yaml` deterministic CLI hops (`feature update`, `task batch-create`) to `command.gate`, and add `run.artifact` registrations in `wrapup-pipeline.yaml` and `task-pipeline.yaml`.
+- [ ] R3: Burn down every remaining `shell-lines` and `guard-lines` advisory to 0 across `task-pipeline.yaml`, `idea-pipeline.yaml`, `wrapup-pipeline.yaml`, and `history-anatomy.yaml`; update `guard-parity-baseline.json` if needed.
+- [ ] Rebuild `apps/cli/config/` via `build:bundle` and verify with `packages/app/tests/workflow/{composition-lint,composition-advisory,composition-baseline,guard-parity,wrapup-pipeline,idea-pipeline-routing}.test.ts` and `spur workflow validate` on all shipped workflows.
 
 ### Solution
 

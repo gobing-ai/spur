@@ -4,7 +4,7 @@ name: Retire rsi-loop.yaml, settle decision outcomes, and remove legacy typesafe
 status: todo
 template: feature-impl
 created_at: 2026-12-17T23:12:27.674Z
-updated_at: "2026-12-17T23:12:27.889Z"
+updated_at: "2026-12-17T23:29:32.367Z"
 feature_id: D96
 priority: P1
 tags:
@@ -13,19 +13,30 @@ tags:
   - cleanup
 estimate_hours: 4
 
+dependencies: ["1606"]
 ---
 
 ## 1609. Retire rsi-loop.yaml, settle decision outcomes, and remove legacy typesafe-only fallbacks
 
 ### Background
 
-config/workflows-optional/rsi-loop.yaml still calls retired evolution.cycle (always returns skipped: evolution-not-configured) and carries an inert entry in config/pipeline-budgets.json. Separately, decision-readiness.ts and defaultDecisionMaker() in decision-hitl-responder.ts still hardcode typesafe / TYPESAFE_API_KEY instead of DecisionService, and task-evidence-support/gate-evidence lack outcome settlement while 3 catalog entries omit explicit parameters blocks.
+`config/workflows-optional/rsi-loop.yaml` still calls retired `evolution.cycle` (always returns `skipped: 'evolution-not-configured'`) and carries an inert entry in `config/pipeline-budgets.json`. Separately, `decision-readiness.ts` and `defaultDecisionMaker()` in `decision-hitl-responder.ts` still hardcode `typesafe` / `TYPESAFE_API_KEY` instead of `DecisionService`, and `task-evidence-support`/`gate-evidence` lack outcome settlement while 3 catalog entries omit explicit `parameters` blocks.
+
+**Refine corrections (2026-12-17)**
+- Dependencies → added `dependencies: ["1606"]` because both `1606` and `1609` update `packages/app/tests/workflow/catalog-outcome-wiring.test.ts` and `history-anatomy` decision wiring.
+- `rsi-loop.yaml` callers & tests → verified 3 test files read `config/workflows-optional/rsi-loop.yaml` directly (`rsi-loop-definition.test.ts`, `workflow-engine-evolution.test.ts:68`, `actions/evolution.test.ts:106`), plus `plugins/sp/commands/dev-rsi.md:11-14,40-56` + `plugins/sp/tests/skill-structure.test.ts:2714,2720`. Verified `promotion-commands.ts:373-375` checks `workflows-optional` generically (`promotion-commands-coverage.test.ts:623`, `command-contract.test.ts:384`) → keep generic optional-layer support (just update the stale comment), and keep `canary-watch.ts` / `proposal-ingest` / `workflow memory` (used by `serve.ts` and `history-anatomy.yaml`).
+- `decision-readiness.ts` & `self-status.ts` traps → verified: (a) `packages/app/package.json:15` exports `"./decision-readiness"` (must be removed); (b) `apps/cli/src/commands/self/status.ts:78` + 3 test suites (`apps/cli/tests/commands/status.test.ts:53-115`, `self/status.test.ts:270`, `packages/app/tests/services/self-status.test.ts:100-108`) depend on `aggregate.decisionMaker.{enabled, state, credentialPresent}`; (c) `DecisionService.create` (`decision-service.ts:245`) reads ambient `getEnvVars()` ignoring `ctx.env` (must thread optional `env`); (d) `IMPLICIT_MAKER = 'kev-local'` is `staticConfigured: true` even with `env: {}`, changing the old `TYPESAFE_API_KEY`-missing expectation unless `decisions.maker: typesafe` is configured.
+- `defaultDecisionMaker()` callers → verified 3 tests explicitly assert `defaultDecisionMaker()` with `TYPESAFE_API_KEY` (`decision-hitl-responder.test.ts:11,121-137`, `decide.test.ts:88-108`, `decide.heavy.test.ts:1-47`) → keep `deps.decisionMaker` injectable for unit tests, return `degraded('no-backend')` / defer cleanly when omitted, and update those 3 test files.
+- `gate-evidence` settlement gap → verified `decision-hitl-responder.ts:579-627` currently drops `served.invocationId` (not in `DecisionProvenance`, not in `hitl-confirm.ts`), AND `catalog-outcome-wiring.test.ts:60-68` explicitly asserts `expect(map['gate-evidence']).toBeUndefined()` → add `invocationId?: string | null` to `DecisionProvenance`, settle on interactive operator override / task completion, map in `.spur/config.yaml` + `config.{global,example}.yaml`, and update `catalog-outcome-wiring.test.ts:66`.
+- Decision `parameters` gotcha → verified in `decision-service.ts:469` (`resolveDecisionInput`) that any parameter WITHOUT `default:` is required (throws `decision.rejected` if omitted), and `decide.ts:513` forbids `params.instructions` → every added parameter on `idea-recommendation`, `needs-design`, `anatomy-validation-verdict` MUST include `default: ""` (matching `config/decisions/executor.yaml:41`).
 
 ### Requirements
 
-- [ ] R1. Retire `config/workflows-optional/rsi-loop.yaml`: remove the YAML and its `config/pipeline-budgets.json` entry, record the retirement in `config/workflow-candidates.json`, remove commented schedule from `config/config.example.yaml`, and update `plugins/sp/commands/dev-rsi.md`, `promotion-commands.ts`, and related RSI tests.
-- [ ] R2. Retire legacy `typesafe`-only `packages/app/src/workflow/decision-readiness.ts` and `defaultDecisionMaker()` in `packages/app/src/workflow/decision-hitl-responder.ts` so `self status` readiness and gate evaluation route through `DecisionService`.
-- [ ] R3. Wire outcome settlement for `task-evidence-support` (against review/verify verdict) and `gate-evidence` (against downstream gate/operator override), and add explicit `parameters` declarations to `idea-recommendation`, `needs-design`, and `anatomy-validation-verdict`.
+- [ ] R1. Retire `config/workflows-optional/rsi-loop.yaml`: delete the YAML, remove `"rsi-loop"` from `config/pipeline-budgets.json:74-80` and the commented schedule from `config/config.example.yaml:70-73`, add a retirement record in `config/workflow-candidates.json`, update `plugins/sp/commands/dev-rsi.md` + `plugins/sp/tests/skill-structure.test.ts:2714` + `promotion-commands.ts:373` comment, and update/retire `rsi-loop-definition.test.ts`, `workflow-engine-evolution.test.ts:68`, and `actions/evolution.test.ts:106`.
+- [ ] R2. Retire `packages/app/src/workflow/decision-readiness.ts` (and its `packages/app/package.json:15` `./decision-readiness` export + `decision-readiness.test.ts`) and `defaultDecisionMaker()` in `packages/app/src/workflow/decision-hitl-responder.ts:331-344`: thread optional `env` into `DecisionService.create` / `getDecisionService`, derive `SelfStatusAggregate.decisionMaker` in `packages/app/src/services/self-status.ts:548-584` from `DecisionService.status()`, degrade/defer cleanly when no maker/service is injected in `decide.ts` / `decision-hitl-responder.ts`, and update `status.test.ts`, `self-status.test.ts`, `decide.test.ts`, `decide.heavy.test.ts`, and `decision-hitl-responder.test.ts`.
+- [ ] R3. Wire outcome settlement for `task-evidence-support` (in `task-pipeline.yaml` `done`/`failed` against task verification outcome) and `gate-evidence` (expose `invocationId?: string | null` on `DecisionProvenance` in `decision-hitl-responder.ts:50-62`, settle interactive operator overrides / downstream completion, update `.spur/config.yaml` + `config.{global,example}.yaml` `outcomeMap` + `catalog-outcome-wiring.test.ts:66`), add optional (`default: ""`) `parameters` blocks to `idea-recommendation`, `needs-design`, and `anatomy-validation-verdict`, and rebuild `apps/cli/config/`.
+
+**Out of scope / Non-goals:** Removing `canary-watch.ts`, `proposal-ingest`, or `workflow memory` (actively used by `serve.ts` and `history-anatomy.yaml`); removing generic `workflows-optional` layer discovery from `promotion-commands.ts`.
 
 ### Acceptance Criteria
 
@@ -34,21 +45,31 @@ config/workflows-optional/rsi-loop.yaml still calls retired evolution.cycle (alw
 
 ### Q&A
 
-<!-- CLOSED decisions from refinement: what was chosen and why, what was deferred and on what
-     condition. Not a parking lot for open questions — an unanswered question here means the task
-     is not ready to hand off. Keep empty if none. -->
+- **Closed decision (1609-Q1):** Keep `canary-watch.ts`, `proposal-ingest`, `workflow memory`, and generic `workflows-optional` layer check in `promotion-commands.ts` (updating comment only) while deleting `config/workflows-optional/rsi-loop.yaml`.
+- **Closed decision (1609-Q2):** Keep `deps.decisionMaker` injectable in `decide.ts` / `decision-hitl-responder.ts` for unit tests, removing only the hardcoded `createTypesafeProvider` `defaultDecisionMaker()` fallback.
+- **Closed decision (1609-Q3):** Every new `parameters` entry on `idea-recommendation`, `needs-design`, and `anatomy-validation-verdict` MUST declare `default: ""` so `--evidence`-only callers never fail `resolveDecisionInput`.
 
 ### Design
 
-- **Approach:** Keep `canary-watch.ts`, `proposal-ingest`, and `workflow memory` (used by `serve.ts` and `history-anatomy.yaml`) intact while removing only the retired `rsi-loop.yaml` workflow artifact and dead `evolution.cycle` wiring. Route `self-status.ts` directly to `DecisionService.status()`.
-- **Verification:** `workflow-promotion-check`, `workflow-cost-check`, `packages/app/tests/decision/`, `packages/app/tests/workflow/decision-gate-catalog.test.ts`, and `plugins/sp/tests/skill-structure.test.ts`.
+- **WHAT / WHY / WHERE:** Complete retirement of the no-op `rsi-loop` workflow, unify all decision readiness/fallback surfaces onto `DecisionService`, and close the remaining decision reliability outcome loops.
+- **Frozen names & contracts:**
+  - `DecisionService.create(config, cwd, sharedRoot?, embeddedSchemas?, env?)` — when custom `env` is supplied to `getDecisionService`, bypass process-wide cache so `collectSelfStatus(ctx)` tests with synthetic `ctx.env` stay isolated.
+  - `SelfStatusAggregate.decisionMaker` preserves `{ enabled, state, credentialPresent, provider }` where `provider` is `status.effectiveDefaultMaker.name` (no longer hardcoded `'typesafe'`).
+  - `DecisionProvenance` (`packages/app/src/workflow/decision-hitl-responder.ts:50-62`): add `invocationId?: string | null`.
+  - `outcomeMap` additions (`.spur/config.yaml`, `config/config.global.yaml`, `config/config.example.yaml`):
+    - `task-evidence-support`: `supports: [passed]`, `contradicts: [failed]`.
+    - `gate-evidence`: `yes: [passed, operator-yes]`, `no: [failed, operator-no]`.
+  - Optional parameters with `default: ""` on `config/decisions/idea-pipeline.yaml` (`idea-recommendation`, `needs-design`: `featureId: { type: string, default: "" }`) and `config/decisions/history-anatomy.yaml` (`anatomy-validation-verdict`: `runId: { type: string, default: "" }`).
+- **Anti-patterns (do NOT implement):** Do NOT delete `canary-watch.ts` or `proposal-ingest`; do NOT add required parameters (without `default:`) to `--evidence`-driven decision catalogs; do NOT mutate `process.env` in `self-status.ts`; do NOT add >5-line shell blocks in `task-pipeline.yaml` `done`/`failed` (respect ADR-115 `shell-lines` cap).
+- **Primary file targets:** `config/workflows-optional/rsi-loop.yaml` (delete), `config/pipeline-budgets.json`, `config/workflow-candidates.json`, `config/config.{example,global}.yaml`, `.spur/config.yaml`, `config/decisions/{idea-pipeline,history-anatomy}.yaml`, `config/workflows/task-pipeline.yaml`, `plugins/sp/commands/dev-rsi.md`, `packages/app/package.json`, `packages/app/src/decision/decision-service.ts`, `packages/app/src/services/self-status.ts`, `packages/app/src/workflow/{decision-readiness.ts,decision-hitl-responder.ts,decide.ts,promotion-commands.ts}`, and tests named in R1–R3.
+- **Dependencies:** Assumes `1606` has landed its `catalog-outcome-wiring.test.ts` and `history-anatomy.yaml` updates; leaves clean `task-pipeline.yaml` / `idea-pipeline.yaml` for `1608`.
 
 ### Plan
 
-- [ ] Retire `config/workflows-optional/rsi-loop.yaml`, update `workflow-candidates.json`, `pipeline-budgets.json`, `config.example.yaml`, `dev-rsi.md`, and evolution/RSI tests.
-- [ ] Replace `computeDecisionReadiness` and `defaultDecisionMaker()` with `DecisionService`.
-- [ ] Add outcome settlement for `task-evidence-support` and `gate-evidence` plus explicit `parameters` in `idea-pipeline.yaml` and `history-anatomy.yaml` decision catalogs.
-- [ ] Rebuild `apps/cli/config/` and run workflow + decision + plugin-smoke test suites.
+- [ ] R1: Delete `config/workflows-optional/rsi-loop.yaml`, update `pipeline-budgets.json`, `workflow-candidates.json`, `config.example.yaml`, `dev-rsi.md`, `promotion-commands.ts:373`, `skill-structure.test.ts:2714`, and the 3 RSI test files.
+- [ ] R2: Thread optional `env` into `DecisionService.create`/`getDecisionService`; migrate `self-status.ts:548-584` to `DecisionService.status()`; delete `decision-readiness.ts`, its `package.json` export, and `decision-readiness.test.ts`; remove `defaultDecisionMaker()` from `decision-hitl-responder.ts` & `decide.ts`; update `status.test.ts`, `self-status.test.ts`, `decide.test.ts`, `decide.heavy.test.ts`, and `decision-hitl-responder.test.ts`.
+- [ ] R3: Add `invocationId` to `DecisionProvenance`, wire `gate-evidence` and `task-evidence-support` settlement + `outcomeMap` entries + `catalog-outcome-wiring.test.ts:66`, and add `default: ""` `parameters` to `idea-recommendation`, `needs-design`, and `anatomy-validation-verdict`.
+- [ ] Rebuild `apps/cli/config/` via `build:bundle` and verify with `workflow-promotion-check`, `workflow-cost-check`, `packages/app/tests/decision/`, `packages/app/tests/workflow/`, `apps/cli/tests/commands/{status,self/status}.test.ts`, and `bun run plugin-smoke`.
 
 ### Solution
 

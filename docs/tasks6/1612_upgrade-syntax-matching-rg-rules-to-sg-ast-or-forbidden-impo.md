@@ -1,10 +1,10 @@
 ---
 schema_version: 1
 name: Upgrade syntax-matching rg rules to sg AST or forbidden-import evaluators
-status: todo
+status: cancelled
 template: feature-impl
 created_at: 2026-12-17T23:12:27.675Z
-updated_at: "2026-12-17T23:12:27.991Z"
+updated_at: "2026-12-17T23:29:37.313Z"
 feature_id: C4
 priority: P2
 tags:
@@ -18,7 +18,13 @@ estimate_hours: 3
 
 ### Background
 
-Several rules in config/rules/ use ripgrep regexes to match TypeScript syntax constructs (sp-plugin-standalone, dao-boundary, no-module-scope-import-calls, no-leaky-module-mocks, no-syscall-emulation-in-boundary-mock, check-cli-surface), which can false-positive on comments/strings or miss call shapes (e.g. non-template calls). @gobing-ai/ts-rule-engine@0.9.5 provides native `sg` (ast-grep) and `forbidden-import` evaluators.
+Several rules in `config/rules/` use ripgrep regexes to match TypeScript syntax constructs (`sp-plugin-standalone`, `dao-boundary`, `no-module-scope-import-calls`, `no-leaky-module-mocks`, `no-syscall-emulation-in-boundary-mock`, `check-cli-surface`), which can false-positive on comments/strings or miss call shapes (e.g. non-template calls). `@gobing-ai/ts-rule-engine@0.9.5` provides native `sg` (ast-grep) and `forbidden-import` evaluators.
+
+**Refine corrections (2026-12-17) — Issue Triage → CANCELLED**
+- **Issue 1 (`sp-plugin-standalone.yaml` → `forbidden-import`) — INVALID:** Verified `node_modules/@gobing-ai/ts-rule-engine/dist/evaluators/forbidden-import-evaluator.js:20-104` is line-regex only with **zero `import type` awareness** (both `patterns` and `specifier` modes flag `import type { X } from '@gobing-ai/...'` and comments, violating `sp-plugin-standalone.yaml:13-14,31`; raw `pattern:` mode is JS line-regex, strictly inferior to `rg`).
+- **Issue 2 (`no-module-scope-import-calls`, `no-leaky-module-mocks`, `no-syscall-emulation-in-boundary-mock`, `check-cli-surface` → `sg`) — INVALID:** Verified `node_modules/@gobing-ai/ts-rule-engine/dist/evaluators/sg-evaluator.js:22-77` ONLY runs `sg run --pattern <pat> --lang <single> --json`: (a) no `mode: require` (`check-cli-surface` impossible); (b) no `inside: program` or metavariable regex constraints (`no-module-scope-import-calls`, `no-leaky-module-mocks`, `no-syscall-emulation-in-boundary-mock` impossible); (c) `--lang typescript` silently skips `.tsx` files.
+- **Issue 3 (`dao-boundary.yaml` `tables-via-defineTable` & `sp-inbox-dao-owner` → `sg`) — BLOCKED BY CI & LINUX ENVIRONMENT:** Verified `.github/workflows/ci.yml:13,27-38` runs `ubuntu-latest` with ONLY `ripgrep` installed (NO `ast-grep`) AND Ubuntu ships `/usr/bin/sg` (`shadow` setgroup utility). Adding ANY `type: sg` rule to `recommended-pre-check` crashes CI and downstream Linux hosts.
+- **Resolution:** No issue stays valid without upstream `@gobing-ai/ts-rule-engine` work (`SgEvaluator` preferring `ast-grep` binary + multi-lang/YAML rules; `ForbiddenImportEvaluator` `ignoreTypeImports: true`) plus authorized CI `ast-grep` provisioning. Per `dev-operations.md` §5 `--depth ready` issue triage, cancel `1612` instead of promoting a broken task.
 
 ### Requirements
 
@@ -64,3 +70,6 @@ Several rules in config/rules/ use ripgrep regexes to match TypeScript syntax co
 <!-- Links to the parent feature, design docs, related tasks, or external references. -->
 
 ### History
+
+- 2026-12-17T23:29:37.313Z todo → cancelled (system)
+
