@@ -410,7 +410,7 @@
 - add `readRunDefinitionDigest` so a workflow-eval observation can be tied to the definition its run launched (1c6c64497)
   <!-- src: packages/domain/src/analytics/workflow-measurements.ts:382 · confidence: HIGH -->
 - service a sealed workflow-eval measurement request: single-servicer claim, comparator identity by realpath and entry hash, receipt published atomically (c42d808ba)
-  <!-- src: packages/app/src/workflow/improvement/workflow-eval/receipt.ts:127, packages/app/src/index.ts:1552 · confidence: HIGH -->
+  <!-- src: packages/app/src/workflow/improvement/workflow-eval/receipt.ts:127, packages/app/src/index.ts:524 · confidence: HIGH -->
 - resume a measurement-paused run only on its bound receipt, validated before any mutation (aad35ea13)
   <!-- src: packages/app/src/services/workflow-resume-ops.ts:170, packages/app/src/workflow/improvement/workflow-eval/pause.ts:52 · confidence: HIGH -->
 - add `spur workflow eval --improvement-request <request.json>` to service the installed comparator, exclusive with pipelines, `--fixture`, `--split`, `--runs` and `--label` (78c515e86)
@@ -862,7 +862,7 @@
 - `spur mcp` reads project config through the threaded loader, so a nested or worktree project no longer serves another project's tools (890cbc9f8)
   <!-- src: apps/cli/src/commands/mcp.ts:5 · confidence: HIGH -->
 - the three-pane Designs, Features and Plans shells keep full width inside `ModuleShell` (45ca69da7)
-  <!-- src: apps/web/src/modules/designs/DesignsShell.tsx:138 · confidence: HIGH -->
+  <!-- src: apps/web/src/modules/designs/index.tsx:5 · confidence: HIGH -->
 - the host probe caps each agent binary at 2500 ms, so a wedged binary cannot hang `spur agent doctor-hosts` (dd34fd708)
   <!-- src: packages/app/src/agent/host-probe.ts:38 · confidence: HIGH -->
 
@@ -1788,7 +1788,7 @@ filings) and assert no code, API or version fact._
 - redact the request URL's credentials and every header value from an `http.request` failure message, not just the `headers` block (31134da87)
   <!-- src: packages/app/src/workflow/actions/http-request.ts:261 · confidence: HIGH -->
 - release the progress-follow timeout timer and abort listener in a `finally`, and make the event follower's sleep abortable with a configurable poll interval (31134da87)
-  <!-- src: packages/app/src/workflow/progress-follow.ts:104, packages/app/src/services/system-event-follow.ts:36 · confidence: HIGH -->
+  <!-- src: packages/app/src/workflow/progress-follow.ts:104, packages/app/src/services/system-event-follow.ts:36 · confidence: LOW -->
 - launch a Windows async workflow worker through `Start-Process` with a data-only argv handoff, refusing a `.cmd`/`.bat` launcher that would re-expand the arguments (31134da87)
   <!-- src: apps/cli/src/commands/workflow/shared.ts:38, apps/cli/src/commands/workflow/shared.ts:61 · confidence: HIGH -->
 - run inbox row/event mutations through the adapter's synchronous transaction facade instead of a chained `BEGIN IMMEDIATE` on the shared connection, so a failed event write rolls back only its own mutation (69c2d9d61)
