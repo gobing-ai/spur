@@ -8,6 +8,26 @@
 - ship the module-kit declaration mirror behind the CLI package's `./board/ui` export
   <!-- src: packages/app/src/builder/emit-board-types.ts:76 · confidence: HIGH -->
 
+## [0.4.69] - 2026-12-16
+
+### Fixed
+- restore the A2A project admission guard, sync message-where bounds, and default the session-capability lookup to the runner record (3004c9c6d)
+  <!-- src: packages/app/src/workflow/fleet-dispatch.ts:595, packages/app/src/services/capability-attestation.ts:216, packages/domain/tests/analytics/message-where.test.ts:38 · confidence: HIGH -->
+- remove the redundant ts-db import from context.ts (domain db.ts already lazy-imports it) (e1f088bfa)
+  <!-- src: apps/cli/src/context.ts:25, packages/domain/src/db.ts:80 · confidence: HIGH -->
+- close 20+ verified policy, gateway, workflow, and analytics counterexamples with property tests (6e704ee12)
+  <!-- src: packages/app/tests/property/r4-invariants.property.test.ts:34, packages/domain/tests/property/r4-domain-invariants.property.test.ts:28, plugins/sp/tests/hooks/policy-invariants.property.test.ts:12 · confidence: HIGH -->
+
+### Changed
+- batch the idea-pipeline-routing shell cells and reuse the corpus-check git template (81cc3a129)
+  <!-- src: packages/app/tests/workflow/idea-pipeline-routing.test.ts:210, packages/app/tests/services/corpus-check.test.ts:204 · confidence: HIGH -->
+- unify the output tail, gateway probe, and session capability seams (a1609d6f7)
+  <!-- src: packages/app/src/services/bounded-child-run.ts:187, packages/app/src/services/project-gateway.ts:197, packages/app/src/services/capability-attestation.ts:226 · confidence: HIGH -->
+- consolidate the E2E harnesses, event catalog, server action jobs, and web drawers (8da3269d7)
+  <!-- src: scripts/lib/e2e-harness.ts:126, packages/app/src/services/event-names.ts:1835, apps/server/src/serve.ts:613, apps/web/src/components/ui/DetailDrawer.tsx:16 · confidence: HIGH -->
+- eliminate redundant scans, syscalls, and eager CLI boot cost in analytics, the CLI, and rules (b1f0c9e86)
+  <!-- src: apps/cli/src/index.ts:69, packages/app/src/services/rule-service.ts:52, packages/app/src/services/history-service.ts:584, packages/domain/src/analytics/forensic-query.ts:1555 · confidence: HIGH -->
+
 ## [0.4.68] - 2026-12-16
 
 ### Fixed
