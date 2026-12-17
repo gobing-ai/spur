@@ -459,6 +459,19 @@ describe('coverage shortfall findings (0862 R2)', () => {
             'quality gate: coverage shortfall src/a.ts:12 funcs=50.00 lines=80.00',
         ]);
     });
+
+    test('scanCoverageShortfalls: parses ANSI-colored coverage table rows emitted under FORCE_COLOR/TTY', () => {
+        const colored = [
+            '\u001b[0m\u001b[2m-------------|---------|---------|-------------------\u001b[0m',
+            'File         \u001b[2m|\u001b[0m % Funcs \u001b[2m|\u001b[0m % Lines \u001b[2m|\u001b[0m Uncovered Line #s',
+            '\u001b[0m\u001b[1m\u001b[31mAll files   \u001b[0m\u001b[2m | \u001b[0m\u001b[1m\u001b[31m  50.00\u001b[0m\u001b[2m | \u001b[0m\u001b[1m\u001b[31m  50.00\u001b[0m\u001b[2m |\u001b[0m',
+            '\u001b[0m\u001b[1m\u001b[31m src/math.ts\u001b[0m\u001b[2m | \u001b[0m\u001b[1m\u001b[31m  50.00\u001b[0m\u001b[2m | \u001b[0m\u001b[1m\u001b[31m  50.00\u001b[0m\u001b[2m | \u001b[0m\u001b[31m2',
+        ].join('\n');
+
+        expect(scanCoverageShortfalls(colored, { lines: 0.9, functions: 0.9 })).toEqual([
+            'quality gate: coverage shortfall src/math.ts:2 funcs=50.00 lines=50.00',
+        ]);
+    });
 });
 
 describe('check-receipt write on run (0939 R2)', () => {

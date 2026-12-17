@@ -11,6 +11,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { basename, extname, join, relative, resolve } from 'node:path';
 import { lightScope, parseCoverageThreshold, readWorkspaceGraph, scanCoverageShortfalls } from '@gobing-ai/spur-app';
+import { getEnvVars } from '@gobing-ai/spur-config';
 
 /**
  * Chosen by Plan step 0: no certified full-suite `lcov.info` was present to prove zero false
@@ -131,14 +132,26 @@ export async function runCoveragePrecheck(options: CoveragePrecheckOptions = {})
         byWorkspace.set(ws, list);
     }
 
+    const childEnv: Record<string, string | undefined> = { ...getEnvVars(), NO_COLOR: '1' };
+    delete childEnv.FORCE_COLOR;
+    delete childEnv.CLICOLOR_FORCE;
+
     const changedSet = new Set(changed);
     const shortfalls: string[] = [];
+    let runnerFailed = false;
     for (const [ws, relTests] of byWorkspace.entries()) {
         const wsAbs = join(cwd, ws);
-        const res = spawnSync('bun', ['test', '--coverage', '--coverage-reporter=text', ...relTests], {
+        const res = spawnSync(process.execPath, ['test', '--coverage', '--coverage-reporter=text', ...relTests], {
             cwd: wsAbs,
             encoding: 'utf8',
+            env: childEnv,
         });
+        if (res.error !== undefined || res.signal !== null) {
+            runnerFailed = true;
+            const detail = res.error ? res.error.message : `killed by ${res.signal}`;
+            log(`coverage pre-pass: runner failed in ${ws} (${detail})`);
+            continue;
+        }
         const output = `${res.stdout ?? ''}\n${res.stderr ?? ''}`;
         for (const line of scanCoverageShortfalls(output, threshold)) {
             const match = /^quality gate: coverage shortfall ([^:]+):/.exec(line);
@@ -151,7 +164,7 @@ export async function runCoveragePrecheck(options: CoveragePrecheckOptions = {})
     }
 
     for (const line of shortfalls) log(line);
-    if (shortfalls.length > 0 && mode === 'fail') return 1;
+    if ((shortfalls.length > 0 || runnerFailed) && mode === 'fail') return 1;
     return 0;
 }
 

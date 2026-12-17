@@ -176,7 +176,7 @@ export function isTransientLock(attemptOutput: string): boolean {
 /** Unique anchors, code-unit sorted, capped at MAX_FINDINGS, each followed by one space. */
 export function extractFindings(logText: string): string {
     const found = new Set<string>();
-    for (const match of logText.matchAll(FINDINGS_PATTERN)) found.add(match[0]);
+    for (const match of Bun.stripANSI(logText).matchAll(FINDINGS_PATTERN)) found.add(match[0]);
     return [...found]
         .sort()
         .slice(0, MAX_FINDINGS)
@@ -255,7 +255,9 @@ export function parseCoverageThreshold(bunfigText: string): CoverageThreshold | 
  */
 export function scanCoverageShortfalls(logText: string, threshold: CoverageThreshold): string[] {
     const shortfalls = new Map<string, string>();
-    for (const line of logText.split('\n')) {
+    // Parallel/TTY runners (e.g. `bun test --parallel` under an interactive terminal) propagate
+    // FORCE_COLOR=1 into child test processes, wrapping coverage-table cells in ANSI SGR codes.
+    for (const line of Bun.stripANSI(logText).split('\n')) {
         const row = line.match(COVERAGE_ROW_PATTERN);
         if (!row) continue;
         const [, path, funcs, lines, uncovered] = row;

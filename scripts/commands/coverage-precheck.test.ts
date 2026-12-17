@@ -3,6 +3,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { getEnvVar, removeEnvVar, setEnvVar } from '@gobing-ai/spur-config';
 import { runCoveragePrecheck } from './coverage-precheck';
 
 const roots: string[] = [];
@@ -64,12 +65,20 @@ describe('coverage-precheck (task 1501)', () => {
             'export function add(a: number, b: number) { return a + b; }\nexport function unused(x: number) { return x * 2; }\n',
         );
 
-        const failLogs: string[] = [];
-        const failCode = await runCoveragePrecheck({ cwd: root, mode: 'fail', log: (m) => failLogs.push(m) });
-        expect(failCode).toBe(1);
-        expect(failLogs.some((l) => l.includes('quality gate: coverage shortfall') && l.includes('math.ts'))).toBe(
-            true,
-        );
+        // Verify shortfall detection holds even when FORCE_COLOR=1 is inherited from a TTY/parallel runner.
+        const prevForceColor = getEnvVar('FORCE_COLOR');
+        setEnvVar('FORCE_COLOR', '1');
+        try {
+            const failLogs: string[] = [];
+            const failCode = await runCoveragePrecheck({ cwd: root, mode: 'fail', log: (m) => failLogs.push(m) });
+            expect(failCode).toBe(1);
+            expect(failLogs.some((l) => l.includes('quality gate: coverage shortfall') && l.includes('math.ts'))).toBe(
+                true,
+            );
+        } finally {
+            if (prevForceColor === undefined) removeEnvVar('FORCE_COLOR');
+            else setEnvVar('FORCE_COLOR', prevForceColor);
+        }
 
         const advLogs: string[] = [];
         const advCode = await runCoveragePrecheck({ cwd: root, mode: 'advisory', log: (m) => advLogs.push(m) });
