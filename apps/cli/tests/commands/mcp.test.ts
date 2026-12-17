@@ -343,13 +343,13 @@ describe('probe: spur mcp end-to-end over the real CLI dispatch (task 1373 AC1)'
         const upstream = mockMcpUpstream(() => ({ status: 200, body: canned }));
         const tempDir = mkdtempSync(join(tmpdir(), 'spur-mcp-probe-'));
         const entry = join(import.meta.dir, '..', '..', 'src', 'index.ts');
-        // This anonymous fixture must not inherit the host's MCP auth selection or global .env.
-        const env: Record<string, string | undefined> = {
-            ...getEnvVars(),
-            NODE_ENV: 'test',
-            SPUR_SKIP_GLOBAL_CONFIG: 'true',
-        };
-        delete env.SPUR_MCP_AUTH_ENV;
+        // This anonymous fixture must not inherit the host's MCP auth selection, global .env,
+        // or any SPUR_* env vars leaked by concurrent --no-isolate tests.
+        const env: Record<string, string | undefined> = Object.fromEntries(
+            Object.entries(getEnvVars()).filter(([key]) => !key.startsWith('SPUR_')),
+        );
+        env.NODE_ENV = 'test';
+        env.SPUR_SKIP_GLOBAL_CONFIG = 'true';
 
         const proc = Bun.spawn(['bun', entry, 'mcp', '--url', upstream.url, '--cwd', tempDir], {
             cwd: tempDir,
@@ -366,10 +366,10 @@ describe('probe: spur mcp end-to-end over the real CLI dispatch (task 1373 AC1)'
         ]);
         const code = await proc.exited;
 
+        expect(stderr).toBe('');
         expect(code).toBe(0);
         // Every stdout line is JSON — no startup banner, exactly one forwarded response.
         expect(stdout.trim().split('\n')).toEqual([canned]);
-        expect(stderr).toBe('');
         // No project config in the temp dir → no authEnv → no Authorization header end-to-end.
         expect(upstream.requests[0]?.headers.get('Authorization')).toBeNull();
         expect(upstream.requests[0]?.headers.get('Mcp-Protocol-Version')).toBe(MCP_PROTOCOL_VERSION);
