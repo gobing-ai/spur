@@ -343,9 +343,6 @@ export async function createMigratedDbAdapter(
     env: Record<string, string | undefined> = getEnvVars(),
     dbUrl?: string,
 ): Promise<DbAdapter> {
-    // Keep @gobing-ai/ts-db in Bun's --compile static import graph (string-literal dynamic
-    // import) without paying its ~86ms module-eval cost on --version/--help/boot-free calls.
-    await import('@gobing-ai/ts-db');
     const url = dbUrl ?? resolveDatabaseUrl(cwd, env);
     if (url !== IN_MEMORY_DATABASE_URL) {
         await createNodeFileSystem().ensureDir(dirname(url));
