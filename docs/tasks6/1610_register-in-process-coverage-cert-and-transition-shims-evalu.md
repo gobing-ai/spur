@@ -4,7 +4,7 @@ name: Register in-process coverage-cert and transition-shims evaluators in RuleS
 status: todo
 template: feature-impl
 created_at: 2026-12-17T23:12:27.674Z
-updated_at: "2026-12-17T23:29:34.589Z"
+updated_at: "2026-12-17T23:35:21.230Z"
 feature_id: C4
 priority: P1
 tags:
@@ -28,6 +28,7 @@ dependencies: ["1611"]
 - `no-direct-fs-io` boundary (`config/rules/strict/runtime-boundaries.yaml:68-103`) → `rule-service.ts` is NOT exempted; existence probes in the new evaluators MUST use `context.fileSystem` (never `node:fs`).
 - T3 design sync → `docs/design/downstream-tooling-absorption.md:70` currently says promoting `coverage-cert`/`transition-shims` to native evaluator types is deferred → update that line in this task.
 - Dependencies → added `dependencies: ["1611"]` so `1611`'s `rule-validate-preset.json` and `apps/cli/config/` bundle update lands cleanly first.
+- Env constant location → re-audit (2026-12-17, batch refine): `packages/config/src/env-vars.ts` does not exist; `SPUR_ENV_VARS` is declared at `packages/config/src/index.ts:14` and `getEnvVar` is re-exported there (`index.ts:1566`). Design file targets corrected; no scope/estimate change.
 
 ### Requirements
 
@@ -53,14 +54,14 @@ dependencies: ["1611"]
 - **Frozen names & types:**
   - Evaluator types registered on `RuleEngine`: `'coverage-cert'` and `'transition-shims'` (validated by `ConstraintRuleFileSchema` as `z.string().min(1)`).
   - Engine types (`@gobing-ai/ts-rule-engine`): `RuleEvaluator`, `RuleContext`, `ConstraintFinding`, `RuleEvaluationResult`, `createFinding`.
-  - Env var constant in `packages/config/src/env-vars.ts` (`SPUR_ENV_VARS`): `requireCoverageCert: 'SPUR_REQUIRE_COVERAGE_CERT'` (read via `getEnvVar`, obeying `env-var-hygiene`).
+  - Env var constant in `packages/config/src/index.ts:14` (`SPUR_ENV_VARS`): `requireCoverageCert: 'SPUR_REQUIRE_COVERAGE_CERT'` (read via `getEnvVar`, obeying `env-var-hygiene`).
   - Domain functions: `validateCoverageCertification(context.workdir)` (`CERT_RELATIVE_PATH`, `CANONICAL_RECOVERY`) and `checkShims({ cwd: context.workdir, manifest })` (`DEFAULT_SHIM_MANIFEST`).
 - **Algorithm / Precedence:**
   1. `coverage-cert` evaluator: check `context.fileSystem.exists(resolve(context.workdir, CERT_RELATIVE_PATH))`. If absent AND `skipIfMissing !== false` AND `getEnvVar(SPUR_ENV_VARS.requireCoverageCert) !== '1'`, return `{ findings: [], fixes: [] }` (downstream SKIP). Otherwise call `await validateCoverageCertification(context.workdir)`; if `!res.ok`, return one `createFinding(rule, `${res.message} (${res.reason}). ${CANONICAL_RECOVERY}`, CERT_RELATIVE_PATH, { code: res.reason })`.
   2. `transition-shims` evaluator: resolve `manifest = config.manifest ?? DEFAULT_SHIM_MANIFEST`; check `context.fileSystem.exists(resolve(context.workdir, manifest))`. If absent, return `{ findings: [], fixes: [] }` (preserving `transition-shims.yaml:21` fast-path SKIP). Otherwise call `checkShims({ cwd: context.workdir, manifest })`; map each `ShimViolation` to `createFinding(rule, v.message, manifest, { code: v.kind })`.
   3. `package.json:77` `test-post-check`: runs single `spur rule run --preset recommended-post-check --fail-on warning --stop-on-first error --no-logo` with `SPUR_REQUIRE_COVERAGE_CERT=1`, preserving both fail-closed-on-missing and abort-before-`coverage-gate`.
 - **Anti-patterns (do NOT implement):** Do NOT import `node:fs` in `rule-service.ts` or the new evaluator module (`no-direct-fs-io` error); do NOT read `process.env.SPUR_REQUIRE_COVERAGE_CERT` directly (`env-var-hygiene` error); do NOT omit `--stop-on-first error` in `test-post-check` (would let `coverage-gate` run on uncertified lcov).
-- **Primary file targets:** `packages/config/src/env-vars.ts` (or `index.ts`), `packages/app/src/services/rule-service.ts` (+ helper `packages/app/src/rules/builtin-evaluators.ts`), `config/rules/quality/coverage-cert.yaml`, `config/rules/boundary/transition-shims.yaml`, `config/rules/recommended-post-check.yaml`, `package.json`, `docs/design/downstream-tooling-absorption.md`, `packages/app/tests/rules/coverage-certification.test.ts`, new `packages/app/tests/rules/builtin-evaluators.test.ts`, `apps/cli/config/`.
+- **Primary file targets:** `packages/config/src/index.ts`, `packages/app/src/services/rule-service.ts` (+ helper `packages/app/src/rules/builtin-evaluators.ts`), `config/rules/quality/coverage-cert.yaml`, `config/rules/boundary/transition-shims.yaml`, `config/rules/recommended-post-check.yaml`, `package.json`, `docs/design/downstream-tooling-absorption.md`, `packages/app/tests/rules/coverage-certification.test.ts`, new `packages/app/tests/rules/builtin-evaluators.test.ts`, `apps/cli/config/`.
 - **Dependencies:** Depends on `1611` to avoid `apps/cli/config/` bundle conflicts.
 
 ### Plan
