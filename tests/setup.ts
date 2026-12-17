@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, beforeEach } from 'bun:test';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, realpathSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -72,6 +72,27 @@ process.env.SPUR_SKIP_GLOBAL_CONFIG = 'true';
 // `process.cwd()`. The loader honours this only for unpinned calls; fixture tests
 // that pass an explicit `cwd` are unaffected.
 process.env.SPUR_SKIP_PROJECT_CONFIG = 'true';
+
+// Mirror `scripts/commands/run-tests.ts`: when invoked directly via bare `bun test <file>`,
+// a bloated macOS `$TMPDIR` (`/var/folders/.../T` with tens of thousands of entries) makes
+// Bun's ancestor `readdir()` walk stall spawned `bun test` children past the 5 s default timeout.
+// Pick the smallest OS temp directory when the ambient directory index exceeds 1 MiB.
+const BLOATED_TMPDIR_BYTES = 1_048_576;
+const dirIndexBytes = (dir: string): number => {
+    try {
+        return statSync(realpathSync(dir)).size;
+    } catch {
+        return 0;
+    }
+};
+const ambientTmp = tmpdir();
+const ambientTmpBytes = dirIndexBytes(ambientTmp);
+if (ambientTmpBytes > BLOATED_TMPDIR_BYTES) {
+    const smallerTmp = ['/tmp', '/var/tmp']
+        .filter((candidate) => existsSync(candidate) && dirIndexBytes(candidate) < ambientTmpBytes)
+        .sort((a, b) => dirIndexBytes(a) - dirIndexBytes(b))[0];
+    if (smallerTmp !== undefined) process.env.TMPDIR = smallerTmp;
+}
 
 // Registry hermeticity: `spur self serve` upserts its project root into
 // `getProjectsFilePath()` at startup (apps/server/src/serve.ts). Tests that start a

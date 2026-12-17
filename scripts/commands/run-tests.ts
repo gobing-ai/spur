@@ -110,18 +110,20 @@ function testTempRoot(): string {
     if (!ambientInsideRepo) {
         const ambientBytes = dirIndexBytes(ambient);
         if (ambientBytes <= BLOATED_TMPDIR_BYTES) return ambient;
-        const smaller = ['/tmp', '/var/tmp'].find(
-            (candidate) =>
-                existsSync(candidate) &&
-                !insideRepo(candidate) &&
-                !insideRepo(realpathSync(candidate)) &&
-                dirIndexBytes(candidate) < ambientBytes,
-        );
+        const smaller = ['/tmp', '/var/tmp']
+            .filter(
+                (candidate) =>
+                    existsSync(candidate) &&
+                    !insideRepo(candidate) &&
+                    !insideRepo(realpathSync(candidate)) &&
+                    dirIndexBytes(candidate) < ambientBytes,
+            )
+            .sort((a, b) => dirIndexBytes(a) - dirIndexBytes(b))[0];
         return smaller ?? ambient;
     }
-    const fallback = ['/tmp', '/var/tmp'].find(
-        (candidate) => existsSync(candidate) && !insideRepo(candidate) && !insideRepo(realpathSync(candidate)),
-    );
+    const fallback = ['/tmp', '/var/tmp']
+        .filter((candidate) => existsSync(candidate) && !insideRepo(candidate) && !insideRepo(realpathSync(candidate)))
+        .sort((a, b) => dirIndexBytes(a) - dirIndexBytes(b))[0];
     // Failing loudly beats a red suite that reads as a code regression.
     if (fallback === undefined) {
         throw new Error(
