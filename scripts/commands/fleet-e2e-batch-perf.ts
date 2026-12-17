@@ -18,10 +18,11 @@ import { join } from 'node:path';
 import {
     FleetIntegrationQueue,
     type IntegrationCandidate,
+    normalizeProjectPath,
     runForegroundBatch,
     WorktreeLaneService,
 } from '@gobing-ai/spur-app';
-import { createMigratedDb } from '@gobing-ai/spur-domain';
+import { createMigratedDb, ProjectClaimDao } from '@gobing-ai/spur-domain';
 
 /** One task's measured window inside a batch run. */
 export interface BatchTaskWindow {
@@ -478,6 +479,9 @@ async function runFixture(tasks: string[], maxWriters: number, memberWorkMs: num
     await git(repo, 'add', '-A');
     await git(repo, 'commit', '-qm', 'init');
     const db = await createMigratedDb({ url: ':memory:' });
+    // `drainOne`'s integrate claim is fenced on a live orchestrator claim with the same ownerEpoch;
+    // without one every drain answers null and the lane measures zero gates while still "landing".
+    await new ProjectClaimDao(db).claim(normalizeProjectPath(repo), 'orchestrator', 'batch-perf', 600_000);
     const lanes = new WorktreeLaneService({ projectPath: repo, laneRoot: join(base, 'lanes'), getDb: async () => db });
     const candidates: IntegrationCandidate[] = [];
     const memberIntervals: Array<[number, number]> = [];
@@ -512,10 +516,14 @@ async function runFixture(tasks: string[], maxWriters: number, memberWorkMs: num
     const landWhenFinished = (wbs: string): Promise<void> => {
         landing = landing.then(async () => {
             const outcome = await queue.drainOne(repo, { ownerEpoch: 1 });
-            if (outcome !== null && outcome.kind === 'landed') {
+            // A null drain is a refused claim, not a landing: failing loud keeps the receipt's gate
+            // and landing counts honest.
+            if (outcome === null) {
+                throw new Error(`batch perf: ${wbs} integrate claim refused`);
+            } else if (outcome.kind === 'landed') {
                 const window = windows.get(outcome.wbs);
                 if (window !== undefined) window.integratedAt = new Date().toISOString();
-            } else if (outcome !== null) {
+            } else {
                 throw new Error(`batch perf: ${wbs} did not land (${outcome.kind})`);
             }
         });
@@ -939,6 +947,8 @@ async function runForegroundFixture(
     await git(repo, 'add', '-A');
     await git(repo, 'commit', '-qm', 'init');
     const db = await createMigratedDb({ url: ':memory:' });
+    // Same fence as the batch lane: the integrate claim needs a live orchestrator claim at epoch 1.
+    await new ProjectClaimDao(db).claim(normalizeProjectPath(repo), 'orchestrator', 'batch-perf', 600_000);
     const lanes = new WorktreeLaneService({ projectPath: repo, laneRoot: join(base, 'lanes'), getDb: async () => db });
     const candidates: IntegrationCandidate[] = [];
     let gates = 0;
@@ -968,8 +978,9 @@ async function runForegroundFixture(
     const land = (wbs: string) => {
         landing = landing.then(async () => {
             const outcome = await queue.drainOne(repo, { ownerEpoch: 1 });
-            if (outcome !== null && outcome.kind === 'landed') landings += 1;
-            else if (outcome !== null) throw new Error(`foreground perf: ${wbs} did not land (${outcome.kind})`);
+            if (outcome === null) throw new Error(`foreground perf: ${wbs} integrate claim refused`);
+            else if (outcome.kind === 'landed') landings += 1;
+            else throw new Error(`foreground perf: ${wbs} did not land (${outcome.kind})`);
         });
         return landing;
     };
