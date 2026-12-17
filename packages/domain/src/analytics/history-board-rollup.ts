@@ -11,7 +11,6 @@ import type {
     ToolRollupRow,
 } from './forensic-query';
 import {
-    cacheWasteAggregate,
     distinctSourceFileCounts,
     type LoopQueryOptions,
     loops,
@@ -30,7 +29,6 @@ import {
     ROLLUP_DEFINITION_VERSION,
     readRollupWatermarks,
     rollupTableFreshness,
-    writeRollupWatermark,
 } from './rollup-watermark';
 import { buildTimeRangeClauses } from './selector-time-range';
 import { ALIASED_TOOL_NAME_SQL, applyToolAliases } from './tool-alias';
@@ -1740,7 +1738,8 @@ async function rebuildSkill5mAll(db: DbAdapter): Promise<void> {
 /** Re-derive daily and source-daily for the affected days from the updated bucketed tables. */
 async function recomputeDailyAndSourceDaily(db: DbAdapter, days: string[]): Promise<void> {
     if (days.length === 0) return;
-    const placeholders = days.map(() => '?').join(', ');
+    const bucketWhere = bucketDayPredicate(days);
+    const bucketParams = rawMessageDayParams(days);
     await db.batch([
         ...days.map((day) => ({ sql: 'DELETE FROM history_daily_stats WHERE day = ?', params: [day] })),
         {
@@ -1758,19 +1757,19 @@ async function recomputeDailyAndSourceDaily(db: DbAdapter, days: string[]): Prom
                            SUM(assistant_duration_ms) AS assistant_duration_ms,
                            SUM(assistant_duration_samples) AS assistant_duration_samples
                     FROM history_board_message_5m
-                    WHERE SUBSTR(bucket_start, 1, 10) IN (${placeholders})
+                    WHERE ${bucketWhere}
                     GROUP BY source, model, day
                 ), tools AS (
                     SELECT source, model, SUBSTR(bucket_start, 1, 10) AS day, SUM(calls) AS tool_calls
                     FROM history_board_tool_5m
-                    WHERE SUBSTR(bucket_start, 1, 10) IN (${placeholders})
+                    WHERE ${bucketWhere}
                     GROUP BY source, model, day
                 )
                 SELECT m.source, m.model, m.day, m.fresh_input_tokens, m.cache_read_tokens, m.cache_write_tokens,
                        m.output_tokens, m.messages, m.assistant_duration_ms, m.assistant_duration_samples,
                        COALESCE(t.tool_calls, 0)
                 FROM messages m LEFT JOIN tools t ON t.source = m.source AND t.model = m.model AND t.day = m.day`,
-            params: [...days, ...days],
+            params: [...bucketParams, ...bucketParams],
         },
         ...days.map((day) => ({
             sql: 'DELETE FROM history_board_source_daily WHERE day = ?',
@@ -1791,12 +1790,12 @@ async function recomputeDailyAndSourceDaily(db: DbAdapter, days: string[]): Prom
                                WHEN session_id NOT IN ('', 'unknown', 'session') THEN session_id
                            END) AS sessions
                     FROM history_board_message_5m
-                    WHERE SUBSTR(bucket_start, 1, 10) IN (${placeholders})
+                    WHERE ${bucketWhere}
                     GROUP BY source, day
                 ), tools AS (
                     SELECT source, SUBSTR(bucket_start, 1, 10) AS day, SUM(calls) AS tool_calls
                     FROM history_board_tool_5m
-                    WHERE SUBSTR(bucket_start, 1, 10) IN (${placeholders})
+                    WHERE ${bucketWhere}
                     GROUP BY source, day
                 ), raw_day AS (
                     SELECT source,
@@ -1812,9 +1811,24 @@ async function recomputeDailyAndSourceDaily(db: DbAdapter, days: string[]): Prom
                        COALESCE(m.sessions, 0), COALESCE(t.tool_calls, 0), r.raw_messages, r.last_imported_at
                 FROM raw_day r LEFT JOIN messages m ON m.source = r.source AND m.day = r.day
                 LEFT JOIN tools t ON t.source = r.source AND t.day = r.day`,
-            params: [...days, ...days, ...rawMessageDayParams(days)],
+            params: [...bucketParams, ...bucketParams, ...bucketParams],
         },
     ]);
+}
+
+/**
+ * Half-open `bucket_start` range predicate over 5m rollup tables so SQLite serves
+ * per-day recomputes via index range scans instead of full-table `SUBSTR(...)` scans.
+ */
+function bucketDayPredicate(days: readonly string[]): string {
+    const terms: string[] = [];
+    if (days.includes('')) terms.push("bucket_start = ''");
+    for (const day of days) {
+        if (day === '') continue;
+        terms.push('(bucket_start >= ? AND bucket_start < ?)');
+    }
+    if (terms.length === 0) return '0';
+    return terms.join(' OR ');
 }
 
 /**
@@ -1887,19 +1901,19 @@ function sessionStatsOps(scope: string[] | null): DbBatchOp[] {
                        SUM(CASE WHEN role = 'assistant' THEN COALESCE(duration_ms, 0) ELSE 0 END) AS assistant_duration_ms,
                        SUM(CASE WHEN role = 'assistant' AND duration_ms > 0 THEN 1 ELSE 0 END) AS assistant_duration_samples
                 FROM selected GROUP BY source, session_id
-            ), tool_counts AS (
-                SELECT m.source, m.session_id, COUNT(*) AS tool_calls,
-                       SUM(tc.status = 'error') AS errors
+            ), tool_by_name AS (
+                SELECT m.source, m.session_id, ${RESOLVED_TOOL_NAME_SQL} AS tool_name,
+                       COUNT(*) AS calls, SUM(tc.status = 'error') AS errors
                 FROM selected m JOIN history_tool_call tc ON tc.message_hash = m.record_hash
-                GROUP BY m.source, m.session_id
+                GROUP BY m.source, m.session_id, ${RESOLVED_TOOL_NAME_SQL}
+            ), tool_counts AS (
+                SELECT source, session_id, SUM(calls) AS tool_calls, SUM(errors) AS errors
+                FROM tool_by_name
+                GROUP BY source, session_id
             ), tool_ranks AS (
                 SELECT source, session_id, tool_name,
                        ROW_NUMBER() OVER (PARTITION BY source, session_id ORDER BY (tool_name != 'unknown') DESC, calls DESC, tool_name ASC) AS rank
-                FROM (
-                    SELECT m.source, m.session_id, ${RESOLVED_TOOL_NAME_SQL} AS tool_name, COUNT(*) AS calls
-                    FROM selected m JOIN history_tool_call tc ON tc.message_hash = m.record_hash
-                    GROUP BY m.source, m.session_id, ${RESOLVED_TOOL_NAME_SQL}
-                )
+                FROM tool_by_name
             ), last_messages AS (
                 SELECT source, session_id, record_hash, role,
                        ROW_NUMBER() OVER (
@@ -2074,14 +2088,9 @@ async function recomputeLoopFindings(db: DbAdapter, sessionScope: string[] | nul
     await db.batch(ops);
 }
 
-/** Write the watermark forwarded from `imported_at` for every rollup table. */
+/** Write the watermark forwarded from `imported_at` for every rollup table in one batch. */
 async function writeAllWatermarks(db: DbAdapter, watermark: string): Promise<void> {
-    for (const table of ALL_ROLLUP_TABLES) {
-        await writeRollupWatermark(db, table, {
-            importedAtWatermark: watermark,
-            definitionVersion: ROLLUP_DEFINITION_VERSION,
-        });
-    }
+    await db.batch(ALL_ROLLUP_TABLES.map((table) => watermarkUpsertOp(table, watermark, ROLLUP_DEFINITION_VERSION)));
 }
 
 /** Full-rebuild fallback (no watermark, or a definition-version mismatch). */
@@ -2095,7 +2104,6 @@ async function rebuildAllRollups(db: DbAdapter): Promise<void> {
     const loopRows = await loops(db, ALL_HISTORY);
     const tokenSteps = await topStepsByTokens(db, ALL_HISTORY, RANK_DEPTH);
     const durationSteps = await topStepsByDuration(db, ALL_HISTORY, RANK_DEPTH);
-    const waste = await cacheWasteAggregate(db, ALL_HISTORY);
     const cacheWasteSteps = await topCacheWasteSteps(db, ALL_HISTORY, RANK_DEPTH);
     const skillRows = await skillCallRollup(db);
     // R2: the per-source `files` metric has ONE source of truth — the import checkpoint, one
@@ -2126,8 +2134,6 @@ async function rebuildAllRollups(db: DbAdapter): Promise<void> {
         cacheWasteSteps,
         skill5m: skillRows,
     });
-    void waste;
-    await writeAllWatermarks(db, await newestImportedAt(db));
 }
 
 /**
@@ -2227,10 +2233,9 @@ const SKILL_LATE_BUCKET_LIMIT = 500;
  */
 async function lateSkillResultBuckets(
     db: DbAdapter,
-    watermark: string,
+    sessions: readonly string[] | null,
     alreadyAffected: ReadonlySet<string>,
 ): Promise<{ buckets: string[]; fullRebuild: boolean }> {
-    const sessions = await deltaSessionScope(db, watermark);
     if (sessions === null) return { buckets: [], fullRebuild: true };
     if (sessions.length === 0) return { buckets: [], fullRebuild: false };
     const placeholders = sessions.map(() => '?').join(', ');
@@ -2284,15 +2289,14 @@ export async function refreshHistoryBoardRollupsIncremental(db: DbAdapter): Prom
         await applyToolAliases(db, { sources: deltaSources, since: messageWm.importedAtWatermark });
     }
     const affected = await affectedBucketsWithRange(db, messageWm.importedAtWatermark);
+    // Compute the delta session scope ONCE — shared by lateSkillResultBuckets and the post-pass
+    // (recomputeKeyedAggregates + recomputeLoopFindings) instead of scanning history_message twice.
+    const deltaSessions = await deltaSessionScope(db, messageWm.importedAtWatermark);
     // E93 1029: outcome updates rewrite history_skill_call in place without bumping
     // imported_at, so skill buckets can change with no message-delta row in them.
     // Rebuild those buckets BEFORE the main loop; the pre-pass advances no watermark
     // (pure idempotent repair — an interruption just repeats it next run).
-    const skillLate = await lateSkillResultBuckets(
-        db,
-        messageWm.importedAtWatermark,
-        new Set(affected.map((a) => a.bucket)),
-    );
+    const skillLate = await lateSkillResultBuckets(db, deltaSessions, new Set(affected.map((a) => a.bucket)));
     if (skillLate.fullRebuild) {
         await rebuildSkill5mAll(db);
     } else {
@@ -2373,21 +2377,15 @@ export async function refreshHistoryBoardRollupsIncremental(db: DbAdapter): Prom
     if (affected.length === 0) {
         await deriveDimensionMarts(db, days);
     }
-    // One deltaSessionScope call feeds both recomputeKeyedAggregates and
-    // recomputeLoopFindings — same scope, two consumers. null (a delta wider than
-    // SESSION_SCOPE_LIMIT) means both fall back to the full recompute.
-    const sessionScope = affected.length > 0 ? await deltaSessionScope(db, messageWm.importedAtWatermark) : null;
+    // Reuse the deltaSessionScope already computed above for both recomputeKeyedAggregates and
+    // recomputeLoopFindings. null (delta wider than SESSION_SCOPE_LIMIT or empty affected) means full recompute.
+    const sessionScope = affected.length > 0 ? deltaSessions : null;
     await recomputeKeyedAggregates(db, sessionScope);
     await recomputeRankedSteps(db);
     await recomputeLoopFindings(db, sessionScope);
 
-    // The post-pass tables are now consistent — advance their watermarks last.
-    for (const table of POST_WATERMARK_TABLES) {
-        await writeRollupWatermark(db, table, {
-            importedAtWatermark: advanced,
-            definitionVersion: ROLLUP_DEFINITION_VERSION,
-        });
-    }
+    // The post-pass tables are now consistent — advance their watermarks last in one atomic batch.
+    await db.batch(POST_WATERMARK_TABLES.map((table) => watermarkUpsertOp(table, advanced, ROLLUP_DEFINITION_VERSION)));
 }
 
 // Re-export from here so ROLLUP_DEFINITION_VERSION is reachable at the frozen location.

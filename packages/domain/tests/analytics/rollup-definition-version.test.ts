@@ -31,6 +31,7 @@ const PINNED_DERIVATION_DIGEST: Record<string, string> = {
     v5: '09c671a793c96179212f92a8382b20d8adc03db3629bf93af74775845cef3a25',
     v6: '459b778d690941ba035280dc5f2c1e0ed6717d321fa94f6665e140bfb253d6aa',
     v7: 'a030f2ec4f9cc0603ebb1444779554005a83bfdb59af65702997e526c00f5e1a',
+    v8: '5fc7e442d089f189a6d8ec0789f1935753785d15dbb30f44e8fee3ac59eb07c1',
 };
 
 const EMPTY_SEED: HistoryBoardRollupSeed = {

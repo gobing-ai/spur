@@ -9,9 +9,9 @@
 // `spur-dev.ts build-cli` patches the variable specifier in ts-runtime's
 // dist to a string literal at build time so it resolves at runtime.
 import './sanitize-env';
-import '@gobing-ai/ts-db';
 import { Command } from '@commander-js/extra-typings';
-import { disposeDecisionServices, loadGlobalEnvFile } from '@gobing-ai/spur-app';
+import { disposeDecisionServices } from '@gobing-ai/spur-app';
+import { loadGlobalEnvFile } from '@gobing-ai/spur-app/global-env';
 import { getEnvVar, getEnvVars, type SpurAppConfig, type SpurConfig } from '@gobing-ai/spur-config';
 import { loadSpurConfig, resolveConfigFile } from '@gobing-ai/spur-config/loader';
 import type { DbAdapter } from '@gobing-ai/spur-domain';
@@ -64,6 +64,12 @@ async function loadProjectConfigOrNull(root: string): Promise<SpurConfig | null>
 /** Run the Spur CLI with explicit argv and injectable runtime dependencies. */
 export async function main(argv = process.argv.slice(2), options: MainOptions = {}): Promise<number> {
     const output = options.output ?? consoleOutput;
+    // Fast-path bare `--version` / `-V` before constructing all 107 Commander subcommands,
+    // except when a caller explicitly injected a DB adapter (bootstrap lifecycle tests).
+    if (options.db === undefined && argv.length === 1 && (argv[0] === '--version' || argv[0] === '-V')) {
+        output.write(`${CLI_CONFIG.binaryVersion}\n`);
+        return 0;
+    }
     let exitCode = 0;
 
     const cwd = options.cwd ?? process.cwd();
@@ -314,10 +320,12 @@ function requestsJsonFormat(argv: readonly string[]): boolean {
 /** CLI entry point extracted for test coverage. Does NOT call process.exit(). */
 export async function runCli(): Promise<number> {
     const argv = process.argv.slice(2);
+    const isMetaFlag =
+        argv.length === 1 && (argv[0] === '--version' || argv[0] === '-V' || argv[0] === '--help' || argv[0] === '-h');
     // Machine-wide settings live in `~/.config/spur/.env` (template: `.env.example`), so the
     // LaunchAgent gateway, `spur mcp --gateway` and every child see the same tokens and ports.
     // Explicit exports still win, and the suite must never read the operator's real file.
-    if (getEnvVar('NODE_ENV') !== 'test') {
+    if (!isMetaFlag && getEnvVar('NODE_ENV') !== 'test') {
         await loadGlobalEnvFile({ cwd: process.cwd(), env: getEnvVars() });
     }
     if (shouldRenderBanner(argv)) {

@@ -28,7 +28,9 @@ import type { DbAdapter } from '@gobing-ai/ts-db';
 // evidence_kind, status) with representative-invocation counts, and the legacy
 // breakdown arrays narrow to confirmed loads (evidence_kind='load' AND
 // status='ok'). Marts materialized under v6 must rebuild.
-export const ROLLUP_DEFINITION_VERSION = 'v7';
+// v8: index-served half-open bucket_start range scans in recomputeDailyAndSourceDaily
+// and single-pass tool_by_name CTE in sessionStatsOps (round-4 performance overhaul).
+export const ROLLUP_DEFINITION_VERSION = 'v8';
 
 /** A table with no watermark row reports this sentinel state (empty watermark → stale). */
 export const EMPTY_ROLLUP_WATERMARK: RollupWatermarkState = {

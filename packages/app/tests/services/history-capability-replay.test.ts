@@ -8,6 +8,7 @@ import {
     createMigratedDb,
     type DbAdapter,
     historyBoardSkillBreakdownFromRollup,
+    ROLLUP_DEFINITION_VERSION,
 } from '@gobing-ai/spur-domain';
 import type { CapabilityOrigin } from '@gobing-ai/ts-llm-jsonl-importer';
 import { refreshHistoryRollups } from '../../src/services/history-analysis-service';
@@ -550,7 +551,7 @@ describe('history capability replay (1030)', () => {
         expect(refresh.status).toBe('refreshed');
         const watermarks = await watermarkRows(harness.db);
         expect(watermarks.length).toBeGreaterThan(0);
-        for (const wm of watermarks) expect(wm.definition_version).toBe('v7');
+        for (const wm of watermarks) expect(wm.definition_version).toBe(ROLLUP_DEFINITION_VERSION);
         const skill5m = await skill5mRows(harness.db);
         expect(skill5m.some((r) => r.skill_name === 'legacy-board-row')).toBe(false);
 

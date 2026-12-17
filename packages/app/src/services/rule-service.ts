@@ -24,7 +24,6 @@ import {
     RuleEngine,
     type RuleEngineEvents,
     type RuleEngineResult,
-    type RulePersistenceAdapter,
 } from '@gobing-ai/ts-rule-engine';
 import type { FileSystem } from '@gobing-ai/ts-runtime';
 import { configuredSecretValues, redactAndBound } from '../observability/agent-execution';
@@ -50,15 +49,30 @@ const RULE_WALK_EXCLUDES = new Set(['.spur', 'vendors', '.rulesync', '.tmp', '.z
  * `.zvec-grep/` at any depth so `discoverFiles` never walks gitignored or vendor subtrees.
  */
 function createCachedRuleFileSystem(base: FileSystem, _cwd: string): FileSystem {
+    const existsCache = new Map<string, Promise<boolean>>();
     const dirCache = new Map<string, Promise<string[]>>();
     const statCache = new Map<string, Promise<Awaited<ReturnType<FileSystem['stat']>>>>();
     const fileCache = new Map<string, Promise<string>>();
 
     const readFileStream = base.readFileStream?.bind(base);
     const realPath = base.realPath?.bind(base);
+    const invalidate = (path: string): void => {
+        const key = resolve(path);
+        existsCache.delete(key);
+        fileCache.delete(key);
+        statCache.delete(key);
+    };
 
     return {
-        exists: (path) => base.exists(path),
+        exists: (path) => {
+            const key = resolve(path);
+            let cached = existsCache.get(key);
+            if (cached === undefined) {
+                cached = Promise.resolve(base.exists(path));
+                existsCache.set(key, cached);
+            }
+            return cached;
+        },
         readFile: (path) => {
             const key = resolve(path);
             let cached = fileCache.get(key);
@@ -70,14 +84,17 @@ function createCachedRuleFileSystem(base: FileSystem, _cwd: string): FileSystem 
         },
         ...(readFileStream ? { readFileStream } : {}),
         writeFile: (path, content) => {
-            fileCache.delete(resolve(path));
+            invalidate(path);
             return base.writeFile(path, content);
         },
         appendFile: (path, content) => {
-            fileCache.delete(resolve(path));
+            invalidate(path);
             return base.appendFile(path, content);
         },
-        ensureDir: (path) => base.ensureDir(path),
+        ensureDir: (path) => {
+            invalidate(path);
+            return base.ensureDir(path);
+        },
         readDir: (path) => {
             const key = resolve(path);
             let cached = dirCache.get(key);
@@ -89,9 +106,19 @@ function createCachedRuleFileSystem(base: FileSystem, _cwd: string): FileSystem 
             }
             return cached;
         },
-        deleteFile: (path) => base.deleteFile(path),
-        rename: (src, dest) => base.rename(src, dest),
-        copy: (src, dest) => base.copy(src, dest),
+        deleteFile: (path) => {
+            invalidate(path);
+            return base.deleteFile(path);
+        },
+        rename: (src, dest) => {
+            invalidate(src);
+            invalidate(dest);
+            return base.rename(src, dest);
+        },
+        copy: (src, dest) => {
+            invalidate(dest);
+            return base.copy(src, dest);
+        },
         stat: (path) => {
             const key = resolve(path);
             let cached = statCache.get(key);
@@ -356,7 +383,7 @@ export class RuleService {
         let result: RuleEngineResult;
         if (verbose && !json) {
             const [engineResult, enabled] = await this.evaluateVerbose(
-                engineOptions,
+                engine,
                 filteredRules,
                 color,
                 stopOnFirst,
@@ -446,27 +473,20 @@ export class RuleService {
     async validate(opts: RuleValidateOptions): Promise<RuleValidateServiceResult> {
         const { source, validateSchema, json, enveloped } = opts;
 
-        const errors = await this.collectValidationErrors(source, validateSchema);
-        if (errors !== null) {
-            const jsonPayload = { valid: false, kind: source.kind, source: source.value, errors };
+        const validation = await this.loadForValidation(source, validateSchema);
+        if (!validation.ok) {
+            const jsonPayload = { valid: false, kind: source.kind, source: source.value, errors: validation.errors };
             if (json) {
                 this.context.output.write(toEnvelopeJson(jsonPayload, { enveloped }));
             } else {
                 this.context.output.error(
-                    `invalid ${source.kind}: ${source.value}\n${errors.map((e) => `  - ${e}`).join('\n')}`,
+                    `invalid ${source.kind}: ${source.value}\n${validation.errors.map((e) => `  - ${e}`).join('\n')}`,
                 );
             }
             return { ...jsonPayload, exitCode: 1 };
         }
 
-        const loadedRules =
-            source.kind === 'file'
-                ? (await loadRuleFile(source.value, validateSchema === undefined ? undefined : { validateSchema }))
-                      .rules
-                : await loadPresetRules(source.value, {
-                      roots: await this.ruleRoots(),
-                      validateSchema,
-                  });
+        const loadedRules = validation.rules;
 
         const ruleIds = loadedRules.map((r) => r.id).sort();
         const jsonPayload = {
@@ -661,7 +681,7 @@ export class RuleService {
      * stdout clean for the final result. Returns the same aggregate shape as a batch run.
      */
     private async evaluateVerbose(
-        engineOptions: { persistence?: RulePersistenceAdapter; runId: string; runMeta: Record<string, unknown> },
+        engine: RuleEngine,
         rules: readonly ConstraintRule[],
         color: Colorize,
         stopOnFirst?: FailOnSeverity,
@@ -672,12 +692,7 @@ export class RuleService {
         const disabledRules = rules.filter((r) => r.enabled === false);
         const enabledCount = enabledRules.length;
         const totalCount = rules.length;
-
-        const engine = new RuleEngine({
-            ...engineOptions,
-            events: localBus,
-            fileSystem: createCachedRuleFileSystem(this.context.fs, this.context.cwd),
-        });
+        const rulesById = new Map(rules.map((r) => [r.id, r]));
 
         // Header: show total rule count (enabled + disabled).
         const noun = totalCount === 1 ? 'rule' : 'rules';
@@ -696,7 +711,7 @@ export class RuleService {
             // Shift index past the disabled rules so counter is continuous across all rules.
             const shifted = index + disabledRules.length;
             const counter = color.dim(`[${shifted}/${total + disabledRules.length}]`);
-            const rule = rules.find((r) => r.id === ruleId);
+            const rule = rulesById.get(ruleId);
             const type = color.dim(rule ? `(${rule.evaluator.type})` : '');
             this.context.output.error(`${color.dim('▶')} ${counter} ${ruleId} ${type}`);
         });
@@ -858,39 +873,46 @@ export class RuleService {
     }
 
     /**
-     * Validate the source and return its error messages, or `null` when it is valid.
+     * Validate and load the source in a single pass so valid callers do not parse the file/preset twice.
      */
-    private async collectValidationErrors(
+    private async loadForValidation(
         source: { kind: 'file' | 'preset'; value: string },
         validateSchema: boolean | undefined,
-    ): Promise<string[] | null> {
+    ): Promise<{ ok: true; rules: ConstraintRule[] } | { ok: false; errors: string[] }> {
         const { cwd, fs } = this.context;
         if (source.kind === 'file') {
             const absolute = resolve(cwd, source.value);
-            if (!(await fs.exists(absolute))) return [`File not found: ${absolute}`];
+            if (!(await fs.exists(absolute))) return { ok: false, errors: [`File not found: ${absolute}`] };
             try {
-                await loadRuleFile(absolute, validateSchema === undefined ? undefined : { validateSchema });
-                return null;
+                const { rules } = await loadRuleFile(
+                    absolute,
+                    validateSchema === undefined ? undefined : { validateSchema },
+                );
+                return { ok: true, rules };
             } catch (error) {
-                return [this.errorText(error)];
+                return { ok: false, errors: [this.errorText(error)] };
             }
         }
 
-        if (!(await this.presetFileExists(source.value))) {
-            return [`Preset "${source.value}" not found in any rules root (${(await this.ruleRoots()).join(', ')})`];
+        const roots = await this.ruleRoots();
+        if (!(await this.presetFileExists(source.value, roots))) {
+            return {
+                ok: false,
+                errors: [`Preset "${source.value}" not found in any rules root (${roots.join(', ')})`],
+            };
         }
         try {
-            await loadPresetRules(source.value, { roots: await this.ruleRoots(), validateSchema });
-            return null;
+            const rules = await loadPresetRules(source.value, { roots, validateSchema });
+            return { ok: true, rules };
         } catch (error) {
-            return [this.errorText(error)];
+            return { ok: false, errors: [this.errorText(error)] };
         }
     }
 
     /** True when a `<name>.{yaml,yml,json}` preset file exists in any configured root. */
-    private async presetFileExists(name: string): Promise<boolean> {
+    private async presetFileExists(name: string, roots?: readonly string[]): Promise<boolean> {
         const { fs } = this.context;
-        for (const root of await this.ruleRoots()) {
+        for (const root of roots ?? (await this.ruleRoots())) {
             for (const ext of ['yaml', 'yml', 'json']) {
                 if (await fs.exists(join(root, `${name}.${ext}`))) return true;
             }
@@ -903,8 +925,7 @@ export class RuleService {
         return error instanceof Error ? error.message : String(error);
     }
 
-    private async listPresetRules(preset: string): Promise<RuleListEntry[]> {
-        const rules = await loadPresetRules(preset, { roots: await this.ruleRoots() });
+    private formatPresetRules(preset: string, rules: readonly ConstraintRule[]): RuleListEntry[] {
         return rules
             .map((rule) => ({
                 id: rule.id,
@@ -916,26 +937,16 @@ export class RuleService {
             }))
             .sort(compareRuleEntries);
     }
+
+    private async listPresetRules(preset: string): Promise<RuleListEntry[]> {
+        const rules = await loadPresetRules(preset, { roots: await this.ruleRoots() });
+        return this.formatPresetRules(preset, rules);
+    }
     /**
-     * Discover all root-level preset files across rule roots, resolve their rules,
+     * Discover all root-level preset files across rule roots, resolve their rules in a single pass,
      * and return a sorted list. Skipped presets (load failure) are silently omitted.
      */
     private async listAvailablePresets(): Promise<RuleListPresetEntry[]> {
-        const presetNames = await this.discoverRootPresetNames();
-        const entries: RuleListPresetEntry[] = [];
-        for (const name of presetNames) {
-            try {
-                const rules = await this.listPresetRules(name);
-                entries.push({ name, ruleCount: rules.length, rules });
-            } catch {
-                // preset failed to load — skip
-            }
-        }
-        return entries;
-    }
-
-    /** Collect unique preset names from root-level YAML/JSON files across all rule roots. */
-    private async discoverRootPresetNames(): Promise<string[]> {
         const candidates = new Set<string>();
         for (const layer of await this.existingRuleSourceLayers()) {
             const entries = await this.context.fs.readDir(layer.path);
@@ -947,17 +958,18 @@ export class RuleService {
                 if (stats[i]?.isFile()) candidates.add(name);
             });
         }
-        const names: string[] = [];
         const roots = await this.ruleRoots();
-        for (const name of candidates) {
+        const entries: RuleListPresetEntry[] = [];
+        for (const name of [...candidates].sort()) {
             try {
-                await loadPresetRules(name, { roots });
-                names.push(name);
+                const rawRules = await loadPresetRules(name, { roots });
+                const rules = this.formatPresetRules(name, rawRules);
+                entries.push({ name, ruleCount: rules.length, rules });
             } catch {
                 // not a valid preset — skip
             }
         }
-        return names.sort();
+        return entries;
     }
 
     private async listDiscoveredRuleFiles(): Promise<RuleListServiceResult> {
@@ -992,12 +1004,23 @@ export class RuleService {
             }
         }
 
-        const categoryNames = [...new Set(files.flatMap((file) => this.categoryName(file.path) ?? []))].sort();
+        const byCategory = new Map<string, RuleListFileEntry[]>();
+        const uncategorized: RuleListFileEntry[] = [];
+        for (const file of files) {
+            const cat = this.categoryName(file.path);
+            if (cat === null) {
+                uncategorized.push(file);
+            } else {
+                const list = byCategory.get(cat) ?? [];
+                list.push(file);
+                byCategory.set(cat, list);
+            }
+        }
+        const categoryNames = [...byCategory.keys()].sort();
         const categories = categoryNames.map((name) => ({
             name,
-            files: files.filter((file) => file.path.startsWith(`${name}/`)),
+            files: byCategory.get(name) ?? [],
         }));
-        const uncategorized = files.filter((file) => this.categoryName(file.path) === null);
 
         return {
             preset: undefined,
@@ -1035,25 +1058,24 @@ export class RuleService {
     }
 
     private async listCategoryDirs(root: string): Promise<string[]> {
-        const entries = await this.context.fs.readDir(root);
-        const dirs: string[] = [];
-        for (const entry of entries.sort()) {
-            if (entry === 'presets') continue;
-            const stat = await this.context.fs.stat(join(root, entry));
-            if (stat?.isDirectory()) dirs.push(entry);
-        }
-        return dirs;
+        const entries = (await this.context.fs.readDir(root)).filter((e) => e !== 'presets').sort();
+        const stats = await Promise.all(entries.map((entry) => this.context.fs.stat(join(root, entry))));
+        return entries.filter((_, i) => stats[i]?.isDirectory());
     }
 
     private async listRuleFiles(root: string, relativeDir: string): Promise<string[]> {
         const { fs } = this.context;
         const dir = join(root, relativeDir);
-        const entries = await fs.readDir(dir);
+        const entries = (await fs.readDir(dir)).sort();
+        const stats = await Promise.all(
+            entries.map((entry) => fs.stat(join(root, relativeDir.length === 0 ? entry : join(relativeDir, entry)))),
+        );
         const files: string[] = [];
-        for (const entry of entries.sort()) {
+        for (let i = 0; i < entries.length; i++) {
+            const entry = entries[i];
+            if (entry === undefined) continue;
+            const stat = stats[i];
             const relativePath = relativeDir.length === 0 ? entry : join(relativeDir, entry);
-            const absolutePath = join(root, relativePath);
-            const stat = await fs.stat(absolutePath);
             if (stat?.isDirectory()) {
                 files.push(...(await this.listRuleFiles(root, relativePath)));
             } else if (stat?.isFile() && /\.(ya?ml|json)$/i.test(entry)) {

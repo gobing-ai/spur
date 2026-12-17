@@ -149,17 +149,9 @@ export async function messageRollup(
 ): Promise<MessageRollupRow[]> {
     const { where, params } = buildMessageWhere(sel);
     const wm = applyWatermarkToWhere(where, opts?.watermark);
+    const dedupWhere = withStepPredicates(wm.where, MESSAGE_DEDUP);
     return db.queryAll<MessageRollupRow>(
-        `WITH filtered AS (
-             SELECT m.source, m.session_id, m.model, m.ts, m.input_tokens, m.output_tokens,
-                    m.cache_read_tokens, m.cache_write_tokens, m.cost_usd, m.role, m.duration_ms,
-                    m.disposition,
-                    ROW_NUMBER() OVER (PARTITION BY m.request_id ORDER BY m.rowid DESC) AS rn,
-                    m.request_id
-             FROM history_message m
-             ${wm.where}
-         ),
-         selected AS (
+        `WITH selected AS (
              SELECT source,
                     COALESCE(
                         NULLIF(NULLIF(model, ''), 'unknown'),
@@ -170,7 +162,8 @@ export async function messageRollup(
                     ) AS model,
                     ts, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens,
                     cost_usd, role, duration_ms, disposition
-             FROM filtered WHERE request_id IS NULL OR rn = 1
+             FROM history_message m
+             ${dedupWhere}
          )
          SELECT source, model, DATE(ts) AS day,
                 COUNT(*) AS messages,
@@ -358,17 +351,12 @@ export async function bySession(
         assistantDurationUnmeasured: number;
         state: 'complete' | 'in-progress';
     }>(
-        `WITH filtered AS (
+        `WITH selected AS (
              SELECT m.record_hash, m.ts, m.input_tokens, m.cache_read_tokens, m.output_tokens,
                     m.session_id, m.source, m.model, m.cost_usd, m.role, m.duration_ms,
-                    m.rowid AS source_rowid, m.seq, m.disposition,
-                    ROW_NUMBER() OVER (PARTITION BY m.request_id ORDER BY m.rowid DESC) AS rn,
-                    m.request_id
+                    m.rowid AS source_rowid, m.seq, m.disposition
              FROM history_message m
-             ${sessionWhere}
-         ),
-         selected AS (
-             SELECT * FROM filtered WHERE request_id IS NULL OR rn = 1
+             ${withStepPredicates(sessionWhere, MESSAGE_DEDUP)}
          ),
          message_stats AS (
              SELECT source, session_id,
@@ -567,19 +555,25 @@ export async function bySessionPage(
         ? SESSION_SORT_COLUMNS[input.sortBy]
         : SESSION_SORT_COLUMNS.start;
     const dir = input.sortDir.toLowerCase() === 'asc' ? 'ASC' : 'DESC';
+    const needsToolSort = input.sortBy === 'toolCalls';
+    const tcCountsJoin = needsToolSort
+        ? `LEFT JOIN (
+                 SELECT c.source, c.session_id, COUNT(*) AS cnt
+                 FROM history_message c
+                 CROSS JOIN history_tool_call tc_c ON tc_c.message_hash = c.record_hash
+                 ${sessionWhere.replaceAll('m.', 'c.')}
+                 GROUP BY c.source, c.session_id
+             ) tc_counts ON tc_counts.source = m.source AND tc_counts.session_id = m.session_id`
+        : '';
+    const tcCountsParams = needsToolSort ? [...params, ...wm.params] : [];
 
     const msgRows = await db.queryAll<SessionMessageStatRow>(
-        `WITH filtered AS (
+        `WITH selected AS (
              SELECT m.record_hash, m.ts, m.input_tokens, m.cache_read_tokens, m.output_tokens,
                     m.session_id, m.source, m.model, m.cost_usd, m.role, m.duration_ms,
-                    m.rowid AS source_rowid, m.seq, m.disposition,
-                    ROW_NUMBER() OVER (PARTITION BY m.request_id ORDER BY m.rowid DESC) AS rn,
-                    m.request_id
+                    m.rowid AS source_rowid, m.seq, m.disposition
              FROM history_message m
-             ${sessionWhere}
-         ),
-         selected AS (
-             SELECT * FROM filtered WHERE request_id IS NULL OR rn = 1
+             ${withStepPredicates(sessionWhere, MESSAGE_DEDUP)}
          ),
          message_stats AS (
              SELECT m.source, m.session_id,
@@ -595,15 +589,9 @@ export async function bySessionPage(
                     SUM(COALESCE(m.output_tokens, 0)) AS output_tokens,
                     SUM(m.cost_usd) AS cost_usd,
                     SUM(CASE WHEN m.role = 'assistant' AND m.disposition <> 'poll-duplicate' THEN COALESCE(m.duration_ms, 0) ELSE 0 END) AS assistant_duration_ms,
-                    SUM(CASE WHEN m.role = 'assistant' AND m.duration_ms IS NULL AND m.disposition <> 'poll-duplicate' THEN 1 ELSE 0 END) AS assistant_duration_unmeasured,
-                    COALESCE(tc_counts.cnt, 0) AS tool_calls
+                    SUM(CASE WHEN m.role = 'assistant' AND m.duration_ms IS NULL AND m.disposition <> 'poll-duplicate' THEN 1 ELSE 0 END) AS assistant_duration_unmeasured${needsToolSort ? ',\n                    COALESCE(tc_counts.cnt, 0) AS tool_calls' : ''}
              FROM selected m
-             LEFT JOIN (
-                 SELECT c.source, c.session_id, COUNT(*) AS cnt
-                 FROM filtered c
-                 CROSS JOIN history_tool_call tc_c ON tc_c.message_hash = c.record_hash
-                 GROUP BY c.source, c.session_id
-             ) tc_counts ON tc_counts.source = m.source AND tc_counts.session_id = m.session_id
+             ${tcCountsJoin}
              GROUP BY m.source, m.session_id
          ),
          last_messages AS (
@@ -627,6 +615,7 @@ export async function bySessionPage(
          LIMIT ? OFFSET ?`,
         ...params,
         ...wm.params,
+        ...tcCountsParams,
         input.limit,
         input.offset,
     );
@@ -1128,19 +1117,15 @@ export async function cacheWasteAggregate(
         `SELECT COUNT(*) AS steps, SUM(m.input_tokens) AS inputTokens
          FROM history_message m
          ${wastePredicate}
-        AND NOT EXISTS (
-            SELECT 1 FROM history_message previous
-            WHERE previous.source = m.source AND previous.session_id = m.session_id
-              AND previous.role = 'assistant'
-              AND previous.seq = (
-                  SELECT MAX(earlier.seq) FROM history_message earlier
-                  WHERE earlier.source = m.source AND earlier.session_id = m.session_id
-                    AND earlier.role = 'assistant' AND earlier.seq < m.seq
-              )
-              AND previous.model IS NOT NULL AND previous.model != '' AND previous.model != 'unknown'
-              AND m.model IS NOT NULL AND m.model != '' AND m.model != 'unknown'
-              AND previous.model != m.model
-        )
+         AND NOT (
+             m.model IS NOT NULL AND m.model != '' AND m.model != 'unknown'
+             AND COALESCE((
+                 SELECT previous.model FROM history_message previous
+                 WHERE previous.source = m.source AND previous.session_id = m.session_id
+                   AND previous.role = 'assistant' AND previous.seq < m.seq
+                 ORDER BY previous.seq DESC LIMIT 1
+             ), '') NOT IN ('', 'unknown', m.model)
+         )
          LIMIT ?`,
         ...params,
         CACHE_WASTE_MIN_INPUT_TOKENS,
@@ -1180,18 +1165,14 @@ export async function topCacheWasteSteps(
                 m.output_tokens AS outputTokens, m.cost_usd AS costUsd, m.duration_ms AS durationMs
          FROM history_message m
          ${wastePredicate2}
-         AND NOT EXISTS (
-             SELECT 1 FROM history_message previous
-             WHERE previous.source = m.source AND previous.session_id = m.session_id
-               AND previous.role = 'assistant'
-               AND previous.seq = (
-                   SELECT MAX(earlier.seq) FROM history_message earlier
-                   WHERE earlier.source = m.source AND earlier.session_id = m.session_id
-                     AND earlier.role = 'assistant' AND earlier.seq < m.seq
-               )
-               AND previous.model IS NOT NULL AND previous.model != '' AND previous.model != 'unknown'
-               AND m.model IS NOT NULL AND m.model != '' AND m.model != 'unknown'
-               AND previous.model != m.model
+         AND NOT (
+             m.model IS NOT NULL AND m.model != '' AND m.model != 'unknown'
+             AND COALESCE((
+                 SELECT previous.model FROM history_message previous
+                 WHERE previous.source = m.source AND previous.session_id = m.session_id
+                   AND previous.role = 'assistant' AND previous.seq < m.seq
+                 ORDER BY previous.seq DESC LIMIT 1
+             ), '') NOT IN ('', 'unknown', m.model)
          )
          ORDER BY ${inputOrder} DESC
          LIMIT ?`,
@@ -1439,16 +1420,11 @@ export async function bucketedTokenSeries(
         const keyExpr = dim === 'tool' ? RESOLVED_TOOL_NAME_SQL : HISTORY_SKILL_NAME_SQL;
         const outerFilter = dim === 'skill' ? "WHERE key <> '' AND key <> 'unknown'" : '';
         return db.queryAll<BucketedTokenRow>(
-            `WITH filtered AS (
+            `WITH deduped AS (
                  SELECT m.record_hash, m.ts, m.source, m.session_id, m.seq, m.rowid, m.role,
-                        m.input_tokens, m.cache_read_tokens, m.output_tokens,
-                        ROW_NUMBER() OVER (PARTITION BY m.request_id ORDER BY m.rowid DESC) AS rn,
-                        m.request_id
+                        m.input_tokens, m.cache_read_tokens, m.output_tokens
                  FROM history_message m
-                 ${wm.where}
-             ),
-             deduped AS (
-                 SELECT * FROM filtered WHERE request_id IS NULL OR rn = 1
+                 ${withStepPredicates(wm.where, MESSAGE_DEDUP)}
              ),
              enriched AS (
                  SELECT m.*,
@@ -1496,15 +1472,10 @@ export async function bucketedTokenSeries(
             ? "COALESCE(NULLIF(NULLIF(m.model, ''), 'unknown'), MAX(CASE WHEN m.model IS NOT NULL AND m.model != '' AND m.model != 'unknown' THEN m.model END) OVER (PARTITION BY m.source, m.session_id), NULLIF(m.model, ''), 'unknown')"
             : 'm.source';
     return db.queryAll<BucketedTokenRow>(
-        `WITH filtered AS (
-             SELECT m.input_tokens, m.cache_read_tokens, m.output_tokens, m.ts, m.source, m.session_id, m.model,
-                    ROW_NUMBER() OVER (PARTITION BY m.request_id ORDER BY m.rowid DESC) AS rn,
-                    m.request_id
+        `WITH deduped AS (
+             SELECT m.input_tokens, m.cache_read_tokens, m.output_tokens, m.ts, m.source, m.session_id, m.model
              FROM history_message m
-             ${wm.where}
-         ),
-         deduped AS (
-             SELECT * FROM filtered WHERE request_id IS NULL OR rn = 1
+             ${withStepPredicates(wm.where, MESSAGE_DEDUP)}
          ),
          enriched AS (
              SELECT input_tokens, cache_read_tokens, output_tokens, ts,
@@ -1540,33 +1511,6 @@ function formatToolPayload(
     return null;
 }
 
-interface JoinedTimelineRow {
-    messageHash: string;
-    messageSeq: number;
-    turnIndex: number;
-    messageTs: string | null;
-    messageRole: string;
-    recordType: string;
-    source: string;
-    sessionId: string;
-    model: string | null;
-    messageDurationMs: number | null;
-    inputTokens: number | null;
-    cacheReadTokens: number | null;
-    outputTokens: number | null;
-    messagePayload: string | null;
-    links: number;
-    toolName: string | null;
-    toolTs: string | null;
-    toolDurationMs: number | null;
-    toolStatus: string | null;
-    toolArgsRaw: string | null;
-    toolArgsDigest: string | null;
-    toolErrorText: string | null;
-    toolSeq: number | null;
-    messageRowId: number;
-}
-
 interface RawTimelineEvent {
     sessionId: string;
     messageSeq: number;
@@ -1587,37 +1531,42 @@ interface RawTimelineEvent {
     payload: string | null;
     messageRowId: number;
     toolSeq: number;
+    tsMs: number;
     correlationExactness?: 'exact' | 'estimated' | null;
 }
 
-function finalizeSessionDurations(events: RawTimelineEvent[]): void {
-    events.sort((a, b) => {
-        const aTs = a.ts ? Date.parse(a.ts) : Infinity;
-        const bTs = b.ts ? Date.parse(b.ts) : Infinity;
-        if (aTs !== bTs) return (Number.isNaN(aTs) ? Infinity : aTs) - (Number.isNaN(bTs) ? Infinity : bTs);
-        if (a.messageRowId !== b.messageRowId) return a.messageRowId - b.messageRowId;
-        if (a.eventType !== b.eventType) return a.eventType === 'message' ? -1 : 1;
-        return a.toolSeq - b.toolSeq;
-    });
+function parseSortableTs(ts: string | null): number {
+    if (!ts) return Infinity;
+    const parsed = Date.parse(ts);
+    return Number.isNaN(parsed) ? Infinity : parsed;
+}
 
+function compareTimelineEvents(a: RawTimelineEvent, b: RawTimelineEvent): number {
+    if (a.tsMs !== b.tsMs) return a.tsMs - b.tsMs;
+    if (a.source !== b.source) return a.source < b.source ? -1 : 1;
+    if (a.sessionId !== b.sessionId) return a.sessionId < b.sessionId ? -1 : 1;
+    if (a.messageRowId !== b.messageRowId) return a.messageRowId - b.messageRowId;
+    if (a.eventType !== b.eventType) return a.eventType === 'message' ? -1 : 1;
+    return a.toolSeq - b.toolSeq;
+}
+
+function finalizeSessionDurations(events: RawTimelineEvent[]): void {
+    // Callers pass events already ordered by (tsMs, messageRowId, eventType, toolSeq) within
+    // a single (source, sessionId) group — no re-sort or repeated Date.parse needed.
     for (let i = 0; i < events.length; i++) {
         const ev = events[i];
         if (!ev) continue;
         if (ev.durationMs != null && Number.isFinite(ev.durationMs) && ev.durationMs > 0) {
             ev.durationSource = 'measured';
         } else {
-            if (i + 1 < events.length) {
-                const nextEv = events[i + 1];
-                const currTs = ev.ts ? Date.parse(ev.ts) : Number.NaN;
-                const nextTs = nextEv?.ts ? Date.parse(nextEv.ts) : Number.NaN;
-                const delta = !Number.isNaN(currTs) && !Number.isNaN(nextTs) ? nextTs - currTs : Number.NaN;
-                if (delta > 0 && delta <= 600_000) {
-                    ev.durationMs = delta;
-                    ev.durationSource = 'inferred';
-                } else {
-                    ev.durationMs = null;
-                    ev.durationSource = 'unmeasured';
-                }
+            const nextEv = i + 1 < events.length ? events[i + 1] : undefined;
+            const delta =
+                nextEv !== undefined && Number.isFinite(ev.tsMs) && Number.isFinite(nextEv.tsMs)
+                    ? nextEv.tsMs - ev.tsMs
+                    : Number.NaN;
+            if (delta > 0 && delta <= 600_000) {
+                ev.durationMs = delta;
+                ev.durationSource = 'inferred';
             } else {
                 ev.durationMs = null;
                 ev.durationSource = 'unmeasured';
@@ -1739,140 +1688,75 @@ async function queryTimelineEvents(
         }
     }
 
-    // ── Step 4: Synthesize JoinedTimelineRow equivalents by merging message + tool call rows.
-    const rows: JoinedTimelineRow[] = [];
+    // ── Step 4: Emit RawTimelineEvents directly from msgRows + tcMap with precomputed tsMs.
+    const rawEvents: RawTimelineEvent[] = [];
+    let previousMessage = '';
     for (const m of msgRows) {
         const tcs = tcMap.get(m.messageHash) ?? [];
         const links = tcs.length;
-        // Message row (tool_name = null, toolSeq = 0)
-        rows.push({
-            messageHash: m.messageHash,
-            messageSeq: m.messageSeq,
-            turnIndex: m.turnIndex,
-            messageTs: m.messageTs,
-            messageRole: m.messageRole,
-            recordType: m.recordType,
-            source: m.source,
-            sessionId: m.sessionId,
-            model: m.model,
-            messageDurationMs: m.messageDurationMs,
-            inputTokens: m.inputTokens,
-            cacheReadTokens: m.cacheReadTokens,
-            outputTokens: m.outputTokens,
-            messagePayload: m.messagePayload,
-            links,
-            toolName: null,
-            toolTs: null,
-            toolDurationMs: null,
-            toolStatus: null,
-            toolArgsRaw: null,
-            toolArgsDigest: null,
-            toolErrorText: null,
-            toolSeq: 0,
-            messageRowId: m.messageRowId,
-        });
-        // One row per tool call
-        for (const tc of tcs) {
-            rows.push({
-                messageHash: m.messageHash,
+        if (m.messageHash !== previousMessage) {
+            rawEvents.push({
+                sessionId: m.sessionId,
                 messageSeq: m.messageSeq,
                 turnIndex: m.turnIndex,
-                messageTs: m.messageTs,
-                messageRole: m.messageRole,
-                recordType: m.recordType,
-                source: m.source,
-                sessionId: m.sessionId,
-                model: m.model,
-                messageDurationMs: m.messageDurationMs,
-                inputTokens: m.inputTokens,
-                cacheReadTokens: m.cacheReadTokens,
-                outputTokens: m.outputTokens,
-                messagePayload: m.messagePayload,
-                links,
-                toolName: tc.toolName,
-                toolTs: tc.toolTs,
-                toolDurationMs: tc.toolDurationMs,
-                toolStatus: tc.toolStatus,
-                toolArgsRaw: tc.toolArgsRaw,
-                toolArgsDigest: tc.toolArgsDigest,
-                toolErrorText: tc.toolErrorText,
-                toolSeq: tc.toolSeq,
-                messageRowId: m.messageRowId,
-            });
-        }
-    }
-
-    const rawEvents: RawTimelineEvent[] = [];
-    let previousMessage = '';
-    for (const row of rows) {
-        if (row.messageHash !== previousMessage) {
-            rawEvents.push({
-                sessionId: row.sessionId,
-                messageSeq: row.messageSeq,
-                turnIndex: row.turnIndex,
                 eventType: 'message',
-                recordType: row.recordType,
-                ts: row.messageTs,
-                role: row.messageRole,
-                source: row.source,
-                model: row.model,
+                recordType: m.recordType,
+                ts: m.messageTs,
+                tsMs: parseSortableTs(m.messageTs),
+                role: m.messageRole,
+                source: m.source,
+                model: m.model,
                 toolName: null,
-                durationMs: row.messageDurationMs,
+                durationMs: m.messageDurationMs,
                 durationSource: 'unmeasured',
-                inputTokens: row.links > 0 ? 0 : row.inputTokens,
-                cacheReadTokens: row.links > 0 ? 0 : row.cacheReadTokens,
-                outputTokens: row.links > 0 ? 0 : row.outputTokens,
+                inputTokens: links > 0 ? 0 : m.inputTokens,
+                cacheReadTokens: links > 0 ? 0 : m.cacheReadTokens,
+                outputTokens: links > 0 ? 0 : m.outputTokens,
                 exitCode: null,
-                payload: row.messagePayload,
-                messageRowId: row.messageRowId,
+                payload: m.messagePayload,
+                messageRowId: m.messageRowId,
                 toolSeq: 0,
             });
-            previousMessage = row.messageHash;
+            previousMessage = m.messageHash;
         }
-        if (row.toolName !== null) {
+        for (const tc of tcs) {
             rawEvents.push({
-                sessionId: row.sessionId,
-                messageSeq: row.messageSeq,
-                turnIndex: row.turnIndex,
+                sessionId: m.sessionId,
+                messageSeq: m.messageSeq,
+                turnIndex: m.turnIndex,
                 eventType: 'tool',
-                recordType: row.recordType,
-                ts: row.toolTs,
+                recordType: m.recordType,
+                ts: tc.toolTs,
+                tsMs: parseSortableTs(tc.toolTs),
                 role: 'tool',
-                source: row.source,
-                model: row.model,
-                toolName: row.toolName,
-                durationMs: row.toolDurationMs,
+                source: m.source,
+                model: m.model,
+                toolName: tc.toolName,
+                durationMs: tc.toolDurationMs,
                 durationSource: 'unmeasured',
-                inputTokens: row.links > 0 ? (row.inputTokens ?? 0) / row.links : row.inputTokens,
-                cacheReadTokens: row.links > 0 ? (row.cacheReadTokens ?? 0) / row.links : row.cacheReadTokens,
-                outputTokens: row.links > 0 ? (row.outputTokens ?? 0) / row.links : row.outputTokens,
-                exitCode: row.toolStatus === 'error' ? 1 : 0,
+                inputTokens: links > 0 ? (m.inputTokens ?? 0) / links : m.inputTokens,
+                cacheReadTokens: links > 0 ? (m.cacheReadTokens ?? 0) / links : m.cacheReadTokens,
+                outputTokens: links > 0 ? (m.outputTokens ?? 0) / links : m.outputTokens,
+                exitCode: tc.toolStatus === 'error' ? 1 : 0,
                 payload: formatToolPayload(
-                    row.toolName,
-                    row.toolStatus,
-                    row.toolArgsRaw,
-                    row.toolArgsDigest,
-                    row.toolErrorText,
+                    tc.toolName,
+                    tc.toolStatus,
+                    tc.toolArgsRaw,
+                    tc.toolArgsDigest,
+                    tc.toolErrorText,
                 ),
-                messageRowId: row.messageRowId,
-                toolSeq: row.toolSeq ?? 0,
+                messageRowId: m.messageRowId,
+                toolSeq: tc.toolSeq ?? 0,
             });
         }
     }
 
-    const truncated = rows.length > limit || rawEvents.length > limit;
+    const truncated = rawEvents.length > limit;
 
-    // Stable sort ascending to keep the newest `limit` events
-    rawEvents.sort((a, b) => {
-        const aTs = a.ts ? Date.parse(a.ts) : Infinity;
-        const bTs = b.ts ? Date.parse(b.ts) : Infinity;
-        if (aTs !== bTs) return (Number.isNaN(aTs) ? Infinity : aTs) - (Number.isNaN(bTs) ? Infinity : bTs);
-        if (a.source !== b.source) return a.source.localeCompare(b.source);
-        if (a.sessionId !== b.sessionId) return a.sessionId.localeCompare(b.sessionId);
-        if (a.messageRowId !== b.messageRowId) return a.messageRowId - b.messageRowId;
-        if (a.eventType !== b.eventType) return a.eventType === 'message' ? -1 : 1;
-        return a.toolSeq - b.toolSeq;
-    });
+    // Single ascending sort: keeps newest `limit` events and already places every per-session
+    // subsequence in exact chronological order, so neither finalizeSessionDurations nor the
+    // consolidated stream needs re-sorting.
+    rawEvents.sort(compareTimelineEvents);
 
     const boundedEvents = rawEvents.length > limit ? rawEvents.slice(rawEvents.length - limit) : rawEvents;
 
@@ -1886,28 +1770,12 @@ async function queryTimelineEvents(
             sessionMap.set(sessionKey, list);
         }
         list.push(ev);
-        if (correlationMap !== undefined) {
-            ev.correlationExactness = correlationMap.get(sessionKey) ?? null;
-        } else {
-            ev.correlationExactness = null;
-        }
+        ev.correlationExactness = correlationMap !== undefined ? (correlationMap.get(sessionKey) ?? null) : null;
     }
 
     for (const sessionEvents of sessionMap.values()) {
         finalizeSessionDurations(sessionEvents);
     }
-
-    // Stable sort overall consolidated stream oldest-to-newest
-    boundedEvents.sort((a, b) => {
-        const aTs = a.ts ? Date.parse(a.ts) : Infinity;
-        const bTs = b.ts ? Date.parse(b.ts) : Infinity;
-        if (aTs !== bTs) return (Number.isNaN(aTs) ? Infinity : aTs) - (Number.isNaN(bTs) ? Infinity : bTs);
-        if (a.source !== b.source) return a.source.localeCompare(b.source);
-        if (a.sessionId !== b.sessionId) return a.sessionId.localeCompare(b.sessionId);
-        if (a.messageRowId !== b.messageRowId) return a.messageRowId - b.messageRowId;
-        if (a.eventType !== b.eventType) return a.eventType === 'message' ? -1 : 1;
-        return a.toolSeq - b.toolSeq;
-    });
 
     return {
         truncated,
@@ -2144,15 +2012,7 @@ export async function modelComparison(
     const { where, params } = buildMessageWhere(sel, 'm');
     const wm = applyWatermarkToWhere(where, opts?.watermark);
     return db.queryAll<ModelComparisonRow>(
-        `WITH filtered AS (
-             SELECT m.record_hash, m.source, m.session_id, m.role, m.duration_ms,
-                    m.input_tokens, m.cache_read_tokens, m.output_tokens, m.model,
-                    ROW_NUMBER() OVER (PARTITION BY m.request_id ORDER BY m.rowid DESC) AS rn,
-                    m.request_id
-             FROM history_message m
-             ${wm.where}
-         ),
-         selected AS (
+        `WITH selected AS (
              SELECT m.record_hash,
                     COALESCE(
                         m.model,
@@ -2162,8 +2022,8 @@ export async function modelComparison(
                     ) AS model,
                     m.role, m.duration_ms,
                     m.input_tokens, m.cache_read_tokens, m.output_tokens
-             FROM filtered m
-             WHERE m.request_id IS NULL OR m.rn = 1
+             FROM history_message m
+             ${withStepPredicates(wm.where, MESSAGE_DEDUP)}
          ), message_stats AS (
              SELECT model,
                     AVG(CASE WHEN role = 'assistant' AND duration_ms > 0 THEN duration_ms END) AS speedMsMean,
@@ -2216,15 +2076,10 @@ export async function historyKpiTrend(
     const { where, params } = buildMessageWhere(sel, 'm');
     const wm = applyWatermarkToWhere(where, opts?.watermark);
     return db.queryAll<KpiTrendRow>(
-        `WITH filtered_messages AS (
-             SELECT m.record_hash, m.ts, m.input_tokens, m.cache_read_tokens, m.output_tokens, m.session_id,
-                    ROW_NUMBER() OVER (PARTITION BY m.request_id ORDER BY m.rowid DESC) AS rn,
-                    m.request_id
+        `WITH selected_messages AS (
+             SELECT m.record_hash, m.ts, m.input_tokens, m.cache_read_tokens, m.output_tokens, m.session_id
              FROM history_message m
-             ${wm.where}
-         ),
-         selected_messages AS (
-             SELECT * FROM filtered_messages WHERE request_id IS NULL OR rn = 1
+             ${withStepPredicates(wm.where, MESSAGE_DEDUP)}
          ),
          message_daily AS (
              SELECT DATE(ts) AS day,

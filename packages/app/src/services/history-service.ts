@@ -160,6 +160,8 @@ export interface AnalyzeOptions {
     importCoverage?: readonly CoverageEntry[];
     /** Advisory warnings merged from the import layer (e.g. failed sources, was-non-empty). */
     extraWarnings?: HistoryArtifact['warnings'];
+    /** Skip the post-analyze rollup refresh when the caller already refreshed rollups in this run. */
+    skipRollupRefresh?: boolean;
 }
 
 /** Result of {@link HistoryService.importAll} — the fan-out outcome (task 0470). */
@@ -568,47 +570,70 @@ const REPORT_RETENTION_DAYS = 90;
  * run-session rows on a later full import. Explicit `--file`/`--root` skip
  * this entirely (the caller directed the scan).
  */
-async function runSessionAugmentedRoots(
-    source: LlmJsonlSource,
-    home: string,
-    cwd: string,
-    dao: RunSessionDao,
-): Promise<{ roots: string[]; runRoots: Array<{ runId: string; root: string }> }> {
-    const defaultRoots = SOURCE_DEFAULT_ROOT_OVERRIDES[source] ?? getSourceDefinition(source).defaultRoots;
-    const roots = defaultRoots.map((root) => resolve(home, root));
-    const runRoots: Array<{ runId: string; root: string }> = [];
-    // 1026 R2: durable session dirs first (`.spur/memory/runs/<id>/agent-sessions/`),
-    // legacy scratch (`.spur/run/<id>/agent-sessions/`) second; run/agent identity and
-    // realpath dedup keep copied and aliased session roots discovered exactly once.
-    const runBases = [runStoragePaths(cwd).recordsDir, join(cwd, '.spur', 'run')];
-    const seen = new Set<string>();
-    const seenRunAgents = new Set<string>();
+interface RunSessionScanCache {
+    sourcesByRun: Map<string, Set<string>>;
+    /** Pre-scanned `(runId, agent, realpath)` triples across durable + scratch run dirs. */
+    agentDirs: Array<{ runId: string; agent: string; root: string }>;
+}
+
+/**
+ * Scan `.spur/memory/runs/<id>/agent-sessions/` and `.spur/run/<id>/agent-sessions/` ONCE
+ * (skipping flat files via `withFileTypes: true` so large `.spur/run/` folders pay zero
+ * per-file `existsSync` syscalls) and cache `dao.listRunSources()` across all sources in a fan-out.
+ */
+async function scanRunSessionDirs(cwd: string, dao: RunSessionDao): Promise<RunSessionScanCache> {
     const sourcesByRun = new Map<string, Set<string>>();
     for (const row of await dao.listRunSources()) {
         const sources = sourcesByRun.get(row.run_id) ?? new Set<string>();
         sources.add(row.source);
         sourcesByRun.set(row.run_id, sources);
     }
+    const runBases = [runStoragePaths(cwd).recordsDir, join(cwd, '.spur', 'run')];
+    const agentDirs: Array<{ runId: string; agent: string; root: string }> = [];
     for (const runBase of runBases) {
         if (!existsSync(runBase)) continue;
-        for (const runId of readdirSync(runBase)) {
+        for (const entry of readdirSync(runBase, { withFileTypes: true })) {
+            if (!entry.isDirectory() && !entry.isSymbolicLink()) continue;
+            const runId = entry.name;
             const sessionsRoot = join(runBase, runId, 'agent-sessions');
             if (!existsSync(sessionsRoot)) continue;
-            const mappedSources = sourcesByRun.get(runId);
             for (const agent of readdirSync(sessionsRoot)) {
-                const directMatch = agent === source || agent.startsWith(`${source}-`);
-                const soleMappedSource = mappedSources?.size === 1 && mappedSources.has(source);
-                if (!directMatch && !soleMappedSource) continue;
-                const identity = `${runId}\0${agent}`;
-                if (seenRunAgents.has(identity)) continue;
-                const root = realpathSync(join(sessionsRoot, agent));
-                if (seen.has(root)) continue;
-                seen.add(root);
-                seenRunAgents.add(identity);
-                roots.push(root);
-                runRoots.push({ runId, root });
+                try {
+                    const root = realpathSync(join(sessionsRoot, agent));
+                    agentDirs.push({ runId, agent, root });
+                } catch {
+                    // Skip broken symlinks or vanished dirs.
+                }
             }
         }
+    }
+    return { sourcesByRun, agentDirs };
+}
+
+async function runSessionAugmentedRoots(
+    source: LlmJsonlSource,
+    home: string,
+    cwd: string,
+    dao: RunSessionDao,
+    scanCache?: RunSessionScanCache,
+): Promise<{ roots: string[]; runRoots: Array<{ runId: string; root: string }> }> {
+    const defaultRoots = SOURCE_DEFAULT_ROOT_OVERRIDES[source] ?? getSourceDefinition(source).defaultRoots;
+    const roots = defaultRoots.map((root) => resolve(home, root));
+    const runRoots: Array<{ runId: string; root: string }> = [];
+    const { sourcesByRun, agentDirs } = scanCache ?? (await scanRunSessionDirs(cwd, dao));
+    const seen = new Set<string>();
+    const seenRunAgents = new Set<string>();
+    for (const { runId, agent, root } of agentDirs) {
+        const mappedSources = sourcesByRun.get(runId);
+        const directMatch = agent === source || agent.startsWith(`${source}-`);
+        const soleMappedSource = mappedSources?.size === 1 && mappedSources.has(source);
+        if (!directMatch && !soleMappedSource) continue;
+        const identity = `${runId}\0${agent}`;
+        if (seenRunAgents.has(identity) || seen.has(root)) continue;
+        seen.add(root);
+        seenRunAgents.add(identity);
+        roots.push(root);
+        runRoots.push({ runId, root });
     }
     return { roots, runRoots };
 }
@@ -624,13 +649,20 @@ async function estimateImportScope(input: { file?: string; roots: readonly strin
         const bytes = await fileSizeBytes(input.file);
         return bytes === null ? { files: 0, bytes: 0 } : { files: 1, bytes };
     }
-    let files = 0;
-    let bytes = 0;
+    const paths: string[] = [];
     const glob = new Bun.Glob('**/*.jsonl');
     for (const root of input.roots) {
         if (!existsSync(root)) continue;
         for await (const path of glob.scan({ cwd: root, absolute: true })) {
-            const size = await fileSizeBytes(path);
+            paths.push(path);
+        }
+    }
+    let files = 0;
+    let bytes = 0;
+    const CONCURRENCY = 32;
+    for (let i = 0; i < paths.length; i += CONCURRENCY) {
+        const sizes = await Promise.all(paths.slice(i, i + CONCURRENCY).map((p) => fileSizeBytes(p)));
+        for (const size of sizes) {
             if (size === null) continue;
             files += 1;
             bytes += size;
@@ -641,9 +673,10 @@ async function estimateImportScope(input: { file?: string; roots: readonly strin
 
 /** `Bun.file` size, or null when the path is absent/unreadable (counts as 0, never fails the walk). */
 async function fileSizeBytes(path: string): Promise<number | null> {
-    if (!existsSync(path)) return null;
     try {
-        return await Bun.file(path).size;
+        const file = Bun.file(path);
+        if (!(await file.exists())) return null;
+        return file.size;
     } catch {
         return null;
     }
@@ -712,6 +745,8 @@ export class HistoryService {
             onScope?: (line: string) => void;
             /** Per-source budget in ms, or null for explicit unlimited (`--source-timeout none`). */
             budgetMs?: number | null;
+            /** Pre-scanned run-session directory cache reused across an `importAll` fan-out. */
+            runSessionScanCache?: RunSessionScanCache;
         } = {},
     ): Promise<HistoryImportResult> {
         const parsedSource = parseSource(source);
@@ -730,6 +765,7 @@ export class HistoryService {
                       this.ctx.historyHome ?? homedir(),
                       this.ctx.cwd ?? process.cwd(),
                       dao,
+                      opts.runSessionScanCache,
                   )
                 : undefined;
 
@@ -1088,7 +1124,9 @@ export class HistoryService {
             },
         };
 
-        await refreshHistoryRollups(db);
+        if (opts.skipRollupRefresh !== true) {
+            await refreshHistoryRollups(db);
+        }
 
         // Verified-outcome fold (0712) — additive; absent without a task locator or
         // on derivation failure (consumers treat absence as unknown, never fabricate).
@@ -1145,6 +1183,11 @@ export class HistoryService {
         // run imported (existing rows from prior runs never inflate the count). Dry-run
         // writes nothing, so its counts stay legitimately 0.
         const runStartedAt = new Date().toISOString();
+        const needsRunScan =
+            opts.file === undefined && opts.root === undefined && sources.some((src) => src !== 'opencode');
+        const runSessionScanCache = needsRunScan
+            ? await scanRunSessionDirs(this.ctx.cwd ?? process.cwd(), new RunSessionDao(await this.ctx.getDb()))
+            : undefined;
 
         for (const source of sources) {
             const startedAt = Date.now();
@@ -1153,6 +1196,7 @@ export class HistoryService {
                 opts,
                 timeoutMs,
                 runStartedAt,
+                runSessionScanCache,
             );
             const timedEntry: CoverageEntry =
                 coverageEntry.durationMs === undefined && sourceWarnings.every((w) => w.code !== 'source-timeout')
@@ -1271,6 +1315,7 @@ export class HistoryService {
             cwd,
             importCoverage: fanOut.entries,
             extraWarnings: fanOut.warnings,
+            skipRollupRefresh: fanOut.rollupRefresh?.status === 'ok',
         });
 
         let reportPath: string | undefined;
@@ -1323,6 +1368,7 @@ export class HistoryService {
         opts: ImportAllOptions,
         timeoutMs: TimeoutPolicyMs,
         runStartedAt: string,
+        runSessionScanCache?: RunSessionScanCache,
     ): Promise<{
         coverageEntry: CoverageEntry;
         sourceWarnings: ArtifactWarning[];
@@ -1347,6 +1393,7 @@ export class HistoryService {
                 // the resolved inputs) and the budget is known only here at the fan-out.
                 ...(opts.onScope ? { onScope: opts.onScope } : {}),
                 budgetMs: timeoutMs,
+                ...(runSessionScanCache !== undefined ? { runSessionScanCache } : {}),
             });
 
             let result: HistoryImportResult;
