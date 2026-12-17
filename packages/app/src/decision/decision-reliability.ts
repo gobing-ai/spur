@@ -191,9 +191,22 @@ function scoreOutcomes(
             fallbackCorrect: 0,
         };
         tallies.set(key, tally);
-        tally.outcomes[pair.outcome] = (tally.outcomes[pair.outcome] ?? 0) + 1;
-        const expected = pair.value === null ? undefined : outcomeMap?.[pair.decisionId]?.[pair.value];
-        if (expected === undefined) continue;
+        const prevCount = Object.hasOwn(tally.outcomes, pair.outcome) ? (tally.outcomes[pair.outcome] ?? 0) : 0;
+        Object.defineProperty(tally.outcomes, pair.outcome, {
+            value: prevCount + 1,
+            enumerable: true,
+            writable: true,
+            configurable: true,
+        });
+        const decisionOutcomes =
+            outcomeMap !== undefined && Object.hasOwn(outcomeMap, pair.decisionId)
+                ? outcomeMap[pair.decisionId]
+                : undefined;
+        const expected =
+            pair.value !== null && decisionOutcomes !== undefined && Object.hasOwn(decisionOutcomes, pair.value)
+                ? decisionOutcomes[pair.value]
+                : undefined;
+        if (!Array.isArray(expected)) continue;
         const correct = expected.includes(pair.outcome);
         if (pair.source === 'model') {
             tally.accepted++;
@@ -220,8 +233,8 @@ function scoreOutcomes(
  * list: "p95 on a single sample"). Empty input reports null.
  */
 function nearestRank(values: number[], percentile: number): number | null {
-    if (values.length === 0) return null;
-    const sorted = [...values].sort((a, b) => a - b);
+    const sorted = values.filter(Number.isFinite).sort((a, b) => a - b);
+    if (sorted.length === 0) return null;
     const rank = Math.min(Math.max(Math.ceil((percentile / 100) * sorted.length), 1), sorted.length);
     const value = sorted[rank - 1];
     return value === undefined ? null : value;

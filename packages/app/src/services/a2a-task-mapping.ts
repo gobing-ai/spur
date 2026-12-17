@@ -139,7 +139,8 @@ export function isTerminalTaskState(state: A2ATaskState): boolean {
  * the caller may do next, which a protocol state alone cannot (ADR-126 A4).
  */
 export function notStartedOutcome(outcome: A2aTaskOutcome): boolean {
-    return outcome.metadata.outcome === 'not-started' || outcome.state === 'TASK_STATE_REJECTED';
+    if (outcome.metadata.outcome !== undefined) return outcome.metadata.outcome === 'not-started';
+    return outcome.state === 'TASK_STATE_REJECTED';
 }
 
 /** A wait that ended without terminal evidence, or a state that is still in flight. */

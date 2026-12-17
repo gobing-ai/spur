@@ -99,12 +99,21 @@ export function rmTargetsAllSafe(args: string): boolean {
     return targets.every((t) => SAFE_RM_TARGET.test(t));
 }
 
-/** Non-flag targets of a `rm` invocation. */
+/** Non-flag targets of a `rm` invocation (respecting `--` option terminator). */
 function rmTargets(args: string): string[] {
-    return args
-        .trim()
-        .split(/\s+/)
-        .filter((t) => t.length > 0 && !t.startsWith('-'));
+    const out: string[] = [];
+    let endOfOptions = false;
+    for (const token of args.trim().split(/\s+/)) {
+        if (token.length === 0) continue;
+        if (!endOfOptions && token === '--') {
+            endOfOptions = true;
+            continue;
+        }
+        if (endOfOptions || !token.startsWith('-')) {
+            out.push(token);
+        }
+    }
+    return out;
 }
 
 /** Always-warn destructive patterns (no safe exception). */
@@ -113,7 +122,10 @@ const DESTRUCTIVE: Array<{ label: string; re: RegExp }> = [
         label: 'a SQL DROP/TRUNCATE (DROP TABLE/DATABASE, TRUNCATE)',
         re: /\b(?:DROP\s+(?:TABLE|DATABASE)|TRUNCATE(?:\s+TABLE)?)\b/i,
     },
-    { label: 'a force push (git push --force / -f)', re: /\bgit\s+push\b[^\n]*(?:--force(?!-with-lease)|\s-f\b)/i },
+    {
+        label: 'a force push (git push --force / -f)',
+        re: /\bgit\s+push\b[^\n]*(?:--force(?!-with-lease)|\s-[a-zA-Z0-9]*f[a-zA-Z0-9]*(?:\s|$))/i,
+    },
     {
         // `git push origin +main` forces that ref without any --force flag.
         label: 'a force push via a + refspec (git push … +ref)',
@@ -122,7 +134,7 @@ const DESTRUCTIVE: Array<{ label: string; re: RegExp }> = [
     { label: 'a hard reset (git reset --hard)', re: /\bgit\s+reset\b[^\n]*--hard\b/i },
     {
         label: 'a working-tree discard (git checkout . / git restore .)',
-        re: /\bgit\s+(?:checkout|restore)\s+(?:--\s+)?\.(?:\s|$)/i,
+        re: /\bgit\s+(?:checkout|restore)\b[^\n]*\s(?:--\s+)?\.(?:\s|$)/i,
     },
     {
         // `git clean` destroys UNTRACKED files — nothing in git to recover them from,
@@ -569,25 +581,33 @@ const SHELL_OPTIONS_WITH_VALUE = new Set(['-o', '+o', '-O', '+O', '--rcfile', '-
 
 function extractDashC(words: readonly ShellWord[]): string | null | 'missing' {
     let i = 1;
+    let sawDashC = false;
     while (i < words.length) {
         const token = words[i]?.text ?? '';
-        if (token === '--') return null;
-        // A bare word (`bash script.sh -c x`) ends the option list: `-c` after it is the script's
-        // own argument, not the shell's.
-        if ((!token.startsWith('-') && !token.startsWith('+')) || token === '-') break;
+        if (token === '--') {
+            if (!sawDashC) return null;
+            const script = words[i + 1];
+            return script === undefined ? 'missing' : script.text;
+        }
+        // First bare word ends the option list: if `-c` was already seen, this word is the
+        // command_string (`sh -c -e 'rm -rf /'`); otherwise `-c` after it belongs to the script
+        // (`bash script.sh -c x`).
+        if ((!token.startsWith('-') && !token.startsWith('+')) || token === '-') {
+            return sawDashC ? token : null;
+        }
         if (token.startsWith('--')) {
             i += SHELL_OPTIONS_WITH_VALUE.has(token) ? 2 : 1;
             continue;
         }
-        if (token.includes('c')) {
-            const script = words[i + 1];
-            if (script === undefined) return 'missing';
-            return script.text;
+        if (token.startsWith('-') && token.includes('c')) {
+            sawDashC = true;
+            i += 1;
+            continue;
         }
         // `-O extglob -c …` / `-o noglob -c …`: the operand is a value, not the command.
         i += SHELL_OPTIONS_WITH_VALUE.has(token) ? 2 : 1;
     }
-    return null;
+    return sawDashC ? 'missing' : null;
 }
 
 /** True when every operand is data for a standalone rg/grep, with no `--pre` command. */
@@ -644,7 +664,6 @@ function classifyLexical(command: string, depth: number): string | null {
 const DATA_CONSUMERS = new Set([
     'cat',
     'cut',
-    'env',
     'grep',
     'head',
     'less',
@@ -670,11 +689,17 @@ function argvName(word: ShellWord | undefined): string | null {
 /**
  * True when this segment treats what flows into it as text. The argv0 basename is used so a
  * path-qualified shell (`/bin/sh`) or a wrapper (`nice sh`) is not mistaken for a consumer;
- * stripping the whole head away (`| env`) falls back to the original word.
+ * bare `env` (or `env FOO=1` with no command operand, where `stripWrappers` empties the list)
+ * prints the environment without executing stdin, whereas `env <unknown-flag> bash` leaves
+ * `env` unstripped and is treated as a code consumer.
  */
 function isDataConsumer(segment: ShellSegment): boolean {
     const stripped = stripWrappers(segment.words);
-    const name = argvName(stripped[0] ?? segment.words[0]);
+    if (stripped.length === 0) {
+        const head = segment.words[0];
+        return argvName(head) === 'env' || (head !== undefined && ENV_ASSIGNMENT.test(head.text));
+    }
+    const name = argvName(stripped[0]);
     return name !== null && DATA_CONSUMERS.has(name);
 }
 

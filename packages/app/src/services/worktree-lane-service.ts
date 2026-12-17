@@ -178,11 +178,14 @@ export class WorktreeLaneService {
         const prefix = `${basename(this.project)}-`;
         const lanes: Lane[] = [];
         for (const block of (await this.git('worktree', 'list', '--porcelain')).split(/\n\n+/)) {
-            const path = /^worktree (.+)$/m.exec(block)?.[1];
+            const rawPath = /^worktree (.+)$/m.exec(block)?.[1];
             const branch = /^branch refs\/heads\/(.+)$/m.exec(block)?.[1];
-            if (path === undefined || branch === undefined || dirname(path) !== root) continue;
+            if (rawPath === undefined || branch === undefined) continue;
+            const path = normalizeProjectPath(rawPath);
+            if (dirname(path) !== root) continue;
             const name = basename(path);
-            const match = /^(.+)-(\d+)$/.exec(name.slice(prefix.length));
+            // Match `isProjectLane`: require exact `<repo>-<wbs>-<attempt>` with a single-segment wbs.
+            const match = /^([^-]+)-(\d+)$/.exec(name.slice(prefix.length));
             if (!name.startsWith(prefix) || match === null) continue;
             lanes.push({ path, branch, wbs: match[1] ?? '', attempt: Number(match[2]) });
         }

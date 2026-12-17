@@ -63,9 +63,10 @@ describe('buildTimeRangeClauses (1310)', () => {
         );
     });
 
-    test('instant grain keeps the predicate sargable with a one-second-widened TEXT range', () => {
+    test('instant grain keeps the predicate sargable with a timezone-safe ±15h widened TEXT range', () => {
         // Without the prefilter the plan is a full covering-index scan (measured 25.7s vs 1.2s
-        // on a bounded daily analyze), so the range clause must stay on the raw column.
+        // on a bounded daily analyze), so the range clause must stay on the raw column while
+        // widening enough (±15h) that non-Z RFC 3339 rows (`-12:00`..`+14:00`) are never dropped.
         expect(
             buildTimeRangeClauses(
                 { since: '2026-11-08T00:00:00.000-08:00', until: '2026-11-08T23:59:59.999-08:00' },
@@ -74,9 +75,9 @@ describe('buildTimeRangeClauses (1310)', () => {
         ).toEqual({
             clauses: ['m.ts >= ?', 'julianday(m.ts) >= julianday(?)', 'm.ts <= ?', 'julianday(m.ts) <= julianday(?)'],
             params: [
-                '2026-11-08T07:59:59.000Z',
+                '2026-11-07T17:00:00.000Z',
                 '2026-11-08T00:00:00.000-08:00',
-                '2026-11-09T08:00:00.999Z',
+                '2026-11-09T22:59:59.999Z',
                 '2026-11-08T23:59:59.999-08:00',
             ],
         });

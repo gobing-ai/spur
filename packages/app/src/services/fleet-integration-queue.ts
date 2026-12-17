@@ -14,6 +14,19 @@ import { persistWorktreeRuns } from './worktree-persist';
  * for corpus status (design `fleet-orchestration-lanes.md` §4.4/§4.6).
  */
 
+/** Parse a persisted system-event payload safely: malformed or non-object JSON degrades to `{}`. */
+function parseEventPayload(raw: string | null | undefined): Record<string, unknown> {
+    if (!raw) return {};
+    try {
+        const parsed: unknown = JSON.parse(raw);
+        return parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed)
+            ? (parsed as Record<string, unknown>)
+            : {};
+    } catch {
+        return {};
+    }
+}
+
 /** One lane waiting to land: a successful attempt with no `fleet.task.integrated` event yet. */
 export interface IntegrationCandidate {
     wbs: string;
@@ -139,7 +152,7 @@ export class FleetIntegrationQueue {
         if (landed.length === 0) return;
         const completed = new Map<string, string>(
             (await new SystemEventDao(db).query({ name: FEATURE_COMPLETED_EVENT, limit: 500 })).flatMap((row) => {
-                const payload = JSON.parse(row.payload_json ?? '{}') as { featureId?: unknown; generation?: unknown };
+                const payload = parseEventPayload(row.payload_json);
                 return typeof payload.featureId === 'string'
                     ? [
                           [
@@ -194,7 +207,7 @@ export class FleetIntegrationQueue {
     private async markerTasks(db: DbAdapter, name: string): Promise<string[]> {
         const seen = new Set<string>();
         for (const row of await new SystemEventDao(db).query({ name, limit: 500 })) {
-            const payload = JSON.parse(row.payload_json ?? '{}') as { wbs?: unknown };
+            const payload = parseEventPayload(row.payload_json);
             if (typeof payload.wbs === 'string') seen.add(payload.wbs);
         }
         return [...seen];
@@ -203,7 +216,7 @@ export class FleetIntegrationQueue {
     /** The attempt a wbs's integrated marker recorded, so a recovered completion can dispose its lane. */
     private async markerAttempt(db: DbAdapter, wbs: string): Promise<number> {
         for (const row of await new SystemEventDao(db).query({ name: INTEGRATED_EVENT, limit: 500 })) {
-            const payload = JSON.parse(row.payload_json ?? '{}') as { wbs?: unknown; attempt?: unknown };
+            const payload = parseEventPayload(row.payload_json);
             if (payload.wbs === wbs && typeof payload.attempt === 'number') return payload.attempt;
         }
         return 1;
@@ -213,7 +226,7 @@ export class FleetIntegrationQueue {
     private async pending(db: DbAdapter): Promise<Array<IntegrationCandidate & { branch?: string; path?: string }>> {
         const integrated = new Set<string>();
         for (const row of await new SystemEventDao(db).query({ name: INTEGRATED_EVENT, limit: 500 })) {
-            const payload = JSON.parse(row.payload_json ?? '{}') as { wbs?: unknown; attempt?: unknown };
+            const payload = parseEventPayload(row.payload_json);
             if (typeof payload.wbs === 'string' && typeof payload.attempt === 'number') {
                 integrated.add(`${payload.wbs}:${payload.attempt}`);
             }
@@ -248,6 +261,7 @@ export class FleetIntegrationQueue {
             if (
                 !GIT_OBJECT_ID.test(pinned.base) ||
                 !GIT_OBJECT_ID.test(pinned.commit) ||
+                pinned.base.length !== pinned.commit.length ||
                 pinned.commit === pinned.base
             ) {
                 return refuse('remote receipt must pin distinct, full Git object IDs');
@@ -260,7 +274,7 @@ export class FleetIntegrationQueue {
                     limit: 100,
                 });
                 recovering = prepared.some((row) => {
-                    const payload = JSON.parse(row.payload_json ?? '{}');
+                    const payload = parseEventPayload(row.payload_json);
                     return (
                         payload.attempt === attempt && payload.commit === pinned.commit && payload.base === pinned.base
                     );
@@ -410,20 +424,21 @@ export class FleetIntegrationQueue {
     ): Promise<{ branch: string } | { reason: string }> {
         const [remote, ...rest] = remoteBranch.split('/');
         const source = rest.join('/');
-        if (remote === undefined || remote === '' || source === '') {
+        if (remote === undefined || remote === '' || remote.startsWith('-') || source === '') {
             return { reason: `remoteBranch '${remoteBranch}' is not '<remote>/<branch>'` };
         }
         try {
-            await this.git(['remote', 'get-url', remote], base);
+            await this.git(['remote', 'get-url', '--', remote], base);
         } catch {
             return { reason: `remote '${remote}' is not configured in ${base}` };
         }
         const branch = `sp/remote-${wbs}-${attempt}`;
+        const sourceRef = `refs/heads/${source}`;
         try {
-            if (commit === undefined) await this.git(['fetch', remote, `${source}:${branch}`], base);
-            else {
-                const sourceRef = `refs/heads/${source}`;
-                await this.git(['check-ref-format', sourceRef], base);
+            await this.git(['check-ref-format', sourceRef], base);
+            if (commit === undefined) {
+                await this.git(['fetch', '--no-tags', '--', remote, `${sourceRef}:${branch}`], base);
+            } else {
                 const receivedRef = `refs/spur/import/${randomUUID()}`;
                 try {
                     await this.git(

@@ -86,13 +86,15 @@ interface SessionFileBody {
  * the correct answer anyway.
  */
 export function resolveActiveSession(dir: string, now: Date, env: NodeJS.ProcessEnv = getEnvVars()): string | null {
-    let body: SessionFileBody;
+    let parsed: unknown;
     try {
         // No in-flight session, unreadable file or corrupt pointer → mint a new one.
-        body = JSON.parse(readFileSync(join(dir, '.session.json'), 'utf-8')) as SessionFileBody;
+        parsed = JSON.parse(readFileSync(join(dir, '.session.json'), 'utf-8'));
     } catch {
         return null;
     }
+    if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) return null;
+    const body = parsed as SessionFileBody;
 
     if (typeof body.session !== 'string' || body.session.length === 0) return null;
 

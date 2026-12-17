@@ -151,13 +151,17 @@ export async function runDecide(options: DecideOptions, deps: DecideDeps): Promi
 
     const state = { id: options.id, evidence };
     const minConfidence = options.minConfidence ?? DEFAULT_MIN_CONFIDENCE;
+    const isValidConfidence = (value: number): boolean => Number.isFinite(value) && value >= 0 && value <= 1;
     try {
         if (options.method === 'choice') {
             const labels: Record<string, string> = Object.fromEntries((options.choices ?? []).map((c) => [c, c]));
             const answer = await maker.choice(state, options.question, labels);
-            if (!(answer.label in labels)) {
-                // Out-of-vocabulary label: the backend ignored the declared choice set.
+            if (!Object.hasOwn(labels, answer.label)) {
+                // Out-of-vocabulary label (including prototype keys like `toString`): reject.
                 return degraded('error', maker.driver, answer.confidence, evidenceDigest);
+            }
+            if (!isValidConfidence(answer.confidence)) {
+                return degraded('error', maker.driver, null, evidenceDigest);
             }
             if (answer.confidence < minConfidence) {
                 return degraded('low-confidence', maker.driver, answer.confidence, evidenceDigest);
@@ -178,6 +182,9 @@ export async function runDecide(options: DecideOptions, deps: DecideDeps): Promi
         }
         const answer = await maker.noul(state, options.question);
         const confidence = answer.probability;
+        if (!isValidConfidence(confidence)) {
+            return degraded('error', maker.driver, null, evidenceDigest);
+        }
         if (confidence < minConfidence) {
             return degraded('low-confidence', maker.driver, confidence, evidenceDigest);
         }

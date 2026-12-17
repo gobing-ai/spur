@@ -137,7 +137,8 @@ export function collectBranchTopology(runner: CommandRunner, opts: BranchTopolog
     if (opts.pr) attachPullRequests(rows, readOpenPullRequests(runner, warnings));
 
     const sorted = sortRows(rows);
-    const branches = sorted.slice(0, Math.max(opts.limit, 0));
+    const limit = Number.isFinite(opts.limit) ? Math.max(Math.trunc(opts.limit), 0) : 0;
+    const branches = sorted.slice(0, limit);
     const omitted = sorted.length - branches.length;
     for (const row of branches) {
         // The base is contained by definition, yet it is the line the graph draws and the carrier of
@@ -393,7 +394,9 @@ function readOpenPullRequests(runner: CommandRunner, warnings: string[]): Map<st
         warnings.push('--pr: gh pr list returned unparseable JSON');
         return index;
     }
-    for (const entry of parsed as Array<Record<string, unknown>>) {
+    for (const rawEntry of parsed) {
+        if (rawEntry === null || typeof rawEntry !== 'object' || Array.isArray(rawEntry)) continue;
+        const entry = rawEntry as Record<string, unknown>;
         const { number, headRefName, state, reviewDecision } = entry;
         if (typeof number !== 'number' || typeof headRefName !== 'string') continue;
         const pr: BranchPr = {

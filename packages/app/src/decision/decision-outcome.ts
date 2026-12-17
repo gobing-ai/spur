@@ -111,15 +111,39 @@ const SEVERITY_ORDER = ['p1', 'p2', 'p3', 'p4'] as const;
  * and the question this outcome answers is "was the change risky?", not "is it still broken?".
  */
 export function reviewSeverityOutcome(taskContent: string): string {
-    // ponytail: naive scan — any `P1`–`P4` table cell in the Review section, header rows (the
-    // line above a `|---|` separator) skipped. Upgrade to a real table parse if lanes misroute.
-    const review = taskContent.split(/^### Review\b/m)[1]?.split(/^### /m)[0] ?? '';
-    const lines = review.split('\n');
+    // Scan only the real `### Review` section outside fenced code blocks, ignoring header rows
+    // (the line above a `|---|` separator). Accept plain, bolded, backticked, or bracketed P1–P4.
+    const allLines = taskContent.split(/\r?\n/);
+    const reviewLines: string[] = [];
+    let inFence = false;
+    let fenceChar = '';
+    let inReview = false;
+    for (const line of allLines) {
+        const fenceMatch = /^\s*(`{3,}|~{3,})/.exec(line);
+        if (fenceMatch?.[1] !== undefined) {
+            const marker = fenceMatch[1][0] ?? '';
+            if (!inFence) {
+                inFence = true;
+                fenceChar = marker;
+            } else if (marker === fenceChar) {
+                inFence = false;
+                fenceChar = '';
+            }
+            continue;
+        }
+        if (inFence) continue;
+        if (/^### Review\b/.test(line)) {
+            inReview = true;
+            continue;
+        }
+        if (inReview && /^### /.test(line)) break;
+        if (inReview) reviewLines.push(line);
+    }
     const seen = new Set<string>();
-    lines.forEach((line, i) => {
-        if (!line.trimStart().startsWith('|') || /^\s*\|[\s:|-]+\|\s*$/.test(lines[i + 1] ?? '')) return;
+    reviewLines.forEach((line, i) => {
+        if (!line.trimStart().startsWith('|') || /^\s*\|[\s:|-]+\|\s*$/.test(reviewLines[i + 1] ?? '')) return;
         for (const cell of line.split('|')) {
-            const match = /^\**(P[1-4])\b/i.exec(cell.trim());
+            const match = /^[\s*`[]*(P[1-4])(?:[\s*`\]]|\b|$)/i.exec(cell.trim());
             if (match?.[1] !== undefined) seen.add(match[1].toLowerCase());
         }
     });

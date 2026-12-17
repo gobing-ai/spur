@@ -17,11 +17,31 @@
  * pins the two together.
  */
 
-/** The corpus task filename convention: `<4-digit wbs>_<slug>.md`. */
-const TASK_FILENAME_RE = /^(\d{4})_(.+)\.md$/;
+/** The corpus task filename convention: `<4-digit wbs>_<slug>.md` (case-insensitive for macOS/Windows). */
+const TASK_FILENAME_RE = /^(\d{4})_(.+)\.md$/i;
 
-/** Spur verify verdict artifact paths under `.spur/run/` or `.spur/memory/evidence/`. */
-const VERDICT_ARTIFACT_RE = /(?:^|[\\/])\.spur[\\/](?:run|memory[\\/]evidence)[\\/][^\\/]+-verdict\.json$/;
+/** Spur verify verdict artifact paths under `.spur/run/` or `.spur/memory/evidence/` (case-insensitive). */
+const VERDICT_ARTIFACT_RE = /(?:^|\/)\.spur\/(?:run|memory\/evidence)\/[^/]+-verdict\.json$/i;
+
+/** Lexically normalize slashes, `.`, and `..` segments without touching the filesystem. */
+function normalizeLexicalPath(filePath: string): string {
+    const unified = filePath.replace(/\\/g, '/');
+    const absolute = unified.startsWith('/');
+    const stack: string[] = [];
+    for (const part of unified.split('/')) {
+        if (part === '' || part === '.') continue;
+        if (part === '..') {
+            if (stack.length > 0 && stack[stack.length - 1] !== '..') {
+                stack.pop();
+            } else if (!absolute) {
+                stack.push('..');
+            }
+            continue;
+        }
+        stack.push(part);
+    }
+    return `${absolute ? '/' : ''}${stack.join('/')}`;
+}
 
 /**
  * True when `filePath`'s basename could name a task file. A `false` result is
@@ -29,7 +49,8 @@ const VERDICT_ARTIFACT_RE = /(?:^|[\\/])\.spur[\\/](?:run|memory[\\/]evidence)[\
  * only means "ask the CLI"; folder membership is still the CLI's decision.
  */
 export function couldBeTaskFile(filePath: string): boolean {
-    const basename = filePath.split(/[\\/]/).pop() ?? '';
+    const normalized = normalizeLexicalPath(filePath);
+    const basename = normalized.split('/').pop() ?? '';
     return TASK_FILENAME_RE.test(basename);
 }
 
@@ -39,5 +60,5 @@ export function couldBeTaskFile(filePath: string): boolean {
  * `spur task verdict` or `/sp:dev-verify`, never via raw Write/Edit (feature H54 / task 1567).
  */
 export function isVerdictArtifactPath(filePath: string): boolean {
-    return VERDICT_ARTIFACT_RE.test(filePath);
+    return VERDICT_ARTIFACT_RE.test(normalizeLexicalPath(filePath));
 }

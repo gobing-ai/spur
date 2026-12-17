@@ -592,7 +592,7 @@ async function dispatchToMember(
     void resolved;
     // Both A2A shapes go through the same admission: a project-addressed member (1395) advertises its
     // fencing through the card it resolves to, so it must be asked rather than assumed.
-    if (member.a2a !== undefined || member.project !== undefined) {
+    if (member.a2a !== undefined || (member.project !== undefined && typeof deps.a2a?.runMessage === 'function')) {
         let writeFenced = false;
         try {
             writeFenced = deps.a2a !== undefined && (await deps.a2a.supportsWriteFencing(member));
@@ -791,21 +791,36 @@ async function dispatchToMember(
             member,
         };
     }
-    const durationMs = deps.now() - startedAt;
-    if (member.a2a !== undefined) {
+    if (member.a2a !== undefined || (member.project !== undefined && typeof deps.a2a?.runMessage === 'function')) {
         // With no serve this completes the claimed request in-process; a live member uses the
         // same transport in its loop. A stored remote task id makes a replay re-attach, not resend.
-        const turn = await deps.a2a?.runMessage(member, messageId, {
-            parentRunId: input.runId,
-            ...(input.timeoutMs !== undefined ? { timeoutMs: input.timeoutMs } : {}),
-            work: input,
-        });
-        return turnResult(turn, member, messageId, durationMs, promptPath, identity);
+        try {
+            const turn = await deps.a2a?.runMessage(member, messageId, {
+                parentRunId: input.runId,
+                ...(input.timeoutMs !== undefined ? { timeoutMs: input.timeoutMs } : {}),
+                work: input,
+            });
+            return turnResult(turn, member, messageId, deps.now() - startedAt, promptPath, identity);
+        } catch {
+            return {
+                status: 'outcome-unknown',
+                memberId: member.instanceId,
+                messageId,
+            };
+        }
     }
     if (deps.runEphemeral !== undefined && !(await deps.live?.(member.instanceId))) {
-        await deps.runEphemeral(member, messageId, {
-            ...(input.timeoutMs !== undefined ? { timeoutMs: input.timeoutMs } : {}),
-        });
+        try {
+            await deps.runEphemeral(member, messageId, {
+                ...(input.timeoutMs !== undefined ? { timeoutMs: input.timeoutMs } : {}),
+            });
+        } catch {
+            return {
+                status: 'outcome-unknown',
+                memberId: member.instanceId,
+                messageId,
+            };
+        }
     }
     let receipt: {
         status: ReturnType<typeof receiptWord>;
@@ -876,7 +891,7 @@ async function dispatchToMember(
                 status: 'completed',
                 memberId: member.instanceId,
                 messageId: receipt.messageId,
-                durationMs,
+                durationMs: deps.now() - startedAt,
                 promptPath,
                 ...(receipt.runId !== undefined ? { runId: receipt.runId } : {}),
                 ...(remote ? { member } : {}),

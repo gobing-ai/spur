@@ -41,8 +41,8 @@ export async function readRemoteDialog(input: ReadRemoteDialogInput): Promise<Re
     const contextId = (input.remoteContextId ?? '').trim();
     if (contextId === '') return { status: 'unavailable', reason: 'the receipt recorded no remote context id' };
 
-    // `target` is `project` or `project/member`; the dialog lives on the project's gateway base.
-    const project = input.member.target.split('/')[0] ?? '';
+    // `target` is `project` or `project/member` (with optional leading `/`); the dialog lives on the project's gateway base.
+    const project = input.member.target.replace(/^\/+/, '').split('/')[0] ?? '';
     const resolved = await resolveProjectGatewayBase({
         project,
         gatewayPort: input.gatewayPort,

@@ -26,13 +26,12 @@ const COLUMN_SQL: Record<keyof typeof BOUND_SQL, (column: string) => string> = {
 const COLUMN = /^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)?$/;
 
 /**
- * Slack for the instant grain's sargable prefilter. A TEXT range cannot describe the window
- * exactly (stored precision varies and the bound carries an offset), so it is widened by one
- * second on each side and the exact `julianday` predicate does the real filtering. Without this
- * prefilter the parsed predicate is not sargable: measured on the 2026-11-10 database a bounded
- * daily analyze went from 1.2 s to 25.7 s because the plan degraded to a full covering-index scan.
+ * Slack for the instant grain's sargable prefilter. Stored timestamps may carry any legal RFC 3339
+ * UTC offset (`-12:00` through `+14:00`) as well as mixed second/millisecond precision, so a ±15 h
+ * UTC buffer guarantees no in-range row is ever pruned lexically while keeping the index scan
+ * bounded to a ~1-day slice; the exact `julianday` predicate then performs the real filtering.
  */
-const INSTANT_PREFILTER_SLACK_MS = 1000;
+const INSTANT_PREFILTER_SLACK_MS = 15 * 60 * 60 * 1000;
 
 /**
  * UTC-normalized TEXT bound for the prefilter, or `undefined` when the bound is not a parseable

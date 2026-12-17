@@ -101,7 +101,10 @@ export async function roleTokenSummary(
     spec: RoleTokenSummaryQuery = {},
 ): Promise<RoleTokenSummaryResult> {
     const until = spec.until ?? new Date().toISOString();
-    const since = spec.since ?? new Date(Date.parse(until) - ROUTING_SUMMARY_DEFAULT_WINDOW_MS).toISOString();
+    const untilMs = Date.parse(until);
+    const since =
+        spec.since ??
+        new Date((Number.isFinite(untilMs) ? untilMs : Date.now()) - ROUTING_SUMMARY_DEFAULT_WINDOW_MS).toISOString();
     const window: RoutingSummaryWindow = { since, until };
 
     const [runsByRole, folds] = await Promise.all([loadAttributedRuns(db, window), loadFolds(db, window)]);
@@ -239,7 +242,7 @@ async function loadFolds(db: DbAdapter, window: RoutingSummaryWindow): Promise<R
                     COALESCE(SUM(h.cache_read_tokens), 0) AS cacheReadTokens,
                     COALESCE(SUM(h.cache_write_tokens), 0) AS cacheWriteTokens
              FROM mapped m
-             LEFT JOIN matched_runs mr ON mr.role = m.role
+             LEFT JOIN matched_runs mr ON mr.role IS m.role
              LEFT JOIN history_message h
                ON h.source = m.source AND h.session_id = m.session_id
              GROUP BY m.role, m.exactness`,

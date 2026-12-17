@@ -95,9 +95,10 @@ export function resolveGateTimeoutMs(env: QualityGateEnv): GateTimeoutResolution
     const raw = env[GATE_TIMEOUT_MS_ENV];
     if (raw === undefined || raw.trim() === '') return { ok: true, ms: GATE_TIMEOUT_MS_DEFAULT };
     const parsed = Number(raw);
-    if (!Number.isFinite(parsed) || parsed <= 0)
+    const truncated = Math.trunc(parsed);
+    if (!Number.isFinite(parsed) || truncated < 1)
         return { ok: false, error: `quality-gate: ${GATE_TIMEOUT_MS_ENV} must be a positive number, got "${raw}"` };
-    return { ok: true, ms: Math.trunc(parsed) };
+    return { ok: true, ms: truncated };
 }
 
 /** The timeout one gate run uses: the option override wins, then env, then the default. */
@@ -621,7 +622,9 @@ export function readWorkspaceGraph(cwd: string | undefined): WorkspaceGraph {
     } catch {
         return { byName: new Map(), dependents: new Map() };
     }
-    const unsupported = globs.find((glob) => glob.includes('*') && (!glob.endsWith('/*') || glob === '/*'));
+    const unsupported = globs.find(
+        (glob) => glob.includes('*') && (!glob.endsWith('/*') || glob === '/*' || glob.slice(0, -2).includes('*')),
+    );
     if (unsupported !== undefined) {
         return {
             byName: new Map(),
@@ -756,8 +759,16 @@ export function lightScope(
     // set (an API break surfaces there in seconds) and their own suites stay with the full gate,
     // which runs once per feature or batch. Root-level files get lint + rules only.
     if (graph !== undefined) {
-        for (const owner of [...workspaces]) {
-            for (const dependent of dependentsOf(graph, owner)) workspaces.add(dependent);
+        const queue = [...workspaces];
+        while (queue.length > 0) {
+            const owner = queue.shift();
+            if (owner === undefined) continue;
+            for (const dependent of dependentsOf(graph, owner)) {
+                if (!workspaces.has(dependent)) {
+                    workspaces.add(dependent);
+                    queue.push(dependent);
+                }
+            }
         }
     }
     return { files, workspaces: [...workspaces].sort(), tests: [...tests].sort() };

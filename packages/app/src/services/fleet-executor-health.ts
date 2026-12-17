@@ -76,7 +76,14 @@ export class FleetExecutorHealth {
             this.diagnostic = null;
             return this.cache.healthy;
         }
-        if (this.inFlight?.fingerprint === fingerprint) return await this.inFlight.promise;
+        if (this.inFlight?.fingerprint === fingerprint) {
+            try {
+                return await this.inFlight.promise;
+            } catch {
+                // Coalesced callers share the same fail-closed contract (`[]`) as the leader.
+                return [];
+            }
+        }
 
         const promise = this.resolve(enabled, fingerprint);
         this.inFlight = { fingerprint, promise };

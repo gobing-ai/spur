@@ -146,7 +146,8 @@ export function renderGitGraph(topology: BranchTopology, graph: GraphOptions): s
     // - `behind` is the left count of `git rev-list --left-right --count <base>...<ref>`, which the
     //   installed `git rev-list` 2.55.0 documents as "commits from the left side are prefixed with <";
     //   the mapping is exercised by `packages/app/tests/services/branch-topology/index.test.ts:139`.
-    const window = (baseRow?.commits ?? []).slice(0, Math.max(graph.maxCommits, 0));
+    const maxCommits = Number.isFinite(graph.maxCommits) ? Math.max(Math.trunc(graph.maxCommits), 0) : 0;
+    const window = (baseRow?.commits ?? []).slice(0, maxCommits);
     for (const { sha } of deepForkPoints(topology, baseRow, window.length, graph.hideContained)) {
         lines.push(
             `${INDENT}${commitStatement(
@@ -192,7 +193,7 @@ export function renderGitGraph(topology: BranchTopology, graph: GraphOptions): s
             continue;
         }
 
-        const shown = row.commits.slice(0, Math.max(Math.min(graph.maxCommits, row.ahead), 0)).reverse();
+        const shown = row.commits.slice(0, Math.max(Math.min(maxCommits, row.ahead), 0)).reverse();
         const hidden = Math.max(row.ahead - shown.length, 0);
         if (hidden > 0) {
             // A literal summary label, not a git token: outside the sanitized ref/naming charset on

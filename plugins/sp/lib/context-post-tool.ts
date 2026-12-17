@@ -112,7 +112,7 @@ export function scrubSecrets(text: string): string {
     // The whole key (prefix included) is captured so the ledger still says *which*
     // variable was scrubbed — `ANTHROPIC_API_KEY=***`, not a bare `API_KEY=***`.
     s = s.replace(
-        /\b((?:[A-Za-z0-9]+[_-])*(?:api[_-]?key|password|passwd|secret|token|access[_-]?key|private[_-]?key))\s*[:=]\s*\S+/gi,
+        /\b((?:[A-Za-z0-9]+[_-])*(?:api[_-]?key|password|passwd|secret|token|access[_-]?key|private[_-]?key))\s*[:=]\s*(?:"(?:\\.|[^"\r\n])*"|'(?:\\.|[^'\r\n])*'|\S+)/gi,
         '$1=***',
     );
     // Authorization: <scheme> <credentials...>
@@ -275,7 +275,8 @@ function readSessionFile(dir: string): SessionFile {
     const sessionFile = join(dir, '.session.json');
     if (!existsSync(sessionFile)) return {};
     try {
-        return JSON.parse(readFileSync(sessionFile, 'utf-8')) as SessionFile;
+        const parsed: unknown = JSON.parse(readFileSync(sessionFile, 'utf-8'));
+        return parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed) ? (parsed as SessionFile) : {};
     } catch {
         return {};
     }
@@ -404,12 +405,16 @@ export interface ContextFreshnessCheck {
  */
 export function checkContextFreshness(raw: string | null, headCommit: string | null): ContextFreshnessCheck {
     if (raw === null) return { stale: true, reason: 'never stamped' };
-    let body: ContextFreshness;
+    let parsed: unknown;
     try {
-        body = JSON.parse(raw) as ContextFreshness;
+        parsed = JSON.parse(raw);
     } catch {
         return { stale: true, reason: 'malformed sidecar' };
     }
+    if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
+        return { stale: true, reason: 'malformed sidecar' };
+    }
+    const body = parsed as Partial<ContextFreshness>;
     if (body.schema_version !== CONTEXT_FRESHNESS_SCHEMA_VERSION) {
         return { stale: true, reason: `schema_version ${String(body.schema_version)}` };
     }

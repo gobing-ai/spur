@@ -258,7 +258,7 @@ const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
 export function gatewayGuard(req: Request, options: GatewayEdgeOptions): Response | null {
     const allowed = allowedHostnames(
         options.bindHost,
-        options.allowedHosts.map((host) => `https://${host}`),
+        options.allowedHosts.map((host) => (/^https?:\/\//i.test(host) ? host : `https://${host}`)),
     );
     if (!isAllowedHost(req, allowed)) {
         return rejectHost();
@@ -270,8 +270,9 @@ export function gatewayGuard(req: Request, options: GatewayEdgeOptions): Respons
     const url = new URL(req.url);
     const segments = url.pathname.split('/').filter((segment) => segment !== '');
     // Root `/mcp` is the gateway-hosted MCP entry (task 1382): bearer-authenticated, so a cross-site
-    // simple request cannot reach it — same exemption as the per-project `/<prefix>/mcp`.
-    if (segments[0] === 'mcp') return null;
+    // simple request cannot reach it — same exemption as the per-project `/<prefix>/mcp`. Match exact
+    // `/mcp` only so `/mcp/<route>` proxied to a project named `mcp` still enforces CSRF.
+    if (url.pathname === '/mcp') return null;
     if (segments[1] === 'a2a' || segments[1] === 'mcp') return null;
 
     const origin = req.headers.get('origin');
@@ -357,19 +358,25 @@ export function rebaseHtml(html: string, prefix: string): string {
     const attributes = new RegExp(`(\\s(?:${URL_ATTRIBUTES})=["'])([^"']*)`, 'g');
     let out = html.replace(attributes, (_all, open: string, path: string) => `${open}${rebaseUrl(path, prefix)}`);
 
-    out = out.replace(/(<script[^>]+type=["']importmap["'][^>]*>)([\s\S]*?)(<\/script>)/, (_all, open, body, close) => {
-        try {
-            const parsed = JSON.parse(body) as Record<string, unknown>;
-            const rebased = rebaseImportMap(parsed, prefix);
-            return `${open}${JSON.stringify(rebased)}${close}`;
-        } catch {
-            return `${open}${body}${close}`;
-        }
-    });
+    out = out.replace(
+        /(<script[^>]+type=["']importmap["'][^>]*>)([\s\S]*?)(<\/script>)/gi,
+        (_all, open, body, close) => {
+            try {
+                const parsed: unknown = JSON.parse(body);
+                if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
+                    return `${open}${body}${close}`;
+                }
+                const rebased = rebaseImportMap(parsed as Record<string, unknown>, prefix);
+                return `${open}${JSON.stringify(rebased)}${close}`;
+            } catch {
+                return `${open}${body}${close}`;
+            }
+        },
+    );
 
     if (out.includes('name="spur-base"')) return out;
     const meta = `<meta name="spur-base" content="${prefix}/">`;
-    return /<head[^>]*>/i.test(out) ? out.replace(/<head([^>]*)>/i, `<head$1>${meta}`) : `${meta}${out}`;
+    return /<head(?:\s[^>]*)?>/i.test(out) ? out.replace(/<head(\s[^>]*)?>/i, `<head$1>${meta}`) : `${meta}${out}`;
 }
 
 /** Prefix every root-absolute string in an import map, recursing into `imports` and `scopes`. */
@@ -410,7 +417,9 @@ export function rebaseLocation(location: string, prefix: string): string {
 
 /** Rebase a web app manifest's entry points so an installed Board opens under the prefix. */
 export function rebaseManifest(manifest: string, prefix: string): string {
-    const parsed = JSON.parse(manifest) as Record<string, unknown>;
+    const raw: unknown = JSON.parse(manifest);
+    if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) return manifest;
+    const parsed = raw as Record<string, unknown>;
     for (const key of ['start_url', 'scope', 'id']) {
         const value = parsed[key];
         if (typeof value === 'string') parsed[key] = rebaseUrl(value, prefix);

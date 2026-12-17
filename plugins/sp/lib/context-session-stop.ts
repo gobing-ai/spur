@@ -82,11 +82,13 @@ function computeSessionTotals(
     for (const line of lines) {
         if (!line.trim()) continue;
         try {
-            const evt = JSON.parse(line) as LedgerEvent;
+            const parsed: unknown = JSON.parse(line);
+            if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) continue;
+            const evt = parsed as LedgerEvent;
             if (evt.session !== sessionId) continue;
             if (evt.type === 'read') reads++;
             else if (evt.type === 'write') writes++;
-            if (evt.tokens) tokens += evt.tokens;
+            if (typeof evt.tokens === 'number' && Number.isFinite(evt.tokens)) tokens += evt.tokens;
         } catch {
             // skip unparseable lines
         }
@@ -105,7 +107,9 @@ function findSessionEnd(ledgerPath: string, sessionId: string): Record<string, u
     for (const line of lines) {
         if (!line.trim()) continue;
         try {
-            const evt = JSON.parse(line) as Record<string, unknown>;
+            const parsed: unknown = JSON.parse(line);
+            if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) continue;
+            const evt = parsed as Record<string, unknown>;
             if (evt.type === 'session_end' && evt.session === sessionId) return evt;
         } catch {
             // skip unparseable lines

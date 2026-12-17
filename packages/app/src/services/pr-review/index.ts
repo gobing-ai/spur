@@ -370,7 +370,7 @@ interface HygieneResult {
 }
 
 const BLOCK_LINE_PATTERNS: ReadonlyArray<[RegExp, string]> = [
-    [/^(<{7}|={7}|>{7})(\s|$)/, 'merge-conflict marker'],
+    [/^(<{7}|>{7})(\s|$)/, 'merge-conflict marker'],
     [/^-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----/, 'private key material'],
     [/\bAKIA[0-9A-Z]{16}\b/, 'AWS access key id'],
     [/\b(ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{20,}\b/, 'GitHub token'],
@@ -393,11 +393,23 @@ export function scanHygiene(diffText: string, changedFiles: readonly string[]): 
             blockers.push(`${file}: committed .env file`);
         }
     }
-    for (const line of diffText.split('\n')) {
-        if (!line.startsWith('+') || line.startsWith('+++')) continue;
+    let inConflictHunk = false;
+    for (const rawLine of diffText.split('\n')) {
+        const line = rawLine.endsWith('\r') ? rawLine.slice(0, -1) : rawLine;
+        if (line.startsWith('diff --git ') || line.startsWith('+++ ') || line === '+++') {
+            inConflictHunk = false;
+            continue;
+        }
+        if (!line.startsWith('+')) continue;
         const added = line.slice(1);
+        if (/^<{7}(\s|$)/.test(added)) inConflictHunk = true;
         let blocked = false;
+        if (inConflictHunk && /^={7}(\s|$)/.test(added)) {
+            blockers.push('merge-conflict marker: redacted');
+            blocked = true;
+        }
         for (const [pattern, label] of BLOCK_LINE_PATTERNS) {
+            if (blocked) break;
             if (pattern.test(added)) {
                 blockers.push(`${label}: redacted`);
                 blocked = true;
@@ -472,7 +484,12 @@ export function normalizeFindings(
             at: c.created_at ?? '',
         });
     }
-    return findings.sort((a, b) => a.at.localeCompare(b.at));
+    return findings.sort((a, b) => {
+        const ta = Date.parse(a.at);
+        const tb = Date.parse(b.at);
+        if (Number.isFinite(ta) && Number.isFinite(tb) && ta !== tb) return ta - tb;
+        return a.at.localeCompare(b.at);
+    });
 }
 
 /** Render collected review findings as the numbered human summary. */
@@ -787,8 +804,10 @@ function revalidateWaitTarget(rt: SpineRuntime, args: ParsedArgs, number: number
 
 function cmdWait(rt: SpineRuntime, args: ParsedArgs): void {
     const since = args.flags.get('--since') ?? new Date().toISOString();
-    const timeoutSec = Number(args.flags.get('--timeout') ?? '600');
-    const intervalSec = Number(args.flags.get('--interval') ?? '30');
+    const rawTimeout = args.flags.get('--timeout') ?? '600';
+    const rawInterval = args.flags.get('--interval') ?? '30';
+    const timeoutSec = rawTimeout.trim() === '' ? Number.NaN : Number(rawTimeout);
+    const intervalSec = rawInterval.trim() === '' ? Number.NaN : Number(rawInterval);
     if (!Number.isFinite(timeoutSec) || timeoutSec < 0) fail(args, '--timeout must be a non-negative number', 1);
     if (!Number.isFinite(intervalSec) || intervalSec <= 0) fail(args, '--interval must be a positive number', 1);
     const ctx = preflightContext(rt);
@@ -1133,13 +1152,21 @@ function runVerbOp(argv: readonly string[], rt: SpineRuntime, sink: PrReviewIo):
 
 /** `--timeout`/`--interval` as the `wait` op reads them; a bad value is a usage error (exit 1). */
 function validPollBudget(opts: PrVerbOptions, sink: PrReviewIo): boolean {
-    if (opts.timeout !== undefined && !(Number.isFinite(Number(opts.timeout)) && Number(opts.timeout) >= 0)) {
-        sink.err('error: --timeout must be a non-negative number');
-        return false;
+    if (opts.timeout !== undefined) {
+        const trimmed = String(opts.timeout).trim();
+        const parsed = trimmed === '' ? Number.NaN : Number(trimmed);
+        if (!Number.isFinite(parsed) || parsed < 0) {
+            sink.err('error: --timeout must be a non-negative number');
+            return false;
+        }
     }
-    if (opts.interval !== undefined && !(Number.isFinite(Number(opts.interval)) && Number(opts.interval) > 0)) {
-        sink.err('error: --interval must be a positive number');
-        return false;
+    if (opts.interval !== undefined) {
+        const trimmed = String(opts.interval).trim();
+        const parsed = trimmed === '' ? Number.NaN : Number(trimmed);
+        if (!Number.isFinite(parsed) || parsed <= 0) {
+            sink.err('error: --interval must be a positive number');
+            return false;
+        }
     }
     return true;
 }

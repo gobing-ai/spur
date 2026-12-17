@@ -138,9 +138,16 @@ export async function pairingSummary(db: DbAdapter, spec: PairingSummaryOptions 
         });
     }
     for (const e of escRows) {
+        if (typeof e.trigger !== 'string' || e.trigger.length === 0) continue;
         const entry = byKey.get(pairingKey(e.executor, e.role));
         if (entry === undefined) continue;
-        entry.escalations[e.trigger] = (entry.escalations[e.trigger] ?? 0) + e.count;
+        const prev = Object.hasOwn(entry.escalations, e.trigger) ? (entry.escalations[e.trigger] ?? 0) : 0;
+        Object.defineProperty(entry.escalations, e.trigger, {
+            value: prev + e.count,
+            enumerable: true,
+            writable: true,
+            configurable: true,
+        });
     }
     for (const f of foldRows) {
         const entry = byKey.get(pairingKey(f.executor, f.role));
@@ -298,6 +305,7 @@ async function loadEscalations(db: DbAdapter, spec: PairingSummaryOptions): Prom
                    ${where}
                    AND json_valid(payload_json) = 1
                    AND json_extract(payload_json, '$.data.fromExecutor') IS NOT NULL
+                   AND json_extract(payload_json, '$.data.trigger') IS NOT NULL
              )
              SELECT fd.executor AS executor, fd.role AS role, e.trigger AS trigger,
                     COUNT(DISTINCT e.id) AS count

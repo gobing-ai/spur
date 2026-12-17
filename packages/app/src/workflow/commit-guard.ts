@@ -78,6 +78,20 @@ const isBookkeeping = (path: string): boolean =>
     BOOKKEEPING_PREFIXES.some((prefix) => path.startsWith(prefix)) ||
     path === '.spur/spur.db' ||
     path.startsWith('.spur/spur.db-');
+/** Reject path-traversal run ids before joining under `.spur/run/`. */
+function isSafeRunId(run: string): boolean {
+    return (
+        run.length > 0 &&
+        run !== '.' &&
+        run !== '..' &&
+        !run.includes('/') &&
+        !run.includes('\\') &&
+        !run.includes('\0') &&
+        !run.includes('..')
+    );
+}
+const invalidRunReport = (run: string): CommitGuardReport =>
+    report(1, [], [`commit-guard: invalid run id ${JSON.stringify(run)}`]);
 /** Probe/artifact paths are repo-relative; `cwd` only anchors them for tests and callers. */
 const at = (options: CommitGuardOptions, rel: string): string => (options.cwd ? join(options.cwd, rel) : rel);
 const artifactPath = (run: string): string => join('.spur', 'run', `${run}-tree-start.json`);
@@ -101,10 +115,11 @@ export function parsePorcelainZ(stdout: string): string[] {
     return parsePorcelainZRaw(stdout, isBookkeeping);
 }
 /** An unresolved conflict marker: an opener or closer line, or a `=======` between them — a `===`
- * setext underline in prose is not a marker without an opener. */
+ * setext underline in prose is not a marker without an opener. Handles both LF and CRLF. */
 export function conflictMarkerLine(content: string): boolean {
     let opener = false;
-    for (const line of content.split('\n')) {
+    for (const rawLine of content.split('\n')) {
+        const line = rawLine.endsWith('\r') ? rawLine.slice(0, -1) : rawLine;
         if (/^<{7}( |$)/.test(line)) opener = true;
         else if (/^={7}(\s|$)/.test(line) && opener) return true;
         else if (/^>{7}( |$)/.test(line)) return true;
@@ -114,18 +129,15 @@ export function conflictMarkerLine(content: string): boolean {
 /** "Changed since base" (task-diffstat semantics): tracked changes + untracked, minus bookkeeping.
  * A failed probe throws (1209): an empty set would certify a tree the guard never actually saw. */
 function changedSinceBase(base: string, git: GitRunner): Set<string> {
-    const tracked = git(['diff', '--name-only', base]);
+    const tracked = git(['diff', '--name-only', '-z', base]);
     if (tracked.status !== 0) throw new Error(`git diff --name-only failed (status ${tracked.status})`);
     const others = git(['ls-files', '--others', '--exclude-standard', '-z']);
     if (others.status !== 0) throw new Error(`git ls-files --others failed (status ${others.status})`);
     // The tracked list is corpus by definition — git already knows the path exists and someone
     // committed it — so the bookkeeping filter applies only to the untracked list.
-    const clean = (outValue: string, sep: string, dropBookkeeping: boolean): string[] =>
-        outValue
-            .split(sep)
-            .map((p) => p.trim())
-            .filter((p) => p.length > 0 && !(dropBookkeeping && isBookkeeping(p)));
-    return new Set([...clean(tracked.stdout, '\n', false), ...clean(others.stdout, '\u0000', true)]);
+    const clean = (outValue: string, dropBookkeeping: boolean): string[] =>
+        outValue.split('\u0000').filter((p) => p.length > 0 && !(dropBookkeeping && isBookkeeping(p)));
+    return new Set([...clean(tracked.stdout, false), ...clean(others.stdout, true)]);
 }
 function readTreeStart(run: string, options: CommitGuardOptions): TreeStart | null {
     try {
@@ -179,6 +191,7 @@ function probeDiagnostic(err: unknown): string {
 
 /** Fingerprint the tree once, before the run writes anything (R1). */
 export function commitGuardStart(run: string, options: CommitGuardOptions = {}): CommitGuardReport {
+    if (!isSafeRunId(run)) return invalidRunReport(run);
     const git = gitOf(options);
     const head = git(['rev-parse', 'HEAD']);
     const status = git(['status', '--porcelain=v1', '-z']);
@@ -200,9 +213,9 @@ export function commitGuardStart(run: string, options: CommitGuardOptions = {}):
 /** The first path that is unmerged or carries conflict markers, or null (R4, fail closed).
  * The unmerged probe is a safety gate too: a failed one throws instead of staging blind (1209 R2). */
 function conflictingTarget(paths: string[], options: CommitGuardOptions, git: GitRunner): string | null {
-    const probe = git(['diff', '--name-only', '--diff-filter=U']);
+    const probe = git(['diff', '--name-only', '-z', '--diff-filter=U']);
     if (probe.status !== 0) throw new Error(`git diff --name-only --diff-filter=U failed (status ${probe.status})`);
-    const unmerged = new Set(probe.stdout.split('\n').map((p) => p.trim()));
+    const unmerged = new Set(probe.stdout.split('\u0000').filter((p) => p.length > 0));
     for (const path of paths) {
         if (unmerged.has(path)) return `${path} (unmerged)`;
         try {
@@ -221,6 +234,7 @@ export function commitGuardStage(
     options: CommitGuardOptions = {},
 ): CommitGuardStageReport {
     const refusedEarly = (r: CommitGuardReport): CommitGuardStageReport => ({ ...r, staged: [], foreign: [] });
+    if (!isSafeRunId(run)) return refusedEarly(invalidRunReport(run));
     if (paths.length === 0) return refusedEarly(commitGuardUsage());
     let context: ReturnType<typeof runContext>, conflict: string | null;
     try {
@@ -266,9 +280,9 @@ export function commitGuardStage(
  */
 function foreignSessionOwner(cwd: string): { host: string; sessionId: string } | null {
     try {
-        const raw = JSON.parse(readFileSync(join(cwd, '.spur', 'context', '.session.json'), 'utf8')) as {
-            owner?: { host?: unknown; sessionId?: unknown };
-        };
+        const parsed: unknown = JSON.parse(readFileSync(join(cwd, '.spur', 'context', '.session.json'), 'utf8'));
+        if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) return null;
+        const raw = parsed as { owner?: { host?: unknown; sessionId?: unknown } };
         const sessionId = typeof raw.owner?.sessionId === 'string' ? raw.owner.sessionId : '';
         if (sessionId === '') return null;
         const current = currentHostSessionId();
@@ -293,6 +307,7 @@ export function currentHostSessionId(): string {
 
 /** Report the working-tree changes this run did not write, staging nothing (R3). */
 export function commitGuardCheck(run: string, options: CommitGuardOptions = {}): CommitGuardReport {
+    if (!isSafeRunId(run)) return invalidRunReport(run);
     try {
         const context = runContext(run, options); // first changed-path scan
         if (!context) return missingStart(run);
