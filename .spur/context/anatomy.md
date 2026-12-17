@@ -2102,3 +2102,13 @@ Spur-owned identity presentation and released AiRunner facade. Expands purpose/s
 
 ### `packages/app/tests/services/agent-identity.test.ts`
 Failure-first cold-dispatch regression moved from agent-run-executor.test.ts. Drives actual AgentService/AiRunner command composition with only the bottom process stub; asserts identity facts and absence of retired communication commands. Token estimate: ~850.
+
+
+### `docs/features/I651_native-installed-skill-activation-and-outcome-evidence-pilot.md`
+I651: Native installed-skill activation and outcome evidence pilot (~795 tok)
+
+### `docs/tasks6/1617_qualify-native-skill-activation-and-paired-outcome-ablation-.md`
+1617. Qualify native skill activation and paired outcome ablation through existing experiments (~792 tok)
+
+### `docs/tasks6/1618_verify-measured-improvement-evidence-against-superskill-prom.md`
+1618. Verify measured improvement evidence against Superskill promotion requirements (~646 tok)

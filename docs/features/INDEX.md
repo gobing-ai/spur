@@ -236,6 +236,7 @@
         ├── [done] **I63**: Explicit measured improvement for code and prompt artifacts ([I63_explicit-measured-improvement-for-code-and-prompt-artifacts.md](./I63_explicit-measured-improvement-for-code-and-prompt-artifacts.md))
         ├── [done] **I64**: Goal-first measured improvement with reusable profiles and evaluators ([I64_goal-first-measured-improvement-with-reusable-profiles-and-evaluators.md](./I64_goal-first-measured-improvement-with-reusable-profiles-and-evaluators.md))
         ├── [done] **I65**: Measured improvement evaluator catalog expansion ([I65_measured-improvement-evaluator-catalog-expansion.md](./I65_measured-improvement-evaluator-catalog-expansion.md))
+            └── [backlog] **I651**: Native installed-skill activation and outcome evidence pilot ([I651_native-installed-skill-activation-and-outcome-evidence-pilot.md](./I651_native-installed-skill-activation-and-outcome-evidence-pilot.md))
         ├── [done] **I66**: Measured improvement proposal and memory lineage ([I66_measured-improvement-proposal-and-memory-lineage.md](./I66_measured-improvement-proposal-and-memory-lineage.md))
         ├── [done] **I67**: Opt-in measured improvement campaigns ([I67_opt-in-measured-improvement-campaigns.md](./I67_opt-in-measured-improvement-campaigns.md))
         ├── [done] **I68**: Workflow evaluation as an improvement scenario ([I68_workflow-evaluation-as-an-improvement-scenario.md](./I68_workflow-evaluation-as-an-improvement-scenario.md))
