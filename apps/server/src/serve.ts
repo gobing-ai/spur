@@ -1440,6 +1440,8 @@ export async function startServer(options: StartServerOptions, deps: StartServer
                         fetch: (req, srv) => (isAllowedHost(req, hostAllowlist) ? app.fetch(req, srv) : rejectHost()),
                         port: options.port,
                         hostname: options.host,
+                        // Idle SSE streams (`/api/events/planning`, 15s keepalive) must not be cut by Bun's 10s default.
+                        idleTimeout: 0,
                     });
 
                     const normalizedProjectCwd = normalizeProjectPath(projectCwd);

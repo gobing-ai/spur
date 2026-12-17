@@ -635,6 +635,19 @@ describe('startServer', () => {
         expect(body.status).toBe('ok');
     });
 
+    test('startServer passes idleTimeout: 0 to Bun.serve so idle SSE streams are not reset at 10s', async () => {
+        installProcessMocks();
+        let capturedIdleTimeout: number | undefined;
+        Bun.serve = ((opts: { idleTimeout?: number }) => {
+            capturedIdleTimeout = opts.idleTimeout;
+            return { stop: () => {}, ref: () => {}, unref: () => {} };
+        }) as unknown as typeof Bun.serve;
+
+        await startServer({ port: 4000, host: '127.0.0.1', openBrowser: false, keepAlive: false }, makeDeps());
+
+        expect(capturedIdleTimeout).toBe(0);
+    });
+
     test('opens the browser to /board when openBrowser is true and web dist exists', async () => {
         installProcessMocks();
         Bun.serve = (() => ({ stop: () => {}, ref: () => {}, unref: () => {} })) as unknown as typeof Bun.serve;
