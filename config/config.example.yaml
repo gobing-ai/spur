@@ -188,7 +188,16 @@ workflows:
 #   outcomeMap:
 #     failure-class:
 #       fix: [fixed]
-#       stop: [not-fixed]
+#     idea-recommendation:
+#       proceed: [approved]
+#       reshape: [approved]
+#     anatomy-validation-verdict:
+#       PASS: [clean]
+#       FAIL: [dirty]
+#     executor-failure-class:
+#       resource-exhaustion: [succeeded]
+#       auth: [succeeded]
+#       task-defect: [failed]
 
 # The machine enables loopback MCP and leaves A2A off. Configure the
 # gateway/client protocol defaults in the global layer for all projects.

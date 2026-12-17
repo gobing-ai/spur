@@ -1,13 +1,15 @@
 # Decision catalog for evidence-mode operator gates (feature P1 / task 1099,
 # decision-observability-and-adoption.md §4, class keep-human).
 #
-# `gate-evidence` serves `hitl.confirm` actions overridden to
-# `decision.mode: evidence`: the workflow gate responder decides through it
-# instead of the legacy inline maker, so operator gates get catalog maker
-# resolution, the catalog min-confidence floor and `decision.*` lifecycle
-# events with caller `gate` (task 1099 R2). Bundled workflows keep
-# `mode: never` and always pause for the operator (task 1099 R4); no shipped
-# workflow YAML references this id.
+# `gate-evidence` serves `hitl.confirm` actions configured with
+# `decision.mode: evidence`: when a workflow runs with `profile=auto` and
+# `workflows.hitlDecisionMaker=true`, the workflow gate responder decides
+# through this catalog entry instead of the legacy inline maker, so operator
+# gates get catalog maker resolution, the catalog min-confidence floor, and
+# `decision.*` lifecycle events with caller `gate` (task 1099 R2). Shipped
+# workflows (`task-pipeline`, `idea-pipeline`, `wrapup-pipeline`) declare
+# `decision.mode: evidence` on their `hitl.confirm` gates and still pause for
+# the operator whenever `profile !== 'auto'` or `hitlDecisionMaker` is off.
 #
 # Resolution: this file ships in the shared layer (the installed package's
 # config/decisions/). A project can override it per basename through

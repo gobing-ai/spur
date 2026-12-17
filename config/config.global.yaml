@@ -188,7 +188,16 @@ decisions:
     outcomeMap:
         failure-class:
             fix: [fixed]
-            stop: [not-fixed]
+        idea-recommendation:
+            proceed: [approved]
+            reshape: [approved]
+        anatomy-validation-verdict:
+            PASS: [clean]
+            FAIL: [dirty]
+        executor-failure-class:
+            resource-exhaustion: [succeeded]
+            auth: [succeeded]
+            task-defect: [failed]
 
 # Machine-wide agent protocol surfaces (B9 MCP, G9 A2A, K4/K41 Gateway).
 # - `server.mcp` configures BOTH MCP endpoints with one switch and one token (K44): each project's `/<prefix>/mcp`

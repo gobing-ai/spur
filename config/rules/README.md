@@ -1,17 +1,17 @@
 # Spur Rules
 
 This directory is the **single source of truth** for Spur's quality-gate ruleset.
-It is self-contained and authoritative — `spur rule run` resolves all categories
-and presets from local `.spur/rules/**/*.yaml` with no fallback to a global
-install or to ts-libs.
+`spur rule run` resolves rule roots in priority order: `SPUR_RULES_PATH` →
+local `.spur/rules` (symlinked here in this repo) → global (`SPUR_GLOBAL_RULES_DIR` /
+`~/.config/spur/rules`) → bundled `config/rules` → engine bundled defaults.
 
 ## Categories
 
 | Category | Dir | Purpose |
 |---|---|---|
-| `typescript` | `typescript/` | TypeScript tooling, output boundaries, biome/eslint-suppression ban, no `debugger` |
-| `strict` | `strict/` | Opt-in strict rules (runtime boundaries, HTTP boundaries, structural) |
-| `boundary` | `boundary/` | DB/DAO boundary enforcement |
+| `typescript` | `typescript/` | TypeScript tooling, output boundaries, biome/eslint-suppression ban, test-mock hygiene |
+| `strict` | `strict/` | Strict runtime, HTTP, and structural boundaries (included in `recommended-pre-check`; also runnable via `strict-check`) |
+| `boundary` | `boundary/` | Architectural boundaries (DAO, config-loading, env-var hygiene, planning-folder, plugin-standalone, runtime-path, script-placement, test-subpath, transition-shims) |
 | `structure` | `structure/` | File layout, protected files, no focused/skipped tests |
 | `quality` | `quality/` | Post-test gates (coverage) |
 | `surface` | `surface/` | CLI surface consistency (registerXxxCommand wiring, --json serialization) |

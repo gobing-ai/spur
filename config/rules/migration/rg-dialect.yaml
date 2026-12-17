@@ -18,7 +18,16 @@ rules:
           - -c
           - |
             errors=0
-            for f in $(rg --files .spur/rules -g '*.yaml'); do
+            rules_dir=""
+            if [ -d .spur/rules ]; then
+              rules_dir=".spur/rules"
+            elif [ -d config/rules ]; then
+              rules_dir="config/rules"
+            else
+              echo "SKIP: no .spur/rules or config/rules directory"
+              exit 0
+            fi
+            for f in $(rg --files "$rules_dir" -g '*.yaml'); do
               yq -e '.rules != null' "$f" >/dev/null 2>&1 || continue
               count="$(yq '.rules | length' "$f")"
               i=0
