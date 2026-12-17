@@ -13,8 +13,8 @@
  *      edit and its tickets landed in different commits. That span is the whole reason the range
  *      is branch-scoped, and the narrow-range control below shows what happens without it.
  */
-import { describe, expect, test } from 'bun:test';
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { afterAll, describe, expect, test } from 'bun:test';
+import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { resolveFogRange, sectionLabels, ungraduatedFog } from '../../src/services/corpus-check';
@@ -157,12 +157,12 @@ function taskMd(featureId: string): string {
     return `---\ntemplate: default\nfeature_id: ${featureId}\nstatus: todo\n---\n\n### Background\nsynthetic\n`;
 }
 
-/**
- * A repo whose `main` holds the base state and whose `work` branch holds the change, so the
- * default branch-scoped range has something to measure. `after` runs on the work branch.
- */
-function scaffold(base: (root: string) => void, after: (root: string) => void, commitAfter = true): string {
-    const root = mkdtempSync(join(tmpdir(), 'spur-fog-'));
+let fogTemplateRoot: string | undefined;
+const createdRoots: string[] = [];
+
+function getFogTemplateRoot(): string {
+    if (fogTemplateRoot !== undefined) return fogTemplateRoot;
+    const root = mkdtempSync(join(tmpdir(), 'spur-fog-tpl-'));
     git(root, ['init']);
     git(root, ['symbolic-ref', 'HEAD', 'refs/heads/main']);
     git(root, ['config', 'user.email', 'test@example.com']);
@@ -185,6 +185,23 @@ function scaffold(base: (root: string) => void, after: (root: string) => void, c
             '',
         ].join('\n'),
     );
+    fogTemplateRoot = root;
+    return root;
+}
+
+afterAll(() => {
+    for (const dir of createdRoots.splice(0)) rmSync(dir, { recursive: true, force: true });
+    if (fogTemplateRoot !== undefined) rmSync(fogTemplateRoot, { recursive: true, force: true });
+});
+
+/**
+ * A repo whose `main` holds the base state and whose `work` branch holds the change, so the
+ * default branch-scoped range has something to measure. `after` runs on the work branch.
+ */
+function scaffold(base: (root: string) => void, after: (root: string) => void, commitAfter = true): string {
+    const root = mkdtempSync(join(tmpdir(), 'spur-fog-'));
+    createdRoots.push(root);
+    cpSync(getFogTemplateRoot(), root, { recursive: true });
     base(root);
     git(root, ['add', '-A']);
     git(root, ['commit', '-m', 'base']);

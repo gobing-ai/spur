@@ -206,41 +206,129 @@ describe('idea-pipeline 0945 — route fact writer (R2)', () => {
     });
 });
 
+/** Batch-evaluate cells across parallel `/bin/sh` workers using the EXACT live writer + YAML guards. */
+async function evaluateCellsInParallelShells(
+    root: string,
+    from: string,
+    cells: readonly RouteCell[],
+): Promise<Array<string | undefined>> {
+    const transitions = DEF.transitions.filter((t) => t.from === from);
+    const guardSwitch = transitions
+        .map((t, idx) => {
+            const cond =
+                t.guard === undefined || t.guard.kind === 'always'
+                    ? 'true'
+                    : `( ${t.guard.options?.command ?? 'false'} )`;
+            const kw = idx === 0 ? 'if' : 'elif';
+            return `${kw} ${cond}; then target=${JSON.stringify(t.to)}`;
+        })
+        .join('\n');
+
+    const chunks = 6;
+    const chunkSize = Math.ceil(cells.length / chunks);
+    const scripts: string[] = [];
+    for (let start = 0; start < cells.length; start += chunkSize) {
+        const lines: string[] = ['set -u', `__runId=${JSON.stringify(RUN_ID)}`];
+        for (let idx = start; idx < Math.min(start + chunkSize, cells.length); idx++) {
+            const cell = cells[idx];
+            if (cell === undefined) continue;
+            const dir = join(root, `cell-${idx}`);
+            const runDir = join(dir, '.spur', 'run');
+            mkdirSync(runDir, { recursive: true });
+            for (const name of [
+                `${RUN_ID}-idea-needs-design.json`,
+                `${RUN_ID}-idea-ac-check.status`,
+                `${RUN_ID}-idea-ac-retry-count`,
+                `${RUN_ID}-idea-ac-ready.status`,
+                `${RUN_ID}-idea-design-route.txt`,
+            ]) {
+                rmSync(join(runDir, name), { force: true });
+            }
+            if (cell.needs !== null)
+                writeFileSync(join(runDir, `${RUN_ID}-idea-needs-design.json`), cell.needs, 'utf8');
+            if (cell.ac !== null) writeFileSync(join(runDir, `${RUN_ID}-idea-ac-check.status`), cell.ac, 'utf8');
+            writeFileSync(join(runDir, `${RUN_ID}-idea-ac-retry-count`), cell.retry, 'utf8');
+            lines.push(
+                `(`,
+                `  cd ${JSON.stringify(dir)} || exit 1`,
+                `  design=${JSON.stringify(cell.design)}`,
+                `  profile=${JSON.stringify(cell.profile)}`,
+                `  ${IDEA_ROUTE_WRITER_COMMAND} || exit 1`,
+                `  target=''`,
+                guardSwitch,
+                `  fi`,
+                `  printf '%s\\t%s\\n' ${idx} "$target"`,
+                `) || exit 1`,
+            );
+        }
+        scripts.push(lines.join('\n'));
+    }
+
+    const outputs = await Promise.all(
+        scripts.map(async (script) => {
+            const proc = Bun.spawn(['/bin/sh', '-c', script], { stdout: 'pipe', stderr: 'pipe' });
+            const [stdout, stderr, code] = await Promise.all([
+                new Response(proc.stdout).text(),
+                new Response(proc.stderr).text(),
+                proc.exited,
+            ]);
+            if (code !== 0) throw new Error(`batched shell evaluation failed (exit ${code}): ${stderr}`);
+            return stdout;
+        }),
+    );
+
+    const out: Array<string | undefined> = new Array(cells.length).fill(undefined);
+    for (const stdout of outputs) {
+        for (const line of stdout.split('\n')) {
+            if (!line) continue;
+            const [rawIdx, target = ''] = line.split('\t');
+            out[Number(rawIdx)] = target === '' ? undefined : target;
+        }
+    }
+    return out;
+}
+
 describe('idea-pipeline 1250 R2 — the recorded objective results route under every profile', () => {
     const cwd = mkdtempSync(join(tmpdir(), 'idea-routing-profiles-'));
 
-    test('ac-generate routes on the recorded check and derived route under auto AND standard alike', () => {
-        let index = 0;
-        const targets = new Map<string, string>();
+    test('ac-generate routes on the recorded check and derived route under auto AND standard alike', async () => {
+        const cases: Array<{ key: string; cell: RouteCell }> = [];
         for (const design of DESIGN_VALUES) {
             for (const needs of NEEDS_VALUES) {
                 for (const ac of STATUS_VALUES) {
                     for (const retry of RETRY_VALUES) {
-                        const perProfile: string[] = [];
                         for (const profile of PROFILE_VALUES) {
-                            const cell: RouteCell = { design, needs: needs.content, ac: ac.content, retry, profile };
-                            const dir = buildCell(cwd, cell, index++);
-                            const target = firstPassingEdge(dir, 'ac-generate', {
-                                design,
-                                profile,
-                                __runId: RUN_ID,
+                            cases.push({
+                                key: `${design}|${needs.label}|${ac.label}|${retry.trim()}|${profile}`,
+                                cell: { design, needs: needs.content, ac: ac.content, retry, profile },
                             });
-                            expect(target, `ac-generate must route for ${JSON.stringify(cell)}`).toBe(
-                                expectedAcTarget(cell),
-                            );
-                            perProfile.push(String(target));
-                            targets.set(
-                                `${design}|${needs.label}|${ac.label}|${retry.trim()}|${profile}`,
-                                String(target),
-                            );
                         }
-                        // R2's whole claim: the profile cannot change an objective route.
-                        expect(perProfile[0], `profile changed the route for design=${design} ac=${ac.label}`).toBe(
-                            perProfile[1],
-                        );
                     }
                 }
             }
+        }
+        const resolved = await evaluateCellsInParallelShells(
+            cwd,
+            'ac-generate',
+            cases.map((c) => c.cell),
+        );
+        const targets = new Map<string, string>();
+        for (let i = 0; i < cases.length; i += 2) {
+            const autoCase = cases[i];
+            const stdCase = cases[i + 1];
+            if (autoCase === undefined || stdCase === undefined) continue;
+            const autoTarget = resolved[i];
+            const stdTarget = resolved[i + 1];
+            expect(autoTarget, `ac-generate must route for ${JSON.stringify(autoCase.cell)}`).toBe(
+                expectedAcTarget(autoCase.cell),
+            );
+            expect(stdTarget, `ac-generate must route for ${JSON.stringify(stdCase.cell)}`).toBe(
+                expectedAcTarget(stdCase.cell),
+            );
+            // R2's whole claim: the profile cannot change an objective route.
+            expect(autoTarget, `profile changed the route for ${autoCase.key}`).toBe(stdTarget);
+            targets.set(autoCase.key, String(autoTarget));
+            targets.set(stdCase.key, String(stdTarget));
         }
         // 2 designs × 4 needs states × 3 check states × 3 retries × 2 profiles
         expect(targets.size).toBe(144);
