@@ -592,7 +592,7 @@ async function dispatchToMember(
     void resolved;
     // Both A2A shapes go through the same admission: a project-addressed member (1395) advertises its
     // fencing through the card it resolves to, so it must be asked rather than assumed.
-    if (member.a2a !== undefined || (member.project !== undefined && typeof deps.a2a?.runMessage === 'function')) {
+    if (member.a2a !== undefined || member.project !== undefined) {
         let writeFenced = false;
         try {
             writeFenced = deps.a2a !== undefined && (await deps.a2a.supportsWriteFencing(member));

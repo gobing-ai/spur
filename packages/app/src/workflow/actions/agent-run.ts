@@ -1483,15 +1483,7 @@ export class AgentRunActionRunner implements ActionRunner {
                     capabilityAgent = undefined;
                 }
             }
-            const sessionGate = checkSessionCapabilities(
-                requiresCapabilities.requires,
-                capabilityAgent,
-                (name) => {
-                    const canonical = resolveAgentName(name);
-                    return canonical !== undefined ? getAgentSessionCapability(canonical) : undefined;
-                },
-                agentLabel,
-            );
+            const sessionGate = checkSessionCapabilities(requiresCapabilities.requires, capabilityAgent, agentLabel);
             if (!sessionGate.ok) {
                 return this.contractViolation(
                     context,

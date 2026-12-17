@@ -35,9 +35,9 @@ describe('message-where', () => {
         expect(clauses).toContain('m2.model IN (?, ?)');
         expect(clauses).toContain('m2.session_id = ?');
         expect(params).toEqual([
-            '2026-11-08T07:59:59.000Z',
+            '2026-11-07T17:00:00.000Z',
             '2026-11-08T00:00:00.000-08:00',
-            '2026-11-09T08:00:00.999Z',
+            '2026-11-09T22:59:59.999Z',
             '2026-11-08T23:59:59.999-08:00',
             'claude',
             'x',

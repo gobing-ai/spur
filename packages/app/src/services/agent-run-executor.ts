@@ -14,11 +14,9 @@ import {
     type AgentRunCorrelation,
     type AgentRunResult,
     DoctorRunner,
-    getAgentSessionCapability,
     getAgentShim,
     isClaudeStyleSlashCommand,
     type PromptOptions,
-    resolveAgentName,
     TIER2_AGENTS,
     type TurnOutcome,
     translateSlashCommand,
@@ -724,15 +722,7 @@ export class AgentRunExecutor {
                     // for THIS attempt's canonical agent, so an escalation to a
                     // different executor cannot land on an incapable agent. Still
                     // pre-spawn: exit 2 before any subprocess is created.
-                    const sessionEvaluation = checkSessionCapabilities(
-                        requiresCapabilities,
-                        agent,
-                        (name) => {
-                            const canonical = resolveAgentName(name);
-                            return canonical !== undefined ? getAgentSessionCapability(canonical) : undefined;
-                        },
-                        agent,
-                    );
+                    const sessionEvaluation = checkSessionCapabilities(requiresCapabilities, agent, agent);
                     if (!sessionEvaluation.ok) {
                         const diagnostic = `agent dispatch blocked by session capability (B8 R4): ${sessionEvaluation.reason}. Stage requiresCapabilities names a session axis the runner record does not declare; pick a capable executor or drop the requirement.`;
                         this.ctx.output.error(diagnostic);

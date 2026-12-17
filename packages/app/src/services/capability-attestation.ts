@@ -12,6 +12,7 @@ import {
     SESSION_CAPABILITY_AXES,
     type SessionCapabilityAxis,
 } from '@gobing-ai/spur-config';
+import { getAgentSessionCapability, resolveAgentName } from '@gobing-ai/ts-ai-runner';
 
 /** Re-exported for service/action call sites typing the parsed requirement map. */
 export type { RequiresCapabilities, SessionCapabilityAxis };
@@ -211,15 +212,22 @@ export function hasSessionCapabilityRequirement(requires: Partial<RequiresCapabi
     return SESSION_CAPABILITY_AXES.some((axis) => requires[axis] !== undefined);
 }
 
+/** Resolve a canonical runner session-capability record by agent name. */
+function defaultSessionCapabilityLookup(name: string): SessionCapabilityRecord | undefined {
+    const canonical = resolveAgentName(name);
+    return canonical !== undefined ? getAgentSessionCapability(canonical) : undefined;
+}
+
 /**
  * Single pre-spawn session-capability gate shared by `agent.run` and `AgentRunExecutor` (B8 R4):
- * resolves the canonical agent record through the supplied lookup and evaluates all requested axes.
+ * resolves the canonical agent record through the supplied (or default runner) lookup and evaluates
+ * all requested axes.
  */
 export function checkSessionCapabilities(
     requires: Partial<RequiresCapabilities>,
     agentName: string | undefined,
-    lookupRecord: (name: string) => SessionCapabilityRecord | undefined,
     fallbackLabel: string,
+    lookupRecord: (name: string) => SessionCapabilityRecord | undefined = defaultSessionCapabilityLookup,
 ): SessionCapabilityEvaluation {
     if (!hasSessionCapabilityRequirement(requires)) {
         return { ok: true, reason: '', observed: 'no session-axis requirement' };
