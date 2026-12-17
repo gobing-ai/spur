@@ -8,6 +8,29 @@
 - ship the module-kit declaration mirror behind the CLI package's `./board/ui` export
   <!-- src: packages/app/src/builder/emit-board-types.ts:76 · confidence: HIGH -->
 
+## [0.4.68] - 2026-12-16
+
+### Fixed
+- extract `bootFreeMode` for the CLI boot/fence contracts and add `MarkdownDocument.setFrontmatterField` so the full quality gate and coverage certification pass (f0c346d78)
+  <!-- src: apps/cli/src/boot-free-route.ts:13, packages/domain/src/planning/markdown-document.ts:711, packages/domain/tests/property/domain-invariants.property.test.ts:301 · confidence: HIGH -->
+- keep draining gateway stdout in the mcp-gateway test to prevent a SIGPIPE race, as carried on `refactor/owner-overhaul` (1aa017105)
+  <!-- src: apps/cli/tests/commands/mcp-gateway.test.ts:136 · confidence: HIGH -->
+- apply the same mcp-gateway stdout drain on main (ad7545c9c)
+  <!-- src: apps/cli/tests/commands/mcp-gateway.test.ts:136 · confidence: HIGH -->
+
+### Changed
+- share one `KpiCard` across the summary tabs, fix the round-3 invariants, and add the R3 property proofs (030f32f17)
+  <!-- src: apps/web/src/components/ui/KpiCard.tsx:47, packages/app/tests/property/app-invariants.property.test.ts:688 · confidence: HIGH -->
+- add a fresh-DB snapshot fast path, a corpus-check diff filter, and parallel test execution (3bd0184ec)
+  <!-- src: packages/domain/src/migrations.ts:2122, packages/app/src/services/corpus-check.ts:432, package.json:81 · confidence: HIGH -->
+- add run-id indexes, one shared planning-doc list for plans and designs, and the R2 property proofs (1f5f6d0f1)
+  <!-- src: drizzle/0066_spur_cli_runtime_and_skill_indexes.sql:3, apps/web/src/components/planning-docs/PlanningDocList.tsx:21, packages/app/tests/property/app-invariants.property.test.ts:470 · confidence: HIGH -->
+- resolve corpus checks against one shared planning snapshot per sweep, prune legacy docs and snapshot bloat, and add the property-based test engine with its proofs (fb7aa4581)
+  <!-- src: packages/app/src/services/corpus-check.ts:74, packages/domain/tests/property/pbt.ts:266 · confidence: HIGH -->
+
+### Other
+- merge `refactor/owner-overhaul` into main (7914dc450)
+
 ## [0.4.66] - 2026-12-15
 
 ### Added
