@@ -796,6 +796,34 @@ function spur(args: string[], opts: { cwd?: string; timeoutMs?: number } = {}) {
     return { exitCode: proc.exitCode ?? 1, stdout: proc.stdout ?? '' };
 }
 
+/**
+ * Split a pipeline-eval fixture template into top-level `### ` sections outside fenced code
+ * blocks and substitute `{{WBS}}` tokens with the allocated fixture WBS.
+ */
+export function parseEvalFixtureSections(rawBody: string, wbs: string): Array<{ name: string; content: string }> {
+    const body = rawBody.replaceAll('{{WBS}}', wbs);
+    const sections: Array<{ name: string; content: string }> = [];
+    let currentName: string | null = null;
+    let currentLines: string[] = [];
+    let inFence = false;
+    for (const line of body.split(/\r?\n/)) {
+        if (/^(?:`{3,}|~{3,})/.test(line.trim())) inFence = !inFence;
+        if (!inFence && line.startsWith('### ')) {
+            if (currentName !== null) {
+                sections.push({ name: currentName, content: currentLines.join('\n').replace(/\n+$/, '') });
+            }
+            currentName = line.slice(4).trim();
+            currentLines = [];
+        } else if (currentName !== null) {
+            currentLines.push(line);
+        }
+    }
+    if (currentName !== null) {
+        sections.push({ name: currentName, content: currentLines.join('\n').replace(/\n+$/, '') });
+    }
+    return sections;
+}
+
 /** Create one fixture task from a template (or a frozen request body); returns its WBS. */
 async function createFixture(templateName: string, run: EvalRun, bodyPath?: string): Promise<string> {
     const body = await readFile(bodyPath ?? resolveEvalFixture(roots().projectRoot, templateName), 'utf-8');
@@ -826,26 +854,7 @@ async function createFixture(templateName: string, run: EvalRun, bodyPath?: stri
         );
     }
     if (!wbs) throw new Error(`eval-pipeline: fixture create output missing wbs for ${templateName}`);
-    // Fill sections by splitting the template on top-level `### ` headings outside code fences.
-    const sections: Array<{ name: string; content: string }> = [];
-    let currentName: string | null = null;
-    let currentLines: string[] = [];
-    let inFence = false;
-    for (const line of body.split(/\r?\n/)) {
-        if (/^(?:`{3,}|~{3,})/.test(line.trim())) inFence = !inFence;
-        if (!inFence && line.startsWith('### ')) {
-            if (currentName !== null) {
-                sections.push({ name: currentName, content: currentLines.join('\n').replace(/\n+$/, '') });
-            }
-            currentName = line.slice(4).trim();
-            currentLines = [];
-        } else if (currentName !== null) {
-            currentLines.push(line);
-        }
-    }
-    if (currentName !== null) {
-        sections.push({ name: currentName, content: currentLines.join('\n').replace(/\n+$/, '') });
-    }
+    const sections = parseEvalFixtureSections(body, wbs);
     for (const { name, content } of sections) {
         const tmp = join(run.projectDir, '.spur', `eval-${wbs}-${name.replace(/\s+/g, '-')}.md`);
         await writeFile(tmp, `${content}\n`, 'utf-8');

@@ -779,12 +779,19 @@ function chainMaker(chain: string[], source: DecisionMakerSource): EffectiveMake
 
 /**
  * Task 1113 R5 digest source: the implicit `instructions` channel when it is a
- * non-empty string, else a string `evidence` input (gate events pass their
- * evidence there so gate lifecycle rows carry `evidenceDigest`).
+ * non-empty string, else `evidence` (string directly, or JSON-serialized when a
+ * catalog parameter such as `gate-evidence` passes a structured JSON object).
  */
 function evidenceDigestSource(input: Record<string, unknown> | undefined): string | undefined {
     if (typeof input?.instructions === 'string' && input.instructions !== '') return input.instructions;
     if (typeof input?.evidence === 'string') return input.evidence;
+    if (input?.evidence !== undefined && input.evidence !== null) {
+        try {
+            return JSON.stringify(input.evidence);
+        } catch {
+            return undefined;
+        }
+    }
     return undefined;
 }
 

@@ -414,6 +414,45 @@ describe('DecisionService decision events (task 1095 R6/R7)', () => {
         );
         const digest2 = (second.events[0]?.payload as Record<string, unknown> | undefined)?.evidenceDigest;
         expect(digest2).toBe(`sha256:${createHash('sha256').update('raw evidence', 'utf8').digest('hex')}`);
+
+        // Object/JSON evidence (as passed by `gate-evidence`) must also produce a deterministic digest.
+        const thirdRoot = await newRoot();
+        await writeCatalog(thirdRoot, CATALOG);
+        await writeFile(
+            join(thirdRoot, 'shared', 'decisions', 'json-evidence.yaml'),
+            [
+                'version: 1',
+                'defaults:',
+                '    minConfidence: 0.8',
+                '    maker: typesafe',
+                'decisions:',
+                '    gated-json-evidence:',
+                '        type: choice',
+                '        criteria:',
+                '            yes: yes',
+                '            no: no',
+                '        fallback: no',
+                '        parameters:',
+                '            evidence:',
+                '                type: json',
+                '',
+            ].join('\n'),
+        );
+        const thirdService = await getDecisionService(null as never, thirdRoot, join(thirdRoot, 'shared'));
+        const third = capture();
+        const jsonPayload = { node: 'review', actions: [{ id: 'a1', status: 'ok' }] };
+        await thirdService.decide(
+            'gated-json-evidence',
+            { evidence: jsonPayload },
+            {
+                bus: third.bus as never,
+                context: { caller: 'gate' },
+            },
+        );
+        const digest3 = (third.events[0]?.payload as Record<string, unknown> | undefined)?.evidenceDigest;
+        expect(digest3).toBe(
+            `sha256:${createHash('sha256').update(JSON.stringify(jsonPayload), 'utf8').digest('hex')}`,
+        );
     });
 });
 

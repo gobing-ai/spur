@@ -17,6 +17,7 @@ import {
     evalPipeline,
     extractHistoryCost,
     loadWorkflowFacts,
+    parseEvalFixtureSections,
     parseVerdict,
     planEval,
     readGateOutcomes,
@@ -766,4 +767,30 @@ describe('runEvalRequest — request-mode comparator over a frozen source (1542)
         },
         SPAWN_TIMEOUT_MS,
     );
+});
+
+describe('parseEvalFixtureSections', () => {
+    test('substitutes {{WBS}} across fixture sections while ignoring headings inside code fences', () => {
+        const raw = [
+            '# Fixture',
+            '### Background',
+            'Scratch file: scratch/{{WBS}}.md',
+            '```md',
+            '### Not a heading {{WBS}}',
+            '```',
+            '### Requirements',
+            '- R1 — write `scratch/{{WBS}}.md`',
+        ].join('\n');
+        const sections = parseEvalFixtureSections(raw, '9501');
+        expect(sections).toEqual([
+            {
+                name: 'Background',
+                content: 'Scratch file: scratch/9501.md\n```md\n### Not a heading 9501\n```',
+            },
+            {
+                name: 'Requirements',
+                content: '- R1 — write `scratch/9501.md`',
+            },
+        ]);
+    });
 });
