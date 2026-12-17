@@ -222,6 +222,101 @@ function derivedFromValue(...paths: string[]): SystemEventOutcomeSpec {
 /** Outcome support explicitly unavailable for this event. */
 const unsupported: SystemEventOutcomeSpec = { support: 'unsupported' };
 
+// Shared presenter field/retain groups and summary factories (pure data compression — zero semantic drift).
+const QUEUE_JOB_BASE = f(['jobId', 'Job'], ['type', 'Type']);
+const MSG_MEMBER_FIELDS = f(
+    ['msgId', 'Message'],
+    ['fromId', 'From'],
+    ['toId', 'Member'],
+    ['threadId', 'Thread'],
+    ['status', 'Status'],
+);
+const HISTORY_RETAIN_BASE = f(
+    ['trigger', 'Refresh trigger'],
+    ['windowStart', 'Refresh window start'],
+    ['windowEnd', 'Refresh window end'],
+    ['importMode', 'Import mode'],
+);
+const WF_BASE_FIELDS = f(['runId', 'Run'], ['workflowName', 'Workflow']);
+const WF_STEP_FIELDS = [...WF_BASE_FIELDS, ...f(['nodeLabel', 'Step'], ['node', 'Node'])];
+const WF_TRANSITION_FIELDS = [...WF_BASE_FIELDS, ...f(['from', 'From'], ['to', 'To'])];
+const WF_AGENT_RETAIN = f(['metadata.agent', 'Agent'], ['metadata.role', 'Role'], ['routing.executor', 'Executor']);
+const DECISION_RETAIN = f(
+    ['invocationId', 'Invocation'],
+    ['caller', 'Caller'],
+    ['correlation.runId', 'Run'],
+    ['correlation.workflowName', 'Workflow'],
+    ['correlation.nodeId', 'Node'],
+    ['correlation.wbs', 'WBS'],
+);
+const queueJobSummary =
+    (verb: string) =>
+    ({ data }: SystemEventPresentationInput): string => {
+        const type = s(data, 'type');
+        const jobId = s(data, 'jobId');
+        return type !== undefined && jobId !== undefined
+            ? `[queue] ${type} · job ${jobId} ${verb}`
+            : `[queue] job ${verb}`;
+    };
+const msgMemberSummary =
+    (verb: string, fallback = verb) =>
+    ({ data }: SystemEventPresentationInput): string => {
+        const to = s(data, 'toId');
+        return to !== undefined ? `[message] ${to} ${verb}` : `[message] ${fallback}`;
+    };
+const processSummary =
+    (verb: string) =>
+    ({ data }: SystemEventPresentationInput): string => {
+        const label = s(data, 'label') ?? n(data, 'pid');
+        return label !== undefined ? `[process] ${label} ${verb}` : `[process] ${verb}`;
+    };
+const ruleIdSummary =
+    (verb: string) =>
+    ({ data }: SystemEventPresentationInput): string => {
+        const id = s(data, 'ruleId');
+        return id !== undefined ? `[rule] ${id} ${verb}` : `[rule] ${verb}`;
+    };
+const wfRunSummary =
+    (verb: string) =>
+    (input: SystemEventPresentationInput): string => {
+        const name = humanWorkflowTitle(input);
+        return name !== '' ? `[workflow] ${name} ${verb}` : `[workflow] ${verb}`;
+    };
+const wfStepSummary =
+    (verb: string, fallback: string) =>
+    (input: SystemEventPresentationInput): string => {
+        const parts = [humanWorkflowTitle(input), humanStepLabel(input.data)].filter(
+            (part): part is string => typeof part === 'string' && part !== '',
+        );
+        return parts.length > 0 ? `[workflow] ${parts.join(' · ')}${verb ? ` ${verb}` : ''}` : `[workflow] ${fallback}`;
+    };
+const wfTransitionSummary =
+    (fromPath: string, toPath: string, label: string, fallback: string) =>
+    (input: SystemEventPresentationInput): string => {
+        const name = humanWorkflowTitle(input);
+        const from = s(input.data, fromPath);
+        const to = s(input.data, toPath);
+        if (from !== undefined && to !== undefined) {
+            return name !== ''
+                ? `[workflow] ${name} ${label} ${from} -> ${to}`
+                : `[workflow] ${label} ${from} -> ${to}`;
+        }
+        return name !== '' ? `[workflow] ${name} ${fallback}` : `[workflow] ${fallback}`;
+    };
+const busSummary =
+    (verb: string, fallback = `event ${verb}`) =>
+    ({ data }: SystemEventPresentationInput): string => {
+        const event = s(data, 'event');
+        return event !== undefined ? `[bus] ${event} ${verb}` : `[bus] ${fallback}`;
+    };
+const decisionSummary =
+    (path: string, render: (id: string, val: string) => string, fallback: (id: string) => string) =>
+    ({ data }: SystemEventPresentationInput): string => {
+        const id = s(data, 'decisionId') ?? 'decision';
+        const val = s(data, path);
+        return val !== undefined ? render(id, val) : fallback(id);
+    };
+
 // ─── Base catalog policy (name/source/tier/policy/renderer/producer) ────
 
 interface BaseCatalogEntry {
@@ -343,9 +438,8 @@ const BASE_CATALOG = [
         package: 'spur',
         subsystem: 'write-slot',
     }),
-    // Task 1273: fleet execution phase marks (task 1273). One boundary mark per name so the
-    // KPI driver joins dispatch→claim→turn→terminal by (run, execution) identity; the
-    // metadata-only policy retains the phase's own bounded fields (key/taskId/monotonicMs…).
+    // Task 1273: fleet execution phase marks. One boundary mark per name so the KPI driver
+    // joins dispatch→claim→turn→terminal by (run, execution) identity.
     baseEvent('fleet.phase.enqueue', 'agent', 'agent', 'metadata-only', 'default', {
         package: 'spur',
         subsystem: 'fleet-strategy',
@@ -603,81 +697,48 @@ export const SYSTEM_EVENT_PRESENTERS: Record<SystemEventName, SystemEventPresent
     },
     'queue.job.enqueued': {
         description: 'A job was enqueued onto the job queue for later processing.',
-        fields: f(['jobId', 'Job'], ['type', 'Type'], ['nextRetryAt', 'Next retry']),
-        summary: ({ data }) => {
-            const type = s(data, 'type');
-            const jobId = s(data, 'jobId');
-            return type !== undefined && jobId !== undefined
-                ? `[queue] ${type} · job ${jobId} enqueued`
-                : '[queue] job enqueued';
-        },
+        fields: [...QUEUE_JOB_BASE, field('nextRetryAt', 'Next retry')],
+        summary: queueJobSummary('enqueued'),
         outcome: unsupported,
     },
     'queue.job.started': {
         description: 'A queued job handler began executing (job identity and phase anchor).',
-        fields: f(['jobId', 'Job'], ['type', 'Type'], ['name', 'Name']),
-        summary: ({ data }) => {
-            const type = s(data, 'type');
-            const jobId = s(data, 'jobId');
-            return type !== undefined && jobId !== undefined
-                ? `[queue] ${type} · job ${jobId} started`
-                : '[queue] job started';
-        },
+        fields: [...QUEUE_JOB_BASE, field('name', 'Name')],
+        summary: queueJobSummary('started'),
         outcome: unsupported,
     },
     'queue.job.completed': {
         description: 'A queued job finished successfully with its attempt and duration.',
-        fields: [
-            field('jobId', 'Job'),
-            field('type', 'Type'),
-            field('attempt', 'Attempt'),
-            field('durationMs', 'Duration (ms)'),
-        ],
-        summary: ({ data }) => {
-            const type = s(data, 'type');
-            const jobId = s(data, 'jobId');
-            return type !== undefined && jobId !== undefined
-                ? `[queue] ${type} · job ${jobId} completed`
-                : '[queue] job completed';
-        },
+        fields: [...QUEUE_JOB_BASE, ...f(['attempt', 'Attempt'], ['durationMs', 'Duration (ms)'])],
+        summary: queueJobSummary('completed'),
         outcome: unsupported,
     },
     'queue.job.failed': {
         description: 'A queued job exhausted its attempts and failed with an error.',
         fields: [
-            field('jobId', 'Job'),
-            field('type', 'Type'),
-            field('attempt', 'Attempt'),
-            field('maxRetries', 'Max retries'),
-            field('durationMs', 'Duration (ms)'),
-            field('error', 'Error'),
+            ...QUEUE_JOB_BASE,
+            ...f(
+                ['attempt', 'Attempt'],
+                ['maxRetries', 'Max retries'],
+                ['durationMs', 'Duration (ms)'],
+                ['error', 'Error'],
+            ),
         ],
-        summary: ({ data }) => {
-            const type = s(data, 'type');
-            const jobId = s(data, 'jobId');
-            return type !== undefined && jobId !== undefined
-                ? `[queue] ${type} · job ${jobId} failed`
-                : '[queue] job failed';
-        },
+        summary: queueJobSummary('failed'),
         outcome: derivedFrom('error'),
     },
     'queue.job.retrying': {
         description: 'A queued job failed once and is scheduled for another attempt.',
-        fields: f(
-            ['jobId', 'Job'],
-            ['type', 'Type'],
-            ['attempt', 'Attempt'],
-            ['maxRetries', 'Max retries'],
-            ['nextRetryAt', 'Next retry'],
-            ['error', 'Error'],
-        ),
-        summary: ({ data }) => {
-            const type = s(data, 'type');
-            const jobId = s(data, 'jobId');
-            return type !== undefined && jobId !== undefined
-                ? `[queue] ${type} · job ${jobId} retrying`
-                : '[queue] job retrying';
-        },
+        fields: [
+            ...QUEUE_JOB_BASE,
+            ...f(
+                ['attempt', 'Attempt'],
+                ['maxRetries', 'Max retries'],
+                ['nextRetryAt', 'Next retry'],
+                ['error', 'Error'],
+            ),
+        ],
+        summary: queueJobSummary('retrying'),
         outcome: derived(({ data }) => {
             const attempt = at(data, 'attempt');
             const max = at(data, 'maxRetries');
@@ -751,62 +812,26 @@ export const SYSTEM_EVENT_PRESENTERS: Record<SystemEventName, SystemEventPresent
     },
     'message.claimed': {
         description: 'A member claimed a queued inbox message; the delivery budget was charged.',
-        fields: f(
-            ['msgId', 'Message'],
-            ['fromId', 'From'],
-            ['toId', 'Member'],
-            ['threadId', 'Thread'],
-            ['status', 'Status'],
-        ),
-        summary: ({ data }) => {
-            const to = s(data, 'toId');
-            return to !== undefined ? `[message] ${to} claimed` : '[message] claimed';
-        },
+        fields: MSG_MEMBER_FIELDS,
+        summary: msgMemberSummary('claimed'),
         outcome: unsupported,
     },
     'message.delivered': {
         description: 'A claimed message was delivered to its member.',
-        fields: f(
-            ['msgId', 'Message'],
-            ['fromId', 'From'],
-            ['toId', 'Member'],
-            ['threadId', 'Thread'],
-            ['status', 'Status'],
-        ),
-        summary: ({ data }) => {
-            const to = s(data, 'toId');
-            return to !== undefined ? `[message] ${to} delivered` : '[message] delivered';
-        },
+        fields: MSG_MEMBER_FIELDS,
+        summary: msgMemberSummary('delivered'),
         outcome: unsupported,
     },
     'message.failed': {
         description: 'A message could not be delivered — the attempt budget was spent or the run errored.',
-        fields: f(
-            ['msgId', 'Message'],
-            ['fromId', 'From'],
-            ['toId', 'Member'],
-            ['threadId', 'Thread'],
-            ['status', 'Status'],
-        ),
-        summary: ({ data }) => {
-            const to = s(data, 'toId');
-            return to !== undefined ? `[message] ${to} delivery failed` : '[message] failed';
-        },
+        fields: MSG_MEMBER_FIELDS,
+        summary: msgMemberSummary('delivery failed', 'failed'),
         outcome: unsupported,
     },
     'message.requeued': {
         description: 'A claim expired or was released, returning the message to the member queue.',
-        fields: f(
-            ['msgId', 'Message'],
-            ['fromId', 'From'],
-            ['toId', 'Member'],
-            ['threadId', 'Thread'],
-            ['status', 'Status'],
-        ),
-        summary: ({ data }) => {
-            const to = s(data, 'toId');
-            return to !== undefined ? `[message] ${to} requeued` : '[message] requeued';
-        },
+        fields: MSG_MEMBER_FIELDS,
+        summary: msgMemberSummary('requeued'),
         outcome: unsupported,
     },
 
@@ -814,26 +839,20 @@ export const SYSTEM_EVENT_PRESENTERS: Record<SystemEventName, SystemEventPresent
     'process.spawned': {
         description: 'A supervised process was spawned with a new pid.',
         fields: f(['label', 'Label'], ['pid', 'PID'], ['agentId', 'Agent']),
-        summary: ({ data }) => {
-            const label = s(data, 'label') ?? n(data, 'pid');
-            return label !== undefined ? `[process] ${label} spawned` : '[process] spawned';
-        },
+        summary: processSummary('spawned'),
         outcome: unsupported,
     },
     'process.exited': {
         description: 'A supervised process exited, carrying its exit code, signal, or failure reason.',
-        fields: [
-            field('label', 'Label'),
-            field('pid', 'PID'),
-            field('exitCode', 'Exit code'),
-            field('signal', 'Signal'),
-            field('durationMs', 'Duration (ms)'),
-            field('reason', 'Reason'),
-        ],
-        summary: ({ data }) => {
-            const label = s(data, 'label') ?? n(data, 'pid');
-            return label !== undefined ? `[process] ${label} exited` : '[process] exited';
-        },
+        fields: f(
+            ['label', 'Label'],
+            ['pid', 'PID'],
+            ['exitCode', 'Exit code'],
+            ['signal', 'Signal'],
+            ['durationMs', 'Duration (ms)'],
+            ['reason', 'Reason'],
+        ),
+        summary: processSummary('exited'),
         outcome: derived(({ data }) => {
             const reason = s(data, 'reason');
             if (reason !== undefined) return reason;
@@ -847,19 +866,13 @@ export const SYSTEM_EVENT_PRESENTERS: Record<SystemEventName, SystemEventPresent
     'process.stopped': {
         description: 'A supervised process was stopped, naming the stopping reason.',
         fields: f(['label', 'Label'], ['pid', 'PID'], ['signal', 'Signal'], ['reason', 'Reason']),
-        summary: ({ data }) => {
-            const label = s(data, 'label') ?? n(data, 'pid');
-            return label !== undefined ? `[process] ${label} stopped` : '[process] stopped';
-        },
+        summary: processSummary('stopped'),
         outcome: derivedFrom('reason'),
     },
     'process.started': {
         description: 'A process executor started a process with a new pid.',
         fields: f(['label', 'Label'], ['pid', 'PID']),
-        summary: ({ data }) => {
-            const label = s(data, 'label') ?? n(data, 'pid');
-            return label !== undefined ? `[process] ${label} started` : '[process] started';
-        },
+        summary: processSummary('started'),
         outcome: unsupported,
     },
 
@@ -1082,23 +1095,17 @@ export const SYSTEM_EVENT_PRESENTERS: Record<SystemEventName, SystemEventPresent
     // ── history ───────────────────────────────────────────────────────────
     'history.import.completed': {
         description: 'A history import finished, reporting files, messages, and exit code.',
-        fields: [
-            field('source', 'Source'),
-            field('sources', 'Sources'),
-            field('files', 'Files'),
-            field('messages', 'Messages'),
-            field('durationMs', 'Duration (ms)'),
-            field('exitCode', 'Exit code'),
-            field('artifactPath', 'Artifact'),
-            field('cwd', 'Project root'),
-        ],
-        retain: f(
-            ['trigger', 'Refresh trigger'],
-            ['windowStart', 'Refresh window start'],
-            ['windowEnd', 'Refresh window end'],
-            ['importMode', 'Import mode'],
-            ['coverage', 'Refresh coverage'],
+        fields: f(
+            ['source', 'Source'],
+            ['sources', 'Sources'],
+            ['files', 'Files'],
+            ['messages', 'Messages'],
+            ['durationMs', 'Duration (ms)'],
+            ['exitCode', 'Exit code'],
+            ['artifactPath', 'Artifact'],
+            ['cwd', 'Project root'],
         ),
+        retain: [...HISTORY_RETAIN_BASE, field('coverage', 'Refresh coverage')],
         summary: ({ data }) => {
             const source = s(data, 'source') ?? s(data, 'sources');
             return source !== undefined ? `[history] import · ${source}` : '[history] import completed';
@@ -1107,19 +1114,14 @@ export const SYSTEM_EVENT_PRESENTERS: Record<SystemEventName, SystemEventPresent
     },
     'history.analyze.completed': {
         description: 'A history analyze pass finished, reporting sources, duration, and exit code.',
-        fields: [
-            field('source', 'Source'),
-            field('sources', 'Sources'),
-            field('durationMs', 'Duration (ms)'),
-            field('exitCode', 'Exit code'),
-            field('artifactPath', 'Artifact'),
-        ],
-        retain: f(
-            ['trigger', 'Refresh trigger'],
-            ['windowStart', 'Refresh window start'],
-            ['windowEnd', 'Refresh window end'],
-            ['importMode', 'Import mode'],
+        fields: f(
+            ['source', 'Source'],
+            ['sources', 'Sources'],
+            ['durationMs', 'Duration (ms)'],
+            ['exitCode', 'Exit code'],
+            ['artifactPath', 'Artifact'],
         ),
+        retain: HISTORY_RETAIN_BASE,
         summary: ({ data }) => {
             const source = s(data, 'source') ?? s(data, 'sources');
             return source !== undefined ? `[history] analyze · ${source}` : '[history] analyze completed';
@@ -1135,17 +1137,9 @@ export const SYSTEM_EVENT_PRESENTERS: Record<SystemEventName, SystemEventPresent
             ['reason', 'Reason'],
             ['exitCode', 'Exit code'],
         ),
-        retain: f(
-            ['trigger', 'Refresh trigger'],
-            ['windowStart', 'Refresh window start'],
-            ['windowEnd', 'Refresh window end'],
-            ['importMode', 'Import mode'],
-        ),
+        retain: HISTORY_RETAIN_BASE,
         summary: () => '[history] daily failed',
-        outcome: {
-            support: 'derived',
-            derive: ({ data }) => s(data, 'reason') ?? s(data, 'detail') ?? n(data, 'exitCode'),
-        },
+        outcome: derived(({ data }) => s(data, 'reason') ?? s(data, 'detail') ?? n(data, 'exitCode')),
     },
     'history.refresh.enqueued': {
         description: 'A completion-triggered history refresh was enqueued, naming its window.',
@@ -1195,107 +1189,75 @@ export const SYSTEM_EVENT_PRESENTERS: Record<SystemEventName, SystemEventPresent
             ['index', 'Index'],
             ['total', 'Total'],
         ),
-        summary: ({ data }) => {
-            const id = s(data, 'ruleId');
-            return id !== undefined ? `[rule] ${id} evaluating` : '[rule] evaluating';
-        },
+        summary: ruleIdSummary('evaluating'),
         outcome: unsupported,
     },
     'rule.eval.done': {
         description: 'A rule finished evaluating, reporting its findings count and severity.',
-        fields: [
-            field('runId', 'Run'),
-            field('ruleId', 'Rule'),
-            field('evaluator', 'Evaluator'),
-            field('findings', 'Findings'),
-            field('durationMs', 'Duration (ms)'),
-            field('severity', 'Severity'),
-        ],
-        summary: ({ data }) => {
-            const id = s(data, 'ruleId');
-            return id !== undefined ? `[rule] ${id} evaluated` : '[rule] evaluated';
-        },
+        fields: f(
+            ['runId', 'Run'],
+            ['ruleId', 'Rule'],
+            ['evaluator', 'Evaluator'],
+            ['findings', 'Findings'],
+            ['durationMs', 'Duration (ms)'],
+            ['severity', 'Severity'],
+        ),
+        summary: ruleIdSummary('evaluated'),
         outcome: derivedFromValue('findings'),
     },
     'rule.eval.error': {
         description: 'A rule evaluation failed with an error.',
         fields: f(['runId', 'Run'], ['ruleId', 'Rule'], ['evaluator', 'Evaluator'], ['error', 'Error']),
-        summary: ({ data }) => {
-            const id = s(data, 'ruleId');
-            return id !== undefined ? `[rule] ${id} error` : '[rule] error';
-        },
+        summary: ruleIdSummary('error'),
         outcome: derivedFrom('error'),
     },
     'rule.run.done': {
         description: 'A rule run finished, reporting findings and whether it stopped early.',
-        fields: [
-            field('runId', 'Run'),
-            field('findings', 'Findings'),
-            field('durationMs', 'Duration (ms)'),
-            field('stoppedEarly', 'Stopped early'),
-            field('severity', 'Severity'),
-        ],
+        fields: f(
+            ['runId', 'Run'],
+            ['findings', 'Findings'],
+            ['durationMs', 'Duration (ms)'],
+            ['stoppedEarly', 'Stopped early'],
+            ['severity', 'Severity'],
+        ),
         summary: ({ data, correlation }) => {
             const run = s(data, 'runId') ?? correlation.runId;
             return run !== undefined ? `[rule] run ${run} done` : '[rule] run done';
         },
-        outcome: {
-            support: 'derived',
-            derive: ({ data }) => n(data, 'findings') ?? s(data, 'stoppedEarly'),
-        },
+        outcome: derived(({ data }) => n(data, 'findings') ?? s(data, 'stoppedEarly')),
     },
 
     // ── workflow ──────────────────────────────────────────────────────────
     'workflow.run.started': {
         description: 'A workflow run started, naming the workflow definition.',
-        fields: f(['runId', 'Run'], ['workflowName', 'Workflow'], ['mode', 'Mode'], ['dryRun', 'Dry run']),
-        summary: (input) => {
-            const name = humanWorkflowTitle(input);
-            return name !== '' ? `[workflow] ${name} started` : '[workflow] started';
-        },
+        fields: [...WF_BASE_FIELDS, ...f(['mode', 'Mode'], ['dryRun', 'Dry run'])],
+        summary: wfRunSummary('started'),
         outcome: unsupported,
     },
     'workflow.run.done': {
         description: 'A workflow run reached a done terminal state.',
-        fields: f(
-            ['runId', 'Run'],
-            ['workflowName', 'Workflow'],
-            ['finalState', 'Final state'],
-            ['transitionsTaken', 'Transitions'],
-        ),
-        summary: (input) => {
-            const name = humanWorkflowTitle(input);
-            return name !== '' ? `[workflow] ${name} done` : '[workflow] done';
-        },
+        fields: [...WF_BASE_FIELDS, ...f(['finalState', 'Final state'], ['transitionsTaken', 'Transitions'])],
+        summary: wfRunSummary('done'),
         outcome: derivedFrom('finalState'),
     },
     'workflow.run.failed': {
         description: 'A workflow run failed with a terminal failure reason.',
-        fields: f(['runId', 'Run'], ['workflowName', 'Workflow'], ['finalState', 'Final state'], ['reason', 'Reason']),
-        summary: (input) => {
-            const name = humanWorkflowTitle(input);
-            return name !== '' ? `[workflow] ${name} failed` : '[workflow] failed';
-        },
+        fields: [...WF_BASE_FIELDS, ...f(['finalState', 'Final state'], ['reason', 'Reason'])],
+        summary: wfRunSummary('failed'),
         outcome: derivedFrom('reason'),
     },
     'workflow.run.finalized': {
         description: 'A workflow run settled on a terminal status.',
-        fields: f(['runId', 'Run'], ['workflowName', 'Workflow'], ['status', 'Status']),
-        summary: (input) => {
-            const name = humanWorkflowTitle(input);
-            return name !== '' ? `[workflow] ${name} finalized` : '[workflow] finalized';
-        },
+        fields: [...WF_BASE_FIELDS, field('status', 'Status')],
+        summary: wfRunSummary('finalized'),
         outcome: derivedFrom('status'),
     },
     'workflow.escalation.created': {
         description: 'A canonical escalation packet was projected from existing run evidence.',
-        fields: f(
-            ['runId', 'Run'],
-            ['workflowName', 'Workflow'],
-            ['fingerprint', 'Fingerprint'],
-            ['artifactPath', 'Artifact'],
-            ['decision', 'Decision'],
-        ),
+        fields: [
+            ...WF_BASE_FIELDS,
+            ...f(['fingerprint', 'Fingerprint'], ['artifactPath', 'Artifact'], ['decision', 'Decision']),
+        ],
         summary: (input) => {
             const name = humanWorkflowTitle(input);
             const decision =
@@ -1308,211 +1270,92 @@ export const SYSTEM_EVENT_PRESENTERS: Record<SystemEventName, SystemEventPresent
     },
     'workflow.escalation.projection_failed': {
         description: 'Escalation packet projection failed; the original failure is preserved untouched.',
-        fields: f(['runId', 'Run'], ['workflowName', 'Workflow'], ['error', 'Error']),
+        fields: [...WF_BASE_FIELDS, field('error', 'Error')],
         summary: () => '[workflow] escalation packet projection failed',
         outcome: derivedFrom('error'),
     },
     'workflow.run.paused': {
         description: 'A workflow run paused at a step, naming the step when available.',
-        fields: f(
-            ['runId', 'Run'],
-            ['workflowName', 'Workflow'],
-            ['nodeLabel', 'Step'],
-            ['node', 'Node'],
-            ['transitionsTaken', 'Transitions'],
-        ),
-        summary: (input) => {
-            const name = humanWorkflowTitle(input);
-            const step = humanStepLabel(input.data);
-            const parts = [name, step].filter((part): part is string => typeof part === 'string' && part !== '');
-            return parts.length > 0 ? `[workflow] ${parts.join(' · ')} paused` : '[workflow] paused';
-        },
+        fields: [...WF_STEP_FIELDS, field('transitionsTaken', 'Transitions')],
+        summary: wfStepSummary('paused', 'paused'),
         outcome: unsupported,
     },
     'workflow.run.resumed': {
         description: 'A paused workflow run resumed at a step, naming the step when available.',
-        fields: f(['runId', 'Run'], ['workflowName', 'Workflow'], ['nodeLabel', 'Step'], ['node', 'Node']),
-        summary: (input) => {
-            const name = humanWorkflowTitle(input);
-            const step = humanStepLabel(input.data);
-            const parts = [name, step].filter((part): part is string => typeof part === 'string' && part !== '');
-            return parts.length > 0 ? `[workflow] ${parts.join(' · ')} resumed` : '[workflow] resumed';
-        },
+        fields: WF_STEP_FIELDS,
+        summary: wfStepSummary('resumed', 'resumed'),
         outcome: unsupported,
     },
     'workflow.run.reseeded': {
         description: 'A workflow run was reseeded to a new state, naming the transition.',
-        fields: f(['runId', 'Run'], ['workflowName', 'Workflow'], ['fromState', 'From'], ['toState', 'To']),
-        summary: (input) => {
-            const name = humanWorkflowTitle(input);
-            const from = s(input.data, 'fromState');
-            const to = s(input.data, 'toState');
-            if (from !== undefined && to !== undefined) {
-                return name !== '' ? `[workflow] ${name} : ${from} -> ${to}` : `[workflow] : ${from} -> ${to}`;
-            }
-            return name !== '' ? `[workflow] ${name} reseeded` : '[workflow] reseeded';
-        },
+        fields: [...WF_BASE_FIELDS, ...f(['fromState', 'From'], ['toState', 'To'])],
+        summary: wfTransitionSummary('fromState', 'toState', ':', 'reseeded'),
         outcome: derivedFrom('toState'),
     },
     'workflow.node.enter': {
         description: 'The engine entered a workflow node, naming the step when available.',
-        fields: f(
-            ['runId', 'Run'],
-            ['workflowName', 'Workflow'],
-            ['nodeLabel', 'Step'],
-            ['node', 'Node'],
-            ['transitionsTaken', 'Transitions'],
-        ),
-        summary: (input) => {
-            const name = humanWorkflowTitle(input);
-            const step = humanStepLabel(input.data);
-            const parts = [name, step].filter((part): part is string => typeof part === 'string' && part !== '');
-            return parts.length > 0 ? `[workflow] ${parts.join(' · ')}` : '[workflow] node entered';
-        },
+        fields: [...WF_STEP_FIELDS, field('transitionsTaken', 'Transitions')],
+        summary: wfStepSummary('', 'node entered'),
         outcome: unsupported,
     },
     'workflow.phase': {
         description: 'A workflow phase changed status, naming the phase.',
-        fields: f(['runId', 'Run'], ['workflowName', 'Workflow'], ['phase', 'Phase'], ['status', 'Status']),
+        fields: [...WF_BASE_FIELDS, ...f(['phase', 'Phase'], ['status', 'Status'])],
         summary: (input) => {
-            const name = humanWorkflowTitle(input);
-            const phase = s(input.data, 'phase');
-            const parts = [name, phase].filter((part): part is string => typeof part === 'string' && part !== '');
+            const parts = [humanWorkflowTitle(input), s(input.data, 'phase')].filter(
+                (part): part is string => typeof part === 'string' && part !== '',
+            );
             return parts.length > 0 ? `[workflow] ${parts.join(' · ')}` : '[workflow] phase';
         },
         outcome: derivedFrom('status'),
     },
     'workflow.node.transition': {
         description: 'A workflow transitioned between nodes, naming the from and to states.',
-        fields: f(
-            ['runId', 'Run'],
-            ['workflowName', 'Workflow'],
-            ['from', 'From'],
-            ['to', 'To'],
-            ['trigger', 'Trigger'],
-        ),
-        summary: (input) => {
-            const name = humanWorkflowTitle(input);
-            const from = s(input.data, 'from');
-            const to = s(input.data, 'to');
-            if (from !== undefined && to !== undefined) {
-                return name !== '' ? `[workflow] ${name} : ${from} -> ${to}` : `[workflow] : ${from} -> ${to}`;
-            }
-            return name !== '' ? `[workflow] ${name} transitioned` : '[workflow] transitioned';
-        },
+        fields: [...WF_TRANSITION_FIELDS, field('trigger', 'Trigger')],
+        summary: wfTransitionSummary('from', 'to', ':', 'transitioned'),
         outcome: derivedFrom('to'),
     },
     'workflow.transition': {
         description: 'A workflow state transition was committed.',
-        fields: f(
-            ['runId', 'Run'],
-            ['workflowName', 'Workflow'],
-            ['from', 'From'],
-            ['to', 'To'],
-            ['trigger', 'Trigger'],
-        ),
-        summary: (input) => {
-            const name = humanWorkflowTitle(input);
-            const from = s(input.data, 'from');
-            const to = s(input.data, 'to');
-            if (from !== undefined && to !== undefined) {
-                return name !== '' ? `[workflow] ${name} : ${from} -> ${to}` : `[workflow] : ${from} -> ${to}`;
-            }
-            return name !== '' ? `[workflow] ${name} transitioned` : '[workflow] transitioned';
-        },
+        fields: [...WF_TRANSITION_FIELDS, field('trigger', 'Trigger')],
+        summary: wfTransitionSummary('from', 'to', ':', 'transitioned'),
         outcome: derivedFrom('to'),
     },
     'workflow.transition.requested': {
         description: 'A workflow transition was requested and accepted for evaluation.',
-        fields: f(
-            ['runId', 'Run'],
-            ['workflowName', 'Workflow'],
-            ['from', 'From'],
-            ['to', 'To'],
-            ['trigger', 'Trigger'],
-        ),
-        summary: (input) => {
-            const name = humanWorkflowTitle(input);
-            const from = s(input.data, 'from');
-            const to = s(input.data, 'to');
-            if (from !== undefined && to !== undefined) {
-                return name !== ''
-                    ? `[workflow] ${name} requested ${from} -> ${to}`
-                    : `[workflow] requested ${from} -> ${to}`;
-            }
-            return name !== '' ? `[workflow] ${name} transition requested` : '[workflow] transition requested';
-        },
+        fields: [...WF_TRANSITION_FIELDS, field('trigger', 'Trigger')],
+        summary: wfTransitionSummary('from', 'to', 'requested', 'transition requested'),
         outcome: unsupported,
     },
     'workflow.transition.denied': {
         description: 'A workflow transition was denied with a reason.',
-        fields: f(['runId', 'Run'], ['workflowName', 'Workflow'], ['from', 'From'], ['to', 'To'], ['reason', 'Reason']),
-        summary: (input) => {
-            const name = humanWorkflowTitle(input);
-            const from = s(input.data, 'from');
-            const to = s(input.data, 'to');
-            if (from !== undefined && to !== undefined) {
-                return name !== ''
-                    ? `[workflow] ${name} denied ${from} -> ${to}`
-                    : `[workflow] denied ${from} -> ${to}`;
-            }
-            return name !== '' ? `[workflow] ${name} transition denied` : '[workflow] transition denied';
-        },
+        fields: [...WF_TRANSITION_FIELDS, field('reason', 'Reason')],
+        summary: wfTransitionSummary('from', 'to', 'denied', 'transition denied'),
         outcome: derivedFrom('reason'),
     },
     'workflow.action.started': {
         description: 'A workflow action began executing, naming the step and kind.',
-        fields: f(
-            ['runId', 'Run'],
-            ['workflowName', 'Workflow'],
-            ['nodeLabel', 'Step'],
-            ['node', 'Node'],
-            ['actionId', 'Action'],
-            ['kind', 'Kind'],
-        ),
-        retain: f(['metadata.agent', 'Agent'], ['metadata.role', 'Role'], ['routing.executor', 'Executor']),
-        summary: (input) => {
-            const name = humanWorkflowTitle(input);
-            const step = humanStepLabel(input.data);
-            const parts = [name, step].filter((part): part is string => typeof part === 'string' && part !== '');
-            return parts.length > 0 ? `[workflow] ${parts.join(' · ')} started` : '[workflow] action started';
-        },
+        fields: [...WF_STEP_FIELDS, ...f(['actionId', 'Action'], ['kind', 'Kind'])],
+        retain: WF_AGENT_RETAIN,
+        summary: wfStepSummary('started', 'action started'),
         outcome: unsupported,
     },
     'workflow.action.finished': {
         description: 'A workflow action finished, reporting its status and success.',
         fields: [
-            field('runId', 'Run'),
-            field('workflowName', 'Workflow'),
-            field('nodeLabel', 'Step'),
-            field('node', 'Node'),
-            field('actionId', 'Action'),
-            field('kind', 'Kind'),
-            field('durationMs', 'Duration (ms)'),
-            field('status', 'Status'),
+            ...WF_STEP_FIELDS,
+            ...f(['actionId', 'Action'], ['kind', 'Kind'], ['durationMs', 'Duration (ms)'], ['status', 'Status']),
         ],
-        retain: f(['metadata.agent', 'Agent'], ['metadata.role', 'Role'], ['routing.executor', 'Executor']),
-        summary: (input) => {
-            const name = humanWorkflowTitle(input);
-            const step = humanStepLabel(input.data);
-            const parts = [name, step].filter((part): part is string => typeof part === 'string' && part !== '');
-            return parts.length > 0 ? `[workflow] ${parts.join(' · ')} finished` : '[workflow] action finished';
-        },
-        outcome: {
-            support: 'derived',
-            derive: ({ data }) => s(data, 'status') ?? n(data, 'ok'),
-        },
+        retain: WF_AGENT_RETAIN,
+        summary: wfStepSummary('finished', 'action finished'),
+        outcome: derived(({ data }) => s(data, 'status') ?? n(data, 'ok')),
     },
     'workflow.action.output': {
         description: 'A running workflow action streamed one bounded, redacted stdout/stderr chunk.',
-        fields: f(
-            ['runId', 'Run'],
-            ['workflowName', 'Workflow'],
-            ['node', 'Node'],
-            ['actionId', 'Action'],
-            ['kind', 'Kind'],
-            ['stream', 'Stream'],
-        ),
+        fields: [
+            ...WF_BASE_FIELDS,
+            ...f(['node', 'Node'], ['actionId', 'Action'], ['kind', 'Kind'], ['stream', 'Stream']),
+        ],
         summary: (input) => {
             const name = humanWorkflowTitle(input);
             const stream = s(input.data, 'stream') ?? 'output';
@@ -1522,98 +1365,42 @@ export const SYSTEM_EVENT_PRESENTERS: Record<SystemEventName, SystemEventPresent
     },
     'workflow.action.failed_continue': {
         description: 'A workflow action failed but the workflow continued, carrying the error.',
-        fields: f(
-            ['runId', 'Run'],
-            ['workflowName', 'Workflow'],
-            ['nodeLabel', 'Step'],
-            ['node', 'Node'],
-            ['transitionsTaken', 'Transitions'],
-            ['error', 'Error'],
-        ),
-        retain: f(['metadata.agent', 'Agent'], ['metadata.role', 'Role'], ['routing.executor', 'Executor']),
-        summary: (input) => {
-            const name = humanWorkflowTitle(input);
-            const step = humanStepLabel(input.data);
-            const parts = [name, step].filter((part): part is string => typeof part === 'string' && part !== '');
-            return parts.length > 0
-                ? `[workflow] ${parts.join(' · ')} failed; continuing`
-                : '[workflow] action failed; continuing';
-        },
+        fields: [...WF_STEP_FIELDS, ...f(['transitionsTaken', 'Transitions'], ['error', 'Error'])],
+        retain: WF_AGENT_RETAIN,
+        summary: wfStepSummary('failed; continuing', 'action failed; continuing'),
         outcome: derivedFrom('error'),
     },
     'workflow.guard.evaluated': {
         description: 'A workflow guard was evaluated for a transition, reporting whether it passed.',
-        fields: f(
-            ['runId', 'Run'],
-            ['workflowName', 'Workflow'],
-            ['from', 'From'],
-            ['to', 'To'],
-            ['kind', 'Kind'],
-            ['passed', 'Passed'],
-        ),
-        summary: (input) => {
-            const name = humanWorkflowTitle(input);
-            const from = s(input.data, 'from');
-            const to = s(input.data, 'to');
-            if (from !== undefined && to !== undefined) {
-                return name !== '' ? `[workflow] ${name} guard ${from} -> ${to}` : `[workflow] guard ${from} -> ${to}`;
-            }
-            return name !== '' ? `[workflow] ${name} guard evaluated` : '[workflow] guard evaluated';
-        },
+        fields: [...WF_TRANSITION_FIELDS, ...f(['kind', 'Kind'], ['passed', 'Passed'])],
+        summary: wfTransitionSummary('from', 'to', 'guard', 'guard evaluated'),
         outcome: derivedFromValue('passed'),
     },
     'workflow.hitl.ask': {
         description: 'A workflow paused for human input, naming the step and kind.',
-        fields: f(
-            ['runId', 'Run'],
-            ['workflowName', 'Workflow'],
-            ['nodeLabel', 'Step'],
-            ['node', 'Node'],
-            ['kind', 'Kind'],
-        ),
-        summary: (input) => {
-            const name = humanWorkflowTitle(input);
-            const step = humanStepLabel(input.data);
-            const parts = [name, step].filter((part): part is string => typeof part === 'string' && part !== '');
-            return parts.length > 0 ? `[workflow] ${parts.join(' · ')} awaiting input` : '[workflow] awaiting input';
-        },
+        fields: [...WF_STEP_FIELDS, field('kind', 'Kind')],
+        summary: wfStepSummary('awaiting input', 'awaiting input'),
         outcome: unsupported,
     },
     'workflow.hitl.response': {
         description: 'Human input was received for a paused workflow step.',
-        fields: f(
-            ['runId', 'Run'],
-            ['workflowName', 'Workflow'],
-            ['nodeLabel', 'Step'],
-            ['node', 'Node'],
-            ['ok', 'Accepted'],
-        ),
-        summary: (input) => {
-            const name = humanWorkflowTitle(input);
-            const step = humanStepLabel(input.data);
-            const parts = [name, step].filter((part): part is string => typeof part === 'string' && part !== '');
-            return parts.length > 0 ? `[workflow] ${parts.join(' · ')} input received` : '[workflow] input received';
-        },
+        fields: [...WF_STEP_FIELDS, field('ok', 'Accepted')],
+        summary: wfStepSummary('input received', 'input received'),
         outcome: derivedFromValue('ok'),
     },
     'workflow.hitl.note': {
         description: 'A note was recorded on a paused workflow step.',
-        fields: f(['runId', 'Run'], ['workflowName', 'Workflow'], ['nodeLabel', 'Step'], ['node', 'Node']),
-        summary: (input) => {
-            const name = humanWorkflowTitle(input);
-            const step = humanStepLabel(input.data);
-            const parts = [name, step].filter((part): part is string => typeof part === 'string' && part !== '');
-            return parts.length > 0 ? `[workflow] ${parts.join(' · ')} note` : '[workflow] note';
-        },
+        fields: WF_STEP_FIELDS,
+        summary: wfStepSummary('note', 'note'),
         outcome: unsupported,
     },
     'workflow.custom': {
         description: 'A custom workflow event was emitted, naming the custom event.',
-        fields: f(['runId', 'Run'], ['workflowName', 'Workflow'], ['name', 'Event']),
+        fields: [...WF_BASE_FIELDS, field('name', 'Event')],
         summary: (input) => {
-            const name = humanWorkflowTitle(input);
-            const custom = s(input.data, 'name');
-            const parts = [name, custom].filter((part): part is string => typeof part === 'string' && part !== '');
+            const parts = [humanWorkflowTitle(input), s(input.data, 'name')].filter(
+                (part): part is string => typeof part === 'string' && part !== '',
+            );
             return parts.length > 0 ? `[workflow] ${parts.join(' · ')}` : '[workflow] custom';
         },
         outcome: unsupported,
@@ -1628,19 +1415,15 @@ export const SYSTEM_EVENT_PRESENTERS: Record<SystemEventName, SystemEventPresent
             ['agent', 'Agent'],
             ['model', 'Model'],
         ),
-        retain: f(['metadata.agent', 'Agent'], ['metadata.role', 'Role'], ['routing.executor', 'Executor']),
+        retain: WF_AGENT_RETAIN,
         summary: (input) => {
-            const name = humanWorkflowTitle(input);
             const kind = s(input.data, 'kind');
-            const parts = [name, kind !== undefined ? `agent ${kind}` : 'agent'].filter(
+            const parts = [humanWorkflowTitle(input), kind !== undefined ? `agent ${kind}` : 'agent'].filter(
                 (part): part is string => typeof part === 'string' && part !== '',
             );
             return parts.length > 0 ? `[workflow] ${parts.join(' · ')}` : '[workflow] agent';
         },
-        outcome: {
-            support: 'derived',
-            derive: ({ data }) => (s(data, 'kind') === 'finished' ? s(data, 'outcome') : undefined),
-        },
+        outcome: derived(({ data }) => (s(data, 'kind') === 'finished' ? s(data, 'outcome') : undefined)),
     },
     'workflow.steering': {
         description: 'A steering command was acknowledged for a workflow action boundary.',
@@ -1654,9 +1437,8 @@ export const SYSTEM_EVENT_PRESENTERS: Record<SystemEventName, SystemEventPresent
             ['reason', 'Reason'],
         ),
         summary: (input) => {
-            const name = humanWorkflowTitle(input);
-            const operation = s(input.data, 'operation');
-            const parts = [name, operation !== undefined ? `steering ${operation}` : 'steering'].filter(
+            const op = s(input.data, 'operation');
+            const parts = [humanWorkflowTitle(input), op !== undefined ? `steering ${op}` : 'steering'].filter(
                 (part): part is string => typeof part === 'string' && part !== '',
             );
             return parts.length > 0 ? `[workflow] ${parts.join(' · ')}` : '[workflow] steering';
@@ -1687,58 +1469,36 @@ export const SYSTEM_EVENT_PRESENTERS: Record<SystemEventName, SystemEventPresent
             const path = s(data, 'path');
             return method !== undefined && path !== undefined ? `[api] ${method} ${path}` : '[api] request error';
         },
-        outcome: {
-            support: 'derived',
-            derive: ({ data }) => s(data, 'error') ?? s(data, 'code') ?? n(data, 'status'),
-        },
+        outcome: derived(({ data }) => s(data, 'error') ?? s(data, 'code') ?? n(data, 'status')),
     },
 
     // ── bus ───────────────────────────────────────────────────────────────
     'bus.emit.done': {
         description: 'An event was emitted to its handlers on the event bus.',
-        fields: [field('event', 'Event'), field('handlers', 'Handlers'), field('durationMs', 'Duration (ms)')],
-        summary: ({ data }) => {
-            const event = s(data, 'event');
-            return event !== undefined ? `[bus] ${event} emitted` : '[bus] event emitted';
-        },
+        fields: f(['event', 'Event'], ['handlers', 'Handlers'], ['durationMs', 'Duration (ms)']),
+        summary: busSummary('emitted'),
         outcome: derivedFromValue('handlers'),
     },
     'bus.emit.noop': {
         description: 'An event was emitted but had no registered handlers.',
-        fields: [field('event', 'Event'), field('handlers', 'Handlers'), field('durationMs', 'Duration (ms)')],
-        summary: ({ data }) => {
-            const event = s(data, 'event');
-            return event !== undefined ? `[bus] ${event} had no handlers` : '[bus] event had no handlers';
-        },
+        fields: f(['event', 'Event'], ['handlers', 'Handlers'], ['durationMs', 'Duration (ms)']),
+        summary: busSummary('had no handlers'),
         outcome: derivedFromValue('handlers'),
     },
     'bus.handler.error': {
         description: 'An event-bus handler threw an error while processing an event.',
-        fields: [
-            field('event', 'Event'),
-            field('handlers', 'Handlers'),
-            field('durationMs', 'Duration (ms)'),
-            field('error', 'Error'),
-        ],
-        summary: ({ data }) => {
-            const event = s(data, 'event');
-            return event !== undefined ? `[bus] ${event} handler error` : '[bus] handler error';
-        },
+        fields: f(['event', 'Event'], ['handlers', 'Handlers'], ['durationMs', 'Duration (ms)'], ['error', 'Error']),
+        summary: busSummary('handler error', 'handler error'),
         outcome: derivedFrom('error'),
     },
     'bus.handler.async.enqueued': {
         description: 'An event-bus handler was enqueued for asynchronous processing.',
         fields: f(['event', 'Event'], ['handlers', 'Handlers']),
-        summary: ({ data }) => {
-            const event = s(data, 'event');
-            return event !== undefined ? `[bus] ${event} handlers enqueued` : '[bus] handlers enqueued';
-        },
+        summary: busSummary('handlers enqueued', 'handlers enqueued'),
         outcome: derivedFromValue('handlers'),
     },
 
     // ── decision ────────────────────────────────────────────────────────────
-    // Fixed order: start → (success | failure) → end, or rejected alone.
-    // Payloads are metadata-only; retained fields survive projection as bounded scalars.
     'decision.start': {
         description: 'A decision invocation began — a maker is about to be asked.',
         fields: f(
@@ -1749,43 +1509,23 @@ export const SYSTEM_EVENT_PRESENTERS: Record<SystemEventName, SystemEventPresent
             ['catalogLayer', 'Catalog layer'],
             ['minConfidence', 'Min confidence'],
         ),
-        retain: f(
-            ['invocationId', 'Invocation'],
-            ['caller', 'Caller'],
-            ['inputKeys', 'Input keys'],
-            ['evidenceDigest', 'Evidence digest'],
-            ['correlation.runId', 'Run'],
-            ['correlation.workflowName', 'Workflow'],
-            ['correlation.nodeId', 'Node'],
-            ['correlation.wbs', 'WBS'],
+        retain: [...DECISION_RETAIN, ...f(['inputKeys', 'Input keys'], ['evidenceDigest', 'Evidence digest'])],
+        summary: decisionSummary(
+            'maker',
+            (id, m) => `[decision] ${id} asking ${m}`,
+            (id) => `[decision] ${id} asking maker`,
         ),
-        summary: ({ data }) => {
-            const id = s(data, 'decisionId');
-            const maker = s(data, 'maker');
-            return maker !== undefined
-                ? `[decision] ${id ?? 'decision'} asking ${maker}`
-                : `[decision] ${id ?? 'decision'} asking maker`;
-        },
         outcome: unsupported,
     },
     'decision.success': {
         description: 'A decision invocation returned an accepted model answer (no fallback).',
         fields: f(['decisionId', 'Decision'], ['value', 'Answer'], ['confidence', 'Confidence'], ['maker', 'Maker']),
-        retain: f(
-            ['invocationId', 'Invocation'],
-            ['caller', 'Caller'],
-            ['correlation.runId', 'Run'],
-            ['correlation.workflowName', 'Workflow'],
-            ['correlation.nodeId', 'Node'],
-            ['correlation.wbs', 'WBS'],
+        retain: DECISION_RETAIN,
+        summary: decisionSummary(
+            'value',
+            (id, v) => `[decision] ${id} answered ${v}`,
+            (id) => `[decision] ${id} answered`,
         ),
-        summary: ({ data }) => {
-            const id = s(data, 'decisionId');
-            const value = s(data, 'value');
-            return value !== undefined
-                ? `[decision] ${id ?? 'decision'} answered ${value}`
-                : `[decision] ${id ?? 'decision'} answered`;
-        },
         outcome: derivedFromValue('value'),
     },
     'decision.failure': {
@@ -1798,21 +1538,12 @@ export const SYSTEM_EVENT_PRESENTERS: Record<SystemEventName, SystemEventPresent
             ['maker', 'Maker'],
             ['error', 'Error'],
         ),
-        retain: f(
-            ['invocationId', 'Invocation'],
-            ['caller', 'Caller'],
-            ['correlation.runId', 'Run'],
-            ['correlation.workflowName', 'Workflow'],
-            ['correlation.nodeId', 'Node'],
-            ['correlation.wbs', 'WBS'],
+        retain: DECISION_RETAIN,
+        summary: decisionSummary(
+            'reason',
+            (id, r) => `[decision] ${id} fell back (${r})`,
+            (id) => `[decision] ${id} fell back`,
         ),
-        summary: ({ data }) => {
-            const id = s(data, 'decisionId');
-            const reason = s(data, 'reason');
-            return reason !== undefined
-                ? `[decision] ${id ?? 'decision'} fell back (${reason})`
-                : `[decision] ${id ?? 'decision'} fell back`;
-        },
         outcome: derivedFromValue('reason'),
     },
     'decision.end': {
@@ -1826,31 +1557,21 @@ export const SYSTEM_EVENT_PRESENTERS: Record<SystemEventName, SystemEventPresent
             ['maker', 'Maker'],
             ['confidence', 'Confidence'],
         ),
-        retain: f(
-            ['invocationId', 'Invocation'],
-            ['caller', 'Caller'],
-            ['correlation.runId', 'Run'],
-            ['correlation.workflowName', 'Workflow'],
-            ['correlation.nodeId', 'Node'],
-            ['correlation.wbs', 'WBS'],
+        retain: DECISION_RETAIN,
+        summary: decisionSummary(
+            'source',
+            (id, src) => `[decision] ${id} finished via ${src}`,
+            (id) => `[decision] ${id} finished`,
         ),
-        summary: ({ data }) => {
-            const id = s(data, 'decisionId');
-            const source = s(data, 'source');
-            return source !== undefined
-                ? `[decision] ${id ?? 'decision'} finished via ${source}`
-                : `[decision] ${id ?? 'decision'} finished`;
-        },
         outcome: derivedFromValue('reason'),
     },
-    // 1263 R2: what actually happened after the decision, recorded by the caller that observed it.
     'evolution.promoted': {
         description: 'A Canary Watch window completed without regression and the promotion was locked.',
         fields: f(['proposalId', 'Proposal'], ['trialId', 'Trial'], ['targetPath', 'Target']),
         retain: f(['targetPath', 'Target']),
         summary: ({ data }) =>
             `[evolution] promoted ${s(data, 'targetPath') ?? 'target'} (${s(data, 'proposalId') ?? '?'})`,
-        outcome: { support: 'unsupported' },
+        outcome: unsupported,
     },
     'evolution.rollback': {
         description: 'A promoted candidate regressed inside its Canary Watch window and was rolled back.',
@@ -1858,9 +1579,8 @@ export const SYSTEM_EVENT_PRESENTERS: Record<SystemEventName, SystemEventPresent
         retain: f(['targetPath', 'Target']),
         summary: ({ data }) =>
             `[evolution] rolled back ${s(data, 'targetPath') ?? 'target'} (${s(data, 'proposalId') ?? '?'})`,
-        outcome: { support: 'unsupported' },
+        outcome: unsupported,
     },
-
     'decision.outcome': {
         description: 'A recorded outcome for a served decision invocation (fixed, not-fixed, a review severity, …).',
         fields: f(
@@ -1870,33 +1590,22 @@ export const SYSTEM_EVENT_PRESENTERS: Record<SystemEventName, SystemEventPresent
             ['source', 'Source'],
         ),
         retain: f(['source', 'Source']),
-        summary: ({ data }) => {
-            const id = s(data, 'decisionId');
-            const outcome = s(data, 'outcome');
-            return outcome !== undefined
-                ? `[decision] ${id ?? 'decision'} outcome ${outcome}`
-                : `[decision] ${id ?? 'decision'} outcome recorded`;
-        },
+        summary: decisionSummary(
+            'outcome',
+            (id, o) => `[decision] ${id} outcome ${o}`,
+            (id) => `[decision] ${id} outcome recorded`,
+        ),
         outcome: derivedFromValue('outcome'),
     },
     'decision.rejected': {
         description: 'A caller mistake refused a decision before any maker call (unknown id, maker, or parse).',
         fields: f(['decisionId', 'Decision'], ['errorKind', 'Error kind'], ['message', 'Message'], ['maker', 'Maker']),
-        retain: f(
-            ['invocationId', 'Invocation'],
-            ['caller', 'Caller'],
-            ['correlation.runId', 'Run'],
-            ['correlation.workflowName', 'Workflow'],
-            ['correlation.nodeId', 'Node'],
-            ['correlation.wbs', 'WBS'],
+        retain: DECISION_RETAIN,
+        summary: decisionSummary(
+            'errorKind',
+            (id, k) => `[decision] ${id} rejected (${k})`,
+            (id) => `[decision] ${id} rejected`,
         ),
-        summary: ({ data }) => {
-            const id = s(data, 'decisionId');
-            const kind = s(data, 'errorKind');
-            return kind !== undefined
-                ? `[decision] ${id ?? 'decision'} rejected (${kind})`
-                : `[decision] ${id ?? 'decision'} rejected`;
-        },
         outcome: derivedFromValue('errorKind'),
     },
 
@@ -2196,7 +1905,11 @@ export const SYSTEM_EVENT_CATALOG_METADATA: SystemEventCatalogMetadata[] = SYSTE
     }),
 );
 
-/** Look up the catalog entry for a given event name; returns `undefined` when the name is unregistered. */
+const SYSTEM_EVENT_CATALOG_BY_NAME = new Map<string, SystemEventCatalogEntry>(
+    SYSTEM_EVENT_CATALOG.map((entry) => [entry.name, entry]),
+);
+
+/** Look up the catalog entry for a given event name in O(1); returns `undefined` when unregistered. */
 export function systemEventCatalogEntry(name: string): SystemEventCatalogEntry | undefined {
-    return SYSTEM_EVENT_CATALOG.find((entry) => entry.name === name);
+    return SYSTEM_EVENT_CATALOG_BY_NAME.get(name);
 }

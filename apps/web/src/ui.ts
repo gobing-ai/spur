@@ -9,6 +9,8 @@ export { Badge, type BadgeProps } from './components/ui/Badge';
 export { Button, type ButtonProps } from './components/ui/Button';
 export { Card, CardBody, type CardBodyProps, type CardProps } from './components/ui/Card';
 export { Checkbox, type CheckboxProps } from './components/ui/Checkbox';
+export { CopyValueButton, type CopyValueButtonProps } from './components/ui/CopyValueButton';
+export { DetailDrawer, type DetailDrawerProps } from './components/ui/DetailDrawer';
 export { Input, type InputProps } from './components/ui/Input';
 export { Join, JoinItem, type JoinItemProps, type JoinProps } from './components/ui/Join';
 export { Loading, type LoadingProps } from './components/ui/Loading';

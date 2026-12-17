@@ -22,11 +22,11 @@
  */
 
 import { chmodSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
-import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, join, relative, resolve } from 'node:path';
 import { getEnvVar, getEnvVars } from '@gobing-ai/spur-config';
 import { type Subprocess, spawn } from 'bun';
+import { freePort, pollUntil } from '../lib/e2e-harness';
 
 const REPO_ROOT = resolve(import.meta.dir, '../..');
 const CLI = join(REPO_ROOT, 'apps/cli/src/index.ts');
@@ -58,30 +58,6 @@ interface StepRow {
     status: StepStatus;
     expected: string;
     evidence: string;
-}
-
-/** A free TCP port, so two runs never collide. */
-async function freePort(): Promise<number> {
-    return new Promise((resolvePort, reject) => {
-        const server = createServer();
-        server.on('error', reject);
-        server.listen(0, '127.0.0.1', () => {
-            const address = server.address();
-            const port = typeof address === 'object' && address !== null ? address.port : 0;
-            server.close(() => resolvePort(port));
-        });
-    });
-}
-
-/** Bounded poll: resolves with the first truthy probe result, or undefined at the deadline. */
-async function pollUntil<T>(probe: () => Promise<T | undefined>, budgetMs: number): Promise<T | undefined> {
-    const deadline = Date.now() + budgetMs;
-    while (Date.now() < deadline) {
-        const value = await probe();
-        if (value !== undefined) return value;
-        await Bun.sleep(200);
-    }
-    return undefined;
 }
 
 /** The stub model: answers the preflight probes, then sleeps so its child outlives a cancel. */

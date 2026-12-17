@@ -10,29 +10,24 @@
  */
 
 import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import type { A2aClient, A2aClientTask, A2aMemberRef } from '@gobing-ai/spur-app';
 import { A2aHttpClient, A2aMemberTransport, A2aTaskService, FleetService } from '@gobing-ai/spur-app';
 import { getEnvVars } from '@gobing-ai/spur-config';
 import { loadSpurConfig } from '@gobing-ai/spur-config/loader';
 import { CoordinationRunDao, createMigratedDb } from '@gobing-ai/spur-domain';
 import { createNodeFileSystem } from '@gobing-ai/ts-runtime';
+import {
+    CountingA2aClient as CountingCli,
+    createStepRecorder,
+    freePort,
+    jsonRecordOf as jsonOf,
+    receiptWord,
+    runSubprocess,
+    waitForHealth as waitForServerHealth,
+} from '../lib/e2e-harness';
 
 const REPO_ROOT = resolve(import.meta.dir, '../..');
-
-/**
- * The sender's four words, read from the one outcome vocabulary (G82 1545 retired the shared
- * projection; this harness keeps the readable word in its record lines).
- */
-function receiptWord(outcome: { state: string; metadata: { outcome?: string } }): string {
-    if (outcome.metadata.outcome !== undefined) return outcome.metadata.outcome;
-    if (outcome.state === 'TASK_STATE_COMPLETED') return 'completed';
-    if (outcome.state === 'TASK_STATE_FAILED' || outcome.state === 'TASK_STATE_CANCELED') return 'failed';
-    if (outcome.state === 'TASK_STATE_REJECTED') return 'not-started';
-    return 'outcome-unknown';
-}
 
 const CLI = join(REPO_ROOT, 'apps/cli/src/index.ts');
 const RECEIPT = join(REPO_ROOT, 'docs/reports/a2a-member-e2e-receipt.json');
@@ -41,105 +36,10 @@ const TOKEN = 'a2a-member-e2e-token-1234';
 const TOKEN_ENV = 'A2A_MEMBER_TEST_TOKEN';
 const MISSING_ENV = 'A2A_MEMBER_UNSET_TOKEN';
 
-interface StepRow {
-    step: string;
-    requirement: string;
-    command: string;
-    exitCode: number;
-    status: 'passed' | 'failed';
-    evidence: string;
-}
-
-const steps: StepRow[] = [];
-function record(step: string, requirement: string, command: string, passed: boolean, evidence: string): void {
-    steps.push({
-        step,
-        requirement,
-        command,
-        exitCode: passed ? 0 : 1,
-        status: passed ? 'passed' : 'failed',
-        evidence,
-    });
-}
-
-async function freePort(): Promise<number> {
-    return new Promise((resolvePort, reject) => {
-        const server = createServer();
-        server.on('error', reject);
-        server.listen(0, '127.0.0.1', () => {
-            const address = server.address();
-            const port = typeof address === 'object' && address !== null ? address.port : 0;
-            server.close(() => resolvePort(port));
-        });
-    });
-}
-
-async function run(cmd: string[], cwd: string, env: Record<string, string | undefined> = {}) {
-    const proc = Bun.spawn(cmd, {
-        cwd,
-        stdout: 'pipe',
-        stderr: 'pipe',
-        env: { ...getEnvVars(), [TOKEN_ENV]: TOKEN, ...env },
-    });
-    const [stdout, stderr] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text()]);
-    return { code: await proc.exited, stdout: stdout.trim(), stderr: stderr.trim() };
-}
-
-function jsonOf(text: string): Record<string, unknown> | null {
-    try {
-        const value = JSON.parse(text) as unknown;
-        return typeof value === 'object' && value !== null && !Array.isArray(value)
-            ? (value as Record<string, unknown>)
-            : null;
-    } catch {
-        return null;
-    }
-}
-
-async function waitForHealth(port: number, memberId?: string): Promise<boolean> {
-    const deadline = Date.now() + 30_000;
-    while (Date.now() < deadline) {
-        try {
-            const health = await fetch(`http://127.0.0.1:${port}/api/health`);
-            if (health.ok && memberId === undefined) return true;
-            if (health.ok && memberId !== undefined) {
-                const response = await fetch(`http://127.0.0.1:${port}/api/processes`);
-                const body = (await response.json()) as { processes?: Array<{ agentId?: string; status?: string }> };
-                if (body.processes?.some((row) => row.agentId === memberId && row.status === 'running')) return true;
-            }
-        } catch {
-            // Listener not ready yet.
-        }
-        await Bun.sleep(200);
-    }
-    return false;
-}
-
-/** Count protocol calls while delegating to the native HTTP+JSON client. */
-class CountingCli implements A2aClient {
-    sends = 0;
-    gets = 0;
-    cancels = 0;
-    constructor(private readonly inner: A2aHttpClient) {}
-    token(member: A2aMemberRef, options?: { refresh?: boolean }): Promise<string | undefined> {
-        return this.inner.token(member, options ?? {});
-    }
-    card(member: A2aMemberRef): Promise<{ protocolVersion: string }> {
-        return this.inner.card(member);
-    }
-    async send(member: A2aMemberRef, text: string, messageId: string): Promise<{ taskId: string; contextId: string }> {
-        this.sends++;
-        return this.inner.send(member, text, messageId);
-    }
-    async get(member: A2aMemberRef, taskId: string): Promise<A2aClientTask> {
-        this.gets++;
-        return this.inner.get(member, taskId);
-    }
-    async cancel(member: A2aMemberRef, taskId: string): Promise<void> {
-        this.cancels++;
-        return this.inner.cancel(member, taskId);
-    }
-}
+const { steps, record } = createStepRecorder();
+const run = (cmd: string[], cwd: string, env: Record<string, string | undefined> = {}) =>
+    runSubprocess(cmd, cwd, { [TOKEN_ENV]: TOKEN, ...env });
+const waitForHealth = (port: number, memberId?: string): Promise<boolean> => waitForServerHealth(port, { memberId });
 
 export async function runA2aMemberE2e(args: string[]): Promise<number> {
     const keep = args.includes('--keep');

@@ -22,11 +22,17 @@
 
 import { randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { basename, join, relative, resolve } from 'node:path';
 import { getEnvVars } from '@gobing-ai/spur-config';
 import { type Subprocess, spawn } from 'bun';
+import {
+    asRecord,
+    freePort,
+    jsonOf,
+    scaffoldMinimalProject,
+    waitForHealth as waitForServerHealth,
+} from '../lib/e2e-harness';
 
 const REPO_ROOT = resolve(import.meta.dir, '../..');
 const CLI = join(REPO_ROOT, 'apps/cli/src/index.ts');
@@ -44,19 +50,6 @@ interface StepRow {
     exitCode: number;
     status: StepStatus;
     evidence: string;
-}
-
-/** A free TCP port, so two runs never collide. */
-async function freePort(): Promise<number> {
-    return new Promise((resolvePort, reject) => {
-        const server = createServer();
-        server.on('error', reject);
-        server.listen(0, '127.0.0.1', () => {
-            const address = server.address();
-            const port = typeof address === 'object' && address !== null ? address.port : 0;
-            server.close(() => resolvePort(port));
-        });
-    });
 }
 
 const SUPPORTED_REAL_EXECUTORS = new Set(['codex', 'claude']);
@@ -152,21 +145,6 @@ async function run(cmd: string[], cwd?: string): Promise<{ code: number; out: st
     return { code, out: `${out}${err}`.trim() };
 }
 
-/** Parse the CLI's `-o json` output; a non-JSON answer is evidence of a real failure, not a crash. */
-function jsonOf(text: string): unknown {
-    try {
-        return JSON.parse(text);
-    } catch {
-        return null;
-    }
-}
-
-function asRecord(value: unknown): Record<string, unknown> | null {
-    return typeof value === 'object' && value !== null && !Array.isArray(value)
-        ? (value as Record<string, unknown>)
-        : null;
-}
-
 /** `send` wraps the task (`{task}`); `task get`/`task cancel` also answer with `{task}` on this CLI. */
 function taskOf(payload: unknown): Record<string, unknown> | null {
     const record = asRecord(payload);
@@ -181,39 +159,20 @@ function stateOf(payload: unknown): string {
 }
 
 /** Poll `/api/health` until the server answers or the budget runs out. */
-async function waitForHealth(port: number, budgetMs = 30_000): Promise<boolean> {
-    const deadline = Date.now() + budgetMs;
-    while (Date.now() < deadline) {
-        try {
-            const res = await fetch(`http://127.0.0.1:${port}/api/health`);
-            if (res.ok) return true;
-        } catch {
-            // not listening yet
-        }
-        await Bun.sleep(250);
-    }
-    return false;
+function waitForHealth(port: number, budgetMs = 30_000): Promise<boolean> {
+    return waitForServerHealth(port, { budgetMs, intervalMs: 250 });
 }
 
 /** Scaffold the scratch project: a declared member, planning folders, nothing autostarted. */
 function scaffold(dir: string, executor = 'claude'): void {
-    mkdirSync(join(dir, '.spur'), { recursive: true });
-    mkdirSync(join(dir, 'docs/tasks'), { recursive: true });
-    mkdirSync(join(dir, 'docs/features'), { recursive: true });
-    writeFileSync(
-        join(dir, '.spur/config.yaml'),
-        [
-            'version: "1.2"',
-            'name: a2a-e2e',
-            'agent:',
-            '  fleet:',
-            '    strategy: rest',
-            '    members:',
-            `      - id: ${MEMBER_LOCAL}`,
-            `        executor: ${executor}`,
-            '',
-        ].join('\n'),
-    );
+    scaffoldMinimalProject(dir, 'a2a-e2e', [
+        'agent:',
+        '  fleet:',
+        '    strategy: rest',
+        '    members:',
+        `      - id: ${MEMBER_LOCAL}`,
+        `        executor: ${executor}`,
+    ]);
 }
 
 /** Start `spur self serve` for the scratch project with the A2A listener on (or off). */

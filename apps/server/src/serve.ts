@@ -603,62 +603,48 @@ async function emitQueueJobStarted(
     });
 }
 
-/** Parse and validate the queue payload for a board-triggered task workflow action. */
-export function parseTaskActionJob(payload: unknown): TaskActionJob {
+interface EntityActionJobBase {
+    action: string;
+    command: string;
+    channel?: string;
+    skipDeps?: boolean;
+}
+
+function parseEntityActionPayload<K extends 'wbs' | 'featureId'>(
+    payload: unknown,
+    kindLabel: 'task-action' | 'feature-action',
+    idKey: K,
+): Record<K, string> & EntityActionJobBase {
     if (typeof payload !== 'object' || payload === null) {
-        throw new Error('Invalid task-action payload: expected object');
+        throw new Error(`Invalid ${kindLabel} payload: expected object`);
     }
-    const candidate = payload as Partial<TaskActionJob>;
-    if (typeof candidate.wbs !== 'string' || typeof candidate.action !== 'string') {
-        throw new Error('Invalid task-action payload: missing wbs/action');
+    const candidate = payload as Record<string, unknown>;
+    if (typeof candidate[idKey] !== 'string' || typeof candidate.action !== 'string') {
+        throw new Error(`Invalid ${kindLabel} payload: missing ${idKey}/action`);
     }
     if (typeof candidate.command !== 'string' || candidate.command.trim() === '') {
-        throw new Error('Invalid task-action payload: missing command');
+        throw new Error(`Invalid ${kindLabel} payload: missing command`);
     }
     return {
-        wbs: candidate.wbs,
+        [idKey]: candidate[idKey],
         action: candidate.action,
         command: candidate.command,
         channel: typeof candidate.channel === 'string' ? candidate.channel : undefined,
         skipDeps: typeof candidate.skipDeps === 'boolean' ? candidate.skipDeps : undefined,
-    };
+    } as Record<K, string> & EntityActionJobBase;
 }
 
-/** Build the real AgentService facade used by queued task-action jobs. */
-export function createTaskActionAgentService(options: ConstructorParameters<typeof AgentService>[0]): {
-    run: AgentService['run'];
-} {
-    return new AgentService(options);
-}
-
-/**
- * Execute a validated task-action job by dispatching its mapped command to the
- * selected local agent.
- *
- * Process boundary (task 0226 F3, revised by 1386): the server's `AgentService` spawns a child
- * CLI process, so parent-level `agent.invoke.*` / `process.*` events reach the server bus
- * directly (`ctx.agentService()` threads `events: ctx.eventBus()` into the `AiRunner`).
- *
- * A child that runs `spur workflow run` or `spur rule run` writes its events to the shared
- * `system_events` ledger through its own process-local bus. The ledger relay
- * (`startLedgerRelay`, modules/events) now streams every foreign row back onto this server's
- * bus, so nested workflow/rule events are board-observable after all — the v1 scope limit this
- * comment used to describe is gone. Two guards keep the loop closed: own rows are skipped by id,
- * and relayed payloads are skipped by the tap/catch-all so nothing is persisted twice.
- */
-export async function runTaskActionJob(
+async function runEntityActionJob(
     ctx: ServerContext,
     env: Record<string, string | undefined>,
-    payload: unknown,
+    job: EntityActionJobBase & { entityId: string; entityLabel: 'Task' | 'Feature' },
     createAgentService: (options: ConstructorParameters<typeof AgentService>[0]) => {
         run: AgentService['run'];
     } = createTaskActionAgentService,
-) {
-    const job = parseTaskActionJob(payload);
+): Promise<void> {
     // Server-native jobs (task 0226 F2) use the canonical ctx.agentService()
     // accessor so the server EventBus is the same one the system-events tap
-    // is subscribed to. Test/CF paths can still inject a custom
-    // `createAgentService` for the agent-run seam.
+    // is subscribed to. Test/CF paths can still inject a custom `createAgentService`.
     const agentService =
         createAgentService === createTaskActionAgentService
             ? ctx.agentService()
@@ -675,8 +661,38 @@ export async function runTaskActionJob(
     };
     const exitCode = await agentService.run(job.command, flags);
     if (exitCode !== 0) {
-        throw new Error(`Task action ${job.action} for ${job.wbs} failed with exit code ${exitCode}`);
+        throw new Error(
+            `${job.entityLabel} action ${job.action} for ${job.entityId} failed with exit code ${exitCode}`,
+        );
     }
+}
+
+/** Parse and validate the queue payload for a board-triggered task workflow action. */
+export function parseTaskActionJob(payload: unknown): TaskActionJob {
+    return parseEntityActionPayload(payload, 'task-action', 'wbs');
+}
+
+/** Build the real AgentService facade used by queued task-action jobs. */
+export function createTaskActionAgentService(options: ConstructorParameters<typeof AgentService>[0]): {
+    run: AgentService['run'];
+} {
+    return new AgentService(options);
+}
+
+/**
+ * Execute a validated task-action job by dispatching its mapped command to the
+ * selected local agent.
+ */
+export async function runTaskActionJob(
+    ctx: ServerContext,
+    env: Record<string, string | undefined>,
+    payload: unknown,
+    createAgentService: (options: ConstructorParameters<typeof AgentService>[0]) => {
+        run: AgentService['run'];
+    } = createTaskActionAgentService,
+) {
+    const job = parseTaskActionJob(payload);
+    await runEntityActionJob(ctx, env, { ...job, entityId: job.wbs, entityLabel: 'Task' }, createAgentService);
 }
 
 /**
@@ -695,23 +711,7 @@ export function trackOwnInserts(dao: SystemEventDao, ownIds: Set<string>): Syste
 
 /** Parse and validate the queue payload for a board-triggered feature workflow action. */
 export function parseFeatureActionJob(payload: unknown): FeatureActionJob {
-    if (typeof payload !== 'object' || payload === null) {
-        throw new Error('Invalid feature-action payload: expected object');
-    }
-    const candidate = payload as Partial<FeatureActionJob>;
-    if (typeof candidate.featureId !== 'string' || typeof candidate.action !== 'string') {
-        throw new Error('Invalid feature-action payload: missing featureId/action');
-    }
-    if (typeof candidate.command !== 'string' || candidate.command.trim() === '') {
-        throw new Error('Invalid feature-action payload: missing command');
-    }
-    return {
-        featureId: candidate.featureId,
-        action: candidate.action,
-        command: candidate.command,
-        channel: typeof candidate.channel === 'string' ? candidate.channel : undefined,
-        skipDeps: typeof candidate.skipDeps === 'boolean' ? candidate.skipDeps : undefined,
-    };
+    return parseEntityActionPayload(payload, 'feature-action', 'featureId');
 }
 
 /**
@@ -727,24 +727,7 @@ export async function runFeatureActionJob(
     } = createTaskActionAgentService,
 ) {
     const job = parseFeatureActionJob(payload);
-    const agentService =
-        createAgentService === createTaskActionAgentService
-            ? ctx.agentService()
-            : createAgentService({
-                  cwd: ctx.cwd,
-                  env,
-                  events: ctx.eventBus(),
-                  output: { write: () => {}, error: () => {} },
-              });
-    const flags: Record<string, string | boolean> = {
-        cwd: ctx.cwd,
-        json: true,
-        ...(job.channel !== undefined ? { agent: job.channel } : {}),
-    };
-    const exitCode = await agentService.run(job.command, flags);
-    if (exitCode !== 0) {
-        throw new Error(`Feature action ${job.action} for ${job.featureId} failed with exit code ${exitCode}`);
-    }
+    await runEntityActionJob(ctx, env, { ...job, entityId: job.featureId, entityLabel: 'Feature' }, createAgentService);
 }
 
 /** Execute task action job payload. */
@@ -1368,38 +1351,31 @@ export async function startServer(options: StartServerOptions, deps: StartServer
                                             schedulerCustomTimeoutMs,
                                             declaredTimeouts.get(name),
                                         ),
-                                    // Task 0863: a claimed duplicate of an already-running job name is
-                                    // completed, not failed — audit it so the suppression is visible in
-                                    // the ledger instead of only as a zero-duration completion.
-                                    onDuplicate: (name) => {
+                                    // Task 0863: suppressed duplicate/exclusive/shutdown jobs complete with an audit row.
+                                    onDuplicate: (name) =>
                                         ctx.eventBus().emit('scheduler.job.executed', {
                                             name: `${SCHEDULER_CUSTOM_JOB}:${name}`,
                                             durationMs: 0,
                                             severity: 'info',
                                             skipped: true,
                                             reason: `duplicate execution suppressed; ${name} is already running in this process`,
-                                        });
-                                    },
-                                    // Shutdown abandonment is likewise audited: the row completes,
-                                    // so this is the only record that the command did not finish.
-                                    onExclusiveCollision: (name, key, heldBy) => {
+                                        }),
+                                    onExclusiveCollision: (name, key, heldBy) =>
                                         ctx.eventBus().emit('scheduler.job.executed', {
                                             name: `${SCHEDULER_CUSTOM_JOB}:${name}`,
                                             durationMs: 0,
                                             severity: 'info',
                                             skipped: true,
                                             reason: `exclusive job suppressed; producer "${key}" is already running (${heldBy})`,
-                                        });
-                                    },
-                                    onShutdownAbandon: (name) => {
+                                        }),
+                                    onShutdownAbandon: (name) =>
                                         ctx.eventBus().emit('scheduler.job.executed', {
                                             name: `${SCHEDULER_CUSTOM_JOB}:${name}`,
                                             durationMs: 0,
                                             severity: 'info',
                                             skipped: true,
                                             reason: `abandoned by server shutdown; the next tick resumes ${name}`,
-                                        });
-                                    },
+                                        }),
                                     // A child killed by this server's own shutdown teardown is not a
                                     // command verdict. `shuttingDown` flips at the top of `shutdown`
                                     // and is read here at settlement time.
@@ -1466,18 +1442,21 @@ export async function startServer(options: StartServerOptions, deps: StartServer
                         hostname: options.host,
                     });
 
+                    const normalizedProjectCwd = normalizeProjectPath(projectCwd);
+                    const findLocalProjectEntry = () =>
+                        projectRegistry
+                            .peek()
+                            .projects.find(
+                                (entry) =>
+                                    isLocalHost(entry.host) &&
+                                    normalizeProjectPath(entry.path) === normalizedProjectCwd,
+                            );
                     const projectName = basename(projectCwd);
                     const hasExplicitProjectsFile = Boolean(env.SPUR_PROJECTS_FILE?.trim());
                     const skipEphemeralAutoRegister =
                         !hasExplicitProjectsFile &&
                         isEphemeralProjectPath(projectCwd, tmpdir()) &&
-                        !projectRegistry
-                            .peek()
-                            .projects.some(
-                                (entry) =>
-                                    isLocalHost(entry.host) &&
-                                    normalizeProjectPath(entry.path) === normalizeProjectPath(projectCwd),
-                            );
+                        findLocalProjectEntry() === undefined;
                     if (skipEphemeralAutoRegister) {
                         appRt.logger.info('Skipping ProjectRegistry auto-registration for ephemeral directory', {
                             cwd: projectCwd,
@@ -1547,13 +1526,7 @@ export async function startServer(options: StartServerOptions, deps: StartServer
 
                     const url = `http://${options.host}:${options.port}`;
                     const serverConfig = buildConfigFromEnv(env).server;
-                    const registeredEntry = projectRegistry
-                        .peek()
-                        .projects.find(
-                            (entry) =>
-                                isLocalHost(entry.host) &&
-                                normalizeProjectPath(entry.path) === normalizeProjectPath(projectCwd),
-                        );
+                    const registeredEntry = findLocalProjectEntry();
                     const boardUrl = webDistPath
                         ? registeredEntry === undefined
                             ? `${url}/board`

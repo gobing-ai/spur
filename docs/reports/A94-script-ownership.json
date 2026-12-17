@@ -142,20 +142,6 @@
             "subject": "scripts/commands/validate-flag-contracts.ts"
         },
         {
-            "path": "scripts/commands/fixtures/fleet-host-fixture.ts",
-            "responsibility": "Host-capability probe test host used by the fleet E2E lane",
-            "tests": [],
-            "callers": [
-                {
-                    "path": "scripts/commands/fleet-e2e.ts",
-                    "line": 1503
-                }
-            ],
-            "downstream": "retain",
-            "disposition": "retained",
-            "downstreamReason": "Retained: fleet fixture data; only the host-probe arm moves"
-        },
-        {
             "path": "scripts/commands/flag-contract-parity.test.ts",
             "responsibility": "Cross-surface flag parity fixture for the authored command corpus",
             "tests": [],

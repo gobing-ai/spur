@@ -1,8 +1,8 @@
 import type { DecisionLogDetail, DecisionLogRow } from '@gobing-ai/spur-contracts';
 import { useEffect, useRef, useState } from 'react';
-import { Badge, Button } from '@/ui';
+import { Badge, Button, CopyValueButton, DetailDrawer } from '@/ui';
+import { formatDuration } from '../../lib/format';
 import { fetchWithTimeout, resolveApiUrl } from '../../lib/rpc-client';
-import { CopyValueButton, formatDuration } from './SystemEventsTab';
 import type { ObservabilityNavIntent } from './tabs';
 
 export interface DecisionDetailDrawerProps {
@@ -72,11 +72,6 @@ export default function DecisionDetailDrawer({ row, onClose, onNavigate }: Decis
             setError(null);
             return;
         }
-        const handleKeyDown = (e: KeyboardEvent) => {
-            if (e.key === 'Escape') onClose();
-        };
-        window.addEventListener('keydown', handleKeyDown);
-
         const controller = new AbortController();
         const fetchId = ++fetchIdRef.current;
         setDetail(null);
@@ -99,10 +94,9 @@ export default function DecisionDetailDrawer({ row, onClose, onNavigate }: Decis
         })();
 
         return () => {
-            window.removeEventListener('keydown', handleKeyDown);
             controller.abort();
         };
-    }, [row, onClose]);
+    }, [row]);
 
     if (!row) return null;
 
@@ -140,139 +134,112 @@ export default function DecisionDetailDrawer({ row, onClose, onNavigate }: Decis
     if (view.servedModel !== null) fields.push({ label: 'Served model', value: view.servedModel });
 
     return (
-        <div
-            className="fixed inset-0 z-50 flex justify-end bg-black/60 backdrop-blur-xs"
-            onClick={onClose}
-            onKeyDown={(e) => {
-                if (e.key === 'Escape') onClose();
-            }}
-            role="dialog"
-            aria-modal="true"
-            aria-label={`Decision details for ${view.id}`}
-            data-testid="decision-detail-drawer"
+        <DetailDrawer
+            ariaLabel={`Decision details for ${view.id}`}
+            testId="decision-detail-drawer"
+            closeTestId="close-decision-drawer"
+            onClose={onClose}
+            headerLeft={
+                <>
+                    <Badge variant={outcomeBadgeVariant(view.outcome)} size="sm">
+                        {view.outcome}
+                    </Badge>
+                    <span className="font-mono text-sm font-semibold text-base-content truncate max-w-xs">
+                        {view.decisionId}
+                    </span>
+                </>
+            }
+            headerActions={
+                onNavigate &&
+                runId !== null && (
+                    <Button
+                        variant="outline"
+                        size="xs"
+                        data-testid="navigate-decision-run-events-btn"
+                        onClick={() => onNavigate({ tab: 'system-events', runId })}
+                    >
+                        View run events
+                    </Button>
+                )
+            }
         >
-            <div
-                className="w-full max-w-xl h-full bg-base-100 border-l border-base-content/10 shadow-2xl flex flex-col overflow-hidden"
-                onClick={(e) => e.stopPropagation()}
-                onKeyDown={(e) => e.stopPropagation()}
-                role="document"
-            >
-                {/* Header */}
-                <div className="px-5 py-4 border-b border-base-content/10 flex items-center justify-between bg-base-200/50">
-                    <div className="flex items-center gap-2">
-                        <Badge variant={outcomeBadgeVariant(view.outcome)} size="sm">
-                            {view.outcome}
-                        </Badge>
-                        <span className="font-mono text-sm font-semibold text-base-content truncate max-w-xs">
-                            {view.decisionId}
-                        </span>
-                    </div>
-                    <div className="flex items-center gap-2">
-                        {onNavigate && runId !== null && (
-                            <Button
-                                variant="outline"
-                                size="xs"
-                                data-testid="navigate-decision-run-events-btn"
-                                onClick={() => onNavigate({ tab: 'system-events', runId })}
-                            >
-                                View run events
-                            </Button>
-                        )}
-                        <Button
-                            variant="ghost"
-                            size="xs"
-                            onClick={onClose}
-                            aria-label="Close drawer"
-                            data-testid="close-decision-drawer"
-                        >
-                            ✕
-                        </Button>
-                    </div>
+            {error && (
+                <div
+                    className="p-3 rounded-lg bg-warning/10 border border-warning/20 text-xs text-warning"
+                    role="alert"
+                >
+                    Detail fetch failed ({error}); showing list data.
                 </div>
+            )}
 
-                {/* Content Body */}
-                <div className="p-5 flex-1 overflow-y-auto space-y-5">
-                    {error && (
-                        <div
-                            className="p-3 rounded-lg bg-warning/10 border border-warning/20 text-xs text-warning"
-                            role="alert"
-                        >
-                            Detail fetch failed ({error}); showing list data.
-                        </div>
-                    )}
-
-                    {/* Metadata Grid */}
-                    <div className="grid grid-cols-2 gap-3 bg-base-200/40 p-3 rounded-lg border border-base-content/10 text-xs font-mono">
-                        {fields.map((f) => (
-                            <div key={f.label}>
-                                <span className="text-base-content/50 block text-[10px] uppercase">{f.label}</span>
-                                <span className="font-semibold text-base-content break-words">{f.value}</span>
-                            </div>
-                        ))}
+            {/* Metadata Grid */}
+            <div className="grid grid-cols-2 gap-3 bg-base-200/40 p-3 rounded-lg border border-base-content/10 text-xs font-mono">
+                {fields.map((f) => (
+                    <div key={f.label}>
+                        <span className="text-base-content/50 block text-[10px] uppercase">{f.label}</span>
+                        <span className="font-semibold text-base-content break-words">{f.value}</span>
                     </div>
-
-                    {view.error && (
-                        <div className="p-3 rounded-lg bg-error/10 border border-error/20 text-xs font-mono text-error break-words">
-                            {view.error}
-                        </div>
-                    )}
-
-                    {view.question && (
-                        <div>
-                            <h4 className="text-xs font-semibold uppercase tracking-wider text-base-content/60 mb-2">
-                                Question
-                            </h4>
-                            <p className="text-sm text-base-content bg-base-200/40 border border-base-content/10 rounded-lg p-3">
-                                {view.question}
-                            </p>
-                        </div>
-                    )}
-
-                    {/* Redacted + bounded input (never the raw evidence text) */}
-                    <div>
-                        <div className="flex items-center justify-between gap-2 mb-2">
-                            <h4 className="text-xs font-semibold uppercase tracking-wider text-base-content/60">
-                                Input {view.inputJson === null ? '(metadata mode)' : '(redacted)'}
-                            </h4>
-                            {view.inputJson !== null && <CopyValueButton value={prettyInput} label="input JSON" />}
-                        </div>
-                        {view.inputJson === null ? (
-                            <p className="text-xs text-base-content/50">Not recorded — decision log metadata mode.</p>
-                        ) : (
-                            <pre
-                                className="text-xs font-mono bg-base-200/40 border border-base-content/10 rounded-lg p-3 overflow-x-auto whitespace-pre-wrap break-words"
-                                data-testid="decision-detail-input"
-                            >
-                                {prettyInput}
-                            </pre>
-                        )}
-                    </div>
-
-                    {/* Caller-observed phase timings */}
-                    <div>
-                        <h4 className="text-xs font-semibold uppercase tracking-wider text-base-content/60 mb-2">
-                            Phases
-                        </h4>
-                        {view.phases.length === 0 ? (
-                            <p className="text-xs text-base-content/50">No phase timings recorded.</p>
-                        ) : (
-                            <ul className="space-y-1" data-testid="decision-detail-phases">
-                                {view.phases.map((p) => (
-                                    <li
-                                        key={`${p.phase}-${p.startedAt}-${p.durationMs}`}
-                                        className="flex items-center justify-between text-xs font-mono bg-base-200/40 border border-base-content/10 rounded-lg px-3 py-1.5"
-                                    >
-                                        <span className="font-semibold">{p.phase}</span>
-                                        <span className="text-base-content/60">
-                                            {formatDuration(p.durationMs) ?? `${p.durationMs}ms`}
-                                        </span>
-                                    </li>
-                                ))}
-                            </ul>
-                        )}
-                    </div>
-                </div>
+                ))}
             </div>
-        </div>
+
+            {view.error && (
+                <div className="p-3 rounded-lg bg-error/10 border border-error/20 text-xs font-mono text-error break-words">
+                    {view.error}
+                </div>
+            )}
+
+            {view.question && (
+                <div>
+                    <h4 className="text-xs font-semibold uppercase tracking-wider text-base-content/60 mb-2">
+                        Question
+                    </h4>
+                    <p className="text-sm text-base-content bg-base-200/40 border border-base-content/10 rounded-lg p-3">
+                        {view.question}
+                    </p>
+                </div>
+            )}
+
+            {/* Redacted + bounded input (never the raw evidence text) */}
+            <div>
+                <div className="flex items-center justify-between gap-2 mb-2">
+                    <h4 className="text-xs font-semibold uppercase tracking-wider text-base-content/60">
+                        Input {view.inputJson === null ? '(metadata mode)' : '(redacted)'}
+                    </h4>
+                    {view.inputJson !== null && <CopyValueButton value={prettyInput} label="input JSON" />}
+                </div>
+                {view.inputJson === null ? (
+                    <p className="text-xs text-base-content/50">Not recorded — decision log metadata mode.</p>
+                ) : (
+                    <pre
+                        className="text-xs font-mono bg-base-200/40 border border-base-content/10 rounded-lg p-3 overflow-x-auto whitespace-pre-wrap break-words"
+                        data-testid="decision-detail-input"
+                    >
+                        {prettyInput}
+                    </pre>
+                )}
+            </div>
+
+            {/* Caller-observed phase timings */}
+            <div>
+                <h4 className="text-xs font-semibold uppercase tracking-wider text-base-content/60 mb-2">Phases</h4>
+                {view.phases.length === 0 ? (
+                    <p className="text-xs text-base-content/50">No phase timings recorded.</p>
+                ) : (
+                    <ul className="space-y-1" data-testid="decision-detail-phases">
+                        {view.phases.map((p) => (
+                            <li
+                                key={`${p.phase}-${p.startedAt}-${p.durationMs}`}
+                                className="flex items-center justify-between text-xs font-mono bg-base-200/40 border border-base-content/10 rounded-lg px-3 py-1.5"
+                            >
+                                <span className="font-semibold">{p.phase}</span>
+                                <span className="text-base-content/60">
+                                    {formatDuration(p.durationMs) ?? `${p.durationMs}ms`}
+                                </span>
+                            </li>
+                        ))}
+                    </ul>
+                )}
+            </div>
+        </DetailDrawer>
     );
 }

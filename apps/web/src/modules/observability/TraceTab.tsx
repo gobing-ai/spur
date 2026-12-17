@@ -1,8 +1,8 @@
 import { type WorkflowProgressProjectionDto, workflowProgressProjectionSchema } from '@gobing-ai/spur-contracts';
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router';
-import { Badge, Button, Card, CardBody, Loading } from '@/ui';
-import { formatLocalTime, statusBadgeVariant } from '../../lib/format';
+import { Badge, Button, Card, CardBody, CopyValueButton, Loading } from '@/ui';
+import { formatDuration, formatLocalTime, statusBadgeVariant } from '../../lib/format';
 import { fetchWithTimeout, resolveApiUrl } from '../../lib/rpc-client';
 import { timeRangeSince } from './ObservabilityFilters';
 import {
@@ -14,7 +14,6 @@ import {
     redactForDisplay,
     selectCause,
 } from './run-recovery';
-import { CopyValueButton, formatDuration } from './SystemEventsTab';
 import type { ObservabilityNavIntent, ObservabilityTabProps } from './tabs';
 
 // ---------------------------------------------------------------------------

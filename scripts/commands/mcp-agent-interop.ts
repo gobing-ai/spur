@@ -21,12 +21,12 @@
 
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join, relative, resolve } from 'node:path';
 import { configuredSecretValues, redactAndBound, redactProbeOutput } from '@gobing-ai/spur-app';
 import { getEnvVar, getEnvVars } from '@gobing-ai/spur-config';
 import { type Subprocess, spawn } from 'bun';
+import { freePort } from '../lib/e2e-harness';
 
 const REPO_ROOT = resolve(import.meta.dir, '../..');
 const CLI = join(REPO_ROOT, 'apps/cli/src/index.ts');
@@ -322,19 +322,6 @@ function hashPath(path: string): string {
 
 function globalConfigFingerprint(): Record<string, string> {
     return Object.fromEntries(globalConfigPaths().map((path) => [path, hashPath(path)]));
-}
-
-/** A free TCP port. */
-async function freePort(): Promise<number> {
-    return new Promise((resolvePort, reject) => {
-        const server = createServer();
-        server.on('error', reject);
-        server.listen(0, '127.0.0.1', () => {
-            const address = server.address();
-            const port = typeof address === 'object' && address !== null ? address.port : 0;
-            server.close(() => resolvePort(port));
-        });
-    });
 }
 
 /** The log of the case currently running; the proxy appends to it, one case at a time. */

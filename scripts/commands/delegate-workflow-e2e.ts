@@ -7,10 +7,16 @@
  * A's requesting task. Both fixture projects are real Spur homes with their own databases.
  */
 import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { getEnvVars } from '@gobing-ai/spur-config';
+import {
+    createStepRecorder,
+    freePort,
+    waitForHealth as healthy,
+    runSubprocess as run,
+    scaffoldMinimalProject as scaffoldProject,
+} from '../lib/e2e-harness';
 
 const REPO_ROOT = resolve(import.meta.dir, '../..');
 const CLI = join(REPO_ROOT, 'apps/cli/src/index.ts');
@@ -19,64 +25,7 @@ const TOKEN = 'delegate-workflow-token-1234';
 const TOKEN_ENV = 'DELEGATE_WORKFLOW_TOKEN';
 const LISTENER_ENV = 'DELEGATE_WORKFLOW_LISTENER_TOKEN';
 
-interface StepRow {
-    step: string;
-    requirement: string;
-    command: string;
-    exitCode: number;
-    status: 'passed' | 'failed';
-    evidence: string;
-}
-const steps: StepRow[] = [];
-function record(step: string, requirement: string, command: string, passed: boolean, evidence: string): void {
-    steps.push({
-        step,
-        requirement,
-        command,
-        exitCode: passed ? 0 : 1,
-        status: passed ? 'passed' : 'failed',
-        evidence,
-    });
-}
-
-async function freePort(): Promise<number> {
-    return new Promise((resolvePort, reject) => {
-        const server = createServer();
-        server.on('error', reject);
-        server.listen(0, '127.0.0.1', () => {
-            const address = server.address();
-            const port = typeof address === 'object' && address !== null ? address.port : 0;
-            server.close(() => resolvePort(port));
-        });
-    });
-}
-
-async function run(cmd: string[], cwd: string, env: Record<string, string | undefined> = {}) {
-    const proc = Bun.spawn(cmd, { cwd, stdout: 'pipe', stderr: 'pipe', env: { ...getEnvVars(), ...env } });
-    const [stdout, stderr] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text()]);
-    return { code: await proc.exited, stdout: stdout.trim(), stderr: stderr.trim() };
-}
-
-async function healthy(port: number): Promise<boolean> {
-    const deadline = Date.now() + 30_000;
-    while (Date.now() < deadline) {
-        try {
-            if ((await fetch(`http://127.0.0.1:${port}/api/health`)).ok) return true;
-        } catch {
-            // still starting
-        }
-        await Bun.sleep(200);
-    }
-    return false;
-}
-
-/** One Spur project fixture: `.spur/config.yaml`, a tasks folder, and a git branch. */
-function scaffoldProject(root: string, name: string, configBody: string[]): void {
-    mkdirSync(join(root, '.spur'), { recursive: true });
-    mkdirSync(join(root, 'docs/tasks'), { recursive: true });
-    mkdirSync(join(root, 'docs/features'), { recursive: true });
-    writeFileSync(join(root, '.spur/config.yaml'), ['version: "1.2"', `name: ${name}`, ...configBody, ''].join('\n'));
-}
+const { steps, record } = createStepRecorder();
 
 export async function runDelegateWorkflowE2e(args: string[] = []): Promise<number> {
     const keep = args.includes('--keep');
