@@ -144,6 +144,11 @@
                                         "type": ["integer", "null"],
                                         "minimum": 1,
                                         "description": "Total child budget for this job in milliseconds. At the deadline the runtime SIGTERMs the owned process group, then SIGKILLs after the scheduler grace. `null` is explicit unlimited; absent falls back to the global scheduler default (10 min). Keep a model-driven chain below the server queue's 2 h visibility timeout so it fails its own attempt instead of being re-delivered."
+                                    },
+                                    "misfireWindowMs": {
+                                        "type": "integer",
+                                        "minimum": 1,
+                                        "description": "Server-boot misfire catch-up window in milliseconds (task 1616). When `spur self serve` starts after a missed cron occurrence inside this window, one catch-up `scheduler.custom` job is enqueued (at most once per occurrence). Omitted = no catch-up. For daily jobs use 43200000 (12 h, strictly below the 24 h cycle)."
                                     }
                                 },
                                 "oneOf": [

@@ -1379,8 +1379,33 @@ export const bootstrapOptionsSchema = z.object({
 });
 
 /**
- * The merged `bootstrap` section: runtime options plus the explicit downstream Board
- * module declarations (task 0989 R1).
+ * One `bootstrap.scheduler.jobs` entry, preserved shape-only (task 1615): `@gobing-ai/ts-infra`
+ * `runNodeApplication` stays the validator of record for the cron/interval XOR and the bounds, so
+ * this sub-schema carries no cross-field rule and keeps an invalid entry visible to it.
+ */
+export const bootstrapSchedulerJobSchema = z.object({
+    name: z.string(),
+    command: z.string(),
+    cron: z.string().optional(),
+    intervalMinutes: z.number().optional(),
+    timeoutMs: z.number().nullable().optional(),
+    // Task 1616: server-boot misfire catch-up window. Positive integer ms; omitted = no catch-up.
+    misfireWindowMs: z.number().int().positive().optional(),
+});
+
+/**
+ * The `bootstrap.scheduler` block, read by the project gateway to decide which projects to
+ * auto-warm at startup (task 1615). Without it a plain zod object stripped the block from every
+ * `loadSpurConfig` result, so no Spur consumer could tell a scheduled project from an idle one.
+ */
+export const bootstrapSchedulerSchema = z.object({
+    enabled: z.boolean().optional(),
+    jobs: z.array(bootstrapSchedulerJobSchema).optional(),
+});
+
+/**
+ * The merged `bootstrap` section: runtime options, the shape-only scheduler block (task 1615) and
+ * the explicit downstream Board module declarations (task 0989 R1).
  *
  * `modules` is absent when the key is absent; the empty default is resolved by
  * `declaredBoardModules` so a partial config never has to restate it. `bootstrap.options`
@@ -1389,6 +1414,7 @@ export const bootstrapOptionsSchema = z.object({
  * serve path, which is where that inventory exists.
  */
 export const bootstrapSectionSchema = bootstrapOptionsSchema.extend({
+    scheduler: bootstrapSchedulerSchema.optional(),
     modules: boardModuleDeclarationsSchema.optional(),
 });
 

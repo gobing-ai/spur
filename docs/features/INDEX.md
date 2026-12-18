@@ -5,7 +5,7 @@
     ├── [done] **A1**: Init scaffold ownership contract ([A1_init-scaffold-ownership-contract.md](./A1_init-scaffold-ownership-contract.md))
     ├── [done] **A2**: Embedded job queue and scheduler ([A2_embedded-job-queue-and-scheduler.md](./A2_embedded-job-queue-and-scheduler.md))
         ├── [done] **A21**: Reusable execution deadlines and unlimited jobs ([A21_reusable-execution-deadlines-and-unlimited-jobs.md](./A21_reusable-execution-deadlines-and-unlimited-jobs.md))
-        └── [backlog] **A22**: Overnight scheduled job reliability ([A22_overnight-scheduled-job-reliability.md](./A22_overnight-scheduled-job-reliability.md))
+        └── [active] **A22**: Overnight scheduled job reliability ([A22_overnight-scheduled-job-reliability.md](./A22_overnight-scheduled-job-reliability.md))
     ├── [done] **A3**: Harness surface governance: workflow composition measures and script-surface placement rules ([A3_harness-surface-governance-workflow-composition-measures-and-script-surface-placement-rules.md](./A3_harness-surface-governance-workflow-composition-measures-and-script-surface-placement-rules.md))
         ├── [done] **A31**: Global CLI logo suppression and machine-output banner policy ([A31_global-cli-logo-suppression-and-machine-output-banner-policy.md](./A31_global-cli-logo-suppression-and-machine-output-banner-policy.md))
         ├── [done] **A32**: Content-verified standard-script twins ([A32_content-verified-standard-script-twins.md](./A32_content-verified-standard-script-twins.md))

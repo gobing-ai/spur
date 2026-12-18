@@ -25,8 +25,10 @@ export {
     failOrphanedProcessingJobs,
     failStaleSchedulerCustomJob,
     findActiveSchedulerCustomJob,
+    findLatestSchedulerCustomJobInWindow,
     findPendingQueueJob,
     type JobQueue,
+    ORPHAN_TERMINATED_LAST_ERROR,
     openExistingDb,
     type PendingQueueJob,
     type QueueConsumer,
@@ -38,6 +40,7 @@ export {
     queryQueueJobs,
     queryScheduleLastExecution,
     queueJobKpis,
+    type SchedulerCustomJobInWindow,
     type ServerQueueConsumer,
     updatePendingQueueJob,
 } from './db';

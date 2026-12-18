@@ -3,9 +3,15 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { gzipSync } from 'node:zlib';
-import { removeEnvVar, setEnvVar } from '@gobing-ai/spur-config';
+import { removeEnvVar, type SpurConfig, setEnvVar } from '@gobing-ai/spur-config';
 import { type ProjectEntry, projectEntrySchema } from '@gobing-ai/spur-config/loader';
-import { createGatewayHandler, type GatewayDeps, isGatewayAnswering } from '../../src/services/project-gateway';
+import {
+    createGatewayHandler,
+    createGatewayRuntime,
+    type GatewayDeps,
+    type GatewayEvent,
+    isGatewayAnswering,
+} from '../../src/services/project-gateway';
 import { GATEWAY_FAVICON_SVG } from '../../src/services/project-gateway-html';
 import { ProjectRegistry, setPortProbeForTests } from '../../src/services/project-registry';
 
@@ -409,6 +415,235 @@ describe('gateway handler (K4 R3/R4/R5)', () => {
         );
         expect(res.status).toBe(500);
         expect(await res.json()).toEqual({ ok: false, error: 'Failed to acquire lock for project registry' });
+    });
+});
+
+describe('createGatewayRuntime.warmScheduledProjects (1615)', () => {
+    const nightly = { enabled: true, jobs: [{ name: 'nightly', command: 'echo hi', cron: '30 2 * * *' }] };
+
+    /** A project config carrying only the `bootstrap.scheduler` block under test. */
+    function withScheduler(scheduler: unknown): SpurConfig {
+        return { bootstrap: { scheduler } } as SpurConfig;
+    }
+
+    it('warms only local projects whose scheduler is enabled with jobs; everything else stays lazy', async () => {
+        const events: GatewayEvent[] = [];
+        const ensured: string[] = [];
+        const loaded: string[] = [];
+        const configs = new Map<string, SpurConfig | null>([
+            ['/tmp/scheduled', withScheduler(nightly)],
+            ['/tmp/disabled', withScheduler({ ...nightly, enabled: false })],
+            ['/tmp/no-jobs', withScheduler({ enabled: true, jobs: [] })],
+            ['/tmp/no-jobs-key', withScheduler({ enabled: true })],
+            ['/tmp/no-block', {}],
+            ['/tmp/no-config', null],
+        ]);
+        const runtime = createGatewayRuntime(
+            deps({
+                listProjects: async () => [
+                    ...[...configs.keys()].map((path) => entry(path.slice('/tmp/'.length), path)),
+                    // Scheduled, but remote: never warmed and never even read.
+                    entry('remote', '/tmp/remote', { host: '192.168.87.27', port: 3003 }),
+                ],
+                loadProjectConfig: async (path) => {
+                    loaded.push(path);
+                    return configs.has(path) ? (configs.get(path) ?? null) : withScheduler(nightly);
+                },
+                ensureUpstream: async (e) => {
+                    ensured.push(e.name);
+                    return 1;
+                },
+                onEvent: (event) => events.push(event),
+            }),
+        );
+
+        await runtime.warmScheduledProjects();
+
+        expect(ensured).toEqual(['scheduled']);
+        expect(loaded).not.toContain('/tmp/remote');
+        expect(events.map((event) => event.kind)).toEqual(['upstream.warm']);
+        expect(events[0]).toMatchObject({
+            outcome: 'ok',
+            name: 'scheduled',
+            prefix: '/scheduled',
+            ms: expect.any(Number),
+        });
+    });
+
+    it('is a no-op without a project-config loader', async () => {
+        let listed = 0;
+        const runtime = createGatewayRuntime(
+            deps({
+                listProjects: async () => {
+                    listed++;
+                    return [];
+                },
+                ensureUpstream: async () => 1,
+            }),
+        );
+
+        await runtime.warmScheduledProjects();
+
+        expect(listed).toBe(0);
+    });
+
+    it('shares the in-flight start with a request that arrives mid-warm', async () => {
+        const upstream = startUpstream('alpha');
+        shutdown.push(() => upstream.server.stop(true));
+        let starts = 0;
+        let release: (port: number) => void = () => {};
+        const runtime = createGatewayRuntime(
+            deps({
+                listProjects: async () => [entry('alpha', '/tmp/alpha')],
+                loadProjectConfig: async () => withScheduler(nightly),
+                ensureUpstream: async () => {
+                    starts++;
+                    return new Promise<number>((resolve) => {
+                        release = resolve;
+                    });
+                },
+            }),
+        );
+
+        const warming = runtime.warmScheduledProjects();
+        const response = runtime.fetch(new Request('http://gw.test/alpha/api/health'));
+        await Bun.sleep(20);
+        expect(starts).toBe(1);
+        release(upstream.port);
+
+        expect((await response).status).toBe(200);
+        await warming;
+        expect(starts).toBe(1);
+    });
+
+    it('isolates a failing start: one failed upstream.warm, its neighbour still warmed, no rejection', async () => {
+        const events: GatewayEvent[] = [];
+        const runtime = createGatewayRuntime(
+            deps({
+                listProjects: async () => [entry('alpha', '/tmp/alpha'), entry('beta', '/tmp/beta')],
+                loadProjectConfig: async () => withScheduler(nightly),
+                ensureUpstream: async (e) => {
+                    if (e.name === 'alpha') throw new Error('spawn refused by the owner claim');
+                    return 1;
+                },
+                onEvent: (event) => events.push(event),
+            }),
+        );
+
+        await expect(runtime.warmScheduledProjects()).resolves.toBeUndefined();
+
+        expect(events).toHaveLength(2);
+        expect(events.find((event) => event.name === 'alpha')).toMatchObject({
+            kind: 'upstream.warm',
+            outcome: 'failed',
+            prefix: '/alpha',
+            reason: 'spawn refused by the owner claim',
+            ms: expect.any(Number),
+        });
+        expect(events.find((event) => event.name === 'beta')).toMatchObject({
+            kind: 'upstream.warm',
+            outcome: 'ok',
+            prefix: '/beta',
+        });
+    });
+
+    it('isolates a failing config load the same way', async () => {
+        const events: GatewayEvent[] = [];
+        const runtime = createGatewayRuntime(
+            deps({
+                listProjects: async () => [entry('alpha', '/tmp/alpha'), entry('beta', '/tmp/beta')],
+                loadProjectConfig: async (path) => {
+                    if (path === '/tmp/alpha') throw new Error('Invalid YAML at line 3');
+                    return withScheduler(nightly);
+                },
+                ensureUpstream: async () => 1,
+                onEvent: (event) => events.push(event),
+            }),
+        );
+
+        await expect(runtime.warmScheduledProjects()).resolves.toBeUndefined();
+
+        expect(events.find((event) => event.name === 'alpha')).toMatchObject({
+            outcome: 'failed',
+            reason: 'Invalid YAML at line 3',
+        });
+        expect(events.find((event) => event.name === 'beta')).toMatchObject({ outcome: 'ok' });
+    });
+
+    it('reports a failed registry read as one nameless failed upstream.warm and still resolves', async () => {
+        let ensured = 0;
+        const events: GatewayEvent[] = [];
+        const runtime = createGatewayRuntime(
+            deps({
+                listProjects: async () => {
+                    throw new Error('Failed to acquire lock for project registry');
+                },
+                loadProjectConfig: async () => null,
+                ensureUpstream: async () => {
+                    ensured++;
+                    return 1;
+                },
+                onEvent: (event) => events.push(event),
+            }),
+        );
+
+        await expect(runtime.warmScheduledProjects()).resolves.toBeUndefined();
+
+        expect(ensured).toBe(0);
+        expect(events).toHaveLength(1);
+        expect(events[0]).toMatchObject({
+            kind: 'upstream.warm',
+            outcome: 'failed',
+            reason: 'Failed to acquire lock for project registry',
+        });
+        expect(events[0]?.name).toBeUndefined();
+        expect(events[0]?.prefix).toBeUndefined();
+    });
+
+    it('bounds how many serves it starts at once', async () => {
+        let inFlight = 0;
+        let peak = 0;
+        const runtime = createGatewayRuntime(
+            deps({
+                listProjects: async () => Array.from({ length: 9 }, (_, i) => entry(`p${i}`, `/tmp/p${i}`)),
+                loadProjectConfig: async () => withScheduler(nightly),
+                ensureUpstream: async () => {
+                    inFlight++;
+                    peak = Math.max(peak, inFlight);
+                    await Bun.sleep(5);
+                    inFlight--;
+                    return 1;
+                },
+            }),
+        );
+
+        await runtime.warmScheduledProjects();
+
+        // Parallel, but never one spawn per project at once.
+        expect(peak).toBeGreaterThan(1);
+        expect(peak).toBeLessThanOrEqual(4);
+    });
+
+    it('createGatewayHandler stays pure: constructing one never warms', async () => {
+        let listed = 0;
+        let ensured = 0;
+        createGatewayHandler(
+            deps({
+                listProjects: async () => {
+                    listed++;
+                    return [entry('alpha', '/tmp/alpha')];
+                },
+                loadProjectConfig: async () => withScheduler(nightly),
+                ensureUpstream: async () => {
+                    ensured++;
+                    return 1;
+                },
+            }),
+        );
+
+        await Bun.sleep(20);
+
+        expect([listed, ensured]).toEqual([0, 0]);
     });
 });
 

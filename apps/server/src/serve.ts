@@ -31,6 +31,7 @@ import {
     normalizeProjectPath,
     ProjectRegistry,
     prepareBoardModules,
+    previousCronTime,
     resolveAgentRoles,
     resolveHistoryRefreshTimeoutMs,
     resolveKillGraceMs,
@@ -71,6 +72,8 @@ import {
     failOrphanedProcessingJobs,
     failStaleSchedulerCustomJob,
     findActiveSchedulerCustomJob,
+    findLatestSchedulerCustomJobInWindow,
+    ORPHAN_TERMINATED_LAST_ERROR,
     RunDao,
     SystemEventDao,
 } from '@gobing-ai/spur-domain';
@@ -296,6 +299,98 @@ export interface SchedulerTickOptions {
  * plus the kill grace is swept (failed in place, `swept: true` event) before a
  * fresh job is enqueued on the same tick. Task 0813 R2: an explicit unlimited
  * job policy (`none`) is never swept by age. */
+/**
+ * Server-boot misfire catch-up (task 1616): `@gobing-ai/ts-infra`'s scheduler never
+ * replays a cron occurrence that fell while `spur self serve` was down, so a daily
+ * job that should have run at 05:00 after an overnight stop silently skips that day.
+ *
+ * For each cron job whose Spur-side config entry declares a `misfireWindowMs`, this looks
+ * back (inclusive of the current minute) for the last scheduled occurrence inside that
+ * window and enqueues ONE catch-up `scheduler.custom` job — unless a row for that name
+ * already covers the occurrence (`pending`/`processing`/`completed`, or a `failed` row the
+ * restart did not interrupt). The one exception is the startup orphan sweep's marker:
+ * a run killed by the restart is retried once, a deterministic failure is not.
+ *
+ * Why the window comes from `configuredJobs` and not the runtime job: `ts-infra` strips
+ * unknown properties from `appRt.config.scheduler.jobs`, so the Spur-side
+ * `bootstrap.scheduler.jobs` entry is joined by name. `intervalMinutes` jobs are out of
+ * scope by design. Every failure is isolated per job — boot must never fail here.
+ */
+export interface ReconcileSchedulerMisfiresOptions {
+    ctx: Pick<ServerContext, 'getDb' | 'jobQueue' | 'eventBus'>;
+    jobs: readonly SchedulerJobConfig[];
+    configuredJobs: readonly { name: string; misfireWindowMs?: number | null | undefined }[];
+    nowMs?: number;
+    logger?: { warn: (message: string, data?: Record<string, unknown>) => void };
+}
+
+export interface SchedulerMisfireReport {
+    enqueued: Array<{ name: string; jobId: string; scheduledFor: number; delayMs: number }>;
+    skipped: string[];
+}
+
+export async function reconcileSchedulerMisfires(
+    options: ReconcileSchedulerMisfiresOptions,
+): Promise<SchedulerMisfireReport> {
+    const { ctx, jobs, configuredJobs, logger } = options;
+    const nowMs = options.nowMs ?? Date.now();
+    const report: SchedulerMisfireReport = { enqueued: [], skipped: [] };
+    const windows = new Map<string, number>();
+    for (const configured of configuredJobs) {
+        const window = configured.misfireWindowMs;
+        if (typeof window === 'number' && Number.isFinite(window) && window > 0) {
+            windows.set(configured.name, window);
+        }
+    }
+    if (windows.size === 0) return report;
+    const db = await ctx.getDb();
+    const queue = await ctx.jobQueue();
+    const events = ctx.eventBus();
+    for (const job of jobs) {
+        if (job.cron === undefined) continue;
+        const misfireWindowMs = windows.get(job.name);
+        if (misfireWindowMs === undefined) continue;
+        try {
+            const scheduledFor = previousCronTime(job.cron, nowMs, misfireWindowMs);
+            if (scheduledFor === null) {
+                report.skipped.push(job.name);
+                continue;
+            }
+            const latest = await findLatestSchedulerCustomJobInWindow(db, job.name, scheduledFor);
+            if (latest !== null) {
+                const recoverable = latest.status === 'failed' && latest.lastError === ORPHAN_TERMINATED_LAST_ERROR;
+                if (!recoverable) {
+                    report.skipped.push(job.name);
+                    continue;
+                }
+            }
+            const exclusiveKey = historyProducerExclusiveKeyFor(job.command);
+            const jobId = await queue.enqueue(
+                SCHEDULER_CUSTOM_JOB,
+                { name: job.name, command: job.command, ...(exclusiveKey !== undefined && { exclusiveKey }) },
+                { maxRetries: 1 },
+            );
+            const delayMs = nowMs - scheduledFor;
+            report.enqueued.push({ name: job.name, jobId, scheduledFor, delayMs });
+            events.emit('scheduler.job.misfire', {
+                name: job.name,
+                scheduledFor,
+                delayMs,
+                misfireWindowMs,
+                jobId,
+            });
+        } catch (error) {
+            // Another daemon won the DB single-flight INSERT, or this job is unusable —
+            // either way the tick's occurrence is covered and boot continues.
+            if (!isSchedulerCustomActiveConflict(error)) {
+                logger?.warn('Scheduler misfire catch-up skipped a job', { name: job.name, error: String(error) });
+            }
+            report.skipped.push(job.name);
+        }
+    }
+    return report;
+}
+
 export function registerSchedulerEntries(
     scheduler: ServerScheduler,
     ctx: ServerContext,
@@ -1419,6 +1514,16 @@ export async function startServer(options: StartServerOptions, deps: StartServer
                         });
                         await jobWorker.start();
                         appRt.logger.info('Job worker started');
+                        // Task 1616: after the orphan sweep and the worker start, catch up any
+                        // cron occurrence a stopped server missed (bounded per-job, never throws).
+                        if (scheduler !== undefined && !shuttingDown) {
+                            await reconcileSchedulerMisfires({
+                                ctx,
+                                jobs: appRt.config.scheduler.jobs,
+                                configuredJobs: spurConfig?.bootstrap?.scheduler?.jobs ?? [],
+                                logger: appRt.logger,
+                            });
+                        }
                     };
 
                     if (scheduler) {

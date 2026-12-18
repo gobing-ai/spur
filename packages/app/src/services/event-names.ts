@@ -375,6 +375,7 @@ const BASE_CATALOG = [
     baseEvent('queue.job.retrying', 'queue', 'queue'),
     baseEvent('queue.stats', 'queue', 'queue'),
     baseEvent('scheduler.job.executed', 'scheduler', 'scheduler'),
+    baseEvent('scheduler.job.misfire', 'scheduler', 'scheduler'),
 
     // Message events are metadata-only. Message bodies stay in inbox storage.
     baseEvent('message.sent', 'message', 'message'),
@@ -775,6 +776,23 @@ export const SYSTEM_EVENT_PRESENTERS: Record<SystemEventName, SystemEventPresent
             support: 'derived',
             derive: ({ data }) => s(data, 'error') ?? (at(data, 'error') === null ? 'completed' : undefined),
         },
+    },
+
+    'scheduler.job.misfire': {
+        description:
+            'Server boot caught up one missed cron occurrence for a job inside its misfireWindowMs (task 1616).',
+        fields: [
+            field('name', 'Job'),
+            field('scheduledFor', 'Scheduled for'),
+            field('delayMs', 'Delay (ms)'),
+            field('misfireWindowMs', 'Window (ms)'),
+            field('jobId', 'Job ID'),
+        ],
+        summary: ({ data }) => {
+            const name = s(data, 'name');
+            return name !== undefined ? `[scheduler] ${name} misfire caught up` : '[scheduler] misfire caught up';
+        },
+        outcome: unsupported,
     },
 
     // ── message ───────────────────────────────────────────────────────────

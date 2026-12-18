@@ -66,8 +66,11 @@ initialized on first `fetch`. Its static asset directory is `../../dist/web`, re
 
 Recurring commands are declared in **one** place: the `bootstrap.scheduler` object that
 `runNodeApplication` already owns. There is no top-level Spur `scheduler` section and no second
-cron grammar in `packages/config` — `bootstrap` is deliberately excluded from the Spur Zod schema
-(`packages/config/src/index.ts`), so adding one there would fork validation.
+cron grammar in `packages/config`. The Spur Zod schema carries only the block's **shape**
+(`bootstrapSchedulerSchema`, `packages/config/src/index.ts`; task 1615), so a `loadSpurConfig`
+consumer can read `enabled` and `jobs`: before that, the plain zod object stripped the block from
+every load result. It adds no cross-field rule and no bound — a full second validation there would
+fork the one `runNodeApplication` owns.
 
 ```yaml
 bootstrap:
@@ -87,6 +90,27 @@ Mirrored for editor completion in `apps/cli/schemas/spur-config.schema.json` and
 (`packages/config/src/loader.ts`; skipped only under `NODE_ENV=test`), so a malformed job can fail there
 first; `runNodeApplication` remains the validator of record for scheduler semantics and aborts
 startup with an issue path under `bootstrap.scheduler.jobs.<index>.<field>`.
+
+**Startup consumer.** The project gateway reads the block through `GatewayDeps.loadProjectConfig`
+and, once its listener is bound, starts every **local** registered project whose
+`bootstrap.scheduler.enabled` is `true` with at least one job
+(`createGatewayRuntime(deps).warmScheduledProjects()`; [project-gateway.md](project-gateway.md) §4.2).
+The read is a gate only — an invalid job still fails in `runNodeApplication`, never in the gateway.
+
+**Boot misfire catch-up (task 1616).** A job entry may set `misfireWindowMs` (positive integer
+milliseconds; omitted = no catch-up — recommended for daily jobs only, `43200000` = 12 h, strictly
+below the 24 h cycle). Because `ts-infra` strips unknown job properties, the window is read from the
+Spur-side `bootstrap.scheduler.jobs` entry and joined by job `name` against
+`appRt.config.scheduler.jobs`. On `spur self serve` boot, right after the job worker starts, each
+cron job with a window looks back (inclusive of the current minute) for its last scheduled
+occurrence inside the window; if no `scheduler.custom` row for that name exists at or after that
+occurrence — or the only one is a `failed` row stamped by the restart orphan sweep — one catch-up
+job is enqueued through the DB-unique `scheduler.custom` single-flight and
+`scheduler.job.misfire` is emitted. Missed occurrences never replay more than once, and
+`intervalMinutes` jobs are out of scope. Owned by `reconcileSchedulerMisfires`
+(`apps/server/src/serve.ts`) over `previousCronTime`
+(`packages/app/src/services/scheduler-misfire.ts`) and
+`findLatestSchedulerCustomJobInWindow` (`packages/domain/src/db.ts`).
 
 **Ownership seam.** `@gobing-ai/ts-infra` owns the contract and the lifecycle; Spur owns execution:
 

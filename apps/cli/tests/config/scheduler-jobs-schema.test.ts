@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { spurConfigSchema } from '@gobing-ai/spur-config';
 import { validateJsonSchema } from '@gobing-ai/ts-runtime';
 
 // The schema shipped to IDEs and resolved by loadStructuredConfig at runtime.
@@ -91,5 +92,16 @@ describe('scheduler config surface stays single and upstream-owned (task 0734 R3
         ) as { dependencies?: Record<string, string>; devDependencies?: Record<string, string> };
         expect(Object.keys(manifest.dependencies ?? {})).not.toContain('@gobing-ai/ts-infra');
         expect(Object.keys(manifest.devDependencies ?? {})).not.toContain('@gobing-ai/ts-infra');
+    });
+
+    test('packages/config preserves bootstrap.scheduler shape-only (task 1615)', () => {
+        // Before 1615 the plain zod object stripped the block, so a loadSpurConfig consumer (the
+        // project gateway's startup auto-warm) could never see a scheduled project. Shape only: the
+        // cron/interval XOR and the bounds stay with ts-infra, so an invalid entry passes through.
+        const jobs = [
+            { name: 'both', command: 'echo hi', intervalMinutes: 5, cron: '* * * * *', timeoutMs: null },
+            { name: 'tiny', command: '', cron: '' },
+        ];
+        expect(spurConfigSchema.parse(withJobs(jobs)).bootstrap?.scheduler).toEqual({ enabled: true, jobs });
     });
 });

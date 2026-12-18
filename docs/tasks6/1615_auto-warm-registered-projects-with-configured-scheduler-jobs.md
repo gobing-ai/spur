@@ -1,10 +1,10 @@
 ---
 schema_version: 1
 name: Auto-warm registered projects with configured scheduler jobs on gateway startup
-status: todo
+status: done
 template: feature-impl
 created_at: 2026-12-17T23:12:27.676Z
-updated_at: "2026-12-17T23:29:43.607Z"
+updated_at: "2026-12-18T00:04:46.325Z"
 feature_id: A22
 priority: P1
 tags:
@@ -13,6 +13,8 @@ tags:
   - reliability
 estimate_hours: 3
 
+done_forced: "false"
+done_reason: unforced close
 ---
 
 ## 1615. Auto-warm registered projects with configured scheduler jobs on gateway startup
@@ -29,15 +31,15 @@ Because the project gateway spawns per-project `spur self serve` processes lazil
 
 ### Requirements
 
-- [ ] R1. Extend `bootstrapSectionSchema` in `packages/config/src/index.ts:1390-1392` to preserve `bootstrap.scheduler` (`enabled?: boolean`, `jobs?: Array<{ name, command, cron?, intervalMinutes?, timeoutMs? }>`, zero `@gobing-ai/ts-infra` dependency in `packages/config/package.json`), keeping 100% parity with `apps/cli/schemas/spur-config.schema.json:108-166` and `shipped-config-alignment.test.ts`, and update `docs/design/server-contracts.md` §5.2.
-- [ ] R2. Export `createGatewayRuntime(deps: GatewayDeps): { fetch, warmScheduledProjects }` from `packages/app/src/services/project-gateway.ts` (re-exported via `packages/app/src/index.ts`, with `createGatewayHandler(deps)` delegating cleanly to `.fetch`), where `warmScheduledProjects()` inspects local registered projects (`isLocalHost(entry.host)`), loads config via `deps.loadProjectConfig`, and warms (`ensureUpstream`, coalescing via the shared `inFlight` Map) ONLY projects where `bootstrap.scheduler.enabled === true` and `jobs.length > 0`; invoke `void runtime.warmScheduledProjects()` in `startGateway` (`apps/server/src/gateway.ts:45-65`) ONLY after `Bun.serve` binds.
-- [ ] R3. Make startup auto-warming non-blocking, bounded-concurrency, and failure-isolated per project (catching `listProjects`, `loadProjectConfig`, and `ensureUpstream` failures independently), add `'upstream.warm'` to `GatewayEventKind` (`project-gateway.ts:113-120`) + `docs/design/project-gateway.md` §4.3, add regression tests in `packages/app/tests/services/project-gateway.test.ts`, `apps/server/tests/gateway.test.ts`, and `apps/cli/tests/config/`, and rebuild `apps/cli` bundle (`build:bundle` for embedded schemas).
+- [x] R1. Extend `bootstrapSectionSchema` in `packages/config/src/index.ts:1390-1392` to preserve `bootstrap.scheduler` (`enabled?: boolean`, `jobs?: Array<{ name, command, cron?, intervalMinutes?, timeoutMs? }>`, zero `@gobing-ai/ts-infra` dependency in `packages/config/package.json`), keeping 100% parity with `apps/cli/schemas/spur-config.schema.json:108-166` and `shipped-config-alignment.test.ts`, and update `docs/design/server-contracts.md` §5.2.
+- [x] R2. Export `createGatewayRuntime(deps: GatewayDeps): { fetch, warmScheduledProjects }` from `packages/app/src/services/project-gateway.ts` (re-exported via `packages/app/src/index.ts`, with `createGatewayHandler(deps)` delegating cleanly to `.fetch`), where `warmScheduledProjects()` inspects local registered projects (`isLocalHost(entry.host)`), loads config via `deps.loadProjectConfig`, and warms (`ensureUpstream`, coalescing via the shared `inFlight` Map) ONLY projects where `bootstrap.scheduler.enabled === true` and `jobs.length > 0`; invoke `void runtime.warmScheduledProjects()` in `startGateway` (`apps/server/src/gateway.ts:45-65`) ONLY after `Bun.serve` binds.
+- [x] R3. Make startup auto-warming non-blocking, bounded-concurrency, and failure-isolated per project (catching `listProjects`, `loadProjectConfig`, and `ensureUpstream` failures independently), add `'upstream.warm'` to `GatewayEventKind` (`project-gateway.ts:113-120`) + `docs/design/project-gateway.md` §4.3, add regression tests in `packages/app/tests/services/project-gateway.test.ts`, `apps/server/tests/gateway.test.ts`, and `apps/cli/tests/config/`, and rebuild `apps/cli` bundle (`build:bundle` for embedded schemas).
 
 **Out of scope / Non-goals:** Warming remote/non-local registry entries; warming projects with `bootstrap.scheduler.enabled !== true`; boot-time misfire catch-up inside `spur self serve` (owned by `1616`, which depends on `1615`).
 
 ### Acceptance Criteria
 
-- [ ] AC1 — Gateway auto-warms registered projects with configured scheduler jobs on startup (req: R1, R2, R3)
+- [x] AC1 — Gateway auto-warms registered projects with configured scheduler jobs on startup (req: R1, R2, R3)
 
 ### Q&A
 
@@ -67,18 +69,50 @@ Because the project gateway spawns per-project `spur self serve` processes lazil
 
 ### Solution
 
-<!-- Filled during implementation: file:line change map and concise rationale. -->
+**File:line change map**
+
+- `packages/config/src/index.ts:1381-1415` — added `bootstrapSchedulerJobSchema`, `bootstrapSchedulerSchema`, and attached `scheduler: bootstrapSchedulerSchema.optional()` to `bootstrapSectionSchema`. Shape-only (no cross-field cron/interval rule) so the Zod strip-mode no longer drops `bootstrap.scheduler` and `@gobing-ai/ts-infra` stays the validator of record; zero new dependency in `packages/config/package.json`. Matches the pre-existing hand-written `apps/cli/schemas/spur-config.schema.json` (unchanged; parity tests green).
+- `packages/app/src/services/project-gateway.ts:112-113` — `GatewayEventKind` gains `'upstream.warm'`.
+- `packages/app/src/services/project-gateway.ts:539-715` — `GatewayRuntime { fetch, warmScheduledProjects }` and `createGatewayRuntime(deps)`; `createGatewayHandler(deps)` now returns `createGatewayRuntime(deps).fetch` and stays pure. `warmScheduledProjects()` reuses the existing `localEntries()` local-host filter, reaches the shared `inFlight`-coalescing `ensureUpstream`, gates on `scheduler?.enabled === true && jobs.length > 0`, runs at `WARM_CONCURRENCY = 4` over one shared iterator, and isolates registry-read / config-load / start failures per project (never rejects).
+- `packages/app/src/index.ts:315-322` — re-exports `createGatewayRuntime` and `type GatewayRuntime`.
+- `apps/server/src/gateway.ts:46,64` — `startGateway` builds the runtime, binds `Bun.serve`, then fires `void runtime.warmScheduledProjects()` after the bind so an `EADDRINUSE` never starts a project serve.
+- `docs/design/project-gateway.md` §4.3 and `docs/design/server-contracts.md` §5.2 — event kind and preserved `bootstrap.scheduler` documented (T3).
+- Tests: `packages/app/tests/services/project-gateway.test.ts` (warm only when enabled+jobs, disabled/empty/remote stay lazy, request coalesces on `inFlight`, per-project failure emits `upstream.warm` failed and isolates, registry failure never rejects), `apps/server/tests/gateway.test.ts` (warms after bind, port clash binds nothing), `apps/cli/tests/config/{scheduler-jobs-schema,shipped-config-alignment}.test.ts` (scheduler preserved, parity).
 
 ### Testing
 
-<!-- Filled during verification: commands run, outcomes, coverage claim or N/A. -->
+**Pipeline verify results**
+
+- Verdict: PASS (from verdict artifact)
+
+| Requirement | Status | Evidence |
+|-------------|--------|----------|
+| R1 | MET | packages/config/src/index.ts:1414, docs/design/server-contracts.md:61 |
+| R2 | MET | packages/app/src/services/project-gateway.ts:555, packages/app/src/services/project-gateway.ts:692, packages/app/src/index.ts:318, apps/server/src/gateway.ts:66 |
+| R3 | MET | packages/app/src/services/project-gateway.ts:249, packages/app/src/services/project-gateway.ts:660, packages/app/src/services/project-gateway.ts:114, docs/design/project-gateway.md:241, packages/app/tests/services/project-gateway.test.ts:421 |
+
+| Acceptance Criteria | Status | Evidence Type | Evidence |
+|---------------------|--------|---------------|----------|
+| AC1 | MET | command | cd apps/server && bun test --timeout 20000 --coverage --coverage-reporter=text tests/gateway-edge.test.ts tests/gateway-mcp-routing.test.ts tests/gateway-mcp.test.ts tests/gateway.test.ts (PASS), cd packages/app && bun test --timeout 20000 --coverage --coverage-reporter=text tests/services/project-gateway-counters.test.ts tests/services/project-gateway-dial.test.ts tests/services/project-gateway-edge.test.ts tests/services/project-gateway-events.test.ts tests/services/project-gateway-forwarded.test.ts tests/services/project-gateway-html.test.ts tests/services/project-gateway-lifecycle.test.ts tests/services/project-gateway-mcp.test.ts tests/services/project-gateway.test.ts (PASS), cd apps/cli && bun test --timeout 20000 --coverage --coverage-reporter=text tests/config/scheduler-jobs-schema.test.ts tests/config/shipped-config-alignment.test.ts (PASS) |
+- Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
 
-<!-- Filled during review: P1-P4 findings, residual risk, and final disposition. -->
+<!-- spur:record-review -->
+
+**SECU findings** (pipeline verify step — verdict: PASS)
+
+| Priority | Dimension | Location | Finding |
+|----------|-----------|----------|----------|
+| P4 | — | — | No findings (verify verdict PASS) |
 
 ### References
 
 <!-- Links to the parent feature, design docs, related tasks, or external references. -->
 
 ### History
+
+- 2026-12-18T00:02:35.486Z todo → wip (system)
+- 2026-12-18T00:04:44.877Z wip → testing (system)
+- 2026-12-18T00:04:46.321Z testing → done (system)
+

@@ -300,6 +300,7 @@ The following matrix fixes summary behavior, retained facts, and outcome support
 | `queue.job.retrying` | `jobId`, `type`, attempts, `nextRetryAt`, `error` | `[queue] {type} · job {jobId} retrying` | `attempt` / `maxRetries` |
 | `queue.stats` | ready/running/completed/failed counts | `[queue] stats` | — |
 | `scheduler.job.executed` | `name`, `durationMs`, `error` | `[scheduler] {name}` | `error` when present; otherwise `completed` |
+| `scheduler.job.misfire` | `name`, `scheduledFor`, `delayMs`, `misfireWindowMs`, `jobId` | `[scheduler] {name} misfire caught up` | — |
 | `message.sent` | `msgId`, `fromId`, `toId`, `threadId`, `createdAt` | `[message] {fromId} -> {toId}` | — |
 | `message.replied` | `msgId`, `fromId`, `toId`, `threadId`, `createdAt` | `[message] {fromId} replied in {threadId}` | — |
 | `message.read` | `msgId`, `fromId`, `toId` (reader), `threadId`, `createdAt` (read time) | `[message] {toId} read {msgId}` | — |

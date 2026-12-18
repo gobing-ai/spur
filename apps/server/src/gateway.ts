@@ -1,4 +1,4 @@
-import { createGatewayHandler, type GatewayDeps, type McpGatewayRegistry } from '@gobing-ai/spur-app';
+import { createGatewayRuntime, type GatewayDeps, type McpGatewayRegistry } from '@gobing-ai/spur-app';
 import { getEnvVars, SPUR_ENV_VARS } from '@gobing-ai/spur-config';
 import { bearerGuard } from './middleware/bearer-guard';
 import { TOOL_DESCRIPTORS } from './modules/mcp';
@@ -43,7 +43,7 @@ export interface StartGatewayOptions {
  * message because `spur self status` and the daemon plist both read it.
  */
 export function startGateway(options: StartGatewayOptions): GatewayHandle {
-    const handler = createGatewayHandler(withGatewayMcp(options.deps, options.mcp));
+    const runtime = createGatewayRuntime(withGatewayMcp(options.deps, options.mcp));
     let server: ReturnType<typeof Bun.serve>;
     try {
         server = Bun.serve({
@@ -51,7 +51,7 @@ export function startGateway(options: StartGatewayOptions): GatewayHandle {
             hostname: options.host,
             // Idle SSE streams must not be cut by the runtime's default idle timeout.
             idleTimeout: 0,
-            fetch: handler,
+            fetch: runtime.fetch,
         });
     } catch (err) {
         const code = (err as { code?: unknown })?.code;
@@ -61,6 +61,9 @@ export function startGateway(options: StartGatewayOptions): GatewayHandle {
         throw err;
     }
     const port = server.port ?? options.port;
+    // 1615: after the bind only, so a port clash never starts a project serve. Fire-and-forget: the
+    // listener answers while the scheduled projects' serves come up, each failure isolated.
+    void runtime.warmScheduledProjects();
     return { port, url: `http://${options.host}:${port}`, stop: () => server.stop(true) };
 }
 

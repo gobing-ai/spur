@@ -2,11 +2,11 @@
 schema_version: 1
 id: "A22"
 name: "Overnight scheduled job reliability"
-status: backlog
+status: active
 priority: P1
 tags: []
 created_at: "2026-12-17T23:10:29.405Z"
-updated_at: "2026-12-17T23:11:22.231Z"
+updated_at: "2026-12-18T00:04:45.902Z"
 ---
 
 # A22: Overnight scheduled job reliability
@@ -63,9 +63,12 @@ Feature: Overnight scheduled job reliability
 | WBS | Task | Status |
 | --- | ---- | ------ |
 | 1616 | Add bounded single-flight misfire catch-up for missed daily cron jobs on serve boot | todo |
-| 1615 | Auto-warm registered projects with configured scheduler jobs on gateway startup | todo |
+| 1615 | Auto-warm registered projects with configured scheduler jobs on gateway startup | testing |
 <!-- END AUTO-GENERATED -->
 
 ## Notes
 
 ## History
+
+- 2026-12-18T00:04:45.902Z backlog → active (system)
+

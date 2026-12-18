@@ -49,7 +49,10 @@ function openObject(n: JsonNode | undefined): boolean {
     return branches(d).some(openObject);
 }
 
-/** Key paths zod would drop. `bootstrap` is ts-infra's own block (logging/telemetry/database/scheduler). */
+/** `bootstrap` children ts-infra owns alone; `options`, `scheduler` and `modules` are also the Spur zod schema's. */
+const TS_INFRA_BOOTSTRAP = new Set(['logging', 'telemetry', 'database']);
+
+/** Key paths zod would drop. */
 function strippedKeys(value: unknown, node: JsonNode | undefined, path: string, out: string[]): void {
     const n = deref(node);
     if (n === undefined || value === null || typeof value !== 'object') return;
@@ -62,7 +65,8 @@ function strippedKeys(value: unknown, node: JsonNode | undefined, path: string, 
     const known = properties(n);
     const open = openObject(n);
     for (const [key, child] of Object.entries(value as JsonNode)) {
-        if (path === '' && (key === '$schema' || key === 'bootstrap')) continue;
+        if (path === '' && key === '$schema') continue;
+        if (path === '.bootstrap' && TS_INFRA_BOOTSTRAP.has(key)) continue;
         const childSchema = known.get(key);
         if (childSchema === undefined) {
             if (!open) out.push(`${path}.${key}`);
