@@ -318,10 +318,10 @@ describe('wrapup-pipeline truthfulness (task 0770, feature R8; task 0783, R1-R5)
                 ?.onEnter?.find((a) => a.kind === 'command.gate');
             const options = (gate?.options ?? {}) as Record<string, unknown>;
             expect(options.id).toBe('metrics-record');
-            expect(options.executable).toBe('${vars.spurBin}');
+            expect(options.executable).toBe(`\${vars.spurBin}`);
             expect(options.args).toEqual(['task', 'wrapup', 'metrics', '--no-logo']);
-            expect(options.resultFile).toBe('.spur/run/${vars.__runId}-wrapup-metrics.status');
-            expect(options.logFile).toBe('.spur/run/${vars.__runId}-wrapup-metrics.log');
+            expect(options.resultFile).toBe(`.spur/run/\${vars.__runId}-wrapup-metrics.status`);
+            expect(options.logFile).toBe(`.spur/run/\${vars.__runId}-wrapup-metrics.log`);
             expect(options.softFail).toBe(true);
             expect(Number(options.timeoutMs)).toBeGreaterThan(0);
             // 0783 R2/R3: neither the wrapper nor (via the suite) the script re-parses raw
@@ -332,7 +332,7 @@ describe('wrapup-pipeline truthfulness (task 0770, feature R8; task 0783, R1-R5)
                 .find((s) => s.id === 'metrics-record')
                 ?.onEnter?.find((a) => a.kind === 'run.artifact');
             expect((artifact?.options as Record<string, unknown> | undefined)?.path).toBe(
-                '.spur/run/${vars.__runId}-wrapup-tasks.json',
+                `.spur/run/\${vars.__runId}-wrapup-tasks.json`,
             );
         });
 

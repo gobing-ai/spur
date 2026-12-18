@@ -300,20 +300,20 @@ describe('idea-pipeline definition — Goal/Scope intent artifacts (0515 R1)', (
         expect(goal?.args).toEqual([
             'feature',
             'update',
-            '${vars.featureId}',
+            `\${vars.featureId}`,
             '--section',
             'Goal',
             '--from-file',
-            '.spur/run/${vars.__runId}-idea-goal.md',
+            `.spur/run/\${vars.__runId}-idea-goal.md`,
         ]);
         expect(scope?.args).toEqual([
             'feature',
             'update',
-            '${vars.featureId}',
+            `\${vars.featureId}`,
             '--section',
             'Scope',
             '--from-file',
-            '.spur/run/${vars.__runId}-idea-scope.md',
+            `.spur/run/\${vars.__runId}-idea-scope.md`,
         ]);
         expect(goal?.softFail).toBe(false);
         expect(scope?.softFail).toBe(false);

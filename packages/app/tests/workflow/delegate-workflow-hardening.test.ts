@@ -59,8 +59,8 @@ for (const name of ['delegate-install-sync', 'delegate-upstream-fix']) {
             const probes = actions(w, 'precheck').filter((action) => action.kind === 'doctor.probe');
             expect(probes).toHaveLength(1);
             expect(probes[0]?.options).toMatchObject({
-                resultFile: '.spur/run/${vars.__runId}-delegate-precheck.status',
-                agent: '${vars.member}',
+                resultFile: `.spur/run/\${vars.__runId}-delegate-precheck.status`,
+                agent: `\${vars.member}`,
                 role: 'coder',
             });
             // Only a read-only probe runs before the request: no shell side effects at entry.
@@ -99,13 +99,15 @@ for (const name of ['delegate-install-sync', 'delegate-upstream-fix']) {
             const gate = record.find((action) => action.kind === 'command.gate');
             expect(gate?.options).toMatchObject({
                 id: 'record-tag',
-                executable: '${vars.spurBin}',
+                executable: `\${vars.spurBin}`,
                 softFail: true,
                 timeoutMs: 120000,
-                resultFile: '.spur/run/${vars.__runId}-record-tag.status',
+                resultFile: `.spur/run/\${vars.__runId}-record-tag.status`,
                 retry: { maxAttempts: 2, delayMs: 2000, on: ['sqlite-busy', 'ENOENT', 'EBUSY', 'ENOTEMPTY'] },
             });
-            expect((gate?.options?.args as string[]) ?? []).toContain('delegated-to:${vars.member}:${vars.targetWbs}');
+            expect((gate?.options?.args as string[]) ?? []).toContain(
+                `delegated-to:\${vars.member}:\${vars.targetWbs}`,
+            );
             expect(edges(w, 'record').map((transition) => transition.to)).toEqual(['done', 'failed']);
             expect(edges(w, 'record')[0]?.guard?.options?.command).toContain('-record-tag.status');
             expect(edges(w, 'record')[1]?.terminalReason).toBe('failed-check');

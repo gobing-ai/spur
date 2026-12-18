@@ -379,12 +379,12 @@ describe('idea-pipeline 1250 R2 — the recorded objective results route under e
             const command = guardCommand('ac-generate', to);
             // 1608 R3: one retry-count read (default 0 via `${r:-0}`) + the status/cap test chain.
             expect(command).toContain('!= PASS');
-            expect(command).toContain('${r:-0}');
+            expect(command).toContain(`\${r:-0}`);
             expect(countLogicalCommands(command), `ac-generate→${to} segment count`).toBeLessThanOrEqual(3);
             expect(command).not.toContain('$profile');
         }
-        expect(guardCommand('ac-generate', 'ac-generate')).toContain('test "${r:-0}" -lt 3');
-        expect(guardCommand('ac-generate', 'failed')).toContain('test "${r:-0}" -ge 3');
+        expect(guardCommand('ac-generate', 'ac-generate')).toContain(`test "\${r:-0}" -lt 3`);
+        expect(guardCommand('ac-generate', 'failed')).toContain(`test "\${r:-0}" -ge 3`);
     });
 });
 

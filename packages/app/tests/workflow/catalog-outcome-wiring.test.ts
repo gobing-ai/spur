@@ -226,7 +226,7 @@ describe('history-anatomy native action wiring (1606)', () => {
                 `${stateId} gate ids`,
             ).toEqual([id]);
             const options = gates[0]?.options as ActionOptions;
-            expect(options.executable).toBe('${vars.spurBin}');
+            expect(options.executable).toBe(`\${vars.spurBin}`);
             expect(options.args?.slice(0, 2), `${id} runs without the logo`).toEqual(['--no-logo', 'history']);
             expect(
                 options.args?.some((arg) => arg === verb),
@@ -248,13 +248,13 @@ describe('history-anatomy native action wiring (1606)', () => {
         expect(
             resolve.filter((action) => action.kind === 'file.read.into-var').map((action) => action.options),
         ).toEqual([
-            { path: '.spur/run/${vars.__runId}-skill-dir.txt', var: 'skillDir', missing: 'empty' },
-            { path: '.spur/run/${vars.__runId}-target.txt', var: 'targetPath' },
+            { path: `.spur/run/\${vars.__runId}-skill-dir.txt`, var: 'skillDir', missing: 'empty' },
+            { path: `.spur/run/\${vars.__runId}-target.txt`, var: 'targetPath' },
         ]);
         const publish = actions(definition, 'publish').find((action) => action.options?.id === 'anatomy-publish');
         expect(publish?.options?.args?.slice(-2)).toEqual([
-            '.spur/run/${vars.__runId}-publishable.md',
-            '${vars.targetPath}',
+            `.spur/run/\${vars.__runId}-publishable.md`,
+            `\${vars.targetPath}`,
         ]);
         expect(shellCommands(definition, 'publish').join('\n')).not.toContain('HA_TARGET');
     });
@@ -263,9 +263,9 @@ describe('history-anatomy native action wiring (1606)', () => {
         const probes = actions(definition, 'start').filter((action) => action.kind === 'doctor.probe');
         expect(probes.map((probe) => probe.options)).toEqual([
             {
-                resultFile: '.spur/run/${vars.__runId}-doctor-probe.status',
-                spurBin: '${vars.spurBin}',
-                agent: '${vars.agent}',
+                resultFile: `.spur/run/\${vars.__runId}-doctor-probe.status`,
+                spurBin: `\${vars.spurBin}`,
+                agent: `\${vars.agent}`,
                 role: 'reviewer',
             },
         ]);
@@ -281,8 +281,8 @@ describe('history-anatomy native action wiring (1606)', () => {
     test('R3: publish records the report and its provenance as run artifacts', () => {
         const artifacts = actions(definition, 'publish').filter((action) => action.kind === 'run.artifact');
         expect(artifacts.map((action) => [action.options?.path, action.options?.artifactKind]).sort()).toEqual([
-            ['.spur/run/${vars.__runId}-provenance.json', 'history-anatomy-provenance'],
-            ['.spur/run/${vars.__runId}-publishable.md', 'history-anatomy-report'],
+            [`.spur/run/\${vars.__runId}-provenance.json`, 'history-anatomy-provenance'],
+            [`.spur/run/\${vars.__runId}-publishable.md`, 'history-anatomy-report'],
         ]);
     });
 
@@ -291,14 +291,14 @@ describe('history-anatomy native action wiring (1606)', () => {
             ?.options as ActionOptions;
         expect(options.decision).toBe('anatomy-validation-verdict');
         expect(options.skipWhenEvidenceEmpty).toBe(true);
-        expect(options.resultFile).toBe('.spur/run/${vars.__runId}-anatomy-verdict.decision');
+        expect(options.resultFile).toBe(`.spur/run/\${vars.__runId}-anatomy-verdict.decision`);
 
         const tmp = mkdtempSync(join(tmpdir(), 'ha-decide-'));
         try {
             mkdirSync(join(tmp, '.spur', 'run'), { recursive: true });
             // The engine pre-resolves `${vars.*}` before the runner sees the options.
             const resolved = JSON.parse(
-                JSON.stringify({ id: options.id, ...options }).replaceAll('${vars.__runId}', 'r1'),
+                JSON.stringify({ id: options.id, ...options }).replaceAll(`\${vars.__runId}`, 'r1'),
             ) as Record<string, unknown>;
             const evidence = join(tmp, '.spur', 'run', 'r1-validation-ambiguous.txt');
             const row = join(tmp, '.spur', 'run', 'r1-anatomy-verdict.decision');
