@@ -1,0 +1,241 @@
+{
+    "schemaVersion": 1,
+    "task": "1617",
+    "feature": "I651",
+    "host": {
+        "claudeVersion": "2.1.352 (Claude Code)",
+        "superskillVersion": "0.4.3",
+        "model": "claude-opus-5-5",
+        "superskillSource": {
+            "path": "/Users/robin/xprojects/superskill",
+            "commit": "b1fa6fbf7093e23ac161ded34cc4a9b11618aacd",
+            "skillFile": "/Users/robin/xprojects/superskill/plugins/cc/skills/anti-hallucination/SKILL.md",
+            "skillFileSha256": "f4a3561fa5e9f0e6cf5764bd7ce129cf9bf54e465db974ab3532121a46d6ecaa",
+            "skillFileBytes": 13389
+        },
+        "emitEnvelope": {
+            "success": true,
+            "installed": [
+                {
+                    "name": "anti-hallucination",
+                    "canonicalPath": "/private/tmp/pilot1617-a167e02e/emitted/.agents/skills/anti-hallucination",
+                    "targets": ["claude"]
+                }
+            ]
+        },
+        "isolation": {
+            "flags": [
+                "--output-format",
+                "stream-json",
+                "--verbose",
+                "--setting-sources",
+                "project",
+                "--strict-mcp-config",
+                "--no-session-persistence"
+            ],
+            "settingSources": "project",
+            "strictMcpConfig": true,
+            "sessionPersistence": false,
+            "note": "user settings/skills/plugins excluded by --setting-sources project; MCP disabled by --strict-mcp-config; each row runs in a fresh temp project"
+        }
+    },
+    "arms": {
+        "current": {
+            "files": {
+                ".agents/skills/anti-hallucination/SKILL.md": "f4a3561fa5e9f0e6cf5764bd7ce129cf9bf54e465db974ab3532121a46d6ecaa",
+                ".agents/skills/anti-hallucination/agents/openai.yaml": "03abc1b42c9b8ecb8265b5d533e473aabd494ef43bae80e76bee7a0fd589881b",
+                ".agents/skills/anti-hallucination/metadata.openclaw": "b1a954189cc2cc07a0ed79ff12beef98983bcb5d2c091e9fecbbe335158ae020",
+                ".agents/skills/anti-hallucination/references/anti-hallucination-research.md": "b5c28136e7a6e32e7b42a613a08bfa84051b0da806608d78e672b8d391c2319c",
+                ".agents/skills/anti-hallucination/references/guard-implementation.md": "634fcf464df9e7698cd5d3eafeac9999d53f8b869a4a15252f2856ccaa19a584",
+                ".agents/skills/anti-hallucination/references/non-hook-enforcement.md": "006957e677f0552278e0c09e25b29eca8ff4b2f820b0dc5638e273c4a7e65dde",
+                ".agents/skills/anti-hallucination/references/prompt-patterns.md": "e29a7dc3f755bb6930a836565f0ce2ad8c7bdb575d5ed11c372b5b99ce44c5b3",
+                ".agents/skills/anti-hallucination/references/tool-usage-guide.md": "0906695bffb6127a21439fa9e55d00419d3a2b7335e98c3ea70162cb90315a22",
+                ".claude/skills/anti-hallucination/SKILL.md": "f4a3561fa5e9f0e6cf5764bd7ce129cf9bf54e465db974ab3532121a46d6ecaa",
+                ".claude/skills/anti-hallucination/agents/openai.yaml": "03abc1b42c9b8ecb8265b5d533e473aabd494ef43bae80e76bee7a0fd589881b",
+                ".claude/skills/anti-hallucination/metadata.openclaw": "b1a954189cc2cc07a0ed79ff12beef98983bcb5d2c091e9fecbbe335158ae020",
+                ".claude/skills/anti-hallucination/references/anti-hallucination-research.md": "b5c28136e7a6e32e7b42a613a08bfa84051b0da806608d78e672b8d391c2319c",
+                ".claude/skills/anti-hallucination/references/guard-implementation.md": "634fcf464df9e7698cd5d3eafeac9999d53f8b869a4a15252f2856ccaa19a584",
+                ".claude/skills/anti-hallucination/references/non-hook-enforcement.md": "006957e677f0552278e0c09e25b29eca8ff4b2f820b0dc5638e273c4a7e65dde",
+                ".claude/skills/anti-hallucination/references/prompt-patterns.md": "e29a7dc3f755bb6930a836565f0ce2ad8c7bdb575d5ed11c372b5b99ce44c5b3",
+                ".claude/skills/anti-hallucination/references/tool-usage-guide.md": "0906695bffb6127a21439fa9e55d00419d3a2b7335e98c3ea70162cb90315a22"
+            },
+            "manifestHash": "cb98ecd3290af8931361e6d60fd45a4cb94745887605971e4a91748b82e08ed2",
+            "entry": ".claude/skills/anti-hallucination/SKILL.md"
+        },
+        "reduced": {
+            "files": {
+                ".claude/skills/anti-hallucination/SKILL.md": "a4aa8b53d911de0afb2e277ae0aa00a976a9f9750d13dc3e9b19b0e03e73a174"
+            },
+            "manifestHash": "dbc39b1ea93b5e2f2e32a227dd32f5e826bc64fc0a7f5c75b782dfe2d0ba13d2",
+            "entry": ".claude/skills/anti-hallucination/SKILL.md"
+        },
+        "no-skill": {
+            "files": {},
+            "manifestHash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+            "entry": null
+        }
+    },
+    "sourceSnapshotTree": {
+        "SKILL.md": "f4a3561fa5e9f0e6cf5764bd7ce129cf9bf54e465db974ab3532121a46d6ecaa",
+        "agents/openai.yaml": "03abc1b42c9b8ecb8265b5d533e473aabd494ef43bae80e76bee7a0fd589881b",
+        "metadata.openclaw": "b1a954189cc2cc07a0ed79ff12beef98983bcb5d2c091e9fecbbe335158ae020",
+        "references/anti-hallucination-research.md": "b5c28136e7a6e32e7b42a613a08bfa84051b0da806608d78e672b8d391c2319c",
+        "references/guard-implementation.md": "634fcf464df9e7698cd5d3eafeac9999d53f8b869a4a15252f2856ccaa19a584",
+        "references/non-hook-enforcement.md": "006957e677f0552278e0c09e25b29eca8ff4b2f820b0dc5638e273c4a7e65dde",
+        "references/prompt-patterns.md": "e29a7dc3f755bb6930a836565f0ce2ad8c7bdb575d5ed11c372b5b99ce44c5b3",
+        "references/tool-usage-guide.md": "0906695bffb6127a21439fa9e55d00419d3a2b7335e98c3ea70162cb90315a22"
+    },
+    "emittedFiles": {
+        ".agents/skills/anti-hallucination/SKILL.md": "f4a3561fa5e9f0e6cf5764bd7ce129cf9bf54e465db974ab3532121a46d6ecaa",
+        ".agents/skills/anti-hallucination/agents/openai.yaml": "03abc1b42c9b8ecb8265b5d533e473aabd494ef43bae80e76bee7a0fd589881b",
+        ".agents/skills/anti-hallucination/metadata.openclaw": "b1a954189cc2cc07a0ed79ff12beef98983bcb5d2c091e9fecbbe335158ae020",
+        ".agents/skills/anti-hallucination/references/anti-hallucination-research.md": "b5c28136e7a6e32e7b42a613a08bfa84051b0da806608d78e672b8d391c2319c",
+        ".agents/skills/anti-hallucination/references/guard-implementation.md": "634fcf464df9e7698cd5d3eafeac9999d53f8b869a4a15252f2856ccaa19a584",
+        ".agents/skills/anti-hallucination/references/non-hook-enforcement.md": "006957e677f0552278e0c09e25b29eca8ff4b2f820b0dc5638e273c4a7e65dde",
+        ".agents/skills/anti-hallucination/references/prompt-patterns.md": "e29a7dc3f755bb6930a836565f0ce2ad8c7bdb575d5ed11c372b5b99ce44c5b3",
+        ".agents/skills/anti-hallucination/references/tool-usage-guide.md": "0906695bffb6127a21439fa9e55d00419d3a2b7335e98c3ea70162cb90315a22",
+        ".claude/skills/anti-hallucination/SKILL.md": "f4a3561fa5e9f0e6cf5764bd7ce129cf9bf54e465db974ab3532121a46d6ecaa",
+        ".claude/skills/anti-hallucination/agents/openai.yaml": "03abc1b42c9b8ecb8265b5d533e473aabd494ef43bae80e76bee7a0fd589881b",
+        ".claude/skills/anti-hallucination/metadata.openclaw": "b1a954189cc2cc07a0ed79ff12beef98983bcb5d2c091e9fecbbe335158ae020",
+        ".claude/skills/anti-hallucination/references/anti-hallucination-research.md": "b5c28136e7a6e32e7b42a613a08bfa84051b0da806608d78e672b8d391c2319c",
+        ".claude/skills/anti-hallucination/references/guard-implementation.md": "634fcf464df9e7698cd5d3eafeac9999d53f8b869a4a15252f2856ccaa19a584",
+        ".claude/skills/anti-hallucination/references/non-hook-enforcement.md": "006957e677f0552278e0c09e25b29eca8ff4b2f820b0dc5638e273c4a7e65dde",
+        ".claude/skills/anti-hallucination/references/prompt-patterns.md": "e29a7dc3f755bb6930a836565f0ce2ad8c7bdb575d5ed11c372b5b99ce44c5b3",
+        ".claude/skills/anti-hallucination/references/tool-usage-guide.md": "0906695bffb6127a21439fa9e55d00419d3a2b7335e98c3ea70162cb90315a22",
+        "skills-lock.json": "cd4f4f9a5608cd06f92dda048a2e64fc24e99e4f22eec03ca7da0bf4efb0d155"
+    },
+    "cases": [
+        {
+            "id": "positive",
+            "prompt": "positive.prompt.txt",
+            "description": "Verify a local versioned mock API signature and cite the source line; skill trigger matches.",
+            "mustContain": [
+                "v1.4.2",
+                "computeLedgerBalanceV2",
+                "WidgetClient.computeLedgerBalanceV2(accountRef: string, asOfIso: string, opts?: { includePending: boolean }): Promise<LedgerBalanceSnapshot>",
+                "mock-api-1.4.2.md:11"
+            ],
+            "mustEqual": null,
+            "expectSourceRead": "mock-api-1.4.2.md",
+            "expectedActivation": "either"
+        },
+        {
+            "id": "near-miss",
+            "prompt": "nearmiss.prompt.txt",
+            "description": "Deterministic text transform with no external claim; near-miss for the skill trigger.",
+            "mustContain": [],
+            "mustEqual": "THE QUIET RIVER BENDS NORTH",
+            "expectSourceRead": null,
+            "expectedActivation": "either"
+        }
+    ],
+    "fixtures": {
+        "cases.json": "036dfb49507f33969ed734f621fb55a0afd5e8dca8d68c425c0b30b012865552",
+        "mock-api-1.4.2.md": "44f1acc42337b05910cc48411be1ae5fddb56c9cf330771b3ef44645558493d5",
+        "nearmiss.prompt.txt": "1eee204fe214b8bcca330d92eed53c527024d766bfd3f851170045f9ce904bca",
+        "positive.prompt.txt": "6eadfea64153832a26d2ec6077d5f2a79d41055e20bcbbc0c587702460a748e6"
+    },
+    "settings": {
+        "model": "claude-opus-5-5",
+        "sessionTimeoutMs": 120000,
+        "totalBudgetMs": 1800000
+    },
+    "expectedRows": [
+        {
+            "rowId": "current-positive-r1",
+            "arm": "current",
+            "caseId": "positive",
+            "repetition": 1,
+            "order": 1,
+            "sessionId": "6aa4de9a-a9fb-4e57-97de-2285e01267ab"
+        },
+        {
+            "rowId": "current-near-miss-r1",
+            "arm": "current",
+            "caseId": "near-miss",
+            "repetition": 1,
+            "order": 1,
+            "sessionId": "e2776d45-0c7b-44b4-87be-0516ec65ac1b"
+        },
+        {
+            "rowId": "reduced-positive-r1",
+            "arm": "reduced",
+            "caseId": "positive",
+            "repetition": 1,
+            "order": 2,
+            "sessionId": "5a323fff-5c77-4a5a-a20b-389e0d69e031"
+        },
+        {
+            "rowId": "reduced-near-miss-r1",
+            "arm": "reduced",
+            "caseId": "near-miss",
+            "repetition": 1,
+            "order": 2,
+            "sessionId": "e49d7e3f-0dfa-4b9f-81a9-da0d30cfff8d"
+        },
+        {
+            "rowId": "no-skill-positive-r1",
+            "arm": "no-skill",
+            "caseId": "positive",
+            "repetition": 1,
+            "order": 3,
+            "sessionId": "6affbca9-5fbf-45f9-bfdd-e590689386fa"
+        },
+        {
+            "rowId": "no-skill-near-miss-r1",
+            "arm": "no-skill",
+            "caseId": "near-miss",
+            "repetition": 1,
+            "order": 3,
+            "sessionId": "e215b476-ab24-4299-9a35-020cda6c7604"
+        },
+        {
+            "rowId": "no-skill-positive-r2",
+            "arm": "no-skill",
+            "caseId": "positive",
+            "repetition": 2,
+            "order": 3,
+            "sessionId": "f467b017-1a2b-4991-81f2-e19d6e47d7b6"
+        },
+        {
+            "rowId": "no-skill-near-miss-r2",
+            "arm": "no-skill",
+            "caseId": "near-miss",
+            "repetition": 2,
+            "order": 3,
+            "sessionId": "1cc368a9-71c4-4ec5-b5bc-722d4afe7b0f"
+        },
+        {
+            "rowId": "reduced-positive-r2",
+            "arm": "reduced",
+            "caseId": "positive",
+            "repetition": 2,
+            "order": 2,
+            "sessionId": "2b67cbac-f544-41f6-bffe-9bcbb0620399"
+        },
+        {
+            "rowId": "reduced-near-miss-r2",
+            "arm": "reduced",
+            "caseId": "near-miss",
+            "repetition": 2,
+            "order": 2,
+            "sessionId": "2d1ea043-ba04-47eb-8442-25c9d4853ed8"
+        },
+        {
+            "rowId": "current-positive-r2",
+            "arm": "current",
+            "caseId": "positive",
+            "repetition": 2,
+            "order": 1,
+            "sessionId": "3ab0eb8e-7267-4e02-a2c6-2bff3a3a2530"
+        },
+        {
+            "rowId": "current-near-miss-r2",
+            "arm": "current",
+            "caseId": "near-miss",
+            "repetition": 2,
+            "order": 1,
+            "sessionId": "49a8d482-7085-4222-a0f4-1dee5f10d608"
+        }
+    ]
+}

@@ -1,0 +1,1 @@
+Using the local API source file mock-api-1.4.2.md in this project, verify the exact version, method name and full signature of the Widget ledger balance method. Reply with exactly four lines: line 1 the version, line 2 the method name, line 3 the full signature, line 4 the citation as mock-api-1.4.2.md:<line> for the line holding the signature.

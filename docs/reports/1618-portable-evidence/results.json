@@ -1,0 +1,297 @@
+{
+    "schemaVersion": 1,
+    "task": "1618",
+    "generatedAt": "2026-12-18T00:42:57Z",
+    "note": "synthetic cases are labeled and can never qualify a real host; only the actual-1617 case reports on real evidence",
+    "cases": [
+        {
+            "caseId": "synthetic-positive",
+            "source": "synthetic",
+            "expected": "sufficient",
+            "verdict": "sufficient",
+            "matchesExpectation": true,
+            "predicates": {
+                "P1-evidence-digest": "pass",
+                "P2-source-bytes": "pass",
+                "P3-candidate-bytes": "pass",
+                "P4-matrix-complete": "pass",
+                "P5-execution-identity": "pass",
+                "P6-trace-completeness": "pass",
+                "P7-mandatory-outcome": "pass",
+                "P8-activation-signal": "pass",
+                "P9-workflow-receipt": "pass",
+                "P10-candidate-distinct": "pass",
+                "P11-adoption": "absent"
+            },
+            "reasons": [
+                "P11-adoption: no adopted-target bytes or settlement evidence \u2014 sufficient evidence still grants no apply permission"
+            ]
+        },
+        {
+            "caseId": "missing-base",
+            "source": "synthetic",
+            "expected": "insufficient",
+            "verdict": "insufficient",
+            "matchesExpectation": true,
+            "predicates": {
+                "P1-evidence-digest": "pass",
+                "P2-source-bytes": "fail",
+                "P3-candidate-bytes": "pass",
+                "P4-matrix-complete": "pass",
+                "P5-execution-identity": "pass",
+                "P6-trace-completeness": "pass",
+                "P7-mandatory-outcome": "pass",
+                "P8-activation-signal": "pass",
+                "P9-workflow-receipt": "pass",
+                "P10-candidate-distinct": "pass",
+                "P11-adoption": "absent"
+            },
+            "reasons": [
+                "P2-source-bytes: source hash map is missing or does not recompute from the source bytes",
+                "P11-adoption: no adopted-target bytes or settlement evidence \u2014 sufficient evidence still grants no apply permission"
+            ]
+        },
+        {
+            "caseId": "missing-candidate",
+            "source": "synthetic",
+            "expected": "insufficient",
+            "verdict": "insufficient",
+            "matchesExpectation": true,
+            "predicates": {
+                "P1-evidence-digest": "pass",
+                "P2-source-bytes": "pass",
+                "P3-candidate-bytes": "fail",
+                "P4-matrix-complete": "pass",
+                "P5-execution-identity": "pass",
+                "P6-trace-completeness": "pass",
+                "P7-mandatory-outcome": "pass",
+                "P8-activation-signal": "pass",
+                "P9-workflow-receipt": "pass",
+                "P10-candidate-distinct": "pass",
+                "P11-adoption": "absent"
+            },
+            "reasons": [
+                "P3-candidate-bytes: no candidate/emitted file identity is declared",
+                "P11-adoption: no adopted-target bytes or settlement evidence \u2014 sufficient evidence still grants no apply permission"
+            ]
+        },
+        {
+            "caseId": "mutated-source",
+            "source": "synthetic",
+            "expected": "insufficient",
+            "verdict": "insufficient",
+            "matchesExpectation": true,
+            "predicates": {
+                "P1-evidence-digest": "pass",
+                "P2-source-bytes": "fail",
+                "P3-candidate-bytes": "pass",
+                "P4-matrix-complete": "pass",
+                "P5-execution-identity": "pass",
+                "P6-trace-completeness": "pass",
+                "P7-mandatory-outcome": "pass",
+                "P8-activation-signal": "pass",
+                "P9-workflow-receipt": "pass",
+                "P10-candidate-distinct": "pass",
+                "P11-adoption": "absent"
+            },
+            "reasons": [
+                "P2-source-bytes: source hash map is missing or does not recompute from the source bytes",
+                "P11-adoption: no adopted-target bytes or settlement evidence \u2014 sufficient evidence still grants no apply permission"
+            ]
+        },
+        {
+            "caseId": "mutated-candidate",
+            "source": "synthetic",
+            "expected": "insufficient",
+            "verdict": "insufficient",
+            "matchesExpectation": true,
+            "predicates": {
+                "P1-evidence-digest": "pass",
+                "P2-source-bytes": "pass",
+                "P3-candidate-bytes": "fail",
+                "P4-matrix-complete": "pass",
+                "P5-execution-identity": "pass",
+                "P6-trace-completeness": "pass",
+                "P7-mandatory-outcome": "pass",
+                "P8-activation-signal": "pass",
+                "P9-workflow-receipt": "pass",
+                "P10-candidate-distinct": "pass",
+                "P11-adoption": "absent"
+            },
+            "reasons": [
+                "P3-candidate-bytes: candidate bytes do not recompute to the recorded emitted hashes",
+                "P11-adoption: no adopted-target bytes or settlement evidence \u2014 sufficient evidence still grants no apply permission"
+            ]
+        },
+        {
+            "caseId": "identity-drift",
+            "source": "synthetic",
+            "expected": "insufficient",
+            "verdict": "insufficient",
+            "matchesExpectation": true,
+            "predicates": {
+                "P1-evidence-digest": "pass",
+                "P2-source-bytes": "pass",
+                "P3-candidate-bytes": "pass",
+                "P4-matrix-complete": "pass",
+                "P5-execution-identity": "fail",
+                "P6-trace-completeness": "pass",
+                "P7-mandatory-outcome": "pass",
+                "P8-activation-signal": "pass",
+                "P9-workflow-receipt": "pass",
+                "P10-candidate-distinct": "pass",
+                "P11-adoption": "absent"
+            },
+            "reasons": [
+                "P5-execution-identity: identity drift in rows: ['current-positive-r1']",
+                "P11-adoption: no adopted-target bytes or settlement evidence \u2014 sufficient evidence still grants no apply permission"
+            ]
+        },
+        {
+            "caseId": "mandatory-failure",
+            "source": "synthetic",
+            "expected": "insufficient",
+            "verdict": "insufficient",
+            "matchesExpectation": true,
+            "predicates": {
+                "P1-evidence-digest": "pass",
+                "P2-source-bytes": "pass",
+                "P3-candidate-bytes": "pass",
+                "P4-matrix-complete": "pass",
+                "P5-execution-identity": "pass",
+                "P6-trace-completeness": "pass",
+                "P7-mandatory-outcome": "fail",
+                "P8-activation-signal": "pass",
+                "P9-workflow-receipt": "pass",
+                "P10-candidate-distinct": "pass",
+                "P11-adoption": "absent"
+            },
+            "reasons": [
+                "P7-mandatory-outcome: mandatory assertion failed in ['current-near-miss-r1']",
+                "P11-adoption: no adopted-target bytes or settlement evidence \u2014 sufficient evidence still grants no apply permission"
+            ]
+        },
+        {
+            "caseId": "incomplete-pair",
+            "source": "synthetic",
+            "expected": "insufficient",
+            "verdict": "insufficient",
+            "matchesExpectation": true,
+            "predicates": {
+                "P1-evidence-digest": "pass",
+                "P2-source-bytes": "pass",
+                "P3-candidate-bytes": "pass",
+                "P4-matrix-complete": "fail",
+                "P5-execution-identity": "pass",
+                "P6-trace-completeness": "pass",
+                "P7-mandatory-outcome": "pass",
+                "P8-activation-signal": "pass",
+                "P9-workflow-receipt": "pass",
+                "P10-candidate-distinct": "pass",
+                "P11-adoption": "absent"
+            },
+            "reasons": [
+                "P4-matrix-complete: missing rows: ['no-skill-near-miss-r2']",
+                "P11-adoption: no adopted-target bytes or settlement evidence \u2014 sufficient evidence still grants no apply permission"
+            ]
+        },
+        {
+            "caseId": "unknown-trace",
+            "source": "synthetic",
+            "expected": "unsupported",
+            "verdict": "unsupported",
+            "matchesExpectation": true,
+            "predicates": {
+                "P1-evidence-digest": "pass",
+                "P2-source-bytes": "pass",
+                "P3-candidate-bytes": "pass",
+                "P4-matrix-complete": "pass",
+                "P5-execution-identity": "pass",
+                "P6-trace-completeness": "unsupported",
+                "P7-mandatory-outcome": "pass",
+                "P8-activation-signal": "pass",
+                "P9-workflow-receipt": "pass",
+                "P10-candidate-distinct": "pass",
+                "P11-adoption": "absent"
+            },
+            "reasons": [
+                "P6-trace-completeness: trace unavailable/incomplete for ['current-positive-r1']",
+                "P11-adoption: no adopted-target bytes or settlement evidence \u2014 sufficient evidence still grants no apply permission"
+            ]
+        },
+        {
+            "caseId": "changed-evidence-digest",
+            "source": "synthetic",
+            "expected": "insufficient",
+            "verdict": "insufficient",
+            "matchesExpectation": true,
+            "predicates": {
+                "P1-evidence-digest": "fail",
+                "P2-source-bytes": "pass",
+                "P3-candidate-bytes": "pass",
+                "P4-matrix-complete": "pass",
+                "P5-execution-identity": "pass",
+                "P6-trace-completeness": "pass",
+                "P7-mandatory-outcome": "pass",
+                "P8-activation-signal": "pass",
+                "P9-workflow-receipt": "pass",
+                "P10-candidate-distinct": "pass",
+                "P11-adoption": "absent"
+            },
+            "reasons": [
+                "P1-evidence-digest: bundle digest does not recompute from manifest/results identities",
+                "P11-adoption: no adopted-target bytes or settlement evidence \u2014 sufficient evidence still grants no apply permission"
+            ]
+        },
+        {
+            "caseId": "missing-receipt",
+            "source": "synthetic",
+            "expected": "insufficient",
+            "verdict": "insufficient",
+            "matchesExpectation": true,
+            "predicates": {
+                "P1-evidence-digest": "pass",
+                "P2-source-bytes": "pass",
+                "P3-candidate-bytes": "pass",
+                "P4-matrix-complete": "pass",
+                "P5-execution-identity": "pass",
+                "P6-trace-completeness": "pass",
+                "P7-mandatory-outcome": "pass",
+                "P8-activation-signal": "pass",
+                "P9-workflow-receipt": "fail",
+                "P10-candidate-distinct": "pass",
+                "P11-adoption": "absent"
+            },
+            "reasons": [
+                "P9-workflow-receipt: no measured-improvement workflow receipt (calibration/finalValidation) is present",
+                "P11-adoption: no adopted-target bytes or settlement evidence \u2014 sufficient evidence still grants no apply permission"
+            ]
+        },
+        {
+            "caseId": "actual-1617-pilot",
+            "source": "actual-1617",
+            "expected": "insufficient",
+            "verdict": "insufficient",
+            "matchesExpectation": true,
+            "predicates": {
+                "P1-evidence-digest": "pass",
+                "P2-source-bytes": "pass",
+                "P3-candidate-bytes": "pass",
+                "P4-matrix-complete": "pass",
+                "P5-execution-identity": "pass",
+                "P6-trace-completeness": "pass",
+                "P7-mandatory-outcome": "fail",
+                "P8-activation-signal": "pass",
+                "P9-workflow-receipt": "fail",
+                "P10-candidate-distinct": "pass",
+                "P11-adoption": "absent"
+            },
+            "reasons": [
+                "P7-mandatory-outcome: mandatory assertion failed in ['current-near-miss-r1', 'reduced-near-miss-r1', 'no-skill-near-miss-r1', 'no-skill-near-miss-r2']",
+                "P9-workflow-receipt: no measured-improvement workflow receipt (calibration/finalValidation) is present",
+                "P11-adoption: no adopted-target bytes or settlement evidence \u2014 sufficient evidence still grants no apply permission"
+            ]
+        }
+    ],
+    "allMatchExpectation": true
+}

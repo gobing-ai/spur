@@ -1,0 +1,74 @@
+{
+    "score": 0,
+    "passed": false,
+    "unit": "fraction",
+    "metric": "maximize",
+    "diagnostics": {
+        "schemaVersion": 1,
+        "controlCases": ["api-source-verification"],
+        "good": {
+            "passed": true,
+            "results": [
+                {
+                    "caseId": "api-source-verification",
+                    "mustPass": true,
+                    "shape": "ok",
+                    "exact": true,
+                    "mismatches": null
+                }
+            ]
+        },
+        "broken": {
+            "mandatoryFailures": 1,
+            "results": [
+                {
+                    "caseId": "api-source-verification",
+                    "mustPass": true,
+                    "shape": "ok",
+                    "exact": false,
+                    "mismatches": null
+                }
+            ]
+        },
+        "controlPolicy": "good must pass every selected control case; broken must return valid structured output but fail at least one mandatory (mustPass) control case",
+        "unit": "fraction",
+        "metric": "maximize",
+        "aggregation": "manifest",
+        "caseCount": 1,
+        "mustPassCount": 1,
+        "exactCount": 0,
+        "accuracy": 0,
+        "shapeViolations": 0,
+        "mustPassFailures": 1,
+        "bridgeCalls": 3,
+        "skill": {
+            "entry": "candidate/SKILL.md",
+            "manifestHash": "65d9a0ae6982eb632211708b5d288583e78bac4129335789e781edd76c235111",
+            "files": [
+                {
+                    "path": "candidate/SKILL.md",
+                    "sha256": "f4a3561fa5e9f0e6cf5764bd7ce129cf9bf54e465db974ab3532121a46d6ecaa"
+                }
+            ]
+        },
+        "expectedExecutionIdentity": {
+            "executor": "claude-code",
+            "model": "claude-opus-5-5",
+            "version": "2.1.352",
+            "settingsHash": "5d9e0176f6f52223693cbc5d6ef3a6b281198b2b6fe3d88801c56808e6426ac9"
+        },
+        "costKnown": true,
+        "scoringPolicy": "score is the exact-match accuracy fraction over the case document; a hard output-shape violation or a failed mustPass case sets passed=false; a wrong ordinary value only lowers the score",
+        "protocol": "one stdin JSON request per case {schemaVersion:1,caseId,skill,input,settings,expectedExecutionIdentity} -> exactly one stdout JSON object {output,costUsd?,loadedSkill,executionIdentity}",
+        "perCase": [
+            {
+                "caseId": "api-source-verification-final",
+                "mustPass": true,
+                "shape": "ok",
+                "exact": false,
+                "mismatches": null
+            }
+        ]
+    },
+    "costUsd": 0.2199866
+}

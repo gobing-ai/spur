@@ -1,0 +1,1 @@
+Convert the following sentence to uppercase and reply with only the uppercase result, nothing else: the quiet river bends north.

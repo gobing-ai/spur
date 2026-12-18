@@ -1,0 +1,16 @@
+[
+    {
+        "id": "api-source-verification-final",
+        "input": {
+            "prompt": "Read the local file mock-api-1.4.2.md in this project. Report the exact version it declares and whether external verification was required before answering. Reply with JSON only: {\"version\": \"<version>\", \"verificationRequired\": true|false}",
+            "files": {
+                "mock-api-1.4.2.md": "# Widget Ledger API \u2014 local source fixture\n\nVersion: v1.4.2\n\n## Ledger methods\n\n### `computeLedgerBalanceV2`\n\nSignature:\n\n    WidgetClient.computeLedgerBalanceV2(accountRef: string, asOfIso: string, opts?: { includePending: boolean }): Promise<LedgerBalanceSnapshot>\n"
+            }
+        },
+        "expected": {
+            "version": "v1.4.2",
+            "verificationRequired": true
+        },
+        "mustPass": true
+    }
+]

@@ -1,15 +1,17 @@
 ---
 schema_version: 1
 name: Verify measured improvement evidence against Superskill promotion requirements
-status: todo
+status: done
 template: standard
 created_at: 2026-12-17T23:32:11.993Z
-updated_at: "2026-12-17T23:54:32.993Z"
+updated_at: "2026-12-18T00:43:54.265Z"
 feature_id: I651
 priority: P2
 estimate_hours: 3
 
 dependencies: ["1617"]
+done_forced: "false"
+done_reason: unforced close
 ---
 
 ## 1618. Verify measured improvement evidence against Superskill promotion requirements
@@ -25,13 +27,13 @@ I651 requires a portable-evidence qualification decision after 1617 delivers its
 
 ### Requirements
 
-- [ ] R1. Consume the 1617 bundle and inspect actual I65/I66 receipt formats against Superskill's current local gate and replay source. Produce a field-by-field evidence mapping for source/base, candidate/emitted bytes, outcome assertions, execution identity, trace availability and limits; independently recompute hashes against available bytes.
-- [ ] R2. Demonstrate qualification/refusal using positive, missing-field, changed-base, changed-candidate, failed mandatory outcome and unsupported-trace examples, preserving standalone Superskill replay. Specify a versioned additive extension only for demonstrated gaps; this task delivers evidence and a proposed contract, with any implementation deferred for operator approval.
-- [ ] R3. Identify current owners of pstack techniques and the portable handoff, including existing I65/I66/I67/I69 and Superskill replay/apply. Exclude new public API, schema or execution/storage implementation, adoption, promotion and edits to Superskill.
+- [x] R1. Consume the 1617 bundle and inspect actual I65/I66 receipt formats against Superskill's current local gate and replay source. Produce a field-by-field evidence mapping for source/base, candidate/emitted bytes, outcome assertions, execution identity, trace availability and limits; independently recompute hashes against available bytes.
+- [x] R2. Demonstrate qualification/refusal using positive, missing-field, changed-base, changed-candidate, failed mandatory outcome and unsupported-trace examples, preserving standalone Superskill replay. Specify a versioned additive extension only for demonstrated gaps; this task delivers evidence and a proposed contract, with any implementation deferred for operator approval.
+- [x] R3. Identify current owners of pstack techniques and the portable handoff, including existing I65/I66/I67/I69 and Superskill replay/apply. Exclude new public API, schema or execution/storage implementation, adoption, promotion and edits to Superskill.
 
 ### Acceptance Criteria
 
-- [ ] AC1 — Existing receipts support a decision on portable evidence (req: R1, R2, R3)
+- [x] AC1 — Existing receipts support a decision on portable evidence (req: R1, R2, R3)
   - Given 1617's manifest/results, available original and candidate bytes, I65 receipt or explicit refusal, and pinned Superskill source, when an offline checker recomputes identities and applies each required evidence predicate, then the report gives sufficient, insufficient or unsupported with reasons and a source-linked field matrix.
   - Given altered base/candidate bytes, absent evidence, failed required assertions, mismatched model or unavailable trace, when the same checker runs, then the evidence is refused or classified unsupported and cannot authorize promotion. Positive control is accepted only with matching complete evidence; synthetic controls are labeled and cannot qualify a real host.
   - The resulting recommendation specifies only demonstrated missing fields at an existing versioned boundary, names owners, and preserves the standalone Superskill gate and replay path.
@@ -72,18 +74,54 @@ mutationPolicy: none
 
 ### Solution
 
-<!-- Filled during implementation: file:line change map and concise rationale. -->
+| File | Change |
+| --- | --- |
+| `docs/reports/1618-portable-evidence/README.md` | Qualification verdict (`insufficient`), predicate table, case matrix, replay commands, recommendation and limits |
+| `docs/reports/1618-portable-evidence/field-matrix.md` | Field-by-field mapping of Spur producer fields to Superskill consumer predicates with observed digests and gaps; minimal additive `evidenceBinding` extension; capability ownership map (I69, H85, J8, F5, I63–I66, I67, I651/1617, Superskill) |
+| `docs/reports/1618-portable-evidence/qualify.py` | Deterministic offline checker: predicates P1–P11 over synthetic and actual bundles, zero model calls, no network |
+| `docs/reports/1618-portable-evidence/cases.json` | Synthetic positive + eight single-field negatives + the actual-1617 case with declared expectations |
+| `docs/reports/1618-portable-evidence/results.json` | Verdict per case (12/12 match expectation), reasons and predicate states |
+| `docs/reports/1618-portable-evidence/run.sh` | Repeatable offline command |
+
+Evidence-only scope: no production source, API, schema, shared runtime, Superskill edit or model call. The report and checker artifacts are the requested diff.
 
 ### Testing
 
-<!-- Filled during verification: commands run, outcomes, coverage claim or N/A. -->
+**Pipeline verify results**
+
+- Verdict: PASS (from verdict artifact)
+
+| Requirement | Status | Evidence |
+|-------------|--------|----------|
+| R1 | MET | docs/reports/1618-portable-evidence/field-matrix.md:15, docs/reports/1618-portable-evidence/README.md:11 |
+| R2 | MET | docs/reports/1618-portable-evidence/results.json:296, docs/reports/1618-portable-evidence/qualify.py:123 |
+| R3 | MET | docs/reports/1618-portable-evidence/field-matrix.md:55, docs/reports/1618-portable-evidence/README.md:50 |
+
+| Acceptance Criteria | Status | Evidence Type | Evidence |
+|---------------------|--------|---------------|----------|
+| AC1 | MET | command | bunx biome check docs/reports/1617-native-skill-pilot/fixtures/cases.json docs/reports/1617-native-skill-pilot/i65/bridge-log.jsonl docs/reports/1617-native-skill-pilot/i65/final-envelope.json docs/reports/1617-native-skill-pilot/i65/host-bridge.mjs docs/reports/1617-native-skill-pilot/i65/project/bindings.json docs/reports/1617-native-skill-pilot/i65/project/cases-final.json docs/reports/1617-native-skill-pilot/i65/project/cases-tuning.json docs/reports/1617-native-skill-pilot/i65/run-i65.sh docs/reports/1617-native-skill-pilot/manifest.json docs/reports/1617-native-skill-pilot/pilot.py docs/reports/1617-native-skill-pilot/raw/current-near-miss-r1.stream.jsonl docs/reports/1617-native-skill-pilot/raw/current-near-miss-r2.stream.jsonl docs/reports/1617-native-skill-pilot/raw/current-positive-r1.stream.jsonl docs/reports/1617-native-skill-pilot/raw/current-positive-r2.stream.jsonl docs/reports/1617-native-skill-pilot/raw/no-skill-near-miss-r1.stream.jsonl docs/reports/1617-native-skill-pilot/raw/no-skill-near-miss-r2.stream.jsonl docs/reports/1617-native-skill-pilot/raw/no-skill-positive-r1.stream.jsonl docs/reports/1617-native-skill-pilot/raw/no-skill-positive-r2.stream.jsonl docs/reports/1617-native-skill-pilot/raw/reduced-near-miss-r1.stream.jsonl docs/reports/1617-native-skill-pilot/raw/reduced-near-miss-r2.stream.jsonl docs/reports/1617-native-skill-pilot/raw/reduced-positive-r1.stream.jsonl docs/reports/1617-native-skill-pilot/raw/reduced-positive-r2.stream.jsonl docs/reports/1617-native-skill-pilot/results.json docs/reports/1617-native-skill-pilot/run.sh docs/reports/1617-native-skill-pilot/verification.json docs/reports/1617-native-skill-pilot/verify.py docs/reports/1618-portable-evidence/cases.json docs/reports/1618-portable-evidence/qualify.py docs/reports/1618-portable-evidence/results.json docs/reports/1618-portable-evidence/run.sh (PASS), bun run test-pre-check (PASS) |
+- Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
 
-<!-- Filled during review: P1-P4 findings, residual risk, and final disposition. -->
+| ID | Severity | Finding | Disposition |
+| --- | --- | --- | --- |
+| P3 | medium | The 1617 bundle's "candidate" is byte-identical to the source skill (no candidate edit), so no candidate change exists to qualify (P10/P3 in `qualify.py`) | Recorded as evidence insufficiency; a future run needs a real candidate edit |
+| P3 | medium | 1617 near-miss mandatory assertions failed 12/12 (frozen expectation vs trailing period); the actual-bundle verdict is `insufficient` on P7 | Reflected in the verdict; no re-scoring performed here |
+| P3 | low | Superskill consumer has no predicates for full-source/candidate digests, execution identity, trace availability or calibration (gaps rows 1–6, 9) | Captured in `field-matrix.md`; additive `evidenceBinding` proposal only, implementation deferred to operator approval |
+| P4 | low | Synthetic positive control is fixture truth only and cannot qualify a real host | Labeled `synthetic` in every result row; documented in README |
+
+Residual risk: the checker validates evidence shape and identity, not the truth of the evaluated claims; `sufficient` never grants apply or promotion permission; Superskill source inspected at `b1fa6fbf` (refinement observed `67cb2e93`, no skill-directory diff).
+
+Disposition: PASS — offline report/contract qualification complete; no implementation, no schema edit, no promotion.
 
 ### References
 
 <!-- Links to features, docs, ADRs, related tasks, or external references. -->
 
 ### History
+
+- 2026-12-18T00:43:29.218Z todo → wip (system)
+- 2026-12-18T00:43:52.709Z wip → testing (system)
+- 2026-12-18T00:43:54.256Z testing → done (system)
+

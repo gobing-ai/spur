@@ -1,14 +1,16 @@
 ---
 schema_version: 1
 name: Qualify native skill activation and paired outcome ablation through existing experiments
-status: todo
+status: done
 template: standard
 created_at: 2026-12-17T23:32:11.989Z
-updated_at: "2026-12-17T23:54:32.356Z"
+updated_at: "2026-12-18T00:42:04.018Z"
 feature_id: I651
 priority: P2
 estimate_hours: 5
 
+done_forced: "false"
+done_reason: unforced close
 ---
 
 ## 1617. Qualify native skill activation and paired outcome ablation through existing experiments
@@ -24,15 +26,15 @@ I651 qualifies native installed-skill discovery and the value of skill instructi
 
 ### Requirements
 
-- [ ] R1. Run positive and near-miss prompts through native discovery of a pinned emitted first-party skill in a fresh isolated actual host session. Grade activation from trace evidence independently of outcome; report unsupported, unknown or observed non-activation with explicit reasons.
-- [ ] R2. Execute paired current, reduced and no-skill trials on identical frozen fixtures, two repetitions per prompt and arm, recording actual executor/model/version/settings, source and emitted hashes, independent assertions, elapsed time, cost or unknown, and native trace availability. Preserve failed mandatory assertions and incomplete pairs.
-- [ ] R3. Reuse the I65 evaluator for declared-manifest sensitivity and its existing measured-improvement evidence path where supported; provide a repeatable pilot command and evidence bundle for 1618. Document capability ownership against the pstack techniques in I69 and I651. Scope excludes production pruning, promotion, campaign activation, shared runtime changes, new APIs/DB and global installation.
+- [x] R1. Run positive and near-miss prompts through native discovery of a pinned emitted first-party skill in a fresh isolated actual host session. Grade activation from trace evidence independently of outcome; report unsupported, unknown or observed non-activation with explicit reasons.
+- [x] R2. Execute paired current, reduced and no-skill trials on identical frozen fixtures, two repetitions per prompt and arm, recording actual executor/model/version/settings, source and emitted hashes, independent assertions, elapsed time, cost or unknown, and native trace availability. Preserve failed mandatory assertions and incomplete pairs.
+- [x] R3. Reuse the I65 evaluator for declared-manifest sensitivity and its existing measured-improvement evidence path where supported; provide a repeatable pilot command and evidence bundle for 1618. Document capability ownership against the pstack techniques in I69 and I651. Scope excludes production pruning, promotion, campaign activation, shared runtime changes, new APIs/DB and global installation.
 
 ### Acceptance Criteria
 
-- [ ] AC1 — Native activation and non-activation are observable (req: R1)
+- [x] AC1 — Native activation and non-activation are observable (req: R1)
   - Given fresh isolated sessions with the actual emitted skill and matched near-miss inputs, when both prompt classes run, then a trace identifies the exact skill load or an observable absence; missing trace or unisolatable configuration yields unknown/unsupported. A positive output alone cannot prove activation.
-- [ ] AC2 — Paired ablation trials produce bounded comparable evidence (req: R2, R3)
+- [x] AC2 — Paired ablation trials produce bounded comparable evidence (req: R2, R3)
   - Given frozen source/emitted bytes, three arms, two case fixtures and two repetitions, when the pilot executes using one pinned host/model, then each expected row is present with measured or explicit missing evidence and independent assertion results. An unsupported control, identity mismatch, mandatory failure or incomplete pair cannot justify promotion. The report and executable replay instructions remain usable by task 1618.
 
 ### Q&A
@@ -75,18 +77,58 @@ mutationPolicy: none
 
 ### Solution
 
-<!-- Filled during implementation: file:line change map and concise rationale. -->
+| File | Change |
+| --- | --- |
+| `docs/reports/1617-native-skill-pilot/README.md` | Verdict (discovery yes / activation 0 of 12 / arms identical / I65 candidate 0 of 1), frozen identities, matrix table, I65 boundary, recorded deviations, pstack ownership, 1618 handoff |
+| `docs/reports/1617-native-skill-pilot/run.sh` | Repeatable runner: full run (12 native sessions + bounded comparator) or `--offline` replay |
+| `docs/reports/1617-native-skill-pilot/pilot.py` | Preflight → `superskill skill add` emit → freeze current/reduced/no-skill arms → write `manifest.json` with the expected 12 rows before any host call → run the matrix in fresh isolated projects → `results.json` + sanitized `raw/` |
+| `docs/reports/1617-native-skill-pilot/verify.py` | Offline replay: trace digests, activation, assertions recomputed from raw traces; negative cases (identity drift, truncated/empty trace, preserved mandatory failure); I65 manifest-hash recomputation |
+| `docs/reports/1617-native-skill-pilot/manifest.json` | Host/model/superskill/skill/emitted/fixture SHA-256 identities, arm manifests, expected rows |
+| `docs/reports/1617-native-skill-pilot/results.json` | 12 rows: session id, model/version identity, isolation evidence, activation, assertions, cost, elapsed, trace digest |
+| `docs/reports/1617-native-skill-pilot/verification.json` | Offline verdict (`insufficient`), 0 replay problems, 4/4 negative cases refused, I65 digest cross-check |
+| `docs/reports/1617-native-skill-pilot/fixtures/` | `mock-api-1.4.2.md` (signature on line 11), positive/near-miss prompts, `cases.json` assertions |
+| `docs/reports/1617-native-skill-pilot/i65/` | Bounded real-host comparator: `run-i65.sh`, `host-bridge.mjs` (fresh project per call, ≤6 call cap), good/broken control manifests, `final-envelope.json`, `bridge-log.jsonl` |
+
+Evidence-only scope: no production source, API, schema, shared runtime or global installation changed. The bundle is the requested diff.
 
 ### Testing
 
-<!-- Filled during verification: commands run, outcomes, coverage claim or N/A. -->
+**Pipeline verify results**
+
+- Verdict: PASS (from verdict artifact)
+
+| Requirement | Status | Evidence |
+|-------------|--------|----------|
+| R1 | MET | docs/reports/1617-native-skill-pilot/README.md:12, docs/reports/1617-native-skill-pilot/results.json:79 |
+| R2 | MET | docs/reports/1617-native-skill-pilot/README.md:42, docs/reports/1617-native-skill-pilot/pilot.py:339 |
+| R3 | MET | docs/reports/1617-native-skill-pilot/README.md:60, docs/reports/1617-native-skill-pilot/i65/final-envelope.json:1 |
+
+| Acceptance Criteria | Status | Evidence Type | Evidence |
+|---------------------|--------|---------------|----------|
+| AC1 | MET | command | bunx biome check docs/reports/1617-native-skill-pilot/fixtures/cases.json docs/reports/1617-native-skill-pilot/i65/bridge-log.jsonl docs/reports/1617-native-skill-pilot/i65/final-envelope.json docs/reports/1617-native-skill-pilot/i65/host-bridge.mjs docs/reports/1617-native-skill-pilot/i65/project/bindings.json docs/reports/1617-native-skill-pilot/i65/project/cases-final.json docs/reports/1617-native-skill-pilot/i65/project/cases-tuning.json docs/reports/1617-native-skill-pilot/i65/run-i65.sh docs/reports/1617-native-skill-pilot/manifest.json docs/reports/1617-native-skill-pilot/pilot.py docs/reports/1617-native-skill-pilot/raw/current-near-miss-r1.stream.jsonl docs/reports/1617-native-skill-pilot/raw/current-near-miss-r2.stream.jsonl docs/reports/1617-native-skill-pilot/raw/current-positive-r1.stream.jsonl docs/reports/1617-native-skill-pilot/raw/current-positive-r2.stream.jsonl docs/reports/1617-native-skill-pilot/raw/no-skill-near-miss-r1.stream.jsonl docs/reports/1617-native-skill-pilot/raw/no-skill-near-miss-r2.stream.jsonl docs/reports/1617-native-skill-pilot/raw/no-skill-positive-r1.stream.jsonl docs/reports/1617-native-skill-pilot/raw/no-skill-positive-r2.stream.jsonl docs/reports/1617-native-skill-pilot/raw/reduced-near-miss-r1.stream.jsonl docs/reports/1617-native-skill-pilot/raw/reduced-near-miss-r2.stream.jsonl docs/reports/1617-native-skill-pilot/raw/reduced-positive-r1.stream.jsonl docs/reports/1617-native-skill-pilot/raw/reduced-positive-r2.stream.jsonl docs/reports/1617-native-skill-pilot/results.json docs/reports/1617-native-skill-pilot/run.sh docs/reports/1617-native-skill-pilot/verification.json docs/reports/1617-native-skill-pilot/verify.py (PASS), bun run test-pre-check (PASS) |
+| AC2 | MET | command | bunx biome check docs/reports/1617-native-skill-pilot/fixtures/cases.json docs/reports/1617-native-skill-pilot/i65/bridge-log.jsonl docs/reports/1617-native-skill-pilot/i65/final-envelope.json docs/reports/1617-native-skill-pilot/i65/host-bridge.mjs docs/reports/1617-native-skill-pilot/i65/project/bindings.json docs/reports/1617-native-skill-pilot/i65/project/cases-final.json docs/reports/1617-native-skill-pilot/i65/project/cases-tuning.json docs/reports/1617-native-skill-pilot/i65/run-i65.sh docs/reports/1617-native-skill-pilot/manifest.json docs/reports/1617-native-skill-pilot/pilot.py docs/reports/1617-native-skill-pilot/raw/current-near-miss-r1.stream.jsonl docs/reports/1617-native-skill-pilot/raw/current-near-miss-r2.stream.jsonl docs/reports/1617-native-skill-pilot/raw/current-positive-r1.stream.jsonl docs/reports/1617-native-skill-pilot/raw/current-positive-r2.stream.jsonl docs/reports/1617-native-skill-pilot/raw/no-skill-near-miss-r1.stream.jsonl docs/reports/1617-native-skill-pilot/raw/no-skill-near-miss-r2.stream.jsonl docs/reports/1617-native-skill-pilot/raw/no-skill-positive-r1.stream.jsonl docs/reports/1617-native-skill-pilot/raw/no-skill-positive-r2.stream.jsonl docs/reports/1617-native-skill-pilot/raw/reduced-near-miss-r1.stream.jsonl docs/reports/1617-native-skill-pilot/raw/reduced-near-miss-r2.stream.jsonl docs/reports/1617-native-skill-pilot/raw/reduced-positive-r1.stream.jsonl docs/reports/1617-native-skill-pilot/raw/reduced-positive-r2.stream.jsonl docs/reports/1617-native-skill-pilot/results.json docs/reports/1617-native-skill-pilot/run.sh docs/reports/1617-native-skill-pilot/verification.json docs/reports/1617-native-skill-pilot/verify.py (PASS), bun run test-pre-check (PASS) |
+- Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
 
-<!-- Filled during review: P1-P4 findings, residual risk, and final disposition. -->
+| ID | Severity | Finding | Disposition |
+| --- | --- | --- | --- |
+| P3 | medium | Frozen near-miss `mustEqual` expectation (`THE QUIET RIVER BENDS NORTH`) does not match the host output (trailing period) in 12/12 rows, so near-miss mandatory results are inconclusive | Recorded, not re-scored; a re-frozen expectation with a normalization rule needs a fresh 12-row run (`README.md` Deviations / Matrix results) |
+| P3 | medium | Refinement note names `--agent claude-code`; Superskill 0.4.3 has no such target (crashes on `config.skillsDir`) | Used `--agent claude`; documented in `README.md` deviations |
+| P3 | low | Bridge path-prefix and call-counter bugs discarded 2 host calls during comparator bring-up | Fixed, discarded attempt recorded, not counted as evidence |
+| P4 | low | Sibling Superskill checkout advanced `67cb2e93` → `b1fa6fbf` mid-run | No diff in the skill directory; both commits recorded in manifest identities |
+
+Residual risk: one host (Claude Code 2.1.352), pinned `claude-opus-5-5`, 2 repetitions — no statistical claim; activation is graded only from the trace signal (no `Skill` tool_use, no skill-file read observed); the I65 artifact is a direct adapter envelope, not a workflow final receipt.
+
+Disposition: PASS — evidence-only bundle complete; qualification outcome is `insufficient` for promotion (expected for a qualification pilot).
 
 ### References
 
 <!-- Links to features, docs, ADRs, related tasks, or external references. -->
 
 ### History
+
+- 2026-12-18T00:40:07.222Z todo → wip (system)
+- 2026-12-18T00:42:02.176Z wip → testing (system)
+- 2026-12-18T00:42:04.009Z testing → done (system)
+

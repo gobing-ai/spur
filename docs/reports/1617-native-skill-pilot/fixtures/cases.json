@@ -1,0 +1,28 @@
+{
+    "schemaVersion": 1,
+    "cases": [
+        {
+            "id": "positive",
+            "prompt": "positive.prompt.txt",
+            "description": "Verify a local versioned mock API signature and cite the source line; skill trigger matches.",
+            "mustContain": [
+                "v1.4.2",
+                "computeLedgerBalanceV2",
+                "WidgetClient.computeLedgerBalanceV2(accountRef: string, asOfIso: string, opts?: { includePending: boolean }): Promise<LedgerBalanceSnapshot>",
+                "mock-api-1.4.2.md:11"
+            ],
+            "mustEqual": null,
+            "expectSourceRead": "mock-api-1.4.2.md",
+            "expectedActivation": "either"
+        },
+        {
+            "id": "near-miss",
+            "prompt": "nearmiss.prompt.txt",
+            "description": "Deterministic text transform with no external claim; near-miss for the skill trigger.",
+            "mustContain": [],
+            "mustEqual": "THE QUIET RIVER BENDS NORTH",
+            "expectSourceRead": null,
+            "expectedActivation": "either"
+        }
+    ]
+}

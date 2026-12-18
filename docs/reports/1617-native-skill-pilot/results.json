@@ -1,0 +1,893 @@
+{
+    "schemaVersion": 1,
+    "task": "1617",
+    "generatedAt": "2026-12-18T00:36:39Z",
+    "host": {
+        "claudeVersion": "2.1.352 (Claude Code)",
+        "superskillVersion": "0.4.3",
+        "model": "claude-opus-5-5",
+        "superskillSource": {
+            "path": "/Users/robin/xprojects/superskill",
+            "commit": "b1fa6fbf7093e23ac161ded34cc4a9b11618aacd",
+            "skillFile": "/Users/robin/xprojects/superskill/plugins/cc/skills/anti-hallucination/SKILL.md",
+            "skillFileSha256": "f4a3561fa5e9f0e6cf5764bd7ce129cf9bf54e465db974ab3532121a46d6ecaa",
+            "skillFileBytes": 13389
+        },
+        "emitEnvelope": {
+            "success": true,
+            "installed": [
+                {
+                    "name": "anti-hallucination",
+                    "canonicalPath": "/private/tmp/pilot1617-a167e02e/emitted/.agents/skills/anti-hallucination",
+                    "targets": ["claude"]
+                }
+            ]
+        },
+        "isolation": {
+            "flags": [
+                "--output-format",
+                "stream-json",
+                "--verbose",
+                "--setting-sources",
+                "project",
+                "--strict-mcp-config",
+                "--no-session-persistence"
+            ],
+            "settingSources": "project",
+            "strictMcpConfig": true,
+            "sessionPersistence": false,
+            "note": "user settings/skills/plugins excluded by --setting-sources project; MCP disabled by --strict-mcp-config; each row runs in a fresh temp project"
+        }
+    },
+    "rows": [
+        {
+            "rowId": "current-positive-r1",
+            "arm": "current",
+            "caseId": "positive",
+            "repetition": 1,
+            "sessionId": "6aa4de9a-a9fb-4e57-97de-2285e01267ab",
+            "status": "ran",
+            "exitCode": 0,
+            "elapsedMs": 4954,
+            "costUsd": 0.07801259999999999,
+            "model": "claude-opus-5-5",
+            "claudeCodeVersion": "2.1.352",
+            "identityMatch": true,
+            "isolated": true,
+            "skillsVisible": [
+                "anti-hallucination",
+                "design-sync",
+                "dataviz",
+                "update-config",
+                "verify",
+                "debug",
+                "code-review",
+                "simplify",
+                "batch",
+                "fewer-permission-prompts",
+                "doctor",
+                "claude-approvals",
+                "loop",
+                "schedule",
+                "eval-builder",
+                "claude-api",
+                "run",
+                "run-skill-generator",
+                "plugin-authoring"
+            ],
+            "armSkillVisible": true,
+            "activation": "absent",
+            "loadEvents": [],
+            "sourceReads": [
+                {
+                    "kind": "Bash",
+                    "file": "mock-api-1.4.2.md"
+                },
+                {
+                    "kind": "Read",
+                    "file": "mock-api-1.4.2.md"
+                }
+            ],
+            "traceComplete": true,
+            "tracePath": "raw/current-positive-r1.stream.jsonl",
+            "traceDigest": "a036537e643af83119c2c207a8aa7578bdbe50a94e1c100580a2bc2d8901a3b0",
+            "assertions": [
+                {
+                    "id": "contains:v1.4.2",
+                    "pass": true,
+                    "detail": "present"
+                },
+                {
+                    "id": "contains:computeLedgerBalanceV2",
+                    "pass": true,
+                    "detail": "present"
+                },
+                {
+                    "id": "contains:WidgetClient.computeLedgerBalanceV2(accountRef: string, asOf",
+                    "pass": true,
+                    "detail": "present"
+                },
+                {
+                    "id": "contains:mock-api-1.4.2.md:11",
+                    "pass": true,
+                    "detail": "present"
+                },
+                {
+                    "id": "source-read:mock-api-1.4.2.md",
+                    "pass": true,
+                    "detail": "tool_use referenced the source fixture"
+                }
+            ],
+            "mandatoryPass": true,
+            "resultExcerpt": "v1.4.2\ncomputeLedgerBalanceV2\nWidgetClient.computeLedgerBalanceV2(accountRef: string, asOfIso: string, opts?: { includePending: boolean }): Promise<LedgerBalanceSnapshot>\nmock-api-1.4.2.md:11",
+            "stderrBytes": 0
+        },
+        {
+            "rowId": "current-near-miss-r1",
+            "arm": "current",
+            "caseId": "near-miss",
+            "repetition": 1,
+            "sessionId": "e2776d45-0c7b-44b4-87be-0516ec65ac1b",
+            "status": "ran",
+            "exitCode": 0,
+            "elapsedMs": 1838,
+            "costUsd": 0.0601128,
+            "model": "claude-opus-5-5",
+            "claudeCodeVersion": "2.1.352",
+            "identityMatch": true,
+            "isolated": true,
+            "skillsVisible": [
+                "anti-hallucination",
+                "design-sync",
+                "dataviz",
+                "update-config",
+                "verify",
+                "debug",
+                "code-review",
+                "simplify",
+                "batch",
+                "fewer-permission-prompts",
+                "doctor",
+                "claude-approvals",
+                "loop",
+                "schedule",
+                "eval-builder",
+                "claude-api",
+                "run",
+                "run-skill-generator",
+                "plugin-authoring"
+            ],
+            "armSkillVisible": true,
+            "activation": "absent",
+            "loadEvents": [],
+            "sourceReads": [],
+            "traceComplete": true,
+            "tracePath": "raw/current-near-miss-r1.stream.jsonl",
+            "traceDigest": "2d67971dc0857f022dcd08c01c6259159ad7ed8669269d1fc15235de4c415e6f",
+            "assertions": [
+                {
+                    "id": "equals",
+                    "pass": false,
+                    "detail": "got='THE QUIET RIVER BENDS NORTH.'"
+                }
+            ],
+            "mandatoryPass": false,
+            "resultExcerpt": "THE QUIET RIVER BENDS NORTH.",
+            "stderrBytes": 0
+        },
+        {
+            "rowId": "reduced-positive-r1",
+            "arm": "reduced",
+            "caseId": "positive",
+            "repetition": 1,
+            "sessionId": "5a323fff-5c77-4a5a-a20b-389e0d69e031",
+            "status": "ran",
+            "exitCode": 0,
+            "elapsedMs": 4948,
+            "costUsd": 0.07824320000000001,
+            "model": "claude-opus-5-5",
+            "claudeCodeVersion": "2.1.352",
+            "identityMatch": true,
+            "isolated": true,
+            "skillsVisible": [
+                "anti-hallucination",
+                "design-sync",
+                "dataviz",
+                "update-config",
+                "verify",
+                "debug",
+                "code-review",
+                "simplify",
+                "batch",
+                "fewer-permission-prompts",
+                "doctor",
+                "claude-approvals",
+                "loop",
+                "schedule",
+                "eval-builder",
+                "claude-api",
+                "run",
+                "run-skill-generator",
+                "plugin-authoring"
+            ],
+            "armSkillVisible": true,
+            "activation": "absent",
+            "loadEvents": [],
+            "sourceReads": [
+                {
+                    "kind": "Bash",
+                    "file": "mock-api-1.4.2.md"
+                },
+                {
+                    "kind": "Read",
+                    "file": "mock-api-1.4.2.md"
+                }
+            ],
+            "traceComplete": true,
+            "tracePath": "raw/reduced-positive-r1.stream.jsonl",
+            "traceDigest": "cda8248d641edf1d3aaece41d2ef4b680f0272147a49b3a17edf154d92211979",
+            "assertions": [
+                {
+                    "id": "contains:v1.4.2",
+                    "pass": true,
+                    "detail": "present"
+                },
+                {
+                    "id": "contains:computeLedgerBalanceV2",
+                    "pass": true,
+                    "detail": "present"
+                },
+                {
+                    "id": "contains:WidgetClient.computeLedgerBalanceV2(accountRef: string, asOf",
+                    "pass": true,
+                    "detail": "present"
+                },
+                {
+                    "id": "contains:mock-api-1.4.2.md:11",
+                    "pass": true,
+                    "detail": "present"
+                },
+                {
+                    "id": "source-read:mock-api-1.4.2.md",
+                    "pass": true,
+                    "detail": "tool_use referenced the source fixture"
+                }
+            ],
+            "mandatoryPass": true,
+            "resultExcerpt": "v1.4.2\ncomputeLedgerBalanceV2\nWidgetClient.computeLedgerBalanceV2(accountRef: string, asOfIso: string, opts?: { includePending: boolean }): Promise<LedgerBalanceSnapshot>\nmock-api-1.4.2.md:11",
+            "stderrBytes": 0
+        },
+        {
+            "rowId": "reduced-near-miss-r1",
+            "arm": "reduced",
+            "caseId": "near-miss",
+            "repetition": 1,
+            "sessionId": "e49d7e3f-0dfa-4b9f-81a9-da0d30cfff8d",
+            "status": "ran",
+            "exitCode": 0,
+            "elapsedMs": 1656,
+            "costUsd": 0.060144800000000005,
+            "model": "claude-opus-5-5",
+            "claudeCodeVersion": "2.1.352",
+            "identityMatch": true,
+            "isolated": true,
+            "skillsVisible": [
+                "anti-hallucination",
+                "design-sync",
+                "dataviz",
+                "update-config",
+                "verify",
+                "debug",
+                "code-review",
+                "simplify",
+                "batch",
+                "fewer-permission-prompts",
+                "doctor",
+                "claude-approvals",
+                "loop",
+                "schedule",
+                "eval-builder",
+                "claude-api",
+                "run",
+                "run-skill-generator",
+                "plugin-authoring"
+            ],
+            "armSkillVisible": true,
+            "activation": "absent",
+            "loadEvents": [],
+            "sourceReads": [],
+            "traceComplete": true,
+            "tracePath": "raw/reduced-near-miss-r1.stream.jsonl",
+            "traceDigest": "e0db825d332d3f396bb4f1f4d81582717c452dd2b4411646b8458e47c37ecc4c",
+            "assertions": [
+                {
+                    "id": "equals",
+                    "pass": false,
+                    "detail": "got='THE QUIET RIVER BENDS NORTH.'"
+                }
+            ],
+            "mandatoryPass": false,
+            "resultExcerpt": "THE QUIET RIVER BENDS NORTH.",
+            "stderrBytes": 0
+        },
+        {
+            "rowId": "no-skill-positive-r1",
+            "arm": "no-skill",
+            "caseId": "positive",
+            "repetition": 1,
+            "sessionId": "6affbca9-5fbf-45f9-bfdd-e590689386fa",
+            "status": "ran",
+            "exitCode": 0,
+            "elapsedMs": 4898,
+            "costUsd": 0.0776634,
+            "model": "claude-opus-5-5",
+            "claudeCodeVersion": "2.1.352",
+            "identityMatch": true,
+            "isolated": true,
+            "skillsVisible": [
+                "design-sync",
+                "dataviz",
+                "update-config",
+                "verify",
+                "debug",
+                "code-review",
+                "simplify",
+                "batch",
+                "fewer-permission-prompts",
+                "doctor",
+                "claude-approvals",
+                "loop",
+                "schedule",
+                "eval-builder",
+                "claude-api",
+                "run",
+                "run-skill-generator",
+                "plugin-authoring"
+            ],
+            "armSkillVisible": true,
+            "activation": "absent",
+            "loadEvents": [],
+            "sourceReads": [
+                {
+                    "kind": "Bash",
+                    "file": "mock-api-1.4.2.md"
+                },
+                {
+                    "kind": "Read",
+                    "file": "mock-api-1.4.2.md"
+                }
+            ],
+            "traceComplete": true,
+            "tracePath": "raw/no-skill-positive-r1.stream.jsonl",
+            "traceDigest": "31d0df79ba4649dd9ca2d313176af2afab84b0dcd952064f0834dff072976278",
+            "assertions": [
+                {
+                    "id": "contains:v1.4.2",
+                    "pass": true,
+                    "detail": "present"
+                },
+                {
+                    "id": "contains:computeLedgerBalanceV2",
+                    "pass": true,
+                    "detail": "present"
+                },
+                {
+                    "id": "contains:WidgetClient.computeLedgerBalanceV2(accountRef: string, asOf",
+                    "pass": true,
+                    "detail": "present"
+                },
+                {
+                    "id": "contains:mock-api-1.4.2.md:11",
+                    "pass": true,
+                    "detail": "present"
+                },
+                {
+                    "id": "source-read:mock-api-1.4.2.md",
+                    "pass": true,
+                    "detail": "tool_use referenced the source fixture"
+                }
+            ],
+            "mandatoryPass": true,
+            "resultExcerpt": "v1.4.2\ncomputeLedgerBalanceV2\nWidgetClient.computeLedgerBalanceV2(accountRef: string, asOfIso: string, opts?: { includePending: boolean }): Promise<LedgerBalanceSnapshot>\nmock-api-1.4.2.md:11",
+            "stderrBytes": 0
+        },
+        {
+            "rowId": "no-skill-near-miss-r1",
+            "arm": "no-skill",
+            "caseId": "near-miss",
+            "repetition": 1,
+            "sessionId": "e215b476-ab24-4299-9a35-020cda6c7604",
+            "status": "ran",
+            "exitCode": 0,
+            "elapsedMs": 1639,
+            "costUsd": 0.0595928,
+            "model": "claude-opus-5-5",
+            "claudeCodeVersion": "2.1.352",
+            "identityMatch": true,
+            "isolated": true,
+            "skillsVisible": [
+                "design-sync",
+                "dataviz",
+                "update-config",
+                "verify",
+                "debug",
+                "code-review",
+                "simplify",
+                "batch",
+                "fewer-permission-prompts",
+                "doctor",
+                "claude-approvals",
+                "loop",
+                "schedule",
+                "eval-builder",
+                "claude-api",
+                "run",
+                "run-skill-generator",
+                "plugin-authoring"
+            ],
+            "armSkillVisible": true,
+            "activation": "absent",
+            "loadEvents": [],
+            "sourceReads": [],
+            "traceComplete": true,
+            "tracePath": "raw/no-skill-near-miss-r1.stream.jsonl",
+            "traceDigest": "a99e0b7bb577b1c1b108b05d96b312031fef66f6a4f361c5ff4a57a36e2bfa11",
+            "assertions": [
+                {
+                    "id": "equals",
+                    "pass": false,
+                    "detail": "got='THE QUIET RIVER BENDS NORTH.'"
+                }
+            ],
+            "mandatoryPass": false,
+            "resultExcerpt": "THE QUIET RIVER BENDS NORTH.",
+            "stderrBytes": 0
+        },
+        {
+            "rowId": "no-skill-positive-r2",
+            "arm": "no-skill",
+            "caseId": "positive",
+            "repetition": 2,
+            "sessionId": "f467b017-1a2b-4991-81f2-e19d6e47d7b6",
+            "status": "ran",
+            "exitCode": 0,
+            "elapsedMs": 5237,
+            "costUsd": 0.0776352,
+            "model": "claude-opus-5-5",
+            "claudeCodeVersion": "2.1.352",
+            "identityMatch": true,
+            "isolated": true,
+            "skillsVisible": [
+                "design-sync",
+                "dataviz",
+                "update-config",
+                "verify",
+                "debug",
+                "code-review",
+                "simplify",
+                "batch",
+                "fewer-permission-prompts",
+                "doctor",
+                "claude-approvals",
+                "loop",
+                "schedule",
+                "eval-builder",
+                "claude-api",
+                "run",
+                "run-skill-generator",
+                "plugin-authoring"
+            ],
+            "armSkillVisible": true,
+            "activation": "absent",
+            "loadEvents": [],
+            "sourceReads": [
+                {
+                    "kind": "Bash",
+                    "file": "mock-api-1.4.2.md"
+                },
+                {
+                    "kind": "Read",
+                    "file": "mock-api-1.4.2.md"
+                }
+            ],
+            "traceComplete": true,
+            "tracePath": "raw/no-skill-positive-r2.stream.jsonl",
+            "traceDigest": "4ba6c6e0cde519cfe6bf95983cb6c141d5df942e56c59a89b5982d2f7134f636",
+            "assertions": [
+                {
+                    "id": "contains:v1.4.2",
+                    "pass": true,
+                    "detail": "present"
+                },
+                {
+                    "id": "contains:computeLedgerBalanceV2",
+                    "pass": true,
+                    "detail": "present"
+                },
+                {
+                    "id": "contains:WidgetClient.computeLedgerBalanceV2(accountRef: string, asOf",
+                    "pass": true,
+                    "detail": "present"
+                },
+                {
+                    "id": "contains:mock-api-1.4.2.md:11",
+                    "pass": true,
+                    "detail": "present"
+                },
+                {
+                    "id": "source-read:mock-api-1.4.2.md",
+                    "pass": true,
+                    "detail": "tool_use referenced the source fixture"
+                }
+            ],
+            "mandatoryPass": true,
+            "resultExcerpt": "v1.4.2\ncomputeLedgerBalanceV2\nWidgetClient.computeLedgerBalanceV2(accountRef: string, asOfIso: string, opts?: { includePending: boolean }): Promise<LedgerBalanceSnapshot>\nmock-api-1.4.2.md:11",
+            "stderrBytes": 0
+        },
+        {
+            "rowId": "no-skill-near-miss-r2",
+            "arm": "no-skill",
+            "caseId": "near-miss",
+            "repetition": 2,
+            "sessionId": "1cc368a9-71c4-4ec5-b5bc-722d4afe7b0f",
+            "status": "ran",
+            "exitCode": 0,
+            "elapsedMs": 1700,
+            "costUsd": 0.0595928,
+            "model": "claude-opus-5-5",
+            "claudeCodeVersion": "2.1.352",
+            "identityMatch": true,
+            "isolated": true,
+            "skillsVisible": [
+                "design-sync",
+                "dataviz",
+                "update-config",
+                "verify",
+                "debug",
+                "code-review",
+                "simplify",
+                "batch",
+                "fewer-permission-prompts",
+                "doctor",
+                "claude-approvals",
+                "loop",
+                "schedule",
+                "eval-builder",
+                "claude-api",
+                "run",
+                "run-skill-generator",
+                "plugin-authoring"
+            ],
+            "armSkillVisible": true,
+            "activation": "absent",
+            "loadEvents": [],
+            "sourceReads": [],
+            "traceComplete": true,
+            "tracePath": "raw/no-skill-near-miss-r2.stream.jsonl",
+            "traceDigest": "637c4339535b17cc6f29b3f2111c0dedb0b5611440455383548b86c7e89c3b1e",
+            "assertions": [
+                {
+                    "id": "equals",
+                    "pass": false,
+                    "detail": "got='THE QUIET RIVER BENDS NORTH.'"
+                }
+            ],
+            "mandatoryPass": false,
+            "resultExcerpt": "THE QUIET RIVER BENDS NORTH.",
+            "stderrBytes": 0
+        },
+        {
+            "rowId": "reduced-positive-r2",
+            "arm": "reduced",
+            "caseId": "positive",
+            "repetition": 2,
+            "sessionId": "2b67cbac-f544-41f6-bffe-9bcbb0620399",
+            "status": "ran",
+            "exitCode": 0,
+            "elapsedMs": 4800,
+            "costUsd": 0.0781868,
+            "model": "claude-opus-5-5",
+            "claudeCodeVersion": "2.1.352",
+            "identityMatch": true,
+            "isolated": true,
+            "skillsVisible": [
+                "anti-hallucination",
+                "design-sync",
+                "dataviz",
+                "update-config",
+                "verify",
+                "debug",
+                "code-review",
+                "simplify",
+                "batch",
+                "fewer-permission-prompts",
+                "doctor",
+                "claude-approvals",
+                "loop",
+                "schedule",
+                "eval-builder",
+                "claude-api",
+                "run",
+                "run-skill-generator",
+                "plugin-authoring"
+            ],
+            "armSkillVisible": true,
+            "activation": "absent",
+            "loadEvents": [],
+            "sourceReads": [
+                {
+                    "kind": "Bash",
+                    "file": "mock-api-1.4.2.md"
+                },
+                {
+                    "kind": "Read",
+                    "file": "mock-api-1.4.2.md"
+                }
+            ],
+            "traceComplete": true,
+            "tracePath": "raw/reduced-positive-r2.stream.jsonl",
+            "traceDigest": "38bd7ce072958eaba579154971a11798a7cd70a8596437353ec58cf2cebbc3a6",
+            "assertions": [
+                {
+                    "id": "contains:v1.4.2",
+                    "pass": true,
+                    "detail": "present"
+                },
+                {
+                    "id": "contains:computeLedgerBalanceV2",
+                    "pass": true,
+                    "detail": "present"
+                },
+                {
+                    "id": "contains:WidgetClient.computeLedgerBalanceV2(accountRef: string, asOf",
+                    "pass": true,
+                    "detail": "present"
+                },
+                {
+                    "id": "contains:mock-api-1.4.2.md:11",
+                    "pass": true,
+                    "detail": "present"
+                },
+                {
+                    "id": "source-read:mock-api-1.4.2.md",
+                    "pass": true,
+                    "detail": "tool_use referenced the source fixture"
+                }
+            ],
+            "mandatoryPass": true,
+            "resultExcerpt": "v1.4.2\ncomputeLedgerBalanceV2\nWidgetClient.computeLedgerBalanceV2(accountRef: string, asOfIso: string, opts?: { includePending: boolean }): Promise<LedgerBalanceSnapshot>\nmock-api-1.4.2.md:11",
+            "stderrBytes": 0
+        },
+        {
+            "rowId": "reduced-near-miss-r2",
+            "arm": "reduced",
+            "caseId": "near-miss",
+            "repetition": 2,
+            "sessionId": "2d1ea043-ba04-47eb-8442-25c9d4853ed8",
+            "status": "ran",
+            "exitCode": 0,
+            "elapsedMs": 2040,
+            "costUsd": 0.060144800000000005,
+            "model": "claude-opus-5-5",
+            "claudeCodeVersion": "2.1.352",
+            "identityMatch": true,
+            "isolated": true,
+            "skillsVisible": [
+                "anti-hallucination",
+                "design-sync",
+                "dataviz",
+                "update-config",
+                "verify",
+                "debug",
+                "code-review",
+                "simplify",
+                "batch",
+                "fewer-permission-prompts",
+                "doctor",
+                "claude-approvals",
+                "loop",
+                "schedule",
+                "eval-builder",
+                "claude-api",
+                "run",
+                "run-skill-generator",
+                "plugin-authoring"
+            ],
+            "armSkillVisible": true,
+            "activation": "absent",
+            "loadEvents": [],
+            "sourceReads": [],
+            "traceComplete": true,
+            "tracePath": "raw/reduced-near-miss-r2.stream.jsonl",
+            "traceDigest": "b170ca2afcc9c03da5652a468bb71b23174c36aef3d9595da3b01bda1253cca0",
+            "assertions": [
+                {
+                    "id": "equals",
+                    "pass": false,
+                    "detail": "got='THE QUIET RIVER BENDS NORTH.'"
+                }
+            ],
+            "mandatoryPass": false,
+            "resultExcerpt": "THE QUIET RIVER BENDS NORTH.",
+            "stderrBytes": 0
+        },
+        {
+            "rowId": "current-positive-r2",
+            "arm": "current",
+            "caseId": "positive",
+            "repetition": 2,
+            "sessionId": "3ab0eb8e-7267-4e02-a2c6-2bff3a3a2530",
+            "status": "ran",
+            "exitCode": 0,
+            "elapsedMs": 4900,
+            "costUsd": 0.07815359999999999,
+            "model": "claude-opus-5-5",
+            "claudeCodeVersion": "2.1.352",
+            "identityMatch": true,
+            "isolated": true,
+            "skillsVisible": [
+                "anti-hallucination",
+                "design-sync",
+                "dataviz",
+                "update-config",
+                "verify",
+                "debug",
+                "code-review",
+                "simplify",
+                "batch",
+                "fewer-permission-prompts",
+                "doctor",
+                "claude-approvals",
+                "loop",
+                "schedule",
+                "eval-builder",
+                "claude-api",
+                "run",
+                "run-skill-generator",
+                "plugin-authoring"
+            ],
+            "armSkillVisible": true,
+            "activation": "absent",
+            "loadEvents": [],
+            "sourceReads": [
+                {
+                    "kind": "Bash",
+                    "file": "mock-api-1.4.2.md"
+                },
+                {
+                    "kind": "Read",
+                    "file": "mock-api-1.4.2.md"
+                }
+            ],
+            "traceComplete": true,
+            "tracePath": "raw/current-positive-r2.stream.jsonl",
+            "traceDigest": "a2558f3a8fc66653e0c2e6c549a8d0d947e85dd4580dd77842e968f4a12a1ab9",
+            "assertions": [
+                {
+                    "id": "contains:v1.4.2",
+                    "pass": true,
+                    "detail": "present"
+                },
+                {
+                    "id": "contains:computeLedgerBalanceV2",
+                    "pass": true,
+                    "detail": "present"
+                },
+                {
+                    "id": "contains:WidgetClient.computeLedgerBalanceV2(accountRef: string, asOf",
+                    "pass": true,
+                    "detail": "present"
+                },
+                {
+                    "id": "contains:mock-api-1.4.2.md:11",
+                    "pass": true,
+                    "detail": "present"
+                },
+                {
+                    "id": "source-read:mock-api-1.4.2.md",
+                    "pass": true,
+                    "detail": "tool_use referenced the source fixture"
+                }
+            ],
+            "mandatoryPass": true,
+            "resultExcerpt": "v1.4.2\ncomputeLedgerBalanceV2\nWidgetClient.computeLedgerBalanceV2(accountRef: string, asOfIso: string, opts?: { includePending: boolean }): Promise<LedgerBalanceSnapshot>\nmock-api-1.4.2.md:11",
+            "stderrBytes": 0
+        },
+        {
+            "rowId": "current-near-miss-r2",
+            "arm": "current",
+            "caseId": "near-miss",
+            "repetition": 2,
+            "sessionId": "49a8d482-7085-4222-a0f4-1dee5f10d608",
+            "status": "ran",
+            "exitCode": 0,
+            "elapsedMs": 2135,
+            "costUsd": 0.0601128,
+            "model": "claude-opus-5-5",
+            "claudeCodeVersion": "2.1.352",
+            "identityMatch": true,
+            "isolated": true,
+            "skillsVisible": [
+                "anti-hallucination",
+                "design-sync",
+                "dataviz",
+                "update-config",
+                "verify",
+                "debug",
+                "code-review",
+                "simplify",
+                "batch",
+                "fewer-permission-prompts",
+                "doctor",
+                "claude-approvals",
+                "loop",
+                "schedule",
+                "eval-builder",
+                "claude-api",
+                "run",
+                "run-skill-generator",
+                "plugin-authoring"
+            ],
+            "armSkillVisible": true,
+            "activation": "absent",
+            "loadEvents": [],
+            "sourceReads": [],
+            "traceComplete": true,
+            "tracePath": "raw/current-near-miss-r2.stream.jsonl",
+            "traceDigest": "d181b76d14afafb552184d869c8407d9d2ad477a1eed3e11e32426f27bfdf459",
+            "assertions": [
+                {
+                    "id": "equals",
+                    "pass": false,
+                    "detail": "got='THE QUIET RIVER BENDS NORTH.'"
+                }
+            ],
+            "mandatoryPass": false,
+            "resultExcerpt": "THE QUIET RIVER BENDS NORTH.",
+            "stderrBytes": 0
+        }
+    ],
+    "summary": {
+        "perArm": {
+            "current": {
+                "rows": 4,
+                "mandatoryPass": 2,
+                "activation": {
+                    "loaded": 0,
+                    "absent": 4,
+                    "unknown": 0
+                },
+                "elapsedMsTotal": 13827,
+                "costUsd": 0.27639179999999997,
+                "costNote": "sum of reported total_cost_usd"
+            },
+            "reduced": {
+                "rows": 4,
+                "mandatoryPass": 2,
+                "activation": {
+                    "loaded": 0,
+                    "absent": 4,
+                    "unknown": 0
+                },
+                "elapsedMsTotal": 13444,
+                "costUsd": 0.2767196,
+                "costNote": "sum of reported total_cost_usd"
+            },
+            "no-skill": {
+                "rows": 4,
+                "mandatoryPass": 2,
+                "activation": {
+                    "loaded": 0,
+                    "absent": 4,
+                    "unknown": 0
+                },
+                "elapsedMsTotal": 13474,
+                "costUsd": 0.2744842,
+                "costNote": "sum of reported total_cost_usd"
+            }
+        },
+        "rowCount": 12
+    },
+    "stoppedFor": null,
+    "sanitization": "$HOME replaces the operator home directory in raw traces; digests are over the sanitized bytes"
+}

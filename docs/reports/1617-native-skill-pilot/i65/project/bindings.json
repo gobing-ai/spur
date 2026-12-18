@@ -1,0 +1,29 @@
+{
+    "targetPath": "candidate/SKILL.md",
+    "tuningCases": "cases-tuning.json",
+    "finalCases": "cases-final.json",
+    "skillFiles": ["candidate/SKILL.md"],
+    "maxCases": 10,
+    "execution": {
+        "command": "bun",
+        "args": ["../host-bridge.mjs"],
+        "identity": "claude-code-host-bridge-v1"
+    },
+    "executionIdentity": {
+        "executor": "claude-code",
+        "model": "claude-opus-5-5",
+        "version": "2.1.352",
+        "settingsHash": "5d9e0176f6f52223693cbc5d6ef3a6b281198b2b6fe3d88801c56808e6426ac9"
+    },
+    "controlSkills": {
+        "good": {
+            "entry": "control-good/SKILL.md",
+            "files": ["control-good/SKILL.md"]
+        },
+        "broken": {
+            "entry": "control-broken/SKILL.md",
+            "files": ["control-broken/SKILL.md"]
+        },
+        "cases": ["api-source-verification"]
+    }
+}

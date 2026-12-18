@@ -1,0 +1,90 @@
+{
+    "schemaVersion": 1,
+    "note": "Synthetic cases exercise the checker's predicates on an internally consistent fixture; they are labeled synthetic and can never qualify a real host. The actual-1617 case runs the same predicates over the real pilot bundle.",
+    "cases": [
+        {
+            "id": "synthetic-positive",
+            "source": "synthetic",
+            "mutation": null,
+            "expect": "sufficient",
+            "description": "internally consistent complete fixture: hash maps, 12 paired rows, identity, complete traces, mandatory pass, calibration/finalValidation pass"
+        },
+        {
+            "id": "missing-base",
+            "source": "synthetic",
+            "mutation": "missing-base",
+            "expect": "insufficient",
+            "description": "source/base hash map absent"
+        },
+        {
+            "id": "missing-candidate",
+            "source": "synthetic",
+            "mutation": "missing-candidate",
+            "expect": "insufficient",
+            "description": "candidate/emitted byte identities absent"
+        },
+        {
+            "id": "mutated-source",
+            "source": "synthetic",
+            "mutation": "mutated-source",
+            "expect": "insufficient",
+            "description": "source bytes differ from the recorded source hash"
+        },
+        {
+            "id": "mutated-candidate",
+            "source": "synthetic",
+            "mutation": "mutated-candidate",
+            "expect": "insufficient",
+            "description": "candidate/emitted bytes differ from the recorded emitted hash"
+        },
+        {
+            "id": "identity-drift",
+            "source": "synthetic",
+            "mutation": "identity-drift",
+            "expect": "insufficient",
+            "description": "a session reports a model other than the frozen identity"
+        },
+        {
+            "id": "mandatory-failure",
+            "source": "synthetic",
+            "mutation": "mandatory-failure",
+            "expect": "insufficient",
+            "description": "a mandatory assertion failed in one row"
+        },
+        {
+            "id": "incomplete-pair",
+            "source": "synthetic",
+            "mutation": "incomplete-pair",
+            "expect": "insufficient",
+            "description": "one of the 12 expected rows is missing (unpaired repetition)"
+        },
+        {
+            "id": "unknown-trace",
+            "source": "synthetic",
+            "mutation": "unknown-trace",
+            "expect": "unsupported",
+            "description": "native trace unavailable/incomplete for a row: native activation claim is unsupported, not refuted"
+        },
+        {
+            "id": "changed-evidence-digest",
+            "source": "synthetic",
+            "mutation": "changed-evidence-digest",
+            "expect": "insufficient",
+            "description": "the bundle digest no longer recomputes from the manifest/results identities"
+        },
+        {
+            "id": "missing-receipt",
+            "source": "synthetic",
+            "mutation": "missing-receipt",
+            "expect": "insufficient",
+            "description": "no measured-improvement workflow receipt (direct adapter envelope alone cannot qualify)"
+        },
+        {
+            "id": "actual-1617-pilot",
+            "source": "actual",
+            "mutation": null,
+            "expect": "insufficient",
+            "description": "the real 1617 bundle: mandatory near-miss assertions failed, activation absent, no workflow receipt"
+        }
+    ]
+}
