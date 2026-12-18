@@ -878,4 +878,106 @@ describe('startRegisteredProject — supervisor ledger (task 1520)', () => {
             rmSync(dir, { recursive: true, force: true });
         }
     });
+
+    it('concurrent startRegisteredProject calls never allocate the same port', async () => {
+        const root = mkdtempSync(join(tmpdir(), 'spur-start-concurrent-'));
+        const dirA = join(root, 'alpha');
+        const dirB = join(root, 'beta');
+        try {
+            mkdirSync(join(dirA, '.spur'), { recursive: true });
+            mkdirSync(join(dirB, '.spur'), { recursive: true });
+            const registry = new ProjectRegistry(join(root, 'registry.json'));
+            await registry.upsert({ name: 'alpha', path: dirA, prefix: 'alpha', port: 0 });
+            await registry.upsert({ name: 'beta', path: dirB, prefix: 'beta', port: 0 });
+
+            const livePorts = new Set<number>();
+            setPortProbeForTests(async (port) => {
+                await new Promise((r) => setTimeout(r, 5));
+                return livePorts.has(port) ? 'in-use' : 'available';
+            });
+
+            const spawn = fakeServeSpawn(null, (cmd) => {
+                const portIdx = cmd.indexOf('--port');
+                const port = Number(cmd[portIdx + 1]);
+                // Delay binding so the second concurrent start allocates before the first binds.
+                setTimeout(() => livePorts.add(port), 25);
+            });
+
+            const [resA, resB] = await Promise.all([
+                startRegisteredProject(registry, 'alpha', {
+                    spawn,
+                    pollAttempts: 10,
+                    pollIntervalMs: 10,
+                }),
+                startRegisteredProject(registry, 'beta', {
+                    spawn,
+                    pollAttempts: 10,
+                    pollIntervalMs: 10,
+                }),
+            ]);
+
+            expect(resA.port).not.toBe(resB.port);
+            expect(resA.port).toBe(3000);
+            expect(resB.port).toBe(3001);
+        } finally {
+            setPortProbeForTests(undefined);
+            rmSync(root, { recursive: true, force: true });
+        }
+    });
+
+    it('ignores a live entry.port that belongs to a different project and allocates a fresh port', async () => {
+        const root = mkdtempSync(join(tmpdir(), 'spur-start-foreign-port-'));
+        const dirA = join(root, 'alpha');
+        const dirB = join(root, 'beta');
+        mkdirSync(join(dirA, '.spur'), { recursive: true });
+        mkdirSync(join(dirB, '.spur'), { recursive: true });
+        const foreignServer = Bun.serve({
+            port: 0,
+            hostname: '127.0.0.1',
+            fetch(req) {
+                const url = new URL(req.url);
+                if (url.pathname === '/api/health') return Response.json({ status: 'ok' });
+                if (url.pathname === '/api/project') {
+                    return Response.json({ name: 'beta', path: realpathSync(dirB) });
+                }
+                return new Response('Not Found', { status: 404 });
+            },
+        });
+        const foreignPort = foreignServer.port ?? 0;
+        expect(foreignPort).toBeGreaterThan(0);
+        const ownPort = foreignPort + 1;
+        const origAllocate = ProjectRegistry.prototype.allocatePort;
+        try {
+            const registry = new ProjectRegistry(join(root, 'registry.json'));
+            // Simulate poisoned registry where alpha points at beta's live port.
+            await registry.upsert({ name: 'alpha', path: dirA, prefix: 'alpha', port: foreignPort });
+            await registry.upsert({ name: 'beta', path: dirB, prefix: 'beta', port: foreignPort });
+
+            let ownServerUp = false;
+            setPortProbeForTests(async (port) => {
+                if (port === foreignPort) return 'in-use';
+                if (port === ownPort) return ownServerUp ? 'in-use' : 'available';
+                return 'available';
+            });
+            ProjectRegistry.prototype.allocatePort = async () => ownPort;
+
+            const result = await startRegisteredProject(registry, 'alpha', {
+                spawn: fakeServeSpawn(null, () => {
+                    ownServerUp = true;
+                }),
+                pollAttempts: 5,
+                pollIntervalMs: 10,
+            });
+
+            expect(result.port).toBe(ownPort);
+            expect(result.alreadyRunning).toBe(false);
+            const alphaEntry = await registry.getByName('alpha');
+            expect(alphaEntry?.port).toBe(ownPort);
+        } finally {
+            ProjectRegistry.prototype.allocatePort = origAllocate;
+            setPortProbeForTests(undefined);
+            await foreignServer.stop(true);
+            rmSync(root, { recursive: true, force: true });
+        }
+    });
 });

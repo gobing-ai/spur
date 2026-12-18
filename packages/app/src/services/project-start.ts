@@ -384,6 +384,47 @@ export async function assertProjectServerAvailable(
  * - Resolve the spur CLI correctly when the hub is already a serve process.
  * - Longer default poll window for cold starts.
  */
+const pendingAllocatedPorts = new Set<number>();
+let portAllocationChain: Promise<void> = Promise.resolve();
+
+/**
+ * Serialize port allocation/reservation across concurrent `startRegisteredProject` calls so two
+ * projects warming or starting in parallel never receive the same band port before either binds
+ * and persists `registry.setPort`.
+ */
+async function withPortAllocationLock<T>(fn: () => Promise<T>): Promise<T> {
+    const prev = portAllocationChain;
+    let release!: () => void;
+    portAllocationChain = new Promise<void>((resolve) => {
+        release = resolve;
+    });
+    await prev;
+    try {
+        return await fn();
+    } finally {
+        release();
+    }
+}
+
+/**
+ * Return `true` only when a live HTTP listener on `port` positively identifies itself via
+ * `GET /api/project` as a *different* project path. Network errors, timeouts, or non-matching
+ * responses return `false` so minimal test stubs without `/api/project` are not rejected.
+ */
+async function isForeignProjectListener(port: number, expectedProjectPath: string): Promise<boolean> {
+    try {
+        const res = await fetch(`http://127.0.0.1:${port}/api/project`, {
+            signal: AbortSignal.timeout(500),
+        });
+        if (!res.ok) return false;
+        const body = (await res.json()) as { path?: unknown };
+        if (typeof body?.path !== 'string' || body.path.trim() === '') return false;
+        return normalizeProjectPath(body.path) !== normalizeProjectPath(expectedProjectPath);
+    } catch {
+        return false;
+    }
+}
+
 export async function startRegisteredProject(
     registry: ProjectRegistry,
     target: string,
@@ -438,14 +479,17 @@ export async function startRegisteredProject(
     }
 
     if (entry.port > 0 && (await isPortLive(entry.port))) {
-        return {
-            name: entry.name,
-            path: projectPath,
-            port: entry.port,
-            running: true,
-            url: `http://127.0.0.1:${entry.port}`,
-            alreadyRunning: true,
-        };
+        if (!(await isForeignProjectListener(entry.port, projectPath))) {
+            return {
+                name: entry.name,
+                path: projectPath,
+                port: entry.port,
+                running: true,
+                url: `http://127.0.0.1:${entry.port}`,
+                alreadyRunning: true,
+            };
+        }
+        await registry.setPort(projectPath, 0, entry.host);
     }
 
     // The registry can forget a live serve: a `healStale` liveness probe that misses under load
@@ -477,77 +521,91 @@ export async function startRegisteredProject(
             : entry.preferredPort && entry.preferredPort > 0
               ? entry.preferredPort
               : undefined;
-    if (requestedPort !== undefined) {
-        if (options.reservedPorts?.has(requestedPort)) {
-            throw new Error(
-                `Port ${requestedPort} for project "${entry.name}" is the project gateway's port, which a serve may never bind (pinned in projects.json; free it with \`spur projects add ${projectPath} --port 0\`)`,
-            );
+    const allocatedPort = await withPortAllocationLock(async () => {
+        if (requestedPort !== undefined) {
+            if (options.reservedPorts?.has(requestedPort)) {
+                throw new Error(
+                    `Port ${requestedPort} for project "${entry.name}" is the project gateway's port, which a serve may never bind (pinned in projects.json; free it with \`spur projects add ${projectPath} --port 0\`)`,
+                );
+            }
+            if (pendingAllocatedPorts.has(requestedPort) || !(await isPortAvailable(requestedPort))) {
+                throw new Error(
+                    options.port && options.port > 0
+                        ? `Port ${requestedPort} for project "${entry.name}" is in use; choose another with --port`
+                        : `Port ${requestedPort} for project "${entry.name}" is in use (pinned in projects.json; free it or run \`spur projects add ${projectPath} --port 0\`)`,
+                );
+            }
+            pendingAllocatedPorts.add(requestedPort);
+            return requestedPort;
         }
-        if (!(await isPortAvailable(requestedPort))) {
-            throw new Error(
-                options.port && options.port > 0
-                    ? `Port ${requestedPort} for project "${entry.name}" is in use; choose another with --port`
-                    : `Port ${requestedPort} for project "${entry.name}" is in use (pinned in projects.json; free it or run \`spur projects add ${projectPath} --port 0\`)`,
-            );
+        const mergedReserved = new Set<number>(options.reservedPorts);
+        for (const pending of pendingAllocatedPorts) {
+            mergedReserved.add(pending);
         }
-    }
+        const port = await registry.allocatePort(undefined, mergedReserved);
+        pendingAllocatedPorts.add(port);
+        return port;
+    });
 
-    const allocatedPort = requestedPort ?? (await registry.allocatePort(undefined, options.reservedPorts));
-    const invocation = resolveSpurServeCommand();
-    const spawn = options.spawn ?? testDetachedServeSpawn ?? defaultDetachedServeSpawn;
-    // Fresh-output offset for the failure suffix — captured before the daemon can write.
-    const logOffset = daemonLogSize(projectPath);
-    const child = await Promise.resolve(
-        spawn(
-            [
-                ...invocation,
-                // Task 1388: the top-level `spur self serve` spelling is gone; the nested verb is the
-                // only one the CLI still resolves.
-                'self',
-                'serve',
-                '--cwd',
-                projectPath,
-                '--port',
-                String(allocatedPort),
-                '--host',
-                '127.0.0.1',
-                '--no-open',
-            ],
-            {
-                cwd: projectPath,
-                detached: true,
-                stdio: ['ignore', 'ignore', 'ignore'],
-                env: getEnvVars(),
-            },
-        ),
-    );
-
-    const pollAttempts = options.pollAttempts ?? 100;
-    const pollIntervalMs = options.pollIntervalMs ?? 100;
-    let live = false;
-    for (let i = 0; i < pollAttempts; i++) {
-        await new Promise((r) => setTimeout(r, pollIntervalMs));
-        if (await isPortLive(allocatedPort)) {
-            live = true;
-            break;
-        }
-        // If the child exited before listen, fail fast with a clearer message.
-        if (child.exitCode !== null) {
-            child.unref();
-            throw new Error(
-                `Project "${entry.name}" serve process exited with code ${child.exitCode} before port ${allocatedPort} became ready (path: ${projectPath}).${daemonLogSuffix(projectPath, logOffset)}`,
-            );
-        }
-    }
-    child.unref();
-
-    if (!live) {
-        throw new Error(
-            `Project "${entry.name}" failed to start on port ${allocatedPort} within ${(pollAttempts * pollIntervalMs) / 1000}s (path: ${projectPath}).${daemonLogSuffix(projectPath, logOffset)}`,
+    try {
+        const invocation = resolveSpurServeCommand();
+        const spawn = options.spawn ?? testDetachedServeSpawn ?? defaultDetachedServeSpawn;
+        // Fresh-output offset for the failure suffix — captured before the daemon can write.
+        const logOffset = daemonLogSize(projectPath);
+        const child = await Promise.resolve(
+            spawn(
+                [
+                    ...invocation,
+                    // Task 1388: the top-level `spur self serve` spelling is gone; the nested verb is the
+                    // only one the CLI still resolves.
+                    'self',
+                    'serve',
+                    '--cwd',
+                    projectPath,
+                    '--port',
+                    String(allocatedPort),
+                    '--host',
+                    '127.0.0.1',
+                    '--no-open',
+                ],
+                {
+                    cwd: projectPath,
+                    detached: true,
+                    stdio: ['ignore', 'ignore', 'ignore'],
+                    env: getEnvVars(),
+                },
+            ),
         );
-    }
 
-    await registry.setPort(projectPath, allocatedPort, entry.host);
+        const pollAttempts = options.pollAttempts ?? 100;
+        const pollIntervalMs = options.pollIntervalMs ?? 100;
+        let live = false;
+        for (let i = 0; i < pollAttempts; i++) {
+            await new Promise((r) => setTimeout(r, pollIntervalMs));
+            if (await isPortLive(allocatedPort)) {
+                live = true;
+                break;
+            }
+            // If the child exited before listen, fail fast with a clearer message.
+            if (child.exitCode !== null) {
+                child.unref();
+                throw new Error(
+                    `Project "${entry.name}" serve process exited with code ${child.exitCode} before port ${allocatedPort} became ready (path: ${projectPath}).${daemonLogSuffix(projectPath, logOffset)}`,
+                );
+            }
+        }
+        child.unref();
+
+        if (!live) {
+            throw new Error(
+                `Project "${entry.name}" failed to start on port ${allocatedPort} within ${(pollAttempts * pollIntervalMs) / 1000}s (path: ${projectPath}).${daemonLogSuffix(projectPath, logOffset)}`,
+            );
+        }
+
+        await registry.setPort(projectPath, allocatedPort, entry.host);
+    } finally {
+        pendingAllocatedPorts.delete(allocatedPort);
+    }
 
     const servedPid = (options.resolveServedPid ?? readOwnerClaimPid)(projectPath);
     if (servedPid !== null) {
