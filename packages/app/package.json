@@ -12,7 +12,6 @@
         "./close-summary": "./src/workflow/run-summary-render.ts",
         "./commit-guard": "./src/workflow/commit-guard.ts",
         "./daily-summary": "./src/services/daily-summary.ts",
-        "./decision-readiness": "./src/workflow/decision-readiness.ts",
         "./dogfood": "./src/services/dogfood/index.ts",
         "./envelope": "./src/output/envelope.ts",
         "./errors": "./src/errors.ts",

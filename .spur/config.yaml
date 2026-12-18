@@ -130,6 +130,22 @@ decisions:
         - clean
       FAIL:
         - dirty
+    # 1609 R3: settled when the task closes (done -> passed) or the run ends failed; the review's
+    # shadow answer is right exactly when the task's real outcome agrees with it.
+    task-evidence-support:
+      supports:
+        - passed
+      contradicts:
+        - failed
+    # 1609 R3: the review approval gate — an interactive operator answer is its own ground truth
+    # (`operator-yes`/`operator-no`); under profile=auto the task's completion settles it.
+    gate-evidence:
+      'yes':
+        - passed
+        - operator-yes
+      'no':
+        - failed
+        - operator-no
     # Settled by the next dispatch of the same run (executor rescue, off by default): a transient
     # class (quota/auth) should clear, a task defect should persist.
     executor-failure-class:

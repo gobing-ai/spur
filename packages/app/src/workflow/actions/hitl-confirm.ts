@@ -68,6 +68,11 @@ export class HitlConfirmActionRunner implements ActionRunner {
         if (resolved.statusVar !== undefined && resolved.statusValue !== undefined) {
             setVars[resolved.statusVar] = resolved.statusValue;
         }
+        // 1609 R3: the catalog serve's invocation id rides a run var so a downstream shell can
+        // settle the decision's outcome (`spur decision outcome <invocationId> …`). The evidence
+        // path is the only one that serves a catalog row; a legacy answer has no invocation.
+        const invocationId = resolved.provenance?.invocationId;
+        if (typeof invocationId === 'string' && invocationId !== '') setVars.__decisionInvocationId = invocationId;
 
         return {
             ok: true,

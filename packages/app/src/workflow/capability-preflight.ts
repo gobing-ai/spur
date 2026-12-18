@@ -83,6 +83,11 @@ export function collectAgentStageRequirements(
     vars: Record<string, string | undefined> = {},
 ): AgentStageRequirement[] {
     const merged: Record<string, string | undefined> = { ...(workflow.vars ?? {}), ...vars };
+    // 1607 R2: the host session and fleet members are not local executor profiles, so local
+    // attesting cannot speak for them — a fleet member id resolves to no configured executor
+    // and would fail closed here. The member-side pre-spawn guard still enforces the
+    // requirement (agent-run.ts requiresCapabilities).
+    if (merged.executor === 'host' || merged.executor === 'fleet') return [];
     const collected: AgentStageRequirement[] = [];
     for (const { stage, action } of agentRunActions(workflow)) {
         const parsed = parseRequiresCapabilities(action.options?.requiresCapabilities);

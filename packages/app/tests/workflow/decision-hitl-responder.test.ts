@@ -1,15 +1,10 @@
 import { expect, mock, spyOn, test } from 'bun:test';
-import { getEnvVar, removeEnvVar, setEnvVar } from '@gobing-ai/spur-config';
 import type { ActionRunRow } from '@gobing-ai/spur-domain';
 import { createDecisionMaker, type DecisionMaker, type DecisionProvider } from '@gobing-ai/ts-ai-decision';
 import type { ActionRunContext, HitlRequest } from '@gobing-ai/ts-dual-workflow-engine';
 import { HitlConfirmActionRunner } from '../../src/workflow/actions/hitl-confirm';
 import { HitlSelectActionRunner } from '../../src/workflow/actions/hitl-select';
-import {
-    createDecisionHitlResponder,
-    type DecisionHitlOptions,
-    defaultDecisionMaker,
-} from '../../src/workflow/decision-hitl-responder';
+import { createDecisionHitlResponder, type DecisionHitlOptions } from '../../src/workflow/decision-hitl-responder';
 
 const request: HitlRequest = { kind: 'confirm', prompt: 'Tests passed?', runId: 'run1', node: 'review' };
 const row: ActionRunRow = {
@@ -118,9 +113,7 @@ test('unavailable provider and missing API key delegate without exposing error d
     }
 });
 
-test('the real default maker with no TYPESAFE_API_KEY reports provider-unavailable and sends nothing (AC2)', async () => {
-    const previousKey = getEnvVar('TYPESAFE_API_KEY');
-    removeEnvVar('TYPESAFE_API_KEY');
+test('no injected maker reports provider-unavailable and sends nothing (1609 R2)', async () => {
     const calls: unknown[] = [];
     const fetchSpy = spyOn(globalThis, 'fetch').mockImplementation((async (...args: unknown[]) => {
         calls.push(args);
@@ -128,13 +121,12 @@ test('the real default maker with no TYPESAFE_API_KEY reports provider-unavailab
     }) as unknown as typeof fetch);
     try {
         const warn = mock(() => {});
-        const s = setup({ decisionMaker: () => defaultDecisionMaker(), warn });
+        const s = setup({ decisionMaker: undefined, warn });
         expect(await s.responder.respond(request)).toEqual({ value: 'legacy' });
         expect(warn).toHaveBeenCalledWith('DecisionMaker unavailable; using the existing HITL responder.');
         expect(calls).toHaveLength(0);
     } finally {
         fetchSpy.mockRestore();
-        if (previousKey !== undefined) setEnvVar('TYPESAFE_API_KEY', previousKey);
     }
 });
 

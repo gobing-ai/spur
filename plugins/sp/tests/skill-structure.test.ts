@@ -750,13 +750,17 @@ describe('sp plugin structure — functional split invariants (task 0161 / ADR-0
         // APPROVED | DENIED) and every exit from review reads it — the yes / no / cancel
         // routing lives in that fold, so assert the fold and the routes, not the old
         // per-outcome guards inside a deleted state.
-        const foldBlock =
-            taskPipeline.split(
-                '          - kind: shell\n            options:\n                command: >-\n                    mkdir -p .spur/run; A=APPROVED;',
-            )[1] ?? '';
-        expect(foldBlock).toContain('[ "$__hitlAnswer" = no ] && A=DENIED');
-        expect(foldBlock).toContain('[ "$__hitlAnswer" = yes ] || A=DENIED');
-        expect(foldBlock, 'the fold must record the token the guards read').toContain('-approval.status');
+        // 1608 R3: the fold is one jq projection over profile × __hitlAnswer (the shell cap
+        // rewrite; the boolean contract below is unchanged: auto denies only on `no`, every other
+        // profile denies unless the answer is `yes`).
+        const foldLine =
+            taskPipeline
+                .split('\n')
+                .find((line) => line.includes('$p == "auto"') && line.includes('-approval.status')) ?? '';
+        expect(foldLine, 'the approval fold action must exist').toContain('$p == "auto"');
+        expect(foldLine).toContain('$a == "no" then "DENIED" else "APPROVED"');
+        expect(foldLine).toContain('$a == "yes" then "APPROVED" else "DENIED"');
+        expect(foldLine, 'the fold must record the token the guards read').toContain('-approval.status');
 
         const approveEdge = reviewEdges.find((block) => block.includes('-approval.status" 2>/dev/null)" = APPROVED'));
         const denyEdge = reviewEdges.find((block) => block.includes('-approval.status" 2>/dev/null)" = DENIED'));
@@ -789,11 +793,12 @@ describe('sp plugin structure — functional split invariants (task 0161 / ADR-0
         // var, and the guards accept DEFERRED only while the var is "true".
         expect(taskPipeline).toContain('deferQualityGate: "true"');
         const gateBlock = taskPipeline.split('  - id: gate\n')[1]?.split('  - id: remediate\n')[0] ?? '';
-        expect(gateBlock).toContain('M=run;');
-        expect(gateBlock).toContain('M=recheck;');
-        expect(gateBlock, 'the deferred mode is reachable only through the var').toContain(
-            '[ "$deferQualityGate" = "true" ] && M=deferred',
-        );
+        // 1608 R3: the visit -> mode selection is one jq projection (the shell cap); the same
+        // three tokens: first visit run, later visits recheck, and the deferred var wins.
+        expect(gateBlock).toContain('"0" then "run"');
+        expect(gateBlock).toContain('"recheck"');
+        expect(gateBlock, 'the deferred mode is reachable only through the var').toContain('"deferred"');
+        expect(gateBlock).toContain('$d == "true"');
         // The DEFERRED token is accepted on ONE edge (the opt-in lane) and only while the var
         // is "true"; the assertions live on the same gate result pair the PASS edge reads.
         const gateEdges = transitionBlocks.split(/^ +- from: /m).filter((block) => block.startsWith('gate\n'));
@@ -2706,17 +2711,21 @@ describe('dev-rsi — RSI operator command contract', () => {
         expect(command).toContain('evolution-not-configured');
         expect(command).toContain('does not start automatic mutation');
         expect(command).not.toContain('--fix <none|auto|all>');
+        // 1609 R1: the rsi-loop definition is retired — the command discloses that.
+        expect(command).toContain('retired');
     });
 
     test('uses --json inventory reads without starting a mutation cycle', () => {
         for (const cmd of [
             'spur agent doctor --json',
-            'spur workflow validate rsi-loop --json',
             'spur workflow proposals --status queued --json',
             'spur workflow memory --json',
         ]) {
             expect(command, `dev-rsi.md must invoke ${cmd}`).toContain(cmd);
         }
+        // 1609 R1: the retired rsi-loop definition is gone, so the command must not point at
+        // validation or a run of it.
+        expect(command).not.toContain('spur workflow validate rsi-loop');
         expect(command).not.toContain('spur workflow run rsi-loop.yaml --json');
     });
 

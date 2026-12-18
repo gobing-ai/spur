@@ -38,6 +38,12 @@
             "recordedBy": "0946 (D64)",
             "date": "2026-09-25",
             "rationale": "Example-only authoring sample (0911 D7, retained-as-example 0921) retired per the mechanical catalogue rule (D64 design §10): zero real runs in the 0938 window (2026-06-01, run-record plane) and no live caller — only the plugin README catalogue row, a 0-query budget coverage entry and design/help doc mentions. YAML deleted; README row, budget entry and doc mentions removed; the decision-policy regression fixture moved to packages/app/tests/services/fixtures/decision-routing-example.yaml (workflow-service.test.ts decision-policy block). Its exit also dropped `hitl.select` from the live action union, so the inline-pipeline-parity-check DOCUMENTED set and driver mirror dropped it (parity contract). No run history deleted; 0 real terminal runs retained in history."
+        },
+        {
+            "name": "rsi-loop",
+            "recordedBy": "1609 (D96)",
+            "date": "2026-12-17",
+            "rationale": "The opt-in loop called evolution.cycle, which is retired (always evolution-not-configured), and no live caller ran it; dev-rsi is a read-only inventory. The definition, its budget entry and the commented schedule are removed; run history is retained."
         }
     ]
 }

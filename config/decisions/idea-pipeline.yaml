@@ -21,6 +21,13 @@ decisions:
     idea-recommendation:
         type: choice
         description: Which route does the idea evaluation report recommend?
+        # 1609 R3: every parameter declares a default — a `--evidence`-only caller omits them and
+        # a required parameter would reject the decision before a maker ever saw the evidence.
+        parameters:
+            featureId:
+                type: string
+                description: Feature the idea evaluation belongs to, when known.
+                default: ""
         criteria:
             proceed: Build as evaluated — create the feature.
             reshape: Build with the evaluation's reshaping — create the feature and fold it in.
@@ -31,6 +38,11 @@ decisions:
     needs-design:
         type: choice
         description: Does this idea need a system-design pass before decomposition?
+        parameters:
+            featureId:
+                type: string
+                description: Feature the idea evaluation belongs to, when known.
+                default: ""
         criteria:
             design: Run the system-design stage before decomposition.
             skip: Decompose directly — no system-design pass needed.

@@ -22,6 +22,12 @@ defaults:
 decisions:
     anatomy-validation-verdict:
         type: choice
+        # 1609 R3: the workflow passes only evidence, so the run id is optional (`default: ""`).
+        parameters:
+            runId:
+                type: string
+                description: Workflow run the validation artifact belongs to, when known.
+                default: ""
         description: >
             Does the history-anatomy validation artifact certify the candidate
             report? The evidence file is the full validation artifact; the

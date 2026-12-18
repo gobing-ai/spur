@@ -28,9 +28,11 @@ description: >
   the target task on the requesting task. Requests are addressed by member id; the transport, the
   gateway prefix and the credential variable are the member declaration's business, so this workflow
   never carries a URL.
-initialState: request
+initialState: precheck
 terminalStates:
   - done
+  - failed
+failureStates:
   - failed
 
 vars:
@@ -47,8 +49,25 @@ vars:
   # Written at request time by the slug step below, then read back into a var: the prompt must name
   # the requesting project, and a static default would be wrong for every project but one.
   senderSlug: ''
+  # 1607 R3: the target task id parsed out of the delegation result, read into a declared var so
+  # the record gate can pass it in `args` (command.gate performs no shell expansion).
+  targetWbs: ''
 
 states:
+  - id: precheck
+    description: >
+      Executor-typed readiness probe before the delegation request. Read-only: `doctor.probe`
+      records PASS/FAIL to its status file and never dispatches, so the entry state stays
+      replay-safe. A FAIL (or a missing/BLOCKED status, which the anchored PASS guard also
+      rejects) routes to `failed` rather than spending the member's turn.
+    onEnter:
+      - kind: doctor.probe
+        options:
+          resultFile: .spur/run/${vars.__runId}-delegate-precheck.status
+          spurBin: "${vars.spurBin}"
+          agent: "${vars.member}"
+          role: coder
+
   - id: request
     description: Resolve the requesting project slug, then send one delegated request to the member.
     onEnter:
@@ -63,10 +82,18 @@ states:
           path: .spur/run/${vars.wbs}-delegation-sender-slug.txt
           var: senderSlug
       - kind: agent.run
+        # 1607 R1/R2: a failed delegation turn is a recorded terminal reason (`failed-agent`)
+        # reached through the graph, not a raw lifecycle abort.
+        onError: continue
         options:
           agent: ${vars.member}
           # Declared Layer-1 role (0538 R2): the target member creates the work item and the change.
           role: coder
+          # 1607 R2: what the member must be able to do; the member-side pre-spawn guard
+          # enforces it (run-start local preflight skips `executor: fleet`).
+          requiresCapabilities:
+            fsWrite: available
+            processSpawn: available
           # The observable completion is the target's own change: a Spur member fences its tree
           # (urn:spur:write-fencing:v1), so a mutation-shaped request is admitted and produces a diff
           # in the TARGET repository. No expectFiles: that path would be resolved against this tree.
@@ -111,11 +138,25 @@ states:
             id="$(sed -n 's/.*"wbs"[[:space:]]*:[[:space:]]*"\([0-9][0-9]*\)".*/\1/p' "$(cat .spur/run/$wbs-delegation-result.txt)" | head -1)";
             if [ -z "$id" ]; then echo "delegate: $(cat .spur/run/$wbs-delegation-result.txt) carries no numeric \"wbs\" - expected {\"schema\":\"spur.delegation-result/v1\",\"wbs\":\"<id>\"}" >&2; exit 1; fi;
             printf '%s\n' "$id" > .spur/run/$wbs-delegation-target.txt
-      - kind: shell
+      - kind: file.read.into-var
         options:
-          # The link: one tag, written through the CLI so the corpus rules still apply.
-          command: >-
-            $spurBin task update "${vars.wbs}" --add-tag "delegated-to:${vars.member}:$(cat .spur/run/$wbs-delegation-target.txt)" --no-lifecycle
+          path: .spur/run/${vars.wbs}-delegation-target.txt
+          var: targetWbs
+      - kind: command.gate
+        options:
+          # The link: one tag, written through the CLI so the corpus rules still apply. Bounded
+          # (120s) and retried on the transient sqlite/FS classes; a non-zero exit is a recorded
+          # soft outcome the transitions read, not a raw abort.
+          id: record-tag
+          executable: "${vars.spurBin}"
+          args: ["task", "update", "${vars.wbs}", "--add-tag", "delegated-to:${vars.member}:${vars.targetWbs}", "--no-lifecycle"]
+          retry:
+            maxAttempts: 2
+            delayMs: 2000
+            on: ["sqlite-busy", "ENOENT", "EBUSY", "ENOTEMPTY"]
+          resultFile: .spur/run/${vars.__runId}-record-tag.status
+          softFail: true
+          timeoutMs: 120000
 
   - id: done
     description: The target task was created and the requesting task carries the `delegated-to:` tag.
@@ -124,13 +165,42 @@ states:
       Terminal — the request never reached the member, or the reply carried no parseable `WBS:` line.
 
 transitions:
+  - from: precheck
+    to: request
+    description: Executor probe PASS (typed status) — send the delegation request.
+    guard:
+      kind: shell
+      options:
+        command: "grep -q '^PASS$' .spur/run/$__runId-delegate-precheck.status 2>/dev/null"
+  - from: precheck
+    to: failed
+    terminalReason: failed-check
+    description: Executor probe FAIL/BLOCKED — no usable executor for the delegation request.
+    guard:
+      kind: always
+
   - from: request
     to: record
     description: The turn completed — parse its reply and link the tasks.
     guard:
+      kind: action-ok
+  - from: request
+    to: failed
+    terminalReason: failed-agent
+    description: The delegation request never reached the member (agent stage failed).
+    guard:
       kind: always
+
   - from: record
     to: done
-    description: The target task id was recorded on the requesting task.
+    description: The target task id was tagged on the requesting task.
+    guard:
+      kind: shell
+      options:
+        command: "grep -q '^PASS$' .spur/run/$__runId-record-tag.status 2>/dev/null"
+  - from: record
+    to: failed
+    terminalReason: failed-check
+    description: The target artifact was missing or malformed, or the tag write failed.
     guard:
       kind: always

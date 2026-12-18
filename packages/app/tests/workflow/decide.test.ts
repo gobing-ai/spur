@@ -1,5 +1,4 @@
 import { describe, expect, spyOn, test } from 'bun:test';
-import { getEnvVar, removeEnvVar, setEnvVar } from '@gobing-ai/spur-config';
 import { type DecisionMaker, DecisionTimeoutError } from '@gobing-ai/ts-ai-decision';
 import {
     DECIDE_EVIDENCE_MAX_CHARS,
@@ -85,13 +84,11 @@ const baseOptions: DecideOptions = {
 };
 
 /**
- * AC2 (P12 1529 R3): the real `defaultDecisionMaker()` path, not a fake. A missing key must degrade
- * with `error` — the 0.8.9 outcome — and it must not reach the network while doing it.
+ * 1609 R2: the hardcoded `defaultDecisionMaker()` fallback is gone. A caller that injects no
+ * maker degrades to the declared default (`no-backend`) and must not reach the network doing it.
  */
-describe('runDecide through the real default maker (AC2)', () => {
-    test('no TYPESAFE_API_KEY degrades with reason error and sends nothing', async () => {
-        const previousKey = getEnvVar('TYPESAFE_API_KEY');
-        removeEnvVar('TYPESAFE_API_KEY');
+describe('runDecide with no injected maker (1609 R2)', () => {
+    test('no decisionMaker dep degrades with reason no-backend and sends nothing', async () => {
         const calls: unknown[] = [];
         const fetchSpy = spyOn(globalThis, 'fetch').mockImplementation((async (...args: unknown[]) => {
             calls.push(args);
@@ -100,12 +97,11 @@ describe('runDecide through the real default maker (AC2)', () => {
         try {
             const result = await runDecide(baseOptions, makeDeps());
             expect(result.degraded).toBe(true);
-            expect(result.reason).toBe('error');
+            expect(result.reason).toBe('no-backend');
             expect(result.value).toBe('stop');
             expect(calls).toHaveLength(0);
         } finally {
             fetchSpy.mockRestore();
-            if (previousKey !== undefined) setEnvVar('TYPESAFE_API_KEY', previousKey);
         }
     });
 });

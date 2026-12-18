@@ -52,11 +52,13 @@ describe('task-pipeline proportional routing (task 0759, S5; re-keyed by D65 123
     test('R1/R4: precheck evaluates closed route table and writes bounded reason', () => {
         const precheck = def.states.find((s) => s.id === 'precheck');
         expect(precheck).toBeDefined();
-        const shell = precheck?.onEnter?.find(
-            (a) => a.kind === 'shell' && String(a.options?.command ?? '').includes('route-reason.txt'),
+        // 1608 R3: the route writer is three focused actions (validate -> reason -> log) — the
+        // route table lives in the reason writer, the log line in the appender.
+        const shells = (precheck?.onEnter ?? []).filter(
+            (a) => a.kind === 'shell' && String(a.options?.command ?? '').includes('route-reason'),
         );
-        expect(shell).toBeDefined();
-        const cmd = String(shell?.options?.command ?? '');
+        expect(shells.length).toBeGreaterThanOrEqual(2);
+        const cmd = shells.map((a) => String(a.options?.command ?? '')).join('\n');
         expect(cmd).toContain('fast:evidence complete+consistent');
         expect(cmd).toContain('safety:standard verification');
         expect(cmd).toContain('safety:unknown evidence quality');
@@ -183,10 +185,12 @@ describe('precheck route writer is run-attributed (0759 R1/R5)', () => {
     const raw = readFileSync(PIPELINE_PATH, 'utf8');
     const def = loadWorkflowDefFromText(raw, PIPELINE_PATH) as unknown as WorkflowYaml;
     const precheck = def.states.find((s) => s.id === 'precheck');
-    const writer = String(
-        precheck?.onEnter?.find((a) => a.kind === 'shell' && String(a.options?.command ?? '').includes('route-reason'))
-            ?.options?.command ?? '',
-    );
+    // 1608 R3: the writer is validate -> reason -> log; the behavior below is the pair that
+    // writes the artifact and its log line (the validator precedes them in the real run).
+    const writer = (precheck?.onEnter ?? [])
+        .filter((a) => a.kind === 'shell' && String(a.options?.command ?? '').includes('route-reason'))
+        .map((a) => String(a.options?.command ?? ''))
+        .join('; ');
 
     const run = (vars: Record<string, string>, cwd = mkdtempSync(join(tmpdir(), 'tp-route-'))): string => {
         const res = spawnSync('sh', ['-c', writer], { cwd, env: { ...getEnvVars(), ...vars } });

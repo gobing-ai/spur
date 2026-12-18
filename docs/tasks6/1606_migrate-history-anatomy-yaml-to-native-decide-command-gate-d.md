@@ -1,10 +1,10 @@
 ---
 schema_version: 1
 name: Migrate history-anatomy.yaml to native decide, command.gate, doctor.probe, and run.artifact
-status: todo
+status: done
 template: feature-impl
 created_at: 2026-12-17T23:12:27.669Z
-updated_at: "2026-12-17T23:29:25.647Z"
+updated_at: "2026-12-18T00:05:25.176Z"
 feature_id: D96
 priority: P1
 tags:
@@ -12,6 +12,8 @@ tags:
   - decisions
 estimate_hours: 3
 
+done_forced: "false"
+done_reason: unforced close
 ---
 
 ## 1606. Migrate history-anatomy.yaml to native decide, command.gate, doctor.probe, and run.artifact
@@ -28,15 +30,15 @@ config/workflows/history-anatomy.yaml currently runs 22 unbounded shell steps wi
 
 ### Requirements
 
-- [ ] R1. Replace the `spur decision run anatomy-validation-verdict` shell block in `config/workflows/history-anatomy.yaml` (`validate:onEnter`) with a rescue-only `kind: decide` action referencing catalog ID `anatomy-validation-verdict` with `skipWhenEvidenceEmpty: true` over `.spur/run/${vars.__runId}-validation-ambiguous.txt`, preserving 1098 AC1 (zero maker calls on clear PASS or deterministic FAIL), the `validate -> stamp` topology, and `decision outcome` settlement (`clean`/`dirty`).
-- [ ] R2. Convert deterministic CLI gates in `config/workflows/history-anatomy.yaml` (`anatomy-check` in `structure-gate`, `anatomy-assert-clean` in `enrich`/`validate`/`correct`, and `anatomy-publish` in `publish` via a declared `targetPath` var) to `command.gate` with explicit `timeoutMs` and typed `PASS`/`FAIL`/`BLOCKED` status files, keeping `proposal-ingest` cache-hit-safe (no ingest call when sidecar is absent).
-- [ ] R3. Add `doctor.probe` (`role: reviewer`) to `start` with guarded transitions `start -> resolve-paths` (`PASS`) and `start -> failed` (`terminalReason: failed-check`), add `run.artifact` registrations in `publish` for `.spur/run/${vars.__runId}-publishable.md` and `.spur/run/${vars.__runId}-provenance.json`, update affected test pins (`workflow-decision-scan.test.ts`, `catalog-outcome-wiring.test.ts`), and rebuild `apps/cli/config/` via `build:bundle`.
+- [x] R1. Replace the `spur decision run anatomy-validation-verdict` shell block in `config/workflows/history-anatomy.yaml` (`validate:onEnter`) with a rescue-only `kind: decide` action referencing catalog ID `anatomy-validation-verdict` with `skipWhenEvidenceEmpty: true` over `.spur/run/${vars.__runId}-validation-ambiguous.txt`, preserving 1098 AC1 (zero maker calls on clear PASS or deterministic FAIL), the `validate -> stamp` topology, and `decision outcome` settlement (`clean`/`dirty`).
+- [x] R2. Convert deterministic CLI gates in `config/workflows/history-anatomy.yaml` (`anatomy-check` in `structure-gate`, `anatomy-assert-clean` in `enrich`/`validate`/`correct`, and `anatomy-publish` in `publish` via a declared `targetPath` var) to `command.gate` with explicit `timeoutMs` and typed `PASS`/`FAIL`/`BLOCKED` status files, keeping `proposal-ingest` cache-hit-safe (no ingest call when sidecar is absent).
+- [x] R3. Add `doctor.probe` (`role: reviewer`) to `start` with guarded transitions `start -> resolve-paths` (`PASS`) and `start -> failed` (`terminalReason: failed-check`), add `run.artifact` registrations in `publish` for `.spur/run/${vars.__runId}-publishable.md` and `.spur/run/${vars.__runId}-provenance.json`, update affected test pins (`workflow-decision-scan.test.ts`, `catalog-outcome-wiring.test.ts`), and rebuild `apps/cli/config/` via `build:bundle`.
 
 **Out of scope / Non-goals:** Changing `sp:history-anatomy` skill prompts or 12-section report contract; altering `validate -> stamp` state-machine topology; burning down remaining `shell-lines` / `agent-run-chars` advisories (owned by `1608`).
 
 ### Acceptance Criteria
 
-- [ ] AC1 — History anatomy runs validation through native decide and command gates (req: R1, R2, R3)
+- [x] AC1 — History anatomy runs validation through native decide and command gates (req: R1, R2, R3)
 
 ### Q&A
 
@@ -71,18 +73,68 @@ config/workflows/history-anatomy.yaml currently runs 22 unbounded shell steps wi
 
 ### Solution
 
-<!-- Filled during implementation: file:line change map and concise rationale. -->
+Migration of `config/workflows/history-anatomy.yaml` onto native workflow actions (1606 R1–R3):
+
+- `config/workflows/history-anatomy.yaml`
+  - `vars` — declared `targetPath: ""` (the gate cannot source the helper's env file).
+  - `start` — `doctor.probe` (`role: reviewer`, `agent: "${vars.agent}"`, `spurBin: "${vars.spurBin}"`) writing `.spur/run/${vars.__runId}-doctor-probe.status`; transitions replaced with `start -> resolve-paths` (anchored `^PASS$` status guard) + `start -> failed` (`terminalReason: failed-check`, `guard: always`).
+  - `resolve-paths` — exports `$HA_TARGET` to `-target.txt` and reads it into `targetPath` via a second `file.read.into-var`; publication no longer sources `-paths.txt`.
+  - `enrich` — `anatomy-assert-clean` shell → `command.gate` id `enrich-clean` (`softFail: false`, `timeoutMs: 120000`, status `-enrich-clean.status`).
+  - `structure-gate` — `anatomy-check` shell → `command.gate` id `anatomy-check` (`softFail: true`, `logFile` `-anatomy-check.log`, status `-anatomy-check.status`); the two `structure-gate` FAIL guards now read that status file.
+  - `validate` — the rescue shell block is now the chain writer → `kind: decide` → append: a shell writes the artifact verbatim into `-validation-ambiguous.txt` ONLY while it is undecidable (else 0 bytes), `decide` (`decision: anatomy-validation-verdict`, `skipWhenEvidenceEmpty: true`, result `-anatomy-verdict.decision`) therefore makes no maker call on a deterministic verdict (1098 AC1), and the append shell writes `Verdict: PASS|FAIL` (model-only PASS, FAIL default) plus the `.invocationId` from the result row. `anatomy-assert-clean` → `command.gate` id `validate-clean` (`softFail: true`, status `-validate-clean.status`); the settlement shell records `clean`/`dirty` from that status against the decide row's `invocationId` and exits 1 unless PASS.
+  - `correct` — `anatomy-assert-clean` → `command.gate` id `correct-clean` (`softFail: false`); the repair prompt reads the gate log `-anatomy-check.log` (declared in `inputs:`).
+  - `publish` — `mkdir -p "$(dirname "$targetPath")"` shell + `command.gate` id `anatomy-publish` with `args` carrying `${vars.targetPath}`; `proposal-ingest` stays presence-guarded; two `run.artifact` steps (`history-anatomy-report` on `-publishable.md`, `history-anatomy-provenance` on `-provenance.json`, `requireExisting: true`).
+- Test pins updated: `apps/cli/tests/workflow-decision-scan.test.ts` (no shell `decision run` anywhere; exactly one `kind: decide`, with the writer→decide→append ordering + behavioral evidence/verdict checks), `packages/app/tests/workflow/catalog-outcome-wiring.test.ts` (gate ids/verbs/softFail/timeouts, `targetPath` var, doctor.probe + start edges, run.artifact pair, DecideActionRunner empty-evidence behavior, settlement exit/argv).
+- `apps/cli/config/` regenerated via `bun run --filter @gobing-ai/spur build:bundle`.
+
+Rationale: the rescue stays deterministic-first by construction — the writer leaves 0 bytes whenever the artifact is already settled, so `skipWhenEvidenceEmpty` (not a shell guard) is what short-circuits the maker. `command.gate` cannot source an env file, so the publication target became a declared var read by `file.read.into-var`.
 
 ### Testing
 
-<!-- Filled during verification: commands run, outcomes, coverage claim or N/A. -->
+**Pipeline verify results**
+
+- Verdict: PASS (from verdict artifact)
+
+| Requirement | Status | Evidence |
+|-------------|--------|----------|
+| R1 | MET | config/workflows/history-anatomy.yaml:343, apps/cli/tests/workflow-decision-scan.test.ts:145 |
+| R2 | MET | cd apps/cli && bun test --timeout 20000 --coverage --coverage-reporter=text tests/workflow-decision-scan.test.ts (PASS), cd packages/app && bun test --timeout 20000 --coverage --coverage-reporter=text tests/workflow/catalog-outcome-wiring.test.ts (PASS) |
+| R3 | MET | config/workflows/history-anatomy.yaml:136, config/workflows/history-anatomy.yaml:502, config/workflows/history-anatomy.yaml:519 |
+
+| Acceptance Criteria | Status | Evidence Type | Evidence |
+|---------------------|--------|---------------|----------|
+| AC1 | MET | command | cd apps/cli && bun test --timeout 20000 --coverage --coverage-reporter=text tests/workflow-decision-scan.test.ts (PASS), cd packages/app && bun test --timeout 20000 --coverage --coverage-reporter=text tests/workflow/catalog-outcome-wiring.test.ts (PASS), cd packages/app && bun run typecheck (PASS) |
+- Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
 
-<!-- Filled during review: P1-P4 findings, residual risk, and final disposition. -->
+| Req | Status | Evidence |
+| --- | --- | --- |
+| R1 | MET | config/workflows/history-anatomy.yaml:345 — rescue is a native `kind: decide` over `-validation-ambiguous.txt` with `skipWhenEvidenceEmpty: true`; writer shell at :336, append shell at :364 |
+| R2 | MET | config/workflows/history-anatomy.yaml:264,281,371,426,485 — `command.gate` for anatom-*-check/publish with explicit `timeoutMs` and typed `-<id>.status` files; `proposal-ingest` still presence-guarded |
+| R3 | MET | config/workflows/history-anatomy.yaml:136 (doctor.probe, role reviewer) + :519/:527 (start edges), :502/:506 (run.artifact pair) |
+
+| AC | Status | Evidence Type | Evidence |
+| --- | --- | --- | --- |
+| AC1 | MET | command | gate:test:apps/cli, gate:test:packages/app, gate:typecheck:packages/app |
+
+#### Findings
+
+- P2 (fixed during remediate): `packages/app/tests/workflow/catalog-outcome-wiring.test.ts` ActionOptions lacked `missing?: string` — TS2769 in `tsc --noEmit`; added.
+- P3 (open, non-blocking): doctor-probe guard uses single-quoted YAML with inner single quotes while anatomy-check guards keep the file's double-quote-inside form.
+- P4: gate status/log names follow the pinned `-anatomy-check.status` / `-anatomy-check.log` convention rather than the Design's earlier `-structure-gate.txt` placeholder.
+
+Residual risk: the model-only PASS rescue path is proven by shell-level behavioral tests, not a live maker run.
+
+Verdict: PASS
 
 ### References
 
 <!-- Links to the parent feature, design docs, related tasks, or external references. -->
 
 ### History
+
+- 2026-12-18T00:03:23.785Z todo → wip (system)
+- 2026-12-18T00:05:23.720Z wip → testing (system)
+- 2026-12-18T00:05:25.169Z testing → done (system)
+

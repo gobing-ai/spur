@@ -8,10 +8,10 @@ allowed-tools: ["Bash", "Read", "Grep", "Glob"]
 
 # Dev RSI
 
-`/sp:dev-rsi` is a read-only inventory and triage surface. The historical `rsi-loop.yaml` remains
-for receipt and settlement compatibility, but its `evolution.cycle` action deliberately returns
-`evolution-not-configured` (I626). This command does not start automatic mutation and does not
-promise a live RSI/GEPA loop.
+`/sp:dev-rsi` is a read-only inventory and triage surface. The `rsi-loop` workflow definition is
+retired (its `evolution.cycle` action deliberately returns `evolution-not-configured`, I626), so
+there is nothing left to run; retained receipts stay readable.
+This command does not start automatic mutation and does not promise a live RSI/GEPA loop.
 
 ## Argument Flags
 
@@ -37,22 +37,20 @@ reactivate this retired evolution cycle.
 ## Implementation
 
 Use the [workflow CLI reference](../skills/spur-cli/references/workflows.md) and parse JSON output.
-`rsi-loop` is opt-in: it ships in the `workflows-optional` folder beside the shared `workflows` layer. Register
-that folder under `workflows.paths` (`.spur/config.yaml` or `~/.config/spur/config.yaml`) first;
-only the bare name `rsi-loop` resolves from a registered layer — `rsi-loop.yaml` does not (ADR-113).
+The retired `rsi-loop` definition is no longer resolvable from any layer — read retained receipts
+and inventory state through the CLI verbs below.
 
 Use the installed CLI, or the source-local CLI when operating in the Spur checkout:
 
 ```bash
 spur agent doctor --json
-spur workflow validate rsi-loop --json
 spur workflow proposals --status queued --json
 spur workflow memory --json
 ```
 
 Report queued proposals, SIM memory/cooldowns, open Canary Watches, retained snapshots/lanes and
-the latest cycle receipt. If the cycle is invoked for compatibility or settlement, report the
-`evolution-not-configured` skip as the outcome; do not describe it as a completed mutation cycle.
+the latest retained receipt. A historical receipt whose cycle recorded `evolution-not-configured`
+is reported as that skip — never described as a completed mutation cycle.
 
 Never edit Tier-3 files, auto-promote a lane, or raw-write task/feature corpus files from this
 command. Normal task gates and review own any adoption of an explicit measured-improvement winner.

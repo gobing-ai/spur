@@ -76,7 +76,7 @@ states:
       - kind: shell
         options:
           command: >-
-            if [ -n "$mode" ]; then printf '%s\n' "$mode" > ".spur/run/$__runId-mode.txt"; else $spurBin task wrapup drift-probe --no-logo || { rc=$?; printf '{"clean":false,"reasons":["drift probe failed (rc=%s)"],"paths":[]}' "$rc" > ".spur/run/$__runId-drift-probe.json"; printf '\n' > ".spur/run/$__runId-mode.txt"; }; fi
+            if [ -n "$mode" ]; then printf '%s\n' "$mode" > ".spur/run/$__runId-mode.txt"; else $spurBin task wrapup drift-probe --no-logo || printf '{"clean":false,"reasons":["drift probe failed (rc=%s)"],"paths":[]}' "$?" > ".spur/run/$__runId-drift-probe.json"; fi
       - kind: file.read.into-var
         options:
           path: .spur/run/${vars.__runId}-mode.txt
@@ -84,8 +84,7 @@ states:
       - kind: shell
         options:
           command: >-
-            mkdir -p .spur/run .spur/memory &&
-            $spurBin task wrapup route-reason --no-logo || { rc=$?; echo "task wrapup route-reason failed closed (rc=$rc)" >&2; if [ "$(cat .spur/run/$__runId-wrapup-resolve.status 2>/dev/null)" = PASS ]; then printf 'FAIL\n' > ".spur/run/$__runId-wrapup-resolve.status"; fi; }
+            mkdir -p .spur/run .spur/memory && $spurBin task wrapup route-reason --no-logo || { echo "task wrapup route-reason failed closed (rc=$?)" >&2; if [ "$(cat .spur/run/$__runId-wrapup-resolve.status 2>/dev/null)" = PASS ]; then printf 'FAIL\n' > ".spur/run/$__runId-wrapup-resolve.status"; fi; }
 
   - id: doc-sync
     description: "Repair doc drift and capture working learnings in one model query, then run the deterministic write-scope guard and the supersession-pin re-run."
@@ -98,6 +97,10 @@ states:
       - kind: agent.run
         onError: continue
         options:
+          # 1608 R1: this stage mutates the tree; the executor must attest these capabilities.
+          requiresCapabilities:
+              fsWrite: available
+              processSpawn: available
           agent: ${vars.agent}
           input: >-
             First run Skill(skill="sp:doc-evolve", args="wrapup") to repair drift in docs/00_ADR.md, docs/03_ARCHITECTURE.md,
@@ -132,15 +135,7 @@ states:
       - kind: shell
         options:
           command: >-
-            mkdir -p .spur/run &&
-            S=".spur/run/$__runId-wrapup-learnings.status" &&
-            F=".spur/run/$__runId-wrapup-learnings.md" &&
-            if [ ! -s "$F" ] || awk '/[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]/{d=1} /(^|[^0-9-])[0-9][0-9][0-9][0-9]([^0-9-]|$)/{w=1} /^[[:space:]]*[-*] /{b=1} END{exit !(d+w+b==3)}' "$F"; then
-              printf 'PASS\n' > "$S";
-            else
-              printf 'invalid-learnings-shape\n' > "$S";
-            fi &&
-            exit 0
+            mkdir -p .spur/run; if [ ! -s ".spur/run/$__runId-wrapup-learnings.md" ] || awk '/[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]/{d=1} /(^|[^0-9-])[0-9][0-9][0-9][0-9]([^0-9-]|$)/{w=1} /^[[:space:]]*[-*] /{b=1} END{exit !(d+w+b==3)}' ".spur/run/$__runId-wrapup-learnings.md"; then printf 'PASS\n' > ".spur/run/$__runId-wrapup-learnings.status"; else printf 'invalid-learnings-shape\n' > ".spur/run/$__runId-wrapup-learnings.status"; fi
 
   - id: learnings-append
     description: "Soft-append the captured learnings to .spur/memory/learnings.md; an empty capture skips without aborting wrap-up (0607 R2)."
@@ -148,15 +143,13 @@ states:
       - kind: shell
         options:
           command: >-
-            mkdir -p .spur/run .spur/memory &&
-            LEARNINGS_FILE=".spur/run/$__runId-wrapup-learnings.md" &&
-            if test -s "$LEARNINGS_FILE"; then
-              cat "$LEARNINGS_FILE" >> .spur/memory/learnings.md &&
-              printf '\n' >> .spur/memory/learnings.md;
-            else
-              echo "wrapup: learning capture missing or empty at $PWD/$LEARNINGS_FILE - append skipped" >&2;
-            fi &&
-            exit 0
+            mkdir -p .spur/run .spur/memory; if test -s ".spur/run/$__runId-wrapup-learnings.md"; then awk '{print} END{print ""}' ".spur/run/$__runId-wrapup-learnings.md" >> .spur/memory/learnings.md; else echo "wrapup: learning capture missing or empty at $PWD/.spur/run/$__runId-wrapup-learnings.md - append skipped" >&2; fi; exit 0
+
+      - kind: run.artifact
+        options:
+          path: .spur/run/${vars.__runId}-wrapup-learnings.md
+          artifactKind: wrapup-learnings
+          requireExisting: false
 
   - id: repair
     description: "Record the doc-sync contract violation (or narration-only learnings shape) and proceed through doc-tripwire without re-dispatching the agent (ADR-118 pilot, 0871; 0986)."
@@ -164,13 +157,7 @@ states:
       - kind: shell
         options:
           command: >-
-            mkdir -p .spur/run &&
-            R=".spur/run/$__runId-wrapup-repair.status" &&
-            V="$(cat .spur/run/$__runId-wrapup-learnings.status 2>/dev/null || true)" &&
-            if [ "$V" = invalid-learnings-shape ]; then printf 'invalid-learnings-shape: narration-only learnings capture — append skipped, repair recorded (0986)\n' > "$R";
-            else printf 'contract-violation: doc-sync learnings capture missed its declared contract — repair skipped re-dispatch (ADR-118 pilot)\n' > "$R";
-            fi &&
-            exit 0
+            mkdir -p .spur/run; if [ "$(cat .spur/run/$__runId-wrapup-learnings.status 2>/dev/null)" = invalid-learnings-shape ]; then printf 'invalid-learnings-shape: narration-only learnings capture — append skipped, repair recorded (0986)\n' > ".spur/run/$__runId-wrapup-repair.status"; else printf 'contract-violation: doc-sync learnings capture missed its declared contract — repair skipped re-dispatch (ADR-118 pilot)\n' > ".spur/run/$__runId-wrapup-repair.status"; fi
 
   - id: doc-tripwire
     description: "Run the trusted repo-wide tripwire over the still-uncommitted wrap diff and record PASS or FAIL to a run-scoped status file (1037; always exits 0)."
@@ -185,11 +172,22 @@ states:
   - id: metrics-record
     description: "Append one deterministic JSONL metrics row per captured task; a missing row is recorded as failure, never silently omitted as success (0770 + 0783)."
     onEnter:
-      - kind: shell
+      # 1608 R2: bounded typed gate (was a raw shell). The typed status keeps the PASS/FAIL token
+      # the transitions read; the command's own output lands in its step log, and the run-scoped
+      # task capture it consumes is registered as the step's artifact.
+      - kind: command.gate
         options:
-          command: >-
-            mkdir -p .spur/run &&
-            $spurBin task wrapup metrics --no-logo || { rc=$?; echo "task wrapup metrics failed closed (rc=$rc)" >&2; printf 'FAIL\n' > ".spur/run/$__runId-wrapup-metrics.status"; }
+          id: metrics-record
+          executable: "${vars.spurBin}"
+          args: ["task", "wrapup", "metrics", "--no-logo"]
+          resultFile: .spur/run/${vars.__runId}-wrapup-metrics.status
+          logFile: .spur/run/${vars.__runId}-wrapup-metrics.log
+          softFail: true
+          timeoutMs: 120000
+      - kind: run.artifact
+        options:
+          path: .spur/run/${vars.__runId}-wrapup-tasks.json
+          artifactKind: wrapup-metrics-input
 
   - id: branch-cleanup
     description: "Irreversible-operation HITL gate, consent-only: it records the operator decision and performs NO git operation itself (0770, 1236 R1/R2)."

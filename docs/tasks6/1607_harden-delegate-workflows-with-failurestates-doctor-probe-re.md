@@ -1,10 +1,10 @@
 ---
 schema_version: 1
 name: Harden delegate workflows with failureStates, doctor.probe, requiresCapabilities, and command.gate
-status: todo
+status: done
 template: feature-impl
 created_at: 2026-12-17T23:12:27.673Z
-updated_at: "2026-12-17T23:29:27.667Z"
+updated_at: "2026-12-18T00:07:08.004Z"
 feature_id: D96
 priority: P1
 tags:
@@ -12,6 +12,8 @@ tags:
   - safety
 estimate_hours: 2
 
+done_forced: "false"
+done_reason: unforced close
 ---
 
 ## 1607. Harden delegate workflows with failureStates, doctor.probe, requiresCapabilities, and command.gate
@@ -28,15 +30,15 @@ config/workflows/delegate-install-sync.yaml and config/workflows/delegate-upstre
 
 ### Requirements
 
-- [ ] R1. Add `failureStates: [failed]` and explicit transitions into `failed` with canonical `TERMINAL_REASONS` (`failed-check`, `failed-agent`) to both `config/workflows/delegate-install-sync.yaml` and `config/workflows/delegate-upstream-fix.yaml`.
-- [ ] R2. Add `initialState: precheck` with `doctor.probe` (`agent: "${vars.member}"`, `role: coder`, `resultFile: .spur/run/${vars.__runId}-delegate-precheck.status`) routing `PASS -> request` and fallback `-> failed` (`failed-check`), add `requiresCapabilities: { fsWrite: available, processSpawn: available }` on `request`'s `agent.run`, and update `collectAgentStageRequirements` (`packages/app/src/workflow/capability-preflight.ts:81-95`) to skip local preflight when `merged.executor === 'host' || merged.executor === 'fleet'`.
-- [ ] R3. Declare `targetWbs: ''` in `vars:`, populate it in `record` via `file.read.into-var` from `.spur/run/${vars.wbs}-delegation-target.txt`, replace the raw `spur task update` shell step in `record` with a bounded `command.gate` (`timeoutMs: 120000`, `softFail: true`, `retry` on `["sqlite-busy", "ENOENT", "EBUSY", "ENOTEMPTY"]`) routing `PASS -> done` and fallback `-> failed` (`failed-check`), and rebuild `apps/cli/config/`.
+- [x] R1. Add `failureStates: [failed]` and explicit transitions into `failed` with canonical `TERMINAL_REASONS` (`failed-check`, `failed-agent`) to both `config/workflows/delegate-install-sync.yaml` and `config/workflows/delegate-upstream-fix.yaml`.
+- [x] R2. Add `initialState: precheck` with `doctor.probe` (`agent: "${vars.member}"`, `role: coder`, `resultFile: .spur/run/${vars.__runId}-delegate-precheck.status`) routing `PASS -> request` and fallback `-> failed` (`failed-check`), add `requiresCapabilities: { fsWrite: available, processSpawn: available }` on `request`'s `agent.run`, and update `collectAgentStageRequirements` (`packages/app/src/workflow/capability-preflight.ts:81-95`) to skip local preflight when `merged.executor === 'host' || merged.executor === 'fleet'`.
+- [x] R3. Declare `targetWbs: ''` in `vars:`, populate it in `record` via `file.read.into-var` from `.spur/run/${vars.wbs}-delegation-target.txt`, replace the raw `spur task update` shell step in `record` with a bounded `command.gate` (`timeoutMs: 120000`, `softFail: true`, `retry` on `["sqlite-busy", "ENOENT", "EBUSY", "ENOTEMPTY"]`) routing `PASS -> done` and fallback `-> failed` (`failed-check`), and rebuild `apps/cli/config/`.
 
 **Out of scope / Non-goals:** Changing the fleet delegation prompt sentinel (`delegated-from:${vars.senderSlug}:${vars.wbs}`); modifying A2A fleet transport or member-side pre-spawn capability checks.
 
 ### Acceptance Criteria
 
-- [ ] AC1 — Delegate workflows declare failure states, preflight capabilities, and bounded record gates (req: R1, R2, R3)
+- [x] AC1 — Delegate workflows declare failure states, preflight capabilities, and bounded record gates (req: R1, R2, R3)
 
 ### Q&A
 
@@ -68,18 +70,62 @@ config/workflows/delegate-install-sync.yaml and config/workflows/delegate-upstre
 
 ### Solution
 
-<!-- Filled during implementation: file:line change map and concise rationale. -->
+Delegate workflow hardening (1607 R1–R3):
+
+- `packages/app/src/workflow/capability-preflight.ts:90` — `collectAgentStageRequirements` returns `[]` when the merged executor is `host` or `fleet`: neither is a local executor profile, so a fleet member id (`superskill`/`tslibs`) would fail closed here. Member-side `agent-run.ts` still enforces `requiresCapabilities`.
+- `config/workflows/delegate-install-sync.yaml` and `config/workflows/delegate-upstream-fix.yaml`:
+  - R1 — `failureStates: [failed]` (:35) plus explicit edges into `failed`: `precheck -> failed` (`failed-check`), `request -> failed` (`failed-agent`), `record -> failed` (`failed-check`).
+  - R2 — `initialState: precheck` (:57) with a read-only `doctor.probe` (:64; `agent: "${vars.member}"`, `role: coder`, `resultFile: .spur/run/${vars.__runId}-delegate-precheck.status`) routing `PASS -> request` (anchored status guard) or `-> failed`/`failed-check`; the `request` `agent.run` gains `requiresCapabilities: { fsWrite: available, processSpawn: available }` (:94) and `onError: continue` so the `action-ok` guard routes a failed turn to `failed-agent`.
+  - R3 — declared var `targetWbs: ''`, read by `file.read.into-var` (:144) from `.spur/run/${vars.wbs}-delegation-target.txt`; the raw `spur task update` shell is replaced by `command.gate` id `record-tag` (:150; `timeoutMs: 120000`, `softFail: true`, retry on `sqlite-busy`/`ENOENT`/`EBUSY`/`ENOTEMPTY`, `args` carrying `delegated-to:${vars.member}:${vars.targetWbs}`) with `record -> done` on a PASS status and `record -> failed`/`failed-check` otherwise. The `delegated-from:` prompt sentinel is untouched.
+- Tests — `packages/app/tests/workflow/capability-preflight.test.ts` (fleet/host skip, definition-default and runtime var), new `packages/app/tests/workflow/delegate-workflow-hardening.test.ts` (both workflows: failure states/reasons, read-only precheck + edges, dispatch capabilities + failed-agent routing, bounded retried record gate).
+- `apps/cli/config/` regenerated via `bun run --filter @gobing-ai/spur build:bundle`.
+
+Rationale: the precheck must be a separate entry state (a soft probe never blocks a same-state `agent.run`), and `command.gate` cannot expand `$(cat …)`, so the parsed target id reaches it through a declared var.
 
 ### Testing
 
-<!-- Filled during verification: commands run, outcomes, coverage claim or N/A. -->
+**Pipeline verify results**
+
+- Verdict: PASS (from verdict artifact)
+
+| Requirement | Status | Evidence |
+|-------------|--------|----------|
+| R1 | MET | config/workflows/delegate-install-sync.yaml:35, config/workflows/delegate-upstream-fix.yaml:37 |
+| R2 | MET | config/workflows/delegate-install-sync.yaml:57, config/workflows/delegate-install-sync.yaml:64, config/workflows/delegate-install-sync.yaml:94, packages/app/src/workflow/capability-preflight.ts:90 |
+| R3 | MET | cd packages/app && bun test --timeout 20000 --coverage --coverage-reporter=text tests/workflow/capability-preflight.test.ts tests/workflow/catalog-outcome-wiring.test.ts tests/workflow/delegate-workflow-hardening.test.ts (PASS), cd packages/app && bun run typecheck (PASS) |
+
+| Acceptance Criteria | Status | Evidence Type | Evidence |
+|---------------------|--------|---------------|----------|
+| AC1 | MET | command | cd packages/app && bun test --timeout 20000 --coverage --coverage-reporter=text tests/workflow/capability-preflight.test.ts tests/workflow/catalog-outcome-wiring.test.ts tests/workflow/delegate-workflow-hardening.test.ts (PASS), cd apps/cli && bun test --timeout 20000 --coverage --coverage-reporter=text tests/workflow-decision-scan.test.ts (PASS), cd packages/app && bun run typecheck (PASS) |
+- Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
 
-<!-- Filled during review: P1-P4 findings, residual risk, and final disposition. -->
+| Req | Status | Evidence |
+| --- | --- | --- |
+| R1 | MET | config/workflows/delegate-install-sync.yaml:35 — `failureStates: [failed]`; every edge into `failed` carries `failed-check` / `failed-agent` (:177,:189,:203) |
+| R2 | MET | config/workflows/delegate-install-sync.yaml:57/:64 — `precheck` + `doctor.probe`, `PASS -> request`, `-> failed`; :94 `requiresCapabilities`; packages/app/src/workflow/capability-preflight.ts:90 skips local preflight for `host`/`fleet` |
+| R3 | MET | config/workflows/delegate-install-sync.yaml:144/:150 — `targetWbs` via `file.read.into-var`, `record-tag` `command.gate` (timeoutMs 120000, softFail, retry on sqlite-busy/ENOENT/EBUSY/ENOTEMPTY), `record -> done` on PASS else `-> failed` |
+
+| AC | Status | Evidence Type | Evidence |
+| --- | --- | --- | --- |
+| AC1 | MET | command | gate:test:packages/app, gate:test:apps/cli, gate:typecheck:packages/app |
+
+**Findings**
+- P3 (open, non-blocking): `request -> record` relies on `onError: continue` + `action-ok`; a turn that succeeds but writes no result artifact fails later in `record` as `failed-check` — intended split.
+- P4: `precheck` passes `spurBin` beyond the task's minimum option list so the probe uses the run's own binary.
+
+Residual risk: live fleet-dispatch behavior (doctor.probe `PASS` for a wired fleet) is not exercised by a real fleet run here.
+
+Verdict: PASS
 
 ### References
 
 <!-- Links to the parent feature, design docs, related tasks, or external references. -->
 
 ### History
+
+- 2026-12-18T00:06:43.059Z todo → wip (system)
+- 2026-12-18T00:07:06.994Z wip → testing (system)
+- 2026-12-18T00:07:08.000Z testing → done (system)
+

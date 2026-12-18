@@ -194,6 +194,12 @@ decisions:
         anatomy-validation-verdict:
             PASS: [clean]
             FAIL: [dirty]
+        task-evidence-support:
+            supports: [passed]
+            contradicts: [failed]
+        gate-evidence:
+            'yes': [passed, operator-yes]
+            'no': [failed, operator-no]
         executor-failure-class:
             resource-exhaustion: [succeeded]
             auth: [succeeded]

@@ -370,7 +370,8 @@ export async function checkRetirementGuard(
     } catch {
         return findings; // no workflows dir — nothing is retired
     }
-    // A definition moved to the shipped opt-in layer (1523: rsi-loop) is relocated, not retired.
+    // A definition shipped in the opt-in layer (`workflows-optional`) is relocated, not retired
+    // (generic optional-layer support: only the layer directory's presence matters).
     const optionalDir = join(dirname(workflowsDir), 'workflows-optional');
     if (existsSync(optionalDir)) for (const n of yamlNames(optionalDir)) present.add(n);
     const recorded = new Set((config.retirements ?? []).map((r) => r.name));

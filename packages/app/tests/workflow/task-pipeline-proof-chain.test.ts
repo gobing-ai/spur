@@ -491,6 +491,8 @@ describe('task-pipeline evidence chain — review certifies (D65 R2)', () => {
             'shell',
             'hitl.confirm',
             'shell',
+            // 1609 R3: the interactive operator override settles the gate-evidence outcome.
+            'shell',
             // P13 1590: the opt-in evidence shadow runs last, after every lifecycle token.
             'shell',
             'decide',
@@ -734,8 +736,19 @@ describe('task-pipeline evidence chain — review certifies (D65 R2)', () => {
     });
 
     test('the close owns the former record stage in declaration order (D65 R3)', () => {
-        // record → feature sync → update done → checkpoint.
-        expect(kindsOf('done')).toEqual(['command.gate', 'shell', 'command.gate', 'shell']);
+        // 1608 R3: record → feature-sync trio (id-to-file, read-into-var, sync) → update done →
+        // checkpoint → 1609 R3 outcome settlement → the two run.artifact registrations.
+        expect(kindsOf('done')).toEqual([
+            'command.gate',
+            'shell',
+            'file.read.into-var',
+            'shell',
+            'command.gate',
+            'shell',
+            'shell',
+            'run.artifact',
+            'run.artifact',
+        ]);
         const args = (kind: string): string => JSON.stringify(actionOf('done', kind)?.options ?? {});
         const gates = actionsOf('done').filter((a) => a.kind === 'command.gate');
         expect(JSON.stringify(gates[0]?.options)).toContain('"record"');
@@ -865,7 +878,9 @@ describe('task-pipeline evidence chain — kept invariants (0710/0751/0804)', ()
         expect(command).not.toContain('--json 2>/dev/null');
         expect(command).not.toContain('|| true');
         expect(command).not.toContain('; exit 0');
-        expect(command).toContain('-z "$task_path"');
+        // 1608 R3: the resolution is file-backed (`test -s` on the run-scoped path) instead of a
+        // local task_path var — same fail-closed edge, one command shorter.
+        expect(command).toContain('test -s ".spur/run/$wbs-taskpath.txt"');
         expect(command).toContain('did not resolve');
     });
 
@@ -886,7 +901,11 @@ describe('task-pipeline evidence chain — kept invariants (0710/0751/0804)', ()
     test('behavioral: the route-reason artifact is run-attributed and unsafe ids are refused (0804 R8)', () => {
         const dir = mkdtempSync(join(tmpdir(), 'tp-route-'));
         try {
-            const route = cmdOf('precheck', '-route-reason.txt');
+            // 1608 R3: the run-id validator and the reason writer are separate actions; the
+            // behavioral contract is the pair running in declaration order.
+            const route = [cmdOf('precheck', 'refusing unsafe run id'), cmdOf('precheck', '-route-reason.txt')].join(
+                '; ',
+            );
             expect(runSh(route, dir, { __runId: 'run_alpha', wbs: '1239', mode: 'fast' }).code).toBe(0);
             expect(readFileSync(join(dir, '.spur/run', 'run_alpha-route-reason.txt'), 'utf8').trim()).toBe(
                 'fast:evidence complete+consistent',

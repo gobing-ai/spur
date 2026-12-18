@@ -82,7 +82,7 @@
         ├── [done] **D93**: Async external jobs: durable job.await workflow action and downstream job contract ([D93_async-external-jobs-durable-job-await-workflow-action-and-downstream-job-contract.md](./D93_async-external-jobs-durable-job-await-workflow-action-and-downstream-job-contract.md))
         ├── [done] **D94**: Daemon-driven external job polling ([D94_daemon-driven-external-job-polling.md](./D94_daemon-driven-external-job-polling.md))
         ├── [done] **D95**: Cross-process resource admission for external jobs ([D95_cross-process-resource-admission-for-external-jobs.md](./D95_cross-process-resource-admission-for-external-jobs.md))
-        └── [backlog] **D96**: Workflow and decision facility amplification ([D96_workflow-and-decision-facility-amplification.md](./D96_workflow-and-decision-facility-amplification.md))
+        └── [active] **D96**: Workflow and decision facility amplification ([D96_workflow-and-decision-facility-amplification.md](./D96_workflow-and-decision-facility-amplification.md))
 [done] **E**: History ([E_history.md](./E_history.md))
     ├── [done] **E1**: History data plane trustworthy end-to-end: forensic ETL, verified incremental import, analyze/report, one scheduled loop ([E1_history-data-plane-trustworthy-end-to-end-forensic-etl-verified-incremental-import-analyze-report-one-scheduled-loop.md](./E1_history-data-plane-trustworthy-end-to-end-forensic-etl-verified-incremental-import-analyze-report-one-scheduled-loop.md))
         └── [done] **E11**: dsh history import source ([E11_dsh-history-import-source.md](./E11_dsh-history-import-source.md))

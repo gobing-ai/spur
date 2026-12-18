@@ -310,15 +310,30 @@ describe('wrapup-pipeline truthfulness (task 0770, feature R8; task 0783, R1-R5)
     });
 
     describe('metrics-record consumes the normalized artifact', () => {
-        test('the shell is the `task wrapup` wrapper; it never re-parses raw $tasks or writes rows itself', () => {
-            const cmd = String(shellsOf(def, 'metrics-record')[0]?.options?.command ?? '');
-            expect(cmd).toContain('$spurBin task wrapup');
-            expect(cmd).toContain('metrics');
-            expect(cmd).toContain('wrapup-metrics.status');
-            expect(cmd).toContain('failed closed');
+        test('the step is the bounded `task wrapup` gate; it never re-parses raw $tasks or writes rows itself', () => {
+            // 1608 R2: the raw shell became a typed command.gate — same wrapper verb, bounded
+            // timeout, typed status file and its own step log.
+            const gate = def.states
+                .find((s) => s.id === 'metrics-record')
+                ?.onEnter?.find((a) => a.kind === 'command.gate');
+            const options = (gate?.options ?? {}) as Record<string, unknown>;
+            expect(options.id).toBe('metrics-record');
+            expect(options.executable).toBe('${vars.spurBin}');
+            expect(options.args).toEqual(['task', 'wrapup', 'metrics', '--no-logo']);
+            expect(options.resultFile).toBe('.spur/run/${vars.__runId}-wrapup-metrics.status');
+            expect(options.logFile).toBe('.spur/run/${vars.__runId}-wrapup-metrics.log');
+            expect(options.softFail).toBe(true);
+            expect(Number(options.timeoutMs)).toBeGreaterThan(0);
             // 0783 R2/R3: neither the wrapper nor (via the suite) the script re-parses raw
             // vars.tasks — both consume the run-scoped capture only.
-            expect(cmd).not.toContain('$tasks');
+            expect(JSON.stringify(options)).not.toContain('$tasks');
+            // The run-scoped capture it consumes is registered as the step's artifact.
+            const artifact = def.states
+                .find((s) => s.id === 'metrics-record')
+                ?.onEnter?.find((a) => a.kind === 'run.artifact');
+            expect((artifact?.options as Record<string, unknown> | undefined)?.path).toBe(
+                '.spur/run/${vars.__runId}-wrapup-tasks.json',
+            );
         });
 
         test('the FAIL edge is declared first among metrics-record edges', () => {
@@ -555,8 +570,10 @@ describe('wrapup-pipeline truthfulness (task 0770, feature R8; task 0783, R1-R5)
 
     describe('0824 wrapper fail-closed contract', () => {
         test('each wrap-up wrapper writes FAIL and exits 0 when `spur task wrapup` exits nonzero', () => {
+            // 1608 R2: metrics-record is no longer a shell wrapper — it is a typed command.gate
+            // whose FAIL/BLOCKED status file the transitions read (asserted in its own block), so
+            // only the two post-doc-sync wrapper shells remain here.
             const cases: Array<{ state: string; statusFile: string; marker?: string }> = [
-                { state: 'metrics-record', statusFile: 'wrapup-metrics.status' },
                 // 1147: the two post-doc-sync checks name their own violation in the status file
                 // (the guard routes on the marker, not on the word FAIL).
                 {
@@ -569,7 +586,8 @@ describe('wrapup-pipeline truthfulness (task 0770, feature R8; task 0783, R1-R5)
             for (const [index, { state, statusFile, marker }] of cases.entries()) {
                 const cwd = mkdtempSync(join(tmpdir(), 'wrapup-failclosed-'));
                 try {
-                    const actionIndex = state === 'doc-sync' ? index : 0;
+                    // doc-sync's onEnter[0] is the pre-dispatch snapshot shell; the two checks follow.
+                    const actionIndex = index + 1;
                     const result = spawnSync(
                         'sh',
                         ['-c', String(shellOf(def, state, actionIndex).options?.command ?? '')],

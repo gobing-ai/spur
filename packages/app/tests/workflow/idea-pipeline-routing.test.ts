@@ -66,15 +66,18 @@ function shellCommand(stateId: string, needle: string): string {
  * (1007 R2 deleted the former feature-check duplicate, so ac-generate is the SINGLE writer). Fails
  * safe: missing/corrupt needs-design JSON → `design`; any non-PASS or missing check → `FAIL`.
  */
-export const IDEA_ROUTE_WRITER_COMMAND = [
-    'mkdir -p .spur/run &&',
-    '{ test "$design" = skip -o "$design" = auto -a "$(jq -r .needs_design .spur/run/$__runId-idea-needs-design.json 2>/dev/null)" = false &&',
-    "printf 'skip\\n' > .spur/run/$__runId-idea-design-route.txt ||",
-    "printf 'design\\n' > .spur/run/$__runId-idea-design-route.txt; } &&",
-    '{ test "$(cat .spur/run/$__runId-idea-ac-check.status 2>/dev/null)" = PASS &&',
-    "printf 'PASS\\n' > .spur/run/$__runId-idea-ac-ready.status ||",
-    "printf 'FAIL\\n' > .spur/run/$__runId-idea-ac-ready.status; }",
-].join(' ');
+// 1608 R3: the former single writer is two focused actions (ADR-115 shell cap) — the route
+// derivation and the readiness mirror — and the test harness runs them in declaration order.
+const ROUTE_WRITER_COMMAND =
+    'mkdir -p .spur/run && { test "$design" = skip -o "$design" = auto -a "$(jq -r .needs_design ' +
+    '.spur/run/$__runId-idea-needs-design.json 2>/dev/null)" = false && ' +
+    "printf 'skip\\n' > .spur/run/$__runId-idea-design-route.txt || " +
+    "printf 'design\\n' > .spur/run/$__runId-idea-design-route.txt; }";
+const READINESS_WRITER_COMMAND =
+    '{ test "$(cat .spur/run/$__runId-idea-ac-check.status 2>/dev/null)" = PASS && ' +
+    "printf 'PASS\\n' > .spur/run/$__runId-idea-ac-ready.status || " +
+    "printf 'FAIL\\n' > .spur/run/$__runId-idea-ac-ready.status; }";
+export const IDEA_ROUTE_WRITER_COMMAND = `${ROUTE_WRITER_COMMAND}; ${READINESS_WRITER_COMMAND}`;
 
 const DESIGN_VALUES = ['auto', 'skip'];
 const NEEDS_VALUES: Array<{ label: string; content: string | null }> = [
@@ -158,8 +161,14 @@ describe('idea-pipeline 0945 — route fact writer (R2)', () => {
         );
         expect(writers).toEqual(['ac-generate']);
         const acShells = shellActions('ac-generate').map((a) => String(a.options?.command ?? ''));
-        expect(acShells[acShells.length - 1]).toBe(IDEA_ROUTE_WRITER_COMMAND);
-        expect(acShells[acShells.length - 1]).toContain('idea-ac-check.status');
+        // 1608 R3: the route writer and the readiness mirror are two adjacent focused actions at
+        // the end of ac-generate onEnter; together they are the single writer pair.
+        const routeIndex = acShells.findIndex((command) => command.includes('-idea-design-route.txt'));
+        expect(routeIndex).toBeGreaterThanOrEqual(0);
+        expect(acShells[routeIndex]).toBe(ROUTE_WRITER_COMMAND);
+        expect(acShells[routeIndex + 1]).toBe(READINESS_WRITER_COMMAND);
+        expect(acShells.slice(routeIndex).join('; ')).toBe(IDEA_ROUTE_WRITER_COMMAND);
+        expect(acShells[routeIndex + 1]).toContain('idea-ac-check.status');
     });
 
     test('writer truth table: route folds design×needs_design fail-safe to design; readiness mirrors the recorded check', () => {
@@ -368,11 +377,14 @@ describe('idea-pipeline 1250 R2 — the recorded objective results route under e
         }
         for (const to of ['ac-generate', 'failed'] as const) {
             const command = guardCommand('ac-generate', to);
-            expect(command).toContain('test "$ac_status" != PASS');
+            // 1608 R3: one retry-count read (default 0 via `${r:-0}`) + the status/cap test chain.
+            expect(command).toContain('!= PASS');
+            expect(command).toContain('${r:-0}');
+            expect(countLogicalCommands(command), `ac-generate→${to} segment count`).toBeLessThanOrEqual(3);
             expect(command).not.toContain('$profile');
         }
-        expect(guardCommand('ac-generate', 'ac-generate')).toContain('test "$retry" -lt 3');
-        expect(guardCommand('ac-generate', 'failed')).toContain('test "$retry" -ge 3');
+        expect(guardCommand('ac-generate', 'ac-generate')).toContain('test "${r:-0}" -lt 3');
+        expect(guardCommand('ac-generate', 'failed')).toContain('test "${r:-0}" -ge 3');
     });
 });
 

@@ -1,11 +1,10 @@
 import { expect, test } from 'bun:test';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { applyCliMigrations, EvolutionProposalDao, EvolutionTrialDao } from '@gobing-ai/spur-domain';
 import { createDbAdapter } from '@gobing-ai/ts-db';
 import type { HitlResponder, StateMachineWorkflowDef } from '@gobing-ai/ts-dual-workflow-engine';
-import { parse as parseYaml } from 'yaml';
 import { capture, openWatch } from '../../src/evolution/snapshot';
 import type { AgentService } from '../../src/services/agent-service';
 import { EvolutionService } from '../../src/services/evolution-service';
@@ -63,12 +62,16 @@ test('the engine factory emits evolution.promoted through the canonical event bu
             }),
         } as unknown as WorkflowAppServiceContext;
         const engine = await new WorkflowEngineFactory(ctx).createEngineService();
-        const definition = parseYaml(
-            readFileSync(
-                join(import.meta.dir, '../../../..', 'config', 'workflows-optional', 'rsi-loop.yaml'),
-                'utf-8',
-            ),
-        ) as StateMachineWorkflowDef;
+        // 1609 R1: the shipped rsi-loop definition is retired; the factory canary slice it
+        // exercised is the settlement action alone on a two-state graph.
+        const definition = {
+            kind: 'state-machine',
+            name: 'evolution-canary-fixture',
+            initialState: 'settle',
+            terminalStates: ['done'],
+            states: [{ id: 'settle', onEnter: [{ kind: 'evolution.canary-settle', options: {} }] }, { id: 'done' }],
+            transitions: [{ from: 'settle', to: 'done', guard: { kind: 'always' } }],
+        } as StateMachineWorkflowDef;
         const result = await engine.run(definition, {
             runId: 'factory-canary',
             workdir: dir,

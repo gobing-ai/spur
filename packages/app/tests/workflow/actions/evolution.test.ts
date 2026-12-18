@@ -12,7 +12,6 @@ import {
     type StateMachineWorkflowDef,
     WorkflowEngineHost,
 } from '@gobing-ai/ts-dual-workflow-engine';
-import { parse as parseYaml } from 'yaml';
 import type { AgentService } from '../../../src/services/agent-service';
 import type { RuleService } from '../../../src/services/rule-service';
 import {
@@ -101,12 +100,43 @@ describe('evolution builtins (I623 R4 / I626)', () => {
                     maxWallClockMsPerCycle: () => 60_000,
                 },
             });
-            const definition = parseYaml(
-                readFileSync(
-                    join(import.meta.dir, '../../../../../', 'config', 'workflows-optional', 'rsi-loop.yaml'),
-                    'utf-8',
-                ),
-            ) as StateMachineWorkflowDef;
+            // 1609 R1: the shipped rsi-loop definition is retired; the lease-blocked slice it
+            // exercised (start lease -> guarded terminal edge -> release + receipt) lives inline.
+            const definition = {
+                kind: 'state-machine',
+                name: 'rsi-lease-fixture',
+                initialState: 'start',
+                terminalStates: ['done'],
+                failureStates: ['failed'],
+                vars: { __runId: '', __evolutionLease: '' },
+                states: [
+                    { id: 'start', onEnter: [{ kind: 'evolution.lease', options: {} }] },
+                    {
+                        id: 'done',
+                        onEnter: [
+                            { kind: 'evolution.release', options: {} },
+                            {
+                                kind: 'shell',
+                                options: {
+                                    command: `mkdir -p .spur/run; v="$__evolutionLease"; [ -n "$v" ] || v=unknown; printf '%s\\n' "$v" > ".spur/run/$__runId-rsi-lease.status"`,
+                                },
+                            },
+                        ],
+                    },
+                    { id: 'failed', onEnter: [{ kind: 'evolution.release', options: {} }] },
+                ],
+                transitions: [
+                    {
+                        from: 'start',
+                        to: 'done',
+                        guard: {
+                            kind: 'shell',
+                            options: { command: 'test "$__evolutionLease" = "already-running"' },
+                        },
+                    },
+                    { from: 'start', to: 'failed', guard: { kind: 'always' } },
+                ],
+            } as StateMachineWorkflowDef;
             const result = await new StateMachineDriver({
                 host,
                 persistence: new MemoryWorkflowPersistenceAdapter(),
