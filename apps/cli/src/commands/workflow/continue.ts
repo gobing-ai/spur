@@ -234,8 +234,8 @@ export function registerWorkflowContinueCommand(workflow: Command, context: CliC
                     // 0901 R4: async resume. The target is resolved here (arg or
                     // discovery) so the worker never re-discovers a different run;
                     // the worker always passes --yes and forwards --answer/--force
-                    // and the JSON/no-log flags. Dead-on-arrival workers are invisible
-                    // under nohup, so only the run row leaving its paused/interrupted
+                    // and the JSON/no-log flags. A detached worker may exit before claiming
+                    // the resume, so only the run row leaving its paused/interrupted
                     // state proves the resume actually claimed ownership.
                     if (options.async === true) {
                         const cmd = ['workflow', 'continue', targetId, '--yes'];
