@@ -457,13 +457,15 @@ describe('spur task ready-by-default (0788, fake executor)', () => {
     // Substantive replacements for the template placeholder comments — the same
     // fills that make `task check --as todo` pass with warnings only (verified
     // against the real checker).
+    // SECTION_GUIDANCE comments — what `spur task create` emits once template HTML comments are stripped (1614 R1); escaped for sed BRE.
     const REQ_PLACEHOLDER =
-        '<!-- One R-item per line, exactly `- \\[ \\] R1. <text>` (checkbox + `R<n>.`); `spur task check` flags any other form. Keep empty until requirements are known. -->';
+        '<!-- Optional R-numbered list (R1., R2., …) — referenceable items that map 1:1 to Acceptance Criteria scenarios. -->';
     const AC_PLACEHOLDER =
-        '<!-- Number items AC1, AC2, … (never R<n> — that is the Requirements namespace). Preferred: `Scenario: AC1 — <concrete outcome> (req: R1)` blocks with Given/When/Then, declaring both `ac_altitude: task-local` and `ac_numbering: task-local` for task-local regression criteria (altitude skips only the feature-subset check; numbering makes `(req: R<n>)` count toward requirement coverage). Parsed checkbox rows `- \\[ \\] AC1 — <title>` are supported but never bind requirements — only `Scenario:` titles read `(req: R<n>)`. Bare `- AC1` bullets are legacy unparsed records, not a traceability bypass. Requirements use `- \\[ \\] R1. <text>`, checked at close. Keep empty if this task has no objective AC yet. -->';
+        '<!-- System-tone Given/When/Then (what the SYSTEM does), or a `- \\[ \\]` checklist for sub-tasks. Drives UAT and L4 coverage. -->';
     const DESIGN_PLACEHOLDER =
-        '<!-- Chosen approach, key tradeoffs, invariants, and impacted surfaces. Keep snippets short. -->';
-    const PLAN_PLACEHOLDER = '<!-- Ordered implementation checklist. Fill before moving to todo/wip. -->';
+        '<!-- Decision record — WHAT/WHY. Chosen approach + 1-line reason, rejected alternatives, key signatures (not bodies), invariants. ≤2 illustrative snippets MAX. -->';
+    const PLAN_PLACEHOLDER =
+        '<!-- Ordered checklist or table of implementation steps (not prose). The how-to-execute order within this one task. -->';
 
     beforeAll(async () => {
         isoCwd = join(join(import.meta.dir, '..'), '..', `.tmp-create-task-ready-${Date.now()}`);

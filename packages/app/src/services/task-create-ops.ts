@@ -211,18 +211,21 @@ export class TaskCreateOps {
             taskBodies.Background = `Captured from the creation title: "${input.title}".`;
         }
         // A variant template's own Background body (e.g. review's
-        // `#### Review Findings` input table) is INPUT seeded beneath the
-        // capture line — the old create let it survive whenever no explicit
-        // background overrode it, and template-as-skeleton keeps that. A
-        // supplied/feature-derived background still wins outright.
+        // `#### Review Findings` input table) is INPUT seeded beneath the derived
+        // capture line. It survives an explicit background or a feature-derived one
+        // (1614 R2) unless that background already carries the `#### Review Findings`
+        // heading — appending a second copy would duplicate the table.
         const templateBackground = this.ctx.resolveTemplateBodies?.(variant).Background;
         if (
-            input.background === undefined &&
-            input.featureId === undefined &&
             templateBackground !== undefined &&
-            templateBackground.trim() !== ''
+            templateBackground.trim() !== '' &&
+            !(taskBodies.Background ?? '').includes('#### Review Findings')
         ) {
             taskBodies.Background = `${taskBodies.Background}\n\n${templateBackground}`;
+        }
+        // 1614 R2: a feature-impl task records its parent feature in References.
+        if (variant === 'feature-impl' && input.featureId !== undefined) {
+            taskBodies.References = `- Feature: ${input.featureId}`;
         }
 
         // created_at/updated_at are pre-formatted ISO strings captured once so the

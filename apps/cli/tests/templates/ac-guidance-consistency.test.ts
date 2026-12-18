@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { bundledConfigRoot } from '@gobing-ai/spur-config/loader';
+import { SECTION_GUIDANCE } from '@gobing-ai/spur-domain';
 
 // The AC-guidance comment lives as 8 synchronized copies (task 1061 diff exposed the
 // coupling; 1063 pins it): 6 task templates under the bundled-config root, a condensed
@@ -31,7 +32,7 @@ function extractTemplateComment(src: string, file: string): string {
 }
 
 // Splits a copied comment at the shared-body anchor.
-const BODY_ANCHOR = 'checked at close.';
+const BODY_ANCHOR = 'L3.ac-empty).';
 function bodyAndTail(comment: string): { body: string; tail: string } {
     const i = comment.indexOf(BODY_ANCHOR);
     if (i < 0) {
@@ -81,14 +82,14 @@ describe('AC-guidance comment consistency across copies (1063)', () => {
         expect(drift(bodies, bodyAndTail(reference).body)).toEqual([]);
     });
 
-    test('AC_PLACEHOLDER in task/create.test.ts matches the templates (escaping-insensitive)', () => {
+    test('AC_PLACEHOLDER in task/create.test.ts matches SECTION_GUIDANCE (escaping-insensitive)', () => {
         const src = read('apps/cli/tests/commands/task/create.test.ts');
         const m = src.match(/const AC_PLACEHOLDER =\s*'((?:[^'\\]|\\.)*)';/);
         expect(m).toBeTruthy();
         // The only backslashes in either copy are JS-string escapes; stripping them
         // compares pure content, so escaping choices cannot mask real drift.
         const content = m?.[1]?.replace(/\\/g, '') ?? '';
-        expect(content).toBe(reference.replace(/\\/g, ''));
+        expect(content).toBe(`<!-- ${SECTION_GUIDANCE['Acceptance Criteria']} -->`);
     });
 
     test('condensed style-guide form keeps the load-bearing clauses', () => {

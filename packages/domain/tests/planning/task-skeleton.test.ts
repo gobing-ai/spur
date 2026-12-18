@@ -105,6 +105,61 @@ describe('extractTemplateBodies', () => {
         // Empty History → not included.
         expect(bodies.History).toBeUndefined();
     });
+
+    test('R1: strips HTML authoring comments so comment-only sections become bare', () => {
+        const template = [
+            '---',
+            'schema_version: 1',
+            '---',
+            '',
+            '## {{ WBS }}. {{ NAME }}',
+            '',
+            '### Background',
+            '',
+            '{{ BACKGROUND }}',
+            '',
+            '### Requirements',
+            '',
+            '<!-- One R-item per line -->',
+            '',
+            '### Review',
+            '',
+            '| Severity | File |',
+            '| -------- | ---- |',
+            '| P1       |      |',
+        ].join('\n');
+        const bodies = extractTemplateBodies(template);
+        expect(bodies.Requirements).toBeUndefined();
+        expect(bodies.Background).toBeUndefined();
+        expect(bodies.Review).toContain('| P1');
+    });
+
+    test('R1: keeps literal scaffold next to a stripped comment (review template shape)', () => {
+        const template = [
+            '---',
+            'schema_version: 1',
+            '---',
+            '',
+            '## {{ WBS }}. {{ NAME }}',
+            '',
+            '### Background',
+            '',
+            '{{ BACKGROUND }}',
+            '',
+            '<!-- inline authoring note -->',
+            '',
+            '#### Review Findings',
+            '',
+            '| Severity | File |',
+            '| -------- | ---- |',
+            '| P1       |      |',
+        ].join('\n');
+        const bodies = extractTemplateBodies(template);
+        expect(bodies.Background).toContain('#### Review Findings');
+        expect(bodies.Background).toContain('| P1');
+        expect(bodies.Background).not.toContain('<!--');
+        expect(bodies.Background).not.toContain('{{');
+    });
 });
 
 describe('sectionMatrixSchema', () => {

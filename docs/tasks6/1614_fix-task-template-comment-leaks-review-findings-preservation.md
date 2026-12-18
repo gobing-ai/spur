@@ -1,10 +1,10 @@
 ---
 schema_version: 1
 name: Fix task template comment leaks, Review Findings preservation, and frontmatter alignment
-status: todo
+status: done
 template: feature-impl
 created_at: 2026-12-17T23:12:27.675Z
-updated_at: "2026-12-17T23:29:41.639Z"
+updated_at: "2026-12-18T01:52:26.817Z"
 feature_id: F98
 priority: P2
 tags:
@@ -12,6 +12,8 @@ tags:
   - planning
 estimate_hours: 2.5
 
+done_forced: "false"
+done_reason: unforced close
 ---
 
 ## 1614. Fix task template comment leaks, Review Findings preservation, and frontmatter alignment
@@ -29,16 +31,16 @@ estimate_hours: 2.5
 
 ### Requirements
 
-- [ ] R1. Update `extractTemplateBodies` in `packages/domain/src/planning/task-skeleton.ts:169-182` to strip HTML comments (`/<!--[\s\S]*?-->/g`) alongside `{{ ... }}` tokens so comment-only template sections resolve to empty and `buildTaskSkeleton` emits concise `SECTION_GUIDANCE` while literal scaffold sections (`review.md`'s `Background`/`Plan`/`Review`) remain intact; preserve exported `renderTaskTemplate` unchanged.
-- [ ] R2. Update `TaskCreateOps` (`packages/app/src/services/task-create-ops.ts:218-226`) so `review.md`'s `#### Review Findings` table is preserved when `--feature <id>` or batch `input.background` is supplied (unless `input.background` already contains `#### Review Findings`), and populate `taskBodies.References` with `- Feature: ${input.featureId}` for `feature-impl` when `input.featureId` is supplied.
-- [ ] R3. Align all 6 `config/templates/task/*.md` frontmatter blocks (`template: <variant>`, removing stale `profile`/`type`), rewrite their HTML guidance comments to accurately reflect write-time normalization (`task-section-normalizer.ts`) and `task-check.ts` L3 rules, update `apps/cli/tests/commands/task/create.test.ts:460-466` (to `SECTION_GUIDANCE`) and `apps/cli/tests/templates/ac-guidance-consistency.test.ts` cleanly, add `(req: R<n>)` to all 11 `config/templates/pipeline-eval/*.md` scenarios, and rebuild `apps/cli/config/`.
+- [x] R1. Update `extractTemplateBodies` in `packages/domain/src/planning/task-skeleton.ts:169-182` to strip HTML comments (`/<!--[\s\S]*?-->/g`) alongside `{{ ... }}` tokens so comment-only template sections resolve to empty and `buildTaskSkeleton` emits concise `SECTION_GUIDANCE` while literal scaffold sections (`review.md`'s `Background`/`Plan`/`Review`) remain intact; preserve exported `renderTaskTemplate` unchanged.
+- [x] R2. Update `TaskCreateOps` (`packages/app/src/services/task-create-ops.ts:218-226`) so `review.md`'s `#### Review Findings` table is preserved when `--feature <id>` or batch `input.background` is supplied (unless `input.background` already contains `#### Review Findings`), and populate `taskBodies.References` with `- Feature: ${input.featureId}` for `feature-impl` when `input.featureId` is supplied.
+- [x] R3. Align all 6 `config/templates/task/*.md` frontmatter blocks (`template: <variant>`, removing stale `profile`/`type`), rewrite their HTML guidance comments to accurately reflect write-time normalization (`task-section-normalizer.ts`) and `task-check.ts` L3 rules, update `apps/cli/tests/commands/task/create.test.ts:460-466` (to `SECTION_GUIDANCE`) and `apps/cli/tests/templates/ac-guidance-consistency.test.ts` cleanly, add `(req: R<n>)` to all 11 `config/templates/pipeline-eval/*.md` scenarios, and rebuild `apps/cli/config/`.
 
 **Out of scope / Non-goals:** Changing `config/tasks/section-matrix.yaml`, `TaskCheckService.runL3`, or `done-transition-guard.ts` enforcement semantics; deleting `renderTaskTemplate`.
 
 ### Acceptance Criteria
 
-- [ ] AC1 — Task creation strips HTML template comments and preserves Review Findings (req: R1, R2)
-- [ ] AC2 — Task template frontmatter and guidance comments match task-check behavior (req: R3)
+- [x] AC1 — Task creation strips HTML template comments and preserves Review Findings (req: R1, R2)
+- [x] AC2 — Task template frontmatter and guidance comments match task-check behavior (req: R3)
 
 ### Q&A
 
@@ -66,18 +68,54 @@ estimate_hours: 2.5
 
 ### Solution
 
-<!-- Filled during implementation: file:line change map and concise rationale. -->
+| File | Change |
+| --- | --- |
+| `packages/domain/src/planning/task-skeleton.ts:174-183` | `extractTemplateBodies` strips HTML comments (`/<!--[\s\S]*?-->/g`) with the `{{ … }}` placeholders, so comment-only template sections resolve empty and `buildTaskSkeleton` emits concise `SECTION_GUIDANCE`; literal scaffold (review's `#### Review Findings`, Plan checklist) survives. `renderTaskTemplate` untouched. |
+| `packages/app/src/services/task-create-ops.ts:214-230` | `resolveCandidateShape` appends the variant's template Background (`#### Review Findings`) after any explicit/feature-derived background unless the background already carries that heading; a `feature-impl` task with a feature link gets `taskBodies.References = "- Feature: <id>"`. |
+| `config/templates/task/*.md` (6 files) | Frontmatter `type`/`profile` replaced by `template: <variant>`; guidance comments rewritten to the actual write-time normalization (`task-section-normalizer.ts`) and `task-check.ts` L3 rules (`L3.requirements-empty`, `L3.ac-empty`, `L3.required-section-placeholder`); removed the dead `{{ FEATURE_ID }}` placeholder from `feature-impl.md` References. |
+| `config/templates/pipeline-eval/*.md` (11 files) | Scenario titles carry explicit `(req: R<n>)` bindings. |
+| `apps/cli/tests/commands/task/create.test.ts:460-468` | Placeholders now match the `SECTION_GUIDANCE` comments `spur task create` emits after comment stripping (sed-escaped). |
+| `apps/cli/tests/templates/ac-guidance-consistency.test.ts:34-90` | `BODY_ANCHOR` retargeted to the new AC-comment body; the `AC_PLACEHOLDER` assertion now compares against `SECTION_GUIDANCE['Acceptance Criteria']`. |
+| `apps/cli/tests/commands/task-ac-comment-consistency.test.ts:40-100` | `CORE_END` retargeted; fixture-copy check compares the escaped `AC_PLACEHOLDER` against `SECTION_GUIDANCE`. |
+| `packages/domain/tests/planning/task-skeleton.test.ts:109-160` | Regression tests for comment stripping (comment-only → bare; literal scaffold preserved). |
+| `packages/app/tests/services/task-create-ops.test.ts:120-185` | Regression tests for Review Findings preservation under `--feature` and batch background (no duplicate heading) and `feature-impl` References. |
 
 ### Testing
 
-<!-- Filled during verification: commands run, outcomes, coverage claim or N/A. -->
+**Pipeline verify results**
+
+- Verdict: PASS (from verdict artifact)
+
+| Requirement | Status | Evidence |
+|-------------|--------|----------|
+| R1 | MET | packages/domain/src/planning/task-skeleton.ts:174, packages/domain/tests/planning/task-skeleton.test.ts:109 |
+| R2 | MET | packages/app/src/services/task-create-ops.ts:214, packages/app/tests/services/task-create-ops.test.ts:120 |
+| R3 | MET | cd apps/cli && bun test --timeout 20000 --coverage --coverage-reporter=text tests/commands/task-ac-comment-consistency.test.ts tests/commands/task/create.test.ts tests/templates/ac-guidance-consistency.test.ts (PASS), bun run test-pre-check (PASS) |
+
+| Acceptance Criteria | Status | Evidence Type | Evidence |
+|---------------------|--------|---------------|----------|
+| AC1 | MET | command | cd packages/domain && bun test --timeout 20000 --coverage --coverage-reporter=text tests/planning/task-skeleton.test.ts (PASS), cd packages/app && bun test --timeout 20000 --coverage --coverage-reporter=text tests/services/feature-service.test.ts tests/services/task-create-ops.test.ts (PASS) |
+| AC2 | MET | command | cd apps/cli && bun test --timeout 20000 --coverage --coverage-reporter=text tests/commands/task-ac-comment-consistency.test.ts tests/commands/task/create.test.ts tests/templates/ac-guidance-consistency.test.ts (PASS), bun run test-pre-check (PASS) |
+- Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
 
-<!-- Filled during review: P1-P4 findings, residual risk, and final disposition. -->
+**Verdict: PASS** — requirements R1–R3 and AC1–AC2 MET; no open P1–P3 findings.
+
+| Priority | Dimension | Location | Finding | Disposition |
+| --- | --- | --- | --- | --- |
+| P4 | Correctness | `packages/app/src/services/task-create-ops.ts:222` | The duplicate guard is a literal `#### Review Findings` substring check, so a template whose Background boilerplate carries a different heading would still be appended twice. | Advisory — the guard is scoped to the one shipped template that carries that heading. |
+| P4 | Maintainability | `apps/cli/tests/commands/task/create.test.ts:460-468` | The four sed-escaped `SECTION_GUIDANCE` placeholders are literal copies of domain guidance text, kept in sync by `ac-guidance-consistency.test.ts` (only the AC copy is asserted). | Advisory — pre-existing coupling, now one copy narrower than before. |
+
+Residual risk: none material. Comment stripping is a plain non-greedy regex over template markdown (no nested-comment input), `renderTaskTemplate` is untouched, and the guidance rewrite only changes authoring comments.
 
 ### References
 
 <!-- Links to the parent feature, design docs, related tasks, or external references. -->
 
 ### History
+
+- 2026-12-18T01:51:27.332Z todo → wip (system)
+- 2026-12-18T01:52:25.838Z wip → testing (system)
+- 2026-12-18T01:52:26.813Z testing → done (system)
+

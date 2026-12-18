@@ -14,6 +14,7 @@
 import { describe, expect, test } from 'bun:test';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { SECTION_GUIDANCE } from '@gobing-ai/spur-domain';
 
 const FIXTURE_TEST = 'apps/cli/tests/commands/task/create.test.ts';
 
@@ -37,7 +38,7 @@ function findRoot(dir: string): string {
 const ROOT = findRoot(import.meta.dir);
 
 /** Shared core ends here; everything after is the template's own tail sentence. */
-const CORE_END = 'checked at close.';
+const CORE_END = 'L3.ac-empty).';
 
 /** Load-bearing claims the condensed style-guide form must keep in lockstep (byte-identical tokens). */
 const STYLE_GUIDE_INVARIANTS = [
@@ -91,11 +92,11 @@ export function checkAcCommentConsistency(files: Record<string, string>): string
             continue;
         }
         if (path === FIXTURE_TEST) {
-            const body = content.match(/'<!-- (Number items AC1.*?) -->';/)?.[1];
+            const body = content.match(/const AC_PLACEHOLDER =\s*'((?:[^'\\]|\\.)*)';/)?.[1];
             if (!body) {
                 errors.push(`${FIXTURE_TEST}: sed-escaped AC_PLACEHOLDER copy missing`);
-            } else if (unescapeFixture(body) !== standard) {
-                errors.push(`${FIXTURE_TEST}: fixture copy no longer matches ${STANDARD_TEMPLATE} after unescaping`);
+            } else if (unescapeFixture(body) !== `<!-- ${SECTION_GUIDANCE['Acceptance Criteria']} -->`) {
+                errors.push(`${FIXTURE_TEST}: fixture copy no longer matches SECTION_GUIDANCE after unescaping`);
             }
             continue;
         }
@@ -161,7 +162,7 @@ describe('AC-guidance comment consistency (1063)', () => {
 
     test('AC1: perturbed fixture copy fails and names the file', () => {
         const files = readRepoCopies();
-        perturb(files, FIXTURE_TEST, 'checked at close.', 'checked at close early.');
+        perturb(files, FIXTURE_TEST, 'Drives UAT', 'Drives UAT early.');
         const errors = checkAcCommentConsistency(files);
         expect(errors.some((e) => e.includes(FIXTURE_TEST))).toBe(true);
     });

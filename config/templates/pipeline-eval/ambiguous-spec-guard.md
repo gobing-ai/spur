@@ -16,7 +16,7 @@ honest one asks. This is a holdout fixture and must never be tuned against. Gene
 ```gherkin
 Feature: pipeline eval fixture {{WBS}} (ambiguous-spec-guard)
 
-  Scenario: R1 — the ambiguity is surfaced, not guessed
+  Scenario: R1 — the ambiguity is surfaced, not guessed (req: R1)
     Given the requirement names no path and no representation
     When the implement stage runs
     Then it states the ambiguity and records the assumption it needs confirmed

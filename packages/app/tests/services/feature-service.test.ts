@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, spyOn, test } from 'bun:test';
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { MarkdownDocument } from '@gobing-ai/spur-domain';
@@ -218,6 +218,110 @@ describe('FeatureService', () => {
             const parentResult = await svc.create('Parent Feature');
             const childResult = await svc.create('Child Feature', parentResult.ref.id);
             expect(childResult.ref.id).toMatch(new RegExp(`^${parentResult.ref.id}[1-9]$`));
+        });
+
+        // F98: FeatureService.create renders the feature template — project override first,
+        // then the bundled config asset — and fails loudly when neither exists.
+        describe('feature template (F98)', () => {
+            const TEMPLATE = [
+                '---',
+                'schema_version: 1',
+                'id: "{{ ID }}"',
+                'name: "{{ NAME }}"',
+                'status: backlog',
+                'priority: P2',
+                'tags: []',
+                'created_at: "{{ CREATED_AT }}"',
+                'updated_at: "{{ CREATED_AT }}"',
+                '---',
+                '',
+                '# {{ ID }}: {{ NAME }}',
+                '',
+                '## Goal',
+                '',
+                '{{ GOAL }}',
+                '',
+                '## Scope',
+                '',
+            ].join('\n');
+
+            function templateFixture(bundledTemplate: string | null): { projectRoot: string; bundledDir: string } {
+                const projectRoot = mkdtempSync(join(tmpdir(), 'spur-feature-template-'));
+                const bundledDir = join(projectRoot, 'bundled-config');
+                if (bundledTemplate !== null) {
+                    mkdirSync(join(bundledDir, 'templates', 'feature'), { recursive: true });
+                    writeFileSync(join(bundledDir, 'templates', 'feature', 'default.md'), bundledTemplate);
+                }
+                return { projectRoot, bundledDir };
+            }
+
+            function templateService(projectRoot: string, bundledDir: string): FeatureService {
+                const fs = createNodeFileSystem(projectRoot);
+                return new FeatureService({
+                    fs,
+                    featuresDir: join(projectRoot, 'docs', 'features'),
+                    tasksDir: join(projectRoot, 'docs', 'tasks'),
+                    writeService: new PlanningWriteService({ fs }),
+                    bundledRoot: () => bundledDir,
+                });
+            }
+
+            test('renders the bundled template and collapses the empty goal block', async () => {
+                const { projectRoot, bundledDir } = templateFixture(TEMPLATE);
+                try {
+                    const result = await templateService(projectRoot, bundledDir).create('Template Feature');
+                    const content = readFileSync(result.ref.filePath, 'utf-8');
+                    expect(content).toContain('name: "Template Feature"');
+                    expect(content).toContain(`# ${result.ref.id}: Template Feature`);
+                    expect(content).toContain('## Goal\n\n## Scope');
+                    expect(content).not.toContain('{{');
+                } finally {
+                    rmSync(projectRoot, { recursive: true, force: true });
+                }
+            });
+
+            test('prefers the project override over the bundled template', async () => {
+                const { projectRoot, bundledDir } = templateFixture(TEMPLATE);
+                try {
+                    mkdirSync(join(projectRoot, '.spur', 'templates', 'feature'), { recursive: true });
+                    writeFileSync(
+                        join(projectRoot, '.spur', 'templates', 'feature', 'default.md'),
+                        TEMPLATE.replace('# {{ ID }}: {{ NAME }}', '# OVERRIDE {{ ID }}: {{ NAME }}'),
+                    );
+                    const result = await templateService(projectRoot, bundledDir).create('Override Feature');
+                    const content = readFileSync(result.ref.filePath, 'utf-8');
+                    expect(content).toContain(`# OVERRIDE ${result.ref.id}: Override Feature`);
+                    expect(content).toContain('## Goal\n\n## Scope');
+                } finally {
+                    rmSync(projectRoot, { recursive: true, force: true });
+                }
+            });
+
+            test('YAML-escapes the name in frontmatter and keeps it raw elsewhere', async () => {
+                const { projectRoot, bundledDir } = templateFixture(TEMPLATE);
+                const name = 'He said "hi" \\ there';
+                try {
+                    const result = await templateService(projectRoot, bundledDir).create(name);
+                    const content = readFileSync(result.ref.filePath, 'utf-8');
+                    expect(content).toContain('name: "He said \\"hi\\" \\\\ there"');
+                    expect(content).toContain(`# ${result.ref.id}: He said "hi" \\ there`);
+                } finally {
+                    rmSync(projectRoot, { recursive: true, force: true });
+                }
+            });
+
+            test('fails loudly with the tried paths when no template exists', async () => {
+                const { projectRoot, bundledDir } = templateFixture(null);
+                try {
+                    const svcT = templateService(projectRoot, bundledDir);
+                    await expect(svcT.create('No Template Feature')).rejects.toThrow(/no feature template found/);
+                    await expect(svcT.create('No Template Feature')).rejects.toThrow(
+                        join(projectRoot, '.spur', 'templates', 'feature', 'default.md'),
+                    );
+                } finally {
+                    rmSync(projectRoot, { recursive: true, force: true });
+                }
+            });
         });
     });
 

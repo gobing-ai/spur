@@ -2,11 +2,11 @@
 schema_version: 1
 id: "F98"
 name: "Task and feature template single source of truth"
-status: backlog
+status: active
 priority: P2
 tags: []
 created_at: "2026-12-17T23:10:29.033Z"
-updated_at: "2026-12-17T23:11:20.690Z"
+updated_at: "2026-12-18T01:42:13.506Z"
 ---
 
 # F98: Task and feature template single source of truth
@@ -67,9 +67,12 @@ Feature: Task and feature template single source of truth
 | WBS | Task | Status |
 | --- | ---- | ------ |
 | 1614 | Fix task template comment leaks, Review Findings preservation, and frontmatter alignment | todo |
-| 1613 | Wire FeatureService.create to load templates/feature/default.md with project override | todo |
+| 1613 | Wire FeatureService.create to load templates/feature/default.md with project override | testing |
 <!-- END AUTO-GENERATED -->
 
 ## Notes
 
 ## History
+
+- 2026-12-18T01:42:13.506Z backlog → active (system)
+

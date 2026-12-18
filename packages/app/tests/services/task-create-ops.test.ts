@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, mock, test } from 'bun:test';
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import type { TaskSection } from '@gobing-ai/spur-domain';
 import { createNodeFileSystem } from '@gobing-ai/ts-runtime';
 import { PlanningWriteService } from '../../src/services/planning-write-service';
 import { loadSectionMatrix } from '../../src/services/section-matrix-loader';
@@ -113,5 +114,68 @@ describe('TaskCreateOps.batchCreate parent wire-up', () => {
             { wbs: '0100', rostered: true, transitionedTo: null, errors: [] },
             { wbs: '0200', rostered: false, transitionedTo: null, errors: ['refreshRoster: no plan'] },
         ]);
+    });
+});
+
+describe('TaskCreateOps template bodies (1614 R2)', () => {
+    const REVIEW_TABLE = [
+        '#### Review Findings',
+        '',
+        '| Severity | File | Finding | Recommendation |',
+        '| -------- | ---- | ------- | -------------- |',
+        '| P1       |      |         |                |',
+    ].join('\n');
+
+    function templateOps(
+        host: Partial<TaskService>,
+        templates: Record<string, Partial<Record<TaskSection, string>>>,
+    ): TaskCreateOps {
+        const templateCtx: TaskServiceContext = {
+            ...ctx,
+            resolveTemplateBodies: (variant: string) => templates[variant] ?? {},
+        };
+        return new TaskCreateOps(
+            host as TaskService,
+            templateCtx,
+            writeService,
+            new TaskFeatureLink(templateCtx, writeService),
+            files,
+        );
+    }
+
+    test('review template keeps the Review Findings table when a feature is linked', async () => {
+        const created = await templateOps(
+            { list: mock(async () => []) },
+            { review: { Background: REVIEW_TABLE } },
+        ).create({ title: 'Review the widget', featureId: 'F98', template: 'review' });
+        const content = readFileSync(created.ref.filePath, 'utf-8');
+        expect(content).toContain('#### Review Findings');
+        expect(content).toContain('| Severity | File | Finding | Recommendation |');
+    });
+
+    test('batch background that already carries Review Findings is not duplicated', async () => {
+        const batchFile = join(root, 'batch-review.json');
+        writeFileSync(
+            batchFile,
+            JSON.stringify([{ name: 'Review batch item', template: 'review', background: REVIEW_TABLE }]),
+        );
+        const { children } = await templateOps(
+            { list: mock(async () => []) },
+            { review: { Background: REVIEW_TABLE } },
+        ).batchCreate(batchFile);
+        const first = children[0];
+        expect(first).toBeDefined();
+        if (first === undefined) throw new Error('batch created no child');
+        const content = readFileSync(first.ref.filePath, 'utf-8');
+        expect(content.split('#### Review Findings')).toHaveLength(2);
+    });
+
+    test('feature-impl References names the linked feature', async () => {
+        const created = await templateOps({ list: mock(async () => []) }, { 'feature-impl': {} }).create({
+            title: 'Linked feature work',
+            featureId: 'F98',
+        });
+        const content = readFileSync(created.ref.filePath, 'utf-8');
+        expect(content).toContain('### References\n\n- Feature: F98');
     });
 });

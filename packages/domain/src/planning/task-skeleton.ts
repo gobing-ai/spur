@@ -173,8 +173,13 @@ export function extractTemplateBodies(templateMarkdown: string): Partial<Record<
         if (!CANONICAL_INDEX.has(name)) continue;
         const raw = doc.getSection(name);
         if (raw === null) continue;
-        // getSection returns the body WITHOUT the heading line.
-        const body = raw.replace(/\{\{\s*\w+\s*\}\}/g, '').trim();
+        // getSection returns the body WITHOUT the heading line. Authoring comments are
+        // template guidance, not content — strip them with the `{{ … }}` placeholders so a
+        // comment-only section resolves empty and the skeleton emits SECTION_GUIDANCE instead.
+        const body = raw
+            .replace(/<!--[\s\S]*?-->/g, '')
+            .replace(/\{\{\s*\w+\s*\}\}/g, '')
+            .trim();
         if (body.length === 0) continue;
         bodies[name as TaskSection] = body;
     }

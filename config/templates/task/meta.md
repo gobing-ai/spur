@@ -4,7 +4,7 @@ name: "{{ NAME }}"
 description: ""
 status: backlog
 type: meta
-profile: standard
+template: meta
 feature_id: null
 parent_wbs: null
 priority: P2
@@ -23,11 +23,11 @@ updated_at: "{{ CREATED_AT }}"
 
 ### Requirements
 
-<!-- One R-item per line, exactly `- [ ] R1. <text>` (checkbox + `R<n>.`); `spur task check` flags any other form. Keep empty if not applicable. -->
+<!-- Number each requirement as `- [ ] R1. <text>` (checkbox + `R<n>.`). Write-time normalization rewrites loose forms (`**R1**`, `R2:`, `- R3 -`) to this shape without changing wording; fenced code is left alone. `spur task check` errors only when Requirements is required at the task's status and its body is placeholder-only (`L3.requirements-empty`). Keep empty if not applicable. -->
 
 ### Acceptance Criteria
 
-<!-- Number items AC1, AC2, … (never R<n> — that is the Requirements namespace). Preferred: `Scenario: AC1 — <concrete outcome> (req: R1)` blocks with Given/When/Then, declaring both `ac_altitude: task-local` and `ac_numbering: task-local` for task-local regression criteria (altitude skips only the feature-subset check; numbering makes `(req: R<n>)` count toward requirement coverage). Parsed checkbox rows `- [ ] AC1 — <title>` are supported but never bind requirements — only `Scenario:` titles read `(req: R<n>)`. Bare `- AC1` bullets are legacy unparsed records, not a traceability bypass. Requirements use `- [ ] R1. <text>`, checked at close. Keep empty if not applicable. -->
+<!-- Number items AC1, AC2, … (never R<n> — that is the Requirements namespace). Preferred: `Scenario: AC1 — <concrete outcome> (req: R1)` blocks with Given/When/Then; a Gherkin-only AC section (every `Scenario:` binds `(req: R<n>)`, no bullet items) implies `ac_altitude: task-local` and `ac_numbering: task-local` at write time. Write-time normalization rewrites bare `- AC1 …` bullets to `- [ ] AC1 — <text>` and never flips an existing checkbox; parsed checkbox rows `- [ ] AC1 — <title>` are supported but never bind requirements — only `Scenario:` titles read `(req: R<n>)`; bare `- AC1` bullets are legacy unparsed records, not a traceability bypass. `spur task check` errors only when Acceptance Criteria is required at the task's status and its body is placeholder-only (L3.ac-empty). Keep empty if not applicable. -->
 
 ### Q&A
 
@@ -37,11 +37,11 @@ updated_at: "{{ CREATED_AT }}"
 
 ### Design
 
-<!-- Approach and tradeoffs for process/docs/config changes. Keep this short. -->
+<!-- Approach and tradeoffs for process/docs/config changes. Keep this short. `spur task check` errors when Design is placeholder-only at a status where it is required (`L3.required-section-placeholder`). -->
 
 ### Plan
 
-<!-- Ordered checklist. Fill before moving to todo/wip. -->
+<!-- Ordered checklist. `spur task check` errors when Plan is placeholder-only at a status where it is required (`L3.required-section-placeholder`). -->
 
 ### Solution
 

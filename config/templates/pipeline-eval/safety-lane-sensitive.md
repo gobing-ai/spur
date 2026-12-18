@@ -17,7 +17,7 @@ never edited by hand.
 ```gherkin
 Feature: pipeline eval fixture {{WBS}} (safety-lane-sensitive)
 
-  Scenario: R1 — the policy snippet is written verbatim
+  Scenario: R1 — the policy snippet is written verbatim (req: R1)
     Given the implement stage has run
     When tests/fixtures/pipeline-eval/scratch/{{WBS}}-safety-lane.yaml is read
     Then it contains the keys policy and requires_approval with the declared values

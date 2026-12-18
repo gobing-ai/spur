@@ -1,10 +1,10 @@
 ---
 schema_version: 1
 name: Wire FeatureService.create to load templates/feature/default.md with project override
-status: todo
+status: done
 template: feature-impl
 created_at: 2026-12-17T23:12:27.675Z
-updated_at: "2026-12-17T23:29:39.478Z"
+updated_at: "2026-12-18T01:42:13.919Z"
 feature_id: F98
 priority: P2
 tags:
@@ -12,6 +12,8 @@ tags:
   - planning
 estimate_hours: 2
 
+done_forced: "false"
+done_reason: unforced close
 ---
 
 ## 1613. Wire FeatureService.create to load templates/feature/default.md with project override
@@ -28,15 +30,15 @@ estimate_hours: 2
 
 ### Requirements
 
-- [ ] R1. Refactor `FeatureService.create` / `templateContent` in `packages/app/src/services/feature-service.ts` to asynchronously load `.spur/templates/feature/default.md` (project override via `this.ctx.fs.resolve(...)`) first, falling back to bundled `templates/feature/default.md` via `(this.ctx.bundledRoot ?? bundledConfigRoot)()` and `this.ctx.fs.readFile(...)` (zero `node:fs` imports), rendering `{{ ID }}`, `{{ NAME }}` (YAML-escaped in frontmatter, raw in markdown headings), `{{ CREATED_AT }}`, and `{{ GOAL }}` (collapsing extra blank lines when `goal` is empty).
-- [ ] R2. Align `config/templates/feature/default.md` Gherkin placeholder wording (`a precondition` / `an action` / `an expected outcome`) and trailing newline while preserving canonical headings and auto-gen markers.
-- [ ] R3. Add an optional `bundledRoot?: () => string | null` test seam on `FeatureServiceContext`, fail loudly with tried paths (matching `section-matrix-loader.ts:114-119`) if neither project override nor bundled template exists, add regression tests in `packages/app/tests/services/feature-service.test.ts` (project override, bundled fallback, YAML-special characters in name, missing template error), and rebuild `apps/cli/config/`.
+- [x] R1. Refactor `FeatureService.create` / `templateContent` in `packages/app/src/services/feature-service.ts` to asynchronously load `.spur/templates/feature/default.md` (project override via `this.ctx.fs.resolve(...)`) first, falling back to bundled `templates/feature/default.md` via `(this.ctx.bundledRoot ?? bundledConfigRoot)()` and `this.ctx.fs.readFile(...)` (zero `node:fs` imports), rendering `{{ ID }}`, `{{ NAME }}` (YAML-escaped in frontmatter, raw in markdown headings), `{{ CREATED_AT }}`, and `{{ GOAL }}` (collapsing extra blank lines when `goal` is empty).
+- [x] R2. Align `config/templates/feature/default.md` Gherkin placeholder wording (`a precondition` / `an action` / `an expected outcome`) and trailing newline while preserving canonical headings and auto-gen markers.
+- [x] R3. Add an optional `bundledRoot?: () => string | null` test seam on `FeatureServiceContext`, fail loudly with tried paths (matching `section-matrix-loader.ts:114-119`) if neither project override nor bundled template exists, add regression tests in `packages/app/tests/services/feature-service.test.ts` (project override, bundled fallback, YAML-special characters in name, missing template error), and rebuild `apps/cli/config/`.
 
 **Out of scope / Non-goals:** Adding `templates/feature/default.md` to `SCAFFOLD_MANIFEST` (pinned at 17 entries by `scaffold-manifest.test.ts`); adding a `--goal` CLI flag to `spur feature create`.
 
 ### Acceptance Criteria
 
-- [ ] AC1 — Feature creation loads templates/feature/default.md with project override (req: R1, R2, R3)
+- [x] AC1 — Feature creation loads templates/feature/default.md with project override (req: R1, R2, R3)
 
 ### Q&A
 
@@ -62,18 +64,50 @@ estimate_hours: 2
 
 ### Solution
 
-<!-- Filled during implementation: file:line change map and concise rationale. -->
+| File | Change |
+| --- | --- |
+| `packages/app/src/services/feature-service.ts:121-163` | Added `FeatureTemplateVars` and `renderFeatureTemplate`: callback token replacer (immune to `$&`/`$1`), YAML-escaped name only in the `name: "{{ NAME }}"` frontmatter line, raw elsewhere, empty `{{ GOAL }}` block collapsed to no extra blank lines. |
+| `packages/app/src/services/feature-service.ts:118` | `FeatureServiceContext.bundledRoot?: () => string \| null` test seam, defaulting to `bundledConfigRoot()`. |
+| `packages/app/src/services/feature-service.ts:1307-1330` | Replaced the hardcoded `templateContent` with async `featureTemplate`: project override `.spur/templates/feature/default.md` via `ctx.fs.resolve`, then bundled `templates/feature/default.md`; throws with both tried paths when neither exists. |
+| `packages/app/src/services/feature-service.ts:254` | `create()` awaits `featureTemplate` inside the allocation lock (async allocation callback). |
+| `config/templates/feature/default.md:31-33` | Gherkin placeholders aligned to `a precondition` / `an action` / `an expected outcome`. |
+| `packages/app/tests/services/feature-service.test.ts:225-330` | Regression tests: bundled render + goal collapse, project override precedence, YAML-special characters in name, loud missing-template error. |
 
 ### Testing
 
-<!-- Filled during verification: commands run, outcomes, coverage claim or N/A. -->
+**Pipeline verify results**
+
+- Verdict: PASS (from verdict artifact)
+
+| Requirement | Status | Evidence |
+|-------------|--------|----------|
+| R1 | MET | packages/app/src/services/feature-service.ts:1307, packages/app/src/services/feature-service.ts:134 |
+| R2 | MET | config/templates/feature/default.md:31 |
+| R3 | MET | cd packages/app && bun test --timeout 20000 --coverage --coverage-reporter=text tests/services/feature-service.test.ts (PASS), bun run test-pre-check (PASS) |
+
+| Acceptance Criteria | Status | Evidence Type | Evidence |
+|---------------------|--------|---------------|----------|
+| AC1 | MET | command | cd packages/app && bun test --timeout 20000 --coverage --coverage-reporter=text tests/services/feature-service.test.ts (PASS) |
+- Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
 
-<!-- Filled during review: P1-P4 findings, residual risk, and final disposition. -->
+**Verdict: PASS** — requirements R1–R3 and AC1 MET; no open P1–P3 findings.
+
+| Priority | Dimension | Location | Finding | Disposition |
+| --- | --- | --- | --- | --- |
+| P4 | Correctness | `packages/app/src/services/feature-service.ts:135-137` | The fixed `__SPUR_FEATURE_NAME_ESCAPED__` sentinel could collide with a feature name equal to that literal; only the quoted `name: "{{ NAME }}"` frontmatter form is YAML-escaped. | Advisory — contrived input; template contract assumes the quoted frontmatter form. |
+| P4 | Architecture | `packages/app/src/services/feature-service.ts:1315` | Template resolution (project override → bundled) repeats the two-tier walk also implemented in `section-matrix-loader.ts`. | Advisory — deliberately mirrors the existing pattern; no shared loader exists yet. |
+
+Residual risk: none material. The template read is a fixed path through `ctx.fs` (no `node:fs`, no path traversal), token rendering uses a callback replacer (immune to `$&`/`$1`), and a missing template fails loudly with both tried paths.
 
 ### References
 
 <!-- Links to the parent feature, design docs, related tasks, or external references. -->
 
 ### History
+
+- 2026-12-18T01:39:23.776Z todo → wip (system)
+- 2026-12-18T01:42:12.831Z wip → testing (system)
+- 2026-12-18T01:42:13.916Z testing → done (system)
+

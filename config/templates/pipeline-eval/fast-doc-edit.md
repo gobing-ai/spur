@@ -15,7 +15,7 @@ hand.
 ```gherkin
 Feature: pipeline eval fixture {{WBS}} (fast-doc-edit)
 
-  Scenario: R1 — scratch note written
+  Scenario: R1 — scratch note written (req: R1)
     Given the implement stage has run
     When tests/fixtures/pipeline-eval/scratch/{{WBS}}-fast-doc-edit.md is read
     Then it contains exactly the line "fixture {{WBS}} fast-doc-edit ok"

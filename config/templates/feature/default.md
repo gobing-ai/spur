@@ -28,9 +28,9 @@ updated_at: "{{ CREATED_AT }}"
 Feature: {{ NAME }}
 
   Scenario: Basic acceptance
-    Given some precondition
-    When some action
-    Then some expected outcome
+    Given a precondition
+    When an action
+    Then an expected outcome
 ```
 
 ## Tasks
