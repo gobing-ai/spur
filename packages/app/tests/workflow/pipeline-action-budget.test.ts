@@ -25,7 +25,11 @@ import { parse as parseYaml } from 'yaml';
 // Named in the commit; raising the ratchet here IS the change record.
 // 39 at 1551 R3: the handoff chaining hop adds two actions (the confirm gate and the
 // fleet:auto tagging shell). Named in the commit; raising the ratchet here IS the change record.
-const IDEA_ACTION_BUDGET = 39;
+// 45 at 1608 R2/R3: the feature-create section writes became two command.gates plus their
+// precondition shell (+2), the ac-generate route reader split off its readiness mirror (+1),
+// and the batch-create wrapper split into run+classify and sentinel actions (+2). Named in the
+// commit; raising the ratchet here IS the change record.
+const IDEA_ACTION_BUDGET = 45;
 // 50 at the session finding after 1088: the completion gate needs its own confidence action
 // (the proof-binding stamp must stay the state's last action and under the 800-char shell cap),
 // and `review-fail-triage` adds one decide action — the review-side twin of 0943's failure-class
@@ -52,7 +56,15 @@ const IDEA_ACTION_BUDGET = 39;
 // dispatch (F97: the typed-cert verification needs an attempt-bound manifest) and, after the
 // approval fold, the opt-in evidence-shadow pair (candidate shell + catalog decide; P13). Named in
 // the commits; raising the ratchet here IS the change record.
-const TASK_ACTION_BUDGET = 47;
+// 50 at 1609 R3: the two verification decisions settle their outcomes — one operator-override
+// settlement shell in review (interactive answers only) and one best-effort settlement shell in
+// each terminal state (done -> passed, failed -> failed). Named in the commit; raising the ratchet
+// here IS the change record.
+// 58 at 1608 R2/R3: the ADR-115 shell-lines burndown split the over-cap shells into focused
+// actions (precheck warnings + base sha, the precheck route writer trio, the done feature-sync
+// trio) and the done close registers its verdict + gate receipt as run.artifact (+8). Named in
+// the commit; raising the ratchet here IS the change record.
+const TASK_ACTION_BUDGET = 58;
 
 const WORKFLOWS_DIR = join(import.meta.dir, '../../../../config', 'workflows');
 

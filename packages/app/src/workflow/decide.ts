@@ -2,7 +2,6 @@ import { type DecisionMaker, DecisionTimeoutError } from '@gobing-ai/ts-ai-decis
 import { type ConfidenceLevel, confidenceLevel } from '../decision/confidence-level';
 import { redactAndBound } from '../observability/agent-execution';
 import { evidencePayloadDigest } from './decision-evidence';
-import { defaultDecisionMaker } from './decision-hitl-responder';
 
 /**
  * Non-pausing `decide` action core (task 0941, ADR-125). Pure decision logic shared by the
@@ -124,9 +123,13 @@ export async function runDecide(options: DecideOptions, deps: DecideDeps): Promi
     // Feature switch off (0941 R4): the traditional path — no evidence reads, no provider.
     if (!deps.enabled) return degraded('disabled');
 
+    // 1609 R2: no hardcoded backend fallback — a caller that wants a model injects the maker.
+    // Without one the action degrades to the declared default (`no-backend`), as any failed
+    // maker construction does.
+    if (deps.decisionMaker === undefined) return degraded('no-backend');
     let maker: DecisionMaker;
     try {
-        maker = deps.decisionMaker ? await deps.decisionMaker() : await defaultDecisionMaker();
+        maker = await deps.decisionMaker();
     } catch {
         return degraded('no-backend');
     }

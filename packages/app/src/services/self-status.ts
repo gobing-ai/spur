@@ -3,7 +3,6 @@ import type { SpurConfig } from '@gobing-ai/spur-config';
 import { getProjectsFilePath, resolveProjectHost } from '@gobing-ai/spur-config/loader';
 import { createNodeFileSystem, type FileSystem } from '@gobing-ai/ts-runtime';
 import { getDecisionService } from '../decision/decision-service';
-import { computeDecisionReadiness, type DecisionReadiness } from '../workflow/decision-readiness';
 import { fetchAgentProcesses } from './agent-process-status';
 import { resolveGlobalConfigDir } from './global-seed';
 import { normalizeProjectPath, ProjectRegistry } from './project-registry';
@@ -81,6 +80,19 @@ export interface SelfStatusContext {
     fs?: FileSystem;
 }
 
+/**
+ * DecisionMaker readiness derived from `DecisionService.status()` (1609 R2). `provider` is the
+ * service's effective default maker — never a hardcoded backend name — and `credentialPresent` is
+ * that maker's own static configuration verdict, so a maker that needs no credential reads as
+ * configured and a keyed one reads as missing until its key is present.
+ */
+export interface DecisionMakerReadiness {
+    enabled: boolean;
+    provider: string;
+    credentialPresent: boolean;
+    state: 'disabled' | 'missing-key' | 'configured-not-probed';
+}
+
 /** The full aggregate: legacy fields plus schemaVersion/overallState/sections. */
 export interface SelfStatusAggregate {
     ok: boolean;
@@ -88,7 +100,7 @@ export interface SelfStatusAggregate {
     spurConfig: boolean;
     git: { root: string | null; branch: string | null; dirty: boolean };
     agentSpecs: string[];
-    decisionMaker: DecisionReadiness;
+    decisionMaker: DecisionMakerReadiness;
     schemaVersion: 1;
     overallState: SelfStatusOverallState;
     sections: SelfStatusSections;
@@ -434,7 +446,7 @@ export async function collectSelfStatus(ctx: SelfStatusContext): Promise<SelfSta
             },
         };
 
-        const decisionMaker = decisionMakerSummary(ctx.config, ctx.env);
+        const decisionMaker = await decisionMakerSummary(ctx);
         const [projectsProbe, agentsProbe, decisionsProbe, docsSelfProbe] = await Promise.all([
             bounded(controller, (signal) => probeProjectServer(ctx.cwd, ctx, signal)),
             bounded(controller, (signal) => collectAgents(ctx, signal, agentSpecs)),
@@ -541,19 +553,35 @@ export async function collectSelfStatus(ctx: SelfStatusContext): Promise<SelfSta
 }
 
 /**
- * Offline DecisionMaker readiness: configured intent plus credential presence, never the value.
- * Returns the full `DecisionReadiness` so the legacy `decisionMaker` field keeps every key callers
- * already read (`enabled`, `provider`, `connectivity`, `inlineSupport`).
+ * DecisionMaker readiness from the decision service the status read already builds (1609 R2):
+ * `enabled` is the workflow HITL switch, `provider` the service's effective default maker, and
+ * `credentialPresent` that maker's static configuration verdict — never a credential value.
  */
-function decisionMakerSummary(config: SpurConfig | null, env: Record<string, string | undefined>): DecisionReadiness {
-    return computeDecisionReadiness(
-        config?.workflows?.hitlDecisionMaker === true,
-        typeof env.TYPESAFE_API_KEY === 'string' && env.TYPESAFE_API_KEY.length > 0,
-    );
+async function decisionMakerSummary(ctx: SelfStatusContext): Promise<DecisionMakerReadiness> {
+    try {
+        const status = (
+            await getDecisionService(ctx.config, ctx.cwd, undefined, ctx.embeddedSchemas, ctx.env)
+        ).status();
+        const enabled = status.workflowSwitches.hitlDecisionMaker;
+        const provider = status.effectiveDefaultMaker.name;
+        const credentialPresent =
+            enabled && status.makerCapabilities.some((m) => m.name === provider && m.staticConfigured);
+        return {
+            enabled,
+            provider,
+            credentialPresent,
+            state: !enabled ? 'disabled' : credentialPresent ? 'configured-not-probed' : 'missing-key',
+        };
+    } catch {
+        return { enabled: false, provider: '', credentialPresent: false, state: 'disabled' };
+    }
 }
 
 /** Decision catalog/maker readiness from config only; ledger-backed readiness stays unavailable. */
-async function collectDecisions(ctx: SelfStatusContext, decisionMaker: DecisionReadiness): Promise<SelfStatusSection> {
+async function collectDecisions(
+    ctx: SelfStatusContext,
+    decisionMaker: DecisionMakerReadiness,
+): Promise<SelfStatusSection> {
     const source = 'decision/decision-service.ts';
     const configuredMakers = Object.keys(ctx.config?.decisions?.makers ?? {}).sort();
     const defaultMaker = ctx.config?.decisions?.maker;

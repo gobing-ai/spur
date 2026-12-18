@@ -2,11 +2,11 @@
 schema_version: 1
 id: "D96"
 name: "Workflow and decision facility amplification"
-status: backlog
+status: active
 priority: P1
 tags: []
 created_at: "2026-12-17T23:10:28.290Z"
-updated_at: "2026-12-17T23:11:17.312Z"
+updated_at: "2026-12-18T00:05:24.507Z"
 ---
 
 # D96: Workflow and decision facility amplification
@@ -84,9 +84,12 @@ Feature: Workflow and decision facility amplification
 | 1607 | Harden delegate workflows with failureStates, doctor.probe, requiresCapabilities, and command.gate | todo |
 | 1609 | Retire rsi-loop.yaml, settle decision outcomes, and remove legacy typesafe-only fallbacks | todo |
 | 1608 | Add capability preflight and burn down composition-lint advisories across shipped workflows | todo |
-| 1606 | Migrate history-anatomy.yaml to native decide, command.gate, doctor.probe, and run.artifact | todo |
+| 1606 | Migrate history-anatomy.yaml to native decide, command.gate, doctor.probe, and run.artifact | testing |
 <!-- END AUTO-GENERATED -->
 
 ## Notes
 
 ## History
+
+- 2026-12-18T00:05:24.507Z backlog → active (system)
+

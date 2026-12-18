@@ -51,16 +51,20 @@ describe('status command', () => {
     });
 
     test('reports offline DecisionMaker readiness in JSON, human and envelope output (0911 R7/R10)', async () => {
+        // 1609 R2: readiness now derives from `DecisionService.status()` — the effective default
+        // maker decides who supplies the credential, so a keyed maker (typesafe) is configured
+        // here instead of the implicit kev-local one, which needs no key at all.
+        const typesafe = 'decisions:\n  maker: typesafe\n';
         const cases = [
             { config: '', env: {}, state: 'disabled', credentialPresent: false },
             {
-                config: 'workflows:\n  hitlDecisionMaker: true\n',
+                config: `workflows:\n  hitlDecisionMaker: true\n${typesafe}`,
                 env: {},
                 state: 'missing-key',
                 credentialPresent: false,
             },
             {
-                config: 'workflows:\n  hitlDecisionMaker: true\n',
+                config: `workflows:\n  hitlDecisionMaker: true\n${typesafe}`,
                 env: { TYPESAFE_API_KEY: 'not-a-real-key' },
                 state: 'configured-not-probed',
                 credentialPresent: true,

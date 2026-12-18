@@ -65,15 +65,6 @@ bootstrap:
         # Server boot after an overnight stop still catches the 05:03 tick once (task 1616).
         misfireWindowMs: 43200000
 
-      # Opt-in nightly RSI cycle (feature I623 1496). Commented out by default: it spends model
-      # budget unattended. 05:30 lands after the 05:03 daily report, and the 30-minute timeout
-      # covers the default 20-minute wall cap plus lease release. Single flight is a durable
-      # `resource_leases` row, so a manual `spur workflow run` and this tick never overlap.
-      # - name: rsi-loop
-      #   cron: "30 5 * * *"
-      #   timeoutMs: 1800000
-      #   command: spur --no-logo workflow run config/workflows-optional/rsi-loop.yaml --quiet
-
 # ── Spur app section (validated by spurConfigSchema in
 # @gobing-ai/spur-config) ──
 # Server runtime (port/host/openBrowser) is env-backed via PORT/HOST — not a
@@ -196,6 +187,12 @@ workflows:
 #     anatomy-validation-verdict:
 #       PASS: [clean]
 #       FAIL: [dirty]
+#     task-evidence-support:
+#       supports: [passed]
+#       contradicts: [failed]
+#     gate-evidence:
+#       'yes': [passed, operator-yes]
+#       'no': [failed, operator-no]
 #     executor-failure-class:
 #       resource-exhaustion: [succeeded]
 #       auth: [succeeded]

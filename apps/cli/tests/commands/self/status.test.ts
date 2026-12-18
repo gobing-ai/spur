@@ -259,7 +259,11 @@ describe('spur self status — configured project', () => {
     });
 
     test('never echoes a credential value', async () => {
-        const fx = await fixture('project: fixture\n');
+        // 1609 R2: credential presence is the effective default maker's static-configuration
+        // verdict — the gate is on and the keyed maker (typesafe) is the configured default.
+        const fx = await fixture(
+            'project: fixture\nworkflows:\n  hitlDecisionMaker: true\ndecisions:\n  maker: typesafe\n',
+        );
         try {
             const sentinel = 'sk-sentinel-do-not-print-0123456789';
             const result = await runCli(['self', 'status', '--json'], fx.cwd, {

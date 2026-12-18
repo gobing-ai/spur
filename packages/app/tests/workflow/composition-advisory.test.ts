@@ -13,6 +13,20 @@ import { COMPOSITION_CAPS, type CompositionFinding, countLogicalCommands } from 
 // under /var/folders, away from any repo config, so no ancestor state can alter
 // the measured findings. Validity stays true at the service layer regardless of
 // findings — the CLI turns error-level findings into exit 1.
+//
+// 1608 R3 burndown state (12 agent-run-chars warnings remain; shell-lines and
+// guard-lines are 0 across every shipped workflow):
+//   - protocol/test-pinned non-slash prompts (cannot start with `/`):
+//     delegate-install-sync:request, delegate-upstream-fix:request (the
+//     `delegated-from:` sentinel must lead the body), history-anatomy:enrich /
+//     validate / correct (prompt text pinned by history-anatomy-cli.test.ts and
+//     skill-structure.test.ts).
+//   - slash-eligible but no slash command exists to pin them to (the advisory
+//     has no length threshold — any non-slash prompt warns): idea-pipeline
+//     discovery / feature-create / ac-generate / system-design / decompose /
+//     ready-prepare and wrapup-pipeline doc-sync. Converting these needs a new
+//     public slash command, which is operator-consent surface (AGENTS.md), not a
+//     burndown edit.
 
 function makeCtx(cwd: string) {
     let db: ReturnType<typeof createMigratedDb> | undefined;

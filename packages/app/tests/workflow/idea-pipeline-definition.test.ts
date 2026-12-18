@@ -287,18 +287,36 @@ describe('idea-pipeline definition — Goal/Scope intent artifacts (0515 R1)', (
     });
 
     test('Goal/Scope are persisted through spur feature update and required non-empty', () => {
+        // 1608 R2: the artifact precondition is its own shell; the two writes are command.gates.
         const shells = actions.filter((a) => a.kind === 'shell');
-        const goal = shells.find((c) => c.command.includes('--section Goal'));
-        const scope = shells.find((c) => c.command.includes('--section Scope'));
+        const precondition = shells.find((c) => c.command.includes('test -s .spur/run/$__runId-idea-goal.md'));
+        expect(precondition?.command).toContain('test -s .spur/run/$__runId-idea-scope.md');
 
-        expect(goal?.command).toContain('test -s .spur/run/$__runId-idea-goal.md');
-        expect(goal?.command).toContain(
-            '$spurBin feature update "$featureId" --section Goal --from-file .spur/run/$__runId-idea-goal.md',
-        );
-        expect(scope?.command).toContain('test -s .spur/run/$__runId-idea-scope.md');
-        expect(scope?.command).toContain(
-            '$spurBin feature update "$featureId" --section Scope --from-file .spur/run/$__runId-idea-scope.md',
-        );
+        const gates = (featureCreate?.onEnter ?? [])
+            .filter((a) => a.kind === 'command.gate')
+            .map((a) => a.options as { id?: string; args?: string[]; softFail?: boolean });
+        const goal = gates.find((g) => g.id === 'goal-section');
+        const scope = gates.find((g) => g.id === 'scope-section');
+        expect(goal?.args).toEqual([
+            'feature',
+            'update',
+            '${vars.featureId}',
+            '--section',
+            'Goal',
+            '--from-file',
+            '.spur/run/${vars.__runId}-idea-goal.md',
+        ]);
+        expect(scope?.args).toEqual([
+            'feature',
+            'update',
+            '${vars.featureId}',
+            '--section',
+            'Scope',
+            '--from-file',
+            '.spur/run/${vars.__runId}-idea-scope.md',
+        ]);
+        expect(goal?.softFail).toBe(false);
+        expect(scope?.softFail).toBe(false);
     });
 });
 
@@ -391,8 +409,11 @@ describe('idea-pipeline definition — design-review feedback contract (0515 R2)
         }
 
         // 0769: exactly one measured check per author/revise boundary (evidence, not ceremony).
-        expect(gates.map((g) => g.state).sort()).toEqual(['ac-generate', 'system-design']);
-        for (const g of gates) {
+        // 1608 R2 adds section-write gates (goal-section/scope-section) — the feature CHECK gates
+        // are the ones whose args carry the `check` verb.
+        const checkGates = gates.filter((g) => g.args?.includes('check') === true);
+        expect(checkGates.map((g) => g.state).sort()).toEqual(['ac-generate', 'system-design']);
+        for (const g of checkGates) {
             expect(g.softFail).toBe(true);
             // biome-ignore lint/suspicious/noTemplateCurlyInString: asserting the literal YAML template, not interpolating
             expect(g.executable).toBe('${vars.spurBin}');
@@ -456,9 +477,12 @@ describe('idea-pipeline definition — task ordering, roster refresh, handoff re
         command: a.options?.command ?? '',
         input: a.options?.input ?? '',
     }));
-    const batchRunCmd =
-        DEF.states.find((s) => s.id === 'batch-create-run')?.onEnter?.find((a) => a.kind === 'shell')?.options
-            ?.command ?? '';
+    // 1608 R3: the atomic capture is three adjacent shells (dedupe/clean, run+classify,
+    // sentinel) — the behavioral contract below is the three in declaration order.
+    const batchRunCmd = (DEF.states.find((s) => s.id === 'batch-create-run')?.onEnter ?? [])
+        .filter((a) => a.kind === 'shell')
+        .map((a) => a.options?.command ?? '')
+        .join('; ');
     const finalizeCmd =
         DEF.states.find((s) => s.id === 'handoff-finalize')?.onEnter?.find((a) => a.kind === 'shell')?.options
             ?.command ?? '';
@@ -516,7 +540,9 @@ describe('idea-pipeline definition — task ordering, roster refresh, handoff re
 
     test('batch-create-run keeps the CLI error for the next decompose attempt (1597 R3)', () => {
         expect(batchRunCmd).toContain('mv "$P-result.json.tmp" "$P-error.json"');
-        expect(batchRunCmd).not.toContain('rm -f "$P-result.json.tmp"');
+        // Re-entry cleanup may remove the temp file, never the kept error (the 1608 R3 split
+        // moved cleanup into its own leading action, so the assertion is scoped to what matters).
+        expect(batchRunCmd).not.toContain('rm -f "$P-error.json"');
         // Re-entry cleanup must not delete the kept error; the retry prompt names it.
         const cleanup = decomposeActions.find(
             (a) => a.kind === 'shell' && a.command.includes('idea-decompose-retry-count'),

@@ -60,6 +60,10 @@ states:
       - kind: agent.run
         onError: continue
         options:
+          # 1608 R1: this stage mutates the tree; the executor must attest these capabilities.
+          requiresCapabilities:
+              fsWrite: available
+              processSpawn: available
           agent: "${vars.agent}"
           role: coder
           cwd: "${vars.__negativeWorkdir}"
@@ -85,6 +89,10 @@ states:
       - kind: agent.run
         onError: continue
         options:
+          # 1608 R1: this stage mutates the tree; the executor must attest these capabilities.
+          requiresCapabilities:
+              fsWrite: available
+              processSpawn: available
           agent: "${vars.agent}"
           role: coder
           cwd: "${vars.__candidateWorkdir}"

@@ -92,6 +92,10 @@ vars:
   focus: ""
   recompute: "false"
   output: ""
+  # 1606 R2: publication target resolved once in `resolve-paths` from the helper's
+  # `-paths.txt` env file and read into this declared var — `command.gate` cannot source
+  # an env file, so the path has to reach the gate as a plain `args` entry.
+  targetPath: ""
   # 0676 R5: omp went quota-dead (HTTP 429) in the 2026-08-25 dogfood. The literal names a
   # currently-reachable executor; `agent.default` in config still overrides via the precedence chain.
   agent: "claude"
@@ -126,6 +130,15 @@ states:
           # reclamation path (unlike the run-record pair and legacy `.log` files, which
           # `spur workflow clean --logs` owns). It is deliberately NOT a run record and is
           # exempt from the catalog record-name sweep (see run-record-catalog.test.ts).
+      # 1606 R3: typed executor preflight before any stage spends a model call. A soft probe —
+      # it always succeeds and records PASS/FAIL to its status file, so the guarded
+      # `start -> resolve-paths` edge (anchored PASS) routes on the status alone.
+      - kind: doctor.probe
+        options:
+          resultFile: .spur/run/${vars.__runId}-doctor-probe.status
+          spurBin: "${vars.spurBin}"
+          agent: "${vars.agent}"
+          role: reviewer
   - id: resolve-paths
     description: >
       Resolve the helper, the skill/contract logic paths, and the publication target once, into a
@@ -142,12 +155,16 @@ states:
             --output "$output" --mode "$mode" --since "$since" --until "$until"
             --focus "$focus" --recompute "$recompute" --run-id "$__runId"
             --out .spur/run/$__runId-paths.txt &&
-            (. .spur/run/$__runId-paths.txt && printf '%s\n' "$HA_SKILL" > .spur/run/$__runId-skill-dir.txt)
+            (. .spur/run/$__runId-paths.txt && printf '%s\n' "$HA_SKILL" > .spur/run/$__runId-skill-dir.txt && printf '%s\n' "$HA_TARGET" > .spur/run/$__runId-target.txt)
       - kind: file.read.into-var
         options:
           path: .spur/run/${vars.__runId}-skill-dir.txt
           var: skillDir
           missing: empty
+      - kind: file.read.into-var
+        options:
+          path: .spur/run/${vars.__runId}-target.txt
+          var: targetPath
 
   - id: analyze
     description: >
@@ -240,10 +257,16 @@ states:
             - .spur/run/${vars.__runId}-candidate.md
             - .spur/run/${vars.__runId}-anatomy-proposals.json
           timeoutMs: ${vars.stepTimeoutMs}
-      - kind: shell
+      # 1606 R2: typed CLI gate — a non-zero helper exit aborts the run (softFail false), as
+      # the shell did, and the outcome lands in its own status file.
+      - kind: command.gate
         options:
-          command: >-
-            $spurBin --no-logo history anatomy-assert-clean --baseline .spur/run/$__runId-baseline-enrich.txt --expect .spur/run/$__runId-candidate.md
+          id: enrich-clean
+          executable: "${vars.spurBin}"
+          args: ["--no-logo", "history", "anatomy-assert-clean", "--baseline", ".spur/run/${vars.__runId}-baseline-enrich.txt", "--expect", ".spur/run/${vars.__runId}-candidate.md"]
+          resultFile: .spur/run/${vars.__runId}-enrich-clean.status
+          softFail: false
+          timeoutMs: 120000
 
   - id: structure-gate
     description: >
@@ -251,11 +274,17 @@ states:
       per-finding fields, no placeholders, evidence anchors. Not reachable on the hit path from
       enrich — always gated before validation.
     onEnter:
-      - kind: shell
+      # 1606 R2: softFail true — the FAIL routes through the structure-gate transition guards
+      # (which read the typed status file), never a raw lifecycle abort.
+      - kind: command.gate
         options:
-          command: >-
-            $spurBin --no-logo history anatomy-check \
-              .spur/run/$__runId-candidate.md > .spur/run/$__runId-structure-gate.txt 2>&1 || true
+          id: anatomy-check
+          executable: "${vars.spurBin}"
+          args: ["--no-logo", "history", "anatomy-check", ".spur/run/${vars.__runId}-candidate.md"]
+          resultFile: .spur/run/${vars.__runId}-anatomy-check.status
+          logFile: .spur/run/${vars.__runId}-anatomy-check.log
+          softFail: true
+          timeoutMs: 120000
 
   - id: validate
     description: >
@@ -288,42 +317,51 @@ states:
           # normalization, so the guard still fails and a real FAIL can never be
           # laundered into a PASS.
           command: >-
-            f=.spur/run/$__runId-validation.txt;
-            if [ -f "$f" ] && ! tail -n 1 "$f" | grep -qx 'Verdict: PASS'; then
-              p=$(grep -cx 'Verdict: PASS' "$f"); q=$(grep -cx 'Verdict: FAIL' "$f");
-              if [ "$p" = 1 ] && [ "$q" = 0 ]; then
-                grep -vx 'Verdict: PASS' "$f" > "$f.tmp" && printf 'Verdict: PASS\n' >> "$f.tmp" && mv "$f.tmp" "$f";
-              fi;
-            fi
-      - kind: shell
-        options:
-          # 1098 ambiguous-verdict rescue (design §5 S6, rescue-only): runs AFTER the
-          # normalization step and only when the artifact is still undecidable — final
-          # line not `Verdict: PASS` and ZERO exact `Verdict: FAIL` lines (zero PASS
-          # lines or several). The catalog decision `anatomy-validation-verdict`
-          # classifies the artifact. `Verdict: PASS` is appended ONLY from a model
-          # answer (source == "model" and value == "PASS"; the jq `// .data.*` arms
-          # also accept the ADR-091 envelope shape); a fallback, a non-model source,
-          # a jq failure or any maker failure appends `Verdict: FAIL`. The zero-FAIL
-          # guard short-circuits BEFORE the maker call, so a deterministic FAIL is
-          # never overturned (AC1) and the 0771 guard/assert-clean stay the
-          # authorities. Separate action from normalization to stay inside the
-          # ADR-115 composition budget (§1.2 shell tier).
-          command: >-
-            f=.spur/run/$__runId-validation.txt;
-            if [ -f "$f" ] && [ "$(grep -cx 'Verdict: FAIL' "$f")" = 0 ] && ! tail -n 1 "$f" | grep -qx 'Verdict: PASS'; then
-              d=$($spurBin decision run anatomy-validation-verdict --evidence "$f" --json || true);
-              v=$(printf '%s' "$d" | jq -r 'if (.source // .data.source) == "model" and (.value // .data.value) == "PASS" then "PASS" else "FAIL" end' 2>/dev/null || printf FAIL);
-              printf 'Verdict: %s\n' "$v" >> "$f" && printf '%s\n' "$(printf '%s' "$d" | jq -r '.invocationId // .data.invocationId // empty' 2>/dev/null)" > ".spur/run/$__runId-anatomy-verdict-invocation.txt";
-            fi
-      # 1489 R7: the assertion's own exit status is the ground truth for `anatomy-validation-verdict`
-      # — recorded against that verdict's invocation, best effort, with the status passed through.
+            [ -f .spur/run/$__runId-validation.txt ] || exit 0; jq -R -s -j -r 'split("\n") as $l | ($l | map(select(. == "Verdict: PASS")) | length) as $p | ($l | map(select(. == "Verdict: FAIL")) | length) as $q | if $p == 1 and $q == 0 then (($l | map(select(. != "Verdict: PASS"))) | if last == "" then .[:-1] + ["Verdict: PASS", ""] else . + ["Verdict: PASS"] end) | join("\n") else $l | join("\n") end' .spur/run/$__runId-validation.txt > .spur/run/$__runId-validation.txt.tmp && mv .spur/run/$__runId-validation.txt.tmp .spur/run/$__runId-validation.txt
+      # 1606 R1: rescue-only evidence writer. Copies the artifact into the decide's evidence
+      # file ONLY while it is still undecidable (final line not `Verdict: PASS`, ZERO exact
+      # `Verdict: FAIL` lines); every other case leaves the file 0 bytes, which is what makes
+      # `skipWhenEvidenceEmpty` skip the maker call — a deterministic verdict never reaches a
+      # model (1098 AC1) and the 0771 guard/assert-clean stay the authorities.
       - kind: shell
         options:
           command: >-
-            inv=$(cat ".spur/run/$__runId-anatomy-verdict-invocation.txt" 2>/dev/null);
-            $spurBin --no-logo history anatomy-assert-clean --baseline .spur/run/$__runId-baseline-validate.txt --expect .spur/run/$__runId-validation.txt || { [ -n "$inv" ] && $spurBin decision outcome "$inv" dirty --source anatomy-assert-clean >/dev/null 2>&1; exit 1; };
-            [ -n "$inv" ] && $spurBin decision outcome "$inv" clean --source anatomy-assert-clean >/dev/null 2>&1; exit 0
+            : > .spur/run/$__runId-validation-ambiguous.txt; if [ -f .spur/run/$__runId-validation.txt ] && ! tail -n 1 .spur/run/$__runId-validation.txt | grep -qx 'Verdict: PASS' && [ "$(grep -cx 'Verdict: FAIL' .spur/run/$__runId-validation.txt)" = 0 ]; then cp .spur/run/$__runId-validation.txt .spur/run/$__runId-validation-ambiguous.txt; fi
+      # 1606 R1: the rescue itself is a native catalog decide over the written evidence. On 0
+      # bytes it degrades to the catalog FAIL fallback with no maker call and no events.
+      - kind: decide
+        options:
+          id: anatomy-validation-verdict
+          decision: anatomy-validation-verdict
+          evidence:
+            - .spur/run/${vars.__runId}-validation-ambiguous.txt
+          skipWhenEvidenceEmpty: true
+          resultFile: .spur/run/${vars.__runId}-anatomy-verdict.decision
+      # The verdict append reads the decide's result row: `Verdict: PASS` ONLY from a model
+      # answer (source == "model" and value == "PASS"); a fallback, a degraded row, a jq
+      # failure or a settled artifact (empty evidence) appends nothing, and a non-PASS row
+      # appends `Verdict: FAIL`.
+      - kind: shell
+        options:
+          command: >-
+            if [ -s .spur/run/$__runId-validation-ambiguous.txt ]; then printf 'Verdict: %s\n' "$(jq -r 'if .source == "model" and .value == "PASS" then "PASS" else "FAIL" end' .spur/run/$__runId-anatomy-verdict.decision 2>/dev/null | grep . || echo FAIL)" >> .spur/run/$__runId-validation.txt; cat .spur/run/$__runId-anatomy-verdict.decision 2>/dev/null | jq -r '.invocationId // empty' > .spur/run/$__runId-anatomy-verdict-invocation.txt; fi
+      # 1606 R2: softFail true — the assertion's outcome is a typed status the settlement
+      # shell reads and settles, so a dirty verdict still records its outcome before exit 1.
+      - kind: command.gate
+        options:
+          id: validate-clean
+          executable: "${vars.spurBin}"
+          args: ["--no-logo", "history", "anatomy-assert-clean", "--baseline", ".spur/run/${vars.__runId}-baseline-validate.txt", "--expect", ".spur/run/${vars.__runId}-validation.txt"]
+          resultFile: .spur/run/${vars.__runId}-validate-clean.status
+          softFail: true
+          timeoutMs: 120000
+      # 1489 R7: the assertion's own typed status is the ground truth for
+      # `anatomy-validation-verdict` — recorded against that verdict's invocation, best
+      # effort, with the status passed through as the shell's exit code.
+      - kind: shell
+        options:
+          command: >-
+            inv=$(jq -r '.invocationId // empty' .spur/run/$__runId-anatomy-verdict.decision 2>/dev/null); o=$(cat .spur/run/$__runId-validate-clean.status 2>/dev/null | jq -R -s -r 'if (split("\n") | index("PASS")) then "clean" else "dirty" end'); [ -n "$inv" ] && $spurBin decision outcome "$inv" "$o" --source anatomy-assert-clean >/dev/null 2>&1; [ "$o" = clean ]
 
   - id: correct
     description: >
@@ -352,15 +390,22 @@ states:
       - kind: agent.run
         options:
           agent: ${vars.agent}
-          input: "Repair .spur/run/${vars.__runId}-candidate.md in place. Read its structure-gate findings, optional validation notes, ${vars.skillDir}/references/report-contract.md, and the ${vars.skillDir}/references/operations.md validate rubric (read those exact paths directly; never run find / or search the filesystem); fix every violation. Use a backticked `.md`/`.ts`/`.json` path or a `path:line` anchor, never `current #/...`; remove placeholders and empty rows; restore the twelve-section order; ensure every problem and positive finding carries the full field set; verify every quantitative claim (counts, durations, percentages, distributions) and every current/baseline full-digest match against .spur/run/${vars.__runId}-history-anatomy-current.json and -baseline.json. Overwrite only the candidate; never launch a workflow."
+          input: "Repair .spur/run/${vars.__runId}-candidate.md in place. Read its structure-gate findings at .spur/run/${vars.__runId}-anatomy-check.log, optional validation notes, ${vars.skillDir}/references/report-contract.md, and the ${vars.skillDir}/references/operations.md validate rubric (read those exact paths directly; never run find / or search the filesystem); fix every violation. Use a backticked `.md`/`.ts`/`.json` path or a `path:line` anchor, never `current #/...`; remove placeholders and empty rows; restore the twelve-section order; ensure every problem and positive finding carries the full field set; verify every quantitative claim (counts, durations, percentages, distributions) and every current/baseline full-digest match against .spur/run/${vars.__runId}-history-anatomy-current.json and -baseline.json. Overwrite only the candidate; never launch a workflow."
           # Declared Layer-1 role (0538 R2): repair reuses enrich-class judgment.
           role: reviewer
           expectFile: .spur/run/${vars.__runId}-candidate.md
+          inputs:
+            - path: .spur/run/${vars.__runId}-anatomy-check.log
+              kind: artifact
           timeoutMs: ${vars.stepTimeoutMs}
-      - kind: shell
+      - kind: command.gate
         options:
-          command: >-
-            $spurBin --no-logo history anatomy-assert-clean --baseline .spur/run/$__runId-baseline-correct.txt --expect .spur/run/$__runId-candidate.md
+          id: correct-clean
+          executable: "${vars.spurBin}"
+          args: ["--no-logo", "history", "anatomy-assert-clean", "--baseline", ".spur/run/${vars.__runId}-baseline-correct.txt", "--expect", ".spur/run/${vars.__runId}-candidate.md"]
+          resultFile: .spur/run/${vars.__runId}-correct-clean.status
+          softFail: false
+          timeoutMs: 120000
 
   - id: refresh-provenance
     description: >
@@ -409,9 +454,17 @@ states:
       - kind: shell
         options:
           command: >-
-            . .spur/run/$__runId-paths.txt;
-            mkdir -p "$(dirname "$HA_TARGET")";
-            $spurBin --no-logo history anatomy-publish .spur/run/$__runId-publishable.md "$HA_TARGET"
+            mkdir -p "$(dirname "$targetPath")"
+      # 1606 R2: the publication target arrives as a declared var (`args`), never a sourced
+      # env file; a non-zero helper exit aborts the run before anything is declared published.
+      - kind: command.gate
+        options:
+          id: anatomy-publish
+          executable: "${vars.spurBin}"
+          args: ["--no-logo", "history", "anatomy-publish", ".spur/run/${vars.__runId}-publishable.md", "${vars.targetPath}"]
+          resultFile: .spur/run/${vars.__runId}-anatomy-publish.status
+          softFail: false
+          timeoutMs: 120000
       - kind: shell
         options:
           # I622 (1492 R4): ingest the enrich stage's typed proposal sidecar into the ledger.
@@ -422,6 +475,16 @@ states:
             [ -f .spur/run/$__runId-anatomy-proposals.json ] || exit 0;
             $spurBin workflow proposal-ingest --file .spur/run/$__runId-anatomy-proposals.json --json
             || echo "proposal ingest failed" >&2
+      # 1606 R3: the published report and its provenance are the run's declarable artifacts.
+      - kind: run.artifact
+        options:
+          path: .spur/run/${vars.__runId}-publishable.md
+          artifactKind: history-anatomy-report
+      - kind: run.artifact
+        options:
+          path: .spur/run/${vars.__runId}-provenance.json
+          artifactKind: history-anatomy-provenance
+          requireExisting: true
 
   - id: published
     description: Terminal — report published atomically after a passing validation.
@@ -432,7 +495,16 @@ states:
 transitions:
   - from: start
     to: resolve-paths
-    description: Mode/window grammar validated and paths resolved once (deterministic).
+    description: Executor probe PASS (typed status) — paths resolve next (deterministic).
+    guard:
+      kind: shell
+      options:
+        command: "grep -q '^PASS$' .spur/run/$__runId-doctor-probe.status 2>/dev/null"
+
+  - from: start
+    to: failed
+    terminalReason: failed-check
+    description: Executor probe FAIL/BLOCKED — no usable executor for the agent stages, so the run terminates instead of dispatching.
     guard:
       kind: always
 
@@ -486,7 +558,7 @@ transitions:
     guard:
       kind: shell
       options:
-        command: 'grep -q "^PASS$" .spur/run/$__runId-structure-gate.txt 2>/dev/null'
+        command: 'grep -q "^PASS$" .spur/run/$__runId-anatomy-check.status 2>/dev/null'
   - from: structure-gate
     to: failed
     terminalReason: retry-exhausted
@@ -494,7 +566,7 @@ transitions:
     guard:
       kind: shell
       options:
-        command: '! grep -q "^PASS$" .spur/run/$__runId-structure-gate.txt 2>/dev/null && test "$(cat .spur/run/$__runId-correction-count 2>/dev/null || echo 0)" -ge 2'
+        command: '! grep -q "^PASS$" .spur/run/$__runId-anatomy-check.status 2>/dev/null && test "$(cat .spur/run/$__runId-correction-count 2>/dev/null || echo 0)" -ge 2'
   - from: structure-gate
     to: correct
     description: Structure gate FAIL under the shared two-pass correction cap (0690).

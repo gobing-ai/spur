@@ -128,6 +128,11 @@ vars:
     # Set beside it by the same gate when `decision.mode` is `evidence`: "accepted" when the
     # evidence answered, "deferred" when it could not (1236). Read by the review → done guard.
     approvalStatus: ""
+    # 1609 R3: the gate-evidence catalog serve's invocation id, set by hitl.confirm so the
+    # review's operator-override settlement and the terminal states can record its outcome.
+    __decisionInvocationId: ""
+    # 1608 R3: the resolved feature id the done close syncs (read from the run-scoped capture).
+    featureId: ""
     # P13 1590: shadow evidence decision pilot. OFF by default (empty ≠ "true"): when "" the
     # candidate file stays empty, the decide step degrades without a maker call, and nothing
     # leaves the process. Opt in per run with
@@ -235,29 +240,43 @@ states:
           - kind: shell
             options:
                 command: >-
-                    D=$(git status --porcelain -- . ':(exclude)docs/tasks*' ':(exclude)docs/features' 2>/dev/null); [ -z "$D" ] || printf 'precheck: WARNING - working tree has uncommitted non-corpus changes — commit or stash before starting a new task:\n%s\n' "$D"; C=$(git status --porcelain -- ':(glob)docs/tasks*/**' 2>/dev/null); [ -z "$C" ] || printf 'precheck: NOTE - task corpus has uncommitted changes — review before staging with this task:\n%s\n' "$C"; mkdir -p .spur/run; [ -f ".spur/run/$wbs-base.sha" ] || git rev-parse HEAD > ".spur/run/$wbs-base.sha"; exit 0
+                  G=$(git status --porcelain -- . ':(exclude)docs/tasks*' ':(exclude)docs/features' 2>/dev/null); [ -z "$G" ] || printf 'precheck: WARNING - working tree has uncommitted non-corpus changes — commit or stash before starting a new task:\n%s\n' "$G"
           # (e) auto-profile feature reopen; exit 1 when reactivation fails (0723 R3).
+          # 1608 R3: split for the ADR-115 shell cap (semantics unchanged).
+          - kind: shell
+            options:
+              command: >-
+                C=$(git status --porcelain -- ':(glob)docs/tasks*/**' 2>/dev/null); [ -z "$C" ] || printf 'precheck: NOTE - task corpus has uncommitted changes — review before staging with this task:\n%s\n' "$C"
+          # 1608 R3: split for the ADR-115 shell cap (semantics unchanged).
+          - kind: shell
+            options:
+              command: >-
+                mkdir -p .spur/run; [ -f ".spur/run/$wbs-base.sha" ] || git rev-parse HEAD > ".spur/run/$wbs-base.sha"
           - kind: shell
             options:
                 command: >-
-                    [ "$profile" = auto ] || exit 0; FID=$($spurBin task show $wbs --json 2>/dev/null | jq -r '.feature_id // .frontmatter.feature_id // empty' 2>/dev/null); [ -z "$FID" ] || $spurBin feature sync "$FID" --force 2>/dev/null || $spurBin feature update "$FID" active 2>/dev/null || { echo "precheck: FAIL - feature reactivation $FID failed — feature sync + feature update both errored" >&2; exit 1; }; exit 0
+                  [ "$profile" = auto ] && FID=$($spurBin task show $wbs --json 2>/dev/null | jq -r '.feature_id // .frontmatter.feature_id // empty' 2>/dev/null); [ -z "$FID" ] || $spurBin feature sync "$FID" --force 2>/dev/null || $spurBin feature update "$FID" active 2>/dev/null
           # (e) route-reason lookup and routes log; proportional-routing tests locate it
           # (0759 R1/R5 run-scoped artifact; 0804 R8 run-id safety — one line, no in-scalar `#`).
           - kind: shell
             options:
                 command: >-
-                    id=$(awk 'BEGIN {print (ENVIRON["__runId"] != "" ? ENVIRON["__runId"] : "pipeline-" ENVIRON["wbs"])}');
-                    case "$id" in ''|*[!a-zA-Z0-9_.-]*|*vars.*|*..*) echo 'refusing unsafe run id' >&2; exit 1 ;; esac;
-                    reason=".spur/run/$id-route-reason.txt" log=.spur/memory/task-pipeline-routes.log;
-                    mkdir -p .spur/run .spur/memory && { [ -s "$reason" ] || {
-                    jq -rn --arg m "$mode" '{"fast":"fast:evidence complete+consistent","":"safety:standard verification","unknown":"safety:unknown evidence quality","conflict":"safety:conflicting evidence"}[$m] // "safety:unrecognized evidence (mode=\($m))"' > "$reason.tmp" && mv "$reason.tmp" "$reason";
-                    }; } && { awk -v key="$id $wbs " 'index($0,key)==1 {found=1} END {exit !found}' "$log" 2>/dev/null ||
-                    printf '%s %s %s\n' "$id" "$wbs" "$(cat "$reason")" >> "$log"; }
+                  id=$__runId; [ -n "$id" ] || id=pipeline-$wbs; case "$id" in ''|*[!a-zA-Z0-9_.-]*|*vars.*|*..*) echo 'refusing unsafe run id' >&2; exit 1 ;; esac
 
           # (e) B7 R1 (0894): resolve every declared role ONCE at precheck — pins land
           # in __executor.<role> run vars so stage dispatch performs no doctor call.
           # Soft probe: failures mark the status file and stages degrade to their own
           # resolution; nothing here aborts the run.
+          # 1608 R3: split for the ADR-115 shell cap (semantics unchanged).
+          - kind: shell
+            options:
+              command: >-
+                case "$__runId" in '') id=pipeline-$wbs;; *) id=$__runId;; esac; mkdir -p .spur/run .spur/memory; [ -s ".spur/run/$id-route-reason.txt" ] || jq -rn --arg m "$mode" '{"fast":"fast:evidence complete+consistent","":"safety:standard verification","unknown":"safety:unknown evidence quality","conflict":"safety:conflicting evidence"}[$m] // "safety:unrecognized evidence (mode=\($m))"' > ".spur/run/$id-route-reason.txt"
+          # 1608 R3: split for the ADR-115 shell cap (semantics unchanged).
+          - kind: shell
+            options:
+              command: >-
+                id=$__runId; [ -n "$id" ] || id=pipeline-$wbs; awk -v key="$id $wbs " 'index($0,key)==1 {found=1} END {exit !found}' .spur/memory/task-pipeline-routes.log 2>/dev/null || printf '%s %s %s\n' "$id" "$wbs" "$(cat ".spur/run/$id-route-reason.txt")" >> .spur/memory/task-pipeline-routes.log
           - kind: doctor.probe
             options:
                 resultFile: ".spur/run/${vars.__runId}-precheck-roles.status"
@@ -389,7 +408,7 @@ states:
           - kind: shell
             options:
                 command: >-
-                    mkdir -p .spur/run; n="$(cat .spur/run/$wbs-escalation-count 2>/dev/null || echo 0)"; echo $((n + 1)) > .spur/run/$wbs-escalation-count; [ -s .spur/run/$wbs-question-from ] || echo implement > .spur/run/$wbs-question-from; exit 0
+                  mkdir -p .spur/run; n=$(cat .spur/run/$wbs-escalation-count 2>/dev/null); echo $((n + 1)) > .spur/run/$wbs-escalation-count; [ -s .spur/run/$wbs-question-from ] || echo implement > .spur/run/$wbs-question-from
           # 1555 R6: which stage asked — the answer returns THERE, not to a hard-coded implement.
           - kind: file.read.into-var
             options:
@@ -413,11 +432,7 @@ states:
           - kind: shell
             options:
                 command: >-
-                    test -n "$__hitlInput" -a -s .spur/run/$wbs-question.md || exit 0;
-                    qn="$(cat .spur/run/$wbs-escalation-count 2>/dev/null || echo 0)";
-                    printf '## Q%s\n%s\n\n## A%s\n%s\n' "$qn" "$(cat .spur/run/$wbs-question.md 2>/dev/null)" "$qn" "$__hitlInput" >> .spur/run/$wbs-escalation.md;
-                    rm -f .spur/run/$wbs-question.md .spur/run/$wbs-question-from;
-                    exit 0
+                  test -n "$__hitlInput" -a -s .spur/run/$wbs-question.md || exit 0; qn=$(cat .spur/run/$wbs-escalation-count 2>/dev/null); printf '## Q%s\n%s\n\n## A%s\n%s\n' $((qn)) "$(cat .spur/run/$wbs-question.md 2>/dev/null)" $((qn)) "$__hitlInput" >> .spur/run/$wbs-escalation.md; rm -f .spur/run/$wbs-question.md .spur/run/$wbs-question-from
 
     # ── gate hop (typed quality gate, one state for run/recheck visits) ───────────
     # NOT /sp:dev-unit. That command (sp:code-testing) *extends/generates* tests toward
@@ -454,7 +469,8 @@ states:
           # an unresolved path fails here instead of degrading the run silently.
           - kind: shell
             options:
-                command: 'mkdir -p .spur/run; $spurBin task path $wbs --json | jq -r ".path // .filePath // empty" > ".spur/run/$wbs-taskpath.txt"; task_path="$(cat ".spur/run/$wbs-taskpath.txt")"; if [ -z "$task_path" ]; then echo "gate: task path for $wbs did not resolve - the review evidence has no task spec" >&2; exit 1; fi; sed -n "s/^priority:[[:space:]]*//p" "$task_path" | head -1 | tr -d "[:space:]" | tr "[:lower:]" "[:upper:]" > ".spur/run/$wbs-priority.txt"'
+                command: >-
+                  $spurBin task path $wbs --json | jq -r ".path // .filePath // empty" > ".spur/run/$wbs-taskpath.txt"; test -s ".spur/run/$wbs-taskpath.txt" || { echo "gate: task path for $wbs did not resolve - the review evidence has no task spec" >&2; exit 1; }; sed -n "s/^priority:[[:space:]]*//p" "$(cat ".spur/run/$wbs-taskpath.txt")" | head -1 | tr -d "[:space:]" | tr "[:lower:]" "[:upper:]" > ".spur/run/$wbs-priority.txt"
           - kind: file.read.into-var
             options:
                 path: .spur/run/${vars.wbs}-taskpath.txt
@@ -478,12 +494,12 @@ states:
           - kind: shell
             options:
                 command: >-
-                    mkdir -p .spur/run; if [ -n "$mode" ]; then printf '%s\n' "$mode" > ".spur/run/$wbs-mode.txt"; exit 0; fi; DF=".spur/run/$wbs-diffstat.json"; if ! jq -e 'type == "object"' "$DF" >/dev/null 2>&1; then printf 'safety\n' > ".spur/run/$wbs-mode.txt"; exit 0; fi; jq -r 'if .sensitive == true or ((.insertions // 0) + (.deletions // 0)) > 400 then "safety" elif ((.paths // []) | length) > 0 and ((.paths // []) | all(test("[.](md|mdx|txt)$|(^|/)tests?/|[.](test|spec)[.][cm]?[jt]sx?$"))) then "fast" else empty end' "$DF" 2>/dev/null > ".spur/run/$wbs-mode.txt"; exit 0
+                  if [ -n "$mode" ]; then printf '%s\n' "$mode" > ".spur/run/$wbs-mode.txt"; elif ! jq -e 'type == "object"' ".spur/run/$wbs-diffstat.json" >/dev/null 2>&1; then printf 'safety\n' > ".spur/run/$wbs-mode.txt"; else jq -r 'if .sensitive == true or ((.insertions // 0) + (.deletions // 0)) > 400 then "safety" elif ((.paths // []) | length) > 0 and ((.paths // []) | all(test("[.](md|mdx|txt)$|(^|/)tests?/|[.](test|spec)[.][cm]?[jt]sx?$"))) then "fast" else empty end' ".spur/run/$wbs-diffstat.json" 2>/dev/null > ".spur/run/$wbs-mode.txt"; fi
           # (d) append the route reason for the resolved lane.
           - kind: shell
             options:
                 command: >-
-                    m="$(cat ".spur/run/$wbs-mode.txt" 2>/dev/null)"; RUN_ID="$__runId"; [ -n "$RUN_ID" ] || RUN_ID="pipeline-$wbs"; mkdir -p .spur/memory; printf '%s %s %s\n' "$RUN_ID" "$wbs" "$(jq -rn --arg m "$m" --arg c "$mode" 'if $c != "" then ($c + ":caller-set") else {"fast":"fast:docs/tests-only change","safety":"safety:deterministic-high","":"safety:standard lane"}[$m] // "safety:unrecognized mode" end')" >> .spur/memory/task-pipeline-routes.log
+                  id=$__runId; [ -n "$id" ] || id=pipeline-$wbs; mkdir -p .spur/memory && printf '%s %s %s\n' "$id" "$wbs" "$(jq -rn --arg m "$(cat .spur/run/$wbs-mode.txt 2>/dev/null)" --arg c "$mode" 'if $c != "" then ($c + ":caller-set") else {"fast":"fast:docs/tests-only change","safety":"safety:deterministic-high","":"safety:standard lane"}[$m] // "safety:unrecognized mode" end')" >> .spur/memory/task-pipeline-routes.log
           # (d) review depth from the resolved lane (D65 1239 R2): the fast lane reviews the
           # requirement/AC traceability only — that table is the certification input, so the
           # cheap lane never drops the evidence, it drops the SECUA/architecture passes.
@@ -510,11 +526,11 @@ states:
           - kind: shell
             options:
                 command: >-
-                    mkdir -p .spur/run; V=".spur/run/$__runId-gate-visits"; n="$(cat "$V" 2>/dev/null || echo 0)"; printf '%s\n' "$n" > ".spur/run/$wbs-gate-visit.txt"; echo $((n + 1)) > "$V"; exit 0
+                  mkdir -p .spur/run; n=$(cat .spur/run/$__runId-gate-visits 2>/dev/null); printf '%s\n' $((n)) > ".spur/run/$wbs-gate-visit.txt"; echo $((n + 1)) > ".spur/run/$__runId-gate-visits"
           - kind: shell
             options:
                 command: >-
-                    n="$(cat ".spur/run/$wbs-gate-visit.txt" 2>/dev/null)"; M=run; [ "$n" = 0 ] || M=recheck; [ "$deferQualityGate" = "true" ] && M=deferred; printf '%s\n' "$M" > ".spur/run/$wbs-gate-mode.txt"; exit 0
+                  printf '%s\n' "$(jq -rn --arg n "$(cat .spur/run/$wbs-gate-visit.txt 2>/dev/null)" --arg d "$deferQualityGate" 'if $d == "true" then "deferred" elif $n == "0" then "run" else "recheck" end')" > ".spur/run/$wbs-gate-mode.txt"
           - kind: file.read.into-var
             options:
                 path: .spur/run/${vars.wbs}-gate-mode.txt
@@ -547,7 +563,7 @@ states:
           - kind: shell
             options:
                 command: >-
-                    [ "$gateMode" = recheck ] || exit 0; ID="$(jq -r '.invocationId // empty' ".spur/run/$wbs-failure-class.decision" 2>/dev/null)"; [ -n "$ID" ] || exit 0; $spurBin decision outcome "$ID" --gate-status "$__runId" --source gate-recheck --no-logo >/dev/null 2>&1; exit 0
+                  ID="$(jq -r '.invocationId // empty' ".spur/run/$wbs-failure-class.decision" 2>/dev/null)"; [ "$gateMode" = recheck ] && [ -n "$ID" ] && $spurBin decision outcome "$ID" --gate-status "$__runId" --source gate-recheck --no-logo >/dev/null 2>&1 || true
           # (d) failure class of the gate this visit produced (0943 R3): stop → failed
           # before the cap can mislabel it, fix → the bounded remediation hop. A missing or
           # corrupt row fails closed to failed-check. Runs unconditionally (no onEnter
@@ -768,7 +784,7 @@ states:
           - kind: shell
             options:
                 command: >-
-                    mkdir -p .spur/run; S=FAIL; if [ ! -f ".spur/run/$__runId-review-answer.txt" -o "$(cat ".spur/run/$__runId-review-verdict.status" 2>/dev/null)" = PASS ]; then [ "$(jq -r '.verdict // empty' ".spur/run/$wbs-verdict.json" 2>/dev/null)" = PASS ] && S=PASS; fi; printf '%s\n' "$S" > ".spur/run/$wbs-review.status"; exit 0
+                  mkdir -p .spur/run; printf '%s\n' "$([ ! -f ".spur/run/$__runId-review-answer.txt" -o "$(cat ".spur/run/$__runId-review-verdict.status" 2>/dev/null)" = PASS ] && [ "$(jq -r '.verdict // empty' ".spur/run/$wbs-verdict.json" 2>/dev/null)" = PASS ] && echo PASS || echo FAIL)" > ".spur/run/$wbs-review.status"
           # (d) Operator approval as a DECISION POINT, not a state (D65 1239 R1/R5, ADR-140
           # item 5): interactively the operator responder answers; under `profile=auto` the
           # declared binding answers (evidence status var, catalog fallback when the maker
@@ -791,26 +807,25 @@ states:
           - kind: shell
             options:
                 command: >-
-                    mkdir -p .spur/run; A=APPROVED; if [ "$profile" = auto ]; then [ "$__hitlAnswer" = no ] && A=DENIED; else [ "$__hitlAnswer" = yes ] || A=DENIED; fi; printf '%s\n' "$A" > ".spur/run/$wbs-approval.status"; exit 0
+                  mkdir -p .spur/run; printf '%s\n' "$(jq -rn --arg p "$profile" --arg a "$__hitlAnswer" 'if $p == "auto" then (if $a == "no" then "DENIED" else "APPROVED" end) else (if $a == "yes" then "APPROVED" else "DENIED" end) end')" > ".spur/run/$wbs-approval.status"
           # (f) P13 1590 shadow evidence decision — AFTER the review verdict and approval tokens,
           # so the approval evidence snapshot can never include it, and read by NO lifecycle guard.
           # The candidate is the first validated row (requirements, then ACs, in task order) whose
           # status is PARTIAL with recorded evidence — i.e. the deterministic rules resolved
           # neither MET nor UNMET. Off by default: the file stays empty, and the decide step's
           # `skipWhenEvidenceEmpty` degrades to `insufficient` with no maker call and no events.
+          # 1609 R3: an interactive operator answer overrides the maker, so it is the gate-evidence
+          # decision's ground truth (`operator-yes` / `operator-no`); under profile=auto the answer
+          # is the maker's and settles at the terminal state instead, against real completion.
+          - kind: shell
+            options:
+                command: >-
+                  [ "$profile" != auto ] && [ -n "$__decisionInvocationId" ] && $spurBin decision outcome "$__decisionInvocationId" "operator-$(jq -rn --arg a "$__hitlAnswer" 'if $a == "yes" then "yes" else "no" end')" --source operator-override >/dev/null 2>&1 || true
           - kind: shell
             onError: continue
             options:
                 command: >-
-                    C=".spur/run/$__runId-verification-evidence-candidate.md";
-                    : > "$C" && : > ".spur/run/$__runId-verification-evidence.decision" || exit 1;
-                    if [ "$verificationEvidenceShadow" = true ] && [ "$(cat ".spur/run/$__runId-review-evidence.status" 2>/dev/null)" = PASS ]; then
-                    jq -r --slurpfile m ".spur/run/$__runId-review-evidence.json"
-                    'select(.wbs == $ENV.wbs and $m[0].wbs == $ENV.wbs and $m[0].runId == $ENV.__runId and
-                    (.validatedReview | strings | length > 0) and .validatedReview == $m[0].capturedAt)
-                    | first([.requirements[]?, .acceptanceCriteria[]?][] | select(.status == "PARTIAL" and ((.evidence // "") | length > 0)))
-                    | "criterion: \(.id)\nstatus: \(.status)\nevidence: \(.evidence)"' ".spur/run/$wbs-verdict.json" >> "$C" 2>/dev/null;
-                    fi
+                  : > ".spur/run/$__runId-verification-evidence-candidate.md"; : > ".spur/run/$__runId-verification-evidence.decision"; if [ "$verificationEvidenceShadow" = true ] && [ "$(cat ".spur/run/$__runId-review-evidence.status" 2>/dev/null)" = PASS ]; then jq -r --slurpfile m ".spur/run/$__runId-review-evidence.json" 'select(.wbs == $ENV.wbs and $m[0].wbs == $ENV.wbs and $m[0].runId == $ENV.__runId and (.validatedReview | strings | length > 0) and .validatedReview == $m[0].capturedAt) | first([.requirements[]?, .acceptanceCriteria[]?][] | select(.status == "PARTIAL" and ((.evidence // "") | length > 0))) | "criterion: \(.id)\nstatus: \(.status)\nevidence: \(.evidence)"' ".spur/run/$wbs-verdict.json" >> ".spur/run/$__runId-verification-evidence-candidate.md" 2>/dev/null; fi
           - kind: decide
             onError: continue
             options:
@@ -854,13 +869,21 @@ states:
           # task report and the sync is skipped entirely, so task branches never touch feature
           # corpus files. 1004 R4: the sync is a bare `feature sync` — repeated-BLOCKED
           # suppression (0411) lives in the feature sync service itself.
+          # 1608 R3: resolve the feature id to a file, read it into the declared featureId var, then
+          # sync/orphan from the var — three actions, each under the ADR-115 shell cap.
           - kind: shell
             options:
-                command: >-
-                    if [ "$deferFeatureSync" = "true" ]; then echo "feature sync deferred to batch integration" >> ".spur/run/$wbs-report.txt"; else FID="$($spurBin task show $wbs --json 2>/dev/null | jq -r '(.feature_id // .frontmatter.feature_id) // empty' 2>/dev/null)"; if [ -n "$FID" ]; then $spurBin feature sync "$FID" --json || echo "feature sync failed — re-run: $spurBin feature sync $FID" >> ".spur/run/$wbs-report.txt"; else echo "Orphan task $wbs — no feature_id linked — proposal: consider linking to a parent feature." >> ".spur/run/$wbs-report.txt"; fi; fi; exit 0
-          # (c) command.gate owns the done transition with classified transient retry. The verb
-          # runs its own target-aware `task check --as done` (the completion gate) before the
-          # status write, so a task that does not certify a `done` target never stores `done`.
+              command: >-
+                [ "$deferFeatureSync" = "true" ] && echo "feature sync deferred to batch integration" >> ".spur/run/$wbs-report.txt"; $spurBin task show $wbs --json 2>/dev/null | jq -r '(.feature_id // .frontmatter.feature_id) // empty' 2>/dev/null > ".spur/run/$wbs-feature-id.txt"
+          - kind: file.read.into-var
+            options:
+              path: .spur/run/${vars.wbs}-feature-id.txt
+              var: featureId
+              missing: empty
+          - kind: shell
+            options:
+              command: >-
+                [ "$deferFeatureSync" = "true" ] || if [ -n "$featureId" ]; then $spurBin feature sync "$featureId" --json || echo "feature sync failed — re-run: $spurBin feature sync $featureId" >> ".spur/run/$wbs-report.txt"; else echo "Orphan task $wbs — no feature_id linked — proposal: consider linking to a parent feature." >> ".spur/run/$wbs-report.txt"; fi
           - kind: command.gate
             options:
                 id: task-done-transition
@@ -880,7 +903,24 @@ states:
           - kind: shell
             options:
                 command: >-
-                    mkdir -p .spur/memory/sessions; CP_TS="$(date -u +%Y-%m-%dT%H:%M:%SZ)"; CP_COMMIT="$(git rev-parse HEAD 2>/dev/null || echo unknown)"; CP_TREE="$(jq -r .inputDigest ".spur/run/$wbs-check-receipt.json" 2>/dev/null)"; printf '%s\n' '---' 'schema_version: 1' "session_id: $(date -u +%Y-%m-%d)-$wbs" 'workflow: task-pipeline' "run_id: $__runId" "task_wbs: $wbs" 'feature_id: ""' 'phase: done' 'status: done' 'last_gate: gate' "source_commit: $CP_COMMIT" "digest: $CP_TREE" "generated_at: $CP_TS" "updated_at: $CP_TS" "next_action: none - task $wbs complete" 'artifacts:' "  - .spur/run/$wbs-verdict.json" "  - .spur/run/$wbs-check-receipt.json" '---' '' '## Session Notes' '' "Terminal checkpoint for task $wbs (task-pipeline done)." 'Advisory only.' > .spur/memory/sessions/$wbs-checkpoint.md; exit 0
+                  mkdir -p .spur/memory/sessions; printf '%s\n' '---' 'schema_version: 1' "session_id: $(date -u +%Y-%m-%d)-$wbs" 'workflow: task-pipeline' "run_id: $__runId" "task_wbs: $wbs" 'feature_id: ""' 'phase: done' 'status: done' 'last_gate: gate' "source_commit: $(git rev-parse HEAD 2>/dev/null || echo unknown)" "digest: $(jq -r .inputDigest ".spur/run/$wbs-check-receipt.json" 2>/dev/null)" "generated_at: $(date -u +%Y-%m-%dT%H:%M:%SZ)" "updated_at: $(date -u +%Y-%m-%dT%H:%M:%SZ)" "next_action: none - task $wbs complete" 'artifacts:' "  - .spur/run/$wbs-verdict.json" "  - .spur/run/$wbs-check-receipt.json" '---' '' '## Session Notes' '' "Terminal checkpoint for task $wbs (task-pipeline done)." 'Advisory only.' > .spur/memory/sessions/$wbs-checkpoint.md
+          # 1609 R3: closing the task IS the ground truth for the two verification decisions
+          # (task-evidence-support and the review gate-evidence serve). Best effort: a settlement
+          # failure never changes this terminal state.
+          - kind: shell
+            options:
+              command: >-
+                for i in "$(jq -r '.invocationId // empty' ".spur/run/$__runId-verification-evidence.decision" 2>/dev/null)" "$__decisionInvocationId"; do [ -n "$i" ] && $spurBin decision outcome "$i" passed --source task-completion >/dev/null 2>&1; done; true
+          # 1608 R2: the close records the verdict and the gate receipt as the run artifacts.
+          - kind: run.artifact
+            options:
+              path: .spur/run/${vars.wbs}-verdict.json
+              artifactKind: task-verdict
+          - kind: run.artifact
+            options:
+              path: .spur/run/${vars.wbs}-check-receipt.json
+              artifactKind: task-check-receipt
+              requireExisting: false
 
     - id: failed
       description: >
@@ -895,11 +935,13 @@ states:
           - kind: shell
             options:
                 command: >-
-                    n="$(cat .spur/run/$wbs-escalation-count 2>/dev/null || echo 0)";
-                    test "$n" -ge "$maxEscalations" -a -s .spur/run/$wbs-question.md || exit 0;
-                    printf '\n## Escalation bound reached\n\nThe implement step asked an operator question %s times (bound %s) and ended without a resumable answer. Unanswered question:\n\n' "$n" "$maxEscalations" >> .spur/run/$wbs-report.txt;
-                    cat .spur/run/$wbs-question.md >> .spur/run/$wbs-report.txt;
-                    exit 0
+                  n=$(cat .spur/run/$wbs-escalation-count 2>/dev/null); test $((n)) -ge "$maxEscalations" -a -s .spur/run/$wbs-question.md || exit 0; printf '\n## Escalation bound reached\n\nThe implement step asked an operator question %s times (bound %s) and ended without a resumable answer. Unanswered question:\n\n' $((n)) "$maxEscalations" >> .spur/run/$wbs-report.txt; cat .spur/run/$wbs-question.md >> .spur/run/$wbs-report.txt
+          # 1609 R3: a run that ended failed is the ground truth for the two verification decisions
+          # — the task did not complete. Best effort, never changes the terminal state.
+          - kind: shell
+            options:
+                command: >-
+                  for i in "$(jq -r '.invocationId // empty' ".spur/run/$__runId-verification-evidence.decision" 2>/dev/null)" "$__decisionInvocationId"; do [ -n "$i" ] && $spurBin decision outcome "$i" failed --source task-completion >/dev/null 2>&1; done; true
 
 transitions:
     # ── precheck: task check --precheck (size + evidence + four-layer, 1002 R4) → implement; ──

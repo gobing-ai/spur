@@ -238,11 +238,18 @@ export class DecisionService {
     private probeOnlyHub: DecisionHub | undefined;
     /** The probe's own registry, held only so {@link dispose} can release the makers it resolved. */
     private probeRegistry: DecisionMakerRegistry | undefined;
+    /**
+     * The environment this service resolves makers against (1609 R2). Ambient `getEnvVars()` by
+     * default; a caller with an explicit env (self-status tests, a future project env) passes it
+     * through {@link create} so readiness is judged on the caller's env, not the process's.
+     */
+    private readonly env: Record<string, string | undefined>;
 
-    private constructor(resolution: DecisionResolution) {
+    private constructor(resolution: DecisionResolution, env?: Record<string, string | undefined>) {
         this.resolution = resolution;
+        this.env = env ?? getEnvVars();
         this.duplicateIds = new Map(resolution.duplicateIds.map((d) => [d.id, d.sources]));
-        this.registry = buildRegistry(getEnvVars());
+        this.registry = buildRegistry(this.env);
         this.hub = new DecisionHub({ registry: this.registry, defaultMaker: IMPLICIT_MAKER });
         this.catalogErrors.push(...this.loadCatalogs(this.hub));
     }
@@ -293,6 +300,7 @@ export class DecisionService {
         cwd: string,
         sharedRoot?: string,
         embeddedSchemas?: ReadonlyMap<string, string>,
+        env?: Record<string, string | undefined>,
     ): Promise<DecisionService> {
         const resolution = await resolveDecisionCatalogs({
             cwd,
@@ -300,7 +308,7 @@ export class DecisionService {
             sharedRoot,
             embeddedSchemas,
         });
-        return new DecisionService(resolution).withConfig(config);
+        return new DecisionService(resolution, env).withConfig(config);
     }
 
     /**
@@ -351,7 +359,7 @@ export class DecisionService {
     /** Probe-only hub over the same catalogs, with the probe budget on every provider. */
     private probeHub(): DecisionHub {
         if (this.probeOnlyHub !== undefined) return this.probeOnlyHub;
-        const registry = buildRegistry(getEnvVars(), {
+        const registry = buildRegistry(this.env, {
             typesafe: { timeoutMs: PROBE_DRIVER_BUDGET_MS },
             'fm-local': { requestTimeoutMs: PROBE_DRIVER_BUDGET_MS },
         });
@@ -506,7 +514,7 @@ export class DecisionService {
                 await this.hub.decide(id, input as Parameters<DecisionHub['decide']>[1], {
                     maker: makers !== undefined && makers.length > 1 ? makers : name,
                 }),
-                configuredSecretValues(getEnvVars()),
+                configuredSecretValues(this.env),
             );
             const makerEndedAt = Date.now();
             if (log !== undefined) {
@@ -537,7 +545,7 @@ export class DecisionService {
                     confidence: outcome.confidence,
                     maker: outcome.maker,
                     ...(cause !== undefined
-                        ? { error: redactAndBound(cause, configuredSecretValues(getEnvVars()), 512) }
+                        ? { error: redactAndBound(cause, configuredSecretValues(this.env), 512) }
                         : {}),
                 });
             }
@@ -806,7 +814,11 @@ export async function getDecisionService(
     cwd: string,
     sharedRoot?: string,
     embeddedSchemas?: ReadonlyMap<string, string>,
+    env?: Record<string, string | undefined>,
 ): Promise<DecisionService> {
+    // 1609 R2: an explicit env is part of the identity, so it bypasses the process-wide cache —
+    // a readiness read with synthetic env must not be served the ambient-env service.
+    if (env !== undefined) return DecisionService.create(config, cwd, sharedRoot, embeddedSchemas, env);
     // The shared root selects which catalogs load, so it is part of the identity.
     let schemaContextId = embeddedSchemas === undefined ? 0 : schemaContextIds.get(embeddedSchemas);
     if (schemaContextId === undefined && embeddedSchemas !== undefined) {

@@ -1,10 +1,10 @@
 ---
 schema_version: 1
 name: Retire rsi-loop.yaml, settle decision outcomes, and remove legacy typesafe-only fallbacks
-status: todo
+status: done
 template: feature-impl
 created_at: 2026-12-17T23:12:27.674Z
-updated_at: "2026-12-17T23:29:32.367Z"
+updated_at: "2026-12-18T00:19:20.498Z"
 feature_id: D96
 priority: P1
 tags:
@@ -14,6 +14,8 @@ tags:
 estimate_hours: 4
 
 dependencies: ["1606"]
+done_forced: "false"
+done_reason: unforced close
 ---
 
 ## 1609. Retire rsi-loop.yaml, settle decision outcomes, and remove legacy typesafe-only fallbacks
@@ -32,16 +34,16 @@ dependencies: ["1606"]
 
 ### Requirements
 
-- [ ] R1. Retire `config/workflows-optional/rsi-loop.yaml`: delete the YAML, remove `"rsi-loop"` from `config/pipeline-budgets.json:74-80` and the commented schedule from `config/config.example.yaml:70-73`, add a retirement record in `config/workflow-candidates.json`, update `plugins/sp/commands/dev-rsi.md` + `plugins/sp/tests/skill-structure.test.ts:2714` + `promotion-commands.ts:373` comment, and update/retire `rsi-loop-definition.test.ts`, `workflow-engine-evolution.test.ts:68`, and `actions/evolution.test.ts:106`.
-- [ ] R2. Retire `packages/app/src/workflow/decision-readiness.ts` (and its `packages/app/package.json:15` `./decision-readiness` export + `decision-readiness.test.ts`) and `defaultDecisionMaker()` in `packages/app/src/workflow/decision-hitl-responder.ts:331-344`: thread optional `env` into `DecisionService.create` / `getDecisionService`, derive `SelfStatusAggregate.decisionMaker` in `packages/app/src/services/self-status.ts:548-584` from `DecisionService.status()`, degrade/defer cleanly when no maker/service is injected in `decide.ts` / `decision-hitl-responder.ts`, and update `status.test.ts`, `self-status.test.ts`, `decide.test.ts`, `decide.heavy.test.ts`, and `decision-hitl-responder.test.ts`.
-- [ ] R3. Wire outcome settlement for `task-evidence-support` (in `task-pipeline.yaml` `done`/`failed` against task verification outcome) and `gate-evidence` (expose `invocationId?: string | null` on `DecisionProvenance` in `decision-hitl-responder.ts:50-62`, settle interactive operator overrides / downstream completion, update `.spur/config.yaml` + `config.{global,example}.yaml` `outcomeMap` + `catalog-outcome-wiring.test.ts:66`), add optional (`default: ""`) `parameters` blocks to `idea-recommendation`, `needs-design`, and `anatomy-validation-verdict`, and rebuild `apps/cli/config/`.
+- [x] R1. Retire `config/workflows-optional/rsi-loop.yaml`: delete the YAML, remove `"rsi-loop"` from `config/pipeline-budgets.json:74-80` and the commented schedule from `config/config.example.yaml:70-73`, add a retirement record in `config/workflow-candidates.json`, update `plugins/sp/commands/dev-rsi.md` + `plugins/sp/tests/skill-structure.test.ts:2714` + `promotion-commands.ts:373` comment, and update/retire `rsi-loop-definition.test.ts`, `workflow-engine-evolution.test.ts:68`, and `actions/evolution.test.ts:106`.
+- [x] R2. Retire `packages/app/src/workflow/decision-readiness.ts` (and its `packages/app/package.json:15` `./decision-readiness` export + `decision-readiness.test.ts`) and `defaultDecisionMaker()` in `packages/app/src/workflow/decision-hitl-responder.ts:331-344`: thread optional `env` into `DecisionService.create` / `getDecisionService`, derive `SelfStatusAggregate.decisionMaker` in `packages/app/src/services/self-status.ts:548-584` from `DecisionService.status()`, degrade/defer cleanly when no maker/service is injected in `decide.ts` / `decision-hitl-responder.ts`, and update `status.test.ts`, `self-status.test.ts`, `decide.test.ts`, `decide.heavy.test.ts`, and `decision-hitl-responder.test.ts`.
+- [x] R3. Wire outcome settlement for `task-evidence-support` (in `task-pipeline.yaml` `done`/`failed` against task verification outcome) and `gate-evidence` (expose `invocationId?: string | null` on `DecisionProvenance` in `decision-hitl-responder.ts:50-62`, settle interactive operator overrides / downstream completion, update `.spur/config.yaml` + `config.{global,example}.yaml` `outcomeMap` + `catalog-outcome-wiring.test.ts:66`), add optional (`default: ""`) `parameters` blocks to `idea-recommendation`, `needs-design`, and `anatomy-validation-verdict`, and rebuild `apps/cli/config/`.
 
 **Out of scope / Non-goals:** Removing `canary-watch.ts`, `proposal-ingest`, or `workflow memory` (actively used by `serve.ts` and `history-anatomy.yaml`); removing generic `workflows-optional` layer discovery from `promotion-commands.ts`.
 
 ### Acceptance Criteria
 
-- [ ] AC1 — Retired rsi-loop workflow is removed cleanly across config, docs, and tests (req: R1)
-- [ ] AC2 — Decision outcomes settle and legacy typesafe-only decision paths are retired (req: R2, R3)
+- [x] AC1 — Retired rsi-loop workflow is removed cleanly across config, docs, and tests (req: R1)
+- [x] AC2 — Decision outcomes settle and legacy typesafe-only decision paths are retired (req: R2, R3)
 
 ### Q&A
 
@@ -73,18 +75,59 @@ dependencies: ["1606"]
 
 ### Solution
 
-<!-- Filled during implementation: file:line change map and concise rationale. -->
+1609 R1–R3:
+
+- **R1 (rsi-loop retired)** — deleted `config/workflows-optional/rsi-loop.yaml`, `packages/app/tests/workflow/rsi-loop-definition.test.ts` and `decide.heavy.test.ts`; removed the `rsi-loop` budget entry (`config/pipeline-budgets.json`), the commented schedule (`config/config.example.yaml`), the heavy-lane row (`config/test-lanes.json`) and the `spur workflow validate rsi-loop` line in `plugins/sp/commands/dev-rsi.md` (now discloses the retired definition; `plugins/sp/tests/skill-structure.test.ts` updated). Added the retirement record to `config/workflow-candidates.json`; `packages/app/src/workflow/promotion-commands.ts` optional-layer comment made generic. The two tests that read the deleted YAML now carry inline fixtures of the exact slice they exercised (`workflow-engine-evolution.test.ts` canary settle, `actions/evolution.test.ts` lease-blocked graph).
+- **R2 (decision readiness unified on DecisionService)** — deleted `packages/app/src/workflow/decision-readiness.ts` + its `packages/app/package.json` export + its test. `DecisionService.create`/`getDecisionService` take an optional `env` (a custom env bypasses the process-wide cache) and the instance resolves makers against `this.env`. `SelfStatusAggregate.decisionMaker` (`packages/app/src/services/self-status.ts`) is now `DecisionMakerReadiness { enabled, provider, credentialPresent, state }` derived from `DecisionService.status()`: `provider = effectiveDefaultMaker.name`, `credentialPresent` = that maker's `staticConfigured`, gated on the HITL switch. `defaultDecisionMaker()` removed from `decision-hitl-responder.ts` (also dropped from `decide.ts`): an uninjected maker degrades (`no-backend` in decide, `provider-unavailable` + legacy delegate / evidence defer in the responder). Tests updated: `apps/cli/tests/commands/status.test.ts`, `apps/cli/tests/commands/self/status.test.ts`, `packages/app/tests/services/self-status.test.ts`, `decide.test.ts`, `decision-hitl-responder.test.ts`.
+- **R3 (outcome settlement + params)** — `DecisionProvenance.invocationId?: string | null` carries the catalog serve's ledger key; `hitl.confirm` publishes it as the run var `__decisionInvocationId`. `config/workflows/task-pipeline.yaml` settles: `gate-evidence` on an interactive operator override in `review`, both `task-evidence-support` and `gate-evidence` at the terminal states (`done` → `passed`, `failed` → `failed`, `--source task-completion`). `outcomeMap` entries added in `.spur/config.yaml`, `config/config.global.yaml`, `config/config.example.yaml` (`task-evidence-support: supports→[passed]/contradicts→[failed]`; `gate-evidence: yes→[passed, operator-yes]/no→[failed, operator-no]`) with `catalog-outcome-wiring.test.ts` updated. Optional `parameters` with `default: ""` added to `idea-recommendation`/`needs-design` (`featureId`) and `anatomy-validation-verdict` (`runId`). Ratchet + structural pins updated (`pipeline-action-budget.test.ts` 47→50, `task-pipeline-proof-chain.test.ts`).
+- `apps/cli/config/` regenerated via `bun run --filter @gobing-ai/spur build:bundle`.
 
 ### Testing
 
-<!-- Filled during verification: commands run, outcomes, coverage claim or N/A. -->
+**Pipeline verify results**
+
+- Verdict: PASS (from verdict artifact)
+
+| Requirement | Status | Evidence |
+|-------------|--------|----------|
+| R1 | MET | cd packages/app && bun test --timeout 20000 --coverage --coverage-reporter=text tests/decision/decision-service.test.ts tests/services/self-status-gateway.test.ts tests/services/self-status.test.ts tests/services/workflow-engine-evolution.test.ts tests/workflow/actions/decide-catalog.test.ts tests/workflow/actions/decide-optional-catalog.test.ts tests/workflow/actions/evolution.test.ts tests/workflow/actions/hitl-confirm.test.ts tests/workflow/capability-preflight.test.ts tests/workflow/catalog-outcome-wiring.test.ts tests/workflow/decide-validate-catalog.test.ts tests/workflow/decide.test.ts tests/workflow/decision-hitl-responder.test.ts tests/workflow/delegate-workflow-hardening.test.ts tests/workflow/pipeline-action-budget.test.ts tests/workflow/promotion-commands-coverage.test.ts tests/workflow/promotion-commands.test.ts tests/workflow/task-pipeline-proof-chain.test.ts (PASS), cd plugins/sp && bun test --timeout 20000 --coverage --coverage-reporter=text tests/skill-structure.test.ts (PASS), cd packages/app && bun run typecheck (PASS) |
+| R2 | MET | packages/app/src/services/self-status.ts:560, packages/app/src/workflow/decision-hitl-responder.ts:61 |
+| R3 | MET | cd packages/app && bun test --timeout 20000 --coverage --coverage-reporter=text tests/decision/decision-service.test.ts tests/services/self-status-gateway.test.ts tests/services/self-status.test.ts tests/services/workflow-engine-evolution.test.ts tests/workflow/actions/decide-catalog.test.ts tests/workflow/actions/decide-optional-catalog.test.ts tests/workflow/actions/evolution.test.ts tests/workflow/actions/hitl-confirm.test.ts tests/workflow/capability-preflight.test.ts tests/workflow/catalog-outcome-wiring.test.ts tests/workflow/decide-validate-catalog.test.ts tests/workflow/decide.test.ts tests/workflow/decision-hitl-responder.test.ts tests/workflow/delegate-workflow-hardening.test.ts tests/workflow/pipeline-action-budget.test.ts tests/workflow/promotion-commands-coverage.test.ts tests/workflow/promotion-commands.test.ts tests/workflow/task-pipeline-proof-chain.test.ts (PASS), cd apps/cli && bun test --timeout 20000 --coverage --coverage-reporter=text tests/commands/self/status.test.ts tests/commands/status.test.ts tests/workflow-decision-scan.test.ts (PASS), cd packages/app && bun run typecheck (PASS) |
+
+| Acceptance Criteria | Status | Evidence Type | Evidence |
+|---------------------|--------|---------------|----------|
+| AC1 | MET | command | cd packages/app && bun test --timeout 20000 --coverage --coverage-reporter=text tests/decision/decision-service.test.ts tests/services/self-status-gateway.test.ts tests/services/self-status.test.ts tests/services/workflow-engine-evolution.test.ts tests/workflow/actions/decide-catalog.test.ts tests/workflow/actions/decide-optional-catalog.test.ts tests/workflow/actions/evolution.test.ts tests/workflow/actions/hitl-confirm.test.ts tests/workflow/capability-preflight.test.ts tests/workflow/catalog-outcome-wiring.test.ts tests/workflow/decide-validate-catalog.test.ts tests/workflow/decide.test.ts tests/workflow/decision-hitl-responder.test.ts tests/workflow/delegate-workflow-hardening.test.ts tests/workflow/pipeline-action-budget.test.ts tests/workflow/promotion-commands-coverage.test.ts tests/workflow/promotion-commands.test.ts tests/workflow/task-pipeline-proof-chain.test.ts (PASS), cd plugins/sp && bun test --timeout 20000 --coverage --coverage-reporter=text tests/skill-structure.test.ts (PASS) |
+| AC2 | MET | command | cd packages/app && bun test --timeout 20000 --coverage --coverage-reporter=text tests/decision/decision-service.test.ts tests/services/self-status-gateway.test.ts tests/services/self-status.test.ts tests/services/workflow-engine-evolution.test.ts tests/workflow/actions/decide-catalog.test.ts tests/workflow/actions/decide-optional-catalog.test.ts tests/workflow/actions/evolution.test.ts tests/workflow/actions/hitl-confirm.test.ts tests/workflow/capability-preflight.test.ts tests/workflow/catalog-outcome-wiring.test.ts tests/workflow/decide-validate-catalog.test.ts tests/workflow/decide.test.ts tests/workflow/decision-hitl-responder.test.ts tests/workflow/delegate-workflow-hardening.test.ts tests/workflow/pipeline-action-budget.test.ts tests/workflow/promotion-commands-coverage.test.ts tests/workflow/promotion-commands.test.ts tests/workflow/task-pipeline-proof-chain.test.ts (PASS), cd apps/cli && bun test --timeout 20000 --coverage --coverage-reporter=text tests/commands/self/status.test.ts tests/commands/status.test.ts tests/workflow-decision-scan.test.ts (PASS), cd packages/app && bun run typecheck (PASS) |
+- Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
 
-<!-- Filled during review: P1-P4 findings, residual risk, and final disposition. -->
+| Req | Status | Evidence |
+| --- | --- | --- |
+| R1 | MET | rsi-loop.yaml, rsi-loop-definition.test.ts and decide.heavy.test.ts deleted; budgets/example/test-lanes/dev-rsi.md/skill-structure updated; retirement recorded in config/workflow-candidates.json; inline fixtures in the two tests that read the YAML |
+| R2 | MET | packages/app/src/services/self-status.ts:89/:560 — DecisionMakerReadiness from DecisionService.status(); decision-readiness.ts + export + test deleted; defaultDecisionMaker removed; optional `env` threaded into DecisionService |
+| R3 | MET | packages/app/src/workflow/decision-hitl-responder.ts:61 (DecisionProvenance.invocationId), __decisionInvocationId run var from hitl.confirm, task-pipeline review/done/failed settlement shells, outcomeMap in .spur/config.yaml + config.global/example, `default: ""` parameters on the three catalogs |
+
+| AC | Status | Evidence Type | Evidence |
+| --- | --- | --- | --- |
+| AC1 | MET | command | gate:test:packages/app, gate:test:plugins/sp |
+| AC2 | MET | command | gate:test:packages/app, gate:test:apps/cli, gate:typecheck:packages/app |
+
+**Findings**
+- P3 (open, non-blocking): gate-evidence operator-override settlement fires only on interactive answers; under `profile=auto` the terminal states settle passed/failed — a maker yes that still fails records as an incorrect sample (intended).
+- P4: `decisionMaker` dropped `connectivity`/`inlineSupport`; no consumer read them.
+
+Residual risk: settlement shells are covered structurally/unit-level, not by a live terminal-state pipeline run.
+
+Verdict: PASS
 
 ### References
 
 <!-- Links to the parent feature, design docs, related tasks, or external references. -->
 
 ### History
+
+- 2026-12-18T00:18:39.534Z todo → wip (system)
+- 2026-12-18T00:19:19.491Z wip → testing (system)
+- 2026-12-18T00:19:20.494Z testing → done (system)
+

@@ -88,6 +88,23 @@ describe('collectAgentStageRequirements (1505 R2)', () => {
         };
         expect(collectAgentStageRequirements(def)).toEqual([]);
     });
+
+    // 1607 R2: a fleet member id is not a local executor profile, so run-start local
+    // preflight cannot attest it. The member-side pre-spawn guard still enforces the
+    // requirement (`agent-run.ts`); the local check must stay out of its way.
+    test('executor fleet skips local preflight (definition-default vars)', () => {
+        const def = workflow('super-runner', { executor: 'fleet' });
+        expect(collectAgentStageRequirements(def)).toEqual([]);
+    });
+
+    test('executor fleet skips local preflight (runtime var)', () => {
+        const def = workflow('super-runner');
+        expect(collectAgentStageRequirements(def, { executor: 'fleet' })).toEqual([]);
+    });
+
+    test('executor host skips local preflight', () => {
+        expect(collectAgentStageRequirements(workflow('claude'), { executor: 'host' })).toEqual([]);
+    });
 });
 
 describe('preflightAgentCapabilities (1505 R1)', () => {

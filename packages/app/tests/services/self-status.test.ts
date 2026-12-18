@@ -99,10 +99,19 @@ describe('collectSelfStatus — missing evidence is named, not faked', () => {
 describe('collectSelfStatus — no credential leakage', () => {
     test('the presence flag is set and the value never appears', async () => {
         const sentinel = 'sk-abcdef0123456789';
+        // 1609 R2: presence is the effective default maker's own static-configuration verdict, so
+        // the gate is on and a keyed maker (typesafe) is the configured default.
         const aggregate = await collectSelfStatus(
-            baseContext({ env: { PATH: '/usr/bin', TYPESAFE_API_KEY: sentinel } }),
+            baseContext({
+                env: { PATH: '/usr/bin', TYPESAFE_API_KEY: sentinel },
+                config: {
+                    workflows: { hitlDecisionMaker: true },
+                    decisions: { maker: 'typesafe' },
+                } as SelfStatusContext['config'],
+            }),
         );
         expect(aggregate.decisionMaker.credentialPresent).toBe(true);
+        expect(aggregate.decisionMaker.provider).toBe('typesafe');
         expect(JSON.stringify(aggregate)).not.toContain(sentinel);
     });
 });
