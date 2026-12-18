@@ -223,6 +223,8 @@ export interface RunIdRow {
     readonly id: string;
     /** Declared workflow name (`task-lifecycle`, `task-pipeline`, …); null for legacy rows. */
     readonly workflowName: string | null;
+    /** `metadata_json.dryRun === true`: a dry-run probe writes no run record, so no record is owed. */
+    readonly dryRun: boolean;
 }
 
 /**
@@ -233,8 +235,25 @@ export interface RunIdRow {
  */
 export async function listRunIdRows(from: DbAdapter): Promise<RunIdRow[]> {
     return (
-        await from.queryAll<{ id: string; workflow_name: string | null }>('SELECT id, workflow_name FROM runs')
-    ).map((row) => ({ id: row.id, workflowName: row.workflow_name }));
+        await from.queryAll<{ id: string; workflow_name: string | null; metadata_json: string | null }>(
+            'SELECT id, workflow_name, metadata_json FROM runs',
+        )
+    ).map((row) => ({
+        id: row.id,
+        workflowName: row.workflow_name,
+        dryRun: isDryRunMetadata(row.metadata_json),
+    }));
+}
+
+/** `metadata_json.dryRun === true` marks a dry-run probe; malformed metadata reads as not-dry. */
+function isDryRunMetadata(raw: string | null): boolean {
+    if (raw === null || raw === undefined || raw === '') return false;
+    try {
+        const parsed: unknown = JSON.parse(raw);
+        return typeof parsed === 'object' && parsed !== null && (parsed as { dryRun?: unknown }).dryRun === true;
+    } catch {
+        return false;
+    }
 }
 
 /**

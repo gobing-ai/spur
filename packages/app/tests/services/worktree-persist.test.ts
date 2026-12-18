@@ -110,6 +110,42 @@ describe('runPersistOut — the worktree-landing transport (survivor of 1242)', 
         }
     });
 
+    test('a dry-run probe row owes no run record and never blocks persist-out', async () => {
+        // Session finding 2026-12-17: `spur workflow run --dry-run` inserts a runs row with
+        // `metadata_json.dryRun: true` but writes no `.spur/memory/runs/<id>.md` record. persist-out
+        // demanded the record for EVERY row and failed closed, blocking worktree teardown.
+        const from = mkdtempSync(join(tmpdir(), 'spur-persist-dry-from-'));
+        const to = mkdtempSync(join(tmpdir(), 'spur-persist-dry-to-'));
+        try {
+            mkdirSync(join(from, '.spur', 'run'), { recursive: true });
+            const db = await openInlineRunProjectDb(from);
+            try {
+                await db.adapter.run(
+                    `INSERT INTO runs (id, workflow_name, mode, status, agent, external_key, started_at, completed_at,
+                                       metadata_json, created_at, updated_at)
+                     VALUES ('dry-1', 'wrapup-pipeline', 'state-machine', 'failed', NULL, NULL,
+                             '2026-10-17T00:00:00Z', NULL, '{"dryRun":true}', 1, 1)`,
+                );
+            } finally {
+                db.close();
+            }
+            // No record pair is seeded: the dry-run row owes none.
+            const result = await runPersistOut({ from, taskFiles: [], to });
+            expect(result.exitCode).toBe(0);
+            const payload = JSON.parse(result.stdout[0] ?? '{}') as {
+                ok?: boolean;
+                persisted?: number;
+                skipped?: Array<{ id: string; reason: string }>;
+            };
+            expect(payload.ok).toBe(true);
+            expect(payload.persisted).toBe(1);
+            expect((payload.skipped ?? []).filter((s) => s.id === 'dry-1')).toEqual([]);
+        } finally {
+            rmSync(from, { recursive: true, force: true });
+            rmSync(to, { recursive: true, force: true });
+        }
+    });
+
     test('a terminal merged task file reconciles its receiving lifecycle row, best-effort', async () => {
         const from = mkdtempSync(join(tmpdir(), 'spur-persist-recon-from-'));
         const to = mkdtempSync(join(tmpdir(), 'spur-persist-recon-to-'));

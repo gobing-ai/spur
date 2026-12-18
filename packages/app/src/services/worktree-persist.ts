@@ -384,7 +384,10 @@ export async function persistWorktreeRuns(input: PersistWorktreeRunsInput): Prom
         // only for a known bookkeeping lifecycle row (0984 R5) — the record pass reports
         // `record-missing` for its un-cached files.
         const recordBytes = new Map<string, Buffer>();
+        // A dry-run probe (`metadata_json.dryRun`) writes no run record by design, so it owes none.
+        const dryRunIds = new Set(runRows.filter((row) => row.dryRun).map((row) => row.id));
         for (const row of runRows) {
+            if (dryRunIds.has(row.id)) continue;
             const bookkeeping =
                 row.workflowName !== null && row.workflowName !== undefined && isBookkeepingWorkflow(row.workflowName);
             for (const fileName of [`${row.id}.md`, `${row.id}.state.json`]) {
@@ -430,6 +433,7 @@ export async function persistWorktreeRuns(input: PersistWorktreeRunsInput): Prom
                 // 1026: durable record copies must not shift the proof-input tree.
                 ensureDurablePlaneIgnored(toDir);
                 for (const id of recordIds) {
+                    if (dryRunIds.has(id)) continue;
                     for (const fileName of [`${id}.md`, `${id}.state.json`]) {
                         const sourceBytes = recordBytes.get(fileName);
                         if (sourceBytes === undefined) {
@@ -470,6 +474,7 @@ export async function persistWorktreeRuns(input: PersistWorktreeRunsInput): Prom
                 // 1026 R7: carry the durable per-run dirs (the record pair lives inside;
                 // agent sessions and artifacts ride along) with record conflict=skip semantics.
                 for (const id of recordIds) {
+                    if (dryRunIds.has(id)) continue;
                     await carryRunRecordDir(fromRecordsDir, toRecordsDir, '', id, recordSkips, referenceMoves);
                 }
             }
