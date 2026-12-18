@@ -9,7 +9,7 @@ import type {
     ConfiguredStageInfo,
     ProjectFleetSnapshot,
 } from '../projects/useProjectContext';
-import { transportBadge, useProjectContext } from '../projects/useProjectContext';
+import { isRemoteMember, remoteMemberTarget, transportBadge, useProjectContext } from '../projects/useProjectContext';
 
 const fleetUrl = () => `${resolveApiUrl()}/project/fleet`;
 const processesUrl = () => `${resolveApiUrl()}/processes`;
@@ -1070,6 +1070,16 @@ function ExecutorCard({
 function RosterCard({ entry, orchestratorOffline }: { entry: RosterEntry; orchestratorOffline: boolean }) {
     const observed = observedFact(entry, orchestratorOffline);
     const transport = transportBadge(entry.declared);
+    const remote = isRemoteMember(entry.declared);
+    const remoteTarget = remoteMemberTarget(entry.declared);
+    const declaredSummary =
+        entry.declared === null
+            ? 'none'
+            : remote
+              ? `${entry.declared.enabled ? 'enabled' : 'disabled'} · remote transport`
+              : !entry.declared.enabled && entry.declared.capabilityState === 'unknown'
+                ? 'disabled'
+                : `${entry.declared.enabled ? 'enabled' : 'disabled'} · capability ${entry.declared.capabilityState}`;
     // AC1: running + derivable start time only; null for exited/not-started/null startedAt.
     const uptime = entry.observed.status === 'running' ? formatUptime(entry.observed.startedAt) : null;
     return (
@@ -1079,7 +1089,7 @@ function RosterCard({ entry, orchestratorOffline }: { entry: RosterEntry; orches
         >
             <div className="flex items-center gap-2">
                 <span data-roster-role className="font-medium text-spur-text text-sm">
-                    {entry.declared?.role ?? 'member'}
+                    {entry.declared?.role ?? entry.declared?.localId ?? entry.instanceId}
                 </span>
                 {entry.isOrchestrator && (
                     <span data-roster-orchestrator className="text-xs px-1 rounded bg-spur-accent/20 text-spur-accent">
@@ -1097,20 +1107,20 @@ function RosterCard({ entry, orchestratorOffline }: { entry: RosterEntry; orches
                 )}
             </div>
             <div className="mt-1 text-xs text-spur-text-muted">
-                executor{' '}
-                <span data-roster-executor className="font-mono text-spur-text">
-                    {entry.declared?.executor ?? '—'}
+                {remote ? 'target ' : 'executor '}
+                <span
+                    data-roster-executor
+                    className={`font-mono text-spur-text${remote ? ' break-all' : ''}`}
+                    title={remote ? (remoteTarget ?? undefined) : undefined}
+                >
+                    {remote ? (remoteTarget ?? '—') : entry.declared?.executor || '—'}
                 </span>
             </div>
             {/* R2: two labeled facts, never one combined status. */}
             <div className="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-xs">
                 <span data-roster-declared>
                     <span className="text-spur-text-muted">declared:</span>{' '}
-                    <span className="text-spur-text">
-                        {entry.declared === null
-                            ? 'none'
-                            : `${entry.declared.enabled ? 'enabled' : 'disabled'} · capability ${entry.declared.capabilityState}`}
-                    </span>
+                    <span className="text-spur-text">{declaredSummary}</span>
                 </span>
                 <span data-roster-observed>
                     <span className="text-spur-text-muted">observed:</span>{' '}
@@ -1136,13 +1146,19 @@ function RosterCard({ entry, orchestratorOffline }: { entry: RosterEntry; orches
             </div>
             {entry.issues.length > 0 && (
                 <div className="mt-1 space-y-0.5">
-                    {entry.issues.map((issue) => (
-                        <div key={issue} data-roster-issue={issue} className="text-xs">
-                            <span aria-hidden="true">{ISSUE_FACTS[issue].icon}</span>{' '}
-                            <span className="text-spur-text">{ISSUE_FACTS[issue].label}</span>
-                            <span className="text-spur-text-muted"> — {ISSUE_FACTS[issue].action}</span>
-                        </div>
-                    ))}
+                    {entry.issues.map((issue) => {
+                        const actionText =
+                            issue === 'disabled' && entry.declared?.a2aEnv && !entry.declared?.a2a
+                                ? `card address ${entry.declared.a2aEnv} is unset on this host — set it in ~/.config/spur/.env`
+                                : ISSUE_FACTS[issue].action;
+                        return (
+                            <div key={issue} data-roster-issue={issue} className="text-xs">
+                                <span aria-hidden="true">{ISSUE_FACTS[issue].icon}</span>{' '}
+                                <span className="text-spur-text">{ISSUE_FACTS[issue].label}</span>
+                                <span className="text-spur-text-muted"> — {actionText}</span>
+                            </div>
+                        );
+                    })}
                 </div>
             )}
             {observed.action !== null && (

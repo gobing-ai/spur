@@ -104,34 +104,50 @@ test('fallback stages name the registry reasoning skills', async () => {
 });
 
 // ─── 1441 R1: the transport badge, beside the lifecycle states ──────────────────────────────
-test('remote members carry a transport badge and local or undeclared rows carry none', async () => {
+test('remote members carry a transport badge, render remote target without false executor errors, and local rows carry none', async () => {
     const fleet = {
         ...FLEET,
         members: [
             {
                 instanceId: 'proj-coder',
+                localId: 'coder',
+                role: 'coder',
                 executor: 'claude',
                 enabled: true,
                 writeCapable: true,
-                capabilityState: 'native-known',
+                capabilityState: 'available',
             },
             {
                 instanceId: 'proj-a2a',
-                executor: 'claude',
-                enabled: false,
+                localId: 'macmini-coder',
+                executor: '',
+                enabled: true,
                 writeCapable: false,
-                capabilityState: 'unknown',
+                capabilityState: 'unavailable',
                 a2a: 'https://peer.example/.well-known/agent-card.json',
+                a2aEnv: 'MACMINI_A2A_URL',
                 authEnv: 'PEER_TOKEN',
             },
             {
                 instanceId: 'proj-cross',
-                executor: 'claude',
+                localId: 'tslibs-coder',
+                executor: '',
                 enabled: true,
-                writeCapable: true,
-                capabilityState: 'native-known',
+                writeCapable: false,
+                capabilityState: 'unavailable',
                 project: 'other-project',
+                member: 'coder-1',
                 authEnv: 'CROSS_TOKEN',
+            },
+            {
+                instanceId: 'proj-a2a-env',
+                localId: 'macmini-env',
+                executor: '',
+                enabled: false,
+                writeCapable: false,
+                capabilityState: 'unknown',
+                a2aEnv: 'UNSET_PEER_URL',
+                authEnv: 'PEER_TOKEN',
             },
         ],
     };
@@ -146,10 +162,17 @@ test('remote members carry a transport badge and local or undeclared rows carry 
                 exitCode: null,
             },
             {
-                agentId: 'proj-cross',
+                agentId: 'proj-a2a',
                 status: 'running',
                 startedAt: '2026-11-23T00:00:00.000Z',
                 pid: 12,
+                exitCode: null,
+            },
+            {
+                agentId: 'proj-cross',
+                status: 'running',
+                startedAt: '2026-11-23T00:00:00.000Z',
+                pid: 13,
                 exitCode: null,
             },
         ],
@@ -170,8 +193,32 @@ test('remote members carry a transport badge and local or undeclared rows carry 
         view.container.querySelector(`[data-roster-entry="${id}"] [data-roster-transport]`)?.textContent ?? null;
     expect(badge('proj-a2a')).toBe('A2A');
     expect(badge('proj-cross')).toBe('Cross-project');
+    expect(badge('proj-a2a-env')).toBe('A2A');
     expect(badge('proj-coder')).toBeNull();
-    // The existing lifecycle states stay visible beside the badge.
-    const disabled = view.container.querySelector('[data-roster-entry="proj-a2a"] [data-roster-declared]')?.textContent;
-    expect(disabled).toContain('disabled');
+
+    // Real FleetService remote payloads must never show executor-unavailable or capability-unknown.
+    for (const id of ['proj-a2a', 'proj-cross', 'proj-a2a-env']) {
+        const card = view.container.querySelector(`[data-roster-entry="${id}"]`);
+        expect(card?.querySelector('[data-roster-issue="executor-unavailable"]')).toBeNull();
+        expect(card?.querySelector('[data-roster-issue="capability-unknown"]')).toBeNull();
+    }
+
+    // Role-less remote cards surface localId and target instead of generic "member" / blank executor.
+    expect(view.container.querySelector('[data-roster-entry="proj-a2a"] [data-roster-role]')?.textContent).toBe(
+        'macmini-coder',
+    );
+    expect(view.container.querySelector('[data-roster-entry="proj-a2a"] [data-roster-executor]')?.textContent).toBe(
+        'https://peer.example/.well-known/agent-card.json',
+    );
+    expect(view.container.querySelector('[data-roster-entry="proj-cross"] [data-roster-executor]')?.textContent).toBe(
+        'other-project/coder-1',
+    );
+    expect(view.container.querySelector('[data-roster-entry="proj-a2a-env"] [data-roster-executor]')?.textContent).toBe(
+        'env:UNSET_PEER_URL',
+    );
+
+    // The existing lifecycle states stay visible beside the badge, and unset a2aEnv names the variable.
+    const envCard = view.container.querySelector('[data-roster-entry="proj-a2a-env"]');
+    expect(envCard?.querySelector('[data-roster-declared]')?.textContent).toContain('disabled · remote transport');
+    expect(envCard?.querySelector('[data-roster-issue="disabled"]')?.textContent).toContain('UNSET_PEER_URL');
 });

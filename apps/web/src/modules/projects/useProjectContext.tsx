@@ -29,6 +29,8 @@ export interface ProjectStrategyInfo {
 /** Field names mirror FleetService's ResolvedFleetMember (0835) exactly. */
 export interface ResolvedFleetMember {
     instanceId: string;
+    /** Roster-local id (e.g. `macmini-coder`), used when no role is declared. */
+    localId?: string;
     role?: string;
     executor: string;
     /** Resolved model; omitted when the executor profile declares none (0857 R5). */
@@ -44,22 +46,51 @@ export interface ResolvedFleetMember {
      */
     lifecycle?: MemberLifecycle;
     /**
-     * Remote addressing as the declaration names it (1441 R1): a literal A2A card URL, a registered
-     * project (and optionally one of its members), or neither for a local member.
+     * Remote addressing as the declaration names it (1441 R1): a literal A2A card URL, an env var
+     * holding the card URL, a registered project (and optionally one of its members), or neither
+     * for a local member.
      */
     a2a?: string;
+    /** Environment variable name holding the peer's A2A card URL (ADR-116 amendment). */
+    a2aEnv?: string;
     project?: string;
     member?: string;
 }
 
 /**
- * The transport badge one declared member earns: `A2A` for a literal remote target,
+ * Return true when a declared fleet member targets a remote A2A peer or cross-project peer
+ * rather than a local executor.
+ */
+export function isRemoteMember(
+    member: Pick<ResolvedFleetMember, 'a2a' | 'a2aEnv' | 'project'> | null | undefined,
+): boolean {
+    return Boolean(member && (member.a2a !== undefined || member.a2aEnv !== undefined || member.project !== undefined));
+}
+
+/**
+ * Format the remote target address (project/member, card URL, or env var reference) for
+ * display on remote member rows/cards; returns null for local or undeclared members.
+ */
+export function remoteMemberTarget(
+    member: Pick<ResolvedFleetMember, 'a2a' | 'a2aEnv' | 'project' | 'member'> | null | undefined,
+): string | null {
+    if (!member) return null;
+    if (member.project !== undefined) {
+        return member.member ? `${member.project}/${member.member}` : member.project;
+    }
+    if (member.a2a) return member.a2a;
+    if (member.a2aEnv) return `env:${member.a2aEnv}`;
+    return null;
+}
+
+/**
+ * The transport badge one declared member earns: `A2A` for a literal or env-backed remote target,
  * `Cross-project` for a project address, and none for a local member or an undeclared row (1441 R1).
  */
 export function transportBadge(
-    member: Pick<ResolvedFleetMember, 'a2a' | 'project'> | null | undefined,
+    member: Pick<ResolvedFleetMember, 'a2a' | 'a2aEnv' | 'project'> | null | undefined,
 ): 'A2A' | 'Cross-project' | null {
-    if (member?.a2a !== undefined) return 'A2A';
+    if (member?.a2a !== undefined || member?.a2aEnv !== undefined) return 'A2A';
     if (member?.project !== undefined) return 'Cross-project';
     return null;
 }

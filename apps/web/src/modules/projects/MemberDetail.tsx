@@ -4,7 +4,7 @@ import { type ActivityRow, historyUrl, parseHistory } from './activity-history';
 
 import MemberTerminal from './MemberTerminal';
 import { type RosterEntry, sessionLabel } from './roster';
-import { useProjectContext } from './useProjectContext';
+import { isRemoteMember, remoteMemberTarget, useProjectContext } from './useProjectContext';
 
 const lifecycleUrl = (id: string, verb: 'start' | 'stop') =>
     `${resolveApiUrl()}/agents/${encodeURIComponent(id)}/${verb}`;
@@ -42,14 +42,19 @@ export default function MemberDetail({
     // to name (the latter reads `Unavailable`).
     const project = useProjectContext();
     const workDir = project.fleet?.path ?? project.path ?? 'Unavailable';
-    const model = entry.declared === null ? 'Unavailable' : (entry.declared.model ?? 'Executor default');
+    const remote = isRemoteMember(entry.declared);
+    const memberLabel = entry.declared?.role ?? entry.declared?.localId ?? 'member';
+    const model =
+        entry.declared === null ? 'Unavailable' : remote ? 'Remote' : (entry.declared.model ?? 'Executor default');
     const roleName = entry.declared?.role;
     const roleConfig = project.fleet?.roles?.find((r) => r.name === roleName);
     const stages =
         roleConfig?.stages && roleConfig.stages.length > 0
             ? roleConfig.stages
             : (project.fleet?.stages?.filter((s) => s.role === roleName).map((s) => s.id) ?? []);
-    const executorName = entry.declared?.executor ?? roleConfig?.electedExecutor ?? 'Unavailable';
+    const executorName = remote
+        ? (remoteMemberTarget(entry.declared) ?? 'Remote A2A')
+        : entry.declared?.executor || roleConfig?.electedExecutor || 'Unavailable';
     const activeSession = entry.observed.session ?? entry.declared?.session;
     // Hoisted so the copy handler closes over a narrowed binding: TS resets property
     // narrowing (`activeSession?.id`) across a closure boundary.
@@ -155,12 +160,21 @@ export default function MemberDetail({
     const running = entry.observed.status === 'running';
 
     const titleTooltip = [
-        `Role: ${entry.declared?.role ?? 'member'}`,
+        `Role: ${memberLabel}`,
         `Executor: ${executorName}`,
         `Model: ${model}`,
         `Status: ${entry.observed.status}${entry.observed.pid !== null ? ` — pid ${entry.observed.pid}` : ''}`,
         'Click to toggle agent details',
     ].join('\n');
+
+    const declaredSummary =
+        entry.declared === null
+            ? 'none'
+            : remote
+              ? `${entry.declared.enabled ? 'enabled' : 'disabled'} · remote transport`
+              : !entry.declared.enabled && entry.declared.capabilityState === 'unknown'
+                ? 'disabled'
+                : `${entry.declared.enabled ? 'enabled' : 'disabled'} · capability ${entry.declared.capabilityState}`;
 
     return (
         <div
@@ -179,7 +193,7 @@ export default function MemberDetail({
                         aria-haspopup="dialog"
                     >
                         <span className="text-sm font-semibold text-spur-text group-hover:text-spur-accent transition-colors">
-                            {entry.declared?.role ?? 'member'}
+                            {memberLabel}
                         </span>
                         <span className="text-xs font-mono text-spur-text-muted">({entry.instanceId})</span>
                         {entry.isOrchestrator && (
@@ -212,7 +226,7 @@ export default function MemberDetail({
                     >
                         <div className="flex items-center justify-between pb-1.5 border-b border-spur-border">
                             <span className="font-semibold text-spur-text">
-                                {entry.declared?.role ?? 'member'} ({entry.instanceId})
+                                {memberLabel} ({entry.instanceId})
                             </span>
                             <button
                                 type="button"
@@ -224,12 +238,7 @@ export default function MemberDetail({
                             </button>
                         </div>
                         <span className="text-spur-text-muted">
-                            declared:{' '}
-                            <span className="text-spur-text">
-                                {entry.declared === null
-                                    ? 'none'
-                                    : `${entry.declared.enabled ? 'enabled' : 'disabled'} · capability ${entry.declared.capabilityState}`}
-                            </span>
+                            declared: <span className="text-spur-text">{declaredSummary}</span>
                         </span>
                         <span className="text-spur-text-muted">
                             observed:{' '}

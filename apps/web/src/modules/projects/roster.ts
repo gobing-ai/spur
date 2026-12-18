@@ -11,7 +11,12 @@
  */
 
 import type { ProcessStatus } from './MemberTerminal';
-import type { MemberSession, ProjectFleetSnapshot, ResolvedFleetMember } from './useProjectContext';
+import {
+    isRemoteMember,
+    type MemberSession,
+    type ProjectFleetSnapshot,
+    type ResolvedFleetMember,
+} from './useProjectContext';
 
 /** The operator address (G11 R4: `operator` everywhere; `board-operator` is retired). */
 const OPERATOR_ID = 'operator';
@@ -85,10 +90,13 @@ export function buildRoster(snapshot: ProjectFleetSnapshot, processes: ProcessSt
             exitCode: proc?.exitCode ?? null,
             session: proc?.session ?? null,
         };
+        const remote = isRemoteMember(member);
         const issues: MemberIssue[] = [];
         if (member.enabled === false) issues.push('disabled');
-        if (member.capabilityState === 'unavailable') issues.push('executor-unavailable');
-        if (member.capabilityState === 'unknown') issues.push('capability-unknown');
+        if (!remote && member.capabilityState === 'unavailable') issues.push('executor-unavailable');
+        if (!remote && member.enabled !== false && member.capabilityState === 'unknown') {
+            issues.push('capability-unknown');
+        }
         if (snapshot.capacity.missing.includes(member.instanceId)) issues.push('unresolved');
         entries.push({
             instanceId: member.instanceId,

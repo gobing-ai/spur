@@ -154,6 +154,91 @@ describe('issue resolver (0842 R5)', () => {
         expect(first(entries).issues).toEqual(['disabled']);
     });
 
+    test('disabled local member with capabilityState unknown emits only disabled (not capability-unknown)', () => {
+        const entries = buildRoster(
+            snapshot({ members: [member({ enabled: false, executor: '', capabilityState: 'unknown' })] }),
+            [],
+        );
+        expect(first(entries).issues).toEqual(['disabled']);
+    });
+
+    test('enabled remote a2a member with capabilityState unavailable emits no executor-unavailable', () => {
+        const entries = buildRoster(
+            snapshot({
+                members: [
+                    member({
+                        instanceId: 'proj-macmini-coder',
+                        executor: '',
+                        writeCapable: false,
+                        capabilityState: 'unavailable',
+                        a2a: 'http://mac.lan:3070/a2a',
+                        a2aEnv: 'MACMINI_A2A_URL',
+                    }),
+                ],
+            }),
+            [],
+        );
+        expect(first(entries).issues).toEqual([]);
+    });
+
+    test('enabled cross-project member with capabilityState unavailable emits no executor-unavailable', () => {
+        const entries = buildRoster(
+            snapshot({
+                members: [
+                    member({
+                        instanceId: 'proj-tslibs-coder',
+                        executor: '',
+                        writeCapable: false,
+                        capabilityState: 'unavailable',
+                        project: 'ts-libs',
+                        member: 'coder-1',
+                    }),
+                ],
+            }),
+            [],
+        );
+        expect(first(entries).issues).toEqual([]);
+    });
+
+    test('disabled cross-project member with capabilityState unknown emits only disabled', () => {
+        const entries = buildRoster(
+            snapshot({
+                members: [
+                    member({
+                        instanceId: 'proj-tslibs-coder',
+                        enabled: false,
+                        executor: '',
+                        writeCapable: false,
+                        capabilityState: 'unknown',
+                        project: 'ts-libs',
+                        member: 'coder-1',
+                    }),
+                ],
+            }),
+            [],
+        );
+        expect(first(entries).issues).toEqual(['disabled']);
+    });
+
+    test('disabled unset-a2aEnv member with capabilityState unknown emits only disabled', () => {
+        const entries = buildRoster(
+            snapshot({
+                members: [
+                    member({
+                        instanceId: 'proj-macmini-coder',
+                        enabled: false,
+                        executor: '',
+                        writeCapable: false,
+                        capabilityState: 'unknown',
+                        a2aEnv: 'MACMINI_A2A_URL',
+                    }),
+                ],
+            }),
+            [],
+        );
+        expect(first(entries).issues).toEqual(['disabled']);
+    });
+
     test('instanceId in capacity.missing → unresolved', () => {
         const entries = buildRoster(
             snapshot({ members: [member()], capacity: { total: 1, enabled: 1, writeCapable: 1, missing: ['a1'] } }),

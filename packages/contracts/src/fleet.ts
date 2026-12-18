@@ -36,9 +36,14 @@ export type MemberLifecycle = z.infer<typeof memberLifecycleSchema>;
 /** One fleet member row in the project fleet snapshot. */
 export const fleetMemberSchema = z.object({
     instanceId: z.string(),
+    localId: z.string().optional(),
     role: z.string().optional(),
     executor: z.string(),
     model: z.string().optional(),
+    a2a: z.string().optional(),
+    a2aEnv: z.string().optional(),
+    project: z.string().optional(),
+    member: z.string().optional(),
     enabled: z.boolean(),
     writeCapable: z.boolean(),
     capabilityState: z.string(),

@@ -697,6 +697,7 @@ export class FleetService {
                     ...(member.role !== undefined ? { role: member.role } : {}),
                     executor: '',
                     ...(member.a2a !== undefined ? { a2a: member.a2a } : {}),
+                    ...(member.a2aEnv !== undefined ? { a2aEnv: member.a2aEnv } : {}),
                     ...(member.project !== undefined ? { project: member.project } : {}),
                     ...(member.member !== undefined ? { member: member.member } : {}),
                     ...(member.authEnv !== undefined ? { authEnv: member.authEnv } : {}),

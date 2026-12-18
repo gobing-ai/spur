@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { mkdir, mkdtemp, rm, symlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
-import { type SpurConfig, spurConfigSchema } from '@gobing-ai/spur-config';
+import { getEnvVar, removeEnvVar, type SpurConfig, setEnvVar, spurConfigSchema } from '@gobing-ai/spur-config';
 import {
     createMigratedDb,
     type DbAdapter,
@@ -1170,6 +1170,46 @@ describe('1581 R2: member accepts allowlist', () => {
             });
             await expect(svc.memberAddresses(project)).rejects.toThrow(/nope\.\*/);
         } finally {
+            await cleanup();
+        }
+    });
+});
+
+describe('a2aEnv preservation on enabled remote members', () => {
+    test('resolve preserves a2aEnv alongside resolved a2a for enabled A2A peers', async () => {
+        const { project, slug, cleanup } = await makeProject();
+        const varName = 'SPUR_TEST_FLEET_MACMINI_A2A_URL';
+        const prev = getEnvVar(varName);
+        setEnvVar(varName, 'http://mac.lan:3070/spur/a2a/members/spur-coder-1');
+        try {
+            await writeFleet(project, {
+                enabled: true,
+                members: [
+                    {
+                        id: 'macmini-coder',
+                        a2aEnv: varName,
+                        authEnv: 'SPUR_A2A_TOKEN',
+                    },
+                ],
+            });
+            const svc = makeService(parseConfig(EXECUTORS_YAML), project);
+            const fleet = await svc.resolve(project);
+            expect(fleet.members).toEqual([
+                {
+                    instanceId: `${slug}-macmini-coder`,
+                    localId: 'macmini-coder',
+                    executor: '',
+                    a2a: 'http://mac.lan:3070/spur/a2a/members/spur-coder-1',
+                    a2aEnv: varName,
+                    authEnv: 'SPUR_A2A_TOKEN',
+                    enabled: true,
+                    writeCapable: false,
+                    capabilityState: 'unavailable',
+                },
+            ]);
+        } finally {
+            if (prev === undefined) removeEnvVar(varName);
+            else setEnvVar(varName, prev);
             await cleanup();
         }
     });

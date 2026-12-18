@@ -17,7 +17,7 @@ import {
 } from './MemberTerminal';
 import { type MemberObservedState, type RosterEntry, sessionLabel } from './roster';
 import type { MemberSession } from './useProjectContext';
-import { transportBadge, useProjectContext } from './useProjectContext';
+import { isRemoteMember, remoteMemberTarget, transportBadge, useProjectContext } from './useProjectContext';
 
 /** Unified table row for the Processes / Fleet watch list. */
 export interface WatchRow {
@@ -394,17 +394,20 @@ export default function ProcessesView({ pollMs = STATUS_POLL_MS }: { pollMs?: nu
                                 ? roleConfig.stages
                                 : (project.fleet?.stages?.filter((s) => s.role === roleName).map((s) => s.id) ?? []);
 
-                        const executorName =
-                            member?.executor ??
-                            roleConfig?.electedExecutor ??
-                            (p.source === 'supervisor' ? 'spur' : null);
+                        const remote = isRemoteMember(member);
+                        const executorName = remote
+                            ? (remoteMemberTarget(member) ?? 'remote')
+                            : member?.executor ||
+                              roleConfig?.electedExecutor ||
+                              (p.source === 'supervisor' ? 'spur' : null);
                         const executor = project.fleet?.executors?.find(
                             (e) => e.name === executorName || e.name === member?.executor,
                         );
-                        const codingAgent =
-                            executor?.agent ??
-                            member?.executor ??
-                            (p.source === 'supervisor' ? 'spur' : (p.command ?? 'cli'));
+                        const codingAgent = remote
+                            ? (transportBadge(member) ?? 'A2A')
+                            : executor?.agent ||
+                              member?.executor ||
+                              (p.source === 'supervisor' ? 'spur' : (p.command ?? 'cli'));
                         const model = member?.model ?? executor?.model ?? '—';
                         const tier = (executor as { tier?: string } | undefined)?.tier ?? roleConfig?.tier;
 
