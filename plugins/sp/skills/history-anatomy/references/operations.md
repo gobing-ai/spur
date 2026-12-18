@@ -24,10 +24,12 @@ Freeze these operation names and this input/output contract — 0660 consumes th
 
 Given the current and baseline artifacts, author the model half of the report. Apply, in order:
 
-1. **Scope and provenance** + **Executive summary** + **Evidence ledger** are populated from the
-   artifact and rendered deterministically (or stated as the artifact's own data). The model
-   authors only the sections listed as model-authored. Copy the provenance `executor` and `model`
-   values **verbatim** — they may be pending tokens the stamp resolves; never paraphrase them.
+1. **Complete twelve-section output:** `.spur/run/<runId>-candidate.md` must contain **all twelve**
+   frozen sections in canonical order (structure-gate rejects missing or reordered sections).
+   Populate **Scope and provenance**, **Executive summary**, and **Evidence ledger** directly from
+   the current/baseline artifacts without inventing numbers, and author the analytical sections
+   below. Copy the provenance `executor` and `model` values **verbatim** — they may be pending
+   tokens the stamp resolves; never paraphrase them.
 2. **Baseline comparison** — apply the comparison semantics: daily → immediately preceding local
    calendar day; ad-hoc → immediately preceding equal-duration window. If baseline coverage is
    insufficient or materially different, emit `not comparable` and **no** trend/delta/percentage.
