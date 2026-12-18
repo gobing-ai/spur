@@ -67,6 +67,14 @@ function drift(copies: Record<string, string>, reference: string): string[] {
 describe('AC-guidance comment consistency across copies (1063)', () => {
     const reference = extractTemplateComment(readTemplate('standard.md'), 'standard.md');
 
+    test('all six templates declare only the canonical layout selector (F98 R3)', () => {
+        for (const file of TEMPLATE_FILES) {
+            const frontmatter = readTemplate(file).split('---')[1] ?? '';
+            expect(frontmatter).toContain(`template: ${file.replace(/\.md$/, '')}\n`);
+            expect(frontmatter).not.toMatch(/^(profile|type):/m);
+        }
+    });
+
     test('all six templates share the contract-pinned body with pinned tails', () => {
         const bodies: Record<string, string> = {};
         for (const file of TEMPLATE_FILES) {

@@ -3,7 +3,6 @@ schema_version: 1
 name: "{{ NAME }}"
 description: ""
 status: backlog
-type: issue
 template: issue
 feature_id: null
 parent_wbs: null
