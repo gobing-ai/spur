@@ -14,6 +14,7 @@ import {
 import {
     AgentExecutorUpdateDao,
     applyCliMigrations,
+    createJobQueue,
     ProjectStrategyDao,
     RunDao,
     SystemEventDao,
@@ -57,6 +58,7 @@ import {
     handleTaskActionJob,
     parseFeatureActionJob,
     parseTaskActionJob,
+    reconcileSchedulerMisfires,
     registerSchedulerEntries,
     resolveWebDistPath,
     runFeatureActionJob,
@@ -3470,6 +3472,264 @@ describe('configured scheduler jobs round-trip through the real queue (task 0734
         } finally {
             db.close();
             rmSync(cwd, { recursive: true, force: true });
+        }
+    });
+});
+
+describe('reconcileSchedulerMisfires (task 1616)', () => {
+    const DAILY = 'daily-improvement-review';
+    const ORPHAN_MARKER = 'Process terminated: server restarted while job was in flight';
+    const local = (y: number, mo: number, d: number, h: number, mi: number, s = 0): number =>
+        new Date(y, mo - 1, d, h, mi, s).getTime();
+
+    const dailyJob = (cron = '3 5 * * *'): SchedulerJobConfig =>
+        ({ name: DAILY, command: 'echo ok', cron }) as SchedulerJobConfig;
+
+    async function setup() {
+        const db = await createDbAdapter({ driver: 'bun-sqlite', url: ':memory:' });
+        await applyCliMigrations(db);
+        const bus = new EventBus<Record<string, (event: unknown) => void>>();
+        const misfires: Array<Record<string, unknown>> = [];
+        bus.on('scheduler.job.misfire', (event) => {
+            misfires.push(event as Record<string, unknown>);
+        });
+        const queue = await createJobQueue(db, bus);
+        const ctx = {
+            getDb: async () => db,
+            jobQueue: async () => queue,
+            eventBus: () => bus,
+        } as never;
+        return { db, bus, queue, ctx, misfires };
+    }
+
+    const insertRow = (
+        db: Awaited<ReturnType<typeof createDbAdapter>>,
+        id: string,
+        status: string,
+        createdAt: number,
+        lastError: string | null = null,
+    ) =>
+        db.run(
+            `INSERT INTO queue_jobs (id, type, payload, status, attempts, max_retries, created_at, updated_at, next_retry_at, processing_at, last_error)
+             VALUES (?, 'scheduler.custom', ?, ?, 0, 3, ?, ?, NULL, NULL, ?)`,
+            id,
+            JSON.stringify({ name: DAILY, command: 'echo ok' }),
+            status,
+            createdAt,
+            createdAt,
+            lastError,
+        );
+
+    const jobRows = async (db: Awaited<ReturnType<typeof createDbAdapter>>) =>
+        db.queryAll<{ id: string; status: string; payload: string }>(
+            `SELECT id, status, payload FROM queue_jobs WHERE type = 'scheduler.custom' ORDER BY created_at, id`,
+        );
+
+    test('catches up one missed daily occurrence after an overnight boot and emits scheduler.job.misfire', async () => {
+        const { db, ctx, misfires } = await setup();
+        try {
+            const now = local(2026, 12, 18, 8, 30);
+            const scheduledFor = local(2026, 12, 18, 5, 3);
+            const report = await reconcileSchedulerMisfires({
+                ctx,
+                jobs: [dailyJob()],
+                configuredJobs: [{ name: DAILY, misfireWindowMs: 12 * 60 * 60_000 }],
+                nowMs: now,
+            });
+
+            expect(report.enqueued.map((row) => row.name)).toEqual([DAILY]);
+            const rows = await jobRows(db);
+            expect(rows.length).toBe(1);
+            const row = rows[0];
+            expect(row === undefined ? null : JSON.parse(row.payload)).toEqual({ name: DAILY, command: 'echo ok' });
+            expect(misfires.length).toBe(1);
+            expect(misfires[0]).toMatchObject({
+                name: DAILY,
+                scheduledFor,
+                delayMs: now - scheduledFor,
+                misfireWindowMs: 12 * 60 * 60_000,
+                jobId: row?.id,
+            });
+        } finally {
+            db.close();
+        }
+    });
+
+    test('the current minute is inclusive at the boundary: 05:00:15 catches the 05:00 tick', async () => {
+        const { db, ctx } = await setup();
+        try {
+            const report = await reconcileSchedulerMisfires({
+                ctx,
+                jobs: [dailyJob('0 5 * * *')],
+                configuredJobs: [{ name: DAILY, misfireWindowMs: 12 * 60 * 60_000 }],
+                nowMs: local(2026, 12, 18, 5, 0, 15),
+            });
+            expect(report.enqueued.length).toBe(1);
+            expect(report.enqueued[0]?.scheduledFor).toBe(local(2026, 12, 18, 5, 0));
+        } finally {
+            db.close();
+        }
+    });
+
+    test('a second reconciliation on the same occurrence never duplicates the enqueue', async () => {
+        const { db, ctx, misfires } = await setup();
+        try {
+            const now = local(2026, 12, 18, 8, 30);
+            const opts = {
+                ctx,
+                jobs: [dailyJob()],
+                configuredJobs: [{ name: DAILY, misfireWindowMs: 12 * 60 * 60_000 }],
+                nowMs: now,
+            };
+            await reconcileSchedulerMisfires(opts);
+            const second = await reconcileSchedulerMisfires(opts);
+            expect(second.enqueued).toEqual([]);
+            expect((await jobRows(db)).length).toBe(1);
+            expect(misfires.length).toBe(1);
+        } finally {
+            db.close();
+        }
+    });
+
+    test('skips when a completed row already exists inside the window', async () => {
+        const { db, ctx, misfires } = await setup();
+        try {
+            const now = local(2026, 12, 18, 8, 30);
+            await insertRow(db, 'done-1', 'completed', local(2026, 12, 18, 5, 4));
+            const report = await reconcileSchedulerMisfires({
+                ctx,
+                jobs: [dailyJob()],
+                configuredJobs: [{ name: DAILY, misfireWindowMs: 12 * 60 * 60_000 }],
+                nowMs: now,
+            });
+            expect(report.enqueued).toEqual([]);
+            expect(report.skipped).toEqual([DAILY]);
+            expect((await jobRows(db)).length).toBe(1);
+            expect(misfires.length).toBe(0);
+        } finally {
+            db.close();
+        }
+    });
+
+    test('skips a deterministic failure inside the window (no restart retry storm)', async () => {
+        const { db, ctx } = await setup();
+        try {
+            await insertRow(db, 'failed-1', 'failed', local(2026, 12, 18, 5, 4), 'command exited 1');
+            const report = await reconcileSchedulerMisfires({
+                ctx,
+                jobs: [dailyJob()],
+                configuredJobs: [{ name: DAILY, misfireWindowMs: 12 * 60 * 60_000 }],
+                nowMs: local(2026, 12, 18, 8, 30),
+            });
+            expect(report.enqueued).toEqual([]);
+            expect((await jobRows(db)).length).toBe(1);
+        } finally {
+            db.close();
+        }
+    });
+
+    test('recovers an occurrence interrupted by a server restart (orphan-terminated failed row)', async () => {
+        const { db, ctx } = await setup();
+        try {
+            await insertRow(db, 'orphan-1', 'failed', local(2026, 12, 18, 5, 4), ORPHAN_MARKER);
+            const report = await reconcileSchedulerMisfires({
+                ctx,
+                jobs: [dailyJob()],
+                configuredJobs: [{ name: DAILY, misfireWindowMs: 12 * 60 * 60_000 }],
+                nowMs: local(2026, 12, 18, 8, 30),
+            });
+            expect(report.enqueued.length).toBe(1);
+        } finally {
+            db.close();
+        }
+    });
+
+    test('a DB-level active-row conflict is a clean skip, not a failure', async () => {
+        const { db, bus, misfires } = await setup();
+        try {
+            let calls = 0;
+            const conflictCtx = {
+                getDb: async () => db,
+                jobQueue: async () => ({
+                    enqueue: async () => {
+                        calls += 1;
+                        throw Object.assign(
+                            new Error("UNIQUE constraint failed: index 'queue_jobs_scheduler_custom_active_unique'"),
+                            {
+                                code: 'SQLITE_CONSTRAINT_UNIQUE',
+                            },
+                        );
+                    },
+                }),
+                eventBus: () => bus,
+            } as never;
+            const report = await reconcileSchedulerMisfires({
+                ctx: conflictCtx,
+                jobs: [dailyJob()],
+                configuredJobs: [{ name: DAILY, misfireWindowMs: 12 * 60 * 60_000 }],
+                nowMs: local(2026, 12, 18, 8, 30),
+            });
+            expect(calls).toBe(1);
+            expect(report.enqueued).toEqual([]);
+            expect(report.skipped).toEqual([DAILY]);
+            expect(misfires.length).toBe(0);
+        } finally {
+            db.close();
+        }
+    });
+
+    test('intervalMinutes jobs and jobs without a misfireWindowMs are skipped', async () => {
+        const { db, ctx } = await setup();
+        try {
+            const intervalJob = {
+                name: 'history-refresh',
+                command: 'echo ok',
+                intervalMinutes: 20,
+            } as SchedulerJobConfig;
+            const report = await reconcileSchedulerMisfires({
+                ctx,
+                jobs: [intervalJob, dailyJob()],
+                configuredJobs: [{ name: 'history-refresh', misfireWindowMs: 12 * 60 * 60_000 }, { name: DAILY }],
+                nowMs: local(2026, 12, 18, 8, 30),
+            });
+            expect(report.enqueued).toEqual([]);
+            expect((await jobRows(db)).length).toBe(0);
+        } finally {
+            db.close();
+        }
+    });
+
+    test('multiple missed occurrences collapse to a single catch-up enqueue', async () => {
+        const { db, ctx } = await setup();
+        try {
+            const hourly = { name: 'hourly-job', command: 'echo ok', cron: '0 * * * *' } as SchedulerJobConfig;
+            const report = await reconcileSchedulerMisfires({
+                ctx,
+                jobs: [hourly],
+                configuredJobs: [{ name: 'hourly-job', misfireWindowMs: 12 * 60 * 60_000 }],
+                nowMs: local(2026, 12, 18, 8, 30),
+            });
+            expect(report.enqueued.length).toBe(1);
+            expect(report.enqueued[0]?.scheduledFor).toBe(local(2026, 12, 18, 8, 0));
+            expect((await jobRows(db)).length).toBe(1);
+        } finally {
+            db.close();
+        }
+    });
+
+    test('does nothing when the last occurrence falls outside the configured window', async () => {
+        const { db, ctx } = await setup();
+        try {
+            const report = await reconcileSchedulerMisfires({
+                ctx,
+                jobs: [dailyJob()],
+                configuredJobs: [{ name: DAILY, misfireWindowMs: 60 * 60_000 }],
+                nowMs: local(2026, 12, 18, 8, 30),
+            });
+            expect(report.enqueued).toEqual([]);
+            expect((await jobRows(db)).length).toBe(0);
+        } finally {
+            db.close();
         }
     });
 });

@@ -825,6 +825,50 @@ export async function failStaleSchedulerCustomJob(
 }
 
 /**
+ * `last_error` stamped by the startup orphan sweep. Task 1616's misfire catch-up treats a
+ * row carrying this marker as recoverable (the server died mid-flight) and every other
+ * `failed` row inside the window as a deterministic verdict to respect.
+ */
+export const ORPHAN_TERMINATED_LAST_ERROR = 'Process terminated: server restarted while job was in flight';
+
+/**
+ * The newest `scheduler.custom` row for `name` created at or after `sinceMs` (task 1616).
+ *
+ * Misfire catch-up asks this before enqueueing: an occurrence inside the window that a
+ * `pending`/`processing`/`completed` row already covers — or a `failed` row the restart did
+ * not interrupt — must never be enqueued a second time.
+ */
+export async function findLatestSchedulerCustomJobInWindow(
+    db: DbAdapter,
+    name: string,
+    sinceMs: number,
+): Promise<SchedulerCustomJobInWindow | null> {
+    const row = await db.queryFirst<{
+        id: string;
+        status: string;
+        created_at: number;
+        last_error: string | null;
+    }>(
+        `SELECT id, status, created_at, last_error FROM queue_jobs
+         WHERE type = 'scheduler.custom' AND json_extract(payload, '$.name') = ? AND created_at >= ?
+         ORDER BY created_at DESC LIMIT 1`,
+        name,
+        sinceMs,
+    );
+    if (!row) return null;
+    return { id: row.id, status: row.status, createdAt: row.created_at, lastError: row.last_error };
+}
+
+/** Row shape returned by {@link findLatestSchedulerCustomJobInWindow} (task 1616). */
+export interface SchedulerCustomJobInWindow {
+    id: string;
+    status: string;
+    /** Epoch ms the row was enqueued — the occurrence-covering timestamp the window query orders by. */
+    createdAt: number;
+    lastError: string | null;
+}
+
+/**
  * Startup sweep: mark every `processing` queue row as failed. Rows can only be
  * stuck in `processing` when the owning process died mid-flight (a live worker
  * always resolves its claim), so failing them at server start unblocks retry of
@@ -858,7 +902,7 @@ export async function failOrphanedProcessingJobs(
         await db.run(
             `UPDATE queue_jobs
              SET status = 'failed',
-                 last_error = 'Process terminated: server restarted while job was in flight',
+                 last_error = '${ORPHAN_TERMINATED_LAST_ERROR}',
                  processing_at = NULL,
                  updated_at = ?
              WHERE status = 'processing'${exemptFilter}`,

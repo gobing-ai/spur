@@ -109,9 +109,10 @@ export interface McpGatewayRegistry {
     discoverExtras(): Promise<{ projects: unknown[]; diagnostics: unknown[] }>;
 }
 
-/** Structured gateway event kinds (feature K42, task 1384 R1). */
+/** Structured gateway event kinds (feature K42, task 1384 R1; `upstream.warm`: task 1615). */
 export type GatewayEventKind =
     | 'upstream.ensure'
+    | 'upstream.warm'
     | 'upstream.restart'
     | 'proxy.unreachable'
     | 'route.collision'
@@ -240,6 +241,12 @@ export async function probeGatewayPort(
 
 /** Where a spawned serve writes its own log — named in the 502 so the operator knows where to look. */
 export const GATEWAY_START_LOG = '.spur/run/serve-spawn.log';
+
+/**
+ * Startup auto-warm fan-out bound (task 1615): every warm may spawn a project serve, so a registry
+ * of N scheduled projects never starts N processes at the same instant.
+ */
+const WARM_CONCURRENCY = 4;
 
 /** Form/text content types a browser can send cross-site without a CORS preflight. */
 const SIMPLE_FORM_TYPES = ['application/x-www-form-urlencoded', 'multipart/form-data', 'text/plain'];
@@ -529,13 +536,23 @@ async function adaptResponse(upstreamRes: Response, prefix: string, rest: string
 }
 
 /**
- * Build the gateway's `fetch` handler.
+ * The request handler plus the startup hook only `startGateway` fires (task 1615): keeping the
+ * warm out of {@link createGatewayHandler} leaves the many direct handler callers side-effect-free.
+ */
+export interface GatewayRuntime {
+    fetch: (req: Request) => Promise<Response>;
+    /** Start every local project that declares an enabled scheduler with jobs; never rejects. */
+    warmScheduledProjects(): Promise<void>;
+}
+
+/**
+ * Build the gateway's `fetch` handler and its startup warm.
  *
  * Composition mirrors the design's `guard → route → proxy → adapt` chain: `gatewayGuard` runs before
  * any routing, `upstreamRequestHeaders` keeps the serve's own host guard and `csrf()` satisfied, and
  * `adaptResponse` rebases what the browser resolves against the public origin.
  */
-export function createGatewayHandler(deps: GatewayDeps): (req: Request) => Promise<Response> {
+export function createGatewayRuntime(deps: GatewayDeps): GatewayRuntime {
     const fetchUpstream = deps.fetchUpstream ?? fetch;
     /** One event per occurrence (1384 R1): stamp `ts`, then hand to the injected sink. */
     const emit = (event: Omit<GatewayEvent, 'ts'>): void => {
@@ -637,6 +654,64 @@ export function createGatewayHandler(deps: GatewayDeps): (req: Request) => Promi
             const prefix = resolveProjectPrefix(entry);
             return prefix === null || !isLocalHost(entry.host) ? [] : [{ entry, prefix }];
         });
+    }
+
+    /** One project's warm; reports through `emit` only, so its failure never leaves this closure. */
+    async function warmScheduledProject(
+        entry: ProjectEntry,
+        prefix: string,
+        loadProjectConfig: NonNullable<GatewayDeps['loadProjectConfig']>,
+    ): Promise<void> {
+        const started = Date.now();
+        try {
+            const scheduler = (await loadProjectConfig(entry.path))?.bootstrap?.scheduler;
+            if (scheduler?.enabled !== true || (scheduler.jobs?.length ?? 0) === 0) return;
+            await ensureUpstream(entry);
+        } catch (err) {
+            emit({
+                kind: 'upstream.warm',
+                outcome: 'failed',
+                ms: Date.now() - started,
+                name: entry.name,
+                prefix,
+                reason: err instanceof Error ? err.message : String(err),
+            });
+            return;
+        }
+        emit({ kind: 'upstream.warm', outcome: 'ok', ms: Date.now() - started, name: entry.name, prefix });
+    }
+
+    /**
+     * Startup auto-warm (task 1615): serves spawn lazily on the first request, so a project whose
+     * serve stopped overnight missed every cron tick until someone opened its Board. Start each local
+     * project whose `bootstrap.scheduler` is enabled with jobs; everything else stays lazy. Goes
+     * through the same `ensureUpstream` as a request, so a request racing the warm coalesces onto one
+     * start. Never rejects — `startGateway` fires it with `void` — and one project's failure (config
+     * read or start) never stops its neighbours.
+     */
+    async function warmScheduledProjects(): Promise<void> {
+        const loadProjectConfig = deps.loadProjectConfig;
+        if (loadProjectConfig === undefined) return;
+        let locals: Awaited<ReturnType<typeof localEntries>>;
+        try {
+            locals = await localEntries();
+        } catch (err) {
+            // No project to name: the registry read itself failed.
+            emit({
+                kind: 'upstream.warm',
+                outcome: 'failed',
+                reason: err instanceof Error ? err.message : String(err),
+            });
+            return;
+        }
+        // One iterator shared by the workers: each pulls its next project before awaiting, so no two share one.
+        const queue = locals.values();
+        const worker = async (): Promise<void> => {
+            for (const { entry, prefix } of queue) {
+                await warmScheduledProject(entry, prefix, loadProjectConfig);
+            }
+        };
+        await Promise.all(Array.from({ length: Math.min(WARM_CONCURRENCY, locals.length) }, worker));
     }
 
     /** The one since-creation snapshot projection: `/api/health` and the root page report the same numbers. */
@@ -1420,7 +1495,8 @@ export function createGatewayHandler(deps: GatewayDeps): (req: Request) => Promi
         return proxy(req, match.entry, match.prefix, url.pathname.slice(match.prefix.length), url.search);
     };
 
-    return async (req: Request): Promise<Response> => {
+    // Not named `fetch`: a const of that name would shadow the global that line `fetchUpstream` falls back to.
+    const fetchHandler = async (req: Request): Promise<Response> => {
         const response = await handle(req);
         if (deps.mcp !== undefined && req.method === 'POST' && new URL(req.url).pathname === '/mcp') {
             countMcp(response.status);
@@ -1430,4 +1506,14 @@ export function createGatewayHandler(deps: GatewayDeps): (req: Request) => Promi
         else if (response.status >= 400) counters.status4xx += 1;
         return response;
     };
+
+    return { fetch: fetchHandler, warmScheduledProjects };
+}
+
+/**
+ * The pure request handler: no startup side effect. `startGateway` builds the runtime and is the
+ * only caller that fires the warm (task 1615).
+ */
+export function createGatewayHandler(deps: GatewayDeps): (req: Request) => Promise<Response> {
+    return createGatewayRuntime(deps).fetch;
 }

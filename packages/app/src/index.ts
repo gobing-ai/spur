@@ -315,7 +315,9 @@ export { ProcessInventoryService } from './services/process-inventory-service';
 export { listProjectFiles, ProjectFilesError, previewProjectFile } from './services/project-files';
 export {
     createGatewayHandler,
+    createGatewayRuntime,
     type GatewayDeps,
+    type GatewayRuntime,
     isGatewayAnswering,
     type McpGatewayRegistry,
     probeGatewayPort,
@@ -374,6 +376,7 @@ export {
     SCHEDULER_CUSTOM_ACTIVE_INDEX,
     SCHEDULER_CUSTOM_JOB,
 } from './services/scheduler-custom-job-service';
+export { previousCronTime } from './services/scheduler-misfire';
 export {
     searchStatus,
     ZG_INDEX_HINT,

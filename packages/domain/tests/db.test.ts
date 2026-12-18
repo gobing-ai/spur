@@ -13,6 +13,7 @@ import {
     failOrphanedProcessingJobs,
     failStaleSchedulerCustomJob,
     findActiveSchedulerCustomJob,
+    findLatestSchedulerCustomJobInWindow,
     findPendingQueueJob,
     updatePendingQueueJob,
 } from '../src/db';
@@ -869,6 +870,55 @@ describe('findActiveSchedulerCustomJob', () => {
             await insertCustomJob(db, 'running-1', 'history-refresh', 'processing', 1500);
             const found = await findActiveSchedulerCustomJob(db, 'history-refresh');
             expect(found).toEqual({ id: 'running-1', status: 'processing', processingAt: 1500, updatedAt: 1000 });
+        } finally {
+            db.close();
+        }
+    });
+});
+
+describe('findLatestSchedulerCustomJobInWindow (task 1616)', () => {
+    const insertRow = (
+        db: DbAdapter,
+        id: string,
+        name: string,
+        status: string,
+        createdAt: number,
+        lastError: string | null = null,
+    ) =>
+        db.run(
+            `INSERT INTO queue_jobs (id, type, payload, status, attempts, max_retries, created_at, updated_at, next_retry_at, processing_at, last_error)
+             VALUES (?, 'scheduler.custom', ?, ?, 0, 3, ?, ?, NULL, NULL, ?)`,
+            id,
+            JSON.stringify({ name, command: 'true' }),
+            status,
+            createdAt,
+            createdAt,
+            lastError,
+        );
+
+    test('returns the newest row at or after sinceMs for the named job', async () => {
+        const db = await createMigratedDb({ url: ':memory:' });
+        try {
+            await insertRow(db, 'old-1', 'daily-improvement-review', 'completed', 1000);
+            await insertRow(db, 'new-1', 'daily-improvement-review', 'failed', 5000, 'boom');
+            await insertRow(db, 'newer-other', 'history-refresh', 'completed', 9000);
+            expect(await findLatestSchedulerCustomJobInWindow(db, 'daily-improvement-review', 2000)).toEqual({
+                id: 'new-1',
+                status: 'failed',
+                createdAt: 5000,
+                lastError: 'boom',
+            });
+        } finally {
+            db.close();
+        }
+    });
+
+    test('returns null when only rows before sinceMs exist, or none for the name', async () => {
+        const db = await createMigratedDb({ url: ':memory:' });
+        try {
+            await insertRow(db, 'old-1', 'daily-improvement-review', 'completed', 1000);
+            expect(await findLatestSchedulerCustomJobInWindow(db, 'daily-improvement-review', 5000)).toBeNull();
+            expect(await findLatestSchedulerCustomJobInWindow(db, 'nightly-import', 0)).toBeNull();
         } finally {
             db.close();
         }

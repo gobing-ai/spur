@@ -573,6 +573,13 @@ describe('normalizeSystemEventPayload — history.* (task 0471 R1/R2)', () => {
     });
 });
 
+describe('scheduler.job.misfire catalog entry (task 1616)', () => {
+    test('is a live catalog name with a presenter exposing the misfire fields', () => {
+        expect(SYSTEM_EVENT_NAMES).toContain('scheduler.job.misfire');
+        expect(SYSTEM_EVENT_PRESENTERS['scheduler.job.misfire' as keyof typeof SYSTEM_EVENT_PRESENTERS]).toBeDefined();
+    });
+});
+
 describe('SYSTEM_EVENT_PRESENTERS two-sided semantic gate (R1/R8/R10)', () => {
     const docPath = join(import.meta.dir, '..', '..', '..', '..', 'docs', 'design', 'event-tracking.md');
     const doc = readFileSync(docPath, 'utf8');

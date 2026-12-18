@@ -57,6 +57,8 @@ bootstrap:
         # does not run), so expired queue jobs and rule evaluations had grown unbounded since
         # September, and the compaction gate that rides with retention never fired either.
         command: bun apps/cli/src/index.ts --no-logo self maintain --retention
+        # Boot after an overnight stop catches the 04:30 tick once (task 1616).
+        misfireWindowMs: 43200000
 
       # 05:00 daily: full-corpus import (checkpoint resume self-heals gaps),
       # then the twelve-section history-anatomy diagnostic report headless. On
@@ -70,6 +72,8 @@ bootstrap:
         # a normal validate, stays under the server queue's 2h visibility timeout, and still
         # finishes before the 07:00 history-refresh window.
         timeoutMs: 6300000
+        # Boot after an overnight stop still catches the 05:00 tick once (task 1616).
+        misfireWindowMs: 43200000
         command: >-
           bun apps/cli/src/index.ts --no-logo history import --source all &&
           bun apps/cli/src/index.ts --no-logo workflow run config/workflows/history-anatomy.yaml --quiet &&
