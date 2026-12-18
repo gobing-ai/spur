@@ -132,29 +132,30 @@ interface FeatureTemplateVars {
  * stay raw. An empty goal collapses its placeholder block so no extra blank lines remain.
  */
 function renderFeatureTemplate(template: string, vars: FeatureTemplateVars): string {
-    const sentinel = '__SPUR_FEATURE_NAME_ESCAPED__';
-    let out = template.replace(
-        /(name: ")\{\{\s*NAME\s*\}\}("?)/,
-        (_m, head: string, tail: string) => `${head}${sentinel}${tail}`,
-    );
+    let out = template;
     if (vars.goal.trim() === '') {
         out = out.replace(/\n\n[ \t]*\{\{\s*GOAL\s*\}\}[ \t]*\n\n/, '\n\n');
     }
-    out = out.replace(/\{\{\s*(ID|NAME|CREATED_AT|GOAL)\s*\}\}/g, (_match, token: string) => {
-        switch (token) {
-            case 'ID':
-                return vars.id;
-            case 'NAME':
-                return vars.name;
-            case 'CREATED_AT':
-                return vars.createdAt;
-            default:
-                return vars.goal;
-        }
-    });
-    // JSON.stringify escapes `\`, `"` and control chars — the exact subset a YAML double-quoted scalar needs.
+    const frontmatterEnd = out.indexOf('\n---', 3);
     const escapedName = JSON.stringify(vars.name).slice(1, -1);
-    return out.replace(sentinel, () => escapedName);
+    return out.replace(
+        /(^[ \t]*name: ")\{\{\s*NAME\s*\}\}(?=")|\{\{\s*(ID|NAME|CREATED_AT|GOAL)\s*\}\}/gm,
+        (_match, namePrefix: string | undefined, token: string | undefined, offset: number) => {
+            if (namePrefix !== undefined) {
+                return `${namePrefix}${offset < frontmatterEnd ? escapedName : vars.name}`;
+            }
+            switch (token) {
+                case 'ID':
+                    return vars.id;
+                case 'NAME':
+                    return vars.name;
+                case 'CREATED_AT':
+                    return vars.createdAt;
+                default:
+                    return vars.goal;
+            }
+        },
+    );
 }
 
 /** Feature summary returned by list/show. */

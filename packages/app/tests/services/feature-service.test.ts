@@ -310,6 +310,27 @@ describe('FeatureService', () => {
                 }
             });
 
+            test('keeps literal override markers and token-like names intact', async () => {
+                const { projectRoot, bundledDir } = templateFixture(TEMPLATE);
+                const marker = '__SPUR_FEATURE_NAME_ESCAPED__';
+                const name = 'Feature $& {{ ID }} "quoted"';
+                try {
+                    const overrideDir = join(projectRoot, '.spur', 'templates', 'feature');
+                    mkdirSync(overrideDir, { recursive: true });
+                    writeFileSync(
+                        join(overrideDir, 'default.md'),
+                        TEMPLATE.replace('schema_version: 1', `# ${marker}\nschema_version: 1`),
+                    );
+                    const result = await templateService(projectRoot, bundledDir).create(name);
+                    const content = readFileSync(result.ref.filePath, 'utf8');
+                    expect(content).toContain(`# ${marker}\n`);
+                    expect(content).toContain(`name: ${JSON.stringify(name)}`);
+                    expect(content).toContain(`# ${result.ref.id}: ${name}`);
+                } finally {
+                    rmSync(projectRoot, { recursive: true, force: true });
+                }
+            });
+
             test('fails loudly with the tried paths when no template exists', async () => {
                 const { projectRoot, bundledDir } = templateFixture(null);
                 try {
