@@ -257,8 +257,10 @@ export function commitGuardStage(
     // `git add` then warns, exits 1, and still stages the file — the guard would report a failed
     // stage that actually succeeded (E21 batch close-out, 2026-12-14). `staged` is already
     // filtered to `written` (changed-since-base, untracked-ignored paths never enter it), so
-    // `-f` cannot add an artifact the guard never saw.
-    if (staged.length > 0 && context.git(['add', '-f', '--', ...staged]).status !== 0) {
+    // `-f` cannot add an artifact the guard never saw. `-A` because a path a task deleted and
+    // already staged (`git rm`) is absent from the worktree, and `git add -f -- <path>` then
+    // exits 128 ("pathspec did not match any files"), failing the whole batch (D96 close-out).
+    if (staged.length > 0 && context.git(['add', '-f', '-A', '--', ...staged]).status !== 0) {
         return refusedEarly(report(1, [], [...stderr, 'commit-guard: git add failed — nothing staged']));
     }
     const foreign = refused.filter((path) => dirtyAtStart.has(path));

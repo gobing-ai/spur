@@ -326,6 +326,20 @@ describe('commit-guard (1209 R2) — failed safety probes never reach git add', 
         expect(staged(cwd)).toEqual([]);
     });
 
+    // Session finding (2026-12-17 D96 batch close-out): a task that deletes a file and stages the
+    // deletion (`git rm`) leaves a path absent from the working tree and already staged-deleted.
+    // `git add -f -- <path>` then exits 128 ("pathspec did not match any files"), which failed the
+    // whole batch of stageable paths — the guard now passes `-A` so a deletion is staged too.
+    test('a path deleted and already staged by git rm still stages with the rest of the batch', () => {
+        const cwd = makeRepo();
+        expect(start(cwd, 'r2e')).toBe(0);
+        git(cwd, ['rm', '-q', 'a.txt']);
+        writeFileSync(join(cwd, 'b.txt'), 'run edit\n');
+        const result = commitGuardStage('r2e', ['a.txt', 'b.txt'], { cwd });
+        expect([result.exitCode, result.staged, result.foreign]).toEqual([0, ['a.txt', 'b.txt'], []]);
+        expect(staged(cwd).sort()).toEqual(['a.txt', 'b.txt']);
+    });
+
     test('AC2 — a failed git add stages nothing and exits 1', () => {
         const cwd = makeRepo();
         expect(start(cwd, 'r2d')).toBe(0);
