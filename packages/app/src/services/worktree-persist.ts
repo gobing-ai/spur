@@ -61,6 +61,8 @@ export interface PersistWorktreeRunsSuccess {
      */
     readonly skipped: ReadonlyArray<{ id: string; reason: string }>;
     readonly evidenceSkipped?: ReadonlyArray<PersistWorktreeRunsEvidenceSkip>;
+    /** Wrap-learnings blocks appended to the invoking tree's `.spur/memory/learnings.md` (present only when > 0). */
+    readonly learningsAppended?: number;
 }
 
 /**
@@ -472,11 +474,13 @@ export async function persistWorktreeRuns(input: PersistWorktreeRunsInput): Prom
                 }
             }
             await redirectRunStorageReferences(target.adapter, referenceMoves);
+            const learningsAppended = mergeWrapLearnings(fromRunDir, worktreeRunIds, toDir);
             return {
                 ok: true,
                 persisted: persistedIds.length,
                 skipped: [...skipped, ...recordSkips, ...citedSkips],
                 ...(evidenceSkipped.length > 0 ? { evidenceSkipped } : {}),
+                ...(learningsAppended > 0 ? { learningsAppended } : {}),
             };
         } finally {
             target.close();
@@ -562,6 +566,52 @@ async function carryRunRecordDir(
     }
 }
 
+/**
+ * Identity of a wrap-learnings capture block: its first markdown heading, else its first non-empty
+ * line. Used to dedupe an append against a ledger that may already hold the block (idempotent
+ * replay of the same persist-out).
+ */
+function learningsCaptureIdentity(capture: string): string {
+    const lines = capture
+        .split('\n')
+        .map((line) => line.trim())
+        .filter((line) => line !== '');
+    return lines.find((line) => line.startsWith('#')) ?? lines[0] ?? '';
+}
+
+/**
+ * Carry the worktree's wrap-learnings captures into the invoking tree's memory ledger (session
+ * finding from the A22 batch): the wrap pipeline appends learnings to `.spur/memory/learnings.md`
+ * inside the EXECUTION tree, and that plane is gitignored — create-mode worktree removal destroyed
+ * the appended blocks while `persist-out` only carried the capture file under `.spur/run/`.
+ *
+ * Only `<runId>-wrapup-learnings.md` captures of runs this worktree's DB owns are considered, and a
+ * block whose heading line is already in the ledger is skipped, so a replayed persist-out never
+ * duplicates an entry.
+ *
+ * @returns how many blocks were appended (0 = nothing to carry or all already present).
+ */
+function mergeWrapLearnings(fromRunDir: string, runIds: Iterable<string>, toDir: string): number {
+    const ledgerPath = join(toDir, '.spur', 'memory', 'learnings.md');
+    let ledger = existsSync(ledgerPath) ? readFileSync(ledgerPath, 'utf8') : '';
+    let appended = 0;
+    for (const runId of [...runIds].sort()) {
+        const capturePath = join(fromRunDir, `${runId}-wrapup-learnings.md`);
+        if (!existsSync(capturePath)) continue;
+        const capture = readFileSync(capturePath, 'utf8').trim();
+        if (capture === '') continue;
+        const identity = learningsCaptureIdentity(capture);
+        if (ledger.split('\n').some((line) => line.trim() === identity)) continue;
+        ledger = `${ledger.replace(/\s+$/, '')}${ledger.trim() === '' ? '' : '\n\n'}${capture}\n`;
+        appended += 1;
+    }
+    if (appended > 0) {
+        mkdirSync(dirname(ledgerPath), { recursive: true });
+        writeFileSync(ledgerPath, ledger);
+    }
+    return appended;
+}
+
 /** Input for {@link runPersistOut}. */
 export interface PersistOutInput {
     /** The worktree (or any project dir) whose run provenance is copied out. */
@@ -632,6 +682,7 @@ export async function runPersistOut(input: PersistOutInput): Promise<PersistOutR
             persisted: result.persisted,
             skipped: result.skipped,
             ...(result.evidenceSkipped ? { evidenceSkipped: result.evidenceSkipped } : {}),
+            ...(result.learningsAppended !== undefined ? { learningsAppended: result.learningsAppended } : {}),
         };
         try {
             const toRunDir = join(toWorkdir, '.spur', 'run');

@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { openInlineRunProjectDb, runStoragePaths } from '../../src';
@@ -146,6 +146,85 @@ describe('runPersistOut — the worktree-landing transport (survivor of 1242)', 
             expect(missingTask.stdout.join(' ')).toContain('9902');
             // The payload file lands in the INVOKING tree, next to the rows it describes.
             expect(existsSync(join(to, '.spur', 'run', 'persist-out.json'))).toBe(true);
+        } finally {
+            rmSync(from, { recursive: true, force: true });
+            rmSync(to, { recursive: true, force: true });
+        }
+    });
+
+    test('carries the worktree wrap-learnings capture into the invoking memory ledger, idempotently', async () => {
+        // Session finding (A22 batch): the wrap's learnings-append ran inside the worktree, whose
+        // `.spur/memory/learnings.md` is a gitignored plane — persist-out copied the capture file
+        // into `.spur/run/` but the ledger entries died with the removed tree.
+        const from = mkdtempSync(join(tmpdir(), 'spur-persist-learn-from-'));
+        const to = mkdtempSync(join(tmpdir(), 'spur-persist-learn-to-'));
+        try {
+            mkdirSync(join(from, '.spur', 'run'), { recursive: true });
+            const db = await openInlineRunProjectDb(from);
+            try {
+                await db.adapter.run(
+                    `INSERT INTO runs (id, workflow_name, mode, status, agent, external_key, started_at, completed_at,
+                                       metadata_json, created_at, updated_at)
+                     VALUES ('r3', 'wrapup-pipeline', 'state-machine', 'done', NULL, NULL, '2026-10-17T00:00:00Z', NULL, '{}', 1, 1)`,
+                );
+            } finally {
+                db.close();
+            }
+            const recordsDir = runStoragePaths(from).recordsDir;
+            mkdirSync(recordsDir, { recursive: true });
+            writeFileSync(join(recordsDir, 'r3.md'), '# run r3\n');
+            writeFileSync(join(recordsDir, 'r3.state.json'), JSON.stringify({ runId: 'r3' }));
+            writeFileSync(
+                join(from, '.spur', 'run', 'r3-wrapup-learnings.md'),
+                '## 2026-12-17 — feature A22 learnings\n\n- lesson one\n- lesson two\n',
+            );
+            mkdirSync(join(to, '.spur', 'memory'), { recursive: true });
+            writeFileSync(join(to, '.spur', 'memory', 'learnings.md'), '## 2026-12-01 — earlier\n\n- older lesson\n');
+
+            const result = await runPersistOut({ from, taskFiles: [], to });
+            expect(result.exitCode).toBe(0);
+            const payload = JSON.parse(result.stdout[0] ?? '{}') as { ok?: boolean; learningsAppended?: number };
+            expect(payload).toMatchObject({ ok: true, learningsAppended: 1 });
+            const ledger = readFileSync(join(to, '.spur', 'memory', 'learnings.md'), 'utf8');
+            expect(ledger).toContain('- older lesson');
+            expect(ledger).toContain('- lesson one');
+            expect(ledger.match(/feature A22 learnings/g)?.length).toBe(1);
+
+            // Idempotent re-persist: the heading is already in the ledger, so no duplicate block.
+            const again = await runPersistOut({ from, taskFiles: [], to });
+            expect(again.exitCode).toBe(0);
+            expect(JSON.parse(again.stdout[0] ?? '{}')).toMatchObject({ ok: true, persisted: 0 });
+            expect(readFileSync(join(to, '.spur', 'memory', 'learnings.md'), 'utf8')).toBe(ledger);
+        } finally {
+            rmSync(from, { recursive: true, force: true });
+            rmSync(to, { recursive: true, force: true });
+        }
+    });
+
+    test('a worktree without a wrap-learnings capture leaves the invoking ledger untouched', async () => {
+        const from = mkdtempSync(join(tmpdir(), 'spur-persist-nolearn-from-'));
+        const to = mkdtempSync(join(tmpdir(), 'spur-persist-nolearn-to-'));
+        try {
+            mkdirSync(join(from, '.spur', 'run'), { recursive: true });
+            const db = await openInlineRunProjectDb(from);
+            try {
+                await db.adapter.run(
+                    `INSERT INTO runs (id, workflow_name, mode, status, agent, external_key, started_at, completed_at,
+                                       metadata_json, created_at, updated_at)
+                     VALUES ('r4', 'wf', 'state-machine', 'done', NULL, NULL, '2026-10-17T00:00:00Z', NULL, '{}', 1, 1)`,
+                );
+            } finally {
+                db.close();
+            }
+            const recordsDir = runStoragePaths(from).recordsDir;
+            mkdirSync(recordsDir, { recursive: true });
+            writeFileSync(join(recordsDir, 'r4.md'), '# run r4\n');
+            writeFileSync(join(recordsDir, 'r4.state.json'), JSON.stringify({ runId: 'r4' }));
+
+            const result = await runPersistOut({ from, taskFiles: [], to });
+            expect(result.exitCode).toBe(0);
+            expect(JSON.parse(result.stdout[0] ?? '{}')).toMatchObject({ ok: true });
+            expect(existsSync(join(to, '.spur', 'memory', 'learnings.md'))).toBe(false);
         } finally {
             rmSync(from, { recursive: true, force: true });
             rmSync(to, { recursive: true, force: true });
