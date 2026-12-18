@@ -160,15 +160,13 @@ describe('0503 task-pipeline resilience', () => {
   feature:update) echo y >> "${calls}"; exit "\${UPDATE_RC:-0}" ;;
 esac`,
             );
-            const command = reactivationCommand();
-
             // Green path: one sync call, exit 0.
-            const ok = runShell(command, dir, { profile: 'auto', wbs: '0723', spurBin: spur });
+            const ok = runReactivation(dir, { profile: 'auto', wbs: '0723', spurBin: spur });
             expect(ok.exitCode).toBe(0);
             expect(readFileSync(calls, 'utf8').split('\n').filter(Boolean)).toEqual(['x']);
 
             // Sync fails, update rescue succeeds: still exit 0 (one sync + one update).
-            const rescued = runShell(command, dir, {
+            const rescued = runReactivation(dir, {
                 profile: 'auto',
                 wbs: '0723',
                 spurBin: spur,
@@ -178,7 +176,7 @@ esac`,
             expect(readFileSync(calls, 'utf8').split('\n').filter(Boolean)).toEqual(['x', 'x', 'y']);
 
             // Both fail: the reactivation failure surfaces and blocks implementation.
-            const blocked = runShell(command, dir, {
+            const blocked = runReactivation(dir, {
                 profile: 'auto',
                 wbs: '0723',
                 spurBin: spur,
@@ -188,11 +186,11 @@ esac`,
             expect(blocked.exitCode).not.toBe(0);
             expect(blocked.output).toContain('feature reactivation');
             expect(readFileSync(calls, 'utf8').split('\n').filter(Boolean)).toEqual(['x', 'x', 'y', 'x', 'y']);
-            const interactive = runShell(command, dir, {
+            const interactive = runReactivation(dir, {
                 profile: 'interactive',
                 wbs: '0723',
                 spurBin: spur,
-                FID: 'F9',
+                featureId: 'F9',
             });
             expect(interactive.exitCode).toBe(0);
             expect(readFileSync(calls, 'utf8').split('\n').filter(Boolean)).toEqual(['x', 'x', 'y', 'x', 'y']);
@@ -353,6 +351,20 @@ esac`,
         const command = shellCommands('precheck').find((c) => c.includes('feature sync'));
         if (!command) throw new Error('missing feature reactivation command');
         return command;
+    }
+
+    function runReactivation(dir: string, env: Record<string, string>): { exitCode: number; output: string } {
+        mkdirSync(join(dir, '.spur', 'run'), { recursive: true });
+        const steps = PIPELINE.states.find((state) => state.id === 'precheck')?.onEnter ?? [];
+        const resolve = steps.findIndex((a) => a.kind === 'shell' && a.options?.command?.includes('-feature-id.txt'));
+        expect(resolve).toBeGreaterThanOrEqual(0);
+        const [lookup, read, sync] = steps.slice(resolve, resolve + 3);
+        expect(read).toMatchObject({ kind: 'file.read.into-var', options: { var: 'featureId', missing: 'empty' } });
+        expect(read?.options?.path).toBe('.spur/run/' + '$' + '{vars.wbs}-feature-id.txt');
+        expect(sync?.kind).toBe('shell');
+        expect(runShell(lookup?.options?.command ?? '', dir, env).exitCode).toBe(0);
+        const path = join(dir, '.spur', 'run', `${env.wbs}-feature-id.txt`);
+        return runShell(sync?.options?.command ?? '', dir, { ...env, featureId: readFileSync(path, 'utf8').trim() });
     }
 
     function runFeatureSync(dir: string, env: Record<string, string>): { exitCode: number; output: string } {

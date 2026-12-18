@@ -234,28 +234,27 @@ states:
           Fast deterministic task readiness and size checks. Failures route to the
           `failed` terminal state (not a raw lifecycle abort mid-enter).
       onEnter:
-          # (e) git-status hygiene advisory; never fails the run (0487 R6 / 0511 R1). 1007 R3:
-          # the F96 base-sha capture (0950) merged into this shell — original commands in order,
-          # then the one-time base commit capture; a resumed run keeps its original base.
-          - kind: shell
-            options:
-                command: >-
-                  G=$(git status --porcelain -- . ':(exclude)docs/tasks*' ':(exclude)docs/features' 2>/dev/null); [ -z "$G" ] || printf 'precheck: WARNING - working tree has uncommitted non-corpus changes — commit or stash before starting a new task:\n%s\n' "$G"
-          # (e) auto-profile feature reopen; exit 1 when reactivation fails (0723 R3).
-          # 1608 R3: split for the ADR-115 shell cap (semantics unchanged).
+          # (e) hygiene advisories and one-time base capture (0487 R6 / 0511 R1 / 0950).
           - kind: shell
             options:
               command: >-
-                C=$(git status --porcelain -- ':(glob)docs/tasks*/**' 2>/dev/null); [ -z "$C" ] || printf 'precheck: NOTE - task corpus has uncommitted changes — review before staging with this task:\n%s\n' "$C"
-          # 1608 R3: split for the ADR-115 shell cap (semantics unchanged).
-          - kind: shell
-            options:
-              command: >-
+                git status --porcelain -- . ':(exclude)docs/tasks*' ':(exclude)docs/features' 2>/dev/null | awk 'NR == 1 { print "precheck: WARNING - working tree has uncommitted non-corpus changes — commit or stash before starting a new task:" } { print }';
+                git status --porcelain -- ':(glob)docs/tasks*/**' 2>/dev/null | awk 'NR == 1 { print "precheck: NOTE - task corpus has uncommitted changes — review before staging with this task:" } { print }';
                 mkdir -p .spur/run; [ -f ".spur/run/$wbs-base.sha" ] || git rev-parse HEAD > ".spur/run/$wbs-base.sha"
+          # (e) auto-profile feature reopen; exit 1 when reactivation fails (0723 R3).
           - kind: shell
             options:
-                command: >-
-                  [ "$profile" = auto ] && FID=$($spurBin task show $wbs --json 2>/dev/null | jq -r '.feature_id // .frontmatter.feature_id // empty' 2>/dev/null); [ -z "$FID" ] || $spurBin feature sync "$FID" --force 2>/dev/null || $spurBin feature update "$FID" active 2>/dev/null
+              command: >-
+                if [ "$profile" = auto ]; then $spurBin task show $wbs --json 2>/dev/null | jq -r '.feature_id // .frontmatter.feature_id // empty' 2>/dev/null > ".spur/run/$wbs-feature-id.txt"; else : > ".spur/run/$wbs-feature-id.txt"; fi
+          - kind: file.read.into-var
+            options:
+              path: .spur/run/${vars.wbs}-feature-id.txt
+              var: featureId
+              missing: empty
+          - kind: shell
+            options:
+              command: >-
+                [ -z "$featureId" ] || $spurBin feature sync "$featureId" --force 2>/dev/null || $spurBin feature update "$featureId" active 2>/dev/null || { echo "precheck: FAIL - feature reactivation $featureId failed" >&2; exit 1; }
           # (e) route-reason lookup and routes log; proportional-routing tests locate it
           # (0759 R1/R5 run-scoped artifact; 0804 R8 run-id safety — one line, no in-scalar `#`).
           - kind: shell
@@ -874,7 +873,7 @@ states:
           - kind: shell
             options:
               command: >-
-                [ "$deferFeatureSync" = "true" ] && echo "feature sync deferred to batch integration" >> ".spur/run/$wbs-report.txt"; $spurBin task show $wbs --json 2>/dev/null | jq -r '(.feature_id // .frontmatter.feature_id) // empty' 2>/dev/null > ".spur/run/$wbs-feature-id.txt"
+                if [ "$deferFeatureSync" = "true" ]; then echo "feature sync deferred to batch integration" >> ".spur/run/$wbs-report.txt"; : > ".spur/run/$wbs-feature-id.txt"; else $spurBin task show $wbs --json 2>/dev/null | jq -r '(.feature_id // .frontmatter.feature_id) // empty' 2>/dev/null > ".spur/run/$wbs-feature-id.txt"; fi
           - kind: file.read.into-var
             options:
               path: .spur/run/${vars.wbs}-feature-id.txt
