@@ -145,7 +145,7 @@
         ├── [deprecated] **F96**: Residual sweep for task execution ([F96_residual-sweep-for-task-execution.md](./F96_residual-sweep-for-task-execution.md))
             └── [deprecated] **F961**: Residual-scan ignores placeholder no-finding review rows ([F961_residual-scan-ignores-placeholder-no-finding-review-rows.md](./F961_residual-scan-ignores-placeholder-no-finding-review-rows.md))
         ├── [done] **F97**: Evidence-grounded task verdict certification ([F97_evidence-grounded-task-verdict-certification.md](./F97_evidence-grounded-task-verdict-certification.md))
-        └── [active] **F98**: Task and feature template single source of truth ([F98_task-and-feature-template-single-source-of-truth.md](./F98_task-and-feature-template-single-source-of-truth.md))
+        └── [verifying] **F98**: Task and feature template single source of truth ([F98_task-and-feature-template-single-source-of-truth.md](./F98_task-and-feature-template-single-source-of-truth.md))
 [active] **G**: Collaboration ([G_collaboration.md](./G_collaboration.md))
     ├── [done] **G1**: Inbox IPC ([G1_inbox-ipc.md](./G1_inbox-ipc.md))
         └── [done] **G11**: Inbox module refactor — one fleet member, one inbox ([G11_inbox-module-refactor-one-instance-one-inbox.md](./G11_inbox-module-refactor-one-instance-one-inbox.md))
