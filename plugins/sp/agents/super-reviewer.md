@@ -245,7 +245,11 @@ by both tables, in this exact shape:
 One row per declared requirement (`MET | PARTIAL | UNMET`, none omitted or merged) and one row per
 acceptance criterion (`MET | PARTIAL | UNMET | N/A`), with the evidence-type token alone in its own
 cell — `test | command | static-ref | manual-review | llm-judge | n/a`, or a `+` compound when more
-than one kind applies. Evidence cells cite a repo-root-relative `path:line` or a named test/command.
+than one kind applies. A `MET` AC row needs executable evidence (`test` or `command`):
+`static-ref`, `manual-review` and `llm-judge` are downgraded to `PARTIAL` by `spur task verdict`
+unless the task file itself tags that AC `[advisory]`/`[non-core]`/`[non-behavior]`/`[docs-only]`
+(verdict-schema.md § Evidence rule) — cite the captured `gate:`/`command:` evidence or mark the AC
+non-behavioral in the task. Evidence cells cite a repo-root-relative `path:line` or a named test/command.
 Cite the owning source or a corpus artifact, never a scratch path. AC
 identities stay the task's own (checklist label, title, bold head, `Scenario:` prefix, bracket tag or
 declared `AC-N` alias): a linked feature's scenario title covers the task that implements it, and a
