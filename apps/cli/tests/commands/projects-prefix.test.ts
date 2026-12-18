@@ -207,8 +207,9 @@ describe('spur projects clean suspects (Q R7)', () => {
     }
 
     function seedEphemeralPlusReal() {
-        // A long-lived root: this workspace, never under tmp.
-        const real = process.cwd();
+        // A long-lived root never under tmp. Not `process.cwd()`: from the repo root that is the live
+        // workspace, whose real `.spur/run/supervised.json` the ledger sweep would probe with `ps`.
+        const real = mkdtempSync(join(import.meta.dir, '..', '.tmp-clean-real-'));
         // An ephemeral root that still exists: `refreshProjects` cannot purge it.
         // `tmpdir()`, never a hardcoded macOS path — Linux runners have no /private/tmp.
         const ephemeral = mkdtempSync(join(tmpdir(), 'spur-clean-ephemeral-'));
@@ -225,8 +226,13 @@ describe('spur projects clean suspects (Q R7)', () => {
         return { real, ephemeral };
     }
 
+    function cleanup(seeded: { real: string; ephemeral: string }) {
+        rmSync(seeded.real, { recursive: true, force: true });
+        rmSync(seeded.ephemeral, { recursive: true, force: true });
+    }
+
     it('reports a suspect without removing it', async () => {
-        const { ephemeral } = seedEphemeralPlusReal();
+        const seeded = seedEphemeralPlusReal();
         try {
             expect(await run(['projects', 'clean', '--no-terminate-processes'])).toBe(0);
             const text = out.join('');
@@ -236,12 +242,12 @@ describe('spur projects clean suspects (Q R7)', () => {
             const saved = JSON.parse(readFileSync(projectsFile, 'utf8')) as { projects: Array<{ name: string }> };
             expect(saved.projects.map((p) => p.name)).toEqual(['keep', 'junk']);
         } finally {
-            rmSync(ephemeral, { recursive: true, force: true });
+            cleanup(seeded);
         }
     });
 
     it('removes exactly the suspect entry when asked', async () => {
-        const { ephemeral } = seedEphemeralPlusReal();
+        const seeded = seedEphemeralPlusReal();
         try {
             expect(await run(['projects', 'clean', '--no-terminate-processes', '--remove-suspects'])).toBe(0);
             const saved = JSON.parse(readFileSync(projectsFile, 'utf8')) as {
@@ -250,7 +256,7 @@ describe('spur projects clean suspects (Q R7)', () => {
             expect(saved.projects.map((p) => p.name)).toEqual(['keep']);
             expect(saved.projects[0]?.prefix).toBe('/keep');
         } finally {
-            rmSync(ephemeral, { recursive: true, force: true });
+            cleanup(seeded);
         }
     });
 });
